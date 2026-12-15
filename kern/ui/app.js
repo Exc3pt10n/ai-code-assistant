@@ -310,6 +310,9 @@ function githubSettingsHtml() {
     return `<div class="gh-user">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : ""}
         <div><b>${esc(u.name || u.login)}</b><small>verbunden als @${esc(u.login)}</small></div>
         <button class="btn" id="ghDisconnect">Trennen</button></div>
+      ${g.limited_token ? `<div class="error">Dieser Schlüssel sieht keine privaten Repos (bzw. nur ausgewählte).
+        Für private Repos: <a href="#" data-url="${esc(g.token_url)}">neuen Schlüssel erstellen</a>, dann „Trennen“
+        und den neuen Schlüssel einfügen.</div>` : ""}
       ${!g.git ? `<div class="error">Git ist nicht installiert. Zum Herunterladen und Hochladen von Repositories wird es gebraucht:
         <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a></div>` : ""}
       <div class="form-help">AI Code Assistant kann jetzt deine Repositories auflisten, lesen, herunterladen und neue anlegen –
@@ -381,15 +384,18 @@ async function githubPicker() {
     <input id="ghFilter" class="gh-filter" placeholder="Suchen …">
     <div id="ghList" class="recent gh-list"><div class="explain">Lade Repositories …</div></div>
     <div class="form-help">Wird nach <code>${esc(S.github.projects_dir)}</code> heruntergeladen (bzw. dort aktualisiert) und geöffnet.</div>
-    ${S.github.limited_token ? `<div class="form-help gh-hint">Repo fehlt? Dein GitHub-Schlüssel ist ein „fine-grained“
-      Schlüssel und sieht nur die Repos, die beim Erstellen ausgewählt wurden. Neue Repos fehlen deshalb.
-      <button class="btn small" id="ghNewToken">Neuen Schlüssel für alle Repos erstellen</button></div>` : ""}
+    <div id="ghHint" class="form-help gh-hint" ${S.github.limited_token ? "" : "hidden"}>Private Repos fehlen?
+      Dein GitHub-Schlüssel darf nur öffentliche oder einzelne ausgewählte Repos sehen.
+      Erstelle einen neuen Schlüssel (Häkchen bei „repo“ ist schon gesetzt) und kopiere ihn. Dann unter ⚙ → GitHub
+      auf „Trennen“ klicken und den neuen Schlüssel einfügen.
+      <button class="btn small" id="ghNewToken">Neuen Schlüssel bei GitHub erstellen</button></div>
     <div class="modal-actions"><button class="btn" id="ghCancel">Abbrechen</button></div>`);
   $("ghCancel").onclick = closeModal;
   const nt = $("ghNewToken");
   if (nt) nt.onclick = () => { openUrl(S.github.token_url); closeModal(); openSettings(); };
   let repos = [];
   try { repos = (await api("/api/github/repos")).repos; } catch (e) { $("ghList").innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  if (!repos.some((r) => r.private)) $("ghHint").hidden = false;   // kein einziges privates Repo sichtbar
   const render = () => {
     const f = $("ghFilter").value.toLowerCase();
     const list = repos.filter((r) => r.full_name.toLowerCase().includes(f));

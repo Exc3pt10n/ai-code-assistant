@@ -127,7 +127,9 @@ class App:
                        "token_set": bool(s.get("github_token")), "user": self.gh_user, "error": self.gh_error,
                        "git": github.git_available(), "token_url": github.TOKEN_URL,
                        # Fein abgestufte Schlüssel sehen nur die beim Erstellen ausgewählten Repos
-                       "limited_token": str(s.get("github_token") or "").startswith("github_pat_"),
+                       "limited_token": str(s.get("github_token") or "").startswith("github_pat_") or bool(
+                           self.gh_user and self.gh_user.get("scopes") is not None
+                           and "repo" not in self.gh_user["scopes"]),
                        "projects_dir": str(github.projects_dir(create=False))},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
                        "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout()},
