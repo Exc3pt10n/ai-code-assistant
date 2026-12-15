@@ -1530,6 +1530,7 @@ function handle(ev) {
       setThinking(t, false);
       const c = el("div", "card permission");
       c.id = "perm-" + ev.id;
+      c.dataset.kind = ev.kind;
       if (ev.kind === "github_create") {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
           <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
@@ -1578,6 +1579,8 @@ function handle(ev) {
     }
     case "permission_done": {
       const c = document.getElementById("perm-" + ev.id);
+      // Internet-Rückfragen nach der Antwort ausblenden: der Schritt darüber zeigt das Ergebnis schon
+      if (c && c.dataset.kind === "web" && ev.answer !== "nein") { c.remove(); break; }
       if (c) { const a = c.querySelector(".card-actions"); if (a) a.outerHTML = `<div class="explain" style="margin-top:8px">${ev.answer === "nein" ? "Abgelehnt" : "Erlaubt"}</div>`; }
       break;
     }

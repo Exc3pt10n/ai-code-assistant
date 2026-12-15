@@ -2368,3 +2368,30 @@ def test_chat_public_repo_asks_about_secrets(fake_gh, tmp_path):
     assert asked[1][1]["findings"][0]["file"] == "app.py" and "tester/stopp" not in fake_gh.repos
     tb, asked = make(["ja", "ja"], "trotzdem")
     assert tb.t_github_create_repo("trotzdem", private=False).ok and "tester/trotzdem" in fake_gh.repos
+
+
+def test_web_search_reports_ollama_reason_and_falls_back(tmp_path, monkeypatch):
+    import io, urllib.error
+    from kern import web
+    from kern.tools import Toolbox
+
+    def refuse(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 402, "Payment Required", {},
+                                     io.BytesIO(b'{"error":"web search quota exceeded"}'))
+    monkeypatch.setattr(web.urllib.request, "urlopen", refuse)
+    with pytest.raises(web.WebError) as e:
+        web.search("x", ollama_key="k")
+    assert "402" in str(e.value) and "web search quota exceeded" in str(e.value)
+    # im Werkzeug: einmal ohne Schlüssel weiter (DuckDuckGo), sonst ehrliche Meldung
+    real = web.search
+    calls = []
+    def fake(q, n=6, searxng_url="", ollama_key="", **k):
+        calls.append(bool(ollama_key))
+        if ollama_key:
+            return real(q, n, searxng_url, ollama_key)
+        return [{"title": "D", "url": "https://d.example/", "snippet": ""}], "DuckDuckGo"
+    monkeypatch.setattr(web, "search", fake)
+    s = settings(tmp_path, web_access="erlaubt", web_ollama_key="k")
+    tb = Toolbox(_mkproj(tmp_path / "p", {"a.py": "x = 1\n"}), s, lambda *a: "ja", lambda: False)
+    r = tb.t_web_search("wetter")
+    assert r.ok and "DuckDuckGo" in r.summary and calls == [True, False]

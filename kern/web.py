@@ -215,6 +215,21 @@ def parse_ddg(doc: str) -> list[dict]:
     return out
 
 
+def _error_text(e: urllib.error.HTTPError) -> str:
+    """Die Begründung eines Dienstes aus der Fehlerantwort holen (z. B. {"error": "…"}), kurz und einzeilig."""
+    try:
+        raw = e.read(4000).decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+    try:
+        d = json.loads(raw)
+        raw = str(d.get("error") or d.get("message") or d.get("detail") or "") if isinstance(d, dict) else ""
+    except ValueError:
+        if "<" in raw:          # HTML-Fehlerseite: nicht anzeigen
+            return ""
+    return re.sub(r"\s+", " ", raw).strip()[:200]
+
+
 class SearchBlocked(WebError):
     pass
 
@@ -260,9 +275,18 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
     except WebError:
         raise
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403) and ollama_key and not searxng_url:
-            raise WebError("Die Ollama-Websuche lehnt den Schlüssel ab (⚙ → Allgemein → Internet)") from None
-        raise WebError(f"Suche nicht erreichbar (Fehler {e.code})") from None
+        reason = _error_text(e)
+        if ollama_key and not searxng_url:
+            if e.code in (401, 403):
+                raise WebError("Die Ollama-Websuche lehnt den Schlüssel ab (⚙ → Allgemein → Internet)"
+                               + (f": {reason}" if reason else "")) from None
+            if e.code == 402:
+                raise WebError("Ollama lehnt die Websuche ab: Für dein Konto ist gerade kein Suchkontingent frei "
+                               "(Fehler 402)" + (f" – Ollama meldet: „{reason}“" if reason else "")
+                               + ". Prüfe dein Konto auf ollama.com (Settings).") from None
+            if e.code == 429:
+                raise WebError("Zu viele Suchanfragen an Ollama in kurzer Zeit (Fehler 429) – bitte etwas warten") from None
+        raise WebError(f"Suche nicht erreichbar (Fehler {e.code})" + (f": {reason}" if reason else "")) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise WebError(f"Suche nicht erreichbar: {getattr(e, 'reason', e)}") from None
     return [r for r in res if r["url"]][:n], who

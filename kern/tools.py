@@ -451,7 +451,18 @@ class Toolbox:
             res, who = web.search(q, 6, self.settings.get("web_searxng_url") or "",
                                   self.settings.get("web_ollama_key") or "")
         except web.WebError as e:
-            return ToolResult(f"Error: web search failed: {e}", str(e), ok=False)
+            first = e
+            res = None
+            # Ollama-Kontingent erschöpft o. ä.: einmal ohne Schlüssel über DuckDuckGo versuchen
+            if self.settings.get("web_ollama_key") and not self.settings.get("web_searxng_url") \
+                    and ("402" in str(e) or "429" in str(e)):
+                try:
+                    res, who = web.search(q, 6)
+                except web.WebError:
+                    res = None
+            if res is None:
+                return ToolResult(f"Error: web search failed: {first}. Tell the user this reason; do not retry "
+                                  "the search in this task.", str(first), ok=False)
         if not res:
             return ToolResult("No results. Try other words.", f"{who}: keine Treffer")
         lines = [f"{i + 1}. {r['title']}\n   {r['url']}\n   {r['snippet']}" for i, r in enumerate(res)]
