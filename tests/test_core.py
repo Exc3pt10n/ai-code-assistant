@@ -1797,7 +1797,7 @@ def test_server_github_confirm_flow(fake_gh, tmp_path):
             return e.code, json.loads(e.read())
     try:
         code, r = post("/api/github/publish", {"name": "webprojekt", "private": False})
-        assert code == 409 and r["need"] == "secrets" and r["findings"][0]["kind"] == "AWS-Zugangsschlüssel"
+        assert code == 200 and not r["ok"] and r["need"] == "secrets" and r["findings"][0]["kind"] == "AWS-Zugangsschlüssel"
         assert FAKE_AWS not in json.dumps(r)
         code, r = post("/api/github/scan", {})
         assert code == 200 and r["result"]["findings"]

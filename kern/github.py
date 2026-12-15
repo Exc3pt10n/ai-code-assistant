@@ -414,7 +414,8 @@ class GitHub:
     def _check_secrets(self, root: Path, res: dict, why: str) -> None:
         if res["findings"]:
             n = len(res["findings"])
-            raise NeedsConfirm(f"{why}: {n} mögliche Zugangsdaten gefunden ({summarize_findings(res['findings'])}). "
+            raise NeedsConfirm(f"{why}: mögliche Zugangsdaten gefunden – {n} Fundstelle{'' if n == 1 else 'n'} "
+                               f"({summarize_findings(res['findings'])}). "
                                "Bitte prüfen – hochgeladen wird erst nach Bestätigung.", "secrets",
                                findings=res["findings"], info={"scanned_files": res["scanned_files"],
                                                                "scanned_blobs": res["scanned_blobs"]})

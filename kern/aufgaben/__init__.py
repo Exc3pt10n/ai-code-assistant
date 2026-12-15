@@ -12,6 +12,7 @@ gilt eine JavaScript-Aufgabe als „übersprungen“, nicht als Fehler.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -79,8 +80,9 @@ def grade(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) -> 
             written.append(f)
         main = task["pruefung"]["datei"]
         cmd = ([node_cmd() or "node", main] if task["pruefung"]["mit"] == "node" else [*python_cmd, main])
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")   # Windows: Umlaute in der Ausgabe
         r = subprocess.run(cmd, cwd=str(dest), capture_output=True, text=True, timeout=60, encoding="utf-8",
-                           errors="replace", creationflags=no_window)
+                           errors="replace", creationflags=no_window, env=env)
         lines = [ln.strip() for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()]
         last = next((ln for ln in reversed(lines) if ln.startswith(("OK", "FEHLER"))), lines[-1] if lines else "")
         if r.returncode == 0:

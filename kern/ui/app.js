@@ -362,6 +362,80 @@ async function restartApp() {
 // ---------------- GitHub
 const openUrl = (url) => api("/api/open_url", { url }).catch((e) => toast(e.message));
 
+// Wie api(), aber bei Rückfragen (ok:false mit need) bleiben need/findings am Fehler hängen
+async function ghApi(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "X-Kern-Token": TOKEN, "Content-Type": "application/json" },
+                                body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.ok === false) { const e = new Error(data.error || `Fehler ${r.status}`); e.data = data; throw e; }
+  return data;
+}
+
+function ghFindingsHtml(list) {
+  return `<ul class="gh-findings">${list.map((f) => `<li><div><code>${esc(f.file)}${f.line ? ":" + f.line : ""}</code>
+      <b>${esc(f.kind)}</b> <span class="muted">${esc(f.preview)}</span></div>
+      <div class="gh-where">${(f.where || []).includes("datei") ? `<span class="gh-tag">in den Dateien</span>` : ""}
+      ${(f.where || []).includes("geschichte") ? `<span class="gh-tag">in der Geschichte${f.commit ? ` (Commit ${esc(f.commit)})` : ""}</span>` : ""}</div></li>`).join("")}</ul>`;
+}
+
+// Rückfrage im GitHub-Fenster (statt eines Browser-Dialogs): zeigt Text und ggf. Fundstellen, liefert true/false
+function ghAsk(box, { title, text, findings, yes, no = "Abbrechen" }) {
+  return new Promise((resolve) => {
+    box.innerHTML = `<div class="gh-ask"><div class="gh-ask-title">${ic("alert")} ${esc(title)}</div>
+      <div class="gh-ask-text">${text}</div>${findings && findings.length ? ghFindingsHtml(findings) : ""}
+      <div class="card-actions"><button class="btn" id="ghAskNo">${esc(no)}</button>
+        <button class="btn danger" id="ghAskYes">${esc(yes)}</button></div></div>`;
+    $("ghAskNo").onclick = () => resolve(false);
+    $("ghAskYes").onclick = () => resolve(true);
+    $("ghAskNo").focus();
+  });
+}
+
+const GH_SECRETS_TEXT = `Schlüssel und Passwörter in einem öffentlichen Repository kann jeder finden und missbrauchen.
+  <b>Besser:</b> Werte aus dem Code entfernen (z. B. in eine <code>.env</code>-Datei, die nicht hochgeladen wird) und
+  Schlüssel, die schon in der Geschichte stehen, beim Anbieter sperren und neu erstellen. Nur wenn du sicher bist,
+  dass es keine echten Zugangsdaten sind: trotzdem hochladen.`;
+
+// Führt eine GitHub-Aktion aus und fragt bei Bedarf nach (Zugangsdaten, öffentliches Ziel, Überschreiben).
+// Liefert das Ergebnis oder null, wenn der Nutzer abgebrochen hat.
+async function ghConfirmed(box, call) {
+  const flags = {};
+  for (let i = 0; i < 4; i++) {
+    try { return await call(flags); }
+    catch (e) {
+      const d = e.data || {};
+      let ok = false;
+      if (d.need === "secrets" && !flags.secrets_ok) {
+        const n = (d.findings || []).length;
+        ok = await ghAsk(box, { title: `Mögliche Zugangsdaten gefunden (${n} Fundstelle${n === 1 ? "" : "n"})`, text: GH_SECRETS_TEXT,
+                                findings: d.findings, yes: "Trotzdem hochladen", no: "Abbrechen und prüfen" });
+        flags.secrets_ok = true;
+      } else if (d.need === "public" && !flags.public_ok) {
+        ok = await ghAsk(box, { title: "Das Ziel-Repository ist ÖFFENTLICH",
+          text: `<b>${esc((d.info && d.info.target) || "")}</b> ist für alle sichtbar: Jeder kann danach den Code
+            <b>und die komplette Geschichte</b> (alle früheren Stände) ansehen und herunterladen. Wirklich dorthin umziehen?`,
+          yes: "Ja, öffentlich umziehen" });
+        flags.public_ok = true;
+      } else if (d.need === "overwrite" && !flags.overwrite) {
+        ok = await ghAsk(box, { title: "Es gibt schon eine Lizenz", text: esc(e.message), yes: "Ersetzen" });
+        flags.overwrite = true;
+      } else throw e;
+      if (!ok) return null;
+    }
+  }
+  return null;
+}
+
+function ghWhen(iso) {
+  if (!iso) return "";
+  const t = new Date(iso), min = Math.round((Date.now() - t) / 60000);
+  if (isNaN(min)) return "";
+  if (min < 1) return "gerade eben";
+  if (min < 60) return `vor ${min} Min.`;
+  if (min < 24 * 60) return `vor ${Math.round(min / 60)} Std.`;
+  return `am ${t.toLocaleDateString("de-DE")}`;
+}
+
 // Was für dieses Projekt auf GitHub ansteht (für Knopf oben, Umgebung und GitHub-Fenster)
 function ghStatus() {
   const p = S && S.project, g = p && p.git, gh = (S && S.github) || {};
@@ -448,8 +522,12 @@ function renderGithubHub() {
   box.innerHTML = `${account}
     ${!st.git ? `<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
     <h3>Dieses Projekt</h3>${ghProjectHtml(st, hubChecking)}
+    ${st.repo && st.connected ? `<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
+    ${st.project ? `<h3>Lizenz &amp; Sicherheit</h3>${ghLicenseHtml()}` : ""}
     <h3>Anderes Repository</h3>
-    <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button></div>
+    <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button>
+      ${st.remote && st.connected ? `<button class="btn" id="hubMove">${ic("repo")} Projekt umziehen …</button>` : ""}</div>
+    <div id="hubMoveBox" class="gh-panel" hidden></div>
     <div class="form-help">Das geht auch im Chat, z. B. „Lade die Änderungen auf GitHub hoch“ oder „Welche Repos habe ich?“.</div>`;
   box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
@@ -468,7 +546,9 @@ function renderGithubHub() {
     const mode = document.querySelector('input[name="hubMode"]:checked');
     const asPr = mode ? mode.value === "pr" : !!($("hubAsPr") && $("hubAsPr").checked);
     if (mode) localStorage.setItem(PR_KEY, asPr ? "1" : "0");
-    const r = await api("/api/git/push", { message: $("hubMsg").value, as_pr: asPr });
+    const message = $("hubMsg").value;
+    const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/git/push", { message, as_pr: asPr, ...f }));
+    if (!r) return toast("Nicht hochgeladen. Deine Änderungen sind unverändert da.");
     if (r.result.pr) hubPr = r.result.pr;
     toast(r.result.pr ? `Hochgeladen – Pull-Request #${r.result.pr.number} ist bereit zum Prüfen.`
       : r.result.committed ? `${r.result.committed} Datei(en) hochgeladen.` : "Hochgeladen.");
@@ -483,10 +563,137 @@ function renderGithubHub() {
     const name = $("hubName").value.trim(), priv = $("hubPrivate").checked;
     if (!name) throw new Error("Bitte einen Namen angeben.");
     if (!priv && !confirm(`Wirklich ein ÖFFENTLICHES Repository „${name}“ anlegen? Jeder kann den Code dann sehen.`)) return;
-    const r = await api("/api/github/publish", { name, private: priv });
+    const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/github/publish", { name, private: priv, ...f }));
+    if (!r) return toast("Nicht veröffentlicht.");
     toast("Auf GitHub veröffentlicht.");
     if (r.repo.skipped && r.repo.skipped.length) toast(`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.repo.skipped.join(", ")}`, 8000);
   }));
+  bindGhLicense();
+  on("hubScan", () => ghRun($("hubScan"), "Prüfe …", async () => {
+    const r = (await ghApi("/api/github/scan", {})).result;
+    if (!r.findings.length) return toast(`Keine Zugangsdaten gefunden (${r.scanned_files} Dateien, ${r.scanned_blobs} gespeicherte Versionen geprüft).`, 6000);
+    await ghAsk($("hubBox"), { title: `Mögliche Zugangsdaten gefunden (${r.total} Fundstelle${r.total === 1 ? "" : "n"})`,
+      text: `Geprüft: ${r.scanned_files} Dateien und ${r.scanned_blobs} gespeicherte Versionen aus der Geschichte.
+        Vor dem Hochladen in ein öffentliches Repository fragt AI Code Assistant deshalb nach.`,
+      findings: r.findings, yes: "Verstanden", no: "Schließen" });
+  }));
+  on("hubMove", ghMoveForm);
+}
+
+// ---- Bau-Status (letzter GitHub-Actions-Lauf, neuestes Release)
+let hubOverview = null, hubOverviewLoading = false;
+function ghBuildHtml() {
+  if (hubOverviewLoading && !hubOverview) return `<div class="form-help">lade …</div>`;
+  const o = hubOverview;
+  if (!o) return `<div class="form-help">–</div>`;
+  if (o.build_error) return `<div class="gh-state warn">${ic("alert")} Bau-Status nicht abrufbar: ${esc(o.build_error)}</div>`;
+  const b = o.build;
+  if (!b) return `<div class="form-help">–</div>`;
+  const run = b.run;
+  const cls = !run ? "" : run.conclusion === "success" ? "ok" : run.status !== "completed" ? "" : ["failure", "timed_out", "startup_failure"].includes(run.conclusion) ? "bad" : "warn";
+  const icon = !run ? "info" : run.conclusion === "success" ? "check" : run.status !== "completed" ? "retry" : cls === "bad" ? "x" : "alert";
+  const runLine = run
+    ? `<div class="gh-build ${cls}">${ic(icon)} <div><b>${esc(run.name)}: ${esc(run.text)}</b>
+        <small>${esc([run.title, run.branch && `Zweig ${run.branch}`, run.sha, ghWhen(run.time)].filter(Boolean).join(" · "))}</small></div>
+        ${run.html_url ? `<a href="#" data-url="${esc(run.html_url)}">ansehen</a>` : ""}</div>`
+    : `<div class="gh-build">${ic("info")} <div>Noch kein GitHub-Actions-Lauf.<small>Automatische Tests richtest du im Ordner <code>.github/workflows</code> ein.</small></div></div>`;
+  const rel = b.release;
+  const relLine = rel
+    ? `<div class="gh-build">${ic("download")} <div><b>Neuestes Release: ${esc(rel.tag)}</b>
+        <small>${esc([rel.name !== rel.tag ? rel.name : "", rel.prerelease ? "Vorabversion" : "", ghWhen(rel.time)].filter(Boolean).join(" · "))}</small></div>
+        ${rel.html_url ? `<a href="#" data-url="${esc(rel.html_url)}">ansehen</a>` : ""}</div>`
+    : `<div class="gh-build">${ic("download")} <div>Noch kein Release veröffentlicht.</div></div>`;
+  return runLine + relLine;
+}
+
+async function loadGhOverview() {
+  if (!S.project) return;
+  hubOverviewLoading = true;
+  try { hubOverview = await ghApi("/api/github/overview", {}); } catch (e) { hubOverview = { license: { file: null }, build_error: e.message }; }
+  hubOverviewLoading = false;
+  if (!$("hubBox") || $("hubBox").querySelector(".gh-ask")) return;
+  if (!ghFormOpen()) return renderGithubHub();
+  const b = $("hubBuild");                     // Formular offen: nur den Bau-Status nachtragen
+  if (b) { b.innerHTML = ghBuildHtml(); b.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); })); }
+}
+const ghFormOpen = () => ($("hubLicBox") && !$("hubLicBox").hidden) || ($("hubMoveBox") && !$("hubMoveBox").hidden)
+  || ($("hubCommit") && !$("hubCommit").hidden);
+
+// ---- Lizenz
+function ghLicenseHtml() {
+  const lic = hubOverview && hubOverview.license;
+  const line = !lic ? `<div class="form-help">prüfe Lizenz …</div>`
+    : lic.file ? `<div class="gh-state ok">${ic("check")} Lizenz: ${esc(lic.titel)} <span class="muted">(${esc(lic.file)}${lic.holder ? ", " + esc(lic.year || "") + " " + esc(lic.holder) : ""})</span></div>`
+    : `<div class="gh-state warn">${ic("info")} Noch keine Lizenz. Ohne Lizenz darf niemand außer dir den Code nutzen – sag es lieber ausdrücklich.</div>`;
+  const opts = (hubOverview && hubOverview.licenses) || {};
+  return `${line}
+    <div class="card-actions"><button class="btn" id="hubLic">${ic("file")} ${lic && lic.file ? "Lizenz ändern …" : "Lizenz hinzufügen …"}</button>
+      <button class="btn" id="hubScan">${ic("shield")} Auf Zugangsdaten prüfen</button></div>
+    <div id="hubLicBox" class="gh-panel" hidden>
+      <div class="gh-choice">${Object.entries(opts).map(([k, v]) => `<label><input type="radio" name="hubLicKind" value="${esc(k)}" ${lic && lic.kind === k ? "checked" : ""}>
+        <span><span><b>${esc(v.titel)}</b></span><small>${esc(v.hinweis)}</small></span></label>`).join("")}</div>
+      <div class="gh-lic-row"><label>Rechteinhaber<input id="hubLicName" placeholder="Vor- und Nachname oder Firma" autocomplete="name"></label>
+        <label>Jahr<input id="hubLicYear" value="${new Date().getFullYear()}" inputmode="numeric" maxlength="11"></label></div>
+      <div class="form-help">Wird als Datei <code>LICENSE</code> ins Projekt geschrieben (geprüfte Vorlage) und beim nächsten Hochladen mitgenommen.
+        Keine Rechtsberatung – bei Fragen zu deinem Fall frag eine Fachperson.</div>
+      <div class="card-actions"><button class="btn primary" id="hubLicSave">Lizenzdatei anlegen</button>
+        <button class="btn ghost" id="hubLicCancel">Abbrechen</button></div></div>`;
+}
+
+function bindGhLicense() {
+  const box = $("hubLicBox");
+  if (!box) return;
+  if ($("hubLic")) $("hubLic").onclick = () => { box.hidden = false; $("hubLic").disabled = true; $("hubLicName").focus(); };
+  $("hubLicCancel").onclick = () => { box.hidden = true; $("hubLic").disabled = false; };
+  $("hubLicSave").onclick = () => {
+    const kind = (document.querySelector('input[name="hubLicKind"]:checked') || {}).value;
+    const name = $("hubLicName").value.trim(), year = $("hubLicYear").value.trim();
+    if (!kind) return toast("Bitte eine Lizenz auswählen.");
+    if (!name) { $("hubLicName").focus(); return toast("Bitte den Rechteinhaber angeben (du selbst oder deine Firma)."); }
+    ghSaveLicense(kind, name, year);
+  };
+}
+
+function ghSaveLicense(kind, name, year) {
+  return ghRun($("hubLicSave"), "Lege an …", async () => {
+    const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/github/license", { kind, name, year, ...f }));
+    if (!r) return;
+    hubOverview = null;
+    toast(`Lizenz „${r.result.titel}“ als LICENSE angelegt – wird beim nächsten Hochladen mitgenommen.`, 6000);
+    await loadGhOverview();
+  });
+}
+
+// ---- Projekt umziehen
+async function ghMoveForm() {
+  const box = $("hubMoveBox"), st = ghStatus();
+  box.hidden = false; $("hubMove").disabled = true;
+  box.innerHTML = `<div class="form-help">Lade deine Repositories …</div>`;
+  let repos = [];
+  try { repos = (await api("/api/github/repos")).repos; } catch (e) { box.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  const cands = repos.filter((r) => r.full_name !== st.repo);
+  box.innerHTML = `<div class="gh-ask-text">Kopiert das Projekt <b>mit kompletter Geschichte</b> (alle Zweige und Versionsmarken)
+      in ein anderes, <b>leeres</b> Repository. Danach wird dorthin hochgeladen. Das bisherige Repository bleibt
+      unverändert erhalten und heißt im Projekt künftig „alt“ – es wird nichts gelöscht oder archiviert.</div>
+    <label class="gh-lic-row"><span>Ziel</span><select id="hubMoveTarget">
+      <option value="">– Repository wählen –</option>
+      ${cands.map((r) => `<option value="${esc(r.full_name)}">${esc(r.full_name)}${r.private ? " (privat)" : " (öffentlich)"}</option>`).join("")}</select></label>
+    <div class="form-help">Noch kein leeres Repository? <a href="#" data-url="https://github.com/new">Auf GitHub neu anlegen</a>
+      (ohne README, Lizenz oder .gitignore), dann dieses Fenster neu öffnen.</div>
+    <div class="card-actions"><button class="btn primary" id="hubMoveGo" disabled>${ic("upload")} Umziehen</button>
+      <button class="btn ghost" id="hubMoveCancel">Abbrechen</button></div>`;
+  box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
+  $("hubMoveTarget").onchange = () => { $("hubMoveGo").disabled = !$("hubMoveTarget").value; };
+  $("hubMoveCancel").onclick = () => { box.hidden = true; $("hubMove").disabled = false; };
+  $("hubMoveGo").onclick = () => ghRun($("hubMoveGo"), "Ziehe um …", async () => {
+    const target = $("hubMoveTarget").value;
+    const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/github/move", { target, ...f }));
+    if (!r) return toast("Nicht umgezogen. Es hat sich nichts geändert.");
+    const m = r.result;
+    hubPr = null; hubOverview = null;
+    toast(`Umgezogen nach ${m.target}: ${m.branches} Zweig(e)${m.tags ? `, ${m.tags} Versionsmarke(n)` : ""}. Das alte Repository bleibt als „${m.old_remote}“ erhalten.${m.uncommitted ? " Offene Änderungen sind noch lokal – beim nächsten Hochladen gehen sie ins neue Repository." : ""}`, 10000);
+    loadGhOverview();
+  });
 }
 
 async function ghRun(btn, label, fn) {
@@ -504,13 +711,15 @@ async function openGithub(action) {
   $("hubClose").onclick = closeModal;
   const st = ghStatus();
   hubChecking = st.connected && !!st.remote && action !== "push";
+  hubOverview = null;
   renderGithubHub();
+  loadGhOverview();
   if (action === "push" && $("hubPush") && !$("hubPush").disabled) $("hubPush").click();
   if (hubChecking) {
     try { const r = await api("/api/git/fetch", {}); hubPr = r.git.pr || null; } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
     hubChecking = false;
     await refresh();
-    if ($("hubBox")) renderGithubHub();
+    if ($("hubBox") && !$("hubBox").querySelector(".gh-ask") && !ghFormOpen()) renderGithubHub();
   }
 }
 
@@ -531,7 +740,7 @@ function githubSettingsHtml() {
         auch im Chat, z. B. „Lade mein Repo xyz herunter“ oder „Erstelle ein privates Repo für dieses Projekt“.
         Neue Repositories legt AI Code Assistant nie ohne Rückfrage an.</div>
       ${proj ? `<div class="form-row"><label>Projekt hochladen</label><div class="gh-publish">
-        <input id="ghName" value="${esc(proj.name.replace(/[^\w.-]+/g, "-"))}" aria-label="Name des Repositorys">
+        <input id="ghRepoName" value="${esc(proj.name.replace(/[^\w.-]+/g, "-"))}" aria-label="Name des Repositorys">
         <label class="check"><input type="checkbox" id="ghPrivate" checked> privat</label>
         <button class="btn" id="ghPublish">Als neues Repo hochladen</button></div>
         <div class="form-help">Legt auf GitHub ein neues Repository an und lädt „${esc(proj.name)}“ hoch.
@@ -565,15 +774,16 @@ function bindGithubSettings() {
   };
   if ($("ghDisconnect")) $("ghDisconnect").onclick = async () => { await api("/api/github/disconnect", {}); rerender(); };
   if ($("ghPublish")) $("ghPublish").onclick = async () => {
-    const name = $("ghName").value.trim(), priv = $("ghPrivate").checked;
+    const name = $("ghRepoName").value.trim(), priv = $("ghPrivate").checked;
     if (!name) return toast("Bitte einen Namen angeben.");
     if (!confirm(`Neues ${priv ? "privates" : "ÖFFENTLICHES"} GitHub-Repository „${name}“ anlegen und das Projekt hochladen?`)) return;
     const btn = $("ghPublish"); btn.disabled = true; btn.textContent = "Lade hoch …";
     try {
-      const r = await api("/api/github/publish", { name, private: priv });
+      const r = await ghConfirmed(box, (f) => ghApi("/api/github/publish", { name, private: priv, ...f }));
+      if (!r) { toast("Nicht veröffentlicht."); return rerender(); }
       closeModal();
       showGithubCreated(r.repo.html_url, r.repo.skipped);
-    } catch (e) { toast(e.message, 8000); btn.disabled = false; btn.textContent = "Als neues Repo hochladen"; }
+    } catch (e) { toast(e.message, 8000); if (box.querySelector(".gh-ask")) return rerender(); btn.disabled = false; btn.textContent = "Als neues Repo hochladen"; }
   };
 }
 
@@ -798,9 +1008,10 @@ function openStats() {
     <div id="speedBox">${renderSpeed()}</div>
     <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button></div>
     <h2 style="margin-top:22px">Modellvergleich</h2>
-    <p class="explain">Lässt mehrere Modelle dieselben drei Aufgaben an einem kleinen Beispielprojekt lösen
-      (3 Fehler beheben · neue Funktion mit Test · Frage zum Code) und prüft die Ergebnisse automatisch.
-      Dein eigenes Projekt bleibt unberührt. Dauer: etwa 1–5 Minuten pro Modell.</p>
+    <p class="explain">Lässt mehrere Modelle dieselben Aufgaben lösen und prüft die Ergebnisse automatisch: entweder die
+      3 Standardaufgaben an einem kleinen Beispielprojekt (3 Fehler beheben · neue Funktion mit Test · Frage zum Code,
+      etwa 1–5 Minuten pro Modell) oder die größere Aufgabensammlung in mehreren Sprachen.
+      Dein eigenes Projekt bleibt unberührt.</p>
     ${tuningHtml()}
     <div id="cmpBox">${renderCompare()}</div>
     <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
@@ -844,6 +1055,7 @@ const cmpSel = new Set();
 const NOTHINK = "|ohne-nachdenken";
 let cmpQuality = false;
 let cmpRepeats = 3;
+let cmpSuite = "standard";
 let cmpLive = null;      // {status, rows:[{model, task, ok, detail, seconds, out_tokens, tps}]} während des Laufs
 
 function renderCompare() {
@@ -876,6 +1088,15 @@ function renderCompare() {
     </details>`;
   }
   const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
+  const suites = c.suites || [];
+  if (!running && suites.length) {
+    const cur = suites.find((x) => x.id === cmpSuite) || suites[0];
+    const langs = (x) => Object.entries(x.sprachen || {}).map(([k, n]) => `${n} ${k}`).join(", ");
+    h += `<label class="cmp-quality">Aufgaben:
+      <select id="cmpSuite">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${x.id === "sammlung" ? ` (${x.anzahl})` : ""}</option>`).join("")}</select></label>
+      <p class="explain">${esc(cur.hinweis)}${cur.id === "sammlung" ? ` – ${esc(langs(cur))}. Jede Aufgabe hat eine versteckte Prüfung.` : "."}</p>
+      ${cur.id === "sammlung" && c.node === false ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
+  }
   if (!running) h += `<label class="cmp-quality">Durchläufe je Aufgabe:
       <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select>
       <span class="muted">– ein einzelner Lauf ist bei kleinen Modellen oft Zufall</span></label>
@@ -889,7 +1110,7 @@ function renderCompare() {
     : `<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} ${ready.length === 1 ? "Modell" : "Modelle"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
     h += `<table class="cmp-table"><tr><th>Modell</th><th>Aufgabe</th><th>Ergebnis</th><th>Zeit</th></tr>${cmpLive.rows.map((r) =>
-      `<tr><td>${esc(r.model)}</td><td>${esc(r.task)}</td><td class="${r.ok ? "good" : "warn"}">${r.ok ? "✓" : "✗"} ${esc(r.detail)}</td>
+      `<tr><td>${esc(r.model)}</td><td>${cmpLive.suite === "sammlung" && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(r.detail)}</td>
        <td>${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
   } else if (!running && c.last) {
     h += renderCompareResult(c.last);
@@ -900,6 +1121,7 @@ function renderCompare() {
 function renderCompareResult(last) {
   const res = last.results || [];
   if (!res.length) return last.error ? `<div class="verdict">Fehler: ${esc(last.error)}</div>` : "";
+  if (last.suite === "sammlung" || res.some((r) => r.suite === "sammlung")) return renderCollectionResult(last, res);
   const tasks = (S.compare.tasks || []).map((t) => t.titel);
   const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", ",") + suf);
   const head = `<tr><th>Modell</th><th>Gelöst</th>${tasks.map((t) => `<th>${esc(t)}</th>`).join("")}<th>Zeit</th></tr>`;
@@ -927,6 +1149,41 @@ function renderCompareResult(last) {
       Für eine sichere Aussage den Vergleich zwei- bis dreimal laufen lassen. Ein Modell wählst du oben in der Modellauswahl.</p>`;
 }
 
+// Ergebnis der Aufgabensammlung: je Sprache zusammengefasst, darunter je Aufgabe
+function renderCollectionResult(last, res) {
+  const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", ",") + suf);
+  const langs = [...new Set(res.flatMap((r) => (r.tasks || []).map((t) => t.sprache || "Python")))];
+  const head = `<tr><th>Modell</th><th>Gelöst</th>${langs.map((l) => `<th>${esc(l)}</th>`).join("")}<th>Zeit</th></tr>`;
+  const rows = res.map((r) => {
+    if (r.error) return `<tr><td>${esc(r.model)}</td><td colspan="${langs.length + 2}" class="warn">${esc(r.error)}</td></tr>`;
+    const cells = langs.map((l) => {
+      const g = (r.by_lang || {})[l];
+      if (!g) return "<td>–</td>";
+      if (!g.attempts) return `<td class="muted">übersprungen</td>`;
+      const cls = g.solved === g.attempts ? "good" : g.solved ? "" : "warn";
+      return `<td class="${cls}">${g.solved} / ${g.attempts}${g.skipped ? ` <small>(${g.skipped} übersprungen)</small>` : ""}</td>`;
+    }).join("");
+    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${r.attempts}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
+  }).join("");
+  // je Aufgabe: Zeilen = Aufgaben, Spalten = Modelle
+  const ok = res.filter((r) => !r.error);
+  const tasks = [];
+  ok.forEach((r) => r.tasks.forEach((t) => { if (!tasks.some((x) => x.id === t.id)) tasks.push({ id: t.id, titel: t.task, sprache: t.sprache || "Python" }); }));
+  const perTask = `<tr><th>Aufgabe</th>${ok.map((r) => `<th>${esc(r.model)}</th>`).join("")}</tr>` + tasks.map((t) => `<tr><td><small>${esc(t.sprache)}</small> ${esc(t.titel)}</td>${ok.map((r) => {
+    const xs = r.tasks.filter((y) => y.id === t.id);
+    if (!xs.length) return "<td>–</td>";
+    if (xs.every((x) => x.skipped)) return `<td class="muted" title="${esc(xs[0].detail)}">übersprungen</td>`;
+    const n = xs.filter((x) => x.ok).length, cls = n === xs.length ? "good" : n ? "" : "warn";
+    return `<td class="${cls}" title="${esc(xs.map((x) => x.detail).join(" | "))}">${xs.map((x) => (x.skipped ? "–" : x.ok ? "✓" : "✗")).join("")}</td>`;
+  }).join("")}</tr>`).join("");
+  const details = ok.map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, " Token/s")}
+    · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
+  return `<p class="explain">Aufgabensammlung vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.</p>
+    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>
+    <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
+    <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;
+}
+
 function rerenderCompare() {
   const box = $("cmpBox");
   if (box) { box.innerHTML = renderCompare(); bindCompare(); }
@@ -941,13 +1198,15 @@ function bindCompare() {
   if (q) q.onchange = () => { cmpQuality = q.checked; };
   const rp = $("cmpRepeats");
   if (rp) rp.onchange = () => { cmpRepeats = +rp.value; };
+  const su = $("cmpSuite");
+  if (su) su.onchange = () => { cmpSuite = su.value; rerenderCompare(); };
   const pb = $("cmpPullBtn");
   if (pb) pb.onclick = () => cmpPull($("cmpPullName").value.trim());
   const st = $("cmpStart");
   if (st) st.onclick = async () => {
-    cmpLive = { status: "startet …", rows: [] };
+    cmpLive = { status: "startet …", rows: [], suite: cmpSuite };
     rerenderCompare();
-    try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
+    try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, suite: cmpSuite, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
     catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
   };
   const sp = $("cmpStop");
@@ -969,7 +1228,7 @@ async function cmpPull(name) {
 }
 
 async function onCompareEvent(ev) {
-  if (!cmpLive) cmpLive = { status: "", rows: [] };
+  if (!cmpLive) cmpLive = { status: "", rows: [], suite: cmpSuite };
   if (ev.phase === "laden") cmpLive.status = `${ev.model}: Modell wird geladen …`;
   else if (ev.phase === "geladen") cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`;
   else if (ev.phase === "aufgabe") cmpLive.status = `${ev.model}: ${ev.task} …`;

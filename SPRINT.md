@@ -33,13 +33,13 @@ Dateien: `kern/agent.py`, `kern/tools.py`, `kern/project.py`, `kern/hardware.py`
 Dateien: `kern/github.py`, `kern/compare.py`, `kern/aufgaben/` (neu), GitHub- und Vergleichs-Teile von
 `kern/server.py` und `kern/ui/app.js`, `kern/ui/style.css` (nur angehängte Regeln)
 
-| # | Thema | Ergebnis |
-|---|-------|----------|
-| B1 | Sicherheitsprüfung vor dem Hochladen in öffentliche Repos | Geschichte und Dateien nach Schlüsseln/Zugangsdaten durchsuchen, Warnung mit Fundstellen, Hochladen erst nach Bestätigung |
-| B2 | „Lizenz hinzufügen“ | Geprüfte Vorlagen (proprietär, MIT, Apache 2.0) mit Name und Jahr, aus dem GitHub-Fenster |
-| B3 | Bau-Status anzeigen | Letzter GitHub-Actions-Lauf und neuestes Release des Projekts im GitHub-Fenster |
-| B4 | „Projekt umziehen“ | In ein anderes (leeres) Repo verschieben: Sichtbarkeit prüfen, B1 ausführen, komplette Geschichte hochladen, Remote umstellen |
-| B5 | Aufgabensammlung (Sprint-Punkt 4) | 12+ Aufgaben in Python, JavaScript und einer dritten Sprache, automatisch auswertbar, im Modellvergleich wählbar |
+| # | Thema | Ergebnis | Status |
+|---|-------|----------|--------|
+| B1 | Sicherheitsprüfung vor dem Hochladen in öffentliche Repos | Geschichte und Dateien nach Schlüsseln/Zugangsdaten durchsuchen, Warnung mit Fundstellen, Hochladen erst nach Bestätigung | erledigt (Zweig strang-b) |
+| B2 | „Lizenz hinzufügen“ | Geprüfte Vorlagen (proprietär, MIT, Apache 2.0) mit Name und Jahr, aus dem GitHub-Fenster | erledigt (Zweig strang-b) |
+| B3 | Bau-Status anzeigen | Letzter GitHub-Actions-Lauf und neuestes Release des Projekts im GitHub-Fenster | erledigt (Zweig strang-b) |
+| B4 | „Projekt umziehen“ | In ein anderes (leeres) Repo verschieben: Sichtbarkeit prüfen, B1 ausführen, komplette Geschichte hochladen, Remote umstellen | erledigt (Zweig strang-b) |
+| B5 | Aufgabensammlung (Sprint-Punkt 4) | 13 Aufgaben in Python (5), JavaScript (5) und SQL (3), automatisch auswertbar, im Modellvergleich wählbar | erledigt (Zweig strang-b) |
 
 ## Später (nach Messung)
 

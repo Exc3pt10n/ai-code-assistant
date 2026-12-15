@@ -69,8 +69,7 @@ for _t in TASKS:
 SUITES = {
     "standard": {"titel": "3 Standardaufgaben", "hinweis": "Rechnungsprogramm in Python: Fehler beheben, "
                                                           "neue Funktion, Frage zum Code"},
-    "sammlung": {"titel": "Aufgabensammlung", "hinweis": "kleine Aufgaben in Python, JavaScript und SQL "
-                                                         "mit versteckter Prüfung"},
+    "sammlung": {"titel": "Aufgabensammlung", "hinweis": "kleine Aufgaben in Python, JavaScript und SQL"},
 }
 
 

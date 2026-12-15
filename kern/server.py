@@ -937,7 +937,7 @@ def make_handler(app: App):
                 return self._json({"ok": True})
             except ConfirmNeeded as e:          # Rückfrage (z. B. Zugangsdaten gefunden): kein Fehler, sondern Frage
                 return self._json({"ok": False, "error": str(e), "need": e.need, "findings": e.findings,
-                                   "info": e.info}, 409)
+                                   "info": e.info})
             except (ValueError, json.JSONDecodeError) as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
 
