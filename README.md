@@ -38,9 +38,9 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
 - **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.
 - **Rückfragen:** Oben rechts stellst du ein, was AI Code Assistant ohne Nachfrage darf:
-  - *Vor jeder Änderung fragen*
-  - *Dateien ändern, Befehle erst fragen* (Standard)
-  - *Alles ohne Rückfrage*
+  - *Immer fragen*: jede Datei-Änderung und jeder Befehl wartet auf dein OK
+  - *Dateien automatisch* (Standard): Dateien werden direkt geändert, Befehle erst nach Rückfrage
+  - *Alles automatisch*: auch Befehle laufen ohne Rückfrage
 - **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach.
 - **📊 Messwerte:** zeigen, wofür die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge) und wie oft unveränderter Code erneut gelesen wurde. Das ist die Messgrundlage für die nächsten Ausbaustufen.
 - **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an AI Code Assistant liegt.
@@ -82,7 +82,7 @@ Danach kann AI Code Assistant:
 
 - **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
 - **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“.
-- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles ohne Rückfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
+- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles automatisch“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
 - **`git push` / `git pull`** über Befehle ausführen. Die Anmeldung kommt automatisch mit, der Schlüssel landet aber nie in `.git/config` oder einer anderen Projektdatei.
 
 Für Herunterladen und Hochladen muss **Git** installiert sein: https://git-scm.com/download/win

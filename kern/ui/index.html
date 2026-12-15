@@ -12,15 +12,15 @@
 <aside id="sidebar" class="sidebar">
   <div class="sb-head">
     <div class="brand"><img src="/logo.svg" alt="" width="22" height="22"><span>AI Code Assistant</span></div>
-    <button id="sbClose" class="icon-btn" title="Seitenleiste ausblenden">⟨</button>
+    <button id="sbClose" class="icon-btn" title="Seitenleiste ausblenden" aria-label="Seitenleiste ausblenden" data-ic="sidebar"></button>
   </div>
-  <button id="newChatBtn" class="sb-new" title="Neuer Chat im aktuellen Projekt (Strg+N)"><span>＋</span> Neuer Chat</button>
+  <button id="newChatBtn" class="sb-new" title="Neuer Chat im aktuellen Projekt (Strg+N)"><span data-ic="plus"></span> Neuer Chat<kbd>Strg N</kbd></button>
   <div class="sb-search"><input id="sbSearch" type="search" placeholder="Unterhaltungen durchsuchen" aria-label="Unterhaltungen durchsuchen"></div>
   <nav id="sbList" class="sb-list" aria-label="Unterhaltungen"></nav>
   <div class="sb-foot">
-    <button id="modelsBtn" class="sb-link"><span>🧠</span> Modelle</button>
-    <button id="statsBtn" class="sb-link"><span>📊</span> Messwerte &amp; Vergleich</button>
-    <button id="settingsBtn" class="sb-link"><span>⚙</span> Einstellungen</button>
+    <button id="modelsBtn" class="sb-link"><span data-ic="cpu"></span> Modelle</button>
+    <button id="statsBtn" class="sb-link"><span data-ic="chart"></span> Messwerte &amp; Vergleich</button>
+    <button id="settingsBtn" class="sb-link"><span data-ic="settings"></span> Einstellungen</button>
     <div id="sbVersion" class="sb-version"></div>
   </div>
 </aside>
@@ -28,23 +28,27 @@
 
 <div class="workspace">
 <header class="topbar">
-  <button id="sbOpen" class="icon-btn" title="Seitenleiste einblenden" hidden>☰</button>
+  <button id="sbOpen" class="icon-btn" title="Seitenleiste einblenden" aria-label="Seitenleiste einblenden" data-ic="sidebar" hidden></button>
   <button id="projectBtn" class="chip" title="Projekt wechseln" hidden>
-    <span class="chip-icon">📁</span><span id="projectName">–</span>
+    <span class="chip-icon" data-ic="folder"></span><span id="projectName">–</span>
   </button>
   <div class="spacer"></div>
   <div class="model-menu-wrap">
     <button id="modelBtn" class="chip" title="Modell wechseln">
-      <span id="modelDot" class="dot"></span><span id="modelName">kein Modell</span><span class="caret">▾</span>
+      <span id="modelDot" class="dot"></span><span id="modelName">kein Modell</span><span class="caret" data-ic="chevron"></span>
     </button>
     <div id="modelMenu" class="model-menu" hidden></div>
   </div>
-  <select id="permSelect" class="chip select" title="Was darf AI Code Assistant ohne Rückfrage?">
-    <option value="fragen">Vor jeder Änderung fragen</option>
-    <option value="dateien">Dateien ändern, Befehle erst fragen</option>
-    <option value="alles">Alles ohne Rückfrage</option>
-  </select>
-  <button id="envBtn" class="icon-btn" title="Umgebung ein-/ausblenden">◫</button>
+  <label class="chip select-wrap" title="Was darf AI Code Assistant ohne Rückfrage?">
+    <span class="chip-icon" data-ic="shield"></span>
+    <select id="permSelect" aria-label="Rechte von AI Code Assistant">
+      <option value="fragen" title="Zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK.">Immer fragen</option>
+      <option value="dateien" title="Ändert Dateien direkt (jederzeit rückgängig), fragt vor Befehlen.">Dateien automatisch</option>
+      <option value="alles" title="Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust.">Alles automatisch</option>
+    </select>
+    <span class="caret" data-ic="chevron"></span>
+  </label>
+  <button id="envBtn" class="icon-btn" title="Umgebung ein-/ausblenden" aria-label="Umgebung ein-/ausblenden" data-ic="panel"></button>
 </header>
 <div id="updateBar" class="update-bar" hidden></div>
 
@@ -53,16 +57,18 @@
   <section id="chat" class="chat" hidden>
     <div id="messages" class="messages"></div>
   </section>
+  <button id="toBottom" class="to-bottom" title="Zum Ende springen" aria-label="Zum Ende springen" data-ic="down" hidden></button>
 </main>
 
 <footer id="composer" class="composer" hidden>
   <div class="composer-box">
-    <textarea id="input" rows="1" placeholder="Was soll AI Code Assistant tun? z. B. „Finde heraus, warum der Login bei Großbuchstaben fehlschlägt, und repariere es.“"></textarea>
-    <button id="sendBtn" class="send" title="Senden (Enter)">➤</button>
+    <textarea id="input" rows="1" placeholder="Beschreibe, was AI Code Assistant tun soll …" aria-label="Auftrag an AI Code Assistant"></textarea>
+    <button id="sendBtn" class="send" title="Senden (Enter)" aria-label="Senden"></button>
   </div>
-  <div class="composer-hint"><span id="statusLine"></span><span><span id="ctxHint" class="ctx-hint"></span>Enter senden · Shift+Enter neue Zeile</span></div>
+  <div class="composer-hint"><span id="statusLine"></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
 </footer>
 </div>
+<div id="envBackdrop" class="sb-backdrop env-backdrop" hidden></div>
 <aside id="envPanel" class="envpanel" hidden></aside>
 
 <div id="modal" class="modal" hidden><div class="modal-card" id="modalCard"></div></div>

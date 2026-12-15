@@ -37,6 +37,51 @@ const fmtMs = (ms) => (ms == null ? "–" : ms < 1000 ? `${Math.round(ms)} ms` :
 const fmtNum = (n) => (n == null ? "–" : Number(n).toLocaleString("de-DE"));
 const fmtGB = (b) => `${(b / 1e9).toFixed(1).replace(".", ",")} GB`;
 
+// ------------------------------------------------------------------ Symbole (Linien-Icons, 24er Raster)
+const ICONS = {
+  folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>',
+  cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+  sidebar: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
+  panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
+  retry: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/>',
+  branch: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3-11 5.5"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+  dot: '<circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+};
+const ic = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+function fillIcons(root = document) {
+  root.querySelectorAll("[data-ic]").forEach((e) => { e.innerHTML = ic(e.dataset.ic); e.removeAttribute("data-ic"); });
+}
+
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = Object.assign(document.createElement("textarea"), { value: text });
+    document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+  }
+  if (btn) {
+    const old = btn.innerHTML;
+    btn.innerHTML = ic("check") + (btn.dataset.label ? " Kopiert" : "");
+    btn.classList.add("done");
+    setTimeout(() => { btn.innerHTML = old; btn.classList.remove("done"); }, 1400);
+  }
+}
+
 function el(tag, cls, html) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -48,7 +93,9 @@ function el(tag, cls, html) {
 function md(src) {
   const blocks = [];
   let s = String(src || "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
-    blocks.push(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
+    blocks.push(`<div class="codeblock"><div class="cb-head"><span>${esc(lang || "Code")}</span>`
+      + `<button class="cb-copy" type="button" title="Code kopieren" data-label="1">${ic("copy")} Kopieren</button></div>`
+      + `<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre></div>`);
     return `\u0000${blocks.length - 1}\u0000`;
   });
   s = esc(s);
@@ -229,7 +276,7 @@ async function folderBrowser(path = "") {
       <button class="btn" id="bpGo">Öffnen</button></div>
     <div class="dir-list">
       ${d.parent !== null ? `<button data-dir="${esc(d.parent)}">⬆ <span>übergeordneter Ordner</span></button>` : ""}
-      ${d.dirs.map((x) => `<button data-dir="${esc(x.path)}">📁 <span>${esc(x.name)}</span>${x.git ? ' <span class="badge">git</span>' : ""}</button>`).join("") || '<div class="explain" style="padding:10px">keine Unterordner</div>'}
+      ${d.dirs.map((x) => `<button data-dir="${esc(x.path)}">${ic("folder")} <span>${esc(x.name)}</span>${x.git ? ' <span class="badge">git</span>' : ""}</button>`).join("") || '<div class="explain" style="padding:10px">keine Unterordner</div>'}
     </div>
     <div class="modal-actions"><button class="btn" id="bpCancel">Abbrechen</button>
       <button class="btn primary" id="bpChoose" ${d.path ? "" : "disabled"}>Diesen Ordner öffnen</button></div>`);
@@ -375,7 +422,7 @@ function bindGithubSettings() {
 
 function showGithubCreated(url, skipped, turn) {
   const c = el("div", "card");
-  c.innerHTML = `<div class="card-title">✓ Auf GitHub hochgeladen</div>
+  c.innerHTML = `<div class="card-title">${ic("check")} Auf GitHub hochgeladen</div>
     <div style="margin-top:6px"><a href="#" class="gh-link">${esc(url)}</a></div>
     ${skipped && skipped.length ? `<div class="explain">Nicht hochgeladen (sehen nach Zugangsdaten aus): ${skipped.map(esc).join(", ")}</div>` : ""}`;
   c.querySelector(".gh-link").onclick = (e) => { e.preventDefault(); openUrl(url); };
@@ -385,7 +432,7 @@ function showGithubCreated(url, skipped, turn) {
 
 async function githubPicker() {
   if (!S.github || !S.github.connected) {
-    toast("Bitte zuerst GitHub verbinden (⚙ → GitHub).");
+    toast("Bitte zuerst GitHub verbinden (Einstellungen → GitHub).");
     return openSettings();
   }
   openModal(`<h2>Von GitHub öffnen</h2>
@@ -394,7 +441,7 @@ async function githubPicker() {
     <div class="form-help">Wird nach <code>${esc(S.github.projects_dir)}</code> heruntergeladen (bzw. dort aktualisiert) und geöffnet.</div>
     <div id="ghHint" class="form-help gh-hint" ${S.github.limited_token ? "" : "hidden"}>Private Repos fehlen?
       Dein GitHub-Schlüssel darf nur öffentliche oder einzelne ausgewählte Repos sehen.
-      Erstelle einen neuen Schlüssel (Häkchen bei „repo“ ist schon gesetzt) und kopiere ihn. Dann unter ⚙ → GitHub
+      Erstelle einen neuen Schlüssel (Häkchen bei „repo“ ist schon gesetzt) und kopiere ihn. Dann unter Einstellungen → GitHub
       auf „Trennen“ klicken und den neuen Schlüssel einfügen.
       <button class="btn small" id="ghNewToken">Neuen Schlüssel bei GitHub erstellen</button></div>
     <div class="modal-actions"><button class="btn" id="ghCancel">Abbrechen</button></div>`);
@@ -429,9 +476,9 @@ const SETTINGS_TABS = [
 let settingsTab = "allgemein";
 
 const PERM_TEXT = {
-  fragen: ["Vor jeder Änderung fragen", "AI Code Assistant zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK."],
-  dateien: ["Dateien ändern, Befehle erst fragen", "Empfohlen. Änderungen an Dateien passieren direkt (jederzeit rückgängig), Befehle wie Tests oder Installationen erst nach Rückfrage."],
-  alles: ["Alles ohne Rückfrage", "Am schnellsten. Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust. Neue GitHub-Repos werden trotzdem immer erst nachgefragt."],
+  fragen: ["Immer fragen", "AI Code Assistant zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK."],
+  dateien: ["Dateien automatisch", "Empfohlen. Änderungen an Dateien passieren direkt (jederzeit rückgängig), Befehle wie Tests oder Installationen erst nach Rückfrage."],
+  alles: ["Alles automatisch", "Am schnellsten. Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust. Neue GitHub-Repos werden trotzdem immer erst nachgefragt."],
 };
 
 function settingsSection(tab) {
@@ -831,8 +878,9 @@ function showChat() {
 
 function renderEmpty(projectName) {
   const name = projectName || (S && S.project ? S.project.name : "");
-  $("messages").innerHTML = `<div class="empty"><h2>Woran arbeiten wir in ${esc(name)}?</h2>
-    <div>AI Code Assistant kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen.</div>
+  $("messages").innerHTML = `<div class="empty"><div class="empty-logo"><img src="/logo.svg" alt="" width="40" height="40"></div>
+    <h2>Woran arbeiten wir in ${esc(name)}?</h2>
+    <div class="empty-lead">AI Code Assistant kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen.</div>
     <div class="suggestions">
       <button class="suggestion">Erkläre mir den Aufbau dieses Projekts</button>
       <button class="suggestion">Führe die Tests aus und repariere Fehler</button>
@@ -871,8 +919,9 @@ function setBusy(b) {
   busy = b;
   const btn = $("sendBtn");
   btn.classList.toggle("stop", b);
-  btn.textContent = b ? "■" : "➤";
+  btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
+  btn.setAttribute("aria-label", btn.title);
   if (S) { renderTop(); renderSidebar(); }
 }
 
@@ -898,7 +947,7 @@ function handle(ev) {
   switch (ev.type) {
     case "open_suggestion": {
       const c = el("div", "card");
-      c.innerHTML = `<div class="card-title">📁 ${esc(ev.name)} liegt jetzt auf deinem Rechner</div>
+      c.innerHTML = `<div class="card-title">${ic("folder")} ${esc(ev.name)} liegt jetzt auf deinem Rechner</div>
         <div class="explain">${esc(ev.path)}</div>
         <div class="card-actions"><button class="btn primary">Als Projekt öffnen</button></div>`;
       c.querySelector("button").onclick = () => { if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist."); openProject(ev.path); };
@@ -984,7 +1033,7 @@ function handle(ev) {
     case "text_end": {
       const t = turnCtx(ev.turn);
       if (t.text) {
-        if (t.textRaw.trim()) { t.text.innerHTML = md(t.textRaw); t.steps = null; }
+        if (t.textRaw.trim()) { t.text.innerHTML = md(t.textRaw); t.steps = null; t.lastText = t.textRaw; }
         else t.text.remove();
       }
       t.text = null;
@@ -1026,19 +1075,19 @@ function handle(ev) {
       const c = el("div", "card permission");
       c.id = "perm-" + ev.id;
       if (ev.kind === "github_create") {
-        c.innerHTML = `<div class="card-title">⚠ AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
+        c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
           <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
           <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command") {
-        c.innerHTML = `<div class="card-title">⚠ AI Code Assistant möchte einen Befehl ausführen</div>
+        c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte einen Befehl ausführen</div>
           <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben für „${esc(ev.key)}“</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else {
-        c.innerHTML = `<div class="card-title">✎ AI Code Assistant möchte <code>${esc(ev.path)}</code> ändern</div>
+        c.innerHTML = `<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${esc(ev.path)}</code> ändern</div>
           <div class="step-detail" style="margin-left:0">${diffHtml(ev.diff)}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
@@ -1059,22 +1108,28 @@ function handle(ev) {
       const add = ev.files.reduce((a, f) => a + f.added, 0), rem = ev.files.reduce((a, f) => a + f.removed, 0);
       const c = el("div", "card");
       c.id = "changes-" + ev.turn;
-      c.innerHTML = `<div class="card-title">${ev.files.length} ${ev.files.length === 1 ? "Datei" : "Dateien"} geändert
-          <span class="plus">+${add}</span><span class="minus">−${rem}</span></div>
-        <div class="files">${ev.files.map((f, i) => `<div class="file-row" data-i="${i}"><span class="path">${esc(f.path)}</span>
+      c.classList.add("changes");
+      c.innerHTML = `<div class="ch-head">${ic("file")}<span class="ch-title">${ev.files.length} ${ev.files.length === 1 ? "Datei" : "Dateien"} geändert</span>
+          <span class="plus">+${add}</span><span class="minus">−${rem}</span>
+          <span class="card-actions"><button class="btn ghost" data-act="show">Alle anzeigen</button>
+          <button class="btn ghost danger" data-act="undo" title="Alle Änderungen dieses Auftrags zurücknehmen">${ic("undo")} Rückgängig</button></span></div>
+        <div class="files">${ev.files.map((f, i) => `<button type="button" class="file-row" data-i="${i}" aria-expanded="false">${ic("chevron", "chev")}<span class="path">${esc(f.path)}</span>
           ${f.created ? '<span class="badge">neu</span>' : ""}${f.deleted ? '<span class="badge">gelöscht</span>' : ""}
           ${isTestFile(f.path) ? '<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>' : ""}
-          <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>
-        <div class="card-actions"><button class="btn" data-act="show">Änderungen ansehen</button>
-          <button class="btn danger" data-act="undo">Rückgängig machen</button></div>`;
+          <span class="fr-num"><span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span></span></button>`).join("")}</div>`;
       const showDiff = (i) => {
         const row = c.querySelector(`.file-row[data-i="${i}"]`);
         const nx = row.nextElementSibling;
-        if (nx && nx.classList.contains("step-detail")) return nx.remove();
+        if (nx && nx.classList.contains("step-detail")) { row.setAttribute("aria-expanded", "false"); return nx.remove(); }
+        row.setAttribute("aria-expanded", "true");
         row.insertAdjacentElement("afterend", el("div", "step-detail", diffHtml(ev.files[i].diff)));
       };
       c.querySelectorAll(".file-row").forEach((r) => (r.onclick = () => showDiff(+r.dataset.i)));
-      c.querySelector('[data-act="show"]').onclick = () => ev.files.forEach((_, i) => showDiff(i));
+      c.querySelector('[data-act="show"]').onclick = (e) => {
+        const open = c.querySelectorAll('.file-row[aria-expanded="true"]').length === ev.files.length;
+        ev.files.forEach((_, i) => { const r = c.querySelector(`.file-row[data-i="${i}"]`); if ((r.getAttribute("aria-expanded") === "true") === open) showDiff(i); });
+        e.currentTarget.textContent = open ? "Alle anzeigen" : "Alle ausblenden";
+      };
       c.querySelector('[data-act="undo"]').onclick = async () => {
         if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
         try { await api("/api/undo", { turn: ev.turn }); } catch (e) { toast(e.message); }
@@ -1087,43 +1142,65 @@ function handle(ev) {
       if (c) { c.classList.add("undone"); const a = c.querySelector(".card-actions"); if (a) a.outerHTML = '<div class="explain" style="margin-top:8px">Rückgängig gemacht – Dateien wiederhergestellt.</div>'; }
       break;
     }
-    case "verified":
-      turnCtx(ev.turn).el.appendChild(el("div", ev.ok ? "verified ok" : "verified bad",
-        ev.ok ? "✓ Von AI Code Assistant geprüft: Tests bestanden" : "✕ Von AI Code Assistant geprüft: Tests schlagen fehl"));
+    case "verified": {
+      const v = el("div", ev.ok ? "verified ok" : "verified bad",
+        `${ic(ev.ok ? "check" : "x")}<span>${ev.ok ? "Tests bestanden" : "Tests schlagen fehl"}</span><small>selbst geprüft</small>`);
+      v.title = "AI Code Assistant hat die Tests nach der Änderung selbst ausgeführt" + (ev.summary ? ": " + ev.summary : "");
+      turnCtx(ev.turn).el.appendChild(v);
       break;
+    }
     case "notice":
-      turnCtx(ev.turn).el.appendChild(el("div", "notice", esc(ev.text)));
+      turnCtx(ev.turn).el.appendChild(noticeEl(ev.text));
       break;
     case "turn_end": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
       if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
-      if (ev.error) t.el.appendChild(el("div", ev.error === "abgebrochen" ? "notice" : "error",
-        ev.error === "abgebrochen" ? "Gestoppt." : esc(friendlyError(ev.error))));
+      if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
+      if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
+        ? el("div", "notice", `${ic("stop")}<span>Gestoppt</span>`)
+        : el("div", "error", `${ic("alert")}<span>${esc(friendlyError(ev.error))}</span>`));
+      const foot = el("div", "turn-foot");
       if (ev.error && t.userText) {
         // Fortsetzen: Hat das Modell schon etwas getan, geht es mit „weiter“ an derselben Stelle weiter,
         // sonst wird der ursprüngliche Auftrag noch einmal geschickt.
         const did = t.el.querySelector(".md, .card");
-        const row = el("div", "resume-row");
-        const b = el("button", "btn small", did ? "↻ Fortsetzen" : "↻ Erneut senden");
+        const b = el("button", "btn small", `${ic("retry")} ${did ? "Fortsetzen" : "Erneut senden"}`);
         b.title = did ? "Das Modell macht an der Stelle weiter, an der es gestoppt wurde" : "Den Auftrag noch einmal schicken";
         b.onclick = () => sendText(did ? "Bitte mach dort weiter, wo du aufgehört hast." : t.userText);
-        row.appendChild(b); t.el.appendChild(row);
+        foot.appendChild(b);
+      }
+      if (t.lastText) {
+        const cb = el("button", "icon-btn sm", ic("copy"));
+        cb.title = "Antwort kopieren"; cb.setAttribute("aria-label", cb.title);
+        cb.onclick = () => copyText(t.lastText, cb);
+        foot.appendChild(cb);
       }
       const s = ev.stats;
       if (s) {
-        const parts = [fmtMs(s.total_ms)];
-        if (s.model_ms) parts.push(`Modell ${fmtMs(s.model_ms)}`);
-        if (s.tool_ms) parts.push(`Werkzeuge ${fmtMs(s.tool_ms)}`);
-        if (s.prompt_tokens) parts.push(`${fmtNum(s.prompt_tokens)} Token Eingabe`);
-        if (s.completion_tokens) parts.push(`${fmtNum(s.completion_tokens)} geschrieben${s.tokens_per_s ? ` (${String(s.tokens_per_s).replace(".", ",")}/s)` : ""}`);
-        t.el.appendChild(el("div", "turn-stats", parts.join(" · ")));
+        const short = [fmtMs(s.total_ms)];
+        if (s.tokens_per_s) short.push(`${String(s.tokens_per_s).replace(".", ",")} Token/s`);
+        const full = [`Gesamt ${fmtMs(s.total_ms)}`];
+        if (s.model_ms) full.push(`Modell ${fmtMs(s.model_ms)}`);
+        if (s.tool_ms) full.push(`Werkzeuge ${fmtMs(s.tool_ms)}`);
+        if (s.prompt_tokens) full.push(`${fmtNum(s.prompt_tokens)} Token gelesen`);
+        if (s.completion_tokens) full.push(`${fmtNum(s.completion_tokens)} Token geschrieben`);
+        const st = el("span", "turn-stats", short.join(" · "));
+        st.title = full.join("\n");
+        foot.appendChild(st);
       }
+      if (foot.childElementCount) t.el.appendChild(foot);
       setBusy(false);
       scrollDown();
       break;
     }
   }
+}
+
+function noticeEl(text) {
+  // Fortschritt („führt zuerst die Tests aus …“) neutral, echte Warnungen in Warnfarbe
+  const warn = /^(Achtung|Hinweis|Schrittlimit)|wiederholt|kommt .* nicht weiter|abgebrochen|schlagen .*fehl/i.test(text);
+  return el("div", "notice" + (warn ? " warn" : ""), `${ic(warn ? "alert" : "dot")}<span>${esc(text)}</span>`);
 }
 
 const isTestFile = (p) => /(^|\/)(tests?\/|test_[^/]*$|[^/]*_test\.\w+$|[^/]*\.(test|spec)\.\w+$)/i.test(p);
@@ -1204,7 +1281,7 @@ function renderSidebar() {
     return;
   }
   let html = fresh ? `<div class="sb-group">Aktuell</div><div class="sb-item active"><button class="sb-open" title="Noch leer – wird mit der ersten Nachricht gespeichert">
-      <span class="sb-title">Neuer Chat</span><span class="sb-meta">📁 ${esc(S.project.name)} · noch keine Nachricht</span></button></div>` : "";
+      <span class="sb-title">Neuer Chat</span><span class="sb-meta">${esc(S.project.name)} · noch keine Nachricht</span></button></div>` : "";
   let group = "";
   for (const x of items) {
     const g = dayGroup(x.updated);
@@ -1213,7 +1290,7 @@ function renderSidebar() {
     html += `<div class="sb-item${active ? " active" : ""}" data-id="${esc(x.id)}">
       <button class="sb-open" title="${esc(x.title)} – ${esc(x.project)}">
         <span class="sb-title">${active && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>
-        <span class="sb-meta">📁 ${esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
+        <span class="sb-meta">${esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
       <button class="sb-more" title="Mehr" aria-expanded="false">⋯</button></div>`;
   }
   list.innerHTML = html;
@@ -1288,10 +1365,10 @@ function modelTags(m) {
 function renderModelMenu() {
   const st = S.settings;
   const items = S.models.map((m) => `<button class="mm-item" data-m="${esc(m.name)}">
-      <span class="mm-check">${m.name === st.model ? "✓" : ""}</span><span>${esc(m.name)}</span>
+      <span class="mm-check">${m.name === st.model ? ic("check") : ""}</span><span>${esc(m.name)}</span>
       <small>${m.params ? esc(m.params) + " · " : ""}${m.size_gb ? String(m.size_gb).replace(".", ",") + " GB" : ""}</small></button>`).join("");
   $("modelMenu").innerHTML = `${items || '<div class="sb-empty">Noch kein Modell installiert.</div>'}<hr>
-    <button class="mm-item" data-manage="1"><span class="mm-check">🧠</span><span>Modelle verwalten …</span></button>`;
+    <button class="mm-item" data-manage="1"><span class="mm-check">${ic("settings")}</span><span>Modelle verwalten …</span></button>`;
   $("modelMenu").querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { closePops(); switchModel(b.dataset.m); }));
   $("modelMenu").querySelector("[data-manage]").onclick = () => { closePops(); openModels(); };
 }
@@ -1383,7 +1460,7 @@ function modelsHtml() {
     <div id="mgPull">${pullHtml()}</div>
     <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
       <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
-    <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (📊) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
+    <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
     <div class="mg-list">${catalog}</div>` : `<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
@@ -1462,11 +1539,12 @@ const ENV_KEY = "aca.env", SYS_KEY = "aca.sys";
 const envChanges = new Map();   // Pfad -> {added, removed, created, deleted, undone}
 let envTest = null;             // letztes Testergebnis {ok, summary}
 let sysData = null, sysTimer = 0;
-const PERM_SHORT = { fragen: "vor jeder Änderung fragen", dateien: "Dateien ändern, Befehle fragen", alles: "alles ohne Rückfrage" };
+const PERM_SHORT = { fragen: "immer fragen", dateien: "Dateien automatisch, Befehle fragen", alles: "alles automatisch" };
 
 function envOpen() { return !$("envPanel").hidden; }
 function setEnvPanel(show) {
   $("envPanel").hidden = !show;
+  $("envBackdrop").hidden = !(show && window.matchMedia("(max-width: 1100px)").matches);
   document.body.classList.toggle("env-open", show);
   $("envBtn").classList.toggle("on", show);
   localStorage.setItem(ENV_KEY, show ? "1" : "0");
@@ -1496,7 +1574,7 @@ const meter = (pct, warn = 85) => `<div class="meter"><div class="${pct >= warn 
 const de1 = (x) => (x == null ? "–" : String(Math.round(x * 10) / 10).replace(".", ","));
 
 function sysHtml() {
-  if (!sysEnabled()) return `<div class="env-help">Zeigt live die Auslastung von Prozessor, Arbeitsspeicher und Grafikkarte.</div>`;
+  if (!sysEnabled()) return `<div class="env-help">Live-Auslastung von Prozessor, Arbeitsspeicher und Grafikkarte.</div>`;
   const d = sysData;
   if (!d) return `<div class="env-help">Messe …</div>`;
   const rows = [];
@@ -1519,7 +1597,7 @@ function sysHtml() {
     rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">keine NVIDIA-Werte verfügbar</div>`);
   }
   return `<div class="env-grid">${rows.join("")}</div>
-    <div class="env-help">Die Prozessor-Temperatur gibt Windows ohne Zusatzprogramm nicht zuverlässig heraus und wird deshalb nicht angezeigt.</div>`;
+    <div class="env-help subtle" title="Windows gibt die Prozessor-Temperatur ohne Zusatzprogramm nicht zuverlässig heraus.">${ic("info")} Ohne Prozessor-Temperatur</div>`;
 }
 
 function renderEnv() {
@@ -1530,16 +1608,16 @@ function renderEnv() {
   let proj = `<div class="env-help">Kein Projekt geöffnet.</div>`;
   if (p) {
     const g = p.git;
-    proj = `<div class="env-name">📁 ${esc(p.name)}</div>
+    proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : "keine erkannt"}</div>
-        <div class="env-k">Git</div><div class="env-v">${g ? `⎇ ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : "kein Git-Repository"}</div>
+        <div class="env-k">Git</div><div class="env-v">${g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : "kein Git-Repository"}</div>
       </div>
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
   }
-  const model = st.model ? `<div class="env-name">🧠 ${esc(st.model)}</div>
+  const model = st.model ? `<div class="env-name">${ic("cpu")} ${esc(st.model)}</div>
     <div class="env-grid">
       <div class="env-k">Status</div><div class="env-v">${ld ? `geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}">${ld.gpu_percent} % GPU</span>` : ""}` : "nicht geladen"}</div>
       <div class="env-k">Kontext</div><div class="env-v">${fmtNum(ld && ld.context ? ld.context : st.num_ctx)} Token</div>
@@ -1551,18 +1629,18 @@ function renderEnv() {
   const cx = ctxState();
   const chat = `<div class="env-k" style="margin-bottom:2px">Kontext</div>
     ${cx.used ? `<div class="env-v">${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token (${Math.round(cx.pct)} %)${meter(cx.pct, 80)}
-      <div class="env-help">${cx.pct >= 80 ? "Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema am besten einen neuen Chat beginnen." : "So viel hat das Modell beim letzten Schritt gelesen (Anweisungen, Projektübersicht, Verlauf, mitgeschickte Dateien)."}</div></div>`
+      ${cx.pct >= 80 ? `<div class="env-help warn">Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema besser einen neuen Chat beginnen.</div>` : ""}</div>`
       : `<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
     <div class="env-k" style="margin:10px 0 4px">Geänderte Dateien</div>
     ${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
       <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? '<span class="badge">rückgängig</span>' : ""}
       <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
-    ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? "✓ Tests bestanden" : "✕ Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}
+    ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + " Tests bestanden" : ic("x") + " Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}
     ${ss && ss.turns ? `<div class="env-grid" style="margin-top:8px">
       <div class="env-k">Aufgaben</div><div class="env-v">${fmtNum(ss.turns)}</div>
       <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
       <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
-  $("envPanel").innerHTML = `<div class="env-head"><b>Umgebung</b><button class="icon-btn" id="envClose" title="Ausblenden">⟩</button></div>
+  $("envPanel").innerHTML = `<div class="env-head"><b>Umgebung</b><button class="icon-btn" id="envClose" title="Ausblenden" aria-label="Umgebung ausblenden">${ic("x")}</button></div>
     <section class="env-sec"><h4>Projekt</h4>${proj}</section>
     <section class="env-sec"><h4>Modell</h4>${model}</section>
     <section class="env-sec"><h4>Dieser Chat</h4>${chat}</section>
@@ -1598,7 +1676,8 @@ function renderCtxHint() {
   if (!h) return;
   const cx = ctxState();
   if (!cx.used) { h.textContent = ""; h.className = "ctx-hint"; return; }
-  h.textContent = `Kontext ${Math.round(cx.pct)} % · `;
+  const pct = Math.round(cx.pct);
+  h.innerHTML = `<span class="ring" style="--p:${Math.min(100, pct)}"></span>Kontext ${pct} %`;
   h.title = `${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token beim letzten Schritt`;
   h.className = "ctx-hint" + (cx.pct >= 80 ? " warn" : "");
 }
@@ -1609,6 +1688,21 @@ $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(true); }
 });
 $("sendBtn").onclick = () => send(false);
+fillIcons();
+setBusy(false);
+$("envBackdrop").onclick = () => setEnvPanel(false);
+window.addEventListener("resize", () => {
+  $("envBackdrop").hidden = !(envOpen() && window.matchMedia("(max-width: 1100px)").matches);
+});
+$("messages").addEventListener("click", (e) => {
+  const b = e.target.closest(".cb-copy");
+  if (b) copyText(b.closest(".codeblock").querySelector("code").textContent, b);
+});
+$("chat").addEventListener("scroll", () => {
+  const c = $("chat");
+  $("toBottom").hidden = c.scrollHeight - c.scrollTop - c.clientHeight < 240;
+}, { passive: true });
+$("toBottom").onclick = () => { $("chat").scrollTo({ top: $("chat").scrollHeight, behavior: "smooth" }); };
 $("settingsBtn").onclick = () => S && openSettings();
 $("modelBtn").onclick = (e) => {
   e.stopPropagation();
