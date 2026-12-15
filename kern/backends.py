@@ -45,6 +45,8 @@ class ChatResult:
     total_ms: float = 0.0
     cut: bool = False                     # vorzeitig beendet, weil der Rest nicht gebraucht wird
     thinking_chars: int = 0               # Länge der Überlegung denkender Modelle (nicht angezeigt)
+    thinking: str = ""                    # Überlegung selbst (für eine Notiz, falls sie abgebrochen wird)
+    think_cut: bool = False               # Überlegung wegen Budget abgebrochen, noch keine Antwort
 
 
 def _post_stream(url: str, payload: dict, timeout: float = 600):
@@ -75,6 +77,9 @@ class OllamaBackend:
     def __init__(self, url: str, max_tokens: int = 3000):
         self.url = url.rstrip("/")
         self.think = True                 # Überlegung denkender Modelle zulassen
+        # Höchstlänge einer Überlegung (Zeichen). Gemessen: qwen3:8b dachte bei einer Fehlersuche 33.500
+        # Zeichen (4 Minuten) ohne eine Zeile Antwort. Danach wird abgebrochen und direkt geantwortet.
+        self.think_budget = 12000
         self.max_tokens = max_tokens
 
     def status(self) -> dict:
@@ -212,6 +217,7 @@ class OllamaBackend:
         t0 = time.perf_counter()
         res = ChatResult()
         parts = []
+        think_parts: list[str] = []
         resp = _post_stream(self.url + "/api/chat", payload)
         first_token = None
         with resp:
@@ -235,6 +241,10 @@ class OllamaBackend:
                     if first_token is None:
                         first_token = time.perf_counter()
                     res.thinking_chars += len(m["thinking"])
+                    think_parts.append(m["thinking"])
+                    if self.think_budget and res.thinking_chars > self.think_budget and not parts:
+                        res.cut = res.think_cut = True
+                        break
                 if m.get("content"):
                     if first_token is None:
                         first_token = time.perf_counter()
@@ -260,6 +270,7 @@ class OllamaBackend:
                     if msg.get("load_duration") is not None:
                         res.load_ms = msg["load_duration"] / 1e6
         res.content = "".join(parts)
+        res.thinking = "".join(think_parts)
         t1 = time.perf_counter()
         res.total_ms = (t1 - t0) * 1000
         if res.cut and first_token is not None:

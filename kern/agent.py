@@ -821,6 +821,12 @@ class Agent:
                 return [(rel, new, False)]
         return None
 
+    def _read_rel(self, rel: str) -> str:
+        try:
+            return decode_text(self.project.resolve(rel).read_bytes())[0]
+        except (OSError, ValueError):
+            return ""
+
     def _same_content(self, rel: str, code: str) -> bool:
         e = self.project.files.get(rel)
         if e is None or abs(e.size - len(code.encode("utf-8"))) > 64 + code.count("\n"):
@@ -961,6 +967,9 @@ class Agent:
             auto_checks = 0
             unverified = False
             final = False
+            no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
+            think_cuts = 0
+            repeat_nudges = 0
             for _step in range(int(self.settings["max_steps"])):
                 if self._stop:
                     raise Cancelled()
@@ -972,6 +981,9 @@ class Agent:
                 def on_token(d, _f=filt.feed, _c=cut_feed):
                     _c(d)
                     _f(d)
+                think_before = getattr(self.backend, "think", None)
+                if no_think_next and think_before is not None:
+                    self.backend.think = False
                 try:
                     res = self.backend.chat(model, msgs, TOOL_SPECS if self.native_tools else None,
                                             int(self.settings["num_ctx"]), on_token, cut_check)
@@ -980,6 +992,10 @@ class Agent:
                         self._switch_to_text_mode()
                         continue
                     raise
+                finally:
+                    if think_before is not None:
+                        self.backend.think = think_before
+                no_think_next = False
                 filt.flush()
                 if not res.completion_tokens and (res.content or res.tool_calls):
                     # Server liefert keine Zählung → grob schätzen
@@ -990,6 +1006,20 @@ class Agent:
                                     "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
                                     "load_ms": res.load_ms, "prompt_chars": prompt_chars,
                                     "thinking_chars": getattr(res, "thinking_chars", 0)})
+                if getattr(res, "think_cut", False) and not res.tool_calls and think_cuts < 3:
+                    # Überlegung zu lang, noch keine Antwort: Ende der Überlegung als Notiz zurückgeben und
+                    # direkt (ohne neues Nachdenken) handeln lassen – statt endlos weiterzudenken.
+                    think_cuts += 1
+                    no_think_next = True
+                    notes = _THINK_RE.sub("", res.thinking or "")[-2500:]
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               "Das Modell denkt sehr lange nach – AI Code Assistant bittet es jetzt um eine direkte Antwort …"})
+                    self.history.append({"role": "user", "content":
+                                         "[You have thought long enough. End of your notes so far:]\n" + notes +
+                                         "\n[Now act immediately without further thinking: "
+                                         + ("fix the bugs with edit_file (old_text copied exactly)."
+                                            if tests_fail else "call a tool or give the answer.") + "]"})
+                    continue
                 calls = res.tool_calls or parse_text_tool_calls(res.content)
                 visible = clean_text(res.content)
                 loop_at = cut_feed.state["loop"]
@@ -1032,8 +1062,31 @@ class Agent:
                                              "Please continue: call a tool or give the final answer."})
                         continue
                     target = None
-                    if not self.toolbox.changes.originals and not acted:
+                    red = last_test is not None and not last_test[0]
+                    if (not self.toolbox.changes.originals or (tests_fail and red)) and not acted:
+                        # Auch nach einer ersten Übernahme: bei roten Tests ist neuer Code im Chat ein neuer Versuch
                         target = self._code_target(visible, text, wants_new, tests_fail)
+                    repeated = (not target and tests_fail and red and bool(self.toolbox.changes.originals)
+                                and _code_blocks(visible) is not None)
+                    if target or repeated:
+                        changed = [t for t in (target or [])
+                                   if t[2] or _norm(self._read_rel(t[0])).strip() != _norm(t[1]).strip()]
+                        if not changed and tests_fail and red and repeat_nudges < 2:
+                            # Das Modell schickt denselben Code noch einmal – das ändert nichts.
+                            repeat_nudges += 1
+                            fails = "\n".join(l for l in (last_test[1] or "").splitlines()
+                                              if l.startswith(("AssertionError", "FAIL", "ERROR")))[:1200]
+                            self.history.append({"role": "assistant", "content": visible})
+                            self.history.append({"role": "user", "content":
+                                                 "Your code is IDENTICAL to what the file already contains, so nothing "
+                                                 "changed and the test still fails:\n" + fails +
+                                                 "\nCompare the actual and the expected value character by character "
+                                                 "and write a DIFFERENT fix."})
+                            self.emit({"type": "text_end", "turn": tid})
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       "Das Modell hat denselben Code noch einmal geschickt – AI Code Assistant weist es darauf hin …"})
+                            continue
+                        target = changed or None
                     if target:
                         # Das Modell hat den Code nur im Chat gezeigt: AI Code Assistant übernimmt ihn selbst –
                         # ohne weiteren (langsamen) Modellaufruf.
