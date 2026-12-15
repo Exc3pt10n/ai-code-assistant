@@ -41,7 +41,21 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
   - *Immer fragen*: jede Datei-Änderung und jeder Befehl wartet auf dein OK
   - *Dateien automatisch* (Standard): Dateien werden direkt geändert, Befehle erst nach Rückfrage
   - *Alles automatisch*: auch Befehle laufen ohne Rückfrage
-- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach.
+- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt.
+
+  | Sprache | Tests | Ohne Tests: Übersetzen |
+  |---|---|---|
+  | Python | `python -m pytest` / `python -m unittest` | `python -m compileall` |
+  | JavaScript / TypeScript | `npm test`, sonst `node --test` | `tsc --noEmit` (bei `tsconfig.json`) |
+  | Go | `go test ./...` | `go vet ./...` |
+  | Rust | `cargo test` | `cargo check` |
+  | Java | `mvn test` / `gradle test` (auch mit Wrapper) | `mvn compile` / `gradle classes` |
+  | C# | `dotnet test` | `dotnet build` |
+  | PHP | `composer test` / `phpunit` | – |
+
+  Die Werkzeuge der jeweiligen Sprache müssen auf deinem Rechner installiert sein.
+- **Screenshots und Dateien anhängen:** Büroklammer neben dem Eingabefeld, **Strg+V** (z. B. ein Screenshot aus der Zwischenablage) oder Datei ins Fenster ziehen. Textdateien wie Logs, Code oder CSV liest das Modell direkt mit. Bilder sieht nur ein Modell mit dem Merkmal **„sieht Bilder“** (🧠 Modelle). Kann dein Modell das nicht, sagt AI Code Assistant es dir, statt so zu tun, als hätte es das Bild gesehen. Anhänge bleiben auf deinem Rechner (Datenordner `anhaenge/`, nach 60 Tagen gelöscht) und landen nicht im Projekt.
+- **Umbenennen ohne Modell:** „Benenne `getUser` in `fetchUser` um“ (oder „Rename getUser to fetchUser“) erledigt ein festes Werkzeug in Sekundenbruchteilen statt Minuten: im ganzen Projekt, in allen gängigen Sprachen, ohne Texte in Anführungszeichen, Kommentare oder längere Namen (`user` in `username`) anzufassen. Danach laufen die Tests, und wie immer gibt es „Rückgängig“. Gibt es den neuen Namen schon, wird nichts geändert und das Modell fragt nach. Bei anderen Aufträgen kann das Modell das Werkzeug ebenfalls benutzen. Bei „Repariere den Fehler“ führt AI Code Assistant die Tests zuerst selbst aus und gibt dem Modell die Fehlermeldung samt den geprüften Programmdateien mit (z. B. `CalcTest.java` → `Calc.java`, `calc.test.ts` → `calc.ts`).
 - **📊 Messwerte:** zeigen, wofür die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge) und wie oft unveränderter Code erneut gelesen wurde. Das ist die Messgrundlage für die nächsten Ausbaustufen.
 - **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an AI Code Assistant liegt.
 - **Modellvergleich** (in den Messwerten): lässt mehrere installierte Modelle dieselben drei Aufgaben an einem eingebauten Beispielprojekt lösen (3 Fehler beheben, neue Funktion mit Test, Frage zum Code) und prüft die Ergebnisse automatisch mit Tests. Zeigt pro Modell: gelöst x/3, Zeit, Schreibtempo, Anteil im Grafikspeicher. Weitere Modelle lassen sich dort direkt herunterladen. Dein eigenes Projekt bleibt unberührt.

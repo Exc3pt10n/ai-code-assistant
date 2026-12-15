@@ -24,9 +24,10 @@ Dateien: `kern/agent.py`, `kern/tools.py`, `kern/project.py`, `kern/hardware.py`
 
 | # | Thema | Ergebnis |
 |---|-------|----------|
-| A1 | AMD- und Intel-Grafikkarten erkennen | Grafikspeicher, Auslastung, Temperatur auch ohne NVIDIA (Windows: Leistungsindikatoren / WMI) |
-| A2 | Mehr Sprachen selbst prüfen (Sprint-Punkt 3) | Test-/Build-Erkennung für JavaScript/TypeScript, C#, Java (Maven/Gradle), Go, Rust, PHP; Selbstprüfung und „Tests zuerst“ auch dort |
-| A3 | Codemod „Umbenennen“ (Vision: Fixed-Function) | Werkzeug `rename_symbol`: eine Entscheidung des Modells → alle Fundstellen deterministisch geändert, mit Vorschau und Rückgängig |
+| A1 ✅ | AMD- und Intel-Grafikkarten erkennen (0.1.33) | Grafikspeicher, Auslastung, Temperatur auch ohne NVIDIA (Windows: Leistungsindikatoren / WMI) |
+| A2 ✅ | Mehr Sprachen selbst prüfen (Sprint-Punkt 3) | Test-/Build-Erkennung für JavaScript/TypeScript, C#, Java (Maven/Gradle), Go, Rust, PHP; Selbstprüfung und „Tests zuerst“ auch dort |
+| A3 ✅ | Codemod „Umbenennen“ (Vision: Fixed-Function) | Werkzeug `rename_symbol`: eine Entscheidung des Modells → alle Fundstellen deterministisch geändert, mit Vorschau und Rückgängig |
+| A4 ✅ | Screenshots und Dateien im Chat (Wunsch) | Büroklammer, Strg+V, Hineinziehen; Textdateien gehen als Text ans Modell, Bilder an Modelle mit Bilderkennung, sonst klarer Hinweis |
 
 ### Strang B – Untersitzung (GitHub-Werkzeuge und Aufgabensammlung)
 

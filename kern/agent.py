@@ -10,9 +10,9 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported
-from . import checkpoint
+from . import attachments, checkpoint, codemod
 from .config import data_dir
-from .project import Project
+from .project import Project, failing_tests, is_test_path
 from .outline import LANG
 from .tools import TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, tool_label
 
@@ -23,7 +23,7 @@ SYSTEM_PROMPT = """You are AI Code Assistant, a fast local coding assistant work
 
 Rules:
 - Answer in the user's language (usually German). Be brief: every word you write costs the user time.
-- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file.
+- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol.
 - Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
 - Never invent files, functions or APIs. Check with the tools first.
@@ -91,7 +91,8 @@ ABAP_HINTS = """ABAP rules (the code must compile in a real SAP system; prefer s
 - Strings: templates |Text { lv_var }| or &&, never ||. DATA initial values with VALUE (DEFAULT only for PARAMETERS). Boolean: abap_bool, xsdbool( ).
 - Selection screen blocks: SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-001. ... SELECTION-SCREEN END OF BLOCK b1.
 - MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4. No FORM/PERFORM inside classes. One program per file."""
-_CLAIMED_FILE_RE = re.compile(r"`?([\w./\\-]+\.(?:abap|py|js|ts|ps1|vba|bas|sql|java|cs|go|rs|cpp|html|css))`?", re.IGNORECASE)
+_CLAIMED_FILE_RE = re.compile(r"`?([\w./\\-]+\.(?:abap|py|js|ts|ps1|vba|bas|sql|java|cs|go|rs|cpp|html|css))(?![\w.-])`?",
+                              re.IGNORECASE)   # (?!…): „x.csv“ ist nicht „x.cs“
 _FENCE_RE = re.compile(r"```([\w+#.-]*)[^\n]*\n(.*?)```", re.DOTALL)
 _FILENAME_RE = re.compile(r"(?<![\w/\\.-])([\w-]+(?:/[\w-]+)*\.[A-Za-z0-9]{1,5})\b")
 _LANG_EXT = {
@@ -292,8 +293,7 @@ def splice_python(old: str, snippet: str) -> str | None:
 
 
 def _is_test_file(rel: str) -> bool:
-    name = rel.rsplit("/", 1)[-1].lower()
-    return bool(re.search(r"(^test_|_test\.|\.test\.|\.spec\.|tests?\.)", name)) or "/tests/" in "/" + rel.lower()
+    return is_test_path(rel)
 
 
 def _first_line(text: str) -> str:
@@ -613,9 +613,11 @@ class Agent:
         num_ctx = int(self.settings["num_ctx"])
         budget = int(min(20000, num_ctx * 0.22 * CHARS_PER_TOKEN))
         test = self.project.detect_test_command()
+        check = None if test else self.project.detect_check_command()
         s = SYSTEM_PROMPT.format(
             os=platform.system(), name=self.project.root.name,
-            tests=f"Test command: `{test}`." if test else "No test command detected.",
+            tests=(f"Test command: `{test}`." if test else
+                   f"No tests found. Build check: `{check}`." if check else "No test command detected."),
             github=("GitHub: connected. Use the github_* tools for the user's repositories; git push/pull "
                     "via run_command is authenticated automatically." if self.settings.get("github_token")
                     else "GitHub: not connected (the user can connect it in the settings)."),
@@ -753,7 +755,7 @@ class Agent:
 
     def _claimed_missing_files(self, answer: str) -> list[str]:
         """Dateinamen, die die Schlussantwort nennt, die es aber nicht gibt (erfundene Erfolgsmeldung)."""
-        known = {p.lower().replace("\\", "/") for p in self.project.files}
+        known = {p.lower().replace("\\", "/") for p in list(self.project.files) + list(self.toolbox.changes.originals)}
         known |= {p.rsplit("/", 1)[-1] for p in known}
         out = []
         for name in dict.fromkeys(_CLAIMED_FILE_RE.findall(answer)):
@@ -960,27 +962,79 @@ class Agent:
             return "", False
         if r.ok:
             return f"\n\n[AI Code Assistant ran `{test_cmd}`: all tests pass.]", False
-        out = r.text.replace("\\", "/")
-        files = self.project.files
-        tests = [p for p in files if p in out]
-        srcs = []
-        for t in tests:
-            try:
-                src = decode_text(self.project.resolve(t).read_bytes())[0]
-            except (OSError, ValueError):
-                continue
-            for m in re.finditer(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", src, re.MULTILINE):
-                mod = (m.group(1) or m.group(2)).replace(".", "/")
-                for cand in (mod + ".py", mod + "/__init__.py"):
-                    if cand in files and cand not in tests and cand not in srcs:
-                        srcs.append(cand)
+        srcs, tests = self._failing_sources(r.text)
         inlined = self._inline_files("\n".join(srcs + tests))
         return ("\n\n[AI Code Assistant ran `" + test_cmd + "`: tests FAIL. Real output:]\n" + r.text +
                 "\n\nFix the program code, not the tests. Use edit_file on the source files below." +
                 ("\n\n" + "\n\n".join(inlined) if inlined else "")), True
 
+    def _failing_sources(self, output: str) -> tuple[list[str], list[str]]:
+        """Testdateien, die in der Testausgabe vorkommen, und die Programmdateien, die sie prüfen."""
+        out = output.replace("\\", "/")
+        tests, direct = [], []
+        for p in self.project.files:
+            if p in out and not is_test_path(p):
+                direct.append(p)            # z. B. Compiler-Fehler zeigen direkt auf die Programmdatei
+            elif p in out:
+                tests.append(p)
+            elif is_test_path(p):
+                name = p.rsplit("/", 1)[-1]
+                stem = name.split(".")[0]
+                if re.search(r"(?<![\w/])" + re.escape(name) + r"\b", out) or \
+                        (len(stem) >= 6 and re.search(r"\b" + re.escape(stem) + r"\b", out)):
+                    tests.append(p)
+        tests = tests[:6]
+        srcs = direct[:6] + [p for p in self.project.related_sources(tests) if p not in direct]
+        return srcs[:6], tests
+
     # ---------- Hauptschleife ----------
-    def run_turn(self, text: str):
+    def _attachment_block(self, tid: str, atts: list[dict]) -> tuple[str, list[str]]:
+        """Anhänge für das Modell: Textdateien als Text, Bilder nur bei Bilderkennung. Liefert (Text, Bild-IDs)."""
+        if not atts:
+            return "", []
+        caps = self.backend.capabilities(self.settings["model"]) if hasattr(self.backend, "capabilities") else None
+        sees = caps is None or not caps or "vision" in caps      # unbekannt (anderer Server) → versuchen
+        budget = int(min(60000, int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.35))
+        parts, images, blind = [], [], []
+        for a in atts:
+            name, kind = a["name"], a["kind"]
+            if kind == "text":
+                body = attachments.read_text(a["id"])
+                if len(body) > budget:
+                    body = body[:budget] + "\n[… file shortened to fit the context]"
+                budget = max(2000, budget - len(body))
+                lang = LANG.get("." + name.rsplit(".", 1)[-1].lower() if "." in name else "", "")
+                parts.append(f"[Attached file: {name}]\n```{lang}\n{body}\n```")
+            elif kind == "image":
+                if sees:
+                    images.append(a["id"])
+                    parts.append(f"[Attached image: {name} – see the image]")
+                else:
+                    blind.append(name)
+                    parts.append(f"[The user attached the image {name}, but you cannot see images. If it matters, "
+                                 "say so briefly and ask the user to describe it or paste the text.]")
+            else:
+                parts.append(f"[Attached file: {name} ({a['size']} bytes, {kind}) – its content cannot be read as "
+                             "text. Ask the user for a text version if you need it.]")
+        if blind:
+            self.emit({"type": "notice", "turn": tid, "text":
+                       f"Das Modell {self.settings['model']} kann keine Bilder sehen – {', '.join(blind)} wurde nicht "
+                       "mitgeschickt. Für Screenshots ein Modell mit dem Merkmal „sieht Bilder“ wählen (🧠 Modelle)."})
+        return "\n\n" + "\n\n".join(parts), images
+
+    def _with_images(self, msgs: list[dict]) -> list[dict]:
+        """Bilder der letzten beiden Bild-Nachrichten als Base64 anhängen (ältere kosten nur Kontext)."""
+        idx = [i for i, m in enumerate(msgs) if m.get("_images")][-2:]
+        if not idx:
+            return msgs
+        out = list(msgs)
+        for i in idx:
+            imgs = [b for b in (attachments.read_b64(a) for a in out[i]["_images"]) if b]
+            if imgs:
+                out[i] = {**out[i], "images": imgs}
+        return out
+
+    def run_turn(self, text: str, attachment_ids: list[str] | None = None):
         self.busy = True
         self._stop = False
         self.turn_id = uuid.uuid4().hex[:8]
@@ -990,7 +1044,10 @@ class Agent:
         error = None
         self.toolbox.changes = type(self.toolbox.changes)()
         self.toolbox.read_log = []
-        self.emit({"type": "turn_start", "turn": tid, "text": text})
+        atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
+        self.emit({"type": "turn_start", "turn": tid, "text": text,
+                   **({"attachments": [{k: a[k] for k in ("id", "name", "size", "kind")} for a in atts]}
+                      if atts else {})})
         cp = None
         try:
             t_cp = time.perf_counter()
@@ -1002,14 +1059,24 @@ class Agent:
                 # die es nicht mehr gibt (kostet einmal ~1 s Einlesen; neue Dateien meldet der Kontext-Hinweis)
                 self._build_system()
             self._turn_text = text
-            self.history.append({"role": "user", "content": text + self._context_hint(text), "_turn": tid})
-            test_cmd = self.project.detect_test_command()
-            pre, tests_fail = self._pretest(tid, text, test_cmd, tool_stats)
+            att_text, att_images = self._attachment_block(tid, atts)
+            self.history.append({"role": "user", "content": text + att_text + self._context_hint(text), "_turn": tid,
+                                 **({"_images": att_images} if att_images else {})})
+            pre, tests_fail = self._pretest(tid, text, self.project.detect_test_command(), tool_stats)
+            verify = self.project.verify_command()
+            test_cmd, check_kind = verify if verify else (None, None)
+            by_tests = check_kind == "tests"
             self._protect_tests = tests_fail
             pending_note = ""
             last_test: tuple[bool, str] | None = (False, "") if tests_fail else None   # (grün?, Zusammenfassung)
             if pre:
                 self.history[-1]["content"] += pre
+            fast_done = False
+            rn = codemod.parse_rename_request(text)
+            if rn:
+                fast_done, fast_test = self._fast_rename(tid, rn, test_cmd, by_tests, tool_stats)
+                if fast_test is not None:
+                    last_test = fast_test
             model = self.settings["model"]
             if not model:
                 raise BackendError("Kein Modell ausgewählt.")
@@ -1022,11 +1089,11 @@ class Agent:
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             auto_checks = 0
             unverified = False
-            final = False
+            final = fast_done
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
             think_cuts = 0
             repeat_nudges = 0
-            for _step in range(int(self.settings["max_steps"])):
+            for _step in range(0 if fast_done else int(self.settings["max_steps"])):
                 if self._stop:
                     raise Cancelled()
                 msgs = [{"role": "system", "content": self.system}] + self._fit_history()
@@ -1041,7 +1108,7 @@ class Agent:
                 if no_think_next and think_before is not None:
                     self.backend.think = False
                 try:
-                    res = self.backend.chat(model, msgs, TOOL_SPECS if self.native_tools else None,
+                    res = self.backend.chat(model, self._with_images(msgs), TOOL_SPECS if self.native_tools else None,
                                             int(self.settings["num_ctx"]), on_token, cut_check)
                 except ToolsUnsupported:
                     if self.native_tools and self.settings["tool_mode"] == "auto":
@@ -1212,7 +1279,9 @@ class Agent:
                         auto_checks += 1
                         self.history.append({"role": "assistant", "content": visible})
                         self.emit({"type": "text_end", "turn": tid})
-                        self.emit({"type": "notice", "turn": tid, "text": "AI Code Assistant prüft die Änderung selbst mit den Tests …"})
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "AI Code Assistant prüft die Änderung selbst mit den Tests …" if by_tests else
+                                   "Keine Tests gefunden – AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …"})
                         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
                         unverified = False
                         if "abgelehnt" not in r.summary:
@@ -1222,20 +1291,26 @@ class Agent:
                             break
                         if r.ok:
                             self.history.append({"role": "user", "content": pending_note +
-                                                 f"[AI Code Assistant ran `{test_cmd}` after your change: all tests passed.]"})
+                                                 f"[AI Code Assistant ran `{test_cmd}` after your change: "
+                                                 f"{'all tests passed' if by_tests else 'the project compiles without errors'}.]"})
                             pending_note = ""
                             self.emit({"type": "verified", "turn": tid, "ok": True, "summary": r.summary})
                             final = True
                             break
                         self.emit({"type": "verified", "turn": tid, "ok": False, "summary": r.summary})
                         if auto_checks >= 3:
-                            self.history.append({"role": "user", "content": pending_note + f"[Tests still failing]\n{r.text}"})
+                            self.history.append({"role": "user", "content": pending_note +
+                                                 f"[{'Tests still failing' if by_tests else 'Build still failing'}]\n{r.text}"})
                             self.emit({"type": "notice", "turn": tid, "text":
-                                       "Die Tests schlagen weiterhin fehl. Bitte Änderung prüfen oder rückgängig machen."})
+                                       ("Die Tests schlagen weiterhin fehl." if by_tests else
+                                        "Das Projekt lässt sich weiterhin nicht übersetzen.") +
+                                       " Bitte Änderung prüfen oder rückgängig machen."})
                             final = True
                             break
                         self.history.append({"role": "user", "content": pending_note +
-                                             "The tests FAIL after your change. Real output:\n" + r.text +
+                                             ("The tests FAIL after your change." if by_tests else
+                                              "The project does NOT compile after your change.") +
+                                             " Real output:\n" + r.text +
                                              "\nFix the program code with edit_file (not the tests)."})
                         pending_note = ""
                         continue
@@ -1266,7 +1341,7 @@ class Agent:
                 for c in calls:
                     if self._stop:
                         raise Cancelled()
-                    state = "" if c["name"] in ("edit_file", "write_file") else f"#{edits_done}"
+                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol") else f"#{edits_done}"
                     sig = c["name"] + json.dumps(c["arguments"], sort_keys=True) + state
                     signatures[sig] = signatures.get(sig, 0) + 1
                     sid = uuid.uuid4().hex[:8]
@@ -1282,14 +1357,15 @@ class Agent:
                         r = self.toolbox.run(c["name"], c["arguments"])
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):
                             acted = True
-                        if r.ok and c["name"] in ("edit_file", "write_file"):
+                        if r.ok and c["name"] in ("edit_file", "write_file", "rename_symbol"):
                             edits_done += 1
                             unverified = True
                         elif c["name"] == "run_command" and "abgelehnt" not in r.summary:
                             # Eigener Testlauf des Modells: nur ein grüner Lauf gilt als geprüft. Ein roter Lauf
                             # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
                             is_test = bool(test_cmd and test_cmd in str(c["arguments"].get("command", ""))) or \
-                                re.search(r"\b(test|pytest|unittest)\b", str(c["arguments"].get("command", "")))
+                                re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b",
+                                          str(c["arguments"].get("command", "")))
                             unverified = bool(is_test and not r.ok and edits_done)
                             if is_test:
                                 last_test = (r.ok, r.text)
@@ -1319,9 +1395,10 @@ class Agent:
                                "Hinweis: Die Antwort nennt " + ", ".join(missing) +
                                " – diese Datei gibt es nicht. Das Modell hat sie nicht angelegt."})
             if final and last_test is not None and not last_test[0] and test_cmd:
-                fails = re.findall(r"^(?:FAIL|ERROR|FAILED)[: ]+(\S+)", last_test[1], re.MULTILINE)
+                fails = failing_tests(last_test[1])
                 self.emit({"type": "notice", "turn": tid, "text":
-                           "Achtung: Die Tests schlagen noch fehl" +
+                           ("Achtung: Die Tests schlagen noch fehl" if by_tests else
+                            "Achtung: Das Projekt lässt sich noch nicht übersetzen") +
                            (f" ({', '.join(fails[:4])})" if fails else "") +
                            ". Schreib „weiter“, damit AI Code Assistant es noch einmal versucht."})
             if not final and not self._stop:
@@ -1361,6 +1438,39 @@ class Agent:
                 pass
             self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats})
             self.busy = False
+
+    def _fast_rename(self, tid, rn: tuple[str, str], test_cmd, by_tests, tool_stats):
+        """Reiner Umbenennen-Auftrag: festes Werkzeug statt Modell (Sekunden statt Minuten, keine Tippfehler).
+        Liefert (erledigt?, (grün?, Ausgabe) der Prüfung oder None). Klappt es nicht, macht das Modell weiter."""
+        old, new = rn
+        r = self._run_step(tid, "rename_symbol", {"old_name": old, "new_name": new}, tool_stats)
+        if not r.ok:
+            if "abgelehnt" in r.summary:
+                self._say(tid, f"Gut, ich benenne „{old}“ nicht um.")
+                return True, None
+            self.history[-1]["content"] += f"\n\n[AI Code Assistant tried rename_symbol first: {r.text}]"
+            return False, None
+        self.project.refresh()
+        msg = f"„{old}“ heißt jetzt „{new}“: {r.summary} geändert – direkt per Umbenennen-Werkzeug, ohne Modell."
+        result = None
+        if test_cmd:
+            self.emit({"type": "notice", "turn": tid, "text":
+                       "AI Code Assistant prüft die Änderung selbst mit den Tests …" if by_tests else
+                       "AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …"})
+            t = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
+            if "abgelehnt" not in t.summary:
+                result = (t.ok, t.text)
+                self.emit({"type": "verified", "turn": tid, "ok": t.ok, "summary": t.summary})
+                if t.ok:
+                    msg += " Die Tests laufen weiter durch." if by_tests else " Das Projekt lässt sich übersetzen."
+        self._say(tid, msg)
+        return True, result
+
+    def _say(self, tid, text: str):
+        """Antwort des Programms selbst (ohne Modell) im Chat und im Verlauf."""
+        self.emit({"type": "text", "turn": tid, "delta": text})
+        self.emit({"type": "text_end", "turn": tid})
+        self.history.append({"role": "assistant", "content": text})
 
     def _run_step(self, tid, name, args, tool_stats):
         sid = uuid.uuid4().hex[:8]

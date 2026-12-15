@@ -1887,3 +1887,333 @@ def test_compare_with_task_collection(tmp_path, monkeypatch):
     assert all(t["skipped"] and "node" in t["detail"] for t in js)
     info = {s["id"]: s for s in compare.suites_info()}
     assert info["standard"]["anzahl"] == 3 and info["sammlung"]["sprachen"]["SQL"] == 3
+
+
+# ---------------------------------------------------------------- AMD/Intel-Grafikkarten
+def test_vendor_names():
+    from kern import hardware as h
+    assert h._vendor("AMD Radeon RX 7900 XT") == "amd"
+    assert h._vendor("Intel(R) Arc(TM) B580 Graphics") == "intel"
+    assert h._vendor("NVIDIA GeForce RTX 5050 Laptop GPU") == "nvidia"
+
+
+def test_pdh_summary_picks_dedicated_card_like_task_manager():
+    from kern import hardware as h
+    big, igpu = "luid_0x00000000_0x0000D1A2", "luid_0x00000000_0x0000AAAA"
+    eng = {f"pid_1_{big}_phys_0_eng_0_engtype_3D": 30.0, f"pid_2_{big}_phys_0_eng_0_engtype_3D": 25.0,
+           f"pid_2_{big}_phys_0_eng_5_engtype_Compute": 80.0, f"pid_3_{igpu}_phys_0_eng_0_engtype_3D": 95.0}
+    mem = {f"{big}_phys_0": 6 * 2**30, f"{igpu}_phys_0": 2**28}
+    assert h.pdh_summary(eng, mem) == {"util": 80.0, "mem_used_gb": 6.0}
+    assert h.pdh_summary({}, {}) == {}
+
+
+def test_linux_amd_from_sysfs(tmp_path, monkeypatch):
+    from kern import hardware as h
+    dev = tmp_path / "card1" / "device"
+    (dev / "hwmon" / "hwmon3").mkdir(parents=True)
+    (tmp_path / "card1-DP-1").mkdir()
+    for f, v in {"vendor": "0x1002", "mem_info_vram_total": str(20 * 2**30), "mem_info_vram_used": str(12 * 2**30),
+                 "gpu_busy_percent": "57", "uevent": "DRIVER=amdgpu\nPCI_ID=1002:744C\n"}.items():
+        (dev / f).write_text(v)
+    (dev / "hwmon" / "hwmon3" / "temp1_input").write_text("61000")
+    (dev / "hwmon" / "hwmon3" / "power1_average").write_text("212000000")
+    monkeypatch.setattr(h, "SYSFS_DRM", tmp_path)
+    monkeypatch.setattr(h, "_nvidia_info", lambda: None)
+    monkeypatch.setattr(h, "_nvidia_usage", lambda: None)
+    monkeypatch.setattr(h, "IS_WINDOWS", False)
+    info = h.gpu_info()
+    assert info["vendor"] == "amd" and info["vram_gb"] == 20.0
+    assert h.gpu_usage() == {"util": 57, "mem_used_gb": 12.0, "mem_total_gb": 20.0, "temp": 61.0, "power": 212.0}
+    assert "AMD-Grafikkarte" in h.detect()["gpu_note"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="nur unter Windows")
+def test_windows_gpu_readers_do_not_crash():
+    from kern import hardware as h
+    assert isinstance(h._windows_adapters(), list)
+    h.gpu_info()
+    for _ in range(3):
+        u = h.gpu_usage()
+        assert u is None or isinstance(u, dict)
+
+
+# ---------------------------------------------------------------- Mehr Sprachen selbst prüfen
+from kern.project import failing_tests, is_test_path  # noqa: E402
+from kern.project import test_base_name as base_of_test  # noqa: E402
+
+
+def _mkproj(root, files):
+    for rel, text in files.items():
+        f = root / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+    p = Project(str(root))
+    p.refresh()
+    return p
+
+
+def test_test_file_names_across_languages():
+    for n in ["test_x.py", "x_test.go", "src/x.test.ts", "FooTest.java", "FooTests.cs", "tests/helpers.py",
+              "CalcSpec.scala", "__tests__/a.js", "conftest.py"]:
+        assert is_test_path(n), n
+    for n in ["latest.py", "contest.js", "src/Foo.java", "attestation.go"]:
+        assert not is_test_path(n), n
+    assert base_of_test("FooTest.java") == "Foo" and base_of_test("x_test.go") == "x"
+    assert base_of_test("src/calc.test.ts") == "calc" and base_of_test("test_rechnung.py") == "rechnung"
+
+
+def test_detect_commands_per_language(tmp_path):
+    cases = {
+        "node": ({"package.json": '{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}',
+                  "calc.js": "", "calc.test.js": ""}, "node --test", None),
+        "npm": ({"package.json": '{"scripts": {"test": "vitest run"}}', "tsconfig.json": "{}"},
+                "npm test", "npx --no-install tsc --noEmit"),
+        "go": ({"go.mod": "module x\n"}, "go test ./...", "go vet ./..."),
+        "rust": ({"Cargo.toml": "[package]\n"}, "cargo test", "cargo check -q"),
+        "maven": ({"pom.xml": "<project/>"}, "mvn -q test", "mvn -q compile"),
+        "dotnet": ({"App.csproj": "<Project/>"}, "dotnet test", "dotnet build -nologo -v q"),
+        "php": ({"composer.json": '{"scripts": {"test": "phpunit"}}'}, "composer test", None),
+        "ts-only": ({"tsconfig.json": "{}", "a.ts": ""}, None, "npx --no-install tsc --noEmit"),
+    }
+    for name, (files, test, check) in cases.items():
+        p = _mkproj(tmp_path / name, files)
+        assert p.detect_test_command() == test, name
+        if check:
+            assert p.detect_check_command() == check, name
+    p = _mkproj(tmp_path / "py-only", {"a.py": "x = 1\n"})
+    assert p.verify_command()[1] == "build" and "compileall" in p.verify_command()[0]
+
+
+def test_related_sources_across_languages(tmp_path):
+    p = _mkproj(tmp_path / "js", {"src/calc.js": "", "src/util/fmt.ts": "", "test/calc.test.js":
+                                  "import { add } from '../src/calc.js'\nconst f = require('../src/util/fmt')\n"})
+    assert p.related_sources(["test/calc.test.js"]) == ["src/calc.js", "src/util/fmt.ts"]
+    p = _mkproj(tmp_path / "java", {"src/main/java/a/Calc.java": "", "src/test/java/a/CalcTest.java": ""})
+    assert p.related_sources(["src/test/java/a/CalcTest.java"]) == ["src/main/java/a/Calc.java"]
+    p = _mkproj(tmp_path / "go", {"calc/calc.go": "", "calc/util.go": "", "calc/calc_test.go": "", "main.go": ""})
+    assert sorted(p.related_sources(["calc/calc_test.go"])) == ["calc/calc.go", "calc/util.go"]
+    p = _mkproj(tmp_path / "rs", {"src/lib.rs": "", "tests/sum.rs": ""})
+    assert p.related_sources(["tests/sum.rs"]) == ["src/lib.rs"]
+
+
+def test_failing_test_names_from_common_tools():
+    out = ("--- FAIL: TestSum (0.00s)\ntest math::adds ... FAILED\n  ● Calc › adds\n"
+           "FAIL: test_euro (tests.test_x.T)\n[ERROR]   CalcTest.adds:12 expected\n1) CalcTest::testAdd\n"
+           "  Failed Calc.Tests.Adds [3 ms]\nnot ok 1 - adds numbers\n")
+    names = failing_tests(out, limit=20)
+    for n in ["TestSum", "math::adds", "Calc › adds", "test_euro", "CalcTest.adds", "CalcTest::testAdd",
+              "Calc.Tests.Adds", "adds numbers"]:
+        assert n in names, n
+
+
+def _toolchain(cmd):
+    import shutil
+    return shutil.which(cmd) is not None
+
+
+@pytest.mark.skipif(not _toolchain("go"), reason="Go nicht installiert")
+def test_agent_fixes_go_bug_with_real_tests(tmp_path):
+    p = _mkproj(tmp_path / "goproj", {
+        "go.mod": "module calc\n\ngo 1.21\n",
+        "calc.go": "package calc\n\nfunc Add(a, b int) int {\n\treturn a - b\n}\n",
+        "calc_test.go": 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n'
+                        '\tif Add(2, 3) != 5 {\n\t\tt.Fatalf("got %d", Add(2, 3))\n\t}\n}\n'})
+    be = FakeBackend([("edit_file", {"path": "calc.go", "old_text": "a - b", "new_text": "a + b"}), "Behoben."])
+    ag, events = run_agent(p, tmp_path, be, text="Die Tests schlagen fehl. Behebe den Fehler.")
+    first = be.seen[0][0][-1]["content"]
+    assert "go test ./..." in first and "TestAdd" in first and "calc.go" in first   # Fehler + Programmcode mitgeschickt
+    assert any(e.get("type") == "verified" and e.get("ok") for e in events)
+    assert "a + b" in (tmp_path / "goproj" / "calc.go").read_text()
+
+
+@pytest.mark.skipif(not _toolchain("node"), reason="Node nicht installiert")
+def test_agent_reports_failing_node_tests_by_name(tmp_path):
+    p = _mkproj(tmp_path / "jsproj", {
+        "package.json": '{"name": "x", "type": "module"}',
+        "calc.js": "export function add(a, b) { return a - b }\n",
+        "calc.test.js": "import { test } from 'node:test'\nimport assert from 'node:assert'\n"
+                        "import { add } from './calc.js'\ntest('adds numbers', () => assert.strictEqual(add(2, 3), 5))\n"})
+    be = FakeBackend([("edit_file", {"path": "calc.js", "old_text": "a - b", "new_text": "a * b"}),
+                      "Behoben.", "Behoben.", "Behoben."])
+    ag, events = run_agent(p, tmp_path, be, text="Die Tests schlagen fehl. Behebe den Fehler.")
+    first = be.seen[0][0][-1]["content"]
+    assert "node --test" in first and "calc.js" in first
+    notes = " ".join(e.get("text", "") for e in events if e.get("type") == "notice")
+    assert "adds numbers" in notes
+
+
+def test_agent_checks_build_when_project_has_no_tests(tmp_path):
+    p = _mkproj(tmp_path / "pyproj", {"app.py": "def f():\n    return 1\n"})
+    be = FakeBackend([("edit_file", {"path": "app.py", "old_text": "return 1", "new_text": "return (1"}),
+                      "Fertig.", ("edit_file", {"path": "app.py", "old_text": "return (1", "new_text": "return 2"}),
+                      "Fertig."])
+    ag, events = run_agent(p, tmp_path, be, text="Gib in f 2 zurück")
+    notes = [e.get("text", "") for e in events if e.get("type") == "notice"]
+    assert any("übersetzen" in n for n in notes)
+    assert [e["ok"] for e in events if e.get("type") == "verified"] == [False, True]
+    assert any("does NOT compile" in m.get("content", "") for m in ag.history if m["role"] == "user")
+
+
+# ---------------------------------------------------------------- Codemod „Umbenennen“
+from kern import codemod  # noqa: E402
+
+
+def test_rename_engine_is_code_aware():
+    py = ('def hinzufuegen(x):\n    # hinzufuegen im Kommentar\n    s = "hinzufuegen"\n'
+          '    return r.hinzufuegen(x) + hinzufuegen_alt\n')
+    assert codemod.find_hits(py, "hinzufuegen", ".py") == [4, 86]
+    js = 'const add = 1; log("add", `${add(1)} add`); obj.add(1); /* add */ let addx = add // add\n'
+    assert len(codemod.find_hits(js, "add", ".js")) == 4
+    rs = "fn add<'a>(x: &'a str) -> &'a str { let c = 'a'; add(x) }\n"
+    assert len(codemod.find_hits(rs, "add", ".rs")) == 2
+    php = '<?php function add($add) { # add\n return add($add); }\n'
+    assert len(codemod.find_hits(php, "add", ".php")) == 2
+    assert codemod.validate("a", "class") and codemod.validate("a", "a") and codemod.validate("1x", "y")
+    assert codemod.validate("getUser", "fetchUser") is None
+
+
+def test_parse_rename_request():
+    p = codemod.parse_rename_request
+    assert p("Benenne die Methode hinzufuegen in position_hinzufuegen um.") == ("hinzufuegen", "position_hinzufuegen")
+    assert p("Benenne `getUser` überall in `fetchUser` um und passe alle Aufrufer an") == ("getUser", "fetchUser")
+    assert p("bitte benenne „calc“ in „compute“ um") == ("calc", "compute")
+    assert p("Rename the function getUser to fetchUser") == ("getUser", "fetchUser")
+    assert p("Benenne hinzufuegen in position_hinzufuegen um und schreib Tests dazu") is None
+    assert p("Wie benenne ich eine Methode um?") is None
+
+
+def _rechnung(tmp_path):
+    return _mkproj(tmp_path / "rech", {
+        "rechnung/positionen.py": "class Rechnung:\n    def __init__(self):\n        self.posten = []\n\n"
+                                  "    def hinzufuegen(self, name, preis):\n        \"\"\"Ruft man hinzufuegen auf …\"\"\"\n"
+                                  "        self.posten.append((name, preis))\n        return self\n",
+        "main.py": "from rechnung.positionen import Rechnung\n\nr = Rechnung()\nr.hinzufuegen('Buch', 10)\n"
+                   "print('hinzufuegen fertig')\n",
+        "tests/test_positionen.py": "import unittest\nfrom rechnung.positionen import Rechnung\n\n\n"
+                                    "class T(unittest.TestCase):\n    def test_add(self):\n"
+                                    "        r = Rechnung().hinzufuegen('a', 1)\n        self.assertEqual(len(r.posten), 1)\n",
+        "rechnung/__init__.py": "", "tests/__init__.py": "",
+        "README.md": "Methode hinzufuegen fügt Posten hinzu.\n"})
+
+
+def test_rename_fast_path_needs_no_model(tmp_path):
+    p = _rechnung(tmp_path)
+    be = FakeBackend([])
+    ag, events = run_agent(p, tmp_path, be, text="Benenne die Methode hinzufuegen in position_hinzufuegen um.")
+    assert be.seen == []                                            # kein Modellaufruf
+    root = tmp_path / "rech"
+    src = (root / "rechnung" / "positionen.py").read_text()
+    assert "def position_hinzufuegen(" in src and "Ruft man hinzufuegen auf" in src   # Docstring bleibt
+    assert "r.position_hinzufuegen('Buch', 10)" in (root / "main.py").read_text()
+    assert "print('hinzufuegen fertig')" in (root / "main.py").read_text()          # Text bleibt
+    assert "Methode hinzufuegen" in (root / "README.md").read_text()               # Doku bleibt
+    assert any(e.get("type") == "verified" and e.get("ok") for e in events)
+    said = "".join(e.get("delta", "") for e in events if e.get("type") == "text")
+    assert "position_hinzufuegen" in said and "3 Stellen in 3 Dateien" in said
+    changes = next(e for e in events if e.get("type") == "changes")
+    assert len(changes["files"]) == 3
+    tid = next(e["turn"] for e in events if e.get("type") == "turn_start")
+    ag.undo(tid)
+    assert "def hinzufuegen(" in (root / "rechnung" / "positionen.py").read_text()
+
+
+def test_rename_refuses_existing_name_and_hands_over_to_model(tmp_path):
+    p = _mkproj(tmp_path / "c", {"a.py": "def alt():\n    return neu()\n\n\ndef neu():\n    return 1\n"})
+    be = FakeBackend(["Der Name neu ist schon vergeben – welchen Namen möchtest du?"] * 3)
+    ag, events = run_agent(p, tmp_path, be, text="Benenne alt in neu um")
+    assert be.seen                                                    # das Modell übernimmt
+    assert "already exists" in be.seen[0][0][-1]["content"]
+    assert "def alt()" in (tmp_path / "c" / "a.py").read_text()
+
+
+def test_model_can_call_rename_symbol_and_encoding_is_kept(tmp_path):
+    root = tmp_path / "enc"
+    root.mkdir()
+    (root / "a.js").write_bytes("// Größe\r\nfunction groesse(x) { return x }\r\ngroesse(1)\r\n".encode("cp1252"))
+    p = Project(str(root))
+    p.refresh()
+    be = FakeBackend([("rename_symbol", {"old_name": "groesse", "new_name": "size"}), "Erledigt."])
+    run_agent(p, tmp_path, be, text="Mach den Code englisch")
+    raw = (root / "a.js").read_bytes()
+    assert raw == "// Größe\r\nfunction size(x) { return x }\r\nsize(1)\r\n".encode("cp1252")
+
+
+def test_claimed_file_check_does_not_cut_longer_extensions(proj, tmp_path):
+    from kern.agent import _CLAIMED_FILE_RE
+    assert _CLAIMED_FILE_RE.findall("Die CSV-Datei `Testdaten.xlsx.csv` wurde erstellt.") == []
+    assert _CLAIMED_FILE_RE.findall("Siehe `neu.cs`.") == ["neu.cs"]
+    be = FakeBackend([("write_file", {"path": "Desktop/Testdaten.xlsx.csv", "content": "a;b\n1;2\n"}),
+                      "Die Datei `Testdaten.xlsx.csv` und `Desktop/report.py` sind fertig."])
+    ag, events = run_agent(proj, tmp_path, be, text="Erstelle mir bitte eine Excel-Datei mit Testdaten")
+    notes = " ".join(e.get("text", "") for e in events if e.get("type") == "notice")
+    assert "Testdaten" not in notes and "report.py" in notes
+
+
+# ---------------------------------------------------------------- Anhänge (Screenshots, Dateien)
+import base64  # noqa: E402
+
+from kern import attachments  # noqa: E402
+
+PNG_1PX = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def test_attachments_are_stored_and_classified(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    t = attachments.save("fehler.log", _b64("Traceback: ÄÖÜ\n".encode("utf-8")))
+    i = attachments.save("../../evil/Bild.png", "data:image/png;base64," + _b64(PNG_1PX))
+    b = attachments.save("daten.xlsx", _b64(b"PK\x03\x04\x00\x00binary"))
+    assert (t["kind"], i["kind"], b["kind"]) == ("text", "image", "binary")
+    assert i["name"] == "Bild.png" and attachments.path(i["id"]).parent.parent == attachments.root()
+    assert attachments.read_text(t["id"]).startswith("Traceback: ÄÖÜ")
+    assert attachments.meta("../x") is None and attachments.meta("0" * 16) is None
+    with pytest.raises(ValueError):
+        attachments.save("leer.txt", "")
+
+
+class VisionBackend(FakeBackend):
+    def __init__(self, script, caps):
+        super().__init__(script)
+        self.caps = caps
+
+    def capabilities(self, model):
+        return self.caps
+
+
+def test_agent_sends_text_files_and_images_to_capable_models(proj, tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    log = attachments.save("fehler.log", _b64(b"KeyError: 'kunde_id' in rechnung.py line 12\n"))
+    shot = attachments.save("screenshot.png", _b64(PNG_1PX))
+    be = VisionBackend(["Der Fehler kommt von kunde_id."], ["completion", "tools", "vision"])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Was bedeutet dieser Fehler?", [log["id"], shot["id"]])
+    msgs = be.seen[0][0]
+    user = msgs[-1]
+    assert "KeyError: 'kunde_id'" in user["content"] and "[Attached file: fehler.log]" in user["content"]
+    assert user["images"] == [_b64(PNG_1PX)]
+    start = next(e for e in events if e["type"] == "turn_start")
+    assert [a["name"] for a in start["attachments"]] == ["fehler.log", "screenshot.png"]
+    assert "images" not in ag.history[-2] and ag.history[-2]["_images"] == [shot["id"]]   # Verlauf bleibt klein
+
+
+def test_agent_tells_user_when_model_cannot_see_images(proj, tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    shot = attachments.save("screenshot.png", _b64(PNG_1PX))
+    be = VisionBackend(["Ich kann das Bild nicht sehen – beschreib es bitte."], ["completion", "tools"])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Was siehst du auf dem Bild?", [shot["id"]])
+    assert "images" not in be.seen[0][0][-1]
+    assert any("kann keine Bilder sehen" in e.get("text", "") for e in events if e["type"] == "notice")
+
+
+def test_backends_convert_images():
+    from kern.backends import OllamaBackend, OpenAIBackend
+    m = [{"role": "user", "content": "Sieh hin", "images": ["QUJD"]}]
+    assert OllamaBackend._convert(m)[0]["images"] == ["QUJD"]
+    parts = OpenAIBackend._convert(m)[0]["content"]
+    assert parts[0] == {"type": "text", "text": "Sieh hin"} and parts[1]["image_url"]["url"].endswith("QUJD")

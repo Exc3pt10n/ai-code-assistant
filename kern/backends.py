@@ -218,7 +218,8 @@ class OllamaBackend:
             elif m["role"] == "tool":
                 out.append({"role": "tool", "content": m["content"], "tool_name": m.get("name", "")})
             else:
-                out.append({"role": m["role"], "content": m["content"]})
+                out.append({"role": m["role"], "content": m["content"],
+                            **({"images": m["images"]} if m.get("images") else {})})
         return out
 
     def chat(self, model: str, messages: list[dict], tools: list | None, num_ctx: int,
@@ -352,6 +353,9 @@ class OpenAIBackend:
             elif m["role"] == "tool":
                 out.append({"role": "tool", "tool_call_id": m.get("tool_call_id", ""),
                             "content": m["content"]})
+            elif m.get("images"):
+                out.append({"role": m["role"], "content": [{"type": "text", "text": m["content"]}] + [
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b}} for b in m["images"]]})
             else:
                 out.append({"role": m["role"], "content": m["content"]})
         return out
