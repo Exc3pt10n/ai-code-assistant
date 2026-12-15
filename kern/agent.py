@@ -82,6 +82,15 @@ FIX_WORDS = re.compile(
 CREATE_WORDS = re.compile(
     r"\b(create|write|new|generate|make|build|erstell\w*|schreib\w*|neue?[nrs]?|anleg\w*|leg\w* an|"
     r"generier\w*|programmier\w*|bau\w*)\b", re.IGNORECASE)
+ABAP_RE = re.compile(r"\b(abap|alv|sap)\b", re.IGNORECASE)
+ABAP_HINTS = """ABAP rules (the code must compile in a real SAP system; prefer short, correct code over long code):
+- REPORT statement first, then PARAMETERS / SELECT-OPTIONS, then local classes (CLASS lcl_app DEFINITION ... ENDCLASS, CLASS lcl_app IMPLEMENTATION ... ENDCLASS), then START-OF-SELECTION. NEW lcl_app( )->run( ).
+- Only real SAP APIs. ALV: cl_salv_table=>factory( IMPORTING r_salv_table = DATA(lo_alv) CHANGING t_table = <lt_data> ); filter/sort/export via lo_alv->get_functions( )->set_all( abap_true ); lo_alv->display( ). Catch cx_salv_msg. Never invent classes such as CL_ABAP_ALV_*.
+- Any table at runtime: CREATE DATA lr_data TYPE STANDARD TABLE OF (p_tab). ASSIGN lr_data->* TO <lt_data>. SELECT * FROM (p_tab) WHERE (p_where) INTO TABLE @<lt_data> UP TO @p_max ROWS. Catch cx_sy_dynamic_osql_error. Check existence in DD02L and authority with function VIEW_AUTHORITY_CHECK.
+- Strings: templates |Text { lv_var }| or &&, never ||. DATA initial values with VALUE (DEFAULT only for PARAMETERS). Boolean: abap_bool, xsdbool( ).
+- Selection screen blocks: SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-001. ... SELECTION-SCREEN END OF BLOCK b1.
+- MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4. No FORM/PERFORM inside classes. One program per file."""
+_CLAIMED_FILE_RE = re.compile(r"`?([\w./\\-]+\.(?:abap|py|js|ts|ps1|vba|bas|sql|java|cs|go|rs|cpp|html|css))`?", re.IGNORECASE)
 _FENCE_RE = re.compile(r"```([\w+#.-]*)[^\n]*\n(.*?)```", re.DOTALL)
 _FILENAME_RE = re.compile(r"(?<![\w/\\.-])([\w-]+(?:/[\w-]+)*\.[A-Za-z0-9]{1,5})\b")
 _LANG_EXT = {
@@ -667,6 +676,8 @@ class Agent:
         if hits:
             parts.append("Possibly relevant declarations:\n" + "\n".join(hits))
         parts += self._inline_files(text)
+        if ABAP_RE.search(text) or any(p.lower().endswith(".abap") for p in self.project.files):
+            parts.append(ABAP_HINTS)
         return ("\n\n[auto context]\n" + "\n\n".join(parts)) if parts else ""
 
     def _inline_files(self, text: str) -> list[str]:
@@ -738,6 +749,17 @@ class Agent:
                 self.history[0] = {**self.history[0],
                                    "content": c[:keep] + "\n[… attached files shortened to fit the context; use read_file if needed]"}
         return self.history
+
+    def _claimed_missing_files(self, answer: str) -> list[str]:
+        """Dateinamen, die die Schlussantwort nennt, die es aber nicht gibt (erfundene Erfolgsmeldung)."""
+        known = {p.lower().replace("\\", "/") for p in self.project.files}
+        known |= {p.rsplit("/", 1)[-1] for p in known}
+        out = []
+        for name in dict.fromkeys(_CLAIMED_FILE_RE.findall(answer)):
+            n = name.lower().replace("\\", "/").strip("./")
+            if n not in known and n.rsplit("/", 1)[-1] not in known and not (self.project.root / name).exists():
+                out.append(name)
+        return out[:3]
 
     def _turn_start_index(self) -> int:
         """Index der Nutzernachricht, mit der die laufende Runde begann (sonst die letzte echte)."""
@@ -1285,6 +1307,12 @@ class Agent:
                                "Tipp: ein größeres Modell wählen oder die Aufgabe genauer beschreiben."})
                     final = True
                     break
+            if final:
+                missing = self._claimed_missing_files(locals().get("visible") or "")
+                if missing:
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               "Hinweis: Die Antwort nennt " + ", ".join(missing) +
+                               " – diese Datei gibt es nicht. Das Modell hat sie nicht angelegt."})
             if final and last_test is not None and not last_test[0] and test_cmd:
                 fails = re.findall(r"^(?:FAIL|ERROR|FAILED)[: ]+(\S+)", last_test[1], re.MULTILINE)
                 self.emit({"type": "notice", "turn": tid, "text":

@@ -1366,3 +1366,24 @@ def test_refusal_for_other_language_gets_a_clear_nudge(proj, tmp_path):
     assert "any language" in nudge and "Do not refuse" in nudge
     assert (proj.root / "z_alv_tabelle.abap").exists()
     assert "ANY language" in ag.system
+
+
+def test_abap_hints_and_claimed_missing_file(tmp_path):
+    """Echter Fall: „Bitte schreibe den Report in ABAP_OO“ – das Modell legte eine Datei an,
+    meldete aber zwei („ZALV_TABLE_DISPLAY_OO.abap“ gab es nie)."""
+    root = tmp_path / "abap"
+    root.mkdir()
+    (root / "ZALV_TABLE_DISPLAY.abap").write_text("REPORT zalv_table_display.\n", encoding="utf-8")
+    p = Project(root)
+    be = FakeBackend([
+        ("write_file", {"path": "ZALV_TABLE_DISPLAY.clas.abap", "content": "CLASS lcl_app DEFINITION.\nENDCLASS.\n"}),
+        "Geändert:\n1. `ZALV_TABLE_DISPLAY.clas.abap` – neue Klasse\n2. `ZALV_TABLE_DISPLAY_OO.abap` – neuer Report",
+    ])
+    events = []
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Bitte schreibe den Report in ABAP_OO")
+    first_user = [m for m in be.seen[0][0] if m["role"] == "user"][0]["content"]
+    assert "cl_salv_table=>factory" in first_user and "never ||" in first_user
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("ZALV_TABLE_DISPLAY_OO.abap" in n and "gibt es nicht" in n for n in notes)
+    assert not any("ZALV_TABLE_DISPLAY.clas.abap" in n for n in notes)
