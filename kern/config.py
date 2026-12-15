@@ -97,6 +97,7 @@ DEFAULTS = {
     "tool_mode": "auto",            # "auto", "native", "text"
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"
     "max_steps": 30,
+    "ocr": True,                    # Text in Bildern erkennen, wenn das Modell keine Bilder sehen kann
     "think": True,                  # denkende Modelle (z. B. qwen3) überlegen vor der Antwort
     "max_output_tokens": 3000,      # Obergrenze pro Modellantwort (gegen endloses Weiterschreiben)
     "command_timeout": 180,

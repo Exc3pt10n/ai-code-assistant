@@ -10,7 +10,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported
-from . import attachments, checkpoint, codemod
+from . import attachments, checkpoint, codemod, ocr
 from .config import data_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -995,7 +995,7 @@ class Agent:
         caps = self.backend.capabilities(self.settings["model"]) if hasattr(self.backend, "capabilities") else None
         sees = caps is None or not caps or "vision" in caps      # unbekannt (anderer Server) → versuchen
         budget = int(min(60000, int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.35))
-        parts, images, blind = [], [], []
+        parts, images, blind, read = [], [], [], []
         for a in atts:
             name, kind = a["name"], a["kind"]
             if kind == "text":
@@ -1010,17 +1010,47 @@ class Agent:
                     images.append(a["id"])
                     parts.append(f"[Attached image: {name} – see the image]")
                 else:
-                    blind.append(name)
-                    parts.append(f"[The user attached the image {name}, but you cannot see images. If it matters, "
-                                 "say so briefly and ask the user to describe it or paste the text.]")
+                    text = self._ocr_step(tid, a) if self.settings.get("ocr", True) else None
+                    if text:
+                        read.append(name)
+                        parts.append(f"[The user attached the image {name}. You cannot see images, so AI Code "
+                                     "Assistant ran text recognition (OCR) on it. Recognized text – layout, colours "
+                                     "and pictures are lost, and single characters may be misread:]\n```\n"
+                                     f"{text}\n```")
+                    else:
+                        blind.append(name)
+                        parts.append(f"[The user attached the image {name}, but you cannot see images. If it matters, "
+                                     "say so briefly and ask the user to describe it or paste the text.]")
             else:
                 parts.append(f"[Attached file: {name} ({a['size']} bytes, {kind}) – its content cannot be read as "
                              "text. Ask the user for a text version if you need it.]")
+        if read:
+            self.emit({"type": "notice", "turn": tid, "text":
+                       f"Das Modell {self.settings['model']} kann keine Bilder sehen – AI Code Assistant hat den Text "
+                       f"aus {', '.join(read)} erkannt und mitgeschickt. Aufbau, Farben und Grafiken gehen dabei "
+                       "verloren."})
         if blind:
             self.emit({"type": "notice", "turn": tid, "text":
                        f"Das Modell {self.settings['model']} kann keine Bilder sehen – {', '.join(blind)} wurde nicht "
-                       "mitgeschickt. Für Screenshots ein Modell mit dem Merkmal „sieht Bilder“ wählen (🧠 Modelle)."})
+                       "mitgeschickt" + (" (im Bild wurde kein Text erkannt)" if ocr.engine() else "") +
+                       ". Für Screenshots ein Modell mit dem Merkmal „sieht Bilder“ wählen (🧠 Modelle)."})
         return "\n\n" + "\n\n".join(parts), images
+
+    def _ocr_step(self, tid: str, att: dict) -> str | None:
+        """Texterkennung als sichtbarer Schritt (der erkannte Text ist aufklappbar)."""
+        if not ocr.engine():
+            return None
+        sid = uuid.uuid4().hex[:8]
+        self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": "ocr",
+                   "label": f"Erkenne Text in {att['name']}"})
+        t0 = time.perf_counter()
+        path = attachments.path(att["id"])
+        text = ocr.extract(path) if path else None
+        ms = (time.perf_counter() - t0) * 1000
+        self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": bool(text),
+                   "summary": f"{len(text.splitlines())} Zeilen erkannt" if text else "kein Text erkannt",
+                   "detail": text or "", "diff": "", "ms": round(ms)})
+        return text
 
     def _with_images(self, msgs: list[dict]) -> list[dict]:
         """Bilder der letzten beiden Bild-Nachrichten als Base64 anhängen (ältere kosten nur Kontext)."""

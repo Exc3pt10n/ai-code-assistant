@@ -1921,3 +1921,42 @@ def test_backends_convert_images():
     assert OllamaBackend._convert(m)[0]["images"] == ["QUJD"]
     parts = OpenAIBackend._convert(m)[0]["content"]
     assert parts[0] == {"type": "text", "text": "Sieh hin"} and parts[1]["image_url"]["url"].endswith("QUJD")
+
+
+# ---------------------------------------------------------------- Texterkennung (OCR) für Modelle ohne Bilderkennung
+from kern import ocr  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_ocr_reads_error_screenshot():
+    if not ocr.engine():
+        pytest.skip("keine Texterkennung installiert")
+    text = ocr.extract(FIXTURES / "ocr_fehler.png")
+    if text is None and ocr.engine() == "windows":
+        pytest.skip("Windows-Texterkennung hier ohne Sprachpaket")
+    print("OCR:", ocr.engine(), repr(text))
+    assert "KeyError" in text and "kunde_id" in text and "rechnung.py" in text
+
+
+def test_agent_sends_ocr_text_when_model_is_blind(proj, tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(ocr, "engine", lambda: "tesseract")
+    monkeypatch.setattr(ocr, "extract", lambda p: "KeyError: 'kunde_id'\nDatei rechnung.py, Zeile 12")
+    shot = attachments.save("Fehler.png", _b64((FIXTURES / "ocr_fehler.png").read_bytes()))
+    be = VisionBackend(["Der Schlüssel kunde_id fehlt."], ["completion", "tools"])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Was bedeutet der Fehler?", [shot["id"]])
+    user = be.seen[0][0][-1]
+    assert "images" not in user and "KeyError: 'kunde_id'" in user["content"] and "(OCR)" in user["content"]
+    notes = " ".join(e.get("text", "") for e in events if e["type"] == "notice")
+    assert "Text aus Fehler.png erkannt" in notes and "nicht mitgeschickt" not in notes
+    step = next(e for e in events if e["type"] == "step_end" and "Zeilen erkannt" in e.get("summary", ""))
+    assert "kunde_id" in step["detail"]
+    # ausgeschaltet: kein OCR, nur Hinweis
+    events.clear()
+    ag2 = Agent(proj, VisionBackend(["ok"], ["completion"]), settings(tmp_path, permission_mode="alles", ocr=False),
+                events.append)
+    ag2.run_turn("Und das?", [shot["id"]])
+    assert any("nicht mitgeschickt" in e.get("text", "") for e in events if e["type"] == "notice")

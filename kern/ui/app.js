@@ -651,7 +651,10 @@ function settingsSection(tab) {
       <div class="set-label">Modell</div>
       <div class="set-line"><span><b>${esc(st.model || "keins ausgewählt")}</b> · Kontext ${fmtNum(st.num_ctx)} Token${st.think === false ? " · ohne Nachdenken" : ""}</span>
         <button class="btn" id="sModels">Modelle verwalten …</button></div>
-      <div class="set-help">Modell, Kontextgröße und Nachdenken stellst du in der Modellverwaltung ein.</div>`;
+      <div class="set-help">Modell, Kontextgröße und Nachdenken stellst du in der Modellverwaltung ein.</div>
+      <div class="set-label">Screenshots</div>
+      <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
+        <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>`;
   }
   if (tab === "server") {
     const run = S.backend.running;
@@ -677,7 +680,7 @@ function settingsSection(tab) {
         <span><b>Automatisch aktualisieren</b><small>Beim Start nach einer neuen Version suchen und sie installieren. Aktiv nach dem nächsten Neustart.</small></span></label>
       <div class="set-line"><button class="btn" id="sCheck">Jetzt nach Updates suchen</button></div>
       <div class="set-help">${S.update && S.update.git ? "Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>."
-        : `Das Repository <code>${esc(S.update ? S.update.repo : "")}</code> ist privat; Updates nutzen deshalb die GitHub-Verbindung.`}</div>`;
+        : `Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>`;
   }
   if (tab === "erweitert") {
     return `<h3>Erweitert</h3>
@@ -755,6 +758,7 @@ function renderSettingsTab() {
   }
   if ($("ghBox")) bindGithubSettings();
   if ($("sAuto")) $("sAuto").onchange = (e) => saveSetting({ auto_update: e.target.checked });
+  if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
   if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
   if ($("sTools")) { $("sTools").value = S.settings.tool_mode; $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value }); }
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
