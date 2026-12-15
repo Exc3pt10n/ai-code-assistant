@@ -66,9 +66,10 @@ AI Code Assistant sucht beim Start auf GitHub nach einer neuen Version und insta
 „AI Code Assistant wurde auf Version … aktualisiert – **Jetzt neu starten**“. Ohne Klick wird die neue Version beim nächsten
 Start aktiv. Ersetzt werden nur die Programmdateien. Einstellungen, Messwerte und die Python-Umgebung bleiben.
 
-**Solange das Repository privat ist**, braucht AI Code Assistant dafür die GitHub-Verbindung (siehe unten).
+Die Versionen kommen aus dem öffentlichen Repository https://github.com/Exc3pt10n/ai-code-assistant (Releases).
+Dafür ist keine GitHub-Verbindung nötig. Installationen, die noch im alten Repository `kern` nachsehen, stellen
+sich beim ersten Start von Version 0.1.32 oder neuer selbst um.
 
-Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wird nur an GitHub geschickt.
 Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein Git-Klon, aktualisiert AI Code Assistant per `git pull`.
 
 ## GitHub
@@ -163,7 +164,7 @@ AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` 
 
 ## Lizenz
 
-Copyright (c) 2026 Exc3pt10n. **Alle Rechte vorbehalten.** AI Code Assistant ist proprietäre Software:
+Copyright (c) 2026 Sebastian Jansen. **Alle Rechte vorbehalten.** AI Code Assistant ist proprietäre Software:
 Kopieren, Verändern, Weitergeben, Veröffentlichen, Verkaufen und die Nutzung zum Training von KI-Modellen
 sind ohne schriftliche Zustimmung nicht erlaubt. Details in [LICENSE](LICENSE), Fremdkomponenten in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
