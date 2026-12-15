@@ -377,7 +377,7 @@ def test_speed_verdict():
     rows = lambda *r: [{"label": f"S{i}", "lesen_tps": v} for i, v in enumerate(r)]
     assert "Bremse gefunden" in verdict({"schritte": rows(1900, 1900, 180), "gpu_prozent": 100})
     assert "S2" in verdict({"schritte": rows(1900, 1900, 180), "gpu_prozent": 100})
-    assert "nicht an KERN" in verdict({"schritte": rows(130, 120), "gpu_prozent": 100})
+    assert "nicht an AI Code Assistant" in verdict({"schritte": rows(130, 120), "gpu_prozent": 100})
     assert "nur zu 80 %" in verdict({"schritte": rows(1900), "gpu_prozent": 80})
     assert "nicht die Bremse" in verdict({"schritte": rows(1900, 1850, 1800), "gpu_prozent": 100})
 
@@ -494,7 +494,7 @@ def test_update_check_and_install(tmp_path):
         res = updater.install("o/kern", "geheim", api, root=root)
         assert res["version"] == "9.9.9"
         assert '"9.9.9"' in (root / "kern" / "__init__.py").read_text()
-        assert (root / "README.md").read_text() == "neu\n"
+        assert not (root / "README.md").exists()                     # nur Programmdateien
         assert not (root / "kern" / "veraltet.py").exists()          # veraltete Programmdatei entfernt
         assert (root / ".venv" / "marker").read_text() == "bleibt"   # lokale Umgebung unberührt
         assert not (tmp_path / "boese.txt").exists()                 # kein Schreiben außerhalb

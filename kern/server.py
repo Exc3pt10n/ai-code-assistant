@@ -126,7 +126,7 @@ class App:
             "github": {"connected": bool(s.get("github_token")) and self.gh_user is not None,
                        "token_set": bool(s.get("github_token")), "user": self.gh_user, "error": self.gh_error,
                        "git": github.git_available(), "token_url": github.TOKEN_URL,
-                       "projects_dir": str(Path.home() / "KERN-Projekte")},
+                       "projects_dir": str(github.projects_dir(create=False))},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
                        "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout()},
         }
@@ -379,7 +379,7 @@ class App:
         if not self.agent:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.agent.busy:
-            raise ValueError("KERN arbeitet noch. Bitte warten oder stoppen.")
+            raise ValueError("AI Code Assistant arbeitet noch. Bitte warten oder stoppen.")
         if self.speedtesting:
             raise ValueError("Der Geschwindigkeitstest läuft noch (ca. 30 Sekunden).")
         if not self.settings["model"]:

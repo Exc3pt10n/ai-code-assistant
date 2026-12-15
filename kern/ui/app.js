@@ -1,5 +1,5 @@
 "use strict";
-// KERN – Oberfläche. Kein Framework, keine Abhängigkeiten.
+// AI Code Assistant – Oberfläche. Kein Framework, keine Abhängigkeiten.
 
 const TOKEN = document.querySelector('meta[name="kern-token"]').content;
 const $ = (id) => document.getElementById(id);
@@ -131,9 +131,9 @@ function showSetup() {
   let html = "";
   if (step === 1) {
     if (S.backend.name === "ollama") {
-      html = `<h1>Willkommen bei KERN</h1>
-        <p class="lead">KERN arbeitet komplett auf deinem Rechner. Dafür braucht es <b>Ollama</b>, ein kostenloses Programm,
-        das Sprachmodelle auf deiner Grafikkarte ausführt. Einmal installieren, danach erkennt KERN es automatisch.</p>
+      html = `<h1>Willkommen bei AI Code Assistant</h1>
+        <p class="lead">AI Code Assistant arbeitet komplett auf deinem Rechner. Dafür braucht es <b>Ollama</b>, ein kostenloses Programm,
+        das Sprachmodelle auf deiner Grafikkarte ausführt. Einmal installieren, danach erkennt AI Code Assistant es automatisch.</p>
         <div class="card-actions">
           <a class="btn primary" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama herunterladen</a>
           <button class="btn" id="otherServer">Ich nutze einen anderen Modell-Server</button>
@@ -141,7 +141,7 @@ function showSetup() {
         <div class="waiting">Warte auf Ollama unter ${esc(st.ollama_url)} …</div>`;
     } else {
       html = `<h1>Modell-Server nicht erreichbar</h1>
-        <p class="lead">KERN erreicht den Server unter <code>${esc(st.openai_url)}</code> nicht. Bitte starte ihn oder ändere die Adresse.</p>
+        <p class="lead">AI Code Assistant erreicht den Server unter <code>${esc(st.openai_url)}</code> nicht. Bitte starte ihn oder ändere die Adresse.</p>
         <div class="card-actions"><button class="btn primary" id="otherServer">Einstellungen öffnen</button></div>
         <div class="waiting">Prüfe erneut …</div>`;
     }
@@ -152,7 +152,7 @@ function showSetup() {
     const installed = S.models.map((m) => m.name);
     const pulling = S.pulling && !S.pulling.done ? S.pulling : null;
     html = `<h1>Modell auswählen</h1>
-      <p class="lead">Das Modell ist das „Gehirn“ von KERN. Es wird einmal heruntergeladen und läuft danach offline.</p>
+      <p class="lead">Das Modell ist das „Gehirn“ von AI Code Assistant. Es wird einmal heruntergeladen und läuft danach offline.</p>
       <div class="hw">Erkannt: ${esc(hwText)}</div>
       <div class="profiles">${S.profiles.map((p) => {
         const has = installed.includes(p.model) || installed.includes(p.model + ":latest");
@@ -170,7 +170,7 @@ function showSetup() {
       ${installed.length ? `<div class="recent"><b>Bereits installiert</b>${installed.map((m) => `<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}`;
   } else {
     html = `<h1>Projekt öffnen</h1>
-      <p class="lead">Wähle den Ordner deines Projekts. KERN liest ihn einmal ein und merkt sich danach nur noch Änderungen.</p>
+      <p class="lead">Wähle den Ordner deines Projekts. AI Code Assistant liest ihn einmal ein und merkt sich danach nur noch Änderungen.</p>
       <div class="card-actions"><button class="btn primary" id="chooseFolder">Ordner auswählen …</button>
         <button class="btn" id="fromGithub">Von GitHub …</button></div>
       ${st.recent_projects.length ? `<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
@@ -246,7 +246,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMod
 
 // ---------------- Updates
 const UPDATE_TEXT = {
-  idle: "", checking: "Suche nach Updates …", current: "KERN ist aktuell.",
+  idle: "", checking: "Suche nach Updates …", current: "AI Code Assistant ist aktuell.",
   available: "Eine neue Version ist verfügbar.", installing: "Update wird installiert …",
   installed: "Update installiert – aktiv nach einem Neustart.",
 };
@@ -256,7 +256,7 @@ function renderUpdate() {
   const bar = $("updateBar");
   if (!u) return (bar.hidden = true);
   if (u.status === "installed") {
-    bar.innerHTML = `<span>KERN wurde auf Version <b>${esc(u.latest)}</b> aktualisiert.</span>
+    bar.innerHTML = `<span>AI Code Assistant wurde auf Version <b>${esc(u.latest)}</b> aktualisiert.</span>
       <button class="btn primary" id="uRestart">Jetzt neu starten</button>`;
   } else if (u.status === "available") {
     bar.innerHTML = `<span>Version <b>${esc(u.latest)}</b> ist verfügbar (du hast ${esc(u.current)}).</span>
@@ -283,7 +283,7 @@ function onUpdateEvent(ev) {
 function updateStatusHtml() {
   const u = S.update || {};
   let t = UPDATE_TEXT[u.status] || "";
-  if (u.status === "current" && u.latest) t = `KERN ist aktuell (Version ${esc(u.latest)}).`;
+  if (u.status === "current" && u.latest) t = `AI Code Assistant ist aktuell (Version ${esc(u.latest)}).`;
   if (u.status === "available") t = `Version ${esc(u.latest)} ist verfügbar.`;
   if (u.status === "installed") t = `Version ${esc(u.latest)} installiert – aktiv nach einem Neustart.`;
   if (u.message) t = esc(u.message);
@@ -295,7 +295,7 @@ async function restartApp() {
     await api("/api/restart", {});
   } catch (e) { return toast(e.message); }
   document.body.innerHTML = `<div class="restart-note"><img src="/logo.svg" width="40" height="40" alt="">
-    <h2>KERN startet neu …</h2><p>Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.</p></div>`;
+    <h2>AI Code Assistant startet neu …</h2><p>Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.</p></div>`;
   setTimeout(() => window.close(), 2500);
 }
 
@@ -312,9 +312,9 @@ function githubSettingsHtml() {
         <button class="btn" id="ghDisconnect">Trennen</button></div>
       ${!g.git ? `<div class="error">Git ist nicht installiert. Zum Herunterladen und Hochladen von Repositories wird es gebraucht:
         <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a></div>` : ""}
-      <div class="form-help">KERN kann jetzt deine Repositories auflisten, lesen, herunterladen und neue anlegen –
+      <div class="form-help">AI Code Assistant kann jetzt deine Repositories auflisten, lesen, herunterladen und neue anlegen –
         auch im Chat, z. B. „Lade mein Repo xyz herunter“ oder „Erstelle ein privates Repo für dieses Projekt“.
-        Neue Repositories legt KERN nie ohne Rückfrage an.</div>
+        Neue Repositories legt AI Code Assistant nie ohne Rückfrage an.</div>
       ${proj ? `<div class="form-row"><label>Projekt hochladen</label><div class="gh-publish">
         <input id="ghName" value="${esc(proj.name.replace(/[^\w.-]+/g, "-"))}" aria-label="Name des Repositorys">
         <label class="check"><input type="checkbox" id="ghPrivate" checked> privat</label>
@@ -323,7 +323,7 @@ function githubSettingsHtml() {
           Dateien wie <code>.env</code> oder Schlüsseldateien werden nicht mit hochgeladen.</div></div>` : ""}`;
   }
   return `${g.error ? `<div class="error">${esc(g.error)}</div>` : ""}
-    <div class="form-help">Verbinde dein GitHub-Konto, damit KERN deine Repositories lesen, herunterladen und neue anlegen kann.</div>
+    <div class="form-help">Verbinde dein GitHub-Konto, damit AI Code Assistant deine Repositories lesen, herunterladen und neue anlegen kann.</div>
     <ol class="gh-steps">
       <li><button class="btn" id="ghToken">Schlüssel bei GitHub erstellen</button>
         <span class="form-help">öffnet GitHub mit den passenden Rechten (<i>repo</i>). Unten auf „Generate token“ klicken.</span></li>
@@ -331,7 +331,7 @@ function githubSettingsHtml() {
         <div class="gh-connect"><input id="ghTokenInput" type="password" autocomplete="off" placeholder="ghp_… oder github_pat_…">
         <button class="btn primary" id="ghConnect">Verbinden</button></div></li>
     </ol>
-    <div class="form-help">Der Schlüssel bleibt auf deinem Rechner (KERN-Datenordner) und wird nur an GitHub geschickt.</div>`;
+    <div class="form-help">Der Schlüssel bleibt auf deinem Rechner (Datenordner des Programms) und wird nur an GitHub geschickt.</div>`;
 }
 
 function bindGithubSettings() {
@@ -414,7 +414,7 @@ function openSettings() {
     <div class="form-row"><label>Server-Adresse</label><input id="sOpenai" value="${esc(st.openai_url)}"></div>
     <div class="form-row"><label>Modell</label><select id="sModel">${models.map((m) => `<option ${m === st.model ? "selected" : ""}>${esc(m)}</option>`).join("")}<option value="__other">anderes Modell laden …</option></select></div>
     <div class="form-row"><label>Kontextgröße (Token)</label><input id="sCtx" type="number" step="1024" value="${st.num_ctx}">
-      <div class="form-help">Wie viel KERN gleichzeitig „im Kopf“ hat. Mehr braucht mehr Grafikspeicher.</div></div>
+      <div class="form-help">Wie viel AI Code Assistant gleichzeitig „im Kopf“ hat. Mehr braucht mehr Grafikspeicher.</div></div>
     <div class="form-row"><label>Werkzeug-Aufrufe</label><select id="sTools">
       <option value="auto">automatisch</option><option value="native">nativ (Modell unterstützt Tools)</option><option value="text">Textprotokoll (jedes Modell)</option></select></div>
     <div class="form-row"><label>Max. Schritte pro Aufgabe</label><input id="sSteps" type="number" value="${st.max_steps}"></div>
@@ -466,8 +466,8 @@ function openStats() {
   const s = S && S.session_stats;
   let html;
   if (!s || !s.turns) {
-    html = `<h2>Messwerte</h2><p class="explain">Noch keine Aufgaben in dieser Sitzung. Nach jeder Aufgabe misst KERN,
-      wofür die Zeit gebraucht wurde. Die Werte landen auch in der Datei <code>messungen.jsonl</code> im KERN-Datenordner.</p>`;
+    html = `<h2>Messwerte</h2><p class="explain">Noch keine Aufgaben in dieser Sitzung. Nach jeder Aufgabe misst AI Code Assistant,
+      wofür die Zeit gebraucht wurde. Die Werte landen auch in der Datei <code>messungen.jsonl</code> im Datenordner des Programms.</p>`;
   } else {
     const load = s.load_ms || 0;
     const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms - load);
@@ -477,7 +477,7 @@ function openStats() {
     const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
     const reread = s.read_chars ? Math.round((100 * s.reread_chars) / s.read_chars) : 0;
     html = `<h2>Messwerte dieser Sitzung</h2>
-      <p class="explain">Wofür KERN die Zeit braucht – die Grundlage, um gezielt schneller zu werden.</p>
+      <p class="explain">Wofür AI Code Assistant die Zeit braucht – die Grundlage, um gezielt schneller zu werden.</p>
       <div class="bar">${parts.map((p) => `<div style="width:${(100 * p[1]) / tot}%;background:${p[2]}" title="${p[0]}"></div>`).join("")}</div>
       <div class="legend">${parts.map((p) => `<span style="--c:${p[2]}">${p[0]}: ${fmtMs(p[1])}</span>`).join("")}</div>
       <table>
@@ -492,7 +492,7 @@ function openStats() {
   }
   html += `<h2 style="margin-top:22px">Geschwindigkeitstest</h2>
     <p class="explain">Misst in ca. 30 Sekunden, wie schnell dein Modell liest und schreibt – erst ganz einfach,
-      dann Schritt für Schritt so, wie KERN fragt. So sieht man, wo Zeit verloren geht.</p>
+      dann Schritt für Schritt so, wie AI Code Assistant fragt. So sieht man, wo Zeit verloren geht.</p>
     <div id="speedBox">${renderSpeed()}</div>
     <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button>
       <button class="btn" id="dClose">Schließen</button></div>`;
@@ -554,7 +554,7 @@ function showChat() {
 function renderEmpty() {
   const name = S && S.project ? S.project.name : "";
   $("messages").innerHTML = `<div class="empty"><h2>Woran arbeiten wir in ${esc(name)}?</h2>
-    <div>KERN kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen.</div>
+    <div>AI Code Assistant kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen.</div>
     <div class="suggestions">
       <button class="suggestion">Erkläre mir den Aufbau dieses Projekts</button>
       <button class="suggestion">Führe die Tests aus und repariere Fehler</button>
@@ -607,7 +607,7 @@ function turnCtx(id) {
   return t;
 }
 
-function setThinking(t, on, label = "KERN denkt nach …") {
+function setThinking(t, on, label = "Denkt nach …") {
   if (on && !t.thinking) { t.thinking = el("div", "thinking", esc(label)); t.el.appendChild(t.thinking); }
   else if (on) { t.thinking.textContent = label; t.el.appendChild(t.thinking); }
   else if (!on && t.thinking) { t.thinking.remove(); t.thinking = null; }
@@ -620,7 +620,7 @@ function handle(ev) {
       c.innerHTML = `<div class="card-title">📁 ${esc(ev.name)} liegt jetzt auf deinem Rechner</div>
         <div class="explain">${esc(ev.path)}</div>
         <div class="card-actions"><button class="btn primary">Als Projekt öffnen</button></div>`;
-      c.querySelector("button").onclick = () => { if (busy) return toast("Bitte warten, bis KERN fertig ist."); openProject(ev.path); };
+      c.querySelector("button").onclick = () => { if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist."); openProject(ev.path); };
       turnCtx(ev.turn).el.appendChild(c);
       scrollDown(true);
       break;
@@ -717,19 +717,19 @@ function handle(ev) {
       const c = el("div", "card permission");
       c.id = "perm-" + ev.id;
       if (ev.kind === "github_create") {
-        c.innerHTML = `<div class="card-title">⚠ KERN möchte ein neues GitHub-Repository anlegen</div>
+        c.innerHTML = `<div class="card-title">⚠ AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
           <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
           <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command") {
-        c.innerHTML = `<div class="card-title">⚠ KERN möchte einen Befehl ausführen</div>
+        c.innerHTML = `<div class="card-title">⚠ AI Code Assistant möchte einen Befehl ausführen</div>
           <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben für „${esc(ev.key)}“</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else {
-        c.innerHTML = `<div class="card-title">✎ KERN möchte <code>${esc(ev.path)}</code> ändern</div>
+        c.innerHTML = `<div class="card-title">✎ AI Code Assistant möchte <code>${esc(ev.path)}</code> ändern</div>
           <div class="step-detail" style="margin-left:0">${diffHtml(ev.diff)}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
@@ -754,7 +754,7 @@ function handle(ev) {
           <span class="plus">+${add}</span><span class="minus">−${rem}</span></div>
         <div class="files">${ev.files.map((f, i) => `<div class="file-row" data-i="${i}"><span class="path">${esc(f.path)}</span>
           ${f.created ? '<span class="badge">neu</span>' : ""}${f.deleted ? '<span class="badge">gelöscht</span>' : ""}
-          ${isTestFile(f.path) ? '<span class="badge warn" title="KERN hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>' : ""}
+          ${isTestFile(f.path) ? '<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>' : ""}
           <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>
         <div class="card-actions"><button class="btn" data-act="show">Änderungen ansehen</button>
           <button class="btn danger" data-act="undo">Rückgängig machen</button></div>`;
@@ -767,7 +767,7 @@ function handle(ev) {
       c.querySelectorAll(".file-row").forEach((r) => (r.onclick = () => showDiff(+r.dataset.i)));
       c.querySelector('[data-act="show"]').onclick = () => ev.files.forEach((_, i) => showDiff(i));
       c.querySelector('[data-act="undo"]').onclick = async () => {
-        if (busy) return toast("Bitte warten, bis KERN fertig ist.");
+        if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
         try { await api("/api/undo", { turn: ev.turn }); } catch (e) { toast(e.message); }
       };
       t.el.appendChild(c);
@@ -780,7 +780,7 @@ function handle(ev) {
     }
     case "verified":
       turnCtx(ev.turn).el.appendChild(el("div", ev.ok ? "verified ok" : "verified bad",
-        ev.ok ? "✓ Von KERN geprüft: Tests bestanden" : "✕ Von KERN geprüft: Tests schlagen fehl"));
+        ev.ok ? "✓ Von AI Code Assistant geprüft: Tests bestanden" : "✕ Von AI Code Assistant geprüft: Tests schlagen fehl"));
       break;
     case "notice":
       turnCtx(ev.turn).el.appendChild(el("div", "notice", esc(ev.text)));
@@ -846,7 +846,7 @@ $("settingsBtn").onclick = () => S && openSettings();
 $("modelBtn").onclick = () => S && openSettings();
 $("statsBtn").onclick = () => refresh().then(openStats);
 $("projectBtn").onclick = () => {
-  if (busy) return toast("Bitte warten, bis KERN fertig ist.");
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
   const recent = S.settings.recent_projects.filter((p) => !S.project || p !== S.project.path);
   openModal(`<h2>Projekt wechseln</h2>
     <div class="card-actions"><button class="btn primary" id="pmChoose">Ordner auswählen …</button>

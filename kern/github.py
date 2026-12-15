@@ -19,12 +19,12 @@ from pathlib import Path
 
 from .project import NO_WINDOW
 
-TOKEN_URL = ("https://github.com/settings/tokens/new?scopes=repo,workflow&description=KERN")
+TOKEN_URL = ("https://github.com/settings/tokens/new?scopes=repo,workflow&description=AI%20Code%20Assistant")
 # Dateien, die beim ersten Hochladen eines Projekts nie mitgehen sollen
 SECRET_PATTERNS = re.compile(
     r"(^|/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|.*\.pfx|.*\.p12|credentials\.json|"
     r"secrets?\.(json|ya?ml|toml)|\.npmrc|\.pypirc)$", re.IGNORECASE)
-DEFAULT_GITIGNORE = """# von KERN angelegt
+DEFAULT_GITIGNORE = """# von AI Code Assistant angelegt
 .env
 .env.*
 *.pem
@@ -45,10 +45,14 @@ class GitHubError(Exception):
     pass
 
 
-def projects_dir() -> Path:
+def projects_dir(create: bool = True) -> Path:
     """Standardordner für heruntergeladene Repositories."""
-    p = Path.home() / "KERN-Projekte"
-    p.mkdir(parents=True, exist_ok=True)
+    p = Path.home() / "AI Code Assistant Projekte"
+    old = Path.home() / "KERN-Projekte"            # Name bis Version 0.1.4
+    if not p.exists() and old.is_dir():
+        p = old
+    if create:
+        p.mkdir(parents=True, exist_ok=True)
     return p
 
 
@@ -69,7 +73,7 @@ class GitHub:
         url = path if path.startswith("http") else self.api + path
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
-            "Accept": accept, "Authorization": f"Bearer {self.token}", "User-Agent": "KERN",
+            "Accept": accept, "Authorization": f"Bearer {self.token}", "User-Agent": "AI-Code-Assistant",
             "X-GitHub-Api-Version": "2022-11-28", **({"Content-Type": "application/json"} if data else {})})
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
@@ -212,7 +216,7 @@ class GitHub:
             self._git(["rm", "--cached", "-q", "--", *skipped], root)
         has_staged = bool(self._git(["diff", "--cached", "--name-only"], root).strip())
         if has_staged or not self._has_commits(root):
-            self._git(["commit", "-q", "--allow-empty", "-m", "Erster Stand (von KERN hochgeladen)"], root)
+            self._git(["commit", "-q", "--allow-empty", "-m", "Erster Stand (von AI Code Assistant hochgeladen)"], root)
         repo = self.create_repo(name, private, description)
         branch = self._git(["branch", "--show-current"], root).strip() or "main"
         self._git(["remote", "add", "origin", repo["clone_url"]], root)

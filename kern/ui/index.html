@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="kern-token" content="__KERN_TOKEN__">
-<title>KERN</title>
+<title>AI Code Assistant</title>
 <link rel="icon" href="/logo.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22"><span>KERN</span></div>
+  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22"><span>AI Code Assistant</span></div>
   <button id="projectBtn" class="chip" title="Projekt wechseln" hidden>
     <span class="chip-icon">📁</span><span id="projectName">–</span>
   </button>
@@ -18,7 +18,7 @@
   <button id="modelBtn" class="chip" title="Modell und Einstellungen">
     <span id="modelDot" class="dot"></span><span id="modelName">kein Modell</span>
   </button>
-  <select id="permSelect" class="chip select" title="Was darf KERN ohne Rückfrage?">
+  <select id="permSelect" class="chip select" title="Was darf AI Code Assistant ohne Rückfrage?">
     <option value="fragen">Vor jeder Änderung fragen</option>
     <option value="dateien">Dateien ändern, Befehle erst fragen</option>
     <option value="alles">Alles ohne Rückfrage</option>
@@ -38,7 +38,7 @@
 
 <footer id="composer" class="composer" hidden>
   <div class="composer-box">
-    <textarea id="input" rows="1" placeholder="Was soll KERN tun? z. B. „Finde heraus, warum der Login bei Großbuchstaben fehlschlägt, und repariere es.“"></textarea>
+    <textarea id="input" rows="1" placeholder="Was soll AI Code Assistant tun? z. B. „Finde heraus, warum der Login bei Großbuchstaben fehlschlägt, und repariere es.“"></textarea>
     <button id="sendBtn" class="send" title="Senden (Enter)">➤</button>
   </div>
   <div class="composer-hint"><span id="statusLine"></span><span>Enter senden · Shift+Enter neue Zeile</span></div>

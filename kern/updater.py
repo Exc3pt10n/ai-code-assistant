@@ -4,7 +4,7 @@ Ablauf:
 1. Prüfen: Versionsnummer in kern/__init__.py auf GitHub (Zweig main) lesen und mit der
    laufenden Version vergleichen.
 2. Installieren: Archiv des Zweigs laden und nur die Programmdateien ersetzen. Einstellungen,
-   Messdaten (KERN-Datenordner) und die Python-Umgebung (.venv) bleiben unberührt.
+   Messdaten (Datenordner des Programms) und die Python-Umgebung (.venv) bleiben unberührt.
    Ist der Programmordner ein Git-Klon, wird stattdessen `git pull --ff-only` ausgeführt.
 3. Aktiv wird die neue Version nach einem Neustart (Knopf in der Oberfläche oder nächster Start).
 
@@ -30,6 +30,7 @@ INSTALL_DIR = Path(__file__).resolve().parent.parent
 # Diese Pfade gehören dem Nutzer bzw. der lokalen Installation und werden nie angefasst.
 KEEP = {".venv", ".git", ".kern-fenster", "__pycache__"}
 MAX_ZIP = 50 * 1024 * 1024
+UPDATABLE_ROOT_FILES = {"requirements.txt", "AI Code Assistant starten.bat", "start.sh"}
 
 
 class UpdateError(Exception):
@@ -41,7 +42,7 @@ def parse_version(v: str) -> tuple[int, ...]:
 
 
 def _request(url: str, token: str = "", accept: str = "application/vnd.github+json", timeout: float = 20) -> bytes:
-    headers = {"Accept": accept, "User-Agent": "KERN-Updater", "X-GitHub-Api-Version": "2022-11-28"}
+    headers = {"Accept": accept, "User-Agent": "AI-Code-Assistant-Updater", "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, headers=headers)
@@ -99,9 +100,13 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
         parts = PurePosixPath(info.filename).parts[1:]        # oberster Ordner: <owner>-<repo>-<sha>/
         if not parts or any(p in ("..", "") or p in KEEP for p in parts) or PurePosixPath(*parts).is_absolute():
             continue
-        files["/".join(parts)] = zf.read(info)
+        rel = "/".join(parts)
+        # Nur das Programm selbst aktualisieren; Installer, Tests, Anleitung usw. gehören nicht
+        # in den Installationsordner (dort liegt z. B. auch die mitgelieferte Python-Laufzeit).
+        if rel.startswith("kern/") or rel in UPDATABLE_ROOT_FILES:
+            files[rel] = zf.read(info)
     if "kern/__init__.py" not in files or "kern/server.py" not in files:
-        raise UpdateError("Update-Archiv enthält kein KERN.")
+        raise UpdateError("Update-Archiv enthält kein AI Code Assistant.")
     new_version = re.search(r'__version__\s*=\s*["\']([^"\']+)', files["kern/__init__.py"].decode("utf-8", "replace"))
 
     old_req = (root / "requirements.txt").read_bytes() if (root / "requirements.txt").exists() else b""
@@ -148,7 +153,7 @@ def _local_version(root: Path) -> str:
 
 
 def restart(project: str | None = None):
-    """Startet KERN neu (neuer Prozess mit neuem Fenster). Der Aufrufer beendet danach den alten."""
+    """Startet AI Code Assistant neu (neuer Prozess mit neuem Fenster). Der Aufrufer beendet danach den alten."""
     args = [sys.executable, "-m", "kern"] + sys.argv[1:]
     if project and "--project" not in args:
         args += ["--project", project]

@@ -1,7 +1,7 @@
 """Geschwindigkeitstest: Wo geht beim Lesen die Zeit verloren?
 
 Der Test schickt denselben Text (ca. 3.000 Token Code) mehrmals an Ollama. Er beginnt mit der
-einfachsten Anfrage und baut sie Schritt für Schritt so um, wie KERN sie wirklich schickt.
+einfachsten Anfrage und baut sie Schritt für Schritt so um, wie AI Code Assistant sie wirklich schickt.
 Wird ein Schritt deutlich langsamer als der erste, ist die Bremse gefunden.
 
 Jeder Schritt bekommt am Anfang eine neue Zufallsmarke, damit Ollama nichts aus dem
@@ -50,9 +50,9 @@ def run(backend, model: str, num_ctx: int, system: str | None, tools: list | Non
          lambda: backend.raw("/api/generate", {"model": model, "prompt": user(), "stream": False,
                                                "keep_alive": "30m", "options": opts})),
         ("Chat-Anfrage", lambda: chat([{"role": "user", "content": user()}])),
-        ("+ KERN-Anweisungen", lambda: chat(sys_msg + [{"role": "user", "content": user()}])),
+        ("+ Anweisungen ans Modell", lambda: chat(sys_msg + [{"role": "user", "content": user()}])),
         ("+ Werkzeugliste", lambda: chat(sys_msg + [{"role": "user", "content": user()}], True)),
-        ("+ Streaming (genau wie KERN)",
+        ("+ Streaming (genau wie im Chat)",
          lambda: chat(sys_msg + [{"role": "user", "content": user()}], True, True)),
     ]
     # Vorher einmal mit der richtigen Größe laden – das Laden soll nicht mitgemessen werden.
@@ -91,10 +91,10 @@ def verdict(res: dict) -> str:
     base = st[0]["lesen_tps"]
     if base < 400:
         return (f"Schon die einfachste Anfrage liest nur {base} Token/s. Das liegt an Ollama oder am Laptop, "
-                "nicht an KERN. Laptop am Netzteil? Windows-Energiemodus auf „Beste Leistung“?")
+                "nicht an AI Code Assistant. Laptop am Netzteil? Windows-Energiemodus auf „Beste Leistung“?")
     for s in st[1:]:
         if s["lesen_tps"] < base * 0.5:
             return (f"Bremse gefunden: Ab „{s['label']}“ sinkt das Lesen von {base} auf {s['lesen_tps']} Token/s.")
-    return (f"Lesen überall schnell (um {base} Token/s). Die Anfragen von KERN sind nicht die Bremse. "
+    return (f"Lesen überall schnell (um {base} Token/s). Die Anfragen von AI Code Assistant sind nicht die Bremse. "
             "Bitte eine normale Aufgabe stellen und danach die Datei messungen.jsonl schicken – "
             "sie enthält jetzt die Werte jedes einzelnen Modellaufrufs.")

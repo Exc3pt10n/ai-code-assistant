@@ -1,39 +1,45 @@
-# KERN – lokaler Programmier-Assistent (Stufe 1)
+# AI Code Assistant – lokaler Programmier-Assistent (Stufe 1)
 
-KERN ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. KERN sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
+AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
 
-## Installation (Windows)
+## Installation (Windows 10/11)
 
-1. **Python** installieren (Version 3.10 oder neuer): https://www.python.org/downloads/
-   Beim Installieren „Add python.exe to PATH“ anhaken.
-2. **Ollama** installieren: https://ollama.com/download
-   Ollama führt das Sprachmodell auf deiner Grafikkarte aus. Danach läuft es unauffällig im Hintergrund.
-3. Diesen Ordner irgendwo ablegen und **„KERN starten.bat“ doppelklicken**.
+1. **Installationsprogramm herunterladen:** Auf GitHub rechts unter **Releases** die neueste Version öffnen und
+   `AI-Code-Assistant-Setup-….exe` herunterladen.
+2. **Doppelklicken und installieren.** Administratorrechte sind nicht nötig. Python ist eingebaut.
+   Meldet Windows „Der Computer wurde durch Windows geschützt“: **Weitere Informationen → Trotzdem ausführen**.
+   (Das Programm ist nicht digital signiert.)
+3. **Starten** über das Startmenü oder das Desktop-Symbol.
 
-Beim ersten Start richtet KERN sich in etwa einer Minute selbst ein. Danach führt dich ein Assistent durch drei Schritte:
+Beim ersten Start führt dich der Assistent durch drei Schritte:
 
-1. KERN prüft, ob Ollama läuft.
+1. Er prüft, ob **Ollama** läuft, und zeigt sonst den Download-Link (https://ollama.com/download).
+   Ollama führt das Sprachmodell auf deiner Grafikkarte aus und läuft danach unauffällig im Hintergrund.
 2. Du wählst ein Modell. Für eine RTX-Grafikkarte mit 8 GB ist **„Qualität“** (`qwen2.5-coder:7b`, 4,7 GB) empfohlen. Der Download startet per Klick.
-3. Du wählst deinen Projektordner.
+3. Du wählst deinen Projektordner (oder ein Repository von GitHub).
 
-Danach arbeitest du nur noch im Chat.
+Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm selbst (siehe „Updates“).
 
-Linux/macOS: `./kern-starten.sh`
+**Deinstallieren:** Windows-Einstellungen → Apps → „AI Code Assistant“. Deine Einstellungen bleiben in
+`%LOCALAPPDATA%\AI Code Assistant` liegen und können von Hand gelöscht werden.
+
+**Ohne Installationsprogramm** (z. B. für Entwickler): Python 3.10+ installieren, diesen Ordner ablegen und
+„AI Code Assistant starten.bat“ doppelklicken. Linux/macOS: `./start.sh`
 
 ## Bedienung
 
 - **Chat:** einfach die Aufgabe beschreiben, z. B. „Der Login schlägt bei E-Mails mit Großbuchstaben fehl. Repariere das und schreib einen Test.“
-- **Schritte:** Unter jeder Antwort siehst du, was KERN getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
+- **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
 - **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.
-- **Rückfragen:** Oben rechts stellst du ein, was KERN ohne Nachfrage darf:
+- **Rückfragen:** Oben rechts stellst du ein, was AI Code Assistant ohne Nachfrage darf:
   - *Vor jeder Änderung fragen*
   - *Dateien ändern, Befehle erst fragen* (Standard)
   - *Alles ohne Rückfrage*
-- **Selbstprüfung:** Hat KERN etwas geändert und gibt es Tests, führt KERN sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach.
+- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach.
 - **📊 Messwerte:** zeigen, wofür die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge) und wie oft unveränderter Code erneut gelesen wurde. Das ist die Messgrundlage für die nächsten Ausbaustufen.
-- **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie KERN fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an KERN liegt.
+- **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an AI Code Assistant liegt.
 
-## Was KERN schon schneller macht als ein „nacktes“ lokales Modell
+## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
 
 | Technik | Wirkung |
 |---|---|
@@ -41,54 +47,54 @@ Linux/macOS: `./kern-starten.sh`
 | **Einmal einlesen, dann nur Änderungen** | Übersichten werden pro Dateiinhalt gespeichert (auch über Neustarts). Nach dem Speichern einer Datei wird nur diese neu berechnet. |
 | **Stabiler Prompt-Anfang** | Die Projektübersicht ändert sich während einer Sitzung nicht. So kann Ollama bereits verarbeiteten Text aus dem Zwischenspeicher nutzen, statt ihn neu zu lesen. Änderungen werden als kurze Notiz nachgereicht. |
 | **Verdichtete Werkzeug-Ausgaben** | Aus 2000 Zeilen Testlog werden die Fehlerzeilen mit Kontext. |
-| **Kleine, gezielte Änderungen** | KERN ändert per Suchen/Ersetzen und schreibt keine ganzen Dateien neu. |
+| **Kleine, gezielte Änderungen** | AI Code Assistant ändert per Suchen/Ersetzen und schreibt keine ganzen Dateien neu. |
 | **Modell bleibt geladen** | Das Modell wird beim Start mit der richtigen Kontextgröße geladen und bleibt 30 Minuten im Grafikspeicher. Die festen Anweisungen liest es dabei schon einmal, damit die erste Aufgabe sie nicht mehr lesen muss. |
-| **Kleine Projekte und genannte Dateien gehen direkt mit** | Ist das Projekt klein oder nennst du eine Datei, schickt KERN ihren Inhalt gleich mit. Das spart einen Modellaufruf zum Lesen. |
-| **Code aus dem Chat wird gespeichert** | Soll etwas Neues erstellt werden und zeigt das Modell den Code nur im Chat, legt KERN die Datei selbst an (rückgängig machbar), ohne weiteren Modellaufruf. |
+| **Kleine Projekte und genannte Dateien gehen direkt mit** | Ist das Projekt klein oder nennst du eine Datei, schickt AI Code Assistant ihren Inhalt gleich mit. Das spart einen Modellaufruf zum Lesen. |
+| **Code aus dem Chat wird gespeichert** | Soll etwas Neues erstellt werden und zeigt das Modell den Code nur im Chat, legt AI Code Assistant die Datei selbst an (rückgängig machbar), ohne weiteren Modellaufruf. |
 
 ## Updates
 
-KERN sucht beim Start auf GitHub nach einer neuen Version und installiert sie selbst. Danach erscheint oben
-„KERN wurde auf Version … aktualisiert – **Jetzt neu starten**“. Ohne Klick wird die neue Version beim nächsten
+AI Code Assistant sucht beim Start auf GitHub nach einer neuen Version und installiert sie selbst. Danach erscheint oben
+„AI Code Assistant wurde auf Version … aktualisiert – **Jetzt neu starten**“. Ohne Klick wird die neue Version beim nächsten
 Start aktiv. Ersetzt werden nur die Programmdateien. Einstellungen, Messwerte und die Python-Umgebung bleiben.
 
-**Solange das Repository privat ist**, braucht KERN dafür die GitHub-Verbindung (siehe unten).
+**Solange das Repository privat ist**, braucht AI Code Assistant dafür die GitHub-Verbindung (siehe unten).
 
-Der Schlüssel liegt nur in `settings.json` im KERN-Datenordner und wird nur an GitHub geschickt.
-Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein Git-Klon, aktualisiert KERN per `git pull`.
+Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wird nur an GitHub geschickt.
+Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein Git-Klon, aktualisiert AI Code Assistant per `git pull`.
 
 ## GitHub
 
 Unter ⚙ → **GitHub** verbindest du dein Konto:
 
 1. **„Schlüssel bei GitHub erstellen“** klicken. GitHub öffnet sich mit den passenden Rechten (`repo`, `workflow`). Unten auf **Generate token** klicken.
-2. Den Schlüssel kopieren, in KERN einfügen und **Verbinden** klicken.
+2. Den Schlüssel kopieren, in AI Code Assistant einfügen und **Verbinden** klicken.
 
-Danach kann KERN:
+Danach kann AI Code Assistant:
 
-- **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. KERN lädt das Repository nach `KERN-Projekte` in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
+- **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
 - **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“.
-- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt KERN immer vorher, auch im Modus „Alles ohne Rückfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
+- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles ohne Rückfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
 - **`git push` / `git pull`** über Befehle ausführen. Die Anmeldung kommt automatisch mit, der Schlüssel landet aber nie in `.git/config` oder einer anderen Projektdatei.
 
 Für Herunterladen und Hochladen muss **Git** installiert sein: https://git-scm.com/download/win
-Der Schlüssel liegt nur in `settings.json` im KERN-Datenordner und wird nur an GitHub geschickt. Mit **Trennen** wird er gelöscht.
+Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wird nur an GitHub geschickt. Mit **Trennen** wird er gelöscht.
 
 ## Einstellungen (⚙)
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
 - **Modell:** jedes installierte Modell. Über „anderes Modell laden …“ kann jedes Ollama-Modell nachgeladen werden.
-- **Kontextgröße:** wie viel KERN gleichzeitig „im Kopf“ hat. Für 7B-Modelle auf 8 GB sind 24 576 Token ein guter Wert.
-- **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet KERN selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).
+- **Kontextgröße:** wie viel AI Code Assistant gleichzeitig „im Kopf“ hat. Für 7B-Modelle auf 8 GB sind 24 576 Token ein guter Wert.
+- **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet AI Code Assistant selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).
 
 Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvariablen `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` setzen und Ollama neu starten. Das halbiert den Speicherbedarf des Kontexts ungefähr.
 
 ## Datenschutz und Sicherheit
 
-- Alles bleibt lokal. KERN baut keine Verbindung ins Internet auf (außer zu Ollama auf deinem Rechner, und Ollama nur beim Modell-Download).
-- Der KERN-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
+- Alles bleibt lokal. AI Code Assistant baut keine Verbindung ins Internet auf (außer zu Ollama auf deinem Rechner, und Ollama nur beim Modell-Download).
+- Der AI Code Assistant-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
 - Befehle laufen im Projektordner. Ohne deine Erlaubnis (Standard) wird kein Befehl ausgeführt.
-- Daten liegen unter `%LOCALAPPDATA%\KERN` (Windows) bzw. `~/.kern`:
+- Daten liegen unter `%LOCALAPPDATA%\AI Code Assistant` (Windows) bzw. `~/.kern`:
   - `settings.json`: Einstellungen
   - `cache/`: gespeicherte Projektübersichten
   - `messungen.jsonl`: Messwerte jeder Aufgabe, auch einzeln pro Modellaufruf
@@ -97,8 +103,8 @@ Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvari
 
 ## Grenzen (ehrlich)
 
-- **Die Qualität hängt stark vom Modell ab.** Getestet wurde in der Entwicklung nur ohne Grafikkarte, mit kleinen Modellen (1,5 und 3 Mrd. Parameter). Für selbstständige Agentenarbeit waren beide **zu schwach**: Sie haben sich im Kreis gedreht, falsche Änderungen gemacht und „Tests bestanden“ behauptet. KERN fängt das ab: Wiederholungsschutz, Begrenzung der Antwortlänge, Änderungen nur an real existierendem Text, und KERN prüft selbst mit den Tests und meldet ehrlich „Tests schlagen fehl“. Intelligenz kann KERN aber nicht ersetzen. Für echte Arbeit mindestens das Profil **„Qualität“ (7B) auf der Grafikkarte** nutzen. Mit diesem Modell ist KERN noch nicht getestet: Das ist der nächste Schritt auf deinem Laptop.
-- **Testdateien:** Ändert KERN eine Testdatei, wird sie in der Änderungsübersicht markiert. Bitte prüfen, ob der Test noch das Richtige prüft.
+- **Die Qualität hängt stark vom Modell ab.** Getestet wurde in der Entwicklung nur ohne Grafikkarte, mit kleinen Modellen (1,5 und 3 Mrd. Parameter). Für selbstständige Agentenarbeit waren beide **zu schwach**: Sie haben sich im Kreis gedreht, falsche Änderungen gemacht und „Tests bestanden“ behauptet. AI Code Assistant fängt das ab: Wiederholungsschutz, Begrenzung der Antwortlänge, Änderungen nur an real existierendem Text, und AI Code Assistant prüft selbst mit den Tests und meldet ehrlich „Tests schlagen fehl“. Intelligenz kann AI Code Assistant aber nicht ersetzen. Für echte Arbeit mindestens das Profil **„Qualität“ (7B) auf der Grafikkarte** nutzen. Mit diesem Modell ist AI Code Assistant noch nicht getestet: Das ist der nächste Schritt auf deinem Laptop.
+- **Testdateien:** Ändert AI Code Assistant eine Testdatei, wird sie in der Änderungsübersicht markiert. Bitte prüfen, ob der Test noch das Richtige prüft.
 - Neue, schwierige Probleme löst ein großes Cloud-Modell besser.
 
 ## Für Entwickler
@@ -113,8 +119,19 @@ kern/
   outline.py    Übersichten (Deklarationen) für Python, JS/TS, Java/C#/Kotlin, Go, Rust, C/C++ u. a.
   compact.py    Verdichtung von Werkzeug-Ausgaben
   backends.py   Ollama (nativ) und OpenAI-kompatible Server
+  speed.py      Geschwindigkeitstest
+  updater.py    Auto-Update von GitHub
+  github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen)
   ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)
+installer/      Windows-Installationsprogramm (Inno Setup, eingebettetes Python)
 tests/          automatische Tests:  python -m pytest -q
 ```
 
-KERN selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
+Der Paketname im Code ist aus Kompatibilitätsgründen weiter `kern` (Auto-Updates bestehender Installationen).
+
+**Installationsprogramm:** Bei jeder Änderung auf `main` baut GitHub Actions
+(`.github/workflows/windows-installer.yml`) auf einem Windows-Rechner das Setup, installiert es testweise,
+startet es, deinstalliert es wieder und stellt es als Release `v<Version>` bereit. Lokal bauen:
+`.\installer\build.ps1 -Version 0.1.5` (braucht Python 3.12 und Inno Setup 6).
+
+AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).

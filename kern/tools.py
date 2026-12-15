@@ -66,7 +66,7 @@ TOOL_SPECS = [
         ["repo"]),
     _fn("github_clone",
         "Download (git clone) one of the user's GitHub repositories to their computer so it can be opened "
-        "as a project in KERN.",
+        "as a project in AI Code Assistant.",
         {"repo": {"type": "string", "description": "owner/name"}}, ["repo"]),
     _fn("github_create_repo",
         "Create a new GitHub repository and upload the current project to it (git init, commit, push). "

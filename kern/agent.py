@@ -16,7 +16,7 @@ from .tools import TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, too
 
 CHARS_PER_TOKEN = 3.2
 
-SYSTEM_PROMPT = """You are KERN, a fast local coding assistant working directly inside the user's software project.
+SYSTEM_PROMPT = """You are AI Code Assistant, a fast local coding assistant working directly inside the user's software project.
 
 Rules:
 - Answer in the user's language (usually German). Be concise.
@@ -94,7 +94,7 @@ def extract_code_file(answer: str) -> tuple[str, str] | None:
     """Findet im Antworttext den Hauptcode-Block und einen passenden Dateinamen.
 
     Kleine Modelle zeigen neuen Code oft nur im Chat, statt write_file aufzurufen. Dann
-    speichert KERN ihn selbst – ohne weiteren (langsamen) Modellaufruf.
+    speichert AI Code Assistant ihn selbst – ohne weiteren (langsamen) Modellaufruf.
     """
     blocks = []
     for m in _FENCE_RE.finditer(answer):
@@ -599,16 +599,16 @@ class Agent:
                     if action_nudges < 1 and not self.toolbox.changes.originals and not acted:
                         found = extract_code_file(visible) if wants_new else None
                         if found and found[0] not in self.project.files:
-                            # Das Modell hat neuen Code nur im Chat gezeigt: KERN speichert ihn selbst.
+                            # Das Modell hat neuen Code nur im Chat gezeigt: AI Code Assistant speichert ihn selbst.
                             action_nudges = 1
                             self.history.append({"role": "assistant", "content": visible})
                             self.emit({"type": "text_end", "turn": tid})
                             r = self._run_step(tid, "write_file", {"path": found[0], "content": found[1]}, tool_stats)
                             if r.ok:
                                 self.emit({"type": "notice", "turn": tid, "text":
-                                           f"KERN hat den Code als Datei {found[0]} gespeichert."})
+                                           f"AI Code Assistant hat den Code als Datei {found[0]} gespeichert."})
                                 self.history.append({"role": "user", "content":
-                                                     f"[KERN saved the code from your answer as {found[0]}.]"})
+                                                     f"[AI Code Assistant saved the code from your answer as {found[0]}.]"})
                             final = True
                             break
                         # Änderungsauftrag, aber nichts geändert: einmal zur Umsetzung auffordern
@@ -621,14 +621,14 @@ class Agent:
                         self.history.append({"role": "assistant", "content": visible})
                         self.history.append({"role": "user", "content": msg})
                         self.emit({"type": "text_end", "turn": tid})
-                        self.emit({"type": "notice", "turn": tid, "text": "Noch nichts geändert – KERN setzt die Änderung jetzt um …"})
+                        self.emit({"type": "notice", "turn": tid, "text": "Noch nichts geändert – AI Code Assistant setzt die Änderung jetzt um …"})
                         continue
                     if unverified and test_cmd and auto_checks < 2:
-                        # Prüf-Sperre: KERN testet selbst, statt der Behauptung des Modells zu glauben
+                        # Prüf-Sperre: AI Code Assistant testet selbst, statt der Behauptung des Modells zu glauben
                         auto_checks += 1
                         self.history.append({"role": "assistant", "content": visible})
                         self.emit({"type": "text_end", "turn": tid})
-                        self.emit({"type": "notice", "turn": tid, "text": "KERN prüft die Änderung selbst mit den Tests …"})
+                        self.emit({"type": "notice", "turn": tid, "text": "AI Code Assistant prüft die Änderung selbst mit den Tests …"})
                         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
                         unverified = False
                         if "abgelehnt" in r.summary:
@@ -636,7 +636,7 @@ class Agent:
                             break
                         if r.ok:
                             self.history.append({"role": "user", "content":
-                                                 f"[KERN ran `{test_cmd}` after your change: all tests passed.]"})
+                                                 f"[AI Code Assistant ran `{test_cmd}` after your change: all tests passed.]"})
                             self.emit({"type": "verified", "turn": tid, "ok": True, "summary": r.summary})
                             final = True
                             break
@@ -714,13 +714,13 @@ class Agent:
                     self.history.append({"role": "user", "content": "\n".join(text_results) + extra_note})
                 if repeats >= 3:
                     self.emit({"type": "notice", "turn": tid, "text":
-                               "KERN wiederholt dieselben Schritte und kommt mit diesem Modell nicht weiter. "
+                               "AI Code Assistant wiederholt dieselben Schritte und kommt mit diesem Modell nicht weiter. "
                                "Tipp: ein größeres Modell wählen oder die Aufgabe genauer beschreiben."})
                     final = True
                     break
             if not final and not self._stop:
                 self.emit({"type": "notice", "turn": tid,
-                           "text": "Schrittlimit erreicht. Schreib „weiter“, damit KERN fortfährt."})
+                           "text": "Schrittlimit erreicht. Schreib „weiter“, damit AI Code Assistant fortfährt."})
         except Cancelled:
             error = "abgebrochen"
         except BackendError as e:

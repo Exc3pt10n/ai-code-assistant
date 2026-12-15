@@ -1,10 +1,10 @@
-"""Startet KERN: lokaler Server + App-Fenster.
+"""Startet AI Code Assistant: lokaler Server + App-Fenster.
 
 Reihenfolge der Fenster-Varianten:
 1. pywebview (natives Fenster mit Ordner-Dialog), falls installiert
 2. Edge/Chrome im App-Modus (eigenes Fenster ohne Browserleisten)
 3. normaler Standardbrowser
-Bei 2 und 3 beendet sich KERN von selbst, wenn das Fenster geschlossen wurde.
+Bei 2 und 3 beendet sich AI Code Assistant von selbst, wenn das Fenster geschlossen wurde.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _find_app_browser() -> str | None:
 
 
 def _exit_when_window_closed(app: App):
-    """Beendet KERN, wenn länger als 20 s kein Fenster mehr verbunden ist."""
+    """Beendet AI Code Assistant, wenn länger als 20 s kein Fenster mehr verbunden ist."""
     seen = False
     idle_since = None
     while True:
@@ -58,7 +58,7 @@ def _exit_when_window_closed(app: App):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="kern", description="KERN – lokaler Programmier-Assistent")
+    ap = argparse.ArgumentParser(prog="kern", description="AI Code Assistant – lokaler Programmier-Assistent")
     ap.add_argument("--port", type=int, default=0, help="fester Port (Standard: frei wählen)")
     ap.add_argument("--browser", action="store_true", help="im Standardbrowser öffnen")
     ap.add_argument("--headless", action="store_true", help="nur Server starten (für Tests)")
@@ -76,7 +76,7 @@ def main(argv=None):
         threading.Thread(target=app.github_refresh_user, daemon=True).start()
 
     if args.headless:
-        print(f"KERN läuft: {url}?token={app.token}", flush=True)
+        print(f"AI Code Assistant läuft: {url}?token={app.token}", flush=True)
         try:
             while True:
                 time.sleep(3600)
@@ -97,7 +97,7 @@ def main(argv=None):
                     return res[0] if isinstance(res, (list, tuple)) else res
 
             app.native_window = True
-            webview.create_window("KERN", url, js_api=Api(), width=1180, height=820, min_size=(720, 520),
+            webview.create_window("AI Code Assistant", url, js_api=Api(), width=1180, height=820, min_size=(720, 520),
                                   text_select=True)
             webview.start()
             if app.agent:
@@ -122,7 +122,7 @@ def main(argv=None):
         webbrowser.open(url)
         threading.Thread(target=_exit_when_window_closed, args=(app,), daemon=True).start()
 
-    print(f"KERN läuft unter {url}", flush=True)
+    print(f"AI Code Assistant läuft unter {url}", flush=True)
     try:
         while True:
             time.sleep(3600)

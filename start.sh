@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 if [ ! -x .venv/bin/python ]; then
-  echo "Erster Start: KERN wird eingerichtet ..."
+  echo "Erster Start: AI Code Assistant wird eingerichtet ..."
   python3 -m venv .venv
   .venv/bin/python -m pip install -q --disable-pip-version-check pywebview || true
 fi

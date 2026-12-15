@@ -7,12 +7,21 @@ import threading
 from pathlib import Path
 
 
+APP_NAME = "AI Code Assistant"
+
+
 def data_dir() -> Path:
     base = os.environ.get("KERN_HOME")
     if base:
         p = Path(base)
     elif os.name == "nt" and os.environ.get("LOCALAPPDATA"):
-        p = Path(os.environ["LOCALAPPDATA"]) / "KERN"
+        p = Path(os.environ["LOCALAPPDATA"]) / APP_NAME
+        old = Path(os.environ["LOCALAPPDATA"]) / "KERN"      # Name bis Version 0.1.4
+        if not p.exists() and old.is_dir():
+            try:
+                old.rename(p)                                # Einstellungen, Messwerte usw. mitnehmen
+            except OSError:
+                p = old
     else:
         p = Path.home() / ".kern"
     p.mkdir(parents=True, exist_ok=True)

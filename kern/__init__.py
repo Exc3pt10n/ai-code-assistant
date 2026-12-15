@@ -1,3 +1,3 @@
-"""KERN – lokaler, schneller Programmier-Assistent (Stufe 1)."""
+"""AI Code Assistant – lokaler, schneller Programmier-Assistent (Stufe 1)."""
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"

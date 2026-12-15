@@ -12,7 +12,7 @@ if not defined PY (
   exit /b 1
 )
 if not exist ".venv\Scripts\pythonw.exe" (
-  echo Erster Start: KERN wird eingerichtet. Das dauert etwa eine Minute ...
+  echo Erster Start: AI Code Assistant wird eingerichtet. Das dauert etwa eine Minute ...
   %PY% -m venv .venv
   if errorlevel 1 (
     echo Einrichtung fehlgeschlagen.

@@ -1,0 +1,58 @@
+; Installationsprogramm für Windows (Inno Setup 6).
+; Gebaut von installer/build.ps1; die Version kommt als /DAppVersion=… dazu.
+; Installiert nur für den aktuellen Benutzer – keine Administratorrechte nötig.
+
+#define AppName "AI Code Assistant"
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#define AppExe "python\AI Code Assistant.exe"
+
+[Setup]
+AppId={{441FB2E4-16F6-427F-AAEB-A2D0D073EB25}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppName}
+DefaultDirName={localappdata}\Programs\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+OutputDir=..\dist
+OutputBaseFilename=AI-Code-Assistant-Setup-{#AppVersion}
+SetupIconFile=app.ico
+UninstallDisplayIcon={app}\app.ico
+UninstallDisplayName={#AppName}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+
+[Languages]
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[InstallDelete]
+; alten Programmstand vollständig ersetzen (Einstellungen liegen woanders und bleiben)
+Type: filesandordirs; Name: "{app}\kern"
+
+[Files]
+Source: "..\build\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "-m kern"; WorkingDir: "{app}"; IconFilename: "{app}\app.ico"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "-m kern"; WorkingDir: "{app}"; IconFilename: "{app}\app.ico"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#AppExe}"; Parameters: "-m kern"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; auch Dateien, die später durch Auto-Updates dazukamen
+Type: filesandordirs; Name: "{app}"
