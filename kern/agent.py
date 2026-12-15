@@ -188,6 +188,11 @@ def find_repetition(text: str, min_len: int = 12, max_len: int = 600, times: int
     return None
 
 
+def _norm(text: str) -> str:
+    """Vergleichsform: Windows-Zeilenenden und Leerraum am Rand zählen nicht."""
+    return text.replace("\r\n", "\n").strip()
+
+
 def _first_line(text: str) -> str:
     return next((ln.strip().lower() for ln in text.splitlines() if ln.strip()), "")
 
@@ -658,7 +663,7 @@ class Agent:
                 old = decode_text(self.project.resolve(rel).read_bytes())[0]
             except (OSError, ValueError):
                 continue
-            if old.strip() == code.strip():
+            if _norm(old) == _norm(code):
                 return None          # unveränderter Code – nichts zu tun
             if _first_line(old) == _first_line(code) or len(code) >= 0.6 * len(old):
                 return rel, code, False
@@ -666,10 +671,10 @@ class Agent:
 
     def _same_content(self, rel: str, code: str) -> bool:
         e = self.project.files.get(rel)
-        if e is None or abs(e.size - len(code.encode("utf-8"))) > 64:
+        if e is None or abs(e.size - len(code.encode("utf-8"))) > 64 + code.count("\n"):
             return False
         try:
-            return decode_text(self.project.resolve(rel).read_bytes())[0].strip() == code.strip()
+            return _norm(decode_text(self.project.resolve(rel).read_bytes())[0]) == _norm(code)
         except (OSError, ValueError):
             return False
 

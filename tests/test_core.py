@@ -597,7 +597,9 @@ def test_endless_repetition_is_stopped(tmp_path):
 
 
 def test_no_duplicate_of_existing_file(tmp_path):
-    p = _tiny_project(tmp_path, "ZDISPLAY_TABLE", ABAP_OLD)
+    (tmp_path / "ZDISPLAY_TABLE").write_bytes(ABAP_OLD.replace("\n", "\r\n").encode())   # wie unter Windows
+    p = Project(str(tmp_path))
+    p.refresh()
     answer = "Hier ist der Report:\n```abap\n" + ABAP_OLD + "```\nEr zeigt SCARR an."
     be = FakeBackend([answer])
     ag, ev = run_agent(p, tmp_path, be, text="Erstelle mir einen ABAP Report")
