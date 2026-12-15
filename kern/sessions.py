@@ -1,0 +1,186 @@
+"""Gespeicherte Sitzungen (Unterhaltungen) für die Seitenleiste.
+
+Jede Sitzung liegt als eigene JSON-Datei im Datenordner unter ``sitzungen/``:
+- was die Oberfläche anzeigt (die Ereignisse des Chats, Text-Häppchen zusammengefasst),
+- was das Modell als Verlauf braucht, um weiterzumachen,
+- die Originalinhalte geänderter Dateien, damit „Rückgängig“ auch nach einem Neustart geht.
+Eine kleine Übersicht (``index.json``) hält Titel, Projekt und Zeitpunkte für die Liste.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from .config import data_dir
+
+# Ereignisse, die nicht zum Chat gehören (global oder nur für den Augenblick)
+_SKIP = {"index", "pull", "speed", "update", "compare", "notice_global", "project", "sessions"}
+MAX_UNDO_BYTES = 4_000_000      # Originale pro Sitzung höchstens so groß (sonst kein Rückgängig nach Neustart)
+
+
+def new_id() -> str:
+    return time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+
+
+def title_from(text: str) -> str:
+    t = " ".join(str(text or "").split())
+    if len(t) <= 60:
+        return t or "Neuer Chat"
+    cut = t[:60].rsplit(" ", 1)[0]
+    return (cut if len(cut) > 30 else t[:60]) + " …"
+
+
+def compact_events(events: list[dict]) -> list[dict]:
+    """Chat-Ereignisse zum Speichern: Text-Häppchen einer Runde zu einem Stück zusammenfassen."""
+    out: list[dict] = []
+    for ev in events:
+        if ev.get("type") in _SKIP:
+            continue
+        if ev.get("type") == "text" and out and out[-1].get("type") == "text" and out[-1].get("turn") == ev.get("turn"):
+            out[-1] = {**out[-1], "delta": out[-1].get("delta", "") + ev.get("delta", "")}
+            continue
+        out.append(dict(ev))
+    # offene Rückfragen ohne Antwort (z. B. App während einer Rückfrage geschlossen) nicht wieder anbieten
+    # Runden ohne Ende (App während der Arbeit geschlossen) als abgebrochen abschließen
+    ended = {e.get("turn") for e in out if e.get("type") == "turn_end"}
+    out += [{"type": "turn_end", "turn": e.get("turn"), "error": "abgebrochen"}
+            for e in out if e.get("type") == "turn_start" and e.get("turn") not in ended]
+    answered = {e.get("id") for e in out if e.get("type") == "permission_done"}
+    out += [{"type": "permission_done", "id": e.get("id"), "answer": "nein"}
+            for e in out if e.get("type") == "permission" and e.get("id") not in answered]
+    return out
+
+
+def _safe_id(sid: str) -> str:
+    if not sid or not all(c.isalnum() or c == "-" for c in sid) or len(sid) > 64:
+        raise ValueError("Ungültige Sitzung")
+    return sid
+
+
+class SessionStore:
+    def __init__(self, root: Path | None = None):
+        self.root = Path(root) if root else data_dir() / "sitzungen"
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.Lock()
+
+    # ---------- Übersicht ----------
+    def _index_path(self) -> Path:
+        return self.root / "index.json"
+
+    def _read_index(self) -> dict:
+        try:
+            data = json.loads(self._index_path().read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return self._rebuild_index()
+
+    def _rebuild_index(self) -> dict:
+        idx = {}
+        for f in self.root.glob("*.json"):
+            if f.name == "index.json":
+                continue
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                idx[d["id"]] = {k: d.get(k) for k in ("id", "title", "project", "project_name",
+                                                       "created", "updated", "turns", "model")}
+            except (OSError, ValueError, KeyError):
+                continue
+        self._write_index(idx)
+        return idx
+
+    def _write_index(self, idx: dict):
+        tmp = self._index_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self._index_path())
+
+    def list(self, limit: int = 300) -> list[dict]:
+        with self.lock:
+            idx = self._read_index()
+        items = sorted(idx.values(), key=lambda m: m.get("updated") or 0, reverse=True)
+        return items[:limit]
+
+    # ---------- einzelne Sitzungen ----------
+    def path(self, sid: str) -> Path:
+        return self.root / f"{_safe_id(sid)}.json"
+
+    def load(self, sid: str) -> dict:
+        try:
+            return json.loads(self.path(sid).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise ValueError("Diese Unterhaltung gibt es nicht mehr.") from None
+        except (OSError, ValueError) as e:
+            raise ValueError(f"Unterhaltung konnte nicht gelesen werden: {e}") from None
+
+    def save(self, sid: str, *, project: str, events: list[dict], history: list[dict],
+             stats: dict | None = None, model: str = "", undo: dict | None = None, title: str | None = None):
+        events = compact_events(events)
+        turns = sum(1 for e in events if e.get("type") == "turn_start")
+        if not turns:
+            return None                     # leere Unterhaltung nicht speichern
+        with self.lock:
+            idx = self._read_index()
+            old = idx.get(sid, {})
+            now = time.time()
+            first = next((e.get("text", "") for e in events if e.get("type") == "turn_start"), "")
+            meta = {"id": sid, "title": title or old.get("title") or title_from(first),
+                    "project": project, "project_name": Path(project).name or project,
+                    "created": old.get("created") or now, "updated": now, "turns": turns, "model": model}
+            data = {**meta, "events": events, "history": history, "stats": stats or {},
+                    "undo": _encode_undo(undo or {})}
+            tmp = self.path(sid).with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self.path(sid))
+            idx[sid] = meta
+            self._write_index(idx)
+            return meta
+
+    def rename(self, sid: str, title: str):
+        title = " ".join(str(title or "").split())[:120]
+        if not title:
+            raise ValueError("Bitte einen Namen angeben.")
+        with self.lock:
+            d = self.load(sid)
+            d["title"] = title
+            self.path(sid).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            idx = self._read_index()
+            if sid in idx:
+                idx[sid]["title"] = title
+                self._write_index(idx)
+
+    def delete(self, sid: str):
+        with self.lock:
+            try:
+                self.path(sid).unlink()
+            except FileNotFoundError:
+                pass
+            idx = self._read_index()
+            idx.pop(sid, None)
+            self._write_index(idx)
+
+
+def _encode_undo(undo: dict) -> dict:
+    """{turn: {pfad: bytes|None}} → JSON; zu große Originale werden weggelassen (dann kein Rückgängig)."""
+    out, total = {}, 0
+    for turn in reversed(list(undo)):             # neueste zuerst behalten
+        files = undo[turn]
+        size = sum(len(b) for b in files.values() if b)
+        if total + size > MAX_UNDO_BYTES:
+            continue
+        total += size
+        out[turn] = {rel: (base64.b64encode(b).decode("ascii") if b is not None else None) for rel, b in files.items()}
+    return out
+
+
+def decode_undo(data: dict) -> dict:
+    out = {}
+    for turn, files in (data or {}).items():
+        try:
+            out[turn] = {rel: (base64.b64decode(b) if b is not None else None) for rel, b in files.items()}
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return out

@@ -17,7 +17,7 @@ from kern.compact import compact_output  # noqa: E402
 from kern.config import Settings  # noqa: E402
 from kern.outline import outline  # noqa: E402
 from kern.project import Project  # noqa: E402
-from kern.tools import Toolbox  # noqa: E402
+from kern.tools import ChangeSet, Toolbox  # noqa: E402
 
 
 # ---------------------------------------------------------------- Hilfen
@@ -1236,3 +1236,62 @@ def test_compare_repeats_each_task(tmp_path):
     assert sorted({t["run"] for t in r["tasks"]}) == [1, 2, 3]
     assert (data_dir() / "modellvergleich" / "gut" / "fehler_3_verlauf.json").exists()
     assert any("(2/3)" in e.get("task", "") for e in events)
+
+
+# ---------------------------------------------------------------- Sitzungen
+def test_sessions_save_list_and_compact(tmp_path):
+    from kern import sessions
+    st = sessions.SessionStore(tmp_path / "s")
+    assert st.save("a-1", project=str(tmp_path), events=[{"type": "project"}], history=[]) is None   # leer
+    events = [{"type": "project", "path": "x"},
+              {"type": "turn_start", "turn": "t1", "text": "Bitte erkläre mir den Aufbau dieses Projekts im Detail und mit Beispielen"},
+              {"type": "text", "turn": "t1", "delta": "Hal"}, {"type": "text", "turn": "t1", "delta": "lo"},
+              {"type": "permission", "id": "p1", "turn": "t1"},
+              {"type": "turn_start", "turn": "t2", "text": "weiter"}]
+    meta = st.save("a-1", project=str(tmp_path), events=events, history=[{"role": "user", "content": "x"}],
+                   undo={"t1": {"f.py": b"alt", "neu.py": None}})
+    assert meta["turns"] == 2 and meta["title"].endswith("…") and len(meta["title"]) < 70
+    d = st.load("a-1")
+    texts = [e for e in d["events"] if e["type"] == "text"]
+    assert len(texts) == 1 and texts[0]["delta"] == "Hallo"
+    assert not any(e["type"] == "project" for e in d["events"])
+    # offene Rückfrage und unfertige Runde werden beim Wiederöffnen abgeschlossen
+    assert {"type": "permission_done", "id": "p1", "answer": "nein"} in d["events"]
+    assert {"type": "turn_end", "turn": "t2", "error": "abgebrochen"} in d["events"]
+    assert sessions.decode_undo(d["undo"]) == {"t1": {"f.py": b"alt", "neu.py": None}}
+    st.rename("a-1", "Mein Chat")
+    assert st.list()[0]["title"] == "Mein Chat"
+    (tmp_path / "s" / "index.json").unlink()          # Übersicht verloren → wird neu aufgebaut
+    assert st.list()[0]["id"] == "a-1"
+    st.delete("a-1")
+    assert st.list() == []
+    with pytest.raises(ValueError):
+        st.load("../settings")
+
+
+def test_app_restores_session_with_history_and_undo(tmp_path, monkeypatch):
+    from kern import server, sessions
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (proj / "a.py").write_text("x = 1\n", encoding="utf-8")
+    app = server.App(settings(tmp_path))
+    app.sessions = sessions.SessionStore(tmp_path / "sitz")
+    app.project = Project(str(proj))
+    app.project.refresh()
+    app.agent = app._make_agent(app.project)
+    sid = app.session_id
+    app.bus.publish({"type": "turn_start", "turn": "t1", "text": "Ändere a.py"})
+    app.agent.history = [{"role": "user", "content": "Ändere a.py"}, {"role": "assistant", "content": "erledigt"}]
+    cs = ChangeSet()
+    cs.remember(app.project, "a.py")
+    (proj / "a.py").write_text("x = 2\n", encoding="utf-8")
+    app.agent.turn_changes["t1"] = cs
+    app._emit({"type": "turn_end", "turn": "t1", "error": None, "stats": {}})
+    assert app.sessions.list()[0]["id"] == sid
+    app.new_chat()
+    assert app.session_id != sid and app.agent.history == []
+    app.open_session(sid)
+    assert app.session_id == sid and app.agent.history[-1]["content"] == "erledigt"
+    assert any(e.get("type") == "turn_start" for e in app.bus.log)
+    assert app.agent.undo("t1") == ["a.py"]
+    assert (proj / "a.py").read_text(encoding="utf-8") == "x = 1\n"

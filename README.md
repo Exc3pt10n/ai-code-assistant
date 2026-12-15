@@ -28,6 +28,9 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 
 ## Bedienung
 
+- **Unterhaltungen (links):** Jeder Chat wird automatisch gespeichert und erscheint in der Seitenleiste, sortiert nach Heute, Gestern, Letzte 7 Tage usw. Ein Klick öffnet ihn wieder, samt Projekt und Verlauf, und du kannst einfach weiterschreiben. Über „⋯“ lässt sich ein Chat umbenennen oder löschen (deine Projektdateien bleiben dabei unverändert). „＋ Neuer Chat“ (Strg+N) beginnt eine neue Unterhaltung im aktuellen Projekt. Auch „Rückgängig“ funktioniert nach einem Neustart noch.
+- **Modell wechseln:** oben rechts auf den Modellnamen klicken.
+- **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Eine Liste empfohlener Modelle zeigt, ob sie in deine Grafikkarte passen. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
 - **Chat:** einfach die Aufgabe beschreiben, z. B. „Der Login schlägt bei E-Mails mit Großbuchstaben fehl. Repariere das und schreib einen Test.“
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
 - **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.
@@ -85,8 +88,7 @@ Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wir
 ## Einstellungen (⚙)
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
-- **Modell:** jedes installierte Modell. Über „anderes Modell laden …“ kann jedes Ollama-Modell nachgeladen werden.
-- **Kontextgröße:** wie viel AI Code Assistant gleichzeitig „im Kopf“ hat. Für 7B-Modelle auf 8 GB sind 24 576 Token ein guter Wert.
+- **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert.
 - **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet AI Code Assistant selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).
 
 Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvariablen `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` setzen und Ollama neu starten. Das halbiert den Speicherbedarf des Kontexts ungefähr.
@@ -124,6 +126,7 @@ kern/
   backends.py   Ollama (nativ) und OpenAI-kompatible Server
   speed.py      Geschwindigkeitstest
   compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json)
+  sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)
   updater.py    Auto-Update von GitHub
   github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen)
   ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)

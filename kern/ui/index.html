@@ -9,23 +9,41 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<aside id="sidebar" class="sidebar">
+  <div class="sb-head">
+    <div class="brand"><img src="/logo.svg" alt="" width="22" height="22"><span>AI Code Assistant</span></div>
+    <button id="sbClose" class="icon-btn" title="Seitenleiste ausblenden">⟨</button>
+  </div>
+  <button id="newChatBtn" class="sb-new" title="Neuer Chat im aktuellen Projekt (Strg+N)"><span>＋</span> Neuer Chat</button>
+  <div class="sb-search"><input id="sbSearch" type="search" placeholder="Unterhaltungen durchsuchen" aria-label="Unterhaltungen durchsuchen"></div>
+  <nav id="sbList" class="sb-list" aria-label="Unterhaltungen"></nav>
+  <div class="sb-foot">
+    <button id="modelsBtn" class="sb-link"><span>🧠</span> Modelle</button>
+    <button id="statsBtn" class="sb-link"><span>📊</span> Messwerte &amp; Vergleich</button>
+    <button id="settingsBtn" class="sb-link"><span>⚙</span> Einstellungen</button>
+    <div id="sbVersion" class="sb-version"></div>
+  </div>
+</aside>
+<div id="sbBackdrop" class="sb-backdrop" hidden></div>
+
+<div class="workspace">
 <header class="topbar">
-  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22"><span>AI Code Assistant</span></div>
+  <button id="sbOpen" class="icon-btn" title="Seitenleiste einblenden" hidden>☰</button>
   <button id="projectBtn" class="chip" title="Projekt wechseln" hidden>
     <span class="chip-icon">📁</span><span id="projectName">–</span>
   </button>
   <div class="spacer"></div>
-  <button id="modelBtn" class="chip" title="Modell und Einstellungen">
-    <span id="modelDot" class="dot"></span><span id="modelName">kein Modell</span>
-  </button>
+  <div class="model-menu-wrap">
+    <button id="modelBtn" class="chip" title="Modell wechseln">
+      <span id="modelDot" class="dot"></span><span id="modelName">kein Modell</span><span class="caret">▾</span>
+    </button>
+    <div id="modelMenu" class="model-menu" hidden></div>
+  </div>
   <select id="permSelect" class="chip select" title="Was darf AI Code Assistant ohne Rückfrage?">
     <option value="fragen">Vor jeder Änderung fragen</option>
     <option value="dateien">Dateien ändern, Befehle erst fragen</option>
     <option value="alles">Alles ohne Rückfrage</option>
   </select>
-  <button id="newChatBtn" class="icon-btn" title="Neuer Chat" hidden>＋</button>
-  <button id="statsBtn" class="icon-btn" title="Messwerte">📊</button>
-  <button id="settingsBtn" class="icon-btn" title="Einstellungen">⚙</button>
 </header>
 <div id="updateBar" class="update-bar" hidden></div>
 
@@ -43,6 +61,7 @@
   </div>
   <div class="composer-hint"><span id="statusLine"></span><span>Enter senden · Shift+Enter neue Zeile</span></div>
 </footer>
+</div>
 
 <div id="modal" class="modal" hidden><div class="modal-card" id="modalCard"></div></div>
 <div id="drawer" class="drawer" hidden></div>

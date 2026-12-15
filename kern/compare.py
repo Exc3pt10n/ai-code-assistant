@@ -18,7 +18,7 @@ from typing import Callable
 
 from .agent import Agent
 from .backends import fit_context, gpu_share
-from .config import Settings, data_dir, default_ctx
+from .config import CATALOG, Settings, data_dir, default_ctx
 from .project import NO_WINDOW, Project
 
 SAMPLE: dict[str, str] = json.loads(
@@ -62,13 +62,7 @@ TASKS = [
 ]
 
 # Vorschläge zum Herunterladen. Ob ein Name bei Ollama verfügbar ist, kann sich ändern.
-SUGGESTIONS = [
-    {"name": "qwen2.5-coder:7b", "gb": 4.7, "hint": "bisheriger Standard"},
-    {"name": "qwen3:8b", "gb": 5.2, "hint": "neuer, allgemeines Modell"},
-    {"name": "codegemma:7b", "gb": 5.0, "hint": "Alternative"},
-    {"name": "qwen2.5-coder:14b", "gb": 9.0, "hint": "passt nicht ganz in 8 GB, deutlich langsamer"},
-    {"name": "deepseek-coder-v2:16b", "gb": 8.9, "hint": "passt nicht ganz in 8 GB, langsamer"},
-]
+SUGGESTIONS = [{"name": c["name"], "gb": c["gb"], "hint": c["hint"]} for c in CATALOG]
 
 
 def project_files(basis: str) -> dict[str, str]:

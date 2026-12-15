@@ -18,11 +18,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, compare, github, hardware, ollama_tuning, speed, updater
+from . import __version__, compare, github, hardware, ollama_tuning, sessions, speed, updater
 from .agent import Agent
-from .tools import TOOL_SPECS
-from .backends import BackendError, fit_context, make_backend
-from .config import PROFILES, Settings, default_ctx
+from .tools import TOOL_SPECS, ChangeSet
+from .backends import BackendError, Cancelled, fit_context, make_backend
+from .config import CATALOG, PROFILES, Settings, default_ctx
 from .project import Project
 
 UI_DIR = Path(__file__).parent / "ui"
@@ -46,7 +46,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models"):
                 self.log.append(ev)
                 if len(self.log) > 20000:
                     self.log = self.log[-15000:]
@@ -91,6 +91,9 @@ class App:
         self.update = {"status": "idle", "current": __version__}
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
         self.gh_error: str | None = None
+        self.sessions = sessions.SessionStore()
+        self.session_id = sessions.new_id()
+        self.pull_cancel = False
         self.lock = threading.Lock()
         threading.Thread(target=self._detect_hw, daemon=True).start()
 
@@ -100,13 +103,15 @@ class App:
     # ---------- Zustand ----------
     def state(self) -> dict:
         st = self.backend.status()
-        models = []
+        models, loaded = [], []
         if st.get("running"):
             try:
                 models = self.backend.list_models()
                 if self.backend.name == "ollama":
                     for m in models:
-                        m["thinking"] = "thinking" in self.backend.capabilities(m["name"])
+                        m["caps"] = self.backend.capabilities(m["name"])
+                        m["thinking"] = "thinking" in m["caps"]
+                loaded = self.backend.ps()
             except BackendError:
                 pass
         s = self.settings
@@ -119,6 +124,10 @@ class App:
             "hardware": self.hardware,
             "backend": {"name": self.backend.name, **st},
             "models": models,
+            "loaded": loaded,
+            "catalog": CATALOG,
+            "sessions": self.sessions.list(),
+            "session_id": self.session_id,
             "project": None if not self.project else {
                 "path": str(self.project.root), "name": self.project.root.name,
                 "files": len(self.project.files), "indexed": self.project.indexed,
@@ -203,7 +212,76 @@ class App:
             self.backend.warmup(self.settings["model"], int(self.settings["num_ctx"]))
 
     # ---------- Projekt ----------
-    def open_project(self, path: str):
+    # ---------- Sitzungen ----------
+    def _emit(self, ev: dict):
+        self.bus.publish(ev)
+        if ev.get("type") in ("turn_start", "turn_end"):
+            self.save_session()     # beim Start erscheint die Unterhaltung sofort in der Seitenleiste
+
+    def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
+        agent = Agent(proj, self.backend, self.settings, self._emit)
+        if restore:
+            agent.history = list(restore.get("history") or [])
+            for k, v in (restore.get("stats") or {}).items():
+                if k in agent.session_stats and isinstance(v, (int, float)):
+                    agent.session_stats[k] = v
+            for turn, files in sessions.decode_undo(restore.get("undo") or {}).items():
+                agent.turn_changes[turn] = ChangeSet(originals=files)
+        return agent
+
+    def save_session(self):
+        agent, proj = self.agent, self.project
+        if agent is None or proj is None:
+            return
+        try:
+            undo = {t: getattr(cs, "originals", {}) for t, cs in agent.turn_changes.items()}
+            with self.bus.lock:
+                events = list(self.bus.log)
+            meta = self.sessions.save(self.session_id, project=str(proj.root), events=events,
+                                      history=agent.history, stats=agent.session_stats,
+                                      model=self.settings["model"], undo=undo)
+        except OSError:
+            return
+        if meta:
+            self.bus.publish({"type": "sessions"})
+
+    def open_session(self, sid: str):
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist (oder stoppen).")
+        if self.comparing:
+            raise ValueError("Der Modellvergleich läuft noch.")
+        data = self.sessions.load(sid)
+        path = data.get("project") or ""
+        if not Path(path).is_dir():
+            raise ValueError(f"Der Projektordner dieser Unterhaltung existiert nicht mehr: {path}")
+        if self.project is not None and self.project.root == Path(path).resolve() and not self.indexing:
+            with self.lock:
+                self.session_id = sid
+                self.agent = self._make_agent(self.project, data)
+            self.bus.clear()
+            self.bus.publish({"type": "project", "path": str(self.project.root), "name": self.project.root.name})
+            self._replay(data)
+        else:
+            self.open_project(path, restore=data, sid=sid)
+        self.bus.publish({"type": "sessions"})
+
+    def _replay(self, data: dict):
+        for ev in data.get("events") or []:
+            self.bus.publish(ev)
+
+    def rename_session(self, sid: str, title: str):
+        self.sessions.rename(sid, title)
+        self.bus.publish({"type": "sessions"})
+
+    def delete_session(self, sid: str):
+        if sid == self.session_id and self.agent and self.agent.busy:
+            raise ValueError("Diese Unterhaltung arbeitet gerade. Bitte zuerst stoppen.")
+        self.sessions.delete(sid)
+        if sid == self.session_id and self.project is not None:
+            self.new_chat()
+        self.bus.publish({"type": "sessions"})
+
+    def open_project(self, path: str, restore: dict | None = None, sid: str | None = None):
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         proj = Project(path)
@@ -211,9 +289,12 @@ class App:
             self.project = proj
             self.agent = None
             self.indexing = True
+            self.session_id = sid or sessions.new_id()
         self.settings.add_recent_project(str(proj.root))
         self.bus.clear()
         self.bus.publish({"type": "project", "path": str(proj.root), "name": proj.root.name})
+        if restore:
+            self._replay(restore)
 
         def work():
             t0 = time.perf_counter()
@@ -221,7 +302,7 @@ class App:
             info = proj.refresh()
             with self.lock:
                 if self.project is proj:
-                    self.agent = Agent(proj, self.backend, self.settings, self.bus.publish)
+                    self.agent = self._make_agent(proj, restore)
                     self.indexing = False
             self.bus.publish({"type": "index", "status": "done", **info,
                               "ms": round((time.perf_counter() - t0) * 1000)})
@@ -235,21 +316,28 @@ class App:
             return
         if self.agent and self.agent.busy:
             raise ValueError("Bitte zuerst die laufende Aufgabe stoppen.")
-        self.agent = Agent(self.project, self.backend, self.settings, self.bus.publish)
+        self.session_id = sessions.new_id()
+        self.agent = self._make_agent(self.project)
         self.bus.clear()
         self.bus.publish({"type": "project", "path": str(self.project.root), "name": self.project.root.name})
+        self.bus.publish({"type": "sessions"})
 
     # ---------- Modell laden ----------
-    def pull(self, model: str):
+    def pull(self, model: str, use: bool = True):
         if self.pulling and not self.pulling.get("done"):
             raise ValueError("Es läuft bereits ein Download.")
-        self.pulling = {"model": model, "status": "startet", "completed": 0, "total": 0, "done": False}
+        if not model:
+            raise ValueError("Bitte einen Modellnamen angeben, z. B. qwen2.5-coder:7b")
+        self.pull_cancel = False
+        self.pulling = {"model": model, "status": "startet", "completed": 0, "total": 0, "done": False, "use": use}
 
         def work():
             last = 0.0
 
             def prog(msg):
                 nonlocal last
+                if self.pull_cancel:
+                    raise Cancelled()
                 if msg.get("total"):
                     self.pulling.update(total=msg["total"], completed=msg.get("completed", 0))
                 self.pulling["status"] = msg.get("status", "")
@@ -260,16 +348,44 @@ class App:
             try:
                 self.backend.pull(model, prog)
                 self.pulling.update(done=True, status="fertig")
-                prof = next((p for p in PROFILES if p["model"] == model), None)
-                upd = {"model": model}
-                if prof:
-                    upd["num_ctx"] = prof["num_ctx"]
-                self.update_settings(upd)
+                if not self.settings["model"] or self.pulling.get("use", True):
+                    prof = next((p for p in PROFILES if p["model"] == model), None)
+                    upd = {"model": model}
+                    if prof:
+                        upd["num_ctx"] = prof["num_ctx"]
+                    self.update_settings(upd)
+            except Cancelled:
+                self.pulling.update(done=True, cancelled=True, status="abgebrochen")
             except BackendError as e:
                 self.pulling.update(done=True, error=str(e), status="Fehler")
             self.bus.publish({"type": "pull", **self.pulling})
 
         threading.Thread(target=work, daemon=True).start()
+
+    def delete_model(self, model: str):
+        if self.comparing:
+            raise ValueError("Der Modellvergleich läuft noch.")
+        if model == self.settings["model"] and self.agent and self.agent.busy:
+            raise ValueError("Das Modell arbeitet gerade. Bitte zuerst stoppen.")
+        try:
+            self.backend.delete(model)
+        except BackendError as e:
+            raise ValueError(str(e)) from None
+        if model == self.settings["model"]:
+            rest = []
+            try:
+                rest = [m["name"] for m in self.backend.list_models()]
+            except BackendError:
+                pass
+            self.update_settings({"model": rest[0] if rest else ""})
+        self.bus.publish({"type": "models"})
+
+    def unload_model(self, model: str):
+        try:
+            self.backend.unload(model)
+        except BackendError as e:
+            raise ValueError(str(e)) from None
+        self.bus.publish({"type": "models"})
 
     # ---------- Updates ----------
     def _set_update(self, **kw):
@@ -604,7 +720,7 @@ def make_handler(app: App):
                 elif p == "/api/project":
                     app.open_project(str(b.get("path", "")))
                 elif p == "/api/pull":
-                    app.pull(str(b.get("model", "")).strip())
+                    app.pull(str(b.get("model", "")).strip(), use=b.get("use", True) is not False)
                 elif p == "/api/chat":
                     text = str(b.get("text", "")).strip()
                     if not text:
@@ -618,7 +734,10 @@ def make_handler(app: App):
                         raise ValueError("Keine offene Rückfrage")
                 elif p == "/api/undo":
                     files = app.agent.undo(str(b.get("turn"))) if app.agent else []
+                    if not files:
+                        raise ValueError("Für diese Änderung sind keine Originaldateien mehr gespeichert.")
                     app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
+                    app.save_session()
                     return self._json({"ok": True, "files": files})
                 elif p == "/api/github/connect":
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
@@ -652,6 +771,18 @@ def make_handler(app: App):
                     app.compare_stop = True
                 elif p == "/api/new_chat":
                     app.new_chat()
+                elif p == "/api/session/open":
+                    app.open_session(str(b.get("id", "")))
+                elif p == "/api/session/rename":
+                    app.rename_session(str(b.get("id", "")), str(b.get("title", "")))
+                elif p == "/api/session/delete":
+                    app.delete_session(str(b.get("id", "")))
+                elif p == "/api/pull/cancel":
+                    app.pull_cancel = True
+                elif p == "/api/models/delete":
+                    app.delete_model(str(b.get("model", "")))
+                elif p == "/api/models/unload":
+                    app.unload_model(str(b.get("model", "")))
                 else:
                     return self._send(404, b"not found", "text/plain")
                 return self._json({"ok": True})

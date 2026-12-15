@@ -91,8 +91,32 @@ class OllamaBackend:
 
     def list_models(self) -> list[dict]:
         data = _get_json(self.url + "/api/tags")
-        return [{"name": m["name"], "size_gb": round(m.get("size", 0) / 1e9, 1)}
-                for m in data.get("models", [])]
+        out = []
+        for m in data.get("models", []):
+            d = m.get("details") or {}
+            out.append({"name": m["name"], "size_gb": round(m.get("size", 0) / 1e9, 1),
+                        "params": d.get("parameter_size"), "quant": d.get("quantization_level"),
+                        "family": d.get("family"), "modified": m.get("modified_at")})
+        return out
+
+    def delete(self, model: str):
+        """Modell von der Festplatte löschen (Ollama /api/delete)."""
+        req = urllib.request.Request(self.url + "/api/delete", data=json.dumps({"model": model}).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"}, method="DELETE")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                r.read()
+        except urllib.error.HTTPError as e:
+            raise BackendError(f"Löschen fehlgeschlagen (HTTP {e.code}): {e.read().decode('utf-8', 'replace')[:300]}") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise BackendError(f"Modell-Server nicht erreichbar: {e}") from None
+        self.__dict__.get("_caps", {}).pop(model, None)
+
+    def unload(self, model: str):
+        """Modell aus dem Grafikspeicher nehmen (bleibt installiert)."""
+        resp = _post_stream(self.url + "/api/generate", {"model": model, "keep_alive": 0, "stream": False}, timeout=60)
+        resp.read()
+        resp.close()
 
     def pull(self, model: str, on_progress: Callable[[dict], None]):
         resp = _post_stream(self.url + "/api/pull", {"model": model, "stream": True}, timeout=3600)
@@ -302,6 +326,12 @@ class OpenAIBackend:
 
     def pull(self, model, on_progress):
         raise BackendError("Dieser Server unterstützt keine Downloads. Bitte Modell dort laden.")
+
+    def delete(self, model):
+        raise BackendError("Dieser Server unterstützt kein Löschen von Modellen.")
+
+    def unload(self, model):
+        raise BackendError("Dieser Server unterstützt kein Entladen von Modellen.")
 
     def warmup(self, model, num_ctx=None, messages=None, tools=None):
         pass

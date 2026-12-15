@@ -90,6 +90,7 @@ async function refresh() {
   }
   renderTop();
   renderUpdate();
+  renderSidebar();
   const st = S.settings;
   const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
   const needSetup = !S.backend.running || !modelOk || !S.project;
@@ -102,7 +103,6 @@ function renderTop() {
   $("modelDot").className = "dot " + (busy ? "busy" : S.backend.running ? (st.model ? "ok" : "") : "err");
   $("permSelect").value = st.permission_mode;
   $("projectBtn").hidden = !S.project;
-  $("newChatBtn").hidden = !S.project;
   if (S.project) {
     $("projectName").textContent = S.project.name;
     $("projectBtn").title = S.project.path + " – Projekt wechseln";
@@ -113,7 +113,7 @@ function renderTop() {
 function updateStatusLine() {
   if (!S || !S.project) return;
   const p = S.project;
-  let t = p.indexing ? "Projekt wird eingelesen …" : `${fmtNum(p.files)} Dateien bekannt`;
+  let t = p.indexing ? "Projekt wird eingelesen …" : `${fmtNum(p.files)} ${p.files === 1 ? "Datei" : "Dateien"} bekannt`;
   if (p.test_command) t += ` · Tests: ${p.test_command}`;
   $("statusLine").textContent = t;
 }
@@ -240,9 +240,15 @@ async function folderBrowser(path = "") {
 
 // ---------------- Dialoge
 function openModal(html) { $("modalCard").innerHTML = html; $("modal").hidden = false; }
-function closeModal() { $("modal").hidden = true; }
+function closeModal() { $("modal").hidden = true; $("modalCard").classList.remove("wide"); }
 $("modal").addEventListener("mousedown", (e) => { if (e.target.id === "modal") closeModal(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeModal(); $("drawer").hidden = true; } });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeModal(); closePops(); $("drawer").hidden = true; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); $("newChatBtn").click(); }
+});
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".sb-pop, .sb-more, #modelMenu, #modelBtn")) closePops();
+});
 
 // ---------------- Updates
 const UPDATE_TEXT = {
@@ -423,12 +429,8 @@ function openSettings() {
       <option value="ollama">Ollama (empfohlen)</option><option value="openai">OpenAI-kompatibel (z. B. llama.cpp)</option></select></div>
     <div class="form-row"><label>Ollama-Adresse</label><input id="sOllama" value="${esc(st.ollama_url)}"></div>
     <div class="form-row"><label>Server-Adresse</label><input id="sOpenai" value="${esc(st.openai_url)}"></div>
-    <div class="form-row"><label>Modell</label><select id="sModel">${models.map((m) => `<option ${m === st.model ? "selected" : ""}>${esc(m)}</option>`).join("")}<option value="__other">anderes Modell laden …</option></select></div>
-    <div class="form-row"><label>Kontextgröße (Token)</label><input id="sCtx" type="number" step="1024" value="${st.num_ctx}">
-      <div class="form-help">Wie viel AI Code Assistant gleichzeitig „im Kopf“ hat. Mehr braucht mehr Grafikspeicher.</div></div>
-    <div class="form-row wide"><label class="check"><input type="checkbox" id="sThink" ${st.think !== false ? "checked" : ""}>
-      Modelle nachdenken lassen (z. B. qwen3)</label>
-      <div class="form-help">Denkende Modelle überlegen vor der Antwort. Das ist oft gründlicher, kostet aber viel Schreibzeit.</div></div>
+    <div class="form-row"><label>Modell</label><div><b>${esc(st.model || "keins")}</b> · Kontext ${fmtNum(st.num_ctx)} Token
+      <button class="btn" id="sModels" style="margin-left:8px;padding:3px 10px">Modelle verwalten …</button></div></div>
     <div class="form-row"><label>Werkzeug-Aufrufe</label><select id="sTools">
       <option value="auto">automatisch</option><option value="native">nativ (Modell unterstützt Tools)</option><option value="text">Textprotokoll (jedes Modell)</option></select></div>
     <div class="form-row"><label>Max. Schritte pro Aufgabe</label><input id="sSteps" type="number" value="${st.max_steps}"></div>
@@ -448,23 +450,14 @@ function openSettings() {
   $("sCancel").onclick = closeModal;
   $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
   bindGithubSettings();
+  $("sModels").onclick = () => { closeModal(); openModels(); };
   $("sSave").onclick = async () => {
-    let model = $("sModel").value;
-    if (model === "__other") {
-      model = prompt("Name des Ollama-Modells (z. B. qwen2.5-coder:14b):");
-      if (!model) return;
-      if (S.backend.name === "ollama" && !S.models.some((m) => m.name === model)) {
-        await api("/api/pull", { model }).catch((e) => toast(e.message));
-        closeModal();
-        return refresh();
-      }
-    }
     try {
       await api("/api/settings", {
         backend: $("sBackend").value, ollama_url: $("sOllama").value, openai_url: $("sOpenai").value,
-        model, num_ctx: +$("sCtx").value, tool_mode: $("sTools").value,
+        tool_mode: $("sTools").value,
         max_steps: +$("sSteps").value, command_timeout: +$("sTimeout").value,
-        auto_update: $("sAuto").checked, think: $("sThink").checked,
+        auto_update: $("sAuto").checked,
       });
       closeModal();
       refresh();
@@ -581,7 +574,7 @@ function renderCompare() {
       <p class="explain">Vorschläge (Verfügbarkeit bei Ollama kann sich ändern). Modelle über ca. 7 GB passen nicht ganz in
         8 GB Grafikspeicher und laufen dann teilweise auf dem Prozessor – deutlich langsamer.</p>
       <div class="cmp-sugg">${sugg.map((g) => `<button class="chip" data-pull="${esc(g.name)}" title="${esc(g.hint)}">
-        ${esc(g.name)} · ${String(g.gb).replace(".", ",")} GB</button>`).join("")}</div>
+        ${esc(g.name)} · ${g.gb ? String(g.gb).replace(".", ",") + " GB" : "Größe unbekannt"}</button>`).join("")}</div>
       <div class="cmp-pullrow"><input id="cmpPullName" placeholder="Modellname, z. B. qwen3:8b">
         <button class="btn" id="cmpPullBtn" ${pull ? "disabled" : ""}>Herunterladen</button></div>
       ${pull ? `<p class="explain" id="cmpPullText">${esc(pull.model)}: ${esc(pull.status)}${pull.total ? ` · ${fmtGB(pull.completed)} von ${fmtGB(pull.total)}` : ""}</p>` : ""}
@@ -787,7 +780,7 @@ function setBusy(b) {
   btn.classList.toggle("stop", b);
   btn.textContent = b ? "■" : "➤";
   btn.title = b ? "Stoppen" : "Senden (Enter)";
-  if (S) renderTop();
+  if (S) { renderTop(); renderSidebar(); }
 }
 
 function turnCtx(id) {
@@ -835,12 +828,19 @@ function handle(ev) {
       toast(ev.text, 9000);
       break;
     case "project":
-      turns.clear(); $("messages").innerHTML = ""; if (view === "chat") renderEmpty(); break;
+      turns.clear(); $("messages").innerHTML = ""; setBusy(false); if (view === "chat") renderEmpty(); break;
+    case "sessions":
+      onSessionsEvent();
+      break;
+    case "models":
+      refresh().then(rerenderModels);
+      break;
     case "index":
       if (S && S.project) { S.project.indexing = ev.status === "running"; if (ev.files != null) S.project.files = ev.files; updateStatusLine(); }
       break;
     case "pull":
       if (S) S.pulling = ev;
+      onPullForModels(ev);
       if ($("cmpBox")) {
         const t = $("cmpPullText");
         if (ev.done) { if (ev.error) toast(`Download fehlgeschlagen: ${ev.error}`, 8000); refresh().then(rerenderCompare); }
@@ -1043,6 +1043,298 @@ function autosize() {
   t.style.height = Math.min(220, t.scrollHeight) + "px";
 }
 
+
+// ------------------------------------------------------------------ Seitenleiste (Unterhaltungen)
+const SB_KEY = "aca.sidebar";
+let sbFilter = "";
+
+function sidebarHidden() { return document.body.classList.contains("sb-hidden"); }
+function setSidebar(show) {
+  const narrow = window.matchMedia("(max-width: 800px)").matches;
+  document.body.classList.toggle("sb-hidden", !show);
+  $("sbOpen").hidden = show;
+  $("sbBackdrop").hidden = !(show && narrow);
+  if (!narrow) localStorage.setItem(SB_KEY, show ? "1" : "0");
+}
+
+function dayGroup(ts) {
+  const d = new Date(ts * 1000), now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const t = d.getTime();
+  if (t >= start) return "Heute";
+  if (t >= start - 864e5) return "Gestern";
+  if (t >= start - 7 * 864e5) return "Letzte 7 Tage";
+  if (t >= start - 30 * 864e5) return "Letzte 30 Tage";
+  return d.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+}
+
+function timeLabel(ts) {
+  const d = new Date(ts * 1000), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+}
+
+function renderSidebar() {
+  if (!S) return;
+  $("sbVersion").textContent = `Version ${S.version}`;
+  const q = sbFilter.trim().toLowerCase();
+  const items = (S.sessions || []).filter((x) => !q || `${x.title} ${x.project_name}`.toLowerCase().includes(q));
+  const list = $("sbList");
+  if (!items.length) {
+    list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : "Noch keine Unterhaltungen. Deine Chats erscheinen hier und bleiben auch nach einem Neustart erhalten."}</div>`;
+    return;
+  }
+  let html = "", group = "";
+  for (const x of items) {
+    const g = dayGroup(x.updated);
+    if (g !== group) { html += `<div class="sb-group">${esc(g)}</div>`; group = g; }
+    const active = x.id === S.session_id;
+    html += `<div class="sb-item${active ? " active" : ""}" data-id="${esc(x.id)}">
+      <button class="sb-open" title="${esc(x.title)} – ${esc(x.project)}">
+        <span class="sb-title">${active && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>
+        <span class="sb-meta">📁 ${esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
+      <button class="sb-more" title="Mehr" aria-expanded="false">⋯</button></div>`;
+  }
+  list.innerHTML = html;
+  list.querySelectorAll(".sb-item").forEach((it) => {
+    const id = it.dataset.id;
+    it.querySelector(".sb-open").onclick = () => openSession(id);
+    it.querySelector(".sb-more").onclick = (e) => { e.stopPropagation(); sessionMenu(it, id); };
+  });
+}
+
+function closePops() {
+  document.querySelectorAll(".sb-pop").forEach((p) => p.remove());
+  document.querySelectorAll('.sb-more[aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
+  $("modelMenu").hidden = true;
+}
+
+function sessionMenu(item, id) {
+  const open = item.querySelector(".sb-pop");
+  closePops();
+  if (open) return;
+  const x = (S.sessions || []).find((s) => s.id === id);
+  const pop = el("div", "sb-pop");
+  pop.innerHTML = `<button data-a="rename">Umbenennen</button><button data-a="delete" class="danger">Löschen</button>`;
+  item.appendChild(pop);
+  item.querySelector(".sb-more").setAttribute("aria-expanded", "true");
+  pop.querySelector('[data-a="rename"]').onclick = async () => {
+    closePops();
+    const t = prompt("Neuer Name der Unterhaltung:", x ? x.title : "");
+    if (!t) return;
+    try { await api("/api/session/rename", { id, title: t }); await refresh(); } catch (e) { toast(e.message); }
+  };
+  pop.querySelector('[data-a="delete"]').onclick = async () => {
+    closePops();
+    if (!confirm(`Unterhaltung „${x ? x.title : ""}“ löschen? Deine Projektdateien bleiben unverändert.`)) return;
+    try { await api("/api/session/delete", { id }); await refresh(); } catch (e) { toast(e.message); }
+  };
+}
+
+async function openSession(id) {
+  if (S && id === S.session_id) return;
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
+  try {
+    await api("/api/session/open", { id });
+    closeModal();
+    if (window.matchMedia("(max-width: 800px)").matches) setSidebar(false);
+    await refresh();
+  } catch (e) { toast(e.message, 6000); }
+}
+
+let sessionsTimer = 0;
+function onSessionsEvent() {
+  clearTimeout(sessionsTimer);
+  sessionsTimer = setTimeout(async () => {
+    try { const st = await api("/api/state"); S = st; renderSidebar(); renderTop(); } catch (e) { /* später erneut */ }
+  }, 150);
+}
+
+// ------------------------------------------------------------------ Modell-Schnellwahl
+const modelInstalled = (name) => S.models.some((m) => m.name === name || m.name === name + ":latest");
+const loadedInfo = (name) => (S.loaded || []).find((m) => m.name === name || m.name === name + ":latest");
+
+function modelTags(m) {
+  const caps = m.caps || [];
+  const tags = [];
+  if (caps.includes("thinking")) tags.push('<span class="tag accent">denkt nach</span>');
+  if (S.backend.name === "ollama" && caps.length && !caps.includes("tools")) tags.push('<span class="tag warn" title="Das Modell meldet keine Werkzeugaufrufe; AI Code Assistant nutzt dann ein Textprotokoll.">ohne Werkzeuge</span>');
+  const cat = (S.catalog || []).find((c) => c.name === m.name);
+  if (cat && cat.recommended) tags.push('<span class="tag good">empfohlen</span>');
+  return tags.join("");
+}
+
+function renderModelMenu() {
+  const st = S.settings;
+  const items = S.models.map((m) => `<button class="mm-item" data-m="${esc(m.name)}">
+      <span class="mm-check">${m.name === st.model ? "✓" : ""}</span><span>${esc(m.name)}</span>
+      <small>${m.params ? esc(m.params) + " · " : ""}${m.size_gb ? String(m.size_gb).replace(".", ",") + " GB" : ""}</small></button>`).join("");
+  $("modelMenu").innerHTML = `${items || '<div class="sb-empty">Noch kein Modell installiert.</div>'}<hr>
+    <button class="mm-item" data-manage="1"><span class="mm-check">🧠</span><span>Modelle verwalten …</span></button>`;
+  $("modelMenu").querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { closePops(); switchModel(b.dataset.m); }));
+  $("modelMenu").querySelector("[data-manage]").onclick = () => { closePops(); openModels(); };
+}
+
+async function switchModel(name) {
+  if (S.settings.model === name) return;
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  try {
+    await api("/api/settings", { model: name });
+    toast(`Modell: ${name} – wird geladen …`);
+    await refresh();
+    rerenderModels();
+  } catch (e) { toast(e.message); }
+}
+
+// ------------------------------------------------------------------ Modellverwaltung
+const CTX_CHOICES = [8192, 12288, 16384, 24576, 32768, 49152, 65536];
+
+function fitText(gb) {
+  const vram = S.hardware && S.hardware.gpu ? S.hardware.gpu.vram_gb : null;
+  if (!gb) return '<span class="tag">Größe unbekannt</span>';
+  if (!vram) return "";
+  if (gb + 1.5 <= vram) return '<span class="tag good">passt in deine Grafikkarte</span>';
+  if (gb <= vram) return '<span class="tag warn">knapp – kleinerer Kontext</span>';
+  return '<span class="tag warn">größer als deine Grafikkarte – deutlich langsamer</span>';
+}
+
+function pullHtml() {
+  const p = S.pulling;
+  if (!p) return "";
+  if (p.done) {
+    if (p.error) return `<div class="error">Download von ${esc(p.model)} fehlgeschlagen: ${esc(p.error)}</div>`;
+    return "";
+  }
+  const pct = p.total ? (100 * p.completed / p.total) : 0;
+  return `<div class="mg-progress"><div class="card-title">Lade ${esc(p.model)} …</div>
+    <div class="row"><div class="progress"><div id="mgBar" style="width:${pct.toFixed(1)}%"></div></div>
+      <button class="btn" id="mgCancel">Abbrechen</button></div>
+    <div class="explain" id="mgPullText">${esc(p.status)}${p.total ? ` · ${fmtGB(p.completed)} von ${fmtGB(p.total)}` : ""}</div></div>`;
+}
+
+function modelsHtml() {
+  const st = S.settings;
+  const cur = S.models.find((m) => m.name === st.model || m.name === st.model + ":latest");
+  const ld = st.model ? loadedInfo(st.model) : null;
+  const ctxs = [...new Set([...CTX_CHOICES, +st.num_ctx])].sort((a, b) => a - b);
+  const pulling = S.pulling && !S.pulling.done;
+  const active = st.model ? `<div class="mg-active">
+      <div class="explain">Aktives Modell</div>
+      <div class="mg-name">${esc(st.model)} ${cur ? modelTags(cur) : '<span class="tag warn">nicht installiert</span>'}</div>
+      <div class="explain">${ld ? `Geladen · ${ld.gpu_percent != null ? ld.gpu_percent + " % im Grafikspeicher" : ""}${ld.context ? ` · Kontext ${fmtNum(ld.context)} Token` : ""}${ld.gpu_percent != null && ld.gpu_percent < 100 ? " – ein Teil läuft auf dem Prozessor und ist deutlich langsamer" : ""}`
+        : "Nicht geladen – wird beim nächsten Auftrag geladen."}</div>
+      <div class="mg-controls">
+        <label>Kontext <select id="mgCtx">${ctxs.map((c) => `<option value="${c}" ${c === +st.num_ctx ? "selected" : ""}>${fmtNum(c)} Token</option>`).join("")}</select></label>
+        ${cur && (cur.caps || []).includes("thinking") ? `<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> nachdenken lassen</label>` : ""}
+        ${ld ? '<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>' : ""}
+      </div>
+      <div class="explain" style="margin-top:6px">Passt das Modell mit diesem Kontext nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant ihn automatisch.</div>
+    </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
+
+  const installed = S.models.length ? S.models.map((m) => {
+    const l = loadedInfo(m.name);
+    const isCur = m.name === st.model;
+    const sub = [m.params, m.quant, m.size_gb ? String(m.size_gb).replace(".", ",") + " GB" : "", m.family].filter(Boolean).join(" · ");
+    return `<div class="mg-row${isCur ? " current" : ""}">
+      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${modelTags(m)}${l ? `<span class="tag good">geladen${l.gpu_percent != null ? ` · ${l.gpu_percent} % GPU` : ""}</span>` : ""}</div>
+        <div class="mg-sub">${esc(sub)}</div></div>
+      <div class="mg-actions">
+        ${isCur ? '<span class="tag accent">aktiv</span>' : `<button class="btn primary" data-use="${esc(m.name)}">Verwenden</button>`}
+        ${l && !isCur ? `<button class="btn" data-unload="${esc(m.name)}" title="Aus dem Grafikspeicher nehmen">Entladen</button>` : ""}
+        ${S.backend.name === "ollama" ? `<button class="btn danger" data-del="${esc(m.name)}" title="Von der Festplatte löschen">Löschen</button>` : ""}
+      </div></div>`;
+  }).join("") : '<div class="explain">Noch keine Modelle installiert.</div>';
+
+  const catalog = S.backend.name === "ollama" ? (S.catalog || []).map((c) => {
+    const has = modelInstalled(c.name);
+    return `<div class="mg-row">
+      <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? '<span class="tag good">empfohlen</span>' : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb)}</div>
+        <div class="mg-sub">${c.gb ? String(c.gb).replace(".", ",") + " GB · " : ""}${esc(c.hint)}</div></div>
+      <div class="mg-actions">${has ? '<span class="tag good">installiert ✓</span>'
+        : `<button class="btn" data-pull="${esc(c.name)}" ${pulling ? "disabled" : ""}>Herunterladen</button>`}</div></div>`;
+  }).join("") : "";
+
+  return `<h2>Modelle</h2>
+    ${active}
+    <h3 class="form-section">Installiert</h3>
+    <div class="mg-list">${installed}</div>
+    ${S.backend.name === "ollama" ? `<h3 class="form-section">Herunterladen</h3>
+    <div id="mgPull">${pullHtml()}</div>
+    <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
+      <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
+    <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (📊) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
+    <div class="mg-list">${catalog}</div>` : `<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
+    <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
+}
+
+function openModels() {
+  refresh().then(() => {
+    openModal(`<div id="mgBox">${modelsHtml()}</div>`);
+    $("modalCard").classList.add("wide");
+    bindModels();
+  });
+}
+
+function rerenderModels() {
+  const box = $("mgBox");
+  if (!box || $("modal").hidden) return;
+  const name = $("mgName") ? $("mgName").value : "";
+  box.innerHTML = modelsHtml();
+  if ($("mgName") && name) $("mgName").value = name;
+  bindModels();
+}
+
+function bindModels() {
+  const box = $("mgBox");
+  if (!box) return;
+  $("mgClose").onclick = closeModal;
+  box.querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => switchModel(b.dataset.use)));
+  box.querySelectorAll("[data-unload]").forEach((b) => (b.onclick = () => unloadModel(b.dataset.unload)));
+  box.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    const m = b.dataset.del;
+    const info = S.models.find((x) => x.name === m);
+    if (!confirm(`${m} löschen?${info && info.size_gb ? ` Das gibt ${String(info.size_gb).replace(".", ",")} GB frei.` : ""} Du kannst es später wieder herunterladen.`)) return;
+    try { await api("/api/models/delete", { model: m }); toast(`${m} gelöscht.`); await refresh(); rerenderModels(); } catch (e) { toast(e.message, 6000); }
+  }));
+  box.querySelectorAll("[data-pull]").forEach((b) => (b.onclick = () => startPull(b.dataset.pull)));
+  if ($("mgPullBtn")) $("mgPullBtn").onclick = () => startPull($("mgName").value.trim());
+  if ($("mgName")) $("mgName").onkeydown = (e) => { if (e.key === "Enter") startPull($("mgName").value.trim()); };
+  if ($("mgCancel")) $("mgCancel").onclick = () => api("/api/pull/cancel", {}).catch((e) => toast(e.message));
+  if ($("mgUnload")) $("mgUnload").onclick = () => unloadModel(S.settings.model);
+  if ($("mgCtx")) $("mgCtx").onchange = async (e) => {
+    try { await api("/api/settings", { num_ctx: +e.target.value }); await refresh(); rerenderModels(); } catch (er) { toast(er.message); }
+  };
+  if ($("mgThink")) $("mgThink").onchange = async (e) => {
+    try { await api("/api/settings", { think: e.target.checked }); await refresh(); } catch (er) { toast(er.message); }
+  };
+}
+
+async function unloadModel(m) {
+  try { await api("/api/models/unload", { model: m }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
+}
+
+async function startPull(name) {
+  if (!name) return toast("Bitte einen Modellnamen eingeben.");
+  // Ein weiteres Modell nur herunterladen; das aktive bleibt, außer es gibt noch keins
+  try { await api("/api/pull", { model: name, use: !S.settings.model }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
+}
+
+function onPullForModels(ev) {
+  if (!$("mgBox") || $("modal").hidden) return;
+  const bar = $("mgBar");
+  if (ev.done) {
+    if (ev.cancelled) toast("Download abgebrochen.");
+    else if (!ev.error) toast(`${ev.model} ist installiert.`);
+    refresh().then(rerenderModels);
+  } else if (bar) {
+    bar.style.width = ev.total ? `${(100 * ev.completed / ev.total).toFixed(1)}%` : "0%";
+    $("mgPullText").textContent = `${ev.status}${ev.total ? ` · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ""}`;
+  } else {
+    S.pulling = ev;
+    rerenderModels();
+  }
+}
+
 // ------------------------------------------------------------------ Ereignisse der Bedienelemente
 $("input").addEventListener("input", autosize);
 $("input").addEventListener("keydown", (e) => {
@@ -1050,7 +1342,18 @@ $("input").addEventListener("keydown", (e) => {
 });
 $("sendBtn").onclick = send;
 $("settingsBtn").onclick = () => S && openSettings();
-$("modelBtn").onclick = () => S && openSettings();
+$("modelBtn").onclick = (e) => {
+  e.stopPropagation();
+  if (!S) return;
+  const open = $("modelMenu").hidden;
+  closePops();
+  if (open) { renderModelMenu(); $("modelMenu").hidden = false; }
+};
+$("modelsBtn").onclick = () => S && openModels();
+$("sbClose").onclick = () => setSidebar(false);
+$("sbOpen").onclick = () => setSidebar(true);
+$("sbBackdrop").onclick = () => setSidebar(false);
+$("sbSearch").oninput = (e) => { sbFilter = e.target.value; renderSidebar(); };
 $("statsBtn").onclick = () => refresh().then(openStats);
 $("projectBtn").onclick = () => {
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
@@ -1065,10 +1368,12 @@ $("projectBtn").onclick = () => {
 };
 $("newChatBtn").onclick = async () => {
   if (busy) return toast("Bitte zuerst stoppen.");
-  try { await api("/api/new_chat", {}); resetChat(); } catch (e) { toast(e.message); }
+  if (!S || !S.project) { if (view === "chat") $("projectBtn").click(); return; }
+  try { await api("/api/new_chat", {}); resetChat(); await refresh(); $("input").focus(); } catch (e) { toast(e.message); }
 };
 $("permSelect").onchange = (e) => api("/api/settings", { permission_mode: e.target.value }).then(refresh);
 
+setSidebar(localStorage.getItem(SB_KEY) !== "0" && !window.matchMedia("(max-width: 800px)").matches);
 connectEvents();
 refresh();
 setInterval(() => { if (view === "chat" && !busy) refresh(); }, 15000);
