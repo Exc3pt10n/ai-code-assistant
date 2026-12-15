@@ -1070,6 +1070,7 @@ def test_ollama_thinking_stream_and_limit():
                 self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers()
                 self.wfile.write(out); return
             seen["num_predict"] = body["options"]["num_predict"]
+            seen["think"] = body.get("think")
             lines = [{"message": {"role": "assistant", "content": "", "thinking": "Hmm, Sonntag plus zwei …"}},
                      {"message": {"role": "assistant", "content": "Antwort."}},
                      {"message": {"content": ""}, "done": True, "eval_count": 50, "eval_duration": 1e9}]
@@ -1085,6 +1086,10 @@ def test_ollama_thinking_stream_and_limit():
         res = be.chat("qwen3:8b", [{"role": "user", "content": "x"}], None, 8192, toks.append, lambda: False)
         assert res.content == "Antwort." and toks == ["Antwort."]
         assert res.thinking_chars > 0 and seen["num_predict"] == 9000
+        assert seen["think"] is None
+        be.think = False                                  # Nachdenken aus: Ollama bekommt think=false
+        be.chat("qwen3:8b", [{"role": "user", "content": "x"}], None, 8192, toks.append, lambda: False)
+        assert seen["think"] is False and seen["num_predict"] == 3000
     finally:
         srv.shutdown()
 
@@ -1098,3 +1103,18 @@ def test_cutter_ignores_code_inside_thinking(proj, tmp_path):
     feed, check = cut
     feed("<think>```python\nx = 1\n```\n" + "a" * 400)
     assert check() is False
+
+
+def test_compare_variant_without_thinking(tmp_path):
+    from kern import compare
+    from kern.config import data_dir
+    be = CompareBackend()
+    be.think = True
+    seen = []
+    orig = be.chat
+    be.chat = lambda *a, **k: (seen.append(be.think), orig(*a, **k))[1]
+    res = compare.run(be, settings(tmp_path), ["gut|ohne-nachdenken"], lambda e: None, lambda: False)
+    assert res[0]["model"] == "gut (ohne Nachdenken)" and res[0]["solved"] == 3
+    assert seen and not any(seen) and be.think is True          # danach wieder wie vorher
+    log = data_dir() / "modellvergleich" / "gut_ohne_Nachdenken_" / "fehler_verlauf.json"
+    assert json.loads(log.read_text(encoding="utf-8"))["verlauf"]

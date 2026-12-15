@@ -104,6 +104,9 @@ class App:
         if st.get("running"):
             try:
                 models = self.backend.list_models()
+                if self.backend.name == "ollama":
+                    for m in models:
+                        m["thinking"] = "thinking" in self.backend.capabilities(m["name"])
             except BackendError:
                 pass
         s = self.settings
@@ -111,7 +114,7 @@ class App:
             "version": __version__,
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps",
-                                                "command_timeout", "recent_projects", "auto_update")},
+                                                "command_timeout", "recent_projects", "auto_update", "think")},
             "profiles": PROFILES,
             "hardware": self.hardware,
             "backend": {"name": self.backend.name, **st},
@@ -156,6 +159,8 @@ class App:
         new_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
         if "github_token" in clean or "update_repo" in clean or clean.get("auto_update"):
             self.start_update_check()
+        if "think" in clean and hasattr(self.backend, "think"):
+            self.backend.think = clean["think"] is not False
         if new_backend != old_backend:
             self.backend = make_backend(self.settings)
             if self.agent:
@@ -407,7 +412,7 @@ class App:
         if self.speedtesting or self.comparing:
             raise ValueError("Es läuft bereits ein Test.")
         installed = {m["name"] for m in self.backend.list_models()}
-        missing = [m for m in models if m not in installed]
+        missing = [m for m in models if compare.split_variant(m)[0] not in installed]
         if missing:
             raise ValueError("Nicht installiert: " + ", ".join(missing) + ". Bitte zuerst herunterladen.")
         self.comparing, self.compare_stop = True, False

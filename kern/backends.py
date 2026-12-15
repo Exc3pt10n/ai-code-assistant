@@ -74,6 +74,7 @@ class OllamaBackend:
 
     def __init__(self, url: str, max_tokens: int = 3000):
         self.url = url.rstrip("/")
+        self.think = True                 # Überlegung denkender Modelle zulassen
         self.max_tokens = max_tokens
 
     def status(self) -> dict:
@@ -195,7 +196,8 @@ class OllamaBackend:
              on_token: Callable[[str], None], should_stop: Callable[[], bool]) -> ChatResult:
         # Denkende Modelle (z. B. qwen3) schreiben vor der Antwort eine Überlegung; die zählt bei Ollama
         # mit zur Obergrenze. Ohne mehr Spielraum würde die Antwort selbst abgeschnitten.
-        limit = self.max_tokens * 3 if "thinking" in self.capabilities(model) else self.max_tokens
+        thinks = "thinking" in self.capabilities(model)
+        limit = self.max_tokens * 3 if thinks and self.think else self.max_tokens
         payload = {
             "model": model,
             "messages": self._convert(messages),
@@ -205,6 +207,8 @@ class OllamaBackend:
         }
         if tools:
             payload["tools"] = tools
+        if thinks and not self.think:
+            payload["think"] = False            # Überlegung abschalten: viel weniger Token
         t0 = time.perf_counter()
         res = ChatResult()
         parts = []
@@ -404,4 +408,6 @@ def make_backend(settings) -> OllamaBackend | OpenAIBackend:
     mt = int(settings.get("max_output_tokens") or 3000)
     if settings["backend"] == "openai":
         return OpenAIBackend(settings["openai_url"], mt)
-    return OllamaBackend(settings["ollama_url"], mt)
+    be = OllamaBackend(settings["ollama_url"], mt)
+    be.think = settings.get("think", True) is not False
+    return be

@@ -988,7 +988,8 @@ class Agent:
                     res.prompt_tokens = int(prompt_chars / CHARS_PER_TOKEN)
                 calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
                                     "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
-                                    "load_ms": res.load_ms, "prompt_chars": prompt_chars})
+                                    "load_ms": res.load_ms, "prompt_chars": prompt_chars,
+                                    "thinking_chars": getattr(res, "thinking_chars", 0)})
                 calls = res.tool_calls or parse_text_tool_calls(res.content)
                 visible = clean_text(res.content)
                 loop_at = cut_feed.state["loop"]
@@ -1276,7 +1277,7 @@ class Agent:
         s["calls"] = [{"in": c["prompt_tokens"], "out": c["completion_tokens"],
                        "lesen_ms": round(c["prompt_ms"] or 0), "schreiben_ms": round(c["gen_ms"] or 0),
                        "laden_ms": round(c.get("load_ms") or 0), "gesamt_ms": round(c["total_ms"] or 0),
-                       "zeichen": c["prompt_chars"]} for c in calls]
+                       "zeichen": c["prompt_chars"], "denken_zeichen": c.get("thinking_chars") or 0} for c in calls]
         gen_s = s["gen_ms"] / 1000
         s["tokens_per_s"] = round(s["completion_tokens"] / gen_s, 1) if gen_s > 0 else None
         ss = self.session_stats

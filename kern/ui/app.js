@@ -426,6 +426,9 @@ function openSettings() {
     <div class="form-row"><label>Modell</label><select id="sModel">${models.map((m) => `<option ${m === st.model ? "selected" : ""}>${esc(m)}</option>`).join("")}<option value="__other">anderes Modell laden …</option></select></div>
     <div class="form-row"><label>Kontextgröße (Token)</label><input id="sCtx" type="number" step="1024" value="${st.num_ctx}">
       <div class="form-help">Wie viel AI Code Assistant gleichzeitig „im Kopf“ hat. Mehr braucht mehr Grafikspeicher.</div></div>
+    <div class="form-row wide"><label class="check"><input type="checkbox" id="sThink" ${st.think !== false ? "checked" : ""}>
+      Modelle nachdenken lassen (z. B. qwen3)</label>
+      <div class="form-help">Denkende Modelle überlegen vor der Antwort. Das ist oft gründlicher, kostet aber viel Schreibzeit.</div></div>
     <div class="form-row"><label>Werkzeug-Aufrufe</label><select id="sTools">
       <option value="auto">automatisch</option><option value="native">nativ (Modell unterstützt Tools)</option><option value="text">Textprotokoll (jedes Modell)</option></select></div>
     <div class="form-row"><label>Max. Schritte pro Aufgabe</label><input id="sSteps" type="number" value="${st.max_steps}"></div>
@@ -461,7 +464,7 @@ function openSettings() {
         backend: $("sBackend").value, ollama_url: $("sOllama").value, openai_url: $("sOpenai").value,
         model, num_ctx: +$("sCtx").value, tool_mode: $("sTools").value,
         max_steps: +$("sSteps").value, command_timeout: +$("sTimeout").value,
-        auto_update: $("sAuto").checked,
+        auto_update: $("sAuto").checked, think: $("sThink").checked,
       });
       closeModal();
       refresh();
@@ -521,6 +524,7 @@ function openStats() {
 
 // ------------------------------------------------------------------ Modellvergleich
 const cmpSel = new Set();
+const NOTHINK = "|ohne-nachdenken";
 let cmpLive = null;      // {status, rows:[{model, task, ok, detail, seconds, out_tokens, tps}]} während des Laufs
 
 function renderCompare() {
@@ -531,9 +535,15 @@ function renderCompare() {
   const names = installed.map((m) => m.name);
   const sugg = (c.suggestions || []).filter((g) => !names.includes(g.name));
   const pull = S && S.pulling && !S.pulling.done ? S.pulling : null;
-  let h = `<div class="cmp-models">${installed.map((m) => `<label class="cmp-model">
-      <input type="checkbox" data-model="${esc(m.name)}" ${cmpSel.has(m.name) ? "checked" : ""} ${running ? "disabled" : ""}>
-      <span>${esc(m.name)}</span>${m.size_gb ? `<small>${String(m.size_gb).replace(".", ",")} GB</small>` : ""}</label>`).join("")
+  const entries = [];
+  installed.forEach((m) => {
+    entries.push({ key: m.name, text: m.name, size: m.size_gb, think: m.thinking });
+    if (m.thinking) entries.push({ key: m.name + NOTHINK, text: m.name + " · ohne Nachdenken", size: m.size_gb, variant: true });
+  });
+  let h = `<div class="cmp-models">${entries.map((e) => `<label class="cmp-model${e.variant ? " variant" : ""}">
+      <input type="checkbox" data-model="${esc(e.key)}" ${cmpSel.has(e.key) ? "checked" : ""} ${running ? "disabled" : ""}>
+      <span>${esc(e.text)}</span>${e.think ? '<em title="Überlegt vor der Antwort: oft besser, aber viel mehr Token">denkt nach</em>' : ""}
+      ${e.size ? `<small>${String(e.size).replace(".", ",")} GB</small>` : ""}</label>`).join("")
       || '<p class="explain">Noch keine Modelle installiert.</p>'}</div>`;
   if (!running) {
     h += `<details class="cmp-more"${pull ? " open" : ""}><summary>Weiteres Modell herunterladen …</summary>
@@ -546,9 +556,9 @@ function renderCompare() {
       ${pull ? `<p class="explain" id="cmpPullText">${esc(pull.model)}: ${esc(pull.status)}${pull.total ? ` · ${fmtGB(pull.completed)} von ${fmtGB(pull.total)}` : ""}</p>` : ""}
     </details>`;
   }
-  const ready = [...cmpSel].filter((m) => names.includes(m));
+  const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
   h += `<div class="modal-actions">${running
-    ? `<span class="muted">${esc((cmpLive && cmpLive.status) || "läuft …")}</span><button class="btn" id="cmpStop">Abbrechen</button>`
+    ? `<span class="muted">${esc((cmpLive && cmpLive.status) || "läuft …")}${cmpLive && cmpLive.loaded ? `<br><small>${esc(cmpLive.loaded)}</small>` : ""}</span><button class="btn" id="cmpStop">Abbrechen</button>`
     : pull ? `<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
     : `<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} ${ready.length === 1 ? "Modell" : "Modelle"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
@@ -601,7 +611,7 @@ function bindCompare() {
   if (st) st.onclick = async () => {
     cmpLive = { status: "startet …", rows: [] };
     rerenderCompare();
-    try { await api("/api/compare", { models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m)) }); }
+    try { await api("/api/compare", { models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
     catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
   };
   const sp = $("cmpStop");
@@ -625,6 +635,7 @@ async function cmpPull(name) {
 async function onCompareEvent(ev) {
   if (!cmpLive) cmpLive = { status: "", rows: [] };
   if (ev.phase === "laden") cmpLive.status = `${ev.model}: Modell wird geladen …`;
+  else if (ev.phase === "geladen") cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`;
   else if (ev.phase === "aufgabe") cmpLive.status = `${ev.model}: ${ev.task} …`;
   else if (ev.phase === "aufgabe_fertig") cmpLive.rows.push(ev);
   else if (ev.phase === "modell_fertig" && ev.result && ev.result.error) cmpLive.rows.push({ model: ev.model || ev.result.model, task: "–", ok: false, detail: ev.result.error });

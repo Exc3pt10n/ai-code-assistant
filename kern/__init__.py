@@ -1,3 +1,3 @@
 """AI Code Assistant – lokaler, schneller Programmier-Assistent (Stufe 1)."""
 
-__version__ = "0.1.17"
+__version__ = "0.1.18"

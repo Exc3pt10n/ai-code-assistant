@@ -150,6 +150,21 @@ def grade(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
     return False, "unbekannte Aufgabe"
 
 
+NOTHINK = "|ohne-nachdenken"
+
+
+def split_variant(entry: str) -> tuple[str, bool]:
+    """„qwen3:8b|ohne-nachdenken“ → ("qwen3:8b", False); sonst (Name, True)."""
+    if entry.endswith(NOTHINK):
+        return entry[: -len(NOTHINK)], False
+    return entry, True
+
+
+def label(entry: str) -> str:
+    model, think = split_variant(entry)
+    return model if think else f"{model} (ohne Nachdenken)"
+
+
 SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_tokens", "tool_mode",
                 "max_steps", "command_timeout")
 
@@ -188,8 +203,17 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     end = next((e for e in reversed(events) if e.get("type") == "turn_end"), {})
     stats = end.get("stats") or {}
     answer = "\n".join(m.get("content") or "" for m in agent.history if m.get("role") == "assistant")
+    try:   # Protokoll zur Fehlersuche: was hat das Modell getan?
+        log = {"aufgabe": task["prompt"], "modell": model, "kontext": st["num_ctx"], "messwerte": stats,
+               "hinweise": [e.get("text") for e in events if e.get("type") == "notice"],
+               "verlauf": agent.history}
+        (dest.parent / f"{task['id']}_verlauf.json").write_text(
+            json.dumps(log, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    except (OSError, TypeError):
+        pass
     if timed_out.is_set():
-        ok, detail = False, f"Zeitlimit ({int(timeout)} s) überschritten"
+        _, state = grade(task, dest, answer)          # wie weit war es bis dahin?
+        ok, detail = False, f"Zeitlimit ({int(timeout)} s) überschritten – Stand bis dahin: {state}"
     elif end.get("error"):
         ok, detail = False, f"Abbruch: {end['error']}"
     else:
@@ -206,44 +230,19 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
     """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}."""
     root = data_dir() / "modellvergleich"
     results: list[dict] = []
-    for model in models:
-        if should_stop():
-            break
-        emit({"type": "compare", "phase": "laden", "model": model})
-        t0 = time.perf_counter()
-        try:
-            ctx = int(base_settings.get("num_ctx") or 24576)
-            if getattr(backend, "name", "") == "ollama":
-                ctx, _ = fit_context(backend, model, ctx)     # ganz in den Grafikspeicher, sonst sehr langsam
-            else:
-                backend.warmup(model, ctx)
-        except Exception as e:  # noqa: BLE001
-            res = {"model": model, "error": f"Modell nicht ladbar: {e}", "tasks": [], "solved": 0, "seconds": 0}
-            results.append(res)
-            emit({"type": "compare", "phase": "modell_fertig", "result": res})
-            continue
-        load_s = round(time.perf_counter() - t0, 1)
-        res = {"model": model, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
-               "tasks": []}
-        for task in TASKS:
+    think_before = getattr(backend, "think", True)
+    try:
+        for entry in models:
             if should_stop():
                 break
-            emit({"type": "compare", "phase": "aufgabe", "model": model, "task": task["titel"]})
-            dest = root / re.sub(r"[^\w.-]+", "_", model) / task["id"]
-            try:
-                tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx)
-            except Exception as e:  # noqa: BLE001
-                tr = {"id": task["id"], "task": task["titel"], "ok": False, "detail": f"Fehler: {e}",
-                      "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
-            res["tasks"].append(tr)
-            emit({"type": "compare", "phase": "aufgabe_fertig", "model": model, **tr})
-        res["solved"] = sum(1 for t in res["tasks"] if t["ok"])
-        res["seconds"] = round(sum(t["seconds"] for t in res["tasks"]), 1)
-        res["out_tokens"] = sum(t["out_tokens"] for t in res["tasks"])
-        gen = [t["tps"] for t in res["tasks"] if t.get("tps")]
-        res["tps"] = round(sum(gen) / len(gen), 1) if gen else None
-        results.append(res)
-        emit({"type": "compare", "phase": "modell_fertig", "result": res})
+            model, think = split_variant(entry)
+            if hasattr(backend, "think"):
+                backend.think = think
+            results.append(_run_model(backend, base_settings, model, label(entry), root, emit, should_stop,
+                                      task_timeout))
+    finally:
+        if hasattr(backend, "think"):
+            backend.think = think_before
     if results:
         try:
             with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
@@ -252,3 +251,41 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         except OSError:
             pass
     return results
+
+
+def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout) -> dict:
+    emit({"type": "compare", "phase": "laden", "model": name})
+    t0 = time.perf_counter()
+    try:
+        ctx = int(base_settings.get("num_ctx") or 24576)
+        if getattr(backend, "name", "") == "ollama":
+            ctx, _ = fit_context(backend, model, ctx)     # ganz in den Grafikspeicher, sonst sehr langsam
+        else:
+            backend.warmup(model, ctx)
+    except Exception as e:  # noqa: BLE001
+        res = {"model": name, "error": f"Modell nicht ladbar: {e}", "tasks": [], "solved": 0, "seconds": 0}
+        emit({"type": "compare", "phase": "modell_fertig", "result": res})
+        return res
+    load_s = round(time.perf_counter() - t0, 1)
+    res = {"model": name, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
+           "tasks": []}
+    emit({"type": "compare", "phase": "geladen", "model": name, "num_ctx": ctx, "gpu_percent": res["gpu_percent"]})
+    for task in TASKS:
+        if should_stop():
+            break
+        emit({"type": "compare", "phase": "aufgabe", "model": name, "task": task["titel"]})
+        dest = root / re.sub(r"[^\w.-]+", "_", name) / task["id"]
+        try:
+            tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx)
+        except Exception as e:  # noqa: BLE001
+            tr = {"id": task["id"], "task": task["titel"], "ok": False, "detail": f"Fehler: {e}",
+                  "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
+        res["tasks"].append(tr)
+        emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr})
+    res["solved"] = sum(1 for t in res["tasks"] if t["ok"])
+    res["seconds"] = round(sum(t["seconds"] for t in res["tasks"]), 1)
+    res["out_tokens"] = sum(t["out_tokens"] for t in res["tasks"])
+    gen = [t["tps"] for t in res["tasks"] if t.get("tps")]
+    res["tps"] = round(sum(gen) / len(gen), 1) if gen else None
+    emit({"type": "compare", "phase": "modell_fertig", "result": res})
+    return res
