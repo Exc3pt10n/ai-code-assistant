@@ -41,6 +41,7 @@ class ChatResult:
     completion_tokens: int | None = None
     prompt_ms: float | None = None
     gen_ms: float | None = None
+    load_ms: float | None = None          # Modell (neu) laden – sollte nach dem Start 0 sein
     total_ms: float = 0.0
 
 
@@ -96,15 +97,70 @@ class OllamaBackend:
                     raise BackendError(msg["error"])
                 on_progress(msg)
 
-    def warmup(self, model: str):
-        """Lädt das Modell in den Grafikspeicher, damit die erste Antwort schnell kommt."""
+    def warmup(self, model: str, num_ctx: int | None = None, messages: list[dict] | None = None,
+               tools: list | None = None):
+        """Lädt das Modell mit der richtigen Kontextgröße in den Grafikspeicher.
+
+        Wichtig: Ohne num_ctx lädt Ollama das Modell mit seiner Standardgröße und muss es beim
+        ersten echten Auftrag (andere Größe) komplett neu laden. Mit `messages` wird zusätzlich
+        der feste Anfang jeder Anfrage (Anweisungen + Werkzeugliste) schon einmal gelesen und
+        bleibt im Zwischenspeicher – der erste Auftrag muss ihn dann nicht mehr lesen.
+        """
+        opts = {"num_predict": 1}
+        if num_ctx:
+            opts["num_ctx"] = int(num_ctx)
         try:
-            resp = _post_stream(self.url + "/api/generate",
-                                {"model": model, "keep_alive": "30m", "stream": False}, timeout=300)
+            if messages:
+                payload = {"model": model, "messages": self._convert(messages), "stream": False,
+                           "keep_alive": "30m", "options": {**opts, "temperature": 0.2}}
+                if tools:
+                    payload["tools"] = tools
+                resp = _post_stream(self.url + "/api/chat", payload, timeout=300)
+            else:
+                resp = _post_stream(self.url + "/api/generate",
+                                    {"model": model, "keep_alive": "30m", "stream": False, "options": opts},
+                                    timeout=300)
             resp.read()
             resp.close()
         except BackendError:
             pass
+
+    def ps(self) -> list[dict]:
+        """Geladene Modelle mit Größe und Anteil im Grafikspeicher (Ollama /api/ps)."""
+        try:
+            data = _get_json(self.url + "/api/ps")
+        except BackendError:
+            return []
+        out = []
+        for m in data.get("models", []):
+            size, vram = m.get("size") or 0, m.get("size_vram") or 0
+            out.append({"name": m.get("name") or m.get("model"), "size": size, "size_vram": vram,
+                        "gpu_percent": round(100 * vram / size) if size else None,
+                        "context": m.get("context_length")})
+        return out
+
+    def raw(self, path: str, payload: dict, timeout: float = 600) -> dict:
+        """Eine Anfrage ohne Streaming; liefert die Messwerte von Ollama (für den Geschwindigkeitstest)."""
+        if payload.get("stream"):
+            t0 = time.perf_counter()
+            last = {}
+            resp = _post_stream(self.url + path, payload, timeout)
+            with resp:
+                for line in resp:
+                    if line.strip():
+                        last = json.loads(line)
+                        if "error" in last:
+                            raise BackendError(last["error"])
+            last["_wall_ms"] = (time.perf_counter() - t0) * 1000
+            return last
+        t0 = time.perf_counter()
+        resp = _post_stream(self.url + path, payload, timeout)
+        with resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if "error" in data:
+            raise BackendError(data["error"])
+        data["_wall_ms"] = (time.perf_counter() - t0) * 1000
+        return data
 
     @staticmethod
     def _convert(messages: list[dict]) -> list[dict]:
@@ -168,6 +224,8 @@ class OllamaBackend:
                         res.prompt_ms = msg["prompt_eval_duration"] / 1e6
                     if msg.get("eval_duration") is not None:
                         res.gen_ms = msg["eval_duration"] / 1e6
+                    if msg.get("load_duration") is not None:
+                        res.load_ms = msg["load_duration"] / 1e6
         res.content = "".join(parts)
         res.total_ms = (time.perf_counter() - t0) * 1000
         return res
@@ -196,8 +254,11 @@ class OpenAIBackend:
     def pull(self, model, on_progress):
         raise BackendError("Dieser Server unterstützt keine Downloads. Bitte Modell dort laden.")
 
-    def warmup(self, model):
+    def warmup(self, model, num_ctx=None, messages=None, tools=None):
         pass
+
+    def ps(self):
+        return []
 
     @staticmethod
     def _convert(messages):

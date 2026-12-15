@@ -17,8 +17,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, hardware
+from . import __version__, hardware, speed
 from .agent import Agent
+from .tools import TOOL_SPECS
 from .backends import BackendError, make_backend
 from .config import PROFILES, Settings
 from .project import Project
@@ -35,7 +36,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index"):
+            if ev.get("type") not in ("pull", "index", "speed"):
                 self.log.append(ev)
                 if len(self.log) > 20000:
                     self.log = self.log[-15000:]
@@ -73,6 +74,7 @@ class App:
         self.pulling: dict | None = None
         self.indexing = False
         self.native_window = False
+        self.speedtesting = False
         self.lock = threading.Lock()
         threading.Thread(target=self._detect_hw, daemon=True).start()
 
@@ -132,8 +134,19 @@ class App:
             self.agent.system = None
             self.agent.native_tools = self.settings["tool_mode"] != "text" and not (
                 self.settings["tool_mode"] == "auto" and self.backend.name == "openai")
-        if self.settings["model"] and self.settings["model"] != old_model:
-            threading.Thread(target=self.backend.warmup, args=(self.settings["model"],), daemon=True).start()
+        if self.settings["model"] and (self.settings["model"] != old_model or old_ctx != self.settings["num_ctx"]
+                                       or new_backend != old_backend):
+            threading.Thread(target=self.warmup, daemon=True).start()
+
+    def warmup(self):
+        """Modell mit der eingestellten Kontextgröße laden (sonst lädt Ollama beim ersten Auftrag neu)."""
+        if not self.settings["model"]:
+            return
+        agent = self.agent
+        if agent is not None:
+            agent.warmup()
+        else:
+            self.backend.warmup(self.settings["model"], int(self.settings["num_ctx"]))
 
     # ---------- Projekt ----------
     def open_project(self, path: str):
@@ -159,7 +172,7 @@ class App:
             self.bus.publish({"type": "index", "status": "done", **info,
                               "ms": round((time.perf_counter() - t0) * 1000)})
             if self.settings["model"]:
-                self.backend.warmup(self.settings["model"])
+                self.warmup()
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -204,12 +217,36 @@ class App:
 
         threading.Thread(target=work, daemon=True).start()
 
+    # ---------- Geschwindigkeitstest ----------
+    def speedtest(self) -> dict:
+        if not self.settings["model"]:
+            raise ValueError("Bitte zuerst ein Modell auswählen.")
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        if self.speedtesting:
+            raise ValueError("Der Test läuft bereits.")
+        self.speedtesting = True
+        try:
+            system, tools = (None, TOOL_SPECS)
+            if self.agent:
+                msgs, tools = self.agent.request_prefix()
+                system = msgs[0]["content"]
+            res = speed.run(self.backend, self.settings["model"], int(self.settings["num_ctx"]), system, tools,
+                            lambda d: self.bus.publish({"type": "speed", **d}))
+            res["ollama_version"] = self.backend.status().get("version")
+            return res
+        finally:
+            self.speedtesting = False
+            threading.Thread(target=self.warmup, daemon=True).start()
+
     # ---------- Chat ----------
     def chat(self, text: str):
         if not self.agent:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.agent.busy:
             raise ValueError("KERN arbeitet noch. Bitte warten oder stoppen.")
+        if self.speedtesting:
+            raise ValueError("Der Geschwindigkeitstest läuft noch (ca. 30 Sekunden).")
         if not self.settings["model"]:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
         self.agent.busy = True
@@ -354,6 +391,8 @@ def make_handler(app: App):
                     files = app.agent.undo(str(b.get("turn"))) if app.agent else []
                     app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
                     return self._json({"ok": True, "files": files})
+                elif p == "/api/speedtest":
+                    return self._json({"ok": True, "result": app.speedtest()})
                 elif p == "/api/new_chat":
                     app.new_chat()
                 else:

@@ -284,21 +284,26 @@ function openSettings() {
   };
 }
 
+let speedRows = null;   // laufender Geschwindigkeitstest: Liste der Schritte
+let lastSpeed = null;   // letztes Testergebnis
+
 function openStats() {
   const d = $("drawer");
   const s = S && S.session_stats;
+  let html;
   if (!s || !s.turns) {
-    d.innerHTML = `<h2>Messwerte</h2><p class="explain">Noch keine Aufgaben in dieser Sitzung. Nach jeder Aufgabe misst KERN,
-      wofür die Zeit gebraucht wurde. Die Werte landen auch in der Datei <code>messungen.jsonl</code> im KERN-Datenordner.</p>
-      <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
+    html = `<h2>Messwerte</h2><p class="explain">Noch keine Aufgaben in dieser Sitzung. Nach jeder Aufgabe misst KERN,
+      wofür die Zeit gebraucht wurde. Die Werte landen auch in der Datei <code>messungen.jsonl</code> im KERN-Datenordner.</p>`;
   } else {
-    const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms);
+    const load = s.load_ms || 0;
+    const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms - load);
     const parts = [["Lesen (Eingabe verarbeiten)", s.prompt_ms, "#6366f1"], ["Schreiben (Antwort erzeugen)", s.gen_ms, "#22c55e"],
-      ["Werkzeuge (Suche, Tests …)", s.tool_ms, "#f59e0b"], ["Sonstiges", other, "#94a3b8"]];
+      ["Werkzeuge (Suche, Tests …)", s.tool_ms, "#f59e0b"], ["Modell laden", load, "#ef4444"], ["Sonstiges", other, "#94a3b8"]]
+      .filter((p, i) => i < 3 || p[1] > 0);
     const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
     const reread = s.read_chars ? Math.round((100 * s.reread_chars) / s.read_chars) : 0;
-    const cacheSave = s.prompt_chars ? Math.max(0, Math.round(100 - (100 * s.prompt_tokens * 3.2) / s.prompt_chars)) : 0;
-    d.innerHTML = `<h2>Messwerte dieser Sitzung</h2>
+    const readRate = s.prompt_ms ? Math.round(s.prompt_tokens / (s.prompt_ms / 1000)) : null;
+    html = `<h2>Messwerte dieser Sitzung</h2>
       <p class="explain">Wofür KERN die Zeit braucht – die Grundlage, um gezielt schneller zu werden.</p>
       <div class="bar">${parts.map((p) => `<div style="width:${(100 * p[1]) / tot}%;background:${p[2]}" title="${p[0]}"></div>`).join("")}</div>
       <div class="legend">${parts.map((p) => `<span style="--c:${p[2]}">${p[0]}: ${fmtMs(p[1])}</span>`).join("")}</div>
@@ -306,16 +311,58 @@ function openStats() {
         <tr><td>Aufgaben</td><td>${s.turns}</td></tr>
         <tr><td>Gesamtzeit</td><td>${fmtMs(s.total_ms)}</td></tr>
         <tr><td>Token gelesen (neu verarbeitet)</td><td>${fmtNum(s.prompt_tokens)}</td></tr>
+        <tr><td>Lesetempo</td><td>${readRate == null ? "–" : fmtNum(readRate) + " Token/s"}</td></tr>
         <tr><td>Token geschrieben</td><td>${fmtNum(s.completion_tokens)}</td></tr>
         <tr><td>Schreibtempo</td><td>${s.gen_ms ? (s.completion_tokens / (s.gen_ms / 1000)).toFixed(1).replace(".", ",") + " Token/s" : "–"}</td></tr>
-        <tr><td>Durch Zwischenspeicher gespart</td><td>~${cacheSave} %</td></tr>
         <tr><td>Unveränderten Code erneut gelesen</td><td>${reread} %</td></tr>
       </table>
-      <p class="explain"><b>Erneut gelesen</b> zeigt, wie viel Lesearbeit ein Vorab-Speicher (Stufe 2) einsparen könnte.</p>
-      <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
+      <p class="explain"><b>Erneut gelesen</b> zeigt, wie viel Lesearbeit ein Vorab-Speicher (Stufe 2) einsparen könnte.</p>`;
   }
+  html += `<h2 style="margin-top:22px">Geschwindigkeitstest</h2>
+    <p class="explain">Misst in ca. 30 Sekunden, wie schnell dein Modell liest und schreibt – erst ganz einfach,
+      dann Schritt für Schritt so, wie KERN fragt. So sieht man, wo Zeit verloren geht.</p>
+    <div id="speedBox">${renderSpeed()}</div>
+    <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button>
+      <button class="btn" id="dClose">Schließen</button></div>`;
+  d.innerHTML = html;
   d.hidden = false;
   $("dClose").onclick = () => (d.hidden = true);
+  $("speedBtn").onclick = runSpeedtest;
+}
+
+function renderSpeed() {
+  const res = speedRows ? { schritte: speedRows } : lastSpeed;
+  if (!res) return "";
+  const rows = res.schritte.map((r) => r.running
+    ? `<tr><td>${esc(r.label)}</td><td colspan="2" class="muted">läuft …</td></tr>`
+    : r.fehler ? `<tr><td>${esc(r.label)}</td><td colspan="2" class="warn">${esc(r.fehler)}</td></tr>`
+    : `<tr><td>${esc(r.label)}</td><td>${fmtNum(r.lesen_tps)}</td><td>${r.schreiben_tps == null ? "–" : String(r.schreiben_tps).replace(".", ",")}</td></tr>`).join("");
+  let foot = "";
+  if (!speedRows && lastSpeed) {
+    const g = lastSpeed.gpu_prozent;
+    foot = `<p class="explain">Grafikkarte: ${g == null ? "unbekannt" : g + " % des Modells im Grafikspeicher"}
+      · Kontext ${fmtNum(lastSpeed.num_ctx)}</p><div class="verdict">${esc(lastSpeed.urteil)}</div>`;
+  }
+  return `<table><tr><th>Anfrage</th><th>Lesen (Token/s)</th><th>Schreiben (Token/s)</th></tr>${rows}</table>${foot}`;
+}
+
+async function runSpeedtest() {
+  speedRows = [];
+  openStats();
+  try {
+    const r = await api("/api/speedtest", {});
+    lastSpeed = r.result;
+  } catch (e) { toast(e.message, 6000); }
+  speedRows = null;
+  if (!$("drawer").hidden) openStats();
+}
+
+function onSpeedEvent(ev) {
+  if (!speedRows) return;
+  const i = speedRows.findIndex((r) => r.label === ev.label);
+  if (i >= 0) speedRows[i] = ev; else speedRows.push(ev);
+  const box = $("speedBox");
+  if (box) box.innerHTML = renderSpeed();
 }
 
 // ---------------- Chat
@@ -396,6 +443,9 @@ function setThinking(t, on, label = "KERN denkt nach …") {
 
 function handle(ev) {
   switch (ev.type) {
+    case "speed":
+      onSpeedEvent(ev);
+      break;
     case "project":
       turns.clear(); $("messages").innerHTML = ""; if (view === "chat") renderEmpty(); break;
     case "index":

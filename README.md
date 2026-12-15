@@ -31,6 +31,7 @@ Linux/macOS: `./kern-starten.sh`
   - *Alles ohne Rückfrage*
 - **Selbstprüfung:** Hat KERN etwas geändert und gibt es Tests, führt KERN sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach.
 - **📊 Messwerte:** zeigen, wofür die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge) und wie oft unveränderter Code erneut gelesen wurde. Das ist die Messgrundlage für die nächsten Ausbaustufen.
+- **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie KERN fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an KERN liegt.
 
 ## Was KERN schon schneller macht als ein „nacktes“ lokales Modell
 
@@ -60,7 +61,8 @@ Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvari
 - Daten liegen unter `%LOCALAPPDATA%\KERN` (Windows) bzw. `~/.kern`:
   - `settings.json`: Einstellungen
   - `cache/`: gespeicherte Projektübersichten
-  - `messungen.jsonl`: Messwerte jeder Aufgabe
+  - `messungen.jsonl`: Messwerte jeder Aufgabe, auch einzeln pro Modellaufruf
+  - `geschwindigkeit.jsonl`: Ergebnisse des Geschwindigkeitstests
   - `letzter_verlauf.json`: der letzte Gesprächsverlauf mit dem Modell (zur Fehlersuche)
 
 ## Grenzen (ehrlich)

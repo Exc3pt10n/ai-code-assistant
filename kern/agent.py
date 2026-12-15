@@ -353,6 +353,21 @@ class Agent:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text())
         self.system = s
 
+    def request_prefix(self) -> tuple[list[dict], list | None]:
+        """Der feste Anfang jeder Anfrage: Anweisungen + Werkzeugliste."""
+        if self.system is None:
+            self._build_system()
+        return [{"role": "system", "content": self.system}], (TOOL_SPECS if self.native_tools else None)
+
+    def warmup(self):
+        """Modell mit richtiger Kontextgröße laden und den festen Anfang schon einmal lesen lassen."""
+        model = self.settings["model"]
+        if not model or self.busy:
+            return
+        msgs, tools = self.request_prefix()
+        self.backend.warmup(model, int(self.settings["num_ctx"]),
+                            msgs + [{"role": "user", "content": "ok"}], tools)
+
     def _switch_to_text_mode(self):
         self.native_tools = False
         self._build_system()
@@ -466,7 +481,7 @@ class Agent:
                     res.prompt_tokens = int(prompt_chars / CHARS_PER_TOKEN)
                 calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
                                     "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
-                                    "prompt_chars": prompt_chars})
+                                    "load_ms": res.load_ms, "prompt_chars": prompt_chars})
                 calls = res.tool_calls or parse_text_tool_calls(res.content)
                 visible = clean_text(res.content)
                 if not calls:
@@ -646,17 +661,25 @@ class Agent:
             "prompt_ms": round(sum(c["prompt_ms"] or 0 for c in calls)),
             "gen_ms": round(sum(c["gen_ms"] or 0 for c in calls)),
             "model_ms": round(sum(c["total_ms"] or 0 for c in calls)),
+            "load_ms": round(sum(c.get("load_ms") or 0 for c in calls)),
             "tool_ms": round(sum(t["ms"] for t in tools)),
             "tool_calls": len(tools),
             "prompt_chars": sum(c["prompt_chars"] for c in calls),
             "read_chars": sum(r[2] for r in reads),
             "reread_chars": reread,
         }
+        s["num_ctx"] = int(self.settings["num_ctx"])
+        s["tool_mode"] = "nativ" if self.native_tools else "text"
+        s["calls"] = [{"in": c["prompt_tokens"], "out": c["completion_tokens"],
+                       "lesen_ms": round(c["prompt_ms"] or 0), "schreiben_ms": round(c["gen_ms"] or 0),
+                       "laden_ms": round(c.get("load_ms") or 0), "gesamt_ms": round(c["total_ms"] or 0),
+                       "zeichen": c["prompt_chars"]} for c in calls]
         gen_s = s["gen_ms"] / 1000
         s["tokens_per_s"] = round(s["completion_tokens"] / gen_s, 1) if gen_s > 0 else None
         ss = self.session_stats
         ss["turns"] += 1
-        for k in ("prompt_tokens", "completion_tokens", "prompt_ms", "gen_ms", "tool_ms", "total_ms",
+        ss.setdefault("load_ms", 0)
+        for k in ("prompt_tokens", "completion_tokens", "prompt_ms", "gen_ms", "tool_ms", "total_ms", "load_ms",
                   "reread_chars", "read_chars", "prompt_chars"):
             ss[k] += s[k]
         try:

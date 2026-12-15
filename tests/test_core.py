@@ -367,3 +367,13 @@ def test_edit_keeps_legacy_encoding_and_bom(proj, tmp_path):
     (proj.root / "bom.py").write_bytes(b"\xef\xbb\xbfY = 1\n")
     r = tb.run("edit_file", {"path": "bom.py", "old_text": "Y = 1", "new_text": "Y = 3"})
     assert (proj.root / "bom.py").read_bytes() == b"\xef\xbb\xbfY = 3\n"
+
+
+def test_speed_verdict():
+    from kern.speed import verdict
+    rows = lambda *r: [{"label": f"S{i}", "lesen_tps": v} for i, v in enumerate(r)]
+    assert "Bremse gefunden" in verdict({"schritte": rows(1900, 1900, 180), "gpu_prozent": 100})
+    assert "S2" in verdict({"schritte": rows(1900, 1900, 180), "gpu_prozent": 100})
+    assert "nicht an KERN" in verdict({"schritte": rows(130, 120), "gpu_prozent": 100})
+    assert "nur zu 80 %" in verdict({"schritte": rows(1900), "gpu_prozent": 80})
+    assert "nicht die Bremse" in verdict({"schritte": rows(1900, 1850, 1800), "gpu_prozent": 100})
