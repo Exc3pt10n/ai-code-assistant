@@ -89,6 +89,7 @@ async function refresh() {
     return;
   }
   renderTop();
+  renderUpdate();
   const st = S.settings;
   const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
   const needSetup = !S.backend.running || !modelOk || !S.project;
@@ -241,6 +242,61 @@ function closeModal() { $("modal").hidden = true; }
 $("modal").addEventListener("mousedown", (e) => { if (e.target.id === "modal") closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeModal(); $("drawer").hidden = true; } });
 
+// ---------------- Updates
+const UPDATE_TEXT = {
+  idle: "", checking: "Suche nach Updates …", current: "KERN ist aktuell.",
+  available: "Eine neue Version ist verfügbar.", installing: "Update wird installiert …",
+  installed: "Update installiert – aktiv nach einem Neustart.",
+};
+
+function renderUpdate() {
+  const u = S && S.update;
+  const bar = $("updateBar");
+  if (!u) return (bar.hidden = true);
+  if (u.status === "installed") {
+    bar.innerHTML = `<span>KERN wurde auf Version <b>${esc(u.latest)}</b> aktualisiert.</span>
+      <button class="btn primary" id="uRestart">Jetzt neu starten</button>`;
+  } else if (u.status === "available") {
+    bar.innerHTML = `<span>Version <b>${esc(u.latest)}</b> ist verfügbar (du hast ${esc(u.current)}).</span>
+      <button class="btn primary" id="uInstall">Installieren</button>`;
+  } else if (u.status === "installing") {
+    bar.innerHTML = `<span>Update auf Version ${esc(u.latest || "")} wird installiert …</span>`;
+  } else {
+    return (bar.hidden = true);
+  }
+  bar.hidden = false;
+  if ($("uRestart")) $("uRestart").onclick = restartApp;
+  if ($("uInstall")) $("uInstall").onclick = () => api("/api/update/install", {}).catch((e) => toast(e.message));
+}
+
+function onUpdateEvent(ev) {
+  if (!S) return;
+  S.update = { ...S.update, ...ev };
+  for (const k of ["latest", "message"]) if (!(k in ev)) delete S.update[k];
+  renderUpdate();
+  const box = $("updBox");
+  if (box) box.innerHTML = updateStatusHtml();
+}
+
+function updateStatusHtml() {
+  const u = S.update || {};
+  let t = UPDATE_TEXT[u.status] || "";
+  if (u.status === "current" && u.latest) t = `KERN ist aktuell (Version ${esc(u.latest)}).`;
+  if (u.status === "available") t = `Version ${esc(u.latest)} ist verfügbar.`;
+  if (u.status === "installed") t = `Version ${esc(u.latest)} installiert – aktiv nach einem Neustart.`;
+  if (u.message) t = esc(u.message);
+  return `<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}`;
+}
+
+async function restartApp() {
+  try {
+    await api("/api/restart", {});
+  } catch (e) { return toast(e.message); }
+  document.body.innerHTML = `<div class="restart-note"><img src="/logo.svg" width="40" height="40" alt="">
+    <h2>KERN startet neu …</h2><p>Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.</p></div>`;
+  setTimeout(() => window.close(), 2500);
+}
+
 function openSettings() {
   const st = S.settings;
   const models = S.models.map((m) => m.name);
@@ -257,10 +313,28 @@ function openSettings() {
       <option value="auto">automatisch</option><option value="native">nativ (Modell unterstützt Tools)</option><option value="text">Textprotokoll (jedes Modell)</option></select></div>
     <div class="form-row"><label>Max. Schritte pro Aufgabe</label><input id="sSteps" type="number" value="${st.max_steps}"></div>
     <div class="form-row"><label>Zeitlimit für Befehle (s)</label><input id="sTimeout" type="number" value="${st.command_timeout}"></div>
+    <h3 class="form-section">Updates</h3>
+    <div class="form-help" id="updBox">${updateStatusHtml()}</div>
+    <div class="form-row wide"><label class="check"><input type="checkbox" id="sAuto" ${st.auto_update ? "checked" : ""}>
+      Beim Start automatisch aktualisieren</label></div>
+    ${S.update && S.update.git ? `<div class="form-help">Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>.</div>` : `
+    <div class="form-row"><label>GitHub-Zugangsschlüssel</label>
+      <input id="sToken" type="password" autocomplete="off" placeholder="${S.update && S.update.token_set ? "gespeichert – zum Ändern neu eingeben" : "github_pat_…"}">
+      <div class="form-help">Nur nötig, solange das Repository <code>${esc(S.update ? S.update.repo : "")}</code> privat ist.
+        Erstellen unter GitHub → Settings → Developer settings → Fine-grained tokens: nur dieses Repository,
+        Berechtigung <i>Contents: Read-only</i>. Der Schlüssel bleibt auf deinem Rechner und wird nur an GitHub geschickt.</div></div>`}
+    <div class="form-row wide"><button class="btn" id="sCheck" style="justify-self:start">Jetzt nach Updates suchen</button></div>
     <div class="modal-actions"><button class="btn" id="sCancel">Abbrechen</button><button class="btn primary" id="sSave">Speichern</button></div>`);
   $("sBackend").value = st.backend;
   $("sTools").value = st.tool_mode;
   $("sCancel").onclick = closeModal;
+  $("sCheck").onclick = async () => {
+    const tok = $("sToken") ? $("sToken").value.trim() : "";
+    try {
+      if (tok) await api("/api/settings", { github_token: tok });
+      else await api("/api/update/check", {});
+    } catch (e) { toast(e.message); }
+  };
   $("sSave").onclick = async () => {
     let model = $("sModel").value;
     if (model === "__other") {
@@ -277,6 +351,8 @@ function openSettings() {
         backend: $("sBackend").value, ollama_url: $("sOllama").value, openai_url: $("sOpenai").value,
         model, num_ctx: +$("sCtx").value, tool_mode: $("sTools").value,
         max_steps: +$("sSteps").value, command_timeout: +$("sTimeout").value,
+        auto_update: $("sAuto").checked,
+        ...($("sToken") && $("sToken").value.trim() ? { github_token: $("sToken").value.trim() } : {}),
       });
       closeModal();
       refresh();
@@ -441,6 +517,9 @@ function setThinking(t, on, label = "KERN denkt nach …") {
 
 function handle(ev) {
   switch (ev.type) {
+    case "update":
+      onUpdateEvent(ev);
+      break;
     case "speed":
       onSpeedEvent(ev);
       break;

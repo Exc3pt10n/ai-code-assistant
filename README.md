@@ -46,6 +46,22 @@ Linux/macOS: `./kern-starten.sh`
 | **Kleine Projekte und genannte Dateien gehen direkt mit** | Ist das Projekt klein oder nennst du eine Datei, schickt KERN ihren Inhalt gleich mit. Das spart einen Modellaufruf zum Lesen. |
 | **Code aus dem Chat wird gespeichert** | Soll etwas Neues erstellt werden und zeigt das Modell den Code nur im Chat, legt KERN die Datei selbst an (rückgängig machbar), ohne weiteren Modellaufruf. |
 
+## Updates
+
+KERN sucht beim Start auf GitHub nach einer neuen Version und installiert sie selbst. Danach erscheint oben
+„KERN wurde auf Version … aktualisiert – **Jetzt neu starten**“. Ohne Klick wird die neue Version beim nächsten
+Start aktiv. Ersetzt werden nur die Programmdateien. Einstellungen, Messwerte und die Python-Umgebung bleiben.
+
+**Solange das Repository privat ist**, braucht KERN dafür einmalig einen GitHub-Zugangsschlüssel:
+
+1. GitHub → Profilbild → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Name z. B. „KERN Updates“, Ablaufdatum nach Wunsch. Bei **Repository access** „Only select repositories“ → `kern`.
+3. Bei **Permissions** → **Repository permissions** → **Contents**: *Read-only*. Sonst nichts.
+4. Token erzeugen, kopieren, in KERN unter ⚙ → **Updates** einfügen und „Jetzt nach Updates suchen“ klicken.
+
+Der Schlüssel liegt nur in `settings.json` im KERN-Datenordner und wird nur an GitHub geschickt.
+Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein Git-Klon, aktualisiert KERN per `git pull`.
+
 ## Einstellungen (⚙)
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).

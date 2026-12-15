@@ -70,6 +70,8 @@ def main(argv=None):
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     if args.project:
         app.open_project(args.project)
+    if not args.headless and app.settings.get("auto_update"):
+        app.start_update_check()
 
     if args.headless:
         print(f"KERN läuft: {url}?token={app.token}", flush=True)

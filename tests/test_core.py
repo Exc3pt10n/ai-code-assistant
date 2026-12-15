@@ -5,6 +5,7 @@ import time
 import urllib.request
 
 import pytest
+from pathlib import Path
 
 os.environ.setdefault("KERN_HOME", os.path.join(os.path.dirname(__file__), ".kern_home_test"))
 
@@ -429,3 +430,82 @@ def test_edit_request_nudges_once(proj, tmp_path):
     be = FakeBackend(["Man müsste normalize_email aufrufen.", "Ich habe es beschrieben."])
     ag, ev = run_agent(proj, tmp_path, be)
     assert len(be.seen) == 2 and "edit_file" in be.seen[1][0][-1]["content"]
+
+
+# ---------------------------------------------------------------- Auto-Update
+def _fake_github(tmp_path, version, extra_files=None, token=None):
+    """Startet einen Mini-Server, der die GitHub-API für ein Repository nachbildet."""
+    import io as _io
+    import threading as _th
+    import zipfile as _zf
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    src = Path(__file__).resolve().parent.parent
+    buf = _io.BytesIO()
+    with _zf.ZipFile(buf, "w") as z:
+        for p in (src / "kern").rglob("*"):
+            if p.is_file() and "__pycache__" not in p.parts:
+                data = p.read_bytes()
+                if p.name == "__init__.py" and p.parent.name == "kern":
+                    data = f'__version__ = "{version}"\n'.encode()
+                z.writestr("o-kern-abc123/" + p.relative_to(src).as_posix(), data)
+        for rel, data in (extra_files or {}).items():
+            z.writestr("o-kern-abc123/" + rel, data)
+    zipdata = buf.getvalue()
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if token and self.headers.get("Authorization") != f"Bearer {token}":
+                self.send_response(404); self.end_headers(); return
+            if "/contents/kern/__init__.py" in self.path:
+                body = f'__version__ = "{version}"\n'.encode()
+            elif "/zipball/main" in self.path:
+                body = zipdata
+            else:
+                self.send_response(404); self.end_headers(); return
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    _th.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def test_update_check_and_install(tmp_path):
+    from kern import updater
+    import shutil as _sh
+    src = Path(__file__).resolve().parent.parent
+    root = tmp_path / "install"
+    _sh.copytree(src / "kern", root / "kern", ignore=_sh.ignore_patterns("__pycache__"))
+    (root / "kern" / "veraltet.py").write_text("# alt\n", encoding="utf-8")
+    (root / ".venv").mkdir()
+    (root / ".venv" / "marker").write_text("bleibt", encoding="utf-8")
+    srv, api = _fake_github(tmp_path, "9.9.9", {"README.md": b"neu\n", "../boese.txt": b"x",
+                                                ".venv/marker": b"kaputt"}, token="geheim")
+    try:
+        with pytest.raises(updater.UpdateError):
+            updater.check("o/kern", "", api)                 # privat: ohne Schlüssel kein Zugriff
+        info = updater.check("o/kern", "geheim", api)
+        assert info["available"] and info["latest"] == "9.9.9"
+        res = updater.install("o/kern", "geheim", api, root=root)
+        assert res["version"] == "9.9.9"
+        assert '"9.9.9"' in (root / "kern" / "__init__.py").read_text()
+        assert (root / "README.md").read_text() == "neu\n"
+        assert not (root / "kern" / "veraltet.py").exists()          # veraltete Programmdatei entfernt
+        assert (root / ".venv" / "marker").read_text() == "bleibt"   # lokale Umgebung unberührt
+        assert not (tmp_path / "boese.txt").exists()                 # kein Schreiben außerhalb
+        assert not (root / ".kern-update").exists()
+    finally:
+        srv.shutdown()
+
+
+def test_update_not_offered_for_same_version(tmp_path):
+    from kern import __version__, updater
+    srv, api = _fake_github(tmp_path, __version__)
+    try:
+        assert updater.check("o/kern", "", api)["available"] is False
+    finally:
+        srv.shutdown()
+    assert updater.parse_version("0.1.10") > updater.parse_version("0.1.9")

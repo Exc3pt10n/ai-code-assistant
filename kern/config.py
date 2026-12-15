@@ -63,6 +63,10 @@ DEFAULTS = {
     "max_output_tokens": 3000,      # Obergrenze pro Modellantwort (gegen endloses Weiterschreiben)
     "command_timeout": 180,
     "recent_projects": [],
+    "auto_update": True,            # beim Start nach Updates suchen und installieren
+    "update_repo": "Exc3pt10n/kern",
+    "update_api": "https://api.github.com",
+    "github_token": "",             # nur für private Repositories (Lesezugriff genügt)
 }
 
 

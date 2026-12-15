@@ -11,13 +11,14 @@ import os
 import queue
 import secrets
 import string
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, hardware, speed
+from . import __version__, hardware, speed, updater
 from .agent import Agent
 from .tools import TOOL_SPECS
 from .backends import BackendError, make_backend
@@ -25,6 +26,15 @@ from .config import PROFILES, Settings
 from .project import Project
 
 UI_DIR = Path(__file__).parent / "ui"
+_UI_CACHE: dict[str, bytes] = {}
+
+
+def _ui_file(name: str) -> bytes:
+    """UI-Dateien einmal lesen und behalten: Ein Update ersetzt die Dateien auf der Platte,
+    die laufende Version soll aber ihre eigene, dazu passende Oberfläche ausliefern."""
+    if name not in _UI_CACHE:
+        _UI_CACHE[name] = (UI_DIR / name).read_bytes()
+    return _UI_CACHE[name]
 STATIC = {"/app.js": "application/javascript", "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
@@ -36,7 +46,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed"):
+            if ev.get("type") not in ("pull", "index", "speed", "update"):
                 self.log.append(ev)
                 if len(self.log) > 20000:
                     self.log = self.log[-15000:]
@@ -75,6 +85,7 @@ class App:
         self.indexing = False
         self.native_window = False
         self.speedtesting = False
+        self.update = {"status": "idle", "current": __version__}
         self.lock = threading.Lock()
         threading.Thread(target=self._detect_hw, daemon=True).start()
 
@@ -95,7 +106,7 @@ class App:
             "version": __version__,
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps",
-                                                "command_timeout", "recent_projects")},
+                                                "command_timeout", "recent_projects", "auto_update")},
             "profiles": PROFILES,
             "hardware": self.hardware,
             "backend": {"name": self.backend.name, **st},
@@ -110,6 +121,8 @@ class App:
             "pulling": self.pulling,
             "native_window": self.native_window,
             "session_stats": self.agent.session_stats if self.agent else None,
+            "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
+                       "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout()},
         }
 
     def update_settings(self, values: dict):
@@ -125,6 +138,8 @@ class App:
             clean[k] = v
         self.settings.update(**clean)
         new_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
+        if "github_token" in clean or "update_repo" in clean or clean.get("auto_update"):
+            self.start_update_check()
         if new_backend != old_backend:
             self.backend = make_backend(self.settings)
             if self.agent:
@@ -216,6 +231,53 @@ class App:
             self.bus.publish({"type": "pull", **self.pulling})
 
         threading.Thread(target=work, daemon=True).start()
+
+    # ---------- Updates ----------
+    def _set_update(self, **kw):
+        self.update = {"current": __version__, **kw}
+        self.bus.publish({"type": "update", **self.update})
+
+    def start_update_check(self, install: bool | None = None):
+        if self.update.get("status") in ("checking", "installing"):
+            return
+        threading.Thread(target=self.check_update, args=(install,), daemon=True).start()
+
+    def check_update(self, install: bool | None = None):
+        s = self.settings
+        if self.update.get("status") == "installed":
+            return
+        self._set_update(status="checking")
+        try:
+            info = updater.check(s["update_repo"], s.get("github_token") or "", s["update_api"])
+        except updater.UpdateError as e:
+            if str(e) == "kein_zugriff":
+                return self._set_update(status="no_access", message=(
+                    "GitHub verweigert den Zugriff. Für ein privates Repository wird ein Zugangsschlüssel "
+                    "benötigt (⚙ → Updates)." if not s.get("github_token") else
+                    "Der GitHub-Schlüssel ist ungültig oder hat keinen Lesezugriff auf das Repository."))
+            return self._set_update(status="error", message=str(e))
+        if not info["available"]:
+            return self._set_update(status="current", latest=info["latest"])
+        if install is None:
+            install = bool(s.get("auto_update"))
+        if not install:
+            return self._set_update(status="available", latest=info["latest"])
+        self.install_update(info["latest"])
+
+    def install_update(self, latest: str | None = None):
+        s = self.settings
+        self._set_update(status="installing", latest=latest)
+        try:
+            res = updater.install(s["update_repo"], s.get("github_token") or "", s["update_api"])
+        except (updater.UpdateError, OSError, subprocess.SubprocessError) as e:
+            return self._set_update(status="error", latest=latest, message=f"Update fehlgeschlagen: {e}")
+        self._set_update(status="installed", latest=res["version"])
+
+    def restart(self):
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        updater.restart(str(self.project.root) if self.project else None)
+        threading.Timer(1.0, lambda: os._exit(0)).start()
 
     # ---------- Geschwindigkeitstest ----------
     def speedtest(self) -> dict:
@@ -314,10 +376,10 @@ def make_handler(app: App):
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path == "/":
-                html = (UI_DIR / "index.html").read_text(encoding="utf-8").replace("__KERN_TOKEN__", app.token)
+                html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", app.token)
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if u.path in STATIC:
-                return self._send(200, (UI_DIR / u.path[1:]).read_bytes(), STATIC[u.path] + "; charset=utf-8")
+                return self._send(200, _ui_file(u.path[1:]), STATIC[u.path] + "; charset=utf-8")
             if not u.path.startswith("/api/"):
                 return self._send(404, b"not found", "text/plain")
             if not self._auth(q):
@@ -391,6 +453,12 @@ def make_handler(app: App):
                     files = app.agent.undo(str(b.get("turn"))) if app.agent else []
                     app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
                     return self._json({"ok": True, "files": files})
+                elif p == "/api/update/check":
+                    app.start_update_check(install=b.get("install"))
+                elif p == "/api/update/install":
+                    threading.Thread(target=app.install_update, args=(app.update.get("latest"),), daemon=True).start()
+                elif p == "/api/restart":
+                    app.restart()
                 elif p == "/api/speedtest":
                     return self._json({"ok": True, "result": app.speedtest()})
                 elif p == "/api/new_chat":
@@ -405,7 +473,15 @@ def make_handler(app: App):
 
 
 def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+    for attempt in range(20):
+        try:
+            httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+            break
+        except OSError:
+            # fester Port noch belegt (z. B. kurz nach einem Neustart durch ein Update): kurz warten
+            if not port or attempt == 19:
+                raise
+            time.sleep(0.5)
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
