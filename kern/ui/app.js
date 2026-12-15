@@ -1536,6 +1536,13 @@ function handle(ev) {
           <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "github_secrets") {
+        c.classList.add("risky");
+        c.innerHTML = `<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${esc(ev.name)}</b></div>
+          <div class="explain">${ev.count} Fundstelle${ev.count === 1 ? "" : "n"}. Alles, was hochgeladen wird, kann jeder sehen. Prüfe die Stellen, bevor du fortfährst.</div>
+          ${ghFindingsHtml(ev.findings || [])}
+          <div class="card-actions"><button class="btn primary" data-a="nein">Abbrechen</button>
+          <button class="btn danger" data-a="ja">Trotzdem hochladen</button></div>`;
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>

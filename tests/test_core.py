@@ -2349,3 +2349,22 @@ def test_fix_words_do_not_match_fixtures():
     from kern.agent import FIX_WORDS
     assert not FIX_WORDS.search("Recherchiere, wie pytest fixtures funktionieren")
     assert all(FIX_WORDS.search(t) for t in ["Fix den Login", "Fixe bitte das", "fixing the parser"])
+
+
+def test_chat_public_repo_asks_about_secrets(fake_gh, tmp_path):
+    from kern.tools import Toolbox
+    from gh_fake import TOKEN
+    def make(answers, name):
+        proj = tmp_path / name; proj.mkdir()
+        (proj / "app.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
+        s = settings(tmp_path, permission_mode="alles", github_token=TOKEN, update_api=fake_gh.api)
+        asked = []
+        it = iter(answers)
+        tb = Toolbox(_mkproj(proj, {}), s, lambda k, d: asked.append((k, d)) or next(it), lambda: False)
+        return tb, asked
+    tb, asked = make(["ja", "nein"], "stopp")
+    r = tb.t_github_create_repo("stopp", private=False)
+    assert not r.ok and [k for k, _ in asked] == ["github_create", "github_secrets"]
+    assert asked[1][1]["findings"][0]["file"] == "app.py" and "tester/stopp" not in fake_gh.repos
+    tb, asked = make(["ja", "ja"], "trotzdem")
+    assert tb.t_github_create_repo("trotzdem", private=False).ok and "tester/trotzdem" in fake_gh.repos

@@ -625,7 +625,19 @@ class Toolbox:
         if ans not in ("ja", "immer"):
             return ToolResult("The user did not allow creating the repository.", "abgelehnt", ok=False)
         try:
-            repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""))
+            try:
+                repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""))
+            except gh.NeedsConfirm as e:
+                if e.need != "secrets":
+                    raise
+                # Mögliche Zugangsdaten in einem öffentlichen Repo: Fundstellen zeigen, nur nach ausdrücklichem OK
+                ans = self.ask("github_secrets", {"name": str(name), "findings": e.findings[:20],
+                                                  "count": len(e.findings)})
+                if ans not in ("ja", "immer"):
+                    return ToolResult("The user stopped the upload because possible secrets were found. "
+                                      "Nothing was uploaded.", "abgebrochen (mögliche Zugangsdaten)", ok=False)
+                repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""),
+                                              secrets_ok=True)
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         note = ""
