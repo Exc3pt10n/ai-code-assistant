@@ -44,6 +44,7 @@
     <option value="dateien">Dateien ändern, Befehle erst fragen</option>
     <option value="alles">Alles ohne Rückfrage</option>
   </select>
+  <button id="envBtn" class="icon-btn" title="Umgebung ein-/ausblenden">◫</button>
 </header>
 <div id="updateBar" class="update-bar" hidden></div>
 
@@ -59,9 +60,10 @@
     <textarea id="input" rows="1" placeholder="Was soll AI Code Assistant tun? z. B. „Finde heraus, warum der Login bei Großbuchstaben fehlschlägt, und repariere es.“"></textarea>
     <button id="sendBtn" class="send" title="Senden (Enter)">➤</button>
   </div>
-  <div class="composer-hint"><span id="statusLine"></span><span>Enter senden · Shift+Enter neue Zeile</span></div>
+  <div class="composer-hint"><span id="statusLine"></span><span><span id="ctxHint" class="ctx-hint"></span>Enter senden · Shift+Enter neue Zeile</span></div>
 </footer>
 </div>
+<aside id="envPanel" class="envpanel" hidden></aside>
 
 <div id="modal" class="modal" hidden><div class="modal-card" id="modalCard"></div></div>
 <div id="drawer" class="drawer" hidden></div>

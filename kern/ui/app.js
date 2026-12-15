@@ -91,6 +91,8 @@ async function refresh() {
   renderTop();
   renderUpdate();
   renderSidebar();
+  renderEnv();
+  renderCtxHint();
   const st = S.settings;
   const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
   const needSetup = !S.backend.running || !modelOk || !S.project;
@@ -827,8 +829,8 @@ function showChat() {
   if (!turns.size && !$("messages").querySelector(".empty")) renderEmpty();
 }
 
-function renderEmpty() {
-  const name = S && S.project ? S.project.name : "";
+function renderEmpty(projectName) {
+  const name = projectName || (S && S.project ? S.project.name : "");
   $("messages").innerHTML = `<div class="empty"><h2>Woran arbeiten wir in ${esc(name)}?</h2>
     <div>AI Code Assistant kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen.</div>
     <div class="suggestions">
@@ -863,7 +865,9 @@ function scrollDown(force) {
   if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 180) c.scrollTop = c.scrollHeight;
 }
 
+let busySince = 0;
 function setBusy(b) {
+  if (b && !busy) busySince = Date.now();
   busy = b;
   const btn = $("sendBtn");
   btn.classList.toggle("stop", b);
@@ -890,6 +894,7 @@ function setThinking(t, on, label = "Denkt nach …") {
 }
 
 function handle(ev) {
+  envOnEvent(ev);
   switch (ev.type) {
     case "open_suggestion": {
       const c = el("div", "card");
@@ -917,9 +922,16 @@ function handle(ev) {
       toast(ev.text, 9000);
       break;
     case "project":
-      turns.clear(); $("messages").innerHTML = ""; setBusy(false); if (view === "chat") renderEmpty(); break;
+      turns.clear(); $("messages").innerHTML = ""; setBusy(false); ctxLive = null; envReset(); renderCtxHint();
+      if (S) { S.project = { ...(S.project || {}), name: ev.name, path: ev.path }; renderTop(); }
+      if (view === "chat") renderEmpty(ev.name);
+      break;
     case "sessions":
       onSessionsEvent();
+      break;
+    case "context":
+      ctxLive = { used: ev.used, max: ev.max };
+      renderCtxHint(); renderEnv();
       break;
     case "models":
       refresh().then(rerenderModels);
@@ -950,6 +962,7 @@ function handle(ev) {
       const u = el("div", "msg-user"); u.appendChild(el("div", "bubble")).textContent = ev.text;
       $("messages").appendChild(u);
       const t = turnCtx(ev.turn);
+      t.userText = ev.text;
       setThinking(t, true);
       setBusy(true);
       scrollDown(true);
@@ -1087,6 +1100,16 @@ function handle(ev) {
       if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
       if (ev.error) t.el.appendChild(el("div", ev.error === "abgebrochen" ? "notice" : "error",
         ev.error === "abgebrochen" ? "Gestoppt." : esc(friendlyError(ev.error))));
+      if (ev.error && t.userText) {
+        // Fortsetzen: Hat das Modell schon etwas getan, geht es mit „weiter“ an derselben Stelle weiter,
+        // sonst wird der ursprüngliche Auftrag noch einmal geschickt.
+        const did = t.el.querySelector(".md, .card");
+        const row = el("div", "resume-row");
+        const b = el("button", "btn small", did ? "↻ Fortsetzen" : "↻ Erneut senden");
+        b.title = did ? "Das Modell macht an der Stelle weiter, an der es gestoppt wurde" : "Den Auftrag noch einmal schicken";
+        b.onclick = () => sendText(did ? "Bitte mach dort weiter, wo du aufgehört hast." : t.userText);
+        row.appendChild(b); t.el.appendChild(row);
+      }
       const s = ev.stats;
       if (s) {
         const parts = [fmtMs(s.total_ms)];
@@ -1111,19 +1134,24 @@ function friendlyError(e) {
   return e;
 }
 
-async function send() {
+async function send(fromKey) {
   if (busy) {
+    // Enter stoppt nie (doppeltes Enter hat Aufträge sofort abgebrochen); der ■-Knopf erst nach
+    // einer kurzen Schonfrist, damit ein Doppelklick auf „Senden“ nicht gleich wieder stoppt.
+    if (fromKey === true || Date.now() - busySince < 800) return;
     api("/api/stop", {}).catch(() => {});
     return;
   }
   const inp = $("input");
   const text = inp.value.trim();
   if (!text) return;
-  try {
-    await api("/api/chat", { text });
-    inp.value = "";
-    autosize();
-  } catch (e) { toast(e.message); }
+  if (await sendText(text)) { inp.value = ""; autosize(); }
+}
+
+async function sendText(text) {
+  if (busy) { toast("Bitte warten, bis die aktuelle Aufgabe fertig ist."); return false; }
+  try { await api("/api/chat", { text }); return true; }
+  catch (e) { toast(e.message); return false; }
 }
 
 function autosize() {
@@ -1169,11 +1197,15 @@ function renderSidebar() {
   const q = sbFilter.trim().toLowerCase();
   const items = (S.sessions || []).filter((x) => !q || `${x.title} ${x.project_name}`.toLowerCase().includes(q));
   const list = $("sbList");
-  if (!items.length) {
-    list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : "Noch keine Unterhaltungen. Deine Chats erscheinen hier und bleiben auch nach einem Neustart erhalten."}</div>`;
+  // Neuer, noch leerer Chat im geöffneten Projekt: schon oben anzeigen (gespeichert wird er mit der ersten Nachricht)
+  const fresh = S.project && !(S.sessions || []).some((x) => x.id === S.session_id) && !q;
+  if (!items.length && !fresh) {
+    list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : "Noch keine Unterhaltungen. Öffne ein Projekt und schreib eine Aufgabe – der Chat erscheint dann hier und bleibt auch nach einem Neustart erhalten."}</div>`;
     return;
   }
-  let html = "", group = "";
+  let html = fresh ? `<div class="sb-group">Aktuell</div><div class="sb-item active"><button class="sb-open" title="Noch leer – wird mit der ersten Nachricht gespeichert">
+      <span class="sb-title">Neuer Chat</span><span class="sb-meta">📁 ${esc(S.project.name)} · noch keine Nachricht</span></button></div>` : "";
+  let group = "";
   for (const x of items) {
     const g = dayGroup(x.updated);
     if (g !== group) { html += `<div class="sb-group">${esc(g)}</div>`; group = g; }
@@ -1185,7 +1217,7 @@ function renderSidebar() {
       <button class="sb-more" title="Mehr" aria-expanded="false">⋯</button></div>`;
   }
   list.innerHTML = html;
-  list.querySelectorAll(".sb-item").forEach((it) => {
+  list.querySelectorAll(".sb-item[data-id]").forEach((it) => {
     const id = it.dataset.id;
     it.querySelector(".sb-open").onclick = () => openSession(id);
     it.querySelector(".sb-more").onclick = (e) => { e.stopPropagation(); sessionMenu(it, id); };
@@ -1235,7 +1267,7 @@ let sessionsTimer = 0;
 function onSessionsEvent() {
   clearTimeout(sessionsTimer);
   sessionsTimer = setTimeout(async () => {
-    try { const st = await api("/api/state"); S = st; renderSidebar(); renderTop(); } catch (e) { /* später erneut */ }
+    try { const st = await api("/api/state"); S = st; renderSidebar(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
   }, 150);
 }
 
@@ -1424,12 +1456,159 @@ function onPullForModels(ev) {
   }
 }
 
+
+// ------------------------------------------------------------------ Umgebung (rechte Leiste)
+const ENV_KEY = "aca.env", SYS_KEY = "aca.sys";
+const envChanges = new Map();   // Pfad -> {added, removed, created, deleted, undone}
+let envTest = null;             // letztes Testergebnis {ok, summary}
+let sysData = null, sysTimer = 0;
+const PERM_SHORT = { fragen: "vor jeder Änderung fragen", dateien: "Dateien ändern, Befehle fragen", alles: "alles ohne Rückfrage" };
+
+function envOpen() { return !$("envPanel").hidden; }
+function setEnvPanel(show) {
+  $("envPanel").hidden = !show;
+  document.body.classList.toggle("env-open", show);
+  $("envBtn").classList.toggle("on", show);
+  localStorage.setItem(ENV_KEY, show ? "1" : "0");
+  if (show) renderEnv();
+  syncSysPolling();
+}
+const sysEnabled = () => localStorage.getItem(SYS_KEY) === "1";
+
+function envReset() { envChanges.clear(); envTest = null; renderEnv(); }
+
+function envOnEvent(ev) {
+  if (ev.type === "changes") {
+    for (const f of ev.files) {
+      const o = envChanges.get(f.path) || { added: 0, removed: 0, created: false, deleted: false };
+      envChanges.set(f.path, { added: o.added + f.added, removed: o.removed + f.removed,
+        created: o.created || f.created, deleted: f.deleted, undone: false });
+    }
+  } else if (ev.type === "undone") {
+    for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = true; }
+  } else if (ev.type === "verified") {
+    envTest = { ok: ev.ok, summary: ev.summary };
+  } else return;
+  renderEnv();
+}
+
+const meter = (pct, warn = 85) => `<div class="meter"><div class="${pct >= warn ? "hot" : ""}" style="width:${Math.max(0, Math.min(100, pct || 0))}%"></div></div>`;
+const de1 = (x) => (x == null ? "–" : String(Math.round(x * 10) / 10).replace(".", ","));
+
+function sysHtml() {
+  if (!sysEnabled()) return `<div class="env-help">Zeigt live die Auslastung von Prozessor, Arbeitsspeicher und Grafikkarte.</div>`;
+  const d = sysData;
+  if (!d) return `<div class="env-help">Messe …</div>`;
+  const rows = [];
+  rows.push(`<div class="env-k">Prozessor</div><div class="env-v">${d.cpu == null ? "misst …" : de1(d.cpu) + " %"}${d.cpu == null ? "" : meter(d.cpu)}</div>`);
+  if (d.ram) {
+    const p = 100 * d.ram.used_gb / d.ram.total_gb;
+    rows.push(`<div class="env-k">Arbeitsspeicher</div><div class="env-v">${de1(d.ram.used_gb)} von ${de1(d.ram.total_gb)} GB${meter(p, 90)}</div>`);
+  }
+  if (d.gpu) {
+    const g = d.gpu;
+    rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">${g.util == null ? "–" : de1(g.util) + " %"}${g.util == null ? "" : meter(g.util, 101)}</div>`);
+    if (g.mem_total_gb) {
+      const ld = S && S.settings.model ? loadedInfo(S.settings.model) : null;
+      rows.push(`<div class="env-k">Grafikspeicher</div><div class="env-v">${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB${meter(100 * g.mem_used_gb / g.mem_total_gb, 95)}
+        ${ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>` : ""}</div>`);
+    }
+    rows.push(`<div class="env-k">GPU-Temperatur</div><div class="env-v ${g.temp >= 85 ? "warn" : ""}">${g.temp == null ? "–" : Math.round(g.temp) + " °C"}</div>`);
+    if (g.power != null) rows.push(`<div class="env-k">GPU-Leistung</div><div class="env-v">${Math.round(g.power)} W</div>`);
+  } else {
+    rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">keine NVIDIA-Werte verfügbar</div>`);
+  }
+  return `<div class="env-grid">${rows.join("")}</div>
+    <div class="env-help">Die Prozessor-Temperatur gibt Windows ohne Zusatzprogramm nicht zuverlässig heraus und wird deshalb nicht angezeigt.</div>`;
+}
+
+function renderEnv() {
+  if (!envOpen() || !S) return;
+  const st = S.settings, p = S.project;
+  const ld = st.model ? loadedInfo(st.model) : null;
+  const m = S.models.find((x) => x.name === st.model);
+  let proj = `<div class="env-help">Kein Projekt geöffnet.</div>`;
+  if (p) {
+    const g = p.git;
+    proj = `<div class="env-name">📁 ${esc(p.name)}</div>
+      <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
+      <div class="env-grid">
+        <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
+        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : "keine erkannt"}</div>
+        <div class="env-k">Git</div><div class="env-v">${g ? `⎇ ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : "kein Git-Repository"}</div>
+      </div>
+      ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
+  }
+  const model = st.model ? `<div class="env-name">🧠 ${esc(st.model)}</div>
+    <div class="env-grid">
+      <div class="env-k">Status</div><div class="env-v">${ld ? `geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}">${ld.gpu_percent} % GPU</span>` : ""}` : "nicht geladen"}</div>
+      <div class="env-k">Kontext</div><div class="env-v">${fmtNum(ld && ld.context ? ld.context : st.num_ctx)} Token</div>
+      ${m && (m.caps || []).includes("thinking") ? `<div class="env-k">Nachdenken</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
+      <div class="env-k">Rechte</div><div class="env-v">${esc(PERM_SHORT[st.permission_mode] || st.permission_mode)}</div>
+    </div>` : `<div class="env-help">Kein Modell ausgewählt.</div>`;
+  const files = [...envChanges.entries()];
+  const ss = S.session_stats;
+  const cx = ctxState();
+  const chat = `<div class="env-k" style="margin-bottom:2px">Kontext</div>
+    ${cx.used ? `<div class="env-v">${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token (${Math.round(cx.pct)} %)${meter(cx.pct, 80)}
+      <div class="env-help">${cx.pct >= 80 ? "Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema am besten einen neuen Chat beginnen." : "So viel hat das Modell beim letzten Schritt gelesen (Anweisungen, Projektübersicht, Verlauf, mitgeschickte Dateien)."}</div></div>`
+      : `<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
+    <div class="env-k" style="margin:10px 0 4px">Geänderte Dateien</div>
+    ${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
+      <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? '<span class="badge">rückgängig</span>' : ""}
+      <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
+    ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? "✓ Tests bestanden" : "✕ Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}
+    ${ss && ss.turns ? `<div class="env-grid" style="margin-top:8px">
+      <div class="env-k">Aufgaben</div><div class="env-v">${fmtNum(ss.turns)}</div>
+      <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
+      <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
+  $("envPanel").innerHTML = `<div class="env-head"><b>Umgebung</b><button class="icon-btn" id="envClose" title="Ausblenden">⟩</button></div>
+    <section class="env-sec"><h4>Projekt</h4>${proj}</section>
+    <section class="env-sec"><h4>Modell</h4>${model}</section>
+    <section class="env-sec"><h4>Dieser Chat</h4>${chat}</section>
+    <section class="env-sec"><h4>System <label class="env-switch"><input type="checkbox" id="sysToggle" ${sysEnabled() ? "checked" : ""}> anzeigen</label></h4><div id="sysBox">${sysHtml()}</div></section>`;
+  $("envClose").onclick = () => setEnvPanel(false);
+  $("sysToggle").onchange = (e) => { localStorage.setItem(SYS_KEY, e.target.checked ? "1" : "0"); sysData = null; $("sysBox").innerHTML = sysHtml(); syncSysPolling(); };
+}
+
+function syncSysPolling() {
+  clearInterval(sysTimer);
+  sysTimer = 0;
+  if (!envOpen() || !sysEnabled() || document.hidden) return;
+  const tick = async () => {
+    try { sysData = await api("/api/system"); } catch (e) { return; }
+    const box = $("sysBox");
+    if (box) box.innerHTML = sysHtml();
+  };
+  tick();
+  sysTimer = setInterval(tick, 2500);
+}
+document.addEventListener("visibilitychange", syncSysPolling);
+
+// ------------------------------------------------------------------ Kontextanzeige
+let ctxLive = null;   // {used, max} vom letzten Modellaufruf
+function ctxState() {
+  const ss = S && S.session_stats;
+  const used = ctxLive ? ctxLive.used : (ss && ss.ctx_used) || 0;
+  const max = (ctxLive ? ctxLive.max : (ss && ss.ctx_max)) || (S ? +S.settings.num_ctx : 0) || 1;
+  return { used, max, pct: Math.min(100, 100 * used / max) };
+}
+function renderCtxHint() {
+  const h = $("ctxHint");
+  if (!h) return;
+  const cx = ctxState();
+  if (!cx.used) { h.textContent = ""; h.className = "ctx-hint"; return; }
+  h.textContent = `Kontext ${Math.round(cx.pct)} % · `;
+  h.title = `${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token beim letzten Schritt`;
+  h.className = "ctx-hint" + (cx.pct >= 80 ? " warn" : "");
+}
+
 // ------------------------------------------------------------------ Ereignisse der Bedienelemente
 $("input").addEventListener("input", autosize);
 $("input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(true); }
 });
-$("sendBtn").onclick = send;
+$("sendBtn").onclick = () => send(false);
 $("settingsBtn").onclick = () => S && openSettings();
 $("modelBtn").onclick = (e) => {
   e.stopPropagation();
@@ -1439,6 +1618,7 @@ $("modelBtn").onclick = (e) => {
   if (open) { renderModelMenu(); $("modelMenu").hidden = false; }
 };
 $("modelsBtn").onclick = () => S && openModels();
+$("envBtn").onclick = () => setEnvPanel(!envOpen());
 $("sbClose").onclick = () => setSidebar(false);
 $("sbOpen").onclick = () => setSidebar(true);
 $("sbBackdrop").onclick = () => setSidebar(false);
@@ -1463,6 +1643,7 @@ $("newChatBtn").onclick = async () => {
 $("permSelect").onchange = (e) => api("/api/settings", { permission_mode: e.target.value }).then(refresh);
 
 setSidebar(localStorage.getItem(SB_KEY) !== "0" && !window.matchMedia("(max-width: 800px)").matches);
+setEnvPanel(localStorage.getItem(ENV_KEY) === "1" && !window.matchMedia("(max-width: 1100px)").matches);
 connectEvents();
 refresh();
 setInterval(() => { if (view === "chat" && !busy) refresh(); }, 15000);

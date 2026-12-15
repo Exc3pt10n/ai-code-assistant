@@ -1050,8 +1050,13 @@ def test_fit_context_shrinks_until_fully_on_gpu():
     assert fit_context(be, "qwen3:8b", 24576) == (24576, 100) and be.loaded == [24576]
     be = VramBackend(fits_at=0, gpu_when_too_big=0)          # nur Prozessor: nichts verkleinern
     assert fit_context(be, "qwen3:8b", 24576) == (24576, 0)
-    be = VramBackend(fits_at=1000)                           # passt nie: kleinster sinnvoller Kontext
-    assert fit_context(be, "qwen3:8b", 24576)[0] == 8192
+    be = VramBackend(fits_at=1000)                           # Anteil bleibt gleich: Kontext ist nicht schuld
+    assert fit_context(be, "qwen3:8b", 24576)[0] == 24576
+
+    class Rising(VramBackend):                               # wird besser, passt aber nie ganz
+        def ps(self):
+            return [{"name": "qwen3:8b", "gpu_percent": {24576: 70, 16384: 80, 12288: 90, 8192: 95}[self.loaded[-1]]}]
+    assert fit_context(Rising(0), "qwen3:8b", 24576)[0] == 8192
 
 
 def test_ollama_thinking_stream_and_limit():
@@ -1295,3 +1300,69 @@ def test_app_restores_session_with_history_and_undo(tmp_path, monkeypatch):
     assert any(e.get("type") == "turn_start" for e in app.bus.log)
     assert app.agent.undo("t1") == ["a.py"]
     assert (proj / "a.py").read_text(encoding="utf-8") == "x = 1\n"
+
+
+def test_fit_history_never_drops_current_request(proj, tmp_path):
+    """Nachgestellt aus einem echten Lauf (qwen3.5, 8192 Kontext): Nach einer langen ersten Antwort
+    hat das Kürzen den Auftrag selbst gelöscht – das Modell sah nur noch die Systemanweisung."""
+    big_tool = "x" * 9000
+    be = FakeBackend([
+        ("read_file", {"path": "app/login.py"}),
+        ("run_command", {"command": "python -c \"print('" + "y" * 50 + "')\""}),
+        "Fertig.",
+    ])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles", num_ctx=8192), events.append)
+    ag.system = "S" * 4000
+    ag._map_files = set(proj.files)
+    ag.history = [{"role": "user", "content": "alte Frage " + "a" * 6000},
+                  {"role": "assistant", "content": "alte Antwort " + "b" * 6000}]
+    text = "Die Tests schlagen fehl. Finde die Fehler und behebe sie."
+    orig_hint = ag._context_hint
+    ag._context_hint = lambda t: orig_hint(t) + "\n" + big_tool      # großer mitgeschickter Teil
+    ag.run_turn(text)
+    for msgs, _tools in be.seen:
+        users = [m for m in msgs if m["role"] == "user"]
+        assert users and users[0]["content"].startswith(text), "Auftrag fehlt im Modellaufruf"
+        total = sum(len(m.get("content") or "") for m in msgs)
+        assert total <= int(8192 * 3.2 * 0.8) + 300
+    # die alte Runde wurde dafür geopfert
+    assert not any("alte Frage" in (m.get("content") or "") for m in be.seen[-1][0])
+
+
+def test_fit_context_keeps_large_ctx_when_shrinking_does_not_help():
+    from kern.backends import fit_context
+
+    class B:
+        def __init__(self):
+            self.loaded = []
+
+        def warmup(self, model, ctx):
+            self.loaded.append(ctx)
+
+        def ps(self):
+            return [{"name": "m", "size": 100, "size_vram": 95}]
+
+    b = B()
+    import kern.backends as kb
+    orig = kb.gpu_share
+    kb.gpu_share = lambda be, model: 95
+    try:
+        ctx, gpu = fit_context(b, "m", 24576)
+    finally:
+        kb.gpu_share = orig
+    assert ctx == 24576 and gpu == 95 and b.loaded[-1] == 24576
+
+
+def test_refusal_for_other_language_gets_a_clear_nudge(proj, tmp_path):
+    """Echter Fall: „Schreibe mir einen ABAP-Report …“ im Python-Projekt → das Modell lehnte ab."""
+    be = FakeBackend([
+        "Ich kann keine ABAP-Reports erstellen – ich bin ein Python-Assistent.",
+        ("write_file", {"path": "z_alv_tabelle.abap", "content": "REPORT z_alv_tabelle.\n"}),
+        "Report z_alv_tabelle.abap angelegt.",
+    ])
+    ag, ev = run_agent(proj, tmp_path, be, text="Schreibe mir einen ABAP-Report, der eine Tabelle als ALV ausgibt")
+    nudge = be.seen[1][0][-1]["content"]
+    assert "any language" in nudge and "Do not refuse" in nudge
+    assert (proj.root / "z_alv_tabelle.abap").exists()
+    assert "ANY language" in ag.system

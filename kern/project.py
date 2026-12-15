@@ -328,3 +328,31 @@ class Project:
                         hits.append((e.path, ln, txt.strip()))
         hits.sort(key=lambda h: (0 if re.search(r"\b(def|class|fn|func|function|struct|interface|type)\s+" + re.escape(name) + r"\b", h[2]) else 1, h[0]))
         return hits[:limit]
+
+
+# ---------------------------------------------------------------- Git-Stand fürs Umgebungsfeld
+_GIT_CACHE: dict[str, tuple[float, dict | None]] = {}
+
+
+def git_info(root: Path) -> dict | None:
+    """Zweig und Zahl der offenen Änderungen; höchstens alle 5 s neu (git status kann dauern)."""
+    import time as _t
+    key = str(root)
+    hit = _GIT_CACHE.get(key)
+    if hit and _t.time() - hit[0] < 5:
+        return hit[1]
+    info = None
+    if (Path(root) / ".git").exists():
+        try:
+            br = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root, capture_output=True,
+                                text=True, timeout=5, creationflags=NO_WINDOW).stdout.strip()
+            st = subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True,
+                                text=True, timeout=10, creationflags=NO_WINDOW).stdout
+            lines = [x for x in st.splitlines() if x.strip()]
+            info = {"branch": br or None, "changed": len(lines),
+                    "files": [x[3:] for x in lines[:12]]}
+        except (OSError, subprocess.SubprocessError):
+            info = None
+    _GIT_CACHE[key] = (_t.time(), info)
+    return info
+

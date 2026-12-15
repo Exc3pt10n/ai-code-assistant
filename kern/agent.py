@@ -30,6 +30,7 @@ Rules:
 - Questions: answer in at most 5 short sentences or bullet points, no introduction, no repetition of the question.
 - When the task is done, give a summary of at most 3 short lines (what you changed / test result). No tool call in the final answer.
 - Ask before destructive or very large changes.
+- You write code in ANY language (Python, ABAP, SQL, PowerShell, VBA, JavaScript, …), also when the request has nothing to do with this project. Never refuse because of the language or the project type: create a new file with the right extension (e.g. report_name.abap) with write_file and say in one line what it does.
 
 Environment: {os}. Project folder: {name}. {tests}
 {github}
@@ -544,6 +545,7 @@ class Agent:
         self.native_tools = settings["tool_mode"] != "text" and not (
             settings["tool_mode"] == "auto" and backend.name == "openai")
         self._stop = False
+        self._turn_text = ""
         self._pending: dict[str, dict] = {}
         self.toolbox = Toolbox(project, settings, self._ask, lambda: self._stop, require_read=True)
         self.turn_changes: dict[str, object] = {}
@@ -556,7 +558,8 @@ class Agent:
         self.turn_id = ""
         self.session_stats = {"turns": 0, "prompt_tokens": 0, "completion_tokens": 0,
                               "prompt_ms": 0.0, "gen_ms": 0.0, "tool_ms": 0.0, "total_ms": 0.0,
-                              "reread_chars": 0, "read_chars": 0, "prompt_chars": 0}
+                              "reread_chars": 0, "read_chars": 0, "prompt_chars": 0,
+                              "ctx_used": 0, "ctx_max": 0}
 
     # ---------- Steuerung ----------
     def stop(self):
@@ -715,13 +718,38 @@ class Agent:
                     self.history[i] = {**self.history[i], "content": c[:300] + "\n[… shortened to save context]"}
                 if size() <= budget:
                     break
-        while size() > budget and len(self.history) > 2:
-            # 2) älteste Runden entfernen (bis zur nächsten echten Nutzernachricht)
+        # 2) älteste Runden entfernen – aber nie die laufende Runde: Ohne den aktuellen Auftrag sucht
+        #    sich das Modell selbst eine Aufgabe (gesehen: es las AUFGABEN.md und arbeitete die ab).
+        cur = self._turn_start_index()
+        while size() > budget and cur > 0:
             self.history.pop(0)
-            while self.history and not (self.history[0]["role"] == "user"
-                                        and not self.history[0]["content"].startswith("<tool_result")):
+            cur -= 1
+            while cur > 0 and not (self.history[0]["role"] == "user"
+                                   and not self.history[0]["content"].startswith("<tool_result")):
                 self.history.pop(0)
+                cur -= 1
+        if size() > budget and cur == 0 and self.history and self.history[0]["role"] == "user":
+            # 3) immer noch zu groß: den mitgeschickten Teil des Auftrags (Dateien, Testausgabe) kürzen,
+            #    der eigentliche Text des Nutzers bleibt vollständig erhalten.
+            c = self.history[0]["content"]
+            over = size() - budget
+            keep = max(len(self._turn_text) + 200, len(c) - over - 200)
+            if keep < len(c):
+                self.history[0] = {**self.history[0],
+                                   "content": c[:keep] + "\n[… attached files shortened to fit the context; use read_file if needed]"}
         return self.history
+
+    def _turn_start_index(self) -> int:
+        """Index der Nutzernachricht, mit der die laufende Runde begann (sonst die letzte echte)."""
+        for i in range(len(self.history) - 1, -1, -1):
+            m = self.history[i]
+            if m["role"] == "user" and m.get("_turn") == self.turn_id:
+                return i
+        for i in range(len(self.history) - 1, -1, -1):
+            m = self.history[i]
+            if m["role"] == "user" and not (m.get("content") or "").startswith(("<tool_result", "[")):
+                return i
+        return 0
 
     # ---------- Code aus der Antwort übernehmen ----------
     def _code_target(self, answer: str, user_text: str, wants_new: bool,
@@ -946,7 +974,8 @@ class Agent:
                 # Dateien gelöscht → Projektübersicht neu, sonst verweist das Modell auf Dateien,
                 # die es nicht mehr gibt (kostet einmal ~1 s Einlesen; neue Dateien meldet der Kontext-Hinweis)
                 self._build_system()
-            self.history.append({"role": "user", "content": text + self._context_hint(text)})
+            self._turn_text = text
+            self.history.append({"role": "user", "content": text + self._context_hint(text), "_turn": tid})
             test_cmd = self.project.detect_test_command()
             pre, tests_fail = self._pretest(tid, text, test_cmd, tool_stats)
             self._protect_tests = tests_fail
@@ -1006,6 +1035,11 @@ class Agent:
                                     "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
                                     "load_ms": res.load_ms, "prompt_chars": prompt_chars,
                                     "thinking_chars": getattr(res, "thinking_chars", 0)})
+                # Kontextanzeige: so viel lag beim letzten Aufruf im Kontext (Eingabe + Antwort)
+                self.session_stats["ctx_used"] = int((res.prompt_tokens or 0) + (res.completion_tokens or 0))
+                self.session_stats["ctx_max"] = int(self.settings["num_ctx"])
+                self.emit({"type": "context", "used": self.session_stats["ctx_used"],
+                           "max": self.session_stats["ctx_max"]})
                 if getattr(res, "think_cut", False) and not res.tool_calls and think_cuts < 3:
                     # Überlegung zu lang, noch keine Antwort: Ende der Überlegung als Notiz zurückgeben und
                     # direkt (ohne neues Nachdenken) handeln lassen – statt endlos weiterzudenken.
@@ -1127,7 +1161,12 @@ class Agent:
                         # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern
                         # (bei fehlschlagenden Tests zweimal – dort ist klar, dass etwas zu tun ist)
                         action_nudges += 1
-                        msg = ("You only showed the code in the chat. Create the file now with write_file "
+                        msg = ("You did not write any code. You CAN and MUST write code in any language "
+                               "(ABAP, SQL, PowerShell, …), even if this project uses another language – it is "
+                               "the user's request, not a project change. Write the complete code now into a new "
+                               "file with write_file (fitting file name and extension). Do not refuse."
+                               if wants_new and not tests_fail and "```" not in visible else
+                               "You only showed the code in the chat. Create the file now with write_file "
                                "(path and full content). Do not print the code again."
                                if wants_new and not tests_fail else
                                "The tests still fail and you have not changed any file. Do not ask the user. "

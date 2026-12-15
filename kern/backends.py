@@ -437,11 +437,20 @@ def fit_context(backend, model: str, num_ctx: int, min_ctx: int = 8192) -> tuple
     """
     candidates = [num_ctx] + [c for c in CTX_STEPS if min_ctx <= c < num_ctx]
     gpu = None
+    tried: list[tuple[int, int]] = []
     for ctx in candidates:
         backend.warmup(model, ctx)
         gpu = gpu_share(backend, model)
         if gpu is None or gpu >= 100 or gpu == 0:
             return ctx, gpu
+        if len(tried) >= 2 and gpu <= tried[-1][1] <= tried[-2][1]:
+            # Zweimal kleinerer Kontext bringt nicht mehr Anteil im Grafikspeicher (z. B. liegt ein Modellteil
+            # grundsätzlich auf dem Prozessor) → den größten Kontext mit dem besten Anteil behalten.
+            best = max(g for _, g in tried)
+            best_ctx = next(c for c, g in tried if g == best)
+            backend.warmup(model, best_ctx)
+            return best_ctx, best
+        tried.append((ctx, gpu))
     return candidates[-1], gpu
 
 

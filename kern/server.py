@@ -23,7 +23,7 @@ from .agent import Agent
 from .tools import TOOL_SPECS, ChangeSet
 from .backends import BackendError, Cancelled, fit_context, make_backend
 from .config import CATALOG, PROFILES, Settings, data_dir, default_ctx
-from .project import Project
+from .project import Project, git_info
 
 UI_DIR = Path(__file__).parent / "ui"
 _UI_CACHE: dict[str, bytes] = {}
@@ -134,6 +134,7 @@ class App:
                 "files": len(self.project.files), "indexed": self.project.indexed,
                 "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
+                "git": git_info(self.project.root) if self.project.indexed else None,
             },
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
@@ -670,6 +671,8 @@ def make_handler(app: App):
                     return self._json({"ok": True, "repos": app.github_repos()})
                 except ValueError as e:
                     return self._json({"ok": False, "error": str(e)}, 400)
+            if u.path == "/api/system":
+                return self._json(hardware.live())
             if u.path == "/api/browse":
                 return self._json(browse((q.get("path") or [""])[0]))
             if u.path == "/api/events":
