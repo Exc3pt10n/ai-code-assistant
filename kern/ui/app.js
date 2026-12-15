@@ -171,12 +171,14 @@ function showSetup() {
   } else {
     html = `<h1>Projekt öffnen</h1>
       <p class="lead">Wähle den Ordner deines Projekts. KERN liest ihn einmal ein und merkt sich danach nur noch Änderungen.</p>
-      <div class="card-actions"><button class="btn primary" id="chooseFolder">Ordner auswählen …</button></div>
+      <div class="card-actions"><button class="btn primary" id="chooseFolder">Ordner auswählen …</button>
+        <button class="btn" id="fromGithub">Von GitHub …</button></div>
       ${st.recent_projects.length ? `<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
   }
   $("setup").innerHTML = `<div class="setup-inner">${stepper}${html}</div>`;
   const other = $("otherServer"); if (other) other.onclick = openSettings;
   const cf = $("chooseFolder"); if (cf) cf.onclick = chooseFolder;
+  const fg = $("fromGithub"); if (fg) fg.onclick = githubPicker;
   $("setup").querySelectorAll("[data-model]").forEach((b) => (b.onclick = () => pickProfile(b.dataset.model)));
   $("setup").querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => useModel(b.dataset.use)));
   $("setup").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
@@ -297,6 +299,110 @@ async function restartApp() {
   setTimeout(() => window.close(), 2500);
 }
 
+// ---------------- GitHub
+const openUrl = (url) => api("/api/open_url", { url }).catch((e) => toast(e.message));
+
+function githubSettingsHtml() {
+  const g = S.github || {};
+  if (g.connected) {
+    const u = g.user;
+    const proj = S.project;
+    return `<div class="gh-user">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : ""}
+        <div><b>${esc(u.name || u.login)}</b><small>verbunden als @${esc(u.login)}</small></div>
+        <button class="btn" id="ghDisconnect">Trennen</button></div>
+      ${!g.git ? `<div class="error">Git ist nicht installiert. Zum Herunterladen und Hochladen von Repositories wird es gebraucht:
+        <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a></div>` : ""}
+      <div class="form-help">KERN kann jetzt deine Repositories auflisten, lesen, herunterladen und neue anlegen –
+        auch im Chat, z. B. „Lade mein Repo xyz herunter“ oder „Erstelle ein privates Repo für dieses Projekt“.
+        Neue Repositories legt KERN nie ohne Rückfrage an.</div>
+      ${proj ? `<div class="form-row"><label>Projekt hochladen</label><div class="gh-publish">
+        <input id="ghName" value="${esc(proj.name.replace(/[^\w.-]+/g, "-"))}" aria-label="Name des Repositorys">
+        <label class="check"><input type="checkbox" id="ghPrivate" checked> privat</label>
+        <button class="btn" id="ghPublish">Als neues Repo hochladen</button></div>
+        <div class="form-help">Legt auf GitHub ein neues Repository an und lädt „${esc(proj.name)}“ hoch.
+          Dateien wie <code>.env</code> oder Schlüsseldateien werden nicht mit hochgeladen.</div></div>` : ""}`;
+  }
+  return `${g.error ? `<div class="error">${esc(g.error)}</div>` : ""}
+    <div class="form-help">Verbinde dein GitHub-Konto, damit KERN deine Repositories lesen, herunterladen und neue anlegen kann.</div>
+    <ol class="gh-steps">
+      <li><button class="btn" id="ghToken">Schlüssel bei GitHub erstellen</button>
+        <span class="form-help">öffnet GitHub mit den passenden Rechten (<i>repo</i>). Unten auf „Generate token“ klicken.</span></li>
+      <li>Schlüssel kopieren und hier einfügen:
+        <div class="gh-connect"><input id="ghTokenInput" type="password" autocomplete="off" placeholder="ghp_… oder github_pat_…">
+        <button class="btn primary" id="ghConnect">Verbinden</button></div></li>
+    </ol>
+    <div class="form-help">Der Schlüssel bleibt auf deinem Rechner (KERN-Datenordner) und wird nur an GitHub geschickt.</div>`;
+}
+
+function bindGithubSettings() {
+  const box = $("ghBox");
+  if (!box) return;
+  box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
+  const rerender = async () => { await refresh(); if ($("ghBox")) { $("ghBox").innerHTML = githubSettingsHtml(); bindGithubSettings(); } };
+  if ($("ghToken")) $("ghToken").onclick = () => openUrl(S.github.token_url);
+  if ($("ghConnect")) $("ghConnect").onclick = async () => {
+    const btn = $("ghConnect"); btn.disabled = true; btn.textContent = "Prüfe …";
+    try {
+      const r = await api("/api/github/connect", { token: $("ghTokenInput").value });
+      toast(`Mit GitHub verbunden: @${r.user.login}`);
+    } catch (e) { toast(e.message, 6000); }
+    rerender();
+  };
+  if ($("ghDisconnect")) $("ghDisconnect").onclick = async () => { await api("/api/github/disconnect", {}); rerender(); };
+  if ($("ghPublish")) $("ghPublish").onclick = async () => {
+    const name = $("ghName").value.trim(), priv = $("ghPrivate").checked;
+    if (!name) return toast("Bitte einen Namen angeben.");
+    if (!confirm(`Neues ${priv ? "privates" : "ÖFFENTLICHES"} GitHub-Repository „${name}“ anlegen und das Projekt hochladen?`)) return;
+    const btn = $("ghPublish"); btn.disabled = true; btn.textContent = "Lade hoch …";
+    try {
+      const r = await api("/api/github/publish", { name, private: priv });
+      closeModal();
+      showGithubCreated(r.repo.html_url, r.repo.skipped);
+    } catch (e) { toast(e.message, 8000); btn.disabled = false; btn.textContent = "Als neues Repo hochladen"; }
+  };
+}
+
+function showGithubCreated(url, skipped, turn) {
+  const c = el("div", "card");
+  c.innerHTML = `<div class="card-title">✓ Auf GitHub hochgeladen</div>
+    <div style="margin-top:6px"><a href="#" class="gh-link">${esc(url)}</a></div>
+    ${skipped && skipped.length ? `<div class="explain">Nicht hochgeladen (sehen nach Zugangsdaten aus): ${skipped.map(esc).join(", ")}</div>` : ""}`;
+  c.querySelector(".gh-link").onclick = (e) => { e.preventDefault(); openUrl(url); };
+  (turn ? turnCtx(turn).el : $("messages")).appendChild(c);
+  scrollDown(true);
+}
+
+async function githubPicker() {
+  if (!S.github || !S.github.connected) {
+    toast("Bitte zuerst GitHub verbinden (⚙ → GitHub).");
+    return openSettings();
+  }
+  openModal(`<h2>Von GitHub öffnen</h2>
+    <input id="ghFilter" class="gh-filter" placeholder="Suchen …">
+    <div id="ghList" class="recent gh-list"><div class="explain">Lade Repositories …</div></div>
+    <div class="form-help">Wird nach <code>${esc(S.github.projects_dir)}</code> heruntergeladen (bzw. dort aktualisiert) und geöffnet.</div>
+    <div class="modal-actions"><button class="btn" id="ghCancel">Abbrechen</button></div>`);
+  $("ghCancel").onclick = closeModal;
+  let repos = [];
+  try { repos = (await api("/api/github/repos")).repos; } catch (e) { $("ghList").innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  const render = () => {
+    const f = $("ghFilter").value.toLowerCase();
+    const list = repos.filter((r) => r.full_name.toLowerCase().includes(f));
+    $("ghList").innerHTML = list.map((r) => `<button data-repo="${esc(r.full_name)}">${esc(r.full_name)} ${r.private ? "🔒" : ""}
+      <small>${esc(r.description || "")}</small></button>`).join("") || `<div class="explain">Keine Treffer.</div>`;
+    $("ghList").querySelectorAll("[data-repo]").forEach((b) => (b.onclick = async () => {
+      $("ghList").innerHTML = `<div class="explain">Lade ${esc(b.dataset.repo)} herunter …</div>`;
+      try {
+        await api("/api/github/open", { full_name: b.dataset.repo });
+        closeModal(); resetChat(); await refresh();
+      } catch (e) { toast(e.message, 8000); render(); }
+    }));
+  };
+  $("ghFilter").oninput = render;
+  render();
+  $("ghFilter").focus();
+}
+
 function openSettings() {
   const st = S.settings;
   const models = S.models.map((m) => m.name);
@@ -313,28 +419,21 @@ function openSettings() {
       <option value="auto">automatisch</option><option value="native">nativ (Modell unterstützt Tools)</option><option value="text">Textprotokoll (jedes Modell)</option></select></div>
     <div class="form-row"><label>Max. Schritte pro Aufgabe</label><input id="sSteps" type="number" value="${st.max_steps}"></div>
     <div class="form-row"><label>Zeitlimit für Befehle (s)</label><input id="sTimeout" type="number" value="${st.command_timeout}"></div>
+    <h3 class="form-section">GitHub</h3>
+    <div id="ghBox">${githubSettingsHtml()}</div>
     <h3 class="form-section">Updates</h3>
     <div class="form-help" id="updBox">${updateStatusHtml()}</div>
     <div class="form-row wide"><label class="check"><input type="checkbox" id="sAuto" ${st.auto_update ? "checked" : ""}>
       Beim Start automatisch aktualisieren</label></div>
-    ${S.update && S.update.git ? `<div class="form-help">Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>.</div>` : `
-    <div class="form-row"><label>GitHub-Zugangsschlüssel</label>
-      <input id="sToken" type="password" autocomplete="off" placeholder="${S.update && S.update.token_set ? "gespeichert – zum Ändern neu eingeben" : "github_pat_…"}">
-      <div class="form-help">Nur nötig, solange das Repository <code>${esc(S.update ? S.update.repo : "")}</code> privat ist.
-        Erstellen unter GitHub → Settings → Developer settings → Fine-grained tokens: nur dieses Repository,
-        Berechtigung <i>Contents: Read-only</i>. Der Schlüssel bleibt auf deinem Rechner und wird nur an GitHub geschickt.</div></div>`}
+    ${S.update && S.update.git ? `<div class="form-help">Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>.</div>`
+      : `<div class="form-help">Solange das Repository <code>${esc(S.update ? S.update.repo : "")}</code> privat ist, nutzt das Update die GitHub-Verbindung (oben).</div>`}
     <div class="form-row wide"><button class="btn" id="sCheck" style="justify-self:start">Jetzt nach Updates suchen</button></div>
     <div class="modal-actions"><button class="btn" id="sCancel">Abbrechen</button><button class="btn primary" id="sSave">Speichern</button></div>`);
   $("sBackend").value = st.backend;
   $("sTools").value = st.tool_mode;
   $("sCancel").onclick = closeModal;
-  $("sCheck").onclick = async () => {
-    const tok = $("sToken") ? $("sToken").value.trim() : "";
-    try {
-      if (tok) await api("/api/settings", { github_token: tok });
-      else await api("/api/update/check", {});
-    } catch (e) { toast(e.message); }
-  };
+  $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
+  bindGithubSettings();
   $("sSave").onclick = async () => {
     let model = $("sModel").value;
     if (model === "__other") {
@@ -352,7 +451,6 @@ function openSettings() {
         model, num_ctx: +$("sCtx").value, tool_mode: $("sTools").value,
         max_steps: +$("sSteps").value, command_timeout: +$("sTimeout").value,
         auto_update: $("sAuto").checked,
-        ...($("sToken") && $("sToken").value.trim() ? { github_token: $("sToken").value.trim() } : {}),
       });
       closeModal();
       refresh();
@@ -517,6 +615,19 @@ function setThinking(t, on, label = "KERN denkt nach …") {
 
 function handle(ev) {
   switch (ev.type) {
+    case "open_suggestion": {
+      const c = el("div", "card");
+      c.innerHTML = `<div class="card-title">📁 ${esc(ev.name)} liegt jetzt auf deinem Rechner</div>
+        <div class="explain">${esc(ev.path)}</div>
+        <div class="card-actions"><button class="btn primary">Als Projekt öffnen</button></div>`;
+      c.querySelector("button").onclick = () => { if (busy) return toast("Bitte warten, bis KERN fertig ist."); openProject(ev.path); };
+      turnCtx(ev.turn).el.appendChild(c);
+      scrollDown(true);
+      break;
+    }
+    case "github_created":
+      showGithubCreated(ev.url, ev.skipped, ev.turn);
+      break;
     case "update":
       onUpdateEvent(ev);
       break;
@@ -605,7 +716,13 @@ function handle(ev) {
       setThinking(t, false);
       const c = el("div", "card permission");
       c.id = "perm-" + ev.id;
-      if (ev.kind === "command") {
+      if (ev.kind === "github_create") {
+        c.innerHTML = `<div class="card-title">⚠ KERN möchte ein neues GitHub-Repository anlegen</div>
+          <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
+          <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "command") {
         c.innerHTML = `<div class="card-title">⚠ KERN möchte einen Befehl ausführen</div>
           <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
@@ -732,9 +849,11 @@ $("projectBtn").onclick = () => {
   if (busy) return toast("Bitte warten, bis KERN fertig ist.");
   const recent = S.settings.recent_projects.filter((p) => !S.project || p !== S.project.path);
   openModal(`<h2>Projekt wechseln</h2>
-    <div class="card-actions"><button class="btn primary" id="pmChoose">Ordner auswählen …</button></div>
+    <div class="card-actions"><button class="btn primary" id="pmChoose">Ordner auswählen …</button>
+      <button class="btn" id="pmGithub">Von GitHub …</button></div>
     ${recent.length ? `<div class="recent">${recent.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`);
   $("pmChoose").onclick = chooseFolder;
+  $("pmGithub").onclick = githubPicker;
   $("modalCard").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
 };
 $("newChatBtn").onclick = async () => {

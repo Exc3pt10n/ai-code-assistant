@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+from . import github as gh
 from .compact import compact_output
 from .project import NO_WINDOW, Project
 
@@ -55,6 +56,23 @@ TOOL_SPECS = [
         {"command": {"type": "string"},
          "timeout": {"type": "integer", "description": "Seconds, default 180"}},
         ["command"]),
+    _fn("github_repos",
+        "List the user's GitHub repositories (needs a connected GitHub account).",
+        {"filter": {"type": "string", "description": "Optional part of the name"}}, []),
+    _fn("github_read",
+        "Read a file or list a folder in any of the user's GitHub repositories without downloading it.",
+        {"repo": {"type": "string", "description": "owner/name"},
+         "path": {"type": "string", "description": "File or folder path, empty for the root"}},
+        ["repo"]),
+    _fn("github_clone",
+        "Download (git clone) one of the user's GitHub repositories to their computer so it can be opened "
+        "as a project in KERN.",
+        {"repo": {"type": "string", "description": "owner/name"}}, ["repo"]),
+    _fn("github_create_repo",
+        "Create a new GitHub repository and upload the current project to it (git init, commit, push). "
+        "The user is always asked first.",
+        {"name": {"type": "string"}, "private": {"type": "boolean", "description": "Default true"},
+         "description": {"type": "string"}}, ["name"]),
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 
@@ -78,6 +96,14 @@ def tool_label(name: str, a: dict) -> str:
         return f"Schreibe {a.get('path', '')}"
     if name == "run_command":
         return f"Führe aus: {a.get('command', '')}"
+    if name == "github_repos":
+        return "GitHub: Repositories auflisten"
+    if name == "github_read":
+        return f"GitHub: lese {a.get('repo', '')}/{a.get('path', '') or ''}".rstrip("/")
+    if name == "github_clone":
+        return f"GitHub: lade {a.get('repo', '')} herunter"
+    if name == "github_create_repo":
+        return f"GitHub: neues Repository „{a.get('name', '')}“"
     return name
 
 
@@ -88,6 +114,7 @@ class ToolResult:
     ok: bool = True
     detail: str = ""           # aufklappbar in der Oberfläche
     diff: str = ""
+    event: dict | None = None  # optionales Zusatz-Ereignis für die Oberfläche
 
 
 @dataclass
@@ -369,6 +396,8 @@ class Toolbox:
         env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
                    NO_COLOR="1", CI="1",
                    GIT_PAGER="cat", PAGER="cat")
+        if self.settings.get("github_token"):
+            env = self._github().git_env(env)   # git push/pull mit GitHub-Anmeldung, nichts gespeichert
         proc = subprocess.Popen(command, shell=True, cwd=self.project.root, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, **kw)
         out_chunks: list[bytes] = []
@@ -391,6 +420,9 @@ class Toolbox:
         reader.join(timeout=5)
         dt = time.perf_counter() - t0
         raw = b"".join(out_chunks).decode("utf-8", "replace")
+        tok = self.settings.get("github_token")
+        if tok:
+            raw = raw.replace(tok, "***")
         out = compact_output(raw)
         code = proc.returncode
         head = f"$ {command}\n[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n"
@@ -399,6 +431,76 @@ class Toolbox:
 
 
 # ---------- Hilfsfunktionen ----------
+
+    # ---------- GitHub ----------
+    def _github(self) -> "gh.GitHub":
+        return gh.GitHub(self.settings.get("github_token") or "", self.settings.get("update_api") or "https://api.github.com")
+
+    def _gh_repo(self, client, repo: str) -> dict:
+        repo = str(repo).strip().removeprefix("https://github.com/").removesuffix(".git").strip("/")
+        repos = client.repos()
+        hit = next((r for r in repos if r["full_name"].lower() == repo.lower()), None) or \
+            next((r for r in repos if r["name"].lower() == repo.lower()), None)
+        if not hit:
+            raise ValueError(f"Repository '{repo}' nicht gefunden. Mit github_repos auflisten.")
+        return hit
+
+    def t_github_repos(self, filter: str = "") -> ToolResult:   # noqa: A002 – Name kommt vom Modell
+        try:
+            repos = self._github().repos()
+        except gh.GitHubError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        f = str(filter or "").lower()
+        repos = [r for r in repos if f in r["full_name"].lower()] if f else repos
+        lines = [f"{r['full_name']} ({'private' if r['private'] else 'public'})"
+                 + (f" – {r['description']}" if r["description"] else "") for r in repos[:100]]
+        return ToolResult("\n".join(lines) or "No repositories.", f"{len(repos)} Repositories")
+
+    def t_github_read(self, repo: str, path: str = "") -> ToolResult:
+        try:
+            res = self._github().read(str(repo).strip(), str(path or ""))
+        except gh.GitHubError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        if res["type"] == "dir":
+            text = "\n".join(f"{e['name']}{'/' if e['type'] == 'dir' else ''}" for e in res["entries"])
+            return ToolResult(text or "(empty)", f"{len(res['entries'])} Einträge")
+        lines = res.get("text", "").splitlines()
+        text = "\n".join(f"{i:>5}| {ln}" for i, ln in enumerate(lines[:MAX_READ_LINES], 1))
+        if len(lines) > MAX_READ_LINES:
+            text += f"\n[… {len(lines) - MAX_READ_LINES} more lines]"
+        return ToolResult(text, f"{len(lines)} Zeilen")
+
+    def t_github_clone(self, repo: str) -> ToolResult:
+        client = self._github()
+        try:
+            hit = self._gh_repo(client, repo)
+            dest = client.clone(hit)
+        except gh.GitHubError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        return ToolResult(f"Cloned to {dest}. Tell the user they can open it with the button shown in the chat.",
+                          f"nach {dest}", event={"type": "open_suggestion", "path": str(dest), "name": hit["full_name"]})
+
+    def t_github_create_repo(self, name: str, private: bool = True, description: str = "") -> ToolResult:
+        if isinstance(private, str):
+            private = private.strip().lower() not in ("false", "0", "nein", "no")
+        # Etwas auf GitHub anzulegen und hochzuladen wird immer bestätigt – auch im Modus „alles“.
+        ans = self.ask("github_create", {"name": str(name), "private": bool(private),
+                                         "path": str(self.project.root), "description": str(description or "")})
+        if ans not in ("ja", "immer"):
+            return ToolResult("The user did not allow creating the repository.", "abgelehnt", ok=False)
+        try:
+            repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""))
+        except gh.GitHubError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        note = ""
+        if repo.get("skipped"):
+            note = f" Not uploaded (look like secrets): {', '.join(repo['skipped'])}."
+        self.project.refresh()
+        return ToolResult(f"Created {repo['html_url']} ({'private' if repo['private'] else 'public'}) and pushed "
+                          f"the project.{note}", f"{repo['html_url']}",
+                          event={"type": "github_created", "url": repo["html_url"], "skipped": repo.get("skipped")})
+
+
 def decode_text(data: bytes) -> tuple[str, str]:
     """Dekodiert Dateiinhalt verlustfrei und merkt sich die Kodierung fürs Zurückschreiben."""
     if data.startswith(b"\xef\xbb\xbf"):

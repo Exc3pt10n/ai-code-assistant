@@ -52,15 +52,27 @@ KERN sucht beim Start auf GitHub nach einer neuen Version und installiert sie se
 „KERN wurde auf Version … aktualisiert – **Jetzt neu starten**“. Ohne Klick wird die neue Version beim nächsten
 Start aktiv. Ersetzt werden nur die Programmdateien. Einstellungen, Messwerte und die Python-Umgebung bleiben.
 
-**Solange das Repository privat ist**, braucht KERN dafür einmalig einen GitHub-Zugangsschlüssel:
-
-1. GitHub → Profilbild → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
-2. Name z. B. „KERN Updates“, Ablaufdatum nach Wunsch. Bei **Repository access** „Only select repositories“ → `kern`.
-3. Bei **Permissions** → **Repository permissions** → **Contents**: *Read-only*. Sonst nichts.
-4. Token erzeugen, kopieren, in KERN unter ⚙ → **Updates** einfügen und „Jetzt nach Updates suchen“ klicken.
+**Solange das Repository privat ist**, braucht KERN dafür die GitHub-Verbindung (siehe unten).
 
 Der Schlüssel liegt nur in `settings.json` im KERN-Datenordner und wird nur an GitHub geschickt.
 Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein Git-Klon, aktualisiert KERN per `git pull`.
+
+## GitHub
+
+Unter ⚙ → **GitHub** verbindest du dein Konto:
+
+1. **„Schlüssel bei GitHub erstellen“** klicken. GitHub öffnet sich mit den passenden Rechten (`repo`, `workflow`). Unten auf **Generate token** klicken.
+2. Den Schlüssel kopieren, in KERN einfügen und **Verbinden** klicken.
+
+Danach kann KERN:
+
+- **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. KERN lädt das Repository nach `KERN-Projekte` in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
+- **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“.
+- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt KERN immer vorher, auch im Modus „Alles ohne Rückfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
+- **`git push` / `git pull`** über Befehle ausführen. Die Anmeldung kommt automatisch mit, der Schlüssel landet aber nie in `.git/config` oder einer anderen Projektdatei.
+
+Für Herunterladen und Hochladen muss **Git** installiert sein: https://git-scm.com/download/win
+Der Schlüssel liegt nur in `settings.json` im KERN-Datenordner und wird nur an GitHub geschickt. Mit **Trennen** wird er gelöscht.
 
 ## Einstellungen (⚙)
 

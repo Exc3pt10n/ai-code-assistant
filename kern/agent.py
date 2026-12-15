@@ -28,6 +28,7 @@ Rules:
 - Ask before destructive or very large changes.
 
 Environment: {os}. Project folder: {name}. {tests}
+{github}
 
 Project map (files with declarations and line numbers; the rest can be found with search):
 {map}
@@ -405,6 +406,9 @@ class Agent:
         s = SYSTEM_PROMPT.format(
             os=platform.system(), name=self.project.root.name,
             tests=f"Test command: `{test}`." if test else "No test command detected.",
+            github=("GitHub: connected. Use the github_* tools for the user's repositories; git push/pull "
+                    "via run_command is authenticated automatically." if self.settings.get("github_token")
+                    else "GitHub: not connected (the user can connect it in the settings)."),
             map=self.project.repo_map(budget))
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text())
@@ -546,6 +550,7 @@ class Agent:
             nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text))
+            acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             test_cmd = self.project.detect_test_command()
             auto_checks = 0
             unverified = False
@@ -591,7 +596,7 @@ class Agent:
                         self.history.append({"role": "user", "content":
                                              "Please continue: call a tool or give the final answer."})
                         continue
-                    if action_nudges < 1 and not self.toolbox.changes.originals:
+                    if action_nudges < 1 and not self.toolbox.changes.originals and not acted:
                         found = extract_code_file(visible) if wants_new else None
                         if found and found[0] not in self.project.files:
                             # Das Modell hat neuen Code nur im Chat gezeigt: KERN speichert ihn selbst.
@@ -687,6 +692,8 @@ class Agent:
                                        ok=False)
                     else:
                         r = self.toolbox.run(c["name"], c["arguments"])
+                        if r.ok and c["name"] in ("github_create_repo", "github_clone"):
+                            acted = True
                         if r.ok and c["name"] in ("edit_file", "write_file"):
                             edits_done += 1
                             unverified = True
@@ -696,6 +703,8 @@ class Agent:
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
                                "detail": (r.detail or r.text)[:20000], "diff": r.diff[:20000], "ms": round(ms)})
+                    if r.event:
+                        self.emit({"turn": tid, **r.event})
                     if self.native_tools:
                         self.history.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"],
                                              "content": r.text})
@@ -742,6 +751,8 @@ class Agent:
         tool_stats.append({"tool": name, "ms": ms, "ok": r.ok})
         self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
                    "detail": (r.detail or r.text)[:20000], "diff": r.diff[:20000], "ms": round(ms)})
+        if r.event:
+            self.emit({"turn": tid, **r.event})
         return r
 
     # ---------- Messung (Phase 0) ----------

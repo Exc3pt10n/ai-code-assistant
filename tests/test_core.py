@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import os
 import threading
 import time
@@ -509,3 +511,87 @@ def test_update_not_offered_for_same_version(tmp_path):
     finally:
         srv.shutdown()
     assert updater.parse_version("0.1.10") > updater.parse_version("0.1.9")
+
+
+# ---------------------------------------------------------------- GitHub
+@pytest.fixture
+def fake_gh(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).parent))
+    from gh_fake import FakeGitHub
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))          # KERN-Projekte im Testordner
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))   # keine echte Git-Identität
+    fg = FakeGitHub(tmp_path / "remote")
+    yield fg
+    fg.close()
+
+
+def test_github_connect_list_read_clone(fake_gh, tmp_path):
+    from kern import github
+    from gh_fake import TOKEN
+    fake_gh.add_repo("alt-projekt", files={"README.md": "# Alt\n", "src/main.py": "print('hi')\n"})
+    with pytest.raises(github.GitHubError, match="ungültig"):
+        github.GitHub("falsch", fake_gh.api).user()
+    c = github.GitHub(TOKEN, fake_gh.api)
+    assert c.user()["login"] == "tester"
+    assert [r["full_name"] for r in c.repos()] == ["tester/alt-projekt"]
+    assert c.read("tester/alt-projekt", "src/main.py")["text"] == "print('hi')\n"
+    assert {e["name"] for e in c.read("tester/alt-projekt")["entries"]} == {"README.md", "src"}
+    dest = c.clone(c.repos()[0], tmp_path / "ziel")
+    assert (dest / "src" / "main.py").read_text() == "print('hi')\n"
+    assert TOKEN not in (dest / ".git" / "config").read_text()          # Schlüssel nie im Projekt
+    assert c.clone(c.repos()[0], tmp_path / "ziel") == dest              # zweites Mal: nur aktualisieren
+    env = c.git_env({})
+    assert env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader" and env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_github_publish_skips_secrets(fake_gh, tmp_path):
+    from kern import github
+    from gh_fake import TOKEN
+    proj = tmp_path / "meinprojekt"
+    proj.mkdir()
+    (proj / "app.py").write_text("print(1)\n", encoding="utf-8")
+    (proj / ".env").write_text("API_KEY=geheim\n", encoding="utf-8")
+    (proj / "server.pem").write_text("-----BEGIN-----\n", encoding="utf-8")
+    (proj / "credentials.json").write_text("{}\n", encoding="utf-8")   # nicht in der .gitignore
+    c = github.GitHub(TOKEN, fake_gh.api)
+    repo = c.publish(proj, "mein projekt", private=True)
+    assert repo["full_name"] == "tester/mein-projekt" and repo["private"]
+    assert repo["skipped"] == ["credentials.json"]
+    pushed = subprocess.run(["git", "--git-dir", repo["clone_url"], "ls-tree", "-r", "--name-only", "HEAD"],
+                            capture_output=True, text=True).stdout.split()
+    assert "app.py" in pushed and ".gitignore" in pushed
+    assert ".env" not in pushed and "server.pem" not in pushed and "credentials.json" not in pushed
+    with pytest.raises(github.GitHubError, match="schon"):
+        c.publish(proj, "nochmal")                                       # hat bereits origin
+    with pytest.raises(github.GitHubError, match="already exists"):
+        c.create_repo("mein-projekt")
+
+
+def test_agent_github_tools(fake_gh, tmp_path, proj):
+    from gh_fake import TOKEN
+    fake_gh.add_repo("lib", files={"x.py": "X = 1\n"})
+    asked = []
+    tb = Toolbox(proj, settings(tmp_path, permission_mode="alles", github_token=TOKEN, update_api=fake_gh.api),
+                 lambda kind, d: asked.append((kind, d)) or "nein", lambda: False)
+    assert "tester/lib" in tb.run("github_repos", {}).text
+    assert "X = 1" in tb.run("github_read", {"repo": "tester/lib", "path": "x.py"}).text
+    r = tb.run("github_clone", {"repo": "lib"})
+    assert r.ok and r.event["type"] == "open_suggestion" and Path(r.event["path"], "x.py").exists()
+    # Anlegen wird auch im Modus „alles“ erfragt – hier abgelehnt
+    r = tb.run("github_create_repo", {"name": "neu"})
+    assert not r.ok and asked[0][0] == "github_create" and "tester/neu" not in fake_gh.repos
+    # ohne Verbindung: verständlicher Fehler
+    tb2 = Toolbox(proj, settings(tmp_path / "s2"), lambda *a: "ja", lambda: False)
+    assert "nicht verbunden" in tb2.run("github_repos", {}).summary
+
+
+def test_no_nudge_after_github_action(fake_gh, tmp_path, proj):
+    from gh_fake import TOKEN
+    fake_gh.add_repo("lib", files={"x.py": "X = 1\n"})
+    be = FakeBackend([("github_clone", {"repo": "lib"}), "Fertig: lib liegt jetzt auf deinem Rechner."])
+    ag, ev = run_agent(proj, tmp_path, be, text="Lade mein Repo lib herunter und erstelle eine lokale Kopie",
+                       github_token=TOKEN, update_api=fake_gh.api)
+    assert len(be.seen) == 2                                   # kein Nachhaken
+    assert any(e["type"] == "open_suggestion" for e in ev)
+    assert "GitHub: connected" in be.seen[0][0][0]["content"]

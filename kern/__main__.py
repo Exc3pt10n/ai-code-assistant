@@ -72,6 +72,8 @@ def main(argv=None):
         app.open_project(args.project)
     if not args.headless and app.settings.get("auto_update"):
         app.start_update_check()
+    if app.settings.get("github_token"):
+        threading.Thread(target=app.github_refresh_user, daemon=True).start()
 
     if args.headless:
         print(f"KERN läuft: {url}?token={app.token}", flush=True)

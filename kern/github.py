@@ -1,0 +1,231 @@
+"""GitHub-Anbindung: verbinden, Repositories auflisten, lesen, herunterladen (klonen) und anlegen.
+
+Anmeldung über einen persönlichen Zugangsschlüssel (Einstellung `github_token`). Der Schlüssel wird
+nur an die GitHub-API und an github.com (für git) geschickt und nie in Projektdateien geschrieben:
+git bekommt ihn pro Aufruf über Umgebungsvariablen (GIT_CONFIG_*), nicht über .git/config.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from .project import NO_WINDOW
+
+TOKEN_URL = ("https://github.com/settings/tokens/new?scopes=repo,workflow&description=KERN")
+# Dateien, die beim ersten Hochladen eines Projekts nie mitgehen sollen
+SECRET_PATTERNS = re.compile(
+    r"(^|/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|.*\.pfx|.*\.p12|credentials\.json|"
+    r"secrets?\.(json|ya?ml|toml)|\.npmrc|\.pypirc)$", re.IGNORECASE)
+DEFAULT_GITIGNORE = """# von KERN angelegt
+.env
+.env.*
+*.pem
+*.key
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
+dist/
+build/
+.DS_Store
+Thumbs.db
+"""
+
+
+class GitHubError(Exception):
+    pass
+
+
+def projects_dir() -> Path:
+    """Standardordner für heruntergeladene Repositories."""
+    p = Path.home() / "KERN-Projekte"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def git_available() -> bool:
+    return shutil.which("git") is not None
+
+
+class GitHub:
+    def __init__(self, token: str, api: str = "https://api.github.com", web: str = "https://github.com"):
+        self.token = (token or "").strip()
+        self.api = api.rstrip("/")
+        self.web = web.rstrip("/")
+
+    # ---------- API ----------
+    def _req(self, method: str, path: str, body: dict | None = None, accept: str = "application/vnd.github+json"):
+        if not self.token:
+            raise GitHubError("GitHub ist nicht verbunden (⚙ → GitHub).")
+        url = path if path.startswith("http") else self.api + path
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method, headers={
+            "Accept": accept, "Authorization": f"Bearer {self.token}", "User-Agent": "KERN",
+            "X-GitHub-Api-Version": "2022-11-28", **({"Content-Type": "application/json"} if data else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read()
+                return (json.loads(raw) if raw and "json" in (r.headers.get("Content-Type") or "") else raw), r.headers
+        except urllib.error.HTTPError as e:
+            msg = ""
+            try:
+                err = json.loads(e.read().decode("utf-8", "replace"))
+                msg = err.get("message", "")
+                if err.get("errors"):
+                    msg += ": " + "; ".join(x.get("message", "") or x.get("code", "") for x in err["errors"])
+            except ValueError:
+                pass
+            if e.code == 401:
+                raise GitHubError("Der GitHub-Schlüssel ist ungültig oder abgelaufen.") from None
+            if e.code == 403:
+                raise GitHubError(f"GitHub verweigert das (fehlende Berechtigung des Schlüssels?). {msg}") from None
+            if e.code == 404:
+                raise GitHubError("Nicht gefunden (oder der Schlüssel hat keinen Zugriff darauf).") from None
+            if e.code == 422:
+                raise GitHubError(f"GitHub lehnt ab: {msg}") from None
+            raise GitHubError(f"GitHub-Fehler {e.code}: {msg}") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise GitHubError(f"GitHub nicht erreichbar ({getattr(e, 'reason', e)}).") from None
+
+    def user(self) -> dict:
+        u, h = self._req("GET", "/user")
+        scopes = h.get("X-OAuth-Scopes")
+        return {"login": u.get("login"), "name": u.get("name"), "id": u.get("id"),
+                "avatar_url": u.get("avatar_url"),
+                "scopes": [s.strip() for s in scopes.split(",") if s.strip()] if scopes is not None else None}
+
+    def repos(self, limit: int = 200) -> list[dict]:
+        out = []
+        page = 1
+        while len(out) < limit:
+            data, _ = self._req("GET", f"/user/repos?per_page=100&page={page}&sort=updated"
+                                       "&affiliation=owner,collaborator,organization_member")
+            for r in data:
+                out.append({"full_name": r["full_name"], "name": r["name"], "private": r.get("private"),
+                            "description": r.get("description") or "", "updated_at": r.get("updated_at"),
+                            "clone_url": r.get("clone_url"), "html_url": r.get("html_url"),
+                            "default_branch": r.get("default_branch") or "main"})
+            if len(data) < 100:
+                break
+            page += 1
+        return out[:limit]
+
+    def read(self, full_name: str, path: str = "", ref: str = "") -> dict:
+        """Datei oder Ordner aus einem Repository lesen, ohne es herunterzuladen."""
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", full_name or ""):
+            raise GitHubError("Repository bitte als besitzer/name angeben.")
+        q = f"?ref={urllib.parse.quote(ref)}" if ref else ""
+        data, _ = self._req("GET", f"/repos/{full_name}/contents/{urllib.parse.quote(path.strip('/'))}{q}")
+        if isinstance(data, list):
+            return {"type": "dir", "entries": [{"name": e["name"], "type": e["type"], "size": e.get("size", 0)}
+                                               for e in data]}
+        if data.get("type") != "file":
+            return {"type": data.get("type"), "entries": []}
+        content = base64.b64decode(data.get("content") or "") if data.get("encoding") == "base64" else b""
+        if not content and data.get("download_url"):
+            content, _ = self._req("GET", data["download_url"], accept="application/vnd.github.raw")
+        return {"type": "file", "size": data.get("size", 0), "text": content[:200_000].decode("utf-8", "replace")}
+
+    def create_repo(self, name: str, private: bool = True, description: str = "") -> dict:
+        name = re.sub(r"[^\w.-]+", "-", (name or "").strip()).strip("-.")
+        if not name:
+            raise GitHubError("Bitte einen Namen für das Repository angeben.")
+        r, _ = self._req("POST", "/user/repos", {"name": name, "private": bool(private),
+                                                 "description": description or "", "auto_init": False})
+        return {"full_name": r["full_name"], "html_url": r["html_url"], "clone_url": r["clone_url"],
+                "private": r.get("private"), "default_branch": r.get("default_branch") or "main"}
+
+    # ---------- git ----------
+    def git_env(self, base: dict | None = None) -> dict:
+        """Umgebung, mit der git sich bei GitHub anmeldet – ohne den Schlüssel irgendwo zu speichern."""
+        env = dict(base if base is not None else os.environ)
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        if self.token:
+            basic = base64.b64encode(f"x-access-token:{self.token}".encode()).decode()
+            n = int(env.get("GIT_CONFIG_COUNT", "0") or 0)
+            env[f"GIT_CONFIG_KEY_{n}"] = f"http.{self.web}/.extraheader"
+            env[f"GIT_CONFIG_VALUE_{n}"] = f"AUTHORIZATION: basic {basic}"
+            env["GIT_CONFIG_COUNT"] = str(n + 1)
+            env["GH_TOKEN"] = self.token      # für die GitHub-Kommandozeile (gh), falls installiert
+        return env
+
+    def _git(self, args: list[str], cwd: Path, timeout: int = 600) -> str:
+        if not git_available():
+            raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
+        r = subprocess.run(["git", *args], cwd=str(cwd), env=self.git_env(), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
+        if r.returncode:
+            err = (r.stderr or r.stdout).strip().replace(self.token, "***") if self.token else (r.stderr or r.stdout).strip()
+            raise GitHubError(f"git {args[0]} fehlgeschlagen: {err[-600:]}")
+        return r.stdout
+
+    def clone(self, repo: dict, dest_root: Path | None = None) -> Path:
+        """Repository herunterladen. Liegt es schon im Zielordner, wird es nur aktualisiert."""
+        dest_root = Path(dest_root or projects_dir())
+        dest_root.mkdir(parents=True, exist_ok=True)
+        dest = dest_root / repo["name"]
+        if (dest / ".git").exists():
+            try:
+                self._git(["pull", "--ff-only", "-q"], dest, timeout=300)
+            except GitHubError:
+                pass   # lokale Änderungen o. Ä.: vorhandenen Stand einfach öffnen
+            return dest
+        if dest.exists() and any(dest.iterdir()):
+            raise GitHubError(f"Der Ordner {dest} existiert bereits und ist kein Klon dieses Repositorys.")
+        self._git(["clone", "-q", repo["clone_url"], str(dest)], dest_root)
+        return dest
+
+    def publish(self, root: Path, name: str, private: bool = True, description: str = "") -> dict:
+        """Neues Repository anlegen und den Projektordner dorthin hochladen."""
+        root = Path(root)
+        if not git_available():
+            raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
+        if (root / ".git").exists():
+            remotes = self._git(["remote"], root).split()
+            if "origin" in remotes:
+                url = self._git(["remote", "get-url", "origin"], root).strip()
+                raise GitHubError(f"Das Projekt ist schon mit einem Repository verbunden: {url}")
+        else:
+            try:
+                self._git(["init", "-q", "-b", "main"], root)
+            except GitHubError:              # sehr altes git ohne -b
+                self._git(["init", "-q"], root)
+        if not (root / ".gitignore").exists():
+            (root / ".gitignore").write_text(DEFAULT_GITIGNORE, encoding="utf-8")
+        if not self._has_config(root, "user.email"):
+            u = self.user()
+            self._git(["config", "user.name", u.get("name") or u["login"]], root)
+            self._git(["config", "user.email", f"{u['id']}+{u['login']}@users.noreply.github.com"], root)
+        self._git(["add", "-A"], root)
+        staged = self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0")
+        skipped = [f for f in staged if f and SECRET_PATTERNS.search(f)]
+        if skipped:
+            self._git(["rm", "--cached", "-q", "--", *skipped], root)
+        has_staged = bool(self._git(["diff", "--cached", "--name-only"], root).strip())
+        if has_staged or not self._has_commits(root):
+            self._git(["commit", "-q", "--allow-empty", "-m", "Erster Stand (von KERN hochgeladen)"], root)
+        repo = self.create_repo(name, private, description)
+        branch = self._git(["branch", "--show-current"], root).strip() or "main"
+        self._git(["remote", "add", "origin", repo["clone_url"]], root)
+        self._git(["push", "-q", "-u", "origin", branch], root)
+        repo["skipped"] = skipped
+        return repo
+
+    def _has_config(self, root: Path, key: str) -> bool:
+        r = subprocess.run(["git", "config", key], cwd=str(root), capture_output=True, text=True,
+                           creationflags=NO_WINDOW)
+        return r.returncode == 0 and bool(r.stdout.strip())
+
+    def _has_commits(self, root: Path) -> bool:
+        r = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], cwd=str(root), capture_output=True,
+                           creationflags=NO_WINDOW)
+        return r.returncode == 0

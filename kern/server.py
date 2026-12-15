@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, hardware, speed, updater
+from . import __version__, github, hardware, speed, updater
 from .agent import Agent
 from .tools import TOOL_SPECS
 from .backends import BackendError, make_backend
@@ -86,6 +86,8 @@ class App:
         self.native_window = False
         self.speedtesting = False
         self.update = {"status": "idle", "current": __version__}
+        self.gh_user: dict | None = None      # verbundenes GitHub-Konto
+        self.gh_error: str | None = None
         self.lock = threading.Lock()
         threading.Thread(target=self._detect_hw, daemon=True).start()
 
@@ -121,6 +123,10 @@ class App:
             "pulling": self.pulling,
             "native_window": self.native_window,
             "session_stats": self.agent.session_stats if self.agent else None,
+            "github": {"connected": bool(s.get("github_token")) and self.gh_user is not None,
+                       "token_set": bool(s.get("github_token")), "user": self.gh_user, "error": self.gh_error,
+                       "git": github.git_available(), "token_url": github.TOKEN_URL,
+                       "projects_dir": str(Path.home() / "KERN-Projekte")},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
                        "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout()},
         }
@@ -279,6 +285,73 @@ class App:
         updater.restart(str(self.project.root) if self.project else None)
         threading.Timer(1.0, lambda: os._exit(0)).start()
 
+    # ---------- GitHub ----------
+    def _gh(self) -> github.GitHub:
+        return github.GitHub(self.settings.get("github_token") or "", self.settings.get("update_api"))
+
+    def github_refresh_user(self):
+        """Verbundenes Konto prüfen (beim Start im Hintergrund)."""
+        if not self.settings.get("github_token"):
+            self.gh_user, self.gh_error = None, None
+            return
+        try:
+            self.gh_user, self.gh_error = self._gh().user(), None
+        except github.GitHubError as e:
+            self.gh_user, self.gh_error = None, str(e)
+
+    def github_connect(self, token: str) -> dict:
+        token = (token or "").strip()
+        if not token:
+            raise ValueError("Bitte den Zugangsschlüssel einfügen.")
+        try:
+            user = github.GitHub(token, self.settings.get("update_api")).user()
+        except github.GitHubError as e:
+            raise ValueError(str(e)) from None
+        self.settings.update(github_token=token)
+        self.gh_user, self.gh_error = user, None
+        if self.agent:
+            self.agent.system = None          # Anweisungen nennen das verbundene Konto
+        self.start_update_check()
+        return user
+
+    def github_disconnect(self):
+        self.settings.update(github_token="")
+        self.gh_user, self.gh_error = None, None
+        if self.agent:
+            self.agent.system = None
+
+    def github_repos(self) -> list[dict]:
+        try:
+            return self._gh().repos()
+        except github.GitHubError as e:
+            raise ValueError(str(e)) from None
+
+    def github_open(self, full_name: str) -> str:
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        client = self._gh()
+        try:
+            repo = next((r for r in client.repos() if r["full_name"] == full_name), None)
+            if not repo:
+                raise ValueError(f"Repository {full_name} nicht gefunden.")
+            dest = client.clone(repo)
+        except github.GitHubError as e:
+            raise ValueError(str(e)) from None
+        self.open_project(str(dest))
+        return str(dest)
+
+    def github_publish(self, name: str, private: bool, description: str = "") -> dict:
+        if not self.project:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        try:
+            repo = self._gh().publish(self.project.root, name, private, description)
+        except github.GitHubError as e:
+            raise ValueError(str(e)) from None
+        self.project.refresh()
+        return repo
+
     # ---------- Geschwindigkeitstest ----------
     def speedtest(self) -> dict:
         if not self.settings["model"]:
@@ -386,6 +459,11 @@ def make_handler(app: App):
                 return self._send(401, b"unauthorized", "text/plain")
             if u.path == "/api/state":
                 return self._json(app.state())
+            if u.path == "/api/github/repos":
+                try:
+                    return self._json({"ok": True, "repos": app.github_repos()})
+                except ValueError as e:
+                    return self._json({"ok": False, "error": str(e)}, 400)
             if u.path == "/api/browse":
                 return self._json(browse((q.get("path") or [""])[0]))
             if u.path == "/api/events":
@@ -453,6 +531,21 @@ def make_handler(app: App):
                     files = app.agent.undo(str(b.get("turn"))) if app.agent else []
                     app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
                     return self._json({"ok": True, "files": files})
+                elif p == "/api/github/connect":
+                    return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
+                elif p == "/api/github/disconnect":
+                    app.github_disconnect()
+                elif p == "/api/github/open":
+                    return self._json({"ok": True, "path": app.github_open(str(b.get("full_name", "")))})
+                elif p == "/api/github/publish":
+                    return self._json({"ok": True, "repo": app.github_publish(
+                        str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")))})
+                elif p == "/api/open_url":
+                    url = str(b.get("url", ""))
+                    if not url.startswith("https://github.com/"):
+                        raise ValueError("Nur GitHub-Links können geöffnet werden.")
+                    import webbrowser
+                    webbrowser.open(url)
                 elif p == "/api/update/check":
                     app.start_update_check(install=b.get("install"))
                 elif p == "/api/update/install":
