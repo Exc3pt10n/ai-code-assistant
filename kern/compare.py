@@ -226,7 +226,11 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
 
 
 def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
-        should_stop: Callable[[], bool], task_timeout: float = 420) -> list[dict]:
+        should_stop: Callable[[], bool], task_timeout: float = 420, quality: bool = False) -> list[dict]:
+    """quality=True: voller Kontext (auch wenn ein Teil auf dem Prozessor läuft) und Zeitlimit 3 Stunden.
+    Zeigt, was ein Modell mit mehr Grafikspeicher leisten würde – nur eben sehr langsam."""
+    if quality:
+        task_timeout = 3 * 3600
     """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}."""
     root = data_dir() / "modellvergleich"
     results: list[dict] = []
@@ -239,7 +243,7 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
             if hasattr(backend, "think"):
                 backend.think = think
             results.append(_run_model(backend, base_settings, model, label(entry), root, emit, should_stop,
-                                      task_timeout))
+                                      task_timeout, quality))
     finally:
         if hasattr(backend, "think"):
             backend.think = think_before
@@ -253,13 +257,13 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
     return results
 
 
-def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout) -> dict:
+def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False) -> dict:
     emit({"type": "compare", "phase": "laden", "model": name})
     t0 = time.perf_counter()
     try:
         # Jedes Modell startet beim vollen Kontext (nicht bei dem, der für ein anderes Modell verkleinert wurde)
         ctx = max(int(base_settings.get("num_ctx") or 0), default_ctx(model))
-        if getattr(backend, "name", "") == "ollama":
+        if getattr(backend, "name", "") == "ollama" and not quality:
             ctx, _ = fit_context(backend, model, ctx)     # ganz in den Grafikspeicher, sonst sehr langsam
         else:
             backend.warmup(model, ctx)
@@ -268,7 +272,7 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
         emit({"type": "compare", "phase": "modell_fertig", "result": res})
         return res
     load_s = round(time.perf_counter() - t0, 1)
-    res = {"model": name, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
+    res = {"model": name, "quality": quality, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
            "tasks": []}
     emit({"type": "compare", "phase": "geladen", "model": name, "num_ctx": ctx, "gpu_percent": res["gpu_percent"]})
     for task in TASKS:

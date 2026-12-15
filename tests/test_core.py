@@ -1149,3 +1149,21 @@ def test_ollama_tuning_status_off_windows():
     assert set(st["values"]) == set(ollama_tuning.VARS)
     if os.name != "nt":
         assert st["supported"] is False
+
+
+def test_ollama_tuning_reads_server_log(tmp_path, monkeypatch):
+    from kern import ollama_tuning
+    log = tmp_path / "server.log"
+    assert ollama_tuning.effective(log) is None
+    log.write_text('time=1 level=INFO msg="server config" env="map[OLLAMA_FLASH_ATTENTION:false OLLAMA_KV_CACHE_TYPE: OLLAMA_HOST:x]"\n')
+    assert ollama_tuning.effective(log) is False
+    log.write_text(log.read_text() + 'time=2 level=INFO msg="server config" env="map[OLLAMA_FLASH_ATTENTION:true OLLAMA_KV_CACHE_TYPE:q8_0]"\n')
+    assert ollama_tuning.effective(log) is True
+
+
+def test_compare_quality_mode_keeps_full_context(tmp_path):
+    from kern import compare
+    be = VramBackend(fits_at=8192)
+    be.chat = CompareBackend().chat
+    res = compare.run(be, settings(tmp_path), ["gut"], lambda e: None, lambda: False, quality=True)
+    assert res[0]["num_ctx"] == 24576 and res[0]["quality"] and be.loaded == [24576]

@@ -33,10 +33,37 @@ def _read_user_env() -> dict[str, str]:
     return out
 
 
+def effective(log: Path | None = None) -> bool | None:
+    """Nutzt der laufende Ollama-Server die Einstellungen wirklich? Liest Ollamas eigenes Protokoll
+    (beim Start schreibt Ollama dort seine Einstellungen). None = nicht feststellbar."""
+    if log is None:
+        base = os.environ.get("LOCALAPPDATA")
+        if os.name != "nt" or not base:
+            return None
+        log = Path(base) / "Ollama" / "server.log"
+    try:   # Anfang (neue Datei je Start) und Ende (falls Ollama anhängt) lesen
+        with open(log, "rb") as f:
+            head = f.read(300_000)
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(len(head), size - 300_000))
+            text = (head + b"\n" + f.read()).decode("utf-8", "replace")
+    except OSError:
+        return None
+    i = text.rfind("server config")
+    if i < 0:
+        return None
+    end = text.find("\n", i)
+    line = text[i:end if end > 0 else None]
+    if "OLLAMA_KV_CACHE_TYPE" not in line:     # unbekanntes Format: lieber nichts behaupten
+        return None
+    return "OLLAMA_KV_CACHE_TYPE:q8_0" in line and "OLLAMA_FLASH_ATTENTION:true" in line
+
+
 def status() -> dict:
     cur = _read_user_env()
     return {"supported": os.name == "nt", "active": all(cur.get(k) == v for k, v in VARS.items()),
-            "values": cur}
+            "effective": effective(), "values": cur}
 
 
 def _ollama_app() -> Path | None:

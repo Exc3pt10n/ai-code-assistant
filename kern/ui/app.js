@@ -528,7 +528,11 @@ function openStats() {
 function tuningHtml() {
   const t = S && S.ollama_tuning;
   if (!t || !t.supported) return "";
-  if (t.active) return `<p class="explain">✓ Speichersparmodus für Ollama ist eingeschaltet (halb so großer Zwischenspeicher).</p>`;
+  if (t.active && t.effective !== false) return `<p class="explain">✓ Speichersparmodus für Ollama ist eingeschaltet${t.effective ? " und laut Ollama-Protokoll aktiv" : ""}.</p>`;
+  if (t.active) return `<div class="verdict"><b>Speichersparmodus eingestellt, aber Ollama nutzt ihn noch nicht</b> (laut Ollama-Protokoll).
+    Ollama muss neu gestartet werden: unten rechts in der Taskleiste auf das Lama-Symbol → „Quit Ollama“, dann Ollama
+    über das Startmenü wieder öffnen. Oder den Knopf noch einmal drücken.
+    <div class="modal-actions"><button class="btn" id="tuneBtn">Ollama neu starten</button></div></div>`;
   return `<div class="verdict"><b>Tipp für 8-GB-Grafikkarten:</b> Im Speichersparmodus legt Ollama seinen Zwischenspeicher
     mit halber Größe ab. Dann passt etwa doppelt so viel Kontext in den Grafikspeicher – z. B. bei qwen3:8b. Die Qualität
     leidet dabei kaum. Setzt zwei Einstellungen für deinen Windows-Benutzer und startet Ollama neu.
@@ -551,6 +555,7 @@ function bindTuning() {
 // ------------------------------------------------------------------ Modellvergleich
 const cmpSel = new Set();
 const NOTHINK = "|ohne-nachdenken";
+let cmpQuality = false;
 let cmpLive = null;      // {status, rows:[{model, task, ok, detail, seconds, out_tokens, tps}]} während des Laufs
 
 function renderCompare() {
@@ -583,6 +588,10 @@ function renderCompare() {
     </details>`;
   }
   const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
+  if (!running) h += `<label class="check cmp-quality"><input type="checkbox" id="cmpQuality" ${cmpQuality ? "checked" : ""}>
+      Qualitätstest: voller Kontext und kein 7-Minuten-Limit</label>
+      <p class="explain">Zeigt, was ein Modell mit mehr Grafikspeicher lösen würde. Läuft teilweise auf dem Prozessor und
+      dauert daher sehr lange (pro Modell bis zu einigen Stunden) – am besten über Nacht.</p>`;
   h += `<div class="modal-actions">${running
     ? `<span class="muted">${esc((cmpLive && cmpLive.status) || "läuft …")}${cmpLive && cmpLive.loaded ? `<br><small>${esc(cmpLive.loaded)}</small>` : ""}</span><button class="btn" id="cmpStop">Abbrechen</button>`
     : pull ? `<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
@@ -609,7 +618,7 @@ function renderCompareResult(last) {
       const x = r.tasks.find((y) => y.task === t);
       return x ? `<td class="${x.ok ? "good" : "warn"}" title="${esc(x.detail)}">${x.ok ? "✓" : "✗"} ${num(x.seconds, " s")}</td>` : "<td>–</td>";
     }).join("");
-    return `<tr><td><b>${esc(r.model)}</b></td><td><b>${r.solved} / ${tasks.length}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
+    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${tasks.length}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
   }).join("");
   const details = res.filter((r) => !r.error).map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
     · ${num(r.tps, " Token/s")} · ${r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
@@ -631,13 +640,15 @@ function bindCompare() {
     cb.onchange = () => { cb.checked ? cmpSel.add(cb.dataset.model) : cmpSel.delete(cb.dataset.model); rerenderCompare(); };
   });
   document.querySelectorAll("#cmpBox [data-pull]").forEach((b) => (b.onclick = () => cmpPull(b.dataset.pull)));
+  const q = $("cmpQuality");
+  if (q) q.onchange = () => { cmpQuality = q.checked; };
   const pb = $("cmpPullBtn");
   if (pb) pb.onclick = () => cmpPull($("cmpPullName").value.trim());
   const st = $("cmpStart");
   if (st) st.onclick = async () => {
     cmpLive = { status: "startet …", rows: [] };
     rerenderCompare();
-    try { await api("/api/compare", { models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
+    try { await api("/api/compare", { quality: cmpQuality, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
     catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
   };
   const sp = $("cmpStop");
