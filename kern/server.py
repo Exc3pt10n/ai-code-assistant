@@ -22,7 +22,7 @@ from . import __version__, compare, github, hardware, ollama_tuning, sessions, s
 from .agent import Agent
 from .tools import TOOL_SPECS, ChangeSet
 from .backends import BackendError, Cancelled, fit_context, make_backend
-from .config import CATALOG, PROFILES, Settings, default_ctx
+from .config import CATALOG, PROFILES, Settings, data_dir, default_ctx
 from .project import Project
 
 UI_DIR = Path(__file__).parent / "ui"
@@ -128,6 +128,7 @@ class App:
             "catalog": CATALOG,
             "sessions": self.sessions.list(),
             "session_id": self.session_id,
+            "data_dir": str(data_dir()),
             "project": None if not self.project else {
                 "path": str(self.project.root), "name": self.project.root.name,
                 "files": len(self.project.files), "indexed": self.project.indexed,

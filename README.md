@@ -87,6 +87,8 @@ Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wir
 
 ## Einstellungen (⚙)
 
+Die Einstellungen sind in Abschnitte gegliedert (Allgemein, Modell-Server, GitHub, Updates, Erweitert, Über). Jede Änderung wird sofort gespeichert. Unter „Über“ steht der Pfad zum Datenordner.
+
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
 - **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert.
 - **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet AI Code Assistant selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).

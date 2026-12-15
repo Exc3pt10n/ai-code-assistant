@@ -286,3 +286,33 @@ body.sb-hidden .sidebar { display: none; }
 .mg-progress { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
 .mg-progress .row { display: flex; align-items: center; gap: 10px; }
 .mg-progress .progress { flex: 1; }
+
+/* Einstellungen */
+.settings { display: grid; grid-template-columns: 190px 1fr; gap: 0; min-height: 460px; margin: -20px -22px; }
+.set-nav { border-right: 1px solid var(--border); padding: 18px 10px; background: var(--bg); border-radius: 14px 0 0 14px; }
+.set-nav h2 { font-size: 16px; margin: 0 8px 12px; }
+.set-nav button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 8px; font-size: 14px; }
+.set-nav button:hover { background: var(--panel); }
+.set-nav button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.set-body { padding: 18px 22px; display: flex; flex-direction: column; min-width: 0; }
+.set-body #setBody { flex: 1; }
+.set-body h3 { margin: 0 0 12px; font-size: 17px; }
+.set-label { font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+.set-help { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.set-options { display: flex; flex-direction: column; gap: 6px; }
+.set-option, .set-toggle { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; cursor: pointer; font-size: 14px; }
+.set-option.on { border-color: var(--accent); background: var(--accent-soft); }
+.set-option input, .set-toggle input { margin-top: 4px; }
+.set-option small, .set-toggle small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 1px; }
+.set-toggle { margin: 12px 0; }
+.set-line { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 4px; flex-wrap: wrap; }
+.set-input { padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.set-line .set-input { flex: 1; min-width: 200px; }
+.set-grid { display: grid; grid-template-columns: 190px 1fr; gap: 10px 14px; align-items: baseline; font-size: 14px; }
+.set-grid > label, .set-grid > span:nth-child(odd) { color: var(--muted); }
+.set-grid .set-input[type="number"] { width: 110px; }
+.set-path { font-size: 12px; word-break: break-all; }
+.set-status { font-size: 13.5px; font-weight: 600; margin-bottom: 10px; }
+.set-status.ok { color: var(--ok); } .set-status.err { color: var(--err); }
+.set-saved { margin-right: auto; color: var(--ok); font-size: 13px; align-self: center; }
+@media (max-width: 700px) { .settings { grid-template-columns: 1fr; } .set-nav { border-right: 0; border-radius: 14px 14px 0 0; } }

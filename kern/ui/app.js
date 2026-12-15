@@ -176,7 +176,7 @@ function showSetup() {
       ${st.recent_projects.length ? `<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
   }
   $("setup").innerHTML = `<div class="setup-inner">${stepper}${html}</div>`;
-  const other = $("otherServer"); if (other) other.onclick = openSettings;
+  const other = $("otherServer"); if (other) other.onclick = () => openSettings("server");
   const cf = $("chooseFolder"); if (cf) cf.onclick = chooseFolder;
   const fg = $("fromGithub"); if (fg) fg.onclick = githubPicker;
   $("setup").querySelectorAll("[data-model]").forEach((b) => (b.onclick = () => pickProfile(b.dataset.model)));
@@ -420,49 +420,138 @@ async function githubPicker() {
   $("ghFilter").focus();
 }
 
-function openSettings() {
+const SETTINGS_TABS = [
+  ["allgemein", "Allgemein"], ["server", "Modell-Server"], ["github", "GitHub"],
+  ["updates", "Updates"], ["erweitert", "Erweitert"], ["info", "Über"],
+];
+let settingsTab = "allgemein";
+
+const PERM_TEXT = {
+  fragen: ["Vor jeder Änderung fragen", "AI Code Assistant zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK."],
+  dateien: ["Dateien ändern, Befehle erst fragen", "Empfohlen. Änderungen an Dateien passieren direkt (jederzeit rückgängig), Befehle wie Tests oder Installationen erst nach Rückfrage."],
+  alles: ["Alles ohne Rückfrage", "Am schnellsten. Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust. Neue GitHub-Repos werden trotzdem immer erst nachgefragt."],
+};
+
+function settingsSection(tab) {
   const st = S.settings;
-  const models = S.models.map((m) => m.name);
-  if (st.model && !models.includes(st.model)) models.unshift(st.model);
-  openModal(`<h2>Einstellungen</h2>
-    <div class="form-row"><label>Modell-Server</label><select id="sBackend">
-      <option value="ollama">Ollama (empfohlen)</option><option value="openai">OpenAI-kompatibel (z. B. llama.cpp)</option></select></div>
-    <div class="form-row"><label>Ollama-Adresse</label><input id="sOllama" value="${esc(st.ollama_url)}"></div>
-    <div class="form-row"><label>Server-Adresse</label><input id="sOpenai" value="${esc(st.openai_url)}"></div>
-    <div class="form-row"><label>Modell</label><div><b>${esc(st.model || "keins")}</b> · Kontext ${fmtNum(st.num_ctx)} Token
-      <button class="btn" id="sModels" style="margin-left:8px;padding:3px 10px">Modelle verwalten …</button></div></div>
-    <div class="form-row"><label>Werkzeug-Aufrufe</label><select id="sTools">
-      <option value="auto">automatisch</option><option value="native">nativ (Modell unterstützt Tools)</option><option value="text">Textprotokoll (jedes Modell)</option></select></div>
-    <div class="form-row"><label>Max. Schritte pro Aufgabe</label><input id="sSteps" type="number" value="${st.max_steps}"></div>
-    <div class="form-row"><label>Zeitlimit für Befehle (s)</label><input id="sTimeout" type="number" value="${st.command_timeout}"></div>
-    <h3 class="form-section">GitHub</h3>
-    <div id="ghBox">${githubSettingsHtml()}</div>
-    <h3 class="form-section">Updates</h3>
-    <div class="form-help" id="updBox">${updateStatusHtml()}</div>
-    <div class="form-row wide"><label class="check"><input type="checkbox" id="sAuto" ${st.auto_update ? "checked" : ""}>
-      Beim Start automatisch aktualisieren</label></div>
-    ${S.update && S.update.git ? `<div class="form-help">Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>.</div>`
-      : `<div class="form-help">Solange das Repository <code>${esc(S.update ? S.update.repo : "")}</code> privat ist, nutzt das Update die GitHub-Verbindung (oben).</div>`}
-    <div class="form-row wide"><button class="btn" id="sCheck" style="justify-self:start">Jetzt nach Updates suchen</button></div>
-    <div class="modal-actions"><button class="btn" id="sCancel">Abbrechen</button><button class="btn primary" id="sSave">Speichern</button></div>`);
-  $("sBackend").value = st.backend;
-  $("sTools").value = st.tool_mode;
-  $("sCancel").onclick = closeModal;
-  $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
-  bindGithubSettings();
-  $("sModels").onclick = () => { closeModal(); openModels(); };
-  $("sSave").onclick = async () => {
-    try {
-      await api("/api/settings", {
-        backend: $("sBackend").value, ollama_url: $("sOllama").value, openai_url: $("sOpenai").value,
-        tool_mode: $("sTools").value,
-        max_steps: +$("sSteps").value, command_timeout: +$("sTimeout").value,
-        auto_update: $("sAuto").checked,
-      });
-      closeModal();
-      refresh();
-    } catch (e) { toast(e.message); }
-  };
+  if (tab === "allgemein") {
+    return `<h3>Allgemein</h3>
+      <div class="set-label">Was darf AI Code Assistant ohne Rückfrage?</div>
+      <div class="set-options">${Object.entries(PERM_TEXT).map(([k, [t, d]]) => `
+        <label class="set-option${st.permission_mode === k ? " on" : ""}"><input type="radio" name="sPerm" value="${k}" ${st.permission_mode === k ? "checked" : ""}>
+          <span><b>${esc(t)}</b><small>${esc(d)}</small></span></label>`).join("")}</div>
+      <div class="set-label">Modell</div>
+      <div class="set-line"><span><b>${esc(st.model || "keins ausgewählt")}</b> · Kontext ${fmtNum(st.num_ctx)} Token${st.think === false ? " · ohne Nachdenken" : ""}</span>
+        <button class="btn" id="sModels">Modelle verwalten …</button></div>
+      <div class="set-help">Modell, Kontextgröße und Nachdenken stellst du in der Modellverwaltung ein.</div>`;
+  }
+  if (tab === "server") {
+    const run = S.backend.running;
+    return `<h3>Modell-Server</h3>
+      <div class="set-status ${run ? "ok" : "err"}">${run ? `● Verbunden${S.backend.version ? ` · Ollama ${esc(S.backend.version)}` : ""}` : "● Nicht erreichbar"}</div>
+      <div class="set-options">
+        <label class="set-option${st.backend === "ollama" ? " on" : ""}"><input type="radio" name="sBackend" value="ollama" ${st.backend === "ollama" ? "checked" : ""}>
+          <span><b>Ollama</b><small>Empfohlen. Läuft im Hintergrund und lädt Modelle auf Knopfdruck.</small></span></label>
+        <label class="set-option${st.backend === "openai" ? " on" : ""}"><input type="radio" name="sBackend" value="openai" ${st.backend === "openai" ? "checked" : ""}>
+          <span><b>Anderer lokaler Server</b><small>OpenAI-kompatibel, z. B. llama-server aus llama.cpp oder LM Studio.</small></span></label>
+      </div>
+      <div class="set-label">Adresse</div>
+      <div class="set-line"><input id="sUrl" class="set-input" value="${esc(st.backend === "ollama" ? st.ollama_url : st.openai_url)}">
+        <button class="btn" id="sUrlSave">Übernehmen</button></div>
+      ${st.backend === "ollama" ? `<div class="set-help">Standard: http://127.0.0.1:11434</div>
+        <div class="set-label">Speichersparmodus</div><div id="sTune">${tuningHtml() || '<div class="set-help">Nur unter Windows verfügbar.</div>'}</div>` : ""}`;
+  }
+  if (tab === "github") return `<h3>GitHub</h3><div id="ghBox">${githubSettingsHtml()}</div>`;
+  if (tab === "updates") {
+    return `<h3>Updates</h3>
+      <div class="set-help" id="updBox">${updateStatusHtml()}</div>
+      <label class="set-toggle"><input type="checkbox" id="sAuto" ${st.auto_update ? "checked" : ""}>
+        <span><b>Automatisch aktualisieren</b><small>Beim Start nach einer neuen Version suchen und sie installieren. Aktiv nach dem nächsten Neustart.</small></span></label>
+      <div class="set-line"><button class="btn" id="sCheck">Jetzt nach Updates suchen</button></div>
+      <div class="set-help">${S.update && S.update.git ? "Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>."
+        : `Das Repository <code>${esc(S.update ? S.update.repo : "")}</code> ist privat; Updates nutzen deshalb die GitHub-Verbindung.`}</div>`;
+  }
+  if (tab === "erweitert") {
+    return `<h3>Erweitert</h3>
+      <div class="set-help" style="margin-bottom:10px">Die Standardwerte passen für die meisten Fälle.</div>
+      <div class="set-grid">
+        <label for="sTools">Werkzeug-Aufrufe</label>
+        <div><select id="sTools" class="set-input">
+          <option value="auto">automatisch (empfohlen)</option><option value="native">immer die eingebaute Werkzeug-Unterstützung</option>
+          <option value="text">immer Textprotokoll (geht mit jedem Modell)</option></select></div>
+        <label for="sSteps">Max. Schritte pro Aufgabe</label>
+        <div><input id="sSteps" class="set-input" type="number" min="1" max="200" value="${st.max_steps}">
+          <div class="set-help">Danach hört AI Code Assistant auf und fragt, ob es weitermachen soll.</div></div>
+        <label for="sTimeout">Zeitlimit für Befehle</label>
+        <div><input id="sTimeout" class="set-input" type="number" min="5" max="3600" value="${st.command_timeout}"> Sekunden
+          <div class="set-help">z. B. für Tests; länger laufende Befehle werden abgebrochen.</div></div>
+      </div>`;
+  }
+  const hw = S.hardware || {};
+  return `<h3>Über AI Code Assistant</h3>
+    <div class="set-grid">
+      <span>Version</span><span>${esc(S.version)}</span>
+      <span>Grafikkarte</span><span>${hw.gpu ? `${esc(hw.gpu.name)} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB` : "nicht erkannt"}</span>
+      <span>Arbeitsspeicher</span><span>${hw.ram_gb ? String(hw.ram_gb).replace(".", ",") + " GB" : "–"}</span>
+      <span>Unterhaltungen</span><span>${fmtNum((S.sessions || []).length)}</span>
+      <span>Datenordner</span><span><code class="set-path">${esc(S.data_dir || "")}</code>
+        <button class="btn" id="sCopyDir" style="margin-left:6px;padding:2px 8px;font-size:12px">Kopieren</button></span>
+    </div>
+    <div class="set-help" style="margin-top:10px">Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>),
+      Messwerte (<code>messungen.jsonl</code>) und der Modellvergleich. Alles bleibt auf deinem Rechner.</div>
+    <div class="set-label">Tastenkürzel</div>
+    <div class="set-grid"><span>Enter</span><span>Senden</span><span>Shift+Enter</span><span>Neue Zeile</span>
+      <span>Strg+N</span><span>Neuer Chat</span><span>Esc</span><span>Dialog schließen</span></div>`;
+}
+
+function openSettings(tab) {
+  if (typeof tab === "string") settingsTab = tab;
+  $("drawer").hidden = true;
+  openModal(`<div class="settings">
+    <nav class="set-nav"><h2>Einstellungen</h2>${SETTINGS_TABS.map(([k, t]) => `<button data-tab="${k}">${esc(t)}</button>`).join("")}</nav>
+    <div class="set-body"><div id="setBody"></div>
+      <div class="modal-actions"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
+  $("modalCard").classList.add("wide");
+  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { settingsTab = b.dataset.tab; renderSettingsTab(); }));
+  $("sClose").onclick = closeModal;
+  renderSettingsTab();
+}
+
+async function saveSetting(values, rerender = false) {
+  try {
+    await api("/api/settings", values);
+    await refresh();
+    const s = $("setSaved");
+    if (s) { s.textContent = "✓ Gespeichert"; clearTimeout(s._t); s._t = setTimeout(() => (s.textContent = ""), 1800); }
+    if (rerender) renderSettingsTab();
+  } catch (e) { toast(e.message); }
+}
+
+function renderSettingsTab() {
+  const body = $("setBody");
+  if (!body) return;
+  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === settingsTab));
+  body.innerHTML = settingsSection(settingsTab);
+  body.querySelectorAll('input[name="sPerm"]').forEach((r) => (r.onchange = () => saveSetting({ permission_mode: r.value }, true)));
+  body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
+  if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
+  if ($("sUrlSave")) {
+    const save = () => saveSetting(S.settings.backend === "ollama" ? { ollama_url: $("sUrl").value.trim() } : { openai_url: $("sUrl").value.trim() }, true);
+    $("sUrlSave").onclick = save;
+    $("sUrl").onkeydown = (e) => { if (e.key === "Enter") save(); };
+  }
+  if ($("sTune")) {
+    bindTuning();
+    const b = $("tuneBtn");
+    if (b) { const orig = b.onclick; b.onclick = async () => { await orig(); renderSettingsTab(); }; }
+  }
+  if ($("ghBox")) bindGithubSettings();
+  if ($("sAuto")) $("sAuto").onchange = (e) => saveSetting({ auto_update: e.target.checked });
+  if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
+  if ($("sTools")) { $("sTools").value = S.settings.tool_mode; $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value }); }
+  if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
+  if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });
+  if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast("Pfad kopiert."), () => toast(S.data_dir));
 }
 
 let speedRows = null;   // laufender Geschwindigkeitstest: Liste der Schritte
