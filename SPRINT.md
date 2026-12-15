@@ -2,18 +2,53 @@
 
 Ziel: AI Code Assistant so absichern und erweitern, dass man damit an echten Projekten arbeiten kann,
 ohne Angst um den Rechner oder den Hauptzweig zu haben – und Verbesserungen messbar werden.
+Grundsatz aus dem Konzept („Bake & Stream“): Was sich als festes Werkzeug lösen lässt, löst ein festes
+Werkzeug – nicht das Modell. Die Messungen (96 % Schreiben, 4 % Lesen) verlangen Investitionen auf der
+Ausgabeseite (Diffs, Codemods, Drafter) statt vorberechnetem Lesespeicher.
 
-Reihenfolge nach Nutzen pro Aufwand. Hardware/Modellgröße (Punkt 1 der Liste) ist kein Software-Thema
-und bleibt außerhalb des Sprints.
+## Erledigt
 
-| # | Thema | Ergebnis | Status |
-|---|-------|----------|--------|
-| 1 | Sicherheit beim Ausführen | Sperrliste für gefährliche Befehle (auch bei „Alles automatisch“), Rückfrage bei riskanten Befehlen, Sicherungspunkt vor jeder Aufgabe mit „Stand vor dieser Aufgabe wiederherstellen“ | erledigt (0.1.30) |
-| 2 | Zweige & Pull-Requests | Pro Aufgabe optional ein eigener Zweig; im GitHub-Fenster „Als Pull-Request hochladen“ statt direkt auf main | erledigt (0.1.31) |
-| 3 | Mehr Sprachen prüfen | Test-/Build-Erkennung für JavaScript/TypeScript, C#, Java, Go, Rust, PHP; Selbstprüfung nach Änderungen auch dort | als Nächstes |
-| 4 | Aufgabensammlung | Feste Sammlung echter Aufgaben in mehreren Sprachen, automatisch auswertbar; im Modellvergleich wählbar | offen |
-| 5 | VS-Code-Anbindung | Erweiterung: markierten Code/aktuelle Datei an AI Code Assistant schicken, Projekt automatisch öffnen | offen |
-| 6 | Große Projekte | Gezielte Suche nach den relevanten Stellen statt ganzer Dateien (Stufe 2 des Konzepts) | offen – Forschung, nach Messung |
+| # | Thema | Ergebnis | Version |
+|---|-------|----------|---------|
+| 1 | Sicherheit beim Ausführen | Sperrliste, Rückfrage bei riskanten Befehlen, Sicherungspunkt vor jeder Aufgabe | 0.1.30 |
+| 2 | Zweige & Pull-Requests | „Als Pull-Request“ oder „Direkt auf main“, Zurück zu main | 0.1.31 |
+| – | Umzug & Lizenz | öffentliches Repo ai-code-assistant, proprietäre Lizenz | 0.1.32 |
+
+## In Arbeit – zwei parallele Stränge
+
+Damit sich die Stränge nicht in die Quere kommen, sind die Dateien aufgeteilt.
+
+### Strang A – Hauptsitzung (Modell- und Agenten-Seite)
+
+Dateien: `kern/agent.py`, `kern/tools.py`, `kern/project.py`, `kern/hardware.py`, `kern/codemod.py` (neu)
+
+| # | Thema | Ergebnis |
+|---|-------|----------|
+| A1 | AMD- und Intel-Grafikkarten erkennen | Grafikspeicher, Auslastung, Temperatur auch ohne NVIDIA (Windows: Leistungsindikatoren / WMI) |
+| A2 | Mehr Sprachen selbst prüfen (Sprint-Punkt 3) | Test-/Build-Erkennung für JavaScript/TypeScript, C#, Java (Maven/Gradle), Go, Rust, PHP; Selbstprüfung und „Tests zuerst“ auch dort |
+| A3 | Codemod „Umbenennen“ (Vision: Fixed-Function) | Werkzeug `rename_symbol`: eine Entscheidung des Modells → alle Fundstellen deterministisch geändert, mit Vorschau und Rückgängig |
+
+### Strang B – Untersitzung (GitHub-Werkzeuge und Aufgabensammlung)
+
+Dateien: `kern/github.py`, `kern/compare.py`, `kern/aufgaben/` (neu), GitHub- und Vergleichs-Teile von
+`kern/server.py` und `kern/ui/app.js`, `kern/ui/style.css` (nur angehängte Regeln)
+
+| # | Thema | Ergebnis |
+|---|-------|----------|
+| B1 | Sicherheitsprüfung vor dem Hochladen in öffentliche Repos | Geschichte und Dateien nach Schlüsseln/Zugangsdaten durchsuchen, Warnung mit Fundstellen, Hochladen erst nach Bestätigung |
+| B2 | „Lizenz hinzufügen“ | Geprüfte Vorlagen (proprietär, MIT, Apache 2.0) mit Name und Jahr, aus dem GitHub-Fenster |
+| B3 | Bau-Status anzeigen | Letzter GitHub-Actions-Lauf und neuestes Release des Projekts im GitHub-Fenster |
+| B4 | „Projekt umziehen“ | In ein anderes (leeres) Repo verschieben: Sichtbarkeit prüfen, B1 ausführen, komplette Geschichte hochladen, Remote umstellen |
+| B5 | Aufgabensammlung (Sprint-Punkt 4) | 12+ Aufgaben in Python, JavaScript und einer dritten Sprache, automatisch auswertbar, im Modellvergleich wählbar |
+
+## Später (nach Messung)
+
+| # | Thema | Warum später |
+|---|-------|--------------|
+| 5 | VS-Code-Anbindung | eigenes Paket, eigener Release-Weg |
+| 6 | Große Projekte (F1 ausbauen, ggf. F2) | erst wenn Messungen an großen Projekten einen hohen Leseanteil zeigen |
+| V1 | Kopier-Drafter (spekulatives Schreiben) | braucht llama.cpp direkt statt Ollama; Nutzen erst auf echter Hardware messen |
+| V2 | Weitere Codemods (Signatur ändern, Datei verschieben) | nach A3, wenn sich das Muster bewährt |
 
 Definition of Done je Punkt: automatische Tests (Linux + Windows-CI grün), in der Oberfläche durchgeklickt,
 Version auf GitHub, kurze Beschreibung im README.
