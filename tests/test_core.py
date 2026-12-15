@@ -1639,3 +1639,120 @@ def test_windows_gpu_readers_do_not_crash():
     for _ in range(3):
         u = h.gpu_usage()
         assert u is None or isinstance(u, dict)
+
+
+# ---------------------------------------------------------------- Mehr Sprachen selbst prüfen
+from kern.project import failing_tests, is_test_path  # noqa: E402
+from kern.project import test_base_name as base_of_test  # noqa: E402
+
+
+def _mkproj(root, files):
+    for rel, text in files.items():
+        f = root / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+    p = Project(str(root))
+    p.refresh()
+    return p
+
+
+def test_test_file_names_across_languages():
+    for n in ["test_x.py", "x_test.go", "src/x.test.ts", "FooTest.java", "FooTests.cs", "tests/helpers.py",
+              "CalcSpec.scala", "__tests__/a.js", "conftest.py"]:
+        assert is_test_path(n), n
+    for n in ["latest.py", "contest.js", "src/Foo.java", "attestation.go"]:
+        assert not is_test_path(n), n
+    assert base_of_test("FooTest.java") == "Foo" and base_of_test("x_test.go") == "x"
+    assert base_of_test("src/calc.test.ts") == "calc" and base_of_test("test_rechnung.py") == "rechnung"
+
+
+def test_detect_commands_per_language(tmp_path):
+    cases = {
+        "node": ({"package.json": '{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}',
+                  "calc.js": "", "calc.test.js": ""}, "node --test", None),
+        "npm": ({"package.json": '{"scripts": {"test": "vitest run"}}', "tsconfig.json": "{}"},
+                "npm test", "npx --no-install tsc --noEmit"),
+        "go": ({"go.mod": "module x\n"}, "go test ./...", "go vet ./..."),
+        "rust": ({"Cargo.toml": "[package]\n"}, "cargo test", "cargo check -q"),
+        "maven": ({"pom.xml": "<project/>"}, "mvn -q test", "mvn -q compile"),
+        "dotnet": ({"App.csproj": "<Project/>"}, "dotnet test", "dotnet build -nologo -v q"),
+        "php": ({"composer.json": '{"scripts": {"test": "phpunit"}}'}, "composer test", None),
+        "ts-only": ({"tsconfig.json": "{}", "a.ts": ""}, None, "npx --no-install tsc --noEmit"),
+    }
+    for name, (files, test, check) in cases.items():
+        p = _mkproj(tmp_path / name, files)
+        assert p.detect_test_command() == test, name
+        if check:
+            assert p.detect_check_command() == check, name
+    p = _mkproj(tmp_path / "py-only", {"a.py": "x = 1\n"})
+    assert p.verify_command()[1] == "build" and "compileall" in p.verify_command()[0]
+
+
+def test_related_sources_across_languages(tmp_path):
+    p = _mkproj(tmp_path / "js", {"src/calc.js": "", "src/util/fmt.ts": "", "test/calc.test.js":
+                                  "import { add } from '../src/calc.js'\nconst f = require('../src/util/fmt')\n"})
+    assert p.related_sources(["test/calc.test.js"]) == ["src/calc.js", "src/util/fmt.ts"]
+    p = _mkproj(tmp_path / "java", {"src/main/java/a/Calc.java": "", "src/test/java/a/CalcTest.java": ""})
+    assert p.related_sources(["src/test/java/a/CalcTest.java"]) == ["src/main/java/a/Calc.java"]
+    p = _mkproj(tmp_path / "go", {"calc/calc.go": "", "calc/util.go": "", "calc/calc_test.go": "", "main.go": ""})
+    assert sorted(p.related_sources(["calc/calc_test.go"])) == ["calc/calc.go", "calc/util.go"]
+    p = _mkproj(tmp_path / "rs", {"src/lib.rs": "", "tests/sum.rs": ""})
+    assert p.related_sources(["tests/sum.rs"]) == ["src/lib.rs"]
+
+
+def test_failing_test_names_from_common_tools():
+    out = ("--- FAIL: TestSum (0.00s)\ntest math::adds ... FAILED\n  ● Calc › adds\n"
+           "FAIL: test_euro (tests.test_x.T)\n[ERROR]   CalcTest.adds:12 expected\n1) CalcTest::testAdd\n"
+           "  Failed Calc.Tests.Adds [3 ms]\nnot ok 1 - adds numbers\n")
+    names = failing_tests(out, limit=20)
+    for n in ["TestSum", "math::adds", "Calc › adds", "test_euro", "CalcTest.adds", "CalcTest::testAdd",
+              "Calc.Tests.Adds", "adds numbers"]:
+        assert n in names, n
+
+
+def _toolchain(cmd):
+    import shutil
+    return shutil.which(cmd) is not None
+
+
+@pytest.mark.skipif(not _toolchain("go"), reason="Go nicht installiert")
+def test_agent_fixes_go_bug_with_real_tests(tmp_path):
+    p = _mkproj(tmp_path / "goproj", {
+        "go.mod": "module calc\n\ngo 1.21\n",
+        "calc.go": "package calc\n\nfunc Add(a, b int) int {\n\treturn a - b\n}\n",
+        "calc_test.go": 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n'
+                        '\tif Add(2, 3) != 5 {\n\t\tt.Fatalf("got %d", Add(2, 3))\n\t}\n}\n'})
+    be = FakeBackend([("edit_file", {"path": "calc.go", "old_text": "a - b", "new_text": "a + b"}), "Behoben."])
+    ag, events = run_agent(p, tmp_path, be, text="Die Tests schlagen fehl. Behebe den Fehler.")
+    first = be.seen[0][0][-1]["content"]
+    assert "go test ./..." in first and "TestAdd" in first and "calc.go" in first   # Fehler + Programmcode mitgeschickt
+    assert any(e.get("type") == "verified" and e.get("ok") for e in events)
+    assert "a + b" in (tmp_path / "goproj" / "calc.go").read_text()
+
+
+@pytest.mark.skipif(not _toolchain("node"), reason="Node nicht installiert")
+def test_agent_reports_failing_node_tests_by_name(tmp_path):
+    p = _mkproj(tmp_path / "jsproj", {
+        "package.json": '{"name": "x", "type": "module"}',
+        "calc.js": "export function add(a, b) { return a - b }\n",
+        "calc.test.js": "import { test } from 'node:test'\nimport assert from 'node:assert'\n"
+                        "import { add } from './calc.js'\ntest('adds numbers', () => assert.strictEqual(add(2, 3), 5))\n"})
+    be = FakeBackend([("edit_file", {"path": "calc.js", "old_text": "a - b", "new_text": "a * b"}),
+                      "Behoben.", "Behoben.", "Behoben."])
+    ag, events = run_agent(p, tmp_path, be, text="Die Tests schlagen fehl. Behebe den Fehler.")
+    first = be.seen[0][0][-1]["content"]
+    assert "node --test" in first and "calc.js" in first
+    notes = " ".join(e.get("text", "") for e in events if e.get("type") == "notice")
+    assert "adds numbers" in notes
+
+
+def test_agent_checks_build_when_project_has_no_tests(tmp_path):
+    p = _mkproj(tmp_path / "pyproj", {"app.py": "def f():\n    return 1\n"})
+    be = FakeBackend([("edit_file", {"path": "app.py", "old_text": "return 1", "new_text": "return (1"}),
+                      "Fertig.", ("edit_file", {"path": "app.py", "old_text": "return (1", "new_text": "return 2"}),
+                      "Fertig."])
+    ag, events = run_agent(p, tmp_path, be, text="Gib in f 2 zurück")
+    notes = [e.get("text", "") for e in events if e.get("type") == "notice"]
+    assert any("übersetzen" in n for n in notes)
+    assert [e["ok"] for e in events if e.get("type") == "verified"] == [False, True]
+    assert any("does NOT compile" in m.get("content", "") for m in ag.history if m["role"] == "user")

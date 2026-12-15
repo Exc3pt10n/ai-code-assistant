@@ -207,25 +207,55 @@ class Project:
             return ""
         return render_outline([tuple(x) for x in e.outline])
 
+    def _has(self, *names: str) -> bool:
+        return any((self.root / n).exists() for n in names)
+
+    def _gradle(self) -> str:
+        if (self.root / ("gradlew.bat" if os.name == "nt" else "gradlew")).exists():
+            return "gradlew" if os.name == "nt" else "./gradlew"
+        return "gradle"
+
+    def _maven(self) -> str:
+        if (self.root / ("mvnw.cmd" if os.name == "nt" else "mvnw")).exists():
+            return "mvnw" if os.name == "nt" else "./mvnw"
+        return "mvn"
+
+    def _package_json(self) -> dict | None:
+        try:
+            return json.loads((self.root / "package.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
     def detect_test_command(self) -> str | None:
         r = self.root
-        if (r / "package.json").exists():
-            try:
-                pkg = json.loads((r / "package.json").read_text(encoding="utf-8"))
-                if "test" in (pkg.get("scripts") or {}):
-                    return "npm test"
-            except (OSError, ValueError):
-                pass
-        if (r / "Cargo.toml").exists():
+        pkg = self._package_json()
+        if pkg is not None:
+            script = (pkg.get("scripts") or {}).get("test", "")
+            # npm init legt "echo \"Error: no test specified\" && exit 1" an – das ist kein Test
+            if script and "no test specified" not in script:
+                return "npm test"
+            if any(re.search(r"\.(test|spec)\.(c|m)?js$", p) or re.search(r"(^|/)test/[^/]+\.(c|m)?js$", p)
+                   for p in self.files):
+                return "node --test"
+        if self._has("Cargo.toml"):
             return "cargo test"
-        if (r / "go.mod").exists():
+        if self._has("go.mod"):
             return "go test ./..."
-        if (r / "pom.xml").exists():
-            return "mvn -q test"
-        if (r / "build.gradle").exists() or (r / "build.gradle.kts").exists():
-            return "gradlew test" if os.name == "nt" else "./gradlew test"
+        if self._has("pom.xml"):
+            return f"{self._maven()} -q test"
+        if self._has("build.gradle", "build.gradle.kts"):
+            return f"{self._gradle()} test"
         if any(p.endswith((".sln", ".csproj")) for p in self.files):
             return "dotnet test"
+        if self._has("composer.json") or self._has("phpunit.xml", "phpunit.xml.dist"):
+            try:
+                comp = json.loads((r / "composer.json").read_text(encoding="utf-8")) if self._has("composer.json") else {}
+            except (OSError, ValueError):
+                comp = {}
+            if "test" in (comp.get("scripts") or {}):
+                return "composer test"
+            if self._has("phpunit.xml", "phpunit.xml.dist") or any(p.endswith("Test.php") for p in self.files):
+                return str(Path("vendor/bin/phpunit")) if self._has("vendor/bin/phpunit") else "phpunit"
         py_tests = [p for p in self.files if re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", p)]
         if (r / "pytest.ini").exists() or (r / "conftest.py").exists():
             return "python -m pytest -q"
@@ -246,6 +276,83 @@ class Project:
                 return "python -m unittest"
             return "python -m pytest -q"
         return None
+
+    def detect_check_command(self) -> str | None:
+        """Übersetzen ohne Tests – die Selbstprüfung für Projekte ohne Tests (findet Syntax- und Typfehler)."""
+        if self._has("tsconfig.json"):
+            return "npx --no-install tsc --noEmit"
+        if self._has("Cargo.toml"):
+            return "cargo check -q"
+        if self._has("go.mod"):
+            return "go vet ./..."
+        if self._has("pom.xml"):
+            return f"{self._maven()} -q compile"
+        if self._has("build.gradle", "build.gradle.kts"):
+            return f"{self._gradle()} classes"
+        if any(p.endswith((".sln", ".csproj")) for p in self.files):
+            return "dotnet build -nologo -v q"
+        if any(p.endswith(".py") for p in self.files):
+            return 'python -m compileall -q -x "(venv|node_modules|\\.git)" .'
+        return None
+
+    def verify_command(self) -> tuple[str, str] | None:
+        """(Befehl, Art) für die Selbstprüfung nach Änderungen: Tests, sonst Übersetzen."""
+        t = self.detect_test_command()
+        if t:
+            return t, "tests"
+        c = self.detect_check_command()
+        return (c, "build") if c else None
+
+    def related_sources(self, test_paths: list[str], limit: int = 6) -> list[str]:
+        """Programmdateien, die die angegebenen Testdateien prüfen – sprachübergreifend.
+
+        Python: Importe. JavaScript/TypeScript: relative import/require. Alle Sprachen: gleicher Name ohne
+        Test-Kennzeichen (FooTest.java → Foo.java, foo_test.go → foo.go, foo.test.ts → foo.ts). Go: das Paket
+        im selben Ordner. Rust: Integrationstests prüfen src/lib.rs."""
+        files = self.files
+        fileset = set(files)
+        out: list[str] = []
+
+        def add(p: str):
+            if p in fileset and p not in out and p not in test_paths and not is_test_path(p):
+                out.append(p)
+
+        stems: dict[str, list[str]] = {}
+        for p in files:
+            stems.setdefault(Path(p).stem.split(".")[0].lower(), []).append(p)
+        for t in test_paths:
+            try:
+                src = (self.root / t).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                src = ""
+            folder = t.rsplit("/", 1)[0] if "/" in t else ""
+            ext = Path(t).suffix
+            if ext == ".py":
+                for m in re.finditer(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", src, re.MULTILINE):
+                    mod = (m.group(1) or m.group(2)).replace(".", "/")
+                    for cand in (mod + ".py", mod + "/__init__.py"):
+                        add(cand)
+            if ext in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"):
+                for m in re.finditer(r"""(?:\bfrom\s+|\brequire\(\s*|\bimport\(\s*|^\s*import\s+)['"](\.{1,2}/[^'"]+)['"]""",
+                                     src, re.MULTILINE):
+                    base = os.path.normpath(os.path.join(folder, m.group(1))).replace("\\", "/")
+                    for e in ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.js"):
+                        if base + e in fileset:
+                            add(base + e)
+                            break
+            if ext == ".rs" and t.startswith("tests/"):
+                add("src/lib.rs")
+                add("src/main.rs")
+            if ext == ".go":
+                for p in files:
+                    if p.endswith(".go") and (p.rsplit("/", 1)[0] if "/" in p else "") == folder:
+                        add(p)
+            base = test_base_name(t)
+            if base:
+                same = [p for p in stems.get(base.lower(), []) if Path(p).suffix == ext] or stems.get(base.lower(), [])
+                for p in same:
+                    add(p)
+        return out[:limit]
 
     # ---------- Detailstufen-Karte (F1) ----------
     def repo_map(self, budget_chars: int, focus_terms: list[str] | None = None,
@@ -379,3 +486,55 @@ def _strip_credentials(url: str) -> str:
     """Zugangsdaten in einer Remote-Adresse (https://user:token@…) nie anzeigen."""
     return re.sub(r"^(https?://)[^/@]+@", r"\1", url)
 
+
+# ---------------------------------------------------------------- Testdateien erkennen
+_TEST_NAME = re.compile(r"(^test_|_test\.|\.test\.|\.spec\.|^tests?\.|_tests?\.|^conftest\.py$)", re.IGNORECASE)
+_TEST_CAMEL = re.compile(r"[a-z0-9](Tests?|Spec|IT)\.\w+$")
+
+
+def is_test_path(rel: str) -> bool:
+    """Testdatei? Für alle gängigen Sprachen (test_x.py, x_test.go, x.test.ts, FooTest.java, FooTests.cs …).
+    Groß-/Kleinschreibung zählt bei FooTest, damit latest.py oder contest.js nicht als Test gelten."""
+    rel = rel.replace("\\", "/")
+    name = rel.rsplit("/", 1)[-1]
+    if _TEST_NAME.search(name) or _TEST_CAMEL.search(name):
+        return True
+    low = "/" + rel.lower()
+    return any(d in low for d in ("/tests/", "/test/", "/__tests__/", "/spec/"))
+
+
+def test_base_name(rel: str) -> str | None:
+    """Name der geprüften Datei ohne Test-Kennzeichen: FooTest.java → Foo, test_foo.py → foo."""
+    name = rel.replace("\\", "/").rsplit("/", 1)[-1]
+    stem = name.split(".")[0]
+    for pat in (r"^test_(.+)$", r"^(.+?)_tests?$", r"^(.+?)(?:Tests?|Spec|IT)$"):
+        m = re.match(pat, stem)
+        if m:
+            return m.group(1)
+    if re.search(r"\.(test|spec)\.", name):
+        return stem
+    return None
+
+
+_FAIL_PATTERNS = [
+    re.compile(r"^(?:FAIL|ERROR|FAILED)[: ]+(\S+)", re.MULTILINE),          # Python unittest / pytest
+    re.compile(r"^\s*--- FAIL: (\S+)", re.MULTILINE),                         # Go
+    re.compile(r"^test (\S+) \.\.\. FAILED", re.MULTILINE),                   # Rust
+    re.compile(r"^\s*(?:●|✕|×)\s+(.+?)\s*$", re.MULTILINE),                   # Jest / Vitest
+    re.compile(r"^not ok \d+ - (.+?)\s*$", re.MULTILINE),                      # node --test (TAP)
+    re.compile(r"^\s*\u2716 (.+?) \(\d", re.MULTILINE),                         # node --test (spec)
+    re.compile(r"^\s*Failed (\S+) \[", re.MULTILINE),                          # dotnet test
+    re.compile(r"^\[ERROR\]\s+(\w[\w.$]*[.#]\w+)(?::\d+)?", re.MULTILINE),     # Maven Surefire
+    re.compile(r"^\d+\) (\S+::\S+)", re.MULTILINE),                            # PHPUnit
+]
+
+
+def failing_tests(output: str, limit: int = 4) -> list[str]:
+    """Namen fehlschlagender Tests aus der Ausgabe gängiger Testwerkzeuge."""
+    names: list[str] = []
+    for pat in _FAIL_PATTERNS:
+        for m in pat.finditer(output):
+            n = m.group(1).strip()
+            if n and n not in names and not n.startswith(("Tests", "Test Suites")):
+                names.append(n)
+    return names[:limit]

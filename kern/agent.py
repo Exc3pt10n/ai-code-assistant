@@ -12,7 +12,7 @@ from typing import Callable
 from .backends import BackendError, Cancelled, ToolsUnsupported
 from . import checkpoint
 from .config import data_dir
-from .project import Project
+from .project import Project, failing_tests, is_test_path
 from .outline import LANG
 from .tools import TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, tool_label
 
@@ -292,8 +292,7 @@ def splice_python(old: str, snippet: str) -> str | None:
 
 
 def _is_test_file(rel: str) -> bool:
-    name = rel.rsplit("/", 1)[-1].lower()
-    return bool(re.search(r"(^test_|_test\.|\.test\.|\.spec\.|tests?\.)", name)) or "/tests/" in "/" + rel.lower()
+    return is_test_path(rel)
 
 
 def _first_line(text: str) -> str:
@@ -613,9 +612,11 @@ class Agent:
         num_ctx = int(self.settings["num_ctx"])
         budget = int(min(20000, num_ctx * 0.22 * CHARS_PER_TOKEN))
         test = self.project.detect_test_command()
+        check = None if test else self.project.detect_check_command()
         s = SYSTEM_PROMPT.format(
             os=platform.system(), name=self.project.root.name,
-            tests=f"Test command: `{test}`." if test else "No test command detected.",
+            tests=(f"Test command: `{test}`." if test else
+                   f"No tests found. Build check: `{check}`." if check else "No test command detected."),
             github=("GitHub: connected. Use the github_* tools for the user's repositories; git push/pull "
                     "via run_command is authenticated automatically." if self.settings.get("github_token")
                     else "GitHub: not connected (the user can connect it in the settings)."),
@@ -960,24 +961,30 @@ class Agent:
             return "", False
         if r.ok:
             return f"\n\n[AI Code Assistant ran `{test_cmd}`: all tests pass.]", False
-        out = r.text.replace("\\", "/")
-        files = self.project.files
-        tests = [p for p in files if p in out]
-        srcs = []
-        for t in tests:
-            try:
-                src = decode_text(self.project.resolve(t).read_bytes())[0]
-            except (OSError, ValueError):
-                continue
-            for m in re.finditer(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", src, re.MULTILINE):
-                mod = (m.group(1) or m.group(2)).replace(".", "/")
-                for cand in (mod + ".py", mod + "/__init__.py"):
-                    if cand in files and cand not in tests and cand not in srcs:
-                        srcs.append(cand)
+        srcs, tests = self._failing_sources(r.text)
         inlined = self._inline_files("\n".join(srcs + tests))
         return ("\n\n[AI Code Assistant ran `" + test_cmd + "`: tests FAIL. Real output:]\n" + r.text +
                 "\n\nFix the program code, not the tests. Use edit_file on the source files below." +
                 ("\n\n" + "\n\n".join(inlined) if inlined else "")), True
+
+    def _failing_sources(self, output: str) -> tuple[list[str], list[str]]:
+        """Testdateien, die in der Testausgabe vorkommen, und die Programmdateien, die sie prüfen."""
+        out = output.replace("\\", "/")
+        tests, direct = [], []
+        for p in self.project.files:
+            if p in out and not is_test_path(p):
+                direct.append(p)            # z. B. Compiler-Fehler zeigen direkt auf die Programmdatei
+            elif p in out:
+                tests.append(p)
+            elif is_test_path(p):
+                name = p.rsplit("/", 1)[-1]
+                stem = name.split(".")[0]
+                if re.search(r"(?<![\w/])" + re.escape(name) + r"\b", out) or \
+                        (len(stem) >= 6 and re.search(r"\b" + re.escape(stem) + r"\b", out)):
+                    tests.append(p)
+        tests = tests[:6]
+        srcs = direct[:6] + [p for p in self.project.related_sources(tests) if p not in direct]
+        return srcs[:6], tests
 
     # ---------- Hauptschleife ----------
     def run_turn(self, text: str):
@@ -1003,8 +1010,10 @@ class Agent:
                 self._build_system()
             self._turn_text = text
             self.history.append({"role": "user", "content": text + self._context_hint(text), "_turn": tid})
-            test_cmd = self.project.detect_test_command()
-            pre, tests_fail = self._pretest(tid, text, test_cmd, tool_stats)
+            pre, tests_fail = self._pretest(tid, text, self.project.detect_test_command(), tool_stats)
+            verify = self.project.verify_command()
+            test_cmd, check_kind = verify if verify else (None, None)
+            by_tests = check_kind == "tests"
             self._protect_tests = tests_fail
             pending_note = ""
             last_test: tuple[bool, str] | None = (False, "") if tests_fail else None   # (grün?, Zusammenfassung)
@@ -1212,7 +1221,9 @@ class Agent:
                         auto_checks += 1
                         self.history.append({"role": "assistant", "content": visible})
                         self.emit({"type": "text_end", "turn": tid})
-                        self.emit({"type": "notice", "turn": tid, "text": "AI Code Assistant prüft die Änderung selbst mit den Tests …"})
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "AI Code Assistant prüft die Änderung selbst mit den Tests …" if by_tests else
+                                   "Keine Tests gefunden – AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …"})
                         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
                         unverified = False
                         if "abgelehnt" not in r.summary:
@@ -1222,20 +1233,26 @@ class Agent:
                             break
                         if r.ok:
                             self.history.append({"role": "user", "content": pending_note +
-                                                 f"[AI Code Assistant ran `{test_cmd}` after your change: all tests passed.]"})
+                                                 f"[AI Code Assistant ran `{test_cmd}` after your change: "
+                                                 f"{'all tests passed' if by_tests else 'the project compiles without errors'}.]"})
                             pending_note = ""
                             self.emit({"type": "verified", "turn": tid, "ok": True, "summary": r.summary})
                             final = True
                             break
                         self.emit({"type": "verified", "turn": tid, "ok": False, "summary": r.summary})
                         if auto_checks >= 3:
-                            self.history.append({"role": "user", "content": pending_note + f"[Tests still failing]\n{r.text}"})
+                            self.history.append({"role": "user", "content": pending_note +
+                                                 f"[{'Tests still failing' if by_tests else 'Build still failing'}]\n{r.text}"})
                             self.emit({"type": "notice", "turn": tid, "text":
-                                       "Die Tests schlagen weiterhin fehl. Bitte Änderung prüfen oder rückgängig machen."})
+                                       ("Die Tests schlagen weiterhin fehl." if by_tests else
+                                        "Das Projekt lässt sich weiterhin nicht übersetzen.") +
+                                       " Bitte Änderung prüfen oder rückgängig machen."})
                             final = True
                             break
                         self.history.append({"role": "user", "content": pending_note +
-                                             "The tests FAIL after your change. Real output:\n" + r.text +
+                                             ("The tests FAIL after your change." if by_tests else
+                                              "The project does NOT compile after your change.") +
+                                             " Real output:\n" + r.text +
                                              "\nFix the program code with edit_file (not the tests)."})
                         pending_note = ""
                         continue
@@ -1289,7 +1306,8 @@ class Agent:
                             # Eigener Testlauf des Modells: nur ein grüner Lauf gilt als geprüft. Ein roter Lauf
                             # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
                             is_test = bool(test_cmd and test_cmd in str(c["arguments"].get("command", ""))) or \
-                                re.search(r"\b(test|pytest|unittest)\b", str(c["arguments"].get("command", "")))
+                                re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b",
+                                          str(c["arguments"].get("command", "")))
                             unverified = bool(is_test and not r.ok and edits_done)
                             if is_test:
                                 last_test = (r.ok, r.text)
@@ -1319,9 +1337,10 @@ class Agent:
                                "Hinweis: Die Antwort nennt " + ", ".join(missing) +
                                " – diese Datei gibt es nicht. Das Modell hat sie nicht angelegt."})
             if final and last_test is not None and not last_test[0] and test_cmd:
-                fails = re.findall(r"^(?:FAIL|ERROR|FAILED)[: ]+(\S+)", last_test[1], re.MULTILINE)
+                fails = failing_tests(last_test[1])
                 self.emit({"type": "notice", "turn": tid, "text":
-                           "Achtung: Die Tests schlagen noch fehl" +
+                           ("Achtung: Die Tests schlagen noch fehl" if by_tests else
+                            "Achtung: Das Projekt lässt sich noch nicht übersetzen") +
                            (f" ({', '.join(fails[:4])})" if fails else "") +
                            ". Schreib „weiter“, damit AI Code Assistant es noch einmal versucht."})
             if not final and not self._stop:
