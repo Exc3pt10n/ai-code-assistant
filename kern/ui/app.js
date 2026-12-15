@@ -367,7 +367,8 @@ function ghStatus() {
   const p = S && S.project, g = p && p.git, gh = (S && S.github) || {};
   const st = { connected: !!gh.connected, git: gh.git !== false, project: !!p, repo: g && g.github, remote: g && g.remote,
                isGit: !!g, changed: g ? g.changed : 0, ahead: g ? g.ahead || 0 : 0, behind: g ? g.behind || 0 : 0,
-               branch: g && g.branch };
+               branch: g && g.branch, base: (g && g.default_branch) || "main" };
+  st.onFeature = !!(st.branch && st.branch !== st.base && st.remote);
   st.url = st.repo ? `https://github.com/${st.repo}` : null;
   st.toUpload = st.changed + st.ahead;
   return st;
@@ -403,13 +404,25 @@ function ghProjectHtml(st, checking) {
   lines.push(st.behind ? `<div class="gh-state warn">${ic("download")} ${st.behind} neue${st.behind === 1 ? "r Stand" : " Stände"} auf GitHub</div>` : "");
   if (!st.toUpload && !st.behind) lines.push(`<div class="gh-state ok">${ic("check")} Alles auf dem neuesten Stand${checking ? " … (prüfe GitHub)" : ""}</div>`);
   else if (checking) lines.push(`<div class="form-help">prüfe GitHub …</div>`);
+  const prChoice = localStorage.getItem(PR_KEY) !== "0";
+  const branchBox = st.onFeature ? `<div class="gh-branch">${ic("branch")} <div>Du arbeitest auf dem Zweig <b>${esc(st.branch)}</b>, nicht auf ${esc(st.base)}.
+      ${hubPr ? `<div><a href="#" data-url="${esc(hubPr.html_url)}">Pull-Request #${hubPr.number} ansehen</a> – dort prüfen und zusammenführen.</div>` : ""}</div>
+      <button class="btn small" id="hubSwitch">Zurück zu ${esc(st.base)}</button></div>` : "";
+  const target = st.onFeature
+    ? `<div class="form-help">Wird auf den Zweig <b>${esc(st.branch)}</b> hochgeladen.</div>
+       ${hubPr ? "" : `<label class="check"><input type="checkbox" id="hubAsPr" checked> Pull-Request erstellen</label>`}`
+    : `<div class="gh-choice">
+        <label><input type="radio" name="hubMode" value="pr" ${prChoice ? "checked" : ""}> <span><span><b>Als Pull-Request</b> (empfohlen)</span><small>eigener Zweig, ${esc(st.base)} bleibt unverändert, bis du auf GitHub zusammenführst</small></span></label>
+        <label><input type="radio" name="hubMode" value="direct" ${prChoice ? "" : "checked"}> <span><span><b>Direkt auf ${esc(st.base)}</b></span><small>schnell, ohne Prüfschritt</small></span></label></div>`;
   return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
       <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
+    ${branchBox}
     ${lines.join("")}
     ${st.changed ? `<details class="env-details"><summary>Welche Dateien?</summary>${S.project.git.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${st.changed > S.project.git.files.length ? `<div class="form-help">… und ${st.changed - S.project.git.files.length} weitere</div>` : ""}</details>` : ""}
     <div id="hubCommit" class="gh-commit" hidden>
       <label for="hubMsg">Kurze Beschreibung der Änderung</label>
       <input id="hubMsg" placeholder="z. B. Fehler bei der Fälligkeit behoben">
+      ${target}
       <div class="card-actions"><button class="btn primary" id="hubPushNow">${ic("upload")} Jetzt hochladen</button>
         <button class="btn ghost" id="hubPushCancel">Abbrechen</button></div></div>
     <div class="card-actions" id="hubActions">
@@ -419,7 +432,8 @@ function ghProjectHtml(st, checking) {
     </div>`;
 }
 
-let hubChecking = false;
+let hubChecking = false, hubPr = null;
+const PR_KEY = "aca.gh.pr";
 function renderGithubHub() {
   const st = ghStatus(), g = S.github || {};
   const box = $("hubBox");
@@ -445,9 +459,20 @@ function renderGithubHub() {
   on("hubPush", () => { $("hubCommit").hidden = false; $("hubActions").hidden = true; $("hubMsg").focus(); });
   on("hubPushCancel", () => { $("hubCommit").hidden = true; $("hubActions").hidden = false; });
   if ($("hubMsg")) $("hubMsg").onkeydown = (e) => { if (e.key === "Enter") $("hubPushNow").click(); };
+  on("hubSwitch", () => ghRun($("hubSwitch"), "Wechsle …", async () => {
+    await api("/api/git/switch", { branch: ghStatus().base });
+    hubPr = null;
+    toast(`Zurück auf ${ghStatus().base} – mit dem neuesten Stand von GitHub.`);
+  }));
   on("hubPushNow", () => ghRun($("hubPushNow"), "Lade hoch …", async () => {
-    const r = await api("/api/git/push", { message: $("hubMsg").value });
-    toast(r.result.committed ? `${r.result.committed} Datei(en) hochgeladen.` : "Hochgeladen.");
+    const mode = document.querySelector('input[name="hubMode"]:checked');
+    const asPr = mode ? mode.value === "pr" : !!($("hubAsPr") && $("hubAsPr").checked);
+    if (mode) localStorage.setItem(PR_KEY, asPr ? "1" : "0");
+    const r = await api("/api/git/push", { message: $("hubMsg").value, as_pr: asPr });
+    if (r.result.pr) hubPr = r.result.pr;
+    toast(r.result.pr ? `Hochgeladen – Pull-Request #${r.result.pr.number} ist bereit zum Prüfen.`
+      : r.result.committed ? `${r.result.committed} Datei(en) hochgeladen.` : "Hochgeladen.");
+    if (r.result.pr_error) toast(`Hochgeladen, aber der Pull-Request konnte nicht angelegt werden: ${r.result.pr_error}`, 9000);
     if (r.result.skipped && r.result.skipped.length) toast(`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.result.skipped.join(", ")}`, 8000);
   }));
   on("hubPull", () => ghRun($("hubPull"), "Hole …", async () => {
@@ -482,7 +507,7 @@ async function openGithub(action) {
   renderGithubHub();
   if (action === "push" && $("hubPush") && !$("hubPush").disabled) $("hubPush").click();
   if (hubChecking) {
-    try { await api("/api/git/fetch", {}); } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
+    try { const r = await api("/api/git/fetch", {}); hubPr = r.git.pr || null; } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
     hubChecking = false;
     await refresh();
     if ($("hubBox")) renderGithubHub();

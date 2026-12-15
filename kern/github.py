@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -54,6 +55,23 @@ def projects_dir(create: bool = True) -> Path:
     if create:
         p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def default_branch(root: Path) -> str | None:
+    """Hauptzweig des Repositorys (origin/HEAD, sonst main/master), ohne Netzwerk."""
+    def run(*a):
+        r = subprocess.run(["git", *a], cwd=str(root), capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    try:
+        head = run("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+        if head.startswith("origin/"):
+            return head[len("origin/"):]
+        for b in ("main", "master"):
+            if run("rev-parse", "--verify", "-q", f"refs/remotes/origin/{b}"):
+                return b
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
 
 
 def git_available() -> bool:
@@ -241,10 +259,67 @@ class GitHub:
             raise GitHubError("Dieses Projekt hat kein GitHub-Repository (Remote „origin“) – zuerst „Auf GitHub veröffentlichen“.")
         return self._git(["branch", "--show-current"], root).strip() or "main"
 
-    def push_changes(self, root: Path, message: str) -> dict:
-        """Alle Änderungen als Commit speichern und zu GitHub hochladen."""
+    # ---------- Zweige & Pull-Requests ----------
+    def repo_name(self, root: Path) -> str | None:
+        try:
+            url = self._git(["remote", "get-url", "origin"], Path(root)).strip()
+        except GitHubError:
+            return None
+        m = re.search(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+        return m.group(1) if m else None
+
+    def default_branch(self, root: Path) -> str:
+        return default_branch(Path(root)) or "main"
+
+    def find_pr(self, full_name: str, branch: str) -> dict | None:
+        owner = full_name.split("/")[0]
+        data, _ = self._req("GET", f"/repos/{full_name}/pulls?state=open&head={urllib.parse.quote(owner + ':' + branch)}")
+        if data:
+            p = data[0]
+            return {"number": p["number"], "html_url": p["html_url"], "title": p.get("title", "")}
+        return None
+
+    def create_pr(self, full_name: str, head: str, base: str, title: str, body: str = "") -> dict:
+        p, _ = self._req("POST", f"/repos/{full_name}/pulls", {"title": title, "head": head, "base": base, "body": body})
+        return {"number": p["number"], "html_url": p["html_url"], "title": p.get("title", "")}
+
+    def _new_branch_name(self, root: Path, message: str) -> str:
+        slug = re.sub(r"[^a-z0-9]+", "-", (message or "").lower().translate(str.maketrans("äöüß", "aous"))).strip("-")[:40].strip("-")
+        base = "ai/" + (slug or time.strftime("aenderung-%Y%m%d-%H%M"))
+        existing = set(self._git(["branch", "--list", "--format=%(refname:short)"], root).split())
+        name, i = base, 2
+        while name in existing:
+            name, i = f"{base}-{i}", i + 1
+        return name
+
+    def switch(self, root: Path, branch: str) -> None:
+        """Zu einem anderen Zweig wechseln (z. B. zurück zu main) und dessen neuesten Stand holen."""
+        root = Path(root)
+        self._need_repo(root)
+        if not re.fullmatch(r"[\w./-]+", branch or "") or branch.startswith("-"):
+            raise GitHubError("Ungültiger Zweigname.")
+        if self._git(["status", "--porcelain"], root).strip():
+            raise GitHubError("Es gibt noch nicht hochgeladene Änderungen. Bitte zuerst hochladen "
+                              "oder die Änderungen rückgängig machen, dann den Zweig wechseln.")
+        self._git(["switch", "-q", branch], root)
+        try:
+            self._git(["pull", "--ff-only", "-q"], root, timeout=300)
+        except GitHubError:
+            pass
+
+    def push_changes(self, root: Path, message: str, as_pr: bool = False) -> dict:
+        """Alle Änderungen als Commit speichern und zu GitHub hochladen.
+
+        as_pr: auf einem eigenen Zweig hochladen und einen Pull-Request anlegen, statt direkt auf den
+        Hauptzweig. Ist man schon auf einem anderen Zweig, wird dort weitergearbeitet."""
         root = Path(root)
         branch = self._need_repo(root)
+        base = self.default_branch(root)
+        created_branch = None
+        if as_pr and branch == base:
+            created_branch = self._new_branch_name(root, message)
+            self._git(["switch", "-q", "-c", created_branch], root)    # nimmt die offenen Änderungen mit
+            branch = created_branch
         self._ensure_identity(root)
         skipped = self._stage_all(root)
         files = [f for f in self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0") if f]
@@ -259,7 +334,19 @@ class GitHub:
                 raise GitHubError("Auf GitHub gibt es einen neueren Stand. Bitte zuerst „Neuesten Stand holen“, "
                                   "dann erneut hochladen. (Deine Änderungen sind lokal gespeichert.)") from None
             raise
-        return {"committed": len(files), "files": files[:50], "skipped": skipped, "branch": branch}
+        res = {"committed": len(files), "files": files[:50], "skipped": skipped, "branch": branch, "base": base,
+               "new_branch": created_branch, "pr": None, "pr_error": None}
+        full = self.repo_name(root)
+        if branch != base and full and self.token:
+            try:
+                res["pr"] = self.find_pr(full, branch)
+                if not res["pr"] and as_pr:
+                    title = (message or "").strip() or f"Änderungen aus {branch}"
+                    res["pr"] = self.create_pr(full, branch, base, title[:120],
+                                               "Von AI Code Assistant hochgeladen. Bitte prüfen, bevor du zusammenführst.")
+            except GitHubError as e:     # hochgeladen ist es trotzdem – nur der Pull-Request fehlt
+                res["pr_error"] = str(e)
+        return res
 
     def pull(self, root: Path) -> dict:
         """Neuesten Stand von GitHub holen (nur wenn das ohne Zusammenführen geht)."""

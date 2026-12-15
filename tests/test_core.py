@@ -1533,3 +1533,50 @@ def test_agent_reports_command_side_effects_and_restores(proj, tmp_path):
     assert (proj.root / "app" / "login.py").read_text(encoding="utf-8") == orig
     assert not (proj.root / "erzeugt.txt").exists()
     assert ev[-1]["stats"]["tool_calls"] == 1   # Sicherungspunkt zählt nicht als Werkzeugaufruf
+
+
+def test_push_as_pull_request_on_new_branch(tmp_path, monkeypatch):
+    from kern import github
+    from kern.project import git_info, git_info_reset
+    a, b = _git_pair(tmp_path)
+    bare = str(tmp_path / "origin.git")
+    _git(a, "remote", "set-url", "origin", "https://github.com/demo/proj.git")
+    _git(a, "remote", "set-url", "--push", "origin", bare)
+    _git(a, "update-ref", "refs/remotes/origin/main", "HEAD")
+    calls = []
+
+    def fake_req(self, method, path, body=None, accept=None):
+        calls.append((method, path, body))
+        if method == "GET":
+            return [], {}
+        return {"number": 7, "html_url": "https://github.com/demo/proj/pull/7", "title": body["title"]}, {}
+    monkeypatch.setattr(github.GitHub, "_req", fake_req)
+    gh = github.GitHub("tok")
+    (a / "app.py").write_text("x = 99\n", encoding="utf-8")
+    res = gh.push_changes(a, "Fälligkeit über Feiertage", as_pr=True)
+    assert res["new_branch"] == "ai/falligkeit-uber-feiertage" and res["branch"] == res["new_branch"]
+    assert res["pr"]["number"] == 7 and res["base"] == "main"
+    post = [c for c in calls if c[0] == "POST"][0]
+    assert post[1] == "/repos/demo/proj/pulls" and post[2]["head"] == res["branch"] and post[2]["base"] == "main"
+    # Hauptzweig auf GitHub unverändert, neuer Zweig dort angekommen
+    import subprocess
+    remote_branches = subprocess.run(["git", "branch", "--list"], cwd=bare, capture_output=True, text=True).stdout
+    assert "ai/falligkeit-uber-feiertage" in remote_branches
+    main_file = subprocess.run(["git", "show", "main:app.py"], cwd=bare, capture_output=True, text=True).stdout
+    assert main_file == "x = 1\n"
+    git_info_reset(a)
+    info = git_info(a)
+    assert info["branch"] == "ai/falligkeit-uber-feiertage" and info["default_branch"] == "main"
+    # zurück zum Hauptzweig – geht nur ohne offene Änderungen
+    (a / "app.py").write_text("x = 100\n", encoding="utf-8")
+    try:
+        gh.switch(a, "main"); assert False
+    except github.GitHubError as e:
+        assert "hochladen" in str(e)
+    _git(a, "checkout", "--", "app.py")
+    gh.switch(a, "main")
+    assert (a / "app.py").read_text(encoding="utf-8") == "x = 1\n"
+    # direkt hochladen bleibt möglich
+    (a / "b.py").write_text("y\n", encoding="utf-8")
+    res = gh.push_changes(a, "direkt", as_pr=False)
+    assert res["branch"] == "main" and res["pr"] is None and res["new_branch"] is None

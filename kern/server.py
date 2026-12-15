@@ -532,8 +532,13 @@ class App:
         self.save_session()
         return files
 
-    def git_push(self, message: str) -> dict:
-        return self._git_action(lambda gh, root: gh.push_changes(root, message))
+    def git_push(self, message: str, as_pr: bool = False) -> dict:
+        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr))
+
+    def git_switch(self, branch: str) -> dict:
+        self._git_action(lambda gh, root: gh.switch(root, branch))
+        self.project.refresh()
+        return git_info(self.project.root) or {}
 
     def git_pull(self) -> dict:
         res = self._git_action(lambda gh, root: gh.pull(root))
@@ -542,8 +547,18 @@ class App:
         return res
 
     def git_fetch(self) -> dict:
-        self._git_action(lambda gh, root: gh.fetch(root))
-        return git_info(self.project.root) or {}
+        def run(gh, root):
+            gh.fetch(root)
+            git_info_reset(root)
+            info = dict(git_info(root) or {})
+            full, br = gh.repo_name(root), info.get("branch")
+            if full and br and br != (info.get("default_branch") or "main") and gh.token:
+                try:
+                    info["pr"] = gh.find_pr(full, br)
+                except github.GitHubError:
+                    info["pr"] = None
+            return info
+        return self._git_action(run)
 
     # ---------- Geschwindigkeitstest ----------
     def speedtest(self) -> dict:
@@ -794,7 +809,9 @@ def make_handler(app: App):
                 elif p == "/api/checkpoint/restore":
                     return self._json({"ok": True, "files": app.checkpoint_restore(str(b.get("id", "")), str(b.get("turn", "")))})
                 elif p == "/api/git/push":
-                    return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")))})
+                    return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")), bool(b.get("as_pr")))})
+                elif p == "/api/git/switch":
+                    return self._json({"ok": True, "git": app.git_switch(str(b.get("branch", "")))})
                 elif p == "/api/git/pull":
                     return self._json({"ok": True, "result": app.git_pull()})
                 elif p == "/api/git/fetch":

@@ -363,6 +363,8 @@ def git_info(root: Path) -> dict | None:
                                     capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW)
                 if ab.returncode == 0 and len(ab.stdout.split()) == 2:
                     info["ahead"], info["behind"] = (int(x) for x in ab.stdout.split())
+                from .github import default_branch     # spät importiert (github importiert project)
+                info["default_branch"] = default_branch(Path(root))
         except (OSError, subprocess.SubprocessError):
             info = None
     _GIT_CACHE[key] = (_t.time(), info)

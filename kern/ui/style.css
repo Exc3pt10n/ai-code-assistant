@@ -558,3 +558,16 @@ main { position: relative; }
 .card.checkpoint .cp-body { padding: 8px 14px 10px; }
 .card.checkpoint .explain { margin-top: 6px; }
 .card.checkpoint.undone { opacity: .75; }
+.gh-branch { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; margin: 6px 0 8px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 13.5px; }
+.gh-branch > div { flex: 1; }
+.gh-branch a { color: var(--accent); }
+.gh-choice { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 2px; }
+.gh-choice label { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 13.5px; }
+.gh-choice label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.gh-choice input { margin-top: 3px; }
+.gh-choice label > span { display: flex; flex-direction: column; }
+.gh-choice small { color: var(--muted); font-size: 12.5px; }
+.gh-hub input:not([type="checkbox"]):not([type="radio"]) { padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); color: var(--text); font: inherit; }
+.gh-hub input:not([type="checkbox"]):not([type="radio"]):focus { outline: none; border-color: var(--accent); }
