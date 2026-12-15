@@ -1046,11 +1046,31 @@ class Agent:
         t0 = time.perf_counter()
         path = attachments.path(att["id"])
         text = ocr.extract(path) if path else None
+        if text:
+            text = ocr.fix_identifiers(text, self._project_identifiers())
         ms = (time.perf_counter() - t0) * 1000
         self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": bool(text),
                    "summary": f"{len(text.splitlines())} Zeilen erkannt" if text else "kein Text erkannt",
                    "detail": text or "", "diff": "", "ms": round(ms)})
         return text
+
+    def _project_identifiers(self) -> set[str]:
+        """Bezeichner mit Unterstrich aus dem Projekt (für die OCR-Korrektur); höchstens ~2 MB Quelltext."""
+        out: set[str] = set()
+        budget = 2_000_000
+        for rel in self.project.files:
+            if budget <= 0:
+                break
+            try:
+                p = self.project.resolve(rel)
+                if p.stat().st_size > 300_000:
+                    continue
+                src = p.read_text(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                continue
+            budget -= len(src)
+            out.update(re.findall(r"\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b", src))
+        return out
 
     def _with_images(self, msgs: list[dict]) -> list[dict]:
         """Bilder der letzten beiden Bild-Nachrichten als Base64 anhängen (ältere kosten nur Kontext)."""

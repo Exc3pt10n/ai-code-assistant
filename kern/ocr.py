@@ -88,3 +88,16 @@ def extract(image: Path) -> str | None:
     lines = [ln.rstrip() for ln in out.replace("\r\n", "\n").split("\n")]
     text = "\n".join(ln for ln in lines if ln.strip()).strip()
     return text[:MAX_CHARS]
+
+
+def fix_identifiers(text: str, identifiers) -> str:
+    """Unterstriche ergänzen, die die Texterkennung verliert: „kunde id“ → „kunde_id“, wenn es kunde_id im
+    Projekt gibt. Nur bei genau passenden Wortfolgen – andere Wörter bleiben unverändert."""
+    import re
+    for ident in sorted({i for i in identifiers if "_" in i.strip("_")}, key=len, reverse=True):
+        parts = [p for p in ident.split("_") if p]
+        if len(parts) < 2:
+            continue
+        pat = r"(?<![\w])" + r"[ _]".join(re.escape(p) for p in parts) + r"(?![\w])"
+        text = re.sub(pat, ident, text)
+    return text

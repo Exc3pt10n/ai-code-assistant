@@ -1936,24 +1936,34 @@ def test_ocr_reads_error_screenshot():
     if text is None and ocr.engine() == "windows":
         pytest.skip("Windows-Texterkennung hier ohne Sprachpaket")
     print("OCR:", ocr.engine(), repr(text))
-    assert "KeyError" in text and "kunde_id" in text and "rechnung.py" in text
+    # Die Windows-Erkennung liest „_“ oft als Leerzeichen („kunde id“); das korrigiert fix_identifiers
+    # mit den Namen aus dem Projekt (siehe nächsten Test).
+    assert "KeyError" in text and "kunde" in text and "rechnung.py" in text
+    assert ocr.fix_identifiers(text, {"kunde_id"}).count("kunde_id") == 1
+
+
+def test_ocr_restores_underscores_from_project_names():
+    raw = "KeyError: 'kunde id'\nDatei rechnung.py\nget user name() und kunde idx"
+    fixed = ocr.fix_identifiers(raw, {"kunde_id", "get_user_name", "_private", "x"})
+    assert fixed == "KeyError: 'kunde_id'\nDatei rechnung.py\nget_user_name() und kunde idx"
 
 
 def test_agent_sends_ocr_text_when_model_is_blind(proj, tmp_path, monkeypatch):
     monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(ocr, "engine", lambda: "tesseract")
-    monkeypatch.setattr(ocr, "extract", lambda p: "KeyError: 'kunde_id'\nDatei rechnung.py, Zeile 12")
+    monkeypatch.setattr(ocr, "extract", lambda p: "KeyError: 'normalize email'\nDatei rechnung.py, Zeile 12")
     shot = attachments.save("Fehler.png", _b64((FIXTURES / "ocr_fehler.png").read_bytes()))
     be = VisionBackend(["Der Schlüssel kunde_id fehlt."], ["completion", "tools"])
     events = []
     ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
     ag.run_turn("Was bedeutet der Fehler?", [shot["id"]])
     user = be.seen[0][0][-1]
-    assert "images" not in user and "KeyError: 'kunde_id'" in user["content"] and "(OCR)" in user["content"]
+    # „normalize email“ → normalize_email, weil der Name im Projekt (app/login.py) vorkommt
+    assert "images" not in user and "KeyError: 'normalize_email'" in user["content"] and "(OCR)" in user["content"]
     notes = " ".join(e.get("text", "") for e in events if e["type"] == "notice")
     assert "Text aus Fehler.png erkannt" in notes and "nicht mitgeschickt" not in notes
     step = next(e for e in events if e["type"] == "step_end" and "Zeilen erkannt" in e.get("summary", ""))
-    assert "kunde_id" in step["detail"]
+    assert "normalize_email" in step["detail"]
     # ausgeschaltet: kein OCR, nur Hinweis
     events.clear()
     ag2 = Agent(proj, VisionBackend(["ok"], ["completion"]), settings(tmp_path, permission_mode="alles", ocr=False),
