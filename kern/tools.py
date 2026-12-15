@@ -48,6 +48,13 @@ TOOL_SPECS = [
         "(include 2-3 surrounding lines to make it unique). Keep edits small.",
         {"path": {"type": "string"}, "old_text": {"type": "string"}, "new_text": {"type": "string"}},
         ["path", "old_text", "new_text"]),
+    _fn("rename_symbol",
+        "Rename a function, method, class, variable or constant everywhere in the project in one step "
+        "(code-aware: strings, comments and longer names stay unchanged). Use this instead of many edit_file "
+        "calls for renames.",
+        {"old_name": {"type": "string"}, "new_name": {"type": "string"},
+         "path": {"type": "string", "description": "Optional: only this file or folder"}},
+        ["old_name", "new_name"]),
     _fn("write_file",
         "Create a new file or completely overwrite a small file.",
         {"path": {"type": "string"}, "content": {"type": "string"}},
@@ -95,6 +102,8 @@ def tool_label(name: str, a: dict) -> str:
         return f"Ändere {a.get('path', '')}"
     if name == "write_file":
         return f"Schreibe {a.get('path', '')}"
+    if name == "rename_symbol":
+        return f"Benenne „{a.get('old_name', '')}“ in „{a.get('new_name', '')}“ um"
     if name == "run_command":
         return f"Führe aus: {a.get('command', '')}"
     if name == "github_repos":
@@ -356,6 +365,48 @@ class Toolbox:
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
         return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}", f"+{added} −{removed}", diff=diff)
+
+    def t_rename_symbol(self, old_name: str, new_name: str, path: str = "") -> ToolResult:
+        from . import codemod
+        old, new = str(old_name).strip(), str(new_name).strip()
+        err = codemod.validate(old, new)
+        if err:
+            raise ValueError(err)
+        if path:
+            self.project.resolve(path)          # wirft bei Pfaden außerhalb des Projekts
+        encs: dict[str, tuple[str, bool]] = {}
+
+        def read(p):
+            raw, enc = decode_text(p.read_bytes())
+            encs[self.project.rel(p)] = (enc, "\r\n" in raw)
+            return raw.replace("\r\n", "\n")
+        plan = codemod.plan_rename(self.project.root, list(self.project.files), old, new, path, read)
+        if not plan.files:
+            return ToolResult(f"No occurrences of '{old}' in code" + (f" under {path}" if path else "") +
+                              " (strings and comments are not renamed). Check the spelling with find_symbol.",
+                              "nicht gefunden", ok=False)
+        if plan.collisions:
+            return ToolResult(f"Not renamed: '{new}' already exists in {', '.join(plan.collisions[:5])}. "
+                              "Renaming would mix two different things. Choose another name or ask the user.",
+                              f"„{new}“ gibt es schon", ok=False)
+        diffs = [_diff(f.before, f.after, f.path) for f in plan.files]
+        diff = "\n".join(diffs)
+        if not self._permit_edit(f"{len(plan.files)} Dateien", diff):
+            return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
+        for f in plan.files:
+            self.changes.remember(self.project, f.path)
+            enc, crlf = encs.get(f.path, ("utf-8", False))
+            out = f.after.replace("\n", "\r\n") if crlf else f.after
+            p = self.project.resolve(f.path)
+            try:
+                p.write_bytes(out.encode(enc))
+            except UnicodeEncodeError:
+                p.write_bytes(out.encode("utf-8"))
+        listing = "\n".join(f"  {f.path}: {f.count}× (Zeile {', '.join(map(str, f.lines[:8]))}"
+                            f"{' …' if len(f.lines) > 8 else ''})" for f in plan.files)
+        return ToolResult(f"OK, renamed '{old}' to '{new}': {plan.total} places in {len(plan.files)} files.\n"
+                          f"{listing}\n{diff[-3000:]}",
+                          f"{plan.total} Stellen in {len(plan.files)} Dateien", diff=diff, detail=listing)
 
     def t_write_file(self, path: str, content: str) -> ToolResult:
         p = self.project.resolve(path)

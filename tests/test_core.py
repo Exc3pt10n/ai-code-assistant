@@ -1756,3 +1756,87 @@ def test_agent_checks_build_when_project_has_no_tests(tmp_path):
     assert any("übersetzen" in n for n in notes)
     assert [e["ok"] for e in events if e.get("type") == "verified"] == [False, True]
     assert any("does NOT compile" in m.get("content", "") for m in ag.history if m["role"] == "user")
+
+
+# ---------------------------------------------------------------- Codemod „Umbenennen“
+from kern import codemod  # noqa: E402
+
+
+def test_rename_engine_is_code_aware():
+    py = ('def hinzufuegen(x):\n    # hinzufuegen im Kommentar\n    s = "hinzufuegen"\n'
+          '    return r.hinzufuegen(x) + hinzufuegen_alt\n')
+    assert codemod.find_hits(py, "hinzufuegen", ".py") == [4, 86]
+    js = 'const add = 1; log("add", `${add(1)} add`); obj.add(1); /* add */ let addx = add // add\n'
+    assert len(codemod.find_hits(js, "add", ".js")) == 4
+    rs = "fn add<'a>(x: &'a str) -> &'a str { let c = 'a'; add(x) }\n"
+    assert len(codemod.find_hits(rs, "add", ".rs")) == 2
+    php = '<?php function add($add) { # add\n return add($add); }\n'
+    assert len(codemod.find_hits(php, "add", ".php")) == 2
+    assert codemod.validate("a", "class") and codemod.validate("a", "a") and codemod.validate("1x", "y")
+    assert codemod.validate("getUser", "fetchUser") is None
+
+
+def test_parse_rename_request():
+    p = codemod.parse_rename_request
+    assert p("Benenne die Methode hinzufuegen in position_hinzufuegen um.") == ("hinzufuegen", "position_hinzufuegen")
+    assert p("Benenne `getUser` überall in `fetchUser` um und passe alle Aufrufer an") == ("getUser", "fetchUser")
+    assert p("bitte benenne „calc“ in „compute“ um") == ("calc", "compute")
+    assert p("Rename the function getUser to fetchUser") == ("getUser", "fetchUser")
+    assert p("Benenne hinzufuegen in position_hinzufuegen um und schreib Tests dazu") is None
+    assert p("Wie benenne ich eine Methode um?") is None
+
+
+def _rechnung(tmp_path):
+    return _mkproj(tmp_path / "rech", {
+        "rechnung/positionen.py": "class Rechnung:\n    def __init__(self):\n        self.posten = []\n\n"
+                                  "    def hinzufuegen(self, name, preis):\n        \"\"\"Ruft man hinzufuegen auf …\"\"\"\n"
+                                  "        self.posten.append((name, preis))\n        return self\n",
+        "main.py": "from rechnung.positionen import Rechnung\n\nr = Rechnung()\nr.hinzufuegen('Buch', 10)\n"
+                   "print('hinzufuegen fertig')\n",
+        "tests/test_positionen.py": "import unittest\nfrom rechnung.positionen import Rechnung\n\n\n"
+                                    "class T(unittest.TestCase):\n    def test_add(self):\n"
+                                    "        r = Rechnung().hinzufuegen('a', 1)\n        self.assertEqual(len(r.posten), 1)\n",
+        "rechnung/__init__.py": "", "tests/__init__.py": "",
+        "README.md": "Methode hinzufuegen fügt Posten hinzu.\n"})
+
+
+def test_rename_fast_path_needs_no_model(tmp_path):
+    p = _rechnung(tmp_path)
+    be = FakeBackend([])
+    ag, events = run_agent(p, tmp_path, be, text="Benenne die Methode hinzufuegen in position_hinzufuegen um.")
+    assert be.seen == []                                            # kein Modellaufruf
+    root = tmp_path / "rech"
+    src = (root / "rechnung" / "positionen.py").read_text()
+    assert "def position_hinzufuegen(" in src and "Ruft man hinzufuegen auf" in src   # Docstring bleibt
+    assert "r.position_hinzufuegen('Buch', 10)" in (root / "main.py").read_text()
+    assert "print('hinzufuegen fertig')" in (root / "main.py").read_text()          # Text bleibt
+    assert "Methode hinzufuegen" in (root / "README.md").read_text()               # Doku bleibt
+    assert any(e.get("type") == "verified" and e.get("ok") for e in events)
+    said = "".join(e.get("delta", "") for e in events if e.get("type") == "text")
+    assert "position_hinzufuegen" in said and "3 Stellen in 3 Dateien" in said
+    changes = next(e for e in events if e.get("type") == "changes")
+    assert len(changes["files"]) == 3
+    tid = next(e["turn"] for e in events if e.get("type") == "turn_start")
+    ag.undo(tid)
+    assert "def hinzufuegen(" in (root / "rechnung" / "positionen.py").read_text()
+
+
+def test_rename_refuses_existing_name_and_hands_over_to_model(tmp_path):
+    p = _mkproj(tmp_path / "c", {"a.py": "def alt():\n    return neu()\n\n\ndef neu():\n    return 1\n"})
+    be = FakeBackend(["Der Name neu ist schon vergeben – welchen Namen möchtest du?"] * 3)
+    ag, events = run_agent(p, tmp_path, be, text="Benenne alt in neu um")
+    assert be.seen                                                    # das Modell übernimmt
+    assert "already exists" in be.seen[0][0][-1]["content"]
+    assert "def alt()" in (tmp_path / "c" / "a.py").read_text()
+
+
+def test_model_can_call_rename_symbol_and_encoding_is_kept(tmp_path):
+    root = tmp_path / "enc"
+    root.mkdir()
+    (root / "a.js").write_bytes("// Größe\r\nfunction groesse(x) { return x }\r\ngroesse(1)\r\n".encode("cp1252"))
+    p = Project(str(root))
+    p.refresh()
+    be = FakeBackend([("rename_symbol", {"old_name": "groesse", "new_name": "size"}), "Erledigt."])
+    run_agent(p, tmp_path, be, text="Mach den Code englisch")
+    raw = (root / "a.js").read_bytes()
+    assert raw == "// Größe\r\nfunction size(x) { return x }\r\nsize(1)\r\n".encode("cp1252")

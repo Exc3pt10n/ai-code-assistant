@@ -10,7 +10,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported
-from . import checkpoint
+from . import checkpoint, codemod
 from .config import data_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -23,7 +23,7 @@ SYSTEM_PROMPT = """You are AI Code Assistant, a fast local coding assistant work
 
 Rules:
 - Answer in the user's language (usually German). Be brief: every word you write costs the user time.
-- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file.
+- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol.
 - Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
 - Never invent files, functions or APIs. Check with the tools first.
@@ -1019,6 +1019,12 @@ class Agent:
             last_test: tuple[bool, str] | None = (False, "") if tests_fail else None   # (grün?, Zusammenfassung)
             if pre:
                 self.history[-1]["content"] += pre
+            fast_done = False
+            rn = codemod.parse_rename_request(text)
+            if rn:
+                fast_done, fast_test = self._fast_rename(tid, rn, test_cmd, by_tests, tool_stats)
+                if fast_test is not None:
+                    last_test = fast_test
             model = self.settings["model"]
             if not model:
                 raise BackendError("Kein Modell ausgewählt.")
@@ -1031,11 +1037,11 @@ class Agent:
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             auto_checks = 0
             unverified = False
-            final = False
+            final = fast_done
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
             think_cuts = 0
             repeat_nudges = 0
-            for _step in range(int(self.settings["max_steps"])):
+            for _step in range(0 if fast_done else int(self.settings["max_steps"])):
                 if self._stop:
                     raise Cancelled()
                 msgs = [{"role": "system", "content": self.system}] + self._fit_history()
@@ -1283,7 +1289,7 @@ class Agent:
                 for c in calls:
                     if self._stop:
                         raise Cancelled()
-                    state = "" if c["name"] in ("edit_file", "write_file") else f"#{edits_done}"
+                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol") else f"#{edits_done}"
                     sig = c["name"] + json.dumps(c["arguments"], sort_keys=True) + state
                     signatures[sig] = signatures.get(sig, 0) + 1
                     sid = uuid.uuid4().hex[:8]
@@ -1299,7 +1305,7 @@ class Agent:
                         r = self.toolbox.run(c["name"], c["arguments"])
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):
                             acted = True
-                        if r.ok and c["name"] in ("edit_file", "write_file"):
+                        if r.ok and c["name"] in ("edit_file", "write_file", "rename_symbol"):
                             edits_done += 1
                             unverified = True
                         elif c["name"] == "run_command" and "abgelehnt" not in r.summary:
@@ -1380,6 +1386,39 @@ class Agent:
                 pass
             self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats})
             self.busy = False
+
+    def _fast_rename(self, tid, rn: tuple[str, str], test_cmd, by_tests, tool_stats):
+        """Reiner Umbenennen-Auftrag: festes Werkzeug statt Modell (Sekunden statt Minuten, keine Tippfehler).
+        Liefert (erledigt?, (grün?, Ausgabe) der Prüfung oder None). Klappt es nicht, macht das Modell weiter."""
+        old, new = rn
+        r = self._run_step(tid, "rename_symbol", {"old_name": old, "new_name": new}, tool_stats)
+        if not r.ok:
+            if "abgelehnt" in r.summary:
+                self._say(tid, f"Gut, ich benenne „{old}“ nicht um.")
+                return True, None
+            self.history[-1]["content"] += f"\n\n[AI Code Assistant tried rename_symbol first: {r.text}]"
+            return False, None
+        self.project.refresh()
+        msg = f"„{old}“ heißt jetzt „{new}“: {r.summary} geändert – direkt per Umbenennen-Werkzeug, ohne Modell."
+        result = None
+        if test_cmd:
+            self.emit({"type": "notice", "turn": tid, "text":
+                       "AI Code Assistant prüft die Änderung selbst mit den Tests …" if by_tests else
+                       "AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …"})
+            t = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
+            if "abgelehnt" not in t.summary:
+                result = (t.ok, t.text)
+                self.emit({"type": "verified", "turn": tid, "ok": t.ok, "summary": t.summary})
+                if t.ok:
+                    msg += " Die Tests laufen weiter durch." if by_tests else " Das Projekt lässt sich übersetzen."
+        self._say(tid, msg)
+        return True, result
+
+    def _say(self, tid, text: str):
+        """Antwort des Programms selbst (ohne Modell) im Chat und im Verlauf."""
+        self.emit({"type": "text", "turn": tid, "delta": text})
+        self.emit({"type": "text_end", "turn": tid})
+        self.history.append({"role": "assistant", "content": text})
 
     def _run_step(self, tid, name, args, tool_stats):
         sid = uuid.uuid4().hex[:8]
