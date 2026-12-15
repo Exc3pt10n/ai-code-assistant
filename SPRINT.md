@@ -29,6 +29,8 @@ Dateien: `kern/agent.py`, `kern/tools.py`, `kern/project.py`, `kern/hardware.py`
 | A3 ✅ | Codemod „Umbenennen“ (Vision: Fixed-Function) | Werkzeug `rename_symbol`: eine Entscheidung des Modells → alle Fundstellen deterministisch geändert, mit Vorschau und Rückgängig |
 | A4 ✅ | Screenshots und Dateien im Chat (Wunsch) | Büroklammer, Strg+V, Hineinziehen; Textdateien gehen als Text ans Modell, Bilder an Modelle mit Bilderkennung, sonst klarer Hinweis |
 | A5 ✅ | Texterkennung (OCR) für Modelle ohne Bilderkennung (Wunsch) | Windows-eigene Texterkennung (Windows.Media.Ocr), sonst Tesseract; erkannter Text geht ans Modell, Schritt im Chat aufklappbar, abschaltbar |
+| A6 ✅ | Fenster merkt sich Größe, Position, maximiert (Wunsch) | pywebview-Ereignisse, Prüfung gegen abgesteckte Bildschirme |
+| A7 ✅ | Internet-Recherche (Wunsch) | `web_search`/`web_fetch`; Aus/Nachfragen/Erlaubt; Ollama-Websuche, SearXNG, DuckDuckGo als Notlösung; lokales Netz gesperrt; Links anklickbar |
 
 ### Strang B – Untersitzung (GitHub-Werkzeuge und Aufgabensammlung)
 

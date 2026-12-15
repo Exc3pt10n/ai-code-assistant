@@ -7,6 +7,7 @@ keine fremde Webseite im Browser über localhost Befehle auslösen.
 from __future__ import annotations
 
 import json
+import re
 import os
 import queue
 import secrets
@@ -20,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__, attachments, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater
 from .agent import Agent
-from .tools import TOOL_SPECS, ChangeSet
+from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, make_backend
 from .config import CATALOG, PROFILES, Settings, data_dir, default_ctx
 from .project import Project, git_info, git_info_reset
@@ -119,7 +120,9 @@ class App:
             "version": __version__,
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps",
-                                                "command_timeout", "recent_projects", "auto_update", "think")},
+                                                "command_timeout", "recent_projects", "auto_update", "think",
+                                                "ocr", "web_access", "web_searxng_url")},
+            "web": {"key_set": bool(s.get("web_ollama_key"))},
             "profiles": PROFILES,
             "hardware": self.hardware,
             "backend": {"name": self.backend.name, **st},
@@ -182,7 +185,7 @@ class App:
             if self.agent:
                 self.agent.backend = self.backend
         if self.agent and (old_ctx != self.settings["num_ctx"] or new_backend != old_backend
-                           or "tool_mode" in clean):
+                           or "tool_mode" in clean or "web_access" in clean):
             self.agent.system = None
             self.agent.native_tools = self.settings["tool_mode"] != "text" and not (
                 self.settings["tool_mode"] == "auto" and self.backend.name == "openai")
@@ -570,7 +573,7 @@ class App:
             raise ValueError("Es läuft bereits ein Test.")
         self.speedtesting = True
         try:
-            system, tools = (None, TOOL_SPECS)
+            system, tools = (None, tool_specs(self.settings))
             if self.agent:
                 msgs, tools = self.agent.request_prefix()
                 system = msgs[0]["content"]
@@ -833,8 +836,9 @@ def make_handler(app: App):
                         str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")))})
                 elif p == "/api/open_url":
                     url = str(b.get("url", ""))
-                    if not url.startswith("https://github.com/"):
-                        raise ValueError("Nur GitHub-Links können geöffnet werden.")
+                    # nur Web-Links (vom Nutzer angeklickt), nie Dateien oder Programme
+                    if not re.match(r"^https?://[^\s/]+\.[^\s]+$", url):
+                        raise ValueError("Nur Web-Links können geöffnet werden.")
                     import webbrowser
                     webbrowser.open(url)
                 elif p == "/api/update/check":

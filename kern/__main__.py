@@ -57,6 +57,75 @@ def _exit_when_window_closed(app: App):
                 os._exit(0)
 
 
+def _screens(webview) -> list[tuple[int, int, int, int]]:
+    try:
+        return [(int(s.x), int(s.y), int(s.width), int(s.height)) for s in webview.screens]
+    except Exception:  # noqa: BLE001 – ältere pywebview-Versionen kennen keine Bildschirmliste
+        return []
+
+
+def window_geometry(saved: dict, screens: list[tuple[int, int, int, int]]) -> dict:
+    """Gespeicherte Fenstergröße/-position prüfen: nie kleiner als nötig, nie außerhalb aller Bildschirme
+    (z. B. nachdem ein zweiter Monitor abgesteckt wurde)."""
+    def num(k, d):
+        try:
+            return int(saved.get(k, d))
+        except (TypeError, ValueError):
+            return d
+    w, h = max(720, num("w", 1180)), max(520, num("h", 820))
+    x, y = saved.get("x"), saved.get("y")
+    if x is not None and y is not None:
+        x, y = num("x", 0), num("y", 0)
+        visible = any(sx - 40 <= x <= sx + sw - 120 and sy - 10 <= y <= sy + sh - 80 for sx, sy, sw, sh in screens)
+        if not visible:
+            x = y = None
+        else:
+            for sx, sy, sw, sh in screens:
+                if sx <= x < sx + sw and sy <= y < sy + sh:
+                    w, h = min(w, sw), min(h, sh)
+    return {"w": w, "h": h, "x": x, "y": y, "max": bool(saved.get("max"))}
+
+
+def _remember_window(win, app, geo: dict):
+    """Größe, Position und „maximiert“ merken und beim Schließen speichern."""
+    state = dict(geo)
+    try:
+        ev = win.events
+
+        def resized(width, height):
+            if not state["max"] and width > 100 and height > 100:
+                state["w"], state["h"] = int(width), int(height)
+
+        def moved(x, y):
+            if not state["max"] and x > -10000 and y > -10000:     # minimierte Fenster liegen bei -32000
+                state["x"], state["y"] = int(x), int(y)
+
+        def maximized():
+            state["max"] = True
+            state["min"] = False
+
+        def minimized():
+            state["min"] = True
+
+        def restored():
+            # „Wiederherstellen“ aus der Taskleiste nach dem Minimieren ändert „maximiert“ nicht
+            if state.pop("min", False):
+                return
+            state["max"] = False
+
+        def closing():
+            app.settings.update(window={k: state[k] for k in ("w", "h", "x", "y", "max")})
+
+        ev.resized += resized
+        ev.moved += moved
+        ev.maximized += maximized
+        ev.minimized += minimized
+        ev.restored += restored
+        ev.closing += closing
+    except Exception:  # noqa: BLE001 – ohne Ereignisse startet das Fenster eben in Standardgröße
+        pass
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="kern", description="AI Code Assistant – lokaler Programmier-Assistent")
     ap.add_argument("--port", type=int, default=0, help="fester Port (Standard: frei wählen)")
@@ -97,8 +166,11 @@ def main(argv=None):
                     return res[0] if isinstance(res, (list, tuple)) else res
 
             app.native_window = True
-            webview.create_window("AI Code Assistant", url, js_api=Api(), width=1180, height=820, min_size=(720, 520),
-                                  text_select=True)
+            geo = window_geometry(app.settings.get("window") or {}, _screens(webview))
+            win = webview.create_window("AI Code Assistant", url, js_api=Api(), width=geo["w"], height=geo["h"],
+                                        x=geo["x"], y=geo["y"], maximized=geo["max"], min_size=(720, 520),
+                                        text_select=True)
+            _remember_window(win, app, geo)
             webview.start()
             if app.agent:
                 app.agent.stop()

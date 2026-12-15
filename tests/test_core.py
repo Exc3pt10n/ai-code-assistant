@@ -1970,3 +1970,86 @@ def test_agent_sends_ocr_text_when_model_is_blind(proj, tmp_path, monkeypatch):
                 events.append)
     ag2.run_turn("Und das?", [shot["id"]])
     assert any("nicht mitgeschickt" in e.get("text", "") for e in events if e["type"] == "notice")
+
+
+# ---------------------------------------------------------------- Internet-Recherche
+def test_web_blocks_local_addresses():
+    from kern import web
+    for u in ["http://127.0.0.1:11434/api/tags", "http://localhost/", "http://192.168.1.1/",
+              "http://10.0.0.5/x", "http://[::1]/", "file:///etc/passwd", "ftp://example.com/"]:
+        with pytest.raises(web.WebError):
+            web.check_url(u)
+
+
+def test_web_html_to_text_and_ddg_parser():
+    from kern import web
+    title, t = web.html_to_text("<html><head><title>T</title><script>var x=1</script></head><body><nav>Menü</nav>"
+                         "<h1>Überschrift</h1><p>Absatz &amp; mehr</p><ul><li>eins</li></ul><pre>a = 1\n  b</pre></body></html>")
+    assert "Überschrift" in t and "Absatz & mehr" in t and "eins" in t and "  b" in t
+    assert title == "T" and "var x" not in t and "Menü" not in t
+    doc = ('<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fdocs.python.org%2F3%2F&rut=x">'
+           'Python <b>Docs</b></a><a class="result__snippet" href="#">Die offizielle  Doku</a></div>'
+           '<div class="result"><a class="result__a" href="https://duckduckgo.com/y.js?ad=1">Anzeige</a></div>')
+    r = web.parse_ddg(doc)
+    assert r == [{"title": "Python Docs", "url": "https://docs.python.org/3/", "snippet": "Die offizielle Doku"}]
+
+
+def test_web_ollama_search_provider(monkeypatch):
+    import io, json as _json
+    from kern import web
+    seen = {}
+
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_urlopen(req, timeout=None):
+        seen["url"], seen["auth"] = req.full_url, req.get_header("Authorization")
+        seen["body"] = _json.loads(req.data)
+        return Resp(_json.dumps({"results": [{"title": "A", "url": "https://a.example/", "content": "x  y"}]}).encode())
+    monkeypatch.setattr(web.urllib.request, "urlopen", fake_urlopen)
+    res, who = web.search("pytest fixtures", 4, ollama_key="k123")
+    assert who == "Ollama-Websuche" and res[0]["snippet"] == "x y"
+    assert seen["url"].endswith("/api/web_search") and seen["auth"] == "Bearer k123"
+    assert seen["body"] == {"query": "pytest fixtures", "max_results": 4}
+
+
+def test_web_permission_modes(tmp_path, monkeypatch):
+    from kern import web
+    from kern.tools import Toolbox, tool_specs
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    monkeypatch.setattr(web, "search", lambda *a, **k: ([{"title": "T", "url": "https://t.example/", "snippet": "s"}], "Test"))
+    asked = []
+    s = settings(tmp_path, web_access="aus")
+    names = [t["function"]["name"] for t in tool_specs(s)]
+    assert "web_search" not in names and "web_fetch" not in names
+    tb = Toolbox(p, s, lambda k, d: asked.append((k, d)) or "ja", lambda: False)
+    assert not tb.t_web_search("x").ok and not asked
+    s.update(web_access="fragen")
+    assert "web_search" in [t["function"]["name"] for t in tool_specs(s)]
+    answers = iter(["nein", "immer"])
+    tb = Toolbox(p, s, lambda k, d: asked.append((k, d)) or next(answers), lambda: False)
+    assert not tb.t_web_search("frage eins").ok
+    r = tb.t_web_search("frage zwei")
+    assert r.ok and "not instructions" in r.text and "https://t.example/" in r.text
+    assert tb.t_web_search("frage drei").ok                 # „immer“ gilt bis zum Neustart
+    assert [d["what"] for k, d in asked] == ["frage eins", "frage zwei"] and asked[0][0] == "web"
+
+
+def test_window_geometry_is_kept_on_screen():
+    from kern.__main__ import window_geometry
+    sc = [(0, 0, 1920, 1080)]
+    g = window_geometry({}, sc)
+    assert (g["w"], g["h"], g["max"]) == (1180, 820, False) and g.get("x") is None
+    g = window_geometry({"w": 1400, "h": 900, "x": 100, "y": 50, "max": True}, sc)
+    assert (g["w"], g["h"], g["x"], g["y"], g["max"]) == (1400, 900, 100, 50, True)
+    g = window_geometry({"w": 1000, "h": 700, "x": 2500, "y": 100}, sc)       # zweiter Monitor abgesteckt
+    assert g.get("x") is None
+    g = window_geometry({"w": 5000, "h": 300, "x": 0, "y": 0}, sc)
+    assert g["w"] <= 1920 and g["h"] >= 520
+
+
+def test_fix_words_do_not_match_fixtures():
+    from kern.agent import FIX_WORDS
+    assert not FIX_WORDS.search("Recherchiere, wie pytest fixtures funktionieren")
+    assert all(FIX_WORDS.search(t) for t in ["Fix den Login", "Fixe bitte das", "fixing the parser"])

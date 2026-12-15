@@ -54,6 +54,7 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
   retry: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
@@ -105,10 +106,13 @@ function md(src) {
     return `\u0000${blocks.length - 1}\u0000`;
   });
   s = esc(s);
-  const inline = (t) => t
+  const links = (t) => t.split(/(<code>[\s\S]*?<\/code>)/).map((part, i) => i % 2 ? part : part
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)"]+[^\s<)".,;:!?])/g, '$1<a href="#" class="ext" data-url="$2">$2</a>')).join("");
+  const inline = (t) => links(t
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>"));
   const out = [];
   let list = null;
   const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
@@ -654,7 +658,23 @@ function settingsSection(tab) {
       <div class="set-help">Modell, Kontextgröße und Nachdenken stellst du in der Modellverwaltung ein.</div>
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
-        <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>`;
+        <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
+      <div class="set-label">Internet-Recherche</div>
+      <div class="set-options">
+        ${[["aus", "Aus", "Das Modell arbeitet nur mit deinem Projekt."],
+           ["fragen", "Nachfragen (empfohlen)", "Vor jeder Suche und jedem Seitenabruf siehst du, was abgerufen wird."],
+           ["erlaubt", "Erlaubt", "Suchen und Seiten lesen ohne Rückfrage."]].map(([v, t, d]) =>
+          `<label class="set-option${(st.web_access || "fragen") === v ? " on" : ""}"><input type="radio" name="sWeb" value="${v}" ${(st.web_access || "fragen") === v ? "checked" : ""}>
+            <span><b>${t}</b><small>${d}</small></span></label>`).join("")}
+      </div>
+      <div class="set-help">Ins Internet gehen nur Suchbegriffe und Adressen, nie dein Code. Adressen im lokalen Netz sind gesperrt.</div>
+      <div class="set-label" style="margin-top:12px">Suchdienst</div>
+      <div class="set-help">${S.web && S.web.key_set ? "● Ollama-Websuche ist eingerichtet." : "Ohne Schlüssel sucht AI Code Assistant über DuckDuckGo – das blockiert automatische Anfragen oft. Zuverlässiger ist die kostenlose Websuche von Ollama: Schlüssel bei ollama.com erstellen und hier einfügen."}</div>
+      <div class="gh-connect" style="margin-top:6px">${S.web && S.web.key_set
+        ? `<button class="btn" id="sWebKeyDel">Schlüssel entfernen</button>`
+        : `<input id="sWebKey" type="password" autocomplete="off" placeholder="Ollama-API-Schlüssel">
+           <button class="btn primary" id="sWebKeySave">Speichern</button>
+           <button class="btn" id="sWebKeyGet">Schlüssel erstellen …</button>`}</div>`;
   }
   if (tab === "server") {
     const run = S.backend.running;
@@ -696,6 +716,9 @@ function settingsSection(tab) {
         <label for="sTimeout">Zeitlimit für Befehle</label>
         <div><input id="sTimeout" class="set-input" type="number" min="5" max="3600" value="${st.command_timeout}"> Sekunden
           <div class="set-help">z. B. für Tests; länger laufende Befehle werden abgebrochen.</div></div>
+        <label for="sSearx">Eigene SearXNG-Suche</label>
+        <div><input id="sSearx" class="set-input" placeholder="z. B. http://192.168.1.10:8888" value="${esc(st.web_searxng_url || "")}">
+          <div class="set-help">Optional. Wird vor allen anderen Suchdiensten benutzt.</div></div>
       </div>`;
   }
   const hw = S.hardware || {};
@@ -759,6 +782,11 @@ function renderSettingsTab() {
   if ($("ghBox")) bindGithubSettings();
   if ($("sAuto")) $("sAuto").onchange = (e) => saveSetting({ auto_update: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
+  document.querySelectorAll('input[name="sWeb"]').forEach((r) => (r.onchange = () => saveSetting({ web_access: r.value }, true)));
+  if ($("sWebKeySave")) $("sWebKeySave").onclick = () => { const k = $("sWebKey").value.trim(); if (k) saveSetting({ web_ollama_key: k }, true); };
+  if ($("sWebKeyDel")) $("sWebKeyDel").onclick = () => saveSetting({ web_ollama_key: "" }, true);
+  if ($("sWebKeyGet")) $("sWebKeyGet").onclick = () => openUrl("https://ollama.com/settings/keys");
+  if ($("sSearx")) $("sSearx").onchange = (e) => saveSetting({ web_searxng_url: e.target.value.trim() });
   if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
   if ($("sTools")) { $("sTools").value = S.settings.tool_mode; $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value }); }
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
@@ -1248,6 +1276,14 @@ function handle(ev) {
           <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
           <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "web") {
+        const search = ev.action === "search";
+        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>
+          <div style="margin-top:6px">${search ? `„${esc(ev.what)}“` : `<code>${esc(ev.what)}</code>`}</div>
+          <div class="explain">${search ? "Nur der Suchbegriff wird an die Suchmaschine geschickt – kein Code aus deinem Projekt." : "Die Seite wird abgerufen und dem Modell als Text gegeben."}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command" && ev.reason) {
         c.classList.add("risky");
@@ -1969,6 +2005,8 @@ window.addEventListener("resize", () => {
   $("envBackdrop").hidden = !(envOpen() && window.matchMedia("(max-width: 1100px)").matches);
 });
 $("messages").addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-url]");
+  if (a) { e.preventDefault(); openUrl(a.dataset.url); return; }
   const b = e.target.closest(".cb-copy");
   if (b) copyText(b.closest(".codeblock").querySelector("code").textContent, b);
 });

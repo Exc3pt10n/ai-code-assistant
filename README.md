@@ -121,9 +121,27 @@ Die Einstellungen sind in Abschnitte gegliedert (Allgemein, Modell-Server, GitHu
 
 Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvariablen `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` setzen und Ollama neu starten. Das halbiert den Speicherbedarf des Kontexts ungefähr.
 
+## Internet-Recherche
+
+Das Modell kann im Internet suchen (`web_search`) und Webseiten lesen (`web_fetch`), z. B. für Bibliotheks-Dokumentation, Fehlermeldungen oder aktuelle Versionen. Einstellbar unter ⚙ → Allgemein → Internet-Recherche:
+
+| Stufe | Verhalten |
+|---|---|
+| Aus | Das Modell bekommt die Internet-Werkzeuge gar nicht erst angeboten. |
+| Nachfragen (Standard) | Vor jeder Suche und jedem Seitenabruf erscheint eine Karte mit dem Suchbegriff bzw. der Adresse: Erlauben, Immer erlauben (bis zum Neustart), Ablehnen. |
+| Erlaubt | Ohne Rückfrage. |
+
+- **Suchdienst:** Ohne weitere Einrichtung sucht AI Code Assistant über DuckDuckGo. DuckDuckGo blockiert automatische Anfragen aber oft; dann erscheint ein Hinweis. Zuverlässiger ist die **kostenlose Websuche von Ollama**: Schlüssel unter ollama.com → Settings → Keys erstellen und in den Einstellungen einfügen. Wer einen eigenen SearXNG-Server betreibt, trägt ihn unter ⚙ → Erweitert ein.
+- **Sicherheit:** Adressen im lokalen Netz (z. B. `127.0.0.1`, `192.168.…`, auch über Weiterleitungen) sind gesperrt. Webinhalte gibt AI Code Assistant dem Modell ausdrücklich als Daten, nicht als Anweisungen. Seiten werden auf 20 000 Zeichen gekürzt, PDFs werden nicht gelesen.
+- Links in Antworten lassen sich anklicken und öffnen sich im normalen Browser.
+
+## Fenster
+
+AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war, und startet beim nächsten Mal genauso. Wurde ein zweiter Bildschirm abgesteckt, landet das Fenster wieder auf dem Hauptbildschirm.
+
 ## Datenschutz und Sicherheit
 
-- Alles bleibt lokal. AI Code Assistant baut keine Verbindung ins Internet auf (außer zu Ollama auf deinem Rechner, und Ollama nur beim Modell-Download).
+- Dein Code bleibt lokal. Verbindungen ins Internet gibt es nur für Updates und GitHub (wenn verbunden), Modell-Downloads und – falls eingeschaltet – die Internet-Recherche. Dabei gehen nur Suchbegriffe und Webadressen hinaus, nie Projektdateien.
 - Der AI Code Assistant-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
 - Befehle laufen im Projektordner. Ohne deine Erlaubnis (Standard) wird kein Befehl ausgeführt.
 - **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles automatisch“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“.

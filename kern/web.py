@@ -1,0 +1,268 @@
+"""Internet-Recherche für das Modell: suchen (web_search) und Seiten lesen (web_fetch).
+
+Datenschutz: Nur die Suchanfrage bzw. die Adresse verlässt den Rechner, nie Projektcode. Standard ist
+„nachfragen“: Jede Suche und jeder Seitenabruf wird vorher angezeigt. Seiten im lokalen Netz (localhost,
+192.168.x.x …) sind gesperrt, damit eine manipulierte Webseite das Modell nicht auf lokale Dienste lenken kann.
+"""
+from __future__ import annotations
+
+import html
+import ipaddress
+import json
+import re
+import socket
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Code-Assistant"
+MAX_BYTES = 3 * 1024 * 1024
+MAX_TEXT = 20000
+TIMEOUT = 20
+
+
+class WebError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- Sicherheit
+def _blocked_host(host: str) -> str | None:
+    """Grund, warum eine Adresse nicht abgerufen wird – oder None."""
+    if not host:
+        return "keine Adresse"
+    h = host.strip("[]").lower()
+    if h in ("localhost",) or h.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa")):
+        return "Adressen im lokalen Netz sind gesperrt"
+    try:
+        infos = socket.getaddrinfo(h, None)
+    except OSError:
+        raise WebError(f"Adresse nicht gefunden: {host}") from None
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast \
+                or ip.is_unspecified:
+            return "Adressen im lokalen Netz sind gesperrt"
+    return None
+
+
+def check_url(url: str) -> str:
+    u = urllib.parse.urlparse(str(url).strip())
+    if u.scheme not in ("http", "https"):
+        raise WebError("Nur http- und https-Adressen sind erlaubt")
+    why = _blocked_host(u.hostname or "")
+    if why:
+        raise WebError(why)
+    return urllib.parse.urlunparse(u)
+
+
+class _NoLocalRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_url(newurl)                       # Weiterleitungen ins lokale Netz ebenfalls sperren
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(req: urllib.request.Request):
+    return urllib.request.build_opener(_NoLocalRedirect()).open(req, timeout=TIMEOUT)
+
+
+def _read(resp) -> bytes:
+    data = resp.read(MAX_BYTES + 1)
+    return data[:MAX_BYTES]
+
+
+# ---------------------------------------------------------------- HTML → Text
+class _TextParser(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "aside", "form", "button", "iframe",
+            "template", "select"}
+    BLOCK = {"p", "div", "section", "article", "main", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+             "pre", "blockquote", "table", "ul", "ol", "dd", "dt", "hr"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self.skip = 0
+        self.pre = 0
+        self.title = ""
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag == "pre":
+            self.pre += 1
+            self.out.append("\n```\n")
+        elif tag in ("h1", "h2", "h3"):
+            self.out.append("\n\n" + "#" * int(tag[1]) + " ")
+        elif tag == "li":
+            self.out.append("\n- ")
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP:
+            self.skip = max(0, self.skip - 1)
+        elif tag == "title":
+            self._in_title = False
+        elif tag == "pre":
+            self.pre = max(0, self.pre - 1)
+            self.out.append("\n```\n")
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+            return
+        if self.skip:
+            return
+        self.out.append(data if self.pre else re.sub(r"\s+", " ", data))
+
+    def text(self) -> str:
+        t = "".join(self.out)
+        t = re.sub(r"[ \t]+\n", "\n", t)
+        t = re.sub(r"\n{3,}", "\n\n", t)
+        return t.strip()
+
+
+def html_to_text(doc: str) -> tuple[str, str]:
+    p = _TextParser()
+    try:
+        p.feed(doc)
+        p.close()
+    except Exception:  # noqa: BLE001 – kaputtes HTML: was bis dahin gelesen wurde, reicht
+        pass
+    return p.title.strip(), p.text()
+
+
+# ---------------------------------------------------------------- Seite lesen
+def fetch(url: str, max_chars: int = MAX_TEXT) -> dict:
+    url = check_url(url)
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain,application/json,*/*;q=0.5",
+                                               "Accept-Language": "de,en;q=0.8"})
+    try:
+        with _open(req) as resp:
+            ctype = resp.headers.get("Content-Type", "")
+            raw = _read(resp)
+            final = resp.geturl()
+    except WebError:
+        raise
+    except urllib.error.HTTPError as e:
+        raise WebError(f"Die Seite antwortet mit Fehler {e.code}") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise WebError(f"Seite nicht erreichbar: {getattr(e, 'reason', e)}") from None
+    charset = re.search(r"charset=([\w-]+)", ctype)
+    text = raw.decode(charset.group(1) if charset else "utf-8", errors="replace")
+    if "pdf" in ctype:
+        raise WebError("PDF-Dateien kann AI Code Assistant nicht lesen")
+    title = ""
+    if "html" in ctype or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
+        title, text = html_to_text(text)
+    elif "json" in ctype:
+        try:
+            text = json.dumps(json.loads(text), ensure_ascii=False, indent=1)
+        except ValueError:
+            pass
+    short = len(text) > max_chars
+    return {"url": final, "title": title, "text": text[:max_chars], "shortened": short}
+
+
+# ---------------------------------------------------------------- Suchen
+class _DdgParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.results: list[dict] = []
+        self._cur: dict | None = None
+        self._field = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        cls = a.get("class") or ""
+        if tag == "a" and "result__a" in cls.split():
+            self._cur = {"title": "", "url": _ddg_target(a.get("href", "")), "snippet": ""}
+            self.results.append(self._cur)
+            self._field = "title"
+        elif tag in ("a", "div") and "result__snippet" in cls.split() and self._cur is not None:
+            self._field = "snippet"
+
+    def handle_endtag(self, tag):
+        if tag in ("a", "div"):
+            self._field = None
+
+    def handle_data(self, data):
+        if self._cur is not None and self._field:
+            self._cur[self._field] += data
+
+
+def _ddg_target(href: str) -> str:
+    if "uddg=" in href:
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+        return (q.get("uddg") or [href])[0]
+    return "https:" + href if href.startswith("//") else href
+
+
+def parse_ddg(doc: str) -> list[dict]:
+    p = _DdgParser()
+    p.feed(doc)
+    out = []
+    for r in p.results:
+        url = r["url"]
+        if not url.startswith("http") or "duckduckgo.com/y.js" in url:   # Anzeigen überspringen
+            continue
+        out.append({"title": html.unescape(r["title"]).strip(), "url": url,
+                    "snippet": re.sub(r"\s+", " ", html.unescape(r["snippet"])).strip()})
+    return out
+
+
+class SearchBlocked(WebError):
+    pass
+
+
+def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
+           ollama_api: str = "https://ollama.com") -> tuple[list[dict], str]:
+    """Suchen. Reihenfolge: eigener SearXNG-Server, Ollama-Websuche (Schlüssel), sonst DuckDuckGo.
+    Liefert (Treffer, Name des Anbieters)."""
+    query = str(query).strip()[:300]
+    if not query:
+        raise WebError("leere Suchanfrage")
+    try:
+        if searxng_url:
+            base = searxng_url.rstrip("/")
+            req = urllib.request.Request(f"{base}/search?" + urllib.parse.urlencode({"q": query, "format": "json"}),
+                                         headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:      # eigener Server, auch lokal erlaubt
+                data = json.loads(_read(resp).decode("utf-8", errors="replace"))
+            res = [{"title": r.get("title", ""), "url": r.get("url", ""), "snippet": r.get("content", "")}
+                   for r in data.get("results", [])]
+            who = "SearXNG"
+        elif ollama_key:
+            req = urllib.request.Request(ollama_api.rstrip("/") + "/api/web_search",
+                                         data=json.dumps({"query": query, "max_results": min(10, n)}).encode(),
+                                         headers={"Authorization": f"Bearer {ollama_key}",
+                                                  "Content-Type": "application/json", "User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                data = json.loads(_read(resp).decode("utf-8", errors="replace"))
+            res = [{"title": r.get("title", ""), "url": r.get("url", ""),
+                    "snippet": re.sub(r"\s+", " ", r.get("content", ""))[:400]} for r in data.get("results", [])]
+            who = "Ollama-Websuche"
+        else:
+            body = urllib.parse.urlencode({"q": query}).encode()
+            req = urllib.request.Request("https://html.duckduckgo.com/html/", data=body,
+                                         headers={"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded"})
+            with _open(req) as resp:
+                doc = _read(resp).decode("utf-8", errors="replace")
+            res = parse_ddg(doc)
+            if not res and ("anomaly" in doc.lower() or "challenge" in doc.lower()):
+                raise SearchBlocked("DuckDuckGo blockiert gerade automatische Suchanfragen. Zuverlässiger ist die "
+                                    "Ollama-Websuche mit kostenlosem Schlüssel (⚙ → Allgemein → Internet).")
+            who = "DuckDuckGo"
+    except WebError:
+        raise
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403) and ollama_key and not searxng_url:
+            raise WebError("Die Ollama-Websuche lehnt den Schlüssel ab (⚙ → Allgemein → Internet)") from None
+        raise WebError(f"Suche nicht erreichbar (Fehler {e.code})") from None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise WebError(f"Suche nicht erreichbar: {getattr(e, 'reason', e)}") from None
+    return [r for r in res if r["url"]][:n], who
