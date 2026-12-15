@@ -38,6 +38,7 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach.
 - **📊 Messwerte:** zeigen, wofür die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge) und wie oft unveränderter Code erneut gelesen wurde. Das ist die Messgrundlage für die nächsten Ausbaustufen.
 - **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an AI Code Assistant liegt.
+- **Modellvergleich** (in den Messwerten): lässt mehrere installierte Modelle dieselben drei Aufgaben an einem eingebauten Beispielprojekt lösen (3 Fehler beheben, neue Funktion mit Test, Frage zum Code) und prüft die Ergebnisse automatisch mit Tests. Zeigt pro Modell: gelöst x/3, Zeit, Schreibtempo, Anteil im Grafikspeicher. Weitere Modelle lassen sich dort direkt herunterladen. Dein eigenes Projekt bleibt unberührt.
 
 ## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
 
@@ -99,6 +100,7 @@ Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvari
   - `cache/`: gespeicherte Projektübersichten
   - `messungen.jsonl`: Messwerte jeder Aufgabe, auch einzeln pro Modellaufruf
   - `geschwindigkeit.jsonl`: Ergebnisse des Geschwindigkeitstests
+  - `modellvergleich.jsonl`: Ergebnisse des Modellvergleichs (Arbeitskopien im Ordner `modellvergleich`)
   - `letzter_verlauf.json`: der letzte Gesprächsverlauf mit dem Modell (zur Fehlersuche)
 
 ## Grenzen (ehrlich)
@@ -120,6 +122,7 @@ kern/
   compact.py    Verdichtung von Werkzeug-Ausgaben
   backends.py   Ollama (nativ) und OpenAI-kompatible Server
   speed.py      Geschwindigkeitstest
+  compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json)
   updater.py    Auto-Update von GitHub
   github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen)
   ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)

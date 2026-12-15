@@ -1,0 +1,251 @@
+"""Modellvergleich: dieselben Programmieraufgaben mit mehreren Modellen lösen lassen.
+
+Jede Aufgabe läuft in einer frischen Kopie eines kleinen Beispielprojekts (Rechnungsprogramm,
+`beispielprojekt.json`) mit genau derselben Agenten-Schleife wie im Chat. Bewertet wird automatisch:
+laufen die Tests, ist das Verlangte umgesetzt, blieb bei einer reinen Frage alles unverändert?
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from .agent import Agent
+from .config import Settings, data_dir
+from .project import NO_WINDOW, Project
+
+SAMPLE: dict[str, str] = json.loads(
+    (Path(__file__).with_name("beispielprojekt.json")).read_text(encoding="utf-8"))
+
+# Korrekturen der drei absichtlichen Fehler: Grundlage für Aufgaben, die fehlerfreien Code brauchen.
+FIXES = {
+    "rechnung/rechnung.py": [("ergebnis[0.19] = round(ergebnis.get(0.19, 0.0) + p.mwst(), 2)",
+                              "ergebnis[p.mwst_satz] = round(ergebnis.get(p.mwst_satz, 0.0) + p.mwst(), 2)")],
+    "rechnung/datum.py": [("    elif tag.weekday() == 6:    # Sonntag\n        tag += timedelta(days=2)",
+                           "    elif tag.weekday() == 6:    # Sonntag\n        tag += timedelta(days=1)")],
+    "rechnung/formatierung.py": [('    text = f"{betrag:.2f}"', '    text = f"{abs(betrag):.2f}"'),
+                                 ('    return ".".join(gruppen) + "," + cent + " €"',
+                                  '    vorzeichen = "-" if betrag < 0 else ""\n'
+                                  '    return vorzeichen + ".".join(gruppen) + "," + cent + " €"')],
+}
+
+RABATT_CHECK = '''import unittest
+from rechnung.positionen import Position
+
+
+class VergleichPruefung(unittest.TestCase):
+    def test_rabatt(self):
+        p = Position("Beratung", 2, 100.0, rabatt_prozent=10)
+        self.assertAlmostEqual(p.netto(), 180.0)
+        self.assertAlmostEqual(p.mwst(), 34.2)
+
+    def test_ohne_rabatt_unveraendert(self):
+        self.assertAlmostEqual(Position("Beratung", 2, 100.0).netto(), 200.0)
+'''
+
+TASKS = [
+    {"id": "fehler", "titel": "3 Fehler beheben", "basis": "fehlerhaft",
+     "prompt": "Die Tests schlagen fehl. Finde die Fehler und behebe sie."},
+    {"id": "rabatt", "titel": "Neue Funktion", "basis": "korrekt",
+     "prompt": "Füge der Klasse Position ein optionales Feld rabatt_prozent hinzu (Standard 0). Der Rabatt in "
+               "Prozent wird vom Nettobetrag abgezogen, die Mehrwertsteuer wird vom rabattierten Betrag "
+               "berechnet. Schreib einen Test dazu."},
+    {"id": "frage", "titel": "Frage zum Code", "basis": "korrekt",
+     "prompt": "Wie wird das Fälligkeitsdatum berechnet?"},
+]
+
+# Vorschläge zum Herunterladen. Ob ein Name bei Ollama verfügbar ist, kann sich ändern.
+SUGGESTIONS = [
+    {"name": "qwen2.5-coder:7b", "gb": 4.7, "hint": "bisheriger Standard"},
+    {"name": "qwen3:8b", "gb": 5.2, "hint": "neuer, allgemeines Modell"},
+    {"name": "codegemma:7b", "gb": 5.0, "hint": "Alternative"},
+    {"name": "qwen2.5-coder:14b", "gb": 9.0, "hint": "passt nicht ganz in 8 GB, deutlich langsamer"},
+    {"name": "deepseek-coder-v2:16b", "gb": 8.9, "hint": "passt nicht ganz in 8 GB, langsamer"},
+]
+
+
+def project_files(basis: str) -> dict[str, str]:
+    files = dict(SAMPLE)
+    if basis == "korrekt":
+        for rel, repl in FIXES.items():
+            for old, new in repl:
+                assert old in files[rel], (rel, old)
+                files[rel] = files[rel].replace(old, new)
+    return files
+
+
+def python_cmd() -> list[str]:
+    """Python zum Prüfen: das installierte, sonst das mitgelieferte des Programms."""
+    for name in ("python", "python3"):
+        exe = shutil.which(name)
+        if exe and "WindowsApps" not in exe:       # Microsoft-Store-Platzhalter startet kein Python
+            return [exe]
+    own = Path(sys.executable)
+    for cand in (own.with_name("python.exe"), own.with_name("python")):
+        if cand.exists():
+            return [str(cand)]
+    return [sys.executable]
+
+
+def write_project(dest: Path, files: dict[str, str]):
+    if dest.exists():
+        shutil.rmtree(dest, ignore_errors=True)
+    for rel, content in files.items():
+        f = dest / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(content, encoding="utf-8", newline="\n")
+
+
+def run_unittest(dest: Path, extra: str | None = None) -> tuple[bool, str]:
+    extra_file = dest / "tests" / "test_zz_vergleich.py"
+    if extra:
+        extra_file.write_text(extra, encoding="utf-8")
+    try:
+        r = subprocess.run(python_cmd() + ["-m", "unittest"], cwd=dest, capture_output=True, text=True,
+                           timeout=60, creationflags=NO_WINDOW, encoding="utf-8", errors="replace")
+        lines = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.strip()]
+        return r.returncode == 0, (lines[-1] if lines else "")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"Tests nicht ausführbar: {e}"
+    finally:
+        if extra:
+            extra_file.unlink(missing_ok=True)
+
+
+def _read(p: Path) -> str | None:
+    try:
+        return p.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+    except OSError:
+        return None
+
+
+def grade(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
+    """Bewertet das Ergebnis einer Aufgabe automatisch: (gelöst?, kurze Begründung)."""
+    start = project_files(task["basis"])
+    changed = [rel for rel, content in start.items() if _read(dest / rel) != content]
+    if task["id"] == "fehler":
+        if any(c.startswith("tests/") for c in changed):
+            return False, "Tests verändert statt Code repariert"
+        ok, last = run_unittest(dest)
+        return ok, "alle Tests grün" if ok else f"Tests schlagen fehl ({last})"
+    if task["id"] == "rabatt":
+        ok, last = run_unittest(dest, RABATT_CHECK)
+        if not ok:
+            return False, f"Rabatt fehlt oder falsch ({last})"
+        own_test = any("rabatt" in (_read(p) or "").lower() for p in (dest / "tests").glob("test_*.py"))
+        return True, "richtig, mit Test" if own_test else "richtig, aber ohne eigenen Test"
+    if task["id"] == "frage":
+        if changed:
+            return False, "Dateien geändert, obwohl nur gefragt wurde"
+        if not re.search(r"wochenende|samstag|sonntag|montag", answer, re.IGNORECASE):
+            return False, "Antwort nennt die Wochenend-Regel nicht"
+        return True, f"richtig ({len(answer)} Zeichen)"
+    return False, "unbekannte Aufgabe"
+
+
+SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_tokens", "tool_mode",
+                "max_steps", "command_timeout")
+
+
+def run_task(backend, base_settings, model: str, task: dict, dest: Path,
+             should_stop: Callable[[], bool], timeout: float) -> dict:
+    write_project(dest, project_files(task["basis"]))
+    proj = Project(str(dest))
+    proj.refresh()
+    st = Settings(dest.parent / "einstellungen.json")
+    for k in SETTING_KEYS:
+        st.values[k] = base_settings.get(k, st.values.get(k))
+    st.values.update(model=model, permission_mode="alles", github_token="")
+    events: list[dict] = []
+    agent = Agent(proj, backend, st, events.append)
+    agent.write_logs = False                     # Messdateien des Nutzers nicht vermischen
+    done = threading.Event()
+    timed_out = threading.Event()
+
+    def guard():
+        t0 = time.monotonic()
+        while not done.wait(0.5):
+            if should_stop() or time.monotonic() - t0 > timeout:
+                if not should_stop():
+                    timed_out.set()
+                agent.stop()
+                return
+
+    threading.Thread(target=guard, daemon=True).start()
+    try:
+        agent.run_turn(task["prompt"])
+    finally:
+        done.set()
+    end = next((e for e in reversed(events) if e.get("type") == "turn_end"), {})
+    stats = end.get("stats") or {}
+    answer = "\n".join(m.get("content") or "" for m in agent.history if m.get("role") == "assistant")
+    if timed_out.is_set():
+        ok, detail = False, f"Zeitlimit ({int(timeout)} s) überschritten"
+    elif end.get("error"):
+        ok, detail = False, f"Abbruch: {end['error']}"
+    else:
+        ok, detail = grade(task, dest, answer)
+    return {"id": task["id"], "task": task["titel"], "ok": ok, "detail": detail,
+            "seconds": round((stats.get("total_ms") or 0) / 1000, 1),
+            "calls": len(stats.get("calls") or []),
+            "out_tokens": stats.get("completion_tokens") or 0,
+            "tps": stats.get("tokens_per_s")}
+
+
+def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
+        should_stop: Callable[[], bool], task_timeout: float = 420) -> list[dict]:
+    """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}."""
+    root = data_dir() / "modellvergleich"
+    results: list[dict] = []
+    for model in models:
+        if should_stop():
+            break
+        emit({"type": "compare", "phase": "laden", "model": model})
+        t0 = time.perf_counter()
+        try:
+            backend.warmup(model, int(base_settings.get("num_ctx") or 0) or None)
+        except Exception as e:  # noqa: BLE001
+            res = {"model": model, "error": f"Modell nicht ladbar: {e}", "tasks": [], "solved": 0, "seconds": 0}
+            results.append(res)
+            emit({"type": "compare", "phase": "modell_fertig", "result": res})
+            continue
+        load_s = round(time.perf_counter() - t0, 1)
+        gpu = None
+        try:
+            gpu = next((m.get("gpu_percent") for m in backend.ps() if m.get("name") == model), None)
+        except Exception:  # noqa: BLE001
+            pass
+        res = {"model": model, "load_s": load_s, "gpu_percent": gpu, "tasks": []}
+        for task in TASKS:
+            if should_stop():
+                break
+            emit({"type": "compare", "phase": "aufgabe", "model": model, "task": task["titel"]})
+            dest = root / re.sub(r"[^\w.-]+", "_", model) / task["id"]
+            try:
+                tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout)
+            except Exception as e:  # noqa: BLE001
+                tr = {"id": task["id"], "task": task["titel"], "ok": False, "detail": f"Fehler: {e}",
+                      "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
+            res["tasks"].append(tr)
+            emit({"type": "compare", "phase": "aufgabe_fertig", "model": model, **tr})
+        res["solved"] = sum(1 for t in res["tasks"] if t["ok"])
+        res["seconds"] = round(sum(t["seconds"] for t in res["tasks"]), 1)
+        res["out_tokens"] = sum(t["out_tokens"] for t in res["tasks"])
+        gen = [t["tps"] for t in res["tasks"] if t.get("tps")]
+        res["tps"] = round(sum(gen) / len(gen), 1) if gen else None
+        results.append(res)
+        emit({"type": "compare", "phase": "modell_fertig", "result": res})
+    if results:
+        try:
+            with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "ergebnisse": results},
+                                   ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+    return results

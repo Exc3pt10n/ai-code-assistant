@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, github, hardware, speed, updater
+from . import __version__, compare, github, hardware, speed, updater
 from .agent import Agent
 from .tools import TOOL_SPECS
 from .backends import BackendError, make_backend
@@ -85,6 +85,9 @@ class App:
         self.indexing = False
         self.native_window = False
         self.speedtesting = False
+        self.comparing = False
+        self.compare_stop = False
+        self.compare_last: dict | None = None   # letztes Ergebnis des Modellvergleichs
         self.update = {"status": "idle", "current": __version__}
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
         self.gh_error: str | None = None
@@ -121,6 +124,9 @@ class App:
             },
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
+            "compare": {"running": self.comparing, "last": self.compare_last,
+                        "tasks": [{"id": t["id"], "titel": t["titel"], "prompt": t["prompt"]} for t in compare.TASKS],
+                        "suggestions": compare.SUGGESTIONS},
             "native_window": self.native_window,
             "session_stats": self.agent.session_stats if self.agent else None,
             "github": {"connected": bool(s.get("github_token")) and self.gh_user is not None,
@@ -362,8 +368,8 @@ class App:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
-        if self.speedtesting:
-            raise ValueError("Der Test läuft bereits.")
+        if self.speedtesting or self.comparing:
+            raise ValueError("Es läuft bereits ein Test.")
         self.speedtesting = True
         try:
             system, tools = (None, TOOL_SPECS)
@@ -378,6 +384,37 @@ class App:
             self.speedtesting = False
             threading.Thread(target=self.warmup, daemon=True).start()
 
+    # ---------- Modellvergleich ----------
+    def compare_start(self, models: list[str]):
+        models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
+        if not models:
+            raise ValueError("Bitte mindestens ein Modell auswählen.")
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        if self.speedtesting or self.comparing:
+            raise ValueError("Es läuft bereits ein Test.")
+        installed = {m["name"] for m in self.backend.list_models()}
+        missing = [m for m in models if m not in installed]
+        if missing:
+            raise ValueError("Nicht installiert: " + ", ".join(missing) + ". Bitte zuerst herunterladen.")
+        self.comparing, self.compare_stop = True, False
+
+        def work():
+            results, error = [], None
+            try:
+                results = compare.run(self.backend, self.settings, models,
+                                      self.bus.publish, lambda: self.compare_stop)
+            except Exception as e:  # noqa: BLE001
+                error = f"{type(e).__name__}: {e}"
+            finally:
+                self.comparing = False
+                self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error,
+                                     "time": time.strftime("%d.%m.%Y %H:%M")}
+                self.bus.publish({"type": "compare", "phase": "ende", **self.compare_last})
+                self.warmup()          # eigenes Modell wieder laden
+
+        threading.Thread(target=work, daemon=True).start()
+
     # ---------- Chat ----------
     def chat(self, text: str):
         if not self.agent:
@@ -386,6 +423,8 @@ class App:
             raise ValueError("AI Code Assistant arbeitet noch. Bitte warten oder stoppen.")
         if self.speedtesting:
             raise ValueError("Der Geschwindigkeitstest läuft noch (ca. 30 Sekunden).")
+        if self.comparing:
+            raise ValueError("Der Modellvergleich läuft noch. Bitte warten oder ihn abbrechen.")
         if not self.settings["model"]:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
         self.agent.busy = True
@@ -558,6 +597,10 @@ def make_handler(app: App):
                     app.restart()
                 elif p == "/api/speedtest":
                     return self._json({"ok": True, "result": app.speedtest()})
+                elif p == "/api/compare":
+                    app.compare_start(list(b.get("models") or []))
+                elif p == "/api/compare/stop":
+                    app.compare_stop = True
                 elif p == "/api/new_chat":
                     app.new_chat()
                 else:

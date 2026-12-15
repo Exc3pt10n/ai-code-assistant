@@ -149,7 +149,7 @@ main { flex: 1; overflow: hidden; display: flex; }
 .dir-list button { display: flex; gap: 8px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border); background: none; padding: 8px 12px; font-size: 14px; }
 .dir-list button:hover { background: var(--accent-soft); }
 
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100%); background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow); z-index: 15; overflow-y: auto; padding: 20px; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow); z-index: 15; overflow-y: auto; padding: 20px; }
 .drawer h2 { margin: 0 0 6px; font-size: 18px; }
 .drawer table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 12px 0; font-variant-numeric: tabular-nums; }
 .drawer td, .drawer th { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: left; }
@@ -191,3 +191,20 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .gh-list { max-height: 50vh; overflow-y: auto; }
 .gh-hint { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); }
 .gh-hint .btn { margin-top: 6px; padding: 4px 10px; font-size: 12px; }
+
+/* Modellvergleich */
+.cmp-models { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.cmp-model { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.cmp-model small { margin-left: auto; color: var(--muted); }
+.cmp-more { margin: 8px 0; font-size: 14px; }
+.cmp-more summary { cursor: pointer; color: var(--accent); }
+.cmp-sugg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.cmp-sugg .chip { cursor: pointer; font-size: 12px; }
+.cmp-pullrow { display: flex; gap: 6px; margin-top: 6px; }
+.cmp-pullrow input { flex: 1; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+.cmp-scroll { overflow-x: auto; }
+.drawer .cmp-table td, .drawer .cmp-table th { text-align: left; white-space: nowrap; }
+.drawer .cmp-table td.warn, .drawer .cmp-table td.good { white-space: normal; }
+.drawer td.good { color: var(--ok); }
+.cmp-details { font-size: 12.5px; color: var(--muted); padding-left: 18px; }
+.cmp-details li { margin: 3px 0; }

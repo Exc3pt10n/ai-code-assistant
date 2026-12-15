@@ -924,3 +924,101 @@ def test_no_nudge_after_github_action(fake_gh, tmp_path, proj):
     assert len(be.seen) == 2                                   # kein Nachhaken
     assert any(e["type"] == "open_suggestion" for e in ev)
     assert "GitHub: connected" in be.seen[0][0][0]["content"]
+
+
+# ---------------------------------------------------------------- Modellvergleich
+class CompareBackend:
+    """Simuliert zwei Modelle: „gut“ löst die Aufgaben über Werkzeuge, „schlecht“ antwortet nur ausweichend."""
+    name = "ollama"
+
+    def __init__(self):
+        self.warmed = []
+
+    def warmup(self, model, num_ctx=None, messages=None, tools=None):
+        if model == "fehlt":
+            raise RuntimeError("model not found")
+        self.warmed.append(model)
+
+    def ps(self):
+        return [{"name": m, "gpu_percent": 100} for m in self.warmed[-1:]]
+
+    def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+        res = ChatResult(prompt_tokens=200, completion_tokens=40, prompt_ms=10, gen_ms=800, total_ms=820)
+        task = next(m["content"] for m in messages if m["role"] == "user")
+        step = sum(1 for m in messages if m["role"] == "assistant")
+        plan = []
+        if model == "gut" and "Tests schlagen fehl" in task:
+            plan = [("edit_file", {"path": "rechnung/rechnung.py", "old_text": "ergebnis[0.19] = round(ergebnis.get(0.19, 0.0)",
+                                   "new_text": "ergebnis[p.mwst_satz] = round(ergebnis.get(p.mwst_satz, 0.0)"}),
+                    ("edit_file", {"path": "rechnung/datum.py",
+                                   "old_text": "6:    # Sonntag\n        tag += timedelta(days=2)",
+                                   "new_text": "6:    # Sonntag\n        tag += timedelta(days=1)"}),
+                    ("edit_file", {"path": "rechnung/formatierung.py", "old_text": 'text = f"{betrag:.2f}"',
+                                   "new_text": 'text = f"{abs(betrag):.2f}"'}),
+                    ("edit_file", {"path": "rechnung/formatierung.py",
+                                   "old_text": '    return ".".join(gruppen)',
+                                   "new_text": '    return ("-" if betrag < 0 else "") + ".".join(gruppen)'}),
+                    "Drei Fehler behoben."]
+        elif model == "gut" and "rabatt_prozent" in task:
+            plan = [("edit_file", {"path": "rechnung/positionen.py",
+                                   "old_text": "    mwst_satz: float = 0.19     # 0.07 (ermäßigt) oder 0.19 (regulär)\n",
+                                   "new_text": "    mwst_satz: float = 0.19     # 0.07 (ermäßigt) oder 0.19 (regulär)\n"
+                                               "    rabatt_prozent: float = 0\n"}),
+                    ("edit_file", {"path": "rechnung/positionen.py",
+                                   "old_text": "return round(self.menge * self.einzelpreis, 2)",
+                                   "new_text": "return round(self.menge * self.einzelpreis * (1 - self.rabatt_prozent / 100), 2)"}),
+                    ("write_file", {"path": "tests/test_rabatt.py", "content":
+                        "import unittest\nfrom rechnung.positionen import Position\n\n\nclass T(unittest.TestCase):\n"
+                        "    def test_rabatt(self):\n        self.assertEqual(Position('a', 1, 100.0, rabatt_prozent=10).netto(), 90.0)\n"}),
+                    "Rabatt ergänzt."]
+        elif model == "gut":
+            plan = ["Fällt das Datum auf ein Wochenende (Samstag oder Sonntag), wird es auf den Montag verschoben."]
+        else:
+            plan = ["Dazu kann ich leider nichts sagen."] * 10
+        item = plan[min(step, len(plan) - 1)]
+        if isinstance(item, str):
+            res.content = item
+            on_token(item)
+        else:
+            res.tool_calls = [{"id": str(step), "name": item[0], "arguments": item[1]}]
+        return res
+
+
+def test_compare_sample_bugs_and_fixed_basis(tmp_path):
+    from kern import compare
+    d = tmp_path / "a"
+    compare.write_project(d, compare.project_files("fehlerhaft"))
+    assert compare.run_unittest(d)[0] is False
+    compare.write_project(d, compare.project_files("korrekt"))
+    assert compare.run_unittest(d) == (True, "OK")
+    assert compare.grade(compare.TASKS[1], d, "")[0] is False      # Rabatt fehlt noch
+    assert compare.grade(compare.TASKS[2], d, "Am Wochenende → Montag")[0] is True
+    (d / "rechnung" / "datum.py").write_text("# kaputt\n", encoding="utf-8")
+    assert compare.grade(compare.TASKS[2], d, "Montag")[1].startswith("Dateien geändert")
+
+
+def test_compare_run_grades_models(tmp_path):
+    from kern import compare
+    from kern.config import data_dir
+    logs = data_dir() / "messungen.jsonl"
+    before = logs.read_text(encoding="utf-8") if logs.exists() else None
+    be, events = CompareBackend(), []
+    base = settings(tmp_path)
+    res = compare.run(be, base, ["gut", "schlecht", "fehlt"], events.append, lambda: False, task_timeout=60)
+    by = {r["model"]: r for r in res}
+    assert by["gut"]["solved"] == 3, by["gut"]["tasks"]
+    assert by["gut"]["gpu_percent"] == 100 and by["gut"]["out_tokens"] > 0
+    assert by["schlecht"]["solved"] == 0
+    assert "nicht ladbar" in by["fehlt"]["error"]
+    rab = next(t for t in by["gut"]["tasks"] if t["id"] == "rabatt")
+    assert rab["detail"] == "richtig, mit Test"
+    phases = [e["phase"] for e in events]
+    assert phases.count("aufgabe_fertig") == 6 and phases.count("modell_fertig") == 3
+    # Die Messdatei des Nutzers bleibt unberührt
+    assert (logs.read_text(encoding="utf-8") if logs.exists() else None) == before
+
+
+def test_compare_stop(tmp_path):
+    from kern import compare
+    res = compare.run(CompareBackend(), settings(tmp_path), ["gut", "schlecht"], lambda e: None, lambda: True)
+    assert res == []

@@ -505,12 +505,136 @@ function openStats() {
     <p class="explain">Misst in ca. 30 Sekunden, wie schnell dein Modell liest und schreibt – erst ganz einfach,
       dann Schritt für Schritt so, wie AI Code Assistant fragt. So sieht man, wo Zeit verloren geht.</p>
     <div id="speedBox">${renderSpeed()}</div>
-    <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button>
-      <button class="btn" id="dClose">Schließen</button></div>`;
+    <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button></div>
+    <h2 style="margin-top:22px">Modellvergleich</h2>
+    <p class="explain">Lässt mehrere Modelle dieselben drei Aufgaben an einem kleinen Beispielprojekt lösen
+      (3 Fehler beheben · neue Funktion mit Test · Frage zum Code) und prüft die Ergebnisse automatisch.
+      Dein eigenes Projekt bleibt unberührt. Dauer: etwa 1–5 Minuten pro Modell.</p>
+    <div id="cmpBox">${renderCompare()}</div>
+    <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
   d.innerHTML = html;
   d.hidden = false;
   $("dClose").onclick = () => (d.hidden = true);
   $("speedBtn").onclick = runSpeedtest;
+  bindCompare();
+}
+
+// ------------------------------------------------------------------ Modellvergleich
+const cmpSel = new Set();
+let cmpLive = null;      // {status, rows:[{model, task, ok, detail, seconds, out_tokens, tps}]} während des Laufs
+
+function renderCompare() {
+  const c = (S && S.compare) || {};
+  const running = c.running || cmpLive;
+  const installed = (S && S.models) || [];
+  if (!cmpSel.size && S && S.settings.model) cmpSel.add(S.settings.model);
+  const names = installed.map((m) => m.name);
+  const sugg = (c.suggestions || []).filter((g) => !names.includes(g.name));
+  const pull = S && S.pulling && !S.pulling.done ? S.pulling : null;
+  let h = `<div class="cmp-models">${installed.map((m) => `<label class="cmp-model">
+      <input type="checkbox" data-model="${esc(m.name)}" ${cmpSel.has(m.name) ? "checked" : ""} ${running ? "disabled" : ""}>
+      <span>${esc(m.name)}</span>${m.size_gb ? `<small>${String(m.size_gb).replace(".", ",")} GB</small>` : ""}</label>`).join("")
+      || '<p class="explain">Noch keine Modelle installiert.</p>'}</div>`;
+  if (!running) {
+    h += `<details class="cmp-more"${pull ? " open" : ""}><summary>Weiteres Modell herunterladen …</summary>
+      <p class="explain">Vorschläge (Verfügbarkeit bei Ollama kann sich ändern). Modelle über ca. 7 GB passen nicht ganz in
+        8 GB Grafikspeicher und laufen dann teilweise auf dem Prozessor – deutlich langsamer.</p>
+      <div class="cmp-sugg">${sugg.map((g) => `<button class="chip" data-pull="${esc(g.name)}" title="${esc(g.hint)}">
+        ${esc(g.name)} · ${String(g.gb).replace(".", ",")} GB</button>`).join("")}</div>
+      <div class="cmp-pullrow"><input id="cmpPullName" placeholder="Modellname, z. B. qwen3:8b">
+        <button class="btn" id="cmpPullBtn" ${pull ? "disabled" : ""}>Herunterladen</button></div>
+      ${pull ? `<p class="explain" id="cmpPullText">${esc(pull.model)}: ${esc(pull.status)}${pull.total ? ` · ${fmtGB(pull.completed)} von ${fmtGB(pull.total)}` : ""}</p>` : ""}
+    </details>`;
+  }
+  const ready = [...cmpSel].filter((m) => names.includes(m));
+  h += `<div class="modal-actions">${running
+    ? `<span class="muted">${esc((cmpLive && cmpLive.status) || "läuft …")}</span><button class="btn" id="cmpStop">Abbrechen</button>`
+    : pull ? `<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
+    : `<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} ${ready.length === 1 ? "Modell" : "Modelle"})</button>`}</div>`;
+  if (cmpLive && cmpLive.rows.length) {
+    h += `<table class="cmp-table"><tr><th>Modell</th><th>Aufgabe</th><th>Ergebnis</th><th>Zeit</th></tr>${cmpLive.rows.map((r) =>
+      `<tr><td>${esc(r.model)}</td><td>${esc(r.task)}</td><td class="${r.ok ? "good" : "warn"}">${r.ok ? "✓" : "✗"} ${esc(r.detail)}</td>
+       <td>${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
+  } else if (!running && c.last) {
+    h += renderCompareResult(c.last);
+  }
+  return h;
+}
+
+function renderCompareResult(last) {
+  const res = last.results || [];
+  if (!res.length) return last.error ? `<div class="verdict">Fehler: ${esc(last.error)}</div>` : "";
+  const tasks = (S.compare.tasks || []).map((t) => t.titel);
+  const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", ",") + suf);
+  const head = `<tr><th>Modell</th><th>Gelöst</th>${tasks.map((t) => `<th>${esc(t)}</th>`).join("")}<th>Zeit</th></tr>`;
+  const rows = res.map((r) => {
+    if (r.error) return `<tr><td>${esc(r.model)}</td><td colspan="${tasks.length + 2}" class="warn">${esc(r.error)}</td></tr>`;
+    const cells = tasks.map((t) => {
+      const x = r.tasks.find((y) => y.task === t);
+      return x ? `<td class="${x.ok ? "good" : "warn"}" title="${esc(x.detail)}">${x.ok ? "✓" : "✗"} ${num(x.seconds, " s")}</td>` : "<td>–</td>";
+    }).join("");
+    return `<tr><td><b>${esc(r.model)}</b></td><td><b>${r.solved} / ${tasks.length}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
+  }).join("");
+  const details = res.filter((r) => !r.error).map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
+    · ${num(r.tps, " Token/s")} · ${r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
+    · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
+  return `<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Details unter der Tabelle.</p>
+    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>
+    <ul class="cmp-details">${details}</ul>
+    <p class="explain">Ein einzelner Durchlauf ist eine Stichprobe: Modelle antworten nicht jedes Mal gleich.
+      Für eine sichere Aussage den Vergleich zwei- bis dreimal laufen lassen. Ein Modell wählst du oben in der Modellauswahl.</p>`;
+}
+
+function rerenderCompare() {
+  const box = $("cmpBox");
+  if (box) { box.innerHTML = renderCompare(); bindCompare(); }
+}
+
+function bindCompare() {
+  document.querySelectorAll("#cmpBox input[data-model]").forEach((cb) => {
+    cb.onchange = () => { cb.checked ? cmpSel.add(cb.dataset.model) : cmpSel.delete(cb.dataset.model); rerenderCompare(); };
+  });
+  document.querySelectorAll("#cmpBox [data-pull]").forEach((b) => (b.onclick = () => cmpPull(b.dataset.pull)));
+  const pb = $("cmpPullBtn");
+  if (pb) pb.onclick = () => cmpPull($("cmpPullName").value.trim());
+  const st = $("cmpStart");
+  if (st) st.onclick = async () => {
+    cmpLive = { status: "startet …", rows: [] };
+    rerenderCompare();
+    try { await api("/api/compare", { models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m)) }); }
+    catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
+  };
+  const sp = $("cmpStop");
+  if (sp) sp.onclick = async () => {
+    if (cmpLive) cmpLive.status = "wird abgebrochen (nach dem laufenden Schritt) …";
+    rerenderCompare();
+    try { await api("/api/compare/stop", {}); } catch (e) { toast(e.message); }
+  };
+}
+
+async function cmpPull(name) {
+  if (!name) return;
+  try {
+    await api("/api/pull", { model: name });
+    cmpSel.add(name.includes(":") ? name : name + ":latest");
+    S.pulling = { model: name, status: "startet", completed: 0, total: 0, done: false };
+    rerenderCompare();
+  } catch (e) { toast(e.message, 6000); }
+}
+
+async function onCompareEvent(ev) {
+  if (!cmpLive) cmpLive = { status: "", rows: [] };
+  if (ev.phase === "laden") cmpLive.status = `${ev.model}: Modell wird geladen …`;
+  else if (ev.phase === "aufgabe") cmpLive.status = `${ev.model}: ${ev.task} …`;
+  else if (ev.phase === "aufgabe_fertig") cmpLive.rows.push(ev);
+  else if (ev.phase === "modell_fertig" && ev.result && ev.result.error) cmpLive.rows.push({ model: ev.model || ev.result.model, task: "–", ok: false, detail: ev.result.error });
+  else if (ev.phase === "ende") {
+    cmpLive = null;
+    await refresh();
+    if (ev.error) toast("Modellvergleich: " + ev.error, 8000);
+    else toast("Modellvergleich fertig", 4000);
+  }
+  rerenderCompare();
 }
 
 function renderSpeed() {
@@ -645,12 +769,22 @@ function handle(ev) {
     case "speed":
       onSpeedEvent(ev);
       break;
+    case "compare":
+      onCompareEvent(ev);
+      break;
     case "project":
       turns.clear(); $("messages").innerHTML = ""; if (view === "chat") renderEmpty(); break;
     case "index":
       if (S && S.project) { S.project.indexing = ev.status === "running"; if (ev.files != null) S.project.files = ev.files; updateStatusLine(); }
       break;
     case "pull":
+      if (S) S.pulling = ev;
+      if ($("cmpBox")) {
+        const t = $("cmpPullText");
+        if (ev.done) { if (ev.error) toast(`Download fehlgeschlagen: ${ev.error}`, 8000); refresh().then(rerenderCompare); }
+        else if (t) t.textContent = `${ev.model}: ${ev.status}${ev.total ? ` · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ""}`;
+        else rerenderCompare();
+      }
       if (view === "setup") {
         S.pulling = ev;
         const bar = $("pullBar");

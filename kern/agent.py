@@ -538,6 +538,7 @@ class Agent:
         self.backend = backend
         self.settings = settings
         self.emit = emit
+        self.write_logs = True      # messungen.jsonl / letzter_verlauf.json (aus beim Modellvergleich)
         self.history: list[dict] = []
         self.system: str | None = None
         self.native_tools = settings["tool_mode"] != "text" and not (
@@ -1216,6 +1217,8 @@ class Agent:
                 self.emit({"type": "changes", "turn": tid, "files": files})
             stats = self._record_stats(tid, t_start, calls_stats, tool_stats)
             try:  # letzter Verlauf zur Fehlersuche (bleibt lokal)
+                if not self.write_logs:
+                    raise OSError("kein Protokoll")
                 with open(data_dir() / "letzter_verlauf.json", "w", encoding="utf-8") as f:
                     json.dump([{"role": "system", "content": self.system}] + self.history, f,
                               ensure_ascii=False, indent=1)
@@ -1281,8 +1284,9 @@ class Agent:
                   "reread_chars", "read_chars", "prompt_chars"):
             ss[k] += s[k]
         try:
-            with open(data_dir() / "messungen.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps(s, ensure_ascii=False) + "\n")
+            if self.write_logs:
+                with open(data_dir() / "messungen.jsonl", "a", encoding="utf-8") as f:
+                    f.write(json.dumps(s, ensure_ascii=False) + "\n")
         except OSError:
             pass
         return s
