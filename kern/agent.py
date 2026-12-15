@@ -74,6 +74,10 @@ ACTION_WORDS = re.compile(
     r"reparier\w*|behebe?\w*|änder\w*|implementier\w*|füg\w*|erstell\w*|schreib\w*|"
     r"ergänz\w*|benenn\w*|entfern\w*|lösch\w*|korrigier\w*|pass\w* an|bau\w*)\b", re.IGNORECASE)
 
+FIX_WORDS = re.compile(
+    r"\b(tests?|fehler\w*|bugs?|fix\w*|repar\w*|behebe?\w*|schl[äa]g\w* fehl|fail\w*|kaputt|"
+    r"funktioniert nicht|error|exception|traceback)\b", re.IGNORECASE)
+
 CREATE_WORDS = re.compile(
     r"\b(create|write|new|generate|make|build|erstell\w*|schreib\w*|neue?[nrs]?|anleg\w*|leg\w* an|"
     r"generier\w*|programmier\w*|bau\w*)\b", re.IGNORECASE)
@@ -722,6 +726,39 @@ class Agent:
         feed.state = state
         return feed, should_stop
 
+    def _pretest(self, tid: str, text: str, test_cmd: str | None, tool_stats: list) -> tuple[str, bool]:
+        """Bei Fehler-Aufträgen erst selbst die Tests laufen lassen und dem Modell das echte Ergebnis zeigen.
+
+        Kleine Modelle raten sonst, lesen planlos Dateien oder geben auf. Mit der Fehlermeldung und dem
+        Code, den die fehlschlagenden Tests prüfen, sehen sie direkt, wo der Fehler liegt – ohne eigene
+        Such- und Leseschritte (jeder kostet einen Modellaufruf). Liefert (Kontext, Tests schlagen fehl?)."""
+        if not test_cmd or not FIX_WORDS.search(text) or is_question(text):
+            return "", False
+        self.emit({"type": "notice", "turn": tid, "text": "AI Code Assistant führt zuerst die Tests aus …"})
+        r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
+        if "abgelehnt" in r.summary:
+            return "", False
+        if r.ok:
+            return f"\n\n[AI Code Assistant ran `{test_cmd}`: all tests pass.]", False
+        out = r.text.replace("\\", "/")
+        files = self.project.files
+        tests = [p for p in files if p in out]
+        srcs = []
+        for t in tests:
+            try:
+                src = decode_text(self.project.resolve(t).read_bytes())[0]
+            except (OSError, ValueError):
+                continue
+            for m in re.finditer(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", src, re.MULTILINE):
+                mod = (m.group(1) or m.group(2)).replace(".", "/")
+                for cand in (mod + ".py", mod + "/__init__.py"):
+                    if cand in files and cand not in tests and cand not in srcs:
+                        srcs.append(cand)
+        inlined = self._inline_files("\n".join(srcs + tests))
+        return ("\n\n[AI Code Assistant ran `" + test_cmd + "`: tests FAIL. Real output:]\n" + r.text +
+                "\n\nFix the program code, not the tests. Use edit_file on the source files below." +
+                ("\n\n" + "\n\n".join(inlined) if inlined else "")), True
+
     # ---------- Hauptschleife ----------
     def run_turn(self, text: str):
         self.busy = True
@@ -741,6 +778,10 @@ class Agent:
                 # die es nicht mehr gibt (kostet einmal ~1 s Einlesen; neue Dateien meldet der Kontext-Hinweis)
                 self._build_system()
             self.history.append({"role": "user", "content": text + self._context_hint(text)})
+            test_cmd = self.project.detect_test_command()
+            pre, tests_fail = self._pretest(tid, text, test_cmd, tool_stats)
+            if pre:
+                self.history[-1]["content"] += pre
             model = self.settings["model"]
             if not model:
                 raise BackendError("Kein Modell ausgewählt.")
@@ -751,7 +792,6 @@ class Agent:
             wants_new = bool(CREATE_WORDS.search(text))
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
-            test_cmd = self.project.detect_test_command()
             auto_checks = 0
             unverified = False
             final = False
@@ -849,12 +889,17 @@ class Agent:
                         self.emit({"type": "text_end", "turn": tid})
                         final = True
                         break
-                    if action_nudges < 1 and not self.toolbox.changes.originals and not acted:
-                        # Änderungsauftrag, aber nichts geändert: einmal zur Umsetzung auffordern
+                    if action_nudges < (2 if tests_fail else 1) and not self.toolbox.changes.originals and not acted:
+                        # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern
+                        # (bei fehlschlagenden Tests zweimal – dort ist klar, dass etwas zu tun ist)
                         action_nudges += 1
                         msg = ("You only showed the code in the chat. Create the file now with write_file "
                                "(path and full content). Do not print the code again."
-                               if wants_new else
+                               if wants_new and not tests_fail else
+                               "The tests still fail and you have not changed any file. Do not ask the user. "
+                               "Find the bug in the source file shown above and fix it now with edit_file "
+                               "(old_text copied exactly)."
+                               if tests_fail else
                                "You have not changed any file yet. Do not just describe the change: apply it now "
                                "with the tools (read_file, then edit_file with old_text copied exactly).")
                         self.history.append({"role": "assistant", "content": visible})

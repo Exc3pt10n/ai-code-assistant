@@ -202,7 +202,7 @@ class FakeBackend:
         return res
 
 
-def run_agent(proj, tmp_path, backend, text="Fix den Login", **kw):
+def run_agent(proj, tmp_path, backend, text="Ändere den Login, damit die E-Mail normalisiert wird", **kw):
     events = []
     ag = Agent(proj, backend, settings(tmp_path, permission_mode="alles", **kw), events.append)
     ag.run_turn(text)
@@ -333,10 +333,12 @@ def test_agent_requires_read_and_self_verifies(proj, tmp_path):
                       ("edit_file", {"path": "app/repo.py", "old_text": "return 2", "new_text": "return 1"}),
                       "Jetzt korrigiert."])           # KERN testet erneut → grün
     ag, ev = run_agent(proj, tmp_path, be, text="Repariere repo.py")
-    summ = [e["summary"] for e in ev if e["type"] == "step_end"]
-    assert summ[0] == "Textstelle nicht gefunden"
-    first = next(e for e in ev if e["type"] == "step_end")
-    assert "Current content of app/repo.py" in first["detail"]
+    steps = [e for e in ev if e["type"] == "step_end"]
+    assert steps[0]["summary"].startswith("Exit 1")             # erst selbst getestet …
+    first_msg = be.seen[0][0][1]["content"]
+    assert "tests FAIL" in first_msg and "Current content of app/repo.py" in first_msg   # … mit Code unter Test
+    assert steps[1]["summary"] == "Textstelle nicht gefunden"
+    assert "Current content of app/repo.py" in steps[1]["detail"]
     ver = [e["ok"] for e in ev if e["type"] == "verified"]
     assert ver == [False, True], ver
     assert ev[-1]["error"] is None
