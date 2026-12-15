@@ -377,3 +377,55 @@ def test_speed_verdict():
     assert "nicht an KERN" in verdict({"schritte": rows(130, 120), "gpu_prozent": 100})
     assert "nur zu 80 %" in verdict({"schritte": rows(1900), "gpu_prozent": 80})
     assert "nicht die Bremse" in verdict({"schritte": rows(1900, 1850, 1800), "gpu_prozent": 100})
+
+
+# Antwort aus einem echten Lauf (qwen2.5-coder:7b): Code nur im Chat statt write_file
+REAL_ANSWER = ("Um eine Webseite herunterzuladen, können Sie das Python-Skript `requests` verwenden. "
+               "Hier ist ein einfaches Beispiel:\n\n```python\nimport requests\n\ndef download_webpage(url):\n"
+               "    response = requests.get(url)\n    if response.status_code == 200:\n"
+               "        with open(\"webpage.html\", \"w\", encoding=\"utf-8\") as file:\n"
+               "            file.write(response.text)\n\n# Beispielaufruf\n"
+               "download_webpage(\"https://www.example.com\")\n```\n\nSpeichern Sie den Code in einer Datei "
+               "mit der Endung `.py` und führen Sie ihn mit Python aus.")
+
+
+def test_extract_code_file():
+    from kern.agent import extract_code_file
+    name, code = extract_code_file(REAL_ANSWER)
+    assert name == "download_webpage.py" and code.startswith("import requests")
+    name, _ = extract_code_file("Speichere ihn als `holen.py`:\n```python\nimport os\nx = 1\nprint(x)\n```\n"
+                                "Dann:\n```sh\npython holen.py\n```")
+    assert name == "holen.py"
+    assert extract_code_file("Führe aus:\n```bash\npip install requests\n```") is None
+    assert extract_code_file("Keine Codeblöcke hier.") is None
+
+
+def test_agent_saves_code_shown_only_in_chat(tmp_path):
+    (tmp_path / "Modul.vba").write_text("Public Function FindNextFreeRow() As Long\nEnd Function\n", encoding="utf-8")
+    p = Project(str(tmp_path))
+    p.refresh()
+    be = FakeBackend([REAL_ANSWER])
+    ag, ev = run_agent(p, tmp_path, be, text="Erstelle bitte ein Skript, mit der ich eine Webseite herunterladen kann.")
+    assert len(be.seen) == 1                       # kein zusätzlicher Modellaufruf
+    assert (tmp_path / "download_webpage.py").read_text(encoding="utf-8").startswith("import requests")
+    assert any(e["type"] == "changes" for e in ev)
+    assert any(e["type"] == "notice" and "download_webpage.py" in e["text"] for e in ev)
+    # kleines Projekt: Dateiinhalt + VBA-Übersicht gehen gleich mit
+    first = be.seen[0][0]
+    assert "FindNextFreeRow" in first[0]["content"]
+    assert "Current content of Modul.vba" in first[1]["content"]
+
+
+def test_inline_only_once_and_mentioned_files(proj, tmp_path):
+    be = FakeBackend(["Erklärung.", "Noch eine."])
+    ag = Agent(proj, be, settings(tmp_path), lambda e: None)
+    ag.run_turn("Was macht login.py?")
+    ag.run_turn("Und sonst?")
+    assert "Current content of app/login.py" in be.seen[0][0][1]["content"]
+    assert "Current content" not in be.seen[1][0][-1]["content"]   # unverändert → nicht erneut
+
+
+def test_edit_request_nudges_once(proj, tmp_path):
+    be = FakeBackend(["Man müsste normalize_email aufrufen.", "Ich habe es beschrieben."])
+    ag, ev = run_agent(proj, tmp_path, be)
+    assert len(be.seen) == 2 and "edit_file" in be.seen[1][0][-1]["content"]

@@ -37,7 +37,7 @@ class Cancelled(Exception):
 class ChatResult:
     content: str = ""
     tool_calls: list = field(default_factory=list)
-    prompt_tokens: int | None = None      # tatsächlich neu verarbeitete Eingabe-Token
+    prompt_tokens: int | None = None      # Eingabe-Token (Ollama zählt Zwischenspeicher-Treffer mit)
     completion_tokens: int | None = None
     prompt_ms: float | None = None
     gen_ms: float | None = None

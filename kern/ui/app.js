@@ -302,7 +302,6 @@ function openStats() {
       .filter((p, i) => i < 3 || p[1] > 0);
     const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
     const reread = s.read_chars ? Math.round((100 * s.reread_chars) / s.read_chars) : 0;
-    const readRate = s.prompt_ms ? Math.round(s.prompt_tokens / (s.prompt_ms / 1000)) : null;
     html = `<h2>Messwerte dieser Sitzung</h2>
       <p class="explain">Wofür KERN die Zeit braucht – die Grundlage, um gezielt schneller zu werden.</p>
       <div class="bar">${parts.map((p) => `<div style="width:${(100 * p[1]) / tot}%;background:${p[2]}" title="${p[0]}"></div>`).join("")}</div>
@@ -310,8 +309,7 @@ function openStats() {
       <table>
         <tr><td>Aufgaben</td><td>${s.turns}</td></tr>
         <tr><td>Gesamtzeit</td><td>${fmtMs(s.total_ms)}</td></tr>
-        <tr><td>Token gelesen (neu verarbeitet)</td><td>${fmtNum(s.prompt_tokens)}</td></tr>
-        <tr><td>Lesetempo</td><td>${readRate == null ? "–" : fmtNum(readRate) + " Token/s"}</td></tr>
+        <tr><td>Eingabe-Token (inkl. Zwischenspeicher)</td><td>${fmtNum(s.prompt_tokens)}</td></tr>
         <tr><td>Token geschrieben</td><td>${fmtNum(s.completion_tokens)}</td></tr>
         <tr><td>Schreibtempo</td><td>${s.gen_ms ? (s.completion_tokens / (s.gen_ms / 1000)).toFixed(1).replace(".", ",") + " Token/s" : "–"}</td></tr>
         <tr><td>Unveränderten Code erneut gelesen</td><td>${reread} %</td></tr>
@@ -602,7 +600,7 @@ function handle(ev) {
         const parts = [fmtMs(s.total_ms)];
         if (s.model_ms) parts.push(`Modell ${fmtMs(s.model_ms)}`);
         if (s.tool_ms) parts.push(`Werkzeuge ${fmtMs(s.tool_ms)}`);
-        if (s.prompt_tokens) parts.push(`${fmtNum(s.prompt_tokens)} Token gelesen`);
+        if (s.prompt_tokens) parts.push(`${fmtNum(s.prompt_tokens)} Token Eingabe`);
         if (s.completion_tokens) parts.push(`${fmtNum(s.completion_tokens)} geschrieben${s.tokens_per_s ? ` (${String(s.tokens_per_s).replace(".", ",")}/s)` : ""}`);
         t.el.appendChild(el("div", "turn-stats", parts.join(" · ")));
       }

@@ -12,7 +12,7 @@ from typing import Callable
 from .backends import BackendError, Cancelled, ToolsUnsupported
 from .config import data_dir
 from .project import Project
-from .tools import TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, tool_label
+from .tools import TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, tool_label
 
 CHARS_PER_TOKEN = 3.2
 
@@ -68,6 +68,62 @@ ACTION_WORDS = re.compile(
     r"\b(fix|repair|change|implement|add|create|write|refactor|rename|update|remove|delete|"
     r"reparier\w*|behebe?\w*|änder\w*|implementier\w*|füg\w*|erstell\w*|schreib\w*|"
     r"ergänz\w*|benenn\w*|entfern\w*|lösch\w*|korrigier\w*|pass\w* an|bau\w*)\b", re.IGNORECASE)
+
+CREATE_WORDS = re.compile(
+    r"\b(create|write|new|generate|make|build|erstell\w*|schreib\w*|neue?[nrs]?|anleg\w*|leg\w* an|"
+    r"generier\w*|programmier\w*|bau\w*)\b", re.IGNORECASE)
+_FENCE_RE = re.compile(r"```([\w+#.-]*)[^\n]*\n(.*?)```", re.DOTALL)
+_FILENAME_RE = re.compile(r"(?<![\w/\\.-])([\w-]+(?:/[\w-]+)*\.[A-Za-z0-9]{1,5})\b")
+_LANG_EXT = {
+    "python": ".py", "py": ".py", "javascript": ".js", "js": ".js", "typescript": ".ts", "ts": ".ts",
+    "html": ".html", "css": ".css", "powershell": ".ps1", "ps1": ".ps1", "ps": ".ps1",
+    "bash": ".sh", "sh": ".sh", "shell": ".sh", "bat": ".bat", "batch": ".bat", "cmd": ".bat",
+    "vba": ".bas", "vb": ".bas", "vbnet": ".vb", "vbscript": ".vbs", "java": ".java", "csharp": ".cs",
+    "cs": ".cs", "c#": ".cs", "go": ".go", "rust": ".rs", "rs": ".rs", "ruby": ".rb", "php": ".php",
+    "lua": ".lua", "sql": ".sql", "json": ".json", "yaml": ".yaml", "yml": ".yaml", "c": ".c", "cpp": ".cpp",
+    "c++": ".cpp", "kotlin": ".kt", "swift": ".swift",
+}
+_DEFAULT_NAME = {".py": "script.py", ".js": "script.js", ".ts": "script.ts", ".ps1": "script.ps1",
+                 ".sh": "script.sh", ".bat": "script.bat", ".bas": "Modul1.bas", ".vbs": "script.vbs",
+                 ".html": "index.html", ".css": "style.css", ".sql": "abfrage.sql"}
+_SHELL_LANGS = {"sh", "bash", "shell", "cmd", "console", "powershell", "ps1", "ps", "bat", "batch", ""}
+
+
+def extract_code_file(answer: str) -> tuple[str, str] | None:
+    """Findet im Antworttext den Hauptcode-Block und einen passenden Dateinamen.
+
+    Kleine Modelle zeigen neuen Code oft nur im Chat, statt write_file aufzurufen. Dann
+    speichert KERN ihn selbst – ohne weiteren (langsamen) Modellaufruf.
+    """
+    blocks = []
+    for m in _FENCE_RE.finditer(answer):
+        lang, code = m.group(1).lower(), m.group(2)
+        n = code.strip().count("\n") + 1
+        if lang in _SHELL_LANGS and n <= 2:
+            continue   # Befehl zum Ausführen, kein Dateiinhalt
+        blocks.append((len(code), lang, code))
+    if not blocks:
+        return None
+    _, lang, code = max(blocks)
+    if code.strip().count("\n") < 2:
+        return None
+    ext = _LANG_EXT.get(lang)
+    names = [n for n in _FILENAME_RE.findall(_FENCE_RE.sub(" ", answer))
+             if not n.lower().startswith(("www.", "http"))]
+    name = next((n for n in names if ext and n.lower().endswith(ext)), None)
+    if name is None and not ext and names:
+        cand = names[0]
+        if "." + cand.rsplit(".", 1)[-1].lower() in set(_LANG_EXT.values()):
+            name = cand
+    if name is None and ext == ".py":
+        m = re.search(r"^def ([A-Za-z_]\w*)", code, re.MULTILINE)
+        if m and not m.group(1).startswith("_"):
+            name = m.group(1) + ".py"
+    if name is None and ext:
+        name = _DEFAULT_NAME.get(ext, "neu" + ext)
+    if name is None:
+        return None
+    return name, code if code.endswith("\n") else code + "\n"
 
 
 def _tools_for_text() -> str:
@@ -296,6 +352,7 @@ class Agent:
         self.toolbox = Toolbox(project, settings, self._ask, lambda: self._stop, require_read=True)
         self.turn_changes: dict[str, object] = {}
         self.seen_reads: dict[tuple, int] = {}
+        self._inlined: dict[str, str] = {}   # Pfad -> Digest des bereits mitgeschickten Inhalts
         self._digests = {p: e.digest for p, e in project.files.items()}
         self.busy = False
         self.turn_id = ""
@@ -404,7 +461,40 @@ class Agent:
         hits = list(dict.fromkeys(hits))[:20]
         if hits:
             parts.append("Possibly relevant declarations:\n" + "\n".join(hits))
+        parts += self._inline_files(text)
         return ("\n\n[auto context]\n" + "\n\n".join(parts)) if parts else ""
+
+    def _inline_files(self, text: str) -> list[str]:
+        """Dateiinhalte direkt mitschicken, statt das Modell erst lesen zu lassen.
+
+        * Dateien, die der Nutzer nennt (Name oder Pfad), bis 8.000 Zeichen.
+        * Ist das ganze Projekt klein, alle Textdateien.
+        Das spart je einen Modellaufruf (Werkzeug read_file) und verhindert, dass ein kleines
+        Modell behauptet, es könne die Datei nicht sehen.
+        """
+        budget = min(16000, int(int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.2))
+        files = self.project.files
+        low = text.lower()
+        wanted = [p for p in files if p.lower() in low or p.rsplit("/", 1)[-1].lower() in low]
+        small = [p for p, e in files.items() if e.size <= 8000]
+        if len(small) == len(files) and 0 < sum(files[p].size for p in small) <= budget and len(files) <= 12:
+            wanted += sorted(small)
+        out, used = [], 0
+        for p in dict.fromkeys(wanted):
+            e = files[p]
+            if self._inlined.get(p) == e.digest or e.size > 8000 or used + e.size > budget:
+                continue
+            try:
+                content, _enc = decode_text((self.project.root / p).read_bytes())
+            except OSError:
+                continue
+            if "\x00" in content:
+                continue   # Binärdatei
+            used += len(content)
+            self._inlined[p] = e.digest
+            self.toolbox.seen_files.add(p)
+            out.append(f"Current content of {p}:\n```\n{content.rstrip()}\n```")
+        return out
 
     def _fit_history(self) -> list[dict]:
         num_ctx = int(self.settings["num_ctx"])
@@ -454,7 +544,8 @@ class Agent:
             signatures: dict[str, int] = {}
             edits_done = repeats = 0
             nudged = False
-            action_nudges = 0 if ACTION_WORDS.search(text) else 2
+            action_nudges = 0 if ACTION_WORDS.search(text) else 1
+            wants_new = bool(CREATE_WORDS.search(text))
             test_cmd = self.project.detect_test_command()
             auto_checks = 0
             unverified = False
@@ -500,14 +591,28 @@ class Agent:
                         self.history.append({"role": "user", "content":
                                              "Please continue: call a tool or give the final answer."})
                         continue
-                    if action_nudges < 2 and not self.toolbox.changes.originals:
-                        # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern (max. 2×)
+                    if action_nudges < 1 and not self.toolbox.changes.originals:
+                        found = extract_code_file(visible) if wants_new else None
+                        if found and found[0] not in self.project.files:
+                            # Das Modell hat neuen Code nur im Chat gezeigt: KERN speichert ihn selbst.
+                            action_nudges = 1
+                            self.history.append({"role": "assistant", "content": visible})
+                            self.emit({"type": "text_end", "turn": tid})
+                            r = self._run_step(tid, "write_file", {"path": found[0], "content": found[1]}, tool_stats)
+                            if r.ok:
+                                self.emit({"type": "notice", "turn": tid, "text":
+                                           f"KERN hat den Code als Datei {found[0]} gespeichert."})
+                                self.history.append({"role": "user", "content":
+                                                     f"[KERN saved the code from your answer as {found[0]}.]"})
+                            final = True
+                            break
+                        # Änderungsauftrag, aber nichts geändert: einmal zur Umsetzung auffordern
                         action_nudges += 1
-                        msg = ("You have not changed any file yet. Do not just describe the fix: use the tools "
-                               "now (read_file, then edit_file) to apply it, then run the tests."
-                               if action_nudges == 1 else
-                               "Still no file was changed. Call read_file on the file first, then call edit_file "
-                               "with old_text copied exactly from that output (without the line numbers).")
+                        msg = ("You only showed the code in the chat. Create the file now with write_file "
+                               "(path and full content). Do not print the code again."
+                               if wants_new else
+                               "You have not changed any file yet. Do not just describe the change: apply it now "
+                               "with the tools (read_file, then edit_file with old_text copied exactly).")
                         self.history.append({"role": "assistant", "content": visible})
                         self.history.append({"role": "user", "content": msg})
                         self.emit({"type": "text_end", "turn": tid})

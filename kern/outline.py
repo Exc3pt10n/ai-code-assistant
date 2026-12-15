@@ -18,6 +18,8 @@ LANG = {
     ".rs": "rust",
     ".c": "c", ".h": "c", ".cc": "c", ".cpp": "c", ".cxx": "c", ".hpp": "c", ".hh": "c",
     ".php": "php", ".rb": "ruby", ".lua": "lua", ".sh": "shell", ".bash": "shell",
+    ".vba": "vb", ".bas": "vb", ".cls": "vb", ".frm": "vb", ".vbs": "vb", ".vb": "vb",
+    ".ps1": "powershell", ".psm1": "powershell",
 }
 
 _PATTERNS = {
@@ -43,6 +45,9 @@ _PATTERNS = {
     "ruby": [r"^\s*(class|module|def)\s+"],
     "lua": [r"^\s*(local\s+)?function\s+"],
     "shell": [r"^\s*(function\s+)?\w+\s*\(\)\s*\{"],
+    "vb": [r"(?i)^\s*((Public|Private|Friend)\s+)?(Static\s+)?(Sub|Function|Property\s+(Get|Let|Set))\s+\w+",
+           r"(?i)^\s*((Public|Private)\s+)?(Type|Enum|Class|Module)\s+\w+"],
+    "powershell": [r"(?i)^\s*(function|filter|class)\s+[\w-]+"],
 }
 _COMPILED = {k: [re.compile(p) for p in v] for k, v in _PATTERNS.items()}
 

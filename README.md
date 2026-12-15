@@ -42,7 +42,9 @@ Linux/macOS: `./kern-starten.sh`
 | **Stabiler Prompt-Anfang** | Die Projektübersicht ändert sich während einer Sitzung nicht. So kann Ollama bereits verarbeiteten Text aus dem Zwischenspeicher nutzen, statt ihn neu zu lesen. Änderungen werden als kurze Notiz nachgereicht. |
 | **Verdichtete Werkzeug-Ausgaben** | Aus 2000 Zeilen Testlog werden die Fehlerzeilen mit Kontext. |
 | **Kleine, gezielte Änderungen** | KERN ändert per Suchen/Ersetzen und schreibt keine ganzen Dateien neu. |
-| **Modell bleibt geladen** | Das Modell bleibt 30 Minuten im Grafikspeicher; die erste Antwort kommt ohne Ladezeit. |
+| **Modell bleibt geladen** | Das Modell wird beim Start mit der richtigen Kontextgröße geladen und bleibt 30 Minuten im Grafikspeicher. Die festen Anweisungen liest es dabei schon einmal, damit die erste Aufgabe sie nicht mehr lesen muss. |
+| **Kleine Projekte und genannte Dateien gehen direkt mit** | Ist das Projekt klein oder nennst du eine Datei, schickt KERN ihren Inhalt gleich mit. Das spart einen Modellaufruf zum Lesen. |
+| **Code aus dem Chat wird gespeichert** | Soll etwas Neues erstellt werden und zeigt das Modell den Code nur im Chat, legt KERN die Datei selbst an (rückgängig machbar), ohne weiteren Modellaufruf. |
 
 ## Einstellungen (⚙)
 
