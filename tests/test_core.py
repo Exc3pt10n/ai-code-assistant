@@ -607,6 +607,23 @@ def test_no_duplicate_of_existing_file(tmp_path):
     assert len(be.seen) == 1 and ev[-1]["error"] is None     # kein Nachhaken
 
 
+def test_trim_after_cut_ignores_list_numbers():
+    from kern.agent import trim_after_cut
+    t = "```abap\nREPORT z.\n```\n\n### Änderungen:\n1. **TABLES**: Beispieltabelle scarr. Andere gehen auch.\n2."
+    assert trim_after_cut(t).endswith("Andere gehen auch.")
+
+
+def test_map_rebuilt_after_files_deleted(tmp_path):
+    p = _tiny_project(tmp_path, "alt.abap", ABAP_OLD)
+    be = FakeBackend(["Ok.", "Ok."])
+    ag = Agent(p, be, settings(tmp_path), lambda e: None)
+    ag.run_turn("Hallo")
+    assert "alt.abap" in be.seen[0][0][0]["content"]
+    (tmp_path / "alt.abap").unlink()
+    ag.run_turn("Hallo")
+    assert "alt.abap" not in be.seen[1][0][0]["content"]
+
+
 def test_question_stream_is_not_cut(tmp_path):
     p = _tiny_project(tmp_path, "a.py", "def f(x):\n    return x * 2\n")
     answer = "Die Funktion:\n```python\ndef f(x):\n    return x * 2\n```\n" + " ".join(f"Satz {i}: die Funktion verdoppelt den Wert x." for i in range(30))

@@ -163,7 +163,7 @@ def trim_after_cut(text: str) -> str:
     end += 3
     tail = text[end:]
     last = None
-    for m in re.finditer(r"[.!?](?=\s|$)", tail):
+    for m in re.finditer(r"(?<![\d#*])[.!?](?=\s|$)", tail):   # „2.“ einer Aufzählung ist kein Satzende
         last = m
     return (text[:end] + (tail[:last.end()] if last else "")).rstrip()
 
@@ -516,6 +516,7 @@ class Agent:
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text())
         self.system = s
+        self._map_files = set(self.project.files)
 
     def request_prefix(self) -> tuple[list[dict], list | None]:
         """Der feste Anfang jeder Anfrage: Anweisungen + Werkzeugliste."""
@@ -735,7 +736,9 @@ class Agent:
         self.emit({"type": "turn_start", "turn": tid, "text": text})
         try:
             idx = self.project.refresh()
-            if self.system is None:
+            if self.system is None or not getattr(self, "_map_files", set()) <= set(self.project.files):
+                # Dateien gelöscht → Projektübersicht neu, sonst verweist das Modell auf Dateien,
+                # die es nicht mehr gibt (kostet einmal ~1 s Einlesen; neue Dateien meldet der Kontext-Hinweis)
                 self._build_system()
             self.history.append({"role": "user", "content": text + self._context_hint(text)})
             model = self.settings["model"]
