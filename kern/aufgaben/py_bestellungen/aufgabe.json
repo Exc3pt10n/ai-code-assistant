@@ -1,0 +1,10 @@
+{
+  "titel": "CSV einlesen",
+  "sprache": "Python",
+  "art": "Neue Funktion",
+  "auftrag": "Implementiere lies_bestellungen(text) in bestellungen.py. Der Text ist eine CSV-Datei mit Semikolon als Trenner und der Kopfzeile artikel;menge;preis. Preise haben ein Dezimalkomma (z. B. 3,50). Gib eine Liste von Dictionaries mit den Schlüsseln artikel (Text ohne Leerzeichen am Rand), menge (int) und preis (float) zurück. Leere Zeilen werden übersprungen.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_bestellungen.py"
+  }
+}

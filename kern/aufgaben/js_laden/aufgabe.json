@@ -1,0 +1,10 @@
+{
+  "titel": "Asynchron laden",
+  "sprache": "JavaScript",
+  "art": "Fehler beheben",
+  "auftrag": "ladeAlle(ids, lade) in laden.js soll für jede id lade(id) aufrufen (lade gibt ein Promise zurück) und ein Array mit allen Ergebnissen in der Reihenfolge der ids liefern. Zurzeit kommt ein leeres Array zurück. Behebe den Fehler. Schlägt ein Aufruf fehl, soll das Promise von ladeAlle mit diesem Fehler abgelehnt werden.",
+  "pruefung": {
+    "mit": "node",
+    "datei": "_pruefung_laden.js"
+  }
+}

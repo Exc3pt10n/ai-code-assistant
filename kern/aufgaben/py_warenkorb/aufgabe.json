@@ -1,0 +1,10 @@
+{
+  "titel": "Warenkorb erweitern",
+  "sprache": "Python",
+  "art": "Erweitern",
+  "auftrag": "Erweitere die Klasse Warenkorb in warenkorb.py: (1) Wird ein Artikel hinzugefügt, der schon im Warenkorb ist (gleicher Name), soll hinzufuegen die Menge der vorhandenen Position erhöhen statt eine neue Position anzulegen. (2) Neue Methode entfernen(name): entfernt die Position mit diesem Namen und gibt True zurück, oder False, wenn es sie nicht gibt.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_warenkorb.py"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "titel": "Median reparieren",
+  "sprache": "Python",
+  "art": "Fehler beheben",
+  "auftrag": "Die Funktion median in statistik.py liefert bei einer geraden Anzahl von Werten ein falsches Ergebnis. Finde den Fehler und behebe ihn.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_median.py"
+  }
+}

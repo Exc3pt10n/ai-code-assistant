@@ -141,6 +141,7 @@ class App:
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
             "compare": {"running": self.comparing, "last": self.compare_last,
                         "tasks": [{"id": t["id"], "titel": t["titel"], "prompt": t["prompt"]} for t in compare.TASKS],
+                        "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
                         "suggestions": compare.SUGGESTIONS},
             "native_window": self.native_window,
             "session_stats": self.agent.session_stats if self.agent else None,
@@ -491,13 +492,15 @@ class App:
         self.open_project(str(dest))
         return str(dest)
 
-    def github_publish(self, name: str, private: bool, description: str = "") -> dict:
+    def github_publish(self, name: str, private: bool, description: str = "", secrets_ok: bool = False) -> dict:
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
-            repo = self._gh().publish(self.project.root, name, private, description)
+            repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok)
+        except github.NeedsConfirm as e:
+            raise ConfirmNeeded(e) from None
         except github.GitHubError as e:
             raise ValueError(str(e)) from None
         finally:
@@ -512,6 +515,8 @@ class App:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
             return fn(self._gh(), self.project.root)
+        except github.NeedsConfirm as e:
+            raise ConfirmNeeded(e) from None
         except github.GitHubError as e:
             raise ValueError(str(e)) from None
         finally:
@@ -532,8 +537,55 @@ class App:
         self.save_session()
         return files
 
-    def git_push(self, message: str, as_pr: bool = False) -> dict:
-        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr))
+    def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False) -> dict:
+        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok))
+
+    def github_scan(self) -> dict:
+        """Sicherheitsprüfung des ganzen Projekts: Dateien und komplette Geschichte."""
+        if not self.project:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        root = self.project.root
+        res = github.scan_secrets(root, revs=["--all"] if (root / ".git").exists() else [],
+                                  token=self.settings.get("github_token") or "")
+        return res
+
+    def github_overview(self) -> dict:
+        """Lizenz und Bau-Status des geöffneten Projekts (fürs GitHub-Fenster)."""
+        if not self.project:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        root = self.project.root
+        out = {"license": github.license_info(root), "licenses": {k: {"titel": v["titel"], "hinweis": v["hinweis"]}
+                                                                  for k, v in github.LICENSES.items()},
+               "build": None, "build_error": None}
+        gh = self._gh()
+        full = gh.repo_name(root) if (root / ".git").exists() else None
+        if full and gh.token:
+            try:
+                out["build"] = gh.build_status(full, (git_info(root) or {}).get("branch") or "")
+            except github.GitHubError as e:
+                out["build_error"] = str(e)
+        return out
+
+    def github_license(self, kind: str, name: str, year: str, overwrite: bool = False) -> dict:
+        if not self.project:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        try:
+            res = github.add_license(self.project.root, kind, name, year, overwrite=overwrite)
+        except github.NeedsConfirm as e:
+            raise ConfirmNeeded(e) from None
+        except github.GitHubError as e:
+            raise ValueError(str(e)) from None
+        git_info_reset(self.project.root)
+        self.project.refresh()
+        return res
+
+    def github_move(self, target: str, public_ok: bool = False, secrets_ok: bool = False) -> dict:
+        res = self._git_action(lambda gh, root: gh.move(root, target, public_ok=public_ok, secrets_ok=secrets_ok))
+        if self.agent:
+            self.agent.system = None          # Anweisungen nennen das verbundene Repository
+        return res
 
     def git_switch(self, branch: str) -> dict:
         self._git_action(lambda gh, root: gh.switch(root, branch))
@@ -583,7 +635,12 @@ class App:
             threading.Thread(target=self.warmup, daemon=True).start()
 
     # ---------- Modellvergleich ----------
-    def compare_start(self, models: list[str], quality: bool = False, repeats: int = 1):
+    def _compare_suites(self) -> list[dict]:
+        if getattr(self, "_suites_cache", None) is None:      # Aufgaben ändern sich zur Laufzeit nicht
+            self._suites_cache = compare.suites_info()
+        return self._suites_cache
+
+    def compare_start(self, models: list[str], quality: bool = False, repeats: int = 1, suite: str = "standard"):
         models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
         if not models:
             raise ValueError("Bitte mindestens ein Modell auswählen.")
@@ -602,12 +659,12 @@ class App:
             try:
                 results = compare.run(self.backend, self.settings, models,
                                       self.bus.publish, lambda: self.compare_stop, quality=quality,
-                                      repeats=repeats)
+                                      repeats=repeats, suite=suite)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
                 self.comparing = False
-                self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error,
+                self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error, "suite": suite,
                                      "time": time.strftime("%d.%m.%Y %H:%M")}
                 self.bus.publish({"type": "compare", "phase": "ende", **self.compare_last})
                 self.warmup()          # eigenes Modell wieder laden
@@ -669,6 +726,14 @@ def browse(path: str) -> dict:
         pass
     parent = str(p.parent) if p.parent != p else ("" if os.name == "nt" else None)
     return {"path": str(p), "parent": parent, "dirs": dirs[:500], "git": (p / ".git").exists()}
+
+
+class ConfirmNeeded(ValueError):
+    """GitHub-Aktion braucht eine Bestätigung des Nutzers (siehe github.NeedsConfirm)."""
+
+    def __init__(self, e: "github.NeedsConfirm"):
+        super().__init__(str(e))
+        self.need, self.findings, self.info = e.need, e.findings, e.info
 
 
 def make_handler(app: App):
@@ -809,7 +874,18 @@ def make_handler(app: App):
                 elif p == "/api/checkpoint/restore":
                     return self._json({"ok": True, "files": app.checkpoint_restore(str(b.get("id", "")), str(b.get("turn", "")))})
                 elif p == "/api/git/push":
-                    return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")), bool(b.get("as_pr")))})
+                    return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")), bool(b.get("as_pr")),
+                                                                          bool(b.get("secrets_ok")))})
+                elif p == "/api/github/scan":
+                    return self._json({"ok": True, "result": app.github_scan()})
+                elif p == "/api/github/overview":
+                    return self._json({"ok": True, **app.github_overview()})
+                elif p == "/api/github/license":
+                    return self._json({"ok": True, "result": app.github_license(
+                        str(b.get("kind", "")), str(b.get("name", "")), str(b.get("year", "")), bool(b.get("overwrite")))})
+                elif p == "/api/github/move":
+                    return self._json({"ok": True, "result": app.github_move(
+                        str(b.get("target", "")), bool(b.get("public_ok")), bool(b.get("secrets_ok")))})
                 elif p == "/api/git/switch":
                     return self._json({"ok": True, "git": app.git_switch(str(b.get("branch", "")))})
                 elif p == "/api/git/pull":
@@ -818,7 +894,8 @@ def make_handler(app: App):
                     return self._json({"ok": True, "git": app.git_fetch()})
                 elif p == "/api/github/publish":
                     return self._json({"ok": True, "repo": app.github_publish(
-                        str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")))})
+                        str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")),
+                        bool(b.get("secrets_ok")))})
                 elif p == "/api/open_url":
                     url = str(b.get("url", ""))
                     if not url.startswith("https://github.com/"):
@@ -835,7 +912,8 @@ def make_handler(app: App):
                     return self._json({"ok": True, "result": app.speedtest()})
                 elif p == "/api/compare":
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
-                                      max(1, min(10, int(b.get("repeats") or 1))))
+                                      max(1, min(10, int(b.get("repeats") or 1))),
+                                      "sammlung" if b.get("suite") == "sammlung" else "standard")
                 elif p == "/api/ollama_tuning":
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/stop":
@@ -857,6 +935,9 @@ def make_handler(app: App):
                 else:
                     return self._send(404, b"not found", "text/plain")
                 return self._json({"ok": True})
+            except ConfirmNeeded as e:          # Rückfrage (z. B. Zugangsdaten gefunden): kein Fehler, sondern Frage
+                return self._json({"ok": False, "error": str(e), "need": e.need, "findings": e.findings,
+                                   "info": e.info}, 409)
             except (ValueError, json.JSONDecodeError) as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
 

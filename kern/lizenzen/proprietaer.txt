@@ -1,0 +1,45 @@
+{projekt} – Proprietäre Lizenz / Proprietary License
+
+Copyright (c) {jahr} {name}. Alle Rechte vorbehalten. All rights reserved.
+
+DEUTSCH (maßgebliche Fassung)
+
+1. Diese Software – Quellcode, ausführbare Programme, Installationsprogramme, Oberfläche, Grafiken,
+   Dokumentation und Konzepte (zusammen „Software“) – ist urheberrechtlich geschützt. Alle Rechte
+   liegen beim Rechteinhaber.
+
+2. Ohne vorherige schriftliche Zustimmung des Rechteinhabers ist es nicht gestattet, die Software
+   ganz oder in Teilen
+   a) zu vervielfältigen, zu verbreiten, zu veröffentlichen oder öffentlich zugänglich zu machen,
+   b) zu bearbeiten, zu übersetzen oder abgeleitete Werke daraus zu erstellen,
+   c) zu vermieten, zu verkaufen, zu verleihen oder zu unterlizenzieren,
+   d) in eigene Produkte oder Dienste einzubauen oder als Dienst für Dritte anzubieten,
+   e) zum Training, zur Feinabstimmung oder zur Bewertung von KI-/Machine-Learning-Modellen zu
+      verwenden.
+
+3. Erlaubt ist nur, was der Rechteinhaber ausdrücklich gestattet. Wer vom Rechteinhaber ein
+   Installationsprogramm oder eine Kopie erhalten hat, darf die Software auf eigenen Geräten
+   installieren und für eigene Zwecke nutzen. Ist dieses Repository öffentlich sichtbar, bleibt das
+   Ansehen und – soweit die Nutzungsbedingungen von GitHub es vorsehen – das Forken innerhalb von
+   GitHub möglich; daraus entstehen keine weiteren Nutzungsrechte.
+
+4. Die Software wird „wie besehen“ ohne jede Gewährleistung bereitgestellt. Der Rechteinhaber haftet
+   nur bei Vorsatz und grober Fahrlässigkeit sowie nach zwingenden gesetzlichen Vorschriften
+   (z. B. Produkthaftungsgesetz, Verletzung von Leben, Körper oder Gesundheit).
+
+5. Bestandteile Dritter unterliegen ihren eigenen Lizenzen; diese Lizenz schränkt deren Rechte
+   nicht ein.
+
+6. Es gilt deutsches Recht. Anfragen zu Lizenzen richten Sie bitte an den Rechteinhaber.
+
+ENGLISH (convenience translation)
+
+This software (source code, binaries, installers, UI, graphics, documentation and concepts) is
+protected by copyright. All rights are reserved by the copyright holder. Without prior written
+permission you may not copy, distribute, publish, modify, translate, create derivative works of,
+rent, sell, sublicense, integrate into other products or services, or use the software or any part
+of it to train, fine-tune or evaluate AI/machine-learning models. Persons who received an installer
+or a copy from the copyright holder may install and use it on their own devices for their own
+purposes. Viewing (and forking within GitHub, as provided by GitHub's Terms of Service) a publicly
+visible repository grants no further rights. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, to the extent permitted by law. Third-party components are licensed under their own terms.

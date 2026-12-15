@@ -1,0 +1,10 @@
+{
+  "titel": "Kunden ohne Bestellung",
+  "sprache": "SQL",
+  "art": "Fehler beheben",
+  "auftrag": "Die Abfrage in bestellungen_je_kunde.sql soll alle Kunden mit der Anzahl ihrer Bestellungen zeigen – auch Kunden ohne Bestellung (mit 0). Zurzeit fehlen diese Kunden. Behebe die Abfrage (Spalten name und anzahl, sortiert nach Name).",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_anzahl.py"
+  }
+}

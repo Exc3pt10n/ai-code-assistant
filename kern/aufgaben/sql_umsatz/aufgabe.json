@@ -1,0 +1,10 @@
+{
+  "titel": "Umsatz je Kunde",
+  "sprache": "SQL",
+  "art": "Neue Abfrage",
+  "auftrag": "Schreibe in umsatz_je_kunde.sql eine SQLite-Abfrage (Tabellen siehe schema.sql): Für jeden Kunden mit mindestens einer Bestellung den Namen (Spalte name) und den Gesamtumsatz (Spalte umsatz = Summe aus menge * einzelpreis aller seiner Bestellungen, auf 2 Nachkommastellen gerundet), absteigend nach Umsatz sortiert.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_umsatz.py"
+  }
+}

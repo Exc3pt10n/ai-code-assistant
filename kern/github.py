@@ -43,7 +43,19 @@ Thumbs.db
 
 
 class GitHubError(Exception):
-    pass
+    def __init__(self, msg: str = "", status: int | None = None):
+        super().__init__(msg)
+        self.status = status
+
+
+class NeedsConfirm(GitHubError):
+    """Vor dem Weitermachen muss der Nutzer etwas bestätigen.
+
+    need: "secrets" (mögliche Zugangsdaten gefunden, siehe findings) oder "public" (Ziel ist öffentlich)."""
+
+    def __init__(self, msg: str, need: str, findings: list[dict] | None = None, info: dict | None = None):
+        super().__init__(msg)
+        self.need, self.findings, self.info = need, findings or [], info or {}
 
 
 def projects_dir(create: bool = True) -> Path:
@@ -107,14 +119,14 @@ class GitHub:
             except ValueError:
                 pass
             if e.code == 401:
-                raise GitHubError("Der GitHub-Schlüssel ist ungültig oder abgelaufen.") from None
+                raise GitHubError("Der GitHub-Schlüssel ist ungültig oder abgelaufen.", 401) from None
             if e.code == 403:
-                raise GitHubError(f"GitHub verweigert das (fehlende Berechtigung des Schlüssels?). {msg}") from None
+                raise GitHubError(f"GitHub verweigert das (fehlende Berechtigung des Schlüssels?). {msg}", 403) from None
             if e.code == 404:
-                raise GitHubError("Nicht gefunden (oder der Schlüssel hat keinen Zugriff darauf).") from None
+                raise GitHubError("Nicht gefunden (oder der Schlüssel hat keinen Zugriff darauf).", 404) from None
             if e.code == 422:
-                raise GitHubError(f"GitHub lehnt ab: {msg}") from None
-            raise GitHubError(f"GitHub-Fehler {e.code}: {msg}") from None
+                raise GitHubError(f"GitHub lehnt ab: {msg}", 422) from None
+            raise GitHubError(f"GitHub-Fehler {e.code}: {msg}", e.code) from None
         except (urllib.error.URLError, OSError) as e:
             raise GitHubError(f"GitHub nicht erreichbar ({getattr(e, 'reason', e)}).") from None
 
@@ -206,8 +218,12 @@ class GitHub:
         self._git(["clone", "-q", repo["clone_url"], str(dest)], dest_root)
         return dest
 
-    def publish(self, root: Path, name: str, private: bool = True, description: str = "") -> dict:
-        """Neues Repository anlegen und den Projektordner dorthin hochladen."""
+    def publish(self, root: Path, name: str, private: bool = True, description: str = "",
+                secrets_ok: bool = False) -> dict:
+        """Neues Repository anlegen und den Projektordner dorthin hochladen.
+
+        Bei einem öffentlichen Repository werden vorher Dateien und Geschichte nach Zugangsdaten durchsucht;
+        bei Funden wird nur nach Bestätigung (secrets_ok=True) hochgeladen."""
         root = Path(root)
         if not git_available():
             raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
@@ -216,6 +232,9 @@ class GitHub:
             if "origin" in remotes:
                 url = self._git(["remote", "get-url", "origin"], root).strip()
                 raise GitHubError(f"Das Projekt ist schon mit einem Repository verbunden: {url}")
+        if not private and not secrets_ok:
+            self._check_secrets(root, scan_secrets(root, revs=["HEAD"], token=self.token),
+                                "Bevor das Projekt öffentlich wird")
         else:
             try:
                 self._git(["init", "-q", "-b", "main"], root)
@@ -307,14 +326,20 @@ class GitHub:
         except GitHubError:
             pass
 
-    def push_changes(self, root: Path, message: str, as_pr: bool = False) -> dict:
+    def push_changes(self, root: Path, message: str, as_pr: bool = False, secrets_ok: bool = False) -> dict:
         """Alle Änderungen als Commit speichern und zu GitHub hochladen.
 
         as_pr: auf einem eigenen Zweig hochladen und einen Pull-Request anlegen, statt direkt auf den
-        Hauptzweig. Ist man schon auf einem anderen Zweig, wird dort weitergearbeitet."""
+        Hauptzweig. Ist man schon auf einem anderen Zweig, wird dort weitergearbeitet.
+        Ist das Repository öffentlich, wird das Neue vorher nach Zugangsdaten durchsucht (secrets_ok: trotzdem)."""
         root = Path(root)
         branch = self._need_repo(root)
         base = self.default_branch(root)
+        if not secrets_ok and self.is_public(root):
+            self._check_secrets(root, scan_secrets(root, files=self._pending_files(root),
+                                                   revs=["HEAD", "--not", "--remotes=origin"]
+                                                   if self._has_commits(root) else [], token=self.token),
+                                "Das Repository ist öffentlich")
         created_branch = None
         if as_pr and branch == base:
             created_branch = self._new_branch_name(root, message)
@@ -384,3 +409,408 @@ class GitHub:
         r = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], cwd=str(root), capture_output=True,
                            creationflags=NO_WINDOW)
         return r.returncode == 0
+
+    # ---------- Sicherheitsprüfung (B1) ----------
+    def _check_secrets(self, root: Path, res: dict, why: str) -> None:
+        if res["findings"]:
+            n = len(res["findings"])
+            raise NeedsConfirm(f"{why}: {n} mögliche Zugangsdaten gefunden ({summarize_findings(res['findings'])}). "
+                               "Bitte prüfen – hochgeladen wird erst nach Bestätigung.", "secrets",
+                               findings=res["findings"], info={"scanned_files": res["scanned_files"],
+                                                               "scanned_blobs": res["scanned_blobs"]})
+
+    def _pending_files(self, root: Path) -> list[str]:
+        """Dateien, die beim nächsten Hochladen mitgehen würden (geändert, neu oder vorgemerkt)."""
+        out = self._git(["ls-files", "-z", "-m", "-o", "--exclude-standard"], root).split("\0")
+        out += self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0")
+        return [f for f in dict.fromkeys(out) if f and not SECRET_PATTERNS.search(f)]
+
+    def repo_info(self, full_name: str) -> dict | None:
+        """Sichtbarkeit und Grunddaten eines Repositorys (None, wenn die Antwort nicht passt)."""
+        data, _ = self._req("GET", f"/repos/{full_name}")
+        if not isinstance(data, dict) or "private" not in data:
+            return None
+        perms = data.get("permissions") or {}
+        return {"full_name": data.get("full_name") or full_name, "private": bool(data.get("private")),
+                "visibility": data.get("visibility") or ("private" if data.get("private") else "public"),
+                "html_url": data.get("html_url") or f"{self.web}/{full_name}",
+                "clone_url": data.get("clone_url") or f"{self.web}/{full_name}.git",
+                "default_branch": data.get("default_branch") or "main", "size": data.get("size"),
+                "archived": bool(data.get("archived")), "can_push": perms.get("push", True)}
+
+    def is_public(self, root: Path) -> bool:
+        """Ist das verbundene GitHub-Repository öffentlich? Unbekannt (offline, kein Schlüssel) → False."""
+        full = self.repo_name(root)
+        if not full or not self.token:
+            return False
+        try:
+            info = self.repo_info(full)
+        except GitHubError:
+            return False
+        return bool(info) and not info["private"]
+
+    # ---------- Bau-Status (B3) ----------
+    def build_status(self, full_name: str, branch: str = "") -> dict:
+        """Letzter GitHub-Actions-Lauf und neuestes Release."""
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", full_name or ""):
+            raise GitHubError("Repository bitte als besitzer/name angeben.")
+        q = f"&branch={urllib.parse.quote(branch)}" if branch else ""
+        out: dict = {"repo": full_name, "run": None, "release": None, "actions_url": f"{self.web}/{full_name}/actions",
+                     "releases_url": f"{self.web}/{full_name}/releases"}
+        data, _ = self._req("GET", f"/repos/{full_name}/actions/runs?per_page=1{q}")
+        runs = (data or {}).get("workflow_runs") if isinstance(data, dict) else None
+        if not runs and branch:          # auf diesem Zweig lief noch nichts: letzter Lauf überhaupt
+            data, _ = self._req("GET", f"/repos/{full_name}/actions/runs?per_page=1")
+            runs = (data or {}).get("workflow_runs") if isinstance(data, dict) else None
+        if runs:
+            r = runs[0]
+            out["run"] = {"name": r.get("name") or r.get("display_title") or "Workflow",
+                          "title": r.get("display_title") or "", "status": r.get("status"),
+                          "conclusion": r.get("conclusion"), "html_url": r.get("html_url"),
+                          "branch": r.get("head_branch"), "event": r.get("event"),
+                          "sha": (r.get("head_sha") or "")[:7],
+                          "time": r.get("updated_at") or r.get("created_at")}
+            out["run"]["text"] = run_text(out["run"]["status"], out["run"]["conclusion"])
+        try:
+            rel, _ = self._req("GET", f"/repos/{full_name}/releases/latest")
+            if isinstance(rel, dict) and rel.get("tag_name"):
+                out["release"] = {"tag": rel["tag_name"], "name": rel.get("name") or rel["tag_name"],
+                                  "html_url": rel.get("html_url"), "time": rel.get("published_at") or rel.get("created_at"),
+                                  "prerelease": bool(rel.get("prerelease"))}
+        except GitHubError as e:
+            if e.status != 404:          # 404 = noch kein Release
+                raise
+        return out
+
+    # ---------- Projekt umziehen (B4) ----------
+    def move(self, root: Path, target: str, public_ok: bool = False, secrets_ok: bool = False) -> dict:
+        """Projekt mit kompletter Geschichte in ein anderes, leeres Repository umziehen.
+
+        Das bisherige Remote „origin“ bleibt als „alt“ erhalten; gelöscht oder archiviert wird nichts."""
+        root = Path(root)
+        branch = self._need_repo(root)
+        target = (target or "").strip().strip("/")
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", target):
+            raise GitHubError("Ziel bitte als besitzer/name angeben.")
+        if not self._has_commits(root):
+            raise GitHubError("Das Projekt hat noch keinen gespeicherten Stand, der umziehen könnte.")
+        current = self.repo_name(root)
+        if current and current.lower() == target.lower():
+            raise GitHubError("Das Projekt liegt schon in diesem Repository.")
+        info = self.repo_info(target)
+        if not info:
+            raise GitHubError(f"Repository {target} nicht gefunden.")
+        if info["archived"]:
+            raise GitHubError(f"{target} ist archiviert (nur lesbar) – bitte ein anderes Ziel wählen.")
+        if info["can_push"] is False:
+            raise GitHubError(f"Du darfst in {target} nicht hochladen.")
+        url = info["clone_url"]
+        if self._git(["ls-remote", "--heads", "--tags", url], root, timeout=120).strip():
+            raise GitHubError(f"{target} ist nicht leer. Umziehen geht nur in ein leeres Repository "
+                              "(auf GitHub neu anlegen, ohne README, Lizenz oder .gitignore).")
+        if not info["private"] and not public_ok:
+            raise NeedsConfirm(f"{target} ist ÖFFENTLICH: Jeder kann danach den Code und die komplette Geschichte "
+                               "sehen. Bitte bestätigen.", "public", info={"target": target, "html_url": info["html_url"]})
+        try:                             # neueste Stände vom alten Repo holen, damit alles mitkommt
+            self._git(["fetch", "-q", "origin"], root, timeout=300)
+        except GitHubError:
+            pass                         # altes Repo nicht erreichbar: lokaler Stand reicht
+        revs = ["--branches", "--tags", "--remotes=origin"]
+        if not info["private"] and not secrets_ok:
+            self._check_secrets(root, scan_secrets(root, files=[], revs=revs, token=self.token),
+                                f"{target} ist öffentlich")
+        local = [b for b in self._git(["for-each-ref", "--format=%(refname:strip=2)", "refs/heads"], root).split() if b]
+        remote = [b for b in self._git(["for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin"],
+                                       root).split() if b and b != "HEAD"]
+        refspecs = [f"refs/heads/{b}:refs/heads/{b}" for b in local]
+        refspecs += [f"refs/remotes/origin/{b}:refs/heads/{b}" for b in remote if b not in local]
+        tags = [t for t in self._git(["tag", "--list"], root).split() if t]
+        self._git(["push", "-q", url, *refspecs, *([f"refs/tags/*:refs/tags/*"] if tags else [])], root, timeout=1200)
+        base = self.default_branch(root)
+        # Remotes umstellen: altes bleibt als „alt“ (bzw. „alt-2“ …) erhalten
+        names = set(self._git(["remote"], root).split())
+        old_name, i = "alt", 2
+        while old_name in names:
+            old_name, i = f"alt-{i}", i + 1
+        old_url = self._git(["remote", "get-url", "origin"], root).strip()
+        self._git(["remote", "rename", "origin", old_name], root)
+        self._git(["remote", "add", "origin", url], root)
+        try:
+            self._git(["fetch", "-q", "origin"], root, timeout=300)
+            for b in local:
+                self._git(["branch", "-q", f"--set-upstream-to=origin/{b}", b], root)
+            self._git(["remote", "set-head", "origin", base], root)
+        except GitHubError:
+            pass
+        if info["default_branch"] != base:
+            try:                         # Hauptzweig auf GitHub wie bisher
+                self._req("PATCH", f"/repos/{target}", {"default_branch": base})
+            except GitHubError:
+                pass
+        dirty = bool(self._git(["status", "--porcelain"], root).strip())
+        return {"target": target, "html_url": info["html_url"], "private": info["private"],
+                "branches": len(local) + len([b for b in remote if b not in local]), "tags": len(tags),
+                "old_remote": old_name, "old_url": _strip_url(old_url), "branch": branch,
+                "uncommitted": dirty}
+
+
+def _strip_url(url: str) -> str:
+    return re.sub(r"//[^/@]+@", "//", url or "")
+
+
+def run_text(status: str | None, conclusion: str | None) -> str:
+    """GitHub-Actions-Zustand in einfachen Worten."""
+    if status and status != "completed":
+        return {"queued": "wartet", "waiting": "wartet", "pending": "wartet", "requested": "wartet",
+                "in_progress": "läuft"}.get(status, "läuft")
+    return {"success": "erfolgreich", "failure": "fehlgeschlagen", "cancelled": "abgebrochen",
+            "skipped": "übersprungen", "timed_out": "Zeitüberschreitung", "action_required": "wartet auf Freigabe",
+            "neutral": "fertig", "startup_failure": "konnte nicht starten",
+            "stale": "veraltet"}.get(conclusion or "", conclusion or "unbekannt")
+
+
+# ---------------------------------------------------------------- Zugangsdaten finden (B1)
+SECRET_RULES: list[tuple[str, re.Pattern]] = [
+    ("GitHub-Schlüssel", re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{40,255})\b")),
+    ("OpenAI-Schlüssel", re.compile(r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}")),
+    ("Anthropic-Schlüssel", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
+    ("AWS-Zugangsschlüssel", re.compile(r"\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b")),
+    ("Privater Schlüssel", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")),
+    ("Google-API-Schlüssel", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("Slack-Schlüssel", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    ("Stripe-Schlüssel", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{16,}")),
+    ("GitLab-Schlüssel", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
+    ("Hugging-Face-Schlüssel", re.compile(r"\bhf_[A-Za-z0-9]{30,}\b")),
+    ("npm-Schlüssel", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    ("Passwort in einer Adresse", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s:/@\"']+:([^\s:/@\"']{3,})@[\w.-]+")),
+    ("Passwort/Schlüssel im Code", re.compile(
+        r"""(?i)\b[\w-]*(?:password|passwort|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{8,})["']""")),
+]
+ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*$")
+PLACEHOLDER = re.compile(r"(?i)^(?:x{3,}|\*{3,}|\.{3}|<.*>|\$\{?.*|%.*%|your|dein|ihr|example|beispiel|changeme|"
+                         r"placeholder|dummy|test|none|null|todo|\{\{.*)")
+SCAN_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".mypy_cache",
+                  ".pytest_cache", ".tox", ".idea", ".vs"}
+MAX_SCAN_BYTES = 1_000_000
+
+
+def _mask(value: str) -> str:
+    v = value.strip()
+    if v.startswith("-----BEGIN"):
+        return v
+    keep = 4 if len(v) > 10 else 1
+    return f"{v[:keep]}…({len(v)} Zeichen)"
+
+
+def _is_env_file(path: str) -> bool:
+    name = path.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name == ".env" or name.startswith(".env.") or name.endswith(".env")
+
+
+def scan_text(path: str, text: str) -> list[dict]:
+    """Sucht in einem Dateiinhalt nach Zugangsdaten. Der gefundene Wert wird nur gekürzt zurückgegeben."""
+    out: list[dict] = []
+    env = _is_env_file(path)
+    for no, line in enumerate(text.splitlines(), 1):
+        if len(line) > 5000:
+            line = line[:5000]
+        for kind, rx in SECRET_RULES:
+            for m in rx.finditer(line):
+                value = m.group(m.lastindex or 0) if m.lastindex else m.group(0)
+                if kind in ("Passwort/Schlüssel im Code", "Passwort in einer Adresse") and PLACEHOLDER.match(value):
+                    continue
+                out.append({"file": path, "line": no, "kind": kind, "preview": _mask(value)})
+                break
+        if env and not line.lstrip().startswith("#"):
+            m = ENV_LINE.match(line)
+            if m and m.group(2).strip("'\" ") and not PLACEHOLDER.match(m.group(2).strip("'\" ")) and \
+                    not any(f["line"] == no for f in out):
+                out.append({"file": path, "line": no, "kind": ".env-Eintrag",
+                            "preview": f"{m.group(1)}={_mask(m.group(2).strip(chr(39) + chr(34)))}"})
+    return out
+
+
+def _git_out(root: Path, args: list[str], inp: bytes | None = None, timeout: int = 120) -> bytes:
+    r = subprocess.run(["git", *args], cwd=str(root), input=inp, capture_output=True, timeout=timeout,
+                       creationflags=NO_WINDOW)
+    return r.stdout if r.returncode == 0 else b""
+
+
+def _worktree_files(root: Path) -> list[str]:
+    if (root / ".git").exists():
+        out = _git_out(root, ["ls-files", "-z", "-c", "-o", "--exclude-standard"]).decode("utf-8", "replace")
+        return [f for f in out.split("\0") if f]
+    files = []
+    for dirpath, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SCAN_SKIP_DIRS]
+        for n in names:
+            files.append(os.path.relpath(os.path.join(dirpath, n), root).replace(os.sep, "/"))
+    return files
+
+
+def scan_secrets(root: Path, files: list[str] | None = None, revs: list[str] | None = None,
+                 token: str = "", limit_files: int = 20000) -> dict:
+    """Dateien und Git-Geschichte nach Schlüsseln und Zugangsdaten durchsuchen.
+
+    files: zu prüfende Dateien (relativ); None = alle Dateien, die hochgeladen würden.
+    revs:  Bereich der Geschichte für `git rev-list` (z. B. ["HEAD"] oder ["--all"]); None/[] = keine Geschichte.
+    Dateien, die ohnehin nie hochgeladen werden (SECRET_PATTERNS), zählen im Arbeitsordner nicht –
+    in der Geschichte schon, denn dort gehen sie mit."""
+    root = Path(root)
+    found: dict[tuple, dict] = {}
+    scanned_files = scanned_blobs = 0
+    truncated = False
+
+    def add(f: dict, where: str, commit: str = ""):
+        key = (f["file"], f["kind"], f["preview"])
+        if key in found:
+            found[key]["where"] = sorted(set(found[key]["where"]) | {where})
+            if commit and not found[key].get("commit"):
+                found[key]["commit"] = commit
+            return
+        found[key] = {**f, "where": [where], **({"commit": commit} if commit else {})}
+
+    for rel in (_worktree_files(root) if files is None else files):
+        if SECRET_PATTERNS.search(rel):
+            continue
+        if scanned_files >= limit_files:
+            truncated = True
+            break
+        p = root / rel
+        try:
+            if not p.is_file() or p.stat().st_size > MAX_SCAN_BYTES:
+                continue
+            data = p.read_bytes()
+        except OSError:
+            continue
+        if b"\0" in data[:8000]:
+            continue
+        scanned_files += 1
+        for f in scan_text(rel, data.decode("utf-8", "replace")):
+            add(f, "datei")
+
+    if revs and (root / ".git").exists():
+        objs = _git_out(root, ["rev-list", "--objects", *revs], timeout=300).decode("utf-8", "replace")
+        paths: dict[str, str] = {}
+        for ln in objs.splitlines():
+            sha, _, path = ln.partition(" ")
+            if path and sha not in paths:
+                paths[sha] = path
+        if paths:
+            check = _git_out(root, ["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+                             "\n".join(paths).encode(), timeout=300).decode()
+            blobs = []
+            for ln in check.splitlines():
+                parts = ln.split()
+                if len(parts) == 3 and parts[1] == "blob":
+                    blobs.append((parts[0], int(parts[2])))
+            if len(blobs) > limit_files:
+                blobs, truncated = blobs[:limit_files], True
+            hits: list[tuple[str, dict]] = []
+            for sha, size in blobs:
+                path = paths[sha]
+                if SECRET_PATTERNS.search(path):
+                    hits.append((sha, {"file": path, "line": 0, "kind": "Datei mit Zugangsdaten",
+                                       "preview": path.rsplit("/", 1)[-1]}))
+            # Inhalte in Paketen lesen
+            want = [(s, n) for s, n in blobs if n <= MAX_SCAN_BYTES]
+            for i in range(0, len(want), 500):
+                chunk = want[i:i + 500]
+                raw = _git_out(root, ["cat-file", "--batch"], "\n".join(s for s, _ in chunk).encode(), timeout=300)
+                pos = 0
+                for sha, size in chunk:
+                    nl = raw.find(b"\n", pos)
+                    if nl < 0:
+                        break
+                    body = raw[nl + 1: nl + 1 + size]
+                    pos = nl + 1 + size + 1
+                    scanned_blobs += 1
+                    if b"\0" in body[:8000]:
+                        continue
+                    for f in scan_text(paths[sha], body.decode("utf-8", "replace")):
+                        hits.append((sha, f))
+            commits: dict[str, str] = {}
+            for sha, f in hits:
+                if sha not in commits and len(commits) < 30:
+                    seen = _git_out(root, ["log", "--all", "--format=%h", f"--find-object={sha}"]).decode().split()
+                    commits[sha] = seen[-1] if seen else ""      # ältester Commit: dort kam es hinein
+                add(f, "geschichte", commits.get(sha, ""))
+
+    findings = list(found.values())
+    if token:                            # eigener Schlüssel: nie in einer Ausgabe zeigen
+        for f in findings:
+            f["preview"] = f["preview"].replace(token, "***")
+    findings.sort(key=lambda f: (f["file"], f["line"]))
+    return {"findings": findings[:200], "total": len(findings), "scanned_files": scanned_files,
+            "scanned_blobs": scanned_blobs, "truncated": truncated}
+
+
+def summarize_findings(findings: list[dict], n: int = 3) -> str:
+    parts = [f"{f['kind']} in {f['file']}" + (f":{f['line']}" if f.get("line") else "") for f in findings[:n]]
+    more = len(findings) - n
+    return ", ".join(parts) + (f" und {more} weitere" if more > 0 else "")
+
+
+# ---------------------------------------------------------------- Lizenz (B2)
+LICENSE_DIR = Path(__file__).with_name("lizenzen")
+LICENSES = {
+    "proprietaer": {"titel": "Proprietär (alle Rechte vorbehalten)", "datei": "proprietaer.txt", "spdx": None,
+                    "hinweis": "Niemand darf den Code ohne deine Erlaubnis nutzen, kopieren oder verändern."},
+    "mit": {"titel": "MIT", "datei": "MIT.txt", "spdx": "MIT",
+            "hinweis": "Sehr offen: Jeder darf alles damit machen, solange der Hinweis auf dich erhalten bleibt."},
+    "apache": {"titel": "Apache 2.0", "datei": "Apache-2.0.txt", "spdx": "Apache-2.0",
+               "hinweis": "Offen wie MIT, regelt zusätzlich Patente und Änderungshinweise."},
+}
+LICENSE_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "COPYING.md")
+APACHE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"   # apache.org/licenses/LICENSE-2.0.txt
+
+
+def license_text(kind: str, name: str, year: str | int, project: str = "") -> str:
+    if kind not in LICENSES:
+        raise GitHubError("Unbekannte Lizenz.")
+    name = re.sub(r"\s+", " ", str(name or "")).strip()
+    if not name:
+        raise GitHubError("Bitte den Namen des Rechteinhabers angeben (du selbst oder deine Firma).")
+    if len(name) > 120 or re.search(r"[<>{}\[\]]", name):
+        raise GitHubError("Der Name enthält ungültige Zeichen.")
+    year = str(year or "").strip()
+    if not re.fullmatch(r"(19|20)\d\d(\s*[-–]\s*(19|20)\d\d)?", year):
+        raise GitHubError("Bitte ein gültiges Jahr angeben, z. B. 2026.")
+    text = (LICENSE_DIR / LICENSES[kind]["datei"]).read_text(encoding="utf-8")
+    if kind == "apache":
+        return text.replace("Copyright [yyyy] [name of copyright owner]", f"Copyright {year} {name}")
+    return text.replace("{jahr}", year).replace("{name}", name).replace("{projekt}", project.strip() or "Diese Software")
+
+
+def license_info(root: Path) -> dict:
+    """Vorhandene Lizenzdatei und grob ihre Art."""
+    root = Path(root)
+    for n in LICENSE_FILES:
+        p = root / n
+        if p.is_file():
+            try:
+                head = p.read_text(encoding="utf-8", errors="replace")[:3000]
+            except OSError:
+                head = ""
+            kind = ("apache" if "Apache License" in head and "Version 2.0" in head else
+                    "mit" if re.search(r"\bMIT License\b|Permission is hereby granted, free of charge", head) else
+                    "proprietaer" if re.search(r"(?i)propriet|alle rechte vorbehalten|all rights reserved", head) else
+                    "andere")
+            m = re.search(r"Copyright\s*(?:\(c\)|©)?\s*((?:19|20)\d\d(?:\s*[-–]\s*(?:19|20)\d\d)?)\s+([^\n.]+)", head)
+            return {"file": n, "kind": kind, "titel": LICENSES.get(kind, {}).get("titel", "andere Lizenz"),
+                    "year": m.group(1) if m else None, "holder": m.group(2).strip() if m else None}
+    return {"file": None, "kind": None}
+
+
+def add_license(root: Path, kind: str, name: str, year: str | int, overwrite: bool = False) -> dict:
+    """LICENSE-Datei aus einer geprüften Vorlage schreiben (wird beim nächsten Hochladen mitgenommen)."""
+    root = Path(root)
+    text = license_text(kind, name, year, project=root.name)
+    have = license_info(root)
+    if have["file"] and not overwrite:
+        raise NeedsConfirm(f"Es gibt schon eine Lizenzdatei ({have['file']}, {have['titel']}). Ersetzen?",
+                           "overwrite", info=have)
+    if have["file"] and have["file"] != "LICENSE":
+        (root / have["file"]).unlink()
+    (root / "LICENSE").write_text(text, encoding="utf-8", newline="\n")
+    return {"file": "LICENSE", "kind": kind, "titel": LICENSES[kind]["titel"], "replaced": have["file"]}
