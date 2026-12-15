@@ -844,6 +844,8 @@ class Agent:
             if self._stop:
                 return True
             buf = state["buf"]
+            if "<think>" in buf:      # Überlegung denkender Modelle nicht als Antwort werten
+                buf = _THINK_RE.sub("", buf)
             if len(buf) - state["checked_len"] >= 120:      # Endlosschleife? (alle ~40 Token prüfen)
                 state["checked_len"] = len(buf)
                 pos = find_repetition(buf[-4000:])

@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__, compare, github, hardware, speed, updater
 from .agent import Agent
 from .tools import TOOL_SPECS
-from .backends import BackendError, make_backend
+from .backends import BackendError, fit_context, make_backend
 from .config import PROFILES, Settings
 from .project import Project
 
@@ -173,6 +173,19 @@ class App:
         """Modell mit der eingestellten Kontextgröße laden (sonst lädt Ollama beim ersten Auftrag neu)."""
         if not self.settings["model"]:
             return
+        if self.backend.name == "ollama" and self.settings.get("auto_ctx", True) and not self.comparing:
+            model, ctx = self.settings["model"], int(self.settings["num_ctx"])
+            try:
+                fitted, gpu = fit_context(self.backend, model, ctx)
+            except Exception:  # noqa: BLE001
+                fitted, gpu = ctx, None
+            if fitted != ctx and self.settings["model"] == model:
+                self.settings.update(num_ctx=fitted)
+                if self.agent:
+                    self.agent.system = None
+                self.bus.publish({"type": "notice_global", "text":
+                                  f"Kontext für {model} auf {fitted:,} Token verkleinert, damit das Modell ganz in den "
+                                  "Grafikspeicher passt (sonst schreibt es mehrfach langsamer).".replace(",", ".")})
         agent = self.agent
         if agent is not None:
             agent.warmup()

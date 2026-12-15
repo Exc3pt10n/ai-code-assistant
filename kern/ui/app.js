@@ -577,7 +577,7 @@ function renderCompareResult(last) {
   }).join("");
   const details = res.filter((r) => !r.error).map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
     · ${num(r.tps, " Token/s")} · ${r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
-    · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
+    · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
   return `<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Details unter der Tabelle.</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>
     <ul class="cmp-details">${details}</ul>
@@ -771,6 +771,9 @@ function handle(ev) {
       break;
     case "compare":
       onCompareEvent(ev);
+      break;
+    case "notice_global":
+      toast(ev.text, 9000);
       break;
     case "project":
       turns.clear(); $("messages").innerHTML = ""; if (view === "chat") renderEmpty(); break;

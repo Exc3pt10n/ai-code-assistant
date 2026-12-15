@@ -44,6 +44,7 @@ class ChatResult:
     load_ms: float | None = None          # Modell (neu) laden – sollte nach dem Start 0 sein
     total_ms: float = 0.0
     cut: bool = False                     # vorzeitig beendet, weil der Rest nicht gebraucht wird
+    thinking_chars: int = 0               # Länge der Überlegung denkender Modelle (nicht angezeigt)
 
 
 def _post_stream(url: str, payload: dict, timeout: float = 600):
@@ -126,6 +127,19 @@ class OllamaBackend:
         except BackendError:
             pass
 
+    def capabilities(self, model: str) -> list[str]:
+        """Fähigkeiten eines Modells laut Ollama (z. B. "tools", "thinking"); zwischengespeichert."""
+        cache = self.__dict__.setdefault("_caps", {})
+        if model not in cache:
+            try:
+                resp = _post_stream(self.url + "/api/show", {"model": model}, timeout=30)
+                data = json.loads(resp.read().decode("utf-8"))
+                resp.close()
+                cache[model] = list(data.get("capabilities") or [])
+            except (BackendError, ValueError, OSError):
+                return []
+        return cache[model]
+
     def ps(self) -> list[dict]:
         """Geladene Modelle mit Größe und Anteil im Grafikspeicher (Ollama /api/ps)."""
         try:
@@ -179,12 +193,15 @@ class OllamaBackend:
 
     def chat(self, model: str, messages: list[dict], tools: list | None, num_ctx: int,
              on_token: Callable[[str], None], should_stop: Callable[[], bool]) -> ChatResult:
+        # Denkende Modelle (z. B. qwen3) schreiben vor der Antwort eine Überlegung; die zählt bei Ollama
+        # mit zur Obergrenze. Ohne mehr Spielraum würde die Antwort selbst abgeschnitten.
+        limit = self.max_tokens * 3 if "thinking" in self.capabilities(model) else self.max_tokens
         payload = {
             "model": model,
             "messages": self._convert(messages),
             "stream": True,
             "keep_alive": "30m",
-            "options": {"num_ctx": num_ctx, "temperature": 0.2, "num_predict": self.max_tokens},
+            "options": {"num_ctx": num_ctx, "temperature": 0.2, "num_predict": limit},
         }
         if tools:
             payload["tools"] = tools
@@ -210,6 +227,10 @@ class OllamaBackend:
                         raise ToolsUnsupported(err)
                     raise BackendError(err)
                 m = msg.get("message") or {}
+                if m.get("thinking"):           # Überlegung (getrennt geliefert) – zählt als Schreibzeit
+                    if first_token is None:
+                        first_token = time.perf_counter()
+                    res.thinking_chars += len(m["thinking"])
                 if m.get("content"):
                     if first_token is None:
                         first_token = time.perf_counter()
@@ -345,6 +366,38 @@ class OpenAIBackend:
             res.prompt_ms = (first_token - t0) * 1000
             res.gen_ms = (t1 - first_token) * 1000
         return res
+
+
+def gpu_share(backend, model: str) -> int | None:
+    """Anteil des geladenen Modells im Grafikspeicher in Prozent (None = unbekannt)."""
+    try:
+        for m in backend.ps():
+            name = m.get("name") or ""
+            if name == model or name == model + ":latest":
+                return m.get("gpu_percent")
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+CTX_STEPS = (32768, 24576, 16384, 12288, 8192)
+
+
+def fit_context(backend, model: str, num_ctx: int, min_ctx: int = 8192) -> tuple[int, int | None]:
+    """Lädt das Modell und verkleinert den Kontext, bis es ganz in den Grafikspeicher passt.
+
+    Liegt ein Teil auf dem Prozessor, sinkt das Schreibtempo stark (gemessen: qwen3:8b mit 24576
+    Kontext auf 8 GB: 68 % im Grafikspeicher, 12 statt rund 45 Token/s). Läuft das Modell gar nicht
+    auf der Grafikkarte (0 %), bleibt der Kontext, wie er ist.
+    """
+    candidates = [num_ctx] + [c for c in CTX_STEPS if min_ctx <= c < num_ctx]
+    gpu = None
+    for ctx in candidates:
+        backend.warmup(model, ctx)
+        gpu = gpu_share(backend, model)
+        if gpu is None or gpu >= 100 or gpu == 0:
+            return ctx, gpu
+    return candidates[-1], gpu
 
 
 def make_backend(settings) -> OllamaBackend | OpenAIBackend:

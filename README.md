@@ -39,6 +39,7 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **📊 Messwerte:** zeigen, wofür die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge) und wie oft unveränderter Code erneut gelesen wurde. Das ist die Messgrundlage für die nächsten Ausbaustufen.
 - **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an AI Code Assistant liegt.
 - **Modellvergleich** (in den Messwerten): lässt mehrere installierte Modelle dieselben drei Aufgaben an einem eingebauten Beispielprojekt lösen (3 Fehler beheben, neue Funktion mit Test, Frage zum Code) und prüft die Ergebnisse automatisch mit Tests. Zeigt pro Modell: gelöst x/3, Zeit, Schreibtempo, Anteil im Grafikspeicher. Weitere Modelle lassen sich dort direkt herunterladen. Dein eigenes Projekt bleibt unberührt.
+- **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
 
 ## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
 

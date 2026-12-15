@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from .agent import Agent
+from .backends import fit_context, gpu_share
 from .config import Settings, data_dir
 from .project import NO_WINDOW, Project
 
@@ -154,7 +155,7 @@ SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_to
 
 
 def run_task(backend, base_settings, model: str, task: dict, dest: Path,
-             should_stop: Callable[[], bool], timeout: float) -> dict:
+             should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None) -> dict:
     write_project(dest, project_files(task["basis"]))
     proj = Project(str(dest))
     proj.refresh()
@@ -162,6 +163,8 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     for k in SETTING_KEYS:
         st.values[k] = base_settings.get(k, st.values.get(k))
     st.values.update(model=model, permission_mode="alles", github_token="")
+    if num_ctx:
+        st.values["num_ctx"] = num_ctx
     events: list[dict] = []
     agent = Agent(proj, backend, st, events.append)
     agent.write_logs = False                     # Messdateien des Nutzers nicht vermischen
@@ -209,26 +212,26 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         emit({"type": "compare", "phase": "laden", "model": model})
         t0 = time.perf_counter()
         try:
-            backend.warmup(model, int(base_settings.get("num_ctx") or 0) or None)
+            ctx = int(base_settings.get("num_ctx") or 24576)
+            if getattr(backend, "name", "") == "ollama":
+                ctx, _ = fit_context(backend, model, ctx)     # ganz in den Grafikspeicher, sonst sehr langsam
+            else:
+                backend.warmup(model, ctx)
         except Exception as e:  # noqa: BLE001
             res = {"model": model, "error": f"Modell nicht ladbar: {e}", "tasks": [], "solved": 0, "seconds": 0}
             results.append(res)
             emit({"type": "compare", "phase": "modell_fertig", "result": res})
             continue
         load_s = round(time.perf_counter() - t0, 1)
-        gpu = None
-        try:
-            gpu = next((m.get("gpu_percent") for m in backend.ps() if m.get("name") == model), None)
-        except Exception:  # noqa: BLE001
-            pass
-        res = {"model": model, "load_s": load_s, "gpu_percent": gpu, "tasks": []}
+        res = {"model": model, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
+               "tasks": []}
         for task in TASKS:
             if should_stop():
                 break
             emit({"type": "compare", "phase": "aufgabe", "model": model, "task": task["titel"]})
             dest = root / re.sub(r"[^\w.-]+", "_", model) / task["id"]
             try:
-                tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout)
+                tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx)
             except Exception as e:  # noqa: BLE001
                 tr = {"id": task["id"], "task": task["titel"], "ok": False, "detail": f"Fehler: {e}",
                       "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}

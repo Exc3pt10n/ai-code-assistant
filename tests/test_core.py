@@ -1022,3 +1022,79 @@ def test_compare_stop(tmp_path):
     from kern import compare
     res = compare.run(CompareBackend(), settings(tmp_path), ["gut", "schlecht"], lambda e: None, lambda: True)
     assert res == []
+
+
+# ---------------------------------------------------------------- Kontext an Grafikspeicher anpassen
+class VramBackend:
+    """Modell passt erst ab einem bestimmten Kontext ganz in den Grafikspeicher."""
+    name = "ollama"
+
+    def __init__(self, fits_at, gpu_when_too_big=68):
+        self.fits_at, self.too_big, self.loaded = fits_at, gpu_when_too_big, []
+
+    def warmup(self, model, num_ctx=None, messages=None, tools=None):
+        self.loaded.append(num_ctx)
+
+    def ps(self):
+        ctx = self.loaded[-1]
+        return [{"name": "qwen3:8b", "gpu_percent": 100 if ctx <= self.fits_at else self.too_big}]
+
+
+def test_fit_context_shrinks_until_fully_on_gpu():
+    from kern.backends import fit_context
+    be = VramBackend(fits_at=12288)
+    assert fit_context(be, "qwen3:8b", 24576) == (12288, 100)
+    assert be.loaded == [24576, 16384, 12288]
+    be = VramBackend(fits_at=40000)
+    assert fit_context(be, "qwen3:8b", 24576) == (24576, 100) and be.loaded == [24576]
+    be = VramBackend(fits_at=0, gpu_when_too_big=0)          # nur Prozessor: nichts verkleinern
+    assert fit_context(be, "qwen3:8b", 24576) == (24576, 0)
+    be = VramBackend(fits_at=1000)                           # passt nie: kleinster sinnvoller Kontext
+    assert fit_context(be, "qwen3:8b", 24576)[0] == 8192
+
+
+def test_ollama_thinking_stream_and_limit():
+    import threading as th
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from kern.backends import OllamaBackend
+    seen = {}
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        def log_message(self, *a): pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/show":
+                out = json.dumps({"capabilities": ["completion", "tools", "thinking"]}).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers()
+                self.wfile.write(out); return
+            seen["num_predict"] = body["options"]["num_predict"]
+            lines = [{"message": {"role": "assistant", "content": "", "thinking": "Hmm, Sonntag plus zwei …"}},
+                     {"message": {"role": "assistant", "content": "Antwort."}},
+                     {"message": {"content": ""}, "done": True, "eval_count": 50, "eval_duration": 1e9}]
+            out = b"".join(json.dumps(x).encode() + b"\n" for x in lines)
+            self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers()
+            self.wfile.write(out)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    th.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        be = OllamaBackend(f"http://127.0.0.1:{srv.server_port}", 3000)
+        toks = []
+        res = be.chat("qwen3:8b", [{"role": "user", "content": "x"}], None, 8192, toks.append, lambda: False)
+        assert res.content == "Antwort." and toks == ["Antwort."]
+        assert res.thinking_chars > 0 and seen["num_predict"] == 9000
+    finally:
+        srv.shutdown()
+
+
+def test_cutter_ignores_code_inside_thinking(proj, tmp_path):
+    be = FakeBackend(["<think>Vielleicht so:\n```python\ndef f():\n    return 1\n```\n" + "Oder doch anders, "
+                      "ich prüfe die Datei noch einmal gründlich und überlege, was der Nutzer eigentlich will. " * 3 +
+                      "</think>Das ist eine Erklärung ohne Code."])
+    ag, ev = run_agent(proj, tmp_path, be, text="Erkläre die Login-Funktion")
+    cut = ag._make_cutter("Erkläre", False)
+    feed, check = cut
+    feed("<think>```python\nx = 1\n```\n" + "a" * 400)
+    assert check() is False
