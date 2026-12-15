@@ -381,8 +381,13 @@ async function githubPicker() {
     <input id="ghFilter" class="gh-filter" placeholder="Suchen …">
     <div id="ghList" class="recent gh-list"><div class="explain">Lade Repositories …</div></div>
     <div class="form-help">Wird nach <code>${esc(S.github.projects_dir)}</code> heruntergeladen (bzw. dort aktualisiert) und geöffnet.</div>
+    ${S.github.limited_token ? `<div class="form-help gh-hint">Repo fehlt? Dein GitHub-Schlüssel ist ein „fine-grained“
+      Schlüssel und sieht nur die Repos, die beim Erstellen ausgewählt wurden. Neue Repos fehlen deshalb.
+      <button class="btn small" id="ghNewToken">Neuen Schlüssel für alle Repos erstellen</button></div>` : ""}
     <div class="modal-actions"><button class="btn" id="ghCancel">Abbrechen</button></div>`);
   $("ghCancel").onclick = closeModal;
+  const nt = $("ghNewToken");
+  if (nt) nt.onclick = () => { openUrl(S.github.token_url); closeModal(); openSettings(); };
   let repos = [];
   try { repos = (await api("/api/github/repos")).repos; } catch (e) { $("ghList").innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
   const render = () => {
