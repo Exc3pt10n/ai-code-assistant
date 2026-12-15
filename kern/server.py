@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater
+from . import __version__, attachments, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater
 from .agent import Agent
 from .tools import TOOL_SPECS, ChangeSet
 from .backends import BackendError, Cancelled, fit_context, make_backend
@@ -637,7 +637,7 @@ class App:
         return msg
 
     # ---------- Chat ----------
-    def chat(self, text: str):
+    def chat(self, text: str, attachment_ids: list[str] | None = None):
         if not self.agent:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.agent.busy:
@@ -649,7 +649,7 @@ class App:
         if not self.settings["model"]:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
         self.agent.busy = True
-        threading.Thread(target=self.agent.run_turn, args=(text,), daemon=True).start()
+        threading.Thread(target=self.agent.run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
 
 def browse(path: str) -> dict:
@@ -701,7 +701,7 @@ def make_handler(app: App):
 
         def _body(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
-            if n > 5_000_000:
+            if n > (15_000_000 if self.path.startswith("/api/attach") else 5_000_000):
                 raise ValueError("Anfrage zu groß")
             raw = self.rfile.read(n) if n else b"{}"
             return json.loads(raw or b"{}")
@@ -730,6 +730,12 @@ def make_handler(app: App):
                     return self._json({"ok": False, "error": str(e)}, 400)
             if u.path == "/api/system":
                 return self._json(hardware.live())
+            if u.path == "/api/attachment":
+                # nur Bilder ausliefern (Vorschau im Chat) – mit festem Bildtyp, nie als HTML
+                m = attachments.meta((q.get("id") or [""])[0])
+                if not m or m["kind"] != "image" or not m["mime"].startswith("image/") or "svg" in m["mime"]:
+                    return self._send(404, b"not found", "text/plain")
+                return self._send(200, attachments.path(m["id"]).read_bytes(), m["mime"])
             if u.path == "/api/browse":
                 return self._json(browse((q.get("path") or [""])[0]))
             if u.path == "/api/events":
@@ -784,9 +790,15 @@ def make_handler(app: App):
                     app.pull(str(b.get("model", "")).strip(), use=b.get("use", True) is not False)
                 elif p == "/api/chat":
                     text = str(b.get("text", "")).strip()
+                    ids = [str(x) for x in (b.get("attachments") or [])][:10]
+                    if not text and ids:
+                        text = "Sieh dir den Anhang an."
                     if not text:
                         raise ValueError("Leere Nachricht")
-                    app.chat(text)
+                    app.chat(text, ids)
+                elif p == "/api/attach":
+                    return self._json({"ok": True, "attachment": attachments.save(str(b.get("name", "")),
+                                                                                  str(b.get("data", "")))})
                 elif p == "/api/stop":
                     if app.agent:
                         app.agent.stop()

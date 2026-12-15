@@ -10,7 +10,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported
-from . import checkpoint, codemod
+from . import attachments, checkpoint, codemod
 from .config import data_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -91,7 +91,8 @@ ABAP_HINTS = """ABAP rules (the code must compile in a real SAP system; prefer s
 - Strings: templates |Text { lv_var }| or &&, never ||. DATA initial values with VALUE (DEFAULT only for PARAMETERS). Boolean: abap_bool, xsdbool( ).
 - Selection screen blocks: SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-001. ... SELECTION-SCREEN END OF BLOCK b1.
 - MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4. No FORM/PERFORM inside classes. One program per file."""
-_CLAIMED_FILE_RE = re.compile(r"`?([\w./\\-]+\.(?:abap|py|js|ts|ps1|vba|bas|sql|java|cs|go|rs|cpp|html|css))`?", re.IGNORECASE)
+_CLAIMED_FILE_RE = re.compile(r"`?([\w./\\-]+\.(?:abap|py|js|ts|ps1|vba|bas|sql|java|cs|go|rs|cpp|html|css))(?![\w.-])`?",
+                              re.IGNORECASE)   # (?!…): „x.csv“ ist nicht „x.cs“
 _FENCE_RE = re.compile(r"```([\w+#.-]*)[^\n]*\n(.*?)```", re.DOTALL)
 _FILENAME_RE = re.compile(r"(?<![\w/\\.-])([\w-]+(?:/[\w-]+)*\.[A-Za-z0-9]{1,5})\b")
 _LANG_EXT = {
@@ -754,7 +755,7 @@ class Agent:
 
     def _claimed_missing_files(self, answer: str) -> list[str]:
         """Dateinamen, die die Schlussantwort nennt, die es aber nicht gibt (erfundene Erfolgsmeldung)."""
-        known = {p.lower().replace("\\", "/") for p in self.project.files}
+        known = {p.lower().replace("\\", "/") for p in list(self.project.files) + list(self.toolbox.changes.originals)}
         known |= {p.rsplit("/", 1)[-1] for p in known}
         out = []
         for name in dict.fromkeys(_CLAIMED_FILE_RE.findall(answer)):
@@ -987,7 +988,53 @@ class Agent:
         return srcs[:6], tests
 
     # ---------- Hauptschleife ----------
-    def run_turn(self, text: str):
+    def _attachment_block(self, tid: str, atts: list[dict]) -> tuple[str, list[str]]:
+        """Anhänge für das Modell: Textdateien als Text, Bilder nur bei Bilderkennung. Liefert (Text, Bild-IDs)."""
+        if not atts:
+            return "", []
+        caps = self.backend.capabilities(self.settings["model"]) if hasattr(self.backend, "capabilities") else None
+        sees = caps is None or not caps or "vision" in caps      # unbekannt (anderer Server) → versuchen
+        budget = int(min(60000, int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.35))
+        parts, images, blind = [], [], []
+        for a in atts:
+            name, kind = a["name"], a["kind"]
+            if kind == "text":
+                body = attachments.read_text(a["id"])
+                if len(body) > budget:
+                    body = body[:budget] + "\n[… file shortened to fit the context]"
+                budget = max(2000, budget - len(body))
+                lang = LANG.get("." + name.rsplit(".", 1)[-1].lower() if "." in name else "", "")
+                parts.append(f"[Attached file: {name}]\n```{lang}\n{body}\n```")
+            elif kind == "image":
+                if sees:
+                    images.append(a["id"])
+                    parts.append(f"[Attached image: {name} – see the image]")
+                else:
+                    blind.append(name)
+                    parts.append(f"[The user attached the image {name}, but you cannot see images. If it matters, "
+                                 "say so briefly and ask the user to describe it or paste the text.]")
+            else:
+                parts.append(f"[Attached file: {name} ({a['size']} bytes, {kind}) – its content cannot be read as "
+                             "text. Ask the user for a text version if you need it.]")
+        if blind:
+            self.emit({"type": "notice", "turn": tid, "text":
+                       f"Das Modell {self.settings['model']} kann keine Bilder sehen – {', '.join(blind)} wurde nicht "
+                       "mitgeschickt. Für Screenshots ein Modell mit dem Merkmal „sieht Bilder“ wählen (🧠 Modelle)."})
+        return "\n\n" + "\n\n".join(parts), images
+
+    def _with_images(self, msgs: list[dict]) -> list[dict]:
+        """Bilder der letzten beiden Bild-Nachrichten als Base64 anhängen (ältere kosten nur Kontext)."""
+        idx = [i for i, m in enumerate(msgs) if m.get("_images")][-2:]
+        if not idx:
+            return msgs
+        out = list(msgs)
+        for i in idx:
+            imgs = [b for b in (attachments.read_b64(a) for a in out[i]["_images"]) if b]
+            if imgs:
+                out[i] = {**out[i], "images": imgs}
+        return out
+
+    def run_turn(self, text: str, attachment_ids: list[str] | None = None):
         self.busy = True
         self._stop = False
         self.turn_id = uuid.uuid4().hex[:8]
@@ -997,7 +1044,10 @@ class Agent:
         error = None
         self.toolbox.changes = type(self.toolbox.changes)()
         self.toolbox.read_log = []
-        self.emit({"type": "turn_start", "turn": tid, "text": text})
+        atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
+        self.emit({"type": "turn_start", "turn": tid, "text": text,
+                   **({"attachments": [{k: a[k] for k in ("id", "name", "size", "kind")} for a in atts]}
+                      if atts else {})})
         cp = None
         try:
             t_cp = time.perf_counter()
@@ -1009,7 +1059,9 @@ class Agent:
                 # die es nicht mehr gibt (kostet einmal ~1 s Einlesen; neue Dateien meldet der Kontext-Hinweis)
                 self._build_system()
             self._turn_text = text
-            self.history.append({"role": "user", "content": text + self._context_hint(text), "_turn": tid})
+            att_text, att_images = self._attachment_block(tid, atts)
+            self.history.append({"role": "user", "content": text + att_text + self._context_hint(text), "_turn": tid,
+                                 **({"_images": att_images} if att_images else {})})
             pre, tests_fail = self._pretest(tid, text, self.project.detect_test_command(), tool_stats)
             verify = self.project.verify_command()
             test_cmd, check_kind = verify if verify else (None, None)
@@ -1056,7 +1108,7 @@ class Agent:
                 if no_think_next and think_before is not None:
                     self.backend.think = False
                 try:
-                    res = self.backend.chat(model, msgs, TOOL_SPECS if self.native_tools else None,
+                    res = self.backend.chat(model, self._with_images(msgs), TOOL_SPECS if self.native_tools else None,
                                             int(self.settings["num_ctx"]), on_token, cut_check)
                 except ToolsUnsupported:
                     if self.native_tools and self.settings["tool_mode"] == "auto":

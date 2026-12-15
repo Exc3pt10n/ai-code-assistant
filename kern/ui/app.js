@@ -46,6 +46,8 @@ const ICONS = {
   sidebar: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
   panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  clip: '<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
@@ -1165,7 +1167,13 @@ function handle(ev) {
       break;
     case "turn_start": {
       const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
-      const u = el("div", "msg-user"); u.appendChild(el("div", "bubble")).textContent = ev.text;
+      const u = el("div", "msg-user");
+      if (ev.attachments && ev.attachments.length) {
+        const r = el("div", "att-row sent"); r.innerHTML = ev.attachments.map((a) => attChip(a, false)).join("");
+        r.querySelectorAll("img").forEach((im) => im.onerror = () => { im.replaceWith(Object.assign(el("span", "att-ic"), { innerHTML: ic("file") })); });
+        u.appendChild(r);
+      }
+      u.appendChild(el("div", "bubble")).textContent = ev.text;
       $("messages").appendChild(u);
       const t = turnCtx(ev.turn);
       t.userText = ev.text;
@@ -1413,14 +1421,60 @@ async function send(fromKey) {
   }
   const inp = $("input");
   const text = inp.value.trim();
-  if (!text) return;
-  if (await sendText(text)) { inp.value = ""; autosize(); }
+  if (pendingAtt.some((a) => a.uploading)) { toast("Der Anhang wird noch hochgeladen …"); return; }
+  const ids = pendingAtt.filter((a) => a.id).map((a) => a.id);
+  if (!text && !ids.length) return;
+  if (await sendText(text, ids)) { inp.value = ""; autosize(); pendingAtt = []; renderAtt(); }
 }
 
-async function sendText(text) {
+async function sendText(text, attachments) {
   if (busy) { toast("Bitte warten, bis die aktuelle Aufgabe fertig ist."); return false; }
-  try { await api("/api/chat", { text }); return true; }
+  try { await api("/api/chat", { text, attachments: attachments || [] }); return true; }
   catch (e) { toast(e.message); return false; }
+}
+
+// ---------------------------------------------------------------- Anhänge (Screenshots und Dateien)
+let pendingAtt = [];
+const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1).replace(".", ",")} MB`;
+const attUrl = (id) => `/api/attachment?id=${encodeURIComponent(id)}&token=${encodeURIComponent(TOKEN)}`;
+
+function attChip(a, removable) {
+  const img = a.kind === "image" && (a.preview || a.id);
+  return `<div class="att-chip${a.uploading ? " busy" : ""}" data-key="${esc(a.key || a.id)}" title="${esc(a.name)}">
+    ${img ? `<img src="${esc(a.preview || attUrl(a.id))}" alt="">` : `<span class="att-ic">${ic("file")}</span>`}
+    <span class="att-meta"><span class="att-name">${esc(a.name)}</span><span class="att-size">${a.uploading ? "lädt …" : fmtSize(a.size || 0)}</span></span>
+    ${removable ? `<button class="att-x" aria-label="Anhang entfernen" title="Entfernen">×</button>` : ""}</div>`;
+}
+
+function renderAtt() {
+  const row = $("attRow");
+  row.hidden = !pendingAtt.length;
+  row.innerHTML = pendingAtt.map((a) => attChip(a, true)).join("");
+  row.querySelectorAll(".att-x").forEach((b) => b.onclick = () => {
+    const key = b.closest(".att-chip").dataset.key;
+    pendingAtt = pendingAtt.filter((a) => (a.key || a.id) !== key);
+    renderAtt();
+  });
+}
+
+async function addFiles(files) {
+  for (const f of files) {
+    if (pendingAtt.length >= 10) { toast("Höchstens 10 Anhänge pro Nachricht."); break; }
+    if (f.size > 10 * 1048576) { toast(`${f.name} ist zu groß (höchstens 10 MB).`); continue; }
+    const name = f.name && f.name !== "image.png" ? f.name : `Screenshot ${new Date().toLocaleTimeString("de-DE").replace(/:/g, "-")}.png`;
+    const a = { key: Math.random().toString(36).slice(2), name, size: f.size, uploading: true,
+      kind: f.type.startsWith("image/") ? "image" : "file", preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : "" };
+    pendingAtt.push(a); renderAtt();
+    try {
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+      const out = await api("/api/attach", { name, data });
+      Object.assign(a, out.attachment, { uploading: false });
+    } catch (e) {
+      toast(e.message || "Anhang fehlgeschlagen");
+      pendingAtt = pendingAtt.filter((x) => x !== a);
+    }
+    renderAtt();
+  }
 }
 
 function autosize() {
@@ -1548,6 +1602,7 @@ function modelTags(m) {
   const caps = m.caps || [];
   const tags = [];
   if (caps.includes("thinking")) tags.push('<span class="tag accent">denkt nach</span>');
+  if (caps.includes("vision")) tags.push('<span class="tag good" title="Das Modell kann Screenshots und Bilder auswerten.">sieht Bilder</span>');
   if (S.backend.name === "ollama" && caps.length && !caps.includes("tools")) tags.push('<span class="tag warn" title="Das Modell meldet keine Werkzeugaufrufe; AI Code Assistant nutzt dann ein Textprotokoll.">ohne Werkzeuge</span>');
   const cat = (S.catalog || []).find((c) => c.name === m.name);
   if (cat && cat.recommended) tags.push('<span class="tag good">empfohlen</span>');
@@ -1887,6 +1942,22 @@ $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(true); }
 });
 $("sendBtn").onclick = () => send(false);
+$("attachBtn").onclick = () => $("fileInput").click();
+$("fileInput").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
+$("input").addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+let dragDepth = 0;
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+document.addEventListener("dragenter", (e) => { if (!hasFiles(e) || $("composer").hidden) return; dragDepth++; $("dropZone").hidden = false; });
+document.addEventListener("dragleave", (e) => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; $("dropZone").hidden = true; } });
+document.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+document.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; $("dropZone").hidden = true;
+  if (!$("composer").hidden) addFiles([...e.dataTransfer.files]);
+});
 fillIcons();
 setBusy(false);
 $("envBackdrop").onclick = () => setEnvPanel(false);

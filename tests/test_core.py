@@ -1840,3 +1840,84 @@ def test_model_can_call_rename_symbol_and_encoding_is_kept(tmp_path):
     run_agent(p, tmp_path, be, text="Mach den Code englisch")
     raw = (root / "a.js").read_bytes()
     assert raw == "// Größe\r\nfunction size(x) { return x }\r\nsize(1)\r\n".encode("cp1252")
+
+
+def test_claimed_file_check_does_not_cut_longer_extensions(proj, tmp_path):
+    from kern.agent import _CLAIMED_FILE_RE
+    assert _CLAIMED_FILE_RE.findall("Die CSV-Datei `Testdaten.xlsx.csv` wurde erstellt.") == []
+    assert _CLAIMED_FILE_RE.findall("Siehe `neu.cs`.") == ["neu.cs"]
+    be = FakeBackend([("write_file", {"path": "Desktop/Testdaten.xlsx.csv", "content": "a;b\n1;2\n"}),
+                      "Die Datei `Testdaten.xlsx.csv` und `Desktop/report.py` sind fertig."])
+    ag, events = run_agent(proj, tmp_path, be, text="Erstelle mir bitte eine Excel-Datei mit Testdaten")
+    notes = " ".join(e.get("text", "") for e in events if e.get("type") == "notice")
+    assert "Testdaten" not in notes and "report.py" in notes
+
+
+# ---------------------------------------------------------------- Anhänge (Screenshots, Dateien)
+import base64  # noqa: E402
+
+from kern import attachments  # noqa: E402
+
+PNG_1PX = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def test_attachments_are_stored_and_classified(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    t = attachments.save("fehler.log", _b64("Traceback: ÄÖÜ\n".encode("utf-8")))
+    i = attachments.save("../../evil/Bild.png", "data:image/png;base64," + _b64(PNG_1PX))
+    b = attachments.save("daten.xlsx", _b64(b"PK\x03\x04\x00\x00binary"))
+    assert (t["kind"], i["kind"], b["kind"]) == ("text", "image", "binary")
+    assert i["name"] == "Bild.png" and attachments.path(i["id"]).parent.parent == attachments.root()
+    assert attachments.read_text(t["id"]).startswith("Traceback: ÄÖÜ")
+    assert attachments.meta("../x") is None and attachments.meta("0" * 16) is None
+    with pytest.raises(ValueError):
+        attachments.save("leer.txt", "")
+
+
+class VisionBackend(FakeBackend):
+    def __init__(self, script, caps):
+        super().__init__(script)
+        self.caps = caps
+
+    def capabilities(self, model):
+        return self.caps
+
+
+def test_agent_sends_text_files_and_images_to_capable_models(proj, tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    log = attachments.save("fehler.log", _b64(b"KeyError: 'kunde_id' in rechnung.py line 12\n"))
+    shot = attachments.save("screenshot.png", _b64(PNG_1PX))
+    be = VisionBackend(["Der Fehler kommt von kunde_id."], ["completion", "tools", "vision"])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Was bedeutet dieser Fehler?", [log["id"], shot["id"]])
+    msgs = be.seen[0][0]
+    user = msgs[-1]
+    assert "KeyError: 'kunde_id'" in user["content"] and "[Attached file: fehler.log]" in user["content"]
+    assert user["images"] == [_b64(PNG_1PX)]
+    start = next(e for e in events if e["type"] == "turn_start")
+    assert [a["name"] for a in start["attachments"]] == ["fehler.log", "screenshot.png"]
+    assert "images" not in ag.history[-2] and ag.history[-2]["_images"] == [shot["id"]]   # Verlauf bleibt klein
+
+
+def test_agent_tells_user_when_model_cannot_see_images(proj, tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    shot = attachments.save("screenshot.png", _b64(PNG_1PX))
+    be = VisionBackend(["Ich kann das Bild nicht sehen – beschreib es bitte."], ["completion", "tools"])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Was siehst du auf dem Bild?", [shot["id"]])
+    assert "images" not in be.seen[0][0][-1]
+    assert any("kann keine Bilder sehen" in e.get("text", "") for e in events if e["type"] == "notice")
+
+
+def test_backends_convert_images():
+    from kern.backends import OllamaBackend, OpenAIBackend
+    m = [{"role": "user", "content": "Sieh hin", "images": ["QUJD"]}]
+    assert OllamaBackend._convert(m)[0]["images"] == ["QUJD"]
+    parts = OpenAIBackend._convert(m)[0]["content"]
+    assert parts[0] == {"type": "text", "text": "Sieh hin"} and parts[1]["image_url"]["url"].endswith("QUJD")

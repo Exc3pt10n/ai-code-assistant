@@ -61,11 +61,15 @@
   <section id="chat" class="chat" hidden>
     <div id="messages" class="messages"></div>
   </section>
+  <div id="dropZone" class="drop-zone" hidden><div>Datei hier ablegen, um sie anzuhängen</div></div>
   <button id="toBottom" class="to-bottom" title="Zum Ende springen" aria-label="Zum Ende springen" data-ic="down" hidden></button>
 </main>
 
 <footer id="composer" class="composer" hidden>
+  <div id="attRow" class="att-row" hidden></div>
   <div class="composer-box">
+    <button id="attachBtn" class="attach-btn" title="Datei oder Screenshot anhängen (auch Strg+V oder hineinziehen)" aria-label="Datei anhängen" data-ic="clip"></button>
+    <input type="file" id="fileInput" multiple hidden>
     <textarea id="input" rows="1" placeholder="Beschreibe, was AI Code Assistant tun soll …" aria-label="Auftrag an AI Code Assistant"></textarea>
     <button id="sendBtn" class="send" title="Senden (Enter)" aria-label="Senden"></button>
   </div>
