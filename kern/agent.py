@@ -12,19 +12,23 @@ from typing import Callable
 from .backends import BackendError, Cancelled, ToolsUnsupported
 from .config import data_dir
 from .project import Project
+from .outline import LANG
 from .tools import TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, tool_label
 
 CHARS_PER_TOKEN = 3.2
+CUT_AFTER_CHARS = 160   # so viel Erklärtext nach dem Code genügt; danach wird das Schreiben beendet
 
 SYSTEM_PROMPT = """You are AI Code Assistant, a fast local coding assistant working directly inside the user's software project.
 
 Rules:
-- Answer in the user's language (usually German). Be concise.
+- Answer in the user's language (usually German). Be brief: every word you write costs the user time.
 - Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file.
+- Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
 - Never invent files, functions or APIs. Check with the tools first.
-- Do not repeat whole files in your answer; the user sees your edits as diffs.
-- When the task is done, answer with a short summary (what was wrong / what you changed / test result). The final answer contains no tool call.
+- Do not repeat whole files or code you wrote in your answer; the user sees your edits as diffs.
+- Questions: answer in at most 5 short sentences or bullet points, no introduction, no repetition of the question.
+- When the task is done, give a summary of at most 3 short lines (what you changed / test result). No tool call in the final answer.
 - Ask before destructive or very large changes.
 
 Environment: {os}. Project folder: {name}. {tests}
@@ -82,32 +86,36 @@ _LANG_EXT = {
     "vba": ".bas", "vb": ".bas", "vbnet": ".vb", "vbscript": ".vbs", "java": ".java", "csharp": ".cs",
     "cs": ".cs", "c#": ".cs", "go": ".go", "rust": ".rs", "rs": ".rs", "ruby": ".rb", "php": ".php",
     "lua": ".lua", "sql": ".sql", "json": ".json", "yaml": ".yaml", "yml": ".yaml", "c": ".c", "cpp": ".cpp",
-    "c++": ".cpp", "kotlin": ".kt", "swift": ".swift",
+    "c++": ".cpp", "kotlin": ".kt", "swift": ".swift", "abap": ".abap", "xml": ".xml", "markdown": ".md",
+    "md": ".md", "r": ".r", "perl": ".pl", "dart": ".dart", "scala": ".scala", "jsx": ".jsx", "tsx": ".tsx",
 }
 _DEFAULT_NAME = {".py": "script.py", ".js": "script.js", ".ts": "script.ts", ".ps1": "script.ps1",
                  ".sh": "script.sh", ".bat": "script.bat", ".bas": "Modul1.bas", ".vbs": "script.vbs",
-                 ".html": "index.html", ".css": "style.css", ".sql": "abfrage.sql"}
+                 ".html": "index.html", ".css": "style.css", ".sql": "abfrage.sql", ".abap": "zreport.abap"}
 _SHELL_LANGS = {"sh", "bash", "shell", "cmd", "console", "powershell", "ps1", "ps", "bat", "batch", ""}
 
 
-def extract_code_file(answer: str) -> tuple[str, str] | None:
-    """Findet im Antworttext den Hauptcode-Block und einen passenden Dateinamen.
+def _code_blocks(answer: str) -> tuple[str, str] | None:
+    """Hauptcode der Antwort: alle Blöcke der Hauptsprache (ab 3 Zeilen) aneinandergehängt.
 
-    Kleine Modelle zeigen neuen Code oft nur im Chat, statt write_file aufzurufen. Dann
-    speichert AI Code Assistant ihn selbst – ohne weiteren (langsamen) Modellaufruf.
+    Kleine Modelle verteilen eine Datei gern auf mehrere Blöcke („Füge außerdem hinzu: …“).
+    Kurze Blöcke und Shell-Befehle sind Aufruf-Beispiele, kein Dateiinhalt.
     """
     blocks = []
     for m in _FENCE_RE.finditer(answer):
         lang, code = m.group(1).lower(), m.group(2)
         n = code.strip().count("\n") + 1
-        if lang in _SHELL_LANGS and n <= 2:
-            continue   # Befehl zum Ausführen, kein Dateiinhalt
-        blocks.append((len(code), lang, code))
+        if n < 3 or _TOOLJSON_RE.search(code):
+            continue   # Aufruf-Beispiel oder (kaputter) Werkzeugaufruf, kein Dateiinhalt
+        blocks.append((lang, code))
     if not blocks:
         return None
-    _, lang, code = max(blocks)
-    if code.strip().count("\n") < 2:
-        return None
+    main = max(blocks, key=lambda b: len(b[1]))[0]
+    code = "\n".join(c.rstrip("\n") for lang, c in blocks if lang == main)
+    return main, code + "\n"
+
+
+def _guess_name(answer: str, lang: str, code: str) -> str | None:
     ext = _LANG_EXT.get(lang)
     names = [n for n in _FILENAME_RE.findall(_FENCE_RE.sub(" ", answer))
              if not n.lower().startswith(("www.", "http"))]
@@ -120,11 +128,79 @@ def extract_code_file(answer: str) -> tuple[str, str] | None:
         m = re.search(r"^def ([A-Za-z_]\w*)", code, re.MULTILINE)
         if m and not m.group(1).startswith("_"):
             name = m.group(1) + ".py"
+    if name is None and ext in (".bas", ".vbs"):
+        m = re.search(r"(?im)^\s*(?:(?:Public|Private)\s+)?(?:Sub|Function)\s+([A-Za-z]\w*)", code)
+        if m:
+            name = m.group(1) + ext
+    if name is None and ext == ".abap":
+        m = re.search(r"(?im)^\s*(?:REPORT|PROGRAM)\s+([\w/]+)", code)
+        if m:
+            name = m.group(1).replace("/", "_").lower() + ".abap"
     if name is None and ext:
         name = _DEFAULT_NAME.get(ext, "neu" + ext)
-    if name is None:
+    return name
+
+
+def extract_code_file(answer: str) -> tuple[str, str] | None:
+    """Findet im Antworttext den Hauptcode und einen passenden Dateinamen.
+
+    Kleine Modelle zeigen neuen Code oft nur im Chat, statt write_file aufzurufen. Dann
+    speichert AI Code Assistant ihn selbst – ohne weiteren (langsamen) Modellaufruf.
+    """
+    found = _code_blocks(answer)
+    if not found:
         return None
-    return name, code if code.endswith("\n") else code + "\n"
+    lang, code = found
+    name = _guess_name(answer, lang, code)
+    return (name, code) if name else None
+
+
+def trim_after_cut(text: str) -> str:
+    """Kürzt abgeschnittenen Text auf den letzten vollständigen Satz nach dem Code."""
+    end = text.rfind("```")
+    if end < 0:
+        return text
+    end += 3
+    tail = text[end:]
+    last = None
+    for m in re.finditer(r"[.!?](?=\s|$)", tail):
+        last = m
+    return (text[:end] + (tail[:last.end()] if last else "")).rstrip()
+
+
+def _first_line(text: str) -> str:
+    return next((ln.strip().lower() for ln in text.splitlines() if ln.strip()), "")
+
+
+QUESTION_RE = re.compile(
+    r"\?\s*$|^\s*(was|wie|warum|wieso|weshalb|wo|wann|welche\w*|wer|erklär\w*|beschreib\w*|zeig\w*|"
+    r"what|how|why|where|when|which|who|explain|describe|show|can you explain|kannst du (mir )?erklär\w*)\b",
+    re.IGNORECASE)
+
+
+def is_question(text: str) -> bool:
+    return bool(QUESTION_RE.search(text.strip()))
+
+
+_SALVAGE_RE = re.compile(
+    r'\{\s*"name"\s*:\s*"write_file"\s*,\s*"arguments"\s*:\s*\{\s*"path"\s*:\s*"([^"\n]+)"\s*,\s*'
+    r'"content"\s*:\s*"(.*)"\s*\}\s*\}', re.DOTALL)
+_TOOLJSON_RE = re.compile(r'"name"\s*:\s*"\w+"\s*,\s*"arguments"\s*:')
+
+
+def salvage_write_call(content: str) -> tuple[list[dict], str]:
+    """Rettet einen write_file-Aufruf, dessen JSON kaputt ist (z. B. unmaskierte Anführungszeichen im Code).
+
+    Kleine Modelle schreiben den Aufruf gern als ```json-Block; ein einziges falsches " macht ihn ungültig.
+    Liefert (Aufrufe, sichtbarer Rest-Text)."""
+    m = _SALVAGE_RE.search(content or "")
+    if not m:
+        return [], content
+    body = re.sub(r'\\(.)', lambda x: {"n": "\n", "t": "\t", "r": ""}.get(x.group(1), x.group(1)), m.group(2))
+    call = {"id": uuid.uuid4().hex[:8], "name": "write_file", "arguments": {"path": m.group(1), "content": body}}
+    rest = content[:m.start()] + content[m.end():]
+    rest = re.sub(r"```\w*\s*```", "", rest).strip()
+    return [call], rest
 
 
 def _tools_for_text() -> str:
@@ -172,7 +248,8 @@ def parse_search_replace(content: str) -> list[dict]:
             if cand.lower().startswith(("file:", "datei:")):
                 cand = cand.split(":", 1)[1].strip()
             if _PATHISH.match(cand):
-                path = cand
+                # Platzhalter aus dem Beispiel („path/to/datei.py“) nicht als echten Ordner anlegen
+                path = re.sub(r"^(\./)?path/to/", "", cand)
                 break
         if not path:
             continue
@@ -354,6 +431,7 @@ class Agent:
         self.turn_changes: dict[str, object] = {}
         self.seen_reads: dict[tuple, int] = {}
         self._inlined: dict[str, str] = {}   # Pfad -> Digest des bereits mitgeschickten Inhalts
+        self.recent_files: list[str] = []    # zuletzt geänderte Dateien (neueste zuerst), für Folgewünsche
         self._digests = {p: e.digest for p, e in project.files.items()}
         self.busy = False
         self.turn_id = ""
@@ -525,6 +603,81 @@ class Agent:
                 self.history.pop(0)
         return self.history
 
+    # ---------- Code aus der Antwort übernehmen ----------
+    def _code_target(self, answer: str, user_text: str, wants_new: bool) -> tuple[str, str, bool] | None:
+        """Wohin gehört der Code, den das Modell nur in den Chat geschrieben hat?
+
+        Liefert (Pfad, Inhalt, neu?) oder None. Neue Dateien nur bei Erstell-Aufträgen; bestehende Dateien
+        nur, wenn der Code eine vollständige neue Fassung ist (gleiche erste Zeile oder ≥ 60 % so lang),
+        die Datei genannt oder gerade erst geändert wurde – und nie bei reinen Fragen.
+        """
+        found = _code_blocks(answer)
+        if not found:
+            return None
+        lang, code = found
+        name = _guess_name(answer, lang, code)
+        files = self.project.files
+        lower = {f.lower(): f for f in files}
+        if wants_new and name and name.lower() not in lower:
+            return name, code, True
+        if is_question(user_text):
+            return None
+        both = answer + "\n" + user_text
+        named = [f for f in files
+                 if re.search(r"(?<![\w.-])" + re.escape(f.rsplit("/", 1)[-1]) + r"(?![\w-])", both, re.IGNORECASE)]
+        if name and name.lower() in lower and lower[name.lower()] not in named:
+            named.append(lower[name.lower()])
+        fam = LANG.get(_LANG_EXT.get(lang, ""))
+        for rel in named + [f for f in self.recent_files if f not in named]:
+            fext = ("." + rel.rsplit(".", 1)[-1].lower()) if "." in rel.rsplit("/", 1)[-1] else ""
+            if fam and fext and LANG.get(fext, fam) != fam and _LANG_EXT.get(lang) != fext:
+                continue
+            try:
+                old = decode_text(self.project.resolve(rel).read_bytes())[0]
+            except (OSError, ValueError):
+                continue
+            if old.strip() == code.strip():
+                return None          # unveränderter Code – nichts zu tun
+            if _first_line(old) == _first_line(code) or len(code) >= 0.6 * len(old):
+                return rel, code, False
+        return None
+
+    def _make_cutter(self, user_text: str, wants_new: bool):
+        """Beendet das Schreiben, sobald fertiger Code dasteht und nur noch Erklärtext folgt.
+
+        Den Code übernimmt AI Code Assistant selbst; Anleitungen wie „Speichere die Datei …“ danach
+        kosten nur Zeit (ca. 50 Token/s auf der Grafikkarte)."""
+        state = {"buf": "", "n": -1, "target": None}
+
+        def feed(d: str):
+            state["buf"] += d
+
+        def should_stop():
+            if self._stop:
+                return True
+            buf = state["buf"]
+            n = buf.count("```")
+            if n < 2 or n % 2 or "<tool_call>" in buf or "<<<<<<<" in buf:
+                return False
+            if self.toolbox.changes.originals:
+                return False
+            tail = len(buf[buf.rfind("```") + 3:].strip())
+            if tail < CUT_AFTER_CHARS:
+                return False
+            if state["n"] != n:          # neuer Codeblock fertig → Ziel einmal bestimmen
+                state["n"] = n
+                try:
+                    state["target"] = self._code_target(buf, user_text, wants_new)
+                except Exception:  # noqa: BLE001 – im Zweifel normal weiterschreiben
+                    state["target"] = None
+            t = state["target"]
+            if not t:
+                return False
+            # Bestehende Datei: länger warten, falls doch noch ein zweiter Codeblock folgt
+            return "cut" if tail >= (CUT_AFTER_CHARS if t[2] else 2 * CUT_AFTER_CHARS) else False
+
+        return feed, should_stop
+
     # ---------- Hauptschleife ----------
     def run_turn(self, text: str):
         self.busy = True
@@ -561,9 +714,14 @@ class Agent:
                 msgs = [{"role": "system", "content": self.system}] + self._fit_history()
                 prompt_chars = sum(len(m.get("content") or "") for m in msgs)
                 filt = StreamFilter(lambda d: self.emit({"type": "text", "turn": tid, "delta": d}))
+                cut_feed, cut_check = self._make_cutter(text, wants_new)
+
+                def on_token(d, _f=filt.feed, _c=cut_feed):
+                    _c(d)
+                    _f(d)
                 try:
                     res = self.backend.chat(model, msgs, TOOL_SPECS if self.native_tools else None,
-                                            int(self.settings["num_ctx"]), filt.feed, lambda: self._stop)
+                                            int(self.settings["num_ctx"]), on_token, cut_check)
                 except ToolsUnsupported:
                     if self.native_tools and self.settings["tool_mode"] == "auto":
                         self._switch_to_text_mode()
@@ -580,6 +738,9 @@ class Agent:
                                     "load_ms": res.load_ms, "prompt_chars": prompt_chars})
                 calls = res.tool_calls or parse_text_tool_calls(res.content)
                 visible = clean_text(res.content)
+                if res.cut:
+                    visible = trim_after_cut(visible)
+                    self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
                     calls = parse_search_replace(res.content)
                     if calls:
@@ -591,26 +752,37 @@ class Agent:
                         visible = strip_bare_calls(visible)
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
+                    calls, rest = salvage_write_call(visible)
+                    if calls:
+                        visible = rest
+                        self.emit({"type": "text_replace", "turn": tid, "text": visible})
+                if not calls:
                     if not visible and not nudged:
                         nudged = True
                         self.history.append({"role": "user", "content":
                                              "Please continue: call a tool or give the final answer."})
                         continue
+                    target = None
+                    if not self.toolbox.changes.originals and not acted:
+                        target = self._code_target(visible, text, wants_new)
+                    if target:
+                        # Das Modell hat den Code nur im Chat gezeigt: AI Code Assistant übernimmt ihn selbst –
+                        # ohne weiteren (langsamen) Modellaufruf.
+                        path, code, is_new = target
+                        self.history.append({"role": "assistant", "content": visible})
+                        self.emit({"type": "text_end", "turn": tid})
+                        self.toolbox.seen_files.add(path)
+                        r = self._run_step(tid, "write_file", {"path": path, "content": code}, tool_stats)
+                        if r.ok:
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       f"AI Code Assistant hat den Code als Datei {path} gespeichert." if is_new else
+                                       f"AI Code Assistant hat den Code aus der Antwort in {path} übernommen "
+                                       "(rückgängig machbar)."})
+                            self.history.append({"role": "user", "content":
+                                                 f"[AI Code Assistant saved the code from your answer as {path}.]"})
+                        final = True
+                        break
                     if action_nudges < 1 and not self.toolbox.changes.originals and not acted:
-                        found = extract_code_file(visible) if wants_new else None
-                        if found and found[0] not in self.project.files:
-                            # Das Modell hat neuen Code nur im Chat gezeigt: AI Code Assistant speichert ihn selbst.
-                            action_nudges = 1
-                            self.history.append({"role": "assistant", "content": visible})
-                            self.emit({"type": "text_end", "turn": tid})
-                            r = self._run_step(tid, "write_file", {"path": found[0], "content": found[1]}, tool_stats)
-                            if r.ok:
-                                self.emit({"type": "notice", "turn": tid, "text":
-                                           f"AI Code Assistant hat den Code als Datei {found[0]} gespeichert."})
-                                self.history.append({"role": "user", "content":
-                                                     f"[AI Code Assistant saved the code from your answer as {found[0]}.]"})
-                            final = True
-                            break
                         # Änderungsauftrag, aber nichts geändert: einmal zur Umsetzung auffordern
                         action_nudges += 1
                         msg = ("You only showed the code in the chat. Create the file now with write_file "
@@ -729,6 +901,11 @@ class Agent:
             error = f"Interner Fehler: {type(e).__name__}: {e}"
         finally:
             files = self.toolbox.changes.summary(self.project)
+            for rel in self.toolbox.changes.originals:
+                if rel in self.recent_files:
+                    self.recent_files.remove(rel)
+                self.recent_files.insert(0, rel)
+            del self.recent_files[5:]
             if files:
                 self.turn_changes[tid] = self.toolbox.changes
                 self.emit({"type": "changes", "turn": tid, "files": files})

@@ -33,7 +33,6 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Tests
-        continue-on-error: true      # Ergebnis sichtbar, blockiert den Installer aber (noch) nicht
         shell: bash
         run: |
           python -m pip install -q pytest

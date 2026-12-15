@@ -43,6 +43,7 @@ class ChatResult:
     gen_ms: float | None = None
     load_ms: float | None = None          # Modell (neu) laden – sollte nach dem Start 0 sein
     total_ms: float = 0.0
+    cut: bool = False                     # vorzeitig beendet, weil der Rest nicht gebraucht wird
 
 
 def _post_stream(url: str, payload: dict, timeout: float = 600):
@@ -191,9 +192,14 @@ class OllamaBackend:
         res = ChatResult()
         parts = []
         resp = _post_stream(self.url + "/api/chat", payload)
+        first_token = None
         with resp:
             for line in resp:
-                if should_stop():
+                stop = should_stop()
+                if stop == "cut":
+                    res.cut = True      # Rest der Antwort wird nicht gebraucht – Verbindung schließen
+                    break
+                if stop:
                     raise Cancelled()
                 if not line.strip():
                     continue
@@ -205,6 +211,8 @@ class OllamaBackend:
                     raise BackendError(err)
                 m = msg.get("message") or {}
                 if m.get("content"):
+                    if first_token is None:
+                        first_token = time.perf_counter()
                     parts.append(m["content"])
                     on_token(m["content"])
                 for c in m.get("tool_calls") or []:
@@ -227,7 +235,12 @@ class OllamaBackend:
                     if msg.get("load_duration") is not None:
                         res.load_ms = msg["load_duration"] / 1e6
         res.content = "".join(parts)
-        res.total_ms = (time.perf_counter() - t0) * 1000
+        t1 = time.perf_counter()
+        res.total_ms = (t1 - t0) * 1000
+        if res.cut and first_token is not None:
+            # abgebrochen → Ollama liefert keine Statistik; aus dem Zeitverlauf schätzen
+            res.prompt_ms = (first_token - t0) * 1000
+            res.gen_ms = (t1 - first_token) * 1000
         return res
 
 
@@ -290,7 +303,11 @@ class OpenAIBackend:
         resp = _post_stream(self.url + "/v1/chat/completions", payload)
         with resp:
             for raw in resp:
-                if should_stop():
+                stop = should_stop()
+                if stop == "cut":
+                    res.cut = True
+                    break
+                if stop:
                     raise Cancelled()
                 line = raw.decode("utf-8", "replace").strip()
                 if not line.startswith("data:"):

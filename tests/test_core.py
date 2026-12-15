@@ -434,6 +434,162 @@ def test_edit_request_nudges_once(proj, tmp_path):
     assert len(be.seen) == 2 and "edit_file" in be.seen[1][0][-1]["content"]
 
 
+# ------------------------------------------- Code aus der Antwort übernehmen (echte Verläufe)
+ABAP_FIRST = """Um einen ABAP Report zu erstellen, der den Inhalt einer beliebigen Tabelle anzeigt:
+
+1. Erstelle eine neue ABAP Datei, z.B. `ZDISPLAY_TABLE`.
+2. Füge den folgenden ABAP-Code ein:
+
+```abap
+REPORT zdisplay_table.
+
+TABLES: scarr. " Beispiel-Tabelle
+
+START-OF-SELECTION.
+  PERFORM display_table USING scarr.
+```
+
+3. Füge die SUBROUTINE `display_table` hinzu:
+
+```abap
+FORM display_table USING p_table TYPE TABLE OF scarr.
+  DATA: ls_table TYPE scarr.
+
+  LOOP AT p_table INTO ls_table.
+    WRITE: / ls_table-carrid, ls_table-carrname.
+  ENDLOOP.
+ENDFORM.
+```
+
+4. Speichere die Datei und führe den Report aus.
+"""
+
+ABAP_OLD = """REPORT zdisplay_table.
+
+TABLES: scarr. " Beispiel-Tabelle
+
+START-OF-SELECTION.
+  PERFORM display_table USING scarr.
+"""
+
+ABAP_GRID = """Um den Inhalt der Tabelle in einem GridView anzuzeigen, musst du den ABAP-Code anpassen:
+
+1. Erstelle eine neue ABAP Datei, z.B. `ZDISPLAY_TABLE`.
+2. Füge den folgenden ABAP-Code ein:
+
+```abap
+REPORT zdisplay_table.
+
+DATA: gt_scarr TYPE TABLE OF scarr.
+
+START-OF-SELECTION.
+  SELECT * FROM scarr INTO TABLE gt_scarr.
+  cl_demo_output=>display( gt_scarr ).
+```
+
+3. Speichere die Datei und führe den Report aus.
+
+Dieser Report lädt die Daten der Tabelle `SCARR` in eine interne Tabelle `gt_scarr` und zeigt den Inhalt an.
+Du kannst den Report ausführen, um den Inhalt der Tabelle anzuzeigen. Wenn du den Report ausführst,
+wird der Inhalt der Tabelle angezeigt. Du kannst die Tabelle auch durch eine andere Tabelle ersetzen.
+"""
+
+
+def _tiny_project(tmp_path, name, content):
+    (tmp_path / name).write_text(content, encoding="utf-8")
+    p = Project(str(tmp_path))
+    p.refresh()
+    return p
+
+
+def test_new_file_from_split_code_blocks(tmp_path):
+    p = _tiny_project(tmp_path, "FindNextFreeRow.vba", "Sub A()\nEnd Sub\n")
+    be = FakeBackend([ABAP_FIRST])
+    run_agent(p, tmp_path, be, text="Erstelle mir einen ABAP Report, der den Inhalt einer beliebigen Tabelle anzeigt")
+    code = (tmp_path / "zdisplay_table.abap").read_text(encoding="utf-8")
+    assert len(be.seen) == 1                                   # kein Nachhaken
+    assert code.startswith("REPORT zdisplay_table.") and "ENDFORM." in code   # beide Blöcke
+
+
+def test_follow_up_code_replaces_recent_file(tmp_path):
+    p = _tiny_project(tmp_path, "ZDISPLAY_TABLE", ABAP_OLD)
+    be = FakeBackend([ABAP_GRID])
+    events = []
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.recent_files = ["ZDISPLAY_TABLE"]
+    ag.run_turn("Bitte in einem GridView")                     # kein Änderungswort, trotzdem gemeint
+    assert "cl_demo_output" in (tmp_path / "ZDISPLAY_TABLE").read_text(encoding="utf-8")
+    assert len(be.seen) == 1
+    assert any(e["type"] == "changes" for e in events)         # rückgängig machbar
+
+
+def test_question_never_changes_files(tmp_path):
+    p = _tiny_project(tmp_path, "ZDISPLAY_TABLE", ABAP_OLD)
+    be = FakeBackend([ABAP_GRID])
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), lambda e: None)
+    ag.recent_files = ["ZDISPLAY_TABLE"]
+    ag.run_turn("Wie könnte man das als GridView zeigen?")
+    assert (tmp_path / "ZDISPLAY_TABLE").read_text(encoding="utf-8") == ABAP_OLD
+
+
+def test_broken_write_file_json_is_salvaged(tmp_path):
+    from kern.agent import salvage_write_call
+    broken = ('```json\n{\n  "name": "write_file",\n  "arguments": {\n    "path": "Download.vba",\n'
+              '    "content": "Sub Download()\\n    MsgBox \\"Fertig: " & n & \\" Zeilen\\"\\nEnd Sub"\n  }\n}\n```')
+    calls, rest = salvage_write_call(broken)
+    assert calls[0]["arguments"]["path"] == "Download.vba"
+    assert calls[0]["arguments"]["content"] == 'Sub Download()\n    MsgBox "Fertig: " & n & " Zeilen"\nEnd Sub'
+    assert rest == ""
+    p = _tiny_project(tmp_path, "a.vba", "Sub A()\nEnd Sub\n")
+    run_agent(p, tmp_path, FakeBackend([broken, "Fertig."]), text="Erstelle ein Skript")
+    assert (tmp_path / "Download.vba").exists() and not (tmp_path / "neu.json").exists()
+
+
+def test_placeholder_path_is_not_a_folder():
+    from kern.agent import parse_search_replace
+    calls = parse_search_replace("path/to/Neu.vba\n<<<<<<< SEARCH\n=======\nSub A()\nEnd Sub\n>>>>>>> REPLACE")
+    assert calls[0]["arguments"]["path"] == "Neu.vba"
+
+
+class StreamingBackend(FakeBackend):
+    """Gibt die Antwort in kleinen Stücken aus und fragt dazwischen should_stop – wie Ollama."""
+
+    def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+        self.seen.append((messages, tools))
+        text = self.script.pop(0)
+        res = ChatResult()
+        sent = 0
+        for i in range(0, len(text), 8):
+            stop = should_stop()
+            if stop == "cut":
+                res.cut = True
+                break
+            on_token(text[i:i + 8])
+            sent = i + 8
+        res.content = text[:sent]
+        self.sent = sent
+        return res
+
+
+def test_stream_is_cut_after_code(tmp_path):
+    p = _tiny_project(tmp_path, "a.vba", "Sub A()\nEnd Sub\n")
+    tail = " Mehr Erklärung zum Ausführen." * 40
+    be = StreamingBackend([REAL_ANSWER + tail])
+    ag, ev = run_agent(p, tmp_path, be, text="Erstelle bitte ein Skript, mit dem ich eine Webseite herunterladen kann.")
+    assert (tmp_path / "download_webpage.py").exists()
+    assert be.sent < len(REAL_ANSWER + tail) - 600             # der Rest wurde gar nicht erst geschrieben
+    shown = [e["text"] for e in ev if e["type"] == "text_replace"][-1]
+    assert shown.rstrip().endswith((".", "!", "?", "```"))   # endet an einer Satzgrenze
+
+
+def test_question_stream_is_not_cut(tmp_path):
+    p = _tiny_project(tmp_path, "a.py", "def f(x):\n    return x * 2\n")
+    answer = "Die Funktion:\n```python\ndef f(x):\n    return x * 2\n```\n" + "Sie verdoppelt x. " * 30
+    be = StreamingBackend([answer])
+    run_agent(p, tmp_path, be, text="Was macht a.py?")
+    assert be.sent >= len(answer)
+
+
 # ---------------------------------------------------------------- Auto-Update
 def _fake_github(tmp_path, version, extra_files=None, token=None):
     """Startet einen Mini-Server, der die GitHub-API für ein Repository nachbildet."""
