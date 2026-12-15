@@ -15,6 +15,9 @@ class FakeGitHub:
         self.root.mkdir(parents=True, exist_ok=True)
         self.repos: dict[str, dict] = {}
         self.files: dict[str, dict[str, str]] = {}
+        self.runs: dict[str, list[dict]] = {}          # full_name -> GitHub-Actions-Läufe (neueste zuerst)
+        self.releases: dict[str, dict] = {}            # full_name -> neuestes Release
+        self.patched: list[tuple[str, dict]] = []
         gh = self
 
         class H(BaseHTTPRequestHandler):
@@ -46,6 +49,27 @@ class FakeGitHub:
                                       {"X-OAuth-Scopes": "repo, workflow"})
                 if path == "/user/repos":
                     return self._send(200, list(gh.repos.values()))
+                if path.startswith("/repos/") and path.count("/") == 3:
+                    full = path[len("/repos/"):]
+                    if full not in gh.repos:
+                        return self._send(404, {"message": "Not Found"})
+                    r = gh.repos[full]
+                    return self._send(200, {**r, "visibility": "private" if r["private"] else "public",
+                                            "archived": False, "size": 0,
+                                            "permissions": {"admin": True, "push": True, "pull": True}})
+                if path.startswith("/repos/") and path.endswith("/actions/runs"):
+                    full = path[len("/repos/"):-len("/actions/runs")]
+                    q = self.path.partition("?")[2]
+                    runs = gh.runs.get(full, [])
+                    if "branch=" in q:
+                        br = q.split("branch=")[1].split("&")[0]
+                        runs = [r for r in runs if r.get("head_branch") == br]
+                    return self._send(200, {"total_count": len(runs), "workflow_runs": runs[:1]})
+                if path.startswith("/repos/") and path.endswith("/releases/latest"):
+                    full = path[len("/repos/"):-len("/releases/latest")]
+                    if full not in gh.releases:
+                        return self._send(404, {"message": "Not Found"})
+                    return self._send(200, gh.releases[full])
                 if path.startswith("/repos/") and "/contents" in path:
                     full, _, rest = path[len("/repos/"):].partition("/contents")
                     files = gh.files.get(full)
@@ -74,6 +98,17 @@ class FakeGitHub:
                                                 "errors": [{"message": "name already exists on this account"}]})
                     return self._send(201, gh.add_repo(name, private=body.get("private", True)))
                 self._send(404, {"message": "Not Found"})
+
+            def do_PATCH(self):
+                if not self._authed():
+                    return
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                full = self.path.split("?")[0][len("/repos/"):]
+                if full not in gh.repos:
+                    return self._send(404, {"message": "Not Found"})
+                gh.patched.append((full, body))
+                gh.repos[full].update({k: v for k, v in body.items() if k in ("default_branch", "description")})
+                return self._send(200, gh.repos[full])
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()

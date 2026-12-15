@@ -59,6 +59,7 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **📊 Messwerte:** zeigen, wofür die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge) und wie oft unveränderter Code erneut gelesen wurde. Das ist die Messgrundlage für die nächsten Ausbaustufen.
 - **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an AI Code Assistant liegt.
 - **Modellvergleich** (in den Messwerten): lässt mehrere installierte Modelle dieselben drei Aufgaben an einem eingebauten Beispielprojekt lösen (3 Fehler beheben, neue Funktion mit Test, Frage zum Code) und prüft die Ergebnisse automatisch mit Tests. Zeigt pro Modell: gelöst x/3, Zeit, Schreibtempo, Anteil im Grafikspeicher. Weitere Modelle lassen sich dort direkt herunterladen. Dein eigenes Projekt bleibt unberührt.
+  Statt der 3 Standardaufgaben kannst du die **Aufgabensammlung** wählen: 13 kleine Aufgaben in **Python, JavaScript und SQL** (Fehler beheben, neue Funktionen, Schema ändern), jede mit eigenem Startprojekt und versteckter Prüfung. Das Ergebnis steht je Sprache und je Aufgabe da. Die Prüfungen brauchen nur Python und für JavaScript **node** (ohne npm-Pakete); fehlt node, werden die JavaScript-Aufgaben übersprungen und nicht als Fehler gezählt.
 - **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
 
 ## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
@@ -99,6 +100,19 @@ Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem
 - **Als Pull-Request oder direkt:** Beim Hochladen wählst du, ob die Änderung direkt auf den Hauptzweig (`main`) geht oder als **Pull-Request** auf einem eigenen Zweig (z. B. `ai/fehler-bei-faelligkeit`). Beim Pull-Request bleibt `main` unverändert, bis du ihn auf GitHub prüfst und zusammenführst. Das Fenster zeigt dann den Zweig, einen Link zum Pull-Request und **„Zurück zu main“**. Die Wahl wird gemerkt.
 - **Neuesten Stand holen** und **Auf GitHub ansehen**.
 - **Auf GitHub veröffentlichen**, wenn das Projekt noch kein Repository hat.
+- **Sicherheitsprüfung vor öffentlichen Uploads:** Bevor ein Projekt öffentlich wird (Veröffentlichen als öffentliches
+  Repo, Hochladen in ein öffentliches Repo, Umzug in ein öffentliches Repo), durchsucht AI Code Assistant die Dateien
+  **und die Git-Geschichte** nach Schlüsseln und Zugangsdaten (z. B. GitHub-, OpenAI-, AWS-Schlüssel, private
+  Schlüssel, Passwörter im Code, `.env`-Inhalte). Fundstellen werden mit Datei, Zeile und Commit angezeigt – der Wert
+  selbst nur gekürzt. Hochgeladen wird erst, wenn du bestätigst. Mit **„Auf Zugangsdaten prüfen“** geht das jederzeit.
+- **Bau-Status:** letzter GitHub-Actions-Lauf (läuft / erfolgreich / fehlgeschlagen, mit Link) und neuestes Release.
+- **Lizenz hinzufügen:** geprüfte Vorlagen für **proprietär** (alle Rechte vorbehalten), **MIT** und **Apache 2.0**.
+  Du gibst Rechteinhaber und Jahr ein; die Datei `LICENSE` geht beim nächsten Hochladen mit. Eine vorhandene Lizenz
+  wird nur nach Rückfrage ersetzt.
+- **Projekt umziehen:** verschiebt das Projekt mit **kompletter Geschichte** (alle Zweige und Versionsmarken) in ein
+  anderes, **leeres** Repository. Ist das Ziel öffentlich, fragt AI Code Assistant deutlich nach und prüft vorher auf
+  Zugangsdaten. Danach zeigt `origin` aufs neue Repo; das alte bleibt als Remote `alt` erhalten. Es wird nichts
+  gelöscht oder archiviert.
 - Dieselben Knöpfe stehen auch in der Umgebungsleiste unter „GitHub“.
 
 Außerdem kann AI Code Assistant:
@@ -177,9 +191,12 @@ kern/
   backends.py   Ollama (nativ) und OpenAI-kompatible Server
   speed.py      Geschwindigkeitstest
   compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json)
+  aufgaben/     Aufgabensammlung: je Aufgabe aufgabe.json, start/ (Startprojekt), pruefung/ (versteckte Prüfung)
+  lizenzen/     Lizenzvorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
   sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)
   updater.py    Auto-Update von GitHub
-  github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen)
+  github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen, umziehen), Zugangsdaten-Prüfung,
+                Bau-Status, Lizenzen
   ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)
 installer/      Windows-Installationsprogramm (Inno Setup, eingebettetes Python)
 tests/          automatische Tests:  python -m pytest -q

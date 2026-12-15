@@ -1,0 +1,10 @@
+{
+  "titel": "Prioritäts-Warteschlange",
+  "sprache": "JavaScript",
+  "art": "Neue Klasse",
+  "auftrag": "Vervollständige die Klasse Warteschlange in warteschlange.js: einreihen(wert, prioritaet) fügt einen Wert ein; naechster() entfernt den Wert mit der höchsten Priorität und gibt ihn zurück (bei gleicher Priorität den zuerst eingereihten; ist die Schlange leer: undefined); die Eigenschaft laenge gibt die Anzahl der wartenden Werte an.",
+  "pruefung": {
+    "mit": "node",
+    "datei": "_pruefung_warteschlange.js"
+  }
+}

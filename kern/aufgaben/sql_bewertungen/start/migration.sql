@@ -1,0 +1,1 @@
+-- Migration: Bewertungen (siehe Aufgabe)

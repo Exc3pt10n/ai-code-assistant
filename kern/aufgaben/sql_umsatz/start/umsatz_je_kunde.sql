@@ -1,0 +1,1 @@
+-- Umsatz je Kunde (siehe Aufgabe)

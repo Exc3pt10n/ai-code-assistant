@@ -1,0 +1,10 @@
+{
+  "titel": "Umlaute im Kurznamen",
+  "sprache": "Python",
+  "art": "Fehler beheben",
+  "auftrag": "slug(\"Grüße aus Köln\") in text.py ergibt \"gr-e-aus-k-ln\" statt \"gruesse-aus-koeln\". Behebe slug so, dass ä, ö, ü und ß ausgeschrieben werden (ae, oe, ue, ss) – auch bei Großbuchstaben. Sonst soll sich nichts ändern.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_slug.py"
+  }
+}

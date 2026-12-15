@@ -1,0 +1,10 @@
+{
+  "titel": "Liste gruppieren",
+  "sprache": "JavaScript",
+  "art": "Neue Funktion",
+  "auftrag": "Implementiere gruppiereNach(liste, schluessel) in listen.js. schluessel ist entweder der Name einer Eigenschaft (Text) oder eine Funktion, die für ein Element den Schlüssel liefert. Ergebnis ist ein Objekt: Schlüssel → Array der Elemente mit diesem Schlüssel, in der ursprünglichen Reihenfolge. Die Eingabeliste darf nicht verändert werden.",
+  "pruefung": {
+    "mit": "node",
+    "datei": "_pruefung_gruppieren.js"
+  }
+}

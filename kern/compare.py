@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from . import aufgaben
 from .agent import Agent
 from .backends import fit_context, gpu_share
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -60,6 +61,34 @@ TASKS = [
     {"id": "frage", "titel": "Frage zum Code", "basis": "korrekt",
      "prompt": "Wie wird das Fälligkeitsdatum berechnet?"},
 ]
+
+for _t in TASKS:
+    _t["sprache"] = "Python"
+
+# Aufgabenumfänge, die im Modellvergleich wählbar sind
+SUITES = {
+    "standard": {"titel": "3 Standardaufgaben", "hinweis": "Rechnungsprogramm in Python: Fehler beheben, "
+                                                          "neue Funktion, Frage zum Code"},
+    "sammlung": {"titel": "Aufgabensammlung", "hinweis": "kleine Aufgaben in Python, JavaScript und SQL"},
+}
+
+
+def tasks_for(suite: str = "standard") -> list[dict]:
+    return aufgaben.load() if suite == "sammlung" else TASKS
+
+
+def suites_info() -> list[dict]:
+    """Für die Oberfläche: Umfänge mit Anzahl der Aufgaben je Sprache."""
+    out = []
+    for key, s in SUITES.items():
+        ts = tasks_for(key)
+        langs: dict[str, int] = {}
+        for t in ts:
+            langs[t.get("sprache", "Python")] = langs.get(t.get("sprache", "Python"), 0) + 1
+        out.append({"id": key, **s, "anzahl": len(ts), "sprachen": langs,
+                    "tasks": [{"id": t["id"], "titel": t["titel"], "sprache": t.get("sprache", "Python")} for t in ts]})
+    return out
+
 
 # Vorschläge zum Herunterladen. Ob ein Name bei Ollama verfügbar ist, kann sich ändern.
 SUGGESTIONS = [{"name": c["name"], "gb": c["gb"], "hint": c["hint"]} for c in CATALOG]
@@ -120,8 +149,14 @@ def _read(p: Path) -> str | None:
         return None
 
 
+def start_files(task: dict) -> dict[str, str]:
+    return aufgaben.start_files(task) if task.get("sammlung") else project_files(task["basis"])
+
+
 def grade(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
     """Bewertet das Ergebnis einer Aufgabe automatisch: (gelöst?, kurze Begründung)."""
+    if task.get("sammlung"):
+        return aufgaben.grade(task, dest, python_cmd(), NO_WINDOW)
     start = project_files(task["basis"])
     changed = [rel for rel, content in start.items() if _read(dest / rel) != content]
     if task["id"] == "fehler":
@@ -166,7 +201,7 @@ SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_to
 def run_task(backend, base_settings, model: str, task: dict, dest: Path,
              should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None,
              log_name: str | None = None) -> dict:
-    write_project(dest, project_files(task["basis"]))
+    write_project(dest, start_files(task))
     proj = Project(str(dest))
     proj.refresh()
     st = Settings(dest.parent / "einstellungen.json")
@@ -213,7 +248,8 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         ok, detail = False, f"Abbruch: {end['error']}"
     else:
         ok, detail = grade(task, dest, answer)
-    return {"id": task["id"], "task": task["titel"], "ok": ok, "detail": detail,
+    return {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": ok,
+            "detail": detail,
             "seconds": round((stats.get("total_ms") or 0) / 1000, 1),
             "calls": len(stats.get("calls") or []),
             "out_tokens": stats.get("completion_tokens") or 0,
@@ -222,11 +258,14 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
 
 def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         should_stop: Callable[[], bool], task_timeout: float = 420, quality: bool = False,
-        repeats: int = 1) -> list[dict]:
+        repeats: int = 1, suite: str = "standard") -> list[dict]:
     """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}.
 
     quality=True: voller Kontext (auch wenn ein Teil auf dem Prozessor läuft) und Zeitlimit 3 Stunden.
-    repeats: jede Aufgabe so oft – ein einzelner Lauf ist bei kleinen Modellen oft Zufall."""
+    repeats: jede Aufgabe so oft – ein einzelner Lauf ist bei kleinen Modellen oft Zufall.
+    suite: "standard" (3 Aufgaben am Rechnungsprogramm) oder "sammlung" (Aufgabensammlung)."""
+    suite = suite if suite in SUITES else "standard"
+    tasks = tasks_for(suite)
     if quality:
         task_timeout = 3 * 3600
     repeats = max(1, min(10, int(repeats or 1)))
@@ -241,14 +280,14 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
             if hasattr(backend, "think"):
                 backend.think = think
             results.append(_run_model(backend, base_settings, model, label(entry), root, emit, should_stop,
-                                      task_timeout, quality, repeats))
+                                      task_timeout, quality, repeats, tasks, suite))
     finally:
         if hasattr(backend, "think"):
             backend.think = think_before
     if results:
         try:
             with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "ergebnisse": results},
+                f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "ergebnisse": results},
                                    ensure_ascii=False) + "\n")
         except OSError:
             pass
@@ -256,7 +295,8 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
 
 
 def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False,
-               repeats=1) -> dict:
+               repeats=1, tasks=None, suite="standard") -> dict:
+    tasks = TASKS if tasks is None else tasks
     emit({"type": "compare", "phase": "laden", "model": name})
     t0 = time.perf_counter()
     try:
@@ -267,18 +307,27 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
         else:
             backend.warmup(model, ctx)
     except Exception as e:  # noqa: BLE001
-        res = {"model": name, "error": f"Modell nicht ladbar: {e}", "tasks": [], "solved": 0, "seconds": 0}
+        res = {"model": name, "error": f"Modell nicht ladbar: {e}", "tasks": [], "solved": 0, "seconds": 0,
+               "suite": suite}
         emit({"type": "compare", "phase": "modell_fertig", "result": res})
         return res
     load_s = round(time.perf_counter() - t0, 1)
     res = {"model": name, "quality": quality, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
-           "tasks": []}
+           "tasks": [], "suite": suite}
     emit({"type": "compare", "phase": "geladen", "model": name, "num_ctx": ctx, "gpu_percent": res["gpu_percent"]})
     res["repeats"] = repeats
-    plan = [(run, task) for run in range(1, repeats + 1) for task in TASKS]
+    plan = [(run, task) for run in range(1, repeats + 1) for task in tasks]
     for run, task in plan:
         if should_stop():
             break
+        why = aufgaben.missing_runtime(task) if task.get("sammlung") else None
+        if why:                      # z. B. kein node: zählt weder als gelöst noch als Fehler
+            tr = {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
+                  "skipped": True, "detail": f"übersprungen – {why}", "seconds": 0, "calls": 0, "out_tokens": 0,
+                  "tps": None, "run": run}
+            res["tasks"].append(tr)
+            emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr})
+            continue
         emit({"type": "compare", "phase": "aufgabe", "model": name,
               "task": task["titel"] + (f" ({run}/{repeats})" if repeats > 1 else "")})
         dest = root / re.sub(r"[^\w.-]+", "_", name) / task["id"]
@@ -286,13 +335,23 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
             tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx,
                           log_name=f"{task['id']}_{run}_verlauf.json" if repeats > 1 else None)
         except Exception as e:  # noqa: BLE001
-            tr = {"id": task["id"], "task": task["titel"], "ok": False, "detail": f"Fehler: {e}",
-                  "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
+            tr = {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
+                  "detail": f"Fehler: {e}", "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
         tr["run"] = run
         res["tasks"].append(tr)
         emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr})
     res["solved"] = sum(1 for t in res["tasks"] if t["ok"])
-    res["attempts"] = len(res["tasks"])
+    res["skipped"] = sum(1 for t in res["tasks"] if t.get("skipped"))
+    res["attempts"] = len(res["tasks"]) - res["skipped"]
+    by_lang: dict[str, dict] = {}
+    for t in res["tasks"]:
+        g = by_lang.setdefault(t.get("sprache", "Python"), {"solved": 0, "attempts": 0, "skipped": 0})
+        if t.get("skipped"):
+            g["skipped"] += 1
+        else:
+            g["attempts"] += 1
+            g["solved"] += 1 if t["ok"] else 0
+    res["by_lang"] = by_lang
     res["seconds"] = round(sum(t["seconds"] for t in res["tasks"]), 1)
     res["out_tokens"] = sum(t["out_tokens"] for t in res["tasks"])
     gen = [t["tps"] for t in res["tasks"] if t.get("tps")]

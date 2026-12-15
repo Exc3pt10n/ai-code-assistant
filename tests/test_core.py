@@ -4,6 +4,7 @@ import sys
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import pytest
@@ -1591,6 +1592,301 @@ def test_old_update_repo_is_migrated(tmp_path):
     assert s["update_repo"] == "Exc3pt10n/ai-code-assistant" and s["model"] == "x"
     f.write_text(json.dumps({"update_repo": "jemand/fork"}), encoding="utf-8")
     assert Settings(f)["update_repo"] == "jemand/fork"
+
+
+# ---------------------------------------------------------------- Strang B: GitHub-Werkzeuge
+# Schlüssel werden zur Laufzeit zusammengesetzt, damit im Repository selbst nichts wie ein echter Schlüssel aussieht.
+FAKE_GH_TOKEN = "gh" + "p_" + "Ab3dE" * 7 + "x"
+FAKE_AWS = "AK" + "IA" + "Z7Q2EXAMPLE4KEY9"
+
+
+def _commit_all(d, msg):
+    _git(d, "add", "-A"); _git(d, "-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", msg)
+
+
+def test_secret_scan_finds_files_and_history(tmp_path):
+    from kern import github
+    d = tmp_path / "p"; d.mkdir()
+    _git(d, "init", "-q", "-b", "main")
+    (d / "config.py").write_text(f'TOKEN = "{FAKE_GH_TOKEN}"\n', encoding="utf-8")
+    (d / ".env").write_text("API_KEY=abc123geheim\n", encoding="utf-8")
+    _commit_all(d, "mit Schlüssel")
+    old = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
+    (d / "config.py").write_text('import os\nTOKEN = os.environ.get("TOKEN")\n', encoding="utf-8")
+    _git(d, "rm", "-q", "--cached", ".env"); (d / ".env").unlink()
+    _commit_all(d, "Schlüssel entfernt")
+    (d / "aws.py").write_text(f'KEY = "{FAKE_AWS}"\npassword = "your_password"\n', encoding="utf-8")
+    res = github.scan_secrets(d, revs=["--all"])
+    kinds = {(f["file"], f["kind"]): f for f in res["findings"]}
+    assert ("config.py", "GitHub-Schlüssel") in kinds and kinds[("config.py", "GitHub-Schlüssel")]["where"] == ["geschichte"]
+    assert kinds[("config.py", "GitHub-Schlüssel")]["commit"] == old
+    assert (".env", "Datei mit Zugangsdaten") in kinds and (".env", ".env-Eintrag") in kinds
+    assert kinds[("aws.py", "AWS-Zugangsschlüssel")]["where"] == ["datei"]
+    assert not any(f["kind"] == "Passwort/Schlüssel im Code" for f in res["findings"])     # Platzhalter
+    dump = json.dumps(res)
+    assert FAKE_GH_TOKEN not in dump and FAKE_AWS not in dump and "abc123geheim" not in dump  # nur gekürzt
+    # ohne Geschichte: nur der Arbeitsordner
+    assert {f["file"] for f in github.scan_secrets(d)["findings"]} == {"aws.py"}
+    # eigener Schlüssel wird nie gezeigt, auch nicht gekürzt-verlängert
+    assert "***" not in json.dumps(github.scan_secrets(d, token="nicht-drin"))
+
+
+def test_publish_public_asks_before_uploading_secrets(fake_gh, tmp_path):
+    from kern import github
+    from gh_fake import TOKEN
+    proj = tmp_path / "oeffentlich"; proj.mkdir()
+    (proj / "app.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
+    c = github.GitHub(TOKEN, fake_gh.api)
+    with pytest.raises(github.NeedsConfirm) as e:
+        c.publish(proj, "oeffentlich", private=False)
+    assert e.value.need == "secrets" and e.value.findings[0]["file"] == "app.py"
+    assert "tester/oeffentlich" not in fake_gh.repos and not (proj / ".git").exists()      # nichts passiert
+    repo = c.publish(proj, "oeffentlich", private=False, secrets_ok=True)
+    assert repo["full_name"] == "tester/oeffentlich" and repo["private"] is False
+    # privat: keine Rückfrage
+    p2 = tmp_path / "privat"; p2.mkdir(); (p2 / "app.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
+    assert c.publish(p2, "privat", private=True)["private"] is True
+
+
+def test_push_to_public_repo_checks_only_new_content(tmp_path, monkeypatch):
+    from kern import github
+    a, _ = _git_pair(tmp_path)
+    _git(a, "remote", "set-url", "origin", "https://github.com/demo/proj.git")
+    _git(a, "remote", "set-url", "--push", "origin", str(tmp_path / "origin.git"))
+    visibility = {"private": False}
+
+    def fake_req(self, method, path, body=None, accept=None):
+        if path == "/repos/demo/proj":
+            return {"full_name": "demo/proj", "private": visibility["private"]}, {}
+        return [], {}
+    monkeypatch.setattr(github.GitHub, "_req", fake_req)
+    gh = github.GitHub("tok")
+    (a / "neu.py").write_text(f'TOKEN = "{FAKE_GH_TOKEN}"\n', encoding="utf-8")
+    count = lambda: subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=a, capture_output=True, text=True).stdout.strip()
+    before = count()
+    with pytest.raises(github.NeedsConfirm) as e:
+        gh.push_changes(a, "neu")
+    assert e.value.need == "secrets" and [f["file"] for f in e.value.findings] == ["neu.py"]
+    assert count() == before                                  # noch nichts gespeichert oder hochgeladen
+    res = gh.push_changes(a, "neu", secrets_ok=True)
+    assert res["committed"] == 1
+    # schon hochgeladene Geschichte zählt beim nächsten Mal nicht mehr
+    (a / "b.py").write_text("b = 1\n", encoding="utf-8")
+    assert gh.push_changes(a, "b")["committed"] == 1
+    # privates Repo: keine Prüfung
+    visibility["private"] = True
+    (a / "c.py").write_text(f'K = "{FAKE_AWS}"\n', encoding="utf-8")
+    assert gh.push_changes(a, "c")["committed"] == 1
+
+
+def test_license_templates_and_add(tmp_path):
+    import hashlib
+    from kern import github
+    apache = (github.LICENSE_DIR / "Apache-2.0.txt").read_bytes()
+    assert hashlib.sha256(apache).hexdigest() == github.APACHE_SHA256          # unveränderter Originaltext
+    mit = github.license_text("mit", "Erika Mustermann", 2026)
+    assert "Copyright (c) 2026 Erika Mustermann" in mit and "Permission is hereby granted" in mit and "{" not in mit
+    ap = github.license_text("apache", "Erika Mustermann", "2025-2026")
+    assert "Copyright 2025-2026 Erika Mustermann" in ap and "[yyyy]" not in ap
+    pr = github.license_text("proprietaer", "Firma GmbH", 2026, project="Rechner")
+    assert pr.startswith("Rechner – Proprietäre Lizenz") and "Copyright (c) 2026 Firma GmbH" in pr and "{" not in pr
+    for bad in [("mit", "", 2026), ("mit", "X", "20x6"), ("gpl", "X", 2026), ("mit", "<script>", 2026)]:
+        with pytest.raises(github.GitHubError):
+            github.license_text(*bad)
+    d = tmp_path / "proj"; d.mkdir()
+    assert github.license_info(d)["file"] is None
+    assert github.add_license(d, "mit", "Erika Mustermann", 2026)["file"] == "LICENSE"
+    info = github.license_info(d)
+    assert info["kind"] == "mit" and info["holder"] == "Erika Mustermann" and info["year"] == "2026"
+    with pytest.raises(github.NeedsConfirm) as e:
+        github.add_license(d, "apache", "Erika Mustermann", 2026)
+    assert e.value.need == "overwrite"
+    github.add_license(d, "apache", "Erika Mustermann", 2026, overwrite=True)
+    assert github.license_info(d)["kind"] == "apache"
+    github.add_license(d, "proprietaer", "Erika Mustermann", 2026, overwrite=True)
+    assert github.license_info(d)["kind"] == "proprietaer"
+
+
+def test_build_status_run_and_release(fake_gh):
+    from kern import github
+    from gh_fake import TOKEN
+    fake_gh.add_repo("app")
+    c = github.GitHub(TOKEN, fake_gh.api)
+    st = c.build_status("tester/app", "main")
+    assert st["run"] is None and st["release"] is None                       # noch nichts
+    fake_gh.runs["tester/app"] = [{"name": "Tests", "display_title": "Fix", "status": "completed",
+                                   "conclusion": "failure", "html_url": "https://github.com/tester/app/actions/runs/9",
+                                   "head_branch": "main", "head_sha": "abcdef123", "updated_at": "2026-12-15T10:00:00Z"}]
+    fake_gh.releases["tester/app"] = {"tag_name": "v1.2.0", "name": "Version 1.2.0",
+                                      "html_url": "https://github.com/tester/app/releases/tag/v1.2.0",
+                                      "published_at": "2026-12-01T09:00:00Z"}
+    st = c.build_status("tester/app", "feature")                             # kein Lauf auf dem Zweig → letzter überhaupt
+    assert st["run"]["text"] == "fehlgeschlagen" and st["run"]["sha"] == "abcdef1"
+    assert st["release"]["tag"] == "v1.2.0"
+    assert github.run_text("in_progress", None) == "läuft" and github.run_text("completed", "success") == "erfolgreich"
+
+
+def test_move_project_with_full_history(fake_gh, tmp_path):
+    from kern import github
+    from gh_fake import TOKEN
+    fake_gh.add_repo("altes", files={"README.md": "# Alt\n", "app.py": "x = 1\n"})
+    c = github.GitHub(TOKEN, fake_gh.api)
+    proj = c.clone(fake_gh.repos["tester/altes"], tmp_path / "ziel")
+    _git(proj, "config", "user.email", "t@t"); _git(proj, "config", "user.name", "T")
+    _git(proj, "switch", "-q", "-c", "feature"); (proj / "f.py").write_text("f = 1\n", encoding="utf-8")
+    _commit_all(proj, "feature"); _git(proj, "push", "-q", "origin", "feature")
+    _git(proj, "switch", "-q", "main"); _git(proj, "branch", "-q", "-D", "feature")   # nur noch auf GitHub
+    _git(proj, "tag", "v1"); (proj / "lokal.py").write_text("offen\n", encoding="utf-8")   # offene Änderung
+    old_url = fake_gh.repos["tester/altes"]["clone_url"]
+    fake_gh.add_repo("voll", files={"x": "1"})
+    with pytest.raises(github.GitHubError, match="nicht leer"):
+        c.move(proj, "tester/voll")
+    fake_gh.add_repo("neu", private=True)
+    res = c.move(proj, "tester/neu")
+    new_bare = fake_gh.repos["tester/neu"]["clone_url"]
+    heads = subprocess.run(["git", "--git-dir", new_bare, "for-each-ref", "--format=%(refname)"],
+                           capture_output=True, text=True).stdout.split()
+    assert {"refs/heads/main", "refs/heads/feature", "refs/tags/v1"} <= set(heads)
+    assert res["branches"] == 2 and res["tags"] == 1 and res["old_remote"] == "alt" and res["uncommitted"]
+    remote = lambda n: subprocess.run(["git", "remote", "get-url", n], cwd=proj, capture_output=True, text=True).stdout.strip()
+    assert remote("origin") == new_bare and remote("alt") == old_url
+    assert TOKEN not in (proj / ".git" / "config").read_text()
+    up = subprocess.run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], cwd=proj, capture_output=True, text=True).stdout.strip()
+    assert up == "origin/main"
+    # altes Repo unverändert vorhanden, nichts gelöscht
+    assert "refs/heads/feature" in subprocess.run(["git", "--git-dir", old_url, "for-each-ref"], capture_output=True, text=True).stdout
+    assert (proj / "lokal.py").exists()
+
+
+def test_move_to_public_repo_asks_twice(fake_gh, tmp_path):
+    from kern import github
+    from gh_fake import TOKEN
+    fake_gh.add_repo("quelle", files={"app.py": f'TOKEN = "{FAKE_GH_TOKEN}"\n'})
+    c = github.GitHub(TOKEN, fake_gh.api)
+    proj = c.clone(fake_gh.repos["tester/quelle"], tmp_path / "ziel")
+    fake_gh.add_repo("offen", private=False)
+    with pytest.raises(github.NeedsConfirm) as e:
+        c.move(proj, "tester/offen")
+    assert e.value.need == "public"
+    with pytest.raises(github.NeedsConfirm) as e:
+        c.move(proj, "tester/offen", public_ok=True)
+    assert e.value.need == "secrets" and e.value.findings[0]["where"] == ["geschichte"]
+    bare = fake_gh.repos["tester/offen"]["clone_url"]
+    assert not subprocess.run(["git", "--git-dir", bare, "for-each-ref"], capture_output=True, text=True).stdout.strip()
+    res = c.move(proj, "tester/offen", public_ok=True, secrets_ok=True)
+    assert res["private"] is False and res["branches"] == 1
+
+
+def test_server_github_confirm_flow(fake_gh, tmp_path):
+    from kern.server import App, serve
+    from gh_fake import TOKEN
+    proj = tmp_path / "webprojekt"; proj.mkdir()
+    (proj / "app.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
+    app = App(settings(tmp_path, github_token=TOKEN, update_api=fake_gh.api))
+    app.project = Project(str(proj)); app.project.refresh()
+    httpd = serve(app, 0)
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+    def post(path, body):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"X-Kern-Token": app.token, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+    try:
+        code, r = post("/api/github/publish", {"name": "webprojekt", "private": False})
+        assert code == 200 and not r["ok"] and r["need"] == "secrets" and r["findings"][0]["kind"] == "AWS-Zugangsschlüssel"
+        assert FAKE_AWS not in json.dumps(r)
+        code, r = post("/api/github/scan", {})
+        assert code == 200 and r["result"]["findings"]
+        code, r = post("/api/github/license", {"kind": "mit", "name": "", "year": "2026"})
+        assert code == 400 and "Namen" in r["error"]
+        code, r = post("/api/github/license", {"kind": "mit", "name": "Erika M.", "year": "2026"})
+        assert code == 200 and (proj / "LICENSE").exists()
+        code, r = post("/api/github/publish", {"name": "webprojekt", "private": False, "secrets_ok": True})
+        assert code == 200 and r["repo"]["full_name"] == "tester/webprojekt"
+        code, r = post("/api/github/overview", {})
+        assert code == 200 and r["license"]["kind"] == "mit" and set(r["licenses"]) == {"proprietaer", "mit", "apache"}
+    finally:
+        httpd.shutdown()
+
+
+# ---------------------------------------------------------------- Strang B: Aufgabensammlung
+def test_aufgaben_collection_is_complete_and_checks_work(tmp_path):
+    from kern import aufgaben, compare
+    from aufgaben_loesungen import LOESUNGEN
+    tasks = aufgaben.load()
+    langs = {}
+    for t in tasks:
+        langs[t["sprache"]] = langs.get(t["sprache"], 0) + 1
+        assert t["prompt"] and t["titel"] and t["pruefung"]["mit"] in ("python", "node")
+        assert not set(aufgaben.check_files(t)) & set(aufgaben.start_files(t))   # Prüfung bleibt versteckt
+    assert len(tasks) >= 12 and set(langs) == {"Python", "JavaScript", "SQL"} and min(langs.values()) >= 3
+    for t in tasks:
+        if aufgaben.missing_runtime(t):
+            continue
+        d = tmp_path / t["id"]
+        compare.write_project(d, aufgaben.start_files(t))
+        ok, detail = aufgaben.grade(t, d, compare.python_cmd())
+        assert not ok and detail.startswith("FEHLER"), (t["id"], detail)
+        for rel, content in LOESUNGEN[t["id"]].items():
+            (d / rel).write_text(content, encoding="utf-8")
+        ok, detail = aufgaben.grade(t, d, compare.python_cmd())
+        assert ok, (t["id"], detail)
+        assert not any(p.name.startswith("_pruefung") for p in d.rglob("*"))      # Prüfung wieder entfernt
+
+
+class SammlungBackend:
+    """Löst jede Aufgabe der Sammlung mit der Musterlösung (write_file) – außer die SQL-Aufgaben."""
+    name = "ollama"
+
+    def warmup(self, model, num_ctx=None, messages=None, tools=None):
+        pass
+
+    def ps(self):
+        return [{"name": "x", "gpu_percent": 100}]
+
+    def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+        from kern import aufgaben
+        from aufgaben_loesungen import LOESUNGEN
+        res = ChatResult(prompt_tokens=100, completion_tokens=20, prompt_ms=5, gen_ms=50, total_ms=60)
+        prompt = next(m["content"] for m in messages if m["role"] == "user")
+        task = next(t for t in aufgaben.load() if t["prompt"] in prompt)
+        files = [] if task["sprache"] == "SQL" else list(LOESUNGEN[task["id"]].items())
+        step = sum(1 for m in messages if m["role"] == "assistant")
+        plan = [x for rel, c in files for x in (("read_file", {"path": rel}), ("write_file", {"path": rel, "content": c}))]
+        if step < len(plan):
+            res.tool_calls = [{"id": str(step), "name": plan[step][0], "arguments": plan[step][1]}]
+        else:
+            res.content = "Fertig."
+            on_token(res.content)
+        return res
+
+
+def test_compare_with_task_collection(tmp_path, monkeypatch):
+    from kern import aufgaben, compare
+    events = []
+    res = compare.run(SammlungBackend(), settings(tmp_path), ["sammler"], events.append, lambda: False,
+                      task_timeout=60, suite="sammlung")[0]
+    n = len(aufgaben.load())
+    assert res["suite"] == "sammlung" and len(res["tasks"]) == n
+    by = res["by_lang"]
+    assert by["SQL"] == {"solved": 0, "attempts": 3, "skipped": 0}
+    assert by["Python"]["solved"] == by["Python"]["attempts"] == 5
+    if aufgaben.node_cmd():
+        assert by["JavaScript"]["solved"] == 5
+    # ohne node: JavaScript wird übersprungen, nicht als Fehler gezählt
+    monkeypatch.setattr(aufgaben, "node_cmd", lambda: None)
+    res = compare.run(SammlungBackend(), settings(tmp_path), ["sammler"], lambda e: None, lambda: False,
+                      task_timeout=60, suite="sammlung")[0]
+    assert res["by_lang"]["JavaScript"] == {"solved": 0, "attempts": 0, "skipped": 5}
+    assert res["skipped"] == 5 and res["attempts"] == n - 5 and res["solved"] == 5
+    js = [t for t in res["tasks"] if t["sprache"] == "JavaScript"]
+    assert all(t["skipped"] and "node" in t["detail"] for t in js)
+    info = {s["id"]: s for s in compare.suites_info()}
+    assert info["standard"]["anzahl"] == 3 and info["sammlung"]["sprachen"]["SQL"] == 3
 
 
 # ---------------------------------------------------------------- AMD/Intel-Grafikkarten
