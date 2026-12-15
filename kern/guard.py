@@ -1,0 +1,166 @@
+"""Sicherheitsregeln für Befehle, die das Modell ausführen möchte.
+
+Drei Stufen:
+  block – wird nie ausgeführt, auch nicht bei „Alles automatisch“ (z. B. Laufwerk formatieren,
+          Dateien außerhalb des Projekts löschen, Skript aus dem Internet direkt ausführen)
+  ask   – wird immer erst nachgefragt, auch bei „Alles automatisch“, und lässt sich nicht
+          dauerhaft erlauben (z. B. git push --force, ganze Ordner löschen, etwas veröffentlichen)
+  ok    – normale Regeln der gewählten Rechte-Stufe
+
+Das ist eine Heuristik, keine Sandbox: sie fängt die typischen gefährlichen Fehlgriffe eines
+Modells ab, nicht einen gezielten Angriff. Der Sicherungspunkt vor jeder Aufgabe (checkpoint.py)
+ist das zweite Netz.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shlex
+from pathlib import Path
+
+_I = re.IGNORECASE
+
+# --- immer gesperrt ---------------------------------------------------------------
+BLOCK_RULES: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\bformat(\.com)?\s+[a-z]:", _I), "Laufwerk formatieren"),
+    (re.compile(r"\b(diskpart|mkfs(\.\w+)?|fdisk|parted|bcdedit)\b", _I), "Datenträger/Bootkonfiguration verändern"),
+    (re.compile(r"\bdd\b[^|;&]*\bof=/dev/", _I), "direkt auf ein Gerät schreiben"),
+    (re.compile(r"\b(shutdown|reboot|poweroff|halt|restart-computer|stop-computer)\b", _I), "Rechner herunterfahren/neu starten"),
+    (re.compile(r"\breg(\.exe)?\s+(delete|add)\s+\"?hk(lm|cr|u|ey_local_machine|ey_classes_root|ey_users)", _I),
+     "Windows-Registrierung verändern"),
+    (re.compile(r"\b(remove-item|ri|del)\b[^|;&]*\bhk(lm|cu|cr):", _I), "Windows-Registrierung verändern"),
+    (re.compile(r"\bvssadmin\b[^|;&]*\bdelete\b", _I), "Schattenkopien löschen"),
+    (re.compile(r"\bcipher(\.exe)?\s+/w", _I), "freien Speicher überschreiben"),
+    (re.compile(r":\(\)\s*\{\s*:\|:&\s*\};:"), "Fork-Bombe"),
+    (re.compile(r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;&]*\|\s*(sudo\s+)?"
+                r"(sh|bash|zsh|iex|invoke-expression|python3?|pwsh|powershell|cmd)\b", _I),
+     "Skript aus dem Internet direkt ausführen"),
+    (re.compile(r"\b(iex|invoke-expression)\b[^;&]*(downloadstring|invoke-webrequest|iwr|irm|net\.webclient)", _I),
+     "Skript aus dem Internet direkt ausführen"),
+    (re.compile(r"\bsudo\b", _I), "Administratorrechte (sudo)"),
+    (re.compile(r"\b(start-process)\b[^;&]*-verb\s+runas", _I), "Administratorrechte anfordern"),
+    (re.compile(r"\b(takeown|icacls)\b[^;&]*\b[a-z]:\\(windows|program files)", _I), "Systemrechte verändern"),
+]
+
+# --- immer nachfragen ----------------------------------------------------------------
+ASK_RULES: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\bgit\s+push\b[^;&|]*(\s--force\b|\s-f\b|\s--force-with-lease\b|\s\+\S)", _I),
+     "überschreibt den Stand auf GitHub (git push --force)"),
+    (re.compile(r"\bgit\s+push\b", _I), "lädt Änderungen auf GitHub hoch"),
+    (re.compile(r"\bgit\s+reset\s+[^;&|]*--hard\b", _I), "verwirft alle nicht gespeicherten Änderungen (git reset --hard)"),
+    (re.compile(r"\bgit\s+clean\b[^;&|]*\s-\w*f", _I), "löscht alle nicht versionierten Dateien (git clean)"),
+    (re.compile(r"\bgit\s+(checkout|restore)\s+[^;&|]*(\s--\s+\.|\s\.$|\s\.\s)", _I), "verwirft Änderungen an allen Dateien"),
+    (re.compile(r"\bgit\s+branch\s+[^;&|]*-D\b"), "löscht einen Zweig ohne Rückfrage"),
+    (re.compile(r"\bgit\s+(rebase|filter-branch|filter-repo)\b", _I), "schreibt die Versionsgeschichte um"),
+    (re.compile(r"\bgh\s+(repo\s+delete|release\s+(create|delete)|pr\s+merge|secret)\b", _I), "verändert etwas auf GitHub"),
+    (re.compile(r"\b(npm|pnpm|yarn)\s+publish\b|\btwine\s+upload\b|\bcargo\s+publish\b|\bdotnet\s+nuget\s+push\b"
+                r"|\bgem\s+push\b|\bmvn\s+deploy\b", _I), "veröffentlicht ein Paket"),
+    (re.compile(r"\b(npm|pnpm|yarn)\s+(i|install|add)\b[^;&|]*\s(-g|--global)\b|\byarn\s+global\b", _I),
+     "installiert global auf dem Rechner"),
+    (re.compile(r"\b(pip3?|python3?\s+-m\s+pip|py\s+-m\s+pip)\s+uninstall\b", _I), "deinstalliert Pakete"),
+    (re.compile(r"\b(choco|winget|scoop|apt|apt-get|brew)\s+(install|uninstall|remove|upgrade)\b", _I),
+     "installiert/entfernt Programme auf dem Rechner"),
+    (re.compile(r"\bset-executionpolicy\b|\bsetx\b|\[environment\]::setenvironmentvariable", _I),
+     "ändert Einstellungen des Rechners"),
+    (re.compile(r"\bchmod\s+-R\b|\bchown\s+-R\b", _I), "ändert Rechte vieler Dateien"),
+    (re.compile(r"\b(drop\s+(database|table|schema)|truncate\s+table)\b", _I), "löscht Daten in einer Datenbank"),
+    (re.compile(r"\b(docker|podman)\s+(system\s+prune|rm|rmi|volume\s+rm)\b", _I), "löscht Container/Daten"),
+]
+
+_DELETE_CMDS = {"rm", "del", "erase", "rd", "rmdir", "remove-item", "ri", "rimraf", "rmtree", "unlink", "shred"}
+_RECURSIVE = re.compile(r"(^|\s)(-\w*r\w*|--recursive|/s|-recurse)\b", _I)
+_ENV_HOME = re.compile(r"(^~|\$home\b|\$env:|%\w+%|\$\{?\w+\}?)", _I)
+_SPLIT = re.compile(r"\s*(?:&&|\|\||;|\||&)\s*")
+_WIN_SWITCH = re.compile(r"^/[a-z?]$", _I)
+
+
+def _tokens(segment: str) -> list[str]:
+    try:   # Windows-Pfade (Backslashes) nicht als Escape-Zeichen deuten
+        return [t.strip("\"'") for t in shlex.split(segment, posix="\\" not in segment)]
+    except ValueError:
+        return segment.split()
+
+
+_CODE_DELETE = re.compile(r"(rmtree|os\.remove|os\.unlink|os\.rmdir|unlinkSync|rmSync|rmdirSync|Delete)\(\s*r?['\"]([^'\"]+)['\"]", _I)
+
+
+def _outside(token: str, root: Path) -> bool:
+    """Zeigt das Argument eines Lösch-Befehls aus dem Projektordner heraus?"""
+    t = token.strip("\"'")
+    if not t or t.startswith("-") or _WIN_SWITCH.match(t):
+        return False
+    if _ENV_HOME.search(t):
+        return True                       # ~, $HOME, %USERPROFILE% … – nie im Projekt gemeint
+    if t in ("/", "\\", "/*", "\\*") or re.match(r"^[a-z]:[\\/]?\*?$", t, _I):
+        return True
+    p = Path(t)
+    if re.match(r"^[a-z]:[\\/]", t, _I) or t.startswith(("/", "\\")):
+        if os.name != "nt" and re.match(r"^[a-z]:", t, _I):
+            return True                   # Windows-Pfad auf Linux: sicher nicht das Projekt
+        base = p
+    else:
+        base = root / t
+    try:
+        full = Path(os.path.normpath(str(base.resolve() if base.exists() else os.path.abspath(base))))
+    except (OSError, ValueError):
+        return True
+    root_r = Path(os.path.normpath(str(root.resolve())))
+    return full != root_r and root_r not in full.parents
+
+
+def _deletes_whole_project(tokens: list[str], root: Path) -> bool:
+    for tok in tokens[1:]:
+        t = tok.strip("\"'")
+        if t in (".", "./", ".\\", "*", "./*", ".\\*", "*.*"):
+            return True
+        try:
+            if not t.startswith("-") and not _WIN_SWITCH.match(t) and Path(os.path.abspath(root / t)) == Path(os.path.abspath(root)):
+                return True
+        except (OSError, ValueError):
+            pass
+    return False
+
+
+def check(command: str, root: Path) -> tuple[str, str]:
+    """Liefert ("block" | "ask" | "ok", Begründung)."""
+    cmd = command.strip()
+    for rx, why in BLOCK_RULES:
+        if rx.search(cmd):
+            return "block", why
+    ask = None
+    for seg in _SPLIT.split(cmd):
+        toks = _tokens(seg)
+        if not toks:
+            continue
+        name = Path(toks[0].strip("\"'")).name.lower()
+        name = re.sub(r"\.(exe|cmd|bat)$", "", name)
+        if name in ("cmd", "powershell", "pwsh", "bash", "sh") and len(toks) > 2:
+            inner = " ".join(toks[2:]) if toks[1].lower() in ("/c", "/k", "-c", "-command", "-noprofile") else ""
+            if inner:
+                lvl, why = check(inner, root)
+                if lvl == "block":
+                    return lvl, why
+                if lvl == "ask":
+                    ask = ask or why
+            continue
+        for m in _CODE_DELETE.finditer(seg):      # python -c "shutil.rmtree('…')", node -e "fs.rmSync('…')"
+            if _outside(m.group(2), root):
+                return "block", "löscht Dateien außerhalb des Projektordners"
+            ask = ask or "löscht Dateien per Skript"
+        if name in _DELETE_CMDS:
+            if any(_outside(t, root) for t in toks[1:]):
+                return "block", "löscht Dateien außerhalb des Projektordners"
+            if _deletes_whole_project(toks, root):
+                ask = ask or "löscht den ganzen Projektinhalt"
+            elif _RECURSIVE.search(seg):
+                ask = ask or "löscht ganze Ordner"
+        if name in ("move", "mv", "move-item", "copy", "cp", "copy-item", "robocopy", "xcopy") and len(toks) > 2:
+            dest = [t for t in toks[1:] if not t.startswith("-") and not _WIN_SWITCH.match(t)]
+            if dest and _outside(dest[-1], root):
+                ask = ask or "schreibt Dateien außerhalb des Projektordners"
+    if ask:
+        return "ask", ask
+    for rx, why in ASK_RULES:
+        if rx.search(cmd):
+            return "ask", why
+    return "ok", ""

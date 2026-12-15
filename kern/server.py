@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, compare, github, hardware, ollama_tuning, sessions, speed, updater
+from . import __version__, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater
 from .agent import Agent
 from .tools import TOOL_SPECS, ChangeSet
 from .backends import BackendError, Cancelled, fit_context, make_backend
@@ -517,6 +517,21 @@ class App:
         finally:
             git_info_reset(self.project.root)
 
+    def checkpoint_restore(self, cp: str, turn: str = "") -> list[str]:
+        if not self.project:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        try:
+            files = checkpoint.restore(self.project.root, cp)
+        except checkpoint.CheckpointError as e:
+            raise ValueError(str(e)) from None
+        git_info_reset(self.project.root)
+        self.project.refresh()
+        self.bus.publish({"type": "checkpoint_restored", "id": cp, "turn": turn, "files": files})
+        self.save_session()
+        return files
+
     def git_push(self, message: str) -> dict:
         return self._git_action(lambda gh, root: gh.push_changes(root, message))
 
@@ -776,6 +791,8 @@ def make_handler(app: App):
                     app.github_disconnect()
                 elif p == "/api/github/open":
                     return self._json({"ok": True, "path": app.github_open(str(b.get("full_name", "")))})
+                elif p == "/api/checkpoint/restore":
+                    return self._json({"ok": True, "files": app.checkpoint_restore(str(b.get("id", "")), str(b.get("turn", "")))})
                 elif p == "/api/git/push":
                     return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")))})
                 elif p == "/api/git/pull":

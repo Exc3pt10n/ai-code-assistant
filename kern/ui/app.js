@@ -1212,6 +1212,13 @@ function handle(ev) {
           <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "command" && ev.reason) {
+        c.classList.add("risky");
+        c.innerHTML = `<div class="card-title">${ic("shield")} Riskanter Befehl – bitte prüfen</div>
+          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
+          <div class="explain">${esc(ev.reason.charAt(0).toUpperCase() + ev.reason.slice(1))}. Solche Befehle fragt AI Code Assistant immer nach – auch bei „Alles automatisch“.</div>
+          <div class="card-actions"><button class="btn" data-a="ja">Trotzdem ausführen</button>
+          <button class="btn primary" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command") {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte einen Befehl ausführen</div>
           <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
@@ -1272,6 +1279,34 @@ function handle(ev) {
     case "undone": {
       const c = document.getElementById("changes-" + ev.turn);
       if (c) { c.classList.add("undone"); const a = c.querySelector(".card-actions"); if (a) a.outerHTML = '<div class="explain" style="margin-top:8px">Rückgängig gemacht – Dateien wiederhergestellt.</div>'; }
+      break;
+    }
+    case "checkpoint": {
+      const t = turnCtx(ev.turn);
+      const c = el("div", "card checkpoint");
+      c.id = "cp-" + ev.id;
+      const n = ev.count;
+      c.innerHTML = `<div class="ch-head"><span class="ch-title">${ic("shield")} Befehle haben ${ev.extra.length} weitere Datei${ev.extra.length === 1 ? "" : "en"} verändert</span>
+          <span class="card-actions"><button class="btn ghost small" data-cp>${ic("undo")} Stand vor dieser Aufgabe</button></span></div>
+        <div class="cp-body"><details class="env-details"><summary>Welche Dateien?</summary>${ev.extra.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}</details>
+        <div class="explain">„Stand vor dieser Aufgabe“ setzt alle ${n} betroffenen Dateien zurück – auch die, die das Modell selbst geändert hat.</div></div>`;
+      c.querySelector("[data-cp]").onclick = async (e) => {
+        if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+        if (!confirm(`Alle ${n} Dateien auf den Stand vor dieser Aufgabe zurücksetzen?`)) return;
+        e.currentTarget.disabled = true;
+        try { const r = await api("/api/checkpoint/restore", { id: ev.id, turn: ev.turn }); toast(`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
+        catch (err) { toast(err.message, 8000); e.currentTarget.disabled = false; }
+      };
+      t.el.appendChild(c);
+      break;
+    }
+    case "checkpoint_restored": {
+      const c = document.getElementById("cp-" + ev.id) || document.getElementById("changes-" + ev.turn);
+      if (c) {
+        c.classList.add("undone");
+        c.querySelectorAll("[data-cp]").forEach((b) => b.remove());
+        (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", `<div class="explain">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
+      }
       break;
     }
     case "verified": {

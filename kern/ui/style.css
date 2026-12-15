@@ -549,3 +549,12 @@ main { position: relative; }
 .env-v a:hover, .gh-repo a:hover { text-decoration: underline; }
 .gh-hub .card-actions + .form-help { margin-top: 8px; }
 .env-gh-actions { margin: 8px 0 4px; }
+
+/* ---------- Sicherheit ---------- */
+.card.permission.risky { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); }
+.card.permission.risky .card-title { color: var(--warn); }
+.card.checkpoint .ch-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.card.checkpoint { padding: 0; overflow: hidden; }
+.card.checkpoint .cp-body { padding: 8px 14px 10px; }
+.card.checkpoint .explain { margin-top: 6px; }
+.card.checkpoint.undone { opacity: .75; }

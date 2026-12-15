@@ -78,7 +78,14 @@ Unter ⚙ → **GitHub** verbindest du dein Konto:
 1. **„Schlüssel bei GitHub erstellen“** klicken. GitHub öffnet sich mit den passenden Rechten (`repo`, `workflow`). Unten auf **Generate token** klicken.
 2. Den Schlüssel kopieren, in AI Code Assistant einfügen und **Verbinden** klicken.
 
-Danach kann AI Code Assistant:
+Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem Projektnamen oder links unten):
+
+- **Hochladen:** kurze Beschreibung eingeben, AI Code Assistant speichert die Änderungen (Commit) und lädt sie hoch. Die Zahl am Knopf (z. B. ↑2) zeigt, was noch nicht hochgeladen ist, ↓1 einen neueren Stand auf GitHub.
+- **Neuesten Stand holen** und **Auf GitHub ansehen**.
+- **Auf GitHub veröffentlichen**, wenn das Projekt noch kein Repository hat.
+- Dieselben Knöpfe stehen auch in der Umgebungsleiste unter „GitHub“.
+
+Außerdem kann AI Code Assistant:
 
 - **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
 - **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“.
@@ -103,6 +110,10 @@ Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvari
 - Alles bleibt lokal. AI Code Assistant baut keine Verbindung ins Internet auf (außer zu Ollama auf deinem Rechner, und Ollama nur beim Modell-Download).
 - Der AI Code Assistant-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
 - Befehle laufen im Projektordner. Ohne deine Erlaubnis (Standard) wird kein Befehl ausgeführt.
+- **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles automatisch“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“.
+- **Riskante Befehle** werden immer nachgefragt und lassen sich nicht dauerhaft erlauben: z. B. ganze Ordner löschen, `git push` (vor allem `--force`), `git reset --hard`, `git clean`, Pakete veröffentlichen, globale Installationen.
+- **Sicherungspunkt vor jeder Aufgabe:** AI Code Assistant hält vor jeder Aufgabe den Stand aller Projektdateien fest (in einem eigenen Speicher im Datenordner, das Projekt selbst wird nicht angefasst). Haben Befehle Dateien verändert, erscheint im Chat **„Stand vor dieser Aufgabe“** – ein Klick setzt alles zurück. Per `.gitignore` ausgeschlossene Dateien und Bau-/Paketordner (`node_modules`, `build`, …) werden nicht gesichert.
+- Die Regeln sind eine Schutzschicht gegen typische Fehlgriffe eines Modells, keine vollständige Abschottung. Bei fremden, unbekannten Projekten bleib bei „Immer fragen“.
 - Daten liegen unter `%LOCALAPPDATA%\AI Code Assistant` (Windows) bzw. `~/.kern`:
   - `settings.json`: Einstellungen
   - `cache/`: gespeicherte Projektübersichten
@@ -110,6 +121,7 @@ Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvari
   - `geschwindigkeit.jsonl`: Ergebnisse des Geschwindigkeitstests
   - `modellvergleich.jsonl`: Ergebnisse des Modellvergleichs (Arbeitskopien im Ordner `modellvergleich`)
   - `letzter_verlauf.json`: der letzte Gesprächsverlauf mit dem Modell (zur Fehlersuche)
+  - `sicherungspunkte/`: Sicherungspunkte vor jeder Aufgabe (je Projekt die letzten 60)
 
 ## Grenzen (ehrlich)
 

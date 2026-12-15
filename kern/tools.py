@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
+from . import guard
 from .compact import compact_output
 from .project import NO_WINDOW, Project
 
@@ -388,7 +389,16 @@ class Toolbox:
         if not command:
             raise ValueError("leerer Befehl")
         key = self._command_key(command)
-        if self.settings["permission_mode"] != "alles" and key not in self.allowed_commands:
+        level, why = guard.check(command, self.project.root)
+        if level == "block":
+            return ToolResult(f"BLOCKED by a safety rule ({why}). This command is never executed. Do not try to "
+                              "work around it with another command; tell the user what you wanted to do instead.",
+                              f"gesperrt: {why}", ok=False)
+        if level == "ask":
+            # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
+            if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
+                return ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
+        elif self.settings["permission_mode"] != "alles" and key not in self.allowed_commands:
             ans = self.ask("command", {"command": command, "key": key})
             if ans == "immer":
                 self.allowed_commands.add(key)

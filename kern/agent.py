@@ -10,6 +10,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported
+from . import checkpoint
 from .config import data_dir
 from .project import Project
 from .outline import LANG
@@ -990,7 +991,11 @@ class Agent:
         self.toolbox.changes = type(self.toolbox.changes)()
         self.toolbox.read_log = []
         self.emit({"type": "turn_start", "turn": tid, "text": text})
+        cp = None
         try:
+            t_cp = time.perf_counter()
+            cp = checkpoint.create(self.project.root, f"vor: {text[:80]}")
+            tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": cp is not None})
             idx = self.project.refresh()
             if self.system is None or not getattr(self, "_map_files", set()) <= set(self.project.files):
                 # Dateien gelöscht → Projektübersicht neu, sonst verweist das Modell auf Dateien,
@@ -1338,6 +1343,13 @@ class Agent:
             if files:
                 self.turn_changes[tid] = self.toolbox.changes
                 self.emit({"type": "changes", "turn": tid, "files": files})
+            if cp and any(t["tool"] == "run_command" for t in tool_stats):
+                # Befehle können Dateien verändert haben, die „Rückgängig“ nicht kennt
+                touched = checkpoint.changed(self.project.root, cp)
+                extra = [f for f in touched if f not in self.toolbox.changes.originals]
+                if extra:
+                    self.emit({"type": "checkpoint", "turn": tid, "id": cp, "files": touched[:60],
+                               "count": len(touched), "extra": extra[:60]})
             stats = self._record_stats(tid, t_start, calls_stats, tool_stats)
             try:  # letzter Verlauf zur Fehlersuche (bleibt lokal)
                 if not self.write_logs:
@@ -1387,7 +1399,8 @@ class Agent:
             "model_ms": round(sum(c["total_ms"] or 0 for c in calls)),
             "load_ms": round(sum(c.get("load_ms") or 0 for c in calls)),
             "tool_ms": round(sum(t["ms"] for t in tools)),
-            "tool_calls": len(tools),
+            "tool_calls": sum(1 for t in tools if t["tool"] != "checkpoint"),
+            "checkpoint_ms": round(sum(t["ms"] for t in tools if t["tool"] == "checkpoint")),
             "prompt_chars": sum(c["prompt_chars"] for c in calls),
             "read_chars": sum(r[2] for r in reads),
             "reread_chars": reread,
