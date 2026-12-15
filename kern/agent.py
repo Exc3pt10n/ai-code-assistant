@@ -674,7 +674,7 @@ class Agent:
         Das spart je einen Modellaufruf (Werkzeug read_file) und verhindert, dass ein kleines
         Modell behauptet, es könne die Datei nicht sehen.
         """
-        budget = min(16000, int(int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.2))
+        budget = min(16000, int(int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.3))
         files = self.project.files
         low = text.lower()
         wanted = [p for p in files if p.lower() in low or p.rsplit("/", 1)[-1].lower() in low]

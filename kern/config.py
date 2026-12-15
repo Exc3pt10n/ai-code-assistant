@@ -28,6 +28,14 @@ def data_dir() -> Path:
     return p
 
 
+def default_ctx(model: str) -> int:
+    """Gewünschte Kontextgröße für ein Modell (Profil, sonst Standard) – Ausgangspunkt fürs Anpassen."""
+    for p in PROFILES:
+        if p["model"] == model:
+            return int(p["num_ctx"])
+    return 24576
+
+
 # Modellprofile. Die Namen sind Ollama-Modellnamen; jedes installierte Modell
 # kann zusätzlich frei gewählt werden.
 PROFILES = [

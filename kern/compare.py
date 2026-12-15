@@ -18,7 +18,7 @@ from typing import Callable
 
 from .agent import Agent
 from .backends import fit_context, gpu_share
-from .config import Settings, data_dir
+from .config import Settings, data_dir, default_ctx
 from .project import NO_WINDOW, Project
 
 SAMPLE: dict[str, str] = json.loads(
@@ -257,7 +257,8 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     emit({"type": "compare", "phase": "laden", "model": name})
     t0 = time.perf_counter()
     try:
-        ctx = int(base_settings.get("num_ctx") or 24576)
+        # Jedes Modell startet beim vollen Kontext (nicht bei dem, der für ein anderes Modell verkleinert wurde)
+        ctx = max(int(base_settings.get("num_ctx") or 0), default_ctx(model))
         if getattr(backend, "name", "") == "ollama":
             ctx, _ = fit_context(backend, model, ctx)     # ganz in den Grafikspeicher, sonst sehr langsam
         else:

@@ -1118,3 +1118,34 @@ def test_compare_variant_without_thinking(tmp_path):
     assert seen and not any(seen) and be.think is True          # danach wieder wie vorher
     log = data_dir() / "modellvergleich" / "gut_ohne_Nachdenken_" / "fehler_verlauf.json"
     assert json.loads(log.read_text(encoding="utf-8"))["verlauf"]
+
+
+def test_compare_starts_each_model_at_full_context(tmp_path):
+    from kern import compare
+    be = CompareBackend()
+    loaded = []
+    orig = be.warmup
+    be.warmup = lambda m, c=None, *a, **k: (loaded.append(c), orig(m, c))[1]
+    st = settings(tmp_path, num_ctx=8192)              # für ein anderes Modell verkleinert
+    res = compare.run(be, st, ["gut"], lambda e: None, lambda: False)
+    assert loaded[0] == 24576 and res[0]["num_ctx"] == 24576
+
+
+def test_model_change_resets_shrunk_context(tmp_path, monkeypatch):
+    from kern import server
+    st = settings(tmp_path, num_ctx=8192)
+    st.update(model="qwen3:8b")
+    app = server.App(st)
+    monkeypatch.setattr(app, "warmup", lambda: None)
+    app.update_settings({"model": "qwen2.5-coder:7b", "num_ctx": 8192})
+    assert app.settings["num_ctx"] == 24576
+    app.update_settings({"model": "qwen3:8b", "num_ctx": 12288})      # ausdrücklich geändert: bleibt
+    assert app.settings["num_ctx"] == 12288
+
+
+def test_ollama_tuning_status_off_windows():
+    from kern import ollama_tuning
+    st = ollama_tuning.status()
+    assert set(st["values"]) == set(ollama_tuning.VARS)
+    if os.name != "nt":
+        assert st["supported"] is False

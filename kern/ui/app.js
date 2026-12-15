@@ -513,13 +513,39 @@ function openStats() {
     <p class="explain">Lässt mehrere Modelle dieselben drei Aufgaben an einem kleinen Beispielprojekt lösen
       (3 Fehler beheben · neue Funktion mit Test · Frage zum Code) und prüft die Ergebnisse automatisch.
       Dein eigenes Projekt bleibt unberührt. Dauer: etwa 1–5 Minuten pro Modell.</p>
+    ${tuningHtml()}
     <div id="cmpBox">${renderCompare()}</div>
     <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
   d.innerHTML = html;
   d.hidden = false;
   $("dClose").onclick = () => (d.hidden = true);
   $("speedBtn").onclick = runSpeedtest;
+  bindTuning();
   bindCompare();
+}
+
+// ------------------------------------------------------------------ Speichersparmodus (Ollama)
+function tuningHtml() {
+  const t = S && S.ollama_tuning;
+  if (!t || !t.supported) return "";
+  if (t.active) return `<p class="explain">✓ Speichersparmodus für Ollama ist eingeschaltet (halb so großer Zwischenspeicher).</p>`;
+  return `<div class="verdict"><b>Tipp für 8-GB-Grafikkarten:</b> Im Speichersparmodus legt Ollama seinen Zwischenspeicher
+    mit halber Größe ab. Dann passt etwa doppelt so viel Kontext in den Grafikspeicher – z. B. bei qwen3:8b. Die Qualität
+    leidet dabei kaum. Setzt zwei Einstellungen für deinen Windows-Benutzer und startet Ollama neu.
+    <div class="modal-actions"><button class="btn" id="tuneBtn">Speichersparmodus einschalten</button></div></div>`;
+}
+
+function bindTuning() {
+  const b = $("tuneBtn");
+  if (!b) return;
+  b.onclick = async () => {
+    b.disabled = true;
+    b.textContent = "wird eingerichtet …";
+    try { const r = await api("/api/ollama_tuning", {}); toast(r.message, 8000); }
+    catch (e) { toast(e.message, 8000); }
+    await refresh();
+    if (!$("drawer").hidden) openStats();
+  };
 }
 
 // ------------------------------------------------------------------ Modellvergleich

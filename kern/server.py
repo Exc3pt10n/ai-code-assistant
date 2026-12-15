@@ -18,11 +18,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, compare, github, hardware, speed, updater
+from . import __version__, compare, github, hardware, ollama_tuning, speed, updater
 from .agent import Agent
 from .tools import TOOL_SPECS
 from .backends import BackendError, fit_context, make_backend
-from .config import PROFILES, Settings
+from .config import PROFILES, Settings, default_ctx
 from .project import Project
 
 UI_DIR = Path(__file__).parent / "ui"
@@ -127,6 +127,7 @@ class App:
             },
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
+            "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
             "compare": {"running": self.comparing, "last": self.compare_last,
                         "tasks": [{"id": t["id"], "titel": t["titel"], "prompt": t["prompt"]} for t in compare.TASKS],
                         "suggestions": compare.SUGGESTIONS},
@@ -155,6 +156,10 @@ class App:
                 except (TypeError, ValueError):
                     continue
             clean[k] = v
+        # Neues Modell ohne eigene Kontextangabe: wieder beim vollen Kontext anfangen. Sonst bliebe ein
+        # Kontext, der für ein größeres Modell verkleinert wurde, auch beim kleineren hängen.
+        if clean.get("model") and clean["model"] != old_model and clean.get("num_ctx", old_ctx) == old_ctx:
+            clean["num_ctx"] = default_ctx(clean["model"])
         self.settings.update(**clean)
         new_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
         if "github_token" in clean or "update_repo" in clean or clean.get("auto_update"):
@@ -433,6 +438,28 @@ class App:
 
         threading.Thread(target=work, daemon=True).start()
 
+    # ---------- Speichersparmodus für Ollama ----------
+    def enable_ollama_tuning(self) -> str:
+        if (self.agent and self.agent.busy) or self.comparing or self.speedtesting:
+            raise ValueError("Bitte warten, bis die laufende Aufgabe bzw. der Test fertig ist.")
+        msg = ollama_tuning.enable()
+
+        def after():
+            for _ in range(60):                  # warten, bis Ollama wieder antwortet
+                if self.backend.status().get("running"):
+                    break
+                time.sleep(1)
+            if self.settings["model"]:           # mit vollem Kontext neu anpassen
+                self.settings.update(num_ctx=default_ctx(self.settings["model"]))
+                if self.agent:
+                    self.agent.system = None
+            self.warmup()
+            self.bus.publish({"type": "notice_global", "text": f"Ollama läuft wieder. Kontext jetzt "
+                              f"{int(self.settings['num_ctx']):,} Token.".replace(",", ".")})
+
+        threading.Thread(target=after, daemon=True).start()
+        return msg
+
     # ---------- Chat ----------
     def chat(self, text: str):
         if not self.agent:
@@ -617,6 +644,8 @@ def make_handler(app: App):
                     return self._json({"ok": True, "result": app.speedtest()})
                 elif p == "/api/compare":
                     app.compare_start(list(b.get("models") or []))
+                elif p == "/api/ollama_tuning":
+                    return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/stop":
                     app.compare_stop = True
                 elif p == "/api/new_chat":
