@@ -6,3 +6,5 @@ tests/.kern_home_test/
 .kern-update/
 build/
 dist/
+screenshot_*.png
+*.zip
