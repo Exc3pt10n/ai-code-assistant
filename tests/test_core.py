@@ -607,6 +607,16 @@ def test_no_duplicate_of_existing_file(tmp_path):
     assert len(be.seen) == 1 and ev[-1]["error"] is None     # kein Nachhaken
 
 
+def test_test_command_unittest_vs_pytest(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("import unittest\n", encoding="utf-8")
+    p = Project(str(tmp_path)); p.refresh()
+    assert p.detect_test_command() == "python -m unittest"
+    (tmp_path / "tests" / "test_b.py").write_text("import pytest\n", encoding="utf-8")
+    p.refresh()
+    assert p.detect_test_command() == "python -m pytest -q"
+
+
 def test_trim_after_cut_ignores_list_numbers():
     from kern.agent import trim_after_cut
     t = "```abap\nREPORT z.\n```\n\n### Änderungen:\n1. **TABLES**: Beispieltabelle scarr. Andere gehen auch.\n2."

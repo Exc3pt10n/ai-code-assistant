@@ -226,8 +226,24 @@ class Project:
             return "gradlew test" if os.name == "nt" else "./gradlew test"
         if any(p.endswith((".sln", ".csproj")) for p in self.files):
             return "dotnet test"
-        py_tests = any(re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", p) for p in self.files)
-        if py_tests or (r / "pytest.ini").exists():
+        py_tests = [p for p in self.files if re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", p)]
+        if (r / "pytest.ini").exists() or (r / "conftest.py").exists():
+            return "python -m pytest -q"
+        if py_tests:
+            # Reine unittest-Tests laufen ohne zusätzliches Paket – pytest ist oft nicht installiert
+            uses_unittest = False
+            for p in py_tests[:20]:
+                try:
+                    src = (r / p).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if re.search(r"^\s*(import pytest|from pytest\b)|@pytest\.", src, re.MULTILINE):
+                    return "python -m pytest -q"
+                if not re.search(r"^\s*(import unittest|from unittest\b)", src, re.MULTILINE):
+                    return "python -m pytest -q"     # einfache assert-Tests brauchen pytest
+                uses_unittest = True
+            if uses_unittest:
+                return "python -m unittest"
             return "python -m pytest -q"
         return None
 
