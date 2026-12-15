@@ -201,13 +201,13 @@ function showSetup() {
     }
   } else if (step === 2) {
     const hw = S.hardware;
-    const hwText = hw ? [hw.gpu ? `${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB Grafikspeicher` : "keine NVIDIA-Grafikkarte erkannt",
+    const hwText = hw ? [hw.gpu ? `${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB Grafikspeicher` : "keine Grafikkarte erkannt",
       hw.ram_gb ? `${String(hw.ram_gb).replace(".", ",")} GB Arbeitsspeicher` : ""].filter(Boolean).join(" · ") : "Hardware wird erkannt …";
     const installed = S.models.map((m) => m.name);
     const pulling = S.pulling && !S.pulling.done ? S.pulling : null;
     html = `<h1>Modell auswählen</h1>
       <p class="lead">Das Modell ist das „Gehirn“ von AI Code Assistant. Es wird einmal heruntergeladen und läuft danach offline.</p>
-      <div class="hw">Erkannt: ${esc(hwText)}</div>
+      <div class="hw">Erkannt: ${esc(hwText)}</div>${hw && hw.gpu_note ? `<div class="env-help">${esc(hw.gpu_note)}</div>` : ""}
       <div class="profiles">${S.profiles.map((p) => {
         const has = installed.includes(p.model) || installed.includes(p.model + ":latest");
         const rec = hw && hw.recommended_profile === p.id;
@@ -1783,10 +1783,10 @@ function sysHtml() {
       rows.push(`<div class="env-k">Grafikspeicher</div><div class="env-v">${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB${meter(100 * g.mem_used_gb / g.mem_total_gb, 95)}
         ${ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>` : ""}</div>`);
     }
-    rows.push(`<div class="env-k">GPU-Temperatur</div><div class="env-v ${g.temp >= 85 ? "warn" : ""}">${g.temp == null ? "–" : Math.round(g.temp) + " °C"}</div>`);
+    rows.push(`<div class="env-k">GPU-Temperatur</div><div class="env-v ${g.temp >= 85 ? "warn" : ""}"${g.temp == null ? ' title="Für diese Grafikkarte liefert Windows ohne Zusatzprogramm keine Temperatur."' : ""}>${g.temp == null ? "–" : Math.round(g.temp) + " °C"}</div>`);
     if (g.power != null) rows.push(`<div class="env-k">GPU-Leistung</div><div class="env-v">${Math.round(g.power)} W</div>`);
   } else {
-    rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">keine NVIDIA-Werte verfügbar</div>`);
+    rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">keine Messwerte verfügbar</div>`);
   }
   return `<div class="env-grid">${rows.join("")}</div>
     <div class="env-help subtle" title="Windows gibt die Prozessor-Temperatur ohne Zusatzprogramm nicht zuverlässig heraus.">${ic("info")} Ohne Prozessor-Temperatur</div>`;

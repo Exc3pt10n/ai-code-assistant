@@ -1591,3 +1591,51 @@ def test_old_update_repo_is_migrated(tmp_path):
     assert s["update_repo"] == "Exc3pt10n/ai-code-assistant" and s["model"] == "x"
     f.write_text(json.dumps({"update_repo": "jemand/fork"}), encoding="utf-8")
     assert Settings(f)["update_repo"] == "jemand/fork"
+
+
+# ---------------------------------------------------------------- AMD/Intel-Grafikkarten
+def test_vendor_names():
+    from kern import hardware as h
+    assert h._vendor("AMD Radeon RX 7900 XT") == "amd"
+    assert h._vendor("Intel(R) Arc(TM) B580 Graphics") == "intel"
+    assert h._vendor("NVIDIA GeForce RTX 5050 Laptop GPU") == "nvidia"
+
+
+def test_pdh_summary_picks_dedicated_card_like_task_manager():
+    from kern import hardware as h
+    big, igpu = "luid_0x00000000_0x0000D1A2", "luid_0x00000000_0x0000AAAA"
+    eng = {f"pid_1_{big}_phys_0_eng_0_engtype_3D": 30.0, f"pid_2_{big}_phys_0_eng_0_engtype_3D": 25.0,
+           f"pid_2_{big}_phys_0_eng_5_engtype_Compute": 80.0, f"pid_3_{igpu}_phys_0_eng_0_engtype_3D": 95.0}
+    mem = {f"{big}_phys_0": 6 * 2**30, f"{igpu}_phys_0": 2**28}
+    assert h.pdh_summary(eng, mem) == {"util": 80.0, "mem_used_gb": 6.0}
+    assert h.pdh_summary({}, {}) == {}
+
+
+def test_linux_amd_from_sysfs(tmp_path, monkeypatch):
+    from kern import hardware as h
+    dev = tmp_path / "card1" / "device"
+    (dev / "hwmon" / "hwmon3").mkdir(parents=True)
+    (tmp_path / "card1-DP-1").mkdir()
+    for f, v in {"vendor": "0x1002", "mem_info_vram_total": str(20 * 2**30), "mem_info_vram_used": str(12 * 2**30),
+                 "gpu_busy_percent": "57", "uevent": "DRIVER=amdgpu\nPCI_ID=1002:744C\n"}.items():
+        (dev / f).write_text(v)
+    (dev / "hwmon" / "hwmon3" / "temp1_input").write_text("61000")
+    (dev / "hwmon" / "hwmon3" / "power1_average").write_text("212000000")
+    monkeypatch.setattr(h, "SYSFS_DRM", tmp_path)
+    monkeypatch.setattr(h, "_nvidia_info", lambda: None)
+    monkeypatch.setattr(h, "_nvidia_usage", lambda: None)
+    monkeypatch.setattr(h, "IS_WINDOWS", False)
+    info = h.gpu_info()
+    assert info["vendor"] == "amd" and info["vram_gb"] == 20.0
+    assert h.gpu_usage() == {"util": 57, "mem_used_gb": 12.0, "mem_total_gb": 20.0, "temp": 61.0, "power": 212.0}
+    assert "AMD-Grafikkarte" in h.detect()["gpu_note"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="nur unter Windows")
+def test_windows_gpu_readers_do_not_crash():
+    from kern import hardware as h
+    assert isinstance(h._windows_adapters(), list)
+    h.gpu_info()
+    for _ in range(3):
+        u = h.gpu_usage()
+        assert u is None or isinstance(u, dict)
