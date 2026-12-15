@@ -530,9 +530,8 @@ function tuningHtml() {
   if (!t || !t.supported) return "";
   if (t.active && t.effective !== false) return `<p class="explain">✓ Speichersparmodus für Ollama ist eingeschaltet${t.effective ? " und laut Ollama-Protokoll aktiv" : ""}.</p>`;
   if (t.active) return `<div class="verdict"><b>Speichersparmodus eingestellt, aber Ollama nutzt ihn noch nicht</b> (laut Ollama-Protokoll).
-    Ollama muss neu gestartet werden: unten rechts in der Taskleiste auf das Lama-Symbol → „Quit Ollama“, dann Ollama
-    über das Startmenü wieder öffnen. Oder den Knopf noch einmal drücken.
-    <div class="modal-actions"><button class="btn" id="tuneBtn">Ollama neu starten</button></div></div>`;
+    Bitte Ollama von Hand neu starten: unten rechts in der Taskleiste auf das Lama-Symbol (evtl. erst auf ^) →
+    „Quit Ollama“, dann Ollama über das Startmenü wieder öffnen. Danach diese Ansicht schließen und wieder öffnen.</div>`;
   return `<div class="verdict"><b>Tipp für 8-GB-Grafikkarten:</b> Im Speichersparmodus legt Ollama seinen Zwischenspeicher
     mit halber Größe ab. Dann passt etwa doppelt so viel Kontext in den Grafikspeicher – z. B. bei qwen3:8b. Die Qualität
     leidet dabei kaum. Setzt zwei Einstellungen für deinen Windows-Benutzer und startet Ollama neu.

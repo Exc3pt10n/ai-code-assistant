@@ -100,4 +100,5 @@ def enable() -> str:
     env = {**os.environ, **VARS}
     subprocess.Popen([str(app)] if app.name == "ollama app.exe" else [str(app), "serve"], env=env,
                      creationflags=NO_WINDOW | 0x00000008, close_fds=True)   # DETACHED_PROCESS
-    return "Speichersparmodus eingerichtet und Ollama neu gestartet."
+    return ("Speichersparmodus eingerichtet, Ollama wird neu gestartet. Steht danach „nutzt ihn noch nicht“, "
+            "Ollama bitte einmal von Hand beenden und neu öffnen.")
