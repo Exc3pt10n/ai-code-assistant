@@ -1224,3 +1224,15 @@ def test_thinking_budget_forces_direct_answer(proj, tmp_path):
     assert any("denkt sehr lange" in e.get("text", "") for e in ev)
     note = next(m["content"] for m in ag.history if "thought long enough" in (m.get("content") or ""))
     assert "days=1" in note and len(note) < 3000
+
+
+def test_compare_repeats_each_task(tmp_path):
+    from kern import compare
+    from kern.config import data_dir
+    events = []
+    res = compare.run(CompareBackend(), settings(tmp_path), ["gut"], events.append, lambda: False, repeats=3)
+    r = res[0]
+    assert r["attempts"] == 9 and r["solved"] == 9 and r["repeats"] == 3
+    assert sorted({t["run"] for t in r["tasks"]}) == [1, 2, 3]
+    assert (data_dir() / "modellvergleich" / "gut" / "fehler_3_verlauf.json").exists()
+    assert any("(2/3)" in e.get("task", "") for e in events)

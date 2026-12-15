@@ -170,7 +170,8 @@ SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_to
 
 
 def run_task(backend, base_settings, model: str, task: dict, dest: Path,
-             should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None) -> dict:
+             should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None,
+             log_name: str | None = None) -> dict:
     write_project(dest, project_files(task["basis"]))
     proj = Project(str(dest))
     proj.refresh()
@@ -207,7 +208,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         log = {"aufgabe": task["prompt"], "modell": model, "kontext": st["num_ctx"], "messwerte": stats,
                "hinweise": [e.get("text") for e in events if e.get("type") == "notice"],
                "verlauf": agent.history}
-        (dest.parent / f"{task['id']}_verlauf.json").write_text(
+        (dest.parent / (log_name or f"{task['id']}_verlauf.json")).write_text(
             json.dumps(log, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     except (OSError, TypeError):
         pass
@@ -226,12 +227,15 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
 
 
 def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
-        should_stop: Callable[[], bool], task_timeout: float = 420, quality: bool = False) -> list[dict]:
-    """quality=True: voller Kontext (auch wenn ein Teil auf dem Prozessor läuft) und Zeitlimit 3 Stunden.
-    Zeigt, was ein Modell mit mehr Grafikspeicher leisten würde – nur eben sehr langsam."""
+        should_stop: Callable[[], bool], task_timeout: float = 420, quality: bool = False,
+        repeats: int = 1) -> list[dict]:
+    """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}.
+
+    quality=True: voller Kontext (auch wenn ein Teil auf dem Prozessor läuft) und Zeitlimit 3 Stunden.
+    repeats: jede Aufgabe so oft – ein einzelner Lauf ist bei kleinen Modellen oft Zufall."""
     if quality:
         task_timeout = 3 * 3600
-    """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}."""
+    repeats = max(1, min(10, int(repeats or 1)))
     root = data_dir() / "modellvergleich"
     results: list[dict] = []
     think_before = getattr(backend, "think", True)
@@ -243,7 +247,7 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
             if hasattr(backend, "think"):
                 backend.think = think
             results.append(_run_model(backend, base_settings, model, label(entry), root, emit, should_stop,
-                                      task_timeout, quality))
+                                      task_timeout, quality, repeats))
     finally:
         if hasattr(backend, "think"):
             backend.think = think_before
@@ -257,7 +261,8 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
     return results
 
 
-def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False) -> dict:
+def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False,
+               repeats=1) -> dict:
     emit({"type": "compare", "phase": "laden", "model": name})
     t0 = time.perf_counter()
     try:
@@ -275,19 +280,25 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     res = {"model": name, "quality": quality, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
            "tasks": []}
     emit({"type": "compare", "phase": "geladen", "model": name, "num_ctx": ctx, "gpu_percent": res["gpu_percent"]})
-    for task in TASKS:
+    res["repeats"] = repeats
+    plan = [(run, task) for run in range(1, repeats + 1) for task in TASKS]
+    for run, task in plan:
         if should_stop():
             break
-        emit({"type": "compare", "phase": "aufgabe", "model": name, "task": task["titel"]})
+        emit({"type": "compare", "phase": "aufgabe", "model": name,
+              "task": task["titel"] + (f" ({run}/{repeats})" if repeats > 1 else "")})
         dest = root / re.sub(r"[^\w.-]+", "_", name) / task["id"]
         try:
-            tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx)
+            tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx,
+                          log_name=f"{task['id']}_{run}_verlauf.json" if repeats > 1 else None)
         except Exception as e:  # noqa: BLE001
             tr = {"id": task["id"], "task": task["titel"], "ok": False, "detail": f"Fehler: {e}",
                   "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
+        tr["run"] = run
         res["tasks"].append(tr)
         emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr})
     res["solved"] = sum(1 for t in res["tasks"] if t["ok"])
+    res["attempts"] = len(res["tasks"])
     res["seconds"] = round(sum(t["seconds"] for t in res["tasks"]), 1)
     res["out_tokens"] = sum(t["out_tokens"] for t in res["tasks"])
     gen = [t["tps"] for t in res["tasks"] if t.get("tps")]

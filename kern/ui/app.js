@@ -555,6 +555,7 @@ function bindTuning() {
 const cmpSel = new Set();
 const NOTHINK = "|ohne-nachdenken";
 let cmpQuality = false;
+let cmpRepeats = 3;
 let cmpLive = null;      // {status, rows:[{model, task, ok, detail, seconds, out_tokens, tps}]} während des Laufs
 
 function renderCompare() {
@@ -587,7 +588,10 @@ function renderCompare() {
     </details>`;
   }
   const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
-  if (!running) h += `<label class="check cmp-quality"><input type="checkbox" id="cmpQuality" ${cmpQuality ? "checked" : ""}>
+  if (!running) h += `<label class="cmp-quality">Durchläufe je Aufgabe:
+      <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select>
+      <span class="muted">– ein einzelner Lauf ist bei kleinen Modellen oft Zufall</span></label>
+    <label class="check cmp-quality"><input type="checkbox" id="cmpQuality" ${cmpQuality ? "checked" : ""}>
       Qualitätstest: voller Kontext und kein 7-Minuten-Limit</label>
       <p class="explain">Zeigt, was ein Modell mit mehr Grafikspeicher lösen würde. Läuft teilweise auf dem Prozessor und
       dauert daher sehr lange (pro Modell bis zu einigen Stunden) – am besten über Nacht.</p>`;
@@ -614,14 +618,20 @@ function renderCompareResult(last) {
   const rows = res.map((r) => {
     if (r.error) return `<tr><td>${esc(r.model)}</td><td colspan="${tasks.length + 2}" class="warn">${esc(r.error)}</td></tr>`;
     const cells = tasks.map((t) => {
-      const x = r.tasks.find((y) => y.task === t);
-      return x ? `<td class="${x.ok ? "good" : "warn"}" title="${esc(x.detail)}">${x.ok ? "✓" : "✗"} ${num(x.seconds, " s")}</td>` : "<td>–</td>";
+      const xs = r.tasks.filter((y) => y.task === t);
+      if (!xs.length) return "<td>–</td>";
+      const ok = xs.filter((x) => x.ok).length;
+      const avg = xs.reduce((a, x) => a + (x.seconds || 0), 0) / xs.length;
+      const cls = ok === xs.length ? "good" : ok ? "" : "warn";
+      return `<td class="${cls}" title="${esc(xs.map((x) => x.detail).join(" | "))}">${xs.map((x) => (x.ok ? "✓" : "✗")).join("")}
+        <small>Ø ${num(Math.round(avg * 10) / 10, " s")}</small></td>`;
     }).join("");
-    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${tasks.length}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
+    const att = r.attempts || r.tasks.length || tasks.length;
+    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${att}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
   }).join("");
   const details = res.filter((r) => !r.error).map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
     · ${num(r.tps, " Token/s")} · ${r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
-    · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
+    · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
   return `<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Details unter der Tabelle.</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>
     <ul class="cmp-details">${details}</ul>
@@ -641,13 +651,15 @@ function bindCompare() {
   document.querySelectorAll("#cmpBox [data-pull]").forEach((b) => (b.onclick = () => cmpPull(b.dataset.pull)));
   const q = $("cmpQuality");
   if (q) q.onchange = () => { cmpQuality = q.checked; };
+  const rp = $("cmpRepeats");
+  if (rp) rp.onchange = () => { cmpRepeats = +rp.value; };
   const pb = $("cmpPullBtn");
   if (pb) pb.onclick = () => cmpPull($("cmpPullName").value.trim());
   const st = $("cmpStart");
   if (st) st.onclick = async () => {
     cmpLive = { status: "startet …", rows: [] };
     rerenderCompare();
-    try { await api("/api/compare", { quality: cmpQuality, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
+    try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
     catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
   };
   const sp = $("cmpStop");

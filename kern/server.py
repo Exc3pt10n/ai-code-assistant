@@ -408,7 +408,7 @@ class App:
             threading.Thread(target=self.warmup, daemon=True).start()
 
     # ---------- Modellvergleich ----------
-    def compare_start(self, models: list[str], quality: bool = False):
+    def compare_start(self, models: list[str], quality: bool = False, repeats: int = 1):
         models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
         if not models:
             raise ValueError("Bitte mindestens ein Modell auswählen.")
@@ -426,7 +426,8 @@ class App:
             results, error = [], None
             try:
                 results = compare.run(self.backend, self.settings, models,
-                                      self.bus.publish, lambda: self.compare_stop, quality=quality)
+                                      self.bus.publish, lambda: self.compare_stop, quality=quality,
+                                      repeats=repeats)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
@@ -643,7 +644,8 @@ def make_handler(app: App):
                 elif p == "/api/speedtest":
                     return self._json({"ok": True, "result": app.speedtest()})
                 elif p == "/api/compare":
-                    app.compare_start(list(b.get("models") or []), bool(b.get("quality")))
+                    app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
+                                      max(1, min(10, int(b.get("repeats") or 1))))
                 elif p == "/api/ollama_tuning":
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/stop":
