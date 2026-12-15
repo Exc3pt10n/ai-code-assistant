@@ -1511,6 +1511,8 @@ function handle(ev) {
       const s = document.getElementById("step-" + ev.step);
       if (!s) break;
       s.querySelector(".step-icon").className = "step-icon " + (ev.ok ? "ok" : "err");
+      s.classList.toggle("failed", !ev.ok);
+      s.querySelector(".step-summary").title = ev.summary || "";
       s.querySelector(".step-summary").textContent = ev.summary ? "· " + ev.summary : "";
       s.querySelector(".step-ms").textContent = fmtMs(ev.ms);
       const content = ev.diff || ev.detail;

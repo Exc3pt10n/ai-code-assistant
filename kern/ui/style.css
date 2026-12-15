@@ -73,7 +73,11 @@ main { flex: 1; overflow: hidden; display: flex; }
 .step-icon.err::before { content: "✕"; color: var(--err); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .step-label { color: var(--text); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px; }
-.step-summary { white-space: nowrap; }
+.step-label { flex: 0 1 auto; min-width: 120px; }
+.step-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.step.failed .step-summary { white-space: normal; overflow: visible; }       /* Fehlermeldungen ganz lesbar */
+.step.failed .step-label { flex: none; max-width: 45%; }
+.step-ms { flex: none; }
 .step-ms { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 12px; }
 .step-detail { margin: 4px 0 8px 24px; max-height: 320px; overflow: auto; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: 12px/1.45 var(--mono); white-space: pre; color: var(--text); }
 
