@@ -1387,3 +1387,70 @@ def test_abap_hints_and_claimed_missing_file(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("ZALV_TABLE_DISPLAY_OO.abap" in n and "gibt es nicht" in n for n in notes)
     assert not any("ZALV_TABLE_DISPLAY.clas.abap" in n for n in notes)
+
+
+# ---------------------------------------------------------------- Git: hochladen / holen
+def _git(cwd, *args):
+    import subprocess
+    subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True)
+
+
+def _git_pair(tmp_path):
+    """Lokales „GitHub“ (bare) plus zwei Klone, mit Identität und erstem Commit."""
+    bare = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(bare))
+    clones = []
+    for name in ("a", "b"):
+        d = tmp_path / name
+        _git(tmp_path, "clone", "-q", str(bare), str(d))
+        _git(d, "config", "user.email", "t@example.org"); _git(d, "config", "user.name", "T")
+        _git(d, "checkout", "-q", "-B", "main")
+        clones.append(d)
+    (clones[0] / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _git(clones[0], "add", "-A"); _git(clones[0], "commit", "-qm", "init"); _git(clones[0], "push", "-q", "-u", "origin", "main")
+    _git(clones[1], "pull", "-q", "origin", "main"); _git(clones[1], "branch", "-q", "-u", "origin/main")
+    return clones
+
+
+def test_git_push_pull_and_status(tmp_path):
+    from kern import github
+    from kern.project import git_info, git_info_reset
+    a, b = _git_pair(tmp_path)
+    gh = github.GitHub("")
+    (a / "app.py").write_text("x = 2\n", encoding="utf-8")
+    (a / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    git_info_reset(a)
+    info = git_info(a)
+    assert info["changed"] == 2 and info["remote"] and info["ahead"] == 0
+    res = gh.push_changes(a, "Wert geändert")
+    assert res["committed"] == 1 and res["files"] == ["app.py"] and res["skipped"] == [".env"]
+    git_info_reset(a)
+    assert git_info(a)["ahead"] == 0          # alles oben
+    gh.fetch(b); git_info_reset(b)
+    assert git_info(b)["behind"] == 1
+    r = gh.pull(b)
+    assert r["updated"] and r["files"] == ["app.py"]
+    assert (b / "app.py").read_text(encoding="utf-8") == "x = 2\n"
+    # beide ändern → Hochladen wird verständlich abgelehnt
+    (b / "app.py").write_text("x = 3\n", encoding="utf-8"); gh.push_changes(b, "b")
+    (a / "neu.py").write_text("y = 1\n", encoding="utf-8")
+    try:
+        gh.push_changes(a, "a")
+        assert False, "hätte abgelehnt werden müssen"
+    except github.GitHubError as e:
+        assert "Neuesten Stand holen" in str(e)
+
+
+def test_git_actions_need_remote(tmp_path):
+    from kern import github
+    d = tmp_path / "p"; d.mkdir(); (d / "a.py").write_text("1\n", encoding="utf-8")
+    try:
+        github.GitHub("").push_changes(d, "x")
+        assert False
+    except github.GitHubError as e:
+        assert "veröffentlichen" in str(e)
+
+
+def test_remote_url_hides_credentials():
+    from kern.project import _strip_credentials
+    assert _strip_credentials("https://x-access-token:ghp_abc@github.com/a/b.git") == "https://github.com/a/b.git"

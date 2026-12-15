@@ -62,6 +62,10 @@ const ICONS = {
   alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
   dot: '<circle cx="12" cy="12" r="3" fill="currentColor"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  repo: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h6"/>',
+  upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  external: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
 };
 const ic = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 function fillIcons(root = document) {
@@ -156,6 +160,7 @@ function renderTop() {
     $("projectName").textContent = S.project.name;
     $("projectBtn").title = S.project.path + " – Projekt wechseln";
   }
+  renderGhChip();
   updateStatusLine();
 }
 
@@ -356,6 +361,133 @@ async function restartApp() {
 
 // ---------------- GitHub
 const openUrl = (url) => api("/api/open_url", { url }).catch((e) => toast(e.message));
+
+// Was für dieses Projekt auf GitHub ansteht (für Knopf oben, Umgebung und GitHub-Fenster)
+function ghStatus() {
+  const p = S && S.project, g = p && p.git, gh = (S && S.github) || {};
+  const st = { connected: !!gh.connected, git: gh.git !== false, project: !!p, repo: g && g.github, remote: g && g.remote,
+               isGit: !!g, changed: g ? g.changed : 0, ahead: g ? g.ahead || 0 : 0, behind: g ? g.behind || 0 : 0,
+               branch: g && g.branch };
+  st.url = st.repo ? `https://github.com/${st.repo}` : null;
+  st.toUpload = st.changed + st.ahead;
+  return st;
+}
+
+function renderGhChip() {
+  const st = ghStatus();
+  $("ghBtn").hidden = !st.project;
+  if (!st.project) return;
+  $("ghName").textContent = "GitHub";
+  const badge = $("ghBadge"), parts = [];
+  if (st.remote && st.toUpload) parts.push(`↑${st.toUpload}`);
+  if (st.remote && st.behind) parts.push(`↓${st.behind}`);
+  badge.hidden = !parts.length; badge.textContent = parts.join(" ");
+  $("ghBtn").title = !st.connected ? "GitHub verbinden" : !st.remote ? "Projekt auf GitHub veröffentlichen"
+    : `${st.repo || st.remote} · ${st.toUpload ? st.toUpload + " Änderung(en) noch nicht hochgeladen" : "alles hochgeladen"}${st.behind ? ` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}`;
+}
+
+function ghProjectHtml(st, checking) {
+  if (!st.project) return `<div class="form-help">Öffne ein Projekt, um es hochzuladen oder zu aktualisieren.</div>`;
+  if (!st.remote) {
+    const name = S.project.name.replace(/[^\w.-]+/g, "-");
+    return `<div class="gh-state">${ic("info")} „${esc(S.project.name)}“ ist noch nicht auf GitHub.</div>
+      <div class="gh-publish">
+        <input id="hubName" value="${esc(name)}" aria-label="Name des neuen Repositorys">
+        <label class="check"><input type="checkbox" id="hubPrivate" checked> privat</label>
+        <button class="btn primary" id="hubPublish" ${st.connected ? "" : "disabled"}>${ic("upload")} Auf GitHub veröffentlichen</button></div>
+      <div class="form-help">Legt ein neues Repository an und lädt das Projekt hoch. Dateien wie <code>.env</code> oder Schlüsseldateien bleiben auf deinem Rechner.</div>`;
+  }
+  const lines = [];
+  lines.push(st.changed ? `<div class="gh-state warn">${ic("upload")} ${st.changed} geänderte Datei${st.changed === 1 ? "" : "en"} noch nicht hochgeladen</div>` : "");
+  lines.push(st.ahead ? `<div class="gh-state warn">${ic("upload")} ${st.ahead} gespeicherte${st.ahead === 1 ? "r Stand wartet" : " Stände warten"} aufs Hochladen</div>` : "");
+  lines.push(st.behind ? `<div class="gh-state warn">${ic("download")} ${st.behind} neue${st.behind === 1 ? "r Stand" : " Stände"} auf GitHub</div>` : "");
+  if (!st.toUpload && !st.behind) lines.push(`<div class="gh-state ok">${ic("check")} Alles auf dem neuesten Stand${checking ? " … (prüfe GitHub)" : ""}</div>`);
+  else if (checking) lines.push(`<div class="form-help">prüfe GitHub …</div>`);
+  return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
+      <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
+    ${lines.join("")}
+    ${st.changed ? `<details class="env-details"><summary>Welche Dateien?</summary>${S.project.git.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${st.changed > S.project.git.files.length ? `<div class="form-help">… und ${st.changed - S.project.git.files.length} weitere</div>` : ""}</details>` : ""}
+    <div id="hubCommit" class="gh-commit" hidden>
+      <label for="hubMsg">Kurze Beschreibung der Änderung</label>
+      <input id="hubMsg" placeholder="z. B. Fehler bei der Fälligkeit behoben">
+      <div class="card-actions"><button class="btn primary" id="hubPushNow">${ic("upload")} Jetzt hochladen</button>
+        <button class="btn ghost" id="hubPushCancel">Abbrechen</button></div></div>
+    <div class="card-actions" id="hubActions">
+      <button class="btn ${st.toUpload ? "primary" : ""}" id="hubPush" ${st.toUpload ? "" : "disabled"}>${ic("upload")} Hochladen</button>
+      <button class="btn" id="hubPull">${ic("download")} Neuesten Stand holen</button>
+      ${st.url ? `<button class="btn ghost" data-url="${esc(st.url)}">${ic("external")} Auf GitHub ansehen</button>` : ""}
+    </div>`;
+}
+
+let hubChecking = false;
+function renderGithubHub() {
+  const st = ghStatus(), g = S.github || {};
+  const box = $("hubBox");
+  if (!box) return;
+  const account = st.connected
+    ? `<div class="gh-user compact">${g.user.avatar_url ? `<img src="${esc(g.user.avatar_url)}" alt="">` : ""}
+        <div><b>${esc(g.user.name || g.user.login)}</b><small>verbunden als @${esc(g.user.login)}</small></div>
+        <button class="btn ghost small" id="hubAccount">Konto verwalten</button></div>`
+    : `<div class="gh-connect-cta">${ic("info")} <div><b>GitHub ist noch nicht verbunden.</b>
+        <small>Einmalig einen Schlüssel einfügen – danach kannst du hier hochladen, aktualisieren und Repos öffnen.</small></div>
+        <button class="btn primary" id="hubConnect">GitHub verbinden</button></div>`;
+  box.innerHTML = `${account}
+    ${!st.git ? `<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
+    <h3>Dieses Projekt</h3>${ghProjectHtml(st, hubChecking)}
+    <h3>Anderes Repository</h3>
+    <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button></div>
+    <div class="form-help">Das geht auch im Chat, z. B. „Lade die Änderungen auf GitHub hoch“ oder „Welche Repos habe ich?“.</div>`;
+  box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
+  const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
+  on("hubAccount", () => openSettings("github"));
+  on("hubConnect", () => openSettings("github"));
+  on("hubOpen", githubPicker);
+  on("hubPush", () => { $("hubCommit").hidden = false; $("hubActions").hidden = true; $("hubMsg").focus(); });
+  on("hubPushCancel", () => { $("hubCommit").hidden = true; $("hubActions").hidden = false; });
+  if ($("hubMsg")) $("hubMsg").onkeydown = (e) => { if (e.key === "Enter") $("hubPushNow").click(); };
+  on("hubPushNow", () => ghRun($("hubPushNow"), "Lade hoch …", async () => {
+    const r = await api("/api/git/push", { message: $("hubMsg").value });
+    toast(r.result.committed ? `${r.result.committed} Datei(en) hochgeladen.` : "Hochgeladen.");
+    if (r.result.skipped && r.result.skipped.length) toast(`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.result.skipped.join(", ")}`, 8000);
+  }));
+  on("hubPull", () => ghRun($("hubPull"), "Hole …", async () => {
+    const r = await api("/api/git/pull", {});
+    toast(r.result.updated ? `Aktualisiert: ${r.result.count} Datei(en) geändert.` : "Schon auf dem neuesten Stand.");
+  }));
+  on("hubPublish", () => ghRun($("hubPublish"), "Lade hoch …", async () => {
+    const name = $("hubName").value.trim(), priv = $("hubPrivate").checked;
+    if (!name) throw new Error("Bitte einen Namen angeben.");
+    if (!priv && !confirm(`Wirklich ein ÖFFENTLICHES Repository „${name}“ anlegen? Jeder kann den Code dann sehen.`)) return;
+    const r = await api("/api/github/publish", { name, private: priv });
+    toast("Auf GitHub veröffentlicht.");
+    if (r.repo.skipped && r.repo.skipped.length) toast(`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.repo.skipped.join(", ")}`, 8000);
+  }));
+}
+
+async function ghRun(btn, label, fn) {
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  const old = btn.innerHTML; btn.disabled = true; btn.textContent = label;
+  try { await fn(); } catch (e) { toast(e.message, 9000); }
+  await refresh();
+  if ($("hubBox")) renderGithubHub(); else if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
+}
+
+async function openGithub(action) {
+  if (!S) return;
+  openModal(`<h2>GitHub</h2><div id="hubBox" class="gh-hub"></div>
+    <div class="modal-actions"><button class="btn" id="hubClose">Schließen</button></div>`);
+  $("hubClose").onclick = closeModal;
+  const st = ghStatus();
+  hubChecking = st.connected && !!st.remote && action !== "push";
+  renderGithubHub();
+  if (action === "push" && $("hubPush") && !$("hubPush").disabled) $("hubPush").click();
+  if (hubChecking) {
+    try { await api("/api/git/fetch", {}); } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
+    hubChecking = false;
+    await refresh();
+    if ($("hubBox")) renderGithubHub();
+  }
+}
 
 function githubSettingsHtml() {
   const g = S.github || {};
@@ -1614,7 +1746,8 @@ function renderEnv() {
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : "keine erkannt"}</div>
         <div class="env-k">Git</div><div class="env-v">${g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : "kein Git-Repository"}</div>
-      </div>
+        <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
+      </div>${envGhActions()}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
   }
   const model = st.model ? `<div class="env-name">${ic("cpu")} ${esc(st.model)}</div>
@@ -1646,6 +1779,12 @@ function renderEnv() {
     <section class="env-sec"><h4>Dieser Chat</h4>${chat}</section>
     <section class="env-sec"><h4>System <label class="env-switch"><input type="checkbox" id="sysToggle" ${sysEnabled() ? "checked" : ""}> anzeigen</label></h4><div id="sysBox">${sysHtml()}</div></section>`;
   $("envClose").onclick = () => setEnvPanel(false);
+  $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = () => openGithub(b.dataset.gh)));
+  $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
+    const r = await api("/api/git/pull", {});
+    toast(r.result.updated ? `Aktualisiert: ${r.result.count} Datei(en) geändert.` : "Schon auf dem neuesten Stand.");
+  })));
+  $("envPanel").querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   $("sysToggle").onchange = (e) => { localStorage.setItem(SYS_KEY, e.target.checked ? "1" : "0"); sysData = null; $("sysBox").innerHTML = sysHtml(); syncSysPolling(); };
 }
 
@@ -1712,7 +1851,23 @@ $("modelBtn").onclick = (e) => {
   if (open) { renderModelMenu(); $("modelMenu").hidden = false; }
 };
 $("modelsBtn").onclick = () => S && openModels();
+function envGhHtml() {
+  const st = ghStatus();
+  if (!st.connected) return `<button class="btn small" data-gh>GitHub verbinden</button>`;
+  if (!st.remote) return `nicht veröffentlicht<div><button class="btn small" data-gh>${ic("upload")} Veröffentlichen …</button></div>`;
+  const state = [st.toUpload ? `<span class="warn">↑ ${st.toUpload} nicht hochgeladen</span>` : "", st.behind ? `<span class="warn">↓ ${st.behind} neu</span>` : ""]
+    .filter(Boolean).join(" · ") || `<span class="ok">aktuell</span>`;
+  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}<br>${state}`;
+}
+function envGhActions() {
+  const st = ghStatus();
+  if (!st.connected || !st.remote) return "";
+  return `<div class="env-gh-actions"><button class="btn small ${st.toUpload ? "primary" : ""}" data-gh="push" ${st.toUpload ? "" : "disabled"}>${ic("upload")} Hochladen …</button>
+      <button class="btn small" data-gh-pull>${ic("download")} Holen</button></div>`;
+}
 $("envBtn").onclick = () => setEnvPanel(!envOpen());
+$("ghBtn").onclick = () => refresh().then(() => openGithub());
+$("githubBtn").onclick = () => refresh().then(() => openGithub());
 $("sbClose").onclick = () => setSidebar(false);
 $("sbOpen").onclick = () => setSidebar(true);
 $("sbBackdrop").onclick = () => setSidebar(false);

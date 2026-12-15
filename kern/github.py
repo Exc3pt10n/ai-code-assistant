@@ -205,15 +205,8 @@ class GitHub:
                 self._git(["init", "-q"], root)
         if not (root / ".gitignore").exists():
             (root / ".gitignore").write_text(DEFAULT_GITIGNORE, encoding="utf-8")
-        if not self._has_config(root, "user.email"):
-            u = self.user()
-            self._git(["config", "user.name", u.get("name") or u["login"]], root)
-            self._git(["config", "user.email", f"{u['id']}+{u['login']}@users.noreply.github.com"], root)
-        self._git(["add", "-A"], root)
-        staged = self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0")
-        skipped = [f for f in staged if f and SECRET_PATTERNS.search(f)]
-        if skipped:
-            self._git(["rm", "--cached", "-q", "--", *skipped], root)
+        self._ensure_identity(root)
+        skipped = self._stage_all(root)
         has_staged = bool(self._git(["diff", "--cached", "--name-only"], root).strip())
         if has_staged or not self._has_commits(root):
             self._git(["commit", "-q", "--allow-empty", "-m", "Erster Stand (von AI Code Assistant hochgeladen)"], root)
@@ -223,6 +216,77 @@ class GitHub:
         self._git(["push", "-q", "-u", "origin", branch], root)
         repo["skipped"] = skipped
         return repo
+
+    def _ensure_identity(self, root: Path) -> None:
+        if not self._has_config(root, "user.email"):
+            u = self.user()
+            self._git(["config", "user.name", u.get("name") or u["login"]], root)
+            self._git(["config", "user.email", f"{u['id']}+{u['login']}@users.noreply.github.com"], root)
+
+    def _stage_all(self, root: Path) -> list[str]:
+        """Alles vormerken – außer Dateien, die nach Zugangsdaten aussehen."""
+        self._git(["add", "-A"], root)
+        staged = self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0")
+        skipped = [f for f in staged if f and SECRET_PATTERNS.search(f)]
+        if skipped:
+            self._git(["rm", "--cached", "-q", "--", *skipped], root)
+        return skipped
+
+    def _need_repo(self, root: Path) -> str:
+        if not git_available():
+            raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
+        if not (Path(root) / ".git").exists():
+            raise GitHubError("Dieses Projekt ist noch nicht mit GitHub verbunden – zuerst „Auf GitHub veröffentlichen“.")
+        if "origin" not in self._git(["remote"], root).split():
+            raise GitHubError("Dieses Projekt hat kein GitHub-Repository (Remote „origin“) – zuerst „Auf GitHub veröffentlichen“.")
+        return self._git(["branch", "--show-current"], root).strip() or "main"
+
+    def push_changes(self, root: Path, message: str) -> dict:
+        """Alle Änderungen als Commit speichern und zu GitHub hochladen."""
+        root = Path(root)
+        branch = self._need_repo(root)
+        self._ensure_identity(root)
+        skipped = self._stage_all(root)
+        files = [f for f in self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0") if f]
+        if files:
+            self._git(["commit", "-q", "-m", (message or "").strip() or "Änderungen von AI Code Assistant"], root)
+        has_upstream = subprocess.run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], cwd=str(root),
+                                      capture_output=True, creationflags=NO_WINDOW).returncode == 0
+        try:
+            self._git(["push", "-q", *([] if has_upstream else ["-u", "origin", branch])], root, timeout=300)
+        except GitHubError as e:
+            if "rejected" in str(e) or "fetch first" in str(e) or "non-fast-forward" in str(e):
+                raise GitHubError("Auf GitHub gibt es einen neueren Stand. Bitte zuerst „Neuesten Stand holen“, "
+                                  "dann erneut hochladen. (Deine Änderungen sind lokal gespeichert.)") from None
+            raise
+        return {"committed": len(files), "files": files[:50], "skipped": skipped, "branch": branch}
+
+    def pull(self, root: Path) -> dict:
+        """Neuesten Stand von GitHub holen (nur wenn das ohne Zusammenführen geht)."""
+        root = Path(root)
+        self._need_repo(root)
+        before = self._git(["rev-parse", "HEAD"], root).strip() if self._has_commits(root) else ""
+        try:
+            self._git(["pull", "--ff-only", "-q"], root, timeout=300)
+        except GitHubError as e:
+            t = str(e)
+            if "would be overwritten" in t or "uncommitted" in t:
+                raise GitHubError("Du hast lokale Änderungen an denselben Dateien. Bitte zuerst hochladen "
+                                  "oder die Änderungen rückgängig machen.") from None
+            if "Not possible to fast-forward" in t or "diverging" in t or "divergent" in t:
+                raise GitHubError("Lokal und auf GitHub gibt es unterschiedliche neue Stände. Das muss von Hand "
+                                  "zusammengeführt werden (z. B. mit „git pull“ im Terminal).") from None
+            raise
+        after = self._git(["rev-parse", "HEAD"], root).strip() if self._has_commits(root) else ""
+        changed = []
+        if before and after and before != after:
+            changed = [f for f in self._git(["diff", "--name-only", before, after], root).splitlines() if f]
+        return {"updated": before != after, "files": changed[:50], "count": len(changed)}
+
+    def fetch(self, root: Path) -> None:
+        """Nur nachsehen, ob es auf GitHub Neues gibt (ändert keine Dateien)."""
+        self._need_repo(Path(root))
+        self._git(["fetch", "-q", "origin"], Path(root), timeout=60)
 
     def _has_config(self, root: Path, key: str) -> bool:
         r = subprocess.run(["git", "config", key], cwd=str(root), capture_output=True, text=True,

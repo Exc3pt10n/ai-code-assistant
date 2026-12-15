@@ -525,3 +525,27 @@ main { position: relative; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .md pre code { border: 0; padding: 0; background: none; }
 .sb-backdrop { background: rgba(8, 8, 12, .5); }
+
+/* ---------- GitHub ---------- */
+.gh-badge { font-size: 11px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 999px; padding: 1px 7px; margin-left: 2px; }
+.gh-hub h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; }
+.gh-hub .gh-user.compact { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
+.gh-connect-cta { display: flex; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--raised); }
+.gh-connect-cta > div { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.gh-connect-cta small { color: var(--muted); }
+.gh-repo { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 8px; flex-wrap: wrap; }
+.gh-repo .muted { font-weight: 400; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.gh-state { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 13.5px; }
+.gh-state.warn { color: var(--warn); }
+.gh-state.ok { color: var(--ok); }
+.gh-commit { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.gh-commit label { font-size: 13px; color: var(--muted); }
+.gh-hub .card-actions { margin-top: 10px; flex-wrap: wrap; }
+.gh-hub .btn .ic, .env-gh-actions .btn .ic { width: 14px; height: 14px; vertical-align: -2px; }
+.env-gh-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.env-v a, .gh-repo a { color: var(--accent); text-decoration: none; }
+.env-v a:hover, .gh-repo a:hover { text-decoration: underline; }
+.gh-hub .card-actions + .form-help { margin-top: 8px; }
+.env-gh-actions { margin: 8px 0 4px; }

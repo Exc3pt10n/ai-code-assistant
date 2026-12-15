@@ -23,7 +23,7 @@ from .agent import Agent
 from .tools import TOOL_SPECS, ChangeSet
 from .backends import BackendError, Cancelled, fit_context, make_backend
 from .config import CATALOG, PROFILES, Settings, data_dir, default_ctx
-from .project import Project, git_info
+from .project import Project, git_info, git_info_reset
 
 UI_DIR = Path(__file__).parent / "ui"
 _UI_CACHE: dict[str, bytes] = {}
@@ -500,8 +500,35 @@ class App:
             repo = self._gh().publish(self.project.root, name, private, description)
         except github.GitHubError as e:
             raise ValueError(str(e)) from None
+        finally:
+            git_info_reset(self.project.root)
         self.project.refresh()
         return repo
+
+    def _git_action(self, fn):
+        if not self.project:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        try:
+            return fn(self._gh(), self.project.root)
+        except github.GitHubError as e:
+            raise ValueError(str(e)) from None
+        finally:
+            git_info_reset(self.project.root)
+
+    def git_push(self, message: str) -> dict:
+        return self._git_action(lambda gh, root: gh.push_changes(root, message))
+
+    def git_pull(self) -> dict:
+        res = self._git_action(lambda gh, root: gh.pull(root))
+        if res.get("updated"):
+            self.project.refresh()
+        return res
+
+    def git_fetch(self) -> dict:
+        self._git_action(lambda gh, root: gh.fetch(root))
+        return git_info(self.project.root) or {}
 
     # ---------- Geschwindigkeitstest ----------
     def speedtest(self) -> dict:
@@ -749,6 +776,12 @@ def make_handler(app: App):
                     app.github_disconnect()
                 elif p == "/api/github/open":
                     return self._json({"ok": True, "path": app.github_open(str(b.get("full_name", "")))})
+                elif p == "/api/git/push":
+                    return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")))})
+                elif p == "/api/git/pull":
+                    return self._json({"ok": True, "result": app.git_pull()})
+                elif p == "/api/git/fetch":
+                    return self._json({"ok": True, "git": app.git_fetch()})
                 elif p == "/api/github/publish":
                     return self._json({"ok": True, "repo": app.github_publish(
                         str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")))})

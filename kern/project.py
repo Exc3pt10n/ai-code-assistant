@@ -350,9 +350,30 @@ def git_info(root: Path) -> dict | None:
                                 text=True, timeout=10, creationflags=NO_WINDOW).stdout
             lines = [x for x in st.splitlines() if x.strip()]
             info = {"branch": br or None, "changed": len(lines),
-                    "files": [x[3:] for x in lines[:12]]}
+                    "files": [x[3:] for x in lines[:12]], "remote": None, "github": None,
+                    "ahead": None, "behind": None}
+            rm = subprocess.run(["git", "remote", "get-url", "origin"], cwd=root, capture_output=True,
+                                text=True, timeout=5, creationflags=NO_WINDOW)
+            if rm.returncode == 0 and rm.stdout.strip():
+                url = rm.stdout.strip()
+                info["remote"] = _strip_credentials(url)
+                m = re.search(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+                info["github"] = m.group(1) if m else None
+                ab = subprocess.run(["git", "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], cwd=root,
+                                    capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW)
+                if ab.returncode == 0 and len(ab.stdout.split()) == 2:
+                    info["ahead"], info["behind"] = (int(x) for x in ab.stdout.split())
         except (OSError, subprocess.SubprocessError):
             info = None
     _GIT_CACHE[key] = (_t.time(), info)
     return info
+
+
+def git_info_reset(root: Path) -> None:
+    _GIT_CACHE.pop(str(root), None)
+
+
+def _strip_credentials(url: str) -> str:
+    """Zugangsdaten in einer Remote-Adresse (https://user:token@…) nie anzeigen."""
+    return re.sub(r"^(https?://)[^/@]+@", r"\1", url)
 
