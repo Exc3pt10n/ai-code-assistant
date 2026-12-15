@@ -834,7 +834,7 @@ class Agent:
 
         Den Code übernimmt AI Code Assistant selbst; Anleitungen wie „Speichere die Datei …“ danach
         kosten nur Zeit (ca. 50 Token/s auf der Grafikkarte)."""
-        state = {"buf": "", "n": -1, "target": None, "loop": None, "checked_len": 0}
+        state = {"buf": "", "n": -1, "target": None, "loop": None, "checked_len": 0, "skip_at": None}
 
         def feed(d: str):
             state["buf"] += d
@@ -850,6 +850,19 @@ class Agent:
                     state["loop"] = len(buf) - len(buf[-4000:]) + pos
                     return "cut"
             n = buf.count("```")
+            if n % 2 and self._protect_tests and "<tool_call>" not in buf:
+                # Ein Block für eine Testdatei beginnt – die soll ohnehin nicht geändert werden.
+                # Alles ab hier ist Schreibzeit ohne Nutzen (im echten Verlauf ~600 Token je Antwort).
+                op = buf.rfind("```")
+                prev_close = buf.rfind("```", 0, op)
+                gap_start = prev_close + 3 if prev_close >= 0 else 0
+                gap = buf[gap_start:op]
+                names = [x for x in _FILENAME_RE.findall(gap) if "." + x.rsplit(".", 1)[-1].lower() in _KNOWN_EXT]
+                if names and _is_test_file(names[-1].replace("\\", "/")):
+                    lab = gap.rfind(names[-1])
+                    line_start = buf.rfind("\n", 0, gap_start + lab) + 1
+                    state["skip_at"] = max(gap_start, line_start)
+                    return "cut"
             if n < 2 or n % 2 or "<tool_call>" in buf or "<<<<<<<" in buf:
                 return False
             if self.toolbox.changes.originals:
@@ -929,6 +942,7 @@ class Agent:
             pre, tests_fail = self._pretest(tid, text, test_cmd, tool_stats)
             self._protect_tests = tests_fail
             pending_note = ""
+            last_test: tuple[bool, str] | None = (False, "") if tests_fail else None   # (grün?, Zusammenfassung)
             if pre:
                 self.history[-1]["content"] += pre
             model = self.settings["model"]
@@ -985,6 +999,10 @@ class Agent:
                     self.emit({"type": "notice", "turn": tid, "text":
                                "Das Modell hat angefangen, sich endlos zu wiederholen – AI Code Assistant hat abgebrochen."})
                     loops += 1
+                elif res.cut and cut_feed.state["skip_at"] is not None:
+                    res.content = res.content[:cut_feed.state["skip_at"]]
+                    visible = clean_text(res.content).rstrip()
+                    self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 elif res.cut:
                     visible = trim_after_cut(visible)
                     self.emit({"type": "text_replace", "turn": tid, "text": visible})
@@ -1074,6 +1092,8 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text": "AI Code Assistant prüft die Änderung selbst mit den Tests …"})
                         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
                         unverified = False
+                        if "abgelehnt" not in r.summary:
+                            last_test = (r.ok, r.text)
                         if "abgelehnt" in r.summary:
                             final = True
                             break
@@ -1148,6 +1168,8 @@ class Agent:
                             is_test = bool(test_cmd and test_cmd in str(c["arguments"].get("command", ""))) or \
                                 re.search(r"\b(test|pytest|unittest)\b", str(c["arguments"].get("command", "")))
                             unverified = bool(is_test and not r.ok and edits_done)
+                            if is_test:
+                                last_test = (r.ok, r.text)
                     ms = (time.perf_counter() - t0) * 1000
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
@@ -1167,6 +1189,12 @@ class Agent:
                                "Tipp: ein größeres Modell wählen oder die Aufgabe genauer beschreiben."})
                     final = True
                     break
+            if final and last_test is not None and not last_test[0] and test_cmd:
+                fails = re.findall(r"^(?:FAIL|ERROR|FAILED)[: ]+(\S+)", last_test[1], re.MULTILINE)
+                self.emit({"type": "notice", "turn": tid, "text":
+                           "Achtung: Die Tests schlagen noch fehl" +
+                           (f" ({', '.join(fails[:4])})" if fails else "") +
+                           ". Schreib „weiter“, damit AI Code Assistant es noch einmal versucht."})
             if not final and not self._stop:
                 self.emit({"type": "notice", "turn": tid,
                            "text": "Schrittlimit erreicht. Schreib „weiter“, damit AI Code Assistant fortfährt."})
