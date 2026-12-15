@@ -37,18 +37,7 @@ if ($null -eq $engine) { Write-Output '__NO_ENGINE__'; exit 0 }
 $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:KERN_OCR_IMAGE)) ([Windows.Storage.StorageFile])
 $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
 $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-# Kleine Bilder vergrößern: Die Erkennung liest Satzzeichen wie _ deutlich zuverlässiger bei größerer Schrift.
-$w = $decoder.PixelWidth; $h = $decoder.PixelHeight
-$max = [Windows.Media.Ocr.OcrEngine]::MaxImageDimension
-$scale = [Math]::Min(3.0, [Math]::Min($max / $w, $max / $h))
-if ($w -ge 1800 -or $scale -lt 1.5) { $scale = 1.0 } elseif ($scale -gt 2.5) { $scale = 2.5 }
-$transform = New-Object Windows.Graphics.Imaging.BitmapTransform
-$transform.ScaledWidth = [uint32]($w * $scale); $transform.ScaledHeight = [uint32]($h * $scale)
-$transform.InterpolationMode = [Windows.Graphics.Imaging.BitmapInterpolationMode]::Fant
-$bitmap = Await ($decoder.GetSoftwareBitmapAsync([Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8,
-  [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied, $transform,
-  [Windows.Graphics.Imaging.ExifOrientationMode]::RespectExifOrientation,
-  [Windows.Graphics.Imaging.ColorManagementMode]::DoNotColorManage)) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
 foreach ($line in $result.Lines) { Write-Output $line.Text }
 """

@@ -1936,10 +1936,7 @@ def test_ocr_reads_error_screenshot():
     if text is None and ocr.engine() == "windows":
         pytest.skip("Windows-Texterkennung hier ohne Sprachpaket")
     print("OCR:", ocr.engine(), repr(text))
-    # Einzelne Zeichen kann die Erkennung verwechseln (Windows las ohne Vergrößerung „kunde id“, „Zeite“);
-    # das Modell bekommt deshalb den Hinweis, dass Zeichen falsch gelesen sein können.
-    assert "KeyError" in text and "kunde" in text and "rechnung.py" in text
-    assert "kunde_id" in text, f"Unterstrich nicht erkannt: {text!r}"
+    assert "KeyError" in text and "kunde_id" in text and "rechnung.py" in text
 
 
 def test_agent_sends_ocr_text_when_model_is_blind(proj, tmp_path, monkeypatch):
