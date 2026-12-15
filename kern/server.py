@@ -1,0 +1,372 @@
+"""Lokaler App-Server: liefert die Oberfläche aus und verbindet sie mit dem Agenten.
+
+Sicherheit: Der Server lauscht nur auf 127.0.0.1. Jede API-Anfrage braucht ein
+pro Start zufällig erzeugtes Token, das nur die eigene Oberfläche kennt. So kann
+keine fremde Webseite im Browser über localhost Befehle auslösen.
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import secrets
+import string
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import __version__, hardware
+from .agent import Agent
+from .backends import BackendError, make_backend
+from .config import PROFILES, Settings
+from .project import Project
+
+UI_DIR = Path(__file__).parent / "ui"
+STATIC = {"/app.js": "application/javascript", "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
+
+
+class EventBus:
+    def __init__(self):
+        self.clients: list[queue.Queue] = []
+        self.log: list[dict] = []
+        self.lock = threading.Lock()
+
+    def publish(self, ev: dict):
+        with self.lock:
+            if ev.get("type") not in ("pull", "index"):
+                self.log.append(ev)
+                if len(self.log) > 20000:
+                    self.log = self.log[-15000:]
+            for q in self.clients:
+                q.put(ev)
+
+    def subscribe(self, replay: bool) -> queue.Queue:
+        q: queue.Queue = queue.Queue()
+        with self.lock:
+            if replay:
+                for ev in self.log:
+                    q.put(ev)
+            self.clients.append(q)
+        return q
+
+    def unsubscribe(self, q):
+        with self.lock:
+            if q in self.clients:
+                self.clients.remove(q)
+
+    def clear(self):
+        with self.lock:
+            self.log = []
+
+
+class App:
+    def __init__(self, settings: Settings | None = None):
+        self.settings = settings or Settings()
+        self.token = secrets.token_urlsafe(24)
+        self.bus = EventBus()
+        self.backend = make_backend(self.settings)
+        self.project: Project | None = None
+        self.agent: Agent | None = None
+        self.hardware: dict | None = None
+        self.pulling: dict | None = None
+        self.indexing = False
+        self.native_window = False
+        self.lock = threading.Lock()
+        threading.Thread(target=self._detect_hw, daemon=True).start()
+
+    def _detect_hw(self):
+        self.hardware = hardware.detect()
+
+    # ---------- Zustand ----------
+    def state(self) -> dict:
+        st = self.backend.status()
+        models = []
+        if st.get("running"):
+            try:
+                models = self.backend.list_models()
+            except BackendError:
+                pass
+        s = self.settings
+        return {
+            "version": __version__,
+            "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
+                                                "tool_mode", "permission_mode", "max_steps",
+                                                "command_timeout", "recent_projects")},
+            "profiles": PROFILES,
+            "hardware": self.hardware,
+            "backend": {"name": self.backend.name, **st},
+            "models": models,
+            "project": None if not self.project else {
+                "path": str(self.project.root), "name": self.project.root.name,
+                "files": len(self.project.files), "indexed": self.project.indexed,
+                "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
+                "test_command": self.project.detect_test_command() if self.project.indexed else None,
+            },
+            "busy": bool(self.agent and self.agent.busy),
+            "pulling": self.pulling,
+            "native_window": self.native_window,
+            "session_stats": self.agent.session_stats if self.agent else None,
+        }
+
+    def update_settings(self, values: dict):
+        old_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
+        old_ctx, old_model = self.settings["num_ctx"], self.settings["model"]
+        clean = {}
+        for k, v in values.items():
+            if k in ("num_ctx", "max_steps", "command_timeout"):
+                try:
+                    v = max(1, int(v))
+                except (TypeError, ValueError):
+                    continue
+            clean[k] = v
+        self.settings.update(**clean)
+        new_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
+        if new_backend != old_backend:
+            self.backend = make_backend(self.settings)
+            if self.agent:
+                self.agent.backend = self.backend
+        if self.agent and (old_ctx != self.settings["num_ctx"] or new_backend != old_backend
+                           or "tool_mode" in clean):
+            self.agent.system = None
+            self.agent.native_tools = self.settings["tool_mode"] != "text" and not (
+                self.settings["tool_mode"] == "auto" and self.backend.name == "openai")
+        if self.settings["model"] and self.settings["model"] != old_model:
+            threading.Thread(target=self.backend.warmup, args=(self.settings["model"],), daemon=True).start()
+
+    # ---------- Projekt ----------
+    def open_project(self, path: str):
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        proj = Project(path)
+        with self.lock:
+            self.project = proj
+            self.agent = None
+            self.indexing = True
+        self.settings.add_recent_project(str(proj.root))
+        self.bus.clear()
+        self.bus.publish({"type": "project", "path": str(proj.root), "name": proj.root.name})
+
+        def work():
+            t0 = time.perf_counter()
+            self.bus.publish({"type": "index", "status": "running"})
+            info = proj.refresh()
+            with self.lock:
+                if self.project is proj:
+                    self.agent = Agent(proj, self.backend, self.settings, self.bus.publish)
+                    self.indexing = False
+            self.bus.publish({"type": "index", "status": "done", **info,
+                              "ms": round((time.perf_counter() - t0) * 1000)})
+            if self.settings["model"]:
+                self.backend.warmup(self.settings["model"])
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def new_chat(self):
+        if self.project is None:
+            return
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte zuerst die laufende Aufgabe stoppen.")
+        self.agent = Agent(self.project, self.backend, self.settings, self.bus.publish)
+        self.bus.clear()
+        self.bus.publish({"type": "project", "path": str(self.project.root), "name": self.project.root.name})
+
+    # ---------- Modell laden ----------
+    def pull(self, model: str):
+        if self.pulling and not self.pulling.get("done"):
+            raise ValueError("Es läuft bereits ein Download.")
+        self.pulling = {"model": model, "status": "startet", "completed": 0, "total": 0, "done": False}
+
+        def work():
+            last = 0.0
+
+            def prog(msg):
+                nonlocal last
+                if msg.get("total"):
+                    self.pulling.update(total=msg["total"], completed=msg.get("completed", 0))
+                self.pulling["status"] = msg.get("status", "")
+                now = time.time()
+                if now - last > 0.25:
+                    last = now
+                    self.bus.publish({"type": "pull", **self.pulling})
+            try:
+                self.backend.pull(model, prog)
+                self.pulling.update(done=True, status="fertig")
+                prof = next((p for p in PROFILES if p["model"] == model), None)
+                upd = {"model": model}
+                if prof:
+                    upd["num_ctx"] = prof["num_ctx"]
+                self.update_settings(upd)
+            except BackendError as e:
+                self.pulling.update(done=True, error=str(e), status="Fehler")
+            self.bus.publish({"type": "pull", **self.pulling})
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- Chat ----------
+    def chat(self, text: str):
+        if not self.agent:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        if self.agent.busy:
+            raise ValueError("KERN arbeitet noch. Bitte warten oder stoppen.")
+        if not self.settings["model"]:
+            raise ValueError("Bitte zuerst ein Modell auswählen.")
+        self.agent.busy = True
+        threading.Thread(target=self.agent.run_turn, args=(text,), daemon=True).start()
+
+
+def browse(path: str) -> dict:
+    """Ordnerliste für die eingebaute Ordnerauswahl (wenn kein natives Fenster da ist)."""
+    if not path:
+        if os.name == "nt":
+            drives = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
+            return {"path": "", "parent": None, "dirs": [{"name": d, "path": d} for d in drives]}
+        path = str(Path.home())
+    p = Path(path).expanduser().resolve()
+    dirs = []
+    try:
+        for c in sorted(p.iterdir(), key=lambda x: x.name.lower()):
+            if c.is_dir() and not c.name.startswith(".") and c.name not in ("node_modules", "__pycache__"):
+                dirs.append({"name": c.name, "path": str(c), "git": (c / ".git").exists()})
+    except OSError:
+        pass
+    parent = str(p.parent) if p.parent != p else ("" if os.name == "nt" else None)
+    return {"path": str(p), "parent": parent, "dirs": dirs[:500], "git": (p / ".git").exists()}
+
+
+def make_handler(app: App):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        # ---- Helfer ----
+        def _host_ok(self) -> bool:
+            host = (self.headers.get("Host") or "").split(":")[0]
+            return host in ("127.0.0.1", "localhost")
+
+        def _auth(self, query: dict) -> bool:
+            tok = self.headers.get("X-Kern-Token") or (query.get("token") or [""])[0]
+            return secrets.compare_digest(tok, app.token)
+
+        def _send(self, code: int, body: bytes, ctype: str):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code=200):
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _body(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 5_000_000:
+                raise ValueError("Anfrage zu groß")
+            raw = self.rfile.read(n) if n else b"{}"
+            return json.loads(raw or b"{}")
+
+        # ---- GET ----
+        def do_GET(self):
+            if not self._host_ok():
+                return self._send(403, b"forbidden", "text/plain")
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            if u.path == "/":
+                html = (UI_DIR / "index.html").read_text(encoding="utf-8").replace("__KERN_TOKEN__", app.token)
+                return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            if u.path in STATIC:
+                return self._send(200, (UI_DIR / u.path[1:]).read_bytes(), STATIC[u.path] + "; charset=utf-8")
+            if not u.path.startswith("/api/"):
+                return self._send(404, b"not found", "text/plain")
+            if not self._auth(q):
+                return self._send(401, b"unauthorized", "text/plain")
+            if u.path == "/api/state":
+                return self._json(app.state())
+            if u.path == "/api/browse":
+                return self._json(browse((q.get("path") or [""])[0]))
+            if u.path == "/api/events":
+                return self._events((q.get("replay") or ["0"])[0] == "1")
+            return self._send(404, b"not found", "text/plain")
+
+        def _events(self, replay: bool):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            q = app.bus.subscribe(replay)
+            try:
+                self.wfile.write(b": verbunden\n\n")
+                self.wfile.flush()
+                while True:
+                    try:
+                        ev = q.get(timeout=15)
+                        batch = [ev]
+                        while len(batch) < 200:
+                            try:
+                                batch.append(q.get_nowait())
+                            except queue.Empty:
+                                break
+                        data = "".join(f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in batch)
+                        self.wfile.write(data.encode("utf-8"))
+                    except queue.Empty:
+                        self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            finally:
+                app.bus.unsubscribe(q)
+                self.close_connection = True
+
+        # ---- POST ----
+        def do_POST(self):
+            if not self._host_ok():
+                return self._send(403, b"forbidden", "text/plain")
+            u = urlparse(self.path)
+            if not self._auth(parse_qs(u.query)):
+                return self._send(401, b"unauthorized", "text/plain")
+            try:
+                b = self._body()
+                p = u.path
+                if p == "/api/settings":
+                    app.update_settings(b)
+                elif p == "/api/project":
+                    app.open_project(str(b.get("path", "")))
+                elif p == "/api/pull":
+                    app.pull(str(b.get("model", "")).strip())
+                elif p == "/api/chat":
+                    text = str(b.get("text", "")).strip()
+                    if not text:
+                        raise ValueError("Leere Nachricht")
+                    app.chat(text)
+                elif p == "/api/stop":
+                    if app.agent:
+                        app.agent.stop()
+                elif p == "/api/permission":
+                    if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))):
+                        raise ValueError("Keine offene Rückfrage")
+                elif p == "/api/undo":
+                    files = app.agent.undo(str(b.get("turn"))) if app.agent else []
+                    app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
+                    return self._json({"ok": True, "files": files})
+                elif p == "/api/new_chat":
+                    app.new_chat()
+                else:
+                    return self._send(404, b"not found", "text/plain")
+                return self._json({"ok": True})
+            except (ValueError, json.JSONDecodeError) as e:
+                return self._json({"ok": False, "error": str(e)}, 400)
+
+    return Handler
+
+
+def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd

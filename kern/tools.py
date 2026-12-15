@@ -1,0 +1,531 @@
+"""Werkzeuge des Assistenten: suchen, lesen, ändern, ausführen."""
+from __future__ import annotations
+
+import difflib
+import os
+import re
+import shutil
+import signal
+import subprocess
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from .compact import compact_output
+from .project import NO_WINDOW, Project
+
+MAX_READ_LINES = 400
+
+
+def _fn(name, desc, props, required):
+    return {"type": "function", "function": {
+        "name": name, "description": desc,
+        "parameters": {"type": "object", "properties": props, "required": required}}}
+
+
+TOOL_SPECS = [
+    _fn("project_overview",
+        "Show the project map (files with their declarations). Optionally focus on topics.",
+        {"focus": {"type": "string", "description": "Optional keywords, e.g. 'login email'"}}, []),
+    _fn("find_symbol",
+        "Find where a function/class/type is declared. Very fast, use before search.",
+        {"name": {"type": "string", "description": "Symbol name, e.g. 'find_by_email'"}}, ["name"]),
+    _fn("search",
+        "Search text in all project files (like grep). Returns file:line: text.",
+        {"pattern": {"type": "string", "description": "Text or regular expression"},
+         "path": {"type": "string", "description": "Optional sub folder or file"},
+         "regex": {"type": "boolean", "description": "Treat pattern as regex (default false)"}},
+        ["pattern"]),
+    _fn("read_file",
+        "Read a file with line numbers. For big files read a line range.",
+        {"path": {"type": "string"},
+         "start_line": {"type": "integer"}, "end_line": {"type": "integer"}},
+        ["path"]),
+    _fn("edit_file",
+        "Replace an exact text snippet in a file. old_text must match exactly once "
+        "(include 2-3 surrounding lines to make it unique). Keep edits small.",
+        {"path": {"type": "string"}, "old_text": {"type": "string"}, "new_text": {"type": "string"}},
+        ["path", "old_text", "new_text"]),
+    _fn("write_file",
+        "Create a new file or completely overwrite a small file.",
+        {"path": {"type": "string"}, "content": {"type": "string"}},
+        ["path", "content"]),
+    _fn("run_command",
+        "Run a shell command in the project folder (tests, build, git status ...).",
+        {"command": {"type": "string"},
+         "timeout": {"type": "integer", "description": "Seconds, default 180"}},
+        ["command"]),
+]
+TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
+
+
+def tool_label(name: str, a: dict) -> str:
+    """Kurze deutsche Beschreibung eines Schritts für die Oberfläche."""
+    if name == "project_overview":
+        return "Projektüberblick" + (f" zu „{a.get('focus')}“" if a.get("focus") else "")
+    if name == "find_symbol":
+        return f"Suche Definition „{a.get('name', '')}“"
+    if name == "search":
+        return f"Suche „{a.get('pattern', '')}“" + (f" in {a['path']}" if a.get("path") else "")
+    if name == "read_file":
+        rng = ""
+        if a.get("start_line") or a.get("end_line"):
+            rng = f" (Z. {a.get('start_line', 1)}–{a.get('end_line', '…')})"
+        return f"Lese {a.get('path', '')}{rng}"
+    if name == "edit_file":
+        return f"Ändere {a.get('path', '')}"
+    if name == "write_file":
+        return f"Schreibe {a.get('path', '')}"
+    if name == "run_command":
+        return f"Führe aus: {a.get('command', '')}"
+    return name
+
+
+@dataclass
+class ToolResult:
+    text: str                  # geht an das Modell
+    summary: str               # kurz, für die Oberfläche
+    ok: bool = True
+    detail: str = ""           # aufklappbar in der Oberfläche
+    diff: str = ""
+
+
+@dataclass
+class ChangeSet:
+    """Originalinhalte aller in einer Runde geänderten Dateien (für „Rückgängig“)."""
+    originals: dict = field(default_factory=dict)   # rel -> bytes | None
+
+    def remember(self, project: Project, rel: str):
+        if rel in self.originals:
+            return
+        p = project.resolve(rel)
+        self.originals[rel] = p.read_bytes() if p.exists() else None
+
+    def summary(self, project: Project) -> list[dict]:
+        files = []
+        for rel, orig in self.originals.items():
+            p = project.resolve(rel)
+            new = p.read_bytes() if p.exists() else None
+            if new == orig:
+                continue
+            a = decode_text(orig or b"")[0].splitlines()
+            b = decode_text(new or b"")[0].splitlines()
+            diff = list(difflib.unified_diff(a, b, f"a/{rel}", f"b/{rel}", lineterm="", n=3))
+            files.append({
+                "path": rel,
+                "created": orig is None,
+                "deleted": new is None,
+                "added": sum(1 for d in diff if d.startswith("+") and not d.startswith("+++")),
+                "removed": sum(1 for d in diff if d.startswith("-") and not d.startswith("---")),
+                "diff": "\n".join(diff[:2000]),
+            })
+        return files
+
+    def undo(self, project: Project) -> list[str]:
+        restored = []
+        for rel, orig in self.originals.items():
+            p = project.resolve(rel)
+            if orig is None:
+                if p.exists():
+                    p.unlink()
+            else:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(orig)
+            restored.append(rel)
+        return restored
+
+
+AskFn = Callable[[str, dict], str]   # (art, details) -> "ja" | "nein" | "immer"
+
+
+class Toolbox:
+    def __init__(self, project: Project, settings, ask: AskFn, should_stop: Callable[[], bool],
+                 require_read: bool = False):
+        self.project = project
+        self.settings = settings
+        self.ask = ask
+        self.should_stop = should_stop
+        self.changes = ChangeSet()
+        self.allowed_commands: set[str] = set()
+        self.read_log: list[tuple[str, str, int]] = []   # (pfad, digest, zeichen) für die Messung
+        self.require_read = require_read
+        self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
+
+    # ---------- Dispatcher ----------
+    def run(self, name: str, args: dict) -> ToolResult:
+        fn = getattr(self, "t_" + name, None)
+        if fn is None or name not in TOOL_NAMES:
+            return ToolResult(f"Error: unknown tool '{name}'. Available: {', '.join(sorted(TOOL_NAMES))}",
+                              "Unbekanntes Werkzeug", ok=False)
+        if "_raw" in args:
+            return ToolResult("Error: arguments were not valid JSON. Send a JSON object.",
+                              "Ungültige Argumente", ok=False)
+        try:
+            return fn(**{k: v for k, v in args.items() if not k.startswith("_")})
+        except TypeError as e:
+            return ToolResult(f"Error: wrong arguments for {name}: {e}", "Falsche Argumente", ok=False)
+        except ValueError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        except OSError as e:
+            return ToolResult(f"Error: {e}", f"Fehler: {e}", ok=False)
+
+    # ---------- Lesen ----------
+    def t_project_overview(self, focus: str = "") -> ToolResult:
+        terms = re.findall(r"\w+", focus or "")
+        text = self.project.repo_map(12000, terms)
+        return ToolResult(text, f"{len(self.project.files)} Dateien")
+
+    def t_find_symbol(self, name: str) -> ToolResult:
+        hits = self.project.find_symbol(str(name).strip())
+        if not hits:
+            return ToolResult(f"No declaration named '{name}' found. Try search.", "nichts gefunden")
+        text = "\n".join(f"{p}:{ln}: {txt}" for p, ln, txt in hits)
+        return ToolResult(text, f"{len(hits)} Treffer")
+
+    def t_search(self, pattern: str, path: str = "", regex: bool = False) -> ToolResult:
+        pattern = str(pattern)
+        if not pattern:
+            raise ValueError("leeres Suchmuster")
+        base = self.project.resolve(path) if path else self.project.root
+        lines: list[str] = []
+        rg = shutil.which("rg")
+        if rg:
+            cmd = [rg, "-n", "--no-heading", "--color", "never", "-S", "--max-count", "30",
+                   "--max-columns", "300", "--max-columns-preview"]
+            if not regex:
+                cmd.append("-F")
+            cmd += ["--", pattern, str(base)]
+            try:
+                out = subprocess.run(cmd, capture_output=True, timeout=30, cwd=self.project.root,
+                                     creationflags=NO_WINDOW)
+                raw = out.stdout.decode("utf-8", "replace").splitlines()
+                root = str(self.project.root) + os.sep
+                lines = [ln.replace(root, "", 1).replace("\\", "/") if ln.startswith(root) else ln
+                         for ln in raw]
+            except (OSError, subprocess.SubprocessError):
+                rg = None
+        if not rg:
+            flags = re.IGNORECASE if pattern.islower() else 0
+            rx = re.compile(pattern if regex else re.escape(pattern), flags)
+            prefix = self.project.rel(base) if base != self.project.root else ""
+            for rel in sorted(self.project.files):
+                if prefix and not (rel == prefix or rel.startswith(prefix + "/")):
+                    continue
+                try:
+                    text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                for i, ln in enumerate(text.splitlines()):
+                    if rx.search(ln):
+                        lines.append(f"{rel}:{i + 1}:{ln.strip()[:300]}")
+                if len(lines) > 400:
+                    break
+        if not lines:
+            return ToolResult(f"No matches for '{pattern}'.", "keine Treffer")
+        files = {ln.split(":", 1)[0] for ln in lines}
+        shown = lines[:80]
+        text = "\n".join(shown)
+        if len(lines) > len(shown):
+            text += f"\n[… {len(lines) - len(shown)} more matches; narrow the search]"
+        return ToolResult(text, f"{len(lines)} Treffer in {len(files)} Dateien")
+
+    def t_read_file(self, path: str, start_line: int | None = None, end_line: int | None = None) -> ToolResult:
+        p = self.project.resolve(path)
+        if not p.is_file():
+            hits = [f for f in self.project.files if f.endswith("/" + path.split("/")[-1]) or f == path]
+            hint = f" Did you mean: {', '.join(hits[:5])}?" if hits else ""
+            raise ValueError(f"Datei nicht gefunden: {path}.{hint}")
+        data = p.read_bytes()
+        text = decode_text(data)[0]
+        all_lines = text.splitlines()
+        n = len(all_lines)
+        rel = self.project.rel(p)
+        if start_line is None and end_line is None and n > MAX_READ_LINES:
+            ol = self.project.outline_text(rel)
+            head = "\n".join(f"{i + 1:>5}| {all_lines[i]}" for i in range(min(150, n)))
+            msg = (f"{rel} has {n} lines. Outline:\n{ol or '(no outline)'}\n\nFirst 150 lines:\n{head}\n"
+                   f"[Read more with start_line/end_line]")
+            self.read_log.append((rel, _digest(data), len(msg)))
+            self.seen_files.add(rel)
+            return ToolResult(msg, f"{n} Zeilen – Übersicht + Anfang")
+        s = max(1, int(start_line or 1))
+        e = min(n, int(end_line or n))
+        if e - s + 1 > MAX_READ_LINES:
+            e = s + MAX_READ_LINES - 1
+        body = "\n".join(f"{i:>5}| {all_lines[i - 1]}" for i in range(s, e + 1))
+        if e < n:
+            body += f"\n[file continues, {n} lines total]"
+        self.read_log.append((rel, _digest(data), len(body)))
+        self.seen_files.add(rel)
+        return ToolResult(body, f"Zeilen {s}–{e} von {n}")
+
+    # ---------- Schreiben ----------
+    def _permit_edit(self, rel: str, diff: str) -> bool:
+        if self.settings["permission_mode"] in ("dateien", "alles"):
+            return True
+        ans = self.ask("edit", {"path": rel, "diff": diff})
+        return ans in ("ja", "immer")
+
+    def t_edit_file(self, path: str, old_text: str, new_text: str) -> ToolResult:
+        p = self.project.resolve(path)
+        if not p.is_file():
+            raise ValueError(f"Datei nicht gefunden: {path} (für neue Dateien write_file benutzen)")
+        rel = self.project.rel(p)
+        raw, enc = decode_text(p.read_bytes())
+        crlf = "\r\n" in raw
+        text = raw.replace("\r\n", "\n")
+        old = _strip_artifacts(str(old_text).replace("\r\n", "\n"))
+        new = _strip_artifacts(str(new_text).replace("\r\n", "\n"))
+        if not old:
+            raise ValueError("old_text ist leer")
+        count = text.count(old)
+        if count == 0:
+            # Toleranz: Unterschiede bei Leerzeichen am Zeilenende / Einrückung
+            m = _fuzzy_find(text, old)
+            if m is None:
+                msg = "Error: old_text not found in file. " + _closest_hint(text, old)
+                if rel not in self.seen_files or self.require_read:
+                    # Statt nur abzulehnen: echten Inhalt gleich mitliefern (spart eine Runde)
+                    lines = text.split("\n")
+                    if len(lines) <= 250:
+                        shown = "\n".join(f"{i + 1:>5}| {ln}" for i, ln in enumerate(lines))
+                    else:
+                        shown = self.project.outline_text(rel) or "\n".join(
+                            f"{i + 1:>5}| {ln}" for i, ln in enumerate(lines[:200]))
+                    self.seen_files.add(rel)
+                    msg += (f"\nCurrent content of {rel} (copy old_text exactly from here, without the "
+                            f"line numbers):\n{shown}")
+                else:
+                    msg += " Read the file again and copy the exact text."
+                return ToolResult(msg, "Textstelle nicht gefunden", ok=False)
+            start, end = m
+            updated = text[:start] + _reindent(new, text[start:end], old) + text[end:]
+        elif count > 1:
+            return ToolResult(f"Error: old_text occurs {count} times. Add more surrounding lines to make it unique.",
+                              f"Textstelle {count}× vorhanden", ok=False)
+        else:
+            start = text.index(old)
+            updated = text[:start] + _indent_continuation(text, start, old, new) + text[start + len(old):]
+        diff = _diff(text, updated, rel)
+        if not self._permit_edit(rel, diff):
+            return ToolResult("The user rejected this edit. Ask what they want instead.", "abgelehnt", ok=False)
+        self.changes.remember(self.project, rel)
+        out = updated.replace("\n", "\r\n") if crlf else updated
+        try:
+            p.write_bytes(out.encode(enc))
+        except UnicodeEncodeError:
+            p.write_bytes(out.encode("utf-8"))   # neue Zeichen passen nicht in die alte Kodierung
+        added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
+        removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
+        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}", f"+{added} −{removed}", diff=diff)
+
+    def t_write_file(self, path: str, content: str) -> ToolResult:
+        p = self.project.resolve(path)
+        rel = self.project.rel(p)
+        old = decode_text(p.read_bytes())[0] if p.exists() else ""
+        diff = _diff(old, str(content), rel)
+        if not self._permit_edit(rel, diff):
+            return ToolResult("The user rejected writing this file.", "abgelehnt", ok=False)
+        if self.require_read and old and rel not in self.seen_files:
+            return ToolResult(f"Error: {rel} exists. Read it with read_file first (or use edit_file).",
+                              "erst lesen", ok=False)
+        self.changes.remember(self.project, rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(str(content), encoding="utf-8", newline="")
+        self.seen_files.add(rel)
+        n = str(content).count("\n") + 1
+        return ToolResult(f"OK, wrote {rel} ({n} lines).", ("neu, " if not old else "") + f"{n} Zeilen", diff=diff)
+
+    # ---------- Ausführen ----------
+    def _command_key(self, command: str) -> str:
+        parts = command.strip().split()
+        if not parts:
+            return ""
+        key = parts[0]
+        if key in ("python", "python3", "py", "npm", "npx", "cargo", "go", "dotnet", "git", "mvn", "yarn", "pnpm") and len(parts) > 1:
+            key += " " + (parts[1] if parts[1] != "-m" or len(parts) < 3 else "-m " + parts[2])
+        return key
+
+    def t_run_command(self, command: str, timeout: int | None = None) -> ToolResult:
+        command = str(command).strip()
+        if not command:
+            raise ValueError("leerer Befehl")
+        key = self._command_key(command)
+        if self.settings["permission_mode"] != "alles" and key not in self.allowed_commands:
+            ans = self.ask("command", {"command": command, "key": key})
+            if ans == "immer":
+                self.allowed_commands.add(key)
+            elif ans != "ja":
+                return ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
+        timeout = int(timeout or self.settings["command_timeout"])
+        t0 = time.perf_counter()
+        kw = {}
+        if os.name == "nt":
+            kw["creationflags"] = NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kw["start_new_session"] = True
+        env = dict(os.environ)
+        # Kein veralteter Python-Bytecode nach schnellen Änderungen; keine Farbcodes/Interaktion
+        env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
+                   NO_COLOR="1", CI="1",
+                   GIT_PAGER="cat", PAGER="cat")
+        proc = subprocess.Popen(command, shell=True, cwd=self.project.root, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, **kw)
+        out_chunks: list[bytes] = []
+        import threading
+        reader = threading.Thread(target=lambda: out_chunks.append(proc.stdout.read()), daemon=True)
+        reader.start()
+        status = None
+        while True:
+            try:
+                proc.wait(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                if self.should_stop():
+                    status = "abgebrochen"
+                elif time.perf_counter() - t0 > timeout:
+                    status = f"Zeitlimit {timeout} s"
+                if status:
+                    _kill_tree(proc)
+                    break
+        reader.join(timeout=5)
+        dt = time.perf_counter() - t0
+        raw = b"".join(out_chunks).decode("utf-8", "replace")
+        out = compact_output(raw)
+        code = proc.returncode
+        head = f"$ {command}\n[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n"
+        summary = f"Exit {code} · {dt:.1f} s" if not status else f"{status} · {dt:.1f} s"
+        return ToolResult(head + out, summary, ok=(code == 0 and not status), detail=out)
+
+
+# ---------- Hilfsfunktionen ----------
+def decode_text(data: bytes) -> tuple[str, str]:
+    """Dekodiert Dateiinhalt verlustfrei und merkt sich die Kodierung fürs Zurückschreiben."""
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data.decode("utf-8-sig"), "utf-8-sig"
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16"), "utf-16"
+    try:
+        return data.decode("utf-8"), "utf-8"
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace"), "cp1252"
+
+
+
+def _digest(b: bytes) -> str:
+    import hashlib
+    return hashlib.blake2b(b, digest_size=8).hexdigest()
+
+
+def _kill_tree(proc: subprocess.Popen):
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                           creationflags=NO_WINDOW)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        proc.kill()
+
+
+def _diff(a: str, b: str, rel: str) -> str:
+    return "\n".join(difflib.unified_diff(a.splitlines(), b.splitlines(), f"a/{rel}", f"b/{rel}",
+                                          lineterm="", n=2))
+
+
+def _norm(line: str) -> str:
+    return line.strip()
+
+
+def _fuzzy_find(text: str, old: str) -> tuple[int, int] | None:
+    """Findet old in text, wenn nur Einrückung/Leerzeichen am Rand abweichen (eindeutig)."""
+    tl = text.split("\n")
+    ol = [x for x in old.split("\n")]
+    while ol and not ol[0].strip():
+        ol.pop(0)
+    while ol and not ol[-1].strip():
+        ol.pop()
+    if not ol:
+        return None
+    target = [_norm(x) for x in ol]
+    found = []
+    for i in range(len(tl) - len(ol) + 1):
+        if all(_norm(tl[i + j]) == target[j] for j in range(len(ol))):
+            found.append(i)
+            if len(found) > 1:
+                return None
+    if len(found) != 1:
+        return None
+    i = found[0]
+    start = sum(len(x) + 1 for x in tl[:i])
+    end = start + sum(len(x) + 1 for x in tl[i:i + len(ol)]) - 1
+    return start, end
+
+
+def _indent(s: str) -> str:
+    return s[:len(s) - len(s.lstrip())]
+
+
+def _reindent(new: str, matched: str, old: str) -> str:
+    """Überträgt die Einrückungsdifferenz zwischen gefundenem Text und old_text auf new_text."""
+    m_lines = [x for x in matched.split("\n") if x.strip()]
+    o_lines = [x for x in old.split("\n") if x.strip()]
+    if not m_lines or not o_lines:
+        return new
+    mi, oi = _indent(m_lines[0]), _indent(o_lines[0])
+    if mi == oi:
+        return new
+    res = []
+    for ln in new.split("\n"):
+        if ln.startswith(oi):
+            res.append(mi + ln[len(oi):])
+        elif ln.strip():
+            res.append(mi + ln.lstrip())
+        else:
+            res.append(ln)
+    return "\n".join(res)
+
+
+_LINENO = re.compile(r"^\s*\d+\| ?")
+_OUTLINE_NO = re.compile(r"^\s*\d+: ")
+_DOC_NOTE = re.compile(r"\s*⟨doc:[^⟩]*⟩")
+
+
+def _strip_artifacts(s: str) -> str:
+    """Entfernt, was Modelle oft aus unseren Ausgaben mitkopieren: Zeilennummern
+    aus read_file („  12| “) und Doku-Anmerkungen aus der Übersicht."""
+    s = _DOC_NOTE.sub("", s)
+    lines = s.split("\n")
+    nonempty = [ln for ln in lines if ln.strip()]
+    if nonempty and all(_LINENO.match(ln) for ln in nonempty):
+        lines = [_LINENO.sub("", ln, count=1) for ln in lines]
+    return "\n".join(lines)
+
+
+def _indent_continuation(text: str, start: int, old: str, new: str) -> str:
+    """Häufiger Fehler kleiner Modelle: old_text ohne Einrückung, mehrzeiliger new_text
+    mit relativer Einrückung. Dann die Einrückung der Fundstelle ergänzen."""
+    line_start = text.rfind("\n", 0, start) + 1
+    prefix = text[line_start:start]
+    if not prefix or prefix.strip() or "\n" not in new:
+        return new
+    old_rest = [ln for ln in old.split("\n")[1:] if ln.strip()]
+    if old_rest and all(ln.startswith(prefix) for ln in old_rest):
+        return new   # old_text war absolut eingerückt → new_text vermutlich auch
+    rest = [ln for ln in new.split("\n")[1:] if ln.strip()]
+    if rest and min(len(_indent(ln)) for ln in rest) >= len(prefix):
+        return new
+    first, *others = new.split("\n")
+    return "\n".join([first] + [prefix + ln if ln.strip() else ln for ln in others])
+
+
+def _closest_hint(text: str, old: str) -> str:
+    first = next((x.strip() for x in old.split("\n") if x.strip()), "")
+    if not first:
+        return ""
+    lines = text.split("\n")
+    best = difflib.get_close_matches(first, [x.strip() for x in lines], n=1, cutoff=0.6)
+    if not best:
+        return ""
+    idx = next(i for i, x in enumerate(lines) if x.strip() == best[0])
+    return f"Most similar line is {idx + 1}: {lines[idx].strip()[:200]!r}."

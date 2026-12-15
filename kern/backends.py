@@ -1,0 +1,276 @@
+"""Anbindung an lokale Modell-Laufzeiten.
+
+* OllamaBackend: nativer Ollama-Endpunkt (/api/chat). Er erlaubt die
+  Kontextgröße zu setzen und liefert genaue Messwerte (gelesene und
+  geschriebene Token, Zeiten), die wir für die Leistungsmessung brauchen.
+* OpenAIBackend: jeder OpenAI-kompatible lokale Server (z. B. llama.cpp).
+
+Internes Nachrichtenformat (unabhängig vom Backend):
+    {"role": "system"|"user"|"assistant"|"tool", "content": str,
+     "tool_calls": [{"id", "name", "arguments": dict}],   # nur assistant
+     "tool_call_id": str, "name": str}                   # nur tool
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.request
+import uuid
+from dataclasses import dataclass, field
+from typing import Callable
+
+
+class BackendError(Exception):
+    pass
+
+
+class ToolsUnsupported(BackendError):
+    pass
+
+
+class Cancelled(Exception):
+    pass
+
+
+@dataclass
+class ChatResult:
+    content: str = ""
+    tool_calls: list = field(default_factory=list)
+    prompt_tokens: int | None = None      # tatsächlich neu verarbeitete Eingabe-Token
+    completion_tokens: int | None = None
+    prompt_ms: float | None = None
+    gen_ms: float | None = None
+    total_ms: float = 0.0
+
+
+def _post_stream(url: str, payload: dict, timeout: float = 600):
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")
+        if "support" in body.lower() and "tool" in body.lower():
+            raise ToolsUnsupported(body) from None
+        raise BackendError(f"HTTP {e.code}: {body[:500]}") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise BackendError(f"Modell-Server nicht erreichbar ({url}): {e}") from None
+
+
+def _get_json(url: str, timeout: float = 3):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise BackendError(str(e)) from None
+
+
+class OllamaBackend:
+    name = "ollama"
+
+    def __init__(self, url: str, max_tokens: int = 3000):
+        self.url = url.rstrip("/")
+        self.max_tokens = max_tokens
+
+    def status(self) -> dict:
+        try:
+            v = _get_json(self.url + "/api/version")
+            return {"running": True, "version": v.get("version")}
+        except BackendError as e:
+            return {"running": False, "error": str(e)}
+
+    def list_models(self) -> list[dict]:
+        data = _get_json(self.url + "/api/tags")
+        return [{"name": m["name"], "size_gb": round(m.get("size", 0) / 1e9, 1)}
+                for m in data.get("models", [])]
+
+    def pull(self, model: str, on_progress: Callable[[dict], None]):
+        resp = _post_stream(self.url + "/api/pull", {"model": model, "stream": True}, timeout=3600)
+        with resp:
+            for line in resp:
+                if not line.strip():
+                    continue
+                msg = json.loads(line)
+                if "error" in msg:
+                    raise BackendError(msg["error"])
+                on_progress(msg)
+
+    def warmup(self, model: str):
+        """Lädt das Modell in den Grafikspeicher, damit die erste Antwort schnell kommt."""
+        try:
+            resp = _post_stream(self.url + "/api/generate",
+                                {"model": model, "keep_alive": "30m", "stream": False}, timeout=300)
+            resp.read()
+            resp.close()
+        except BackendError:
+            pass
+
+    @staticmethod
+    def _convert(messages: list[dict]) -> list[dict]:
+        out = []
+        for m in messages:
+            if m["role"] == "assistant" and m.get("tool_calls"):
+                out.append({"role": "assistant", "content": m.get("content", ""),
+                            "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}}
+                                           for c in m["tool_calls"]]})
+            elif m["role"] == "tool":
+                out.append({"role": "tool", "content": m["content"], "tool_name": m.get("name", "")})
+            else:
+                out.append({"role": m["role"], "content": m["content"]})
+        return out
+
+    def chat(self, model: str, messages: list[dict], tools: list | None, num_ctx: int,
+             on_token: Callable[[str], None], should_stop: Callable[[], bool]) -> ChatResult:
+        payload = {
+            "model": model,
+            "messages": self._convert(messages),
+            "stream": True,
+            "keep_alive": "30m",
+            "options": {"num_ctx": num_ctx, "temperature": 0.2, "num_predict": self.max_tokens},
+        }
+        if tools:
+            payload["tools"] = tools
+        t0 = time.perf_counter()
+        res = ChatResult()
+        parts = []
+        resp = _post_stream(self.url + "/api/chat", payload)
+        with resp:
+            for line in resp:
+                if should_stop():
+                    raise Cancelled()
+                if not line.strip():
+                    continue
+                msg = json.loads(line)
+                if "error" in msg:
+                    err = msg["error"]
+                    if "tool" in err.lower() and "support" in err.lower():
+                        raise ToolsUnsupported(err)
+                    raise BackendError(err)
+                m = msg.get("message") or {}
+                if m.get("content"):
+                    parts.append(m["content"])
+                    on_token(m["content"])
+                for c in m.get("tool_calls") or []:
+                    fn = c.get("function", {})
+                    args = fn.get("arguments", {})
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args)
+                        except ValueError:
+                            args = {"_raw": args}
+                    res.tool_calls.append({"id": uuid.uuid4().hex[:8], "name": fn.get("name", ""),
+                                           "arguments": args or {}})
+                if msg.get("done"):
+                    res.prompt_tokens = msg.get("prompt_eval_count")
+                    res.completion_tokens = msg.get("eval_count")
+                    if msg.get("prompt_eval_duration") is not None:
+                        res.prompt_ms = msg["prompt_eval_duration"] / 1e6
+                    if msg.get("eval_duration") is not None:
+                        res.gen_ms = msg["eval_duration"] / 1e6
+        res.content = "".join(parts)
+        res.total_ms = (time.perf_counter() - t0) * 1000
+        return res
+
+
+class OpenAIBackend:
+    name = "openai"
+
+    def __init__(self, url: str, max_tokens: int = 3000):
+        self.url = url.rstrip("/")
+        self.max_tokens = max_tokens
+        if self.url.endswith("/v1"):
+            self.url = self.url[:-3]
+
+    def status(self) -> dict:
+        try:
+            _get_json(self.url + "/v1/models")
+            return {"running": True}
+        except BackendError as e:
+            return {"running": False, "error": str(e)}
+
+    def list_models(self) -> list[dict]:
+        data = _get_json(self.url + "/v1/models")
+        return [{"name": m["id"], "size_gb": None} for m in data.get("data", [])]
+
+    def pull(self, model, on_progress):
+        raise BackendError("Dieser Server unterstützt keine Downloads. Bitte Modell dort laden.")
+
+    def warmup(self, model):
+        pass
+
+    @staticmethod
+    def _convert(messages):
+        out = []
+        for m in messages:
+            if m["role"] == "assistant" and m.get("tool_calls"):
+                out.append({"role": "assistant", "content": m.get("content") or None,
+                            "tool_calls": [{"id": c["id"], "type": "function",
+                                            "function": {"name": c["name"],
+                                                         "arguments": json.dumps(c["arguments"])}}
+                                           for c in m["tool_calls"]]})
+            elif m["role"] == "tool":
+                out.append({"role": "tool", "tool_call_id": m.get("tool_call_id", ""),
+                            "content": m["content"]})
+            else:
+                out.append({"role": m["role"], "content": m["content"]})
+        return out
+
+    def chat(self, model, messages, tools, num_ctx, on_token, should_stop) -> ChatResult:
+        payload = {"model": model or "local", "messages": self._convert(messages), "stream": True,
+                   "temperature": 0.2, "max_tokens": self.max_tokens, "stream_options": {"include_usage": True}}
+        if tools:
+            payload["tools"] = tools
+        t0 = time.perf_counter()
+        first_token = None
+        res = ChatResult()
+        parts = []
+        calls: dict[int, dict] = {}
+        resp = _post_stream(self.url + "/v1/chat/completions", payload)
+        with resp:
+            for raw in resp:
+                if should_stop():
+                    raise Cancelled()
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                msg = json.loads(data)
+                if msg.get("usage"):
+                    res.prompt_tokens = msg["usage"].get("prompt_tokens")
+                    res.completion_tokens = msg["usage"].get("completion_tokens")
+                for ch in msg.get("choices") or []:
+                    d = ch.get("delta") or {}
+                    if d.get("content"):
+                        if first_token is None:
+                            first_token = time.perf_counter()
+                        parts.append(d["content"])
+                        on_token(d["content"])
+                    for tc in d.get("tool_calls") or []:
+                        c = calls.setdefault(tc.get("index", 0), {"id": tc.get("id") or uuid.uuid4().hex[:8],
+                                                                  "name": "", "args": ""})
+                        fn = tc.get("function") or {}
+                        c["name"] += fn.get("name") or ""
+                        c["args"] += fn.get("arguments") or ""
+        for c in calls.values():
+            try:
+                args = json.loads(c["args"]) if c["args"] else {}
+            except ValueError:
+                args = {"_raw": c["args"]}
+            res.tool_calls.append({"id": c["id"], "name": c["name"], "arguments": args})
+        res.content = "".join(parts)
+        t1 = time.perf_counter()
+        res.total_ms = (t1 - t0) * 1000
+        if first_token is not None:
+            res.prompt_ms = (first_token - t0) * 1000
+            res.gen_ms = (t1 - first_token) * 1000
+        return res
+
+
+def make_backend(settings) -> OllamaBackend | OpenAIBackend:
+    mt = int(settings.get("max_output_tokens") or 3000)
+    if settings["backend"] == "openai":
+        return OpenAIBackend(settings["openai_url"], mt)
+    return OllamaBackend(settings["ollama_url"], mt)

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="kern-token" content="__KERN_TOKEN__">
+<title>KERN</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22"><span>KERN</span></div>
+  <button id="projectBtn" class="chip" title="Projekt wechseln" hidden>
+    <span class="chip-icon">📁</span><span id="projectName">–</span>
+  </button>
+  <div class="spacer"></div>
+  <button id="modelBtn" class="chip" title="Modell und Einstellungen">
+    <span id="modelDot" class="dot"></span><span id="modelName">kein Modell</span>
+  </button>
+  <select id="permSelect" class="chip select" title="Was darf KERN ohne Rückfrage?">
+    <option value="fragen">Vor jeder Änderung fragen</option>
+    <option value="dateien">Dateien ändern, Befehle erst fragen</option>
+    <option value="alles">Alles ohne Rückfrage</option>
+  </select>
+  <button id="newChatBtn" class="icon-btn" title="Neuer Chat" hidden>＋</button>
+  <button id="statsBtn" class="icon-btn" title="Messwerte">📊</button>
+  <button id="settingsBtn" class="icon-btn" title="Einstellungen">⚙</button>
+</header>
+
+<main id="main">
+  <section id="setup" class="setup" hidden></section>
+  <section id="chat" class="chat" hidden>
+    <div id="messages" class="messages"></div>
+  </section>
+</main>
+
+<footer id="composer" class="composer" hidden>
+  <div class="composer-box">
+    <textarea id="input" rows="1" placeholder="Was soll KERN tun? z. B. „Finde heraus, warum der Login bei Großbuchstaben fehlschlägt, und repariere es.“"></textarea>
+    <button id="sendBtn" class="send" title="Senden (Enter)">➤</button>
+  </div>
+  <div class="composer-hint"><span id="statusLine"></span><span>Enter senden · Shift+Enter neue Zeile</span></div>
+</footer>
+
+<div id="modal" class="modal" hidden><div class="modal-card" id="modalCard"></div></div>
+<div id="drawer" class="drawer" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

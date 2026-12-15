@@ -1,0 +1,369 @@
+import json
+import os
+import threading
+import time
+import urllib.request
+
+import pytest
+
+os.environ.setdefault("KERN_HOME", os.path.join(os.path.dirname(__file__), ".kern_home_test"))
+
+from kern.agent import Agent, StreamFilter, clean_text, parse_text_tool_calls  # noqa: E402
+from kern.backends import ChatResult, ToolsUnsupported  # noqa: E402
+from kern.compact import compact_output  # noqa: E402
+from kern.config import Settings  # noqa: E402
+from kern.outline import outline  # noqa: E402
+from kern.project import Project  # noqa: E402
+from kern.tools import Toolbox  # noqa: E402
+
+
+# ---------------------------------------------------------------- Hilfen
+@pytest.fixture
+def proj(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "login.py").write_text(
+        'def normalize_email(e):\n    """Kleinschreibung."""\n    return e.strip().lower()\n\n\n'
+        'def login(email, pw):\n    user = find_by_email(email)\n    return user is not None\n', encoding="utf-8")
+    (tmp_path / "app" / "repo.py").write_text(
+        'class UserRepo:\n    def find_by_email(self, email):\n        return None\n', encoding="utf-8")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "x.js").write_text("function nope(){}", encoding="utf-8")
+    (tmp_path / "test_login.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    p = Project(str(tmp_path))
+    p.refresh()
+    return p
+
+
+def settings(tmp_path, **kw):
+    d = tmp_path.parent / (tmp_path.name + "_cfg")
+    d.mkdir(exist_ok=True)
+    s = Settings(d / "settings.json")
+    s.update(model="test-model", **kw)
+    return s
+
+
+# ---------------------------------------------------------------- Einheiten
+def test_stream_filter_hides_tool_calls_and_think():
+    out = []
+    f = StreamFilter(out.append)
+    for chunk in ["Ich schaue <th", "ink>geheim</think> nach.<tool", "_call>\n{\"name\": \"x\"}\n</tool_call> Ende"]:
+        f.feed(chunk)
+    f.flush()
+    assert "".join(out) == "Ich schaue  nach. Ende"
+
+
+def test_stream_filter_passes_lone_lt():
+    out = []
+    f = StreamFilter(out.append)
+    f.feed("a < b und <div>")
+    f.flush()
+    assert "".join(out) == "a < b und <div>"
+
+
+def test_parse_text_tool_calls_tolerant():
+    c = parse_text_tool_calls('x <tool_call>\n{"name": "search", "arguments": {"pattern": "login"}}\n</tool_call>'
+                              '<tool_call>{"name": "read_file", "arguments": {"path": "a.py"}</tool_call>')
+    assert [x["name"] for x in c] == ["search", "read_file"]
+    assert c[1]["arguments"] == {"path": "a.py"}
+    assert clean_text("Hallo <tool_call>{}</tool_call>") == "Hallo"
+
+
+def test_compact_keeps_errors():
+    log = "\n".join(f"line {i}" for i in range(3000)) + "\nTraceback (most recent call last):\nValueError: kaputt\n"
+    log = log.replace("line 1500", "AssertionError: erwartet 3, war 4")
+    out = compact_output(log, max_chars=4000)
+    assert "AssertionError" in out and "ValueError: kaputt" in out
+    assert len(out) <= 4100
+
+
+def test_outline_python_and_js():
+    py = outline("a.py", "class A:\n    def m(self, x):\n        pass\n\ndef f(a, b):\n    return 1\nMAX = 3\n")
+    assert [ln for ln, _ in py] == [1, 2, 5, 7]
+    js = outline("a.ts", "export function foo(a: number) {\n}\nexport class Bar {\n  baz(x) {\n  }\n}\nconst q = (a) => a\n")
+    texts = " ".join(t for _, t in js)
+    assert "foo" in texts and "Bar" in texts and "baz" in texts and "const q" in texts
+
+
+# ---------------------------------------------------------------- Projekt
+def test_project_index_ignores_and_caches(proj):
+    assert "app/login.py" in proj.files
+    assert not any(p.startswith("node_modules") for p in proj.files)
+    info = proj.refresh()
+    assert info["changed"] == 0 and info["added"] == 0
+    (proj.root / "app" / "login.py").write_text("def other():\n    pass\n", encoding="utf-8")
+    time.sleep(0.01)
+    os.utime(proj.root / "app" / "login.py", None)
+    info = proj.refresh()
+    assert info["changed"] == 1
+    assert proj.find_symbol("other")[0][0] == "app/login.py"
+
+
+def test_repo_map_budget_and_focus(proj):
+    m = proj.repo_map(2000, ["email"])
+    assert "app/login.py" in m and len(m) < 2400
+    assert proj.detect_test_command() == "python -m pytest -q"
+
+
+def test_resolve_blocks_escape(proj):
+    with pytest.raises(ValueError):
+        proj.resolve("../../etc/passwd")
+    assert proj.resolve("./app/login.py").name == "login.py"
+
+
+# ---------------------------------------------------------------- Werkzeuge
+def test_edit_fuzzy_indent_and_undo(proj, tmp_path):
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    r = tb.run("edit_file", {"path": "app/login.py",
+                             "old_text": "user = find_by_email(email)",
+                             "new_text": "user = find_by_email(normalize_email(email))"})
+    assert r.ok, r.text
+    assert "normalize_email(email))" in (proj.root / "app/login.py").read_text()
+    # falsche Einrückung im old_text wird toleriert
+    r = tb.run("edit_file", {"path": "app/login.py",
+                             "old_text": "return user is not None",
+                             "new_text": "if user is None:\n    return False\nreturn True"})
+    assert r.ok, r.text
+    assert "    if user is None:\n        return False\n    return True" in (proj.root / "app/login.py").read_text()
+    r = tb.run("write_file", {"path": "app/new.py", "content": "X = 1\n"})
+    assert r.ok
+    files = tb.changes.summary(proj)
+    assert {f["path"] for f in files} == {"app/login.py", "app/new.py"}
+    tb.changes.undo(proj)
+    assert "normalize_email(email))" not in (proj.root / "app/login.py").read_text()
+    assert not (proj.root / "app/new.py").exists()
+
+
+def test_edit_not_found_and_ambiguous(proj, tmp_path):
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    r = tb.run("edit_file", {"path": "app/login.py", "old_text": "def logn(email, pw):", "new_text": "x"})
+    assert not r.ok and "Most similar line" in r.text
+    (proj.root / "dup.py").write_text("a = 1\na = 1\n")
+    r = tb.run("edit_file", {"path": "dup.py", "old_text": "a = 1", "new_text": "b"})
+    assert not r.ok and "2 times" in r.text
+
+
+def test_permissions(proj, tmp_path):
+    asked = []
+
+    def ask(kind, d):
+        asked.append(kind)
+        return "immer" if kind == "command" else "nein"
+
+    tb = Toolbox(proj, settings(tmp_path, permission_mode="fragen"), ask, lambda: False)
+    r = tb.run("edit_file", {"path": "app/repo.py", "old_text": "return None", "new_text": "return 1"})
+    assert not r.ok and "rejected" in r.text
+    r = tb.run("run_command", {"command": "python -c \"print('hallo')\""})
+    assert r.ok and "hallo" in r.text
+    r = tb.run("run_command", {"command": "python -c \"print(2)\""})   # "immer" gilt weiter
+    assert asked == ["edit", "command"]
+
+
+def test_command_timeout(proj, tmp_path):
+    tb = Toolbox(proj, settings(tmp_path, permission_mode="alles"), lambda k, d: "ja", lambda: False)
+    r = tb.run("run_command", {"command": "python -c \"import time; time.sleep(5)\"", "timeout": 1})
+    assert not r.ok and "Zeitlimit" in r.summary
+
+
+def test_search_and_read(proj, tmp_path):
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    r = tb.run("search", {"pattern": "find_by_email"})
+    assert r.ok and "app/repo.py:2" in r.text.replace("\\", "/")
+    r = tb.run("read_file", {"path": "app/login.py", "start_line": 6, "end_line": 7})
+    assert "    6| def login" in r.text
+    r = tb.run("find_symbol", {"name": "UserRepo"})
+    assert "app/repo.py:1" in r.text
+    r = tb.run("nonsense", {})
+    assert not r.ok
+
+
+# ---------------------------------------------------------------- Agent mit Attrappe
+class FakeBackend:
+    name = "ollama"
+
+    def __init__(self, script, native=True):
+        self.script = list(script)
+        self.native = native
+        self.seen = []
+
+    def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+        self.seen.append((messages, tools))
+        if tools and not self.native:
+            raise ToolsUnsupported("model does not support tools")
+        item = self.script.pop(0)
+        res = ChatResult(prompt_tokens=100, completion_tokens=10, prompt_ms=5, gen_ms=20, total_ms=30)
+        if isinstance(item, str):
+            res.content = item
+            on_token(item)
+        else:
+            res.tool_calls = [{"id": "1", "name": item[0], "arguments": item[1]}]
+        return res
+
+
+def run_agent(proj, tmp_path, backend, text="Fix den Login", **kw):
+    events = []
+    ag = Agent(proj, backend, settings(tmp_path, permission_mode="alles", **kw), events.append)
+    ag.run_turn(text)
+    return ag, events
+
+
+def test_agent_native_flow(proj, tmp_path):
+    be = FakeBackend([
+        ("find_symbol", {"name": "login"}),
+        ("read_file", {"path": "app/login.py"}),
+        ("edit_file", {"path": "app/login.py", "old_text": "find_by_email(email)",
+                       "new_text": "find_by_email(normalize_email(email))"}),
+        ("run_command", {"command": "python -c \"print('ok')\""}),
+        "Fertig: E-Mail wird jetzt normalisiert.",
+    ])
+    ag, ev = run_agent(proj, tmp_path, be)
+    types = [e["type"] for e in ev]
+    assert types[0] == "turn_start" and types[-1] == "turn_end"
+    assert types.count("step_end") == 4
+    end = ev[-1]
+    assert end["error"] is None and end["stats"]["model_calls"] == 5
+    ch = next(e for e in ev if e["type"] == "changes")
+    assert ch["files"][0]["path"] == "app/login.py"
+    # System-Prompt enthält die Projektkarte, die Nutzernachricht den Auto-Kontext
+    msgs = be.seen[0][0]
+    assert "app/login.py" in msgs[0]["content"]
+    assert "Possibly relevant declarations" in msgs[1]["content"]
+    # Rückgängig
+    assert ag.undo(end["turn"]) == ["app/login.py"]
+    assert "normalize_email(email))" not in (proj.root / "app/login.py").read_text()
+
+
+def test_agent_falls_back_to_text_protocol(proj, tmp_path):
+    be = FakeBackend(['<tool_call>{"name": "search", "arguments": {"pattern": "login"}}</tool_call>',
+                      "Gefunden."], native=False)
+    ag, ev = run_agent(proj, tmp_path, be, text="Wo wird der Login geprüft?")
+    assert not ag.native_tools
+    assert ev[-1]["error"] is None
+    last_msgs = be.seen[-1][0]
+    assert "<tool_result" in last_msgs[-1]["content"] or "<tool_result" in last_msgs[-2]["content"]
+    assert "# Tools" in last_msgs[0]["content"]
+
+
+def test_agent_loop_guard(proj, tmp_path):
+    be = FakeBackend([("find_symbol", {"name": "login"})] * 4 + ["ok"])
+    ag, ev = run_agent(proj, tmp_path, be)
+    summaries = [e["summary"] for e in ev if e["type"] == "step_end"]
+    assert "Wiederholung übersprungen" in summaries
+
+
+def test_agent_stop_during_permission(proj, tmp_path):
+    events = []
+    be = FakeBackend([("run_command", {"command": "echo hi"}), "x"])
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="fragen"), events.append)
+    th = threading.Thread(target=ag.run_turn, args=("los",))
+    th.start()
+    for _ in range(100):
+        if any(e["type"] == "permission" for e in events):
+            break
+        time.sleep(0.02)
+    ag.stop()
+    th.join(5)
+    assert events[-1]["type"] == "turn_end" and events[-1]["error"] == "abgebrochen"
+
+
+# ---------------------------------------------------------------- Server
+def test_server_requires_token(tmp_path):
+    from kern.server import App, serve
+    app = App(settings(tmp_path))
+    httpd = serve(app, 0)
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        html = urllib.request.urlopen(base + "/").read().decode()
+        assert app.token in html
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/api/state")
+        assert e.value.code == 401
+        req = urllib.request.Request(base + "/api/state", headers={"X-Kern-Token": app.token})
+        st = json.loads(urllib.request.urlopen(req).read())
+        assert st["settings"]["model"] == "test-model"
+        req = urllib.request.Request(base + "/api/state", headers={"X-Kern-Token": app.token, "Host": "evil.com"})
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req)
+        assert e.value.code == 403
+    finally:
+        httpd.shutdown()
+
+
+def test_agent_action_guard_nudges_once(proj, tmp_path):
+    be = FakeBackend(["So würde ich es reparieren: ...",
+                      ("read_file", {"path": "app/repo.py"}),
+                      ("edit_file", {"path": "app/repo.py", "old_text": "return None", "new_text": "return 1"}),
+                      ("run_command", {"command": "python -c \"print('ok')\""}),
+                      "Erledigt."])
+    ag, ev = run_agent(proj, tmp_path, be, text="Repariere repo.py")
+    assert ev[-1]["error"] is None
+    assert any(e["type"] == "notice" for e in ev)
+    assert any(e["type"] == "changes" for e in ev)
+
+
+def test_bare_tool_calls_and_artifacts(proj, tmp_path):
+    from kern.agent import parse_bare_tool_calls, strip_bare_calls
+    from kern.tools import TOOL_NAMES
+    txt = 'Ich suche.\n{"name": "find_symbol", "arguments": {"name": "login"}}\n{"name": "run_command", "arguments": {"command": "pytest"}}'
+    calls = parse_bare_tool_calls(txt, TOOL_NAMES)
+    assert [c["name"] for c in calls] == ["find_symbol", "run_command"]
+    assert strip_bare_calls(txt) == "Ich suche."
+    assert parse_bare_tool_calls('{"name": "Anna"}', TOOL_NAMES) == []
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    # Zeilennummern aus read_file und Doku-Anmerkung aus der Übersicht werden ignoriert
+    r = tb.run("edit_file", {"path": "app/login.py",
+                             "old_text": "    6| def login(email, pw):\n    7|     user = find_by_email(email)",
+                             "new_text": "    6| def login(email, pw):\n    7|     user = find_by_email(email.lower())"})
+    assert r.ok, r.text
+    r = tb.run("edit_file", {"path": "app/login.py",
+                             "old_text": "def normalize_email(e):    ⟨doc: Kleinschreibung.⟩",
+                             "new_text": "def normalize_email(e: str):"})
+    assert r.ok, r.text
+
+
+def test_agent_requires_read_and_self_verifies(proj, tmp_path):
+    (proj.root / "test_login.py").write_text("from app.repo import UserRepo\n\n"
+                                             "def test_repo():\n    assert UserRepo().find_by_email('x') == 1\n")
+    proj.refresh()
+    be = FakeBackend([("edit_file", {"path": "app/repo.py", "old_text": "return Nothing", "new_text": "return 2"}),
+                      ("edit_file", {"path": "app/repo.py", "old_text": "return None", "new_text": "return 2"}),
+                      "Fertig, Tests grün.",          # gelogen → KERN testet selbst → rot
+                      ("edit_file", {"path": "app/repo.py", "old_text": "return 2", "new_text": "return 1"}),
+                      "Jetzt korrigiert."])           # KERN testet erneut → grün
+    ag, ev = run_agent(proj, tmp_path, be, text="Repariere repo.py")
+    summ = [e["summary"] for e in ev if e["type"] == "step_end"]
+    assert summ[0] == "Textstelle nicht gefunden"
+    first = next(e for e in ev if e["type"] == "step_end")
+    assert "Current content of app/repo.py" in first["detail"]
+    ver = [e["ok"] for e in ev if e["type"] == "verified"]
+    assert ver == [False, True], ver
+    assert ev[-1]["error"] is None
+
+
+def test_search_replace_blocks(proj, tmp_path):
+    from kern.agent import parse_search_replace, strip_search_replace
+    txt = ('Ich ändere die Funktion.\n\nshop/users.py\n```python\n<<<<<<< SEARCH\n    """Doc."""\n    if email in USERS:\n'
+           '=======\n    """Doc."""\n    email = email.lower()\n    if email in USERS:\n>>>>>>> REPLACE\n```\n'
+           'neu.py\n<<<<<<< SEARCH\n=======\nX = 1\n>>>>>>> REPLACE\n')
+    calls = parse_search_replace(txt)
+    assert [(c["name"], c["arguments"]["path"]) for c in calls] == [("edit_file", "shop/users.py"), ("write_file", "neu.py")]
+    assert calls[0]["arguments"]["old_text"] == '    """Doc."""\n    if email in USERS:'
+    assert strip_search_replace(txt) == "Ich ändere die Funktion."
+
+
+def test_agent_text_mode_search_replace(proj, tmp_path):
+    be = FakeBackend(['<tool_call>{"name": "read_file", "arguments": {"path": "app/repo.py"}}</tool_call>',
+                      "app/repo.py\n<<<<<<< SEARCH\n        return None\n=======\n        return 1\n>>>>>>> REPLACE",
+                      "Erledigt."], native=False)
+    ag, ev = run_agent(proj, tmp_path, be, text="Ändere repo.py", tool_mode="text")
+    assert "return 1" in (proj.root / "app/repo.py").read_text()
+
+
+def test_edit_keeps_legacy_encoding_and_bom(proj, tmp_path):
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    (proj.root / "alt.py").write_bytes("# Grüße aus Köln\r\nX = 1\r\n".encode("cp1252"))
+    r = tb.run("edit_file", {"path": "alt.py", "old_text": "X = 1", "new_text": "X = 2"})
+    assert r.ok, r.text
+    assert (proj.root / "alt.py").read_bytes() == "# Grüße aus Köln\r\nX = 2\r\n".encode("cp1252")
+    (proj.root / "bom.py").write_bytes(b"\xef\xbb\xbfY = 1\n")
+    r = tb.run("edit_file", {"path": "bom.py", "old_text": "Y = 1", "new_text": "Y = 3"})
+    assert (proj.root / "bom.py").read_bytes() == b"\xef\xbb\xbfY = 3\n"

@@ -1,0 +1,621 @@
+"use strict";
+// KERN – Oberfläche. Kein Framework, keine Abhängigkeiten.
+
+const TOKEN = document.querySelector('meta[name="kern-token"]').content;
+const $ = (id) => document.getElementById(id);
+let S = null;            // letzter Zustand vom Server
+let view = "";           // "setup" | "chat"
+let es = null;           // EventSource
+const turns = new Map(); // turn-id -> {el, body, text, textRaw, steps, thinking}
+let busy = false;
+let setupTimer = null;
+
+// ------------------------------------------------------------------ API
+async function api(path, body) {
+  const opt = { headers: { "X-Kern-Token": TOKEN } };
+  if (body !== undefined) {
+    opt.method = "POST";
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.ok === false) throw new Error(data.error || `Fehler ${r.status}`);
+  return data;
+}
+
+function toast(msg, ms = 3200) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtMs = (ms) => (ms == null ? "–" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1).replace(".", ",")} s`);
+const fmtNum = (n) => (n == null ? "–" : Number(n).toLocaleString("de-DE"));
+const fmtGB = (b) => `${(b / 1e9).toFixed(1).replace(".", ",")} GB`;
+
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  return e;
+}
+
+// ------------------------------------------------------------------ Markdown (klein und sicher)
+function md(src) {
+  const blocks = [];
+  let s = String(src || "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
+    blocks.push(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
+    return `\u0000${blocks.length - 1}\u0000`;
+  });
+  s = esc(s);
+  const inline = (t) => t
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+  const out = [];
+  let list = null;
+  const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  for (const line of s.split("\n")) {
+    const blk = line.match(/^\u0000(\d+)\u0000$/);
+    if (blk) { closeList(); out.push(blocks[+blk[1]]); continue; }
+    let m;
+    if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { closeList(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
+    if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== "ul") { closeList(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+    if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list !== "ol") { closeList(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+    if (!line.trim()) { closeList(); continue; }
+    closeList();
+    out.push(`<p>${inline(line).replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i])}</p>`);
+  }
+  closeList();
+  return out.join("");
+}
+
+function diffHtml(diff) {
+  return `<div class="diff">${String(diff || "").split("\n").map((l) => {
+    const c = l.startsWith("+++") || l.startsWith("---") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "hunk" : "ctx";
+    return `<span class="${c}">${esc(l) || " "}</span>`;
+  }).join("")}</div>`;
+}
+
+// ------------------------------------------------------------------ Zustand & Ansichten
+async function refresh() {
+  try {
+    S = await api("/api/state");
+  } catch (e) {
+    return;
+  }
+  renderTop();
+  const st = S.settings;
+  const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
+  const needSetup = !S.backend.running || !modelOk || !S.project;
+  if (needSetup) showSetup(); else showChat();
+}
+
+function renderTop() {
+  const st = S.settings;
+  $("modelName").textContent = st.model ? st.model : "kein Modell";
+  $("modelDot").className = "dot " + (busy ? "busy" : S.backend.running ? (st.model ? "ok" : "") : "err");
+  $("permSelect").value = st.permission_mode;
+  $("projectBtn").hidden = !S.project;
+  $("newChatBtn").hidden = !S.project;
+  if (S.project) {
+    $("projectName").textContent = S.project.name;
+    $("projectBtn").title = S.project.path + " – Projekt wechseln";
+  }
+  updateStatusLine();
+}
+
+function updateStatusLine() {
+  if (!S || !S.project) return;
+  const p = S.project;
+  let t = p.indexing ? "Projekt wird eingelesen …" : `${fmtNum(p.files)} Dateien bekannt`;
+  if (p.test_command) t += ` · Tests: ${p.test_command}`;
+  $("statusLine").textContent = t;
+}
+
+// ---------------- Einrichtung
+function showSetup() {
+  view = "setup";
+  $("setup").hidden = false;
+  $("chat").hidden = true;
+  $("composer").hidden = true;
+  const st = S.settings;
+  const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
+  let step = !S.backend.running ? 1 : !modelOk ? 2 : 3;
+  const stepper = `<div class="stepper">${[1, 2, 3].map((i) => `<div class="${i <= step ? "done" : ""}"></div>`).join("")}</div>`;
+  let html = "";
+  if (step === 1) {
+    if (S.backend.name === "ollama") {
+      html = `<h1>Willkommen bei KERN</h1>
+        <p class="lead">KERN arbeitet komplett auf deinem Rechner. Dafür braucht es <b>Ollama</b>, ein kostenloses Programm,
+        das Sprachmodelle auf deiner Grafikkarte ausführt. Einmal installieren, danach erkennt KERN es automatisch.</p>
+        <div class="card-actions">
+          <a class="btn primary" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama herunterladen</a>
+          <button class="btn" id="otherServer">Ich nutze einen anderen Modell-Server</button>
+        </div>
+        <div class="waiting">Warte auf Ollama unter ${esc(st.ollama_url)} …</div>`;
+    } else {
+      html = `<h1>Modell-Server nicht erreichbar</h1>
+        <p class="lead">KERN erreicht den Server unter <code>${esc(st.openai_url)}</code> nicht. Bitte starte ihn oder ändere die Adresse.</p>
+        <div class="card-actions"><button class="btn primary" id="otherServer">Einstellungen öffnen</button></div>
+        <div class="waiting">Prüfe erneut …</div>`;
+    }
+  } else if (step === 2) {
+    const hw = S.hardware;
+    const hwText = hw ? [hw.gpu ? `${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB Grafikspeicher` : "keine NVIDIA-Grafikkarte erkannt",
+      hw.ram_gb ? `${String(hw.ram_gb).replace(".", ",")} GB Arbeitsspeicher` : ""].filter(Boolean).join(" · ") : "Hardware wird erkannt …";
+    const installed = S.models.map((m) => m.name);
+    const pulling = S.pulling && !S.pulling.done ? S.pulling : null;
+    html = `<h1>Modell auswählen</h1>
+      <p class="lead">Das Modell ist das „Gehirn“ von KERN. Es wird einmal heruntergeladen und läuft danach offline.</p>
+      <div class="hw">Erkannt: ${esc(hwText)}</div>
+      <div class="profiles">${S.profiles.map((p) => {
+        const has = installed.includes(p.model) || installed.includes(p.model + ":latest");
+        const rec = hw && hw.recommended_profile === p.id;
+        return `<button class="profile" data-model="${esc(p.model)}" ${pulling ? "disabled" : ""}>
+          <div class="p-title">${esc(p.label)} ${rec ? '<span class="badge">empfohlen</span>' : ""}</div>
+          <div class="p-meta">${esc(p.text)}</div>
+          <div class="p-meta"><code>${esc(p.model)}</code> · ${has ? "installiert ✓" : `${String(p.size_gb).replace(".", ",")} GB Download`}</div>
+        </button>`;
+      }).join("")}</div>
+      ${pulling ? `<div class="card"><div class="card-title">Lade ${esc(pulling.model)} …</div>
+        <div class="progress"><div id="pullBar" style="width:${pulling.total ? (100 * pulling.completed / pulling.total).toFixed(1) : 0}%"></div></div>
+        <div class="explain" id="pullText">${esc(pulling.status)}</div></div>` : ""}
+      ${S.pulling && S.pulling.error ? `<div class="error">Download fehlgeschlagen: ${esc(S.pulling.error)}</div>` : ""}
+      ${installed.length ? `<div class="recent"><b>Bereits installiert</b>${installed.map((m) => `<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}`;
+  } else {
+    html = `<h1>Projekt öffnen</h1>
+      <p class="lead">Wähle den Ordner deines Projekts. KERN liest ihn einmal ein und merkt sich danach nur noch Änderungen.</p>
+      <div class="card-actions"><button class="btn primary" id="chooseFolder">Ordner auswählen …</button></div>
+      ${st.recent_projects.length ? `<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
+  }
+  $("setup").innerHTML = `<div class="setup-inner">${stepper}${html}</div>`;
+  const other = $("otherServer"); if (other) other.onclick = openSettings;
+  const cf = $("chooseFolder"); if (cf) cf.onclick = chooseFolder;
+  $("setup").querySelectorAll("[data-model]").forEach((b) => (b.onclick = () => pickProfile(b.dataset.model)));
+  $("setup").querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => useModel(b.dataset.use)));
+  $("setup").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
+  clearTimeout(setupTimer);
+  if (step === 1) setupTimer = setTimeout(refresh, 2500);
+}
+
+async function pickProfile(model) {
+  const installed = S.models.map((m) => m.name);
+  if (installed.includes(model) || installed.includes(model + ":latest")) return useModel(model);
+  try { await api("/api/pull", { model }); await refresh(); } catch (e) { toast(e.message); }
+}
+
+async function useModel(model) {
+  const prof = S.profiles.find((p) => p.model === model || p.model + ":latest" === model);
+  const upd = { model };
+  if (prof) upd.num_ctx = prof.num_ctx;
+  await api("/api/settings", upd);
+  await refresh();
+}
+
+async function chooseFolder() {
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.choose_folder) {
+    const p = await window.pywebview.api.choose_folder();
+    if (p) openProject(p);
+    return;
+  }
+  folderBrowser();
+}
+
+async function openProject(path) {
+  try {
+    await api("/api/project", { path });
+    closeModal();
+    resetChat();
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+
+// ---------------- Ordnerauswahl im Fenster (Ausweichlösung ohne natives Fenster)
+async function folderBrowser(path = "") {
+  let d;
+  try { d = await api("/api/browse?path=" + encodeURIComponent(path)); } catch (e) { return toast(e.message); }
+  openModal(`<h2>Projektordner wählen</h2>
+    <div class="browser-path"><input id="bpPath" value="${esc(d.path)}" placeholder="Pfad eingeben">
+      <button class="btn" id="bpGo">Öffnen</button></div>
+    <div class="dir-list">
+      ${d.parent !== null ? `<button data-dir="${esc(d.parent)}">⬆ <span>übergeordneter Ordner</span></button>` : ""}
+      ${d.dirs.map((x) => `<button data-dir="${esc(x.path)}">📁 <span>${esc(x.name)}</span>${x.git ? ' <span class="badge">git</span>' : ""}</button>`).join("") || '<div class="explain" style="padding:10px">keine Unterordner</div>'}
+    </div>
+    <div class="modal-actions"><button class="btn" id="bpCancel">Abbrechen</button>
+      <button class="btn primary" id="bpChoose" ${d.path ? "" : "disabled"}>Diesen Ordner öffnen</button></div>`);
+  $("modalCard").querySelectorAll("[data-dir]").forEach((b) => (b.onclick = () => folderBrowser(b.dataset.dir)));
+  $("bpGo").onclick = () => folderBrowser($("bpPath").value);
+  $("bpPath").onkeydown = (e) => { if (e.key === "Enter") folderBrowser($("bpPath").value); };
+  $("bpCancel").onclick = closeModal;
+  $("bpChoose").onclick = () => openProject(d.path);
+}
+
+// ---------------- Dialoge
+function openModal(html) { $("modalCard").innerHTML = html; $("modal").hidden = false; }
+function closeModal() { $("modal").hidden = true; }
+$("modal").addEventListener("mousedown", (e) => { if (e.target.id === "modal") closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeModal(); $("drawer").hidden = true; } });
+
+function openSettings() {
+  const st = S.settings;
+  const models = S.models.map((m) => m.name);
+  if (st.model && !models.includes(st.model)) models.unshift(st.model);
+  openModal(`<h2>Einstellungen</h2>
+    <div class="form-row"><label>Modell-Server</label><select id="sBackend">
+      <option value="ollama">Ollama (empfohlen)</option><option value="openai">OpenAI-kompatibel (z. B. llama.cpp)</option></select></div>
+    <div class="form-row"><label>Ollama-Adresse</label><input id="sOllama" value="${esc(st.ollama_url)}"></div>
+    <div class="form-row"><label>Server-Adresse</label><input id="sOpenai" value="${esc(st.openai_url)}"></div>
+    <div class="form-row"><label>Modell</label><select id="sModel">${models.map((m) => `<option ${m === st.model ? "selected" : ""}>${esc(m)}</option>`).join("")}<option value="__other">anderes Modell laden …</option></select></div>
+    <div class="form-row"><label>Kontextgröße (Token)</label><input id="sCtx" type="number" step="1024" value="${st.num_ctx}">
+      <div class="form-help">Wie viel KERN gleichzeitig „im Kopf“ hat. Mehr braucht mehr Grafikspeicher.</div></div>
+    <div class="form-row"><label>Werkzeug-Aufrufe</label><select id="sTools">
+      <option value="auto">automatisch</option><option value="native">nativ (Modell unterstützt Tools)</option><option value="text">Textprotokoll (jedes Modell)</option></select></div>
+    <div class="form-row"><label>Max. Schritte pro Aufgabe</label><input id="sSteps" type="number" value="${st.max_steps}"></div>
+    <div class="form-row"><label>Zeitlimit für Befehle (s)</label><input id="sTimeout" type="number" value="${st.command_timeout}"></div>
+    <div class="modal-actions"><button class="btn" id="sCancel">Abbrechen</button><button class="btn primary" id="sSave">Speichern</button></div>`);
+  $("sBackend").value = st.backend;
+  $("sTools").value = st.tool_mode;
+  $("sCancel").onclick = closeModal;
+  $("sSave").onclick = async () => {
+    let model = $("sModel").value;
+    if (model === "__other") {
+      model = prompt("Name des Ollama-Modells (z. B. qwen2.5-coder:14b):");
+      if (!model) return;
+      if (S.backend.name === "ollama" && !S.models.some((m) => m.name === model)) {
+        await api("/api/pull", { model }).catch((e) => toast(e.message));
+        closeModal();
+        return refresh();
+      }
+    }
+    try {
+      await api("/api/settings", {
+        backend: $("sBackend").value, ollama_url: $("sOllama").value, openai_url: $("sOpenai").value,
+        model, num_ctx: +$("sCtx").value, tool_mode: $("sTools").value,
+        max_steps: +$("sSteps").value, command_timeout: +$("sTimeout").value,
+      });
+      closeModal();
+      refresh();
+    } catch (e) { toast(e.message); }
+  };
+}
+
+function openStats() {
+  const d = $("drawer");
+  const s = S && S.session_stats;
+  if (!s || !s.turns) {
+    d.innerHTML = `<h2>Messwerte</h2><p class="explain">Noch keine Aufgaben in dieser Sitzung. Nach jeder Aufgabe misst KERN,
+      wofür die Zeit gebraucht wurde. Die Werte landen auch in der Datei <code>messungen.jsonl</code> im KERN-Datenordner.</p>
+      <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
+  } else {
+    const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms);
+    const parts = [["Lesen (Eingabe verarbeiten)", s.prompt_ms, "#6366f1"], ["Schreiben (Antwort erzeugen)", s.gen_ms, "#22c55e"],
+      ["Werkzeuge (Suche, Tests …)", s.tool_ms, "#f59e0b"], ["Sonstiges", other, "#94a3b8"]];
+    const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
+    const reread = s.read_chars ? Math.round((100 * s.reread_chars) / s.read_chars) : 0;
+    const cacheSave = s.prompt_chars ? Math.max(0, Math.round(100 - (100 * s.prompt_tokens * 3.2) / s.prompt_chars)) : 0;
+    d.innerHTML = `<h2>Messwerte dieser Sitzung</h2>
+      <p class="explain">Wofür KERN die Zeit braucht – die Grundlage, um gezielt schneller zu werden.</p>
+      <div class="bar">${parts.map((p) => `<div style="width:${(100 * p[1]) / tot}%;background:${p[2]}" title="${p[0]}"></div>`).join("")}</div>
+      <div class="legend">${parts.map((p) => `<span style="--c:${p[2]}">${p[0]}: ${fmtMs(p[1])}</span>`).join("")}</div>
+      <table>
+        <tr><td>Aufgaben</td><td>${s.turns}</td></tr>
+        <tr><td>Gesamtzeit</td><td>${fmtMs(s.total_ms)}</td></tr>
+        <tr><td>Token gelesen (neu verarbeitet)</td><td>${fmtNum(s.prompt_tokens)}</td></tr>
+        <tr><td>Token geschrieben</td><td>${fmtNum(s.completion_tokens)}</td></tr>
+        <tr><td>Schreibtempo</td><td>${s.gen_ms ? (s.completion_tokens / (s.gen_ms / 1000)).toFixed(1).replace(".", ",") + " Token/s" : "–"}</td></tr>
+        <tr><td>Durch Zwischenspeicher gespart</td><td>~${cacheSave} %</td></tr>
+        <tr><td>Unveränderten Code erneut gelesen</td><td>${reread} %</td></tr>
+      </table>
+      <p class="explain"><b>Erneut gelesen</b> zeigt, wie viel Lesearbeit ein Vorab-Speicher (Stufe 2) einsparen könnte.</p>
+      <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
+  }
+  d.hidden = false;
+  $("dClose").onclick = () => (d.hidden = true);
+}
+
+// ---------------- Chat
+function showChat() {
+  clearTimeout(setupTimer);
+  if (view !== "chat") {
+    view = "chat";
+    $("setup").hidden = true;
+    $("chat").hidden = false;
+    $("composer").hidden = false;
+    connectEvents();
+    $("input").focus();
+  }
+  if (!turns.size && !$("messages").querySelector(".empty")) renderEmpty();
+}
+
+function renderEmpty() {
+  const name = S && S.project ? S.project.name : "";
+  $("messages").innerHTML = `<div class="empty"><h2>Woran arbeiten wir in ${esc(name)}?</h2>
+    <div>KERN kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen.</div>
+    <div class="suggestions">
+      <button class="suggestion">Erkläre mir den Aufbau dieses Projekts</button>
+      <button class="suggestion">Führe die Tests aus und repariere Fehler</button>
+      <button class="suggestion">Wo könnten hier Bugs stecken?</button>
+      <button class="suggestion">Schreibe fehlende Tests für das wichtigste Modul</button>
+    </div></div>`;
+  $("messages").querySelectorAll(".suggestion").forEach((b) => (b.onclick = () => { $("input").value = b.textContent; send(); }));
+}
+
+function resetChat() {
+  turns.clear();
+  $("messages").innerHTML = "";
+  if (es) { es.close(); es = null; }
+  if (view === "chat") { connectEvents(); renderEmpty(); }
+}
+
+function connectEvents() {
+  if (es) return;
+  es = new EventSource(`/api/events?replay=1&token=${encodeURIComponent(TOKEN)}`);
+  es.onmessage = (m) => handle(JSON.parse(m.data));
+  es.onerror = () => {
+    // Bei Verbindungsabbruch neu verbinden und Verlauf neu aufbauen
+    es.close(); es = null;
+    setTimeout(() => { turns.clear(); $("messages").innerHTML = ""; connectEvents(); }, 1500);
+  };
+}
+
+function scrollDown(force) {
+  const c = $("chat");
+  if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 180) c.scrollTop = c.scrollHeight;
+}
+
+function setBusy(b) {
+  busy = b;
+  const btn = $("sendBtn");
+  btn.classList.toggle("stop", b);
+  btn.textContent = b ? "■" : "➤";
+  btn.title = b ? "Stoppen" : "Senden (Enter)";
+  if (S) renderTop();
+}
+
+function turnCtx(id) {
+  let t = turns.get(id);
+  if (!t) {
+    const wrap = el("div", "msg-assistant");
+    $("messages").appendChild(wrap);
+    t = { el: wrap, text: null, textRaw: "", steps: null, thinking: null, raf: 0 };
+    turns.set(id, t);
+  }
+  return t;
+}
+
+function setThinking(t, on, label = "KERN denkt nach …") {
+  if (on && !t.thinking) { t.thinking = el("div", "thinking", esc(label)); t.el.appendChild(t.thinking); }
+  else if (on) { t.thinking.textContent = label; t.el.appendChild(t.thinking); }
+  else if (!on && t.thinking) { t.thinking.remove(); t.thinking = null; }
+}
+
+function handle(ev) {
+  switch (ev.type) {
+    case "project":
+      turns.clear(); $("messages").innerHTML = ""; if (view === "chat") renderEmpty(); break;
+    case "index":
+      if (S && S.project) { S.project.indexing = ev.status === "running"; if (ev.files != null) S.project.files = ev.files; updateStatusLine(); }
+      break;
+    case "pull":
+      if (view === "setup") {
+        S.pulling = ev;
+        const bar = $("pullBar");
+        if (ev.done) refresh();
+        else if (bar) { bar.style.width = ev.total ? `${(100 * ev.completed / ev.total).toFixed(1)}%` : "0%";
+          $("pullText").textContent = ev.total ? `${ev.status} · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ev.status; }
+        else refresh();
+      }
+      break;
+    case "turn_start": {
+      const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
+      const u = el("div", "msg-user"); u.appendChild(el("div", "bubble")).textContent = ev.text;
+      $("messages").appendChild(u);
+      const t = turnCtx(ev.turn);
+      setThinking(t, true);
+      setBusy(true);
+      scrollDown(true);
+      break;
+    }
+    case "text": {
+      const t = turnCtx(ev.turn);
+      if (!t.text) { t.text = el("div", "md"); t.textRaw = ""; t.el.appendChild(t.text); }
+      t.textRaw += ev.delta;
+      if (!t.raf) t.raf = requestAnimationFrame(() => { t.raf = 0; if (t.text) t.text.innerHTML = md(t.textRaw); scrollDown(); });
+      setThinking(t, false);
+      break;
+    }
+    case "text_replace": {
+      const t = turnCtx(ev.turn);
+      if (t.text) { t.textRaw = ev.text; t.text.innerHTML = md(t.textRaw); }
+      break;
+    }
+    case "text_end": {
+      const t = turnCtx(ev.turn);
+      if (t.text) {
+        if (t.textRaw.trim()) { t.text.innerHTML = md(t.textRaw); t.steps = null; }
+        else t.text.remove();
+      }
+      t.text = null;
+      break;
+    }
+    case "step_start": {
+      const t = turnCtx(ev.turn);
+      setThinking(t, false);
+      if (!t.steps) { t.steps = el("div", "steps"); t.el.appendChild(t.steps); }
+      const s = el("div", "step");
+      s.id = "step-" + ev.step;
+      s.innerHTML = `<div class="step-row"><span class="step-icon run"></span><span class="step-label">${esc(ev.label)}</span>
+        <span class="step-summary"></span><span class="step-ms"></span></div>`;
+      t.steps.appendChild(s);
+      scrollDown();
+      break;
+    }
+    case "step_end": {
+      const s = document.getElementById("step-" + ev.step);
+      if (!s) break;
+      s.querySelector(".step-icon").className = "step-icon " + (ev.ok ? "ok" : "err");
+      s.querySelector(".step-summary").textContent = ev.summary ? "· " + ev.summary : "";
+      s.querySelector(".step-ms").textContent = fmtMs(ev.ms);
+      const content = ev.diff || ev.detail;
+      if (content) {
+        s.querySelector(".step-row").onclick = () => {
+          const ex = s.querySelector(".step-detail");
+          if (ex) return ex.remove();
+          const d = el("div", "step-detail", ev.diff ? diffHtml(ev.diff) : esc(ev.detail));
+          s.appendChild(d);
+        };
+      }
+      setThinking(turnCtx(ev.turn), true);
+      break;
+    }
+    case "permission": {
+      const t = turnCtx(ev.turn);
+      setThinking(t, false);
+      const c = el("div", "card permission");
+      c.id = "perm-" + ev.id;
+      if (ev.kind === "command") {
+        c.innerHTML = `<div class="card-title">⚠ KERN möchte einen Befehl ausführen</div>
+          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Immer erlauben für „${esc(ev.key)}“</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else {
+        c.innerHTML = `<div class="card-title">✎ KERN möchte <code>${esc(ev.path)}</code> ändern</div>
+          <div class="step-detail" style="margin-left:0">${diffHtml(ev.diff)}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      }
+      c.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => api("/api/permission", { id: ev.id, answer: b.dataset.a }).catch((e) => toast(e.message))));
+      t.el.appendChild(c);
+      t.steps = null;
+      scrollDown(true);
+      break;
+    }
+    case "permission_done": {
+      const c = document.getElementById("perm-" + ev.id);
+      if (c) { const a = c.querySelector(".card-actions"); if (a) a.outerHTML = `<div class="explain" style="margin-top:8px">${ev.answer === "nein" ? "Abgelehnt" : "Erlaubt"}</div>`; }
+      break;
+    }
+    case "changes": {
+      const t = turnCtx(ev.turn);
+      const add = ev.files.reduce((a, f) => a + f.added, 0), rem = ev.files.reduce((a, f) => a + f.removed, 0);
+      const c = el("div", "card");
+      c.id = "changes-" + ev.turn;
+      c.innerHTML = `<div class="card-title">${ev.files.length} ${ev.files.length === 1 ? "Datei" : "Dateien"} geändert
+          <span class="plus">+${add}</span><span class="minus">−${rem}</span></div>
+        <div class="files">${ev.files.map((f, i) => `<div class="file-row" data-i="${i}"><span class="path">${esc(f.path)}</span>
+          ${f.created ? '<span class="badge">neu</span>' : ""}${f.deleted ? '<span class="badge">gelöscht</span>' : ""}
+          ${isTestFile(f.path) ? '<span class="badge warn" title="KERN hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>' : ""}
+          <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>
+        <div class="card-actions"><button class="btn" data-act="show">Änderungen ansehen</button>
+          <button class="btn danger" data-act="undo">Rückgängig machen</button></div>`;
+      const showDiff = (i) => {
+        const row = c.querySelector(`.file-row[data-i="${i}"]`);
+        const nx = row.nextElementSibling;
+        if (nx && nx.classList.contains("step-detail")) return nx.remove();
+        row.insertAdjacentElement("afterend", el("div", "step-detail", diffHtml(ev.files[i].diff)));
+      };
+      c.querySelectorAll(".file-row").forEach((r) => (r.onclick = () => showDiff(+r.dataset.i)));
+      c.querySelector('[data-act="show"]').onclick = () => ev.files.forEach((_, i) => showDiff(i));
+      c.querySelector('[data-act="undo"]').onclick = async () => {
+        if (busy) return toast("Bitte warten, bis KERN fertig ist.");
+        try { await api("/api/undo", { turn: ev.turn }); } catch (e) { toast(e.message); }
+      };
+      t.el.appendChild(c);
+      break;
+    }
+    case "undone": {
+      const c = document.getElementById("changes-" + ev.turn);
+      if (c) { c.classList.add("undone"); const a = c.querySelector(".card-actions"); if (a) a.outerHTML = '<div class="explain" style="margin-top:8px">Rückgängig gemacht – Dateien wiederhergestellt.</div>'; }
+      break;
+    }
+    case "verified":
+      turnCtx(ev.turn).el.appendChild(el("div", ev.ok ? "verified ok" : "verified bad",
+        ev.ok ? "✓ Von KERN geprüft: Tests bestanden" : "✕ Von KERN geprüft: Tests schlagen fehl"));
+      break;
+    case "notice":
+      turnCtx(ev.turn).el.appendChild(el("div", "notice", esc(ev.text)));
+      break;
+    case "turn_end": {
+      const t = turnCtx(ev.turn);
+      setThinking(t, false);
+      if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
+      if (ev.error) t.el.appendChild(el("div", ev.error === "abgebrochen" ? "notice" : "error",
+        ev.error === "abgebrochen" ? "Gestoppt." : esc(friendlyError(ev.error))));
+      const s = ev.stats;
+      if (s) {
+        const parts = [fmtMs(s.total_ms)];
+        if (s.model_ms) parts.push(`Modell ${fmtMs(s.model_ms)}`);
+        if (s.tool_ms) parts.push(`Werkzeuge ${fmtMs(s.tool_ms)}`);
+        if (s.prompt_tokens) parts.push(`${fmtNum(s.prompt_tokens)} Token gelesen`);
+        if (s.completion_tokens) parts.push(`${fmtNum(s.completion_tokens)} geschrieben${s.tokens_per_s ? ` (${String(s.tokens_per_s).replace(".", ",")}/s)` : ""}`);
+        t.el.appendChild(el("div", "turn-stats", parts.join(" · ")));
+      }
+      setBusy(false);
+      scrollDown();
+      break;
+    }
+  }
+}
+
+const isTestFile = (p) => /(^|\/)(tests?\/|test_[^/]*$|[^/]*_test\.\w+$|[^/]*\.(test|spec)\.\w+$)/i.test(p);
+
+function friendlyError(e) {
+  if (/nicht erreichbar|Connection refused|URLError/i.test(e)) return "Der Modell-Server antwortet nicht. Läuft Ollama noch? " + e;
+  if (/not found|nicht gefunden/i.test(e) && /model/i.test(e)) return "Das Modell ist nicht installiert. Bitte in den Einstellungen ein Modell wählen. " + e;
+  return e;
+}
+
+async function send() {
+  if (busy) {
+    api("/api/stop", {}).catch(() => {});
+    return;
+  }
+  const inp = $("input");
+  const text = inp.value.trim();
+  if (!text) return;
+  try {
+    await api("/api/chat", { text });
+    inp.value = "";
+    autosize();
+  } catch (e) { toast(e.message); }
+}
+
+function autosize() {
+  const t = $("input");
+  t.style.height = "auto";
+  t.style.height = Math.min(220, t.scrollHeight) + "px";
+}
+
+// ------------------------------------------------------------------ Ereignisse der Bedienelemente
+$("input").addEventListener("input", autosize);
+$("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+});
+$("sendBtn").onclick = send;
+$("settingsBtn").onclick = () => S && openSettings();
+$("modelBtn").onclick = () => S && openSettings();
+$("statsBtn").onclick = () => refresh().then(openStats);
+$("projectBtn").onclick = () => {
+  if (busy) return toast("Bitte warten, bis KERN fertig ist.");
+  const recent = S.settings.recent_projects.filter((p) => !S.project || p !== S.project.path);
+  openModal(`<h2>Projekt wechseln</h2>
+    <div class="card-actions"><button class="btn primary" id="pmChoose">Ordner auswählen …</button></div>
+    ${recent.length ? `<div class="recent">${recent.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`);
+  $("pmChoose").onclick = chooseFolder;
+  $("modalCard").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
+};
+$("newChatBtn").onclick = async () => {
+  if (busy) return toast("Bitte zuerst stoppen.");
+  try { await api("/api/new_chat", {}); resetChat(); } catch (e) { toast(e.message); }
+};
+$("permSelect").onchange = (e) => api("/api/settings", { permission_mode: e.target.value }).then(refresh);
+
+connectEvents();
+refresh();
+setInterval(() => { if (view === "chat" && !busy) refresh(); }, 15000);
