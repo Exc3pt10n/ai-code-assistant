@@ -582,9 +582,32 @@ def test_stream_is_cut_after_code(tmp_path):
     assert shown.rstrip().endswith((".", "!", "?", "```"))   # endet an einer Satzgrenze
 
 
+def test_endless_repetition_is_stopped(tmp_path):
+    from kern.agent import find_repetition
+    t = "Hier:\n```abap\nREPORT z.\n" + "WRITE: / ls-carrid.\n" * 6
+    assert t[:find_repetition(t)].endswith("REPORT z.\nWRITE: / ls-carrid.\n")
+    assert find_repetition("Ein ganz normaler Satz ohne Wiederholung.") is None
+    p = _tiny_project(tmp_path, "a.vba", "Sub A()\nEnd Sub\n")
+    loop = "Die Tabelle wird angezeigt.\n```abap\nREPORT z.\n" + "  WRITE: / ls_table-carrid.\n" * 400
+    be = StreamingBackend([loop])
+    ag, ev = run_agent(p, tmp_path, be, text="Bitte in einem GridView")
+    assert be.sent < 1500 and len(be.seen) == 1            # abgebrochen, kein Nachhaken
+    assert any(e["type"] == "notice" and "wiederholen" in e["text"] for e in ev)
+    assert ev[-1]["type"] == "turn_end" and ev[-1]["error"] is None
+
+
+def test_no_duplicate_of_existing_file(tmp_path):
+    p = _tiny_project(tmp_path, "ZDISPLAY_TABLE", ABAP_OLD)
+    answer = "Hier ist der Report:\n```abap\n" + ABAP_OLD + "```\nEr zeigt SCARR an."
+    be = FakeBackend([answer])
+    ag, ev = run_agent(p, tmp_path, be, text="Erstelle mir einen ABAP Report")
+    assert not (tmp_path / "zdisplay_table.abap").exists()
+    assert len(be.seen) == 1 and ev[-1]["error"] is None     # kein Nachhaken
+
+
 def test_question_stream_is_not_cut(tmp_path):
     p = _tiny_project(tmp_path, "a.py", "def f(x):\n    return x * 2\n")
-    answer = "Die Funktion:\n```python\ndef f(x):\n    return x * 2\n```\n" + "Sie verdoppelt x. " * 30
+    answer = "Die Funktion:\n```python\ndef f(x):\n    return x * 2\n```\n" + " ".join(f"Satz {i}: die Funktion verdoppelt den Wert x." for i in range(30))
     be = StreamingBackend([answer])
     run_agent(p, tmp_path, be, text="Was macht a.py?")
     assert be.sent >= len(answer)

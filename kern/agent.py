@@ -168,6 +168,26 @@ def trim_after_cut(text: str) -> str:
     return (text[:end] + (tail[:last.end()] if last else "")).rstrip()
 
 
+def find_repetition(text: str, min_len: int = 12, max_len: int = 600, times: int = 4) -> int | None:
+    """Erkennt eine Endlosschleife: endet der Text mit demselben Stück ≥ times-mal hintereinander?
+
+    Kleine Modelle geraten bei niedriger Temperatur manchmal in eine Wiederholung und schreiben
+    dann bis zum Token-Limit immer wieder dieselben Zeilen. Liefert die Position, ab der die
+    Wiederholung beginnt (die erste Fassung bleibt stehen), sonst None."""
+    n = len(text)
+    for size in range(min_len, min(max_len, n // times) + 1):
+        unit = text[n - size:]
+        if not unit.strip():
+            continue
+        if text.endswith(unit * times):
+            start = n - size * times
+            # zurücklaufen, solange sich das Stück davor weiter wiederholt
+            while start - size >= 0 and text[start - size:start] == unit:
+                start -= size
+            return start + size
+    return None
+
+
 def _first_line(text: str) -> str:
     return next((ln.strip().lower() for ln in text.splitlines() if ln.strip()), "")
 
@@ -619,7 +639,9 @@ class Agent:
         files = self.project.files
         lower = {f.lower(): f for f in files}
         if wants_new and name and name.lower() not in lower:
-            return name, code, True
+            if not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
+                return name, code, True
+            return None
         if is_question(user_text):
             return None
         both = answer + "\n" + user_text
@@ -642,12 +664,21 @@ class Agent:
                 return rel, code, False
         return None
 
+    def _same_content(self, rel: str, code: str) -> bool:
+        e = self.project.files.get(rel)
+        if e is None or abs(e.size - len(code.encode("utf-8"))) > 64:
+            return False
+        try:
+            return decode_text(self.project.resolve(rel).read_bytes())[0].strip() == code.strip()
+        except (OSError, ValueError):
+            return False
+
     def _make_cutter(self, user_text: str, wants_new: bool):
         """Beendet das Schreiben, sobald fertiger Code dasteht und nur noch Erklärtext folgt.
 
         Den Code übernimmt AI Code Assistant selbst; Anleitungen wie „Speichere die Datei …“ danach
         kosten nur Zeit (ca. 50 Token/s auf der Grafikkarte)."""
-        state = {"buf": "", "n": -1, "target": None}
+        state = {"buf": "", "n": -1, "target": None, "loop": None, "checked_len": 0}
 
         def feed(d: str):
             state["buf"] += d
@@ -656,6 +687,12 @@ class Agent:
             if self._stop:
                 return True
             buf = state["buf"]
+            if len(buf) - state["checked_len"] >= 120:      # Endlosschleife? (alle ~40 Token prüfen)
+                state["checked_len"] = len(buf)
+                pos = find_repetition(buf[-4000:])
+                if pos is not None:
+                    state["loop"] = len(buf) - len(buf[-4000:]) + pos
+                    return "cut"
             n = buf.count("```")
             if n < 2 or n % 2 or "<tool_call>" in buf or "<<<<<<<" in buf:
                 return False
@@ -676,6 +713,7 @@ class Agent:
             # Bestehende Datei: länger warten, falls doch noch ein zweiter Codeblock folgt
             return "cut" if tail >= (CUT_AFTER_CHARS if t[2] else 2 * CUT_AFTER_CHARS) else False
 
+        feed.state = state
         return feed, should_stop
 
     # ---------- Hauptschleife ----------
@@ -703,6 +741,7 @@ class Agent:
             nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text))
+            loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             test_cmd = self.project.detect_test_command()
             auto_checks = 0
@@ -738,7 +777,18 @@ class Agent:
                                     "load_ms": res.load_ms, "prompt_chars": prompt_chars})
                 calls = res.tool_calls or parse_text_tool_calls(res.content)
                 visible = clean_text(res.content)
-                if res.cut:
+                loop_at = cut_feed.state["loop"]
+                if res.cut and loop_at is not None:
+                    # Wiederholungsschleife: nur die erste Fassung behalten
+                    res.content = res.content[:loop_at]
+                    visible = clean_text(res.content).rstrip()
+                    if visible.count("```") % 2:
+                        visible += "\n```"
+                    self.emit({"type": "text_replace", "turn": tid, "text": visible})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               "Das Modell hat angefangen, sich endlos zu wiederholen – AI Code Assistant hat abgebrochen."})
+                    loops += 1
+                elif res.cut:
                     visible = trim_after_cut(visible)
                     self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
@@ -780,6 +830,15 @@ class Agent:
                                        "(rückgängig machbar)."})
                             self.history.append({"role": "user", "content":
                                                  f"[AI Code Assistant saved the code from your answer as {path}.]"})
+                        final = True
+                        break
+                    blk = _code_blocks(visible) if not self.toolbox.changes.originals else None
+                    if blk and any(self._same_content(f, blk[1]) for f in self.project.files):
+                        action_nudges = 1    # Code steht schon unverändert im Projekt – nicht nachhaken
+                    if loops:
+                        # Nach einer Wiederholungsschleife nicht noch einmal nachhaken – das endet meist genauso
+                        self.history.append({"role": "assistant", "content": visible})
+                        self.emit({"type": "text_end", "turn": tid})
                         final = True
                         break
                     if action_nudges < 1 and not self.toolbox.changes.originals and not acted:
