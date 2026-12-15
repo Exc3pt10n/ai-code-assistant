@@ -605,7 +605,7 @@ class Agent:
             used += len(content)
             self._inlined[p] = e.digest
             self.toolbox.seen_files.add(p)
-            out.append(f"Current content of {p}:\n```\n{content.rstrip()}\n```")
+            out.append(f"Current content of {p}:\n```\n{content.replace(chr(13) + chr(10), chr(10)).rstrip()}\n```")
         return out
 
     def _fit_history(self) -> list[dict]:
@@ -907,7 +907,7 @@ class Agent:
                         self.emit({"type": "text_end", "turn": tid})
                         self.emit({"type": "notice", "turn": tid, "text": "Noch nichts geändert – AI Code Assistant setzt die Änderung jetzt um …"})
                         continue
-                    if unverified and test_cmd and auto_checks < 2:
+                    if unverified and test_cmd and auto_checks < 3:
                         # Prüf-Sperre: AI Code Assistant testet selbst, statt der Behauptung des Modells zu glauben
                         auto_checks += 1
                         self.history.append({"role": "assistant", "content": visible})
@@ -925,7 +925,7 @@ class Agent:
                             final = True
                             break
                         self.emit({"type": "verified", "turn": tid, "ok": False, "summary": r.summary})
-                        if auto_checks >= 2:
+                        if auto_checks >= 3:
                             self.history.append({"role": "user", "content": f"[Tests still failing]\n{r.text}"})
                             self.emit({"type": "notice", "turn": tid, "text":
                                        "Die Tests schlagen weiterhin fehl. Bitte Änderung prüfen oder rückgängig machen."})
@@ -982,7 +982,11 @@ class Agent:
                             edits_done += 1
                             unverified = True
                         elif c["name"] == "run_command" and "abgelehnt" not in r.summary:
-                            unverified = False
+                            # Eigener Testlauf des Modells: nur ein grüner Lauf gilt als geprüft. Ein roter Lauf
+                            # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
+                            is_test = bool(test_cmd and test_cmd in str(c["arguments"].get("command", ""))) or \
+                                re.search(r"\b(test|pytest|unittest)\b", str(c["arguments"].get("command", "")))
+                            unverified = bool(is_test and not r.ok and edits_done)
                     ms = (time.perf_counter() - t0) * 1000
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,

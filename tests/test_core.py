@@ -619,6 +619,40 @@ def test_test_command_unittest_vs_pytest(tmp_path):
     assert p.detect_test_command() == "python -m pytest -q"
 
 
+def test_red_test_run_is_not_accepted_as_done(tmp_path):
+    """Wie im echten Verlauf: Modell testet selbst, Tests rot, behauptet trotzdem „erfolgreich“."""
+    (tmp_path / "calc.py").write_text("def doppelt(x):\n    return x * 3\n\n\ndef halb(x):\n    return x / 3\n",
+                                      encoding="utf-8")
+    (tmp_path / "test_calc.py").write_text(
+        "import unittest\nfrom calc import doppelt, halb\n\n\nclass T(unittest.TestCase):\n"
+        "    def test_d(self):\n        self.assertEqual(doppelt(2), 4)\n\n"
+        "    def test_h(self):\n        self.assertEqual(halb(4), 2)\n", encoding="utf-8")
+    p = Project(str(tmp_path)); p.refresh()
+    test_cmd = f'"{sys.executable}" -m unittest'
+    be = FakeBackend([
+        ("edit_file", {"path": "calc.py", "old_text": "x * 3", "new_text": "x * 2"}),
+        ("run_command", {"command": test_cmd}),                       # noch rot (halb)
+        "Tests erfolgreich durchlaufen.",                              # gelogen
+        ("edit_file", {"path": "calc.py", "old_text": "x / 3", "new_text": "x / 2"}),
+        "Jetzt wirklich."])
+    ev = []
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), ev.append)
+    ag.project.detect_test_command = lambda: test_cmd
+    ag.run_turn("Die Tests schlagen fehl, bitte reparieren")
+    ver = [e["ok"] for e in ev if e["type"] == "verified"]
+    assert ver == [False, True], ver
+    assert "x / 2" in (tmp_path / "calc.py").read_text(encoding="utf-8")
+
+
+def test_ambiguous_edit_shows_places(tmp_path):
+    p = _tiny_project(tmp_path, "d.py", "if a:\n    x += 2\nelif b:\n    x += 2\n")
+    from kern.tools import Toolbox
+    tb = Toolbox(p, settings(tmp_path, permission_mode="alles"), lambda *a: True, lambda: False)
+    tb.seen_files.add("d.py")
+    r = tb.run("edit_file", {"path": "d.py", "old_text": "x += 2", "new_text": "x += 1"})
+    assert not r.ok and "    1| if a:" in r.text and "    3| elif b:" in r.text
+
+
 def test_trim_after_cut_ignores_list_numbers():
     from kern.agent import trim_after_cut
     t = "```abap\nREPORT z.\n```\n\n### Änderungen:\n1. **TABLES**: Beispieltabelle scarr. Andere gehen auch.\n2."

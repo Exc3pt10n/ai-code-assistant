@@ -328,7 +328,17 @@ class Toolbox:
             start, end = m
             updated = text[:start] + _reindent(new, text[start:end], old) + text[end:]
         elif count > 1:
-            return ToolResult(f"Error: old_text occurs {count} times. Add more surrounding lines to make it unique.",
+            # Fundstellen mit Umgebung zeigen, damit das Modell die richtige eindeutig machen kann
+            lines = text.splitlines()
+            spots, pos = [], 0
+            for _ in range(min(count, 4)):
+                i = text.index(old, pos)
+                ln = text.count("\n", 0, i)
+                lo, hi = max(0, ln - 2), min(len(lines), ln + old.count("\n") + 3)
+                spots.append("\n".join(f"{n + 1:5}| {lines[n]}" for n in range(lo, hi)))
+                pos = i + len(old)
+            return ToolResult(f"Error: old_text occurs {count} times. Include one or two neighbouring lines so it "
+                              "matches only the place you mean. The places:\n" + "\n  ...\n".join(spots),
                               f"Textstelle {count}× vorhanden", ok=False)
         else:
             start = text.index(old)
