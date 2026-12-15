@@ -197,6 +197,94 @@ def _norm(text: str) -> str:
     return text.replace("\r\n", "\n").strip()
 
 
+_KNOWN_EXT = set(_LANG_EXT.values()) | set(LANG) | {".txt", ".md", ".json", ".toml", ".ini", ".cfg", ".yml",
+                                                      ".env", ".csv", ".xml", ".html", ".css", ".scss"}
+
+
+def labelled_blocks(answer: str) -> list[tuple[str | None, str, str]]:
+    """Codeblöcke mit dem Dateinamen, der direkt davor steht (z. B. „**rechnung/datum.py**:“)."""
+    out, prev = [], 0
+    for m in _FENCE_RE.finditer(answer):
+        gap = answer[prev:m.start()]
+        names = [n for n in _FILENAME_RE.findall(gap) if not n.lower().startswith(("www.", "http"))
+                 and "." + n.rsplit(".", 1)[-1].lower() in _KNOWN_EXT]     # „z.B.“ ist kein Dateiname
+        out.append((names[-1] if names else None, m.group(1).lower(), m.group(2)))
+        prev = m.end()
+    return out
+
+
+_PYDEF_RE = re.compile(r"^([ \t]*)(?:async[ \t]+def|def|class)[ \t]+(\w+)", re.MULTILINE)
+
+
+def _py_span(lines: list[str], i: int) -> int:
+    """Ende (exklusiv) der Definition, die in Zeile i beginnt – nach Einrückung."""
+    ind = len(lines[i]) - len(lines[i].lstrip())
+    j = i + 1
+    while j < len(lines):
+        ln = lines[j]
+        if ln.strip() and len(ln) - len(ln.lstrip()) <= ind:
+            break
+        j += 1
+    while j > i + 1 and not lines[j - 1].strip():
+        j -= 1
+    return j
+
+
+def splice_python(old: str, snippet: str) -> str | None:
+    """Ersetzt in old die Funktionen/Klassen, die im Ausschnitt vorkommen – nur diese.
+
+    Kleine Modelle zeigen oft nur die geänderte Funktion. Statt die ganze Datei damit zu überschreiben
+    (Importe und alles andere gingen verloren), wird genau diese Definition ausgetauscht. Liefert None,
+    wenn der Ausschnitt etwas enthält, das sich nicht eindeutig zuordnen lässt."""
+    olines = old.replace("\r\n", "\n").split("\n")
+    slines = snippet.replace("\r\n", "\n").rstrip("\n").split("\n")
+    base = min((len(ln) - len(ln.lstrip()) for ln in slines if ln.strip()), default=0)
+    slines = [ln[base:] if ln[:base].strip() == "" else ln for ln in slines]
+    i, chunks = 0, []
+    while i < len(slines):
+        ln = slines[i]
+        if not ln.strip():
+            i += 1
+            continue
+        m = _PYDEF_RE.match(ln)
+        if m and not m.group(1):
+            end = _py_span(slines, i)
+            start = i
+            while start > 0 and slines[start - 1].startswith("@"):
+                start -= 1
+            chunks.append((m.group(2), slines[start:end]))
+            i = end
+            continue
+        if ln.startswith("@"):
+            i += 1
+            continue
+        # Importe o. Ä., die schon in der Datei stehen, sind harmlos; alles andere ist unklar
+        if ln.strip() in (o.strip() for o in olines):
+            i += 1
+            continue
+        return None
+    if not chunks:
+        return None
+    for name, body in chunks:
+        hits = [k for k, ln in enumerate(olines)
+                if (mm := _PYDEF_RE.match(ln)) and mm.group(2) == name]
+        if len(hits) != 1:
+            return None
+        k = hits[0]
+        ind = olines[k][:len(olines[k]) - len(olines[k].lstrip())]
+        end = _py_span(olines, k)
+        start = k
+        while start > 0 and olines[start - 1].strip().startswith("@"):
+            start -= 1
+        olines[start:end] = [(ind + b) if b.strip() else b for b in body]
+    return "\n".join(olines)
+
+
+def _is_test_file(rel: str) -> bool:
+    name = rel.rsplit("/", 1)[-1].lower()
+    return bool(re.search(r"(^test_|_test\.|\.test\.|\.spec\.|tests?\.)", name)) or "/tests/" in "/" + rel.lower()
+
+
 def _first_line(text: str) -> str:
     return next((ln.strip().lower() for ln in text.splitlines() if ln.strip()), "")
 
@@ -460,7 +548,8 @@ class Agent:
         self.turn_changes: dict[str, object] = {}
         self.seen_reads: dict[tuple, int] = {}
         self._inlined: dict[str, str] = {}   # Pfad -> Digest des bereits mitgeschickten Inhalts
-        self.recent_files: list[str] = []    # zuletzt geänderte Dateien (neueste zuerst), für Folgewünsche
+        self.recent_files: list[str] = []
+        self._protect_tests = False    # zuletzt geänderte Dateien (neueste zuerst), für Folgewünsche
         self._digests = {p: e.digest for p, e in project.files.items()}
         self.busy = False
         self.turn_id = ""
@@ -634,23 +723,83 @@ class Agent:
         return self.history
 
     # ---------- Code aus der Antwort übernehmen ----------
-    def _code_target(self, answer: str, user_text: str, wants_new: bool) -> tuple[str, str, bool] | None:
+    def _code_target(self, answer: str, user_text: str, wants_new: bool,
+                     protect_tests: bool = False) -> list[tuple[str, str, bool]] | None:
         """Wohin gehört der Code, den das Modell nur in den Chat geschrieben hat?
 
-        Liefert (Pfad, Inhalt, neu?) oder None. Neue Dateien nur bei Erstell-Aufträgen; bestehende Dateien
-        nur, wenn der Code eine vollständige neue Fassung ist (gleiche erste Zeile oder ≥ 60 % so lang),
-        die Datei genannt oder gerade erst geändert wurde – und nie bei reinen Fragen.
+        Liefert [(Pfad, neuer Inhalt, neu?), …] oder None.
+        * Steht vor einem Block ein Dateiname, gehört der Block zu dieser Datei.
+        * Vollständige Fassung (gleiche erste Zeile oder ≥ 60 % so lang) → ersetzt die Datei;
+          nur einzelne Funktionen (Python) → genau diese werden ausgetauscht.
+        * Neue Dateien nur bei Erstell-Aufträgen, Änderungen nie bei reinen Fragen,
+          Testdateien nicht, wenn die Tests repariert werden sollen (protect_tests).
         """
+        if is_question(user_text):
+            if not wants_new:
+                return None
+        files = self.project.files
+        lower = {f.lower(): f for f in files}
+        base_names: dict[str, list[str]] = {}
+        for f in files:
+            base_names.setdefault(f.rsplit("/", 1)[-1].lower(), []).append(f)
+
+        def resolve(name: str | None) -> str | None:
+            if not name:
+                return None
+            n = name.replace("\\", "/").lstrip("./").lower()
+            if n in lower:
+                return lower[n]
+            cands = base_names.get(n.rsplit("/", 1)[-1], [])
+            return cands[0] if len(cands) == 1 else None
+
+        def updated(rel: str, code: str, lang: str) -> str | None:
+            try:
+                old = decode_text(self.project.resolve(rel).read_bytes())[0]
+            except (OSError, ValueError):
+                return None
+            if _norm(old) == _norm(code):
+                return None
+            if rel.endswith(".py") or lang in ("python", "py"):
+                # Erst gezielt die gezeigten Funktionen austauschen – so bleiben Importe & Co. erhalten
+                new = splice_python(old, code)
+                if new is not None:
+                    return None if _norm(new) == _norm(old) else new + ("\n" if not new.endswith("\n") else "")
+            if _first_line(old) == _first_line(code) or len(code) >= 0.6 * len(old):
+                return code
+            return None
+
+        blocks = [b for b in labelled_blocks(answer) if b[2].strip() and not _TOOLJSON_RE.search(b[2])]
+        if any(b[0] for b in blocks) and not is_question(user_text):
+            # Mehrere Dateien, jede mit Namen davor
+            out: dict[str, tuple[str, bool]] = {}
+            for name, lang, code in blocks:
+                rel = resolve(name)
+                if rel:
+                    if protect_tests and _is_test_file(rel):
+                        continue
+                    cur = out[rel][0] if rel in out else None
+                    if cur is not None:
+                        merged = splice_python(cur, code) if rel.endswith(".py") else None
+                        if merged:
+                            out[rel] = (merged + "\n", False)
+                        continue
+                    new = updated(rel, code, lang)
+                    if new is not None:
+                        out[rel] = (new, False)
+                elif name and wants_new and name.lower() not in lower and code.strip().count("\n") >= 2:
+                    if not any(self._same_content(f, code) for f in files):
+                        out[name] = (code if code.endswith("\n") else code + "\n", True)
+            if out:
+                return [(k, v[0], v[1]) for k, v in out.items()]
+
         found = _code_blocks(answer)
         if not found:
             return None
         lang, code = found
         name = _guess_name(answer, lang, code)
-        files = self.project.files
-        lower = {f.lower(): f for f in files}
         if wants_new and name and name.lower() not in lower:
             if not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
-                return name, code, True
+                return [(name, code, True)]
             return None
         if is_question(user_text):
             return None
@@ -661,17 +810,14 @@ class Agent:
             named.append(lower[name.lower()])
         fam = LANG.get(_LANG_EXT.get(lang, ""))
         for rel in named + [f for f in self.recent_files if f not in named]:
+            if protect_tests and _is_test_file(rel):
+                continue
             fext = ("." + rel.rsplit(".", 1)[-1].lower()) if "." in rel.rsplit("/", 1)[-1] else ""
             if fam and fext and LANG.get(fext, fam) != fam and _LANG_EXT.get(lang) != fext:
                 continue
-            try:
-                old = decode_text(self.project.resolve(rel).read_bytes())[0]
-            except (OSError, ValueError):
-                continue
-            if _norm(old) == _norm(code):
-                return None          # unveränderter Code – nichts zu tun
-            if _first_line(old) == _first_line(code) or len(code) >= 0.6 * len(old):
-                return rel, code, False
+            new = updated(rel, code, lang)
+            if new is not None:
+                return [(rel, new, False)]
         return None
 
     def _same_content(self, rel: str, code: str) -> bool:
@@ -714,14 +860,15 @@ class Agent:
             if state["n"] != n:          # neuer Codeblock fertig → Ziel einmal bestimmen
                 state["n"] = n
                 try:
-                    state["target"] = self._code_target(buf, user_text, wants_new)
+                    state["target"] = self._code_target(buf, user_text, wants_new, self._protect_tests)
                 except Exception:  # noqa: BLE001 – im Zweifel normal weiterschreiben
                     state["target"] = None
             t = state["target"]
             if not t:
                 return False
             # Bestehende Datei: länger warten, falls doch noch ein zweiter Codeblock folgt
-            return "cut" if tail >= (CUT_AFTER_CHARS if t[2] else 2 * CUT_AFTER_CHARS) else False
+            all_new = all(x[2] for x in t)
+            return "cut" if tail >= (CUT_AFTER_CHARS if all_new else 2 * CUT_AFTER_CHARS) else False
 
         feed.state = state
         return feed, should_stop
@@ -780,6 +927,8 @@ class Agent:
             self.history.append({"role": "user", "content": text + self._context_hint(text)})
             test_cmd = self.project.detect_test_command()
             pre, tests_fail = self._pretest(tid, text, test_cmd, tool_stats)
+            self._protect_tests = tests_fail
+            pending_note = ""
             if pre:
                 self.history[-1]["content"] += pre
             model = self.settings["model"]
@@ -862,24 +1011,34 @@ class Agent:
                         continue
                     target = None
                     if not self.toolbox.changes.originals and not acted:
-                        target = self._code_target(visible, text, wants_new)
+                        target = self._code_target(visible, text, wants_new, tests_fail)
                     if target:
                         # Das Modell hat den Code nur im Chat gezeigt: AI Code Assistant übernimmt ihn selbst –
                         # ohne weiteren (langsamen) Modellaufruf.
-                        path, code, is_new = target
-                        self.history.append({"role": "assistant", "content": visible})
-                        self.emit({"type": "text_end", "turn": tid})
-                        self.toolbox.seen_files.add(path)
-                        r = self._run_step(tid, "write_file", {"path": path, "content": code}, tool_stats)
-                        if r.ok:
-                            self.emit({"type": "notice", "turn": tid, "text":
-                                       f"AI Code Assistant hat den Code als Datei {path} gespeichert." if is_new else
-                                       f"AI Code Assistant hat den Code aus der Antwort in {path} übernommen "
-                                       "(rückgängig machbar)."})
-                            self.history.append({"role": "user", "content":
-                                                 f"[AI Code Assistant saved the code from your answer as {path}.]"})
-                        final = True
-                        break
+                        saved = []
+                        for path, code, is_new in target:
+                            self.toolbox.seen_files.add(path)
+                            r = self._run_step(tid, "write_file", {"path": path, "content": code}, tool_stats)
+                            if r.ok:
+                                saved.append(path)
+                                edits_done += 1
+                                self.emit({"type": "notice", "turn": tid, "text":
+                                           f"AI Code Assistant hat den Code als Datei {path} gespeichert." if is_new else
+                                           f"AI Code Assistant hat den Code aus der Antwort in {path} übernommen "
+                                           "(rückgängig machbar)."})
+                        note = (f"[AI Code Assistant applied the code from your answer to: {', '.join(saved)}.]"
+                                if saved else "")
+                        if saved and test_cmd and (tests_fail or not wants_new):
+                            # gleich selbst prüfen (unten), statt dem Modell zu glauben
+                            pending_note = note + "\n"
+                            unverified = True
+                        else:
+                            self.history.append({"role": "assistant", "content": visible})
+                            self.emit({"type": "text_end", "turn": tid})
+                            if note:
+                                self.history.append({"role": "user", "content": note})
+                            final = True
+                            break
                     blk = _code_blocks(visible) if not self.toolbox.changes.originals else None
                     if blk and any(self._same_content(f, blk[1]) for f in self.project.files):
                         action_nudges = 1    # Code steht schon unverändert im Projekt – nicht nachhaken
@@ -919,21 +1078,23 @@ class Agent:
                             final = True
                             break
                         if r.ok:
-                            self.history.append({"role": "user", "content":
+                            self.history.append({"role": "user", "content": pending_note +
                                                  f"[AI Code Assistant ran `{test_cmd}` after your change: all tests passed.]"})
+                            pending_note = ""
                             self.emit({"type": "verified", "turn": tid, "ok": True, "summary": r.summary})
                             final = True
                             break
                         self.emit({"type": "verified", "turn": tid, "ok": False, "summary": r.summary})
                         if auto_checks >= 3:
-                            self.history.append({"role": "user", "content": f"[Tests still failing]\n{r.text}"})
+                            self.history.append({"role": "user", "content": pending_note + f"[Tests still failing]\n{r.text}"})
                             self.emit({"type": "notice", "turn": tid, "text":
                                        "Die Tests schlagen weiterhin fehl. Bitte Änderung prüfen oder rückgängig machen."})
                             final = True
                             break
-                        self.history.append({"role": "user", "content":
+                        self.history.append({"role": "user", "content": pending_note +
                                              "The tests FAIL after your change. Real output:\n" + r.text +
-                                             "\nRead the relevant code and fix it."})
+                                             "\nFix the program code with edit_file (not the tests)."})
+                        pending_note = ""
                         continue
                     self.history.append({"role": "assistant", "content": visible})
                     self.emit({"type": "text_end", "turn": tid})

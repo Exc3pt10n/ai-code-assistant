@@ -652,6 +652,59 @@ def test_ambiguous_edit_shows_places(tmp_path):
     r = tb.run("edit_file", {"path": "d.py", "old_text": "x += 2", "new_text": "x += 1"})
     assert not r.ok and "    1| if a:" in r.text and "    3| elif b:" in r.text
 
+REAL_FIX_ANSWER = "Die Fehler liegen in den Tests für `faelligkeit` und `euro`. Hier sind die korrekten Implementierungen:\n\n1. **Fehler in `faelligkeit`**:\n   - Der Tag wird um zwei Tage erhöht, wenn er ein Wochenende ist. Dies ist korrekt, aber der Test für Sonntag ist fehlerhaft, da der Tag um ein Tag zu früh erhöht wird.\n\n2. **Fehler in `euro`**:\n   - Der Betrag wird korrekt formatiert, aber der Test für negative Beträge ist fehlerhaft, da der Betrag um ein Komma zu früh negativ gemacht wird.\n\nHier sind die korrekten Implementierungen:\n\n**rechnung/datum.py**:\n```python\ndef faelligkeit(rechnungsdatum: date, zahlungsziel_tage: int) -> date:\n    \"\"\"Fälligkeitsdatum: Rechnungsdatum + Zahlungsziel.\n\n    Fällt der Tag auf ein Wochenende, ist die Rechnung erst am folgenden Montag fällig.\n    \"\"\"\n    tag = rechnungsdatum + timedelta(days=zahlungsziel_tage)\n    if tag.weekday() == 5:      # Samstag\n        tag += timedelta(days=2)\n    elif tag.weekday() == 6:    # Sonntag\n        tag += timedelta(days=1)\n    return tag\n```\n\n**rechnung/formatierung.py**:\n```python\ndef euro(betrag: float) -> str:\n    \"\"\"Formatiert einen Betrag deutsch: 1234.5 -> '1.234,50 €'.\"\"\"\n    text = f\"{abs(betrag):.2f}\"\n    ganz, cent = text.split(\".\")\n    gruppen = []\n    while len(ganz) > 3:\n        gruppen.insert(0, ganz[-3:])\n        ganz = ganz[:-3]\n    gruppen.insert(0, ganz)\n    return \".\".join(gruppen) + \",\" + cent + \" €\" if betrag >= 0 else \"-\" + \".\".join(gruppen) + \",\" + cent + \" €\"\n```\n\n**tests/test_datum.py**:\n```python\ndef test_sonntag_wird_montag(self):\n    # So 20.12.2026 -> Mo 21.12.2026\n    self.assertEqual(faelligkeit(date(2026, 12, 6), 14), date(2026, 12, 21))\n```\n\n**tests/test_formatierung.py**:\n```python\ndef test_negativ(self):\n    self.assertEqual(euro(-500), \"-500,00 €\")\n```\n\nFühre die Tests erneut aus, um sicherzustellen, dass die Fehler behoben sind."
+
+DATUM_PY = ('"""Datumsberechnungen."""\nfrom datetime import date, timedelta\n\n\n'
+            "def faelligkeit(rechnungsdatum: date, zahlungsziel_tage: int) -> date:\n"
+            '    """Fälligkeitsdatum."""\n'
+            "    tag = rechnungsdatum + timedelta(days=zahlungsziel_tage)\n"
+            "    if tag.weekday() == 5:      # Samstag\n        tag += timedelta(days=2)\n"
+            "    elif tag.weekday() == 6:    # Sonntag\n        tag += timedelta(days=2)\n    return tag\n")
+FORMAT_PY = ('"""Ausgabe."""\n\n\ndef euro(betrag: float) -> str:\n'
+             '    """Formatiert."""\n    text = f"{betrag:.2f}"\n    ganz, cent = text.split(".")\n'
+             "    gruppen = []\n    while len(ganz) > 3:\n        gruppen.insert(0, ganz[-3:])\n"
+             "        ganz = ganz[:-3]\n    gruppen.insert(0, ganz)\n"
+             '    return ".".join(gruppen) + "," + cent + " €"\n\n\ndef andere():\n    return 1\n')
+
+
+def test_real_fix_answer_is_spliced_per_file_and_verified(tmp_path):
+    """Echter Verlauf: Modell zeigt die reparierten Funktionen (und Testausschnitte) nur im Chat."""
+    (tmp_path / "rechnung").mkdir()
+    (tmp_path / "rechnung" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "rechnung" / "datum.py").write_text(DATUM_PY, encoding="utf-8")
+    (tmp_path / "rechnung" / "formatierung.py").write_text(FORMAT_PY, encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "__init__.py").write_text("", encoding="utf-8")
+    tests_src = ("import unittest\nfrom datetime import date\n\nfrom rechnung.datum import faelligkeit\n"
+                 "from rechnung.formatierung import euro\n\n\nclass T(unittest.TestCase):\n"
+                 "    def test_sonntag_wird_montag(self):\n"
+                 "        self.assertEqual(faelligkeit(date(2026, 12, 6), 14), date(2026, 12, 21))\n\n"
+                 "    def test_negativ(self):\n        self.assertEqual(euro(-500), \"-500,00 €\")\n")
+    (tmp_path / "tests" / "test_datum.py").write_text(tests_src, encoding="utf-8")
+    p = Project(str(tmp_path)); p.refresh()
+    test_cmd = f'"{sys.executable}" -m unittest'
+    be = FakeBackend([REAL_FIX_ANSWER])
+    ev = []
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), ev.append)
+    ag.project.detect_test_command = lambda: test_cmd
+    ag.run_turn("Die Tests schlagen fehl. Finde die Fehler und behebe sie.")
+    datum = (tmp_path / "rechnung" / "datum.py").read_text(encoding="utf-8")
+    fmt = (tmp_path / "rechnung" / "formatierung.py").read_text(encoding="utf-8")
+    assert datum.startswith('"""Datumsberechnungen."""\nfrom datetime import')     # Importe bleiben
+    assert "timedelta(days=1)" in datum
+    assert "abs(betrag)" in fmt and "def andere" in fmt                           # nur euro ersetzt
+    assert (tmp_path / "tests" / "test_datum.py").read_text(encoding="utf-8") == tests_src   # Tests unberührt
+    assert [e["ok"] for e in ev if e["type"] == "verified"] == [True]
+    assert len(be.seen) == 1
+
+
+def test_splice_python_rejects_unknown_code():
+    from kern.agent import splice_python
+    assert splice_python("def a():\n    return 1\n", "def b():\n    return 2\n") is None
+    assert splice_python("import os\n\n\ndef a():\n    return 1\n", "import os\n\ndef a():\n    return 2\n") == \
+        "import os\n\n\ndef a():\n    return 2\n"
+    assert splice_python("def a():\n    return 1\n", "x = 5\ndef a():\n    return 2\n") is None
+
 
 def test_trim_after_cut_ignores_list_numbers():
     from kern.agent import trim_after_cut
