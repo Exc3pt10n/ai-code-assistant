@@ -160,3 +160,10 @@ startet es, deinstalliert es wieder und stellt es als Release `v<Version>` berei
 `.\installer\build.ps1 -Version 0.1.5` (braucht Python 3.12 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
+
+## Lizenz
+
+Copyright (c) 2026 Exc3pt10n. **Alle Rechte vorbehalten.** AI Code Assistant ist proprietäre Software:
+Kopieren, Verändern, Weitergeben, Veröffentlichen, Verkaufen und die Nutzung zum Training von KI-Modellen
+sind ohne schriftliche Zustimmung nicht erlaubt. Details in [LICENSE](LICENSE), Fremdkomponenten in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

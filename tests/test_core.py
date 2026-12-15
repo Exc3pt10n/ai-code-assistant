@@ -1580,3 +1580,14 @@ def test_push_as_pull_request_on_new_branch(tmp_path, monkeypatch):
     (a / "b.py").write_text("y\n", encoding="utf-8")
     res = gh.push_changes(a, "direkt", as_pr=False)
     assert res["branch"] == "main" and res["pr"] is None and res["new_branch"] is None
+
+
+def test_old_update_repo_is_migrated(tmp_path):
+    import json
+    from kern.config import Settings
+    f = tmp_path / "settings.json"
+    f.write_text(json.dumps({"update_repo": "Exc3pt10n/kern", "model": "x"}), encoding="utf-8")
+    s = Settings(f)
+    assert s["update_repo"] == "Exc3pt10n/ai-code-assistant" and s["model"] == "x"
+    f.write_text(json.dumps({"update_repo": "jemand/fork"}), encoding="utf-8")
+    assert Settings(f)["update_repo"] == "jemand/fork"

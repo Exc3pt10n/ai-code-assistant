@@ -102,10 +102,13 @@ DEFAULTS = {
     "command_timeout": 180,
     "recent_projects": [],
     "auto_update": True,            # beim Start nach Updates suchen und installieren
-    "update_repo": "Exc3pt10n/kern",
+    "update_repo": "Exc3pt10n/ai-code-assistant",
     "update_api": "https://api.github.com",
     "github_token": "",             # nur für private Repositories (Lesezugriff genügt)
 }
+
+
+OLD_UPDATE_REPOS = {"Exc3pt10n/kern"}
 
 
 class Settings:
@@ -118,6 +121,8 @@ class Settings:
                 self.values.update(json.loads(self.path.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 pass
+        if self.values.get("update_repo") in OLD_UPDATE_REPOS:   # Projekt ist umgezogen
+            self.values["update_repo"] = DEFAULTS["update_repo"]
 
     def get(self, key, default=None):
         return self.values.get(key, default)
