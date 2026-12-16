@@ -369,7 +369,8 @@ function showSetup() {
         <div class="waiting">Prüfe erneut …</div>`;
   } else if (step === 2) {
     const hw = S.hardware;
-    const hwText = hw ? [hw.gpu ? `${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB Grafikspeicher` : "keine Grafikkarte erkannt",
+    const hwText = hw ? [hw.gpu ? (hw.gpu.integrated ? `${hw.gpu.name} (Grafik im Prozessor)` : hw.gpu.unified
+      ? `${hw.gpu.name} · gemeinsamer Speicher` : `${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB Grafikspeicher`) : "keine Grafikkarte erkannt",
       hw.ram_gb ? `${String(hw.ram_gb).replace(".", ",")} GB Arbeitsspeicher` : ""].filter(Boolean).join(" · ") : "Hardware wird erkannt …";
     const installed = S.models.map((m) => m.name);
     const pulling = S.pulling && !S.pulling.done ? S.pulling : null;
@@ -1243,7 +1244,7 @@ function settingsPart(tab) {
   return `<h3>Über AI Code Assistant</h3>
     <div class="set-grid">
       <span>Version</span><span>${esc(S.version)}</span>
-      <span>Grafikkarte</span><span>${hw.gpu ? `${esc(hw.gpu.name)} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB` : "nicht erkannt"}</span>
+      <span>Grafikkarte</span><span>${hw.gpu ? `${esc(hw.gpu.name)} · ${hw.gpu.integrated ? "im Prozessor" : hw.gpu.unified ? "gemeinsamer Speicher" : String(hw.gpu.vram_gb).replace(".", ",") + " GB"}` : "nicht erkannt"}</span>
       <span>Arbeitsspeicher</span><span>${hw.ram_gb ? String(hw.ram_gb).replace(".", ",") + " GB" : "–"}</span>
       <span>Unterhaltungen</span><span>${fmtNum((S.sessions || []).length)}</span>
       <span>Datenordner</span><span><code class="set-path">${esc(S.data_dir || "")}</code>
@@ -2722,13 +2723,23 @@ async function switchModel(name) {
 // ------------------------------------------------------------------ Modellverwaltung
 const CTX_CHOICES = [8192, 12288, 16384, 24576, 32768, 49152, 65536];
 
+// Speicher für Modelle: eigene Grafikkarte, gemeinsamer Speicher (Apple) oder nur Prozessor/Arbeitsspeicher
+function modelMem() {
+  const hw = S.hardware || {};
+  if (hw.model_mem) return hw.model_mem;
+  return hw.gpu && hw.gpu.vram_gb ? { kind: "vram", gb: hw.gpu.vram_gb } : null;
+}
+const MEM_WHERE = { vram: "deine Grafikkarte", unified: "deinen gemeinsamen Speicher", ram: "deinen Arbeitsspeicher" };
+
 function fitText(gb) {
-  const vram = S.hardware && S.hardware.gpu ? S.hardware.gpu.vram_gb : null;
+  const m = modelMem();
   if (!gb) return '<span class="tag">Größe unbekannt</span>';
-  if (!vram) return "";
-  if (gb + 1.5 <= vram) return '<span class="tag good">passt in deine Grafikkarte</span>';
-  if (gb <= vram) return '<span class="tag warn">knapp – kleineres Gedächtnis</span>';
-  return '<span class="tag warn">größer als deine Grafikkarte – deutlich langsamer</span>';
+  if (!m) return "";
+  if (m.kind === "ram") return gb <= m.gb ? '<span class="tag good">läuft auf dem Prozessor</span>'
+    : '<span class="tag warn">ohne Grafikkarte sehr langsam</span>';
+  if (gb + 1.5 <= m.gb) return `<span class="tag good">passt in ${MEM_WHERE[m.kind]}</span>`;
+  if (gb <= m.gb) return '<span class="tag warn">knapp – kleineres Gedächtnis</span>';
+  return `<span class="tag warn">größer als ${MEM_WHERE[m.kind]} – deutlich langsamer</span>`;
 }
 
 function pullHtml() {
@@ -2791,7 +2802,7 @@ function modelsHtml() {
         : `<button class="btn primary" data-pulluse="${esc(c.name)}" ${pulling ? "disabled" : ""}>Installieren &amp; verwenden</button><span class="muted-num">${c.gb ? String(c.gb).replace(".", ",") + " GB" : ""}</span>`}</div>
     </div>`;
   }).join("");
-  const vram = S.hardware && S.hardware.gpu ? S.hardware.gpu.vram_gb : null;
+  const mem = modelMem();
 
   const catalog = S.backend.name === "ollama" ? (S.catalog || []).filter((c) => !recNames.has(c.name)).map((c) => {
     const has = modelInstalled(c.name);
@@ -2805,8 +2816,10 @@ function modelsHtml() {
   return `<h2>Modelle</h2>
     ${active}
     ${recs.length ? `<h3 class="form-section">Empfohlen für deinen PC</h3>
-    <div class="explain" style="margin-bottom:8px">${vram ? `Passend zu deiner Grafikkarte (${String(vram).replace(".", ",")} GB Grafikspeicher) – das Beste, was flüssig läuft.`
-      : "Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern."}</div>
+    <div class="explain" style="margin-bottom:8px">${!mem ? "Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern."
+      : mem.kind === "vram" ? `Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", ",")} GB Grafikspeicher) – das Beste, was flüssig läuft.`
+      : mem.kind === "unified" ? `Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", ",")} GB für Modelle nutzbar) – das Beste, was flüssig läuft.`
+      : "Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor noch gut laufen."}</div>
     <div class="mg-recs">${recHtml}</div>
     <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
@@ -2831,9 +2844,9 @@ function modelsHtml() {
 
 function recommendedModels() {
   // Die besten Modelle, die in den Grafikspeicher passen (höchste Stufe zuerst) – für jeden Rechner passend.
-  const vram = S.hardware && S.hardware.gpu ? S.hardware.gpu.vram_gb : null;
+  const m = modelMem();
   const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
-  const fits = cat.filter((c) => (vram ? c.gb <= vram : c.gb <= 7));
+  const fits = cat.filter((c) => (m ? c.gb <= m.gb : c.gb <= 7));
   const pool = fits.length ? fits : cat.filter((c) => c.recommended);
   return pool.slice().sort((a, b) => (b.tier || 0) - (a.tier || 0) || (b.recommended ? 1 : 0) - (a.recommended ? 1 : 0)
     || (b.gb || 0) - (a.gb || 0)).slice(0, 3);

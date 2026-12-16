@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.7 – 16.12.2026
+
+### Verbessert
+- **Grafikkarten aller Hersteller:** AI Code Assistant unterscheidet jetzt eigene Grafikkarten (NVIDIA, AMD,
+  Intel Arc), Grafik im Prozessor und Apple Silicon (gemeinsamer Speicher) und wählt bei mehreren immer die eigene
+  Grafikkarte. Unter Linux wird auch Intel Arc erkannt; bei mehreren NVIDIA-Karten zählt die größte.
+- **Empfehlungen passend zum Rechner:** „Empfohlen für deinen PC“ richtet sich nach dem Speicher, der für Modelle
+  wirklich bereitsteht – Grafikspeicher, rund zwei Drittel des gemeinsamen Speichers auf dem Mac oder, ohne eigene
+  Grafikkarte, kleine Modelle für den Prozessor. Die Hinweise am Modell sagen entsprechend „passt in deine
+  Grafikkarte“, „passt in deinen gemeinsamen Speicher“ oder „läuft auf dem Prozessor“.
+
 ## 0.3.6 – 16.12.2026
 
 ### Neu

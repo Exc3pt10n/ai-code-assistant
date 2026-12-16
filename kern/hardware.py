@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -30,18 +31,35 @@ def _vendor(name: str) -> str:
     return "other"
 
 
+def is_integrated(name: str, vendor: str) -> bool:
+    """Grafik im Prozessor (teilt sich den Arbeitsspeicher) statt eigener Grafikkarte?"""
+    n = name.lower()
+    if vendor == "intel":
+        # Arc A/B-Karten haben eine Modellnummer; „Intel(R) Arc(TM) Graphics“ (Core Ultra) ist im Prozessor
+        return not re.search(r"\barc\(?(tm)?\)?\s*(a|b)\d{3}", n)
+    if vendor == "amd":
+        if re.search(r"\brx\b|\bpro\s+w\d|\binstinct\b|\bradeon\s+vii\b", n):
+            return False
+        return "graphics" in n or bool(re.search(r"\b\d{3}m\b|\bvega\b", n))
+    return False
+
+
 def _nvidia_info() -> dict | None:
     if not shutil.which("nvidia-smi"):
         return None
     out = _run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
-    line = out.strip().splitlines()[0] if out.strip() else ""
-    if "," not in line:
-        return None
-    name, mem = line.rsplit(",", 1)
-    try:
-        return {"name": name.strip(), "vram_gb": round(float(mem) / 1024, 1), "vendor": "nvidia"}
-    except ValueError:
-        return None
+    best = None
+    for line in out.strip().splitlines():          # mehrere Karten: die mit dem meisten Speicher
+        if "," not in line:
+            continue
+        name, mem = line.rsplit(",", 1)
+        try:
+            g = {"name": name.strip(), "vram_gb": round(float(mem) / 1024, 1), "vendor": "nvidia"}
+        except ValueError:
+            continue
+        if not best or g["vram_gb"] > best["vram_gb"]:
+            best = g
+    return best
 
 
 _DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
@@ -87,7 +105,9 @@ def _windows_adapters() -> list[dict]:
                 mem = raw
         if not name or "basic" in name.lower() or "remote" in name.lower():
             continue
-        out.append({"name": name.strip(), "vram_gb": round((mem or 0) / 2**30, 1), "vendor": _vendor(name)})
+        v = _vendor(name)
+        out.append({"name": name.strip(), "vram_gb": round((mem or 0) / 2**30, 1), "vendor": v,
+                    "integrated": is_integrated(name, v)})
     return out
 
 
@@ -121,18 +141,59 @@ def _linux_amd() -> Path | None:
     return best
 
 
+def _pci_name(dev: Path, fallback: str) -> str:
+    """Name der Karte: amdgpu kennt ihn manchmal selbst (product_name), sonst die PCI-Kennung."""
+    try:
+        n = (dev / "product_name").read_text().strip()
+        if n:
+            return n
+    except OSError:
+        pass
+    try:
+        for line in (dev / "uevent").read_text().splitlines():
+            if line.startswith("PCI_ID="):
+                return f"{fallback} ({line[7:]})"
+    except OSError:
+        pass
+    return fallback
+
+
 def _linux_amd_info() -> dict | None:
     dev = _linux_amd()
     if not dev:
         return None
-    name = "AMD Radeon"
-    try:
-        for line in (dev / "uevent").read_text().splitlines():
-            if line.startswith("PCI_ID="):
-                name = f"AMD Radeon ({line[7:]})"
-    except OSError:
-        pass
-    return {"name": name, "vram_gb": round((_read_int(dev / "mem_info_vram_total") or 0) / 2**30, 1), "vendor": "amd"}
+    vram = round((_read_int(dev / "mem_info_vram_total") or 0) / 2**30, 1)
+    name = _pci_name(dev, "AMD Radeon")
+    # APUs melden nur den kleinen reservierten Teil als Grafikspeicher (meist ≤ 2 GB)
+    integrated = is_integrated(name, "amd") if "(" not in name else vram <= 2.0
+    return {"name": name, "vram_gb": vram, "vendor": "amd", "integrated": integrated}
+
+
+def _linux_intel_info() -> dict | None:
+    """Intel Arc unter Linux: Grafikspeicher (lmem) meldet i915/xe in /sys, Grafik im Prozessor hat keinen."""
+    best = None
+    for dev in _sysfs_cards():
+        if _read_int(dev / "vendor") != 0x8086:
+            continue
+        mem = 0
+        for p in (dev.parent / "lmem_total_bytes", dev / "lmem_total_bytes", dev / "tile0" / "vram0" / "size"):
+            mem = _read_int(p) or 0
+            if mem:
+                break
+        g = {"name": _pci_name(dev, "Intel Arc" if mem else "Intel Grafik"), "vram_gb": round(mem / 2**30, 1),
+             "vendor": "intel", "integrated": not mem}
+        if not best or g["vram_gb"] > best["vram_gb"]:
+            best = g
+    return best
+
+
+def _apple_info() -> dict | None:
+    """Apple Silicon: Grafik und Prozessor teilen sich den Arbeitsspeicher (ca. zwei Drittel für Modelle nutzbar)."""
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        return None
+    chip = _run(["sysctl", "-n", "machdep.cpu.brand_string"]).strip() or "Apple Silicon"
+    ram = ram_gb() or 0
+    return {"name": chip, "vram_gb": round(ram * 0.66, 1), "vendor": "apple", "unified": True}
 
 
 def gpu_info() -> dict | None:
@@ -140,11 +201,26 @@ def gpu_info() -> dict | None:
     nv = _nvidia_info()
     if nv:
         return nv
-    cands = _windows_adapters() if IS_WINDOWS else []
+    apple = _apple_info()
+    if apple:
+        return apple
+    cands = _windows_adapters() if IS_WINDOWS else [c for c in (_linux_amd_info(), _linux_intel_info()) if c]
     if not cands:
-        amd = _linux_amd_info()
-        return amd
-    return max(cands, key=lambda c: c["vram_gb"])
+        return None
+    # eigene Grafikkarte vor Grafik im Prozessor, dann nach Speicher
+    return max(cands, key=lambda c: (not c.get("integrated"), c["vram_gb"]))
+
+
+def model_memory(gpu: dict | None, ram: float | None) -> dict:
+    """Wie viel Speicher steht für ein Modell bereit, und wo liegt es? Grundlage für Empfehlungen auf jedem Rechner.
+
+    kind: „vram“ (eigene Grafikkarte), „unified“ (Apple, gemeinsamer Speicher) oder „ram“ (nur Prozessor)."""
+    if gpu and gpu.get("unified"):
+        return {"kind": "unified", "gb": gpu["vram_gb"]}
+    if gpu and not gpu.get("integrated") and gpu.get("vram_gb", 0) >= 2:
+        return {"kind": "vram", "gb": gpu["vram_gb"]}
+    # Nur Prozessor: große Modelle laufen, aber sehr langsam – Empfehlung bleibt bei kleinen
+    return {"kind": "ram", "gb": round(min(6.0, (ram or 8) * 0.3), 1)}
 
 
 def ram_gb() -> float | None:
@@ -173,14 +249,22 @@ def ram_gb() -> float | None:
 
 def detect() -> dict:
     gpu = gpu_info()
-    vram = gpu["vram_gb"] if gpu else 0.0
+    ram = ram_gb()
+    mem = model_memory(gpu, ram)
+    vram = mem["gb"] if mem["kind"] != "ram" else 0.0
     recommended = PROFILES[-1]["id"]
     for p in PROFILES:
         if vram >= p["min_vram_gb"]:
             recommended = p["id"]
             break
     note = None
-    if gpu and gpu.get("vendor") == "amd":
+    if gpu and gpu.get("integrated"):
+        note = (f"Nur Grafik im Prozessor erkannt ({gpu['name']}): Modelle laufen größtenteils auf dem Prozessor. "
+                "Darum empfiehlt AI Code Assistant kleinere Modelle.")
+    elif gpu and gpu.get("vendor") == "apple":
+        note = ("Apple Silicon: Grafik und Prozessor teilen sich den Arbeitsspeicher. Rund zwei Drittel davon "
+                "stehen für das Modell bereit.")
+    elif gpu and gpu.get("vendor") == "amd":
         note = ("AMD-Grafikkarte: Ollama nutzt sie unter Windows über ROCm oder Vulkan. Ob dein Modell wirklich "
                 "auf der Grafikkarte läuft, zeigt „% im Grafikspeicher“ in der Modellverwaltung.")
     elif gpu and gpu.get("vendor") == "intel":
@@ -191,8 +275,9 @@ def detect() -> dict:
         "os": platform.system(),
         "cpu": platform.processor() or platform.machine(),
         "cores": os.cpu_count(),
-        "ram_gb": ram_gb(),
+        "ram_gb": ram,
         "gpu": gpu,
+        "model_mem": mem,
         "recommended_profile": recommended,
     }
 

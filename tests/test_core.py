@@ -3627,3 +3627,42 @@ def test_plan_first_edited_or_skipped(proj, tmp_path):
     # Unbrauchbarer Plan: keine Rückfrage, einfach weiter
     ag, be, events = _plan_run(proj, tmp_path, ["Mache ich.", "Fertig."], "los")
     assert not any(e["type"] == "permission" for e in events) and not be.script
+
+
+# ---------------------------------------------------------------- Grafikkarten aller Hersteller (P5)
+def test_gpu_choice_prefers_own_card_over_integrated(monkeypatch):
+    from kern import hardware as h
+    monkeypatch.setattr(h, "_nvidia_info", lambda: None)
+    monkeypatch.setattr(h, "_apple_info", lambda: None)
+    monkeypatch.setattr(h, "IS_WINDOWS", True)
+    igpu = {"name": "AMD Radeon(TM) Graphics", "vram_gb": 2.0, "vendor": "amd", "integrated": True}
+    xtx = {"name": "AMD Radeon RX 7900 XTX", "vram_gb": 24.0, "vendor": "amd", "integrated": False}
+    monkeypatch.setattr(h, "_windows_adapters", lambda: [igpu, xtx])
+    assert h.gpu_info()["name"] == "AMD Radeon RX 7900 XTX"
+    monkeypatch.setattr(h, "ram_gb", lambda: 32.0)
+    d = h.detect()
+    assert d["model_mem"] == {"kind": "vram", "gb": 24.0} and d["recommended_profile"] == "qualitaet"
+    # nur Grafik im Prozessor: Empfehlung wie ohne Grafikkarte, mit ehrlichem Hinweis
+    monkeypatch.setattr(h, "_windows_adapters", lambda: [igpu])
+    d = h.detect()
+    assert d["model_mem"]["kind"] == "ram" and d["recommended_profile"] == "klein"
+    assert "Grafik im Prozessor" in d["gpu_note"]
+
+
+def test_intel_arc_on_linux_and_apple(tmp_path, monkeypatch):
+    from kern import hardware as h
+    card = tmp_path / "card0"
+    dev = card / "device"
+    dev.mkdir(parents=True)
+    (dev / "vendor").write_text("0x8086")
+    (card / "lmem_total_bytes").write_text(str(12 * 2**30))
+    monkeypatch.setattr(h, "SYSFS_DRM", tmp_path)
+    monkeypatch.setattr(h, "_nvidia_info", lambda: None)
+    monkeypatch.setattr(h, "_apple_info", lambda: None)
+    monkeypatch.setattr(h, "IS_WINDOWS", False)
+    g = h.gpu_info()
+    assert g["vendor"] == "intel" and g["vram_gb"] == 12.0 and not g["integrated"]
+    assert h.model_memory(g, 32) == {"kind": "vram", "gb": 12.0}
+    apple = {"name": "Apple M3 Max", "vram_gb": 42.2, "vendor": "apple", "unified": True}
+    assert h.model_memory(apple, 64) == {"kind": "unified", "gb": 42.2}
+    assert h.model_memory(None, 16) == {"kind": "ram", "gb": 4.8}
