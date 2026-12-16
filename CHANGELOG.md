@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.2 – 16.12.2026
+
+### Behoben
+- Bei vergrößerter Oberfläche ragten Einstellungen und andere Fenster über den Bildschirmrand hinaus; sie passen
+  jetzt immer ins Fenster und lassen sich darin scrollen.
+
 ## 0.2.1 – 16.12.2026
 
 ### Neu

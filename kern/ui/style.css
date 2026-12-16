@@ -20,6 +20,8 @@
   }
 }
 * { box-sizing: border-box; }
+/* --vh: 1 % der Fensterhöhe auch bei vergrößerter Oberfläche (CSS-zoom vergrößert vh sonst mit) */
+:root { --ui-zoom: 1; --vh: calc(1vh / var(--ui-zoom)); }
 html, body { height: 100%; margin: 0; }
 body {
   font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text);
@@ -54,7 +56,7 @@ main { flex: 1; overflow: hidden; display: flex; }
 .messages { max-width: 880px; margin: 0 auto; padding: 24px 20px 40px; }
 
 /* Leerer Zustand */
-.empty { text-align: center; padding: 10vh 10px 0; color: var(--muted); }
+.empty { text-align: center; padding: calc(10 * var(--vh)) 10px 0; color: var(--muted); }
 .empty h2 { color: var(--text); margin: 0 0 6px; font-size: 22px; }
 .suggestions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 22px; }
 .suggestion { border: 1px solid var(--border); background: var(--panel); border-radius: 10px; padding: 8px 14px; font-size: 14px; }
@@ -154,7 +156,7 @@ main { flex: 1; overflow: hidden; display: flex; }
 
 /* Dialoge */
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
-.modal-card { background: var(--panel); border-radius: 14px; box-shadow: var(--shadow); width: min(620px, 100%); max-height: 86vh; overflow: auto; padding: 20px 22px; }
+.modal-card { background: var(--panel); border-radius: 14px; box-shadow: var(--shadow); width: min(620px, 100%); max-height: calc(86 * var(--vh)); overflow: auto; padding: 20px 22px; }
 .modal-card h2 { margin: 0 0 14px; font-size: 18px; }
 .form-row { display: grid; grid-template-columns: 200px 1fr; gap: 10px; align-items: center; margin: 10px 0; font-size: 14px; }
 .form-row input, .form-row select { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
@@ -162,7 +164,7 @@ main { flex: 1; overflow: hidden; display: flex; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .browser-path { display: flex; gap: 6px; margin-bottom: 10px; }
 .browser-path input { flex: 1; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-family: var(--mono); font-size: 13px; }
-.dir-list { border: 1px solid var(--border); border-radius: 10px; max-height: 46vh; overflow: auto; }
+.dir-list { border: 1px solid var(--border); border-radius: 10px; max-height: calc(46 * var(--vh)); overflow: auto; }
 .dir-list button { display: flex; gap: 8px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border); background: none; padding: 8px 12px; font-size: 14px; }
 .dir-list button:hover { background: var(--accent-soft); }
 
@@ -190,7 +192,7 @@ main { flex: 1; overflow: hidden; display: flex; }
 .update-bar .btn { padding: 4px 12px; }
 .form-section { margin: 18px 0 6px; font-size: 15px; }
 label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
-.restart-note { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 6px; color: var(--muted); }
+.restart-note { display: flex; flex-direction: column; align-items: center; justify-content: center; height: calc(100 * var(--vh)); gap: 6px; color: var(--muted); }
 .restart-note h2 { color: var(--text, inherit); margin: 8px 0 0; }
 .form-row.wide { grid-template-columns: 1fr; }
 .form-row input[type="checkbox"] { width: auto; }
@@ -205,7 +207,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .gh-steps li { margin: 8px 0; }
 .gh-steps .gh-connect { margin-top: 6px; }
 .gh-filter { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); margin: 8px 0; }
-.gh-list { max-height: 50vh; overflow-y: auto; }
+.gh-list { max-height: calc(50 * var(--vh)); overflow-y: auto; }
 .gh-hint { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); }
 .gh-hint .btn { margin-top: 6px; padding: 4px 10px; font-size: 12px; }
 
@@ -217,7 +219,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .cmp-more summary { cursor: pointer; color: var(--accent); }
 .cmp-sugg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .cmp-sugg .chip { cursor: pointer; font-size: 12px; }
-.whats-new { max-height: 60vh; overflow: auto; font-size: 14px; line-height: 1.55; }
+.whats-new { max-height: calc(60 * var(--vh)); overflow: auto; font-size: 14px; line-height: 1.55; }
 .whats-new h3 { margin: 14px 0 4px; } .whats-new h3:first-child { margin-top: 0; }
 .diag-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-bottom: 6px; }
 .diag-row .set-path { word-break: break-all; }
@@ -402,7 +404,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-wid
 #envBtn.on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 
 /* Leerer Zustand */
-.empty { padding-top: 14vh; }
+.empty { padding-top: calc(14 * var(--vh)); }
 .empty-logo { display: inline-flex; padding: 12px; border-radius: 16px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); margin-bottom: 18px; }
 .empty h2 { font-size: 24px; font-weight: 650; letter-spacing: -.01em; }
 .empty-lead { max-width: 540px; margin: 0 auto; font-size: 14.5px; }
@@ -601,7 +603,7 @@ main { position: relative; }
 .gh-ask-title { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--warn); margin-bottom: 6px; }
 .gh-ask-text { font-size: 13.5px; line-height: 1.5; }
 .gh-ask .card-actions { justify-content: flex-end; }
-.gh-findings { list-style: none; margin: 10px 0 0; padding: 0; max-height: 40vh; overflow-y: auto; font-size: 13px;
+.gh-findings { list-style: none; margin: 10px 0 0; padding: 0; max-height: calc(40 * var(--vh)); overflow-y: auto; font-size: 13px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 .gh-findings li { padding: 7px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 3px; }
 .gh-findings li:last-child { border-bottom: 0; }

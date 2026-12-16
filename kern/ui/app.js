@@ -181,6 +181,7 @@ function applyZoom(z) {
   if (z === uiZoom) return;
   uiZoom = z;
   document.documentElement.style.zoom = String(z);
+  document.documentElement.style.setProperty("--ui-zoom", String(z));
 }
 function setZoom(z) {
   z = Math.min(2, Math.max(0.5, Math.round(z * 100) / 100));
