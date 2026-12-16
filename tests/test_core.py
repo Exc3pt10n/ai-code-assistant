@@ -3060,3 +3060,21 @@ def test_github_login_with_account_device_flow(fake_gh, tmp_path):
         time.sleep(0.05)
     assert app.gh_login["state"] == "error" and "abgelehnt" in app.gh_login["error"]
     assert not app.settings.get("github_token")
+
+
+def test_report_request_is_answered_in_chat_without_code_nudge(tmp_path):
+    from kern.agent import is_report_request
+    assert is_report_request("Bitte erstelle ein Funktions-Audit")
+    assert is_report_request("Erkläre mir, was die Klasse Ribbon macht")
+    assert not is_report_request("Erstelle ein Funktions-Audit als Markdown-Datei")
+    assert not is_report_request("Schreib ein Skript, das die Analyse macht")
+    assert not is_report_request("Erstelle eine Funktion summe in rechnen.py")
+    assert not is_report_request("Erstelle mir einen ABAP Report, der eine Tabelle anzeigt")
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    be = FakeBackend([("read_file", {"path": "rechnen.py"}),
+                      "## Funktions-Audit\n\n| Funktion | Zweck |\n|---|---|\n| f | gibt x zurück |"])
+    ag, events = run_agent(p, tmp_path, be, text="Bitte erstelle ein Funktions-Audit")
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert not any("did not write any code" in u or "have not changed any file" in u for u in users)
+    assert not any(e["type"] == "notice" and "Noch nichts geändert" in e["text"] for e in events)
+    assert not be.script

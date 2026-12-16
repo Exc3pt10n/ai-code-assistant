@@ -85,6 +85,24 @@ FIX_WORDS = re.compile(
 CREATE_WORDS = re.compile(
     r"\b(create|write|new|generate|make|build|erstell\w*|schreib\w*|neue?[nrs]?|anleg\w*|leg\w* an|"
     r"generier\w*|programmier\w*|bau\w*)\b", re.IGNORECASE)
+# Berichte und Analysen („erstelle ein Funktions-Audit“) sind eine Antwort im Chat, kein Code-Auftrag –
+# außer der Nutzer will ausdrücklich eine Datei.
+REPORT_WORDS = re.compile(
+    r"\b(audit\w*|analys\w*|analyz\w*|review\w*|übersicht\w*|überblick\w*|bericht\w*|report\w*|"
+    r"zusammenfass\w*|summar\w*|dokumentation|erklär\w*|explain\w*|beschreib\w*|bewert\w*|einschätz\w*|"
+    r"gutachten|bestandsaufnahme|overview)\b", re.IGNORECASE)
+FILE_ASK = re.compile(
+    r"\b(als|in eine?|in die|into a|as a)\s+(\w+[- ])?(datei|file|markdown|dokument|document|pdf)\b|"
+    r"\.(md|txt|docx|pdf|html)\b|\bspeicher\w*|\bsave\b|\bcode\b|\bskript\w*|\bscript\b|\bfunktion schreib|"
+    r"\bprogramm\w*|\b(abap|sap|alv|python|sql|javascript|typescript|powershell|vba|java|c#|go|rust|php)\b",
+    re.IGNORECASE)
+
+
+def is_report_request(text: str) -> bool:
+    """Bericht/Analyse im Chat gewünscht (kein Code, keine Datei)?"""
+    return bool(REPORT_WORDS.search(text)) and not FILE_ASK.search(text)
+
+
 ABAP_RE = re.compile(r"\b(abap|alv|sap)\b", re.IGNORECASE)
 ABAP_HINTS = """ABAP rules (the code must compile in a real SAP system; prefer short, correct code over long code):
 - REPORT statement first, then PARAMETERS / SELECT-OPTIONS, then local classes (CLASS lcl_app DEFINITION ... ENDCLASS, CLASS lcl_app IMPLEMENTATION ... ENDCLASS), then START-OF-SELECTION. NEW lcl_app( )->run( ).
@@ -1329,6 +1347,8 @@ class Agent:
             nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text))
+            if is_report_request(text):
+                action_nudges, wants_new = 1, False      # Antwort im Chat genügt – nicht zum Code drängen
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             auto_checks = 0

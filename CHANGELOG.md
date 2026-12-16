@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.5 – 16.12.2026
+
+### Behoben
+- Bitten um eine Analyse, ein Audit, eine Übersicht oder Erklärung („Erstelle ein Funktions-Audit“) werden als Antwort
+  im Chat behandelt. Vorher drängte AI Code Assistant das Modell danach, „Code zu schreiben“ – das Modell antwortete
+  dann gar nicht mehr. Wer das Ergebnis als Datei möchte, schreibt es dazu („… als Markdown-Datei“).
+
 ## 0.2.4 – 16.12.2026
 
 ### Neu
