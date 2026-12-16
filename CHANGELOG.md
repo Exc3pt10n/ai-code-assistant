@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.10 – 16.12.2026
+
+### Behoben
+- **Neue Dateien wurden übersehen:** War der Projektordner beim ersten Auftrag leer, blieb die Projektübersicht für das
+  Modell leer – auch nachdem darin ein Spiel oder Programm entstanden war. In einem neuen Chat hielt das Modell den
+  Ordner deshalb für leer und stellte nur Rückfragen. Jetzt wird die Übersicht neu erstellt, wenn sie leer war oder ein
+  neuer Chat beginnt; Dateien, die während eines Chats dazukommen, werden dem Modell einmal kurz genannt.
+
 ## 0.3.9 – 16.12.2026
 
 ### Neu
