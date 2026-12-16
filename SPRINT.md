@@ -84,9 +84,27 @@ höchstens 40 min; Aufgabensammlung ohne Rückschritt (mindestens 33/39).
 | R6 ✅ | Vergleich über Versionen | Die letzten Ergebnisse bleiben erhalten, mit App-Version; Anzeige „gegenüber dem letzten Lauf: +2 gelöst, +1,4 Punkte“. | 0.1.56 |
 | R7 ✅ | **Release 0.2.0** | `CHANGELOG.md`, Fenster „Was ist neu“ nach jedem Update, Release-Notizen auf GitHub aus dem Changelog, README aufgeräumt; Abnahmelauf (Ziel oben) und Prüfliste für Windows (Websuche im Browserfenster, Texterkennung, Auto-Update, GitHub-Fluss), die du auf deinem Laptop abhakst ([docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md)). | ✅ 0.2.0 |
 
-**Stand:** alle Punkte umgesetzt und als 0.2.0 veröffentlicht. **Abnahmelauf ausstehend** – er braucht die
-Grafikkarte des Laptops (Prüfliste, Abschnitt „Modellvergleich“). Ergebnis wird hier und im CHANGELOG nachgetragen;
-wird das Ziel verfehlt, steht das hier ehrlich mit den Gründen.
+**Stand:** alle Punkte umgesetzt und als 0.2.0 veröffentlicht.
+
+**Abnahmelauf (16.12.2026, Version 0.2.1, qwen3.5:9b, RTX 5050 Laptop, 3 Läufe): Ziel verfehlt.**
+2/15 gelöst (beide py_ini), etwa 10,3/15 Punkte, rund 32 Minuten (Zeitziel erreicht). Vorher 3/15 und etwa 10,8.
+
+| Aufgabe | Lauf 1 | Lauf 2 | Lauf 3 |
+|---|---|---|---|
+| py_ini | 1,0 | 1,0 | 0,9 |
+| py_lager | 0,83 | 0,83 | 0,83 |
+| js_ereignisse | 0,57 | 0,71 | 0,57 |
+| js_lru | 0,5 | 0 | 0,17 |
+| sql_bericht | 0,8 | 0,8 | 0,8 |
+
+**Grund (aus den Verläufen):** Selbsttest, Regel-Checkliste und Randfall-Hinweise haben gegriffen – das Modell hat
+die richtigen Fälle geprüft (z. B. „gleicher Artikel zweimal“). Aber in 11 von 13 Läufen mit Prüfskript war der
+**letzte Lauf rot**, und das Modell hat danach einfach aufgehört (meist mit leerer Antwort). Die App hat das als fertig
+gewertet. Die Prüfung war also da, nur ihr Ergebnis hatte keine Folgen.
+
+**Gegenmaßnahme 0.2.3 – Selbsttest-Sperre:** Wenn das Modell fertig sein will, führt AI Code Assistant das Prüfskript
+selbst aus. Ist es rot, geht die Fehlermeldung zurück ans Modell (bis zu 3 Runden); bleibt es rot, steht das ehrlich als
+Warnung da. Neuer Abnahmelauf mit 0.2.3 steht aus.
 
 Reihenfolge: R1+R2 zuerst (größter Hebel), danach Messlauf; R3/R4 nach den neuen Verläufen; R5/R6 parallel;
 R7 erst, wenn das Ziel erreicht oder ehrlich als verfehlt dokumentiert ist.

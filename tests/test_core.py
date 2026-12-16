@@ -2977,3 +2977,50 @@ def test_release_notes_cover_skipped_versions():
     both = changelog.release_notes("0.2.1", "v0.1.56", text)
     assert "## Version 0.2.1" in both and "- Regeln" in both and "Alt" not in both
     assert changelog.release_notes("0.2.1", "", text) == "- Zoom"
+
+
+def test_selftest_gate_runs_script_and_sends_model_back(tmp_path):
+    # Das Modell hört mit rotem Prüfskript auf (auch mit leerer Antwort) – die App führt es selbst aus
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+            "Für negative Zahlen gibt f immer 0 zurück.")
+    check = ("from rechnen import f\n# R1\n# R2\nassert f(3) == 6, 'R1: f(3) erwartet 6'\n"
+             "# R3\nassert f(-1) == 0, 'R2: f(-1) erwartet 0'\nprint('ok')\n")
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 2 * x\n"}),
+        "Fertig.",
+        ("write_file", {"path": "p/_selbsttest.py", "content": check}),
+        ("run_command", {"command": "python3 _selbsttest.py"}),
+        "",                                   # leere Antwort trotz rotem Test
+        "",                                   # auch nach „Please continue“
+        ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 0 if x < 0 else 2 * x\n"}),
+        "Jetzt stimmt es.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text=task)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert sum("it still FAILS" in u for u in users) == 1
+    assert any("f(-1) erwartet 0" in u for u in users if "it still FAILS" in u)
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("Runde 1 von 3" in n for n in notes)
+    assert any("alle Prüfungen bestanden" in n for n in notes)
+    assert not (p.root / "_selbsttest.py").exists()
+    assert not be.script
+
+
+def test_selftest_gate_gives_up_honestly(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+            "Für negative Zahlen gibt f immer 0 zurück.")
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 2 * x\n"}), "Fertig.",
+              ("write_file", {"path": "_selbsttest.py",
+                              "content": "# R1\n# R2\n# R3\nassert False, 'R2 kaputt'\n"}),
+              "Fertig."]
+    for i in range(3):
+        script += [("write_file", {"path": "rechnen.py", "content": f"def f(x):\n    return 2 * x + {i} * 0\n"}),
+                   f"Fertig {i}."]
+    be = FakeBackend(script)
+    ag, events = run_agent(p, tmp_path, be, text=task)
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("Runde 3 von 3" in n for n in notes)
+    assert any("schlägt weiterhin fehl" in n for n in notes)
+    assert not be.script

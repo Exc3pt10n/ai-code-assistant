@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -245,6 +247,12 @@ def _py_span(lines: list[str], i: int) -> int:
 SELFTEST_PREFIX = "_selbsttest"
 
 
+def _tail(text: str, lines: int, chars: int) -> str:
+    """Letzte Zeilen einer Ausgabe – dort steht bei Prüfläufen der Fehler."""
+    out = "\n".join((text or "").rstrip().splitlines()[-lines:])
+    return out[-chars:]
+
+
 def is_selftest_name(rel: str) -> bool:
     """Prüfskript des Selbsttests? Modelle halten sich nicht immer an den Namen (selbsttest.js,
     verteiler_selbsttest.js …) – darum zählt jede Datei mit „selbsttest“/„selftest“ im Namen."""
@@ -275,6 +283,12 @@ SELFTEST_RETHINK_PROMPT = ("[The same check failed three times in a row. Stop ch
                            "script is wrong (the task text decides), then change your approach.]")
 SELFTEST_BUDGET_PROMPT = ("[Self-test budget used up. Do not run more tests. Give the final answer now and say "
                           "honestly which check still fails and why.]")
+SELFTEST_GATE = 3          # so oft schickt AI Code Assistant das Modell zurück, wenn sein Selbsttest scheitert
+SELFTEST_FAILS_PROMPT = ("[AI Code Assistant ran your self-test `{cmd}`: it still FAILS, so the task is NOT done. "
+                         "Output (end):\n{out}\n"
+                         "Find the failing check. Decide from the task text whether the program code or the "
+                         "expectation in the script is wrong, fix that (usually the program code), and run the "
+                         "self-test again with run_command. Give the final answer only when it passes.]")
 RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R"}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
@@ -879,10 +893,36 @@ class Agent:
                     "Das Prüfskript scheitert dreimal am selben Fehler – das Modell soll den Ansatz überdenken …")
         return None
 
+    def _run_selftest(self, tid, tool_stats, st: dict):
+        """Das zuletzt geschriebene Prüfskript selbst ausführen (None, wenn es keins gibt oder es abgelehnt wird)."""
+        rel = next(reversed(self._selftest_src), None)
+        if not rel:
+            return None
+        ext = rel.rsplit(".", 1)[-1].lower() if "." in rel else ""
+        py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
+        runner = {"py": py, "js": "node", "cjs": "node", "mjs": "node"}.get(ext)
+        if not runner:
+            return None
+        try:
+            path = self.project.resolve(rel)
+            if not path.exists():                 # vom Modell gelöscht – letzten Stand wiederherstellen
+                path.write_text(self._selftest_src[rel], encoding="utf-8")
+                self.toolbox.changes.originals.setdefault(rel, None)
+        except (OSError, ValueError):
+            return None
+        r = self._run_step(tid, "run_command", {"command": f'{runner} "{rel}"'}, tool_stats)
+        if "abgelehnt" in r.summary:
+            return None
+        self._selftest_brake(st, r)
+        return r
+
     def _remember_selftest(self, rel: str):
         """Stand eines Prüfskripts merken – das Modell löscht es manchmal selbst, bevor die App es prüft."""
         try:
-            self._selftest_src[rel] = decode_text(self.project.resolve(rel).read_bytes())[0]
+            path = self.project.resolve(rel)
+            rel = self.project.rel(path)                 # „py_lager/selbsttest.py“ → „selbsttest.py“
+            self._selftest_src.pop(rel, None)            # zuletzt geschriebenes Skript ans Ende
+            self._selftest_src[rel] = decode_text(path.read_bytes())[0]
         except (OSError, ValueError):
             pass
 
@@ -1296,7 +1336,8 @@ class Agent:
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
             rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
             rule_followups = 0
-            st_brake = {"runs": 0, "same": 0, "sig": None, "rethink": False, "budget": False}
+            st_brake = {"runs": 0, "same": 0, "sig": None, "rethink": False, "budget": False,
+                        "gate": 0, "passed_at": -1}
             self._selftest_src = {}            # letzter Stand der Prüfskripte (falls das Modell sie selbst löscht)
             final = fast_done
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
@@ -1504,6 +1545,35 @@ class Agent:
                                    + (f", Regel für Regel ({len(rules)} Regeln aus dem Auftrag)" if rules else "")
                                    + " …"})
                         continue
+                    if selftest_asked and self._selftest_src and not st_brake["budget"] \
+                            and st_brake["passed_at"] != edits_done:
+                        # Selbsttest-Sperre: AI Code Assistant führt das Prüfskript selbst aus. Scheitert es,
+                        # ist die Aufgabe nicht fertig – egal, was (oder ob) das Modell antwortet.
+                        gate = self._run_selftest(tid, tool_stats, st_brake)
+                        if gate is None or gate.ok:
+                            st_brake["passed_at"] = edits_done
+                            if gate is not None:
+                                self.emit({"type": "notice", "turn": tid, "text":
+                                           "AI Code Assistant hat das Prüfskript selbst ausgeführt: alle Prüfungen "
+                                           "bestanden."})
+                        elif st_brake["gate"] < SELFTEST_GATE:
+                            st_brake["gate"] += 1
+                            self.history.append({"role": "assistant", "content": visible or "(no answer)"})
+                            self.history.append({"role": "user", "content": SELFTEST_FAILS_PROMPT.format(
+                                cmd=gate.summary.split("|")[0].strip() or "self-test",
+                                out=_tail(gate.text, 30, 2500))})
+                            self.emit({"type": "text_end", "turn": tid})
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       "Das Prüfskript des Modells schlägt noch fehl – die Aufgabe ist nicht "
+                                       f"fertig. Das Modell bessert nach (Runde {st_brake['gate']} von "
+                                       f"{SELFTEST_GATE}) …"})
+                            continue
+                        else:
+                            st_brake["passed_at"] = edits_done      # aufgeben, aber ehrlich sagen
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       "Achtung: Das Prüfskript des Modells schlägt weiterhin fehl – die Änderung "
+                                       "erfüllt den Auftrag wahrscheinlich noch nicht ganz. Schreib „weiter“, "
+                                       "damit AI Code Assistant es noch einmal versucht."})
                     if selftest_asked and rules and rule_followups < 2 and self._selftest_src:
                         # Regel-Checkliste: deckt das Prüfskript jede Regel des Auftrags ab?
                         lost = regeln.missing(rules, list(self._selftest_src.values()))

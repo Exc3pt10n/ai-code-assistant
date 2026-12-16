@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.3 – 16.12.2026
+
+### Verbessert
+- **Selbsttest-Sperre:** Hört das Modell auf, obwohl sein Prüfskript noch fehlschlägt, führt AI Code Assistant das
+  Skript selbst aus und schickt das Modell mit der Fehlermeldung zurück (bis zu 3 Runden). Bleibt es rot, erscheint
+  eine deutliche Warnung statt einer scheinbar fertigen Antwort. Anlass: Im Abnahmelauf endeten 11 von 13 Selbsttests
+  rot, ohne dass es Folgen hatte.
+- Hat das Modell sein Prüfskript selbst gelöscht, stellt AI Code Assistant den letzten Stand für diese Prüfung wieder her.
+
 ## 0.2.2 – 16.12.2026
 
 ### Behoben

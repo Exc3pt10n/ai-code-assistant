@@ -688,7 +688,7 @@ class Toolbox:
             return ToolResult("Error: sqlite3 is not installed on this computer. To test SQL, write a short Python "
                               "script (the sqlite3 module is built in) that loads the schema/data .sql files into an "
                               "in-memory database with executescript, runs the query and prints the rows. Run it, "
-                              "check the numbers against the task by hand, then delete the script.",
+                              "check the numbers against the task by hand.",
                               "sqlite3 nicht installiert", ok=False)
         argv = inline_script(command)
         if argv is None and "\n" in command and os.name == "nt":
