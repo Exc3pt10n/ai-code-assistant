@@ -44,7 +44,7 @@ def settings(tmp_path, **kw):
     d.mkdir(exist_ok=True)
     s = Settings(d / "settings.json")
     # Linter nur in Tests, die ihn ausdrücklich wollen – sonst hängt das Ergebnis davon ab, ob ruff installiert ist
-    s.update(**{"model": "test-model", "lint": False, **kw})
+    s.update(**{"model": "test-model", "lint": False, "plan_mode": "nie", **kw})
     return s
 
 
@@ -3576,3 +3576,54 @@ def test_call_check_works_for_window_programs_without_selftest(tmp_path, monkeyp
     end = [e for e in events if e["type"] == "turn_end"][-1]
     assert end["result"]["lint"]["ok"] and end["result"]["check"] == "manual"
     assert not be.script
+
+
+# ---------------------------------------------------------------- Plan zuerst (P3)
+def test_wants_plan_heuristics():
+    from kern.agent import plan_steps, wants_plan
+    assert wants_plan("Bau eine grafische Oberfläche für die Adressverwaltung", "gross")
+    assert wants_plan("Refaktoriere das Modul bestellung.py", "gross")
+    assert not wants_plan("Ändere den Rabatt auf 10 %", "gross")
+    assert not wants_plan("Wie funktioniert der Login?", "immer")
+    assert not wants_plan("weiter", "immer") and not wants_plan("Bau eine GUI für alles", "nie")
+    assert wants_plan("Ändere den Rabatt auf 10 % bitte", "immer")
+    assert plan_steps("Plan:\n1. **lager.py** prüfen\n2) Fehler beheben\n3. Testen") == [
+        "lager.py prüfen", "Fehler beheben", "Testen"]
+    assert plan_steps("Ich mache das einfach.") == []
+
+
+def _plan_run(proj, tmp_path, script, answer, text="Bau eine grafische Oberfläche für login.py"):
+    be = FakeBackend(script)
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles", plan_mode="gross"), events.append)
+    th = threading.Thread(target=ag.run_turn, args=(text,))
+    th.start()
+    for _ in range(200):
+        q = [e for e in events if e["type"] == "permission" and e.get("kind") == "plan"]
+        if q:
+            ag.answer_permission(q[-1]["id"], answer)
+            break
+        time.sleep(0.02)
+    th.join(5)
+    return ag, be, events
+
+
+def test_plan_first_accepted_goes_into_the_task(proj, tmp_path):
+    ag, be, events = _plan_run(proj, tmp_path, ["1. Login lesen\n2. Oberfläche bauen\n3. Prüfen", "Fertig."], "los")
+    plan = [e for e in events if e["type"] == "permission" and e.get("kind") == "plan"]
+    assert plan and plan[0]["steps"] == ["Login lesen", "Oberfläche bauen", "Prüfen"]
+    assert be.seen[0][1] is None                      # der Plan-Aufruf bekommt keine Werkzeuge
+    user = [m for m in ag.history if m["role"] == "user"][0]["content"]
+    assert "Plan agreed with the user" in user and "2. Oberfläche bauen" in user
+    assert any(e["type"] == "plan" for e in events)
+
+
+def test_plan_first_edited_or_skipped(proj, tmp_path):
+    ag, be, events = _plan_run(proj, tmp_path, ["1. A\n2. B", "Fertig."], "los\n1. Erst X\n2. Dann Y")
+    user = [m for m in ag.history if m["role"] == "user"][0]["content"]
+    assert "1. Erst X\n2. Dann Y" in user and "1. A" not in user
+    ag, be, events = _plan_run(proj, tmp_path, ["1. A\n2. B", "Fertig."], "ohne")
+    assert "Plan agreed" not in [m for m in ag.history if m["role"] == "user"][0]["content"]
+    # Unbrauchbarer Plan: keine Rückfrage, einfach weiter
+    ag, be, events = _plan_run(proj, tmp_path, ["Mache ich.", "Fertig."], "los")
+    assert not any(e["type"] == "permission" for e in events) and not be.script
