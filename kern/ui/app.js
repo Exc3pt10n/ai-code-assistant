@@ -679,6 +679,13 @@ function ghProjectHtml(st, checking) {
 
 let hubChecking = false, hubPr = null;
 const PR_KEY = "aca.gh.pr";
+function ghOtherHtml(st) {
+  return `<h3>Anderes Repository</h3>
+    <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button>
+      ${st.remote && st.connected ? `<button class="btn" id="hubMove">${ic("repo")} Projekt umziehen …</button>` : ""}</div>
+    <div id="hubMoveBox" class="gh-panel" hidden></div>`;
+}
+
 function renderGithubHub() {
   const st = ghStatus(), g = S.github || {};
   const box = $("hubBox");
@@ -692,14 +699,18 @@ function renderGithubHub() {
         <button class="btn primary" id="hubConnect">GitHub verbinden</button></div>`;
   box.innerHTML = `${account}
     ${!st.git ? `<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
-    <h3>Dieses Projekt</h3>${ghProjectHtml(st, hubChecking)}
-    ${st.repo && st.connected ? `<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
-    ${st.project ? `<h3>Lizenz &amp; Sicherheit</h3>${ghLicenseHtml()}` : ""}
-    <h3>Anderes Repository</h3>
-    <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button>
-      ${st.remote && st.connected ? `<button class="btn" id="hubMove">${ic("repo")} Projekt umziehen …</button>` : ""}</div>
-    <div id="hubMoveBox" class="gh-panel" hidden></div>
+    ${st.project ? `<h3>Dieses Projekt</h3>${ghProjectHtml(st, hubChecking)}` : ""}
+    ${st.project ? `<details class="mg-more gh-more" data-key="gh-more"><summary>Mehr: ${[st.repo && st.connected ? "Bau-Status" : "", "Lizenz &amp; Sicherheit", "anderes Repository"].filter(Boolean).join(", ")}</summary>
+      ${st.repo && st.connected ? `<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
+      <h3>Lizenz &amp; Sicherheit</h3>${ghLicenseHtml()}
+      ${ghOtherHtml(st)}
+    </details>` : ghOtherHtml(st)}
     <div class="form-help hub-tip">Das geht auch im Chat, z. B. „Lade die Änderungen auf GitHub hoch“ oder „Welche Repos habe ich?“.</div>`;
+  box.querySelectorAll("details[data-key]").forEach((d) => {
+    const k = "aca." + d.dataset.key;
+    if (sessionStorage.getItem(k) === "1") d.open = true;
+    d.ontoggle = () => sessionStorage.setItem(k, d.open ? "1" : "0");
+  });
   box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
   on("hubAccount", () => openSettings("github"));
@@ -1039,10 +1050,10 @@ async function githubPicker() {
   $("ghFilter").focus();
 }
 
-const SETTINGS_TABS = [
-  ["allgemein", "Allgemein"], ["server", "Modell-Server"], ["github", "GitHub"],
-  ["updates", "Updates"], ["erweitert", "Erweitert"], ["info", "Über"],
-];
+// Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
+const SETTINGS_TABS = [["allgemein", "Allgemein"], ["erweitert", "Erweitert"]];
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], erweitert: ["server", "erweitert", "info"] };
+let settingsJump = "";
 let settingsTab = "allgemein";
 
 const PERM_TEXT = {
@@ -1051,7 +1062,11 @@ const PERM_TEXT = {
   alles: ["Alles ohne Nachfrage", "Am schnellsten. Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust. Neue GitHub-Repos werden trotzdem immer erst nachgefragt."],
 };
 
-function settingsSection(tab) {
+function settingsSection(group) {
+  return (SETTINGS_PARTS[group] || [group]).map((p) => `<section class="set-part" id="setp-${p}">${settingsPart(p)}</section>`).join("");
+}
+
+function settingsPart(tab) {
   const st = S.settings;
   if (tab === "allgemein") {
     return `<h3>Allgemein</h3>
@@ -1126,7 +1141,7 @@ function settingsSection(tab) {
         : `Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>`;
   }
   if (tab === "erweitert") {
-    return `<h3>Erweitert</h3>
+    return `<h3>Feineinstellungen</h3>
       <div class="set-help" style="margin-bottom:10px">Die Standardwerte passen für die meisten Fälle.</div>
       <div class="set-grid">
         <label for="sTools">Werkzeug-Aufrufe</label>
@@ -1166,14 +1181,19 @@ function settingsSection(tab) {
 }
 
 function openSettings(tab) {
-  if (typeof tab === "string") settingsTab = tab;
+  if (typeof tab === "string") {
+    // alte Seitennamen (z. B. „github“) führen zur Seite, die diesen Abschnitt enthält
+    const group = Object.keys(SETTINGS_PARTS).find((g) => g === tab || SETTINGS_PARTS[g].includes(tab)) || "allgemein";
+    settingsTab = group;
+    settingsJump = group === tab ? "" : tab;
+  }
   $("drawer").hidden = true;
   openModal(`<div class="settings">
     <nav class="set-nav"><h2>Einstellungen</h2>${SETTINGS_TABS.map(([k, t]) => `<button data-tab="${k}">${esc(t)}</button>`).join("")}</nav>
     <div class="set-body"><div id="setBody"></div>
       <div class="modal-actions"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
   $("modalCard").classList.add("wide");
-  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { settingsTab = b.dataset.tab; renderSettingsTab(); }));
+  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { settingsTab = b.dataset.tab; renderSettingsTab(); $("modalCard").scrollTop = 0; }));
   $("sClose").onclick = closeModal;
   renderSettingsTab();
 }
@@ -1193,6 +1213,7 @@ function renderSettingsTab() {
   if (!body) return;
   $("modalCard").querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === settingsTab));
   body.innerHTML = settingsSection(settingsTab);
+  if (settingsJump) { const t = $("setp-" + settingsJump); settingsJump = ""; if (t) requestAnimationFrame(() => t.scrollIntoView({ block: "start" })); }
   body.querySelectorAll('input[name="sPerm"]').forEach((r) => (r.onchange = () => saveSetting({ permission_mode: r.value }, true)));
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
@@ -2508,7 +2529,21 @@ function modelsHtml() {
       </div></div>`;
   }).join("") : '<div class="explain">Noch keine Modelle installiert.</div>';
 
-  const catalog = S.backend.name === "ollama" ? (S.catalog || []).map((c) => {
+  const recs = S.backend.name === "ollama" ? recommendedModels() : [];
+  const recNames = new Set(recs.map((c) => c.name));
+  const recHtml = recs.map((c) => {
+    const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
+    return `<div class="mg-rec${isCur ? " current" : ""}">
+      <div class="mg-title">${esc(c.name)} ${fitText(c.gb)}</div>
+      <div class="mg-sub">${esc(c.hint)}</div>
+      <div class="mg-rec-act">${isCur ? '<span class="tag accent">aktiv</span>'
+        : has ? `<button class="btn primary" data-use="${esc(c.name)}">Verwenden</button>`
+        : `<button class="btn primary" data-pulluse="${esc(c.name)}" ${pulling ? "disabled" : ""}>Installieren &amp; verwenden</button><span class="muted-num">${c.gb ? String(c.gb).replace(".", ",") + " GB" : ""}</span>`}</div>
+    </div>`;
+  }).join("");
+  const vram = S.hardware && S.hardware.gpu ? S.hardware.gpu.vram_gb : null;
+
+  const catalog = S.backend.name === "ollama" ? (S.catalog || []).filter((c) => !recNames.has(c.name)).map((c) => {
     const has = modelInstalled(c.name);
     return `<div class="mg-row">
       <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? '<span class="tag good">empfohlen</span>' : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb)}</div>
@@ -2519,23 +2554,39 @@ function modelsHtml() {
 
   return `<h2>Modelle</h2>
     ${active}
+    ${recs.length ? `<h3 class="form-section">Empfohlen für deinen PC</h3>
+    <div class="explain" style="margin-bottom:8px">${vram ? `Passend zu deiner Grafikkarte (${String(vram).replace(".", ",")} GB Grafikspeicher) – das Beste, was flüssig läuft.`
+      : "Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern."}</div>
+    <div class="mg-recs">${recHtml}</div>
+    <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
     <div class="mg-list">${installed}</div>
-    ${S.backend.name === "ollama" ? `<h3 class="form-section">Herunterladen</h3>
-    <div id="mgPull">${pullHtml()}</div>
-    <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
-      <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
-    <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
-    <div class="mg-cloud">
-      <div class="mg-title">☁ Cloud-Modelle von Ollama</div>
+    ${S.backend.name === "ollama" ? `
+    <details class="mg-more"><summary>Weitere Modelle herunterladen</summary>
+      ${recs.length ? "" : `<div id="mgPull">${pullHtml()}</div>`}
+      <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
+        <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
+      <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
+      <div class="mg-list">${catalog}</div>
+    </details>
+    <details class="mg-more"><summary>☁ Cloud-Modelle von Ollama</summary>
       <div class="explain">Große Modelle wie Kimi, GLM oder Qwen3-Coder laufen auf den Servern von Ollama statt auf deinem Rechner –
         viel stärker als lokale Modelle, ohne Grafikspeicher. Dafür gehen deine Aufträge und die gelesenen Projektdateien an ollama.com.
-        So geht's: in Ollama anmelden (Ollama-Programm oder <code>ollama signin</code>), dann den Namen mit <code>:cloud</code> oben eingeben,
-        z. B. <code>kimi-k2.6:cloud</code>, und „Herunterladen“ (dauert nur Sekunden). Ein kostenloses Konto hat Nutzungsgrenzen.</div>
+        So geht's: in Ollama anmelden (Ollama-Programm oder <code>ollama signin</code>), dann unter „Weitere Modelle herunterladen“ den Namen mit <code>:cloud</code> eingeben,
+        z. B. <code>kimi-k2.6:cloud</code> (dauert nur Sekunden). Ein kostenloses Konto hat Nutzungsgrenzen.</div>
       <div class="card-actions"><button class="btn" id="mgCloudList">Aktuelle Cloud-Modelle ansehen …</button></div>
-    </div>
-    <div class="mg-list">${catalog}</div>` : `<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
+    </details>` : `<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
+}
+
+function recommendedModels() {
+  // Die besten Modelle, die in den Grafikspeicher passen (höchste Stufe zuerst) – für jeden Rechner passend.
+  const vram = S.hardware && S.hardware.gpu ? S.hardware.gpu.vram_gb : null;
+  const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
+  const fits = cat.filter((c) => (vram ? c.gb <= vram : c.gb <= 7));
+  const pool = fits.length ? fits : cat.filter((c) => c.recommended);
+  return pool.slice().sort((a, b) => (b.tier || 0) - (a.tier || 0) || (b.recommended ? 1 : 0) - (a.recommended ? 1 : 0)
+    || (b.gb || 0) - (a.gb || 0)).slice(0, 3);
 }
 
 function openModels() {
@@ -2568,6 +2619,12 @@ function bindModels() {
     try { await api("/api/models/delete", { model: m }); toast(`${m} gelöscht.`); await refresh(); rerenderModels(); } catch (e) { toast(e.message, 6000); }
   }));
   box.querySelectorAll("[data-pull]").forEach((b) => (b.onclick = () => startPull(b.dataset.pull)));
+  box.querySelectorAll("[data-pulluse]").forEach((b) => (b.onclick = () => startPull(b.dataset.pulluse, true)));
+  box.querySelectorAll("details.mg-more").forEach((d) => {
+    const k = "aca.mg." + d.querySelector("summary").textContent;
+    if (sessionStorage.getItem(k) === "1") d.open = true;
+    d.ontoggle = () => sessionStorage.setItem(k, d.open ? "1" : "0");
+  });
   if ($("mgPullBtn")) $("mgPullBtn").onclick = () => startPull($("mgName").value.trim());
   if ($("mgCloudList")) $("mgCloudList").onclick = () => openUrl("https://ollama.com/search?c=cloud");
   if ($("mgName")) $("mgName").onkeydown = (e) => { if (e.key === "Enter") startPull($("mgName").value.trim()); };
@@ -2585,11 +2642,11 @@ async function unloadModel(m) {
   try { await api("/api/models/unload", { model: m }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
 }
 
-async function startPull(name) {
+async function startPull(name, use = false) {
   if (!name) return toast("Bitte einen Modellnamen eingeben.");
-  if (!S.settings.model && !confirmCloud(name)) return;
-  // Ein weiteres Modell nur herunterladen; das aktive bleibt, außer es gibt noch keins
-  try { await api("/api/pull", { model: name, use: !S.settings.model }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
+  if ((use || !S.settings.model) && !confirmCloud(name)) return;
+  // Ein weiteres Modell nur herunterladen; das aktive bleibt – außer „Installieren & verwenden“ oder es gibt noch keins
+  try { await api("/api/pull", { model: name, use: use || !S.settings.model }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
 }
 
 function onPullForModels(ev) {

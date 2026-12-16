@@ -741,3 +741,24 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .mode-tag.proj-tag:hover { border-color: var(--accent); }
 .mode-tag[hidden] { display: none; }
 .proj-act { color: var(--accent); }
+
+/* Modell-Fenster: Empfehlungen oben, Rest aufklappbar (U6) */
+.mg-recs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.mg-rec { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
+.mg-rec.current { border-color: var(--accent); }
+.mg-rec .mg-sub { flex: 1; }
+.mg-rec-act { display: flex; align-items: center; gap: 8px; }
+details.mg-more { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+details.mg-more > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 4px 0; }
+details.mg-more > summary:hover { color: var(--accent); }
+details.mg-more[open] > summary { margin-bottom: 8px; }
+.set-part + .set-part { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); }
+/* Einstellungen: Navigation bleibt beim Scrollen sichtbar */
+@media (min-width: 701px) { .set-nav { position: sticky; top: -20px; align-self: start; min-height: 460px; } }
+.mg-rec .mg-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mg-rec .tag { white-space: nowrap; }
+@media (min-width: 701px) {
+  .settings { background: linear-gradient(to right, var(--bg) 189px, var(--border) 189px, var(--border) 190px, transparent 190px);
+    border-radius: 14px; }
+  .set-nav { background: transparent; border-right: 0; }
+}

@@ -84,22 +84,28 @@ PROFILES = [
 
 # Modelle zum Herunterladen (Modellverwaltung und Modellvergleich). Größen in GB laut Ollama, soweit bekannt.
 CATALOG = [
-    {"name": "qwen3.5:9b", "gb": 6.6, "kind": "Allgemein · denkt nach", "recommended": True,
+    {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "recommended": True,
      "hint": "Empfohlen. Im Modellvergleich auf einer RTX 5050 (8 GB) 9 von 9 Aufgaben gelöst, "
              "braucht wenig Speicher für langen Kontext."},
-    {"name": "qwen2.5-coder:7b", "gb": 4.7, "kind": "Code",
+    {"name": "qwen2.5-coder:7b", "tier": 2, "gb": 4.7, "kind": "Code",
      "hint": "Bewährtes Code-Modell, bisheriger Standard. Schnell, aber bei neuem Code schwächer."},
-    {"name": "qwen3:8b", "gb": 5.2, "kind": "Allgemein · denkt nach",
+    {"name": "qwen3:8b", "tier": 2, "gb": 5.2, "kind": "Allgemein · denkt nach",
      "hint": "Gründlicher bei neuem Code, denkt aber lange nach. Braucht viel Speicher für langen Kontext."},
-    {"name": "qwen2.5-coder:3b", "gb": 1.9, "kind": "Code",
+    {"name": "qwen2.5-coder:3b", "tier": 1, "gb": 1.9, "kind": "Code",
      "hint": "Klein und etwa doppelt so schnell, aber deutlich weniger gründlich."},
-    {"name": "codegemma:7b", "gb": 5.0, "kind": "Code", "hint": "Alternative von Google."},
-    {"name": "qwen2.5-coder:14b", "gb": 9.0, "kind": "Code",
+    {"name": "codegemma:7b", "tier": 1, "gb": 5.0, "kind": "Code", "hint": "Alternative von Google."},
+    {"name": "qwen2.5-coder:14b", "tier": 3, "gb": 9.0, "kind": "Code",
      "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},
-    {"name": "qwen3:14b", "gb": 9.3, "kind": "Allgemein · denkt nach",
+    {"name": "qwen3:14b", "tier": 3, "gb": 9.3, "kind": "Allgemein · denkt nach",
      "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},
-    {"name": "deepseek-coder-v2:16b", "gb": 8.9, "kind": "Code",
+    {"name": "deepseek-coder-v2:16b", "tier": 3, "gb": 8.9, "kind": "Code",
      "hint": "Großes Code-Modell, braucht mehr als 8 GB Grafikspeicher."},
+    {"name": "qwen3.5:27b", "tier": 5, "gb": 17.0, "kind": "Allgemein · gründlich",
+     "hint": "Großes Modell für Grafikkarten mit 20–24 GB: deutlich gründlicher, langsamer als die kleinen. "
+             "Größe geschätzt."},
+    {"name": "qwen3.5:35b", "tier": 4, "gb": 24.0, "kind": "Allgemein · schnell (MoE)",
+     "hint": "Rechnet pro Wort nur mit einem kleinen Teil – schnell trotz Größe. Braucht 24 GB oder viel "
+             "Arbeitsspeicher."},
 ]
 
 DEFAULTS = {
