@@ -98,6 +98,7 @@ DEFAULTS = {
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"
     "max_steps": 30,
     "ocr": True,
+    "last_seen_version": "",        # für „Was ist neu“ nach einem Update
     "selftest": True,               # ohne Tests im Projekt: Modell prüft Änderungen mit kurzem Prüfskript
     "web_access": "fragen",         # Internet-Recherche: aus | fragen | erlaubt
     "web_engine": "bing",           # Suchmaschine im unsichtbaren Browserfenster: bing|google|duckduckgo|ecosia|aus

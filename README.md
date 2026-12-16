@@ -1,4 +1,6 @@
-# AI Code Assistant – lokaler Programmier-Assistent (Stufe 1)
+# AI Code Assistant – lokaler Programmier-Assistent
+
+Version 0.2.0 · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md)
 
 AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
 
@@ -15,7 +17,7 @@ Beim ersten Start führt dich der Assistent durch drei Schritte:
 
 1. Er prüft, ob **Ollama** läuft, und zeigt sonst den Download-Link (https://ollama.com/download).
    Ollama führt das Sprachmodell auf deiner Grafikkarte aus und läuft danach unauffällig im Hintergrund.
-2. Du wählst ein Modell. Für eine RTX-Grafikkarte mit 8 GB ist **„Qualität“** (`qwen2.5-coder:7b`, 4,7 GB) empfohlen. Der Download startet per Klick.
+2. Du wählst ein Modell. Für eine Grafikkarte mit 8 GB ist **`qwen3.5:9b`** (6,6 GB) empfohlen. Der Download startet per Klick.
 3. Du wählst deinen Projektordner (oder ein Repository von GitHub).
 
 Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm selbst (siehe „Updates“).
@@ -62,6 +64,8 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **Geschwindigkeitstest** (in den Messwerten): misst in ca. 30 Sekunden, wie schnell das Modell liest und schreibt – erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. Zeigt, ob ein Engpass an der Grafikkarte, an Ollama oder an AI Code Assistant liegt.
 - **Modellvergleich** (in den Messwerten): lässt mehrere installierte Modelle dieselben drei Aufgaben an einem eingebauten Beispielprojekt lösen (3 Fehler beheben, neue Funktion mit Test, Frage zum Code) und prüft die Ergebnisse automatisch mit Tests. Zeigt pro Modell: gelöst x/3, Zeit, Schreibtempo, Anteil im Grafikspeicher. Weitere Modelle lassen sich dort direkt herunterladen. Dein eigenes Projekt bleibt unberührt.
   Statt der 3 Standardaufgaben kannst du die **Aufgabensammlung** wählen: 13 kleine Aufgaben in **Python, JavaScript und SQL** (Fehler beheben, neue Funktionen, Schema ändern), jede mit eigenem Startprojekt und versteckter Prüfung. Das Ergebnis steht je Sprache und je Aufgabe da. Der Umfang **Schwere Aufgaben** enthält 5 größere Aufgaben (Fehler über mehrere Dateien, INI-Leser, Ereignis-Verteiler, Zwischenspeicher mit Ablaufzeit, SQL-Monatsbericht) – damit sieht man Unterschiede zwischen Modellen und Hardware, wo die normale Sammlung schon fast voll gelöst wird. Die Prüfungen brauchen nur Python und für JavaScript **node** (ohne npm-Pakete); fehlt node, werden die JavaScript-Aufgaben übersprungen und nicht als Fehler gezählt. Jede Prüfung besteht aus mehreren Einzelprüfungen; neben „gelöst ja/nein“ zeigt die Spalte **Punkte**, welcher Anteil davon erfüllt ist – so sieht man auch Fortschritt, wenn eine Aufgabe nicht ganz gelöst wird.
+  Während des Laufs zeigt ein Balken den Fortschritt (Aufgabe x von y, letzter Schritt, Laufzeit). Unter dem Ergebnis steht der Unterschied zum letzten Lauf mit demselben Modell („+2 gelöst gegenüber Version 0.1.53“).
+- **Fehlerbericht speichern** (in den Messwerten und unter Einstellungen → Über): legt alle Verläufe, Messwerte und Vergleichsprotokolle als ZIP-Datei in „Downloads“ ab. Schlüssel werden entfernt, Dateipfade und Code aus deinen Aufgaben bleiben enthalten.
 - **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
 
 ## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
@@ -82,6 +86,7 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 AI Code Assistant sucht beim Start auf GitHub nach einer neuen Version und installiert sie selbst. Danach erscheint oben
 „AI Code Assistant wurde auf Version … aktualisiert – **Jetzt neu starten**“. Ohne Klick wird die neue Version beim nächsten
 Start aktiv. Ersetzt werden nur die Programmdateien. Einstellungen, Messwerte und die Python-Umgebung bleiben.
+Nach dem Neustart zeigt das Fenster **„Was ist neu“** einmal die Änderungen seit deiner letzten Version.
 
 Die Versionen kommen aus dem öffentlichen Repository https://github.com/Exc3pt10n/ai-code-assistant (Releases).
 Dafür ist keine GitHub-Verbindung nötig. Installationen, die noch im alten Repository `kern` nachsehen, stellen
@@ -177,7 +182,7 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 
 ## Grenzen (ehrlich)
 
-- **Die Qualität hängt stark vom Modell ab.** Getestet wurde in der Entwicklung nur ohne Grafikkarte, mit kleinen Modellen (1,5 und 3 Mrd. Parameter). Für selbstständige Agentenarbeit waren beide **zu schwach**: Sie haben sich im Kreis gedreht, falsche Änderungen gemacht und „Tests bestanden“ behauptet. AI Code Assistant fängt das ab: Wiederholungsschutz, Begrenzung der Antwortlänge, Änderungen nur an real existierendem Text, und AI Code Assistant prüft selbst mit den Tests und meldet ehrlich „Tests schlagen fehl“. Intelligenz kann AI Code Assistant aber nicht ersetzen. Für echte Arbeit mindestens das Profil **„Qualität“ (7B) auf der Grafikkarte** nutzen. Mit diesem Modell ist AI Code Assistant noch nicht getestet: Das ist der nächste Schritt auf deinem Laptop.
+- **Die Qualität hängt stark vom Modell ab.** Gemessen auf einem Laptop mit RTX 5050 (8 GB) und `qwen3.5:9b`: Aufgabensammlung 33 von 39 gelöst; schwere Aufgaben (mehrere Dateien, genaue Spezifikation, Randfälle) nur 3 von 15 – mit 22 GB großem `qwen3.5:35b` ebenfalls 3 von 15. Die Modelle übersehen vor allem Randfälle, die im Auftrag stehen. AI Code Assistant fängt viel ab (Selbsttest Regel für Regel, eigene Testläufe, ehrliche Meldung „Tests schlagen fehl“), kann fehlende Intelligenz aber nicht ersetzen.
 - **Testdateien:** Ändert AI Code Assistant eine Testdatei, wird sie in der Änderungsübersicht markiert. Bitte prüfen, ob der Test noch das Richtige prüft.
 - Neue, schwierige Probleme löst ein großes Cloud-Modell besser.
 
@@ -194,7 +199,13 @@ kern/
   compact.py    Verdichtung von Werkzeug-Ausgaben
   backends.py   Ollama (nativ) und OpenAI-kompatible Server
   speed.py      Geschwindigkeitstest
-  compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json)
+  compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json), Verlauf über Versionen
+  regeln.py     Regel-Checkliste und Randfall-Hinweise für den Selbsttest (ohne Modell)
+  pycheck.py    fehlende Namen/Importe in Python finden
+  codemod.py    feste Werkzeuge: Umbenennen, Datei verschieben, Parameter umbenennen
+  web.py, browsersuche.py   Internet-Recherche (Ollama-Websuche, SearXNG, lokales Browserfenster)
+  diagnose.py   Fehlerbericht als ZIP (ohne Schlüssel)
+  changelog.py  liest CHANGELOG.md für „Was ist neu“ und die Release-Notizen
   aufgaben/     Aufgabensammlung: je Aufgabe aufgabe.json, start/ (Startprojekt), pruefung/ (versteckte Prüfung)
   lizenzen/     Lizenzvorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
   sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)

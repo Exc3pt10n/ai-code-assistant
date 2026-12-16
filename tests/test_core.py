@@ -2940,3 +2940,19 @@ def test_compare_keeps_history_with_version_and_previous(tmp_path, monkeypatch):
     assert compare.previous(hist, {"model": "anders", "repeats": 3}, "schwer") is None
     last = compare.last_result()
     assert last["suite"] == "schwer" and last["time"] == "15.12.2026 10:00" and len(last["results"]) == 2
+
+
+def test_changelog_sections_and_whats_new():
+    from kern import changelog, __version__
+    text = ("# Änderungen\n\n## 0.2.0 – 16.12.2026\n\n### Neu\n- **A:** erste Zeile\n  zweite Zeile\n- B\n\n"
+            "## 0.1.42 – 0.1.53\n\n- C\n\n## 0.1.1 – 0.1.29\n\n- D\n")
+    secs = changelog.sections(text)
+    assert [(s["version"], s["von"], s["datum"]) for s in secs] == [
+        ("0.2.0", "0.2.0", "16.12.2026"), ("0.1.53", "0.1.42", ""), ("0.1.29", "0.1.1", "")]
+    assert "- **A:** erste Zeile zweite Zeile" in secs[0]["text"]
+    assert [s["version"] for s in changelog.newer_than("0.1.56", "0.2.0", text)] == ["0.2.0"]
+    assert [s["version"] for s in changelog.newer_than("0.1.40", "0.2.0", text)] == ["0.2.0", "0.1.53"]
+    assert changelog.newer_than("0.2.0", "0.2.0", text) == []
+    assert changelog.notes_for("0.2.0", text).startswith("### Neu") and changelog.notes_for("0.1.53", text) == ""
+    real = changelog.sections()                   # die echte Datei muss zur aktuellen Version passen
+    assert real and real[0]["version"] == __version__, "CHANGELOG.md: Abschnitt für die aktuelle Version fehlt"

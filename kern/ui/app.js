@@ -154,6 +154,21 @@ async function refresh() {
   const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
   const needSetup = !S.backend.running || !modelOk || !S.project;
   if (needSetup) showSetup(); else showChat();
+  if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
+}
+
+// ---- „Was ist neu“: einmal nach einem Update, Abschnitte aus CHANGELOG.md
+let whatsNewShown = false;
+function showWhatsNew() {
+  whatsNewShown = true;
+  if (!$("modal").hidden) return;           // anderes Fenster offen: beim nächsten Start wieder
+  const secs = S.whats_new;
+  openModal(`<h2>Was ist neu in Version ${esc(S.version)}</h2>
+    <div class="whats-new">${secs.map((s) => `<h3>Version ${esc(s.von !== s.version ? s.von + " – " + s.version : s.version)}${s.datum ? ` <small class="muted">${esc(s.datum)}</small>` : ""}</h3>
+      <div class="md">${md(s.text)}</div>`).join("")}</div>
+    <div class="modal-actions"><button class="btn primary" id="wnOk">Verstanden</button></div>`);
+  $("modalCard").classList.add("wide");
+  $("wnOk").onclick = async () => { closeModal(); try { await api("/api/whats_new/seen", {}); S.whats_new = []; } catch (e) { /* beim nächsten Start erneut */ } };
 }
 
 function renderTop() {

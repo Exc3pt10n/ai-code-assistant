@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater, web
+from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, make_backend
@@ -88,6 +88,10 @@ class App:
         self.speedtesting = False
         self.comparing = False
         self.compare_stop = False
+        if not self.settings.get("last_seen_version"):
+            # Wer schon ein Modell eingestellt hat, hat eine ältere Version benutzt (vor „Was ist neu“, also
+            # höchstens 0.1.56) – neue Installationen sehen das Fenster dagegen erst beim nächsten Update.
+            self.settings.update(last_seen_version="0.1.56" if self.settings.get("model") else __version__)
         self.compare_last: dict | None = None   # letztes Ergebnis des Modellvergleichs
         try:
             self.compare_last = compare.last_result()
@@ -121,8 +125,10 @@ class App:
             except BackendError:
                 pass
         s = self.settings
+        seen = s.get("last_seen_version") or __version__
         return {
             "version": __version__,
+            "whats_new": changelog.newer_than(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
@@ -929,6 +935,8 @@ def make_handler(app: App):
                     return self._json({"ok": True, "repo": app.github_publish(
                         str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")),
                         bool(b.get("secrets_ok")))})
+                elif p == "/api/whats_new/seen":
+                    app.settings.update(last_seen_version=__version__)
                 elif p == "/api/diagnose":
                     from . import diagnose
                     path = diagnose.build(extra={"modell": app.settings.get("model"),

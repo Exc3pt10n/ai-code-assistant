@@ -57,9 +57,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v${{ steps.v.outputs.version }}"
+          # Release-Notizen aus CHANGELOG.md (Abschnitt dieser Version), darunter der Installationshinweis
+          PYTHONIOENCODING=utf-8 python -m kern.changelog "${{ steps.v.outputs.version }}" > notes.md || true
+          printf '\n\n---\nInstallationsprogramm für Windows 10/11: herunterladen, doppelklicken, fertig. Keine Administratorrechte nötig.\n' >> notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/*.exe --clobber
           else
             gh release create "$tag" dist/*.exe --target "$GITHUB_SHA" --title "AI Code Assistant $tag" \
-              --notes "Installationsprogramm für Windows 10/11: herunterladen, doppelklicken, fertig. Keine Administratorrechte nötig."
+              --notes-file notes.md
           fi

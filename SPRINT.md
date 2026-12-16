@@ -82,7 +82,11 @@ höchstens 40 min; Aufgabensammlung ohne Rückschritt (mindestens 33/39).
 | R4 ✅ | Kleinigkeiten aus den Verläufen | `rm`/`ls`/`cat` laufen unter Windows (Übersetzung), Befehle mit vorangestelltem Projektordner (`python projekt/x.py`) finden die Datei. | 0.1.55 |
 | R5 ✅ | Diagnosepaket | Ein Knopf „Fehlerbericht speichern“: ZIP mit letzter Unterhaltung, Messwerten, Vergleichsprotokollen, Version und Einstellungen **ohne** Schlüssel – statt einzelner Dateien hochzuladen. | 0.1.56 |
 | R6 ✅ | Vergleich über Versionen | Die letzten Ergebnisse bleiben erhalten, mit App-Version; Anzeige „gegenüber dem letzten Lauf: +2 gelöst, +1,4 Punkte“. | 0.1.56 |
-| R7 | **Release 0.2.0** | `CHANGELOG.md`, Fenster „Was ist neu“ nach jedem Update, Release-Notizen auf GitHub aus dem Changelog, README aufgeräumt; Abnahmelauf (Ziel oben) und Prüfliste für Windows (Websuche im Browserfenster, Texterkennung, Auto-Update, GitHub-Fluss), die du auf deinem Laptop abhakst. | 0.2.0 |
+| R7 ✅ | **Release 0.2.0** | `CHANGELOG.md`, Fenster „Was ist neu“ nach jedem Update, Release-Notizen auf GitHub aus dem Changelog, README aufgeräumt; Abnahmelauf (Ziel oben) und Prüfliste für Windows (Websuche im Browserfenster, Texterkennung, Auto-Update, GitHub-Fluss), die du auf deinem Laptop abhakst ([docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md)). | ✅ 0.2.0 |
+
+**Stand:** alle Punkte umgesetzt und als 0.2.0 veröffentlicht. **Abnahmelauf ausstehend** – er braucht die
+Grafikkarte des Laptops (Prüfliste, Abschnitt „Modellvergleich“). Ergebnis wird hier und im CHANGELOG nachgetragen;
+wird das Ziel verfehlt, steht das hier ehrlich mit den Gründen.
 
 Reihenfolge: R1+R2 zuerst (größter Hebel), danach Messlauf; R3/R4 nach den neuen Verläufen; R5/R6 parallel;
 R7 erst, wenn das Ziel erreicht oder ehrlich als verfehlt dokumentiert ist.

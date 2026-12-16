@@ -217,6 +217,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .cmp-more summary { cursor: pointer; color: var(--accent); }
 .cmp-sugg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .cmp-sugg .chip { cursor: pointer; font-size: 12px; }
+.whats-new { max-height: 60vh; overflow: auto; font-size: 14px; line-height: 1.55; }
+.whats-new h3 { margin: 14px 0 4px; } .whats-new h3:first-child { margin-top: 0; }
 .diag-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-bottom: 6px; }
 .diag-row .set-path { word-break: break-all; }
 .cmp-prev { margin: 8px 0 4px; padding-left: 18px; font-size: 13px; line-height: 1.6; }

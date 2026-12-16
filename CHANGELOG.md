@@ -1,0 +1,51 @@
+# Änderungen
+
+Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
+
+## 0.2.0 – 16.12.2026
+
+Erste Release-Version. Schwerpunkt: Das Modell soll die Randfälle eines Auftrags treffen, nicht nur den Normalfall.
+
+### Neu
+- **Selbsttest Regel für Regel:** Hat ein Projekt keine Tests, schreibt das Modell nach seiner Änderung ein kurzes
+  Prüfskript. Die App zerlegt den Auftrag dafür selbst (ohne Modell) in nummerierte Regeln; das Skript muss jede
+  Regel abdecken, sonst fordert die App die fehlenden gezielt nach. Das Skript wird danach wieder gelöscht.
+- **Randfall-Hinweise:** Zu typischen Mustern im Auftrag (Listen, Grenzen, Entfernen, Groß-/Kleinschreibung, Fehler,
+  Ablaufzeiten …) bekommt das Modell feste Fragen, z. B. „derselbe Eintrag zweimal?“ oder „genau auf der Grenze?“.
+- **Bremse:** Scheitert das Prüfskript dreimal am selben Fehler, soll das Modell den Ansatz überdenken; nach 8
+  Prüfläufen ist Schluss und es sagt ehrlich, was noch nicht stimmt.
+- **Fehlerbericht speichern:** ein Knopf (Messwerte & Vergleich, Einstellungen → Über) legt alle Verläufe und
+  Messwerte als ZIP-Datei in „Downloads“ ab – ohne Schlüssel.
+- **Modellvergleich:** Fortschrittsanzeige (Aufgabe x von y, letzter Schritt, Laufzeit), Teilpunkte je Aufgabe,
+  Vergleich mit dem letzten Lauf („+2 gelöst gegenüber Version 0.1.53“); das letzte Ergebnis bleibt nach einem
+  Neustart sichtbar.
+- **Was ist neu:** Nach einem Update zeigt die App einmal, was sich geändert hat.
+
+### Verbessert
+- Unix-Befehle des Modells (`rm`, `ls`, `cat`, `python3`) laufen unter Windows; Pfade mit vorangestelltem
+  Projektordner werden gefunden.
+- Anteil des Modells im Grafikspeicher wird auch bei großen Modellen ermittelt (Kontext passt sich wieder an).
+- Prüfskripte mit eigenem Namen (`selbsttest.js` …) werden aufgeräumt.
+
+## 0.1.42 – 0.1.53
+
+- Feste Werkzeuge „Datei verschieben“ und „Parameter umbenennen“ (Importe und Aufrufstellen werden mitgezogen).
+- Aufgabensammlung um 5 schwere Aufgaben erweitert, Teilpunkte je Einzelprüfung.
+- Lokale Websuche im unsichtbaren Browserfenster (ohne Schlüssel und Kosten).
+- Selbstprüfung findet fehlende Importe; mehrzeilige `python -c`-Befehle laufen unter Windows vollständig.
+- Dunkler Modus: Auswahl- und Eingabefelder lesbar.
+
+## 0.1.30 – 0.1.41
+
+- Sicherheit: Sperrliste für gefährliche Befehle, Sicherungspunkt vor jeder Aufgabe, Hochladen als Pull-Request.
+- Umzug in das Repository ai-code-assistant, proprietäre Lizenz.
+- AMD- und Intel-Grafikkarten, Selbstprüfung für JavaScript/TypeScript, C#, Java, Go, Rust, PHP.
+- Screenshots und Dateien im Chat, Texterkennung für Modelle ohne Bilderkennung, Internet-Recherche.
+- GitHub: Sicherheitsprüfung vor dem Hochladen, Lizenz hinzufügen, Bau-Status, Projekt umziehen.
+
+## 0.1.1 – 0.1.29
+
+- Lokaler Chat-Programmierassistent mit App-Fenster, Windows-Installationsprogramm und Auto-Update.
+- GitHub verbinden, Repositories lesen, anlegen und hochladen.
+- Modellvergleich, Geschwindigkeitstest, Speichersparmodus für Ollama, Modellverwaltung.
+- Seitenleiste mit Unterhaltungen, Umgebungsleiste mit Systemdaten und Kontextanzeige.

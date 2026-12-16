@@ -35,7 +35,7 @@ Write-Host "3/5 Programmcode"
 Copy-Item "$root\kern" "$app\kern" -Recurse
 Get-ChildItem $app -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 Copy-Item "$PSScriptRoot\app.ico" $app
-Copy-Item "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md" $app
+Copy-Item "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md", "$root\CHANGELOG.md" $app
 
 Write-Host "4/5 Programmdatei mit eigenem Namen und Symbol"
 # Ohne diesen Schritt zeigen Taskleiste und Task-Manager "pythonw" mit Python-Symbol.
