@@ -139,7 +139,7 @@ class App:
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
-                                                "ocr", "selftest", "web_access", "web_searxng_url", "web_engine",
+                                                "ocr", "selftest", "lint", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project")},
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
@@ -1049,7 +1049,7 @@ def make_handler(app: App):
                     if app.agent:
                         app.agent.stop()
                 elif p == "/api/permission":
-                    if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))):
+                    if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError("Keine offene Rückfrage")
                 elif p == "/api/undo":
                     files = app.agent.undo(str(b.get("turn"))) if app.agent else []

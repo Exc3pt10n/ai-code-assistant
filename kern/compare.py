@@ -212,7 +212,7 @@ def label(entry: str) -> str:
 
 
 SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_tokens", "tool_mode",
-                "max_steps", "command_timeout")
+                "max_steps", "command_timeout", "lint")
 
 
 def run_task(backend, base_settings, model: str, task: dict, dest: Path,
@@ -224,7 +224,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     st = Settings(dest.parent / "einstellungen.json")
     for k in SETTING_KEYS:
         st.values[k] = base_settings.get(k, st.values.get(k))
-    st.values.update(model=model, permission_mode="alles", github_token="")
+    st.values.update(model=model, permission_mode="alles", github_token="", unattended=True)
     if num_ctx:
         st.values["num_ctx"] = num_ctx
     events: list[dict] = []

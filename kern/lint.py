@@ -1,0 +1,324 @@
+"""Linter und Typprüfer nach Änderungen (Sprint 5, P1).
+
+Grundsätze:
+* Nur Werkzeuge, die im Projekt (.venv, node_modules) oder auf dem PC schon vorhanden sind – nichts wird installiert.
+  Ohne Werkzeug verhält sich die App wie bisher.
+* Nur **neue** Probleme zählen: Alte Warnungen im Projekt sind nicht Sache des Auftrags.
+  - Werkzeuge, die einzelne Dateien prüfen (ruff, node --check), prüfen den alten Inhalt zum Vergleich mit.
+  - Werkzeuge, die das ganze Projekt prüfen (tsc, eslint, mypy, go vet, cargo check), zählen nur Meldungen
+    in Zeilen, die in diesem Auftrag geändert wurden.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+TIMEOUT = 90          # Sekunden je Werkzeug
+MAX_ISSUES = 20       # mehr hilft dem Modell nicht
+
+# Ohne eigene ruff-Einstellung im Projekt: nur Regeln, die fast sicher Fehler sind (Syntax, undefinierte Namen,
+# doppelte Definitionen, Vergleiche mit Literalen) – keine Stilregeln
+RUFF_BUGS = "E9,F63,F7,F82,F811"
+
+
+@dataclass(frozen=True)
+class Issue:
+    tool: str
+    path: str
+    line: int
+    code: str
+    msg: str
+
+    def text(self) -> str:
+        return f"{self.path}:{self.line}: {self.code + ' ' if self.code else ''}{self.msg}"
+
+
+# ---------------------------------------------------------------- Hilfen
+def _exe(root: Path, name: str) -> str | None:
+    """Werkzeug suchen: erst im Projekt (.venv, venv, node_modules/.bin), dann im Suchpfad."""
+    win = os.name == "nt"
+    cands = []
+    for venv in (".venv", "venv", "env"):
+        cands.append(root / venv / ("Scripts" if win else "bin") / (name + (".exe" if win else "")))
+    cands.append(root / "node_modules" / ".bin" / (name + (".cmd" if win else "")))
+    for c in cands:
+        if c.is_file():
+            return str(c)
+    return shutil.which(name)
+
+
+def _run(cmd: list[str], cwd: Path, stdin: str | None = None, timeout: int = TIMEOUT) -> str | None:
+    try:
+        r = subprocess.run(cmd, cwd=str(cwd), input=stdin, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout, creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return (r.stdout or "") + ("\n" + r.stderr if r.stderr else "")
+
+
+def _rel(root: Path, p: str) -> str:
+    p = p.strip().replace("\\", "/")
+    try:
+        q = Path(p)
+        if q.is_absolute():
+            return q.resolve().relative_to(root.resolve()).as_posix()
+    except (ValueError, OSError):
+        return p
+    return p[2:] if p.startswith("./") else p
+
+
+def changed_lines(old: str | None, new: str) -> set[int] | None:
+    """Zeilennummern (ab 1) im neuen Text, die geändert oder neu sind. None = ganze Datei neu."""
+    if old is None:
+        return None
+    a, b = old.splitlines(), new.splitlines()
+    out: set[int] = set()
+    for tag, _i1, _i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag in ("replace", "insert"):
+            out.update(range(j1 + 1, j2 + 1))
+        elif tag == "delete":
+            out.update((j1, j1 + 1))          # gelöschte Zeilen: die Nachbarn können jetzt falsch sein
+    return out
+
+
+def _in_changes(issue: Issue, lines: dict[str, set[int] | None]) -> bool:
+    if issue.path not in lines:
+        return False
+    ch = lines[issue.path]
+    return ch is None or issue.line in ch
+
+
+def _new_only(after: list[Issue], before: list[Issue]) -> list[Issue]:
+    """Meldungen, die vorher nicht da waren (gleiche Datei, Regel und Text; Zeilen dürfen sich verschieben)."""
+    left = Counter((i.path, i.code, i.msg) for i in before)
+    out = []
+    for i in after:
+        k = (i.path, i.code, i.msg)
+        if left[k]:
+            left[k] -= 1
+        else:
+            out.append(i)
+    return out
+
+
+# ---------------------------------------------------------------- Python
+def _ruff_config(root: Path) -> bool:
+    if (root / "ruff.toml").is_file() or (root / ".ruff.toml").is_file():
+        return True
+    try:
+        return "[tool.ruff" in (root / "pyproject.toml").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
+def _ruff_one(exe: str, root: Path, rel: str, text: str, own: bool) -> list[Issue] | None:
+    cmd = [exe, "check", "--output-format", "json", "--no-cache", "--exit-zero", "--stdin-filename", rel]
+    if not own:
+        cmd += ["--isolated", "--select", RUFF_BUGS]
+    out = _run(cmd + ["-"], root, stdin=text)
+    if out is None:
+        return None
+    try:
+        data = json.loads(out[out.index("["):out.rindex("]") + 1])
+    except ValueError:
+        return None
+    return [Issue("ruff", rel, int((d.get("location") or {}).get("row") or 0), d.get("code") or "",
+                  " ".join(str(d.get("message") or "").split())) for d in data]
+
+
+def lint_ruff(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+    files = [r for r in changes if r.endswith(".py") and changes[r][1] is not None]
+    exe = _exe(root, "ruff") if files else None
+    if not exe:
+        return None
+    own = _ruff_config(root)
+    new: list[Issue] = []
+    for rel in files:
+        old, text = changes[rel]
+        after = _ruff_one(exe, root, rel, text, own)
+        if after is None:
+            return None
+        before = _ruff_one(exe, root, rel, old, own) or [] if old is not None else []
+        new += _new_only(after, before)
+    return "ruff", new
+
+
+_MYPY_RE = re.compile(r"^(.+?\.pyi?):(\d+):(?:\d+:)? error: (.*?)(?:\s+\[([\w-]+)\])?$")
+
+
+def _mypy_config(root: Path) -> bool:
+    if (root / "mypy.ini").is_file() or (root / ".mypy.ini").is_file():
+        return True
+    for f, key in (("pyproject.toml", "[tool.mypy"), ("setup.cfg", "[mypy")):
+        try:
+            if key in (root / f).read_text(encoding="utf-8", errors="replace"):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def lint_mypy(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+    files = [r for r in changes if r.endswith(".py") and changes[r][1] is not None]
+    exe = _exe(root, "mypy") if files and _mypy_config(root) else None
+    if not exe:
+        return None
+    out = _run([exe, "--no-error-summary", "--no-color-output", "--hide-error-context"] + files, root)
+    if out is None:
+        return None
+    issues = []
+    for ln in out.splitlines():
+        m = _MYPY_RE.match(ln.strip())
+        if m:
+            issues.append(Issue("mypy", _rel(root, m.group(1)), int(m.group(2)), m.group(4) or "", m.group(3)))
+    return "mypy", [i for i in issues if _in_changes(i, lines)]
+
+
+# ---------------------------------------------------------------- JavaScript / TypeScript
+_JS_EXT = (".js", ".mjs", ".cjs")
+_NODE_LOC_RE = re.compile(r":(\d+)\s*$")
+_NODE_ERR_RE = re.compile(r"^(\w*Error): (.*)$")
+
+
+def _node_check(exe: str, path: Path, rel: str) -> list[Issue] | None:
+    out = _run([exe, "--check", str(path)], path.parent)
+    if out is None:
+        return None
+    lines = out.splitlines()
+    err = next((m for m in (_NODE_ERR_RE.match(l.strip()) for l in lines) if m), None)
+    if not err:
+        return []
+    loc = next((m for m in (_NODE_LOC_RE.search(l) for l in lines if str(path.name) in l) if m), None)
+    return [Issue("node", rel, int(loc.group(1)) if loc else 0, err.group(1), err.group(2))]
+
+
+def lint_node(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+    files = [r for r in changes if r.endswith(_JS_EXT) and changes[r][1] is not None]
+    exe = shutil.which("node") if files else None
+    if not exe:
+        return None
+    new: list[Issue] = []
+    with tempfile.TemporaryDirectory(prefix="aica-lint-") as td:
+        for rel in files:
+            old, _text = changes[rel]
+            after = _node_check(exe, root / rel, rel)
+            if after is None:
+                return None
+            before: list[Issue] = []
+            if old is not None:
+                tmp = Path(td) / Path(rel).name
+                tmp.write_text(old, encoding="utf-8")
+                before = _node_check(exe, tmp, rel) or []
+            new += _new_only(after, before)
+    return "node --check", new
+
+
+_TSC_RE = re.compile(r"^(.+?)\((\d+),\d+\): error (TS\d+): (.*)$")
+
+
+def lint_tsc(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+    if not any(r.endswith((".ts", ".tsx", ".mts", ".cts")) for r in changes) or not (root / "tsconfig.json").is_file():
+        return None
+    exe = _exe(root, "tsc")
+    if not exe:
+        return None
+    out = _run([exe, "--noEmit", "--pretty", "false", "-p", "."], root, timeout=TIMEOUT * 2)
+    if out is None:
+        return None
+    issues = [Issue("tsc", _rel(root, m.group(1)), int(m.group(2)), m.group(3), m.group(4))
+              for m in (_TSC_RE.match(l.strip()) for l in out.splitlines()) if m]
+    return "tsc", [i for i in issues if _in_changes(i, lines)]
+
+
+_ESLINT_CONF = ("eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc",
+                ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml")
+
+
+def lint_eslint(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+    files = [r for r in changes if r.endswith(_JS_EXT + (".ts", ".tsx", ".jsx")) and changes[r][1] is not None]
+    if not files or not any((root / c).is_file() for c in _ESLINT_CONF):
+        return None
+    exe = str(root / "node_modules" / ".bin" / ("eslint.cmd" if os.name == "nt" else "eslint"))
+    if not Path(exe).is_file():
+        return None      # nur das Projekt-eigene eslint: ein fremdes passt selten zur Konfiguration
+    out = _run([exe, "--format", "json"] + files, root, timeout=TIMEOUT * 2)
+    if out is None:
+        return None
+    try:
+        data = json.loads(out[out.index("["):out.rindex("]") + 1])
+    except ValueError:
+        return None
+    issues = [Issue("eslint", _rel(root, f.get("filePath") or ""), int(m.get("line") or 0), m.get("ruleId") or "",
+                    " ".join(str(m.get("message") or "").split()))
+              for f in data for m in f.get("messages") or [] if m.get("severity") == 2]
+    return "eslint", [i for i in issues if _in_changes(i, lines)]
+
+
+# ---------------------------------------------------------------- Go / Rust
+_GO_RE = re.compile(r"^(?:vet: )?(?:\./)?(.+?\.go):(\d+)(?::\d+)?: (.*)$")
+
+
+def lint_go(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+    if not any(r.endswith(".go") for r in changes) or not (root / "go.mod").is_file():
+        return None
+    exe = shutil.which("go")
+    if not exe:
+        return None
+    out = _run([exe, "vet", "./..."], root, timeout=TIMEOUT * 2)
+    if out is None:
+        return None
+    issues = [Issue("go vet", _rel(root, m.group(1)), int(m.group(2)), "", m.group(3))
+              for m in (_GO_RE.match(l.strip()) for l in out.splitlines()) if m]
+    return "go vet", [i for i in issues if _in_changes(i, lines)]
+
+
+_CARGO_RE = re.compile(r"^(.+?\.rs):(\d+):\d+: error(?:\[(\w+)\])?: (.*)$")
+
+
+def lint_cargo(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+    if not any(r.endswith(".rs") for r in changes) or not (root / "Cargo.toml").is_file():
+        return None
+    exe = shutil.which("cargo")
+    if not exe:
+        return None
+    out = _run([exe, "check", "--message-format", "short", "--quiet"], root, timeout=TIMEOUT * 3)
+    if out is None:
+        return None
+    issues = [Issue("cargo check", _rel(root, m.group(1)), int(m.group(2)), m.group(3) or "", m.group(4))
+              for m in (_CARGO_RE.match(l.strip()) for l in out.splitlines()) if m]
+    return "cargo check", [i for i in issues if _in_changes(i, lines)]
+
+
+# ---------------------------------------------------------------- Einstieg
+def check(root: Path, changes: dict[str, tuple[str | None, str | None]]) -> tuple[list[str], list[Issue]]:
+    """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
+
+    Liefert (benutzte Werkzeuge, neue Probleme). Keine Werkzeuge → ([], [])."""
+    root = Path(root)
+    changes = {k.replace("\\", "/"): v for k, v in changes.items()}
+    lines = {rel: changed_lines(old, new) for rel, (old, new) in changes.items() if new is not None}
+    used, issues = [], []
+    for res in (lint_ruff(root, changes), lint_mypy(root, changes, lines), lint_node(root, changes),
+                lint_tsc(root, changes, lines), lint_eslint(root, changes, lines),
+                lint_go(root, changes, lines), lint_cargo(root, changes, lines)):
+        if res is None:
+            continue
+        name, found = res
+        used.append(name)
+        issues += found
+    seen, uniq = set(), []
+    for i in issues:
+        k = (i.path, i.line, i.msg)
+        if k not in seen:
+            seen.add(k)
+            uniq.append(i)
+    return used, uniq[:MAX_ISSUES]
