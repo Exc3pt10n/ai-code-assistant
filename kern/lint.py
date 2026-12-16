@@ -298,6 +298,95 @@ def lint_cargo(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]
     return "cargo check", [i for i in issues if _in_changes(i, lines)]
 
 
+# ---------------------------------------------------------------- Aufrufe (eingebaut, ohne Installation)
+_SKIP_DIRS = {".git", ".hg", ".svn", "venv", ".venv", "env", "node_modules", "__pycache__", "site-packages", "build",
+              "dist", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
+MAX_PY_FILES = 2000
+
+
+def _py_sources(root: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
+        for f in files:
+            if not f.endswith(".py"):
+                continue
+            p = Path(dirpath) / f
+            try:
+                if p.stat().st_size > 500_000:
+                    continue
+                out[p.relative_to(root).as_posix()] = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if len(out) >= MAX_PY_FILES:
+                return out
+    return out
+
+
+def _module_names(rels) -> dict[str, str]:
+    """Modulname → Datei. Neben dem vollen Pfad (a.b.c) auch kurze Namen (b.c, c), wenn sie eindeutig sind –
+    Skripte im selben Ordner importieren sich meist nur mit dem Dateinamen."""
+    full: dict[str, str] = {}
+    for rel in rels:
+        parts = rel[:-3].split("/")
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        if parts:
+            full[".".join(parts)] = rel
+    out = dict(full)
+    short: dict[str, list[str]] = {}
+    for name, rel in full.items():
+        p = name.split(".")
+        for i in range(1, len(p)):
+            short.setdefault(".".join(p[i:]), []).append(rel)
+    for name, rels_ in short.items():
+        if name not in out and len(rels_) == 1:
+            out[name] = rels_[0]
+    return out
+
+
+def lint_calls(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+    """Falsche Aufrufe eigener Funktionen (Anzahl/Namen der Argumente) und vergessene Untermodule
+    (tk.filedialog ohne Import) – in geänderten Dateien und in Dateien, die geänderte Module benutzen."""
+    from . import pycheck
+    changed_py = [r for r in changes if r.endswith(".py")]
+    if not changed_py:
+        return None
+    now = _py_sources(root)
+    before = dict(now)
+    for rel in changed_py:
+        old, new = changes[rel]
+        if new is not None:
+            now[rel] = new
+        else:
+            now.pop(rel, None)
+        if old is None:
+            before.pop(rel, None)
+        else:
+            before[rel] = old
+    sig_cache: dict[str, dict] = {}
+
+    def table(srcs: dict[str, str]) -> dict[str, dict]:
+        mods = {}
+        for name, rel in _module_names(srcs).items():
+            src = srcs[rel]
+            if src not in sig_cache:
+                sig_cache[src] = pycheck.module_signatures(src)
+            mods[name] = sig_cache[src]
+        return mods
+
+    stems = {Path(r).stem for r in changed_py} - {"__init__"}
+    relevant = [r for r in now if r in changes or any(s in now[r] for s in stems)]
+    t_now, t_before = table(now), table(before)
+    new: list[Issue] = []
+    for rel in relevant:
+        after = [Issue("Aufrufe", rel, ln, "", msg) for ln, msg in pycheck.call_problems(now[rel], t_now)]
+        old = [Issue("Aufrufe", rel, ln, "", msg) for ln, msg in pycheck.call_problems(before[rel], t_before)] \
+            if rel in before else []
+        new += _new_only(after, old)
+    return "Aufrufe", new
+
+
 # ---------------------------------------------------------------- Einstieg
 def check(root: Path, changes: dict[str, tuple[str | None, str | None]]) -> tuple[list[str], list[Issue]]:
     """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
@@ -307,7 +396,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]]) -> tupl
     changes = {k.replace("\\", "/"): v for k, v in changes.items()}
     lines = {rel: changed_lines(old, new) for rel, (old, new) in changes.items() if new is not None}
     used, issues = [], []
-    for res in (lint_ruff(root, changes), lint_mypy(root, changes, lines), lint_node(root, changes),
+    for res in (lint_calls(root, changes), lint_ruff(root, changes), lint_mypy(root, changes, lines), lint_node(root, changes),
                 lint_tsc(root, changes, lines), lint_eslint(root, changes, lines),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines)):
         if res is None:
