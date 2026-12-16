@@ -58,6 +58,16 @@ def notes_for(version: str, text: str | None = None) -> str:
     return ""
 
 
-if __name__ == "__main__":      # python -m kern.changelog 0.2.0 → Release-Notizen
+def release_notes(version: str, since: str = "", text: str | None = None) -> str:
+    """Release-Notizen: alle Abschnitte nach `since` (letztes veröffentlichtes Release) bis `version`.
+    So fehlt nichts, wenn ein Bau zwischendurch durch einen neueren ersetzt wurde."""
+    since = (since or "").lstrip("v")
+    secs = newer_than(since, version, text, limit=20) if since else []
+    if len(secs) <= 1:
+        return notes_for(version, text)
+    return "\n\n".join(f"## Version {s['version']}\n\n{s['text']}" for s in secs)
+
+
+if __name__ == "__main__":      # python -m kern.changelog 0.2.1 [v0.1.56] → Release-Notizen
     import sys
-    print(notes_for(sys.argv[1]))
+    print(release_notes(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ""))

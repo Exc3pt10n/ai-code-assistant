@@ -2968,3 +2968,12 @@ def test_ui_zoom_setting_is_clamped(tmp_path, monkeypatch):
     assert app.settings["ui_zoom"] == 2.0
     app.update_settings({"ui_zoom": "kaputt"})
     assert app.settings["ui_zoom"] == 2.0
+
+
+def test_release_notes_cover_skipped_versions():
+    from kern import changelog
+    text = "# Ä\n\n## 0.2.1 – 1.1.2027\n\n- Zoom\n\n## 0.2.0 – 16.12.2026\n\n- Regeln\n\n## 0.1.42 – 0.1.53\n\n- Alt\n"
+    assert changelog.release_notes("0.2.1", "v0.2.0", text) == "- Zoom"
+    both = changelog.release_notes("0.2.1", "v0.1.56", text)
+    assert "## Version 0.2.1" in both and "- Regeln" in both and "Alt" not in both
+    assert changelog.release_notes("0.2.1", "", text) == "- Zoom"
