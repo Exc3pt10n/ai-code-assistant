@@ -126,8 +126,8 @@ Erklärung, was passiert ist, was geprüft wurde und was er als Nächstes tun ka
 | U3 ✅ | Verständliche Begriffe | „Dateien automatisch“ → „Darf ändern: …“, Kontext → „Gedächtnis“, „denkt nach“ → „gründlich“, GPU-Anteil → „schnell/langsam“, „Prüfskript“ → „Selbsttest“, „1 Datei bekannt“ weg | Untersitzung |
 | U4 ✅ | Modus sichtbar | Etikett im Eingabefeld („💬 Nur Fragen – ändert nichts“ / „</> Darf Dateien ändern“), Vorschläge im leeren Chat passend zum Modus | Untersitzung |
 | U5 ✅ | Ein Ort pro Funktion | GitHub nur noch in Kopfzeile/Umgebung, Modellwahl nur oben; Seitenleiste unten nur App-Weites | Hauptsitzung |
-| U6 | Fenster entschlacken | Modelle: „Empfohlen für deinen PC“ oben, Rest aufklappbar; GitHub: Status + 2 Hauptaktionen, Rest unter „Mehr …“; Einstellungen: Allgemein / Erweitert | nach U1–U5 |
-| U7 | Einstieg | Erster Start als 3-Schritte-Checkliste; leere Zustände immer mit Satz + Aktion; Tooltips für Symbol-Knöpfe | nach U1–U5 |
+| U6 ✅ | Fenster entschlacken | Modelle: „Empfohlen für deinen PC“ oben, Rest aufklappbar; GitHub: Status + 2 Hauptaktionen, Rest unter „Mehr …“; Einstellungen: Allgemein / Erweitert | nach U1–U5 |
+| U7 ✅ | Einstieg | Erster Start als 3-Schritte-Checkliste; leere Zustände immer mit Satz + Aktion; Tooltips für Symbol-Knöpfe | nach U1–U5 |
 
 Release 0.3.0, wenn U1–U5 fertig und durchgeklickt sind; U6/U7 folgen als 0.3.x.
 Abnahme: Screenshots vorher/nachher von einem Code-Auftrag, einem Chat-Auftrag und einem gescheiterten Auftrag.
