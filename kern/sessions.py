@@ -118,7 +118,7 @@ class SessionStore:
 
     def save(self, sid: str, *, project: str, events: list[dict], history: list[dict],
              stats: dict | None = None, model: str = "", undo: dict | None = None, title: str | None = None,
-             mode: str = "code"):
+             mode: str = "code", free: bool = False):
         events = compact_events(events)
         turns = sum(1 for e in events if e.get("type") == "turn_start")
         if not turns:
@@ -131,7 +131,8 @@ class SessionStore:
             meta = {"id": sid, "title": title or old.get("title") or title_from(first),
                     "project": project, "project_name": Path(project).name or project,
                     "created": old.get("created") or now, "updated": now, "turns": turns, "model": model,
-                    "mode": mode if mode in ("code", "chat") else "code"}
+                    "mode": mode if mode in ("code", "chat") else "code",
+                    "free": bool(free and mode == "chat")}
             data = {**meta, "events": events, "history": history, "stats": stats or {},
                     "undo": _encode_undo(undo or {})}
             tmp = self.path(sid).with_suffix(".tmp")

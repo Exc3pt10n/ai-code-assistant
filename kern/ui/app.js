@@ -219,6 +219,23 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "0" || e.code === "Numpad0") { e.preventDefault(); setZoom(1); }
 });
 
+// ---- Verständliche Begriffe: Fachwörter (Kontext, GPU-Anteil) nur noch im Tooltip
+function memLevel(n) {
+  n = +n || 0;
+  return n < 16384 ? "klein" : n < 32768 ? "mittel" : n <= 49152 ? "groß" : "sehr groß";
+}
+const MEM_TIP = "Gedächtnis: wie viel vom Projekt und vom Gespräch das Modell gleichzeitig im Blick behält (Fachwort: Kontext). "
+  + "Größer merkt sich mehr, braucht aber mehr Grafikspeicher.";
+function memTitle(n) { return `${MEM_TIP} Aktuell ${fmtNum(+n)} Token.`; }
+function gpuWord(p) {
+  return p == null ? "" : p >= 100 ? "schnell" : "langsamer (teils im Arbeitsspeicher)";
+}
+function gpuTitle(p) {
+  return p == null ? "Wie viel des Modells im Grafikspeicher liegt, ist unbekannt."
+    : `${p} % des Modells liegen im Grafikspeicher (GPU)` + (p < 100 ? " – der Rest läuft über den Prozessor und ist deutlich langsamer." : ".");
+}
+const PERM_LABEL = { fragen: "nur mit Nachfrage", dateien: "Dateien ohne Nachfrage", alles: "alles ohne Nachfrage" };
+
 function renderTop() {
   const st = S.settings;
   $("modelName").textContent = st.model ? st.model : "kein Modell";
@@ -242,9 +259,37 @@ function renderModeSwitch() {
     b.setAttribute("aria-checked", on ? "true" : "false");
   });
   $("composer").classList.toggle("chat-mode", m === "chat");
-  $("input").placeholder = m === "chat"
-    ? "Frag etwas zum Projekt – im Chat-Modus wird nichts geändert …"
-    : "Beschreibe, was AI Code Assistant tun soll …";
+  const withProj = !!(S && S.settings && S.settings.chat_project);
+  const pname = S && S.project ? S.project.name : "";
+  $("input").placeholder = m !== "chat" ? "Beschreibe, was AI Code Assistant tun soll …"
+    : withProj ? `Frag etwas zu ${pname || "deinem Projekt"} – es wird nichts geändert …` : "Frag mich etwas …";
+  // Im Chat-Modus: Projekt einbeziehen (nur lesen) oder freier Chat ohne Projekt
+  const pt = $("projTag");
+  pt.hidden = m !== "chat";
+  pt.classList.toggle("on", withProj);
+  pt.setAttribute("aria-pressed", withProj ? "true" : "false");
+  pt.innerHTML = withProj ? `${ic("folder")} Mit Projekt ${esc(pname)} (nur lesen)` : `${ic("folder")} Freier Chat · <span class="proj-act">Projekt einbeziehen</span>`;
+  pt.title = withProj
+    ? "AI Code Assistant liest dein Projekt, um Fragen dazu zu beantworten – es ändert nichts. Klicken für einen freien Chat ohne Projekt."
+    : "Freier Chat: AI Code Assistant schaut nicht in dein Projekt. Klicken, um das Projekt einzubeziehen (nur lesen).";
+  const tag = $("modeTag");
+  tag.innerHTML = m === "chat" ? `${ic("chat")} Nur Fragen – ändert nichts` : `${ic("code")} Darf Dateien ändern`;
+  tag.classList.toggle("chat", m === "chat");
+  tag.title = m === "chat"
+    ? "Chat-Modus: AI Code Assistant liest nur und antwortet. Klicken, um in den Code-Modus zu wechseln (Strg+Umschalt+M)."
+    : "Code-Modus: AI Code Assistant ändert Dateien und führt Tests aus. Klicken, um in den Chat-Modus zu wechseln (Strg+Umschalt+M).";
+  // Im Chat-Modus ändert AI Code Assistant nichts – die Rechte-Auswahl zeigt das, statt eine Stufe vorzutäuschen.
+  const sel = $("permSelect");
+  if (m === "chat") {
+    sel.value = "nurlesen";
+    sel.disabled = true;
+    $("permChip").title = "Im Chat-Modus ändert AI Code Assistant nichts. Wechsle in den Code-Modus, um Änderungen zu erlauben.";
+  } else {
+    sel.disabled = false;
+    if (S && S.settings) sel.value = S.settings.permission_mode;
+    $("permChip").title = "Was darf AI Code Assistant an deinem Projekt ändern, ohne vorher zu fragen?";
+  }
+  $("permChip").classList.toggle("readonly", m === "chat");
 }
 
 async function setWorkMode(m) {
@@ -254,11 +299,24 @@ async function setWorkMode(m) {
   catch (e) { return toast(e.message); }
   S.settings.work_mode = m;
   renderModeSwitch();
+  if (!turns.size && $("messages").querySelector(".empty")) renderEmpty();
   renderSidebar();
   await refresh();
 }
 
 document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => (b.onclick = () => setWorkMode(b.dataset.mode)));
+$("projTag").onclick = async () => {
+  if (!S) return;
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  const on = !S.settings.chat_project;
+  try { await api("/api/settings", { chat_project: on }); }
+  catch (e) { return toast(e.message); }
+  S.settings.chat_project = on;
+  renderModeSwitch();
+  if (!turns.size && $("messages").querySelector(".empty")) renderEmpty();
+  await refresh();
+};
+$("modeTag").onclick = () => setWorkMode(((S && S.settings.work_mode) || "code") === "chat" ? "code" : "chat");
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "M" || e.key === "m")) {
     e.preventDefault();
@@ -270,9 +328,10 @@ function updateStatusLine() {
   renderModeSwitch();
   if (!S || !S.project) return;
   const p = S.project;
-  let t = p.indexing ? "Projekt wird eingelesen …" : `${fmtNum(p.files)} ${p.files === 1 ? "Datei" : "Dateien"} bekannt`;
-  if (p.test_command) t += ` · Tests: ${p.test_command}`;
-  $("statusLine").textContent = t;
+  const parts = [];
+  if (p.indexing) parts.push("Projekt wird eingelesen …");
+  if (p.test_command) parts.push(`Tests: ${p.test_command}`);
+  $("statusLine").textContent = parts.join(" · ");
 }
 
 // ---------------- Einrichtung
@@ -553,7 +612,7 @@ function ghStatus() {
 
 function renderGhChip() {
   const st = ghStatus();
-  $("ghBtn").hidden = !st.project;
+  $("ghBtn").hidden = false;                 // GitHub hat genau einen Ort: den Knopf oben
   if (!st.project) return;
   $("ghName").textContent = "GitHub";
   const badge = $("ghBadge"), parts = [];
@@ -978,23 +1037,24 @@ const SETTINGS_TABS = [
 let settingsTab = "allgemein";
 
 const PERM_TEXT = {
-  fragen: ["Immer fragen", "AI Code Assistant zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK."],
-  dateien: ["Dateien automatisch", "Empfohlen. Änderungen an Dateien passieren direkt (jederzeit rückgängig), Befehle wie Tests oder Installationen erst nach Rückfrage."],
-  alles: ["Alles automatisch", "Am schnellsten. Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust. Neue GitHub-Repos werden trotzdem immer erst nachgefragt."],
+  fragen: ["Nur mit Nachfrage", "AI Code Assistant zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK."],
+  dateien: ["Dateien ohne Nachfrage", "Empfohlen. Änderungen an Dateien passieren direkt (jederzeit rückgängig), Befehle wie Tests oder Installationen erst nach Rückfrage."],
+  alles: ["Alles ohne Nachfrage", "Am schnellsten. Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust. Neue GitHub-Repos werden trotzdem immer erst nachgefragt."],
 };
 
 function settingsSection(tab) {
   const st = S.settings;
   if (tab === "allgemein") {
     return `<h3>Allgemein</h3>
-      <div class="set-label">Was darf AI Code Assistant ohne Rückfrage?</div>
+      <div class="set-label">Was darf AI Code Assistant ändern, ohne zu fragen?</div>
+      <div class="set-help">Gilt im Code-Modus. Im Chat-Modus ändert AI Code Assistant nie etwas.</div>
       <div class="set-options">${Object.entries(PERM_TEXT).map(([k, [t, d]]) => `
         <label class="set-option${st.permission_mode === k ? " on" : ""}"><input type="radio" name="sPerm" value="${k}" ${st.permission_mode === k ? "checked" : ""}>
           <span><b>${esc(t)}</b><small>${esc(d)}</small></span></label>`).join("")}</div>
       <div class="set-label">Modell</div>
-      <div class="set-line"><span><b>${esc(st.model || "keins ausgewählt")}</b> · Kontext ${fmtNum(st.num_ctx)} Token${st.think === false ? " · ohne Nachdenken" : ""}</span>
+      <div class="set-line"><span><b>${esc(st.model || "keins ausgewählt")}</b> · <span title="${esc(memTitle(st.num_ctx))}">Gedächtnis ${memLevel(st.num_ctx)} <small class="muted-num">(${fmtNum(st.num_ctx)} Token)</small></span>${st.think === false ? " · schnell statt gründlich" : ""}</span>
         <button class="btn" id="sModels">Modelle verwalten …</button></div>
-      <div class="set-help">Modell, Kontextgröße und Nachdenken stellst du in der Modellverwaltung ein.</div>
+      <div class="set-help">Modell, Gedächtnis und gründliches Nachdenken stellst du in der Modellverwaltung ein.</div>
       <div class="set-label">Größe der Oberfläche</div>
       <div class="set-line"><span><b id="sZoomVal">${Math.round(uiZoom * 100)} %</b></span>
         <span><button class="btn" id="sZoomOut" title="Kleiner (Strg + Minus)">−</button>
@@ -1003,7 +1063,7 @@ function settingsSection(tab) {
       <div class="set-help">Überall: <b>Strg + Mausrad</b>, <b>Strg + Plus/Minus</b>, <b>Strg + 0</b> setzt zurück. Die Größe bleibt gespeichert.</div>
       <div class="set-label">Prüfen</div>
       <label class="set-toggle"><input type="checkbox" id="sSelftest" ${st.selftest !== false ? "checked" : ""}>
-        <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es ein kurzes Prüfskript zu deinem Auftrag (mit Randfällen), führt es aus und bessert nach. Das Skript wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
+        <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es einen kurzen Selbsttest zu deinem Auftrag (mit Randfällen), führt ihn aus und bessert nach. Der Selbsttest wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
         <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
@@ -1327,7 +1387,7 @@ function renderCompare() {
   });
   let h = `<div class="cmp-models">${entries.map((e) => `<label class="cmp-model${e.variant ? " variant" : ""}">
       <input type="checkbox" data-model="${esc(e.key)}" ${cmpSel.has(e.key) ? "checked" : ""} ${running ? "disabled" : ""}>
-      <span>${esc(e.text)}</span>${e.think ? '<em title="Überlegt vor der Antwort: oft besser, aber viel mehr Token">denkt nach</em>' : ""}
+      <span>${esc(e.text)}</span>${e.think ? '<em title="Denkt vor der Antwort gründlich nach: langsamer, aber oft besser">gründlich</em>' : ""}
       ${e.size ? `<small>${String(e.size).replace(".", ",")} GB</small>` : ""}</label>`).join("")
       || '<p class="explain">Noch keine Modelle installiert.</p>'}</div>`;
   if (!running) {
@@ -1581,17 +1641,24 @@ function showChat() {
   if (!turns.size && !$("messages").querySelector(".empty")) renderEmpty();
 }
 
+const SUGGEST_CHAT = ["Erkläre mir den Aufbau dieses Projekts", "Wo könnten hier Bugs stecken?",
+  "Mach ein Code-Audit", "Welche Teile sind schwer zu warten?"];
+const SUGGEST_FREE = ["Erkläre mir einen Begriff", "Hilf mir beim Formulieren einer E-Mail",
+  "Vergleiche zwei Technologien", "Erkläre mir einen Fehler"];
+const SUGGEST_CODE = ["Führe die Tests aus und repariere Fehler", "Schreibe fehlende Tests für das wichtigste Modul",
+  "Räume die unübersichtlichste Funktion auf", "Erkläre mir den Aufbau dieses Projekts"];
+
 function renderEmpty(projectName) {
   const name = projectName || (S && S.project ? S.project.name : "");
+  const chat = ((S && S.settings && S.settings.work_mode) || "code") === "chat";
+  const free = chat && !(S && S.settings && S.settings.chat_project);
   $("messages").innerHTML = `<div class="empty"><div class="empty-logo"><img src="/logo.svg" alt="" width="40" height="40"></div>
-    <h2>Woran arbeiten wir in ${esc(name)}?</h2>
-    <div class="empty-lead">AI Code Assistant kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen.</div>
-    <div class="suggestions">
-      <button class="suggestion">Erkläre mir den Aufbau dieses Projekts</button>
-      <button class="suggestion">Führe die Tests aus und repariere Fehler</button>
-      <button class="suggestion">Wo könnten hier Bugs stecken?</button>
-      <button class="suggestion">Schreibe fehlende Tests für das wichtigste Modul</button>
-    </div></div>`;
+    <h2>${free ? "Worüber möchtest du sprechen?" : `Woran arbeiten wir in ${esc(name)}?`}</h2>
+    <div class="empty-lead">${free
+      ? "Freier Chat: AI Code Assistant antwortet, ohne in dein Projekt zu schauen. Für Fragen zu deinem Projekt unten „Projekt einbeziehen“ anklicken."
+      : chat ? "Im Chat-Modus liest AI Code Assistant dein Projekt und beantwortet Fragen – geändert wird nichts."
+      : "AI Code Assistant kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen."}</div>
+    <div class="suggestions">${(free ? SUGGEST_FREE : chat ? SUGGEST_CHAT : SUGGEST_CODE).map((t) => `<button class="suggestion">${esc(t)}</button>`).join("")}</div></div>`;
   $("messages").querySelectorAll(".suggestion").forEach((b) => (b.onclick = () => { $("input").value = b.textContent; send(); }));
 }
 
@@ -1641,7 +1708,62 @@ function turnCtx(id) {
   return t;
 }
 
+// ---------- Arbeitsblock: alle Schritte eines Abschnitts zusammengeklappt, oben eine Live-Statuszeile ----------
+const READ_TOOLS = /^(read_file|github_read)$/;
+const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter)$/;
+
+function workOpen(t) {
+  if (t.work && !t.work.done) return t.work;
+  const box = el("div", "work running");
+  box.innerHTML = `<button type="button" class="work-head" aria-expanded="false">
+      <span class="work-icon"></span><span class="work-status">Arbeitet …</span>
+      <span class="work-meta"></span>${ic("chevron", "chev")}</button>
+    <div class="work-body steps" hidden></div>`;
+  const w = { box, body: box.querySelector(".work-body"), status: box.querySelector(".work-status"),
+              meta: box.querySelector(".work-meta"), steps: 0, failed: 0, read: new Set(), changed: new Set(),
+              cmds: 0, t0: Date.now(), done: false };
+  box.querySelector(".work-head").onclick = (e) => {
+    const open = w.body.hidden;
+    w.body.hidden = !open;
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+    box.classList.toggle("open", open);
+  };
+  t.el.appendChild(box);
+  t.work = w;
+  t.steps = w.body;
+  return w;
+}
+
+function workStatus(w, text) {
+  w.status.textContent = text;
+  w.meta.textContent = w.steps ? `${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "";
+}
+
+function workClose(t) {
+  const w = t.work;
+  t.steps = null;
+  if (!w || w.done) return;
+  w.done = true;
+  w.box.classList.remove("running");
+  w.box.querySelector(".work-icon").innerHTML = ic("check");
+  if (!w.steps && !w.body.childElementCount) { w.box.remove(); t.work = null; return; }
+  const parts = [];
+  if (w.read.size) parts.push(`${w.read.size} Datei${w.read.size === 1 ? "" : "en"} angesehen`);
+  if (w.changed.size) parts.push(`${w.changed.size} geändert`);
+  if (w.cmds) parts.push(`${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}`);
+  w.status.textContent = parts.length ? parts.join(" · ") : (w.steps ? "Arbeitsschritte" : "Hinweise");
+  const ms = Date.now() - w.t0;
+  w.meta.textContent = [w.steps ? `${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "",
+    w.failed ? `${w.failed} mit Fehler` : "", ms > 1500 ? fmtMs(ms) : ""].filter(Boolean).join(" · ");
+  w.box.classList.toggle("had-errors", w.failed > 0);
+}
+
 function setThinking(t, on, label = "Denkt nach …") {
+  // Läuft ein Arbeitsblock, zeigt seine Statuszeile das Nachdenken – keine zweite Anzeige darunter.
+  if (on && t.work && !t.work.done && t.work.box === t.el.lastElementChild) {
+    if (t.thinking) { t.thinking.remove(); t.thinking = null; }
+    return workStatus(t.work, label);
+  }
   if (on && !t.thinking) { t.thinking = el("div", "thinking", esc(label)); t.el.appendChild(t.thinking); }
   else if (on) { t.thinking.textContent = label; t.el.appendChild(t.thinking); }
   else if (!on && t.thinking) { t.thinking.remove(); t.thinking = null; }
@@ -1738,7 +1860,7 @@ function handle(ev) {
     }
     case "text": {
       const t = turnCtx(ev.turn);
-      if (!t.text) { t.text = el("div", "md"); t.textRaw = ""; t.el.appendChild(t.text); }
+      if (!t.text) { workClose(t); t.text = el("div", "md"); t.textRaw = ""; t.el.appendChild(t.text); }
       t.textRaw += ev.delta;
       if (!t.raf) t.raf = requestAnimationFrame(() => { t.raf = 0; if (t.text) t.text.innerHTML = md(t.textRaw); scrollDown(); });
       setThinking(t, false);
@@ -1752,7 +1874,7 @@ function handle(ev) {
     case "text_end": {
       const t = turnCtx(ev.turn);
       if (t.text) {
-        if (t.textRaw.trim()) { t.text.innerHTML = md(t.textRaw); t.steps = null; t.lastText = t.textRaw; }
+        if (t.textRaw.trim()) { t.text.innerHTML = md(t.textRaw); workClose(t); t.lastText = t.textRaw; }
         else t.text.remove();
       }
       t.text = null;
@@ -1761,7 +1883,11 @@ function handle(ev) {
     case "step_start": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
-      if (!t.steps) { t.steps = el("div", "steps"); t.el.appendChild(t.steps); }
+      const w = workOpen(t);
+      w.steps += 1;
+      w.tools = w.tools || {};
+      w.tools[ev.step] = ev.tool || "";
+      workStatus(w, ev.label + " …");
       const s = el("div", "step");
       s.id = "step-" + ev.step;
       s.innerHTML = `<div class="step-row"><span class="step-icon run"></span><span class="step-label">${esc(ev.label)}</span>
@@ -1778,6 +1904,14 @@ function handle(ev) {
       s.querySelector(".step-summary").title = ev.summary || "";
       s.querySelector(".step-summary").textContent = ev.summary ? "· " + ev.summary : "";
       s.querySelector(".step-ms").textContent = fmtMs(ev.ms);
+      const tw = turnCtx(ev.turn).work;
+      if (tw && tw.tools && ev.step in tw.tools) {
+        const tool = tw.tools[ev.step], label = s.querySelector(".step-label").textContent;
+        if (!ev.ok) tw.failed += 1;
+        if (CHANGE_TOOLS_UI.test(tool)) tw.changed.add(label);
+        else if (tool === "run_command") tw.cmds += 1;
+        else if (READ_TOOLS.test(tool)) tw.read.add(label);
+      }
       const content = ev.diff || ev.detail;
       if (content) {
         s.querySelector(".step-row").onclick = () => {
@@ -1821,7 +1955,7 @@ function handle(ev) {
         c.classList.add("risky");
         c.innerHTML = `<div class="card-title">${ic("shield")} Riskanter Befehl – bitte prüfen</div>
           <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
-          <div class="explain">${esc(ev.reason.charAt(0).toUpperCase() + ev.reason.slice(1))}. Solche Befehle fragt AI Code Assistant immer nach – auch bei „Alles automatisch“.</div>
+          <div class="explain">${esc(ev.reason.charAt(0).toUpperCase() + ev.reason.slice(1))}. Solche Befehle fragt AI Code Assistant immer nach – auch bei „Alles ohne Nachfrage“.</div>
           <div class="card-actions"><button class="btn" data-a="ja">Trotzdem ausführen</button>
           <button class="btn primary" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command") {
@@ -1837,8 +1971,8 @@ function handle(ev) {
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       }
       c.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => api("/api/permission", { id: ev.id, answer: b.dataset.a }).catch((e) => toast(e.message))));
+      workClose(t);
       t.el.appendChild(c);
-      t.steps = null;
       scrollDown(true);
       break;
     }
@@ -1880,6 +2014,7 @@ function handle(ev) {
         if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
         try { await api("/api/undo", { turn: ev.turn }); } catch (e) { toast(e.message); }
       };
+      workClose(t);
       t.el.appendChild(c);
       break;
     }
@@ -1904,6 +2039,7 @@ function handle(ev) {
         try { const r = await api("/api/checkpoint/restore", { id: ev.id, turn: ev.turn }); toast(`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
         catch (err) { toast(err.message, 8000); e.currentTarget.disabled = false; }
       };
+      workClose(t);
       t.el.appendChild(c);
       break;
     }
@@ -1917,20 +2053,30 @@ function handle(ev) {
       break;
     }
     case "verified": {
-      const v = el("div", ev.ok ? "verified ok" : "verified bad",
-        `${ic(ev.ok ? "check" : "x")}<span>${ev.ok ? "Tests bestanden" : "Tests schlagen fehl"}</span><small>selbst geprüft</small>`);
-      v.title = "AI Code Assistant hat die Tests nach der Änderung selbst ausgeführt" + (ev.summary ? ": " + ev.summary : "");
-      turnCtx(ev.turn).el.appendChild(v);
+      // Zwischenprüfungen gehören zum Ablauf (Arbeitsblock); das Endergebnis zeigt die Ergebnis-Karte.
+      // Ist der Block schon abgeschlossen (Antwort steht darunter), kommt die Prüfung in diesen Block –
+      // kein neuer, fast leerer Block.
+      const t = turnCtx(ev.turn), w = t.work && t.work.done ? t.work : workOpen(t);
+      const what = CHECK_TEXT[ev.kind || "tests"] || CHECK_TEXT.tests;
+      const v = el("div", "notice", `${ic(ev.ok ? "check" : "x")}<span>${esc(ev.ok ? what.ok : what.bad)}${ev.summary ? ` · ${esc(ev.summary)}` : ""}</span>`);
+      w.body.appendChild(v);
+      if (!w.done) workStatus(w, ev.ok ? what.ok : what.bad);
       break;
     }
-    case "notice":
-      turnCtx(ev.turn).el.appendChild(noticeEl(ev.text));
+    case "notice": {
+      // Fortschritts-Hinweise gehören in den Arbeitsblock, Warnungen bleiben sichtbar im Verlauf.
+      const t = turnCtx(ev.turn), n = noticeEl(ev.text);
+      if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
+      else { const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …"); }
       break;
+    }
     case "turn_end": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
+      workClose(t);
       if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
       if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
+      if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) t.el.appendChild(rc); }
       if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
         ? el("div", "notice", `${ic("stop")}<span>Gestoppt</span>`)
         : el("div", "error", `${ic("alert")}<span>${esc(friendlyError(ev.error))}</span>`));
@@ -1969,6 +2115,41 @@ function handle(ev) {
       break;
     }
   }
+}
+
+const CHECK_TEXT = {
+  tests: { ok: "Tests bestanden", bad: "Tests schlagen fehl", name: "Tests" },
+  build: { ok: "Projekt lässt sich fehlerfrei übersetzen", bad: "Projekt lässt sich nicht übersetzen", name: "Übersetzen" },
+  selftest: { ok: "Selbsttest bestanden", bad: "Selbsttest schlägt fehl", name: "Selbsttest" },
+};
+
+function resultCard(r) {
+  // Ergebnis eines Auftrags in einem Satz: was ist passiert, ist es geprüft, was kann ich jetzt tun?
+  if (r.mode === "chat" || (!r.changed && !r.check)) return null;
+  const what = CHECK_TEXT[r.check] || null;
+  let kind, title, sub;
+  if (what && r.ok) {
+    kind = "ok"; title = "Fertig und geprüft";
+    sub = what.ok + (r.check === "build" ? " – Tests gibt es keine, das Verhalten ist also nicht geprüft." : ".");
+    if (r.check === "build") kind = "info";
+  } else if (what) {
+    kind = "bad"; title = "Noch nicht fertig"; sub = what.bad + ". AI Code Assistant kann weiter nachbessern.";
+  } else {
+    kind = "info"; title = "Geändert, aber nicht geprüft";
+    sub = "Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.";
+  }
+  const c = el("div", `result-card ${kind}`);
+  c.innerHTML = `<span class="rc-icon">${ic(kind === "ok" ? "check" : kind === "bad" ? "alert" : "info")}</span>
+    <div class="rc-text"><b>${title}</b><span>${esc(sub)}</span></div><div class="rc-actions"></div>`;
+  const acts = c.querySelector(".rc-actions");
+  const add = (label, icon, text, primary) => {
+    const b = el("button", "btn small" + (primary ? " primary" : ""), `${ic(icon)} ${label}`);
+    b.onclick = () => { if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist."); sendText(text); };
+    acts.appendChild(b);
+  };
+  if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
+  else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
+  return c;
 }
 
 function noticeEl(text) {
@@ -2099,23 +2280,24 @@ function renderSidebar() {
   const list = $("sbList");
   // Neuer, noch leerer Chat im geöffneten Projekt: schon oben anzeigen (gespeichert wird er mit der ersten Nachricht)
   const fresh = S.project && !(S.sessions || []).some((x) => x.id === S.session_id) && !q;
+  const freeNow = mode === "chat" && !S.settings.chat_project;
   if (!items.length && !fresh) {
     list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : mode === "chat"
-      ? "Noch keine Unterhaltungen im Chat-Modus. Hier fragst du zum Projekt – AI Code Assistant liest nur und ändert nichts."
+      ? "Noch keine Unterhaltungen im Chat-Modus. Hier fragst du einfach drauflos – auf Wunsch auch zu deinem Projekt (nur lesen)."
       : "Noch keine Unterhaltungen. Öffne ein Projekt und schreib eine Aufgabe – der Chat erscheint dann hier und bleibt auch nach einem Neustart erhalten."}</div>`;
     return;
   }
   let html = fresh ? `<div class="sb-group">Aktuell</div><div class="sb-item active"><button class="sb-open" title="Noch leer – wird mit der ersten Nachricht gespeichert">
-      <span class="sb-title">Neuer Chat</span><span class="sb-meta">${esc(S.project.name)} · noch keine Nachricht</span></button></div>` : "";
+      <span class="sb-title">Neuer Chat</span><span class="sb-meta">${freeNow ? "Freier Chat" : esc(S.project.name)} · noch keine Nachricht</span></button></div>` : "";
   let group = "";
   for (const x of items) {
     const g = dayGroup(x.updated);
     if (g !== group) { html += `<div class="sb-group">${esc(g)}</div>`; group = g; }
     const active = x.id === S.session_id;
     html += `<div class="sb-item${active ? " active" : ""}" data-id="${esc(x.id)}">
-      <button class="sb-open" title="${esc(x.title)} – ${esc(x.project)}">
+      <button class="sb-open" title="${esc(x.title)}${x.free ? " – freier Chat ohne Projekt" : ` – ${esc(x.project)}`}">
         <span class="sb-title">${active && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>
-        <span class="sb-meta">${esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
+        <span class="sb-meta">${x.free ? "Freier Chat" : esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
       <button class="sb-more" title="Mehr" aria-expanded="false">⋯</button></div>`;
   }
   list.innerHTML = html;
@@ -2197,7 +2379,7 @@ function modelTags(m) {
   const caps = m.caps || [];
   const tags = [];
   if (isCloudModel(m.name)) tags.push('<span class="tag accent" title="Läuft auf den Servern von Ollama – dein Code wird dorthin geschickt.">☁ Cloud</span>');
-  if (caps.includes("thinking")) tags.push('<span class="tag accent">denkt nach</span>');
+  if (caps.includes("thinking")) tags.push('<span class="tag accent" title="Kann vor der Antwort gründlich nachdenken: langsamer, aber oft besser.">gründlich</span>');
   if (caps.includes("vision")) tags.push('<span class="tag good" title="Das Modell kann Screenshots und Bilder auswerten.">sieht Bilder</span>');
   if (S.backend.name === "ollama" && caps.length && !caps.includes("tools")) tags.push('<span class="tag warn" title="Das Modell meldet keine Werkzeugaufrufe; AI Code Assistant nutzt dann ein Textprotokoll.">ohne Werkzeuge</span>');
   const cat = (S.catalog || []).find((c) => c.name === m.name);
@@ -2236,7 +2418,7 @@ function fitText(gb) {
   if (!gb) return '<span class="tag">Größe unbekannt</span>';
   if (!vram) return "";
   if (gb + 1.5 <= vram) return '<span class="tag good">passt in deine Grafikkarte</span>';
-  if (gb <= vram) return '<span class="tag warn">knapp – kleinerer Kontext</span>';
+  if (gb <= vram) return '<span class="tag warn">knapp – kleineres Gedächtnis</span>';
   return '<span class="tag warn">größer als deine Grafikkarte – deutlich langsamer</span>';
 }
 
@@ -2264,14 +2446,14 @@ function modelsHtml() {
       <div class="explain">Aktives Modell</div>
       <div class="mg-name">${esc(st.model)} ${cur ? modelTags(cur) : '<span class="tag warn">nicht installiert</span>'}</div>
       <div class="explain">${isCloudModel(st.model) ? "Läuft in der Ollama-Cloud – braucht keinen Grafikspeicher auf diesem Rechner. Aufträge und gelesene Dateien gehen an ollama.com."
-        : ld ? `Geladen · ${ld.gpu_percent != null ? ld.gpu_percent + " % im Grafikspeicher" : ""}${ld.context ? ` · Kontext ${fmtNum(ld.context)} Token` : ""}${ld.gpu_percent != null && ld.gpu_percent < 100 ? " – ein Teil läuft auf dem Prozessor und ist deutlich langsamer" : ""}`
+        : ld ? `<span title="${esc(gpuTitle(ld.gpu_percent))}">Geladen${ld.gpu_percent != null ? " · " + gpuWord(ld.gpu_percent) : ""}</span>${ld.context ? ` · <span title="${esc(memTitle(ld.context))}">Gedächtnis ${memLevel(ld.context)}</span>` : ""}`
         : "Nicht geladen – wird beim nächsten Auftrag geladen."}</div>
       <div class="mg-controls">
-        <label>Kontext <select id="mgCtx">${ctxs.map((c) => `<option value="${c}" ${c === +st.num_ctx ? "selected" : ""}>${fmtNum(c)} Token</option>`).join("")}</select></label>
-        ${cur && (cur.caps || []).includes("thinking") ? `<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> nachdenken lassen</label>` : ""}
+        <label title="${esc(MEM_TIP)}">Gedächtnis <select id="mgCtx">${ctxs.map((c) => `<option value="${c}" ${c === +st.num_ctx ? "selected" : ""}>${memLevel(c)} · ${fmtNum(c)} Token</option>`).join("")}</select></label>
+        ${cur && (cur.caps || []).includes("thinking") ? `<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> gründlich nachdenken (langsamer, oft besser)</label>` : ""}
         ${ld ? '<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>' : ""}
       </div>
-      ${isCloudModel(st.model) ? "" : '<div class="explain" style="margin-top:6px">Passt das Modell mit diesem Kontext nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant ihn automatisch.</div>'}
+      ${isCloudModel(st.model) ? "" : '<div class="explain" style="margin-top:6px">Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.</div>'}
     </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
   const installed = S.models.length ? S.models.map((m) => {
@@ -2279,7 +2461,7 @@ function modelsHtml() {
     const isCur = m.name === st.model;
     const sub = [m.params, m.quant, m.size_gb ? String(m.size_gb).replace(".", ",") + " GB" : "", m.family].filter(Boolean).join(" · ");
     return `<div class="mg-row${isCur ? " current" : ""}">
-      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${modelTags(m)}${l ? `<span class="tag good">geladen${l.gpu_percent != null ? ` · ${l.gpu_percent} % GPU` : ""}</span>` : ""}</div>
+      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${modelTags(m)}${l ? `<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
         <div class="mg-sub">${esc(sub)}</div></div>
       <div class="mg-actions">
         ${isCur ? '<span class="tag accent">aktiv</span>' : `<button class="btn primary" data-use="${esc(m.name)}">Verwenden</button>`}
@@ -2394,7 +2576,7 @@ const ENV_KEY = "aca.env", SYS_KEY = "aca.sys";
 const envChanges = new Map();   // Pfad -> {added, removed, created, deleted, undone}
 let envTest = null;             // letztes Testergebnis {ok, summary}
 let sysData = null, sysTimer = 0;
-const PERM_SHORT = { fragen: "immer fragen", dateien: "Dateien automatisch, Befehle fragen", alles: "alles automatisch" };
+const PERM_SHORT = { fragen: "nur mit Nachfrage", dateien: "Dateien ohne Nachfrage, Befehle mit Nachfrage", alles: "alles ohne Nachfrage" };
 
 function envOpen() { return !$("envPanel").hidden; }
 function setEnvPanel(show) {
@@ -2475,16 +2657,16 @@ function renderEnv() {
   }
   const model = st.model ? `<div class="env-name">${ic("cpu")} ${esc(st.model)}</div>
     <div class="env-grid">
-      <div class="env-k">Status</div><div class="env-v">${ld ? `geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}">${ld.gpu_percent} % GPU</span>` : ""}` : "nicht geladen"}</div>
-      <div class="env-k">Kontext</div><div class="env-v">${fmtNum(ld && ld.context ? ld.context : st.num_ctx)} Token</div>
-      ${m && (m.caps || []).includes("thinking") ? `<div class="env-k">Nachdenken</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
-      <div class="env-k">Rechte</div><div class="env-v">${esc(PERM_SHORT[st.permission_mode] || st.permission_mode)}</div>
+      <div class="env-k">Status</div><div class="env-v">${ld ? `geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent))}">${gpuWord(ld.gpu_percent)}</span>` : ""}` : "nicht geladen"}</div>
+      <div class="env-k">Gedächtnis</div><div class="env-v" title="${esc(memTitle(ld && ld.context ? ld.context : st.num_ctx))}">${memLevel(ld && ld.context ? ld.context : st.num_ctx)}</div>
+      ${m && (m.caps || []).includes("thinking") ? `<div class="env-k">Gründlich</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
+      <div class="env-k">Darf ändern</div><div class="env-v">${(st.work_mode || "code") === "chat" ? "nichts (Chat-Modus)" : esc(PERM_SHORT[st.permission_mode] || st.permission_mode)}</div>
     </div>` : `<div class="env-help">Kein Modell ausgewählt.</div>`;
   const files = [...envChanges.entries()];
   const ss = S.session_stats;
   const cx = ctxState();
-  const chat = `<div class="env-k" style="margin-bottom:2px">Kontext</div>
-    ${cx.used ? `<div class="env-v">${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token (${Math.round(cx.pct)} %)${meter(cx.pct, 80)}
+  const chat = `<div class="env-k" style="margin-bottom:2px" title="${esc(MEM_TIP)}">Gedächtnis</div>
+    ${cx.used ? `<div class="env-v"><span title="${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token">${Math.round(cx.pct)} % belegt</span>${meter(cx.pct, 80)}
       ${cx.pct >= 80 ? `<div class="env-help warn">Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema besser einen neuen Chat beginnen.</div>` : ""}</div>`
       : `<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
     <div class="env-k" style="margin:10px 0 4px">Geänderte Dateien</div>
@@ -2539,8 +2721,8 @@ function renderCtxHint() {
   const cx = ctxState();
   if (!cx.used) { h.textContent = ""; h.className = "ctx-hint"; return; }
   const pct = Math.round(cx.pct);
-  h.innerHTML = `<span class="ring" style="--p:${Math.min(100, pct)}"></span>Kontext ${pct} %`;
-  h.title = `${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token beim letzten Schritt`;
+  h.innerHTML = `<span class="ring" style="--p:${Math.min(100, pct)}"></span>Gedächtnis ${pct} %`;
+  h.title = `Gedächtnis zu ${pct} % belegt (${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token beim letzten Schritt)`;
   h.className = "ctx-hint" + (cx.pct >= 80 ? " warn" : "");
 }
 
@@ -2608,7 +2790,6 @@ function envGhActions() {
 }
 $("envBtn").onclick = () => setEnvPanel(!envOpen());
 $("ghBtn").onclick = () => refresh().then(() => openGithub());
-$("githubBtn").onclick = () => refresh().then(() => openGithub());
 $("sbClose").onclick = () => setSidebar(false);
 $("sbOpen").onclick = () => setSidebar(true);
 $("sbBackdrop").onclick = () => setSidebar(false);

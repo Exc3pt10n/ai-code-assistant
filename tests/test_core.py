@@ -2715,7 +2715,7 @@ def test_selftest_is_requested_run_and_removed(tmp_path):
     ag, events = run_agent(p, tmp_path, be, text="Ändere verdopple in rechnen.py, sodass es den Wert verdoppelt")
     prompts = [m["content"] for m in ag.history if m["role"] == "user" and "_selbsttest.py" in str(m.get("content"))]
     assert prompts and "EVERY rule" in prompts[0]
-    assert any("Prüfskript" in e["text"] for e in events if e["type"] == "notice")
+    assert any("Selbsttest" in e["text"] for e in events if e["type"] == "notice")
     assert not (tmp_path / "p" / "_selbsttest.py").exists()                     # wieder gelöscht
     ch = next(e for e in events if e["type"] == "changes")
     assert [f["path"] for f in ch["files"]] == ["rechnen.py"]
@@ -3002,7 +3002,9 @@ def test_selftest_gate_runs_script_and_sends_model_back(tmp_path):
     assert any("f(-1) erwartet 0" in u for u in users if "it still FAILS" in u)
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("leer geantwortet" in n for n in notes)
-    assert any("alle Prüfungen bestanden" in n for n in notes)
+    assert any(e["type"] == "verified" and e.get("kind") == "selftest" and e["ok"] for e in events)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] and end["result"]["changed"] >= 1
     assert not (p.root / "_selbsttest.py").exists()
     assert not be.script
 
@@ -3023,6 +3025,8 @@ def test_selftest_gate_gives_up_honestly(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("Runde 3 von 3" in n for n in notes)
     assert any("schlägt weiterhin fehl" in n for n in notes)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"] == {"check": "selftest", "ok": False, "changed": 1, "mode": "code"}
     assert not be.script
 
 
@@ -3041,7 +3045,9 @@ def test_selftest_gate_empty_answers_do_not_use_up_rounds(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert sum("leer geantwortet" in n for n in notes) == 2
     assert not any("Runde 2 von 3" in n for n in notes)
-    assert any("alle Prüfungen bestanden" in n for n in notes)
+    assert any(e["type"] == "verified" and e.get("kind") == "selftest" and e["ok"] for e in events)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] and end["result"]["changed"] >= 1
     asks = [m["content"] for m in ag.history if m["role"] == "user" and "still FAILS" in str(m["content"])]
     assert asks and '_selbsttest.py"`' in asks[0] and "Exit 1" not in asks[0].split("Output")[0]
     assert not be.script
@@ -3159,7 +3165,7 @@ def test_long_analysis_answer_is_not_nudged_even_if_file_words_appear(tmp_path):
 
 def test_chat_mode_reads_and_answers_without_changes(tmp_path):
     from kern.tools import tool_specs
-    names = {t["function"]["name"] for t in tool_specs({"work_mode": "chat"})}
+    names = {t["function"]["name"] for t in tool_specs({"work_mode": "chat", "chat_project": True})}
     assert "read_file" in names and "search" in names
     assert not names & {"write_file", "edit_file", "run_command", "rename_symbol", "github_create_repo"}
     p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n", "test_rechnen.py":
@@ -3167,12 +3173,57 @@ def test_chat_mode_reads_and_answers_without_changes(tmp_path):
     be = FakeBackend([("read_file", {"path": "rechnen.py"}),
                       ("edit_file", {"path": "rechnen.py", "old_text": "return x", "new_text": "return 2 * x"}),
                       "So ginge es:\n```python\ndef f(x):\n    return 2 * x\n```"])
-    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in f", work_mode="chat")
+    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in f", work_mode="chat", chat_project=True)
     assert (p.root / "rechnen.py").read_text() == "def f(x):\n    return x\n"   # nichts geändert, nichts übernommen
     assert not any(e["type"] == "step_start" and "pytest" in str(e) for e in events)
     tools_sent = {t["function"]["name"] for t in (be.seen[0][1] or [])}
     assert "edit_file" not in tools_sent
     assert not be.script
+
+
+def test_free_chat_mode_leaves_the_project_out(tmp_path):
+    from kern.tools import tool_specs
+    assert tool_specs({"work_mode": "chat", "web_access": "aus"}) == []
+    assert {t["function"]["name"] for t in tool_specs({"work_mode": "chat"})} == {"web_search", "web_fetch"}
+    p = _mkproj(tmp_path / "p", {"geheim_projekt.py": "def f(x):\n    return x\n"})
+    be = FakeBackend(["Hallo! Wie kann ich helfen?"])
+    ag, events = run_agent(p, tmp_path, be, text="Hallo!", work_mode="chat", web_access="aus")
+    msgs, tools = be.seen[0]
+    assert tools is None
+    assert "No software project is attached" in msgs[0]["content"]
+    assert "geheim_projekt" not in json.dumps(msgs)                 # weder Übersicht noch Kontext-Hinweis
+    assert not any(e["type"] == "step_start" for e in events)
+    # Projekt einbeziehen → wieder Projekt-Anweisungen und Lese-Werkzeuge
+    be2 = FakeBackend(["Das Projekt hat eine Funktion f."])
+    ag.backend = be2
+    ag.settings.update(chat_project=True)
+    ag.run_turn("Was macht das Projekt?")
+    msgs, tools = be2.seen[0]
+    assert "geheim_projekt" in msgs[0]["content"] and any(t["function"]["name"] == "read_file" for t in tools)
+
+
+def test_free_chat_is_saved_without_project_and_opens_in_current_project(tmp_path):
+    from kern import server
+    pa = _mkproj(tmp_path / "a", {"a.py": "x = 1\n"})
+    pb = _mkproj(tmp_path / "b", {"b.py": "y = 2\n"})
+    app = server.App(settings(tmp_path, auto_update=False, work_mode="chat"))
+    app.open_project(str(pa.root))
+    for _ in range(100):
+        if app.agent is not None:
+            break
+        time.sleep(0.05)
+    sid = app.session_id
+    app.bus.publish({"type": "turn_start", "turn": "t1", "text": "Was ist ein Monad?"})
+    app.save_session()
+    assert app.sessions.list()[0]["free"] is True
+    app.open_project(str(pb.root))
+    for _ in range(100):
+        if app.project is not None and app.project.root == pb.root.resolve() and not app.indexing:
+            break
+        time.sleep(0.05)
+    app.open_session(sid)
+    assert app.project.root == pb.root.resolve()          # kein Projektwechsel für einen freien Chat
+    assert app.session_id == sid and not app.settings.get("chat_project")
 
 
 def test_mode_belongs_to_conversation_and_switch_opens_matching_chat(tmp_path):

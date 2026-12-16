@@ -118,6 +118,9 @@ def tool_specs(settings) -> list[dict]:
         skip |= WEB_TOOLS
     if settings.get("work_mode") == "chat":
         skip |= CHANGE_TOOLS
+        if not settings.get("chat_project"):
+            # Freier Chat ohne Projekt: höchstens die Internet-Werkzeuge
+            skip |= {t["function"]["name"] for t in TOOL_SPECS} - WEB_TOOLS
     return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
 
 
