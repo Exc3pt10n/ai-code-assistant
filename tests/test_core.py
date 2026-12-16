@@ -3825,3 +3825,27 @@ def test_plan_progress_events_and_all_done_after_passing_tests(proj, tmp_path):
     prog = [e for e in events if e["type"] == "plan_progress"]
     assert [p["done"] for p in prog] == [[], [0], [0, 1], [0, 1, 2]]
     assert prog[-1]["current"] is None
+
+
+def test_project_map_sees_files_added_later(tmp_path):
+    # Ordner war beim ersten Auftrag leer; danach entsteht spiel.py (z. B. vom Modell oder vom Nutzer)
+    root = tmp_path / "p"
+    root.mkdir()
+    p = Project(str(root))
+    p.refresh()
+    be = FakeBackend(["Ordner ist leer.", "Ok.", "Ok."])
+    events = []
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Was ist im Projekt?")
+    assert "0 Dateien" in ag.system or "spiel.py" not in ag.system
+    (root / "spiel.py").write_text("import tkinter\n\ndef main():\n    pass\n", encoding="utf-8")
+    ag.run_turn("Das Fenster schließt sich direkt wieder")
+    assert "spiel.py" in ag.system                  # leere Übersicht → neu erstellt
+    (root / "level.py").write_text("LEVEL = 1\n", encoding="utf-8")
+    ag.run_turn("Und jetzt?")
+    last_user = [m for m in ag.history if m["role"] == "user"][-1]["content"]
+    assert "Files added to the project since the project map above: level.py" in last_user
+    ag.history.clear()                              # neuer Chat
+    be.script.append("Ok.")
+    ag.run_turn("Hallo")
+    assert "level.py" in ag.system

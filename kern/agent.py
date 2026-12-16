@@ -1557,13 +1557,21 @@ class Agent:
             cp = checkpoint.create(self.project.root, f"vor: {text[:80]}")
             tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": cp is not None})
             idx = self.project.refresh()
-            if self.system is None or not getattr(self, "_map_files", set()) <= set(self.project.files) \
+            now_files = set(self.project.files)
+            map_files = getattr(self, "_map_files", set())
+            if self.system is None or not map_files <= now_files \
+                    or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != ("frei" if self.free_chat() else "projekt") \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
                         != projektregeln.signature(self.project.root)):
-                # Dateien gelöscht → Projektübersicht neu, sonst verweist das Modell auf Dateien,
-                # die es nicht mehr gibt (kostet einmal ~1 s Einlesen; neue Dateien meldet der Kontext-Hinweis)
+                # Dateien gelöscht, Übersicht war leer oder neuer Chat → Projektübersicht neu (kostet einmal ~1 s).
+                # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
                 self._build_system()
+            noted = getattr(self, "_noted_files", set()) & set(self.project.files)
+            new_files = [] if self.free_chat() else sorted(set(self.project.files) - self._map_files - noted)
+            self._noted_files = noted | set(new_files)
+            files_note = (f"\n[Files added to the project since the project map above: {', '.join(new_files[:20])}"
+                          + (f" and {len(new_files) - 20} more" if len(new_files) > 20 else "") + "]") if new_files else ""
             self._turn_text = text
             self._last_check = None
             att_text, att_images = self._attachment_block(tid, atts)
@@ -1582,7 +1590,7 @@ class Agent:
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
             self.history.append({"role": "user", "content": text + att_text + err_block
                                  + ("" if free else self._context_hint(text))
-                                 + report_note,
+                                 + files_note + report_note,
                                  "_turn": tid,
                                  **({"_images": att_images} if att_images else {})})
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
