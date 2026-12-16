@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import aufgaben
+from . import __version__, aufgaben
 from .agent import Agent
 from .backends import fit_context, gpu_share
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -325,13 +325,64 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         if hasattr(backend, "think"):
             backend.think = think_before
     if results:
+        hist = history()
+        for r in results:
+            r["version"] = __version__
+            r["prev"] = previous(hist, r, suite)
         try:
             with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "ergebnisse": results},
+                f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "version": __version__,
+                                    "ergebnisse": [{k: v for k, v in r.items() if k != "prev"} for r in results]},
                                    ensure_ascii=False) + "\n")
         except OSError:
             pass
     return results
+
+
+def history(limit: int = 200) -> list[dict]:
+    """Frühere Vergleichsläufe aus modellvergleich.jsonl (älteste zuerst)."""
+    try:
+        lines = (data_dir() / "modellvergleich.jsonl").read_text(encoding="utf-8").splitlines()[-limit:]
+    except OSError:
+        return []
+    out = []
+    for ln in lines:
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and isinstance(e.get("ergebnisse"), list):
+            out.append(e)
+    return out
+
+
+def previous(hist: list[dict], res: dict, suite: str) -> dict | None:
+    """Letzter früherer Lauf mit demselben Modell, Umfang und gleich vielen Durchläufen – für „+2 gelöst“."""
+    for e in reversed(hist):
+        if (e.get("umfang") or "standard") != suite:
+            continue
+        for r in e["ergebnisse"]:
+            if r.get("model") == res.get("model") and (r.get("repeats") or 1) == (res.get("repeats") or 1) \
+                    and not r.get("error") and r.get("tasks"):
+                return {"zeit": e.get("zeit"), "version": e.get("version") or r.get("version"),
+                        "solved": r.get("solved", 0), "attempts": r.get("attempts", len(r.get("tasks") or [])),
+                        "points": r.get("points"), "seconds": r.get("seconds")}
+    return None
+
+
+def last_result() -> dict | None:
+    """Letztes gespeichertes Ergebnis – damit es nach einem Neustart weiter angezeigt wird."""
+    hist = history(5)
+    if not hist:
+        return None
+    e = hist[-1]
+    zeit = e.get("zeit") or ""
+    try:
+        zeit = time.strftime("%d.%m.%Y %H:%M", time.strptime(zeit, "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        pass
+    return {"results": e["ergebnisse"], "stopped": False, "error": None, "suite": e.get("umfang") or "standard",
+            "time": zeit}
 
 
 def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False,

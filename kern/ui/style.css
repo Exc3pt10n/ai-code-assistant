@@ -217,6 +217,10 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .cmp-more summary { cursor: pointer; color: var(--accent); }
 .cmp-sugg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .cmp-sugg .chip { cursor: pointer; font-size: 12px; }
+.diag-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-bottom: 6px; }
+.diag-row .set-path { word-break: break-all; }
+.cmp-prev { margin: 8px 0 4px; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.cmp-prev .good { color: var(--ok); } .cmp-prev .warn { color: var(--warn); }
 .cmp-progress + .btn { align-self: flex-start; }
 .cmp-progress { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; text-align: left; }
 .cmp-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin-bottom: 6px; }

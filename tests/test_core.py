@@ -2896,3 +2896,47 @@ def test_selftest_edge_hints_and_brake(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("dreimal am selben Fehler" in n for n in notes) and any("Prüfläufen beendet" in n for n in notes)
     assert not be.script
+
+
+def test_diagnose_package_without_secrets(tmp_path, monkeypatch):
+    import zipfile
+    from kern import diagnose
+    home = tmp_path / "home"
+    (home / "modellvergleich" / "m" / "py_ini").mkdir(parents=True)
+    monkeypatch.setenv("KERN_HOME", str(home))
+    tok = "ghp_" + "A" * 36
+    (home / "settings.json").write_text(json.dumps({"model": "qwen3.5:9b", "github_token": tok,
+                                                     "web_ollama_key": "geheimer-schluessel", "selftest": True}))
+    (home / "letzter_verlauf.json").write_text(json.dumps({"text": "Token " + tok + " und geheimer-schluessel"}))
+    (home / "messungen.jsonl").write_text("\n".join(json.dumps({"n": i}) for i in range(500)) + "\n")
+    (home / "modellvergleich" / "m" / "py_ini_verlauf.json").write_text("{}")
+    path = diagnose.build(dest=tmp_path / "out", extra={"modell": "qwen3.5:9b"})
+    z = zipfile.ZipFile(path)
+    names = set(z.namelist())
+    assert {"info.json", "einstellungen.json", "letzter_verlauf.json", "messungen.jsonl",
+            "modellvergleich/m/py_ini_verlauf.json"} <= names
+    allt = "".join(z.read(n).decode() for n in names)
+    assert tok not in allt and "geheimer-schluessel" not in allt
+    cfg = json.loads(z.read("einstellungen.json"))
+    assert cfg["github_token"] == "***" and cfg["model"] == "qwen3.5:9b" and cfg["selftest"] is True
+    assert len(z.read("messungen.jsonl").decode().splitlines()) == 300
+    assert json.loads(z.read("info.json"))["modell"] == "qwen3.5:9b"
+
+
+def test_compare_keeps_history_with_version_and_previous(tmp_path, monkeypatch):
+    from kern import compare
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    old = {"zeit": "2026-12-15 10:00:00", "umfang": "schwer", "version": "0.1.50",
+           "ergebnisse": [{"model": "m", "repeats": 3, "solved": 1, "attempts": 15, "points": 9.5, "seconds": 2000,
+                           "tasks": [{"id": "x"}]},
+                          {"model": "m", "repeats": 1, "solved": 4, "attempts": 5, "points": 4.5, "tasks": [{"id": "x"}]}]}
+    (tmp_path / "home" / "modellvergleich.jsonl").write_text(json.dumps(old) + "\nkaputt\n")
+    hist = compare.history()
+    assert len(hist) == 1
+    p = compare.previous(hist, {"model": "m", "repeats": 3}, "schwer")
+    assert p["solved"] == 1 and p["points"] == 9.5 and p["version"] == "0.1.50"
+    assert compare.previous(hist, {"model": "m", "repeats": 3}, "sammlung") is None
+    assert compare.previous(hist, {"model": "anders", "repeats": 3}, "schwer") is None
+    last = compare.last_result()
+    assert last["suite"] == "schwer" and last["time"] == "15.12.2026 10:00" and len(last["results"]) == 2

@@ -952,6 +952,8 @@ function settingsSection(tab) {
     </div>
     <div class="set-help" style="margin-top:10px">Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>),
       Messwerte (<code>messungen.jsonl</code>) und der Modellvergleich. Alles bleibt auf deinem Rechner.</div>
+    <div class="set-label">Fehlerbericht</div>
+    ${diagnoseHtml()}
     <div class="set-label">Tastenkürzel</div>
     <div class="set-grid"><span>Enter</span><span>Senden</span><span>Shift+Enter</span><span>Neue Zeile</span>
       <span>Strg+N</span><span>Neuer Chat</span><span>Esc</span><span>Dialog schließen</span></div>`;
@@ -988,6 +990,7 @@ function renderSettingsTab() {
   body.querySelectorAll('input[name="sPerm"]').forEach((r) => (r.onchange = () => saveSetting({ permission_mode: r.value }, true)));
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
+  bindDiagnose();
   if ($("sUrlSave")) {
     const save = () => saveSetting(S.settings.backend === "ollama" ? { ollama_url: $("sUrl").value.trim() } : { openai_url: $("sUrl").value.trim() }, true);
     $("sUrlSave").onclick = save;
@@ -1017,6 +1020,29 @@ function renderSettingsTab() {
 
 let speedRows = null;   // laufender Geschwindigkeitstest: Liste der Schritte
 let lastSpeed = null;   // letztes Testergebnis
+
+// ---- Diagnosepaket: alle Verläufe und Messwerte als eine ZIP-Datei (ohne Schlüssel)
+function diagnoseHtml() {
+  return `<p class="explain">Alle Verläufe, Messwerte und Vergleichsprotokolle in einer ZIP-Datei – zum Weitergeben, wenn
+      etwas nicht klappt. Schlüssel (GitHub, Websuche) werden entfernt; enthalten sind aber Dateipfade und Code aus deinen
+      Aufgaben. Die Datei landet im Ordner „Downloads“.</p>
+    <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button><span class="diag-out muted"></span></div>`;
+}
+
+function bindDiagnose() {
+  document.querySelectorAll(".diag-btn").forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await api("/api/diagnose", {});
+        const out = b.parentElement.querySelector(".diag-out");
+        if (out) out.innerHTML = `Gespeichert: <code class="set-path">${esc(r.path)}</code>`;
+        toast("Fehlerbericht gespeichert: " + r.path, 8000);
+      } catch (e) { toast(e.message, 6000); }
+      b.disabled = false;
+    };
+  });
+}
 
 function openStats() {
   const d = $("drawer");
@@ -1059,11 +1085,14 @@ function openStats() {
       Dein eigenes Projekt bleibt unberührt.</p>
     ${tuningHtml()}
     <div id="cmpBox">${renderCompare()}</div>
+    <h2 style="margin-top:22px">Fehlerbericht</h2>
+    ${diagnoseHtml()}
     <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
   d.innerHTML = html;
   d.hidden = false;
   $("dClose").onclick = () => (d.hidden = true);
   $("speedBtn").onclick = runSpeedtest;
+  bindDiagnose();
   bindTuning();
   bindCompare();
 }
@@ -1226,13 +1255,31 @@ function renderCompareResult(last) {
     · ${num(r.tps, " Token/s")} · ${r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
     · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
   return `<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Details unter der Tabelle.</p>
-    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>
+    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
     <ul class="cmp-details">${details}</ul>
     <p class="explain">Ein einzelner Durchlauf ist eine Stichprobe: Modelle antworten nicht jedes Mal gleich.
       Für eine sichere Aussage den Vergleich zwei- bis dreimal laufen lassen. Ein Modell wählst du oben in der Modellauswahl.</p>`;
 }
 
 const isColl = (id) => id === "sammlung" || id === "schwer";
+
+// Vergleich mit dem letzten früheren Lauf (gleiches Modell, gleicher Umfang, gleich viele Durchläufe)
+function prevHtml(res) {
+  const num = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
+  const sign = (v, unit) => (v > 0 ? `+${num(v)} ${unit}` : v < 0 ? `−${num(-v)} ${unit}` : `± 0 ${unit}`);
+  const items = res.filter((r) => !r.error && r.prev).map((r) => {
+    const p = r.prev;
+    const parts = [sign(r.solved - p.solved, "gelöst")];
+    if (isColl(r.suite) && r.points != null && p.points != null) parts.push(sign(r.points - p.points, "Punkte"));
+    if (r.seconds && p.seconds) parts.push(`Zeit ${Math.round((100 * (r.seconds - p.seconds)) / p.seconds) >= 0 ? "+" : "−"}${Math.abs(Math.round((100 * (r.seconds - p.seconds)) / p.seconds))} %`);
+    const cls = r.solved > p.solved || (r.solved === p.solved && (r.points || 0) > (p.points || 0)) ? "good"
+      : r.solved < p.solved ? "warn" : "";
+    const when = (p.zeit || "").slice(0, 16).replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3.$2.$1");
+    return `<li><b>${esc(r.model)}</b>: <span class="${cls}">${parts.join(" · ")}</span>
+      <small class="muted">gegenüber dem Lauf vom ${esc(when)}${p.version ? ` (Version ${esc(p.version)})` : ""}: ${p.solved} / ${p.attempts} gelöst</small></li>`;
+  });
+  return items.length ? `<ul class="cmp-prev">${items.join("")}</ul>` : "";
+}
 
 // Ergebnis der Aufgabensammlung: je Sprache zusammengefasst, darunter je Aufgabe
 function renderCollectionResult(last, res) {
@@ -1268,7 +1315,7 @@ function renderCollectionResult(last, res) {
   const details = ok.map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, " Token/s")}
     · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"}${!t.ok && !t.skipped && t.score != null ? ` ${pct(t)}` : ""} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
   return `<p class="explain">${last.suite === "schwer" ? "Schwere Aufgaben" : "Aufgabensammlung"} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? " <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5)." : ""}</p>
-    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>
+    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
     <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
     <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;
 }

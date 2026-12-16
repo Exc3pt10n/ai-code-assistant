@@ -80,8 +80,8 @@ höchstens 40 min; Aufgabensammlung ohne Rückschritt (mindestens 33/39).
 | R2 ✅ | Randfall-Hinweise | Zu typischen Mustern im Auftrag ergänzt die App feste Randfall-Fragen: Liste/Menge → leer und doppelt; Grenze → genau auf der Grenze; Abmelden/Entfernen → danach nichts mehr da; Groß-/Kleinschreibung → was genau betroffen ist. | 0.1.55 |
 | R3 ✅ | Bremse für Endlos-Nachbessern | Gleicher Fehler im Prüfskript dreimal hintereinander → Modell bekommt einen Hinweis, den Ansatz zu überdenken; nach festem Budget Abbruch mit ehrlicher Meldung statt weiter Zeit zu verbrauchen. | 0.1.55 |
 | R4 ✅ | Kleinigkeiten aus den Verläufen | `rm`/`ls`/`cat` laufen unter Windows (Übersetzung), Befehle mit vorangestelltem Projektordner (`python projekt/x.py`) finden die Datei. | 0.1.55 |
-| R5 | Diagnosepaket | Ein Knopf „Fehlerbericht speichern“: ZIP mit letzter Unterhaltung, Messwerten, Vergleichsprotokollen, Version und Einstellungen **ohne** Schlüssel – statt einzelner Dateien hochzuladen. | 0.1.56 |
-| R6 | Vergleich über Versionen | Die letzten Ergebnisse bleiben erhalten, mit App-Version; Anzeige „gegenüber dem letzten Lauf: +2 gelöst, +1,4 Punkte“. | 0.1.56 |
+| R5 ✅ | Diagnosepaket | Ein Knopf „Fehlerbericht speichern“: ZIP mit letzter Unterhaltung, Messwerten, Vergleichsprotokollen, Version und Einstellungen **ohne** Schlüssel – statt einzelner Dateien hochzuladen. | 0.1.56 |
+| R6 ✅ | Vergleich über Versionen | Die letzten Ergebnisse bleiben erhalten, mit App-Version; Anzeige „gegenüber dem letzten Lauf: +2 gelöst, +1,4 Punkte“. | 0.1.56 |
 | R7 | **Release 0.2.0** | `CHANGELOG.md`, Fenster „Was ist neu“ nach jedem Update, Release-Notizen auf GitHub aus dem Changelog, README aufgeräumt; Abnahmelauf (Ziel oben) und Prüfliste für Windows (Websuche im Browserfenster, Texterkennung, Auto-Update, GitHub-Fluss), die du auf deinem Laptop abhakst. | 0.2.0 |
 
 Reihenfolge: R1+R2 zuerst (größter Hebel), danach Messlauf; R3/R4 nach den neuen Verläufen; R5/R6 parallel;

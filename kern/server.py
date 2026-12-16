@@ -89,6 +89,10 @@ class App:
         self.comparing = False
         self.compare_stop = False
         self.compare_last: dict | None = None   # letztes Ergebnis des Modellvergleichs
+        try:
+            self.compare_last = compare.last_result()
+        except Exception:  # noqa: BLE001 – kaputte Datei darf den Start nicht verhindern
+            self.compare_last = None
         self.compare_progress: dict = {}         # Stand des laufenden Vergleichs (für neu geöffnete Fenster)
         self.update = {"status": "idle", "current": __version__}
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
@@ -925,6 +929,12 @@ def make_handler(app: App):
                     return self._json({"ok": True, "repo": app.github_publish(
                         str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")),
                         bool(b.get("secrets_ok")))})
+                elif p == "/api/diagnose":
+                    from . import diagnose
+                    path = diagnose.build(extra={"modell": app.settings.get("model"),
+                                                 "server": app.settings.get("backend")})
+                    diagnose.reveal(path)
+                    return self._json({"ok": True, "path": str(path)})
                 elif p == "/api/open_url":
                     url = str(b.get("url", ""))
                     # nur Web-Links (vom Nutzer angeklickt), nie Dateien oder Programme
