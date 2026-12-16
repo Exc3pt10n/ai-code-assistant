@@ -134,7 +134,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom")},
+                                                "ui_zoom", "work_mode")},
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
             "hardware": self.hardware,
@@ -181,6 +181,8 @@ class App:
         old_ctx, old_model = self.settings["num_ctx"], self.settings["model"]
         clean = {}
         for k, v in values.items():
+            if k == "work_mode" and v not in ("code", "chat"):
+                continue
             if k == "ui_zoom":
                 try:
                     v = round(min(2.0, max(0.5, float(v))), 2)

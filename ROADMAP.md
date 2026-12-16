@@ -47,6 +47,8 @@ Ein Ergebnis gilt erst als Fortschritt, wenn es auf mindestens zwei Klassen nich
 - Hardware-Profil beim Start (Klasse K1–K5) → Modell-Empfehlung, Kontextgröße, Prüf-Budget daraus abgeleitet.
 - Modellfähigkeiten beim ersten Laden kurz **messen** (Werkzeugaufrufe, Nachdenken, Bilder, Tempo) statt Namenslisten.
 - Kontext-Anpassung für alle Server (llama.cpp, LM Studio, vLLM) über gemessene Geschwindigkeit, nicht nur Ollama.
+- Modell-Server im Netzwerk sauber unterstützen: API-Schlüssel mitschicken (für Ollama hinter einem Proxy mit
+  Anmeldung), Hardware-Anzeige und Empfehlungen für den Server statt für den eigenen Rechner.
 - Auswahlhilfe im Modellkatalog nach Klasse („passt zu deinem Rechner“), Texte ohne feste GB-Angaben.
 - Pakete für macOS und Linux, Auto-Update dort; CI baut und testet auf allen drei Systemen.
 - Mini-Vergleich in der CI mit einem kleinen Modell auf Prozessor (Klasse K1) bei jeder Änderung.

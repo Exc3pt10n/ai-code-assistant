@@ -16,7 +16,7 @@ from . import attachments, checkpoint, codemod, ocr, pycheck, regeln
 from .config import data_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
-from .tools import TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, tool_label, tool_specs
+from .tools import CHANGE_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, tool_label, tool_specs
 
 CHARS_PER_TOKEN = 3.2
 CUT_AFTER_CHARS = 160   # so viel Erklärtext nach dem Code genügt; danach wird das Schreiben beendet
@@ -1320,16 +1320,21 @@ class Agent:
                 self._build_system()
             self._turn_text = text
             att_text, att_images = self._attachment_block(tid, atts)
-            report_mode = is_report_request(text)
-            report_note = ("\n[This is a request for an answer in the chat (analysis/overview). Read what you need, "
+            chat_mode = self.settings.get("work_mode") == "chat"
+            report_mode = chat_mode or is_report_request(text)
+            report_note = ("\n[Chat mode: the user wants an answer in the chat. You can only read the project. "
+                           "Read what you need, then answer directly. If code would help, show a short example in "
+                           "the chat; do not try to change files.]" if chat_mode else
+                           "\n[This is a request for an answer in the chat (analysis/overview). Read what you need, "
                            "then answer directly in the chat. Do not create or change files. Ignore earlier "
                            "instructions to write code.]" if report_mode else "")
             self.history.append({"role": "user", "content": text + att_text + self._context_hint(text) + report_note,
                                  "_turn": tid,
                                  **({"_images": att_images} if att_images else {})})
-            pre, tests_fail = self._pretest(tid, text, self.project.detect_test_command(), tool_stats)
+            pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
+                                            tool_stats)
             verify = self.project.verify_command()
-            test_cmd, check_kind = verify if verify else (None, None)
+            test_cmd, check_kind = verify if verify and not chat_mode else (None, None)
             by_tests = check_kind == "tests"
             self._protect_tests = tests_fail
             pending_note = ""
@@ -1357,8 +1362,8 @@ class Agent:
             nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text))
-            if is_report_request(text):
-                action_nudges, wants_new = 1, False      # Antwort im Chat genügt – nicht zum Code drängen
+            if report_mode:
+                action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             auto_checks = 0
@@ -1490,10 +1495,10 @@ class Agent:
                         continue
                     target = None
                     red = last_test is not None and not last_test[0]
-                    if (not self.toolbox.changes.originals or (tests_fail and red)) and not acted:
+                    if (not self.toolbox.changes.originals or (tests_fail and red)) and not acted and not report_mode:
                         # Auch nach einer ersten Übernahme: bei roten Tests ist neuer Code im Chat ein neuer Versuch
                         target = self._code_target(visible, text, wants_new, tests_fail)
-                    repeated = (not target and tests_fail and red and bool(self.toolbox.changes.originals)
+                    repeated = (not target and not report_mode and tests_fail and red and bool(self.toolbox.changes.originals)
                                 and _code_blocks(visible) is not None)
                     if target or repeated:
                         changed = [t for t in (target or [])
@@ -1730,8 +1735,7 @@ class Agent:
                         r = ToolResult("You already ran exactly this call several times with the same result. "
                                        "Change your approach or give the final answer.", "Wiederholung übersprungen",
                                        ok=False)
-                    elif report_mode and c["name"] in ("write_file", "edit_file", "rename_symbol", "move_file",
-                                                       "rename_parameter", "run_command"):
+                    elif report_mode and c["name"] in CHANGE_TOOLS:
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "
                                        "changes or commands. Answer in the chat now.", "Nur Antwort gewünscht – "
                                        "keine Änderung", ok=False)

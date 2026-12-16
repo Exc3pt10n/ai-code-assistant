@@ -105,11 +105,20 @@ TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 WEB_TOOLS = {"web_search", "web_fetch"}
 
 
+# Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
+CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "run_command",
+                "github_create_repo", "github_clone"}
+
+
 def tool_specs(settings) -> list[dict]:
-    """Werkzeuge für das Modell – ohne Internet-Werkzeuge, wenn die Recherche ausgeschaltet ist."""
+    """Werkzeuge für das Modell – ohne Internet-Werkzeuge, wenn die Recherche ausgeschaltet ist, und ohne
+    verändernde Werkzeuge im Chat-Modus (dann liest und antwortet das Modell nur)."""
+    skip = set()
     if (settings.get("web_access") or "fragen") == "aus":
-        return [t for t in TOOL_SPECS if t["function"]["name"] not in WEB_TOOLS]
-    return TOOL_SPECS
+        skip |= WEB_TOOLS
+    if settings.get("work_mode") == "chat":
+        skip |= CHANGE_TOOLS
+    return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
 
 
 def tool_label(name: str, a: dict) -> str:

@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.8 – 16.12.2026
+
+### Neu
+- **Umschalter Code/Chat** unter dem Eingabefeld (auch Strg+Umschalt+M). Im **Chat-Modus** liest AI Code Assistant
+  nur und antwortet – es ändert keine Dateien, führt keine Befehle oder Tests aus und übernimmt keinen Code aus dem
+  Chat in Dateien. Gut für Fragen, Erklärungen und Audits. Im **Code-Modus** arbeitet es wie bisher.
+
+### Behoben
+- Beim Neustart nach einem Update stand das Logo links statt in der Fenstermitte.
+
 ## 0.2.7 – 16.12.2026
 
 ### Behoben

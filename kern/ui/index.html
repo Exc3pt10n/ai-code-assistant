@@ -73,7 +73,9 @@
     <textarea id="input" rows="1" placeholder="Beschreibe, was AI Code Assistant tun soll …" aria-label="Auftrag an AI Code Assistant"></textarea>
     <button id="sendBtn" class="send" title="Senden (Enter)" aria-label="Senden"></button>
   </div>
-  <div class="composer-hint"><span id="statusLine"></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
+  <div class="composer-hint"><span class="hint-left"><span class="mode-switch" role="radiogroup" aria-label="Arbeitsweise">
+      <button type="button" role="radio" data-mode="code" title="Code: AI Code Assistant ändert Dateien und führt Tests aus (Strg+Umschalt+M wechselt)">Code</button><button type="button" role="radio" data-mode="chat" title="Chat: nur lesen und antworten – keine Änderungen am Projekt (Strg+Umschalt+M wechselt)">Chat</button>
+    </span><span id="statusLine"></span></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
 </footer>
 </div>
 <div id="envBackdrop" class="sb-backdrop env-backdrop" hidden></div>

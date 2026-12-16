@@ -231,7 +231,40 @@ function renderTop() {
   updateStatusLine();
 }
 
+// ---- Umschalter Code/Chat: Im Chat-Modus liest das Modell nur und antwortet, es ändert nichts.
+function renderModeSwitch() {
+  const m = (S && S.settings && S.settings.work_mode) || "code";
+  document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => {
+    const on = b.dataset.mode === m;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-checked", on ? "true" : "false");
+  });
+  $("composer").classList.toggle("chat-mode", m === "chat");
+  $("input").placeholder = m === "chat"
+    ? "Frag etwas zum Projekt – im Chat-Modus wird nichts geändert …"
+    : "Beschreibe, was AI Code Assistant tun soll …";
+}
+
+async function setWorkMode(m) {
+  if (!S || S.settings.work_mode === m) return;
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  S.settings.work_mode = m;
+  renderModeSwitch();
+  try { await api("/api/settings", { work_mode: m }); }
+  catch (e) { toast(e.message); }
+  toast(m === "chat" ? "Chat-Modus: nur lesen und antworten, keine Änderungen." : "Code-Modus: AI Code Assistant ändert Dateien.");
+}
+
+document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => (b.onclick = () => setWorkMode(b.dataset.mode)));
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "M" || e.key === "m")) {
+    e.preventDefault();
+    setWorkMode(((S && S.settings.work_mode) || "code") === "chat" ? "code" : "chat");
+  }
+});
+
 function updateStatusLine() {
+  renderModeSwitch();
   if (!S || !S.project) return;
   const p = S.project;
   let t = p.indexing ? "Projekt wird eingelesen …" : `${fmtNum(p.files)} ${p.files === 1 ? "Datei" : "Dateien"} bekannt`;
@@ -1056,7 +1089,8 @@ function settingsSection(tab) {
     <div class="set-label">Tastenkürzel</div>
     <div class="set-grid"><span>Enter</span><span>Senden</span><span>Shift+Enter</span><span>Neue Zeile</span>
       <span>Strg+N</span><span>Neuer Chat</span><span>Esc</span><span>Dialog schließen</span>
-      <span>Strg+Mausrad</span><span>Oberfläche größer/kleiner</span><span>Strg+0</span><span>Normale Größe</span></div>`;
+      <span>Strg+Mausrad</span><span>Oberfläche größer/kleiner</span><span>Strg+0</span><span>Normale Größe</span>
+      <span>Strg+Umschalt+M</span><span>Code/Chat umschalten</span></div>`;
 }
 
 function openSettings(tab) {
