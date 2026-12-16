@@ -145,6 +145,7 @@ Aufträgen nach einem Plan, den du vorher siehst. Alles muss auf jeder Hardware-
 | P2 | Projektregeln | Datei `.aica/regeln.md` im Projekt (Konventionen, Befehle, Verbote) wird bei jedem Auftrag mitgegeben; in der Umgebung-Leiste „Regeln bearbeiten“; die App schlägt nach einem Auftrag Regeln vor (z. B. erkannter Testbefehl), du bestätigst | Untersitzung |
 | P3 | Plan zuerst | Bei größeren Aufträgen (mehrere Dateien, „baue“, „refaktoriere“ …) zuerst ein nummerierter Plan als Karte: „Los“, „Ändern“, „Ohne Plan“. Danach Schritt für Schritt, Plan-Fortschritt im Arbeitsblock. Einstellbar: immer / bei großen Aufträgen / nie | Hauptsitzung |
 | P4 | Fehlermeldung → Stelle | Eingefügter Stacktrace (Python, JS/Node, C#, Java, Go, Rust) oder Fehler-Screenshot (OCR) wird erkannt: Datei und Zeile werden als anklickbarer Verweis gezeigt und der Code drumherum direkt mitgegeben | Untersitzung |
+| P6 | Rückfragen als Auswahl | Neues Werkzeug `rueckfrage` für das Modell: eine Frage mit 2–4 Antworten (+ kurze Erklärung, Empfehlung zuerst) und immer „Eigene Antwort …“. Die Oberfläche zeigt sie als Karte mit Knöpfen; ein Klick schickt die Antwort und der Auftrag läuft weiter. Auch mehrere Fragen auf einmal und Mehrfachauswahl. Kleine Modelle, die das Werkzeug nicht aufrufen, aber eine Frage mit Aufzählung schreiben, bekommen die Knöpfe trotzdem (Erkennung im Text). Die Plan-Karte aus P3 nutzt dieselbe Karte | Hauptsitzung |
 | P5 | Grafikkarten aller Hersteller | Grafikspeicher auch für AMD (Windows: Registry/DXGI, Linux: sysfs) und Intel erkennen, damit „Empfohlen für deinen PC“ und Gedächtnisgröße auf jeder Karte stimmen | Hauptsitzung |
 
 **Abnahme:**
@@ -153,8 +154,8 @@ Aufträgen nach einem Plan, den du vorher siehst. Alles muss auf jeder Hardware-
 - P1 und P5 laufen in der Windows-CI. Ohne vorhandenen Linter verhält sich die App wie bisher.
 - Jeder Punkt in der Oberfläche durchgeklickt.
 
-**Reihenfolge:** P0 zuerst, weil das Ergebnis die Prioritäten verschieben kann. Danach parallel: Hauptsitzung P1 → P3 → P5,
-Untersitzung P2 → P4. Zwischenstände als 0.3.x, wenn ein Punkt allein schon hilft; 0.4.0 wenn alles fertig und die
+**Reihenfolge:** P0 zuerst, weil das Ergebnis die Prioritäten verschieben kann. Danach parallel: Hauptsitzung P1 → P6 → P3 → P5,
+Untersitzung P2 → P4; P6 vor P3, weil die Plan-Karte darauf aufbaut. Zwischenstände als 0.3.x, wenn ein Punkt allein schon hilft; 0.4.0 wenn alles fertig und die
 Abnahme erreicht ist.
 
 **Bewusst nicht in diesem Sprint:** Suchproxy über eigenen Webserver (weiter zurückgestellt), VS-Code-Anbindung,
