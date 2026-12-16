@@ -132,6 +132,34 @@ Erklärung, was passiert ist, was geprüft wurde und was er als Nächstes tun ka
 Release 0.3.0, wenn U1–U5 fertig und durchgeklickt sind; U6/U7 folgen als 0.3.x.
 Abnahme: Screenshots vorher/nachher von einem Code-Auftrag, einem Chat-Auftrag und einem gescheiterten Auftrag.
 
+## Sprint 5 – „Präzision“ mit Release 0.4.0
+
+Ziel: Mehr Aufträge werden **wirklich richtig** gelöst, und zwar durch feste Werkzeuge statt durch ein größeres Modell.
+Das Modell bekommt nach jeder Änderung harte Rückmeldung (Linter, Typprüfer, Fehlerstelle) und arbeitet bei größeren
+Aufträgen nach einem Plan, den du vorher siehst. Alles muss auf jeder Hardware-Klasse laufen, nicht nur auf K2.
+
+| # | Punkt | Inhalt | Wer |
+|---|-------|--------|-----|
+| P0 | Abnahmelauf auswerten | ZIP vom Lauf mit 0.3.2 (qwen3.5:9b, schwer, 3×) auswerten; was dort scheitert, kommt als Fix in diesen Sprint | Hauptsitzung |
+| P1 | Linter & Typprüfer automatisch | Nach jeder Änderung nur die geänderten Dateien prüfen, mit dem, was im Projekt oder auf dem PC vorhanden ist: ruff/pyflakes, tsc/eslint, node --check, go vet, cargo check, dotnet build. Neue Fehler (nicht alte) gehen ans Modell; Ergebnis-Karte zeigt „Linter ✓“ | Hauptsitzung |
+| P2 | Projektregeln | Datei `.aica/regeln.md` im Projekt (Konventionen, Befehle, Verbote) wird bei jedem Auftrag mitgegeben; in der Umgebung-Leiste „Regeln bearbeiten“; die App schlägt nach einem Auftrag Regeln vor (z. B. erkannter Testbefehl), du bestätigst | Untersitzung |
+| P3 | Plan zuerst | Bei größeren Aufträgen (mehrere Dateien, „baue“, „refaktoriere“ …) zuerst ein nummerierter Plan als Karte: „Los“, „Ändern“, „Ohne Plan“. Danach Schritt für Schritt, Plan-Fortschritt im Arbeitsblock. Einstellbar: immer / bei großen Aufträgen / nie | Hauptsitzung |
+| P4 | Fehlermeldung → Stelle | Eingefügter Stacktrace (Python, JS/Node, C#, Java, Go, Rust) oder Fehler-Screenshot (OCR) wird erkannt: Datei und Zeile werden als anklickbarer Verweis gezeigt und der Code drumherum direkt mitgegeben | Untersitzung |
+| P5 | Grafikkarten aller Hersteller | Grafikspeicher auch für AMD (Windows: Registry/DXGI, Linux: sysfs) und Intel erkennen, damit „Empfohlen für deinen PC“ und Gedächtnisgröße auf jeder Karte stimmen | Hauptsitzung |
+
+**Abnahme:**
+- Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
+- Leichte Aufgaben: kein Rückschritt.
+- P1 und P5 laufen in der Windows-CI. Ohne vorhandenen Linter verhält sich die App wie bisher.
+- Jeder Punkt in der Oberfläche durchgeklickt.
+
+**Reihenfolge:** P0 zuerst, weil das Ergebnis die Prioritäten verschieben kann. Danach parallel: Hauptsitzung P1 → P3 → P5,
+Untersitzung P2 → P4. Zwischenstände als 0.3.x, wenn ein Punkt allein schon hilft; 0.4.0 wenn alles fertig und die
+Abnahme erreicht ist.
+
+**Bewusst nicht in diesem Sprint:** Suchproxy über eigenen Webserver (weiter zurückgestellt), VS-Code-Anbindung,
+macOS/Linux-Installationsprogramme.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
