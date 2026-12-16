@@ -259,9 +259,19 @@ function renderModeSwitch() {
     b.setAttribute("aria-checked", on ? "true" : "false");
   });
   $("composer").classList.toggle("chat-mode", m === "chat");
-  $("input").placeholder = m === "chat"
-    ? "Frag etwas zum Projekt – im Chat-Modus wird nichts geändert …"
-    : "Beschreibe, was AI Code Assistant tun soll …";
+  const withProj = !!(S && S.settings && S.settings.chat_project);
+  const pname = S && S.project ? S.project.name : "";
+  $("input").placeholder = m !== "chat" ? "Beschreibe, was AI Code Assistant tun soll …"
+    : withProj ? `Frag etwas zu ${pname || "deinem Projekt"} – es wird nichts geändert …` : "Frag mich etwas …";
+  // Im Chat-Modus: Projekt einbeziehen (nur lesen) oder freier Chat ohne Projekt
+  const pt = $("projTag");
+  pt.hidden = m !== "chat";
+  pt.classList.toggle("on", withProj);
+  pt.setAttribute("aria-pressed", withProj ? "true" : "false");
+  pt.innerHTML = withProj ? `${ic("folder")} Mit Projekt ${esc(pname)} (nur lesen)` : `${ic("folder")} Freier Chat · <span class="proj-act">Projekt einbeziehen</span>`;
+  pt.title = withProj
+    ? "AI Code Assistant liest dein Projekt, um Fragen dazu zu beantworten – es ändert nichts. Klicken für einen freien Chat ohne Projekt."
+    : "Freier Chat: AI Code Assistant schaut nicht in dein Projekt. Klicken, um das Projekt einzubeziehen (nur lesen).";
   const tag = $("modeTag");
   tag.innerHTML = m === "chat" ? `${ic("chat")} Nur Fragen – ändert nichts` : `${ic("code")} Darf Dateien ändern`;
   tag.classList.toggle("chat", m === "chat");
@@ -295,6 +305,17 @@ async function setWorkMode(m) {
 }
 
 document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => (b.onclick = () => setWorkMode(b.dataset.mode)));
+$("projTag").onclick = async () => {
+  if (!S) return;
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  const on = !S.settings.chat_project;
+  try { await api("/api/settings", { chat_project: on }); }
+  catch (e) { return toast(e.message); }
+  S.settings.chat_project = on;
+  renderModeSwitch();
+  if (!turns.size && $("messages").querySelector(".empty")) renderEmpty();
+  await refresh();
+};
 $("modeTag").onclick = () => setWorkMode(((S && S.settings.work_mode) || "code") === "chat" ? "code" : "chat");
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "M" || e.key === "m")) {
@@ -1622,18 +1643,22 @@ function showChat() {
 
 const SUGGEST_CHAT = ["Erkläre mir den Aufbau dieses Projekts", "Wo könnten hier Bugs stecken?",
   "Mach ein Code-Audit", "Welche Teile sind schwer zu warten?"];
+const SUGGEST_FREE = ["Erkläre mir einen Begriff", "Hilf mir beim Formulieren einer E-Mail",
+  "Vergleiche zwei Technologien", "Erkläre mir einen Fehler"];
 const SUGGEST_CODE = ["Führe die Tests aus und repariere Fehler", "Schreibe fehlende Tests für das wichtigste Modul",
   "Räume die unübersichtlichste Funktion auf", "Erkläre mir den Aufbau dieses Projekts"];
 
 function renderEmpty(projectName) {
   const name = projectName || (S && S.project ? S.project.name : "");
   const chat = ((S && S.settings && S.settings.work_mode) || "code") === "chat";
+  const free = chat && !(S && S.settings && S.settings.chat_project);
   $("messages").innerHTML = `<div class="empty"><div class="empty-logo"><img src="/logo.svg" alt="" width="40" height="40"></div>
-    <h2>Woran arbeiten wir in ${esc(name)}?</h2>
-    <div class="empty-lead">${chat
-      ? "Im Chat-Modus liest AI Code Assistant dein Projekt und beantwortet Fragen – geändert wird nichts."
+    <h2>${free ? "Worüber möchtest du sprechen?" : `Woran arbeiten wir in ${esc(name)}?`}</h2>
+    <div class="empty-lead">${free
+      ? "Freier Chat: AI Code Assistant antwortet, ohne in dein Projekt zu schauen. Für Fragen zu deinem Projekt unten „Projekt einbeziehen“ anklicken."
+      : chat ? "Im Chat-Modus liest AI Code Assistant dein Projekt und beantwortet Fragen – geändert wird nichts."
       : "AI Code Assistant kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen."}</div>
-    <div class="suggestions">${(chat ? SUGGEST_CHAT : SUGGEST_CODE).map((t) => `<button class="suggestion">${esc(t)}</button>`).join("")}</div></div>`;
+    <div class="suggestions">${(free ? SUGGEST_FREE : chat ? SUGGEST_CHAT : SUGGEST_CODE).map((t) => `<button class="suggestion">${esc(t)}</button>`).join("")}</div></div>`;
   $("messages").querySelectorAll(".suggestion").forEach((b) => (b.onclick = () => { $("input").value = b.textContent; send(); }));
 }
 

@@ -721,3 +721,8 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .mode-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mode-tag.chat { border-color: color-mix(in srgb, #2f9e6e 55%, var(--border)); background: color-mix(in srgb, #2f9e6e 12%, transparent); color: #2f9e6e; }
 @media (prefers-color-scheme: dark) { .mode-tag.chat { color: #5fd3a0; } }
+.mode-tag.proj-tag { border-color: var(--border); background: transparent; color: var(--muted); }
+.mode-tag.proj-tag.on { border-color: color-mix(in srgb, #2f9e6e 55%, var(--border)); color: var(--text); }
+.mode-tag.proj-tag:hover { border-color: var(--accent); }
+.mode-tag[hidden] { display: none; }
+.proj-act { color: var(--accent); }
