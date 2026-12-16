@@ -1243,7 +1243,12 @@ def test_compare_repeats_each_task(tmp_path):
     assert r["attempts"] == 9 and r["solved"] == 9 and r["repeats"] == 3
     assert sorted({t["run"] for t in r["tasks"]}) == [1, 2, 3]
     assert (data_dir() / "modellvergleich" / "gut" / "fehler_3_verlauf.json").exists()
-    assert any("(2/3)" in e.get("task", "") for e in events)
+    assert any("(Lauf 2/3)" in e.get("task", "") for e in events)
+    starts = [e for e in events if e.get("phase") == "aufgabe"]
+    assert [e["index"] for e in starts] == list(range(1, 10)) and {e["total"] for e in starts} == {9}
+    assert [e["done"] for e in events if e.get("phase") == "aufgabe_fertig"] == list(range(1, 10))
+    steps = [e for e in events if e.get("phase") == "schritt"]
+    assert steps and all("steps" in e and "calls" in e for e in steps)
 
 
 # ---------------------------------------------------------------- Sitzungen

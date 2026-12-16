@@ -89,6 +89,7 @@ class App:
         self.comparing = False
         self.compare_stop = False
         self.compare_last: dict | None = None   # letztes Ergebnis des Modellvergleichs
+        self.compare_progress: dict = {}         # Stand des laufenden Vergleichs (für neu geöffnete Fenster)
         self.update = {"status": "idle", "current": __version__}
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
         self.gh_error: str | None = None
@@ -143,6 +144,7 @@ class App:
             "pulling": self.pulling,
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
             "compare": {"running": self.comparing, "last": self.compare_last,
+                        "progress": self.compare_progress if self.comparing else None,
                         "tasks": [{"id": t["id"], "titel": t["titel"], "prompt": t["prompt"]} for t in compare.TASKS],
                         "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
                         "suggestions": compare.SUGGESTIONS},
@@ -656,12 +658,24 @@ class App:
         if missing:
             raise ValueError("Nicht installiert: " + ", ".join(missing) + ". Bitte zuerst herunterladen.")
         self.comparing, self.compare_stop = True, False
+        self.compare_progress = {}
+
+        def publish(ev: dict):
+            ph, pr = ev.get("phase"), self.compare_progress
+            if ph == "aufgabe":
+                pr.update(model=ev.get("model"), task=ev.get("task"), index=ev.get("index"), total=ev.get("total"),
+                          started=time.time(), steps=0, calls=0, label="")
+            elif ph == "schritt":
+                pr.update({k: ev[k] for k in ("steps", "calls", "label") if k in ev})
+            elif ph == "aufgabe_fertig" and "done" in ev:
+                pr.update(done=ev["done"], total=ev.get("total"))
+            self.bus.publish(ev)
 
         def work():
             results, error = [], None
             try:
                 results = compare.run(self.backend, self.settings, models,
-                                      self.bus.publish, lambda: self.compare_stop, quality=quality,
+                                      publish, lambda: self.compare_stop, quality=quality,
                                       repeats=repeats, suite=suite)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"

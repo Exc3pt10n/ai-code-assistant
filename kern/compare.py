@@ -217,7 +217,7 @@ SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_to
 
 def run_task(backend, base_settings, model: str, task: dict, dest: Path,
              should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None,
-             log_name: str | None = None) -> dict:
+             log_name: str | None = None, on_step: Callable[[dict], None] | None = None) -> dict:
     write_project(dest, start_files(task))
     proj = Project(str(dest))
     proj.refresh()
@@ -228,7 +228,29 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     if num_ctx:
         st.values["num_ctx"] = num_ctx
     events: list[dict] = []
-    agent = Agent(proj, backend, st, events.append)
+    prog = {"steps": 0, "calls": 0}
+
+    def collect(e: dict):
+        events.append(e)
+        if on_step is None:
+            return
+        t = e.get("type")
+        if t == "step_start":
+            prog["steps"] += 1
+            info = {"label": e.get("label") or e.get("tool") or ""}
+        elif t == "context":                    # nach jedem Modellaufruf
+            prog["calls"] += 1
+            info = {}
+        elif t == "notice" and e.get("text"):
+            info = {"label": e["text"]}
+        else:
+            return
+        try:
+            on_step({**prog, **info})
+        except Exception:  # noqa: BLE001 – Anzeige darf die Aufgabe nie stören
+            pass
+
+    agent = Agent(proj, backend, st, collect)
     agent.write_logs = False                     # Messdateien des Nutzers nicht vermischen
     done = threading.Event()
     timed_out = threading.Event()
@@ -288,6 +310,7 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
     repeats = max(1, min(10, int(repeats or 1)))
     root = data_dir() / "modellvergleich"
     results: list[dict] = []
+    progress = {"done": 0, "total": len(models) * len(tasks) * repeats}
     think_before = getattr(backend, "think", True)
     try:
         for entry in models:
@@ -297,7 +320,7 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
             if hasattr(backend, "think"):
                 backend.think = think
             results.append(_run_model(backend, base_settings, model, label(entry), root, emit, should_stop,
-                                      task_timeout, quality, repeats, tasks, suite))
+                                      task_timeout, quality, repeats, tasks, suite, progress))
     finally:
         if hasattr(backend, "think"):
             backend.think = think_before
@@ -312,7 +335,7 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
 
 
 def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False,
-               repeats=1, tasks=None, suite="standard") -> dict:
+               repeats=1, tasks=None, suite="standard", progress=None) -> dict:
     tasks = TASKS if tasks is None else tasks
     emit({"type": "compare", "phase": "laden", "model": name})
     t0 = time.perf_counter()
@@ -334,6 +357,7 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     emit({"type": "compare", "phase": "geladen", "model": name, "num_ctx": ctx, "gpu_percent": res["gpu_percent"]})
     res["repeats"] = repeats
     plan = [(run, task) for run in range(1, repeats + 1) for task in tasks]
+    progress = progress if progress is not None else {"done": 0, "total": len(plan)}
     for run, task in plan:
         if should_stop():
             break
@@ -343,20 +367,26 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
                   "skipped": True, "detail": f"übersprungen – {why}", "seconds": 0, "calls": 0, "out_tokens": 0,
                   "tps": None, "run": run}
             res["tasks"].append(tr)
-            emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr})
+            progress["done"] += 1
+            emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr, **progress})
             continue
-        emit({"type": "compare", "phase": "aufgabe", "model": name,
-              "task": task["titel"] + (f" ({run}/{repeats})" if repeats > 1 else "")})
+        title = task["titel"] + (f" (Lauf {run}/{repeats})" if repeats > 1 else "")
+        emit({"type": "compare", "phase": "aufgabe", "model": name, "task": title,
+              "index": progress["done"] + 1, "total": progress["total"]})
+
+        def on_step(info, _title=title):
+            emit({"type": "compare", "phase": "schritt", "model": name, "task": _title, **info})
         dest = root / re.sub(r"[^\w.-]+", "_", name) / task["id"]
         try:
             tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx,
-                          log_name=f"{task['id']}_{run}_verlauf.json" if repeats > 1 else None)
+                          log_name=f"{task['id']}_{run}_verlauf.json" if repeats > 1 else None, on_step=on_step)
         except Exception as e:  # noqa: BLE001
             tr = {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
                   "detail": f"Fehler: {e}", "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
         tr["run"] = run
         res["tasks"].append(tr)
-        emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr})
+        progress["done"] += 1
+        emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr, **progress})
     res["solved"] = sum(1 for t in res["tasks"] if t["ok"])
     # Teilpunkte: je Aufgabe der Anteil bestandener Teilprüfungen (ältere Ergebnisse: gelöst = 1)
     res["points"] = round(sum(t.get("score", 1.0 if t["ok"] else 0.0) for t in res["tasks"]

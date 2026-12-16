@@ -1102,10 +1102,48 @@ let cmpQuality = false;
 let cmpRepeats = 3;
 let cmpSuite = "standard";
 let cmpLive = null;      // {status, rows:[{model, task, ok, detail, seconds, out_tokens, tps}]} während des Laufs
+let cmpTimer = null;
+
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s).padStart(2, "0")} h`
+    : `${m}:${String(s).padStart(2, "0")} min`;
+}
+
+// Fortschritt des laufenden Vergleichs: Gesamtbalken, aktuelle Aufgabe, letzter Schritt, Laufzeit
+function cmpProgressHtml(c) {
+  const p = (cmpLive && cmpLive.prog) || (c && c.progress) || {};
+  const status = (cmpLive && cmpLive.status) || "läuft …";
+  const done = p.done || 0, total = p.total || 0;
+  let h = "";
+  if (total) {
+    h += `<div class="cmp-bar" title="${done} von ${total} Aufgaben fertig"><span style="width:${Math.round(100 * done / total)}%"></span></div>
+      <div class="cmp-prog-head"><b>${done} von ${total} Aufgaben fertig</b></div>`;
+  }
+  if (p.task && !(cmpLive && cmpLive.loading)) {
+    h += `<div class="cmp-prog-task">${esc(p.model || "")} · Aufgabe ${p.index || done + 1}${total ? ` von ${total}` : ""}: <b>${esc(p.task)}</b></div>
+      <div class="cmp-prog-step muted">${p.steps ? `Schritt ${p.steps}` : "Modell überlegt"} · ${p.calls || 0} ${p.calls === 1 ? "Modellaufruf" : "Modellaufrufe"} ·
+        <span id="cmpElapsed" data-start="${p.started || 0}">${p.started ? fmtDur(Date.now() / 1000 - p.started) : ""}</span>
+        ${p.label ? `<br>zuletzt: ${esc(p.label)}` : ""}</div>`;
+  } else {
+    h += `<div class="muted">${esc(status)}</div>`;
+  }
+  if (cmpLive && cmpLive.loaded) h += `<small class="muted">${esc(cmpLive.loaded)}</small>`;
+  return h;
+}
+
+function tickCompare() {
+  const el = document.getElementById("cmpElapsed");
+  if (!el) { clearInterval(cmpTimer); cmpTimer = null; return; }
+  const st = Number(el.dataset.start);
+  if (st) el.textContent = fmtDur(Date.now() / 1000 - st);
+}
 
 function renderCompare() {
   const c = (S && S.compare) || {};
   const running = c.running || cmpLive;
+  if (running && !cmpTimer) cmpTimer = setInterval(tickCompare, 1000);
   const installed = (S && S.models) || [];
   if (!cmpSel.size && S && S.settings.model) cmpSel.add(S.settings.model);
   const names = installed.map((m) => m.name);
@@ -1150,7 +1188,7 @@ function renderCompare() {
       <p class="explain">Zeigt, was ein Modell mit mehr Grafikspeicher lösen würde. Läuft teilweise auf dem Prozessor und
       dauert daher sehr lange (pro Modell bis zu einigen Stunden) – am besten über Nacht.</p>`;
   h += `<div class="modal-actions">${running
-    ? `<span class="muted">${esc((cmpLive && cmpLive.status) || "läuft …")}${cmpLive && cmpLive.loaded ? `<br><small>${esc(cmpLive.loaded)}</small>` : ""}</span><button class="btn" id="cmpStop">Abbrechen</button>`
+    ? `<div class="cmp-progress">${cmpProgressHtml(c)}</div><button class="btn" id="cmpStop">Abbrechen</button>`
     : pull ? `<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
     : `<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} ${ready.length === 1 ? "Modell" : "Modelle"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
@@ -1280,10 +1318,21 @@ async function cmpPull(name) {
 
 async function onCompareEvent(ev) {
   if (!cmpLive) cmpLive = { status: "", rows: [], suite: cmpSuite };
-  if (ev.phase === "laden") cmpLive.status = `${ev.model}: Modell wird geladen …`;
-  else if (ev.phase === "geladen") cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`;
-  else if (ev.phase === "aufgabe") cmpLive.status = `${ev.model}: ${ev.task} …`;
-  else if (ev.phase === "aufgabe_fertig") cmpLive.rows.push(ev);
+  const prog = cmpLive.prog || (cmpLive.prog = {});
+  if (ev.phase === "laden") { cmpLive.status = `${ev.model}: Modell wird geladen …`; cmpLive.loading = true; }
+  else if (ev.phase === "geladen") { cmpLive.loading = false; cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`; }
+  else if (ev.phase === "aufgabe") {
+    cmpLive.status = `${ev.model}: ${ev.task} …`;
+    Object.assign(prog, { model: ev.model, task: ev.task, index: ev.index, total: ev.total || prog.total,
+      started: Date.now() / 1000, steps: 0, calls: 0, label: "" });
+  } else if (ev.phase === "schritt") {
+    for (const k of ["steps", "calls", "label"]) if (k in ev) prog[k] = ev[k];
+    const box = document.querySelector(".cmp-progress");
+    if (box) { box.innerHTML = cmpProgressHtml(S && S.compare); return; }   // nur die Anzeige, nicht das ganze Fenster
+  } else if (ev.phase === "aufgabe_fertig") {
+    cmpLive.rows.push(ev);
+    if ("done" in ev) { prog.done = ev.done; prog.total = ev.total; }
+  }
   else if (ev.phase === "modell_fertig" && ev.result && ev.result.error) cmpLive.rows.push({ model: ev.model || ev.result.model, task: "–", ok: false, detail: ev.result.error });
   else if (ev.phase === "ende") {
     cmpLive = null;
