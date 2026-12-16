@@ -145,6 +145,7 @@ async function refresh() {
   } catch (e) {
     return;
   }
+  applyZoom(S.settings.ui_zoom);
   renderTop();
   renderUpdate();
   renderSidebar();
@@ -170,6 +171,50 @@ function showWhatsNew() {
   $("modalCard").classList.add("wide");
   $("wnOk").onclick = async () => { closeModal(); try { await api("/api/whats_new/seen", {}); S.whats_new = []; } catch (e) { /* beim nächsten Start erneut */ } };
 }
+
+// ---- Größe der Oberfläche: Strg + Mausrad, Strg + Plus/Minus, Strg + 0 (wirkt auf alles, wird gespeichert)
+let uiZoom = 1, zoomSaveT = null, zoomPending = false;
+const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+function applyZoom(z) {
+  if (zoomPending) return;                              // gerade selbst geändert: Server-Stand noch alt
+  z = Number(z) || 1;
+  if (z === uiZoom) return;
+  uiZoom = z;
+  document.documentElement.style.zoom = String(z);
+}
+function setZoom(z) {
+  z = Math.min(2, Math.max(0.5, Math.round(z * 100) / 100));
+  if (z === uiZoom) return;
+  zoomPending = false;
+  applyZoom(z);
+  zoomPending = true;
+  toast(`Größe ${Math.round(z * 100)} % · Strg + 0 setzt zurück`, 1500);
+  const lbl = $("sZoomVal");
+  if (lbl) lbl.textContent = Math.round(z * 100) + " %";
+  clearTimeout(zoomSaveT);
+  zoomSaveT = setTimeout(async () => {
+    try { await api("/api/settings", { ui_zoom: z }); if (S) S.settings.ui_zoom = z; } catch (e) { /* beim nächsten Mal */ }
+    zoomPending = false;
+  }, 500);
+}
+function zoomStep(dir) {
+  const i = ZOOM_STEPS.findIndex((s) => s >= uiZoom - 0.001);
+  const cur = i < 0 ? ZOOM_STEPS.length - 1 : i;
+  const exact = ZOOM_STEPS[cur] === uiZoom;
+  const next = dir > 0 ? (exact ? cur + 1 : cur) : cur - 1;
+  setZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, next))]);
+}
+window.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();                                   // nicht zusätzlich die eingebaute Browser-Vergrößerung
+  zoomStep(e.deltaY < 0 ? 1 : -1);
+}, { passive: false });
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") { e.preventDefault(); zoomStep(1); }
+  else if (e.key === "-" || e.code === "NumpadSubtract") { e.preventDefault(); zoomStep(-1); }
+  else if (e.key === "0" || e.code === "Numpad0") { e.preventDefault(); setZoom(1); }
+});
 
 function renderTop() {
   const st = S.settings;
@@ -881,6 +926,12 @@ function settingsSection(tab) {
       <div class="set-line"><span><b>${esc(st.model || "keins ausgewählt")}</b> · Kontext ${fmtNum(st.num_ctx)} Token${st.think === false ? " · ohne Nachdenken" : ""}</span>
         <button class="btn" id="sModels">Modelle verwalten …</button></div>
       <div class="set-help">Modell, Kontextgröße und Nachdenken stellst du in der Modellverwaltung ein.</div>
+      <div class="set-label">Größe der Oberfläche</div>
+      <div class="set-line"><span><b id="sZoomVal">${Math.round(uiZoom * 100)} %</b></span>
+        <span><button class="btn" id="sZoomOut" title="Kleiner (Strg + Minus)">−</button>
+        <button class="btn" id="sZoomIn" title="Größer (Strg + Plus)">+</button>
+        <button class="btn" id="sZoomReset">100 %</button></span></div>
+      <div class="set-help">Überall: <b>Strg + Mausrad</b>, <b>Strg + Plus/Minus</b>, <b>Strg + 0</b> setzt zurück. Die Größe bleibt gespeichert.</div>
       <div class="set-label">Prüfen</div>
       <label class="set-toggle"><input type="checkbox" id="sSelftest" ${st.selftest !== false ? "checked" : ""}>
         <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es ein kurzes Prüfskript zu deinem Auftrag (mit Randfällen), führt es aus und bessert nach. Das Skript wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
@@ -971,7 +1022,8 @@ function settingsSection(tab) {
     ${diagnoseHtml()}
     <div class="set-label">Tastenkürzel</div>
     <div class="set-grid"><span>Enter</span><span>Senden</span><span>Shift+Enter</span><span>Neue Zeile</span>
-      <span>Strg+N</span><span>Neuer Chat</span><span>Esc</span><span>Dialog schließen</span></div>`;
+      <span>Strg+N</span><span>Neuer Chat</span><span>Esc</span><span>Dialog schließen</span>
+      <span>Strg+Mausrad</span><span>Oberfläche größer/kleiner</span><span>Strg+0</span><span>Normale Größe</span></div>`;
 }
 
 function openSettings(tab) {
@@ -1018,6 +1070,11 @@ function renderSettingsTab() {
   }
   if ($("ghBox")) bindGithubSettings();
   if ($("sAuto")) $("sAuto").onchange = (e) => saveSetting({ auto_update: e.target.checked });
+  if ($("sZoomIn")) {
+    $("sZoomIn").onclick = () => zoomStep(1);
+    $("sZoomOut").onclick = () => zoomStep(-1);
+    $("sZoomReset").onclick = () => setZoom(1);
+  }
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
   document.querySelectorAll('input[name="sWeb"]').forEach((r) => (r.onchange = () => saveSetting({ web_access: r.value }, true)));

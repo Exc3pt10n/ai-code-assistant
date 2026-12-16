@@ -1,6 +1,6 @@
 # AI Code Assistant – lokaler Programmier-Assistent
 
-Version 0.2.0 · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md)
+Version 0.2 · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md)
 
 AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
 

@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.1 – 16.12.2026
+
+### Neu
+- **Größe der Oberfläche:** Strg + Mausrad oder Strg + Plus/Minus vergrößert bzw. verkleinert alles (50–200 %),
+  Strg + 0 setzt zurück. Die Größe bleibt gespeichert; auch unter Einstellungen → Allgemein einstellbar.
+
 ## 0.2.0 – 16.12.2026
 
 Erste Release-Version. Schwerpunkt: Das Modell soll die Randfälle eines Auftrags treffen, nicht nur den Normalfall.

@@ -132,7 +132,8 @@ class App:
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
-                                                "ocr", "selftest", "web_access", "web_searxng_url", "web_engine")},
+                                                "ocr", "selftest", "web_access", "web_searxng_url", "web_engine",
+                                                "ui_zoom")},
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
             "hardware": self.hardware,
@@ -177,6 +178,11 @@ class App:
         old_ctx, old_model = self.settings["num_ctx"], self.settings["model"]
         clean = {}
         for k, v in values.items():
+            if k == "ui_zoom":
+                try:
+                    v = round(min(2.0, max(0.5, float(v))), 2)
+                except (TypeError, ValueError):
+                    continue
             if k in ("num_ctx", "max_steps", "command_timeout"):
                 try:
                     v = max(1, int(v))

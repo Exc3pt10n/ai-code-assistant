@@ -2956,3 +2956,15 @@ def test_changelog_sections_and_whats_new():
     assert changelog.notes_for("0.2.0", text).startswith("### Neu") and changelog.notes_for("0.1.53", text) == ""
     real = changelog.sections()                   # die echte Datei muss zur aktuellen Version passen
     assert real and real[0]["version"] == __version__, "CHANGELOG.md: Abschnitt für die aktuelle Version fehlt"
+
+
+def test_ui_zoom_setting_is_clamped(tmp_path, monkeypatch):
+    from kern import server
+    app = server.App(settings(tmp_path))
+    monkeypatch.setattr(app, "warmup", lambda: None)
+    app.update_settings({"ui_zoom": 1.25})
+    assert app.settings["ui_zoom"] == 1.25 and app.state()["settings"]["ui_zoom"] == 1.25
+    app.update_settings({"ui_zoom": 9})
+    assert app.settings["ui_zoom"] == 2.0
+    app.update_settings({"ui_zoom": "kaputt"})
+    assert app.settings["ui_zoom"] == 2.0
