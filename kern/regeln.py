@@ -121,3 +121,49 @@ def missing(rules: list[str], scripts: list[str]) -> list[int]:
     for s in scripts:
         have |= covered(s)
     return [i for i in range(1, len(rules) + 1) if i not in have]
+
+
+# ---------------------------------------------------------------- Randfall-Hinweise (R2)
+# Muster im Auftrag → feste Randfall-Frage. Kleine Modelle prüfen sonst nur den „normalen“ Fall; die Fehler
+# aus den schweren Aufgaben lagen fast alle an diesen Stellen (doppelter Eintrag, leer nach dem Abmelden,
+# genau auf der Grenze, Groß-/Kleinschreibung an der falschen Stelle).
+_EDGE_PATTERNS: list[tuple[str, str]] = [
+    (r"\b(liste|listen|positionen?|einträge|eintrag|elemente|mehrere|menge|array|bestellung\w*|artikel|empfänger)\b",
+     "empty input, and the SAME item/key twice (e.g. the same article in two positions, the same receiver "
+     "registered twice) – check the combined effect, not each part alone"),
+    (r"\b(ab|bis|höchstens|mindestens|maximal|minimal|grenze|größer|kleiner|über|unter)\s+\d|[<>]=?\s*\d",
+     "values exactly ON each boundary, one below and one above (e.g. 9, 10, 11 for 'ab 10')"),
+    (r"\b(abmelden|abgemeldet|abmeldet|entfern\w*|lösch\w*|off|delete|remove|storniert\w*)\b",
+     "after removing/unregistering the last one: nothing is left (results must say so, e.g. return false/0/empty)"),
+    (r"groß-?\s*/?\s*klein|kleinbuchstaben|großbuchstaben|klein geschrieben|case",
+     "case handling: check exactly WHICH parts change case and which keep it (e.g. keys lower-case, but "
+     "section/group names unchanged)"),
+    (r"\b(fehler|valueerror|exception|error|wirft|löst\b.*\baus|abgelehnt|ungültig\w*)",
+     "invalid input raises exactly the specified error (type and message), and after the error nothing has "
+     "changed (all-or-nothing)"),
+    (r"alles oder nichts|keines? (artikels?|eintrags?)|teilweise",
+     "if one part fails, NOTHING may change – check the complete state after the error"),
+    (r"\b(abläuft|ablauf\w*|lebensdauer|läuft .* ab|ttl|timeout|millisekunden)\b",
+     "exactly at the expiry time and 1 ms before; renewing/overwriting restarts the time"),
+    (r"\b(während|innerhalb des aufrufs|while)\b",
+     "changes made during a call (e.g. inside a callback) only take effect for the next call"),
+    (r"\b(sortiert|reihenfolge|absteigend|aufsteigend)\b", "order including ties (equal values)"),
+    (r"\b(gerundet|runden|nachkommastellen)\b", "rounding of values like x.005 / x.5"),
+    (r"\b(anzahl|zählen|zählt|count)\b",
+     "counting: count the real entities, not joined rows (one order with several positions counts once)"),
+    (r"\b(doppelt|mehrfach|zweimal)\b", "duplicates: which occurrence wins, or are both counted/called?"),
+    (r"\b(benutzung|nicht benutzt|zuletzt benutzt|am längsten)\b",
+     "which operations count as 'use' and which do not – then fill up and check which entry is removed"),
+]
+
+
+def edge_hints(text: str, limit: int = 6) -> list[str]:
+    """Randfall-Fragen zu typischen Mustern im Auftrag (ohne Modell)."""
+    low = (text or "").lower()
+    out = []
+    for pat, hint in _EDGE_PATTERNS:
+        if re.search(pat, low) and hint not in out:
+            out.append(hint)
+        if len(out) >= limit:
+            break
+    return out

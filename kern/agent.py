@@ -269,6 +269,12 @@ SELFTEST_PROMPT = {
 }
 
 
+SELFTEST_BUDGET = 8          # Prüfläufe des Selbsttests je Auftrag
+SELFTEST_RETHINK_PROMPT = ("[The same check failed three times in a row. Stop changing small details. Re-read the "
+                           "rule in the task text, decide whether the program code or the expectation in your "
+                           "script is wrong (the task text decides), then change your approach.]")
+SELFTEST_BUDGET_PROMPT = ("[Self-test budget used up. Do not run more tests. Give the final answer now and say "
+                          "honestly which check still fails and why.]")
 RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R"}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
@@ -845,6 +851,34 @@ class Agent:
             return "sql"
         return None
 
+    @staticmethod
+    def _fail_signature(output: str) -> str:
+        """Kurzer Fingerabdruck eines fehlgeschlagenen Prüflaufs (Zahlen und Leerraum entfernt)."""
+        lines = [ln.strip() for ln in (output or "").splitlines() if ln.strip()]
+        bad = [ln for ln in lines if re.search(r"fail|error|assert|✗|fehl|expected|erwartet", ln, re.I)]
+        last = (bad or lines or [""])[-1]
+        return re.sub(r"[\d\s]+", " ", last)[:200].strip()
+
+    def _selftest_brake(self, st: dict, r) -> tuple[str, str] | None:
+        """Bremse für Endlos-Nachbessern: gleicher Fehler dreimal → umdenken; Budget aufgebraucht → aufhören."""
+        st["runs"] += 1
+        if r.ok:
+            st["same"], st["sig"] = 0, None
+            return None
+        sig = self._fail_signature(r.text)
+        st["same"] = st["same"] + 1 if sig == st["sig"] else 1
+        st["sig"] = sig
+        if st["runs"] >= SELFTEST_BUDGET and not st["budget"]:
+            st["budget"] = True
+            return (SELFTEST_BUDGET_PROMPT,
+                    f"Selbsttest nach {st['runs']} Prüfläufen beendet – das Modell soll ehrlich sagen, was noch "
+                    "nicht stimmt.")
+        if st["same"] >= 3 and not st["rethink"]:
+            st["rethink"] = True
+            return (SELFTEST_RETHINK_PROMPT,
+                    "Das Prüfskript scheitert dreimal am selben Fehler – das Modell soll den Ansatz überdenken …")
+        return None
+
     def _remember_selftest(self, rel: str):
         """Stand eines Prüfskripts merken – das Modell löscht es manchmal selbst, bevor die App es prüft."""
         try:
@@ -1262,6 +1296,7 @@ class Agent:
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
             rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
             rule_followups = 0
+            st_brake = {"runs": 0, "same": 0, "sig": None, "rethink": False, "budget": False}
             self._selftest_src = {}            # letzter Stand der Prüfskripte (falls das Modell sie selbst löscht)
             final = fast_done
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
@@ -1457,6 +1492,9 @@ class Agent:
                         if rules:
                             prompt += (RULES_PROMPT.format(mark=RULE_MARK[st_lang]) + "\n"
                                        + regeln.format_rules(rules))
+                        edges = regeln.edge_hints(text)
+                        if edges:
+                            prompt += "\n[Also check these edge cases:\n" + "\n".join("- " + e for e in edges) + "]"
                         self.history.append({"role": "assistant", "content": visible})
                         self.history.append({"role": "user", "content": prompt})
                         self.emit({"type": "text_end", "turn": tid})
@@ -1594,6 +1632,13 @@ class Agent:
                                 last_test = (r.ok, r.text)
                                 if r.ok and not by_tests and edits_done and self._undefined_names():
                                     unverified = True      # Übersetzen allein findet fehlende Importe nicht
+                            if selftest_asked and any(is_selftest_name(tok) for tok in re.split(r"[\s\"']+", cmd_txt)):
+                                note = self._selftest_brake(st_brake, r)
+                                if note:
+                                    r = ToolResult(r.text + "\n" + note[0], r.summary, r.ok, r.detail, r.diff, r.event)
+                                    self.emit({"type": "notice", "turn": tid, "text": note[1]})
+                                    if st_brake["budget"]:
+                                        rule_followups = 99      # keine weiteren Nachforderungen mehr
                     ms = (time.perf_counter() - t0) * 1000
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,

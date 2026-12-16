@@ -227,6 +227,38 @@ def inline_script(command: str) -> list[str] | None:
     return [exe, flag, code]
 
 
+_SHELL_OPS = re.compile(r"&&|\|\||[|;<>&]")
+
+
+def adapt_command(command: str, root: Path, windows: bool | None = None,
+                  which: Callable[[str], str | None] = shutil.which) -> str:
+    """Kleine Modelle schreiben Unix-Befehle und Pfade mit vorangestelltem Projektordner. Beides scheitert
+    sonst unter Windows bzw. im Projektordner – hier wird es vor dem Ausführen angepasst."""
+    windows = os.name == "nt" if windows is None else windows
+    name = root.name
+    if name and not (root / name).exists():
+        # „python projekt/x.py“ im Projektordner „projekt“ → „python x.py“
+        def strip(m: re.Match) -> str:
+            rest = m.group(2)
+            return m.group(1) + rest if (root / rest.replace("\\", "/")).exists() else m.group(0)
+        command = re.sub(r"(^|[\s\"'=])" + re.escape(name) + r"[/\\]([^\s\"']+)", strip, command)
+    if not windows or "\n" in command or _SHELL_OPS.search(command):
+        return command
+    parts = command.split()
+    head, args = parts[0].lower(), parts[1:]
+    files = [a.replace("/", "\\") for a in args if not a.startswith("-")]
+    flags = "".join(a[1:] for a in args if a.startswith("-") and len(a) > 1)
+    if head == "rm" and files and "r" not in flags.lower():
+        return "del /q " + " ".join(files)
+    if head == "ls":
+        return "dir /b" + ("".join(" " + f for f in files))
+    if head == "cat" and files:
+        return "type " + " ".join(files)
+    if head == "python3" and not which("python3") and which("python"):
+        return "python" + command[len(parts[0]):]
+    return command
+
+
 class Toolbox:
     def __init__(self, project: Project, settings, ask: AskFn, should_stop: Callable[[], bool],
                  require_read: bool = False):
@@ -633,6 +665,8 @@ class Toolbox:
         command = str(command).strip()
         if not command:
             raise ValueError("leerer Befehl")
+        original = command
+        command = adapt_command(command, self.project.root)
         key = self._command_key(command)
         level, why = guard.check(command, self.project.root)
         if level == "block":
@@ -703,7 +737,8 @@ class Toolbox:
             raw = raw.replace(tok, "***")
         out = compact_output(raw)
         code = proc.returncode
-        head = f"$ {command}\n[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n"
+        head = (f"$ {command}\n" + (f"(adapted from: {original})\n" if original != command else "")
+                + f"[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n")
         summary = f"Exit {code} · {dt:.1f} s" if not status else f"{status} · {dt:.1f} s"
         return ToolResult(head + out, summary, ok=(code == 0 and not status), detail=out)
 

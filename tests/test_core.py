@@ -2851,3 +2851,48 @@ def test_selftest_rule_checklist_uses_remembered_script(tmp_path):
     ag, _ = run_agent(p, tmp_path, be, text=task)
     assert not any("does not check these rules" in str(m.get("content")) for m in ag.history if m["role"] == "user")
     assert not be.script
+
+
+def test_adapt_command_for_windows_and_project_prefix(tmp_path):
+    from kern.tools import adapt_command
+    root = tmp_path / "sql_bericht"
+    (root / "sub").mkdir(parents=True)
+    (root / "_selbsttest.py").write_text("print(1)\n")
+    (root / "sub" / "a.txt").write_text("x\n")
+    assert adapt_command("python sql_bericht/_selbsttest.py", root, False) == "python _selbsttest.py"
+    assert adapt_command("python sql_bericht\\_selbsttest.py", root, False) == "python _selbsttest.py"
+    assert adapt_command("python sql_bericht/fehlt.py", root, False) == "python sql_bericht/fehlt.py"
+    assert adapt_command("rm _selbsttest.py", root, False) == "rm _selbsttest.py"          # Linux: unverändert
+    assert adapt_command("rm -f _selbsttest.py sub/a.txt", root, True) == "del /q _selbsttest.py sub\\a.txt"
+    assert adapt_command("rm -rf sub", root, True) == "rm -rf sub"                         # rekursiv: nicht anfassen
+    assert adapt_command("ls -la sub", root, True) == "dir /b sub"
+    assert adapt_command("cat sub/a.txt", root, True) == "type sub\\a.txt"
+    assert adapt_command("cat a | grep x", root, True) == "cat a | grep x"
+    w = {"python": "C:/py/python.exe"}.get
+    assert adapt_command("python3 x.py", root, True, which=w) == "python x.py"
+
+
+def test_selftest_edge_hints_and_brake(tmp_path):
+    from kern import regeln
+    assert any("SAME item" in h for h in regeln.edge_hints("Mehrere Positionen einer Bestellung ab 10 Stück"))
+    assert regeln.edge_hints("Mach den Button blau.") == []
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    fail = "assert False, 'R1: f(2) ist 2, erwartet 4'\n"
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return x + 0\n"}), "Fertig.",
+              ("write_file", {"path": "_selbsttest.py", "content": "# R1\n# R2\n# R3\n" + fail})]
+    for i in range(8):            # jedes Mal etwas geändert, aber derselbe Fehler
+        script += [("write_file", {"path": "rechnen.py", "content": f"def f(x):\n    return x + {i} * 0\n"}),
+                   ("run_command", {"command": "python _selbsttest.py"})]
+    script += ["Noch nicht alles grün: R1 schlägt fehl."]
+    be = FakeBackend(script)
+    task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+            "Für negative Zahlen gibt f immer 0 zurück, ab 100 immer 200.")
+    ag, events = run_agent(p, tmp_path, be, text=task)
+    users = [str(m.get("content")) for m in ag.history if m["role"] in ("user", "tool")]
+    first = next(u for u in users if "_selbsttest.py in the project" in u)
+    assert "Also check these edge cases" in first and "ON each boundary" in first
+    assert sum("failed three times" in u for u in users) == 1
+    assert sum("budget used up" in u for u in users) == 1
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("dreimal am selben Fehler" in n for n in notes) and any("Prüfläufen beendet" in n for n in notes)
+    assert not be.script
