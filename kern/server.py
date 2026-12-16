@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater, web
+from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, projektregeln, sessions, speed, updater, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -159,6 +159,7 @@ class App:
                 "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
                 "git": git_info(self.project.root) if self.project.indexed else None,
+                "rules": 0 if is_free_dir(self.project.root) else projektregeln.count(self.project.root),
             },
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
@@ -386,6 +387,12 @@ class App:
         root = str(self.project.root)
         ok = [p for p in (self.settings.get("broad_ok") or []) if p != root]
         self.settings.update(broad_ok=[root] + ok[:49])
+
+    def rules_root(self):
+        """Projektordner für die Projektregeln – nicht im freien Chat."""
+        if self.project is None or is_free_dir(self.project.root):
+            raise ValueError("Projektregeln gibt es nur, wenn ein Projekt geöffnet ist.")
+        return self.project.root
 
     def create_subfolder(self, name: str) -> str:
         """Neuen Projektordner im aktuellen Ordner anlegen und öffnen."""
@@ -1062,6 +1069,18 @@ def make_handler(app: App):
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
                 elif p == "/api/project/subfolder":
                     return self._json({"ok": True, "path": app.create_subfolder(str(b.get("name", "")))})
+                elif p == "/api/project/rules":
+                    root = app.rules_root()
+                    return self._json({"ok": True, "text": projektregeln.read(root) or projektregeln.TEMPLATE,
+                                       "path": projektregeln.REL_PATH, "exists": projektregeln.path(root).exists()})
+                elif p == "/api/project/rules/save":
+                    projektregeln.write(app.rules_root(), str(b.get("text", "")))
+                elif p == "/api/project/rules/add":
+                    rules = [str(r)[:300] for r in (b.get("rules") or [])][:10]
+                    return self._json({"ok": True, "added": projektregeln.add(app.rules_root(), rules)})
+                elif p == "/api/project/rules/dismiss":
+                    if app.agent:
+                        app.agent.rule_dismissed.update(str(r) for r in (b.get("rules") or [])[:10])
                 elif p == "/api/project/broad_ok":
                     app.broad_ok()
                 elif p == "/api/mode":
