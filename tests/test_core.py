@@ -2733,3 +2733,33 @@ def test_partial_points_from_check_output():
     from kern import aufgaben
     assert aufgaben.score_of("TEILPUNKTE: 3/4\nFEHLER: x", False) == 0.75
     assert aufgaben.score_of("FEHLER: x", False) == 0.0 and aufgaben.score_of("OK", True) == 1.0
+
+
+def test_gpu_share_retries_and_matches_names(monkeypatch):
+    from kern import backends
+    monkeypatch.setattr(backends.time, "sleep", lambda s: None)
+
+    class Slow:
+        name = "ollama"
+        calls = 0
+
+        def ps(self):
+            Slow.calls += 1
+            if Slow.calls == 1:
+                raise backends.BackendError("timed out")
+            if Slow.calls == 2:
+                return []
+            return [{"name": "Qwen3.5:35B", "gpu_percent": 87}]
+
+    assert backends.gpu_share(Slow(), "qwen3.5:35b") == 87
+    assert Slow.calls == 3
+
+    class Latest:
+        name = "ollama"
+
+        def ps(self):
+            return [{"name": "mymodel:latest", "gpu_percent": 100}]
+
+    assert backends.gpu_share(Latest(), "mymodel") == 100
+    assert backends.gpu_share(Latest(), "mymodel:latest") == 100
+    assert backends.gpu_share(Latest(), "other", tries=2) is None

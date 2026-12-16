@@ -173,7 +173,8 @@ class OllamaBackend:
     def ps(self) -> list[dict]:
         """Geladene Modelle mit Größe und Anteil im Grafikspeicher (Ollama /api/ps)."""
         try:
-            data = _get_json(self.url + "/api/ps")
+            # Großzügige Wartezeit: direkt nach dem Laden eines großen Modells antwortet Ollama oft langsam
+            data = _get_json(self.url + "/api/ps", timeout=15)
         except BackendError:
             return []
         out = []
@@ -417,15 +418,29 @@ class OpenAIBackend:
         return res
 
 
-def gpu_share(backend, model: str) -> int | None:
-    """Anteil des geladenen Modells im Grafikspeicher in Prozent (None = unbekannt)."""
-    try:
-        for m in backend.ps():
-            name = m.get("name") or ""
-            if name == model or name == model + ":latest":
-                return m.get("gpu_percent")
-    except Exception:  # noqa: BLE001
-        pass
+def _model_key(name: str) -> str:
+    name = (name or "").strip().lower()
+    return name[:-7] if name.endswith(":latest") else name
+
+
+def gpu_share(backend, model: str, tries: int = 3, pause: float = 1.0) -> int | None:
+    """Anteil des geladenen Modells im Grafikspeicher in Prozent (None = unbekannt).
+
+    Fragt mehrmals nach: direkt nach dem Laden ist das Modell manchmal noch nicht in der Liste
+    oder Ollama antwortet wegen der Last nicht rechtzeitig.
+    """
+    want = _model_key(model)
+    if getattr(backend, "name", "") != "ollama":
+        tries = 1                       # nur Ollama meldet den Anteil; anderswo nicht unnötig warten
+    for i in range(max(1, tries)):
+        try:
+            for m in backend.ps():
+                if _model_key(m.get("name") or "") == want and m.get("gpu_percent") is not None:
+                    return m.get("gpu_percent")
+        except Exception:  # noqa: BLE001
+            pass
+        if i + 1 < tries:
+            time.sleep(pause)
     return None
 
 
