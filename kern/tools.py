@@ -1,6 +1,7 @@
 """Werkzeuge des Assistenten: suchen, lesen, ändern, ausführen."""
 from __future__ import annotations
 
+import json
 import difflib
 import os
 import re
@@ -76,6 +77,19 @@ TOOL_SPECS = [
         {"command": {"type": "string"},
          "timeout": {"type": "integer", "description": "Seconds, default 180"}},
         ["command"]),
+    _fn("ask_user",
+        "Ask the user a question when you need a decision only they can make (which variant, a missing "
+        "requirement, an unclear goal). Give 2-4 short options, your recommendation first; the user can also "
+        "answer in their own words. Do not ask for permission to edit files or run commands – that is asked "
+        "automatically. Do not ask what you can find out yourself by reading the project.",
+        {"question": {"type": "string", "description": "One short, complete question"},
+         "options": {"type": "array", "description": "2-4 possible answers, recommended one first",
+                     "items": {"type": "object", "properties": {
+                         "label": {"type": "string", "description": "1-5 words"},
+                         "description": {"type": "string", "description": "What this choice means"}},
+                         "required": ["label"]}},
+         "multi_select": {"type": "boolean", "description": "true if several answers may be chosen"}},
+        ["question", "options"]),
     _fn("web_search",
         "Search the internet (documentation, error messages, library versions, current facts). Returns titles, "
         "links and snippets. Read promising pages with web_fetch. Never put project code or secrets into the query.",
@@ -103,6 +117,8 @@ TOOL_SPECS = [
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 WEB_TOOLS = {"web_search", "web_fetch"}
+# Werkzeuge, die auch im freien Chat bleiben
+FREE_CHAT_TOOLS = WEB_TOOLS | {"ask_user"}
 
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
@@ -120,7 +136,9 @@ def tool_specs(settings) -> list[dict]:
         skip |= CHANGE_TOOLS
         if not settings.get("chat_project"):
             # Freier Chat ohne Projekt: höchstens die Internet-Werkzeuge
-            skip |= {t["function"]["name"] for t in TOOL_SPECS} - WEB_TOOLS
+            skip |= {t["function"]["name"] for t in TOOL_SPECS} - FREE_CHAT_TOOLS
+    if settings.get("unattended"):
+        skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
     return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
 
 
@@ -149,6 +167,8 @@ def tool_label(name: str, a: dict) -> str:
         return f"Verschiebe {a.get('source', '')} nach {a.get('target', '')}"
     if name == "run_command":
         return f"Führe aus: {a.get('command', '')}"
+    if name == "ask_user":
+        return f"Rückfrage: {a.get('question', '')}"
     if name == "web_search":
         return f"Suche im Internet: „{a.get('query', '')}“"
     if name == "web_fetch":
@@ -601,6 +621,24 @@ class Toolbox:
             self.web_always = True
         return None if ans in ("ja", "immer") else "The user did not allow this internet access. Continue without it."
 
+    def t_ask_user(self, question: str = "", options=None, multi_select: bool = False,
+                   questions=None) -> ToolResult:
+        """Rückfrage als Auswahl: Karte mit Knöpfen in der Oberfläche, Antwort geht ans Modell zurück."""
+        qs = normalize_questions(question, options, multi_select, questions)
+        if not qs:
+            return ToolResult("Error: give a question and 2-4 options.", "Rückfrage ohne Frage", ok=False)
+        if self.settings.get("unattended"):
+            return ToolResult("No user is available right now. Choose the most sensible option yourself, "
+                              "say which one you chose, and continue.", "niemand da – Modell entscheidet")
+        ans = self.ask("question", {"questions": qs})
+        answers = parse_answers(ans, len(qs))
+        if answers is None:
+            return ToolResult("The user did not answer the question. Continue with the most sensible assumption "
+                              "and state it in one short sentence.", "nicht beantwortet")
+        lines = [f"{q['question']} → {a}" for q, a in zip(qs, answers)]
+        return ToolResult("The user answered:\n" + "\n".join(lines) + "\nContinue with this decision.",
+                          "Antwort: " + "; ".join(answers)[:120])
+
     def t_web_search(self, query: str) -> ToolResult:
         from . import web
         q = str(query).strip()
@@ -969,3 +1007,61 @@ def _closest_hint(text: str, old: str) -> str:
         return ""
     idx = next(i for i, x in enumerate(lines) if x.strip() == best[0])
     return f"Most similar line is {idx + 1}: {lines[idx].strip()[:200]!r}."
+
+
+# ---------------------------------------------------------------- Rückfragen als Auswahl
+def _opt(o) -> dict | None:
+    if isinstance(o, str):
+        label, desc = o, ""
+    elif isinstance(o, dict):
+        label, desc = o.get("label") or o.get("name") or o.get("text") or "", o.get("description") or ""
+    else:
+        return None
+    label = " ".join(str(label).split())[:80]
+    return {"label": label, "description": " ".join(str(desc).split())[:240]} if label else None
+
+
+def normalize_questions(question="", options=None, multi_select=False, questions=None) -> list[dict]:
+    """Bringt die Rückfrage in eine feste Form: [{question, options:[{label, description}], multi}], höchstens 4."""
+    raw = questions if isinstance(questions, list) and questions else [
+        {"question": question, "options": options, "multi_select": multi_select}]
+    out = []
+    for q in raw[:4]:
+        if isinstance(q, str):
+            q = {"question": q}
+        if not isinstance(q, dict):
+            continue
+        text = " ".join(str(q.get("question") or "").split())[:300]
+        opts = q.get("options")
+        if isinstance(opts, str):
+            opts = [x for x in re.split(r"\s*[|;\n]\s*", opts) if x]
+        opts = [o for o in (_opt(x) for x in (opts or [])[:6]) if o]
+        seen, uniq = set(), []
+        for o in opts:
+            if o["label"].lower() not in seen:
+                seen.add(o["label"].lower())
+                uniq.append(o)
+        if text:
+            out.append({"question": text, "options": uniq[:4], "multi": bool(q.get("multi_select") or q.get("multi"))})
+    return out
+
+
+def parse_answers(ans, n: int) -> list[str] | None:
+    """Antwort der Oberfläche (JSON-Liste mit je einer Antwort pro Frage) → Texte; None = nicht beantwortet."""
+    if not isinstance(ans, str) or ans in ("nein", "skip", ""):
+        return None
+    try:
+        data = json.loads(ans)
+    except ValueError:
+        data = [ans]
+    if not isinstance(data, list):
+        data = [data]
+    out = []
+    for i in range(n):
+        a = data[i] if i < len(data) else ""
+        if isinstance(a, list):
+            a = ", ".join(str(x) for x in a if str(x).strip())
+        a = " ".join(str(a).split())[:1000]
+        out.append(a or "(keine Antwort)")
+    return out if any(a != "(keine Antwort)" for a in out) else None
+

@@ -3204,13 +3204,14 @@ def test_chat_mode_reads_and_answers_without_changes(tmp_path):
 
 def test_free_chat_mode_leaves_the_project_out(tmp_path):
     from kern.tools import tool_specs
-    assert tool_specs({"work_mode": "chat", "web_access": "aus"}) == []
-    assert {t["function"]["name"] for t in tool_specs({"work_mode": "chat"})} == {"web_search", "web_fetch"}
+    # Ohne Internet bleibt im freien Chat nur die Rückfrage als Auswahl
+    assert [t["function"]["name"] for t in tool_specs({"work_mode": "chat", "web_access": "aus"})] == ["ask_user"]
+    assert {t["function"]["name"] for t in tool_specs({"work_mode": "chat"})} == {"web_search", "web_fetch", "ask_user"}
     p = _mkproj(tmp_path / "p", {"geheim_projekt.py": "def f(x):\n    return x\n"})
     be = FakeBackend(["Hallo! Wie kann ich helfen?"])
     ag, events = run_agent(p, tmp_path, be, text="Hallo!", work_mode="chat", web_access="aus")
     msgs, tools = be.seen[0]
-    assert tools is None
+    assert [t["function"]["name"] for t in tools] == ["ask_user"]   # nur die Rückfrage
     assert "No software project is attached" in msgs[0]["content"]
     assert "geheim_projekt" not in json.dumps(msgs)                 # weder Übersicht noch Kontext-Hinweis
     assert not any(e["type"] == "step_start" for e in events)
@@ -3390,3 +3391,95 @@ def test_subfolder_endpoint(tmp_path, monkeypatch):
         assert str(app.project.root) in app.settings["broad_ok"]
     finally:
         httpd.shutdown()
+
+
+# ---------------------------------------------------------------- Rückfragen als Auswahl (P6)
+def _answer_question(ag, events, answer):
+    for _ in range(200):
+        q = [e for e in events if e["type"] == "permission" and e.get("kind") == "question"]
+        if q:
+            assert ag.answer_permission(q[-1]["id"], answer)
+            return q[-1]
+        time.sleep(0.02)
+    raise AssertionError("keine Rückfrage")
+
+
+def test_ask_user_shows_choices_and_returns_the_answer(proj, tmp_path):
+    from kern.tools import normalize_questions
+    be = FakeBackend([("ask_user", {"question": "Welche Datenbank?", "options": [
+        {"label": "SQLite", "description": "eine Datei"}, "PostgreSQL", {"label": "SQLite"}]}), "Gut, SQLite."])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    th = threading.Thread(target=ag.run_turn, args=("Bau eine Speicherung",))
+    th.start()
+    q = _answer_question(ag, events, json.dumps(["PostgreSQL"]))
+    th.join(5)
+    # doppelte Antworten fallen weg, Texte werden zu {label, description}
+    assert q["questions"] == [{"question": "Welche Datenbank?", "multi": False, "options": [
+        {"label": "SQLite", "description": "eine Datei"}, {"label": "PostgreSQL", "description": ""}]}]
+    tool_msg = [m for m in be.seen[-1][0] if m.get("role") == "tool"][-1]["content"]
+    assert "Welche Datenbank? → PostgreSQL" in tool_msg
+    assert normalize_questions("", ["a", "b"]) == []           # ohne Frage keine Karte
+
+
+def test_ask_user_skip_and_unattended(proj, tmp_path):
+    from kern.tools import parse_answers, tool_specs
+    assert parse_answers("skip", 1) is None and parse_answers(json.dumps([["A", "B"], "x"]), 2) == ["A, B", "x"]
+    assert "ask_user" not in {t["function"]["name"] for t in tool_specs({"unattended": True})}
+    be = FakeBackend([("ask_user", {"question": "Welche?", "options": ["A", "B"]}), "ok"])
+    st = settings(tmp_path, permission_mode="alles")
+    st.values["unattended"] = True        # wie im Modellvergleich (nur im Speicher, nie gespeichert)
+    events = []
+    Agent(proj, be, st, events.append).run_turn("Bau es")
+    assert not any(e["type"] == "permission" for e in events)
+    tool_msg = [m for m in be.seen[-1][0] if m.get("role") == "tool"][-1]["content"]
+    assert "No user is available" in tool_msg
+
+
+def test_choices_from_text_question():
+    from kern.agent import detect_choices
+    assert detect_choices("Zwei Wege.\nWelche Variante möchtest du?\n1. **SQLite** – eine Datei\n2. PostgreSQL\n") == {
+        "question": "Welche Variante möchtest du?", "options": ["SQLite", "PostgreSQL"]}
+    assert detect_choices("Erledigt. Soll ich noch Tests schreiben?")["options"] == ["Ja", "Nein"]
+    # Befund-Listen ohne Frage danach und offene Fragen werden keine Knöpfe
+    assert detect_choices("Befunde:\n- a fehlt\n- b falsch") is None
+    assert detect_choices("Soll ich A oder B nehmen?") is None
+    assert detect_choices("Welche Version nutzt du?") is None
+    assert detect_choices("\n\n") is None
+
+
+def test_choices_event_at_turn_end(proj, tmp_path):
+    be = FakeBackend(["Welche Variante möchtest du?\n- Schnell\n- Gründlich"])
+    ag, events = run_agent(proj, tmp_path, be, text="Wie soll ich vorgehen?")
+    ch = [e for e in events if e["type"] == "choices"]
+    assert ch and ch[0]["options"] == ["Schnell", "Gründlich"]
+    assert [e["type"] for e in events].index("choices") < [e["type"] for e in events].index("turn_end")
+
+
+def test_selftest_never_written_is_requested_again(tmp_path):
+    # Abnahme 3: Das Modell antwortete auf die Selbsttest-Bitte leer, danach beendete die Übersetzungsprüfung den
+    # Auftrag – ohne dass je ein Prüfskript lief. Jetzt wird es bis zu zweimal erneut angefordert.
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = "Ändere f in rechnen.py: Für negative Zahlen gibt f immer 0 zurück."
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return max(0, x)\n"}), "Fertig.",
+              "Alles erledigt.",
+              ("write_file", {"path": "_selbsttest.py", "content": "# R1\nfrom rechnen import f\nassert f(-3) == 0\n"}),
+              "Geprüft."]
+    be = FakeBackend(script)
+    ag, events = run_agent(p, tmp_path, be, text=task)
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert sum("noch nicht geschrieben" in n for n in notes) == 1
+    asks = [m["content"] for m in ag.history if m["role"] == "user" and "not written the self-test" in str(m["content"])]
+    assert asks and "EMPTY" not in asks[0] and "_selbsttest.py" in asks[0]
+    assert any(e["type"] == "verified" and e.get("kind") == "selftest" and e["ok"] for e in events)
+
+
+def test_selftest_never_written_gives_up_after_two_requests(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return max(0, x)\n"}), "Fertig.",
+              "", "", "", "", "", ""]
+    be = FakeBackend(script)
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: negative Zahlen ergeben 0.")
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert sum("noch nicht geschrieben" in n for n in notes) == 2
+    assert events[-1]["type"] == "turn_end" and not events[-1]["error"]

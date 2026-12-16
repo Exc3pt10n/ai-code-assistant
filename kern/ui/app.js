@@ -2046,6 +2046,13 @@ function handle(ev) {
       c.dataset.kind = ev.kind;
       c.dataset.turn = ev.turn || "";
       c.dataset.what = ev.command || ev.path || "";
+      if (ev.kind === "question") {
+        questionCard(c, ev);
+        workClose(t);
+        t.el.appendChild(c);
+        scrollDown(true);
+        break;
+      }
       if (ev.kind === "github_create") {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
           <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
@@ -2094,6 +2101,7 @@ function handle(ev) {
     }
     case "permission_done": {
       const c = document.getElementById("perm-" + ev.id);
+      if (c && c.dataset.kind === "question") { questionDone(c, ev.answer); break; }
       // Internet-Rückfragen nach der Antwort ausblenden: der Schritt darüber zeigt das Ergebnis schon
       if (c && c.dataset.kind === "web" && ev.answer !== "nein") { c.remove(); break; }
       // Erlaubte Befehle/Dateiänderungen: Karte wird zu einer Zeile im Arbeitsblock (der Schritt zeigt das Ergebnis)
@@ -2197,6 +2205,11 @@ function handle(ev) {
       else { const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …"); }
       break;
     }
+    case "choices": {
+      // Auswahl, die das Modell nur als Text geschrieben hat – Knöpfe erscheinen mit dem Ende des Auftrags
+      turnCtx(ev.turn).choices = { question: ev.question, options: ev.options || [] };
+      break;
+    }
     case "turn_end": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
@@ -2204,6 +2217,7 @@ function handle(ev) {
       if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
       if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
       if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) t.el.appendChild(rc); }
+      if (!ev.error && t.choices) { t.el.appendChild(choiceCard(t.choices)); t.choices = null; }
       if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
         ? el("div", "notice", `${ic("stop")}<span>Gestoppt</span>`)
         : el("div", "error", `${ic("alert")}<span>${esc(friendlyError(ev.error))}</span>`));
@@ -2280,6 +2294,91 @@ function resultCard(r) {
   };
   if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
+  return c;
+}
+
+// ---------------------------------------------------------------- Rückfragen als Auswahl
+function questionCard(c, ev) {
+  const qs = ev.questions || [];
+  const picked = qs.map(() => new Set());
+  const own = qs.map(() => "");
+  const instant = qs.length === 1 && !qs[0].multi;
+  c.classList.add("question");
+  c.innerHTML = `<div class="card-title">${ic("info")} ${qs.length > 1 ? "AI Code Assistant hat ein paar Fragen" : "AI Code Assistant fragt nach"}</div>
+    ${qs.map((q, qi) => `<div class="q-block" data-q="${qi}">
+      <div class="q-text">${esc(q.question)}${q.multi ? ' <span class="q-hint">(mehrere möglich)</span>' : ""}</div>
+      <div class="q-opts" role="${q.multi ? "group" : "radiogroup"}" aria-label="${esc(q.question)}">
+        ${q.options.map((o, oi) => `<button type="button" class="q-opt" data-o="${oi}" role="${q.multi ? "checkbox" : "radio"}" aria-checked="false">
+          <span class="q-mark"></span><span class="q-label">${esc(o.label)}${oi === 0 && q.options.length > 1 ? ' <span class="q-rec">empfohlen</span>' : ""}</span>
+          ${o.description ? `<span class="q-desc">${esc(o.description)}</span>` : ""}</button>`).join("")}
+      </div>
+      <input class="q-own" type="text" placeholder="${q.options.length ? "Oder eigene Antwort …" : "Deine Antwort …"}" aria-label="Eigene Antwort">
+    </div>`).join("")}
+    <div class="card-actions">${instant ? "" : '<button class="btn primary" data-q-send disabled>Antworten</button>'}
+      <button class="btn ghost" data-q-skip title="Das Modell entscheidet selbst und sagt, was es angenommen hat">Überspringen</button></div>`;
+  const answer = (a) => api("/api/permission", { id: ev.id, answer: a }).catch((e) => toast(e.message));
+  const collect = () => qs.map((q, qi) => {
+    const sel = [...picked[qi]].map((oi) => q.options[oi].label);
+    if (own[qi].trim()) sel.push(own[qi].trim());
+    return q.multi ? sel : (own[qi].trim() || sel[0] || "");
+  });
+  const ready = () => collect().every((a) => (Array.isArray(a) ? a.length : a));
+  const sendBtn = c.querySelector("[data-q-send]");
+  const update = () => {
+    c.querySelectorAll(".q-block").forEach((b) => {
+      const qi = +b.dataset.q;
+      b.querySelectorAll(".q-opt").forEach((o) => {
+        const on = picked[qi].has(+o.dataset.o);
+        o.classList.toggle("on", on); o.setAttribute("aria-checked", on ? "true" : "false");
+      });
+    });
+    if (sendBtn) sendBtn.disabled = !ready();
+  };
+  c.querySelectorAll(".q-block").forEach((b) => {
+    const qi = +b.dataset.q, q = qs[qi];
+    b.querySelectorAll(".q-opt").forEach((o) => (o.onclick = () => {
+      const oi = +o.dataset.o;
+      if (q.multi) { picked[qi].has(oi) ? picked[qi].delete(oi) : picked[qi].add(oi); }
+      else { picked[qi] = new Set([oi]); own[qi] = ""; b.querySelector(".q-own").value = ""; }
+      update();
+      if (instant) answer(JSON.stringify(collect()));
+    }));
+    const inp = b.querySelector(".q-own");
+    inp.oninput = () => { own[qi] = inp.value; if (!q.multi && inp.value.trim()) picked[qi].clear(); update(); };
+    inp.onkeydown = (e) => {
+      if (e.key !== "Enter" || !inp.value.trim()) return;
+      e.preventDefault();
+      if (instant || ready()) answer(JSON.stringify(collect()));
+    };
+  });
+  if (sendBtn) sendBtn.onclick = () => answer(JSON.stringify(collect()));
+  c.querySelector("[data-q-skip]").onclick = () => answer("skip");
+  setTimeout(() => { const f = c.querySelector(".q-opt") || c.querySelector(".q-own"); if (f) f.focus({ preventScroll: true }); }, 50);
+}
+
+function questionDone(c, ans) {
+  let list = null;
+  try { list = JSON.parse(ans); } catch { /* skip / nein */ }
+  const qs = [...c.querySelectorAll(".q-text")].map((q) => q.firstChild.textContent);
+  const txt = Array.isArray(list)
+    ? list.map((a, i) => `${qs.length > 1 ? esc(qs[i] || "") + " → " : ""}<b>${esc(Array.isArray(a) ? a.join(", ") : a)}</b>`).join("<br>")
+    : "Übersprungen – das Modell entscheidet selbst.";
+  c.querySelectorAll(".q-opts, .q-own, .card-actions").forEach((x) => x.remove());
+  // Bei mehreren Fragen nennt die Antwortzeile die Frage schon
+  if (qs.length > 1 && Array.isArray(list)) c.querySelectorAll(".q-text").forEach((x) => x.remove());
+  c.appendChild(el("div", "q-answer", `${ic("check")}<span>${Array.isArray(list) ? "Deine Antwort: " : ""}${txt}</span>`));
+  c.classList.add("done");
+}
+
+function choiceCard(ch) {
+  const c = el("div", "choice-card");
+  c.innerHTML = `<div class="ch-q">${esc(ch.question)}</div><div class="ch-opts">${ch.options.map((o, i) =>
+    `<button class="btn small${i === 0 ? " primary" : ""}" data-i="${i}">${esc(o)}</button>`).join("")}
+    <button class="btn small ghost" data-own>Eigene Antwort …</button></div>`;
+  c.querySelectorAll("[data-i]").forEach((b) => (b.onclick = async () => {
+    if (await sendText(ch.options[+b.dataset.i])) { c.querySelectorAll("button").forEach((x) => (x.disabled = true)); b.classList.add("chosen"); }
+  }));
+  c.querySelector("[data-own]").onclick = () => { $("input").focus(); };
   return c;
 }
 

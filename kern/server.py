@@ -1049,7 +1049,7 @@ def make_handler(app: App):
                     if app.agent:
                         app.agent.stop()
                 elif p == "/api/permission":
-                    if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))):
+                    if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError("Keine offene Rückfrage")
                 elif p == "/api/undo":
                     files = app.agent.undo(str(b.get("turn"))) if app.agent else []
