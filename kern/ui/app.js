@@ -1986,11 +1986,14 @@ function handle(ev) {
       break;
     }
     case "verified": {
-      const v = el("div", ev.ok ? "verified ok" : "verified bad",
-        `${ic(ev.ok ? "check" : "x")}<span>${ev.ok ? "Tests bestanden" : "Tests schlagen fehl"}</span><small>selbst geprüft</small>`);
-      v.title = "AI Code Assistant hat die Tests nach der Änderung selbst ausgeführt" + (ev.summary ? ": " + ev.summary : "");
-      workClose(turnCtx(ev.turn));
-      turnCtx(ev.turn).el.appendChild(v);
+      // Zwischenprüfungen gehören zum Ablauf (Arbeitsblock); das Endergebnis zeigt die Ergebnis-Karte.
+      // Ist der Block schon abgeschlossen (Antwort steht darunter), kommt die Prüfung in diesen Block –
+      // kein neuer, fast leerer Block.
+      const t = turnCtx(ev.turn), w = t.work && t.work.done ? t.work : workOpen(t);
+      const what = CHECK_TEXT[ev.kind || "tests"] || CHECK_TEXT.tests;
+      const v = el("div", "notice", `${ic(ev.ok ? "check" : "x")}<span>${esc(ev.ok ? what.ok : what.bad)}${ev.summary ? ` · ${esc(ev.summary)}` : ""}</span>`);
+      w.body.appendChild(v);
+      if (!w.done) workStatus(w, ev.ok ? what.ok : what.bad);
       break;
     }
     case "notice": {
@@ -2006,6 +2009,7 @@ function handle(ev) {
       workClose(t);
       if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
       if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
+      if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) t.el.appendChild(rc); }
       if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
         ? el("div", "notice", `${ic("stop")}<span>Gestoppt</span>`)
         : el("div", "error", `${ic("alert")}<span>${esc(friendlyError(ev.error))}</span>`));
@@ -2044,6 +2048,41 @@ function handle(ev) {
       break;
     }
   }
+}
+
+const CHECK_TEXT = {
+  tests: { ok: "Tests bestanden", bad: "Tests schlagen fehl", name: "Tests" },
+  build: { ok: "Projekt lässt sich fehlerfrei übersetzen", bad: "Projekt lässt sich nicht übersetzen", name: "Übersetzen" },
+  selftest: { ok: "Selbsttest bestanden", bad: "Selbsttest schlägt fehl", name: "Selbsttest" },
+};
+
+function resultCard(r) {
+  // Ergebnis eines Auftrags in einem Satz: was ist passiert, ist es geprüft, was kann ich jetzt tun?
+  if (r.mode === "chat" || (!r.changed && !r.check)) return null;
+  const what = CHECK_TEXT[r.check] || null;
+  let kind, title, sub;
+  if (what && r.ok) {
+    kind = "ok"; title = "Fertig und geprüft";
+    sub = what.ok + (r.check === "build" ? " – Tests gibt es keine, das Verhalten ist also nicht geprüft." : ".");
+    if (r.check === "build") kind = "info";
+  } else if (what) {
+    kind = "bad"; title = "Noch nicht fertig"; sub = what.bad + ". AI Code Assistant kann weiter nachbessern.";
+  } else {
+    kind = "info"; title = "Geändert, aber nicht geprüft";
+    sub = "Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.";
+  }
+  const c = el("div", `result-card ${kind}`);
+  c.innerHTML = `<span class="rc-icon">${ic(kind === "ok" ? "check" : kind === "bad" ? "alert" : "info")}</span>
+    <div class="rc-text"><b>${title}</b><span>${esc(sub)}</span></div><div class="rc-actions"></div>`;
+  const acts = c.querySelector(".rc-actions");
+  const add = (label, icon, text, primary) => {
+    const b = el("button", "btn small" + (primary ? " primary" : ""), `${ic(icon)} ${label}`);
+    b.onclick = () => { if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist."); sendText(text); };
+    acts.appendChild(b);
+  };
+  if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
+  else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
+  return c;
 }
 
 function noticeEl(text) {

@@ -1349,6 +1349,7 @@ class Agent:
                 # die es nicht mehr gibt (kostet einmal ~1 s Einlesen; neue Dateien meldet der Kontext-Hinweis)
                 self._build_system()
             self._turn_text = text
+            self._last_check = None
             att_text, att_images = self._attachment_block(tid, atts)
             chat_mode = self.settings.get("work_mode") == "chat"
             free = self.free_chat()
@@ -1641,9 +1642,7 @@ class Agent:
                         if gate is None or gate.ok:
                             st_brake["passed_at"] = edits_done
                             if gate is not None:
-                                self.emit({"type": "notice", "turn": tid, "text":
-                                           "AI Code Assistant hat das Prüfskript selbst ausgeführt: alle Prüfungen "
-                                           "bestanden."})
+                                self._verified(tid, "selftest", True, gate.summary)
                         elif st_brake["gate"] < SELFTEST_GATE or \
                                 (not visible.strip() and st_brake.get("empty", 0) < SELFTEST_EMPTY):
                             # Eine leere Antwort ist kein Nachbesserungsversuch: sie kostet keine Runde,
@@ -1668,6 +1667,7 @@ class Agent:
                             continue
                         else:
                             st_brake["passed_at"] = edits_done      # aufgeben, aber ehrlich sagen
+                            self._last_check = {"check": "selftest", "ok": False}
                             self.emit({"type": "notice", "turn": tid, "text":
                                        "Achtung: Das Prüfskript des Modells schlägt weiterhin fehl – die Änderung "
                                        "erfüllt den Auftrag wahrscheinlich noch nicht ganz. Schreib „weiter“, "
@@ -1718,10 +1718,10 @@ class Agent:
                                                  f"[AI Code Assistant ran `{test_cmd}` after your change: "
                                                  f"{'all tests passed' if by_tests else 'the project compiles without errors'}.]"})
                             pending_note = ""
-                            self.emit({"type": "verified", "turn": tid, "ok": True, "summary": r.summary})
+                            self._verified(tid, "tests" if by_tests else "build", True, r.summary)
                             final = True
                             break
-                        self.emit({"type": "verified", "turn": tid, "ok": False, "summary": r.summary})
+                        self._verified(tid, "tests" if by_tests else "build", False, r.summary)
                         if auto_checks >= 3:
                             self.history.append({"role": "user", "content": pending_note +
                                                  f"[{'Tests still failing' if by_tests else 'Build still failing'}]\n{r.text}"})
@@ -1879,8 +1879,19 @@ class Agent:
                               ensure_ascii=False, indent=1)
             except (OSError, TypeError):
                 pass
-            self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats})
+            result = dict(getattr(self, "_last_check", None) or {"check": None, "ok": None})
+            result["changed"] = len(files or [])
+            result["mode"] = "chat" if self.settings.get("work_mode") == "chat" else "code"
+            self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "result": result})
             self.busy = False
+
+    def _verified(self, tid, kind: str, ok: bool, summary: str = ""):
+        """Prüfergebnis melden und für die Ergebnis-Karte am Ende des Auftrags merken."""
+        prev = getattr(self, "_last_check", None)
+        # „Übersetzt fehlerfrei“ sagt weniger als ein Selbsttest – nur ein Fehler ersetzt dessen Ergebnis
+        if not (prev and prev["check"] == "selftest" and kind == "build" and ok):
+            self._last_check = {"check": kind, "ok": bool(ok)}
+        self.emit({"type": "verified", "turn": tid, "ok": bool(ok), "kind": kind, "summary": summary})
 
     def _fast_rename(self, tid, rn: tuple[str, str], test_cmd, by_tests, tool_stats):
         """Reiner Umbenennen-Auftrag: festes Werkzeug statt Modell (Sekunden statt Minuten, keine Tippfehler).
@@ -1903,7 +1914,7 @@ class Agent:
             t = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
             if "abgelehnt" not in t.summary:
                 result = (t.ok, t.text)
-                self.emit({"type": "verified", "turn": tid, "ok": t.ok, "summary": t.summary})
+                self._verified(tid, "tests" if by_tests else "build", t.ok, t.summary)
                 if t.ok:
                     msg += " Die Tests laufen weiter durch." if by_tests else " Das Projekt lässt sich übersetzen."
         self._say(tid, msg)
@@ -1928,7 +1939,7 @@ class Agent:
             t = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
             if "abgelehnt" not in t.summary:
                 result = (t.ok, t.text)
-                self.emit({"type": "verified", "turn": tid, "ok": t.ok, "summary": t.summary})
+                self._verified(tid, "tests" if by_tests else "build", t.ok, t.summary)
                 msg += (" Die Tests laufen weiter durch." if by_tests else " Das Projekt lässt sich übersetzen.") \
                     if t.ok else (" Achtung: Die Tests schlagen danach fehl – sieh dir die Ausgabe an oder klicke "
                                   "„Rückgängig“." if by_tests else " Achtung: Das Projekt lässt sich danach nicht übersetzen.")
@@ -1954,7 +1965,7 @@ class Agent:
             t = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
             if "abgelehnt" not in t.summary:
                 result = (t.ok, t.text)
-                self.emit({"type": "verified", "turn": tid, "ok": t.ok, "summary": t.summary})
+                self._verified(tid, "tests" if by_tests else "build", t.ok, t.summary)
                 msg += (" Die Tests laufen weiter durch." if by_tests else " Das Projekt lässt sich übersetzen.") \
                     if t.ok else (" Achtung: Die Tests schlagen danach fehl – sieh dir die Ausgabe an oder klicke "
                                   "„Rückgängig“." if by_tests else " Achtung: Das Projekt lässt sich danach nicht übersetzen.")

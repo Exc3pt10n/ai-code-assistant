@@ -705,3 +705,18 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .mg-cloud { margin: 14px 0 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
 .mg-cloud .explain { margin-top: 4px; }
 .hub-tip { margin-top: 12px; }
+
+/* Ergebnis-Karte am Ende eines Auftrags */
+.result-card { display: flex; align-items: center; gap: 12px; margin: 12px 0 6px; padding: 10px 14px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--raised); font-size: 13.5px; }
+.result-card .rc-icon { display: inline-flex; flex: none; }
+.result-card .rc-icon .ic { width: 18px; height: 18px; }
+.result-card .rc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.result-card .rc-text span { color: var(--muted); }
+.result-card .rc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.result-card.ok { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+.result-card.ok .rc-icon { color: var(--ok); }
+.result-card.bad { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
+.result-card.bad .rc-icon { color: var(--warn); }
+.result-card.info .rc-icon { color: var(--accent); }
+@media (max-width: 640px) { .result-card { flex-wrap: wrap; } }

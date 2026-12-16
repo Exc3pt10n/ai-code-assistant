@@ -3002,7 +3002,9 @@ def test_selftest_gate_runs_script_and_sends_model_back(tmp_path):
     assert any("f(-1) erwartet 0" in u for u in users if "it still FAILS" in u)
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("leer geantwortet" in n for n in notes)
-    assert any("alle Prüfungen bestanden" in n for n in notes)
+    assert any(e["type"] == "verified" and e.get("kind") == "selftest" and e["ok"] for e in events)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] and end["result"]["changed"] >= 1
     assert not (p.root / "_selbsttest.py").exists()
     assert not be.script
 
@@ -3023,6 +3025,8 @@ def test_selftest_gate_gives_up_honestly(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("Runde 3 von 3" in n for n in notes)
     assert any("schlägt weiterhin fehl" in n for n in notes)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"] == {"check": "selftest", "ok": False, "changed": 1, "mode": "code"}
     assert not be.script
 
 
@@ -3041,7 +3045,9 @@ def test_selftest_gate_empty_answers_do_not_use_up_rounds(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert sum("leer geantwortet" in n for n in notes) == 2
     assert not any("Runde 2 von 3" in n for n in notes)
-    assert any("alle Prüfungen bestanden" in n for n in notes)
+    assert any(e["type"] == "verified" and e.get("kind") == "selftest" and e["ok"] for e in events)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] and end["result"]["changed"] >= 1
     asks = [m["content"] for m in ag.history if m["role"] == "user" and "still FAILS" in str(m["content"])]
     assert asks and '_selbsttest.py"`' in asks[0] and "Exit 1" not in asks[0].split("Output")[0]
     assert not be.script
