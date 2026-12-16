@@ -22,7 +22,7 @@ from .project import NO_WINDOW
 
 # Anmelden mit dem GitHub-Konto („Device Flow“): Die App zeigt einen kurzen Code, du bestätigst ihn im Browser
 # bei GitHub. Die Client-ID der OAuth-App ist öffentlich (kein Geheimnis); ein Client-Secret braucht dieser Weg nicht.
-OAUTH_CLIENT_ID = ""
+OAUTH_CLIENT_ID = "Ov23liq02aRWug10l9Aq"
 OAUTH_SCOPES = "repo workflow"
 TOKEN_URL = ("https://github.com/settings/tokens/new?scopes=repo,workflow&description=AI%20Code%20Assistant")
 # Dateien, die beim ersten Hochladen eines Projekts nie mitgehen sollen

@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.4 – 16.12.2026
+
+### Neu
+- **Mit GitHub anmelden:** Einstellungen → GitHub → „Mit GitHub anmelden“. GitHub öffnet sich im Browser, du gibst
+  den angezeigten Code ein und bestätigst – kein Schlüssel mehr zum Kopieren. Private Repositories sind dabei.
+  Jeder Nutzer meldet sich mit seinem eigenen Konto an. Der bisherige Weg mit Zugangsschlüssel bleibt als Alternative.
+
 ## 0.2.3 – 16.12.2026
 
 ### Verbessert

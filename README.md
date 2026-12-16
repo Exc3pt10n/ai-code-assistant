@@ -98,8 +98,13 @@ Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein G
 
 Unter ⚙ → **GitHub** verbindest du dein Konto:
 
-1. **„Schlüssel bei GitHub erstellen“** klicken. GitHub öffnet sich mit den passenden Rechten (`repo`, `workflow`). Unten auf **Generate token** klicken.
-2. Den Schlüssel kopieren, in AI Code Assistant einfügen und **Verbinden** klicken.
+1. **„Mit GitHub anmelden“** klicken. GitHub öffnet sich im Browser, AI Code Assistant zeigt einen kurzen Code
+   (er liegt auch schon in der Zwischenablage).
+2. Bei GitHub anmelden, den Code eingeben und **Authorize** klicken. Kurz darauf ist AI Code Assistant verbunden –
+   mit Zugriff auf deine Repositories, auch die privaten.
+
+Jeder meldet sich mit seinem eigenen Konto an; der Zugang bleibt nur auf dem eigenen Rechner. Alternativ geht es
+weiterhin mit einem selbst erstellten Zugangsschlüssel („Stattdessen mit einem Zugangsschlüssel verbinden“).
 
 Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem Projektnamen oder links unten):
 
