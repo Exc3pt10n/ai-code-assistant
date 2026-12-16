@@ -1472,12 +1472,16 @@ class Agent:
                         elif c["name"] == "run_command" and "abgelehnt" not in r.summary:
                             # Eigener Testlauf des Modells: nur ein grüner Lauf gilt als geprüft. Ein roter Lauf
                             # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
-                            is_test = bool(test_cmd and test_cmd in str(c["arguments"].get("command", ""))) or \
-                                re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b",
-                                          str(c["arguments"].get("command", "")))
-                            unverified = bool(is_test and not r.ok and edits_done)
+                            cmd_txt = str(c["arguments"].get("command", ""))
+                            is_test = bool(test_cmd and test_cmd in cmd_txt) or \
+                                re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b", cmd_txt) or \
+                                (not by_tests and "compileall" in cmd_txt)
                             if is_test:
+                                # Nur ein Prüflauf ändert den Prüfstand – ein beliebiger anderer Befehl nicht
+                                unverified = bool(not r.ok and edits_done)
                                 last_test = (r.ok, r.text)
+                                if r.ok and not by_tests and edits_done and self._undefined_names():
+                                    unverified = True      # Übersetzen allein findet fehlende Importe nicht
                     ms = (time.perf_counter() - t0) * 1000
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,

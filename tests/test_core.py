@@ -223,7 +223,8 @@ def test_agent_native_flow(proj, tmp_path):
     ag, ev = run_agent(proj, tmp_path, be)
     types = [e["type"] for e in ev]
     assert types[0] == "turn_start" and types[-1] == "turn_end"
-    assert types.count("step_end") == 4
+    # Ein beliebiger Befehl des Modells ist kein Testlauf: AI Code Assistant prüft danach selbst mit den Tests
+    assert types.count("step_end") == 5 and [e["ok"] for e in ev if e["type"] == "verified"] == [True]
     end = ev[-1]
     assert end["error"] is None and end["stats"]["model_calls"] == 5
     ch = next(e for e in ev if e["type"] == "changes")
@@ -2649,4 +2650,47 @@ def test_compile_check_reports_missing_import(tmp_path):
     feedback = [m["content"] for m in ag.history if m["role"] == "user" and "Undefined names" in str(m.get("content"))]
     assert feedback and "BestandFehler" in feedback[0]
     assert [e["ok"] for e in events if e["type"] == "verified"] == [False, True]
+    assert not be.script
+
+
+def test_multiline_inline_script_runs_completely(tmp_path):
+    from kern.tools import inline_script
+    assert inline_script('python -c "print(1)"') is None                      # einzeilig: wie bisher
+    cmd = 'python -c "\nimport sys\nname = \\"x\\"\nprint(name, 2)\n"'
+    assert inline_script(cmd) == ["python", "-c", '\nimport sys\nname = "x"\nprint(name, 2)\n']
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    tb = Toolbox(p, settings(tmp_path, permission_mode="alles"), lambda k, d: "ja", lambda: False)
+    r = tb.t_run_command(cmd)
+    assert r.ok and "x 2" in r.text, r.text
+
+
+def test_sqlite3_missing_gives_python_hint(tmp_path, monkeypatch):
+    import kern.tools as kt
+    real = kt.shutil.which
+    monkeypatch.setattr(kt.shutil, "which", lambda n, *a, **k: None if n == "sqlite3" else real(n, *a, **k))
+    p = _mkproj(tmp_path / "p", {"a.sql": "SELECT 1;\n"})
+    tb = Toolbox(p, settings(tmp_path, permission_mode="alles"), lambda k, d: "ja", lambda: False)
+    r = tb.t_run_command("sqlite3 :memory: < a.sql")
+    assert not r.ok and "Python" in r.text and "executescript" in r.text
+
+
+def test_own_compile_run_does_not_skip_name_check(tmp_path):
+    files = {"lager.py": "class BestandFehler(Exception):\n    pass\n\n\nclass Lager:\n    pass\n",
+             "bestellung.py": "from lager import Lager\n\n\ndef bestellen(lager, pos):\n    return 0\n"}
+    p = _mkproj(tmp_path / "p", files)
+    cmd = p.detect_check_command()
+    be = FakeBackend([
+        ("edit_file", {"path": "bestellung.py", "old_text": "    return 0", "new_text": "    raise BestandFehler('x')"}),
+        ("run_command", {"command": cmd}),                      # Modell prüft selbst – nur Syntax
+        ("run_command", {"command": "echo fertig"}),            # beliebiger Befehl ändert den Prüfstand nicht
+        "Fertig.",
+        ("edit_file", {"path": "bestellung.py", "old_text": "from lager import Lager",
+                       "new_text": "from lager import BestandFehler, Lager"}),
+        "Import ergänzt.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in bestellung.py")
+    assert any("BestandFehler" in str(m.get("content")) and "Undefined names" in str(m.get("content"))
+               for m in ag.history if m["role"] == "user")
+    assert [e["ok"] for e in events if e["type"] == "verified"] == [False, True]
+    assert not any("noch nicht übersetzen" in e.get("text", "") for e in events if e["type"] == "notice")
     assert not be.script

@@ -210,6 +210,23 @@ class ChangeSet:
 AskFn = Callable[[str, dict], str]   # (art, details) -> "ja" | "nein" | "immer"
 
 
+_INLINE_RE = re.compile(r'^(python3?|py|node)(?:\.exe)?\s+(-c|-e)\s+(["\'])(.*)\3\s*$', re.DOTALL | re.IGNORECASE)
+
+
+def inline_script(command: str) -> list[str] | None:
+    """`python -c "…mehrzeilig…"` / `node -e "…"` direkt als Argumentliste starten. Die Windows-Shell führt
+    sonst nur die erste Zeile aus – und meldet trotzdem Erfolg."""
+    if "\n" not in command:
+        return None
+    m = _INLINE_RE.match(command.strip())
+    if not m:
+        return None
+    exe, flag, quote, code = m.groups()
+    if quote == '"':
+        code = code.replace('\\"', '"')
+    return [exe, flag, code]
+
+
 class Toolbox:
     def __init__(self, project: Project, settings, ask: AskFn, should_stop: Callable[[], bool],
                  require_read: bool = False):
@@ -632,6 +649,19 @@ class Toolbox:
                 self.allowed_commands.add(key)
             elif ans != "ja":
                 return ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
+        first = command.split()[0].lower() if command.split() else ""
+        if first in ("sqlite3", "sqlite3.exe") and not shutil.which("sqlite3"):
+            return ToolResult("Error: sqlite3 is not installed on this computer. To test SQL, write a short Python "
+                              "script (the sqlite3 module is built in) that loads the schema/data .sql files into an "
+                              "in-memory database with executescript, runs the query and prints the rows. Run it, "
+                              "check the numbers against the task by hand, then delete the script.",
+                              "sqlite3 nicht installiert", ok=False)
+        argv = inline_script(command)
+        if argv is None and "\n" in command and os.name == "nt":
+            return ToolResult("Error: multi-line commands do not work in the Windows shell (only the first line "
+                              "would run, silently). Write the code into a script file with write_file and run that "
+                              "file, or use python -c \"...\" with the code in one quoted argument.",
+                              "mehrzeiliger Befehl", ok=False)
         timeout = int(timeout or self.settings["command_timeout"])
         t0 = time.perf_counter()
         kw = {}
@@ -646,7 +676,7 @@ class Toolbox:
                    GIT_PAGER="cat", PAGER="cat")
         if self.settings.get("github_token"):
             env = self._github().git_env(env)   # git push/pull mit GitHub-Anmeldung, nichts gespeichert
-        proc = subprocess.Popen(command, shell=True, cwd=self.project.root, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(argv or command, shell=argv is None, cwd=self.project.root, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, **kw)
         out_chunks: list[bytes] = []
         import threading
