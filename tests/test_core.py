@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import sys
 import os
@@ -2416,3 +2417,65 @@ def test_chat_code_goes_into_file_named_in_task(tmp_path):
     files = sorted(f.name for f in (tmp_path / "db").iterdir())
     assert files == ["migration.sql", "schema.sql"]
     assert "CREATE TABLE bewertungen" in (tmp_path / "db" / "migration.sql").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- Datei verschieben
+def test_move_plan_python_imports():
+    from kern import codemod
+    files = {"app/__init__.py": "", "app/util.py": "from .base import B\n\ndef f():\n    return 1\n",
+             "app/base.py": "B = 1\n", "lib/__init__.py": "",
+             "app/main.py": "from .util import f\nfrom app import util\nimport app.util\nprint(app.util.f(), util.f(), f())\n",
+             "tests/test_u.py": "from app.util import f\n"}
+    p = codemod.plan_move(files, "app/util.py", "lib/helpers.py", files.__getitem__)
+    assert p.content.startswith("from app.base import B")           # eigene relative Importe neu berechnet
+    by = {f.path: f.after for f in p.files}
+    assert by["app/main.py"].splitlines()[:4] == ["from lib.helpers import f", "from lib import helpers as util",
+                                                  "import lib.helpers", "print(lib.helpers.f(), util.f(), f())"]
+    assert by["tests/test_u.py"] == "from lib.helpers import f\n"
+    with pytest.raises(ValueError):
+        codemod.plan_move(files, "app/util.py", "app/base.py", files.__getitem__)       # Ziel gibt es schon
+
+
+def test_move_plan_js_imports_and_parser():
+    from kern import codemod
+    js = {"src/a.js": "import {x} from './b.js'\nconst c = require('./lib/c')\nconst d = await import(\"./lib/c.js\")\n",
+          "src/b.js": "export const x = 1\n", "src/lib/c.js": "import {x} from '../b.js'\nexport default x\n"}
+    p = codemod.plan_move(js, "src/lib/c.js", "src/util/", js.__getitem__)
+    assert p.dst == "src/util/c.js" and "from '../b.js'" in p.content
+    assert p.files[0].after == "import {x} from './b.js'\nconst c = require('./util/c')\nconst d = await import(\"./util/c.js\")\n"
+    assert codemod.parse_move_request("Verschiebe app/util.py nach lib/helpers.py") == ("app/util.py", "lib/helpers.py")
+    assert codemod.parse_move_request("Please move src/a.js to src/x/") == ("src/a.js", "src/x/")
+    assert codemod.parse_move_request("Verschiebe die Logik aus der Datei in eine Klasse") is None
+
+
+def test_move_fast_path_python_with_tests_and_undo(tmp_path):
+    root = tmp_path / "proj"
+    p = _mkproj(root, {"rechnung/__init__.py": "", "rechnung/hilfe.py": "def doppelt(x):\n    return 2 * x\n",
+                       "rechnung/haupt.py": "from .hilfe import doppelt\n\ndef run():\n    return doppelt(2)\n",
+                       "tests/test_haupt.py": "import unittest\nfrom rechnung.haupt import run\nfrom rechnung.hilfe import doppelt\n\n"
+                                              "class T(unittest.TestCase):\n    def test(self):\n        self.assertEqual(run(), doppelt(2))\n"})
+    be = FakeBackend([])
+    agent, _ = run_agent(p, tmp_path, be, text="Verschiebe rechnung/hilfe.py nach werkzeuge/rechnen.py")
+    assert not be.seen                                              # kein Modellaufruf
+    assert not (root / "rechnung/hilfe.py").exists() and (root / "werkzeuge/rechnen.py").exists()
+    assert (root / "werkzeuge/__init__.py").exists()
+    assert "from werkzeuge.rechnen import doppelt" in (root / "rechnung/haupt.py").read_text()
+    assert "from werkzeuge.rechnen import doppelt" in (root / "tests/test_haupt.py").read_text()
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=root, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    agent.toolbox.changes.undo(p)
+    assert (root / "rechnung/hilfe.py").exists() and not (root / "werkzeuge/rechnen.py").exists()
+    assert "from .hilfe import doppelt" in (root / "rechnung/haupt.py").read_text()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
+def test_move_tool_js_runs_after_move(tmp_path):
+    from kern.tools import Toolbox
+    root = tmp_path / "js"
+    p = _mkproj(root, {"package.json": '{"type": "module"}\n', "src/main.js": "import { add } from './math.js'\nconsole.log(add(2, 3))\n",
+                       "src/math.js": "export const add = (a, b) => a + b\n"})
+    tb = Toolbox(p, settings(tmp_path, permission_mode="alles"), lambda *a: "ja", lambda: False)
+    r = tb.t_move_file("src/math.js", "src/lib/rechnen.js")
+    assert r.ok, r.text
+    out = subprocess.run(["node", "src/main.js"], cwd=root, capture_output=True, text=True)
+    assert out.stdout.strip() == "5", out.stderr

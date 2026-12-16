@@ -225,3 +225,287 @@ def parse_rename_request(text: str) -> tuple[str, str] | None:
                 return None
             return old, new
     return None
+
+
+# ---------------------------------------------------------------- Datei verschieben
+JS_EXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+_JS_SPEC = re.compile(r"""((?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\(|\bexport\s[^'"\n;]*?\bfrom)\s*)(['"])(\.{1,2}/[^'"\n]*)\2""")
+_PY_FROM = re.compile(r"^([ \t]*from[ \t]+)(\.*[\w.]*)([ \t]+import[ \t]+)(.*)$", re.M)
+_PY_IMPORT = re.compile(r"^([ \t]*import[ \t]+)([\w.]+(?:[ \t]+as[ \t]+\w+)?(?:[ \t]*,[ \t]*[\w.]+(?:[ \t]+as[ \t]+\w+)?)*)[ \t]*$", re.M)
+
+
+@dataclass
+class MovePlan:
+    src: str
+    dst: str
+    content: str                    # Inhalt der verschobenen Datei (mit angepassten Importen)
+    files: list[FileRename]         # andere Dateien, deren Importe angepasst werden
+    created: list[str] = field(default_factory=list)   # z. B. __init__.py im Zielordner
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def total(self) -> int:
+        return sum(f.count for f in self.files)
+
+
+def _norm_rel(rel: str) -> str:
+    parts = []
+    for p in rel.replace("\\", "/").split("/"):
+        if p in ("", "."):
+            continue
+        if p == "..":
+            if not parts:
+                raise ValueError("Pfad außerhalb des Projekts")
+            parts.pop()
+        else:
+            parts.append(p)
+    return "/".join(parts)
+
+
+def py_module(rel: str, src_root: str = "") -> str | None:
+    if not rel.endswith((".py", ".pyw")):
+        return None
+    p = rel.rsplit(".", 1)[0]
+    if src_root and p.startswith(src_root + "/"):
+        p = p[len(src_root) + 1:]
+    parts = p.split("/")
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    if not parts or not all(IDENT.match(x) and "$" not in x for x in parts):
+        return None
+    return ".".join(parts)
+
+
+def _py_package(rel: str, src_root: str) -> list[str]:
+    mod = py_module(rel, src_root) or ""
+    parts = mod.split(".") if mod else []
+    return parts if rel.endswith("__init__.py") else parts[:-1]
+
+
+def _py_resolve(spec: str, pkg: list[str]) -> str | None:
+    dots = len(spec) - len(spec.lstrip("."))
+    rest = spec[dots:]
+    if not dots:
+        return rest or None
+    if dots - 1 > len(pkg):
+        return None
+    base = pkg[:len(pkg) - (dots - 1)]
+    return ".".join(base + ([rest] if rest else [])) or None
+
+
+def _py_spec(target: str, pkg: list[str], relative: bool) -> str:
+    if not relative:
+        return target
+    t = target.split(".")
+    common = 0
+    while common < min(len(t), len(pkg)) and t[common] == pkg[common]:
+        common += 1
+    if common == 0 and pkg:
+        return target                              # kein gemeinsames Paket: absolut schreiben
+    return "." * (len(pkg) - common + 1) + ".".join(t[common:])
+
+
+def _js_target(spec: str, importer: str, existing: set[str]) -> str | None:
+    base = importer.rsplit("/", 1)[0] if "/" in importer else ""
+    try:
+        p = _norm_rel((base + "/" if base else "") + spec)
+    except ValueError:
+        return None
+    for cand in [p] + [p + e for e in JS_EXT] + [p + "/index" + e for e in JS_EXT]:
+        if cand in existing:
+            return cand
+    return None
+
+
+def _js_spec(target: str, importer: str, old_spec: str) -> str:
+    base = importer.rsplit("/", 1)[0].split("/") if "/" in importer else []
+    t = target.split("/")
+    common = 0
+    while common < min(len(base), len(t) - 1) and base[common] == t[common]:
+        common += 1
+    rel = "../" * (len(base) - common) + "/".join(t[common:])
+    if not rel.startswith("."):
+        rel = "./" + rel
+    last = old_spec.rsplit("/", 1)[-1]
+    if not any(last.endswith(e) for e in JS_EXT + (".json",)):      # ohne Endung geschrieben → ohne lassen
+        for e in JS_EXT:
+            if rel.endswith(e):
+                rel = rel[: -len(e)]
+                break
+        if rel.endswith("/index"):
+            rel = rel[: -len("/index")] or "."
+    return rel
+
+
+def plan_move(files, src: str, dst: str, read) -> MovePlan:
+    """Datei src nach dst verschieben und Importe in Python und JavaScript/TypeScript anpassen.
+
+    read(rel) liefert den Text einer Datei. Wirft ValueError bei unklaren Fällen."""
+    files = [f.replace("\\", "/") for f in files]
+    existing = set(files)
+    to_dir = dst.replace("\\", "/").endswith("/")
+    src, dst = _norm_rel(src), _norm_rel(dst)
+    if src not in existing:
+        raise ValueError(f"{src} gibt es nicht")
+    if to_dir or ("." not in dst.rsplit("/", 1)[-1] and "." in src.rsplit("/", 1)[-1]
+                             and any(f.startswith(dst + "/") for f in files)):
+        dst = dst.rstrip("/") + "/" + src.rsplit("/", 1)[-1]          # Ziel ist ein Ordner
+    if dst == src:
+        raise ValueError("Quelle und Ziel sind gleich")
+    if dst in existing:
+        raise ValueError(f"{dst} gibt es schon")
+    src_ext, dst_ext = "." + src.rsplit(".", 1)[-1].lower(), "." + dst.rsplit(".", 1)[-1].lower()
+    src_root = "src" if any(f.startswith("src/") and f.endswith(".py") for f in files) and \
+        not any(f.endswith(".py") and "/" not in f for f in files) else ""
+    plan = MovePlan(src, dst, read(src), [])
+    after_move = (existing - {src}) | {dst}
+    moved: dict[str, str] = {}
+
+    if src_ext in (".py", ".pyw"):
+        old_mod, new_mod = py_module(src, src_root), py_module(dst, src_root)
+        if not old_mod or not new_mod or dst_ext not in (".py", ".pyw"):
+            raise ValueError("Ziel ist kein gültiger Python-Modulpfad (nur Buchstaben, Ziffern, _)")
+        old_name, new_name = old_mod.rsplit(".", 1)[-1], new_mod.rsplit(".", 1)[-1]
+        old_parent = old_mod.rsplit(".", 1)[0] if "." in old_mod else ""
+        mods = {py_module(f, src_root): f for f in files if f.endswith(".py")}
+
+        def fix_py(text: str, rel_old: str, rel_new: str) -> tuple[str, int, list[int]]:
+            pkg_old, pkg_new = _py_package(rel_old, src_root), _py_package(rel_new, src_root)
+            count, lines = 0, []
+
+            def from_sub(m):
+                nonlocal count
+                lead, spec, imp, names = m.groups()
+                target = _py_resolve(spec, pkg_old)
+                relative = spec.startswith(".")
+                if target is None:
+                    return m.group(0)
+                if target == old_mod:
+                    new_spec = _py_spec(new_mod, pkg_new, relative)
+                elif rel_old == src and relative:
+                    new_spec = _py_spec(target, pkg_new, True)          # eigene relative Importe der Datei
+                else:
+                    new_spec = spec
+                    plain = names.strip().strip("()").strip()
+                    items = [x.strip() for x in plain.split(",") if x.strip()]
+                    if target == old_parent and any(x.split()[0] == old_name for x in items):
+                        if len(items) != 1:
+                            plan.notes.append(f"{rel_new}: „{m.group(0).strip()}“ bitte von Hand prüfen")
+                            return m.group(0)
+                        alias = items[0].split()[-1] if " as " in items[0] else old_name
+                        parent = new_mod.rsplit(".", 1)[0] if "." in new_mod else ""
+                        if not parent:
+                            line = f"{lead.replace('from', 'import', 1)}{new_name}" + \
+                                   (f" as {alias}" if alias != new_name else "")
+                        else:
+                            line = f"{lead}{_py_spec(parent, pkg_new, relative)}{imp}{new_name}" + \
+                                   (f" as {alias}" if alias != new_name else "")
+                        count += 1
+                        lines.append(text.count("\n", 0, m.start()) + 1)
+                        return line
+                if new_spec == spec:
+                    return m.group(0)
+                count += 1
+                lines.append(text.count("\n", 0, m.start()) + 1)
+                return lead + new_spec + imp + names
+
+            text = _PY_FROM.sub(from_sub, text)
+
+            def imp_sub(m):
+                nonlocal count, text_extra
+                lead, body = m.groups()
+                parts = [x.strip() for x in body.split(",")]
+                changed = False
+                for i, x in enumerate(parts):
+                    mod, _, alias = x.partition(" as ")
+                    mod = mod.strip()
+                    if mod == old_mod:
+                        parts[i] = new_mod + (f" as {alias.strip()}" if alias else "")
+                        changed = True
+                        if not alias:
+                            text_extra.append((old_mod, new_mod))
+                if not changed:
+                    return m.group(0)
+                count += 1
+                lines.append(text.count("\n", 0, m.start()) + 1)
+                return lead + ", ".join(parts)
+            text_extra: list[tuple[str, str]] = []
+            text = _PY_IMPORT.sub(imp_sub, text)
+            for a, b in text_extra:          # Verwendungen wie paket.modul.funktion(...)
+                text = re.sub(r"(?<![\w.])" + re.escape(a) + r"(?=\.)", b, text)
+            return text, count, lines
+
+        for f in files:
+            if not f.endswith((".py", ".pyw")):
+                continue
+            try:
+                before = read(f)
+            except (OSError, ValueError):
+                continue
+            after, n, ln = fix_py(before, f, dst if f == src else f)
+            if f == src:
+                plan.content = after
+            elif n:
+                plan.files.append(FileRename(f, before, after, n, ln))
+        # Zielordner als Paket, wenn der Quellordner eins war
+        d = dst.rsplit("/", 1)[0] if "/" in dst else ""
+        s = src.rsplit("/", 1)[0] if "/" in src else ""
+        if d and d != s and (not s or (s + "/__init__.py") in existing) and (d + "/__init__.py") not in existing \
+                and d != src_root:
+            plan.created.append(d + "/__init__.py")
+        _ = mods
+    elif src_ext in JS_EXT:
+        for f in files:
+            if not f.endswith(JS_EXT + (".vue", ".svelte")):
+                continue
+            try:
+                before = read(f)
+            except (OSError, ValueError):
+                continue
+            new_loc = dst if f == src else f
+            count, lines = 0, []
+
+            def js_sub(m, f=f, new_loc=new_loc):
+                nonlocal count
+                lead, q, spec = m.groups()
+                target = _js_target(spec, f, existing)
+                if target is None:
+                    return m.group(0)
+                if target == src:
+                    new_spec = _js_spec(dst, new_loc, spec)
+                elif f == src:
+                    new_spec = _js_spec(target, new_loc, spec)
+                else:
+                    return m.group(0)
+                if new_spec == spec:
+                    return m.group(0)
+                count += 1
+                lines.append(before.count("\n", 0, m.start()) + 1)
+                return f"{lead}{q}{new_spec}{q}"
+            after = _JS_SPEC.sub(js_sub, before)
+            if f == src:
+                plan.content = after
+            elif count:
+                plan.files.append(FileRename(f, before, after, count, lines))
+    else:
+        plan.notes.append("Verweise in dieser Dateiart werden nicht automatisch angepasst")
+    _ = (after_move, moved)
+    return plan
+
+
+_MOVE_DE = re.compile(r"^\s*(?:bitte\s+)?(?:verschiebe|verschieb|bewege)\s+(?:die\s+datei\s+)?[`\"„]?([\w./\\-]+\.\w+)[`\"“]?"
+                      r"\s+(?:nach|in\s+(?:den\s+ordner\s+)?)\s*[`\"„]?([\w./\\-]+)[`\"“]?\s*(?:bitte)?[.!]?\s*$", re.I)
+_MOVE_EN = re.compile(r"^\s*(?:please\s+)?move\s+(?:the\s+file\s+)?[`\"]?([\w./\\-]+\.\w+)[`\"]?\s+(?:to|into)\s+"
+                      r"[`\"]?([\w./\\-]+)[`\"]?\s*(?:please)?[.!]?\s*$", re.I)
+
+
+def parse_move_request(text: str) -> tuple[str, str] | None:
+    """„Verschiebe utils.py nach lib/utils.py“ → ("utils.py", "lib/utils.py")."""
+    t = text.strip()
+    if len(t) > 200 or "\n" in t:
+        return None
+    for rx in (_MOVE_DE, _MOVE_EN):
+        m = rx.match(t)
+        if m:
+            return m.group(1).replace("\\", "/"), m.group(2).replace("\\", "/")
+    return None

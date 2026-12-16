@@ -55,6 +55,12 @@ TOOL_SPECS = [
         {"old_name": {"type": "string"}, "new_name": {"type": "string"},
          "path": {"type": "string", "description": "Optional: only this file or folder"}},
         ["old_name", "new_name"]),
+    _fn("move_file",
+        "Move or rename a file and update all imports that point to it (Python and JavaScript/TypeScript) in one "
+        "step. Use this instead of write_file + delete + editing imports by hand.",
+        {"source": {"type": "string"}, "target": {"type": "string",
+                                                  "description": "New path (file name or folder ending in /)"}},
+        ["source", "target"]),
     _fn("write_file",
         "Create a new file or completely overwrite a small file.",
         {"path": {"type": "string"}, "content": {"type": "string"}},
@@ -119,6 +125,8 @@ def tool_label(name: str, a: dict) -> str:
         return f"Schreibe {a.get('path', '')}"
     if name == "rename_symbol":
         return f"Benenne „{a.get('old_name', '')}“ in „{a.get('new_name', '')}“ um"
+    if name == "move_file":
+        return f"Verschiebe {a.get('source', '')} nach {a.get('target', '')}"
     if name == "run_command":
         return f"Führe aus: {a.get('command', '')}"
     if name == "web_search":
@@ -427,6 +435,56 @@ class Toolbox:
         return ToolResult(f"OK, renamed '{old}' to '{new}': {plan.total} places in {len(plan.files)} files.\n"
                           f"{listing}\n{diff[-3000:]}",
                           f"{plan.total} Stellen in {len(plan.files)} Dateien", diff=diff, detail=listing)
+
+    def t_move_file(self, source: str, target: str) -> ToolResult:
+        from . import codemod
+        encs: dict[str, tuple[str, bool]] = {}
+
+        def read(rel):
+            raw, enc = decode_text(self.project.resolve(rel).read_bytes())
+            encs[rel] = (enc, "\r\n" in raw)
+            return raw.replace("\r\n", "\n")
+        src = self.project.rel(self.project.resolve(source))
+        self.project.resolve(target)                    # wirft bei Pfaden außerhalb des Projekts
+        try:
+            plan = codemod.plan_move(list(self.project.files), src, str(target), read)
+        except ValueError as e:
+            return ToolResult(f"Not moved: {e}.", str(e), ok=False)
+        enc0 = encs.get(plan.src, ("utf-8", False))
+        diffs = [f"--- {plan.src}\n+++ {plan.dst}\n(verschoben)"]
+        if plan.content != read(plan.src):
+            diffs.append(_diff(read(plan.src), plan.content, plan.dst))
+        diffs += [_diff(f.before, f.after, f.path) for f in plan.files]
+        diffs += [f"+++ {c} (neu, leer)" for c in plan.created]
+        diff = "\n".join(diffs)
+        if not self._permit_edit(f"{plan.src} → {plan.dst}", diff):
+            return ToolResult("The user rejected moving the file. Ask what they want instead.", "abgelehnt", ok=False)
+
+        def write(rel, text, enc_crlf):
+            enc, crlf = enc_crlf
+            out = text.replace("\n", "\r\n") if crlf else text
+            p = self.project.resolve(rel)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                p.write_bytes(out.encode(enc))
+            except UnicodeEncodeError:
+                p.write_bytes(out.encode("utf-8"))
+        for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
+            self.changes.remember(self.project, rel)
+        write(plan.dst, plan.content, enc0)
+        for f in plan.files:
+            write(f.path, f.after, encs.get(f.path, ("utf-8", False)))
+        for c in plan.created:
+            write(c, "", ("utf-8", False))
+        self.project.resolve(plan.src).unlink()
+        self.project.refresh()
+        listing = "\n".join(f"  {f.path}: {f.count} Import(e) angepasst" for f in plan.files)
+        notes = "".join(f"\nNote: {n}" for n in plan.notes)
+        summary = f"→ {plan.dst}" + (f", Importe in {len(plan.files)} Datei{'en' if len(plan.files) != 1 else ''} angepasst"
+                                    if plan.files else "")
+        return ToolResult(f"OK, moved {plan.src} to {plan.dst}. Updated imports: {plan.total} in {len(plan.files)} "
+                          f"files.\n{listing}{notes}\n{diff[-3000:]}", summary, diff=diff,
+                          detail=(listing + notes).strip())
 
     # ---------- Internet ----------
     def _permit_web(self, action: str, what: str) -> str | None:

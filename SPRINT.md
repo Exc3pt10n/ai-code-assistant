@@ -45,6 +45,21 @@ Dateien: `kern/github.py`, `kern/compare.py`, `kern/aufgaben/` (neu), GitHub- un
 | B4 | „Projekt umziehen“ | In ein anderes (leeres) Repo verschieben: Sichtbarkeit prüfen, B1 ausführen, komplette Geschichte hochladen, Remote umstellen | ✅ (0.1.39) |
 | B5 | Aufgabensammlung (Sprint-Punkt 4) | 13 Aufgaben in Python (5), JavaScript (5) und SQL (3), automatisch auswertbar, im Modellvergleich wählbar | ✅ (0.1.39) |
 
+## Sprint 2 – Feste Werkzeuge und Messung
+
+Grundlage: Aufgabensammlung mit qwen3.5:9b, 33/39 gelöst (Python 11/15, JavaScript 15/15, SQL 7/9).
+
+| # | Thema | Ergebnis | Status |
+|---|-------|----------|--------|
+| S0 | Fehler aus der Aufgabensammlung | Code aus dem Chat landet in der im Auftrag genannten Datei; neue Methoden werden neben geänderten in die Klasse eingefügt | ✅ (0.1.43) |
+| S1 | Codemod „Datei verschieben“ | Werkzeug `move_file`: Datei verschieben/umbenennen, Importe in Python und JS/TS anpassen, schneller Weg ohne Modell, Rückgängig | ✅ (0.1.44) |
+| S2 | Codemod „Parameter umbenennen“ | Parameter in der Definition und als Schlüsselwort-Argument an allen Aufrufstellen | offen |
+| S3 | Aufgabensammlung erweitern | schwerere, mehrteilige Aufgaben – zeigt, was größere Modelle/Hardware bringen | offen |
+| S4 | VS-Code-Anbindung | markierten Code schicken, Änderungen im Editor | offen |
+
+Zurückgestellt (Wunsch, später): Websuche ohne Kosten – über einen eigenen SearXNG-Server (Webserver des Nutzers)
+oder über die eingebaute Edge-Engine (WebView2) mit Bing; Nutzungsbedingungen der Suchmaschinen beachten.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
@@ -52,7 +67,6 @@ Dateien: `kern/github.py`, `kern/compare.py`, `kern/aufgaben/` (neu), GitHub- un
 | 5 | VS-Code-Anbindung | eigenes Paket, eigener Release-Weg |
 | 6 | Große Projekte (F1 ausbauen, ggf. F2) | erst wenn Messungen an großen Projekten einen hohen Leseanteil zeigen |
 | V1 | Kopier-Drafter (spekulatives Schreiben) | braucht llama.cpp direkt statt Ollama; Nutzen erst auf echter Hardware messen |
-| V2 | Weitere Codemods (Signatur ändern, Datei verschieben) | nach A3, wenn sich das Muster bewährt |
 
 Definition of Done je Punkt: automatische Tests (Linux + Windows-CI grün), in der Oberfläche durchgeklickt,
 Version auf GitHub, kurze Beschreibung im README.

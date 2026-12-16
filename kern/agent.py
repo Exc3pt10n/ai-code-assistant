@@ -23,7 +23,7 @@ SYSTEM_PROMPT = """You are AI Code Assistant, a fast local coding assistant work
 
 Rules:
 - Answer in the user's language (usually German). Be brief: every word you write costs the user time.
-- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol.
+- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol, move or rename a file (imports included) with move_file.
 - Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
 - Never invent files, functions or APIs. Check with the tools first.
@@ -1151,8 +1151,10 @@ class Agent:
                 self.history[-1]["content"] += pre
             fast_done = False
             rn = codemod.parse_rename_request(text)
-            if rn:
-                fast_done, fast_test = self._fast_rename(tid, rn, test_cmd, by_tests, tool_stats)
+            mv = None if rn else codemod.parse_move_request(text)
+            if rn or mv:
+                fast_done, fast_test = (self._fast_rename(tid, rn, test_cmd, by_tests, tool_stats) if rn else
+                                        self._fast_move(tid, mv, test_cmd, by_tests, tool_stats))
                 if fast_test is not None:
                     last_test = fast_test
             model = self.settings["model"]
@@ -1419,7 +1421,7 @@ class Agent:
                 for c in calls:
                     if self._stop:
                         raise Cancelled()
-                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol") else f"#{edits_done}"
+                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file") else f"#{edits_done}"
                     sig = c["name"] + json.dumps(c["arguments"], sort_keys=True) + state
                     signatures[sig] = signatures.get(sig, 0) + 1
                     sid = uuid.uuid4().hex[:8]
@@ -1435,7 +1437,7 @@ class Agent:
                         r = self.toolbox.run(c["name"], c["arguments"])
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):
                             acted = True
-                        if r.ok and c["name"] in ("edit_file", "write_file", "rename_symbol"):
+                        if r.ok and c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file"):
                             edits_done += 1
                             unverified = True
                         elif c["name"] == "run_command" and "abgelehnt" not in r.summary:
@@ -1541,6 +1543,32 @@ class Agent:
                 self.emit({"type": "verified", "turn": tid, "ok": t.ok, "summary": t.summary})
                 if t.ok:
                     msg += " Die Tests laufen weiter durch." if by_tests else " Das Projekt lässt sich übersetzen."
+        self._say(tid, msg)
+        return True, result
+
+    def _fast_move(self, tid, mv: tuple[str, str], test_cmd, by_tests, tool_stats):
+        """Reiner Verschieben-Auftrag: festes Werkzeug statt Modell (wie _fast_rename)."""
+        src, dst = mv
+        r = self._run_step(tid, "move_file", {"source": src, "target": dst}, tool_stats)
+        if not r.ok:
+            if "abgelehnt" in r.summary:
+                self._say(tid, f"Gut, ich verschiebe {src} nicht.")
+                return True, None
+            self.history[-1]["content"] += f"\n\n[AI Code Assistant tried move_file first: {r.text}]"
+            return False, None
+        msg = f"{src} verschoben {r.summary} – direkt per Verschieben-Werkzeug, ohne Modell."
+        result = None
+        if test_cmd:
+            self.emit({"type": "notice", "turn": tid, "text":
+                       "AI Code Assistant prüft die Änderung selbst mit den Tests …" if by_tests else
+                       "AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …"})
+            t = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
+            if "abgelehnt" not in t.summary:
+                result = (t.ok, t.text)
+                self.emit({"type": "verified", "turn": tid, "ok": t.ok, "summary": t.summary})
+                msg += (" Die Tests laufen weiter durch." if by_tests else " Das Projekt lässt sich übersetzen.") \
+                    if t.ok else (" Achtung: Die Tests schlagen danach fehl – sieh dir die Ausgabe an oder klicke "
+                                  "„Rückgängig“." if by_tests else " Achtung: Das Projekt lässt sich danach nicht übersetzen.")
         self._say(tid, msg)
         return True, result
 
