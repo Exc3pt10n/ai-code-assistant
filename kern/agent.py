@@ -277,11 +277,15 @@ def splice_python(old: str, snippet: str) -> str | None:
         return None
     if not chunks:
         return None
+    new, last = [], None              # last: (Einrückung, Zeile nach der zuletzt ersetzten Definition)
     for name, body in chunks:
         hits = [k for k, ln in enumerate(olines)
                 if (mm := _PYDEF_RE.match(ln)) and mm.group(2) == name]
-        if len(hits) != 1:
+        if len(hits) > 1:
             return None
+        if not hits:                  # neue Funktion/Methode: nach ihrer Nachbarin einfügen (s. u.)
+            new.append(body)
+            continue
         k = hits[0]
         ind = olines[k][:len(olines[k]) - len(olines[k].lstrip())]
         end = _py_span(olines, k)
@@ -289,6 +293,17 @@ def splice_python(old: str, snippet: str) -> str | None:
         while start > 0 and olines[start - 1].strip().startswith("@"):
             start -= 1
         olines[start:end] = [(ind + b) if b.strip() else b for b in body]
+        last = (ind, start + len(body))
+    if new:
+        # Neue Definitionen kommen direkt hinter die zuletzt ersetzte – mit deren Einrückung, also bei einer
+        # Methode in dieselbe Klasse. Ohne bekannte Nachbarin bleibt es unklar.
+        if last is None:
+            return None
+        ind, pos = last
+        add = []
+        for body in new:
+            add += [""] + [(ind + b) if b.strip() else b for b in body]
+        olines[pos:pos] = add
     return "\n".join(olines)
 
 
@@ -854,18 +869,28 @@ class Agent:
             return None
         lang, code = found
         name = _guess_name(answer, lang, code)
+        fam = LANG.get(_LANG_EXT.get(lang, ""))
+        # Nennt der Auftrag selbst eine vorhandene Datei passender Sprache („Schreibe migration.sql …“),
+        # gehört der Code dorthin – auch wenn „schreibe“ nach einer neuen Datei klingt.
+        user_named = [f for f in files
+                      if re.search(r"(?<![\w.-])" + re.escape(f.rsplit("/", 1)[-1]) + r"(?![\w-])", user_text,
+                                   re.IGNORECASE)
+                      and (not fam or LANG.get("." + f.rsplit(".", 1)[-1].lower()) == fam)
+                      and not (protect_tests and _is_test_file(f))]
+        if user_named:
+            name = None
         if wants_new and name and name.lower() not in lower:
             if not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
                 return [(name, code, True)]
             return None
-        if is_question(user_text):
+        if is_question(user_text) and not user_named:
             return None
         both = answer + "\n" + user_text
         named = [f for f in files
                  if re.search(r"(?<![\w.-])" + re.escape(f.rsplit("/", 1)[-1]) + r"(?![\w-])", both, re.IGNORECASE)]
         if name and name.lower() in lower and lower[name.lower()] not in named:
             named.append(lower[name.lower()])
-        fam = LANG.get(_LANG_EXT.get(lang, ""))
+        named = user_named + [f for f in named if f not in user_named]
         for rel in named + [f for f in self.recent_files if f not in named]:
             if protect_tests and _is_test_file(rel):
                 continue

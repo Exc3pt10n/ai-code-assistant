@@ -2395,3 +2395,24 @@ def test_web_search_reports_ollama_reason_and_falls_back(tmp_path, monkeypatch):
     tb = Toolbox(_mkproj(tmp_path / "p", {"a.py": "x = 1\n"}), s, lambda *a: "ja", lambda: False)
     r = tb.t_web_search("wetter")
     assert r.ok and "DuckDuckGo" in r.summary and calls == [True, False]
+
+
+def test_splice_adds_new_method_next_to_changed_one():
+    from kern.agent import splice_python
+    old = "class K:\n    def a(self):\n        return 1\n\n    def b(self):\n        return 2\n"
+    new = splice_python(old, "def a(self):\n    return 10\n\ndef neu(self):\n    return 3\n")
+    ns = {}; exec(new, ns); k = ns["K"]()
+    assert (k.a(), k.b(), k.neu()) == (10, 2, 3)
+    assert splice_python(old, "def nur_neu(self):\n    return 3\n") is None      # ohne Nachbarin unklar
+
+
+def test_chat_code_goes_into_file_named_in_task(tmp_path):
+    p = _mkproj(tmp_path / "db", {"schema.sql": "CREATE TABLE kunden (id INTEGER PRIMARY KEY);\n",
+                                   "migration.sql": "-- Migration (siehe Aufgabe)\n"})
+    ans = ("Hier die Migration:\n\n```sql\nCREATE TABLE bewertungen (\n  id INTEGER PRIMARY KEY,\n"
+           "  sterne INTEGER NOT NULL CHECK (sterne BETWEEN 1 AND 5)\n);\nALTER TABLE kunden ADD COLUMN email TEXT;\n```\n")
+    run_agent(p, tmp_path, FakeBackend([ans, "Fertig.", "Fertig."]),
+              text="Schreibe migration.sql (SQLite): Lege eine Tabelle bewertungen an.")
+    files = sorted(f.name for f in (tmp_path / "db").iterdir())
+    assert files == ["migration.sql", "schema.sql"]
+    assert "CREATE TABLE bewertungen" in (tmp_path / "db" / "migration.sql").read_text(encoding="utf-8")
