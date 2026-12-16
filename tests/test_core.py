@@ -3500,7 +3500,9 @@ def test_lint_without_tools_changes_nothing(tmp_path, monkeypatch):
     from kern import lint
     monkeypatch.setattr(lint.shutil, "which", lambda n: None)
     (tmp_path / "a.py").write_text("x = y\n")
-    assert lint.check(tmp_path, {"a.py": ("x = 1\n", "x = y\n")}) == ([], [])
+    # ohne externe Werkzeuge bleibt nur die eingebaute Aufruf-Prüfung (findet hier nichts)
+    assert lint.check(tmp_path, {"a.py": ("x = 1\n", "x = y\n")}) == (["Aufrufe"], [])
+    assert lint.check(tmp_path, {"a.txt": ("x", "y")}) == ([], [])
 
 
 @pytest.mark.skipif(not shutil.which("ruff"), reason="ruff nicht installiert")
@@ -3513,11 +3515,64 @@ def test_lint_sends_new_problems_back_to_the_model(tmp_path):
     be = FakeBackend(script)
     ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt x + 1 zurück.", selftest=False,
                            lint=True)
-    asks = [m["content"] for m in ag.history if m["role"] == "user" and "ran ruff" in str(m["content"])]
+    asks = [m["content"] for m in ag.history if m["role"] == "user" and "ran Aufrufe, ruff" in str(m["content"])]
     assert len(asks) == 1 and "Undefined name `y`" in asks[0] and "undefined_old" not in asks[0]
     notes = [e["text"] for e in events if e["type"] == "notice"]
-    assert any(n.startswith("Linter (ruff): 1 neues Problem") for n in notes)
-    assert any(n == "Linter (ruff): keine neuen Probleme" for n in notes)
+    assert any(n.startswith("Linter (Aufrufe, ruff): 1 neues Problem") for n in notes)
+    assert any(n == "Linter (Aufrufe, ruff): keine neuen Probleme" for n in notes)
     end = [e for e in events if e["type"] == "turn_end"][-1]
-    assert end["result"]["lint"] == {"tools": ["ruff"], "ok": True, "count": 0}
+    assert end["result"]["lint"] == {"tools": ["Aufrufe", "ruff"], "ok": True, "count": 0}
+    assert not be.script
+
+
+# ---------------------------------------------------------------- Aufruf-Prüfung (P1b)
+def test_call_check_finds_wrong_arguments_and_missing_submodules():
+    from kern import pycheck
+    lib = "def export(): pass\ndef save(name, *, force=False): pass\nclass Kunde:\n    def __init__(self, name): pass\n"
+    mods = {"lib": pycheck.module_signatures(lib)}
+    app = ("import tkinter as tk\nfrom tkinter import ttk\nimport lib as l\nfrom lib import save, Kunde\n"
+           "l.export('x.csv')\nsave()\nsave('a', force=True)\nsave('a', forse=True)\nKunde()\nKunde('A')\n"
+           "tk.filedialog.askopenfilename()\nttk.Button\nargs = []\nsave(*args)\n")
+    probs = pycheck.call_problems(app, mods)
+    assert probs == [
+        (5, "l.export() takes 0 positional arguments but 1 was given"),
+        (6, "save() missing required argument: 'name'"),
+        (8, "save() got an unexpected keyword argument 'forse'"),
+        (9, "Kunde() missing required argument: 'name'"),
+        (11, "module 'tkinter.filedialog' is used as tk.filedialog but never imported "
+             "(add `from tkinter import filedialog`)")]
+    ok = "import tkinter as tk\nfrom tkinter import filedialog\ntk.filedialog.askopenfilename()\n"
+    assert pycheck.call_problems(ok, {}) == []
+    # Dekorierte oder doppelt definierte Funktionen werden nicht geprüft (Signatur unsicher)
+    assert "f" not in pycheck.module_signatures("import functools\n@functools.cache\ndef f(a): pass\n")
+    assert "g" not in pycheck.module_signatures("def g(a): pass\ndef g(a, b): pass\n")
+
+
+def test_call_check_sees_broken_callers_in_other_files(tmp_path):
+    from kern import lint
+    (tmp_path / "lib.py").write_text("def preis(menge, rabatt):\n    return menge\n")
+    (tmp_path / "app.py").write_text("import lib\nprint(lib.preis(3))\nprint(lib.preis(1, 2, 3))\n")
+    # alter Fehler (3 Argumente) bleibt ungemeldet; neu kaputt ist der Aufruf mit 1 Argument
+    used, issues = lint.check(tmp_path, {"lib.py": ("def preis(menge, rabatt=0):\n    return menge\n",
+                                                    "def preis(menge, rabatt):\n    return menge\n")})
+    assert "Aufrufe" in used
+    assert [i.text() for i in issues if i.tool == "Aufrufe"] == [
+        "app.py:2: lib.preis() missing required argument: 'rabatt'"]
+
+
+def test_call_check_works_for_window_programs_without_selftest(tmp_path, monkeypatch):
+    # Wie die Adressverwaltung: Fenster-Programm (kein Selbsttest möglich), falscher Aufruf einer Projekt-Funktion
+    from kern import lint
+    monkeypatch.setattr(lint.shutil, "which", lambda n: None)     # ohne ruff & Co.: nur die eingebaute Prüfung
+    p = _mkproj(tmp_path / "p", {"daten.py": "def export_csv():\n    return 1\n"})
+    gui = "import tkinter as tk\nimport daten\n\ndef klick():\n    daten.export_csv('a.csv')\n\ntk.Tk().mainloop()\n"
+    script = [("write_file", {"path": "gui.py", "content": gui}), "Fertig.",
+              ("edit_file", {"path": "gui.py", "old_text": "export_csv('a.csv')", "new_text": "export_csv()"}),
+              "Behoben."]
+    be = FakeBackend(script)
+    ag, events = run_agent(p, tmp_path, be, text="Bau eine grafische Oberfläche für daten.py", lint=True)
+    asks = [m["content"] for m in ag.history if m["role"] == "user" and "ran Aufrufe" in str(m["content"])]
+    assert len(asks) == 1 and "daten.export_csv() takes 0 positional arguments but 1 was given" in asks[0]
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["lint"]["ok"] and end["result"]["check"] == "manual"
     assert not be.script

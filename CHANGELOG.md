@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.5 – 16.12.2026
+
+### Neu
+- **Aufruf-Prüfung für Python (eingebaut, ohne Installation):** Nach jeder Änderung prüft AI Code Assistant, ob
+  eigene Funktionen mit der richtigen Anzahl und den richtigen Namen von Argumenten aufgerufen werden – auch in
+  Dateien, die eine geänderte Funktion nur benutzen. Außerdem findet sie Untermodule, die benutzt, aber nie
+  importiert werden (z. B. `tk.filedialog` ohne `from tkinter import filedialog`). Das hilft gerade bei Programmen
+  mit Fenster, für die es keinen automatischen Selbsttest gibt.
+
 ## 0.3.4 – 16.12.2026
 
 ### Neu

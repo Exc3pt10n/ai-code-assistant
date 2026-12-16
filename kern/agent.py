@@ -329,7 +329,8 @@ SELFTEST_MISSING_NOTE = ("[You have not written the self-test yet{empty}. The ta
                          "run_command.]")
 LINT_ROUNDS = 2           # so oft schickt AI Code Assistant das Modell wegen Linter-Fehlern zurück
 LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your change introduced these problems:\n"
-               "{issues}\nFix them in the program code with edit_file (only these lines), then give your final answer.]")
+               "{issues}\nFix them with edit_file – at the line shown, or in the called function if the call is what the "
+               "task needs (e.g. add the missing parameter) – then give your final answer.]")
 RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R"}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
