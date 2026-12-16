@@ -10,7 +10,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported
-from . import attachments, checkpoint, codemod, ocr, pycheck
+from . import attachments, checkpoint, codemod, ocr, pycheck, regeln
 from .config import data_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -267,6 +267,15 @@ SELFTEST_PROMPT = {
            "sqlite3 database (executescript), runs your query and compares the rows with the result you expect from "
            "the data" + _SELFTEST_RULES,
 }
+
+
+RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R"}
+RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
+                "at least one concrete example. Put a comment with the rule number above each check, e.g. "
+                "{mark}3. AI Code Assistant checks that every number appears.]")
+RULES_MISSING_PROMPT = ("[Your self-test does not check these rules of the task yet:\n{rules}\n"
+                        "Add at least one check with concrete values for each (mark it with a comment like {mark}), "
+                        "run the script again and fix the program code if a check fails. Then give the final answer.]")
 
 
 def splice_python(old: str, snippet: str) -> str | None:
@@ -836,6 +845,13 @@ class Agent:
             return "sql"
         return None
 
+    def _remember_selftest(self, rel: str):
+        """Stand eines Prüfskripts merken – das Modell löscht es manchmal selbst, bevor die App es prüft."""
+        try:
+            self._selftest_src[rel] = decode_text(self.project.resolve(rel).read_bytes())[0]
+        except (OSError, ValueError):
+            pass
+
     def _remove_selftests(self):
         """Prüfskripte des Selbsttests wieder entfernen – sie gehören nicht zum Projekt."""
         for rel, orig in list(self.toolbox.changes.originals.items()):
@@ -1244,6 +1260,9 @@ class Agent:
             auto_checks = 0
             unverified = False
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
+            rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
+            rule_followups = 0
+            self._selftest_src = {}            # letzter Stand der Prüfskripte (falls das Modell sie selbst löscht)
             final = fast_done
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
             think_cuts = 0
@@ -1434,13 +1453,35 @@ class Agent:
                         # Keine Tests im Projekt: Das Modell muss seine Änderung mit einem kurzen Prüfskript gegen
                         # die Regeln der Aufgabe testen. Das Skript löscht AI Code Assistant am Ende wieder.
                         selftest_asked = True
+                        prompt = SELFTEST_PROMPT[st_lang]
+                        if rules:
+                            prompt += (RULES_PROMPT.format(mark=RULE_MARK[st_lang]) + "\n"
+                                       + regeln.format_rules(rules))
                         self.history.append({"role": "assistant", "content": visible})
-                        self.history.append({"role": "user", "content": SELFTEST_PROMPT[st_lang]})
+                        self.history.append({"role": "user", "content": prompt})
                         self.emit({"type": "text_end", "turn": tid})
                         self.emit({"type": "notice", "turn": tid, "text":
                                    "Keine Tests im Projekt – das Modell prüft seine Änderung jetzt mit einem kurzen "
-                                   "Prüfskript (wird danach wieder gelöscht) …"})
+                                   "Prüfskript (wird danach wieder gelöscht)"
+                                   + (f", Regel für Regel ({len(rules)} Regeln aus dem Auftrag)" if rules else "")
+                                   + " …"})
                         continue
+                    if selftest_asked and rules and rule_followups < 2 and self._selftest_src:
+                        # Regel-Checkliste: deckt das Prüfskript jede Regel des Auftrags ab?
+                        lost = regeln.missing(rules, list(self._selftest_src.values()))
+                        if lost:
+                            rule_followups += 1
+                            mark = RULE_MARK.get(self._selftest_lang() or "py", "# R")
+                            self.history.append({"role": "assistant", "content": visible})
+                            self.history.append({"role": "user", "content": RULES_MISSING_PROMPT.format(
+                                rules="\n".join(f"R{i}: {rules[i - 1]}" for i in lost),
+                                mark=mark + str(lost[0]))})
+                            self.emit({"type": "text_end", "turn": tid})
+                            nums = ", ".join(str(i) for i in lost[:8]) + (" …" if len(lost) > 8 else "")
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       f"Das Prüfskript deckt {'Regel' if len(lost) == 1 else 'die Regeln'} {nums} "
+                                       "des Auftrags noch nicht ab – das Modell ergänzt die Prüfungen …"})
+                            continue
                     if unverified and test_cmd and auto_checks < 3:
                         # Prüf-Sperre: AI Code Assistant testet selbst, statt der Behauptung des Modells zu glauben
                         auto_checks += 1
@@ -1534,6 +1575,9 @@ class Agent:
                         r = self.toolbox.run(c["name"], c["arguments"])
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):
                             acted = True
+                        if r.ok and c["name"] in ("edit_file", "write_file") \
+                                and is_selftest_name(str(c["arguments"].get("path", ""))):
+                            self._remember_selftest(str(c["arguments"].get("path", "")))
                         if r.ok and c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter"):
                             edits_done += 1
                             unverified = True

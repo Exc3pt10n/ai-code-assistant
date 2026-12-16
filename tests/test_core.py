@@ -2784,3 +2784,70 @@ def test_selftest_with_other_name_is_removed_but_existing_files_stay(tmp_path):
     assert (tmp_path / "p" / "selbsttest_daten.js").exists()
     ch = next(e for e in events if e["type"] == "changes")
     assert [f["path"] for f in ch["files"]] == ["mathe.js"]
+
+
+def test_rules_split_from_task_text():
+    from kern import regeln
+    t = ("Schreibe in konfig.py die Funktion lies(text). Zeilen, die mit ; oder # beginnen, werden ignoriert. "
+         "Schlüssel in Kleinbuchstaben; Werte ohne Leerzeichen. Ungültige Zeilen lösen ValueError aus "
+         "(z. B. 'Zeile 4'). Werte in \"Anführungszeichen; auch mit Punkt. Ja\" bleiben Text.")
+    r = regeln.split_rules(t)
+    assert r[0].startswith("Schreibe in konfig.py")
+    assert "Zeilen, die mit ; oder # beginnen, werden ignoriert." in r          # „;“ als Zeichen trennt nicht
+    assert "Schlüssel in Kleinbuchstaben" in r and "Werte ohne Leerzeichen." in r
+    assert any("(z. B. 'Zeile 4')" in x for x in r)                              # Abkürzung, Klammer
+    assert any("Punkt. Ja\" bleiben Text." in x for x in r)                       # Anführungszeichen
+    lager = ("Im Programm stimmen zwei Dinge nicht: (1) Eine Bestellung über den Bestand wird abgelehnt. "
+             "(2) Der Rabatt ist falsch: ab 10 Stück 10 %. Behebe beides.")
+    assert regeln.split_rules(lager) == ["(1) Eine Bestellung über den Bestand wird abgelehnt.",
+                                         "(2) Der Rabatt ist falsch: ab 10 Stück 10 %. Behebe beides."] or \
+        len(regeln.split_rules(lager)) == 0          # zu wenige Regeln für eine Checkliste
+    assert regeln.split_rules("Mach den Button blau.") == []
+    assert regeln.covered("# R1\n// R2 - R4\nx  # R 10\nRegel R12x") == {1, 2, 3, 4, 10}
+    assert regeln.missing(["a", "b", "c"], ["# R1", "# R3"]) == [2]
+
+
+def test_selftest_rule_checklist_asks_for_missing_rules(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+            "Für negative Zahlen gibt f immer 0 zurück. Bei None löst f einen ValueError aus.")
+    code = ("def f(x):\n    if x is None:\n        raise ValueError('x')\n    return 0 if x < 0 else 2 * x\n")
+    t1 = "from rechnen import f\n# R2\nassert f(3) == 6\n# R3\nassert f(-1) == 0\n"
+    t2 = t1 + "# R1\nassert f(0) == 0\n# R4\ntry:\n    f(None)\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n"
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": code}),
+        "Fertig.",
+        ("write_file", {"path": "_selbsttest.py", "content": t1}),
+        ("run_command", {"command": "python _selbsttest.py"}),
+        "Geprüft.",
+        ("write_file", {"path": "_selbsttest.py", "content": t2}),
+        ("run_command", {"command": "python _selbsttest.py"}),
+        "Alle Regeln geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text=task)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    first = next(u for u in users if "_selbsttest.py" in u)
+    assert "R1: Ändere f in rechnen.py." in first and "R4: Bei None löst f einen ValueError aus." in first
+    follow = [u for u in users if "does not check these rules" in u]
+    assert len(follow) == 1 and "R1:" in follow[0] and "R4:" in follow[0] and "R2:" not in follow[0]
+    assert any("Regeln 1, 4" in e["text"] for e in events if e["type"] == "notice")
+    assert not (tmp_path / "p" / "_selbsttest.py").exists()
+    assert not be.script
+
+
+def test_selftest_rule_checklist_uses_remembered_script(tmp_path):
+    # Modell löscht sein Prüfskript selbst – die App prüft trotzdem den letzten Stand
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+            "Für negative Zahlen gibt f immer 0 zurück.")
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 0 if x < 0 else 2 * x\n"}),
+        "Fertig.",
+        ("write_file", {"path": "selbsttest.py",
+                        "content": "# R1\n# R2\n# R3\nimport os\nos.remove(__file__)\nprint('ok')\n"}),
+        ("run_command", {"command": "python selbsttest.py"}),
+        "Geprüft.",
+    ])
+    ag, _ = run_agent(p, tmp_path, be, text=task)
+    assert not any("does not check these rules" in str(m.get("content")) for m in ag.history if m["role"] == "user")
+    assert not be.script

@@ -76,7 +76,7 @@ höchstens 40 min; Aufgabensammlung ohne Rückschritt (mindestens 33/39).
 
 | # | Thema | Ergebnis | Version |
 |---|-------|----------|---------|
-| R1 | Regel-Checkliste aus dem Auftrag | Die App zerlegt den Auftrag ohne Modell in nummerierte Regeln (Sätze, Aufzählungen, „sonst“, „wenn“, Beispiele). Das Modell bekommt die Liste und muss im Prüfskript jede Regel mit einem Kommentar `# R3` abdecken; fehlt eine Nummer, fordert die App gezielt nach („Regel 4 ist nicht geprüft: …“). | 0.1.54 |
+| R1 | Regel-Checkliste aus dem Auftrag ✅ | Die App zerlegt den Auftrag ohne Modell in nummerierte Regeln (Sätze, Aufzählungen, „sonst“, „wenn“, Beispiele). Das Modell bekommt die Liste und muss im Prüfskript jede Regel mit einem Kommentar `# R3` abdecken; fehlt eine Nummer, fordert die App gezielt nach („Regel 4 ist nicht geprüft: …“), höchstens zweimal. | ✅ 0.1.54 |
 | R2 | Randfall-Hinweise | Zu typischen Mustern im Auftrag ergänzt die App feste Randfall-Fragen: Liste/Menge → leer und doppelt; Grenze → genau auf der Grenze; Abmelden/Entfernen → danach nichts mehr da; Groß-/Kleinschreibung → was genau betroffen ist. | 0.1.54 |
 | R3 | Bremse für Endlos-Nachbessern | Gleicher Fehler im Prüfskript dreimal hintereinander → Modell bekommt einen Hinweis, den Ansatz zu überdenken; nach festem Budget Abbruch mit ehrlicher Meldung statt weiter Zeit zu verbrauchen. | 0.1.55 |
 | R4 | Kleinigkeiten aus den Verläufen | `rm`/`ls`/`cat` laufen unter Windows (Übersetzung), Befehle mit vorangestelltem Projektordner (`python projekt/x.py`) finden die Datei. | 0.1.55 |
