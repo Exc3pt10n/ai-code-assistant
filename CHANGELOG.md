@@ -7,7 +7,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 ### Verbessert
 - **Selbsttest-Sperre:** Hört das Modell auf, obwohl sein Prüfskript noch fehlschlägt, führt AI Code Assistant das
   Skript selbst aus und schickt das Modell mit der Fehlermeldung zurück (bis zu 3 Runden). Bleibt es rot, erscheint
-  eine deutliche Warnung statt einer scheinbar fertigen Antwort. Anlass: Im Abnahmelauf endeten 11 von 13 Selbsttests
+  eine deutliche Warnung statt einer scheinbar fertigen Antwort. Anlass: Im Abnahmelauf endeten 11 von 12 ausgeführten Selbsttests
   rot, ohne dass es Folgen hatte.
 - Hat das Modell sein Prüfskript selbst gelöscht, stellt AI Code Assistant den letzten Stand für diese Prüfung wieder her.
 

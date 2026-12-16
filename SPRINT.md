@@ -98,7 +98,7 @@ höchstens 40 min; Aufgabensammlung ohne Rückschritt (mindestens 33/39).
 | sql_bericht | 0,8 | 0,8 | 0,8 |
 
 **Grund (aus den Verläufen):** Selbsttest, Regel-Checkliste und Randfall-Hinweise haben gegriffen – das Modell hat
-die richtigen Fälle geprüft (z. B. „gleicher Artikel zweimal“). Aber in 11 von 13 Läufen mit Prüfskript war der
+die richtigen Fälle geprüft (z. B. „gleicher Artikel zweimal“). Aber in 11 von 12 Läufen, in denen das Prüfskript lief, war der
 **letzte Lauf rot**, und das Modell hat danach einfach aufgehört (meist mit leerer Antwort). Die App hat das als fertig
 gewertet. Die Prüfung war also da, nur ihr Ergebnis hatte keine Folgen.
 
