@@ -279,7 +279,8 @@ class App:
             meta = self.sessions.save(self.session_id, project=str(proj.root), events=events,
                                       history=agent.history, stats=agent.session_stats,
                                       model=self.settings["model"], undo=undo,
-                                      mode=self.settings.get("work_mode") or "code")
+                                      mode=self.settings.get("work_mode") or "code",
+                                      free=not self.settings.get("chat_project"))
         except OSError:
             return
         if meta:
@@ -294,6 +295,10 @@ class App:
         path = data.get("project") or ""
         if (data.get("mode") or "code") != self.settings.get("work_mode"):
             self.settings.update(work_mode=data.get("mode") or "code")     # Unterhaltung gehört zu einem Modus
+        if (data.get("mode") or "code") == "chat" and bool(self.settings.get("chat_project")) == bool(data.get("free")):
+            self.settings.update(chat_project=not data.get("free"))     # … und ein freier Chat bleibt frei
+        if data.get("free") and self.project is not None:
+            path = str(self.project.root)        # freier Chat braucht kein Projekt – kein Projektwechsel
         if not Path(path).is_dir():
             raise ValueError(f"Der Projektordner dieser Unterhaltung existiert nicht mehr: {path}")
         if self.project is not None and self.project.root == Path(path).resolve() and not self.indexing:

@@ -3202,6 +3202,30 @@ def test_free_chat_mode_leaves_the_project_out(tmp_path):
     assert "geheim_projekt" in msgs[0]["content"] and any(t["function"]["name"] == "read_file" for t in tools)
 
 
+def test_free_chat_is_saved_without_project_and_opens_in_current_project(tmp_path):
+    from kern import server
+    pa = _mkproj(tmp_path / "a", {"a.py": "x = 1\n"})
+    pb = _mkproj(tmp_path / "b", {"b.py": "y = 2\n"})
+    app = server.App(settings(tmp_path, auto_update=False, work_mode="chat"))
+    app.open_project(str(pa.root))
+    for _ in range(100):
+        if app.agent is not None:
+            break
+        time.sleep(0.05)
+    sid = app.session_id
+    app.bus.publish({"type": "turn_start", "turn": "t1", "text": "Was ist ein Monad?"})
+    app.save_session()
+    assert app.sessions.list()[0]["free"] is True
+    app.open_project(str(pb.root))
+    for _ in range(100):
+        if app.project is not None and app.project.root == pb.root.resolve() and not app.indexing:
+            break
+        time.sleep(0.05)
+    app.open_session(sid)
+    assert app.project.root == pb.root.resolve()          # kein Projektwechsel für einen freien Chat
+    assert app.session_id == sid and not app.settings.get("chat_project")
+
+
 def test_mode_belongs_to_conversation_and_switch_opens_matching_chat(tmp_path):
     from kern import server
     p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})

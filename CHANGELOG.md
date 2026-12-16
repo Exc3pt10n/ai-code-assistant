@@ -2,6 +2,26 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.0 – 16.12.2026
+
+### Neu – „Verständlich bedienen“
+- **Arbeitsblock:** Die Schritte eines Auftrags (Dateien lesen, ändern, Befehle, Prüfungen) stehen zusammengeklappt
+  in einem Block. Oben zeigt eine Zeile live, was gerade passiert; am Ende eine Zusammenfassung wie
+  „1 Datei angesehen · 2 geändert · 2 Befehle“. Ein Klick klappt die Einzelschritte auf. Warnungen bleiben sichtbar.
+- **Ergebnis-Karte** am Ende jedes Auftrags: „Fertig und geprüft“, „Noch nicht fertig“ (mit „Weiter verbessern“)
+  oder „Geändert, aber nicht geprüft“ (mit „Test schreiben lassen“).
+- **Freier Chat:** Im Chat-Modus redest du jetzt ganz normal mit dem Modell – ohne dein Projekt. Mit
+  „Projekt einbeziehen“ unter dem Eingabefeld darf es dein Projekt lesen (ändert aber nichts). Freie Chats stehen in
+  der Liste als „Freier Chat“ und wechseln beim Öffnen nicht das Projekt.
+- **Modus immer sichtbar:** Etikett unter dem Eingabefeld („Darf Dateien ändern“ / „Nur Fragen – ändert nichts“),
+  ein Klick wechselt. Die Vorschläge im leeren Chat passen zum Modus.
+
+### Verbessert
+- Verständliche Begriffe: „Darf ändern: …“ statt „Dateien automatisch“, „Gedächtnis“ statt Kontext-Token,
+  „gründlich“ statt „denkt nach“, „schnell/langsamer“ statt GPU-Prozent, „Selbsttest“ statt „Prüfskript“.
+  Die genauen Zahlen stehen weiter im Tooltip.
+- GitHub hat nur noch einen Ort: den Knopf oben (auch ohne geöffnetes Projekt).
+
 ## 0.2.9 – 16.12.2026
 
 ### Neu

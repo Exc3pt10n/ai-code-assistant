@@ -121,11 +121,11 @@ Erklärung, was passiert ist, was geprüft wurde und was er als Nächstes tun ka
 
 | # | Punkt | Inhalt | Wer |
 |---|-------|--------|-----|
-| U1 | Arbeitsblock | Schritte und Fortschritts-Hinweise eines Auftrags in einem zusammengeklappten Block mit Live-Statuszeile („Prüft … 2/3“), Zusammenfassung am Ende („9 Schritte · 3 Dateien gelesen · 1:12 min“); Warnungen bleiben sichtbar | Hauptsitzung |
-| U2 | Ergebnis-Karte | Am Ende jedes Auftrags: ✅ geprüft / ⚠️ nicht sicher / ℹ️ nur Antwort, geänderte Dateien, Aktionen „Änderungen ansehen“, „Rückgängig“, „Weiter verbessern“ | Hauptsitzung |
-| U3 | Verständliche Begriffe | „Dateien automatisch“ → „Darf ändern: …“, Kontext → „Gedächtnis“, „denkt nach“ → „gründlich“, GPU-Anteil → „schnell/langsam“, „Prüfskript“ → „Selbsttest“, „1 Datei bekannt“ weg | Untersitzung |
-| U4 | Modus sichtbar | Etikett im Eingabefeld („💬 Nur Fragen – ändert nichts“ / „</> Darf Dateien ändern“), Vorschläge im leeren Chat passend zum Modus | Untersitzung |
-| U5 | Ein Ort pro Funktion | GitHub nur noch in Kopfzeile/Umgebung, Modellwahl nur oben; Seitenleiste unten nur App-Weites | Hauptsitzung |
+| U1 ✅ | Arbeitsblock | Schritte und Fortschritts-Hinweise eines Auftrags in einem zusammengeklappten Block mit Live-Statuszeile („Prüft … 2/3“), Zusammenfassung am Ende („9 Schritte · 3 Dateien gelesen · 1:12 min“); Warnungen bleiben sichtbar | Hauptsitzung |
+| U2 ✅ | Ergebnis-Karte | Am Ende jedes Auftrags: ✅ geprüft / ⚠️ nicht sicher / ℹ️ nur Antwort, geänderte Dateien, Aktionen „Änderungen ansehen“, „Rückgängig“, „Weiter verbessern“ | Hauptsitzung |
+| U3 ✅ | Verständliche Begriffe | „Dateien automatisch“ → „Darf ändern: …“, Kontext → „Gedächtnis“, „denkt nach“ → „gründlich“, GPU-Anteil → „schnell/langsam“, „Prüfskript“ → „Selbsttest“, „1 Datei bekannt“ weg | Untersitzung |
+| U4 ✅ | Modus sichtbar | Etikett im Eingabefeld („💬 Nur Fragen – ändert nichts“ / „</> Darf Dateien ändern“), Vorschläge im leeren Chat passend zum Modus | Untersitzung |
+| U5 ✅ | Ein Ort pro Funktion | GitHub nur noch in Kopfzeile/Umgebung, Modellwahl nur oben; Seitenleiste unten nur App-Weites | Hauptsitzung |
 | U6 | Fenster entschlacken | Modelle: „Empfohlen für deinen PC“ oben, Rest aufklappbar; GitHub: Status + 2 Hauptaktionen, Rest unter „Mehr …“; Einstellungen: Allgemein / Erweitert | nach U1–U5 |
 | U7 | Einstieg | Erster Start als 3-Schritte-Checkliste; leere Zustände immer mit Satz + Aktion; Tooltips für Symbol-Knöpfe | nach U1–U5 |
 

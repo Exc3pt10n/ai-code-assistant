@@ -612,7 +612,7 @@ function ghStatus() {
 
 function renderGhChip() {
   const st = ghStatus();
-  $("ghBtn").hidden = !st.project;
+  $("ghBtn").hidden = false;                 // GitHub hat genau einen Ort: den Knopf oben
   if (!st.project) return;
   $("ghName").textContent = "GitHub";
   const badge = $("ghBadge"), parts = [];
@@ -2280,23 +2280,24 @@ function renderSidebar() {
   const list = $("sbList");
   // Neuer, noch leerer Chat im geöffneten Projekt: schon oben anzeigen (gespeichert wird er mit der ersten Nachricht)
   const fresh = S.project && !(S.sessions || []).some((x) => x.id === S.session_id) && !q;
+  const freeNow = mode === "chat" && !S.settings.chat_project;
   if (!items.length && !fresh) {
     list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : mode === "chat"
-      ? "Noch keine Unterhaltungen im Chat-Modus. Hier fragst du zum Projekt – AI Code Assistant liest nur und ändert nichts."
+      ? "Noch keine Unterhaltungen im Chat-Modus. Hier fragst du einfach drauflos – auf Wunsch auch zu deinem Projekt (nur lesen)."
       : "Noch keine Unterhaltungen. Öffne ein Projekt und schreib eine Aufgabe – der Chat erscheint dann hier und bleibt auch nach einem Neustart erhalten."}</div>`;
     return;
   }
   let html = fresh ? `<div class="sb-group">Aktuell</div><div class="sb-item active"><button class="sb-open" title="Noch leer – wird mit der ersten Nachricht gespeichert">
-      <span class="sb-title">Neuer Chat</span><span class="sb-meta">${esc(S.project.name)} · noch keine Nachricht</span></button></div>` : "";
+      <span class="sb-title">Neuer Chat</span><span class="sb-meta">${freeNow ? "Freier Chat" : esc(S.project.name)} · noch keine Nachricht</span></button></div>` : "";
   let group = "";
   for (const x of items) {
     const g = dayGroup(x.updated);
     if (g !== group) { html += `<div class="sb-group">${esc(g)}</div>`; group = g; }
     const active = x.id === S.session_id;
     html += `<div class="sb-item${active ? " active" : ""}" data-id="${esc(x.id)}">
-      <button class="sb-open" title="${esc(x.title)} – ${esc(x.project)}">
+      <button class="sb-open" title="${esc(x.title)}${x.free ? " – freier Chat ohne Projekt" : ` – ${esc(x.project)}`}">
         <span class="sb-title">${active && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>
-        <span class="sb-meta">${esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
+        <span class="sb-meta">${x.free ? "Freier Chat" : esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
       <button class="sb-more" title="Mehr" aria-expanded="false">⋯</button></div>`;
   }
   list.innerHTML = html;
@@ -2789,7 +2790,6 @@ function envGhActions() {
 }
 $("envBtn").onclick = () => setEnvPanel(!envOpen());
 $("ghBtn").onclick = () => refresh().then(() => openGithub());
-$("githubBtn").onclick = () => refresh().then(() => openGithub());
 $("sbClose").onclick = () => setSidebar(false);
 $("sbOpen").onclick = () => setSidebar(true);
 $("sbBackdrop").onclick = () => setSidebar(false);
