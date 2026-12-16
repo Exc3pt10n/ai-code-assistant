@@ -2715,7 +2715,7 @@ def test_selftest_is_requested_run_and_removed(tmp_path):
     ag, events = run_agent(p, tmp_path, be, text="Ändere verdopple in rechnen.py, sodass es den Wert verdoppelt")
     prompts = [m["content"] for m in ag.history if m["role"] == "user" and "_selbsttest.py" in str(m.get("content"))]
     assert prompts and "EVERY rule" in prompts[0]
-    assert any("Prüfskript" in e["text"] for e in events if e["type"] == "notice")
+    assert any("Selbsttest" in e["text"] for e in events if e["type"] == "notice")
     assert not (tmp_path / "p" / "_selbsttest.py").exists()                     # wieder gelöscht
     ch = next(e for e in events if e["type"] == "changes")
     assert [f["path"] for f in ch["files"]] == ["rechnen.py"]

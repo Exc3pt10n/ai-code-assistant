@@ -941,7 +941,7 @@ class Agent:
         if st["same"] >= 3 and not st["rethink"]:
             st["rethink"] = True
             return (SELFTEST_RETHINK_PROMPT,
-                    "Das Prüfskript scheitert dreimal am selben Fehler – das Modell soll den Ansatz überdenken …")
+                    "Der Selbsttest scheitert dreimal am selben Fehler – das Modell soll den Ansatz überdenken …")
         return None
 
     def _run_selftest(self, tid, tool_stats, st: dict):
@@ -1629,7 +1629,7 @@ class Agent:
                         self.emit({"type": "text_end", "turn": tid})
                         self.emit({"type": "notice", "turn": tid, "text":
                                    "Keine Tests im Projekt – das Modell prüft seine Änderung jetzt mit einem kurzen "
-                                   "Prüfskript (wird danach wieder gelöscht)"
+                                   "Selbsttest (wird danach wieder gelöscht)"
                                    + (f", Regel für Regel ({len(rules)} Regeln aus dem Auftrag)" if rules else "")
                                    + " …"})
                         continue
@@ -1642,7 +1642,7 @@ class Agent:
                             st_brake["passed_at"] = edits_done
                             if gate is not None:
                                 self.emit({"type": "notice", "turn": tid, "text":
-                                           "AI Code Assistant hat das Prüfskript selbst ausgeführt: alle Prüfungen "
+                                           "AI Code Assistant hat den Selbsttest selbst ausgeführt: alle Prüfungen "
                                            "bestanden."})
                         elif st_brake["gate"] < SELFTEST_GATE or \
                                 (not visible.strip() and st_brake.get("empty", 0) < SELFTEST_EMPTY):
@@ -1659,17 +1659,17 @@ class Agent:
                                 out=_tail(gate.text, 30, 2500)) + (SELFTEST_EMPTY_NOTE if empty else "")})
                             self.emit({"type": "text_end", "turn": tid})
                             self.emit({"type": "notice", "turn": tid, "text":
-                                       "Das Modell hat leer geantwortet, obwohl sein Prüfskript noch fehlschlägt "
+                                       "Das Modell hat leer geantwortet, obwohl sein Selbsttest noch fehlschlägt "
                                        "– AI Code Assistant fordert es noch einmal deutlich zum Nachbessern auf …"
                                        if empty else
-                                       "Das Prüfskript des Modells schlägt noch fehl – die Aufgabe ist nicht "
+                                       "Der Selbsttest des Modells schlägt noch fehl – die Aufgabe ist nicht "
                                        f"fertig. Das Modell bessert nach (Runde {st_brake['gate']} von "
                                        f"{SELFTEST_GATE}) …"})
                             continue
                         else:
                             st_brake["passed_at"] = edits_done      # aufgeben, aber ehrlich sagen
                             self.emit({"type": "notice", "turn": tid, "text":
-                                       "Achtung: Das Prüfskript des Modells schlägt weiterhin fehl – die Änderung "
+                                       "Achtung: Der Selbsttest des Modells schlägt weiterhin fehl – die Änderung "
                                        "erfüllt den Auftrag wahrscheinlich noch nicht ganz. Schreib „weiter“, "
                                        "damit AI Code Assistant es noch einmal versucht."})
                     if selftest_asked and rules and rule_followups < 2 and self._selftest_src:
@@ -1685,7 +1685,7 @@ class Agent:
                             self.emit({"type": "text_end", "turn": tid})
                             nums = ", ".join(str(i) for i in lost[:8]) + (" …" if len(lost) > 8 else "")
                             self.emit({"type": "notice", "turn": tid, "text":
-                                       f"Das Prüfskript deckt {'Regel' if len(lost) == 1 else 'die Regeln'} {nums} "
+                                       f"Der Selbsttest deckt {'Regel' if len(lost) == 1 else 'die Regeln'} {nums} "
                                        "des Auftrags noch nicht ab – das Modell ergänzt die Prüfungen …"})
                             continue
                     if unverified and test_cmd and auto_checks < 3:
