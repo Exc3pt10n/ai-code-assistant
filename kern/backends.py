@@ -49,6 +49,30 @@ class ChatResult:
     think_cut: bool = False               # Überlegung wegen Budget abgebrochen, noch keine Antwort
 
 
+CLOUD_CTX = 65536     # Cloud-Modelle laufen auf Ollamas Servern – kein Grafikspeicher-Limit auf diesem Rechner
+
+
+def is_cloud_model(name: str | None) -> bool:
+    """Ollama-Cloud-Modell? Erkennbar am Namen: „kimi-k2.6:cloud“, „gpt-oss:120b-cloud“."""
+    n = (name or "").strip().lower()
+    tag = n.split(":", 1)[1] if ":" in n else ""
+    return tag == "cloud" or tag.endswith("-cloud") or n.endswith("-cloud")
+
+
+def cloud_error(model: str | None, msg: str) -> str:
+    """Fehler eines Cloud-Modells verständlich machen (Anmeldung, Nutzungsgrenze)."""
+    if not is_cloud_model(model):
+        return msg
+    low = msg.lower()
+    if any(k in low for k in ("unauthorized", "401", "sign in", "signin", "not signed", "authenticat")):
+        return ("Für Cloud-Modelle musst du in Ollama angemeldet sein: im Ollama-Programm unter Einstellungen "
+                "anmelden oder im Terminal `ollama signin` ausführen. (" + msg[:200] + ")")
+    if any(k in low for k in ("429", "rate limit", "usage limit", "too many requests", "quota", "limit reached")):
+        return ("Die Nutzungsgrenze deines Ollama-Kontos für Cloud-Modelle ist erreicht. Später erneut versuchen "
+                "oder ein lokales Modell wählen. (" + msg[:200] + ")")
+    return msg
+
+
 def _post_stream(url: str, payload: dict, timeout: float = 600):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
@@ -58,7 +82,7 @@ def _post_stream(url: str, payload: dict, timeout: float = 600):
         body = e.read().decode("utf-8", "replace")
         if "support" in body.lower() and "tool" in body.lower():
             raise ToolsUnsupported(body) from None
-        raise BackendError(f"HTTP {e.code}: {body[:500]}") from None
+        raise BackendError(cloud_error(payload.get("model"), f"HTTP {e.code}: {body[:500]}")) from None
     except (urllib.error.URLError, OSError) as e:
         raise BackendError(f"Modell-Server nicht erreichbar ({url}): {e}") from None
 
@@ -126,7 +150,7 @@ class OllamaBackend:
                     continue
                 msg = json.loads(line)
                 if "error" in msg:
-                    raise BackendError(msg["error"])
+                    raise BackendError(cloud_error(model, msg["error"]))
                 on_progress(msg)
 
     def warmup(self, model: str, num_ctx: int | None = None, messages: list[dict] | None = None,
@@ -261,7 +285,7 @@ class OllamaBackend:
                     err = msg["error"]
                     if "tool" in err.lower() and "support" in err.lower():
                         raise ToolsUnsupported(err)
-                    raise BackendError(err)
+                    raise BackendError(cloud_error(model, err))
                 m = msg.get("message") or {}
                 if m.get("thinking"):           # Überlegung (getrennt geliefert) – zählt als Schreibzeit
                     if first_token is None:
@@ -429,6 +453,8 @@ def gpu_share(backend, model: str, tries: int = 3, pause: float = 1.0) -> int | 
     Fragt mehrmals nach: direkt nach dem Laden ist das Modell manchmal noch nicht in der Liste
     oder Ollama antwortet wegen der Last nicht rechtzeitig.
     """
+    if is_cloud_model(model):
+        return None
     want = _model_key(model)
     if getattr(backend, "name", "") != "ollama":
         tries = 1                       # nur Ollama meldet den Anteil; anderswo nicht unnötig warten
@@ -454,6 +480,8 @@ def fit_context(backend, model: str, num_ctx: int, min_ctx: int = 8192) -> tuple
     Kontext auf 8 GB: 68 % im Grafikspeicher, 12 statt rund 45 Token/s). Läuft das Modell gar nicht
     auf der Grafikkarte (0 %), bleibt der Kontext, wie er ist.
     """
+    if is_cloud_model(model):
+        return num_ctx, None                 # läuft nicht auf diesem Rechner – nichts anzupassen
     candidates = [num_ctx] + [c for c in CTX_STEPS if min_ctx <= c < num_ctx]
     gpu = None
     tried: list[tuple[int, int]] = []

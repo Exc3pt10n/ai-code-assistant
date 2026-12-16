@@ -87,7 +87,7 @@ class SessionStore:
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 idx[d["id"]] = {k: d.get(k) for k in ("id", "title", "project", "project_name",
-                                                       "created", "updated", "turns", "model")}
+                                                       "created", "updated", "turns", "model", "mode")}
             except (OSError, ValueError, KeyError):
                 continue
         self._write_index(idx)
@@ -117,7 +117,8 @@ class SessionStore:
             raise ValueError(f"Unterhaltung konnte nicht gelesen werden: {e}") from None
 
     def save(self, sid: str, *, project: str, events: list[dict], history: list[dict],
-             stats: dict | None = None, model: str = "", undo: dict | None = None, title: str | None = None):
+             stats: dict | None = None, model: str = "", undo: dict | None = None, title: str | None = None,
+             mode: str = "code"):
         events = compact_events(events)
         turns = sum(1 for e in events if e.get("type") == "turn_start")
         if not turns:
@@ -129,7 +130,8 @@ class SessionStore:
             first = next((e.get("text", "") for e in events if e.get("type") == "turn_start"), "")
             meta = {"id": sid, "title": title or old.get("title") or title_from(first),
                     "project": project, "project_name": Path(project).name or project,
-                    "created": old.get("created") or now, "updated": now, "turns": turns, "model": model}
+                    "created": old.get("created") or now, "updated": now, "turns": turns, "model": model,
+                    "mode": mode if mode in ("code", "chat") else "code"}
             data = {**meta, "events": events, "history": history, "stats": stats or {},
                     "undo": _encode_undo(undo or {})}
             tmp = self.path(sid).with_suffix(".tmp")

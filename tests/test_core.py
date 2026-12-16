@@ -3001,7 +3001,7 @@ def test_selftest_gate_runs_script_and_sends_model_back(tmp_path):
     assert sum("it still FAILS" in u for u in users) == 1
     assert any("f(-1) erwartet 0" in u for u in users if "it still FAILS" in u)
     notes = [e["text"] for e in events if e["type"] == "notice"]
-    assert any("Runde 1 von 3" in n for n in notes)
+    assert any("leer geantwortet" in n for n in notes)
     assert any("alle Prüfungen bestanden" in n for n in notes)
     assert not (p.root / "_selbsttest.py").exists()
     assert not be.script
@@ -3023,6 +3023,27 @@ def test_selftest_gate_gives_up_honestly(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("Runde 3 von 3" in n for n in notes)
     assert any("schlägt weiterhin fehl" in n for n in notes)
+    assert not be.script
+
+
+def test_selftest_gate_empty_answers_do_not_use_up_rounds(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+            "Für negative Zahlen gibt f immer 0 zurück.")
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 2 * x\n"}), "Fertig.",
+              ("write_file", {"path": "_selbsttest.py", "content":
+                              "# R1\n# R2\n# R3\nfrom rechnen import f\nassert f(-3) == 0, 'R2 kaputt'\n"}),
+              "Fertig.", "", "", "",
+              ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return max(0, 2 * x)\n"}),
+              "Jetzt stimmt es."]
+    be = FakeBackend(script)
+    ag, events = run_agent(p, tmp_path, be, text=task)
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert sum("leer geantwortet" in n for n in notes) == 2
+    assert not any("Runde 2 von 3" in n for n in notes)
+    assert any("alle Prüfungen bestanden" in n for n in notes)
+    asks = [m["content"] for m in ag.history if m["role"] == "user" and "still FAILS" in str(m["content"])]
+    assert asks and '_selbsttest.py"`' in asks[0] and "Exit 1" not in asks[0].split("Output")[0]
     assert not be.script
 
 
@@ -3152,3 +3173,29 @@ def test_chat_mode_reads_and_answers_without_changes(tmp_path):
     tools_sent = {t["function"]["name"] for t in (be.seen[0][1] or [])}
     assert "edit_file" not in tools_sent
     assert not be.script
+
+
+def test_mode_belongs_to_conversation_and_switch_opens_matching_chat(tmp_path):
+    from kern import server
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    app = server.App(settings(tmp_path, auto_update=False))
+    app.open_project(str(p.root))
+    for _ in range(100):
+        if app.agent is not None:
+            break
+        time.sleep(0.05)
+    sid_code = app.session_id
+    app.bus.publish({"type": "turn_start", "turn": "t1", "text": "Baue etwas"})
+    app.save_session()
+    assert app.sessions.list()[0]["mode"] == "code"
+    app.set_mode("chat")                                   # Code-Chat hat Nachrichten → neuer Chat im Chat-Modus
+    assert app.settings["work_mode"] == "chat" and app.session_id != sid_code
+    sid_chat = app.session_id
+    app.bus.publish({"type": "turn_start", "turn": "t2", "text": "Erkläre f"})
+    app.save_session()
+    modes = {x["id"]: x["mode"] for x in app.sessions.list()}
+    assert modes == {sid_code: "code", sid_chat: "chat"}
+    app.set_mode("code")                                   # zurück: letzte Code-Unterhaltung öffnet sich
+    assert app.session_id == sid_code and app.settings["work_mode"] == "code"
+    app.open_session(sid_chat)                             # Öffnen setzt den Modus der Unterhaltung
+    assert app.settings["work_mode"] == "chat"

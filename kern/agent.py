@@ -11,7 +11,7 @@ import time
 import uuid
 from typing import Callable
 
-from .backends import BackendError, Cancelled, ToolsUnsupported
+from .backends import BackendError, Cancelled, ToolsUnsupported, is_cloud_model
 from . import attachments, checkpoint, codemod, ocr, pycheck, regeln
 from .config import data_dir
 from .project import Project, failing_tests, is_test_path
@@ -307,6 +307,9 @@ SELFTEST_FAILS_PROMPT = ("[AI Code Assistant ran your self-test `{cmd}`: it stil
                          "Find the failing check. Decide from the task text whether the program code or the "
                          "expectation in the script is wrong, fix that (usually the program code), and run the "
                          "self-test again with run_command. Give the final answer only when it passes.]")
+SELFTEST_EMPTY = 2
+SELFTEST_EMPTY_NOTE = ("\n[Your last answer was EMPTY. Do not stop. Your next message must be a tool call: "
+                       "read_file the code the failing check is about, then edit_file to fix it.]")
 RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R"}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
@@ -728,7 +731,7 @@ class Agent:
     def warmup(self):
         """Modell mit richtiger Kontextgröße laden und den festen Anfang schon einmal lesen lassen."""
         model = self.settings["model"]
-        if not model or self.busy:
+        if not model or self.busy or is_cloud_model(model):
             return
         msgs, tools = self.request_prefix()
         self.backend.warmup(model, int(self.settings["num_ctx"]),
@@ -933,7 +936,8 @@ class Agent:
                 self.toolbox.changes.originals.setdefault(rel, None)
         except (OSError, ValueError):
             return None
-        r = self._run_step(tid, "run_command", {"command": f'{runner} "{rel}"'}, tool_stats)
+        self._selftest_cmd = f'{runner} "{rel}"'
+        r = self._run_step(tid, "run_command", {"command": self._selftest_cmd}, tool_stats)
         if "abgelehnt" in r.summary:
             return None
         self._selftest_brake(st, r)
@@ -1612,14 +1616,24 @@ class Agent:
                                 self.emit({"type": "notice", "turn": tid, "text":
                                            "AI Code Assistant hat das Prüfskript selbst ausgeführt: alle Prüfungen "
                                            "bestanden."})
-                        elif st_brake["gate"] < SELFTEST_GATE:
-                            st_brake["gate"] += 1
+                        elif st_brake["gate"] < SELFTEST_GATE or \
+                                (not visible.strip() and st_brake.get("empty", 0) < SELFTEST_EMPTY):
+                            # Eine leere Antwort ist kein Nachbesserungsversuch: sie kostet keine Runde,
+                            # das Modell bekommt eine deutlichere Aufforderung (höchstens SELFTEST_EMPTY Mal).
+                            empty = not visible.strip() and st_brake.get("empty", 0) < SELFTEST_EMPTY
+                            if empty:
+                                st_brake["empty"] = st_brake.get("empty", 0) + 1
+                            else:
+                                st_brake["gate"] += 1
                             self.history.append({"role": "assistant", "content": visible or "(no answer)"})
                             self.history.append({"role": "user", "content": SELFTEST_FAILS_PROMPT.format(
-                                cmd=gate.summary.split("|")[0].strip() or "self-test",
-                                out=_tail(gate.text, 30, 2500))})
+                                cmd=getattr(self, "_selftest_cmd", "") or "self-test",
+                                out=_tail(gate.text, 30, 2500)) + (SELFTEST_EMPTY_NOTE if empty else "")})
                             self.emit({"type": "text_end", "turn": tid})
                             self.emit({"type": "notice", "turn": tid, "text":
+                                       "Das Modell hat leer geantwortet, obwohl sein Prüfskript noch fehlschlägt "
+                                       "– AI Code Assistant fordert es noch einmal deutlich zum Nachbessern auf …"
+                                       if empty else
                                        "Das Prüfskript des Modells schlägt noch fehl – die Aufgabe ist nicht "
                                        f"fertig. Das Modell bessert nach (Runde {st_brake['gate']} von "
                                        f"{SELFTEST_GATE}) …"})

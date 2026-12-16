@@ -39,6 +39,8 @@ const fmtGB = (b) => `${(b / 1e9).toFixed(1).replace(".", ",")} GB`;
 
 // ------------------------------------------------------------------ Symbole (Linien-Icons, 24er Raster)
 const ICONS = {
+  code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>',
   cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
   chart: '<path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/>',
@@ -248,11 +250,12 @@ function renderModeSwitch() {
 async function setWorkMode(m) {
   if (!S || S.settings.work_mode === m) return;
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  try { await api("/api/mode", { mode: m }); }
+  catch (e) { return toast(e.message); }
   S.settings.work_mode = m;
   renderModeSwitch();
-  try { await api("/api/settings", { work_mode: m }); }
-  catch (e) { toast(e.message); }
-  toast(m === "chat" ? "Chat-Modus: nur lesen und antworten, keine Änderungen." : "Code-Modus: AI Code Assistant ändert Dateien.");
+  renderSidebar();
+  await refresh();
 }
 
 document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => (b.onclick = () => setWorkMode(b.dataset.mode)));
@@ -628,7 +631,7 @@ function renderGithubHub() {
     <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button>
       ${st.remote && st.connected ? `<button class="btn" id="hubMove">${ic("repo")} Projekt umziehen …</button>` : ""}</div>
     <div id="hubMoveBox" class="gh-panel" hidden></div>
-    <div class="form-help">Das geht auch im Chat, z. B. „Lade die Änderungen auf GitHub hoch“ oder „Welche Repos habe ich?“.</div>`;
+    <div class="form-help hub-tip">Das geht auch im Chat, z. B. „Lade die Änderungen auf GitHub hoch“ oder „Welche Repos habe ich?“.</div>`;
   box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
   on("hubAccount", () => openSettings("github"));
@@ -2089,12 +2092,17 @@ function renderSidebar() {
   if (!S) return;
   $("sbVersion").textContent = `Version ${S.version}`;
   const q = sbFilter.trim().toLowerCase();
-  const items = (S.sessions || []).filter((x) => !q || `${x.title} ${x.project_name}`.toLowerCase().includes(q));
+  const mode = S.settings.work_mode || "code";
+  renderModeSwitch();
+  const items = (S.sessions || []).filter((x) => (x.mode || "code") === mode)
+    .filter((x) => !q || `${x.title} ${x.project_name}`.toLowerCase().includes(q));
   const list = $("sbList");
   // Neuer, noch leerer Chat im geöffneten Projekt: schon oben anzeigen (gespeichert wird er mit der ersten Nachricht)
   const fresh = S.project && !(S.sessions || []).some((x) => x.id === S.session_id) && !q;
   if (!items.length && !fresh) {
-    list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : "Noch keine Unterhaltungen. Öffne ein Projekt und schreib eine Aufgabe – der Chat erscheint dann hier und bleibt auch nach einem Neustart erhalten."}</div>`;
+    list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : mode === "chat"
+      ? "Noch keine Unterhaltungen im Chat-Modus. Hier fragst du zum Projekt – AI Code Assistant liest nur und ändert nichts."
+      : "Noch keine Unterhaltungen. Öffne ein Projekt und schreib eine Aufgabe – der Chat erscheint dann hier und bleibt auch nach einem Neustart erhalten."}</div>`;
     return;
   }
   let html = fresh ? `<div class="sb-group">Aktuell</div><div class="sb-item active"><button class="sb-open" title="Noch leer – wird mit der ersten Nachricht gespeichert">
@@ -2169,9 +2177,26 @@ function onSessionsEvent() {
 const modelInstalled = (name) => S.models.some((m) => m.name === name || m.name === name + ":latest");
 const loadedInfo = (name) => (S.loaded || []).find((m) => m.name === name || m.name === name + ":latest");
 
+// Ollama-Cloud-Modelle („kimi-k2.6:cloud“, „gpt-oss:120b-cloud“) laufen auf Ollamas Servern, nicht hier
+function isCloudModel(name) {
+  const n = String(name || "").trim().toLowerCase();
+  const tag = n.includes(":") ? n.split(":")[1] : "";
+  return tag === "cloud" || tag.endsWith("-cloud") || n.endsWith("-cloud");
+}
+const CLOUD_OK_KEY = "aca.cloud.ok";
+function confirmCloud(name) {
+  if (!isCloudModel(name) || localStorage.getItem(CLOUD_OK_KEY)) return true;
+  const ok = confirm(`${name} ist ein Cloud-Modell von Ollama.\n\nDeine Aufträge und alle Projektdateien, die das Modell liest, ` +
+    "werden dann an die Server von Ollama (ollama.com) geschickt und dort verarbeitet – sie bleiben nicht nur auf deinem Rechner.\n\n" +
+    "Voraussetzung: In Ollama angemeldet sein (Ollama-Programm oder `ollama signin`). Je nach Konto gibt es Nutzungsgrenzen.\n\nFortfahren?");
+  if (ok) localStorage.setItem(CLOUD_OK_KEY, "1");
+  return ok;
+}
+
 function modelTags(m) {
   const caps = m.caps || [];
   const tags = [];
+  if (isCloudModel(m.name)) tags.push('<span class="tag accent" title="Läuft auf den Servern von Ollama – dein Code wird dorthin geschickt.">☁ Cloud</span>');
   if (caps.includes("thinking")) tags.push('<span class="tag accent">denkt nach</span>');
   if (caps.includes("vision")) tags.push('<span class="tag good" title="Das Modell kann Screenshots und Bilder auswerten.">sieht Bilder</span>');
   if (S.backend.name === "ollama" && caps.length && !caps.includes("tools")) tags.push('<span class="tag warn" title="Das Modell meldet keine Werkzeugaufrufe; AI Code Assistant nutzt dann ein Textprotokoll.">ohne Werkzeuge</span>');
@@ -2194,9 +2219,10 @@ function renderModelMenu() {
 async function switchModel(name) {
   if (S.settings.model === name) return;
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  if (!confirmCloud(name)) return;
   try {
     await api("/api/settings", { model: name });
-    toast(`Modell: ${name} – wird geladen …`);
+    toast(isCloudModel(name) ? `Modell: ${name} (Cloud)` : `Modell: ${name} – wird geladen …`);
     await refresh();
     rerenderModels();
   } catch (e) { toast(e.message); }
@@ -2237,14 +2263,15 @@ function modelsHtml() {
   const active = st.model ? `<div class="mg-active">
       <div class="explain">Aktives Modell</div>
       <div class="mg-name">${esc(st.model)} ${cur ? modelTags(cur) : '<span class="tag warn">nicht installiert</span>'}</div>
-      <div class="explain">${ld ? `Geladen · ${ld.gpu_percent != null ? ld.gpu_percent + " % im Grafikspeicher" : ""}${ld.context ? ` · Kontext ${fmtNum(ld.context)} Token` : ""}${ld.gpu_percent != null && ld.gpu_percent < 100 ? " – ein Teil läuft auf dem Prozessor und ist deutlich langsamer" : ""}`
+      <div class="explain">${isCloudModel(st.model) ? "Läuft in der Ollama-Cloud – braucht keinen Grafikspeicher auf diesem Rechner. Aufträge und gelesene Dateien gehen an ollama.com."
+        : ld ? `Geladen · ${ld.gpu_percent != null ? ld.gpu_percent + " % im Grafikspeicher" : ""}${ld.context ? ` · Kontext ${fmtNum(ld.context)} Token` : ""}${ld.gpu_percent != null && ld.gpu_percent < 100 ? " – ein Teil läuft auf dem Prozessor und ist deutlich langsamer" : ""}`
         : "Nicht geladen – wird beim nächsten Auftrag geladen."}</div>
       <div class="mg-controls">
         <label>Kontext <select id="mgCtx">${ctxs.map((c) => `<option value="${c}" ${c === +st.num_ctx ? "selected" : ""}>${fmtNum(c)} Token</option>`).join("")}</select></label>
         ${cur && (cur.caps || []).includes("thinking") ? `<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> nachdenken lassen</label>` : ""}
         ${ld ? '<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>' : ""}
       </div>
-      <div class="explain" style="margin-top:6px">Passt das Modell mit diesem Kontext nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant ihn automatisch.</div>
+      ${isCloudModel(st.model) ? "" : '<div class="explain" style="margin-top:6px">Passt das Modell mit diesem Kontext nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant ihn automatisch.</div>'}
     </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
   const installed = S.models.length ? S.models.map((m) => {
@@ -2279,6 +2306,14 @@ function modelsHtml() {
     <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
       <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
     <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
+    <div class="mg-cloud">
+      <div class="mg-title">☁ Cloud-Modelle von Ollama</div>
+      <div class="explain">Große Modelle wie Kimi, GLM oder Qwen3-Coder laufen auf den Servern von Ollama statt auf deinem Rechner –
+        viel stärker als lokale Modelle, ohne Grafikspeicher. Dafür gehen deine Aufträge und die gelesenen Projektdateien an ollama.com.
+        So geht's: in Ollama anmelden (Ollama-Programm oder <code>ollama signin</code>), dann den Namen mit <code>:cloud</code> oben eingeben,
+        z. B. <code>kimi-k2.6:cloud</code>, und „Herunterladen“ (dauert nur Sekunden). Ein kostenloses Konto hat Nutzungsgrenzen.</div>
+      <div class="card-actions"><button class="btn" id="mgCloudList">Aktuelle Cloud-Modelle ansehen …</button></div>
+    </div>
     <div class="mg-list">${catalog}</div>` : `<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
@@ -2314,6 +2349,7 @@ function bindModels() {
   }));
   box.querySelectorAll("[data-pull]").forEach((b) => (b.onclick = () => startPull(b.dataset.pull)));
   if ($("mgPullBtn")) $("mgPullBtn").onclick = () => startPull($("mgName").value.trim());
+  if ($("mgCloudList")) $("mgCloudList").onclick = () => openUrl("https://ollama.com/search?c=cloud");
   if ($("mgName")) $("mgName").onkeydown = (e) => { if (e.key === "Enter") startPull($("mgName").value.trim()); };
   if ($("mgCancel")) $("mgCancel").onclick = () => api("/api/pull/cancel", {}).catch((e) => toast(e.message));
   if ($("mgUnload")) $("mgUnload").onclick = () => unloadModel(S.settings.model);
@@ -2331,6 +2367,7 @@ async function unloadModel(m) {
 
 async function startPull(name) {
   if (!name) return toast("Bitte einen Modellnamen eingeben.");
+  if (!S.settings.model && !confirmCloud(name)) return;
   // Ein weiteres Modell nur herunterladen; das aktive bleibt, außer es gibt noch keins
   try { await api("/api/pull", { model: name, use: !S.settings.model }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
 }

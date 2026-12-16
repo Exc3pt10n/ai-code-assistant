@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
-from .backends import BackendError, Cancelled, fit_context, make_backend
+from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from .config import CATALOG, PROFILES, Settings, data_dir, default_ctx
 from .project import Project, git_info, git_info_reset
 
@@ -213,14 +213,24 @@ class App:
             self.agent.system = None
             self.agent.native_tools = self.settings["tool_mode"] != "text" and not (
                 self.settings["tool_mode"] == "auto" and self.backend.name == "openai")
+        if self.settings["model"] != old_model and is_cloud_model(self.settings["model"]) != is_cloud_model(old_model):
+            # Cloud-Modelle haben keinen lokalen Speicher als Grenze: großer Kontext. Zurück zu einem lokalen
+            # Modell gilt wieder der vorherige Wert.
+            if is_cloud_model(self.settings["model"]):
+                self.settings.update(num_ctx_local=self.settings["num_ctx"],
+                                     num_ctx=max(int(self.settings["num_ctx"]), CLOUD_CTX))
+            elif self.settings.get("num_ctx_local"):
+                self.settings.update(num_ctx=int(self.settings["num_ctx_local"]), num_ctx_local=0)
+            if self.agent:
+                self.agent.system = None
         if self.settings["model"] and (self.settings["model"] != old_model or old_ctx != self.settings["num_ctx"]
                                        or new_backend != old_backend):
             threading.Thread(target=self.warmup, daemon=True).start()
 
     def warmup(self):
         """Modell mit der eingestellten Kontextgröße laden (sonst lädt Ollama beim ersten Auftrag neu)."""
-        if not self.settings["model"]:
-            return
+        if not self.settings["model"] or is_cloud_model(self.settings["model"]):
+            return                 # Cloud-Modell: nichts vorzuladen (jede Anfrage zählt gegen das Kontingent)
         if self.backend.name == "ollama" and self.settings.get("auto_ctx", True) and not self.comparing:
             model, ctx = self.settings["model"], int(self.settings["num_ctx"])
             try:
@@ -268,7 +278,8 @@ class App:
                 events = list(self.bus.log)
             meta = self.sessions.save(self.session_id, project=str(proj.root), events=events,
                                       history=agent.history, stats=agent.session_stats,
-                                      model=self.settings["model"], undo=undo)
+                                      model=self.settings["model"], undo=undo,
+                                      mode=self.settings.get("work_mode") or "code")
         except OSError:
             return
         if meta:
@@ -281,6 +292,8 @@ class App:
             raise ValueError("Der Modellvergleich läuft noch.")
         data = self.sessions.load(sid)
         path = data.get("project") or ""
+        if (data.get("mode") or "code") != self.settings.get("work_mode"):
+            self.settings.update(work_mode=data.get("mode") or "code")     # Unterhaltung gehört zu einem Modus
         if not Path(path).is_dir():
             raise ValueError(f"Der Projektordner dieser Unterhaltung existiert nicht mehr: {path}")
         if self.project is not None and self.project.root == Path(path).resolve() and not self.indexing:
@@ -339,6 +352,29 @@ class App:
                 self.warmup()
 
         threading.Thread(target=work, daemon=True).start()
+
+    def set_mode(self, mode: str):
+        """Code/Chat umschalten. Jede Unterhaltung gehört zu einem Modus: Hat die aktuelle schon Nachrichten,
+        öffnet sich die letzte Unterhaltung des anderen Modus in diesem Projekt (oder ein neuer Chat)."""
+        if mode not in ("code", "chat"):
+            raise ValueError("Unbekannter Modus.")
+        if self.agent and self.agent.busy:
+            raise ValueError("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).")
+        if mode == self.settings.get("work_mode"):
+            return
+        self.settings.update(work_mode=mode)
+        if self.project is None:
+            return
+        listed = self.sessions.list()
+        if not any(x.get("id") == self.session_id for x in listed):
+            self.bus.publish({"type": "sessions"})
+            return                                  # noch leerer Chat: wechselt einfach den Modus
+        root = str(self.project.root)
+        same = [x for x in listed if (x.get("mode") or "code") == mode and x.get("project") == root]
+        if same:
+            self.open_session(same[0]["id"])
+        else:
+            self.new_chat()
 
     def new_chat(self):
         if self.project is None:
@@ -967,6 +1003,8 @@ def make_handler(app: App):
                     return self._json({"ok": True, "files": files})
                 elif p == "/api/github/connect":
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
+                elif p == "/api/mode":
+                    app.set_mode(str(b.get("mode", "")))
                 elif p == "/api/github/login":
                     return self._json({"ok": True, **app.github_login_start()})
                 elif p == "/api/github/login/cancel":

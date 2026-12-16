@@ -98,6 +98,7 @@ DEFAULTS = {
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"
     "max_steps": 30,
     "ocr": True,
+    "num_ctx_local": 0,             # Kontext des letzten lokalen Modells (beim Wechsel von einem Cloud-Modell zurück)
     "work_mode": "code",            # „code“: Modell ändert Dateien; „chat“: Modell liest nur und antwortet
     "ui_zoom": 1.0,                 # Größe der Oberfläche (Strg + Mausrad / Strg + Plus/Minus/0)
     "last_seen_version": "",        # für „Was ist neu“ nach einem Update

@@ -2,6 +2,24 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.9 – 16.12.2026
+
+### Neu
+- **Cloud-Modelle von Ollama** (z. B. `kimi-k2.6:cloud`): im Modell-Fenster einfach den Namen eintragen und
+  herunterladen. Vorher einmal `ollama signin` im Terminal. Cloud-Modelle sind mit „☁ Cloud“ markiert; vor der
+  ersten Nutzung fragt die App nach, denn dein Code wird dann an ollama.com geschickt. Sie bekommen automatisch
+  einen großen Kontext (64.000 Token) und brauchen keinen Grafikspeicher.
+- **Code/Chat-Umschalter jetzt über der Gesprächsliste.** Die Liste zeigt nur die Gespräche des gewählten Modus;
+  jedes Gespräch merkt sich seinen Modus.
+
+### Verbessert
+- Antwortet das Modell leer, obwohl sein Prüfskript noch fehlschlägt, kostet das keine der drei
+  Nachbesserungsrunden mehr – es bekommt stattdessen eine deutlichere Aufforderung.
+- Die Rückmeldung ans Modell nennt jetzt den echten Prüfbefehl statt „Exit 1“.
+
+### Behoben
+- Im GitHub-Fenster klebte der Hinweis „Das geht auch im Chat …“ direkt an den Schaltflächen.
+
 ## 0.2.8 – 16.12.2026
 
 ### Neu

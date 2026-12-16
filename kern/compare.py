@@ -18,7 +18,7 @@ from typing import Callable
 
 from . import __version__, aufgaben
 from .agent import Agent
-from .backends import fit_context, gpu_share
+from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
 from .project import NO_WINDOW, Project
 
@@ -393,7 +393,9 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     try:
         # Jedes Modell startet beim vollen Kontext (nicht bei dem, der für ein anderes Modell verkleinert wurde)
         ctx = max(int(base_settings.get("num_ctx") or 0), default_ctx(model))
-        if getattr(backend, "name", "") == "ollama" and not quality:
+        if is_cloud_model(model):
+            ctx = max(ctx, CLOUD_CTX)             # läuft bei Ollama in der Cloud – kein Vorladen nötig
+        elif getattr(backend, "name", "") == "ollama" and not quality:
             ctx, _ = fit_context(backend, model, ctx)     # ganz in den Grafikspeicher, sonst sehr langsam
         else:
             backend.warmup(model, ctx)

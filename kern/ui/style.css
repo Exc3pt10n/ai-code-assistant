@@ -673,11 +673,14 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .gh-login-btn + .form-help { margin-top: 8px; }
 .gh-login-code .card-actions { margin: 4px 0 10px; }
 
-/* Umschalter Code/Chat unter dem Eingabefeld */
-.hint-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
-.mode-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 2px; background: var(--raised); }
-.mode-switch button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px;
-  padding: 2px 10px; border-radius: 999px; cursor: pointer; }
+/* Umschalter Code/Chat über der Liste der Unterhaltungen */
+.mode-switch { display: flex; margin: 0 12px 10px; border: 1px solid var(--border); border-radius: 10px; padding: 3px; background: var(--raised); }
+.mode-switch button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0;
+  background: transparent; color: var(--muted); font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
+.mode-switch button svg { width: 15px; height: 15px; }
 .mode-switch button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.15); font-weight: 600; }
-.mode-switch button:focus-visible { outline: 2px solid var(--accent, #5b5bd6); outline-offset: 1px; }
+.mode-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .composer.chat-mode .composer-box { border-color: color-mix(in srgb, #2f9e6e 55%, var(--border)); }
+.mg-cloud { margin: 14px 0 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
+.mg-cloud .explain { margin-top: 4px; }
+.hub-tip { margin-top: 12px; }
