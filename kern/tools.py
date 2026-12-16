@@ -55,6 +55,12 @@ TOOL_SPECS = [
         {"old_name": {"type": "string"}, "new_name": {"type": "string"},
          "path": {"type": "string", "description": "Optional: only this file or folder"}},
         ["old_name", "new_name"]),
+    _fn("rename_parameter",
+        "Python: rename a parameter of a function in its definition, its body and as keyword argument "
+        "(old=...) at every call site in the project, in one step.",
+        {"function": {"type": "string"}, "old_name": {"type": "string"}, "new_name": {"type": "string"},
+         "path": {"type": "string", "description": "Optional: file that defines the function"}},
+        ["function", "old_name", "new_name"]),
     _fn("move_file",
         "Move or rename a file and update all imports that point to it (Python and JavaScript/TypeScript) in one "
         "step. Use this instead of write_file + delete + editing imports by hand.",
@@ -125,6 +131,8 @@ def tool_label(name: str, a: dict) -> str:
         return f"Schreibe {a.get('path', '')}"
     if name == "rename_symbol":
         return f"Benenne „{a.get('old_name', '')}“ in „{a.get('new_name', '')}“ um"
+    if name == "rename_parameter":
+        return f"Benenne Parameter „{a.get('old_name', '')}“ von {a.get('function', '')} in „{a.get('new_name', '')}“ um"
     if name == "move_file":
         return f"Verschiebe {a.get('source', '')} nach {a.get('target', '')}"
     if name == "run_command":
@@ -435,6 +443,39 @@ class Toolbox:
         return ToolResult(f"OK, renamed '{old}' to '{new}': {plan.total} places in {len(plan.files)} files.\n"
                           f"{listing}\n{diff[-3000:]}",
                           f"{plan.total} Stellen in {len(plan.files)} Dateien", diff=diff, detail=listing)
+
+    def t_rename_parameter(self, function: str, old_name: str, new_name: str, path: str = "") -> ToolResult:
+        from . import codemod
+        encs: dict[str, tuple[str, bool]] = {}
+
+        def read(rel):
+            raw, enc = decode_text(self.project.resolve(rel).read_bytes())
+            encs[rel] = (enc, "\r\n" in raw)
+            return raw.replace("\r\n", "\n")
+        if path:
+            path = self.project.rel(self.project.resolve(path))
+        try:
+            plan = codemod.plan_rename_param(list(self.project.files), str(function).strip(), str(old_name).strip(),
+                                             str(new_name).strip(), read, path)
+        except ValueError as e:
+            return ToolResult(f"Not renamed: {e}.", str(e), ok=False)
+        diff = "\n".join(_diff(f.before, f.after, f.path) for f in plan.files)
+        if not self._permit_edit(f"{len(plan.files)} Dateien", diff):
+            return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
+        for f in plan.files:
+            self.changes.remember(self.project, f.path)
+            enc, crlf = encs.get(f.path, ("utf-8", False))
+            out = f.after.replace("\n", "\r\n") if crlf else f.after
+            p = self.project.resolve(f.path)
+            try:
+                p.write_bytes(out.encode(enc))
+            except UnicodeEncodeError:
+                p.write_bytes(out.encode("utf-8"))
+        listing = "\n".join(f"  {f.path}: {f.count}× (Zeile {', '.join(map(str, f.lines[:8]))})" for f in plan.files)
+        return ToolResult(f"OK, renamed parameter '{plan.old}' of {plan.function} ({plan.def_path}) to '{plan.new}': "
+                          f"{plan.total} places in {len(plan.files)} files.\n{listing}\n{diff[-3000:]}",
+                          f"{plan.total} Stellen in {len(plan.files)} Datei{'en' if len(plan.files) != 1 else ''}",
+                          diff=diff, detail=listing)
 
     def t_move_file(self, source: str, target: str) -> ToolResult:
         from . import codemod

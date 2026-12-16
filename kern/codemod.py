@@ -509,3 +509,216 @@ def parse_move_request(text: str) -> tuple[str, str] | None:
         if m:
             return m.group(1).replace("\\", "/"), m.group(2).replace("\\", "/")
     return None
+
+
+# ---------------------------------------------------------------- Parameter umbenennen (Python)
+_PY_DEF = re.compile(r"^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)[ \t]*\(", re.M)
+
+
+def _py_tokens(text: str):
+    try:
+        return list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return None
+
+
+def _line_offsets(text: str) -> list[int]:
+    offs, pos = [0], 0
+    for ln in text.split("\n"):
+        pos += len(ln) + 1
+        offs.append(pos)
+    return offs
+
+
+def _def_span(text: str, m: re.Match) -> tuple[int, int]:
+    """Zeichenbereich einer def-Definition (Kopf + Rumpf), nach Einrückung."""
+    lines = text.split("\n")
+    offs = _line_offsets(text)
+    first = text.count("\n", 0, m.start())
+    ind = len(m.group(1).expandtabs())
+    # Kopf kann mehrzeilig sein: bis zur Zeile, die mit ':' (außerhalb von Klammern) endet
+    depth, i = 0, first
+    while i < len(lines):
+        for ch in lines[i]:
+            depth += ch in "([{"
+            depth -= ch in ")]}"
+        if depth <= 0 and lines[i].rstrip().endswith(":"):
+            break
+        if depth <= 0 and ":" in lines[i] and i > first:
+            break
+        i += 1
+    j = i + 1
+    while j < len(lines):
+        ln = lines[j]
+        if ln.strip() and not ln.lstrip().startswith("#") and len(ln.expandtabs()) - len(ln.lstrip().expandtabs()) <= ind:
+            break
+        j += 1
+    while j > i + 1 and not lines[j - 1].strip():
+        j -= 1
+    return offs[first], offs[min(j, len(lines))] - (1 if j < len(lines) else 0)
+
+
+@dataclass
+class ParamPlan:
+    function: str
+    old: str
+    new: str
+    def_path: str
+    files: list[FileRename]
+
+    @property
+    def total(self) -> int:
+        return sum(f.count for f in self.files)
+
+
+def plan_rename_param(files, function: str, old: str, new: str, read, path: str = "") -> ParamPlan:
+    """Parameter old der Python-Funktion function in new umbenennen: im Kopf, im Rumpf und als
+    Schlüsselwort-Argument (old=…) an allen Aufrufstellen im Projekt."""
+    for n in (function, old, new):
+        if not IDENT.match(n or "") or "$" in n or keyword.iskeyword(n):
+            raise ValueError(f"„{n}“ ist kein gültiger Name")
+    if old == new:
+        raise ValueError("alter und neuer Name sind gleich")
+    pyfiles = [f.replace("\\", "/") for f in files if f.endswith((".py", ".pyw"))]
+    texts: dict[str, str] = {}
+    defs = []
+    for f in pyfiles:
+        try:
+            texts[f] = read(f)
+        except (OSError, ValueError):
+            continue
+        for m in _PY_DEF.finditer(texts[f]):
+            if m.group(2) == function and (not path or f == path or f.startswith(path.rstrip("/") + "/")):
+                defs.append((f, m))
+    if not defs:
+        raise ValueError(f"keine Python-Funktion „{function}“ gefunden")
+    if len(defs) > 1:                     # gleiche Namen (z. B. Funktion und Methode): die mit dem Parameter
+        def head(f, m):
+            t = texts[f]
+            depth, i = 0, m.end() - 1
+            while i < len(t):
+                depth += t[i] == "("
+                depth -= t[i] == ")"
+                if depth == 0:
+                    break
+                i += 1
+            return t[m.end():i]
+        with_param = [d for d in defs if re.search(r"(?<![\w.])" + re.escape(old) + r"(?!\w)", head(*d))]
+        if with_param:
+            defs = with_param
+    if len(defs) > 1:
+        raise ValueError(f"„{function}“ ist mehrfach definiert ({', '.join(sorted({d[0] for d in defs}))}) – "
+                         "Datei angeben")
+    def_path, m = defs[0]
+    text = texts[def_path]
+    start, end = _def_span(text, m)
+    span = text[start:end]
+    toks = _py_tokens(span + "\n")
+    if toks is None:
+        raise ValueError(f"{def_path} lässt sich nicht lesen (Syntaxfehler?)")
+    names = {t.string for t in toks if t.type == tokenize.NAME}
+    if new in names:
+        raise ValueError(f"„{new}“ kommt in {function} schon vor")
+    # Kopf: Parameter umbenennen; Rumpf: Verwendungen (nicht obj.old, nicht old= in fremden Aufrufen)
+    offs = _line_offsets(span + "\n")
+    edits: list[tuple[int, int]] = []           # (Position im span, Zeile)
+    depth, in_head, found_param = 0, True, False
+    sig = [t for t in toks if t.type not in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT,
+                                             tokenize.INDENT, tokenize.DEDENT)]
+    for k, t in enumerate(sig):
+        prev = sig[k - 1].string if k else ""
+        nxt = sig[k + 1].string if k + 1 < len(sig) else ""
+        if t.type == tokenize.OP:
+            if t.string in "([{":
+                depth += 1
+            elif t.string in ")]}":
+                depth -= 1
+            elif t.string == ":" and depth == 0 and in_head:
+                in_head = False
+            continue
+        if t.type != tokenize.NAME or t.string != old:
+            continue
+        pos = offs[t.start[0] - 1] + t.start[1]
+        if in_head:
+            if depth == 1 and prev in ("(", ",", "*", "**"):
+                edits.append((pos, t.start[0]))
+                found_param = True
+            continue
+        if prev == ".":
+            continue
+        if nxt == "=" and depth > 0 and prev in ("(", ","):
+            continue                                # Schlüsselwort-Argument eines anderen Aufrufs
+        edits.append((pos, t.start[0]))
+    if not found_param:
+        raise ValueError(f"„{function}“ hat keinen Parameter „{old}“")
+    first_line = text.count("\n", 0, start)
+    new_span = span
+    for pos, _ in sorted(edits, reverse=True):
+        new_span = new_span[:pos] + new + new_span[pos + len(old):]
+    results: dict[str, list] = {def_path: [text[:start] + new_span + text[end:], len(edits),
+                                           [first_line + ln for _, ln in edits]]}
+
+    # Aufrufstellen: function(… old=…) bzw. obj.function(… old=…)
+    for f, t0 in texts.items():
+        cur = results[f][0] if f in results else t0
+        toks = _py_tokens(cur)
+        if toks is None:
+            continue
+        offs = _line_offsets(cur)
+        sig = [t for t in toks if t.type not in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT)]
+        hits = []
+        for k, t in enumerate(sig):
+            if not (t.type == tokenize.NAME and t.string == function and k + 1 < len(sig)
+                    and sig[k + 1].string == "(" and (k == 0 or sig[k - 1].string != "def")):
+                continue
+            depth = 0
+            for q in range(k + 1, len(sig)):
+                s = sig[q].string
+                if s in "([{" and sig[q].type == tokenize.OP:
+                    depth += 1
+                elif s in ")]}" and sig[q].type == tokenize.OP:
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif depth == 1 and sig[q].type == tokenize.NAME and s == old and q + 1 < len(sig) \
+                        and sig[q + 1].string == "=" and sig[q - 1].string in ("(", ","):
+                    hits.append((offs[sig[q].start[0] - 1] + sig[q].start[1], sig[q].start[0]))
+        if not hits:
+            continue
+        for pos, _ in sorted(hits, reverse=True):
+            cur = cur[:pos] + new + cur[pos + len(old):]
+        if f in results:
+            results[f][0] = cur
+            results[f][1] += len(hits)
+            results[f][2] += [ln for _, ln in hits]
+        else:
+            results[f] = [cur, len(hits), [ln for _, ln in hits]]
+    out = [FileRename(f, texts[f], r[0], r[1], sorted(set(r[2]))) for f, r in results.items() if r[0] != texts[f]]
+    return ParamPlan(function, old, new, def_path, out)
+
+
+_PARAM_DE = [
+    re.compile(r"^\s*(?:bitte\s+)?benenne\s+(?:den\s+)?parameter\s+[`\"„]?(\w+)[`\"“]?\s+(?:der|in\s+der|von\s+der)\s+"
+               r"(?:funktion|methode)\s+[`\"„]?(\w+)[`\"“]?(?:\(\))?\s+in\s+[`\"„]?(\w+)[`\"“]?\s+um\s*[.!]?\s*$", re.I),
+    re.compile(r"^\s*(?:bitte\s+)?benenne\s+in\s+(?:der\s+)?(?:funktion|methode)\s+[`\"„]?(\w+)[`\"“]?(?:\(\))?\s+"
+               r"(?:den\s+)?parameter\s+[`\"„]?(\w+)[`\"“]?\s+in\s+[`\"„]?(\w+)[`\"“]?\s+um\s*[.!]?\s*$", re.I),
+]
+_PARAM_EN = re.compile(r"^\s*(?:please\s+)?rename\s+(?:the\s+)?parameter\s+[`\"]?(\w+)[`\"]?\s+(?:of|in)\s+"
+                       r"(?:the\s+)?(?:function\s+|method\s+)?[`\"]?(\w+)[`\"]?(?:\(\))?\s+to\s+[`\"]?(\w+)[`\"]?\s*[.!]?\s*$", re.I)
+
+
+def parse_param_request(text: str) -> tuple[str, str, str] | None:
+    """→ (Funktion, alter Parameter, neuer Parameter) oder None."""
+    t = text.strip()
+    if len(t) > 200 or "\n" in t:
+        return None
+    m = _PARAM_DE[0].match(t)
+    if m:
+        return m.group(2), m.group(1), m.group(3)
+    m = _PARAM_DE[1].match(t)
+    if m:
+        return m.group(1), m.group(2), m.group(3)
+    m = _PARAM_EN.match(t)
+    if m:
+        return m.group(2), m.group(1), m.group(3)
+    return None

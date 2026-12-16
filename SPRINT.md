@@ -53,7 +53,7 @@ Grundlage: Aufgabensammlung mit qwen3.5:9b, 33/39 gelöst (Python 11/15, JavaScr
 |---|-------|----------|--------|
 | S0 | Fehler aus der Aufgabensammlung | Code aus dem Chat landet in der im Auftrag genannten Datei; neue Methoden werden neben geänderten in die Klasse eingefügt | ✅ (0.1.43) |
 | S1 | Codemod „Datei verschieben“ | Werkzeug `move_file`: Datei verschieben/umbenennen, Importe in Python und JS/TS anpassen, schneller Weg ohne Modell, Rückgängig | ✅ (0.1.44) |
-| S2 | Codemod „Parameter umbenennen“ | Parameter in der Definition und als Schlüsselwort-Argument an allen Aufrufstellen | offen |
+| S2 | Codemod „Parameter umbenennen“ | Werkzeug `rename_parameter` (Python): Kopf, Rumpf und Schlüsselwort-Argumente an allen Aufrufstellen, schneller Weg ohne Modell | ✅ (0.1.45) |
 | S3 | Aufgabensammlung erweitern | schwerere, mehrteilige Aufgaben – zeigt, was größere Modelle/Hardware bringen | offen |
 | S4 | VS-Code-Anbindung | markierten Code schicken, Änderungen im Editor | offen |
 

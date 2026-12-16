@@ -2479,3 +2479,29 @@ def test_move_tool_js_runs_after_move(tmp_path):
     assert r.ok, r.text
     out = subprocess.run(["node", "src/main.js"], cwd=root, capture_output=True, text=True)
     assert out.stdout.strip() == "5", out.stderr
+
+
+def test_rename_parameter_plan_and_fast_path(tmp_path):
+    from kern import codemod
+    files = {"m.py": 'def brutto(netto, satz=0.19):\n    """satz"""\n    log(satz=satz)\n    return netto * (1 + satz)\n\n'
+                     "class K:\n    def brutto(self):\n        return self.satz\n",
+             "n.py": "from m import brutto\nprint(brutto(1, satz=0.07), dict(satz=1), brutto(netto=2))\n"}
+    p = codemod.plan_rename_param(files, "brutto", "satz", "steuersatz", files.__getitem__)
+    by = {f.path: f.after for f in p.files}
+    assert by["m.py"].startswith('def brutto(netto, steuersatz=0.19):\n    """satz"""\n    log(satz=steuersatz)\n'
+                                 "    return netto * (1 + steuersatz)")
+    assert "return self.satz" in by["m.py"]
+    assert by["n.py"].endswith("print(brutto(1, steuersatz=0.07), dict(satz=1), brutto(netto=2))\n")
+    with pytest.raises(ValueError):
+        codemod.plan_rename_param(files, "brutto", "netto", "satz", files.__getitem__)      # Name schon vergeben
+    assert codemod.parse_param_request("Benenne den Parameter satz der Funktion brutto in steuersatz um") == \
+        ("brutto", "satz", "steuersatz")
+    root = tmp_path / "proj"
+    proj = _mkproj(root, {"steuer.py": "def brutto(netto, satz=0.19):\n    return round(netto * (1 + satz), 2)\n",
+                          "tests/test_steuer.py": "import unittest\nfrom steuer import brutto\n\nclass T(unittest.TestCase):\n"
+                                                  "    def test(self):\n        self.assertEqual(brutto(100, satz=0.07), 107.0)\n"})
+    be = FakeBackend([])
+    run_agent(proj, tmp_path, be, text="Benenne in der Funktion brutto den Parameter satz in steuersatz um")
+    assert not be.seen
+    assert "brutto(100, steuersatz=0.07)" in (root / "tests/test_steuer.py").read_text()
+    assert "def brutto(netto, steuersatz=0.19):" in (root / "steuer.py").read_text()
