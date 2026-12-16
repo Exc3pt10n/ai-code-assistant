@@ -719,7 +719,8 @@ class Toolbox:
         # Kein veralteter Python-Bytecode nach schnellen Änderungen; keine Farbcodes/Interaktion
         env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
                    NO_COLOR="1", CI="1",
-                   GIT_PAGER="cat", PAGER="cat")
+                   GIT_PAGER="cat", PAGER="cat",
+                   MPLBACKEND="Agg")       # matplotlib: kein Fenster, das den Befehl bis zum Zeitlimit blockiert
         if self.settings.get("github_token"):
             env = self._github().git_env(env)   # git push/pull mit GitHub-Anmeldung, nichts gespeichert
         proc = subprocess.Popen(argv or command, shell=argv is None, cwd=self.project.root, stdout=subprocess.PIPE,

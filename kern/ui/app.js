@@ -1743,6 +1743,18 @@ function workOpen(t) {
   return w;
 }
 
+function workReopen(t) {
+  // Ist der letzte Block direkt darüber, geht es darin weiter (statt eines neuen Blocks pro Rückfrage)
+  const w = t.work;
+  if (!w || !w.done || w.box !== t.el.lastElementChild) return null;
+  w.done = false;
+  w.box.classList.add("running");
+  w.box.querySelector(".work-icon").innerHTML = "";
+  t.steps = w.body;
+  workStatus(w, "Arbeitet …");
+  return w;
+}
+
 function workStatus(w, text) {
   w.status.textContent = text;
   w.meta.textContent = w.steps ? `${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "";
@@ -1939,6 +1951,8 @@ function handle(ev) {
       const c = el("div", "card permission");
       c.id = "perm-" + ev.id;
       c.dataset.kind = ev.kind;
+      c.dataset.turn = ev.turn || "";
+      c.dataset.what = ev.command || ev.path || "";
       if (ev.kind === "github_create") {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
           <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
@@ -1989,6 +2003,16 @@ function handle(ev) {
       const c = document.getElementById("perm-" + ev.id);
       // Internet-Rückfragen nach der Antwort ausblenden: der Schritt darüber zeigt das Ergebnis schon
       if (c && c.dataset.kind === "web" && ev.answer !== "nein") { c.remove(); break; }
+      // Erlaubte Befehle/Dateiänderungen: Karte wird zu einer Zeile im Arbeitsblock (der Schritt zeigt das Ergebnis)
+      if (c && (c.dataset.kind === "command" || c.dataset.kind === "file" || c.dataset.kind === "edit") && ev.answer !== "nein") {
+        const t = turns.get(c.dataset.turn);
+        c.remove();
+        if (t) {
+          const w = workReopen(t) || workOpen(t);
+          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${c.dataset.kind === "command" ? "Befehl" : "Änderung"} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${esc(c.dataset.what)}</code></span>`));
+        }
+        break;
+      }
       if (c) { const a = c.querySelector(".card-actions"); if (a) a.outerHTML = `<div class="explain" style="margin-top:8px">${ev.answer === "nein" ? "Abgelehnt" : "Erlaubt"}</div>`; }
       break;
     }
@@ -2076,6 +2100,7 @@ function handle(ev) {
       // Fortschritts-Hinweise gehören in den Arbeitsblock, Warnungen bleiben sichtbar im Verlauf.
       const t = turnCtx(ev.turn), n = noticeEl(ev.text);
       if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
+      else if (t.lastText && t.work && t.work.done && !t.text) t.work.body.appendChild(n);   // nach der Antwort: in den letzten Block
       else { const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …"); }
       break;
     }
@@ -2129,6 +2154,7 @@ function handle(ev) {
 const CHECK_TEXT = {
   tests: { ok: "Tests bestanden", bad: "Tests schlagen fehl", name: "Tests" },
   build: { ok: "Projekt lässt sich fehlerfrei übersetzen", bad: "Projekt lässt sich nicht übersetzen", name: "Übersetzen" },
+  manual: { ok: "", bad: "", name: "selbst ausprobieren" },
   selftest: { ok: "Selbsttest bestanden", bad: "Selbsttest schlägt fehl", name: "Selbsttest" },
 };
 
@@ -2137,7 +2163,10 @@ function resultCard(r) {
   if (r.mode === "chat" || (!r.changed && !r.check)) return null;
   const what = CHECK_TEXT[r.check] || null;
   let kind, title, sub;
-  if (what && r.ok) {
+  if (r.check === "manual") {
+    kind = "info"; title = "Bitte selbst ausprobieren";
+    sub = "Das Programm öffnet ein Fenster oder wartet auf Eingaben – das kann AI Code Assistant nicht automatisch prüfen. Starte es und sag Bescheid, wenn etwas nicht passt.";
+  } else if (what && r.ok) {
     kind = "ok"; title = "Fertig und geprüft";
     sub = what.ok + (r.check === "build" ? " – Tests gibt es keine, das Verhalten ist also nicht geprüft." : ".");
     if (r.check === "build") kind = "info";

@@ -313,6 +313,10 @@ SELFTEST_FAILS_PROMPT = ("[AI Code Assistant ran your self-test `{cmd}`: it stil
                          "Find the failing check. Decide from the task text whether the program code or the "
                          "expectation in the script is wrong, fix that (usually the program code), and run the "
                          "self-test again with run_command. Give the final answer only when it passes.]")
+INTERACTIVE_RE = re.compile(
+    r"\b(?:import\s+tkinter|from\s+tkinter|import\s+turtle|matplotlib|pyplot|PyQt\d|PySide\d|import\s+pygame|"
+    r"import\s+kivy|import\s+wx\b|import\s+pyautogui|import\s+curses|plt\.show|"
+    r"require\(['\"]readline['\"]\)|require\(['\"]electron['\"]\))|(?<![\w.])input\s*\(")
 SELFTEST_EMPTY = 2
 SELFTEST_EMPTY_NOTE = ("\n[Your last answer was EMPTY. Do not stop. Your next message must be a tool call: "
                        "read_file the code the failing check is about, then edit_file to fix it.]")
@@ -903,6 +907,21 @@ class Agent:
         return 0
 
     # ---------- Code aus der Antwort übernehmen ----------
+    def _interactive_change(self) -> str | None:
+        """Öffnet das geänderte Programm ein Fenster oder wartet es auf Eingaben? Dann kann ein Selbsttest
+        das Wichtige nicht prüfen (bleibt das Fenster offen? stimmt die Grafik?) – lieber ehrlich sagen."""
+        for rel in self.toolbox.changes.originals:
+            if is_selftest_name(rel) or not re.search(r"\.(py|pyw|js|cjs|mjs)$", rel, re.I):
+                continue
+            try:
+                src = self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                continue
+            m = INTERACTIVE_RE.search(src)
+            if m:
+                return m.group(0).strip()
+        return None
+
     def _selftest_lang(self) -> str | None:
         """Sprache des Selbsttests, wenn in dieser Runde Programmcode geändert wurde (sonst None)."""
         if not self.settings.get("selftest", True):
@@ -1615,6 +1634,14 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text": "Noch nichts geändert – AI Code Assistant setzt die Änderung jetzt um …"})
                         continue
                     st_lang = None if (selftest_asked or by_tests or is_question(text)) else self._selftest_lang()
+                    hit = self._interactive_change() if st_lang else None
+                    if hit:
+                        # Fenster/Eingabe: ein Prüfskript sagt darüber nichts – nicht warten lassen
+                        st_lang, selftest_asked = None, True
+                        self._last_check = {"check": "manual", "ok": None}
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   f"Kein Selbsttest: Das Programm öffnet ein Fenster oder wartet auf Eingaben "
+                                   f"({hit}) – das lässt sich nicht automatisch prüfen."})
                     if st_lang:
                         # Keine Tests im Projekt: Das Modell muss seine Änderung mit einem kurzen Prüfskript gegen
                         # die Regeln der Aufgabe testen. Das Skript löscht AI Code Assistant am Ende wieder.
@@ -1890,7 +1917,7 @@ class Agent:
         """Prüfergebnis melden und für die Ergebnis-Karte am Ende des Auftrags merken."""
         prev = getattr(self, "_last_check", None)
         # „Übersetzt fehlerfrei“ sagt weniger als ein Selbsttest – nur ein Fehler ersetzt dessen Ergebnis
-        if not (prev and prev["check"] == "selftest" and kind == "build" and ok):
+        if not (prev and prev["check"] in ("selftest", "manual") and kind == "build" and ok):
             self._last_check = {"check": kind, "ok": bool(ok)}
         self.emit({"type": "verified", "turn": tid, "ok": bool(ok), "kind": kind, "summary": summary})
 

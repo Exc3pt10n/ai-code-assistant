@@ -3009,6 +3009,27 @@ def test_selftest_gate_runs_script_and_sends_model_back(tmp_path):
     assert not be.script
 
 
+def test_no_selftest_for_window_programs(tmp_path):
+    p = _mkproj(tmp_path / "p", {"notiz.txt": "x\n"})
+    code = ("import matplotlib.pyplot as plt\n\ndef f(x):\n    return 2 * x\n\n"
+            "plt.plot([0, 1], [f(0), f(1)])\nplt.show()\n")
+    be = FakeBackend([("write_file", {"path": "plot.py", "content": code}), "Fertig: plot.py zeigt f(x)=2x."])
+    ag, events = run_agent(p, tmp_path, be, text="Erstelle eine Anwendung, die f(x)=2x als Graph zeigt")
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("Kein Selbsttest" in n for n in notes)
+    assert not any(e["type"] == "step_start" and "selbsttest" in e["label"].lower() for e in events)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "manual"
+
+
+def test_commands_do_not_open_matplotlib_windows(tmp_path):
+    from kern.tools import Toolbox
+    p = _mkproj(tmp_path / "p", {"a.py": "import os\nprint(os.environ.get('MPLBACKEND'))\n"})
+    tb = Toolbox(p, settings(tmp_path, permission_mode="alles"), lambda *a, **k: "ja", lambda: False)
+    r = tb.t_run_command("python3 a.py")
+    assert "Agg" in r.text
+
+
 def test_selftest_gate_gives_up_honestly(tmp_path):
     p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
     task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "

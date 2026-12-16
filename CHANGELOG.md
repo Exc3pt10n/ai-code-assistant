@@ -2,6 +2,18 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.2 – 16.12.2026
+
+### Verbessert
+- **Kein Selbsttest bei Programmen mit Fenster oder Eingabe** (z. B. matplotlib, tkinter, `input()`): Ein Prüfskript
+  kann dort das Wichtige nicht prüfen. Statt zu warten, sagt die Ergebnis-Karte „Bitte selbst ausprobieren“.
+- **Erlaubte Befehle und Änderungen werden zusammengefaltet:** Nach deinem „Erlauben“ wird aus der großen Karte eine
+  Zeile im Arbeitsblock. Abgelehnte und riskante Befehle bleiben sichtbar.
+
+### Behoben
+- Ein Auftrag hing minutenlang, wenn ein Prüflauf ein matplotlib-Fenster öffnete (der Befehl wartete, bis das
+  Fenster geschlossen wurde). Von AI Code Assistant gestartete Befehle öffnen jetzt keine matplotlib-Fenster mehr.
+
 ## 0.3.1 – 16.12.2026
 
 ### Behoben
