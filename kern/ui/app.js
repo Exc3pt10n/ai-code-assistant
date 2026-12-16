@@ -2224,6 +2224,26 @@ function handle(ev) {
       else { const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …"); }
       break;
     }
+    case "error_locations": {
+      // Stellen aus einer eingefügten Fehlermeldung: als Kästchen direkt unter der Nachricht, Code zum Aufklappen
+      const t = turnCtx(ev.turn);
+      const box = el("div", "err-locs");
+      box.innerHTML = `<span class="el-head">${ic("alert")} Fehlerstelle${ev.items.length === 1 ? "" : "n"} im Projekt:</span>
+        ${ev.items.map((it, i) => `<button type="button" class="el-chip" data-i="${i}" aria-expanded="false" title="Code an dieser Stelle zeigen">${esc(it.path)}:${it.line}</button>`).join("")}
+        <pre class="el-code" hidden></pre>`;
+      const pre = box.querySelector(".el-code");
+      box.querySelectorAll(".el-chip").forEach((b) => (b.onclick = () => {
+        const open = b.getAttribute("aria-expanded") === "true";
+        box.querySelectorAll(".el-chip").forEach((x) => x.setAttribute("aria-expanded", "false"));
+        if (open) { pre.hidden = true; return; }
+        b.setAttribute("aria-expanded", "true");
+        pre.textContent = ev.items[+b.dataset.i].snippet;
+        pre.hidden = false;
+      }));
+      t.el.appendChild(box);
+      scrollDown();
+      break;
+    }
     case "rule_suggest": {
       turnCtx(ev.turn).ruleSug = ev.rules || [];
       break;

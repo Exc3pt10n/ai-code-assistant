@@ -12,7 +12,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, is_cloud_model
-from . import attachments, checkpoint, codemod, lint, ocr, projektregeln, pycheck, regeln
+from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -84,7 +84,8 @@ _PATHISH = re.compile(r"^[\w./\\-]+\.[\w]+$|^[\w./\\-]*/[\w.-]+$")
 ACTION_WORDS = re.compile(
     r"\b(fix|repair|change|implement|add|create|write|refactor|rename|update|remove|delete|"
     r"reparier\w*|behebe?\w*|änder\w*|implementier\w*|füg\w*|erstell\w*|schreib\w*|"
-    r"ergänz\w*|benenn\w*|entfern\w*|lösch\w*|korrigier\w*|pass\w* an|bau\w*)\b", re.IGNORECASE)
+    r"ergänz\w*|benenn\w*|entfern\w*|lösch\w*|korrigier\w*|pass\w* an|bau\w*|"
+    r"erweiter\w*|umsetz\w*|extend|programmier\w*|entwickl\w*|entwickel\w*)\b", re.IGNORECASE)
 
 FIX_WORDS = re.compile(
     r"\b(tests?|fehler\w*|bugs?|fix(?:e[sd]?|ing|en|t)?|repar\w*|behebe?\w*|schl[äa]g\w* fehl|fail\w*|kaputt|"
@@ -95,6 +96,10 @@ CREATE_WORDS = re.compile(
     r"generier\w*|programmier\w*|bau\w*)\b", re.IGNORECASE)
 # Berichte und Analysen („erstelle ein Funktions-Audit“) sind eine Antwort im Chat, kein Code-Auftrag –
 # außer der Nutzer will ausdrücklich eine Datei.
+# Antwort kündigt nur an („Ich werde …“, „Lass mich …“) statt umzusetzen
+ANNOUNCE_WORDS = re.compile(
+    r"\b(ich werde|ich erstelle|ich baue|ich erweitere|lass mich|als nächstes|i will|i'll|let me)\b", re.I)
+
 REPORT_WORDS = re.compile(
     r"\b(audit\w*|analys\w*|analyz\w*|review\w*|übersicht\w*|überblick\w*|bericht\w*|report\w*|"
     r"zusammenfass\w*|summar\w*|dokumentation|erklär\w*|explain\w*|beschreib\w*|bewert\w*|einschätz\w*|"
@@ -1489,7 +1494,12 @@ class Agent:
                            "\n[This is a request for an answer in the chat (analysis/overview). Read what you need, "
                            "then answer directly in the chat. Do not create or change files. Ignore earlier "
                            "instructions to write code.]" if report_mode else "")
-            self.history.append({"role": "user", "content": text + att_text + ("" if free else self._context_hint(text))
+            err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
+            if err_items:
+                # Fehlermeldung eingefügt: Stelle im Projekt ohne Modell gefunden – Code gleich mitgeben
+                self.emit({"type": "error_locations", "turn": tid, "items": err_items})
+            self.history.append({"role": "user", "content": text + att_text + err_block
+                                 + ("" if free else self._context_hint(text))
                                  + report_note,
                                  "_turn": tid,
                                  **({"_images": att_images} if att_images else {})})
@@ -1531,6 +1541,7 @@ class Agent:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
+            self._stalled = False  # Änderungsauftrag, aber das Modell hat nur beschrieben
             auto_checks = 0
             unverified = False
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
@@ -1726,7 +1737,8 @@ class Agent:
                         break
                     if REPORT_WORDS.search(text) and len(visible) > 400 and "```" not in visible and not tests_fail:
                         action_nudges = 99     # ausführliche Analyse geliefert – das war die Antwort, kein Versäumnis
-                    if action_nudges < (2 if tests_fail else 1) and not self.toolbox.changes.originals and not acted:
+                    limit = 2 if (tests_fail or (ACTION_WORDS.search(text) and ANNOUNCE_WORDS.search(visible))) else 1
+                    if action_nudges < limit and not self.toolbox.changes.originals and not acted:
                         # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern
                         # (bei fehlschlagenden Tests zweimal – dort ist klar, dass etwas zu tun ist)
                         action_nudges += 1
@@ -1749,6 +1761,9 @@ class Agent:
                         self.emit({"type": "text_end", "turn": tid})
                         self.emit({"type": "notice", "turn": tid, "text": "Noch nichts geändert – AI Code Assistant setzt die Änderung jetzt um …"})
                         continue
+                    if (action_nudges < 99 and action_nudges >= 1 and ACTION_WORDS.search(text)
+                            and not self.toolbox.changes.originals and not acted and not tests_fail):
+                        self._stalled = True
                     if self.toolbox.changes.originals and lint_at != edits_done and self.settings.get("lint", True):
                         # Linter/Typprüfer auf die geänderten Dateien: harte Rückmeldung, bevor geprüft wird
                         lint_at = edits_done
@@ -2060,6 +2075,15 @@ class Agent:
                              if m.get("role") == "assistant" and isinstance(m.get("content"), str)
                              and m.get("content").strip()), None)
                 ch = detect_choices(last or "")
+                if getattr(self, "_stalled", False) and not files:
+                    # Nicht still stehen bleiben: ehrlich sagen, dass nichts umgesetzt wurde, und den Weg anbieten
+                    small = int(self.settings.get("num_ctx") or 0) < 16384
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               "Das Modell hat den Auftrag nur beschrieben und keine Datei geändert."
+                               + (" Das Gedächtnis ist klein – für größere Aufträge in den Einstellungen "
+                                  "„Gedächtnis“ auf „mittel“ stellen und einen neuen Chat beginnen." if small else "")})
+                    ch = {"question": "Soll AI Code Assistant es jetzt umsetzen?",
+                          "options": ["Jetzt umsetzen", "Erst einen kleinen Teil umsetzen"]}
                 if ch:
                     self.emit({"type": "choices", "turn": tid, **ch})
             if not error and not self._stop and not self.free_chat() and not self.settings.get("unattended"):

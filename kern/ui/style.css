@@ -845,3 +845,13 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .rule-sug .rs-text { flex: 1 1 260px; }
 .rule-sug .rs-text svg { color: var(--ok); vertical-align: -2px; }
 .rules-edit { width: 100%; font: 13px/1.5 var(--mono); padding: 10px; resize: vertical; }
+
+/* ---------------------------------------------------------------- Fehlerstellen */
+.err-locs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; font-size: 13px; }
+.err-locs .el-head { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.err-locs .el-head svg { color: var(--warn); }
+.el-chip { font: 12.5px var(--mono); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--text); cursor: pointer; }
+.el-chip:hover, .el-chip[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.el-code { flex-basis: 100%; margin: 4px 0 0; padding: 8px 10px; background: var(--code-bg); border-radius: 8px;
+  font: 12.5px/1.5 var(--mono); overflow-x: auto; white-space: pre; }

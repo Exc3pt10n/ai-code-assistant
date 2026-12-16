@@ -2,6 +2,24 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.8 – 16.12.2026
+
+### Neu
+- **Projektregeln:** In `.aica/regeln.md` im Projekt stehen Regeln, die bei jedem Auftrag mitgegeben werden
+  (z. B. „Tests mit `pytest -q` ausführen“, „Keine neuen Abhängigkeiten“). Bearbeiten über die Umgebung-Leiste
+  („Regeln: … bearbeiten“). Schreibst du im Auftrag etwas wie „Benutze ab jetzt immer Typangaben“, fragt die App
+  danach, ob sie das als Regel merken soll – du entscheidest mit „Merken“ oder „Nein danke“.
+- **Fehlermeldung → Stelle:** Fügst du einen Fehler mit Stacktrace ein (Python, JavaScript/Node, C#, Java/Kotlin,
+  Rust, MSBuild/TypeScript), findet die App Datei und Zeile im Projekt, zeigt sie als anklickbaren Verweis mit dem
+  Code drumherum und gibt diese Stelle dem Modell direkt mit. Das klappt auch mit Fehler-Screenshots, deren Text
+  erkannt wird. Fremde Bibliotheken und mehrdeutige Dateinamen werden ausgelassen.
+
+### Behoben
+- **Nicht mehr still stehen bleiben:** Kündigt das Modell nur an („Ich werde … erweitern mit: …“), ohne etwas zu
+  ändern, hakt die App jetzt zweimal nach. Klappt es dann immer noch nicht, sagt sie ehrlich, dass nichts geändert
+  wurde, gibt bei kleinem Gedächtnis einen Tipp und bietet „Jetzt umsetzen“ als Knopf an. „Erweitere …“,
+  „Programmiere …“ und „Entwickle …“ zählen jetzt auch als Änderungsauftrag.
+
 ## 0.3.7 – 16.12.2026
 
 ### Verbessert

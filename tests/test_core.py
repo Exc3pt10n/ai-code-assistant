@@ -3699,3 +3699,54 @@ def test_project_rules_reach_the_model_and_are_suggested(proj, tmp_path):
     be.script.append("ok")
     ag.run_turn("Antworte künftig immer auf Englisch.")
     assert len([e for e in events if e["type"] == "rule_suggest"]) == 1
+
+
+# ---------------------------------------------------------------- Fehlermeldung → Stelle (P4)
+def test_error_locations_from_stack_traces():
+    from kern.fehlerstellen import find
+    files = ["adress_gui.py", "adressverwaltung.py", "src/app/main.js", "lib/util.js", "web/util.js", "Program.cs",
+             "src/main.rs", "cmd/server.go"]
+    py = ('Traceback (most recent call last):\n  File "C:\\\\Users\\\\a b\\\\adress_gui.py", line 163, in export\n'
+          '  File "C:\\\\Python312\\\\Lib\\\\tkinter\\\\__init__.py", line 1968, in __call__\n'
+          '  File "/home/u/p/adressverwaltung.py", line 160, in export_to_csv\nTypeError: x')
+    assert find(py, files) == [("adressverwaltung.py", 160), ("adress_gui.py", 163)]   # innerste Stelle zuerst
+    js = ("TypeError: boom\n    at Speicher.get (/h/p/src/app/main.js:42:17)\n"
+          "    at Object.<anonymous> (/h/p/node_modules/x/index.js:3:1)")
+    assert find(js, files) == [("src/app/main.js", 42)]
+    assert find("   at Prog.Main() in C:\\p\\Program.cs:line 12", files) == [("Program.cs", 12)]
+    assert find("thread 'main' panicked at src/main.rs:5:10:", files) == [("src/main.rs", 5)]
+    assert find("./cmd/server.go:31:2: undefined: foo", files) == [("cmd/server.go", 31)]
+    assert find("Fehler in util.js:3", files) == []          # zwei util.js im Projekt – nicht raten
+    assert find("Alles gut, keine Fehler", files) == []
+
+
+def test_pasted_error_gives_the_model_the_code(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def a():\n    pass\n\ndef teile(x):\n    return 10 / x\n"})
+    be = FakeBackend(["Die Division durch 0 ist das Problem."])
+    err = ('Traceback (most recent call last):\n  File "C:\\\\proj\\\\rechnen.py", line 5, in teile\n'
+           'ZeroDivisionError: division by zero')
+    ag, events = run_agent(p, tmp_path, be, text="Was ist hier los?\n" + err)
+    locs = [e for e in events if e["type"] == "error_locations"]
+    assert locs and locs[0]["items"][0]["path"] == "rechnen.py" and locs[0]["items"][0]["line"] == 5
+    assert "»" in locs[0]["items"][0]["snippet"] and "return 10 / x" in locs[0]["items"][0]["snippet"]
+    user = [m for m in ag.history if m["role"] == "user"][0]["content"]
+    assert "found these places from the error message" in user and "» 5      return 10 / x" in user
+
+
+def test_announce_only_answer_gets_second_nudge_then_honest_stop(proj, tmp_path):
+    # Modell kündigt nur an („Ich werde …“) – zweimal nachhaken, danach nicht still stehen bleiben
+    be = FakeBackend(["Ich werde das Spiel erweitern mit:\n- Münzen\n- Gegnern",
+                      "Ich werde jetzt Münzen und Gegner einbauen.",
+                      "Ich werde Münzen, Gegner und Punkte ergänzen."])
+    ag, events = run_agent(proj, tmp_path, be, text="Erweitere das Spiel um Münzen und Gegner")
+    nudges = [e for e in events if e["type"] == "notice" and "Noch nichts geändert" in e["text"]]
+    assert len(nudges) == 2
+    assert any(e["type"] == "notice" and "nur beschrieben" in e["text"] for e in events)
+    ch = [e for e in events if e["type"] == "choices"]
+    assert ch and ch[-1]["options"][0] == "Jetzt umsetzen"
+
+
+def test_plain_answer_without_change_request_is_not_called_stalled(proj, tmp_path):
+    be = FakeBackend(["Die Funktion login prüft das Passwort."])
+    ag, events = run_agent(proj, tmp_path, be, text="Was macht die Funktion login?")
+    assert not any(e["type"] == "notice" and "nur beschrieben" in e["text"] for e in events)
