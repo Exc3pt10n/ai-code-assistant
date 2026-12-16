@@ -171,7 +171,27 @@ def main(argv=None):
                                         x=geo["x"], y=geo["y"], maximized=geo["max"], min_size=(720, 520),
                                         text_select=True)
             _remember_window(win, app, geo)
-            webview.start()
+            storage = None
+            try:                                            # lokale Websuche im unsichtbaren Fenster (Edge-Engine)
+                from . import browsersuche, web
+                from .config import data_dir
+                fenster = browsersuche.WebviewWindow(webview)
+
+                def main_closed():
+                    fenster.close()                         # sonst hielte das Suchfenster das Programm offen
+                    threading.Timer(5, lambda: os._exit(0)).start()
+                win.events.closed += main_closed
+                web.BROWSER = browsersuche.BrowserSearch(
+                    fenster, notify=lambda text: app.bus.publish({"type": "notice_global", "text": text}))
+                storage = data_dir() / "browser"
+                storage.mkdir(parents=True, exist_ok=True)
+            except Exception as e:  # noqa: BLE001 – Suche fällt dann auf DuckDuckGo direkt zurück
+                storage = None
+                print(f"Browser-Suche nicht verfügbar ({e})", flush=True)
+            if storage:                                     # Profil behalten: Cookie-Abfrage nur einmal
+                webview.start(private_mode=False, storage_path=str(storage))
+            else:
+                webview.start()
             if app.agent:
                 app.agent.stop()
             os._exit(0)

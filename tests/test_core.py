@@ -2506,3 +2506,104 @@ def test_rename_parameter_plan_and_fast_path(tmp_path):
     assert not be.seen
     assert "brutto(100, steuersatz=0.07)" in (root / "tests/test_steuer.py").read_text()
     assert "def brutto(netto, steuersatz=0.19):" in (root / "steuer.py").read_text()
+
+
+# ---------------------------------------------------------------- lokale Websuche im Browserfenster
+class FakeSearchWindow:
+    """Spielt das unsichtbare Suchfenster: liefert der Reihe nach vorbereitete Seitenzustände."""
+
+    def __init__(self, states, load_ok=True):
+        self.states, self.load_ok = list(states), load_ok
+        self.loaded, self.shown, self.hidden = [], 0, 0
+
+    def load(self, url, timeout):
+        self.loaded.append(url)
+        return self.load_ok
+
+    def eval(self, js):
+        import json as _json
+        st = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+        return _json.dumps({"ready": "complete", "blocked": False, "consent": False, "results": [], **st})
+
+    def show(self):
+        self.shown += 1
+
+    def hide(self):
+        self.hidden += 1
+
+
+def test_browser_search_links_are_resolved_and_cleaned():
+    import base64
+    from kern import browsersuche as b
+    bing = "https://www.bing.com/ck/a?!&&p=abc&u=a1" + base64.urlsafe_b64encode(b"https://docs.python.org/3/").decode().rstrip("=")
+    raw = [{"title": "Python Doku", "url": bing, "snippet": "Python Doku Die offizielle Doku …Mehr lesen"},
+           {"title": "Doppelt", "url": "https://docs.python.org/3"},
+           {"title": "G", "url": "https://www.google.com/url?q=https://peps.python.org/pep-0557/&sa=U"},
+           {"title": "D", "url": "https://duckduckgo.com/l/?uddg=https%3A%2F%2Frealpython.com%2Fx%2F"},
+           {"title": "Bilder", "url": "https://www.bing.com/images/search?q=x"},
+           {"title": "Konto", "url": "https://accounts.google.de/"},
+           {"title": "js", "url": "javascript:void(0)"}]
+    res = b.normalize(raw, 6)
+    assert [r["url"] for r in res] == ["https://docs.python.org/3/", "https://peps.python.org/pep-0557/",
+                                       "https://realpython.com/x/"]
+    assert res[0]["snippet"] == "Die offizielle Doku …"
+    assert b.search_url("google", "a b&c") == "https://www.google.com/search?q=a+b%26c&hl=de"
+    assert b.search_url("gibtsnicht", "x").startswith("https://www.bing.com/")
+
+
+def test_browser_search_shows_window_only_for_human_check():
+    from kern import browsersuche as b
+    hit = {"results": [{"title": "T", "url": "https://example.org/", "snippet": "s"}]}
+    w = FakeSearchWindow([{"ready": "loading"}, hit])
+    bs = b.BrowserSearch(w, poll=0.01)
+    assert bs.search("frage", 6, "bing")[0]["url"] == "https://example.org/"
+    assert w.shown == 0 and w.loaded == [b.search_url("bing", "frage")]
+    notes = []
+    w = FakeSearchWindow([{"blocked": True}, {"blocked": True}, hit])
+    bs = b.BrowserSearch(w, notify=notes.append, poll=0.01)
+    bs.human_wait = 10
+    b.time.sleep, real = (lambda s: None), b.time.sleep
+    try:
+        assert bs.search("frage", 6, "google")[0]["title"] == "T"
+        assert w.shown == 1 and w.hidden == 1 and "Google" in notes[0] and "Mensch" in notes[0]
+        w = FakeSearchWindow([{"consent": True}])
+        bs = b.BrowserSearch(w, notify=notes.append, poll=0.01, human_wait=0.05)
+        with pytest.raises(b.BrowserSearchError):
+            bs.search("frage", 6, "bing")
+        assert w.shown == 1 and w.hidden == 1 and "Cookie" in notes[-1]
+    finally:
+        b.time.sleep = real
+    w = FakeSearchWindow([{}], load_ok=False)
+    with pytest.raises(b.BrowserSearchError, match="nicht rechtzeitig"):
+        b.BrowserSearch(w).search("x", 6, "ecosia")
+    assert b.BrowserSearch(FakeSearchWindow([{}]), result_wait=0.02, poll=0.01).search("x") == []
+
+
+def test_web_search_uses_browser_and_falls_back(monkeypatch, tmp_path):
+    import io
+    from kern import browsersuche, web
+    hit = {"results": [{"title": "T", "url": "https://example.org/", "snippet": "s"}]}
+    w = FakeSearchWindow([hit])
+    monkeypatch.setattr(web, "BROWSER", browsersuche.BrowserSearch(w, poll=0.01))
+    res, who = web.search("frage", 6, engine="ecosia")
+    assert who == "Ecosia im Browserfenster" and res[0]["url"] == "https://example.org/"
+    assert "ecosia.org" in w.loaded[0]
+
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    ddg = ('<div class="result"><a class="result__a" href="https://docs.python.org/3/">Docs</a>'
+           '<a class="result__snippet" href="#">s</a></div>')
+    monkeypatch.setattr(web, "_open", lambda req: Resp(ddg.encode()))
+    res, who = web.search("frage", 6, engine="aus")                       # Browserfenster abgeschaltet
+    assert who == "DuckDuckGo"
+    monkeypatch.setattr(web, "BROWSER", browsersuche.BrowserSearch(FakeSearchWindow([{}], load_ok=False)))
+    res, who = web.search("frage", 6)                                     # Fenster klemmt → DuckDuckGo direkt
+    assert who == "DuckDuckGo" and res[0]["url"] == "https://docs.python.org/3/"
+    # Toolbox reicht die gewählte Suchmaschine durch
+    w = FakeSearchWindow([hit])
+    monkeypatch.setattr(web, "BROWSER", browsersuche.BrowserSearch(w, poll=0.01))
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    tb = Toolbox(p, settings(tmp_path, web_access="erlaubt", web_engine="duckduckgo"), lambda k, d: "ja", lambda: False)
+    r = tb.t_web_search("dataclass")
+    assert r.ok and "DuckDuckGo im Browserfenster" in r.summary and "duckduckgo.com" in w.loaded[0]

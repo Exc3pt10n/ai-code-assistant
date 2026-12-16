@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater
+from . import __version__, attachments, checkpoint, compare, github, hardware, ollama_tuning, sessions, speed, updater, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, make_backend
@@ -121,8 +121,8 @@ class App:
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
-                                                "ocr", "web_access", "web_searxng_url")},
-            "web": {"key_set": bool(s.get("web_ollama_key"))},
+                                                "ocr", "web_access", "web_searxng_url", "web_engine")},
+            "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
             "hardware": self.hardware,
             "backend": {"name": self.backend.name, **st},

@@ -234,13 +234,30 @@ class SearchBlocked(WebError):
     pass
 
 
+# Lokale Websuche über das unsichtbare Browserfenster (setzt __main__.py, wenn ein natives Fenster läuft)
+BROWSER = None
+
+
 def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
-           ollama_api: str = "https://ollama.com") -> tuple[list[dict], str]:
-    """Suchen. Reihenfolge: eigener SearXNG-Server, Ollama-Websuche (Schlüssel), sonst DuckDuckGo.
-    Liefert (Treffer, Name des Anbieters)."""
+           ollama_api: str = "https://ollama.com", engine: str = "bing",
+           should_stop=lambda: False) -> tuple[list[dict], str]:
+    """Suchen. Reihenfolge: eigener SearXNG-Server, Ollama-Websuche (Schlüssel), Browser-Suche (Edge-Engine,
+    Suchmaschine `engine`; "aus" = nicht nutzen), sonst DuckDuckGo direkt. Liefert (Treffer, Name des Anbieters)."""
     query = str(query).strip()[:300]
     if not query:
         raise WebError("leere Suchanfrage")
+    if not searxng_url and not ollama_key and BROWSER is not None and engine != "aus":
+        from . import browsersuche
+        name = (browsersuche.ENGINES.get(engine) or browsersuche.ENGINES[browsersuche.DEFAULT_ENGINE])["name"]
+        try:
+            return BROWSER.search(query, n, engine, should_stop), f"{name} im Browserfenster"
+        except browsersuche.BrowserSearchError as e:
+            if should_stop():
+                raise WebError(str(e)) from e
+            try:                                            # Fenster klemmt o. ä. → direkt bei DuckDuckGo
+                return search(query, n, ollama_api=ollama_api, engine="aus")
+            except WebError:
+                raise WebError(str(e)) from e
     try:
         if searxng_url:
             base = searxng_url.rstrip("/")
@@ -269,8 +286,9 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
                 doc = _read(resp).decode("utf-8", errors="replace")
             res = parse_ddg(doc)
             if not res and ("anomaly" in doc.lower() or "challenge" in doc.lower()):
-                raise SearchBlocked("DuckDuckGo blockiert gerade automatische Suchanfragen. Zuverlässiger ist die "
-                                    "Ollama-Websuche mit kostenlosem Schlüssel (⚙ → Allgemein → Internet).")
+                raise SearchBlocked("DuckDuckGo blockiert gerade automatische Suchanfragen. Im App-Fenster unter Windows "
+                                    "sucht AI Code Assistant stattdessen im Browserfenster (⚙ → Allgemein → "
+                                    "Suchmaschine).")
             who = "DuckDuckGo"
     except WebError:
         raise

@@ -548,7 +548,8 @@ class Toolbox:
             return ToolResult(why, "abgelehnt", ok=False)
         try:
             res, who = web.search(q, 6, self.settings.get("web_searxng_url") or "",
-                                  self.settings.get("web_ollama_key") or "")
+                                  self.settings.get("web_ollama_key") or "",
+                                  engine=self.settings.get("web_engine") or "bing", should_stop=self.should_stop)
         except web.WebError as e:
             first = e
             res = None
@@ -556,7 +557,8 @@ class Toolbox:
             if self.settings.get("web_ollama_key") and not self.settings.get("web_searxng_url") \
                     and ("402" in str(e) or "429" in str(e)):
                 try:
-                    res, who = web.search(q, 6)
+                    res, who = web.search(q, 6, engine=self.settings.get("web_engine") or "bing",
+                                          should_stop=self.should_stop)
                 except web.WebError:
                     res = None
             if res is None:

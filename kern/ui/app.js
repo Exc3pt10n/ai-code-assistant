@@ -879,7 +879,13 @@ function settingsSection(tab) {
       </div>
       <div class="set-help">Ins Internet gehen nur Suchbegriffe und Adressen, nie dein Code. Adressen im lokalen Netz sind gesperrt.</div>
       <div class="set-label" style="margin-top:12px">Suchdienst</div>
-      <div class="set-help">${S.web && S.web.key_set ? "● Ollama-Websuche ist eingerichtet." : "Ohne Schlüssel sucht AI Code Assistant über DuckDuckGo – das blockiert automatische Anfragen oft. Zuverlässiger ist die kostenlose Websuche von Ollama: Schlüssel bei ollama.com erstellen und hier einfügen."}</div>
+      <div class="set-help">${S.web && S.web.key_set ? "● Ollama-Websuche ist eingerichtet und wird zuerst genutzt." : "Ohne Schlüssel sucht AI Code Assistant lokal: in einem unsichtbaren Browserfenster (Edge-Engine) mit der gewählten Suchmaschine – kostenlos, ohne Anmeldung. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster kurz zum Bestätigen."}</div>
+      <div class="set-line" style="margin-top:6px"><label for="sEngine">Suchmaschine</label>
+        <select id="sEngine">${[["bing", "Bing (Standard)"], ["google", "Google"], ["duckduckgo", "DuckDuckGo"], ["ecosia", "Ecosia"], ["aus", "Kein Browserfenster (DuckDuckGo direkt)"]].map(([v, t]) =>
+          `<option value="${v}" ${(st.web_engine || "bing") === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      ${S.web && S.web.browser === false ? `<div class="set-help">Das Browserfenster gibt es nur im App-Fenster unter Windows. Hier wird direkt bei DuckDuckGo gesucht.</div>` : ""}
+      <div class="set-help">Hinweis: Die Suchmaschinen erlauben automatische Abfragen in ihren Nutzungsbedingungen eigentlich nicht. Bei gelegentlichen Suchen fällt das kaum auf; für viele Suchen ist ein eigener SearXNG-Server (Erweitert) oder ein Ollama-Schlüssel die saubere Lösung.</div>
+      <div class="set-label" style="margin-top:12px">Ollama-Websuche (optional, kostenpflichtig)</div>
       <div class="gh-connect" style="margin-top:6px">${S.web && S.web.key_set
         ? `<button class="btn" id="sWebKeyDel">Schlüssel entfernen</button>`
         : `<input id="sWebKey" type="password" autocomplete="off" placeholder="Ollama-API-Schlüssel">
@@ -996,6 +1002,7 @@ function renderSettingsTab() {
   if ($("sWebKeySave")) $("sWebKeySave").onclick = () => { const k = $("sWebKey").value.trim(); if (k) saveSetting({ web_ollama_key: k }, true); };
   if ($("sWebKeyDel")) $("sWebKeyDel").onclick = () => saveSetting({ web_ollama_key: "" }, true);
   if ($("sWebKeyGet")) $("sWebKeyGet").onclick = () => openUrl("https://ollama.com/settings/keys");
+  if ($("sEngine")) $("sEngine").onchange = (e) => saveSetting({ web_engine: e.target.value });
   if ($("sSearx")) $("sSearx").onchange = (e) => saveSetting({ web_searxng_url: e.target.value.trim() });
   if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
   if ($("sTools")) { $("sTools").value = S.settings.tool_mode; $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value }); }
