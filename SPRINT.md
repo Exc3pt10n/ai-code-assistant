@@ -63,6 +63,35 @@ Grundlage: Aufgabensammlung mit qwen3.5:9b, 33/39 gelöst (Python 11/15, JavaScr
 
 Zurückgestellt (Wunsch, später): SearXNG auf dem eigenen Webserver als Suchdienst.
 
+## Sprint 3 – „Randfälle treffen“ mit Release 0.2.0
+
+Grundlage (schwere Aufgaben, 3 Läufe, mit Selbsttest, nachgerechnet): qwen3.5:9b 3/15 gelöst, ca. 10,8/15 Punkte,
+36 min · qwen3.5:35b 3/15, ca. 11,3/15 Punkte, 45 min. Beide scheitern an denselben Randfällen
+(gleicher Artikel zweimal, leerer Verteiler, falscher Eintrag fliegt raus), weil ihre eigenen Prüfskripte genau
+diese Fälle nicht ausprobieren. Hebel nach dem Grundsatz „festes Werkzeug statt Modell“: die App zerlegt den
+Auftrag selbst in Regeln und prüft, ob das Prüfskript jede Regel abdeckt.
+
+**Ziel (Abnahme mit qwen3.5:9b, schwere Aufgaben, 3 Läufe):** mindestens 6/15 gelöst und 12/15 Punkte,
+höchstens 40 min; Aufgabensammlung ohne Rückschritt (mindestens 33/39).
+
+| # | Thema | Ergebnis | Version |
+|---|-------|----------|---------|
+| R1 | Regel-Checkliste aus dem Auftrag | Die App zerlegt den Auftrag ohne Modell in nummerierte Regeln (Sätze, Aufzählungen, „sonst“, „wenn“, Beispiele). Das Modell bekommt die Liste und muss im Prüfskript jede Regel mit einem Kommentar `# R3` abdecken; fehlt eine Nummer, fordert die App gezielt nach („Regel 4 ist nicht geprüft: …“). | 0.1.54 |
+| R2 | Randfall-Hinweise | Zu typischen Mustern im Auftrag ergänzt die App feste Randfall-Fragen: Liste/Menge → leer und doppelt; Grenze → genau auf der Grenze; Abmelden/Entfernen → danach nichts mehr da; Groß-/Kleinschreibung → was genau betroffen ist. | 0.1.54 |
+| R3 | Bremse für Endlos-Nachbessern | Gleicher Fehler im Prüfskript dreimal hintereinander → Modell bekommt einen Hinweis, den Ansatz zu überdenken; nach festem Budget Abbruch mit ehrlicher Meldung statt weiter Zeit zu verbrauchen. | 0.1.55 |
+| R4 | Kleinigkeiten aus den Verläufen | `rm`/`ls`/`cat` laufen unter Windows (Übersetzung), Befehle mit vorangestelltem Projektordner (`python projekt/x.py`) finden die Datei. | 0.1.55 |
+| R5 | Diagnosepaket | Ein Knopf „Fehlerbericht speichern“: ZIP mit letzter Unterhaltung, Messwerten, Vergleichsprotokollen, Version und Einstellungen **ohne** Schlüssel – statt einzelner Dateien hochzuladen. | 0.1.56 |
+| R6 | Vergleich über Versionen | Die letzten Ergebnisse bleiben erhalten, mit App-Version; Anzeige „gegenüber dem letzten Lauf: +2 gelöst, +1,4 Punkte“. | 0.1.56 |
+| R7 | **Release 0.2.0** | `CHANGELOG.md`, Fenster „Was ist neu“ nach jedem Update, Release-Notizen auf GitHub aus dem Changelog, README aufgeräumt; Abnahmelauf (Ziel oben) und Prüfliste für Windows (Websuche im Browserfenster, Texterkennung, Auto-Update, GitHub-Fluss), die du auf deinem Laptop abhakst. | 0.2.0 |
+
+Reihenfolge: R1+R2 zuerst (größter Hebel), danach Messlauf; R3/R4 nach den neuen Verläufen; R5/R6 parallel;
+R7 erst, wenn das Ziel erreicht oder ehrlich als verfehlt dokumentiert ist.
+
+Risiken: Kleine Modelle halten sich nicht an die `# R…`-Kennzeichnung (Gegenmittel: Nachforderung mit der
+fehlenden Regel im Wortlaut); mehr Selbsttest kostet Zeit (Gegenmittel: R3, Zeitziel in der Abnahme);
+die Regelzerlegung passt zu deutschen Aufträgen im Stil der Aufgabensammlung, bei freien Chat-Wünschen ggf.
+wenig Regeln (dann greift nur R2).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
