@@ -832,6 +832,9 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 /* ---------------------------------------------------------------- Plan zuerst */
 .plan-steps { margin: 8px 0 4px; padding-left: 22px; }
 .plan-steps li { margin: 3px 0; }
+.plan-done .plan-steps li.ok { color: var(--muted); }
+.plan-done .plan-steps li.ok::marker { content: "✓  "; color: var(--ok, #3fb950); }
+.plan-done .plan-steps li.cur { color: var(--text); font-weight: 600; }
 .plan-edit { width: 100%; margin-top: 8px; font: inherit; padding: 8px 10px; resize: vertical; }
 .card.plan.done { padding-top: 8px; padding-bottom: 8px; }
 .plan-done summary { cursor: pointer; color: var(--muted); }

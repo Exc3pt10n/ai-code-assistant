@@ -3750,3 +3750,78 @@ def test_plain_answer_without_change_request_is_not_called_stalled(proj, tmp_pat
     be = FakeBackend(["Die Funktion login prüft das Passwort."])
     ag, events = run_agent(proj, tmp_path, be, text="Was macht die Funktion login?")
     assert not any(e["type"] == "notice" and "nur beschrieben" in e["text"] for e in events)
+
+
+def test_parse_review_lines():
+    from kern.agent import parse_review
+    txt = ("R1: OK\nR2: VIOLATED – f(0) gibt 0 statt 0\n**R3**: verletzt: zählt nicht je Gruppe\n"
+           "R9: VIOLATED – gibt es nicht\nR2: VIOLATED – doppelt")
+    assert parse_review(txt, 4) == [(2, "f(0) gibt 0 statt 0"), (3, "zählt nicht je Gruppe")]
+    assert parse_review("<think>R1: VIOLATED</think>R1: OK", 2) == []
+
+
+def test_rule_review_sends_model_back_once(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+            "Für negative Zahlen gibt f immer 0 zurück.")
+    code = "def f(x):\n    return 2 * x\n"
+    fixed = "def f(x):\n    return 0 if x < 0 else 2 * x\n"
+    t1 = "from rechnen import f\n# R1\n# R2\nassert f(3) == 6\n# R3\nassert f(2) == 4\n"
+    t2 = t1 + "assert f(-1) == 0\n"
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": code}),
+        "Fertig.",
+        ("write_file", {"path": "_selbsttest.py", "content": t1}),
+        ("run_command", {"command": "python _selbsttest.py"}),
+        "Geprüft.",
+        "R1: OK\nR2: OK\nR3: VIOLATED – negative Zahlen werden verdoppelt",
+        ("edit_file", {"path": "rechnen.py", "old_text": "    return 2 * x", "new_text": "    return 0 if x < 0 else 2 * x"}),
+        ("write_file", {"path": "_selbsttest.py", "content": t2}),
+        ("run_command", {"command": "python _selbsttest.py"}),
+        "Behoben und geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text=task)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert sum("second reviewer" in u for u in users) == 1
+    assert any("Regel 3 im Code vermutlich nicht erfüllt" in e["text"] for e in events if e["type"] == "notice")
+    assert (tmp_path / "p" / "rechnen.py").read_text() == fixed
+    assert not be.script
+
+
+def test_rule_review_can_be_switched_off(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+            "Für negative Zahlen gibt f immer 0 zurück.")
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 0 if x < 0 else 2 * x\n"}),
+        "Fertig.",
+        ("write_file", {"path": "_selbsttest.py", "content": "from rechnen import f\n# R1\n# R2\nassert f(3) == 6\n# R3\nassert f(-1) == 0\n"}),
+        ("run_command", {"command": "python _selbsttest.py"}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text=task, rule_review=False)
+    assert not any("Zweiter Blick" in e["text"] for e in events if e["type"] == "notice")
+    assert not be.script
+
+
+def test_plan_progress_logic():
+    from kern.agent import plan_progress
+    st = ["Datenmodell in lager.py anlegen", "Funktionen ergänzen", "Oberfläche in gui.py bauen", "Alles testen"]
+    assert plan_progress(st, []) == ([], 0)
+    assert plan_progress(st, ["lager.py"]) == ([0], 1)
+    assert plan_progress(st, ["lager.py", "app/gui.py"]) == ([0, 1, 2], 3)
+    assert plan_progress(["Version 1.2 in setup.py erhöhen"], ["setup.py"]) == ([0], None)
+    assert plan_progress(["main.py lesen", "Neue Datei gui.py anlegen", "Testen"], ["gui.py"]) == ([0, 1], 2)
+
+
+def test_plan_progress_events_and_all_done_after_passing_tests(proj, tmp_path):
+    ag, be, events = _plan_run(proj, tmp_path, [
+        "1. Oberfläche in app/gui.py anlegen\n2. In app/login.py einbinden\n3. Prüfen",
+        ("write_file", {"path": "app/gui.py", "content": "def zeige():\n    return 1\n"}),
+        ("edit_file", {"path": "app/login.py", "old_text": "return user is not None",
+                       "new_text": "return bool(user)"}),
+        "Fertig.",
+    ], "los")
+    prog = [e for e in events if e["type"] == "plan_progress"]
+    assert [p["done"] for p in prog] == [[], [0], [0, 1], [0, 1, 2]]
+    assert prog[-1]["current"] is None

@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.9 – 16.12.2026
+
+### Neu
+- **Zweiter Blick auf die Regeln:** Besteht der Selbsttest, liest das Modell den fertigen Code noch einmal mit frischem
+  Kopf (ohne den langen Verlauf) und prüft ihn Regel für Regel gegen den Auftrag – gezielt auf Randfälle wie „gleicher
+  Artikel zweimal“, „leere Eingabe“ oder „je Gruppe zählen“. Findet es eine Lücke, bessert das Modell nach und ergänzt
+  dafür eine Prüfung im Selbsttest. Abschaltbar unter Einstellungen → „Zweiter Blick auf die Regeln“.
+- **Plan-Fortschritt:** Die Plan-Karte zeigt während der Arbeit, welche Schritte erledigt sind
+  („Plan · 2 von 5 Schritten erledigt · jetzt: Schritt 3“) und hakt sie ab. Ist der Auftrag ohne Fehler fertig,
+  steht dort „Plan erledigt“.
+
 ## 0.3.8 – 16.12.2026
 
 ### Neu

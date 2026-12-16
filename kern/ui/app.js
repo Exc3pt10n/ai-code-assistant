@@ -1169,6 +1169,8 @@ function settingsPart(tab) {
       <div class="set-help" style="margin-bottom:8px">Vor größeren Aufträgen schlägt das Modell einen nummerierten Plan vor. Du kannst „Los“ sagen, ihn ändern oder ohne Plan weitermachen.</div>
       <label class="set-toggle"><input type="checkbox" id="sLint" ${st.lint !== false ? "checked" : ""}>
         <span><b>Linter und Typprüfer nach jeder Änderung</b><small>Nutzt, was im Projekt oder auf deinem PC schon vorhanden ist (z. B. ruff, mypy, tsc, eslint, go vet, cargo check). Nur neue Fehler gehen ans Modell zurück, alte Warnungen im Projekt bleiben unberührt.</small></span></label>
+      <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
+        <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
         <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
@@ -1318,6 +1320,7 @@ function renderSettingsTab() {
   }
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
+  if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
   document.querySelectorAll('input[name="sWeb"]').forEach((r) => (r.onchange = () => saveSetting({ web_access: r.value }, true)));
@@ -2059,6 +2062,7 @@ function handle(ev) {
       c.dataset.what = ev.command || ev.path || "";
       if (ev.kind === "plan") {
         planCard(c, ev);
+        t.planCard = c;
         workClose(t);
         t.el.appendChild(c);
         scrollDown(true);
@@ -2222,6 +2226,17 @@ function handle(ev) {
       if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
       else if (t.lastText && t.work && t.work.done && !t.text) t.work.body.appendChild(n);   // nach der Antwort: in den letzten Block
       else { const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …"); }
+      break;
+    }
+    case "plan": {
+      // Endgültige Schritte (ggf. vom Nutzer geändert) für die Fortschrittsanzeige merken
+      const c = turnCtx(ev.turn).planCard;
+      if (c) { c.dataset.steps = JSON.stringify(ev.steps || []); planDone(c, "los"); }
+      break;
+    }
+    case "plan_progress": {
+      const c = turnCtx(ev.turn).planCard;
+      if (c) planProgress(c, ev.done || [], ev.current);
       break;
     }
     case "error_locations": {
@@ -2450,7 +2465,22 @@ function planDone(c, ans) {
   }
   body.innerHTML = `<details class="plan-done"><summary>Plan angenommen · ${steps.length} Schritte</summary>
     <ol class="plan-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>`;
-  c.querySelector(".card-title").remove();
+  c.querySelector(".card-title")?.remove();
+}
+
+function planProgress(c, done, current) {
+  const steps = JSON.parse(c.dataset.steps || "[]");
+  const box = c.querySelector(".plan-done");
+  if (!box || !steps.length) return;
+  const set = new Set(done);
+  box.querySelectorAll(".plan-steps li").forEach((li, i) => {
+    li.classList.toggle("ok", set.has(i));
+    li.classList.toggle("cur", i === current);
+  });
+  const n = set.size;
+  box.querySelector("summary").textContent = n >= steps.length
+    ? `Plan erledigt · ${steps.length} von ${steps.length} Schritten`
+    : `Plan · ${n} von ${steps.length} Schritten erledigt${current != null ? ` · jetzt: Schritt ${current + 1}` : ""}`;
 }
 
 function questionDone(c, ans) {
