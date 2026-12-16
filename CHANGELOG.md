@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.7 – 16.12.2026
+
+### Behoben
+- Nach einer ausführlichen Analyse („Code-Audit“) erschien „Noch nichts geändert – AI Code Assistant setzt die
+  Änderung jetzt um …“, obwohl keine Änderung gewünscht war. Eine ausführliche Antwort auf eine Analyse-Bitte gilt jetzt
+  als fertig; das Wort „Code“ allein macht aus einer Analyse keinen Änderungsauftrag mehr.
+
 ## 0.2.6 – 16.12.2026
 
 ### Behoben

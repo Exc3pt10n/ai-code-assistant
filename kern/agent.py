@@ -93,7 +93,7 @@ REPORT_WORDS = re.compile(
     r"gutachten|bestandsaufnahme|overview)\b", re.IGNORECASE)
 FILE_ASK = re.compile(
     r"\b(als|in eine?|in die|into a|as a)\s+(\w+[- ])?(datei|file|markdown|dokument|document|pdf)\b|"
-    r"\.(md|txt|docx|pdf|html)\b|\bspeicher\w*|\bsave\b|\bcode\b|\bskript\w*|\bscript\b|\bfunktion schreib|"
+    r"\.(md|txt|docx|pdf|html)\b|\bspeicher\w*|\bsave\b|\bskript\w*|\bscript\b|\bfunktion schreib|"
     r"\bprogramm\w*|\b(abap|sap|alv|python|sql|javascript|typescript|powershell|vba|java|c#|go|rust|php)(?![a-zäöü])",
     re.IGNORECASE)
 
@@ -1550,6 +1550,8 @@ class Agent:
                         self.emit({"type": "text_end", "turn": tid})
                         final = True
                         break
+                    if REPORT_WORDS.search(text) and len(visible) > 400 and "```" not in visible and not tests_fail:
+                        action_nudges = 99     # ausführliche Analyse geliefert – das war die Antwort, kein Versäumnis
                     if action_nudges < (2 if tests_fail else 1) and not self.toolbox.changes.originals and not acted:
                         # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern
                         # (bei fehlschlagenden Tests zweimal – dort ist klar, dass etwas zu tun ist)

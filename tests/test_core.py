@@ -3123,3 +3123,14 @@ def test_context_overflow_is_retried_with_shorter_history(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("zu lang für den Kontext" in n for n in notes)
     assert not any(e["type"] == "error" for e in events) and not be.script
+
+
+def test_long_analysis_answer_is_not_nudged_even_if_file_words_appear(tmp_path):
+    from kern.agent import is_report_request
+    assert is_report_request("Erstelle ein Funktions-Audit vom Code")
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    audit = "## Audit\n" + "\n".join(f"- Punkt {i}: f gibt x unverändert zurück, keine Prüfung." for i in range(12))
+    be = FakeBackend([audit])
+    ag, events = run_agent(p, tmp_path, be, text="Erstelle ein Funktions-Audit und speichere die Ergebnisse")
+    assert not any(e["type"] == "notice" and "Noch nichts geändert" in e["text"] for e in events)
+    assert not be.script
