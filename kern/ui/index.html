@@ -46,12 +46,13 @@
     </button>
     <div id="modelMenu" class="model-menu" hidden></div>
   </div>
-  <label class="chip select-wrap" title="Was darf AI Code Assistant ohne Rückfrage?">
-    <span class="chip-icon" data-ic="shield"></span>
-    <select id="permSelect" aria-label="Rechte von AI Code Assistant">
-      <option value="fragen" title="Zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK.">Immer fragen</option>
-      <option value="dateien" title="Ändert Dateien direkt (jederzeit rückgängig), fragt vor Befehlen.">Dateien automatisch</option>
-      <option value="alles" title="Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust.">Alles automatisch</option>
+  <label id="permChip" class="chip select-wrap" title="Was darf AI Code Assistant an deinem Projekt ändern, ohne vorher zu fragen?">
+    <span class="chip-icon" data-ic="shield"></span><span class="perm-pre">Darf ändern:</span>
+    <select id="permSelect" aria-label="Was darf AI Code Assistant ändern?">
+      <option value="fragen" title="Zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK.">nur mit Nachfrage</option>
+      <option value="dateien" title="Ändert Dateien direkt (jederzeit rückgängig), fragt vor Befehlen wie Tests oder Installationen.">Dateien ohne Nachfrage</option>
+      <option value="alles" title="Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust.">alles ohne Nachfrage</option>
+      <option value="nurlesen" hidden>nichts – nur lesen</option>
     </select>
     <span class="caret" data-ic="chevron"></span>
   </label>
@@ -76,7 +77,7 @@
     <textarea id="input" rows="1" placeholder="Beschreibe, was AI Code Assistant tun soll …" aria-label="Auftrag an AI Code Assistant"></textarea>
     <button id="sendBtn" class="send" title="Senden (Enter)" aria-label="Senden"></button>
   </div>
-  <div class="composer-hint"><span id="statusLine"></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
+  <div class="composer-hint"><span class="hint-left"><button type="button" id="modeTag" class="mode-tag"></button><button type="button" id="projTag" class="mode-tag proj-tag" aria-pressed="false" hidden></button><span id="statusLine"></span></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
 </footer>
 </div>
 <div id="envBackdrop" class="sb-backdrop env-backdrop" hidden></div>
