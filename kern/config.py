@@ -114,6 +114,8 @@ DEFAULTS = {
     "update_repo": "Exc3pt10n/ai-code-assistant",
     "update_api": "https://api.github.com",
     "github_token": "",             # nur für private Repositories (Lesezugriff genügt)
+    "github_client_id": "",         # leer = Client-ID der App; nur für eigene OAuth-App oder Tests
+    "github_web": "https://github.com",
 }
 
 

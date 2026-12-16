@@ -3024,3 +3024,39 @@ def test_selftest_gate_gives_up_honestly(tmp_path):
     assert any("Runde 3 von 3" in n for n in notes)
     assert any("schlägt weiterhin fehl" in n for n in notes)
     assert not be.script
+
+
+def test_github_login_with_account_device_flow(fake_gh, tmp_path):
+    from kern import github, server
+    from gh_fake import TOKEN
+    with pytest.raises(github.GitHubError, match="nicht eingerichtet"):
+        github.device_start("", fake_gh.api)
+    d = github.device_start("test-client", fake_gh.api)
+    assert d["user_code"] == "ABCD-1234" and d["verification_uri"].startswith("https://github.com/")
+    assert github.device_poll("test-client", d["device_code"], fake_gh.api) == ("pending", "")
+    assert github.device_poll("test-client", d["device_code"], fake_gh.api) == ("token", TOKEN)
+    # über die App: Code anzeigen, im Hintergrund warten, dann verbunden
+    st = settings(tmp_path, github_client_id="test-client", github_web=fake_gh.api, update_api=fake_gh.api,
+                  auto_update=False)
+    app = server.App(st)
+    assert app.state()["github"]["login_available"]
+    r = app.github_login_start()
+    assert r["user_code"] == "ABCD-1234" and "device_code" not in r
+    for _ in range(100):
+        if app.gh_login.get("state") != "waiting":
+            break
+        time.sleep(0.05)
+    assert app.gh_login["state"] == "done" and app.gh_login["login"] == "tester"
+    assert app.settings.get("github_token") == TOKEN
+    g = app.state()["github"]
+    assert g["connected"] and TOKEN not in json.dumps(g)
+    # abgelehnt bei GitHub → ehrliche Meldung, nichts gespeichert
+    app.github_disconnect()
+    fake_gh.deny_login = True
+    app.github_login_start()
+    for _ in range(100):
+        if app.gh_login.get("state") != "waiting":
+            break
+        time.sleep(0.05)
+    assert app.gh_login["state"] == "error" and "abgelehnt" in app.gh_login["error"]
+    assert not app.settings.get("github_token")

@@ -20,6 +20,10 @@ from pathlib import Path
 
 from .project import NO_WINDOW
 
+# Anmelden mit dem GitHub-Konto („Device Flow“): Die App zeigt einen kurzen Code, du bestätigst ihn im Browser
+# bei GitHub. Die Client-ID der OAuth-App ist öffentlich (kein Geheimnis); ein Client-Secret braucht dieser Weg nicht.
+OAUTH_CLIENT_ID = ""
+OAUTH_SCOPES = "repo workflow"
 TOKEN_URL = ("https://github.com/settings/tokens/new?scopes=repo,workflow&description=AI%20Code%20Assistant")
 # Dateien, die beim ersten Hochladen eines Projekts nie mitgehen sollen
 SECRET_PATTERNS = re.compile(
@@ -40,6 +44,51 @@ build/
 .DS_Store
 Thumbs.db
 """
+
+
+def _form_post(url: str, fields: dict, timeout: int = 20) -> dict:
+    req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode("ascii"), method="POST", headers={
+        "Accept": "application/json", "User-Agent": "AI-Code-Assistant"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read() or b"{}") | {"_status": e.code}
+        except ValueError:
+            raise GitHubError(f"GitHub-Fehler {e.code} bei der Anmeldung.", e.code) from None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise GitHubError(f"GitHub nicht erreichbar ({getattr(e, 'reason', e)}).") from None
+
+
+def device_start(client_id: str, web: str = "https://github.com") -> dict:
+    """Anmeldung beginnen: liefert user_code (zum Eintippen bei GitHub), verification_uri, device_code, interval."""
+    if not client_id:
+        raise GitHubError("Anmelden mit dem GitHub-Konto ist in dieser Version noch nicht eingerichtet.")
+    d = _form_post(web.rstrip("/") + "/login/device/code", {"client_id": client_id, "scope": OAUTH_SCOPES})
+    if not d.get("device_code"):
+        msg = d.get("error_description") or d.get("error") or "keine Antwort"
+        if d.get("error") == "device_flow_disabled":
+            msg = "Bei der OAuth-App ist „Enable Device Flow“ nicht eingeschaltet."
+        raise GitHubError(f"GitHub-Anmeldung nicht möglich: {msg}")
+    return {"device_code": d["device_code"], "user_code": d.get("user_code", ""),
+            "verification_uri": d.get("verification_uri") or web.rstrip("/") + "/login/device",
+            "interval": int(d.get("interval", 5)), "expires_in": int(d.get("expires_in") or 900)}
+
+
+def device_poll(client_id: str, device_code: str, web: str = "https://github.com") -> tuple[str, str]:
+    """Einmal nachfragen. Ergebnis: ("token", t) | ("pending", "") | ("slow_down", "") | ("error", Meldung)."""
+    d = _form_post(web.rstrip("/") + "/login/oauth/access_token", {
+        "client_id": client_id, "device_code": device_code,
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
+    if d.get("access_token"):
+        return "token", d["access_token"]
+    err = d.get("error", "")
+    if err in ("authorization_pending", "slow_down"):
+        return ("pending" if err == "authorization_pending" else "slow_down"), ""
+    return "error", {"expired_token": "Der Code ist abgelaufen – bitte noch einmal anmelden.",
+                     "access_denied": "Die Anmeldung wurde bei GitHub abgelehnt."}.get(
+        err, d.get("error_description") or err or "unbekannter Fehler")
 
 
 class GitHubError(Exception):

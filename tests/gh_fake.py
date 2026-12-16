@@ -88,6 +88,22 @@ class FakeGitHub:
                 self._send(404, {"message": "Not Found"})
 
             def do_POST(self):
+                if self.path in ("/login/device/code", "/login/oauth/access_token"):
+                    import urllib.parse as _up
+                    form = dict(_up.parse_qsl(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()))
+                    if form.get("client_id") != "test-client":
+                        return self._send(200, {"error": "incorrect_client_credentials"})
+                    if self.path == "/login/device/code":
+                        gh.device_polls = 0
+                        return self._send(200, {"device_code": "dev-123", "user_code": "ABCD-1234",
+                                                "verification_uri": "https://github.com/login/device",
+                                                "interval": 0, "expires_in": 60})
+                    gh.device_polls += 1
+                    if gh.device_polls < 2 or getattr(gh, "hold", False):
+                        return self._send(200, {"error": "authorization_pending"})
+                    if getattr(gh, "deny_login", False):
+                        return self._send(200, {"error": "access_denied"})
+                    return self._send(200, {"access_token": TOKEN, "token_type": "bearer", "scope": "repo,workflow"})
                 if not self._authed():
                     return
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")

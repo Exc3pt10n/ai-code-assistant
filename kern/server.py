@@ -101,6 +101,7 @@ class App:
         self.update = {"status": "idle", "current": __version__}
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
         self.gh_error: str | None = None
+        self.gh_login: dict = {}              # laufende Anmeldung mit dem GitHub-Konto (Code im Browser bestätigen)
         self.sessions = sessions.SessionStore()
         self.session_id = sessions.new_id()
         self.pull_cancel = False
@@ -168,7 +169,9 @@ class App:
                        "limited_token": str(s.get("github_token") or "").startswith("github_pat_") or bool(
                            self.gh_user and self.gh_user.get("scopes") is not None
                            and "repo" not in self.gh_user["scopes"]),
-                       "projects_dir": str(github.projects_dir(create=False))},
+                       "projects_dir": str(github.projects_dir(create=False)),
+                       "login_available": bool(self._gh_client_id()),
+                       "login": {k: v for k, v in self.gh_login.items() if k != "device_code"}},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
                        "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout()},
         }
@@ -486,6 +489,56 @@ class App:
             self.agent.system = None          # Anweisungen nennen das verbundene Konto
         self.start_update_check()
         return user
+
+    def _gh_client_id(self) -> str:
+        return str(self.settings.get("github_client_id") or github.OAUTH_CLIENT_ID or "").strip()
+
+    def github_login_start(self) -> dict:
+        """Anmeldung mit dem GitHub-Konto beginnen: Code anzeigen, im Hintergrund auf die Bestätigung warten."""
+        web = self.settings.get("github_web") or "https://github.com"
+        try:
+            d = github.device_start(self._gh_client_id(), web)
+        except github.GitHubError as e:
+            raise ValueError(str(e)) from None
+        login_id = d["device_code"][:12]
+        self.gh_login = {"state": "waiting", "id": login_id, "user_code": d["user_code"],
+                         "verification_uri": d["verification_uri"], "device_code": d["device_code"]}
+        self.bus.publish({"type": "github_login", **{k: v for k, v in self.gh_login.items() if k != "device_code"}})
+
+        def wait():
+            interval, deadline = d["interval"], time.time() + d["expires_in"]
+            while time.time() < deadline:
+                time.sleep(interval)
+                if self.gh_login.get("id") != login_id or self.gh_login.get("state") != "waiting":
+                    return                              # abgebrochen oder neu gestartet
+                try:
+                    kind, val = github.device_poll(self._gh_client_id(), d["device_code"], web)
+                except github.GitHubError:
+                    continue                            # Netz kurz weg – weiter warten
+                if kind == "slow_down":
+                    interval += 5
+                    continue
+                if kind == "pending":
+                    continue
+                if kind == "token":
+                    try:
+                        user = self.github_connect(val)
+                        self.gh_login = {"state": "done", "id": login_id, "login": user.get("login")}
+                    except ValueError as e:
+                        self.gh_login = {"state": "error", "id": login_id, "error": str(e)}
+                else:
+                    self.gh_login = {"state": "error", "id": login_id, "error": val}
+                break
+            else:
+                self.gh_login = {"state": "error", "id": login_id,
+                                 "error": "Der Code ist abgelaufen – bitte noch einmal anmelden."}
+            self.bus.publish({"type": "github_login", **self.gh_login})
+
+        threading.Thread(target=wait, daemon=True).start()
+        return {k: v for k, v in self.gh_login.items() if k != "device_code"}
+
+    def github_login_cancel(self):
+        self.gh_login = {}
 
     def github_disconnect(self):
         self.settings.update(github_token="")
@@ -912,6 +965,10 @@ def make_handler(app: App):
                     return self._json({"ok": True, "files": files})
                 elif p == "/api/github/connect":
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
+                elif p == "/api/github/login":
+                    return self._json({"ok": True, **app.github_login_start()})
+                elif p == "/api/github/login/cancel":
+                    app.github_login_cancel()
                 elif p == "/api/github/disconnect":
                     app.github_disconnect()
                 elif p == "/api/github/open":

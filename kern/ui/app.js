@@ -584,7 +584,7 @@ function renderGithubHub() {
         <div><b>${esc(g.user.name || g.user.login)}</b><small>verbunden als @${esc(g.user.login)}</small></div>
         <button class="btn ghost small" id="hubAccount">Konto verwalten</button></div>`
     : `<div class="gh-connect-cta">${ic("info")} <div><b>GitHub ist noch nicht verbunden.</b>
-        <small>Einmalig einen Schlüssel einfügen – danach kannst du hier hochladen, aktualisieren und Repos öffnen.</small></div>
+        <small>${g.login_available ? "Einmal mit deinem GitHub-Konto anmelden" : "Einmalig einen Schlüssel einfügen"} – danach kannst du hier hochladen, aktualisieren und Repos öffnen.</small></div>
         <button class="btn primary" id="hubConnect">GitHub verbinden</button></div>`;
   box.innerHTML = `${account}
     ${!st.git ? `<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
@@ -813,9 +813,8 @@ function githubSettingsHtml() {
         <div class="form-help">Legt auf GitHub ein neues Repository an und lädt „${esc(proj.name)}“ hoch.
           Dateien wie <code>.env</code> oder Schlüsseldateien werden nicht mit hochgeladen.</div></div>` : ""}`;
   }
-  return `${g.error ? `<div class="error">${esc(g.error)}</div>` : ""}
-    <div class="form-help">Verbinde dein GitHub-Konto, damit AI Code Assistant deine Repositories lesen, herunterladen und neue anlegen kann.</div>
-    <ol class="gh-steps">
+  const lg = g.login || {};
+  const tokenSteps = `<ol class="gh-steps">
       <li><button class="btn" id="ghToken">Schlüssel bei GitHub erstellen</button>
         <span class="form-help">öffnet GitHub mit den passenden Rechten (<i>repo</i>). Unten auf „Generate token“ klicken.</span></li>
       <li>Schlüssel kopieren und hier einfügen:
@@ -823,6 +822,23 @@ function githubSettingsHtml() {
         <button class="btn primary" id="ghConnect">Verbinden</button></div></li>
     </ol>
     <div class="form-help">Der Schlüssel bleibt auf deinem Rechner (Datenordner des Programms) und wird nur an GitHub geschickt.</div>`;
+  const loginBox = lg.state === "waiting"
+    ? `<div class="gh-login-code">
+        <div class="form-help">Im Browser hat sich GitHub geöffnet. Gib dort diesen Code ein und bestätige mit „Authorize“:</div>
+        <div class="gh-code" id="ghCode">${esc(lg.user_code)}</div>
+        <div class="card-actions"><button class="btn" id="ghCopyCode">Code kopieren</button>
+          <button class="btn" id="ghOpenLogin">GitHub erneut öffnen</button>
+          <button class="btn ghost" id="ghLoginCancel">Abbrechen</button></div>
+        <div class="form-help">Warte auf die Bestätigung bei GitHub …</div></div>`
+    : `${lg.state === "error" ? `<div class="error">${esc(lg.error)}</div>` : ""}
+       <button class="btn primary gh-login-btn" id="ghLogin">${ic("repo")} Mit GitHub anmelden</button>
+       <div class="form-help">Öffnet GitHub im Browser. Dort meldest du dich wie gewohnt an und bestätigst einen kurzen Code –
+         keinen Schlüssel kopieren. AI Code Assistant bekommt Zugriff auf deine Repositories (auch private) und speichert ihn nur auf diesem Rechner.
+         Widerrufen kannst du das jederzeit hier mit „Trennen“ oder bei GitHub unter Settings → Applications.</div>`;
+  return `${g.error ? `<div class="error">${esc(g.error)}</div>` : ""}
+    <div class="form-help">Verbinde dein GitHub-Konto, damit AI Code Assistant deine Repositories lesen, herunterladen und neue anlegen kann.</div>
+    ${g.login_available ? `${loginBox}
+      <details class="gh-alt"><summary>Stattdessen mit einem Zugangsschlüssel verbinden</summary>${tokenSteps}</details>` : tokenSteps}`;
 }
 
 function bindGithubSettings() {
@@ -831,6 +847,22 @@ function bindGithubSettings() {
   box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const rerender = async () => { await refresh(); if ($("ghBox")) { $("ghBox").innerHTML = githubSettingsHtml(); bindGithubSettings(); } };
   if ($("ghToken")) $("ghToken").onclick = () => openUrl(S.github.token_url);
+  if ($("ghLogin")) $("ghLogin").onclick = async () => {
+    const btn = $("ghLogin"); btn.disabled = true; btn.textContent = "Verbinde mit GitHub …";
+    try {
+      const r = await api("/api/github/login", {});
+      S.github.login = r;
+      openUrl(r.verification_uri);
+      try { await navigator.clipboard.writeText(r.user_code); toast("Code kopiert – bei GitHub einfügen."); } catch (e) { /* egal */ }
+    } catch (e) { toast(e.message, 8000); }
+    rerender();
+  };
+  if ($("ghCopyCode")) $("ghCopyCode").onclick = async () => {
+    try { await navigator.clipboard.writeText(S.github.login.user_code); toast("Code kopiert."); }
+    catch (e) { toast("Kopieren nicht möglich – bitte abtippen."); }
+  };
+  if ($("ghOpenLogin")) $("ghOpenLogin").onclick = () => openUrl(S.github.login.verification_uri);
+  if ($("ghLoginCancel")) $("ghLoginCancel").onclick = async () => { await api("/api/github/login/cancel", {}); rerender(); };
   if ($("ghConnect")) $("ghConnect").onclick = async () => {
     const btn = $("ghConnect"); btn.disabled = true; btn.textContent = "Prüfe …";
     try {
@@ -1593,6 +1625,14 @@ function handle(ev) {
     }
     case "github_created":
       showGithubCreated(ev.url, ev.skipped, ev.turn);
+      break;
+    case "github_login":
+      if (ev.state === "done") toast(`Mit GitHub verbunden: @${ev.login}`);
+      else if (ev.state === "error") toast(ev.error, 8000);
+      refresh().then(() => {
+        if ($("ghBox")) { $("ghBox").innerHTML = githubSettingsHtml(); bindGithubSettings(); }
+        if ($("hubBox")) renderGithubHub();
+      });
       break;
     case "update":
       onUpdateEvent(ev);
