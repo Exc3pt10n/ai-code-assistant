@@ -24,6 +24,39 @@ def is_free_dir(path) -> bool:
         return False
 
 
+# Ordner, die als Projekt zu allgemein sind (Name direkt im Benutzerordner → Anzeigename)
+BROAD_NAMES = {"desktop": "Desktop", "schreibtisch": "Desktop", "downloads": "Downloads",
+               "documents": "Dokumente", "dokumente": "Dokumente", "eigene dateien": "Dokumente",
+               "onedrive": "OneDrive"}
+MANY_FILES = 3000              # ab so vielen Dateien ist der Ordner vermutlich kein einzelnes Programm
+
+
+def broad_folder(path, home=None) -> str | None:
+    """Anzeigename, wenn `path` als Projekt zu allgemein ist (Benutzerordner, Desktop, Downloads, Dokumente,
+    Laufwerks-Wurzel), sonst None. `path`/`home` dürfen PurePath-Objekte sein (Windows-Pfade in Tests)."""
+    from pathlib import PurePath, PureWindowsPath
+    p = path if isinstance(path, PurePath) else Path(path)
+    h = home if home is not None else Path.home()
+    if not isinstance(h, PurePath):
+        h = type(p)(h)
+    win = isinstance(p, PureWindowsPath)
+
+    def key(x):
+        return tuple(s.rstrip("\\/").casefold() if win else s.rstrip("/") for s in x.parts)
+
+    pk, hk = key(p), key(h)
+    if len(p.parts) <= 1:
+        return f"Laufwerk {p.drive}" if p.drive else "Wurzelverzeichnis"
+    if pk == hk:
+        return "Benutzerordner"
+    if len(hk) > 1 and pk == hk[:-1]:
+        return "Ordner aller Benutzer"
+    parent = pk[:-1]
+    if parent == hk or parent == hk + ("onedrive",):
+        return BROAD_NAMES.get(p.name.casefold())
+    return None
+
+
 def data_dir() -> Path:
     base = os.environ.get("KERN_HOME")
     if base:
@@ -133,6 +166,7 @@ DEFAULTS = {
     "max_output_tokens": 3000,      # Obergrenze pro Modellantwort (gegen endloses Weiterschreiben)
     "command_timeout": 180,
     "recent_projects": [],
+    "broad_ok": [],                 # allgemeine Ordner, in denen trotzdem gearbeitet werden soll („Trotzdem hier arbeiten“)
     "auto_update": True,            # beim Start nach Updates suchen und installieren
     "update_repo": "Exc3pt10n/ai-code-assistant",
     "update_api": "https://api.github.com",
