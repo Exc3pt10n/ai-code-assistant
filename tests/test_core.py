@@ -2763,3 +2763,19 @@ def test_gpu_share_retries_and_matches_names(monkeypatch):
     assert backends.gpu_share(Latest(), "mymodel") == 100
     assert backends.gpu_share(Latest(), "mymodel:latest") == 100
     assert backends.gpu_share(Latest(), "other", tries=2) is None
+
+
+def test_selftest_with_other_name_is_removed_but_existing_files_stay(tmp_path):
+    p = _mkproj(tmp_path / "p", {"mathe.js": "function f() { return 1; }\nmodule.exports = { f };\n",
+                                 "selbsttest_daten.js": "// gehört zum Projekt\n"})
+    be = FakeBackend([
+        ("edit_file", {"path": "mathe.js", "old_text": "return 1", "new_text": "return 2"}),
+        "Fertig.",
+        ("write_file", {"path": "mathe_selbsttest.js", "content": "const {f}=require('./mathe');\nconsole.log(f());\n"}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in mathe.js, sodass es 2 liefert")
+    assert not (tmp_path / "p" / "mathe_selbsttest.js").exists()
+    assert (tmp_path / "p" / "selbsttest_daten.js").exists()
+    ch = next(e for e in events if e["type"] == "changes")
+    assert [f["path"] for f in ch["files"]] == ["mathe.js"]

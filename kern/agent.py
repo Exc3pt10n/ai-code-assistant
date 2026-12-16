@@ -243,12 +243,20 @@ def _py_span(lines: list[str], i: int) -> int:
 
 
 SELFTEST_PREFIX = "_selbsttest"
+
+
+def is_selftest_name(rel: str) -> bool:
+    """Prüfskript des Selbsttests? Modelle halten sich nicht immer an den Namen (selbsttest.js,
+    verteiler_selbsttest.js …) – darum zählt jede Datei mit „selbsttest“/„selftest“ im Namen."""
+    name = rel.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return "selbsttest" in name or "selftest" in name
+
 _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete examples and the expected results, "
                    "including edge cases (empty input, boundaries, duplicates, invalid input, error cases). Work out "
                    "the expected values by hand from the task text – never copy them from your own code. Print one "
                    "line per check. Run it with run_command. If a check fails, fix the program code (only change an "
                    "expectation if it contradicts the task) and run the script again until everything passes. "
-                   "AI Code Assistant deletes the script afterwards.]")
+                   "Do not delete the script yourself – AI Code Assistant removes it afterwards.]")
 SELFTEST_PROMPT = {
     "py": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
           "_selbsttest.py in the project folder (plain asserts, no pytest)" + _SELFTEST_RULES,
@@ -819,7 +827,7 @@ class Agent:
         if not self.settings.get("selftest", True):
             return None
         exts = {rel.rsplit(".", 1)[-1].lower() for rel in self.toolbox.changes.originals
-                if "." in rel and not rel.rsplit("/", 1)[-1].startswith(SELFTEST_PREFIX)}
+                if "." in rel and not is_selftest_name(rel)}
         if exts & {"py"}:
             return "py"
         if exts & {"js", "cjs", "mjs"}:
@@ -831,15 +839,16 @@ class Agent:
     def _remove_selftests(self):
         """Prüfskripte des Selbsttests wieder entfernen – sie gehören nicht zum Projekt."""
         for rel, orig in list(self.toolbox.changes.originals.items()):
-            if rel.rsplit("/", 1)[-1].startswith(SELFTEST_PREFIX) and orig is None:
+            if orig is None and is_selftest_name(rel):          # nur selbst angelegte Dateien
                 try:
                     self.project.resolve(rel).unlink(missing_ok=True)
                 except (OSError, ValueError):
                     continue
                 del self.toolbox.changes.originals[rel]
         for d in (self.project.root / "__pycache__",):
-            for f in d.glob(SELFTEST_PREFIX + "*") if d.is_dir() else []:
-                f.unlink(missing_ok=True)
+            for f in d.iterdir() if d.is_dir() else []:
+                if is_selftest_name(f.name):
+                    f.unlink(missing_ok=True)
 
     def _undefined_names(self) -> list[str]:
         """Neu undefinierte Namen in den geänderten Python-Dateien, z. B. „bestellung.py:9 BestandFehler“."""

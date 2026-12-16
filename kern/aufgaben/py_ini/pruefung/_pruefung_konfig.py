@@ -32,6 +32,15 @@ def _konfig():
     return lies_konfig(TEXT)
 
 
+def _ab(k, name):
+    """Abschnitt ohne Rücksicht auf Groß-/Kleinschreibung – ein falsch geschriebener Abschnittsname
+    kostet nur die Prüfung „Abschnitte“, nicht alle anderen."""
+    for key in k:
+        if key.lower() == name.lower():
+            return k[key]
+    raise AssertionError(f"Abschnitt [{name}] fehlt")
+
+
 @pruefung("Abschnitte (auch \"\" vor dem ersten)")
 def _():
     k = _konfig()
@@ -42,12 +51,13 @@ def _():
 @pruefung("Schlüssel klein, Leerzeichen entfernt")
 def _():
     k = _konfig()
-    assert "host" in k["Datenbank"] and "Host" not in k["Datenbank"], f"[Datenbank]: {sorted(k['Datenbank'])}"
-    assert k["Datenbank"]["host"] == "localhost"
+    db = _ab(k, "Datenbank")
+    assert "host" in db and "Host" not in db, f"[Datenbank]: {sorted(db)}"
+    assert db["host"] == "localhost"
 
 
 def _typ(abschnitt, schluessel, wert):
-    k = _konfig()[abschnitt]
+    k = _ab(_konfig(), abschnitt)
     assert schluessel in k, f"[{abschnitt}] {schluessel} fehlt"
     assert k[schluessel] == wert and type(k[schluessel]) is type(wert), \
         f"[{abschnitt}] {schluessel} = {k[schluessel]!r}, erwartet {wert!r}"
