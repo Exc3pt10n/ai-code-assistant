@@ -155,7 +155,8 @@ async function refresh() {
   renderCtxHint();
   const st = S.settings;
   const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
-  const needSetup = !S.backend.running || !modelOk || !S.project;
+  const needSetup = !S.backend.running || !modelOk || !S.project
+    || (S.project.free && (st.work_mode || "code") !== "chat");      // Code-Modus braucht ein echtes Projekt
   if (needSetup) showSetup(); else showChat();
   if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
 }
@@ -241,8 +242,8 @@ function renderTop() {
   $("modelName").textContent = st.model ? st.model : "kein Modell";
   $("modelDot").className = "dot " + (busy ? "busy" : S.backend.running ? (st.model ? "ok" : "") : "err");
   $("permSelect").value = st.permission_mode;
-  $("projectBtn").hidden = !S.project;
-  if (S.project) {
+  $("projectBtn").hidden = !S.project || S.project.free;
+  if (S.project && !S.project.free) {
     $("projectName").textContent = S.project.name;
     $("projectBtn").title = S.project.path + " – Projekt wechseln";
   }
@@ -259,7 +260,7 @@ function renderModeSwitch() {
     b.setAttribute("aria-checked", on ? "true" : "false");
   });
   $("composer").classList.toggle("chat-mode", m === "chat");
-  const withProj = !!(S && S.settings && S.settings.chat_project);
+  const withProj = projIncluded();
   const pname = S && S.project ? S.project.name : "";
   $("input").placeholder = m !== "chat" ? "Beschreibe, was AI Code Assistant tun soll …"
     : withProj ? `Frag etwas zu ${pname || "deinem Projekt"} – es wird nichts geändert …` : "Frag mich etwas …";
@@ -305,10 +306,18 @@ async function setWorkMode(m) {
 }
 
 document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => (b.onclick = () => setWorkMode(b.dataset.mode)));
+// Im Chat-Modus zählt das Projekt nur, wenn es eingeschaltet UND ein echter Projektordner offen ist.
+const projIncluded = () => !!(S && S.settings && S.settings.chat_project && S.project && !S.project.free);
+
 $("projTag").onclick = async () => {
   if (!S) return;
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-  const on = !S.settings.chat_project;
+  const on = !projIncluded();
+  if (on && (!S.project || S.project.free)) {
+    // noch kein Projekt offen: einschalten und den Ordner wählen lassen
+    try { await api("/api/settings", { chat_project: true }); S.settings.chat_project = true; } catch (e) { return toast(e.message); }
+    return $("projectBtn").onclick();
+  }
   try { await api("/api/settings", { chat_project: on }); }
   catch (e) { return toast(e.message); }
   S.settings.chat_project = on;
@@ -1651,7 +1660,7 @@ const SUGGEST_CODE = ["Führe die Tests aus und repariere Fehler", "Schreibe feh
 function renderEmpty(projectName) {
   const name = projectName || (S && S.project ? S.project.name : "");
   const chat = ((S && S.settings && S.settings.work_mode) || "code") === "chat";
-  const free = chat && !(S && S.settings && S.settings.chat_project);
+  const free = chat && !projIncluded();
   $("messages").innerHTML = `<div class="empty"><div class="empty-logo"><img src="/logo.svg" alt="" width="40" height="40"></div>
     <h2>${free ? "Worüber möchtest du sprechen?" : `Woran arbeiten wir in ${esc(name)}?`}</h2>
     <div class="empty-lead">${free
@@ -2280,7 +2289,7 @@ function renderSidebar() {
   const list = $("sbList");
   // Neuer, noch leerer Chat im geöffneten Projekt: schon oben anzeigen (gespeichert wird er mit der ersten Nachricht)
   const fresh = S.project && !(S.sessions || []).some((x) => x.id === S.session_id) && !q;
-  const freeNow = mode === "chat" && !S.settings.chat_project;
+  const freeNow = mode === "chat" && !projIncluded();
   if (!items.length && !fresh) {
     list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : mode === "chat"
       ? "Noch keine Unterhaltungen im Chat-Modus. Hier fragst du einfach drauflos – auf Wunsch auch zu deinem Projekt (nur lesen)."

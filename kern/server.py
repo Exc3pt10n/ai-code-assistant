@@ -23,7 +23,7 @@ from . import __version__, attachments, changelog, checkpoint, compare, github, 
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
-from .config import CATALOG, PROFILES, Settings, data_dir, default_ctx
+from .config import CATALOG, PROFILES, Settings, data_dir, default_ctx, free_dir, is_free_dir
 from .project import Project, git_info, git_info_reset
 
 UI_DIR = Path(__file__).parent / "ui"
@@ -112,7 +112,13 @@ class App:
         self.hardware = hardware.detect()
 
     # ---------- Zustand ----------
+    def ensure_free_chat(self):
+        """Chat-Modus ohne geöffnetes Projekt: einen leeren Arbeitsordner öffnen – kein Ordner nötig."""
+        if self.project is None and self.settings.get("work_mode") == "chat" and not self.indexing:
+            self.open_project(str(free_dir()))
+
     def state(self) -> dict:
+        self.ensure_free_chat()
         st = self.backend.status()
         models, loaded = [], []
         if st.get("running"):
@@ -147,6 +153,7 @@ class App:
             "data_dir": str(data_dir()),
             "project": None if not self.project else {
                 "path": str(self.project.root), "name": self.project.root.name,
+                "free": is_free_dir(self.project.root),
                 "files": len(self.project.files), "indexed": self.project.indexed,
                 "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
@@ -280,7 +287,7 @@ class App:
                                       history=agent.history, stats=agent.session_stats,
                                       model=self.settings["model"], undo=undo,
                                       mode=self.settings.get("work_mode") or "code",
-                                      free=not self.settings.get("chat_project"))
+                                      free=not self.settings.get("chat_project") or is_free_dir(proj.root))
         except OSError:
             return
         if meta:
@@ -337,7 +344,8 @@ class App:
             self.agent = None
             self.indexing = True
             self.session_id = sid or sessions.new_id()
-        self.settings.add_recent_project(str(proj.root))
+        if not is_free_dir(proj.root):
+            self.settings.add_recent_project(str(proj.root))
         self.bus.clear()
         self.bus.publish({"type": "project", "path": str(proj.root), "name": proj.root.name})
         if restore:
@@ -369,7 +377,10 @@ class App:
             return
         self.settings.update(work_mode=mode)
         if self.project is None:
+            self.ensure_free_chat()
             return
+        if is_free_dir(self.project.root) and mode == "code":
+            return                                  # Code-Modus braucht ein echtes Projekt: Auswahl erscheint
         listed = self.sessions.list()
         if not any(x.get("id") == self.session_id for x in listed):
             self.bus.publish({"type": "sessions"})

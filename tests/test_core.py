@@ -3202,6 +3202,22 @@ def test_free_chat_mode_leaves_the_project_out(tmp_path):
     assert "geheim_projekt" in msgs[0]["content"] and any(t["function"]["name"] == "read_file" for t in tools)
 
 
+def test_chat_mode_needs_no_project_folder(tmp_path):
+    from kern import server
+    from kern.config import is_free_dir
+    app = server.App(settings(tmp_path, auto_update=False, work_mode="chat", chat_project=True))
+    st = app.state()                                            # Chat-Modus ohne Projekt: freier Arbeitsordner
+    assert st["project"] and st["project"]["free"]
+    for _ in range(100):
+        if app.agent is not None:
+            break
+        time.sleep(0.05)
+    assert app.agent.free_chat()                                 # auch mit „Projekt einbeziehen“: kein Projekt da
+    assert not any(is_free_dir(p) for p in app.settings.get("recent_projects") or [])
+    app.set_mode("code")                                         # Code-Modus: Auswahl eines echten Projekts
+    assert app.settings["work_mode"] == "code"
+
+
 def test_free_chat_is_saved_without_project_and_opens_in_current_project(tmp_path):
     from kern import server
     pa = _mkproj(tmp_path / "a", {"a.py": "x = 1\n"})

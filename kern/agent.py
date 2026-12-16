@@ -13,7 +13,7 @@ from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, is_cloud_model
 from . import attachments, checkpoint, codemod, ocr, pycheck, regeln
-from .config import data_dir
+from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
 from .tools import CHANGE_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, tool_label, tool_specs
@@ -709,7 +709,8 @@ class Agent:
     # ---------- Prompt ----------
     def free_chat(self) -> bool:
         """Chat-Modus ohne Projekt: ein ganz normaler Chat, das Projekt bleibt außen vor."""
-        return self.settings.get("work_mode") == "chat" and not self.settings.get("chat_project")
+        return self.settings.get("work_mode") == "chat" and (
+            not self.settings.get("chat_project") or is_free_dir(self.project.root))
 
     def _tools(self) -> list | None:
         specs = tool_specs(self.settings) if self.native_tools else None

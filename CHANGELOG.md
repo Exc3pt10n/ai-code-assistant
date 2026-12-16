@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.1 – 16.12.2026
+
+### Behoben
+- Der Chat-Modus verlangte beim Start ohne Projekt trotzdem einen Ordner. Jetzt startet der freie Chat sofort;
+  „Projekt einbeziehen“ lässt dich dann einen Ordner wählen. Nur der Code-Modus fragt nach einem Projekt.
+
 ## 0.3.0 – 16.12.2026
 
 ### Neu – „Verständlich bedienen“

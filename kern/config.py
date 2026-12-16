@@ -10,6 +10,20 @@ from pathlib import Path
 APP_NAME = "AI Code Assistant"
 
 
+def free_dir() -> Path:
+    """Leerer Arbeitsordner für freie Chats – der Chat-Modus braucht kein Projekt."""
+    p = data_dir() / "freier-chat"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def is_free_dir(path) -> bool:
+    try:
+        return Path(path).resolve() == (data_dir() / "freier-chat").resolve()
+    except OSError:
+        return False
+
+
 def data_dir() -> Path:
     base = os.environ.get("KERN_HOME")
     if base:
