@@ -129,3 +129,202 @@ ORDER BY k.name;
 ALTER TABLE kunden ADD COLUMN email TEXT;
 '''},
 }
+
+# ---------------------------------------------------------------- schwere Aufgaben
+LOESUNGEN.update({
+    "py_lager": {
+        "preise.py": '''"""Preise und Mengenrabatt."""
+
+PREISE = {"Schraube": 0.10, "Dübel": 0.05, "Bohrer": 4.50, "Hammer": 12.00}
+
+
+def rabatt(menge: int) -> float:
+    if menge >= 50:
+        return 0.2
+    if menge >= 10:
+        return 0.1
+    return 0.0
+
+
+def positionspreis(artikel: str, menge: int) -> float:
+    return round(PREISE[artikel] * menge * (1 - rabatt(menge)), 2)
+''',
+        "bestellung.py": '''"""Bestellungen verarbeiten."""
+from lager import BestandFehler, Lager
+from preise import positionspreis
+
+
+def bestellen(lager: Lager, positionen: list[tuple[str, int]]) -> float:
+    bedarf: dict[str, int] = {}
+    for artikel, menge in positionen:
+        bedarf[artikel] = bedarf.get(artikel, 0) + menge
+    for artikel, menge in bedarf.items():
+        if menge > lager.verfuegbar(artikel):
+            raise BestandFehler(f"{artikel}: nur {lager.verfuegbar(artikel)} vorrätig")
+    summe = 0.0
+    for artikel, menge in positionen:
+        lager.abbuchen(artikel, menge)
+        summe += positionspreis(artikel, menge)
+    return round(summe, 2)
+'''},
+    "py_ini": {"konfig.py": '''import re
+
+
+def _wert(w):
+    if len(w) >= 2 and w[0] == w[-1] == '"':
+        return w[1:-1]
+    if re.fullmatch(r"[+-]?\\d+", w):
+        return int(w)
+    if re.fullmatch(r"[+-]?\\d+\\.\\d+", w):
+        return float(w)
+    if w.lower() in ("true", "ja"):
+        return True
+    if w.lower() in ("false", "nein"):
+        return False
+    return w
+
+
+def lies_konfig(text: str) -> dict:
+    out = {}
+    abschnitt = ""
+    for nr, zeile in enumerate(text.splitlines(), 1):
+        z = zeile.strip()
+        if not z or z[0] in ";#":
+            continue
+        if z.startswith("[") and z.endswith("]"):
+            abschnitt = z[1:-1].strip()
+            out.setdefault(abschnitt, {})
+            continue
+        if "=" not in z:
+            raise ValueError(f"Zeile {nr}: ungültig: {zeile}")
+        k, w = z.split("=", 1)
+        k = k.strip().lower()
+        if not k:
+            raise ValueError(f"Zeile {nr}: Schlüssel fehlt")
+        out.setdefault(abschnitt, {})[k] = _wert(w.strip())
+    return out
+'''},
+    "js_ereignisse": {"verteiler.js": '''"use strict";
+
+class Verteiler {
+  constructor() {
+    this.empfaenger = new Map();
+  }
+
+  _liste(name) {
+    if (!this.empfaenger.has(name)) this.empfaenger.set(name, []);
+    return this.empfaenger.get(name);
+  }
+
+  on(name, fn) {
+    const eintrag = { fn };
+    this._liste(name).push(eintrag);
+    return () => this._entferne(name, eintrag);
+  }
+
+  once(name, fn) {
+    const eintrag = { fn, einmal: true };
+    this._liste(name).push(eintrag);
+    return () => this._entferne(name, eintrag);
+  }
+
+  _entferne(name, eintrag) {
+    const l = this.empfaenger.get(name);
+    if (!l) return;
+    const i = l.indexOf(eintrag);
+    if (i >= 0) l.splice(i, 1);
+  }
+
+  off(name, fn) {
+    const l = this.empfaenger.get(name);
+    if (!l) return;
+    const i = l.findIndex((e) => e.fn === fn);
+    if (i >= 0) l.splice(i, 1);
+  }
+
+  emit(name, ...args) {
+    const l = (this.empfaenger.get(name) || []).slice();
+    const fehler = [];
+    for (const e of l) {
+      if (e.einmal) this._entferne(name, e);
+      try {
+        e.fn(...args);
+      } catch (err) {
+        fehler.push(err);
+      }
+    }
+    if (fehler.length) throw new AggregateError(fehler, `${fehler.length} Empfänger fehlgeschlagen`);
+    return l.length > 0;
+  }
+}
+
+module.exports = { Verteiler };
+'''},
+    "js_lru": {"speicher.js": '''"use strict";
+
+class Speicher {
+  constructor({ kapazitaet, lebensdauer, jetzt } = {}) {
+    this.kapazitaet = kapazitaet;
+    this.lebensdauer = lebensdauer;
+    this.jetzt = jetzt || Date.now;
+    this.daten = new Map();
+  }
+
+  _abgelaufen(e) {
+    return this.lebensdauer !== undefined && this.jetzt() - e.zeit >= this.lebensdauer;
+  }
+
+  _aufraeumen() {
+    for (const [k, e] of this.daten) if (this._abgelaufen(e)) this.daten.delete(k);
+  }
+
+  set(schluessel, wert) {
+    this.daten.delete(schluessel);
+    this._aufraeumen();
+    while (this.kapazitaet !== undefined && this.daten.size >= this.kapazitaet) {
+      this.daten.delete(this.daten.keys().next().value);
+    }
+    this.daten.set(schluessel, { wert, zeit: this.jetzt() });
+    return this;
+  }
+
+  get(schluessel) {
+    const e = this.daten.get(schluessel);
+    if (!e) return undefined;
+    this.daten.delete(schluessel);
+    if (this._abgelaufen(e)) return undefined;
+    this.daten.set(schluessel, e);
+    return e.wert;
+  }
+
+  has(schluessel) {
+    const e = this.daten.get(schluessel);
+    return !!e && !this._abgelaufen(e);
+  }
+
+  delete(schluessel) {
+    const e = this.daten.get(schluessel);
+    this.daten.delete(schluessel);
+    return !!e && !this._abgelaufen(e);
+  }
+
+  get size() {
+    this._aufraeumen();
+    return this.daten.size;
+  }
+}
+
+module.exports = { Speicher };
+'''},
+    "sql_bericht": {"bericht.sql": '''SELECT substr(b.datum, 1, 7) AS monat,
+       COALESCE(k.stadt, 'unbekannt') AS stadt,
+       COUNT(DISTINCT b.id) AS bestellungen,
+       ROUND(SUM(p.menge * p.einzelpreis * (1 - b.rabatt_prozent / 100.0)), 2) AS umsatz
+FROM bestellungen b
+JOIN kunden k ON k.id = b.kunde_id
+JOIN positionen p ON p.bestellung_id = b.id
+WHERE b.status <> 'storniert' AND b.datum >= '2026-01-01' AND b.datum < '2027-01-01'
+GROUP BY monat, COALESCE(k.stadt, 'unbekannt')
+ORDER BY monat, umsatz DESC;
+'''},
+})

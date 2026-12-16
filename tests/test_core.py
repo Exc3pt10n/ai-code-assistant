@@ -1818,7 +1818,8 @@ def test_server_github_confirm_flow(fake_gh, tmp_path):
 def test_aufgaben_collection_is_complete_and_checks_work(tmp_path):
     from kern import aufgaben, compare
     from aufgaben_loesungen import LOESUNGEN
-    tasks = aufgaben.load()
+    tasks = aufgaben.load(None)
+    assert len(aufgaben.load("schwer")) >= 5 and len(aufgaben.load()) == len(tasks) - len(aufgaben.load("schwer"))
     langs = {}
     for t in tasks:
         langs[t["sprache"]] = langs.get(t["sprache"], 0) + 1
@@ -1854,7 +1855,7 @@ class SammlungBackend:
         from aufgaben_loesungen import LOESUNGEN
         res = ChatResult(prompt_tokens=100, completion_tokens=20, prompt_ms=5, gen_ms=50, total_ms=60)
         prompt = next(m["content"] for m in messages if m["role"] == "user")
-        task = next(t for t in aufgaben.load() if t["prompt"] in prompt)
+        task = next(t for t in aufgaben.load(None) if t["prompt"] in prompt)
         files = [] if task["sprache"] == "SQL" else list(LOESUNGEN[task["id"]].items())
         step = sum(1 for m in messages if m["role"] == "assistant")
         plan = [x for rel, c in files for x in (("read_file", {"path": rel}), ("write_file", {"path": rel, "content": c}))]

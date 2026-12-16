@@ -1,0 +1,8 @@
+{
+  "titel": "Lager und Bestellungen",
+  "sprache": "Python",
+  "art": "Fehler über mehrere Dateien",
+  "stufe": "schwer",
+  "auftrag": "Im Lagerprogramm (lager.py, preise.py, bestellung.py) stimmen zwei Dinge nicht: (1) Eine Bestellung, die mehr verlangt als vorrätig ist, soll mit BestandFehler (aus lager.py) abgelehnt werden – und zwar nach dem Prinzip alles oder nichts: Kann auch nur eine Position nicht geliefert werden, darf sich der Bestand keines Artikels ändern. Zurzeit wird teilweise abgebucht. (2) Der Mengenrabatt ist falsch: ab 10 Stück einer Position 10 %, ab 50 Stück 20 % auf diese Position. Behebe beides.",
+  "pruefung": {"mit": "python", "datei": "_pruefung_lager.py"}
+}

@@ -1,0 +1,1 @@
+-- Monatsbericht (siehe Aufgabe)

@@ -1,0 +1,8 @@
+{
+  "titel": "Konfigurationsdatei lesen",
+  "sprache": "Python",
+  "art": "Neu nach Spezifikation",
+  "stufe": "schwer",
+  "auftrag": "Schreibe in konfig.py die Funktion lies_konfig(text: str) -> dict, die Konfigurationsdateien im INI-Stil liest. Regeln: Abschnitte stehen in [eckigen Klammern]; Zeilen 'schlüssel = wert' gehören zum zuletzt genannten Abschnitt (vor dem ersten Abschnitt zum Abschnitt \"\"). Ergebnis: {abschnitt: {schlüssel: wert}}. Leerzeilen und Zeilen, die mit ; oder # beginnen, werden ignoriert. Schlüssel und Werte ohne umgebende Leerzeichen; Schlüssel in Kleinbuchstaben. Werte: in \"Anführungszeichen\" → Text ohne die Zeichen (unverändert, auch mit ; oder #); sonst ganze Zahl → int, Kommazahl mit Punkt → float, true/false/ja/nein (Groß-/Kleinschreibung egal) → bool, sonst Text. Kommt ein Schlüssel im selben Abschnitt doppelt vor, gilt der letzte. Eine Zeile, die weder Abschnitt noch Kommentar noch 'schlüssel = wert' ist, löst ValueError aus, dessen Meldung die Zeilennummer enthält (z. B. 'Zeile 4').",
+  "pruefung": {"mit": "python", "datei": "_pruefung_konfig.py"}
+}

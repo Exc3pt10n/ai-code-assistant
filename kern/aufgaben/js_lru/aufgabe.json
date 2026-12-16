@@ -1,0 +1,8 @@
+{
+  "titel": "Zwischenspeicher mit Ablaufzeit",
+  "sprache": "JavaScript",
+  "art": "Neu nach Spezifikation",
+  "stufe": "schwer",
+  "auftrag": "Schreibe in speicher.js (CommonJS, module.exports = { Speicher }) die Klasse Speicher: new Speicher({ kapazitaet, lebensdauer, jetzt }) – kapazitaet = höchstens so viele Einträge, lebensdauer = Millisekunden, nach denen ein Eintrag abläuft (fehlt sie, laufen Einträge nie ab), jetzt = Funktion, die die aktuelle Zeit in ms liefert (Standard: Date.now). Methoden: set(schluessel, wert) (gibt this zurück), get(schluessel) (Wert oder undefined), has(schluessel), delete(schluessel) (true/false) und die Eigenschaft size. Ist der Speicher voll, wird beim Einfügen eines neuen Schlüssels der am längsten nicht benutzte Eintrag entfernt; get und set zählen als Benutzung, has nicht. Abgelaufene Einträge verhalten sich wie nicht vorhanden und zählen nicht bei size. set auf einen vorhandenen Schlüssel ersetzt den Wert und startet die Lebensdauer neu.",
+  "pruefung": {"mit": "node", "datei": "_pruefung_speicher.js"}
+}

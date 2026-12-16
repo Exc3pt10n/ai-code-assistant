@@ -1,0 +1,8 @@
+{
+  "titel": "Ereignis-Verteiler",
+  "sprache": "JavaScript",
+  "art": "Neu nach Spezifikation",
+  "stufe": "schwer",
+  "auftrag": "Vervollständige die Klasse Verteiler in verteiler.js (CommonJS, module.exports = { Verteiler }). Methoden: on(name, fn) registriert einen Empfänger und gibt eine Funktion zurück, die ihn wieder abmeldet; once(name, fn) wie on, aber der Empfänger wird nach dem ersten Aufruf automatisch abgemeldet; off(name, fn) meldet ab; emit(name, ...args) ruft alle Empfänger in der Reihenfolge der Anmeldung mit den Argumenten auf und gibt true zurück, wenn es mindestens einen Empfänger gab, sonst false. Meldet sich ein Empfänger während emit an oder ab, betrifft das erst den nächsten emit-Aufruf. Wirft ein Empfänger einen Fehler, werden die übrigen trotzdem aufgerufen; danach wirft emit einen AggregateError mit allen Fehlern. Derselbe Empfänger kann mehrfach angemeldet werden und wird dann mehrfach aufgerufen; off entfernt eine Anmeldung.",
+  "pruefung": {"mit": "node", "datei": "_pruefung_verteiler.js"}
+}

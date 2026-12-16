@@ -1127,9 +1127,9 @@ function renderCompare() {
     const cur = suites.find((x) => x.id === cmpSuite) || suites[0];
     const langs = (x) => Object.entries(x.sprachen || {}).map(([k, n]) => `${n} ${k}`).join(", ");
     h += `<label class="cmp-quality">Aufgaben:
-      <select id="cmpSuite">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${x.id === "sammlung" ? ` (${x.anzahl})` : ""}</option>`).join("")}</select></label>
-      <p class="explain">${esc(cur.hinweis)}${cur.id === "sammlung" ? ` – ${esc(langs(cur))}. Jede Aufgabe hat eine versteckte Prüfung.` : "."}</p>
-      ${cur.id === "sammlung" && c.node === false ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
+      <select id="cmpSuite">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select></label>
+      <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) ? ` – ${esc(langs(cur))}. Jede Aufgabe hat eine versteckte Prüfung.` : "."}</p>
+      ${isColl(cur.id) && c.node === false ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
   }
   if (!running) h += `<label class="cmp-quality">Durchläufe je Aufgabe:
       <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select>
@@ -1144,7 +1144,7 @@ function renderCompare() {
     : `<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} ${ready.length === 1 ? "Modell" : "Modelle"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
     h += `<table class="cmp-table"><tr><th>Modell</th><th>Aufgabe</th><th>Ergebnis</th><th>Zeit</th></tr>${cmpLive.rows.map((r) =>
-      `<tr><td>${esc(r.model)}</td><td>${cmpLive.suite === "sammlung" && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(r.detail)}</td>
+      `<tr><td>${esc(r.model)}</td><td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(r.detail)}</td>
        <td>${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
   } else if (!running && c.last) {
     h += renderCompareResult(c.last);
@@ -1155,7 +1155,7 @@ function renderCompare() {
 function renderCompareResult(last) {
   const res = last.results || [];
   if (!res.length) return last.error ? `<div class="verdict">Fehler: ${esc(last.error)}</div>` : "";
-  if (last.suite === "sammlung" || res.some((r) => r.suite === "sammlung")) return renderCollectionResult(last, res);
+  if (isColl(last.suite) || res.some((r) => isColl(r.suite))) return renderCollectionResult(last, res);
   const tasks = (S.compare.tasks || []).map((t) => t.titel);
   const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", ",") + suf);
   const head = `<tr><th>Modell</th><th>Gelöst</th>${tasks.map((t) => `<th>${esc(t)}</th>`).join("")}<th>Zeit</th></tr>`;
@@ -1182,6 +1182,8 @@ function renderCompareResult(last) {
     <p class="explain">Ein einzelner Durchlauf ist eine Stichprobe: Modelle antworten nicht jedes Mal gleich.
       Für eine sichere Aussage den Vergleich zwei- bis dreimal laufen lassen. Ein Modell wählst du oben in der Modellauswahl.</p>`;
 }
+
+const isColl = (id) => id === "sammlung" || id === "schwer";
 
 // Ergebnis der Aufgabensammlung: je Sprache zusammengefasst, darunter je Aufgabe
 function renderCollectionResult(last, res) {
@@ -1212,7 +1214,7 @@ function renderCollectionResult(last, res) {
   }).join("")}</tr>`).join("");
   const details = ok.map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, " Token/s")}
     · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
-  return `<p class="explain">Aufgabensammlung vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.</p>
+  return `<p class="explain">${last.suite === "schwer" ? "Schwere Aufgaben" : "Aufgabensammlung"} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>
     <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
     <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;

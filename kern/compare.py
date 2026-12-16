@@ -70,11 +70,16 @@ SUITES = {
     "standard": {"titel": "3 Standardaufgaben", "hinweis": "Rechnungsprogramm in Python: Fehler beheben, "
                                                           "neue Funktion, Frage zum Code"},
     "sammlung": {"titel": "Aufgabensammlung", "hinweis": "kleine Aufgaben in Python, JavaScript und SQL"},
+    "schwer": {"titel": "Schwere Aufgaben", "hinweis": "mehrere Dateien, genaue Spezifikationen, Randfälle"},
 }
 
 
 def tasks_for(suite: str = "standard") -> list[dict]:
-    return aufgaben.load() if suite == "sammlung" else TASKS
+    if suite == "sammlung":
+        return aufgaben.load("normal")
+    if suite == "schwer":
+        return aufgaben.load("schwer")
+    return TASKS
 
 
 def suites_info() -> list[dict]:

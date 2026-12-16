@@ -929,7 +929,7 @@ def make_handler(app: App):
                 elif p == "/api/compare":
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
-                                      "sammlung" if b.get("suite") == "sammlung" else "standard")
+                                      b.get("suite") if b.get("suite") in ("sammlung", "schwer") else "standard")
                 elif p == "/api/ollama_tuning":
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/stop":

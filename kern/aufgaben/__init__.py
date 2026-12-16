@@ -30,14 +30,17 @@ def _read_dir(d: Path) -> dict[str, str]:
     return out
 
 
-def load() -> list[dict]:
-    """Alle Aufgaben, sortiert nach Sprache und Ordnername."""
+def load(stufe: str | None = "normal") -> list[dict]:
+    """Aufgaben einer Stufe ("normal", "schwer"; None = alle), sortiert nach Sprache und Ordnername."""
     tasks = []
     for d in sorted(HERE.iterdir()):
         meta = d / "aufgabe.json"
         if not meta.is_file():
             continue
         t = json.loads(meta.read_text(encoding="utf-8"))
+        t.setdefault("stufe", "normal")
+        if stufe and t["stufe"] != stufe:
+            continue
         t.update(id=d.name, sammlung=True, ordner=str(d))
         t["prompt"] = t.pop("auftrag")
         tasks.append(t)
