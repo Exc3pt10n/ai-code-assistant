@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.6 – 16.12.2026
+
+### Neu
+- **Plan zuerst:** Bei größeren Aufträgen (z. B. „Bau eine Oberfläche …“, „Refaktoriere …“, lange Aufträge oder
+  mehrere Dateien) schlägt das Modell zuerst einen nummerierten Plan vor. „Los“ übernimmt ihn, „Ändern“ öffnet ihn
+  zum Bearbeiten, „Ohne Plan“ legt direkt los. Der angenommene Plan geht mit in den Auftrag und bleibt im Chat
+  aufklappbar. Einstellbar unter Einstellungen → Allgemein → Prüfen: bei größeren Aufträgen / immer / nie.
+
 ## 0.3.5 – 16.12.2026
 
 ### Neu

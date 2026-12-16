@@ -327,6 +327,41 @@ SELFTEST_MISSING_NOTE = ("[You have not written the self-test yet{empty}. The ta
                          "Your next message must be a tool call: write_file {name} with plain checks for every rule "
                          "of the task (expected values worked out by hand from the task text), then run it with "
                          "run_command.]")
+PLAN_WORDS = re.compile(
+    r"\b(baue?|entwickl\w*|implementier\w*|programmier\w*|refaktor\w*|umbau\w*|"
+    r"umstrukturier\w*|migrier\w*|architektur\w*|oberfläche|gui|neue[nsr]? (funktion|feature|modul|seite|ansicht)|"
+    r"mehrere[n]? dateien|in allen dateien|implement|refactor|restructure|migrate)\b", re.IGNORECASE)
+PLAN_PROMPT = ("[Before changing anything, write a short plan for this task: 3 to 7 numbered steps, one line each, in "
+               "the user's language. Name the files you will create or change. Do not call tools, do not write code, "
+               "output only the numbered list.]")
+PLAN_AGREED = ("\n\n[Plan agreed with the user – work through it step by step and check the result at the end:\n"
+               "{plan}]")
+PLAN_STEP_RE = re.compile(r"^\s*(?:\*\*)?(\d{1,2})[.)]\s*(?:\*\*)?\s*(.+?)\s*$")
+
+
+def plan_steps(text: str) -> list[str]:
+    """Nummerierte Schritte aus der Plan-Antwort des Modells (2–8), sonst []."""
+    steps = []
+    for line in (text or "").splitlines():
+        m = PLAN_STEP_RE.match(line)
+        if m:
+            s = re.sub(r"\*\*|__", "", m.group(2)).strip()
+            if s:
+                steps.append(s[:300])
+    return steps[:8] if len(steps) >= 2 else []
+
+
+def wants_plan(text: str, mode: str) -> bool:
+    """Plan zuerst? mode: „immer“, „gross“ (größere Aufträge) oder „nie“."""
+    t = (text or "").strip()
+    if mode == "nie" or len(t) < 15 or is_question(t) or re.match(r"^(weiter|mach weiter|continue|ok|ja)\b", t, re.I):
+        return False
+    if mode == "immer":
+        return True
+    files = len(set(re.findall(r"[\w./-]+\.(?:py|js|ts|tsx|jsx|cs|java|go|rs|sql|html|css|php|abap)\b", t)))
+    return len(t) >= 300 or files >= 3 or bool(PLAN_WORDS.search(t))
+
+
 LINT_ROUNDS = 2           # so oft schickt AI Code Assistant das Modell wegen Linter-Fehlern zurück
 LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your change introduced these problems:\n"
                "{issues}\nFix them with edit_file – at the line shown, or in the called function if the call is what the "
@@ -1023,6 +1058,33 @@ class Agent:
                 if is_selftest_name(f.name):
                     f.unlink(missing_ok=True)
 
+    def _plan_first(self, tid, model: str):
+        """Plan zuerst: das Modell schlägt nummerierte Schritte vor, du bestätigst, änderst oder lässt ihn weg."""
+        self.emit({"type": "notice", "turn": tid, "text": "Größerer Auftrag – das Modell schlägt zuerst einen Plan vor …"})
+        msgs = [{"role": "system", "content": self.system}] + self._fit_history(1.0)
+        msgs[-1] = {**msgs[-1], "content": (msgs[-1].get("content") or "") + "\n\n" + PLAN_PROMPT}
+        try:
+            res = self.backend.chat(model, msgs, None, int(self.settings["num_ctx"]), lambda d: None,
+                                    lambda: self._stop)
+        except (BackendError, ToolsUnsupported):
+            return
+        if self._stop:
+            raise Cancelled()
+        steps = plan_steps(_THINK_RE.sub("", res.content or ""))
+        if not steps:
+            return                      # kein brauchbarer Plan – einfach ohne weiterarbeiten
+        ans = self._ask("plan", {"steps": steps})
+        if self._stop:
+            raise Cancelled()
+        if not ans.startswith("los"):
+            return                      # „Ohne Plan“
+        edited = plan_steps(ans[3:]) if len(ans) > 4 else []
+        if edited:
+            steps = edited
+        plan = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
+        self.history[-1]["content"] += PLAN_AGREED.format(plan=plan)
+        self.emit({"type": "plan", "turn": tid, "steps": steps})
+
     def _run_lint(self, tid):
         """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken."""
         changes = {}
@@ -1452,6 +1514,9 @@ class Agent:
             model = self.settings["model"]
             if not model:
                 raise BackendError("Kein Modell ausgewählt.")
+            if not fast_done and not report_mode and not self.settings.get("unattended") \
+                    and wants_plan(text, self.settings.get("plan_mode") or "gross"):
+                self._plan_first(tid, model)
             signatures: dict[str, int] = {}
             edits_done = repeats = 0
             nudged = False

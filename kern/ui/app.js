@@ -1160,6 +1160,12 @@ function settingsPart(tab) {
       <div class="set-label">Prüfen</div>
       <label class="set-toggle"><input type="checkbox" id="sSelftest" ${st.selftest !== false ? "checked" : ""}>
         <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es einen kurzen Selbsttest zu deinem Auftrag (mit Randfällen), führt ihn aus und bessert nach. Der Selbsttest wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
+      <div class="set-line"><label for="sPlan"><b>Plan zuerst</b></label>
+        <select id="sPlan" class="set-input" style="max-width:260px">
+          <option value="gross" ${(st.plan_mode || "gross") === "gross" ? "selected" : ""}>bei größeren Aufträgen</option>
+          <option value="immer" ${st.plan_mode === "immer" ? "selected" : ""}>bei jedem Änderungsauftrag</option>
+          <option value="nie" ${st.plan_mode === "nie" ? "selected" : ""}>nie</option></select></div>
+      <div class="set-help" style="margin-bottom:8px">Vor größeren Aufträgen schlägt das Modell einen nummerierten Plan vor. Du kannst „Los“ sagen, ihn ändern oder ohne Plan weitermachen.</div>
       <label class="set-toggle"><input type="checkbox" id="sLint" ${st.lint !== false ? "checked" : ""}>
         <span><b>Linter und Typprüfer nach jeder Änderung</b><small>Nutzt, was im Projekt oder auf deinem PC schon vorhanden ist (z. B. ruff, mypy, tsc, eslint, go vet, cargo check). Nur neue Fehler gehen ans Modell zurück, alte Warnungen im Projekt bleiben unberührt.</small></span></label>
       <div class="set-label">Screenshots</div>
@@ -1309,6 +1315,7 @@ function renderSettingsTab() {
     $("sZoomOut").onclick = () => zoomStep(-1);
     $("sZoomReset").onclick = () => setZoom(1);
   }
+  if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
@@ -2049,6 +2056,13 @@ function handle(ev) {
       c.dataset.kind = ev.kind;
       c.dataset.turn = ev.turn || "";
       c.dataset.what = ev.command || ev.path || "";
+      if (ev.kind === "plan") {
+        planCard(c, ev);
+        workClose(t);
+        t.el.appendChild(c);
+        scrollDown(true);
+        break;
+      }
       if (ev.kind === "question") {
         questionCard(c, ev);
         workClose(t);
@@ -2105,6 +2119,7 @@ function handle(ev) {
     case "permission_done": {
       const c = document.getElementById("perm-" + ev.id);
       if (c && c.dataset.kind === "question") { questionDone(c, ev.answer); break; }
+      if (c && c.dataset.kind === "plan") { planDone(c, ev.answer); break; }
       // Internet-Rückfragen nach der Antwort ausblenden: der Schritt darüber zeigt das Ergebnis schon
       if (c && c.dataset.kind === "web" && ev.answer !== "nein") { c.remove(); break; }
       // Erlaubte Befehle/Dateiänderungen: Karte wird zu einer Zeile im Arbeitsblock (der Schritt zeigt das Ergebnis)
@@ -2359,6 +2374,57 @@ function questionCard(c, ev) {
   if (sendBtn) sendBtn.onclick = () => answer(JSON.stringify(collect()));
   c.querySelector("[data-q-skip]").onclick = () => answer("skip");
   setTimeout(() => { const f = c.querySelector(".q-opt") || c.querySelector(".q-own"); if (f) f.focus({ preventScroll: true }); }, 50);
+}
+
+function planCard(c, ev) {
+  const steps = ev.steps || [];
+  c.classList.add("question", "plan");
+  const listHtml = (st) => `<ol class="plan-steps">${st.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`;
+  c.innerHTML = `<div class="card-title">${ic("check")} Vorschlag: so geht AI Code Assistant vor</div>
+    <div class="plan-body">${listHtml(steps)}</div>
+    <div class="explain">Passt das? Du kannst den Plan auch ändern – das Modell arbeitet ihn danach Schritt für Schritt ab.</div>
+    <div class="card-actions"><button class="btn primary" data-p="los">Los</button>
+      <button class="btn" data-p="edit">Ändern</button>
+      <button class="btn ghost" data-p="ohne" title="Ohne Plan direkt loslegen">Ohne Plan</button></div>`;
+  c.dataset.steps = JSON.stringify(steps);
+  const answer = (a) => api("/api/permission", { id: ev.id, answer: a }).catch((e) => toast(e.message));
+  c.querySelector('[data-p="los"]').onclick = () => answer("los");
+  c.querySelector('[data-p="ohne"]').onclick = () => answer("ohne");
+  c.querySelector('[data-p="edit"]').onclick = () => {
+    const body = c.querySelector(".plan-body");
+    body.innerHTML = `<textarea class="plan-edit" rows="${Math.min(12, steps.length + 2)}" aria-label="Plan bearbeiten">${esc(steps.map((s, i) => `${i + 1}. ${s}`).join("\n"))}</textarea>
+      <div class="set-help">Eine Zeile pro Schritt, jeweils mit Nummer („1. …“).</div>`;
+    const ta = body.querySelector("textarea");
+    ta.focus();
+    const acts = c.querySelector(".card-actions");
+    acts.innerHTML = `<button class="btn primary" data-p="go">Mit diesem Plan los</button>
+      <button class="btn ghost" data-p="ohne">Ohne Plan</button>`;
+    acts.querySelector('[data-p="go"]').onclick = () => {
+      // Zeilen ohne Nummer bekommen eine – so kommt auch ein frei getippter Plan an
+      const lines = ta.value.split("\n").map((l) => l.trim()).filter(Boolean)
+        .map((l, i) => (/^\d{1,2}[.)]/.test(l) ? l : `${i + 1}. ${l}`));
+      c.dataset.steps = JSON.stringify(lines.map((l) => l.replace(/^\d{1,2}[.)]\s*/, "")));
+      answer("los\n" + lines.join("\n"));
+    };
+    acts.querySelector('[data-p="ohne"]').onclick = () => answer("ohne");
+  };
+  setTimeout(() => { const f = c.querySelector('[data-p="los"]'); if (f) f.focus({ preventScroll: true }); }, 50);
+}
+
+function planDone(c, ans) {
+  const steps = JSON.parse(c.dataset.steps || "[]");
+  const ok = typeof ans === "string" && ans.startsWith("los");
+  c.classList.add("done");
+  c.querySelectorAll(".card-actions, .explain").forEach((x) => x.remove());
+  const body = c.querySelector(".plan-body");
+  if (!ok) {
+    body.remove();
+    c.querySelector(".card-title").innerHTML = `${ic("info")} Ohne Plan – das Modell legt direkt los.`;
+    return;
+  }
+  body.innerHTML = `<details class="plan-done"><summary>Plan angenommen · ${steps.length} Schritte</summary>
+    <ol class="plan-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>`;
+  c.querySelector(".card-title").remove();
 }
 
 function questionDone(c, ans) {
