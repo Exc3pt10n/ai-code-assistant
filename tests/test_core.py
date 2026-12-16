@@ -3666,3 +3666,36 @@ def test_intel_arc_on_linux_and_apple(tmp_path, monkeypatch):
     apple = {"name": "Apple M3 Max", "vram_gb": 42.2, "vendor": "apple", "unified": True}
     assert h.model_memory(apple, 64) == {"kind": "unified", "gb": 42.2}
     assert h.model_memory(None, 16) == {"kind": "ram", "gb": 4.8}
+
+
+# ---------------------------------------------------------------- Projektregeln (P2)
+def test_project_rules_file_and_suggestions(tmp_path):
+    from kern import projektregeln as pr
+    assert pr.read(tmp_path) == "" and pr.prompt_block(tmp_path) == "" and pr.count(tmp_path) == 0
+    assert pr.suggest("Bau den Export. Benutze immer Typangaben. Das klappt immer noch nicht. Soll ich nie X?") == [
+        "Benutze immer Typangaben."]
+    assert pr.suggest("bitte nie print() zum Debuggen verwenden") == ["Nie print() zum Debuggen verwenden."]
+    assert pr.add(tmp_path, ["Tests mit `pytest -q` ausführen", "Benutze immer Typangaben."]) == 2
+    assert pr.add(tmp_path, ["benutze immer typangaben."]) == 0              # doppelt (Groß/klein egal)
+    assert pr.count(tmp_path) == 2 and (tmp_path / ".aica" / "regeln.md").exists()
+    assert "Benutze immer Typangaben." in pr.prompt_block(tmp_path)
+    assert pr.suggest("Benutze immer Typangaben.", pr.read(tmp_path)) == []    # schon vorhanden
+
+
+def test_project_rules_reach_the_model_and_are_suggested(proj, tmp_path):
+    from kern import projektregeln as pr
+    pr.add(proj.root, ["Keine neuen Abhängigkeiten."])
+    be = FakeBackend(["Erledigt.", "Erledigt."])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Wie heißt die Login-Funktion?")
+    assert "Keine neuen Abhängigkeiten." in be.seen[0][0][0]["content"]
+    pr.add(proj.root, ["Variablen auf Englisch benennen."])               # Änderung wird beim nächsten Auftrag gelesen
+    ag.run_turn("Erkläre login. Antworte künftig immer auf Englisch.")
+    assert "Variablen auf Englisch benennen." in be.seen[1][0][0]["content"]
+    sug = [e for e in events if e["type"] == "rule_suggest"]
+    assert sug and sug[-1]["rules"] == ["Antworte künftig immer auf Englisch."]
+    ag.rule_dismissed.add("Antworte künftig immer auf Englisch.")
+    be.script.append("ok")
+    ag.run_turn("Antworte künftig immer auf Englisch.")
+    assert len([e for e in events if e["type"] == "rule_suggest"]) == 1

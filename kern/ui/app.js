@@ -2224,6 +2224,10 @@ function handle(ev) {
       else { const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …"); }
       break;
     }
+    case "rule_suggest": {
+      turnCtx(ev.turn).ruleSug = ev.rules || [];
+      break;
+    }
     case "choices": {
       // Auswahl, die das Modell nur als Text geschrieben hat – Knöpfe erscheinen mit dem Ende des Auftrags
       turnCtx(ev.turn).choices = { question: ev.question, options: ev.options || [] };
@@ -2237,6 +2241,7 @@ function handle(ev) {
       if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
       if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) t.el.appendChild(rc); }
       if (!ev.error && t.choices) { t.el.appendChild(choiceCard(t.choices)); t.choices = null; }
+      if (!ev.error && t.ruleSug && t.ruleSug.length) { t.el.appendChild(ruleSuggestCard(t.ruleSug)); t.ruleSug = null; }
       if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
         ? el("div", "notice", `${ic("stop")}<span>Gestoppt</span>`)
         : el("div", "error", `${ic("alert")}<span>${esc(friendlyError(ev.error))}</span>`));
@@ -2440,6 +2445,48 @@ function questionDone(c, ans) {
   if (qs.length > 1 && Array.isArray(list)) c.querySelectorAll(".q-text").forEach((x) => x.remove());
   c.appendChild(el("div", "q-answer", `${ic("check")}<span>${Array.isArray(list) ? "Deine Antwort: " : ""}${txt}</span>`));
   c.classList.add("done");
+}
+
+// ---------------------------------------------------------------- Projektregeln
+function ruleSuggestCard(rules) {
+  const c = el("div", "rule-sug");
+  c.innerHTML = `<div class="rs-head">${ic("info")} <span>Als <b>Projektregel</b> merken? Dann gilt das bei jedem Auftrag in diesem Projekt.</span></div>
+    ${rules.map((r, i) => `<div class="rs-row" data-i="${i}"><span class="rs-text">„${esc(r)}“</span>
+      <button class="btn small" data-act="keep">Merken</button><button class="btn small ghost" data-act="no">Nein danke</button></div>`).join("")}`;
+  c.querySelectorAll(".rs-row").forEach((row) => {
+    const r = rules[+row.dataset.i];
+    row.querySelector('[data-act="keep"]').onclick = async () => {
+      try {
+        await api("/api/project/rules/add", { rules: [r] });
+        row.innerHTML = `<span class="rs-text">${ic("check")} Gemerkt: „${esc(r)}“</span><button class="btn small ghost" data-rules>Regeln ansehen</button>`;
+        row.querySelector("[data-rules]").onclick = openRules;
+        refresh();
+      } catch (e) { toast(e.message); }
+    };
+    row.querySelector('[data-act="no"]').onclick = () => {
+      api("/api/project/rules/dismiss", { rules: [r] }).catch(() => {});
+      row.remove();
+      if (!c.querySelector(".rs-row")) c.remove();
+    };
+  });
+  return c;
+}
+
+async function openRules() {
+  let r;
+  try { r = await api("/api/project/rules", {}); } catch (e) { return toast(e.message); }
+  openModal(`<h2>Projektregeln</h2>
+    <div class="set-help" style="margin-bottom:8px">Gelten bei jedem Auftrag in <b>${esc(S.project ? S.project.name : "")}</b>. Kurz halten, eine Regel pro Zeile mit „- “ davor – z. B. Befehle, Namenskonventionen oder Verbote. Gespeichert in <code>${esc(r.path)}</code> im Projekt (kann mit ins Git).</div>
+    <textarea id="rulesText" class="rules-edit" rows="14" spellcheck="false" aria-label="Projektregeln">${esc(r.text)}</textarea>
+    <div class="card-actions"><button class="btn primary" id="rulesSave">Speichern</button><button class="btn ghost" id="rulesCancel">Abbrechen</button></div>`);
+  $("modalCard").classList.add("wide");
+  const ta = $("rulesText");
+  ta.focus();
+  $("rulesCancel").onclick = closeModal;
+  $("rulesSave").onclick = async () => {
+    try { await api("/api/project/rules/save", { text: ta.value }); closeModal(); toast("Projektregeln gespeichert – gelten ab dem nächsten Auftrag."); refresh(); }
+    catch (e) { toast(e.message); }
+  };
 }
 
 function choiceCard(ch) {
@@ -3013,6 +3060,7 @@ function renderEnv() {
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : "keine erkannt"}</div>
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a></div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
@@ -3047,6 +3095,7 @@ function renderEnv() {
     <section class="env-sec"><h4>System <label class="env-switch"><input type="checkbox" id="sysToggle" ${sysEnabled() ? "checked" : ""}> anzeigen</label></h4><div id="sysBox">${sysHtml()}</div></section>`;
   $("envClose").onclick = () => setEnvPanel(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
+  const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = () => openGithub(b.dataset.gh)));
   $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
     const r = await api("/api/git/pull", {});
