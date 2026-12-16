@@ -56,6 +56,7 @@ Grundlage: Aufgabensammlung mit qwen3.5:9b, 33/39 gelöst (Python 11/15, JavaScr
 | S2 | Codemod „Parameter umbenennen“ | Werkzeug `rename_parameter` (Python): Kopf, Rumpf und Schlüsselwort-Argumente an allen Aufrufstellen, schneller Weg ohne Modell | ✅ (0.1.45) |
 | S3 | Aufgabensammlung erweitern | 5 schwere Aufgaben (mehrere Dateien, genaue Spezifikation, Randfälle) als eigener Umfang „Schwere Aufgaben“ | ✅ 0.1.46 |
 | S5 | Lokale Websuche | unsichtbares Browserfenster (Edge-Engine) mit Bing/Google/DuckDuckGo/Ecosia, ohne Schlüssel und Kosten | ✅ 0.1.47 (unter Windows noch zu bestätigen) |
+| S6 | Befunde aus den schweren Aufgaben | Pfade mit vorangestelltem Projektordner landen in der richtigen Datei; Selbstprüfung ohne Tests meldet fehlende Importe (undefinierte Namen) | ✅ 0.1.48 |
 | S4 | VS-Code-Anbindung | markierten Code schicken, Änderungen im Editor | offen |
 
 Zurückgestellt (Wunsch, später): SearXNG auf dem eigenen Webserver als Suchdienst.

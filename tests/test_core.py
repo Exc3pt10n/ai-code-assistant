@@ -2607,3 +2607,46 @@ def test_web_search_uses_browser_and_falls_back(monkeypatch, tmp_path):
     tb = Toolbox(p, settings(tmp_path, web_access="erlaubt", web_engine="duckduckgo"), lambda k, d: "ja", lambda: False)
     r = tb.t_web_search("dataclass")
     assert r.ok and "DuckDuckGo im Browserfenster" in r.summary and "duckduckgo.com" in w.loaded[0]
+
+
+# ---------------------------------------------------------------- Befunde aus den schweren Aufgaben
+def test_paths_with_project_folder_prefix_point_into_project(tmp_path):
+    p = _mkproj(tmp_path / "js_lru", {"speicher.js": "class Speicher {}\n"})
+    assert p.resolve("js_lru/speicher.js") == (tmp_path / "js_lru" / "speicher.js").resolve()
+    assert p.resolve("JS_LRU\\speicher.js") == (tmp_path / "js_lru" / "speicher.js").resolve()
+    q = _mkproj(tmp_path / "app", {"app/main.py": "x = 1\n"})                  # echter Unterordner gleichen Namens
+    assert q.resolve("app/main.py") == (tmp_path / "app" / "app" / "main.py").resolve()
+    tb = Toolbox(p, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    assert tb.t_write_file("js_lru/speicher.js", "class Speicher { set() {} }\n").ok
+    assert "set()" in (tmp_path / "js_lru" / "speicher.js").read_text() and not (tmp_path / "js_lru" / "js_lru").exists()
+
+
+def test_pycheck_finds_missing_import():
+    from kern import pycheck
+    old = "from lager import Lager\n\n\ndef f(l: Lager):\n    return l\n"
+    new = old.replace("return l", "raise BestandFehler(l)")
+    assert pycheck.new_undefined_names(old, new) == {"BestandFehler": 5}
+    assert pycheck.new_undefined_names(new, new + "\nx = 1\n") == {}          # Altlast nicht melden
+    assert pycheck.undefined_names("from x import *\nprint(y)\n") == {}
+    assert pycheck.undefined_names("def f(:\n") == {}
+
+
+def test_compile_check_reports_missing_import(tmp_path):
+    files = {"lager.py": "class BestandFehler(Exception):\n    pass\n",
+             "bestellung.py": "from lager import Lager\n\n\ndef bestellen(lager, pos):\n    return 0\n"}
+    files["lager.py"] += "\n\nclass Lager:\n    pass\n"
+    p = _mkproj(tmp_path / "p", files)
+    be = FakeBackend([
+        ("edit_file", {"path": "bestellung.py", "old_text": "    return 0", "new_text": "    raise BestandFehler('x')"}),
+        "Fertig.",
+        ("edit_file", {"path": "bestellung.py", "old_text": "from lager import Lager",
+                       "new_text": "from lager import BestandFehler, Lager"}),
+        "Import ergänzt.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in bestellung.py")
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("bestellung.py:5 BestandFehler" in n for n in notes), notes
+    feedback = [m["content"] for m in ag.history if m["role"] == "user" and "Undefined names" in str(m.get("content"))]
+    assert feedback and "BestandFehler" in feedback[0]
+    assert [e["ok"] for e in events if e["type"] == "verified"] == [False, True]
+    assert not be.script

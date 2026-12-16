@@ -10,7 +10,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported
-from . import attachments, checkpoint, codemod, ocr
+from . import attachments, checkpoint, codemod, ocr, pycheck
 from .config import data_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -795,6 +795,20 @@ class Agent:
         return 0
 
     # ---------- Code aus der Antwort übernehmen ----------
+    def _undefined_names(self) -> list[str]:
+        """Neu undefinierte Namen in den geänderten Python-Dateien, z. B. „bestellung.py:9 BestandFehler“."""
+        out = []
+        for rel, orig in list(self.toolbox.changes.originals.items()):
+            if not rel.endswith(".py"):
+                continue
+            try:
+                new = decode_text(self.project.resolve(rel).read_bytes())[0]
+                old = decode_text(orig)[0] if orig is not None else None
+            except (OSError, ValueError):
+                continue
+            out += [f"{rel}:{line} {name}" for name, line in pycheck.new_undefined_names(old, new).items()]
+        return out
+
     def _code_target(self, answer: str, user_text: str, wants_new: bool,
                      protect_tests: bool = False) -> list[tuple[str, str, bool]] | None:
         """Wohin gehört der Code, den das Modell nur in den Chat geschrieben hat?
@@ -1369,6 +1383,16 @@ class Agent:
                                    "Keine Tests gefunden – AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …"})
                         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
                         unverified = False
+                        if r.ok and not by_tests:
+                            # Übersetzen klappt – aber fehlt ein Import? (häufigster Fehler, fällt sonst erst
+                            # beim Ausführen als NameError auf)
+                            probs = self._undefined_names()
+                            if probs:
+                                r = ToolResult("Undefined names (NameError when the code runs):\n" + "\n".join(probs) +
+                                               "\nAdd the missing import or definition.",
+                                               f"Name nicht definiert: {probs[0]}", ok=False)
+                                self.emit({"type": "notice", "turn": tid, "text":
+                                           "Übersetzen klappt, aber im Code fehlt etwas: " + "; ".join(probs[:3])})
                         if "abgelehnt" not in r.summary:
                             last_test = (r.ok, r.text)
                         if "abgelehnt" in r.summary:

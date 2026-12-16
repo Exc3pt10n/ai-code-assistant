@@ -41,7 +41,7 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
   - *Immer fragen*: jede Datei-Änderung und jeder Befehl wartet auf dein OK
   - *Dateien automatisch* (Standard): Dateien werden direkt geändert, Befehle erst nach Rückfrage
   - *Alles automatisch*: auch Befehle laufen ohne Rückfrage
-- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt.
+- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt).
 
   | Sprache | Tests | Ohne Tests: Übersetzen |
   |---|---|---|

@@ -193,6 +193,11 @@ class Project:
             rel = rel[2:]
         if rel in (".", ""):
             rel = ""
+        # Modelle setzen oft den Projektordner davor („js_lru/speicher.js“ im Projekt js_lru). Gibt es
+        # keinen Unterordner dieses Namens, ist der Projektordner selbst gemeint.
+        first, sep, rest = rel.partition("/")
+        if sep and rest and first.lower() == self.root.name.lower() and not (self.root / first).exists():
+            rel = rest
         p = (self.root / rel).resolve()
         if p != self.root and self.root not in p.parents:
             raise ValueError(f"Pfad liegt außerhalb des Projekts: {rel}")
