@@ -134,7 +134,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode")},
+                                                "ui_zoom", "work_mode", "chat_project")},
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
             "hardware": self.hardware,

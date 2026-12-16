@@ -3159,7 +3159,7 @@ def test_long_analysis_answer_is_not_nudged_even_if_file_words_appear(tmp_path):
 
 def test_chat_mode_reads_and_answers_without_changes(tmp_path):
     from kern.tools import tool_specs
-    names = {t["function"]["name"] for t in tool_specs({"work_mode": "chat"})}
+    names = {t["function"]["name"] for t in tool_specs({"work_mode": "chat", "chat_project": True})}
     assert "read_file" in names and "search" in names
     assert not names & {"write_file", "edit_file", "run_command", "rename_symbol", "github_create_repo"}
     p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n", "test_rechnen.py":
@@ -3167,12 +3167,33 @@ def test_chat_mode_reads_and_answers_without_changes(tmp_path):
     be = FakeBackend([("read_file", {"path": "rechnen.py"}),
                       ("edit_file", {"path": "rechnen.py", "old_text": "return x", "new_text": "return 2 * x"}),
                       "So ginge es:\n```python\ndef f(x):\n    return 2 * x\n```"])
-    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in f", work_mode="chat")
+    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in f", work_mode="chat", chat_project=True)
     assert (p.root / "rechnen.py").read_text() == "def f(x):\n    return x\n"   # nichts geändert, nichts übernommen
     assert not any(e["type"] == "step_start" and "pytest" in str(e) for e in events)
     tools_sent = {t["function"]["name"] for t in (be.seen[0][1] or [])}
     assert "edit_file" not in tools_sent
     assert not be.script
+
+
+def test_free_chat_mode_leaves_the_project_out(tmp_path):
+    from kern.tools import tool_specs
+    assert tool_specs({"work_mode": "chat", "web_access": "aus"}) == []
+    assert {t["function"]["name"] for t in tool_specs({"work_mode": "chat"})} == {"web_search", "web_fetch"}
+    p = _mkproj(tmp_path / "p", {"geheim_projekt.py": "def f(x):\n    return x\n"})
+    be = FakeBackend(["Hallo! Wie kann ich helfen?"])
+    ag, events = run_agent(p, tmp_path, be, text="Hallo!", work_mode="chat", web_access="aus")
+    msgs, tools = be.seen[0]
+    assert tools is None
+    assert "No software project is attached" in msgs[0]["content"]
+    assert "geheim_projekt" not in json.dumps(msgs)                 # weder Übersicht noch Kontext-Hinweis
+    assert not any(e["type"] == "step_start" for e in events)
+    # Projekt einbeziehen → wieder Projekt-Anweisungen und Lese-Werkzeuge
+    be2 = FakeBackend(["Das Projekt hat eine Funktion f."])
+    ag.backend = be2
+    ag.settings.update(chat_project=True)
+    ag.run_turn("Was macht das Projekt?")
+    msgs, tools = be2.seen[0]
+    assert "geheim_projekt" in msgs[0]["content"] and any(t["function"]["name"] == "read_file" for t in tools)
 
 
 def test_mode_belongs_to_conversation_and_switch_opens_matching_chat(tmp_path):

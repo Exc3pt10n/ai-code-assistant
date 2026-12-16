@@ -446,6 +446,27 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-wid
 .step-ms { color: var(--faint); }
 .step-detail { border-radius: 8px; }
 
+/* Arbeitsblock: Schritte zusammengeklappt, oben eine Statuszeile */
+.work { margin: 8px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); max-width: 100%; }
+.work-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 12px; background: none; border: 0;
+  font: inherit; font-size: 13.5px; color: var(--muted); text-align: left; cursor: pointer; border-radius: 10px; }
+.work-head:hover { color: var(--text); }
+.work-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.work-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work.running .work-status { color: var(--text); }
+.work-meta { color: var(--faint); font-size: 12.5px; white-space: nowrap; }
+.work-head .chev { width: 14px; height: 14px; transform: rotate(-90deg); transition: transform .15s; flex: none; }
+.work.open .work-head .chev { transform: none; }
+.work-icon { width: 14px; height: 14px; flex: none; border-radius: 50%; }
+.work.running .work-icon { border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent);
+  animation: spin .8s linear infinite; }
+.work:not(.running) .work-icon { color: var(--ok); display: inline-flex; }
+.work:not(.running) .work-icon .ic { width: 14px; height: 14px; }
+.work.had-errors:not(.running) .work-meta { color: var(--muted); }
+.work-body.steps { margin: 0 12px 10px 19px; }
+.work-body .notice { margin: 6px 0; }
+@media (prefers-reduced-motion: reduce) { .work.running .work-icon { animation: none; } }
+
 /* Hinweise, Prüfung, Fehler */
 .notice { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13.5px; margin: 10px 0 6px; }
 .notice .ic { width: 14px; height: 14px; }

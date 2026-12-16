@@ -1641,7 +1641,62 @@ function turnCtx(id) {
   return t;
 }
 
+// ---------- Arbeitsblock: alle Schritte eines Abschnitts zusammengeklappt, oben eine Live-Statuszeile ----------
+const READ_TOOLS = /^(read_file|github_read)$/;
+const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter)$/;
+
+function workOpen(t) {
+  if (t.work && !t.work.done) return t.work;
+  const box = el("div", "work running");
+  box.innerHTML = `<button type="button" class="work-head" aria-expanded="false">
+      <span class="work-icon"></span><span class="work-status">Arbeitet …</span>
+      <span class="work-meta"></span>${ic("chevron", "chev")}</button>
+    <div class="work-body steps" hidden></div>`;
+  const w = { box, body: box.querySelector(".work-body"), status: box.querySelector(".work-status"),
+              meta: box.querySelector(".work-meta"), steps: 0, failed: 0, read: new Set(), changed: new Set(),
+              cmds: 0, t0: Date.now(), done: false };
+  box.querySelector(".work-head").onclick = (e) => {
+    const open = w.body.hidden;
+    w.body.hidden = !open;
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+    box.classList.toggle("open", open);
+  };
+  t.el.appendChild(box);
+  t.work = w;
+  t.steps = w.body;
+  return w;
+}
+
+function workStatus(w, text) {
+  w.status.textContent = text;
+  w.meta.textContent = w.steps ? `${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "";
+}
+
+function workClose(t) {
+  const w = t.work;
+  t.steps = null;
+  if (!w || w.done) return;
+  w.done = true;
+  w.box.classList.remove("running");
+  w.box.querySelector(".work-icon").innerHTML = ic("check");
+  if (!w.steps && !w.body.childElementCount) { w.box.remove(); t.work = null; return; }
+  const parts = [];
+  if (w.read.size) parts.push(`${w.read.size} Datei${w.read.size === 1 ? "" : "en"} angesehen`);
+  if (w.changed.size) parts.push(`${w.changed.size} geändert`);
+  if (w.cmds) parts.push(`${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}`);
+  w.status.textContent = parts.length ? parts.join(" · ") : (w.steps ? "Arbeitsschritte" : "Hinweise");
+  const ms = Date.now() - w.t0;
+  w.meta.textContent = [w.steps ? `${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "",
+    w.failed ? `${w.failed} mit Fehler` : "", ms > 1500 ? fmtMs(ms) : ""].filter(Boolean).join(" · ");
+  w.box.classList.toggle("had-errors", w.failed > 0);
+}
+
 function setThinking(t, on, label = "Denkt nach …") {
+  // Läuft ein Arbeitsblock, zeigt seine Statuszeile das Nachdenken – keine zweite Anzeige darunter.
+  if (on && t.work && !t.work.done && t.work.box === t.el.lastElementChild) {
+    if (t.thinking) { t.thinking.remove(); t.thinking = null; }
+    return workStatus(t.work, label);
+  }
   if (on && !t.thinking) { t.thinking = el("div", "thinking", esc(label)); t.el.appendChild(t.thinking); }
   else if (on) { t.thinking.textContent = label; t.el.appendChild(t.thinking); }
   else if (!on && t.thinking) { t.thinking.remove(); t.thinking = null; }
@@ -1738,7 +1793,7 @@ function handle(ev) {
     }
     case "text": {
       const t = turnCtx(ev.turn);
-      if (!t.text) { t.text = el("div", "md"); t.textRaw = ""; t.el.appendChild(t.text); }
+      if (!t.text) { workClose(t); t.text = el("div", "md"); t.textRaw = ""; t.el.appendChild(t.text); }
       t.textRaw += ev.delta;
       if (!t.raf) t.raf = requestAnimationFrame(() => { t.raf = 0; if (t.text) t.text.innerHTML = md(t.textRaw); scrollDown(); });
       setThinking(t, false);
@@ -1752,7 +1807,7 @@ function handle(ev) {
     case "text_end": {
       const t = turnCtx(ev.turn);
       if (t.text) {
-        if (t.textRaw.trim()) { t.text.innerHTML = md(t.textRaw); t.steps = null; t.lastText = t.textRaw; }
+        if (t.textRaw.trim()) { t.text.innerHTML = md(t.textRaw); workClose(t); t.lastText = t.textRaw; }
         else t.text.remove();
       }
       t.text = null;
@@ -1761,7 +1816,11 @@ function handle(ev) {
     case "step_start": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
-      if (!t.steps) { t.steps = el("div", "steps"); t.el.appendChild(t.steps); }
+      const w = workOpen(t);
+      w.steps += 1;
+      w.tools = w.tools || {};
+      w.tools[ev.step] = ev.tool || "";
+      workStatus(w, ev.label + " …");
       const s = el("div", "step");
       s.id = "step-" + ev.step;
       s.innerHTML = `<div class="step-row"><span class="step-icon run"></span><span class="step-label">${esc(ev.label)}</span>
@@ -1778,6 +1837,14 @@ function handle(ev) {
       s.querySelector(".step-summary").title = ev.summary || "";
       s.querySelector(".step-summary").textContent = ev.summary ? "· " + ev.summary : "";
       s.querySelector(".step-ms").textContent = fmtMs(ev.ms);
+      const tw = turnCtx(ev.turn).work;
+      if (tw && tw.tools && ev.step in tw.tools) {
+        const tool = tw.tools[ev.step], label = s.querySelector(".step-label").textContent;
+        if (!ev.ok) tw.failed += 1;
+        if (CHANGE_TOOLS_UI.test(tool)) tw.changed.add(label);
+        else if (tool === "run_command") tw.cmds += 1;
+        else if (READ_TOOLS.test(tool)) tw.read.add(label);
+      }
       const content = ev.diff || ev.detail;
       if (content) {
         s.querySelector(".step-row").onclick = () => {
@@ -1837,8 +1904,8 @@ function handle(ev) {
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       }
       c.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => api("/api/permission", { id: ev.id, answer: b.dataset.a }).catch((e) => toast(e.message))));
+      workClose(t);
       t.el.appendChild(c);
-      t.steps = null;
       scrollDown(true);
       break;
     }
@@ -1880,6 +1947,7 @@ function handle(ev) {
         if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
         try { await api("/api/undo", { turn: ev.turn }); } catch (e) { toast(e.message); }
       };
+      workClose(t);
       t.el.appendChild(c);
       break;
     }
@@ -1904,6 +1972,7 @@ function handle(ev) {
         try { const r = await api("/api/checkpoint/restore", { id: ev.id, turn: ev.turn }); toast(`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
         catch (err) { toast(err.message, 8000); e.currentTarget.disabled = false; }
       };
+      workClose(t);
       t.el.appendChild(c);
       break;
     }
@@ -1920,15 +1989,21 @@ function handle(ev) {
       const v = el("div", ev.ok ? "verified ok" : "verified bad",
         `${ic(ev.ok ? "check" : "x")}<span>${ev.ok ? "Tests bestanden" : "Tests schlagen fehl"}</span><small>selbst geprüft</small>`);
       v.title = "AI Code Assistant hat die Tests nach der Änderung selbst ausgeführt" + (ev.summary ? ": " + ev.summary : "");
+      workClose(turnCtx(ev.turn));
       turnCtx(ev.turn).el.appendChild(v);
       break;
     }
-    case "notice":
-      turnCtx(ev.turn).el.appendChild(noticeEl(ev.text));
+    case "notice": {
+      // Fortschritts-Hinweise gehören in den Arbeitsblock, Warnungen bleiben sichtbar im Verlauf.
+      const t = turnCtx(ev.turn), n = noticeEl(ev.text);
+      if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
+      else { const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …"); }
       break;
+    }
     case "turn_end": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
+      workClose(t);
       if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
       if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
       if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
