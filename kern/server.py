@@ -23,7 +23,7 @@ from . import __version__, attachments, changelog, checkpoint, compare, github, 
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
-from .config import CATALOG, PROFILES, Settings, data_dir, default_ctx, free_dir, is_free_dir
+from .config import CATALOG, MANY_FILES, PROFILES, Settings, broad_folder, data_dir, default_ctx, free_dir, is_free_dir
 from .project import Project, git_info, git_info_reset
 
 UI_DIR = Path(__file__).parent / "ui"
@@ -154,6 +154,7 @@ class App:
             "project": None if not self.project else {
                 "path": str(self.project.root), "name": self.project.root.name,
                 "free": is_free_dir(self.project.root),
+                "broad": self.broad_hint(),
                 "files": len(self.project.files), "indexed": self.project.indexed,
                 "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
@@ -365,6 +366,46 @@ class App:
                 self.warmup()
 
         threading.Thread(target=work, daemon=True).start()
+
+    def broad_hint(self) -> dict | None:
+        """Hinweis, wenn das Projekt ein sehr allgemeiner oder sehr großer Ordner ist (sonst None)."""
+        proj = self.project
+        if proj is None or is_free_dir(proj.root) or str(proj.root) in (self.settings.get("broad_ok") or []):
+            return None
+        label = broad_folder(proj.root)
+        if label:
+            return {"kind": "folder", "label": label}
+        if proj.indexed and not self.indexing and len(proj.files) > MANY_FILES:
+            return {"kind": "files", "files": len(proj.files)}
+        return None
+
+    def broad_ok(self):
+        """„Trotzdem hier arbeiten“: Hinweis für diesen Ordner nicht mehr zeigen."""
+        if self.project is None:
+            return
+        root = str(self.project.root)
+        ok = [p for p in (self.settings.get("broad_ok") or []) if p != root]
+        self.settings.update(broad_ok=[root] + ok[:49])
+
+    def create_subfolder(self, name: str) -> str:
+        """Neuen Projektordner im aktuellen Ordner anlegen und öffnen."""
+        if self.project is None or is_free_dir(self.project.root):
+            raise ValueError("Kein Ordner geöffnet, in dem ein Projektordner angelegt werden kann.")
+        name = (name or "").strip().rstrip(". ")
+        bad = set('<>:"/\\|?*') | {chr(i) for i in range(32)}
+        if not name or name in (".", "..") or any(c in bad for c in name):
+            raise ValueError('Bitte einen gültigen Ordnernamen angeben (ohne / \\ : * ? " < > |).')
+        if len(name) > 100:
+            raise ValueError("Der Ordnername ist zu lang.")
+        target = self.project.root / name
+        if target.exists():
+            raise ValueError(f"„{name}“ gibt es hier schon – bitte einen anderen Namen wählen.")
+        try:
+            target.mkdir()
+        except OSError as e:
+            raise ValueError(f"Ordner konnte nicht angelegt werden: {e}") from None
+        self.open_project(str(target))
+        return str(target)
 
     def set_mode(self, mode: str):
         """Code/Chat umschalten. Jede Unterhaltung gehört zu einem Modus: Hat die aktuelle schon Nachrichten,
@@ -1019,6 +1060,10 @@ def make_handler(app: App):
                     return self._json({"ok": True, "files": files})
                 elif p == "/api/github/connect":
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
+                elif p == "/api/project/subfolder":
+                    return self._json({"ok": True, "path": app.create_subfolder(str(b.get("name", "")))})
+                elif p == "/api/project/broad_ok":
+                    app.broad_ok()
                 elif p == "/api/mode":
                     app.set_mode(str(b.get("mode", "")))
                 elif p == "/api/github/login":

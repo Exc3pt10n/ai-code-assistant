@@ -3287,3 +3287,106 @@ def test_mode_belongs_to_conversation_and_switch_opens_matching_chat(tmp_path):
     assert app.session_id == sid_code and app.settings["work_mode"] == "code"
     app.open_session(sid_chat)                             # Öffnen setzt den Modus der Unterhaltung
     assert app.settings["work_mode"] == "chat"
+
+
+# ---------------------------------------------------------------- Einstieg: zu allgemeine Projektordner
+def test_broad_folder_detects_general_folders():
+    from pathlib import PurePosixPath as P, PureWindowsPath as W
+    from kern.config import broad_folder
+    home = W(r"C:\Users\Anna")
+    assert broad_folder(W("C:\\"), home) == "Laufwerk C:"
+    assert broad_folder(W(r"D:\\"), home) == "Laufwerk D:"
+    assert broad_folder(W(r"C:\Users\Anna"), home) == "Benutzerordner"
+    assert broad_folder(W(r"c:\users\anna\DESKTOP"), home) == "Desktop"          # Groß-/Kleinschreibung egal
+    assert broad_folder(W(r"C:\Users\Anna\OneDrive\Desktop"), home) == "Desktop"
+    assert broad_folder(W(r"C:\Users\Anna\Downloads"), home) == "Downloads"
+    assert broad_folder(W(r"C:\Users\Anna\Documents"), home) == "Dokumente"
+    assert broad_folder(W(r"C:\Users"), home) == "Ordner aller Benutzer"
+    assert broad_folder(W(r"C:\Users\Anna\Desktop\rechner"), home) is None
+    assert broad_folder(W(r"C:\Users\Anna\Projekte"), home) is None
+    lh = P("/home/anna")
+    assert broad_folder(P("/"), lh) == "Wurzelverzeichnis"
+    assert broad_folder(P("/home/anna"), lh) == "Benutzerordner"
+    assert broad_folder(P("/home/anna/Schreibtisch"), lh) == "Desktop"
+    assert broad_folder(P("/home/anna/Dokumente"), lh) == "Dokumente"
+    assert broad_folder(P("/home/anna/code/app"), lh) is None
+    mh = P("/Users/anna")
+    assert broad_folder(P("/Users/anna/Downloads"), mh) == "Downloads"
+
+
+def _wait_indexed(app):
+    for _ in range(200):
+        if app.agent is not None and not app.indexing:
+            return
+        time.sleep(0.05)
+
+
+def test_broad_hint_subfolder_and_dismiss(tmp_path, monkeypatch):
+    from kern import config, server
+    home = tmp_path / "home"
+    desk = home / "Desktop"
+    desk.mkdir(parents=True)
+    (desk / "notiz.txt").write_text("hallo\n", encoding="utf-8")
+    monkeypatch.setattr(config.Path, "home", classmethod(lambda cls: home))
+    app = server.App(settings(tmp_path, auto_update=False))
+    app.open_project(str(desk))
+    _wait_indexed(app)
+    assert app.state()["project"]["broad"] == {"kind": "folder", "label": "Desktop"}
+    for bad in ("", "..", "a/b", "a\\b", "x:y", "frage?"):
+        with pytest.raises(ValueError):
+            app.create_subfolder(bad)
+    path = app.create_subfolder("  Mein Rechner  ")
+    assert Path(path) == desk / "Mein Rechner" and (desk / "Mein Rechner").is_dir()
+    assert app.project.root == (desk / "Mein Rechner").resolve()
+    _wait_indexed(app)
+    assert app.state()["project"]["broad"] is None
+    app.open_project(str(desk))
+    _wait_indexed(app)
+    with pytest.raises(ValueError):                              # gibt es schon
+        app.create_subfolder("Mein Rechner")
+    app.broad_ok()                                               # „Trotzdem hier arbeiten“ gilt je Ordner
+    assert app.state()["project"]["broad"] is None
+    assert str(desk.resolve()) in app.settings["broad_ok"]
+    app.settings.update(work_mode="chat")
+    app.project = None
+    app.indexing = False
+    st = app.state()                                             # freier Chat-Ordner: nie ein Hinweis
+    assert st["project"]["free"] and st["project"]["broad"] is None
+
+
+def test_broad_hint_for_many_files(tmp_path, monkeypatch):
+    from kern import config, server
+    monkeypatch.setattr(server, "MANY_FILES", 5)
+    p = _mkproj(tmp_path / "gross", {f"m{i}.py": f"x = {i}\n" for i in range(8)})
+    app = server.App(settings(tmp_path, auto_update=False))
+    app.open_project(str(p.root))
+    _wait_indexed(app)
+    assert app.state()["project"]["broad"] == {"kind": "files", "files": 8}
+
+
+def test_subfolder_endpoint(tmp_path, monkeypatch):
+    from kern import config, server
+    home = tmp_path / "home"
+    (home / "Downloads").mkdir(parents=True)
+    monkeypatch.setattr(config.Path, "home", classmethod(lambda cls: home))
+    app = server.App(settings(tmp_path, auto_update=False))
+    app.open_project(str(home / "Downloads"))
+    _wait_indexed(app)
+    httpd = server.serve(app, 0)
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+    def post(path, body):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"X-Kern-Token": app.token, "Content-Type": "application/json"})
+        return json.loads(urllib.request.urlopen(req).read())
+    try:
+        r = post("/api/project/subfolder", {"name": "spiel"})
+        assert r["ok"] and Path(r["path"]) == home / "Downloads" / "spiel"
+        assert app.project.root == (home / "Downloads" / "spiel").resolve()
+        with pytest.raises(urllib.error.HTTPError):
+            post("/api/project/subfolder", {"name": "../raus"})
+        assert not (home / "raus").exists()
+        assert post("/api/project/broad_ok", {})["ok"]
+        assert str(app.project.root) in app.settings["broad_ok"]
+    finally:
+        httpd.shutdown()
