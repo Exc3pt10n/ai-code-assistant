@@ -43,7 +43,8 @@ def settings(tmp_path, **kw):
     d = tmp_path.parent / (tmp_path.name + "_cfg")
     d.mkdir(exist_ok=True)
     s = Settings(d / "settings.json")
-    s.update(model="test-model", **kw)
+    # Linter nur in Tests, die ihn ausdrücklich wollen – sonst hängt das Ergebnis davon ab, ob ruff installiert ist
+    s.update(**{"model": "test-model", "lint": False, **kw})
     return s
 
 
@@ -3483,3 +3484,40 @@ def test_selftest_never_written_gives_up_after_two_requests(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert sum("noch nicht geschrieben" in n for n in notes) == 2
     assert events[-1]["type"] == "turn_end" and not events[-1]["error"]
+
+
+# ---------------------------------------------------------------- Linter nach Änderungen (P1)
+def test_lint_changed_lines_and_new_only():
+    from kern.lint import Issue, _new_only, changed_lines
+    assert changed_lines(None, "a\nb") is None
+    assert changed_lines("a\nb\nc\n", "a\nB\nc\nd\n") == {2, 4}
+    old = [Issue("ruff", "a.py", 3, "F821", "Undefined name `x`")]
+    new = [Issue("ruff", "a.py", 5, "F821", "Undefined name `x`"), Issue("ruff", "a.py", 9, "F821", "Undefined name `y`")]
+    assert [i.line for i in _new_only(new, old)] == [9]      # verschobene alte Meldung zählt nicht
+
+
+def test_lint_without_tools_changes_nothing(tmp_path, monkeypatch):
+    from kern import lint
+    monkeypatch.setattr(lint.shutil, "which", lambda n: None)
+    (tmp_path / "a.py").write_text("x = y\n")
+    assert lint.check(tmp_path, {"a.py": ("x = 1\n", "x = y\n")}) == ([], [])
+
+
+@pytest.mark.skipif(not shutil.which("ruff"), reason="ruff nicht installiert")
+def test_lint_sends_new_problems_back_to_the_model(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "import os\n\ndef alt():\n    return undefined_old\n\ndef f(x):\n    return x\n"})
+    script = [("edit_file", {"path": "rechnen.py", "old_text": "    return x\n", "new_text": "    return x + y\n"}),
+              "Fertig.",
+              ("edit_file", {"path": "rechnen.py", "old_text": "    return x + y\n", "new_text": "    return x + 1\n"}),
+              "Jetzt passt es."]
+    be = FakeBackend(script)
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt x + 1 zurück.", selftest=False,
+                           lint=True)
+    asks = [m["content"] for m in ag.history if m["role"] == "user" and "ran ruff" in str(m["content"])]
+    assert len(asks) == 1 and "Undefined name `y`" in asks[0] and "undefined_old" not in asks[0]
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any(n.startswith("Linter (ruff): 1 neues Problem") for n in notes)
+    assert any(n == "Linter (ruff): keine neuen Probleme" for n in notes)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["lint"] == {"tools": ["ruff"], "ok": True, "count": 0}
+    assert not be.script

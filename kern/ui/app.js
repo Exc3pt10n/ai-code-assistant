@@ -1160,6 +1160,8 @@ function settingsPart(tab) {
       <div class="set-label">Prüfen</div>
       <label class="set-toggle"><input type="checkbox" id="sSelftest" ${st.selftest !== false ? "checked" : ""}>
         <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es einen kurzen Selbsttest zu deinem Auftrag (mit Randfällen), führt ihn aus und bessert nach. Der Selbsttest wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
+      <label class="set-toggle"><input type="checkbox" id="sLint" ${st.lint !== false ? "checked" : ""}>
+        <span><b>Linter und Typprüfer nach jeder Änderung</b><small>Nutzt, was im Projekt oder auf deinem PC schon vorhanden ist (z. B. ruff, mypy, tsc, eslint, go vet, cargo check). Nur neue Fehler gehen ans Modell zurück, alte Warnungen im Projekt bleiben unberührt.</small></span></label>
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
         <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
@@ -1307,6 +1309,7 @@ function renderSettingsTab() {
     $("sZoomOut").onclick = () => zoomStep(-1);
     $("sZoomReset").onclick = () => setZoom(1);
   }
+  if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
   document.querySelectorAll('input[name="sWeb"]').forEach((r) => (r.onchange = () => saveSetting({ web_access: r.value }, true)));
@@ -2284,8 +2287,10 @@ function resultCard(r) {
     sub = "Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.";
   }
   const c = el("div", `result-card ${kind}`);
+  const lintLine = r.lint ? `<span class="rc-lint">${r.lint.ok ? "✓" : "⚠"} Linter (${esc(r.lint.tools.join(", "))}): ${r.lint.ok
+    ? "keine neuen Probleme" : `${r.lint.count} Problem${r.lint.count === 1 ? "" : "e"} noch offen`}</span>` : "";
   c.innerHTML = `<span class="rc-icon">${ic(kind === "ok" ? "check" : kind === "bad" ? "alert" : "info")}</span>
-    <div class="rc-text"><b>${title}</b><span>${esc(sub)}</span></div><div class="rc-actions"></div>`;
+    <div class="rc-text"><b>${title}</b><span>${esc(sub)}</span>${lintLine}</div><div class="rc-actions"></div>`;
   const acts = c.querySelector(".rc-actions");
   const add = (label, icon, text, primary) => {
     const b = el("button", "btn small" + (primary ? " primary" : ""), `${ic(icon)} ${label}`);
@@ -2372,7 +2377,9 @@ function questionDone(c, ans) {
 
 function choiceCard(ch) {
   const c = el("div", "choice-card");
-  c.innerHTML = `<div class="ch-q">${esc(ch.question)}</div><div class="ch-opts">${ch.options.map((o, i) =>
+  // Die Frage steht direkt darüber in der Antwort – hier nur die Knöpfe
+  c.setAttribute("aria-label", ch.question);
+  c.innerHTML = `<div class="ch-opts">${ch.options.map((o, i) =>
     `<button class="btn small${i === 0 ? " primary" : ""}" data-i="${i}">${esc(o)}</button>`).join("")}
     <button class="btn small ghost" data-own>Eigene Antwort …</button></div>`;
   c.querySelectorAll("[data-i]").forEach((b) => (b.onclick = async () => {

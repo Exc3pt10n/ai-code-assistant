@@ -2,6 +2,23 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.4 – 16.12.2026
+
+### Neu
+- **Rückfragen als Auswahl:** Braucht das Modell eine Entscheidung von dir, zeigt es eine Karte mit 2–4 Antworten
+  (die empfohlene zuerst) und einem Feld für eine eigene Antwort. Ein Klick genügt, der Auftrag läuft weiter.
+  Schreibt ein Modell die Frage nur als Text mit Aufzählung oder fragt „Soll ich …?“, erscheinen darunter
+  trotzdem passende Knöpfe.
+- **Linter und Typprüfer nach jeder Änderung:** AI Code Assistant nutzt, was im Projekt oder auf deinem PC schon
+  vorhanden ist (ruff, mypy, node --check, tsc, eslint, go vet, cargo check). Nur Fehler, die durch den Auftrag neu
+  entstanden sind, gehen ans Modell zurück. Die Ergebnis-Karte zeigt das Linter-Ergebnis. Abschaltbar unter
+  Einstellungen → Allgemein → Prüfen.
+
+### Behoben
+- Antwortete das Modell auf die Bitte um einen Selbsttest leer, endete der Auftrag nach der reinen
+  Übersetzungsprüfung – ohne dass je ein Selbsttest lief (im Abnahmelauf bei 7 von 15 Aufgaben). Jetzt fordert
+  AI Code Assistant den Selbsttest bis zu zweimal erneut an.
+
 ## 0.3.3 – 16.12.2026
 
 ### Verbessert

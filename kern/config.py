@@ -156,6 +156,7 @@ DEFAULTS = {
     "work_mode": "code",            # „code“: Modell ändert Dateien; „chat“: Modell liest nur und antwortet
     "ui_zoom": 1.0,                 # Größe der Oberfläche (Strg + Mausrad / Strg + Plus/Minus/0)
     "last_seen_version": "",        # für „Was ist neu“ nach einem Update
+    "lint": True,                   # nach Änderungen vorhandene Linter/Typprüfer laufen lassen (ruff, tsc, go vet …)
     "selftest": True,               # ohne Tests im Projekt: Modell prüft Änderungen mit kurzem Prüfskript
     "web_access": "fragen",         # Internet-Recherche: aus | fragen | erlaubt
     "web_engine": "bing",           # Suchmaschine im unsichtbaren Browserfenster: bing|google|duckduckgo|ecosia|aus

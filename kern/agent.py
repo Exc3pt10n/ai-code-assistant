@@ -12,7 +12,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, is_cloud_model
-from . import attachments, checkpoint, codemod, ocr, pycheck, regeln
+from . import attachments, checkpoint, codemod, lint, ocr, pycheck, regeln
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -327,6 +327,9 @@ SELFTEST_MISSING_NOTE = ("[You have not written the self-test yet{empty}. The ta
                          "Your next message must be a tool call: write_file {name} with plain checks for every rule "
                          "of the task (expected values worked out by hand from the task text), then run it with "
                          "run_command.]")
+LINT_ROUNDS = 2           # so oft schickt AI Code Assistant das Modell wegen Linter-Fehlern zurück
+LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your change introduced these problems:\n"
+               "{issues}\nFix them in the program code with edit_file (only these lines), then give your final answer.]")
 RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R"}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
@@ -1019,6 +1022,36 @@ class Agent:
                 if is_selftest_name(f.name):
                     f.unlink(missing_ok=True)
 
+    def _run_lint(self, tid):
+        """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken."""
+        changes = {}
+        for rel, orig in list(self.toolbox.changes.originals.items()):
+            if is_selftest_name(rel):
+                continue
+            try:
+                p = self.project.resolve(rel)
+                new = decode_text(p.read_bytes())[0] if p.exists() else None
+                old = decode_text(orig)[0] if orig is not None else None
+            except (OSError, ValueError):
+                continue
+            if new is not None and new != old:
+                changes[rel] = (old, new)
+        if not changes:
+            return [], []
+        t0 = time.perf_counter()
+        used, issues = lint.check(self.project.root, changes)
+        if not used:
+            return [], []
+        self._lint = {"tools": used, "ok": not issues, "count": len(issues)}
+        secs = time.perf_counter() - t0
+        self.emit({"type": "notice", "turn": tid, "text":
+                   f"Linter ({', '.join(used)}): " + (
+                       "keine neuen Probleme" if not issues else
+                       f"{len(issues)} neue{'s' if len(issues) == 1 else ''} Problem{'' if len(issues) == 1 else 'e'}"
+                       f" – z. B. {issues[0].text()[:120]}. Das Modell bessert nach …")
+                   + (f" ({secs:.0f} s)" if secs >= 2 else "")})
+        return used, issues
+
     def _undefined_names(self) -> list[str]:
         """Neu undefinierte Namen in den geänderten Python-Dateien, z. B. „bestellung.py:9 BestandFehler“."""
         out = []
@@ -1432,6 +1465,8 @@ class Agent:
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
             st_manual = False          # Programm mit Fenster/Eingabe: kein Selbsttest
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
+            lint_at, lint_rounds = -1, 0   # Linter: zuletzt geprüfter Stand, Nachbesserungen wegen Linter-Fehlern
+            self._lint = None
             rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
             rule_followups = 0
             st_brake = {"runs": 0, "same": 0, "sig": None, "rethink": False, "budget": False,
@@ -1643,6 +1678,17 @@ class Agent:
                         self.emit({"type": "text_end", "turn": tid})
                         self.emit({"type": "notice", "turn": tid, "text": "Noch nichts geändert – AI Code Assistant setzt die Änderung jetzt um …"})
                         continue
+                    if self.toolbox.changes.originals and lint_at != edits_done and self.settings.get("lint", True):
+                        # Linter/Typprüfer auf die geänderten Dateien: harte Rückmeldung, bevor geprüft wird
+                        lint_at = edits_done
+                        used, issues = self._run_lint(tid)
+                        if issues and lint_rounds < LINT_ROUNDS:
+                            lint_rounds += 1
+                            self.history.append({"role": "assistant", "content": visible})
+                            self.history.append({"role": "user", "content": LINT_PROMPT.format(
+                                tools=", ".join(used), issues="\n".join(i.text() for i in issues))})
+                            self.emit({"type": "text_end", "turn": tid})
+                            continue
                     st_lang = None if (selftest_asked or by_tests or is_question(text)) else self._selftest_lang()
                     hit = self._interactive_change() if st_lang else None
                     if hit:
@@ -1935,6 +1981,8 @@ class Agent:
             result = dict(getattr(self, "_last_check", None) or {"check": None, "ok": None})
             result["changed"] = len(files or [])
             result["mode"] = "chat" if self.settings.get("work_mode") == "chat" else "code"
+            if getattr(self, "_lint", None):
+                result["lint"] = self._lint
             if not error and not self._stop and not any(t["tool"] == "ask_user" for t in tool_stats):
                 # Kleine Modelle fragen oft im Text statt mit ask_user: Auswahl trotzdem als Knöpfe anbieten
                 last = next((m.get("content") for m in reversed(self.history[hist_start:])
