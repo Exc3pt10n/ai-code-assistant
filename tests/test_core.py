@@ -1979,7 +1979,7 @@ def test_detect_commands_per_language(tmp_path):
         "go": ({"go.mod": "module x\n"}, "go test ./...", "go vet ./..."),
         "rust": ({"Cargo.toml": "[package]\n"}, "cargo test", "cargo check -q"),
         "maven": ({"pom.xml": "<project/>"}, "mvn -q test", "mvn -q compile"),
-        "dotnet": ({"App.csproj": "<Project/>"}, "dotnet test", "dotnet build -nologo -v q"),
+        "dotnet": ({"App.Tests.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\"/>"}, "dotnet test", "dotnet build -nologo -v q"),
         "php": ({"composer.json": '{"scripts": {"test": "phpunit"}}'}, "composer test", None),
         "ts-only": ({"tsconfig.json": "{}", "a.ts": ""}, None, "npx --no-install tsc --noEmit"),
     }
@@ -3070,6 +3070,7 @@ def test_report_request_is_answered_in_chat_without_code_nudge(tmp_path):
     assert not is_report_request("Schreib ein Skript, das die Analyse macht")
     assert not is_report_request("Erstelle eine Funktion summe in rechnen.py")
     assert not is_report_request("Erstelle mir einen ABAP Report, der eine Tabelle anzeigt")
+    assert not is_report_request("Bitte schreibe den Report in ABAP_OO")
     p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
     be = FakeBackend([("read_file", {"path": "rechnen.py"}),
                       "## Funktions-Audit\n\n| Funktion | Zweck |\n|---|---|\n| f | gibt x zurück |"])
@@ -3078,3 +3079,47 @@ def test_report_request_is_answered_in_chat_without_code_nudge(tmp_path):
     assert not any("did not write any code" in u or "have not changed any file" in u for u in users)
     assert not any(e["type"] == "notice" and "Noch nichts geändert" in e["text"] for e in events)
     assert not be.script
+
+
+def test_dotnet_commands_only_for_sdk_projects_with_tests(tmp_path):
+    from kern.project import Project
+    old = '<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\n<Import Project="$(VSToolsPath)\\OfficeTools\\Microsoft.VisualStudio.Tools.Office.targets" />\n</Project>\n'
+    p = _mkproj(tmp_path / "vsto", {"Addin.sln": "", "Addin/Addin.csproj": old, "Addin/Ribbon.cs": "class R {}\n"})
+    assert p.detect_test_command() is None and p.detect_check_command() is None
+    sdk = '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n'
+    p = _mkproj(tmp_path / "app", {"App/App.csproj": sdk, "App/Program.cs": "class P {}\n"})
+    assert p.detect_test_command() is None and p.detect_check_command() == "dotnet build -nologo -v q"
+    p = _mkproj(tmp_path / "mit", {"App/App.csproj": sdk, "App.Tests/App.Tests.csproj":
+                                   '<Project Sdk="Microsoft.NET.Sdk">\n<PackageReference Include="xunit" />\n</Project>\n'})
+    assert p.detect_test_command() == "dotnet test"
+
+
+def test_report_request_blocks_file_changes(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    be = FakeBackend([("write_file", {"path": "Helfer.py", "content": "x = 1\n"}),
+                      "## Audit\n- f: gibt x zurück"])
+    ag, events = run_agent(p, tmp_path, be, text="Bitte wiederhole das Audit")
+    assert not (p.root / "Helfer.py").exists()
+    assert any("Do not create or change files" in str(m.get("content")) for m in ag.history if m["role"] == "user")
+    assert not be.script
+
+
+def test_context_overflow_is_retried_with_shorter_history(tmp_path):
+    from kern.backends import BackendError
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+
+    class Voll(FakeBackend):
+        fails = 1
+
+        def chat(self, *a, **kw):
+            if self.fails:
+                self.fails -= 1
+                raise BackendError('HTTP 400: {"error":"the prompt is longer than the context length currently '
+                                   'available to the model"}')
+            return super().chat(*a, **kw)
+
+    be = Voll(["Die Funktion f gibt x unverändert zurück."])
+    ag, events = run_agent(p, tmp_path, be, text="Was macht f?")
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("zu lang für den Kontext" in n for n in notes)
+    assert not any(e["type"] == "error" for e in events) and not be.script

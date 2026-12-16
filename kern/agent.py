@@ -94,7 +94,7 @@ REPORT_WORDS = re.compile(
 FILE_ASK = re.compile(
     r"\b(als|in eine?|in die|into a|as a)\s+(\w+[- ])?(datei|file|markdown|dokument|document|pdf)\b|"
     r"\.(md|txt|docx|pdf|html)\b|\bspeicher\w*|\bsave\b|\bcode\b|\bskript\w*|\bscript\b|\bfunktion schreib|"
-    r"\bprogramm\w*|\b(abap|sap|alv|python|sql|javascript|typescript|powershell|vba|java|c#|go|rust|php)\b",
+    r"\bprogramm\w*|\b(abap|sap|alv|python|sql|javascript|typescript|powershell|vba|java|c#|go|rust|php)(?![a-zäöü])",
     re.IGNORECASE)
 
 
@@ -807,9 +807,14 @@ class Agent:
             out.append(f"Current content of {p}:\n```\n{content.replace(chr(13) + chr(10), chr(10)).rstrip()}\n```")
         return out
 
-    def _fit_history(self) -> list[dict]:
+    def _fit_history(self, scale: float = 1.0) -> list[dict]:
         num_ctx = int(self.settings["num_ctx"])
-        budget = int(num_ctx * CHARS_PER_TOKEN * 0.8) - len(self.system or "") - 6000
+        # Platz für die Antwort freihalten und die Werkzeugbeschreibungen mitzählen. Zeichen je Token werden
+        # gemessen (Code wie C# braucht mehr Tokens je Zeichen als Prosa), nicht fest angenommen.
+        cpt = getattr(self, "_cpt", CHARS_PER_TOKEN)
+        reserve = min(int(self.settings.get("max_output_tokens") or 3000), num_ctx // 4)
+        tools_chars = len(json.dumps(tool_specs(self.settings))) if self.native_tools else 0
+        budget = int(((num_ctx * 0.92 - reserve) * cpt) * scale) - len(self.system or "") - tools_chars - 1500
 
         def size():
             return sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""))) for m in self.history)
@@ -1315,7 +1320,12 @@ class Agent:
                 self._build_system()
             self._turn_text = text
             att_text, att_images = self._attachment_block(tid, atts)
-            self.history.append({"role": "user", "content": text + att_text + self._context_hint(text), "_turn": tid,
+            report_mode = is_report_request(text)
+            report_note = ("\n[This is a request for an answer in the chat (analysis/overview). Read what you need, "
+                           "then answer directly in the chat. Do not create or change files. Ignore earlier "
+                           "instructions to write code.]" if report_mode else "")
+            self.history.append({"role": "user", "content": text + att_text + self._context_hint(text) + report_note,
+                                 "_turn": tid,
                                  **({"_images": att_images} if att_images else {})})
             pre, tests_fail = self._pretest(tid, text, self.project.detect_test_command(), tool_stats)
             verify = self.project.verify_command()
@@ -1363,10 +1373,11 @@ class Agent:
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
             think_cuts = 0
             repeat_nudges = 0
+            fit_scale = 1.0
             for _step in range(0 if fast_done else int(self.settings["max_steps"])):
                 if self._stop:
                     raise Cancelled()
-                msgs = [{"role": "system", "content": self.system}] + self._fit_history()
+                msgs = [{"role": "system", "content": self.system}] + self._fit_history(fit_scale)
                 prompt_chars = sum(len(m.get("content") or "") for m in msgs)
                 filt = StreamFilter(lambda d: self.emit({"type": "text", "turn": tid, "delta": d}))
                 cut_feed, cut_check = self._make_cutter(text, wants_new)
@@ -1378,8 +1389,21 @@ class Agent:
                 if no_think_next and think_before is not None:
                     self.backend.think = False
                 try:
-                    res = self.backend.chat(model, self._with_images(msgs), tool_specs(self.settings) if self.native_tools else None,
-                                            int(self.settings["num_ctx"]), on_token, cut_check)
+                    try:
+                        res = self.backend.chat(model, self._with_images(msgs), tool_specs(self.settings) if self.native_tools else None,
+                                                int(self.settings["num_ctx"]), on_token, cut_check)
+                    except BackendError as e:
+                        # Verlauf passt doch nicht in den Kontext: stärker kürzen und noch einmal versuchen,
+                        # statt die Arbeit abzubrechen
+                        if not re.search(r"context length|longer than the context|context window|too long",
+                                         str(e), re.I) or fit_scale < 0.3:
+                            raise
+                        fit_scale *= 0.6
+                        self._cpt = max(2.0, getattr(self, "_cpt", CHARS_PER_TOKEN) * 0.85)
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "Der Verlauf war zu lang für den Kontext des Modells – AI Code Assistant kürzt "
+                                   "ältere Teile und macht weiter …"})
+                        continue
                 except ToolsUnsupported:
                     if self.native_tools and self.settings["tool_mode"] == "auto":
                         self._switch_to_text_mode()
@@ -1395,6 +1419,11 @@ class Agent:
                     res.completion_tokens = int((len(res.content) + len(json.dumps(res.tool_calls))) / CHARS_PER_TOKEN)
                 if res.prompt_tokens is None or (res.prompt_tokens == 0 and prompt_chars):
                     res.prompt_tokens = int(prompt_chars / CHARS_PER_TOKEN)
+                elif res.prompt_tokens > 500:
+                    # gemessenes Verhältnis Zeichen/Token merken (inkl. Werkzeugbeschreibungen)
+                    total = prompt_chars + (len(json.dumps(tool_specs(self.settings))) if self.native_tools else 0) \
+                        + sum(len(json.dumps(m.get("tool_calls", ""))) for m in msgs if m.get("tool_calls"))
+                    self._cpt = max(2.0, min(CHARS_PER_TOKEN, 0.95 * total / res.prompt_tokens))
                 calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
                                     "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
                                     "load_ms": res.load_ms, "prompt_chars": prompt_chars,
@@ -1699,6 +1728,11 @@ class Agent:
                         r = ToolResult("You already ran exactly this call several times with the same result. "
                                        "Change your approach or give the final answer.", "Wiederholung übersprungen",
                                        ok=False)
+                    elif report_mode and c["name"] in ("write_file", "edit_file", "rename_symbol", "move_file",
+                                                       "rename_parameter", "run_command"):
+                        r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "
+                                       "changes or commands. Answer in the chat now.", "Nur Antwort gewünscht – "
+                                       "keine Änderung", ok=False)
                     else:
                         r = self.toolbox.run(c["name"], c["arguments"])
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):

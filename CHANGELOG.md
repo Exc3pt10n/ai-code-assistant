@@ -2,6 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.2.6 – 16.12.2026
+
+### Behoben
+- **„Prompt zu lang“ bricht nicht mehr ab:** AI Code Assistant hält Platz für die Antwort frei, zählt die
+  Werkzeugbeschreibungen mit und misst, wie viele Zeichen ein Token im aktuellen Projekt wirklich hat (Code wie C#
+  braucht mehr Tokens als Text). Meldet der Modell-Server trotzdem „zu lang“, wird der Verlauf stärker gekürzt und
+  automatisch weitergemacht.
+- **Analysen bleiben Analysen:** Bei „Audit“, „Übersicht“, „Erkläre …“ ändert das Modell keine Dateien und führt keine
+  Befehle aus – vorher schrieb es auf „Wiederhole das Audit“ eine neue Datei mit 223 Zeilen.
+- **.NET:** `dotnet test` wird nur vorgeschlagen, wenn es ein Testprojekt gibt, `dotnet build` nur für SDK-Projekte.
+  Alte .NET-Framework- und Office-Add-in-Projekte (VSTO) lassen sich so nicht bauen – dort fragt AI Code Assistant
+  nicht mehr nach diesen Befehlen.
+
 ## 0.2.5 – 16.12.2026
 
 ### Behoben

@@ -212,6 +212,23 @@ class Project:
             return ""
         return render_outline([tuple(x) for x in e.outline])
 
+    def _csproj_text(self, rel: str) -> str:
+        try:
+            return (self.root / rel).read_text(encoding="utf-8-sig", errors="replace")[:20000]
+        except OSError:
+            return ""
+
+    def _dotnet_buildable(self) -> bool:
+        """Nur SDK-Projekte lassen sich mit `dotnet build` bauen. Alte Projekte (.NET Framework, VSTO/Office-Add-ins)
+        brauchen MSBuild aus Visual Studio – `dotnet build` scheitert dort immer."""
+        projs = [p for p in self.files if p.endswith(".csproj")]
+        return bool(projs) and all(re.search(r"<Project[^>]*\bSdk=", self._csproj_text(p))
+                                   and not re.search(r"OfficeTools|VSTO", self._csproj_text(p)) for p in projs)
+
+    def _is_dotnet_test(self, rel: str) -> bool:
+        return bool(re.search(r"test", rel.rsplit("/", 1)[-1], re.I)) or bool(re.search(
+            r"Microsoft\.NET\.Test\.Sdk|xunit|nunit|MSTest", self._csproj_text(rel), re.I))
+
     def _has(self, *names: str) -> bool:
         return any((self.root / n).exists() for n in names)
 
@@ -250,7 +267,7 @@ class Project:
             return f"{self._maven()} -q test"
         if self._has("build.gradle", "build.gradle.kts"):
             return f"{self._gradle()} test"
-        if any(p.endswith((".sln", ".csproj")) for p in self.files):
+        if self._dotnet_buildable() and any(self._is_dotnet_test(p) for p in self.files if p.endswith(".csproj")):
             return "dotnet test"
         if self._has("composer.json") or self._has("phpunit.xml", "phpunit.xml.dist"):
             try:
@@ -294,7 +311,7 @@ class Project:
             return f"{self._maven()} -q compile"
         if self._has("build.gradle", "build.gradle.kts"):
             return f"{self._gradle()} classes"
-        if any(p.endswith((".sln", ".csproj")) for p in self.files):
+        if self._dotnet_buildable():
             return "dotnet build -nologo -v q"
         if any(p.endswith(".py") for p in self.files):
             return 'python -m compileall -q -x "(venv|node_modules|\\.git)" .'
