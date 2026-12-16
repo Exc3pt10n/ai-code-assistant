@@ -144,15 +144,16 @@ Aufträgen nach einem Plan, den du vorher siehst. Alles muss auf jeder Hardware-
 | P1 ✅ | Linter & Typprüfer automatisch | Nach jeder Änderung nur die geänderten Dateien prüfen, mit dem, was im Projekt oder auf dem PC vorhanden ist: ruff/pyflakes, tsc/eslint, node --check, go vet, cargo check, dotnet build. Neue Fehler (nicht alte) gehen ans Modell; Ergebnis-Karte zeigt „Linter ✓“ | Hauptsitzung |
 | P1b ✅ | Aufruf-Prüfung (eingebaut) | Python: Aufrufe eigener Funktionen mit falscher Anzahl/falschen Namen von Argumenten (auch in Dateien, die eine geänderte Funktion nur benutzen) und vergessene Untermodule (`tk.filedialog`). Anlass: Adress-Oberfläche mit zwei abstürzenden Knöpfen | Hauptsitzung |
 | P2 ✅ | Projektregeln | Datei `.aica/regeln.md` im Projekt (Konventionen, Befehle, Verbote) wird bei jedem Auftrag mitgegeben; in der Umgebung-Leiste „Regeln bearbeiten“; die App schlägt nach einem Auftrag Regeln vor (z. B. erkannter Testbefehl), du bestätigst | Untersitzung |
-| P3 ✅ | Plan zuerst | Bei größeren Aufträgen (mehrere Dateien, „baue“, „refaktoriere“ …) zuerst ein nummerierter Plan als Karte: „Los“, „Ändern“, „Ohne Plan“. Danach Schritt für Schritt (Plan-Fortschritt je Schritt im Arbeitsblock: noch offen). Einstellbar: immer / bei großen Aufträgen / nie | Hauptsitzung |
+| P3 ✅ | Plan zuerst | Bei größeren Aufträgen (mehrere Dateien, „baue“, „refaktoriere“ …) zuerst ein nummerierter Plan als Karte: „Los“, „Ändern“, „Ohne Plan“. Danach Schritt für Schritt mit Fortschritt je Schritt in der Plan-Karte (0.3.9). Einstellbar: immer / bei großen Aufträgen / nie | Hauptsitzung |
 | P4 ✅ | Fehlermeldung → Stelle | Eingefügter Stacktrace (Python, JS/Node, C#, Java, Go, Rust) oder Fehler-Screenshot (OCR) wird erkannt: Datei und Zeile werden als anklickbarer Verweis gezeigt und der Code drumherum direkt mitgegeben | Untersitzung |
 | P6 ✅ | Rückfragen als Auswahl | Neues Werkzeug `rueckfrage` für das Modell: eine Frage mit 2–4 Antworten (+ kurze Erklärung, Empfehlung zuerst) und immer „Eigene Antwort …“. Die Oberfläche zeigt sie als Karte mit Knöpfen; ein Klick schickt die Antwort und der Auftrag läuft weiter. Auch mehrere Fragen auf einmal und Mehrfachauswahl. Kleine Modelle, die das Werkzeug nicht aufrufen, aber eine Frage mit Aufzählung schreiben, bekommen die Knöpfe trotzdem (Erkennung im Text). Die Plan-Karte aus P3 nutzt dieselbe Karte | Hauptsitzung |
+| P7 ✅ | Zweiter Blick auf die Regeln | Nach bestandenem Selbsttest prüft ein frischer Modellaufruf (ohne Verlauf) den Code Regel für Regel gegen den Auftrag; gefundene Lücken gehen mit der Bitte um einen passenden Prüffall zurück ans Modell. Antwort auf den Befund „Selbsttest übersieht Randregeln“ (0.3.9) | Hauptsitzung |
 | P5 ✅ | Grafikkarten aller Hersteller | Grafikspeicher auch für AMD (Windows: Registry/DXGI, Linux: sysfs) und Intel erkennen, damit „Empfohlen für deinen PC“ und Gedächtnisgröße auf jeder Karte stimmen | Hauptsitzung |
 
 **Befund Abnahme 3 (0.3.2, qwen3.5:9b, schwer, 3×):** 2 von 15 gelöst, 10,1 Punkte (0.2.1: 2 von 15, 10,3).
 In 7 von 15 Läufen wurde der Selbsttest nie geschrieben (leere Antwort, danach beendete die Übersetzungsprüfung den
 Auftrag) → in 0.3.4 behoben. Wo der Selbsttest lief, übersah er Randregeln (gleicher Artikel zweimal, Zählen je
-Gruppe, LRU-Reihenfolge) → nächster Ansatz offen.
+Gruppe, LRU-Reihenfolge) → P7 „Zweiter Blick“ (0.3.9), Wirkung zeigt der nächste Abnahmelauf.
 
 **Abnahme:**
 - Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).

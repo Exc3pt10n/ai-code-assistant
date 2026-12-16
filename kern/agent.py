@@ -341,6 +341,24 @@ PLAN_PROMPT = ("[Before changing anything, write a short plan for this task: 3 t
                "output only the numbered list.]")
 PLAN_AGREED = ("\n\n[Plan agreed with the user – work through it step by step and check the result at the end:\n"
                "{plan}]")
+_PLAN_FILE_RE = re.compile(r"[\w./\\-]+\.[A-Za-z]{1,5}\b")
+
+
+def plan_progress(steps: list[str], changed: list[str]) -> tuple[list[int], int | None]:
+    """Welche Planschritte sind erledigt? Ein Schritt mit Dateinamen gilt als erledigt, sobald diese Datei geändert
+    wurde; alle Schritte davor zählen dann mit (Reihenfolge). Gibt (erledigt, aktueller Schritt) zurück."""
+    names = {os.path.basename(c).lower() for c in changed} | {c.replace("\\", "/").lower() for c in changed}
+    hit = []
+    for i, s in enumerate(steps):
+        files = [f.replace("\\", "/").lower() for f in _PLAN_FILE_RE.findall(s)]
+        files = [f for f in files if not re.fullmatch(r"\d+(\.\d+)+", f)]          # Versionsnummern
+        hit.append(bool(files) and any(f in names or os.path.basename(f) in names for f in files))
+    last = max((i for i, h in enumerate(hit) if h), default=-1)
+    done = list(range(last + 1))                     # das Modell arbeitet der Reihe nach
+    current = next((i for i in range(len(steps)) if i not in done), None)
+    return done, current
+
+
 PLAN_STEP_RE = re.compile(r"^\s*(?:\*\*)?(\d{1,2})[.)]\s*(?:\*\*)?\s*(.+?)\s*$")
 
 
@@ -378,6 +396,30 @@ RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-
 RULES_MISSING_PROMPT = ("[Your self-test does not check these rules of the task yet:\n{rules}\n"
                         "Add at least one check with concrete values for each (mark it with a comment like {mark}), "
                         "run the script again and fix the program code if a check fails. Then give the final answer.]")
+
+# Zweiter Blick: ein frischer Modellaufruf (ohne langen Verlauf) prüft den fertigen Code Regel für Regel
+REVIEW_PROMPT = ("You are a strict code reviewer. Check the program code below against each numbered rule of the "
+                 "task. Think about edge cases (same item twice, empty input, counting per group, order, limits). "
+                 "Answer with exactly one line per rule and nothing else:\n"
+                 "R<number>: OK\nor\nR<number>: VIOLATED – <short reason, name the function or line>\n"
+                 "Mark a rule VIOLATED only if the code clearly does not do what the rule says.\n\n"
+                 "Task:\n{task}\n\nRules:\n{rules}\n\nProgram code:\n{code}")
+REVIEW_FIX_PROMPT = ("[A second reviewer read your code against the task rules and reports possible violations:\n"
+                     "{found}\nCheck each one against the task text. If it is a real bug: fix the program code AND add "
+                     "a check with concrete values for exactly this case to your self-test, then run the self-test "
+                     "again. If the reviewer is wrong, say so in one sentence. Then give the final answer.]")
+_REVIEW_LINE = re.compile(r"^\W*R\s?(\d{1,2})\W*\s*(?:VIOLATED|VERLETZT|NOT OK|FAIL\w*)\b\W*(.*)$", re.I | re.M)
+
+
+def parse_review(text: str, n_rules: int) -> list[tuple[int, str]]:
+    """Liest „R3: VIOLATED – …“-Zeilen; ungültige Nummern und doppelte Regeln fallen weg."""
+    out, seen = [], set()
+    for m in _REVIEW_LINE.finditer(_THINK_RE.sub("", text or "")):
+        i = int(m.group(1))
+        if 1 <= i <= n_rules and i not in seen:
+            seen.add(i)
+            out.append((i, m.group(2).strip()[:200]))
+    return out
 
 
 def splice_python(old: str, snippet: str) -> str | None:
@@ -1066,6 +1108,31 @@ class Agent:
                 if is_selftest_name(f.name):
                     f.unlink(missing_ok=True)
 
+    def _rule_review(self, tid, model: str, task: str, rules: list[str]) -> list[tuple[int, str]]:
+        """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext."""
+        budget = int(int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.45)
+        parts = []
+        for rel in self.toolbox.changes.originals:
+            if is_selftest_name(os.path.basename(rel)):
+                continue
+            src = self._read_rel(rel)
+            if src:
+                parts.append(f"--- {rel}\n{src}")
+        code = "\n\n".join(parts)
+        if not code or len(code) > budget:
+            return []                   # zu groß für einen sauberen zweiten Blick – lieber gar nicht
+        prompt = REVIEW_PROMPT.format(task=task[:4000], rules=regeln.format_rules(rules), code=code)
+        self.emit({"type": "notice", "turn": tid, "text":
+                   "Zweiter Blick: AI Code Assistant lässt den Code Regel für Regel gegen den Auftrag prüfen …"})
+        try:
+            res = self.backend.chat(model, [{"role": "user", "content": prompt}], None,
+                                    int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
+        except (BackendError, ToolsUnsupported):
+            return []
+        if self._stop:
+            raise Cancelled()
+        return parse_review(res.content or "", len(rules))
+
     def _plan_first(self, tid, model: str):
         """Plan zuerst: das Modell schlägt nummerierte Schritte vor, du bestätigst, änderst oder lässt ihn weg."""
         self.emit({"type": "notice", "turn": tid, "text": "Größerer Auftrag – das Modell schlägt zuerst einen Plan vor …"})
@@ -1091,7 +1158,21 @@ class Agent:
             steps = edited
         plan = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
         self.history[-1]["content"] += PLAN_AGREED.format(plan=plan)
+        self._plan = steps
         self.emit({"type": "plan", "turn": tid, "steps": steps})
+        self.emit({"type": "plan_progress", "turn": tid, "done": [], "current": 0})
+
+    def _plan_update(self, tid, finished: bool = False):
+        steps = getattr(self, "_plan", None)
+        if not steps:
+            return
+        if finished:
+            done, current = list(range(len(steps))), None
+        else:
+            done, current = plan_progress(steps, list(self.toolbox.changes.originals))
+        if (done, current) != getattr(self, "_plan_last", None):
+            self._plan_last = (done, current)
+            self.emit({"type": "plan_progress", "turn": tid, "done": done, "current": current})
 
     def _run_lint(self, tid):
         """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken."""
@@ -1459,6 +1540,7 @@ class Agent:
         self._stop = False
         self.turn_id = uuid.uuid4().hex[:8]
         tid = self.turn_id
+        self._plan, self._plan_last = None, None       # Plan gilt nur für diesen Auftrag
         t_start = time.perf_counter()
         calls_stats, tool_stats = [], []
         hist_start = len(self.history)
@@ -1551,6 +1633,7 @@ class Agent:
             self._lint = None
             rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
             rule_followups = 0
+            reviewed = False
             st_brake = {"runs": 0, "same": 0, "sig": None, "rethink": False, "budget": False,
                         "gate": 0, "passed_at": -1}
             self._selftest_src = {}            # letzter Stand der Prüfskripte (falls das Modell sie selbst löscht)
@@ -1873,6 +1956,23 @@ class Agent:
                                        f"Der Selbsttest deckt {'Regel' if len(lost) == 1 else 'die Regeln'} {nums} "
                                        "des Auftrags noch nicht ab – das Modell ergänzt die Prüfungen …"})
                             continue
+                    if (selftest_asked and rules and not reviewed and self.toolbox.changes.originals
+                            and (getattr(self, "_last_check", None) or {}).get("ok") is True
+                            and self.settings.get("rule_review", True)):
+                        reviewed = True
+                        found = self._rule_review(tid, model, text, rules)
+                        if found:
+                            self.history.append({"role": "assistant", "content": visible})
+                            self.history.append({"role": "user", "content": REVIEW_FIX_PROMPT.format(
+                                found="\n".join(f"R{i}: {rules[i - 1]} → {why or 'violated'}" for i, why in found))})
+                            self.emit({"type": "text_end", "turn": tid})
+                            nums = ", ".join(str(i) for i, _ in found[:8])
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       f"Zweiter Blick: {'Regel' if len(found) == 1 else 'Regeln'} {nums} "
+                                       "im Code vermutlich nicht erfüllt – das Modell prüft und bessert nach …"})
+                            continue
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "Zweiter Blick: keine Regelverletzung gefunden."})
                     if unverified and test_cmd and auto_checks < 3:
                         # Prüf-Sperre: AI Code Assistant testet selbst, statt der Behauptung des Modells zu glauben
                         auto_checks += 1
@@ -1976,6 +2076,7 @@ class Agent:
                         if r.ok and c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter"):
                             edits_done += 1
                             unverified = True
+                            self._plan_update(tid)
                         elif c["name"] == "run_command" and "abgelehnt" not in r.summary:
                             # Eigener Testlauf des Modells: nur ein grüner Lauf gilt als geprüft. Ein roter Lauf
                             # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
@@ -2065,6 +2166,8 @@ class Agent:
             except (OSError, TypeError):
                 pass
             result = dict(getattr(self, "_last_check", None) or {"check": None, "ok": None})
+            if not error and not self._stop and files and result.get("ok") is not False:
+                self._plan_update(tid, finished=True)       # geprüft oder ohne Fehler fertig: Plan abgehakt
             result["changed"] = len(files or [])
             result["mode"] = "chat" if self.settings.get("work_mode") == "chat" else "code"
             if getattr(self, "_lint", None):
