@@ -1,6 +1,15 @@
 import sqlite3
 import sys
 
+PRUEFUNGEN = []
+
+
+def pruefung(name):
+    def deko(fn):
+        PRUEFUNGEN.append((name, fn))
+        return fn
+    return deko
+
 SCHEMA = """CREATE TABLE kunden (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -42,38 +51,73 @@ INSERT INTO positionen (bestellung_id, artikel, menge, einzelpreis) VALUES
     (7, 'Monitor', 2, 200.00);
 """
 
+ERWARTET = [("2026-01", "Hamburg", 1, 180.0), ("2026-01", "Köln", 2, 104.99),
+            ("2026-02", "unbekannt", 1, 84.0), ("2026-02", "Hamburg", 1, 20.0)]
 
-def datenbank():
+
+def _abfrage():
     db = sqlite3.connect(":memory:")
     db.executescript(SCHEMA)
     db.executescript(DATEN)
-    return db
-
-
-def lies(datei):
-    with open(datei, encoding="utf-8") as f:
+    with open("bericht.sql", encoding="utf-8") as f:
         text = f.read()
     rest = "\n".join(z for z in text.splitlines() if not z.strip().startswith("--")).strip()
-    assert rest, f"{datei} enthält noch keine Abfrage"
-    return text
-
-
-def pruefe():
-    db = datenbank()
-    text = lies("bericht.sql").strip().rstrip(";").strip()
+    assert rest, "bericht.sql enthält noch keine Abfrage"
+    text = text.strip().rstrip(";").strip()
     assert ";" not in text, "bericht.sql soll genau eine Abfrage enthalten"
     cur = db.execute(text)
-    spalten = [d[0].lower() for d in cur.description]
-    assert spalten == ["monat", "stadt", "bestellungen", "umsatz"], f"Spalten {spalten}, erwartet monat, stadt, bestellungen, umsatz"
-    zeilen = [tuple(z) for z in cur.fetchall()]
-    erwartet = [("2026-01", "Hamburg", 1, 180.0), ("2026-01", "Köln", 2, 104.99),
-                ("2026-02", "unbekannt", 1, 84.0), ("2026-02", "Hamburg", 1, 20.0)]
-    assert zeilen == erwartet, f"Ergebnis {zeilen}, erwartet {erwartet}"
-    return 2
+    return [d[0].lower() for d in cur.description], [tuple(z) for z in cur.fetchall()]
 
-try:
-    n = pruefe()
-except Exception as e:  # noqa: BLE001
-    print(f"FEHLER: {type(e).__name__}: {e}".rstrip(": "))
-    sys.exit(1)
-print(f"OK: {n} Prüfungen bestanden")
+
+@pruefung("Spalten monat, stadt, bestellungen, umsatz")
+def _():
+    spalten, _z = _abfrage()
+    assert spalten == ["monat", "stadt", "bestellungen", "umsatz"], f"Spalten {spalten}"
+
+
+@pruefung("richtige Monate und Städte (ohne Stornos, nur 2026, 'unbekannt')")
+def _():
+    _s, z = _abfrage()
+    assert sorted((r[0], r[1]) for r in z) == sorted((r[0], r[1]) for r in ERWARTET), \
+        f"Gruppen {sorted((r[0], r[1]) for r in z)}"
+
+
+@pruefung("Anzahl Bestellungen je Gruppe")
+def _():
+    _s, z = _abfrage()
+    ist = {(r[0], r[1]): r[2] for r in z}
+    soll = {(r[0], r[1]): r[2] for r in ERWARTET}
+    assert ist == soll, f"Anzahl {ist}, erwartet {soll}"
+
+
+@pruefung("Umsatz mit Rabatt, gerundet")
+def _():
+    _s, z = _abfrage()
+    ist = {(r[0], r[1]): r[3] for r in z}
+    soll = {(r[0], r[1]): r[3] for r in ERWARTET}
+    assert ist == soll, f"Umsatz {ist}, erwartet {soll}"
+
+
+@pruefung("Sortierung nach Monat, dann Umsatz absteigend")
+def _():
+    _s, z = _abfrage()
+    assert [(r[0], r[1]) for r in z] == [(r[0], r[1]) for r in ERWARTET], f"Reihenfolge {[(r[0], r[1]) for r in z]}"
+
+
+def main():
+    ok, erster = 0, None
+    for name, fn in PRUEFUNGEN:
+        try:
+            fn()
+            ok += 1
+        except Exception as e:  # noqa: BLE001
+            if erster is None:
+                erster = f"{name}: {type(e).__name__}: {e}".rstrip(": ")
+    print(f"TEILPUNKTE: {ok}/{len(PRUEFUNGEN)}")
+    if erster is not None:
+        print(f"FEHLER: {erster}"[:400])
+        sys.exit(1)
+    print(f"OK: {ok} Prüfungen bestanden")
+
+
+main()

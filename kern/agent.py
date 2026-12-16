@@ -242,6 +242,25 @@ def _py_span(lines: list[str], i: int) -> int:
     return j
 
 
+SELFTEST_PREFIX = "_selbsttest"
+_SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete examples and the expected results, "
+                   "including edge cases (empty input, boundaries, duplicates, invalid input, error cases). Work out "
+                   "the expected values by hand from the task text – never copy them from your own code. Print one "
+                   "line per check. Run it with run_command. If a check fails, fix the program code (only change an "
+                   "expectation if it contradicts the task) and run the script again until everything passes. "
+                   "AI Code Assistant deletes the script afterwards.]")
+SELFTEST_PROMPT = {
+    "py": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
+          "_selbsttest.py in the project folder (plain asserts, no pytest)" + _SELFTEST_RULES,
+    "js": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
+          "_selbsttest.js in the project folder (require the module, use require('assert'))" + _SELFTEST_RULES,
+    "sql": "[This project has no tests, so your query is not verified yet. Write a short Python script "
+           "_selbsttest.py in the project folder that loads the schema and data .sql files into an in-memory "
+           "sqlite3 database (executescript), runs your query and compares the rows with the result you expect from "
+           "the data" + _SELFTEST_RULES,
+}
+
+
 def splice_python(old: str, snippet: str) -> str | None:
     """Ersetzt in old die Funktionen/Klassen, die im Ausschnitt vorkommen – nur diese.
 
@@ -795,6 +814,33 @@ class Agent:
         return 0
 
     # ---------- Code aus der Antwort übernehmen ----------
+    def _selftest_lang(self) -> str | None:
+        """Sprache des Selbsttests, wenn in dieser Runde Programmcode geändert wurde (sonst None)."""
+        if not self.settings.get("selftest", True):
+            return None
+        exts = {rel.rsplit(".", 1)[-1].lower() for rel in self.toolbox.changes.originals
+                if "." in rel and not rel.rsplit("/", 1)[-1].startswith(SELFTEST_PREFIX)}
+        if exts & {"py"}:
+            return "py"
+        if exts & {"js", "cjs", "mjs"}:
+            return "js"
+        if exts & {"sql"}:
+            return "sql"
+        return None
+
+    def _remove_selftests(self):
+        """Prüfskripte des Selbsttests wieder entfernen – sie gehören nicht zum Projekt."""
+        for rel, orig in list(self.toolbox.changes.originals.items()):
+            if rel.rsplit("/", 1)[-1].startswith(SELFTEST_PREFIX) and orig is None:
+                try:
+                    self.project.resolve(rel).unlink(missing_ok=True)
+                except (OSError, ValueError):
+                    continue
+                del self.toolbox.changes.originals[rel]
+        for d in (self.project.root / "__pycache__",):
+            for f in d.glob(SELFTEST_PREFIX + "*") if d.is_dir() else []:
+                f.unlink(missing_ok=True)
+
     def _undefined_names(self) -> list[str]:
         """Neu undefinierte Namen in den geänderten Python-Dateien, z. B. „bestellung.py:9 BestandFehler“."""
         out = []
@@ -1188,6 +1234,7 @@ class Agent:
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             auto_checks = 0
             unverified = False
+            selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
             final = fast_done
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
             think_cuts = 0
@@ -1373,6 +1420,18 @@ class Agent:
                         self.emit({"type": "text_end", "turn": tid})
                         self.emit({"type": "notice", "turn": tid, "text": "Noch nichts geändert – AI Code Assistant setzt die Änderung jetzt um …"})
                         continue
+                    st_lang = None if (selftest_asked or by_tests or is_question(text)) else self._selftest_lang()
+                    if st_lang:
+                        # Keine Tests im Projekt: Das Modell muss seine Änderung mit einem kurzen Prüfskript gegen
+                        # die Regeln der Aufgabe testen. Das Skript löscht AI Code Assistant am Ende wieder.
+                        selftest_asked = True
+                        self.history.append({"role": "assistant", "content": visible})
+                        self.history.append({"role": "user", "content": SELFTEST_PROMPT[st_lang]})
+                        self.emit({"type": "text_end", "turn": tid})
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "Keine Tests im Projekt – das Modell prüft seine Änderung jetzt mit einem kurzen "
+                                   "Prüfskript (wird danach wieder gelöscht) …"})
+                        continue
                     if unverified and test_cmd and auto_checks < 3:
                         # Prüf-Sperre: AI Code Assistant testet selbst, statt der Behauptung des Modells zu glauben
                         auto_checks += 1
@@ -1524,6 +1583,7 @@ class Agent:
         except Exception as e:  # noqa: BLE001 – Fehler sichtbar machen statt abstürzen
             error = f"Interner Fehler: {type(e).__name__}: {e}"
         finally:
+            self._remove_selftests()
             files = self.toolbox.changes.summary(self.project)
             for rel in self.toolbox.changes.originals:
                 if rel in self.recent_files:

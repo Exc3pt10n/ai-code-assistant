@@ -866,6 +866,9 @@ function settingsSection(tab) {
       <div class="set-line"><span><b>${esc(st.model || "keins ausgewählt")}</b> · Kontext ${fmtNum(st.num_ctx)} Token${st.think === false ? " · ohne Nachdenken" : ""}</span>
         <button class="btn" id="sModels">Modelle verwalten …</button></div>
       <div class="set-help">Modell, Kontextgröße und Nachdenken stellst du in der Modellverwaltung ein.</div>
+      <div class="set-label">Prüfen</div>
+      <label class="set-toggle"><input type="checkbox" id="sSelftest" ${st.selftest !== false ? "checked" : ""}>
+        <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es ein kurzes Prüfskript zu deinem Auftrag (mit Randfällen), führt es aus und bessert nach. Das Skript wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
         <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
@@ -997,6 +1000,7 @@ function renderSettingsTab() {
   }
   if ($("ghBox")) bindGithubSettings();
   if ($("sAuto")) $("sAuto").onchange = (e) => saveSetting({ auto_update: e.target.checked });
+  if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
   document.querySelectorAll('input[name="sWeb"]').forEach((r) => (r.onchange = () => saveSetting({ web_access: r.value }, true)));
   if ($("sWebKeySave")) $("sWebKeySave").onclick = () => { const k = $("sWebKey").value.trim(); if (k) saveSetting({ web_ollama_key: k }, true); };
@@ -1196,7 +1200,10 @@ const isColl = (id) => id === "sammlung" || id === "schwer";
 function renderCollectionResult(last, res) {
   const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", ",") + suf);
   const langs = [...new Set(res.flatMap((r) => (r.tasks || []).map((t) => t.sprache || "Python")))];
-  const head = `<tr><th>Modell</th><th>Gelöst</th>${langs.map((l) => `<th>${esc(l)}</th>`).join("")}<th>Zeit</th></tr>`;
+  const pts = (t) => (t.score != null ? t.score : t.ok ? 1 : 0);
+  const pct = (t) => `${Math.round(pts(t) * 100)} %`;
+  const hasPts = res.some((r) => r.points != null);
+  const head = `<tr><th>Modell</th><th>Gelöst</th>${hasPts ? '<th title="Summe der Anteile bestandener Teilprüfungen je Aufgabe">Punkte</th>' : ""}${langs.map((l) => `<th>${esc(l)}</th>`).join("")}<th>Zeit</th></tr>`;
   const rows = res.map((r) => {
     if (r.error) return `<tr><td>${esc(r.model)}</td><td colspan="${langs.length + 2}" class="warn">${esc(r.error)}</td></tr>`;
     const cells = langs.map((l) => {
@@ -1204,9 +1211,9 @@ function renderCollectionResult(last, res) {
       if (!g) return "<td>–</td>";
       if (!g.attempts) return `<td class="muted">übersprungen</td>`;
       const cls = g.solved === g.attempts ? "good" : g.solved ? "" : "warn";
-      return `<td class="${cls}">${g.solved} / ${g.attempts}${g.skipped ? ` <small>(${g.skipped} übersprungen)</small>` : ""}</td>`;
+      return `<td class="${cls}">${g.solved} / ${g.attempts}${g.points != null && g.points !== g.solved ? ` <small title="Teilpunkte">(${num(g.points)})</small>` : ""}${g.skipped ? ` <small>(${g.skipped} übersprungen)</small>` : ""}</td>`;
     }).join("");
-    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${r.attempts}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
+    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${r.attempts}</b></td>${hasPts ? `<td>${r.points != null ? `${num(r.points)} / ${r.attempts}` : "–"}</td>` : ""}${cells}<td>${num(r.seconds, " s")}</td></tr>`;
   }).join("");
   // je Aufgabe: Zeilen = Aufgaben, Spalten = Modelle
   const ok = res.filter((r) => !r.error);
@@ -1217,11 +1224,12 @@ function renderCollectionResult(last, res) {
     if (!xs.length) return "<td>–</td>";
     if (xs.every((x) => x.skipped)) return `<td class="muted" title="${esc(xs[0].detail)}">übersprungen</td>`;
     const n = xs.filter((x) => x.ok).length, cls = n === xs.length ? "good" : n ? "" : "warn";
-    return `<td class="${cls}" title="${esc(xs.map((x) => x.detail).join(" | "))}">${xs.map((x) => (x.skipped ? "–" : x.ok ? "✓" : "✗")).join("")}</td>`;
+    const avg = xs.filter((x) => !x.skipped).reduce((a, x) => a + pts(x), 0) / Math.max(1, xs.filter((x) => !x.skipped).length);
+    return `<td class="${cls}" title="${esc(xs.map((x) => `${pct(x)} – ${x.detail}`).join(" | "))}">${xs.map((x) => (x.skipped ? "–" : x.ok ? "✓" : "✗")).join("")}${n < xs.length && hasPts ? ` <small>Ø ${Math.round(avg * 100)} %</small>` : ""}</td>`;
   }).join("")}</tr>`).join("");
   const details = ok.map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, " Token/s")}
-    · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
-  return `<p class="explain">${last.suite === "schwer" ? "Schwere Aufgaben" : "Aufgabensammlung"} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.</p>
+    · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"}${!t.ok && !t.skipped && t.score != null ? ` ${pct(t)}` : ""} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
+  return `<p class="explain">${last.suite === "schwer" ? "Schwere Aufgaben" : "Aufgabensammlung"} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? " <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5)." : ""}</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>
     <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
     <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;

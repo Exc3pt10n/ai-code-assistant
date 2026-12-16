@@ -1876,7 +1876,7 @@ def test_compare_with_task_collection(tmp_path, monkeypatch):
     n = len(aufgaben.load())
     assert res["suite"] == "sammlung" and len(res["tasks"]) == n
     by = res["by_lang"]
-    assert by["SQL"] == {"solved": 0, "attempts": 3, "skipped": 0}
+    assert by["SQL"] == {"solved": 0, "attempts": 3, "skipped": 0, "points": 0.0}
     assert by["Python"]["solved"] == by["Python"]["attempts"] == 5
     if aufgaben.node_cmd():
         assert by["JavaScript"]["solved"] == 5
@@ -1884,7 +1884,7 @@ def test_compare_with_task_collection(tmp_path, monkeypatch):
     monkeypatch.setattr(aufgaben, "node_cmd", lambda: None)
     res = compare.run(SammlungBackend(), settings(tmp_path), ["sammler"], lambda e: None, lambda: False,
                       task_timeout=60, suite="sammlung")[0]
-    assert res["by_lang"]["JavaScript"] == {"solved": 0, "attempts": 0, "skipped": 5}
+    assert res["by_lang"]["JavaScript"] == {"solved": 0, "attempts": 0, "skipped": 5, "points": 0.0}
     assert res["skipped"] == 5 and res["attempts"] == n - 5 and res["solved"] == 5
     js = [t for t in res["tasks"] if t["sprache"] == "JavaScript"]
     assert all(t["skipped"] and "node" in t["detail"] for t in js)
@@ -2050,7 +2050,7 @@ def test_agent_checks_build_when_project_has_no_tests(tmp_path):
     be = FakeBackend([("edit_file", {"path": "app.py", "old_text": "return 1", "new_text": "return (1"}),
                       "Fertig.", ("edit_file", {"path": "app.py", "old_text": "return (1", "new_text": "return 2"}),
                       "Fertig."])
-    ag, events = run_agent(p, tmp_path, be, text="Gib in f 2 zurück")
+    ag, events = run_agent(p, tmp_path, be, text="Gib in f 2 zurück", selftest=False)
     notes = [e.get("text", "") for e in events if e.get("type") == "notice"]
     assert any("übersetzen" in n for n in notes)
     assert [e["ok"] for e in events if e.get("type") == "verified"] == [False, True]
@@ -2644,7 +2644,7 @@ def test_compile_check_reports_missing_import(tmp_path):
                        "new_text": "from lager import BestandFehler, Lager"}),
         "Import ergänzt.",
     ])
-    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in bestellung.py")
+    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in bestellung.py", selftest=False)
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("bestellung.py:5 BestandFehler" in n for n in notes), notes
     feedback = [m["content"] for m in ag.history if m["role"] == "user" and "Undefined names" in str(m.get("content"))]
@@ -2688,9 +2688,48 @@ def test_own_compile_run_does_not_skip_name_check(tmp_path):
                        "new_text": "from lager import BestandFehler, Lager"}),
         "Import ergänzt.",
     ])
-    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in bestellung.py")
+    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in bestellung.py", selftest=False)
     assert any("BestandFehler" in str(m.get("content")) and "Undefined names" in str(m.get("content"))
                for m in ag.history if m["role"] == "user")
     assert [e["ok"] for e in events if e["type"] == "verified"] == [False, True]
     assert not any("noch nicht übersetzen" in e.get("text", "") for e in events if e["type"] == "notice")
     assert not be.script
+
+
+# ---------------------------------------------------------------- Selbsttest und Teilpunkte
+def test_selftest_is_requested_run_and_removed(tmp_path):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def verdopple(x):\n    return x + 2\n"})
+    test_py = "from rechnen import verdopple\nassert verdopple(3) == 6, verdopple(3)\nassert verdopple(0) == 0\nprint('ok')\n"
+    be = FakeBackend([
+        ("edit_file", {"path": "rechnen.py", "old_text": "return x + 2", "new_text": "return x + x + 0"}),
+        "Fertig.",
+        ("write_file", {"path": "_selbsttest.py", "content": test_py}),
+        ("run_command", {"command": "python _selbsttest.py"}),
+        "Alles geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Ändere verdopple in rechnen.py, sodass es den Wert verdoppelt")
+    prompts = [m["content"] for m in ag.history if m["role"] == "user" and "_selbsttest.py" in str(m.get("content"))]
+    assert prompts and "EVERY rule" in prompts[0]
+    assert any("Prüfskript" in e["text"] for e in events if e["type"] == "notice")
+    assert not (tmp_path / "p" / "_selbsttest.py").exists()                     # wieder gelöscht
+    ch = next(e for e in events if e["type"] == "changes")
+    assert [f["path"] for f in ch["files"]] == ["rechnen.py"]
+    assert not be.script
+
+
+def test_selftest_language_and_switch(tmp_path):
+    p = _mkproj(tmp_path / "p", {"mathe.js": "function f() { return 1; }\nmodule.exports = { f };\n"})
+    be = FakeBackend([("edit_file", {"path": "mathe.js", "old_text": "return 1", "new_text": "return 2"}),
+                      "Fertig.", "Geprüft."])
+    ag, _ = run_agent(p, tmp_path, be, text="Ändere f in mathe.js, sodass es 2 liefert")
+    assert any("_selbsttest.js" in str(m.get("content")) for m in ag.history if m["role"] == "user")
+    be = FakeBackend([("edit_file", {"path": "mathe.js", "old_text": "return 2", "new_text": "return 3"}), "Fertig."])
+    ag, _ = run_agent(p, tmp_path, be, text="Ändere f in mathe.js, sodass es 3 liefert", selftest=False)
+    assert not any("_selbsttest" in str(m.get("content")) for m in ag.history if m["role"] == "user")
+    assert not be.script
+
+
+def test_partial_points_from_check_output():
+    from kern import aufgaben
+    assert aufgaben.score_of("TEILPUNKTE: 3/4\nFEHLER: x", False) == 0.75
+    assert aufgaben.score_of("FEHLER: x", False) == 0.0 and aufgaben.score_of("OK", True) == 1.0

@@ -39,14 +39,16 @@ pruefe("ohne Lebensdauer läuft nichts ab", () => {
   s.set("a", 1); t = 1e12; assert.strictEqual(s.get("a"), 1);
 });
 (async () => {
+  let ok = 0, erster = null;
   for (const [name, fn] of pruefungen) {
-    try { await fn(); } catch (e) {
+    try { await fn(); ok++; } catch (e) {
       const knapp = (v) => { const t = JSON.stringify(v); return t && t.length > 120 ? t.slice(0, 117) + "..." : t; };
       const text = e && e.generatedMessage && "expected" in e
         ? `ist ${knapp(e.actual)}, erwartet ${knapp(e.expected)}` : String((e && e.message) || e).split("\n")[0];
-      console.log(`FEHLER: ${name}: ${text}`);
-      process.exit(1);
+      if (erster === null) erster = `${name}: ${text}`;
     }
   }
+  console.log(`TEILPUNKTE: ${ok}/${pruefungen.length}`);
+  if (erster !== null) { console.log(`FEHLER: ${erster}`); process.exit(1); }
   console.log(`OK: ${pruefungen.length} Prüfungen bestanden`);
 })();

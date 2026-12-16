@@ -162,6 +162,18 @@ def grade(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
     """Bewertet das Ergebnis einer Aufgabe automatisch: (gelöst?, kurze Begründung)."""
     if task.get("sammlung"):
         return aufgaben.grade(task, dest, python_cmd(), NO_WINDOW)
+    return _grade_standard(task, dest, answer)
+
+
+def grade_points(task: dict, dest: Path, answer: str) -> tuple[bool, str, float]:
+    """Wie grade, dazu Teilpunkte 0–1 (Anteil bestandener Teilprüfungen)."""
+    if task.get("sammlung"):
+        return aufgaben.grade_ex(task, dest, python_cmd(), NO_WINDOW)
+    ok, detail = _grade_standard(task, dest, answer)
+    return ok, detail, 1.0 if ok else 0.0
+
+
+def _grade_standard(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
     start = project_files(task["basis"])
     changed = [rel for rel, content in start.items() if _read(dest / rel) != content]
     if task["id"] == "fehler":
@@ -247,14 +259,14 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     except (OSError, TypeError):
         pass
     if timed_out.is_set():
-        _, state = grade(task, dest, answer)          # wie weit war es bis dahin?
+        _, state, score = grade_points(task, dest, answer)          # wie weit war es bis dahin?
         ok, detail = False, f"Zeitlimit ({int(timeout)} s) überschritten – Stand bis dahin: {state}"
     elif end.get("error"):
-        ok, detail = False, f"Abbruch: {end['error']}"
+        ok, detail, score = False, f"Abbruch: {end['error']}", 0.0
     else:
-        ok, detail = grade(task, dest, answer)
+        ok, detail, score = grade_points(task, dest, answer)
     return {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": ok,
-            "detail": detail,
+            "detail": detail, "score": round(score, 3),
             "seconds": round((stats.get("total_ms") or 0) / 1000, 1),
             "calls": len(stats.get("calls") or []),
             "out_tokens": stats.get("completion_tokens") or 0,
@@ -346,16 +358,20 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
         res["tasks"].append(tr)
         emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr})
     res["solved"] = sum(1 for t in res["tasks"] if t["ok"])
+    # Teilpunkte: je Aufgabe der Anteil bestandener Teilprüfungen (ältere Ergebnisse: gelöst = 1)
+    res["points"] = round(sum(t.get("score", 1.0 if t["ok"] else 0.0) for t in res["tasks"]
+                              if not t.get("skipped")), 2)
     res["skipped"] = sum(1 for t in res["tasks"] if t.get("skipped"))
     res["attempts"] = len(res["tasks"]) - res["skipped"]
     by_lang: dict[str, dict] = {}
     for t in res["tasks"]:
-        g = by_lang.setdefault(t.get("sprache", "Python"), {"solved": 0, "attempts": 0, "skipped": 0})
+        g = by_lang.setdefault(t.get("sprache", "Python"), {"solved": 0, "attempts": 0, "skipped": 0, "points": 0.0})
         if t.get("skipped"):
             g["skipped"] += 1
         else:
             g["attempts"] += 1
             g["solved"] += 1 if t["ok"] else 0
+            g["points"] = round(g["points"] + t.get("score", 1.0 if t["ok"] else 0.0), 2)
     res["by_lang"] = by_lang
     res["seconds"] = round(sum(t["seconds"] for t in res["tasks"]), 1)
     res["out_tokens"] = sum(t["out_tokens"] for t in res["tasks"])

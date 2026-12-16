@@ -58,6 +58,7 @@ Grundlage: Aufgabensammlung mit qwen3.5:9b, 33/39 gelöst (Python 11/15, JavaScr
 | S5 | Lokale Websuche | unsichtbares Browserfenster (Edge-Engine) mit Bing/Google/DuckDuckGo/Ecosia, ohne Schlüssel und Kosten | ✅ 0.1.47 (unter Windows noch zu bestätigen) |
 | S6 | Befunde aus den schweren Aufgaben | Pfade mit vorangestelltem Projektordner landen in der richtigen Datei; Selbstprüfung ohne Tests meldet fehlende Importe (undefinierte Namen) | ✅ 0.1.48 |
 | S7 | Befunde aus dem 35b-Vergleich | eigener Prüflauf des Modells überspringt die Namensprüfung nicht mehr; beliebige Befehle zählen nicht als Prüfung; mehrzeilige `python -c`-Befehle laufen unter Windows vollständig; Hinweis auf Python, wenn `sqlite3` fehlt | ✅ 0.1.49 |
+| S8 | Selbsttest und Teilpunkte | ohne Tests im Projekt schreibt das Modell ein kurzes Prüfskript (Python/JS/SQL), führt es aus und bessert nach; das Skript wird danach gelöscht (abschaltbar unter Einstellungen → Allgemein → Prüfen). Schwere Aufgaben vergeben Teilpunkte je Einzelprüfung | ✅ 0.1.50 |
 | S4 | VS-Code-Anbindung | markierten Code schicken, Änderungen im Editor | offen |
 
 Zurückgestellt (Wunsch, später): SearXNG auf dem eigenen Webserver als Suchdienst.

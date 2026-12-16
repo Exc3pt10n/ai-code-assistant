@@ -12,6 +12,7 @@ gilt eine JavaScript-Aufgabe als „übersprungen“, nicht als Fehler.
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -69,7 +70,21 @@ def missing_runtime(task: dict) -> str | None:
 
 
 def grade(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) -> tuple[bool, str]:
-    """Versteckte Prüfung ins Projekt kopieren, ausführen, wieder entfernen."""
+    ok, detail, _score = grade_ex(task, dest, python_cmd, no_window)
+    return ok, detail
+
+
+def score_of(output: str, ok: bool) -> float:
+    """Anteil bestandener Teilprüfungen (0–1) aus der Zeile „TEILPUNKTE: a/b“; ohne sie: alles oder nichts."""
+    m = re.search(r"TEILPUNKTE:\s*(\d+)\s*/\s*(\d+)", output or "")
+    if m and int(m.group(2)) > 0:
+        return min(1.0, int(m.group(1)) / int(m.group(2)))
+    return 1.0 if ok else 0.0
+
+
+def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) -> tuple[bool, str, float]:
+    """Versteckte Prüfung ins Projekt kopieren, ausführen, wieder entfernen.
+    Liefert (gelöst, Begründung, Teilpunkte 0–1)."""
     dest = Path(dest)
     files = check_files(task)
     written = []
@@ -77,7 +92,7 @@ def grade(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) -> 
         for rel, content in files.items():
             f = dest / rel
             if f.exists():
-                return False, f"Prüfdatei {rel} existiert schon im Projekt"
+                return False, f"Prüfdatei {rel} existiert schon im Projekt", 0.0
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(content, encoding="utf-8", newline="\n")
             written.append(f)
@@ -88,13 +103,14 @@ def grade(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) -> 
                            errors="replace", creationflags=no_window, env=env)
         lines = [ln.strip() for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()]
         last = next((ln for ln in reversed(lines) if ln.startswith(("OK", "FEHLER"))), lines[-1] if lines else "")
+        score = score_of(r.stdout, r.returncode == 0)
         if r.returncode == 0:
-            return True, last or "OK"
-        return False, (last or f"Prüfung fehlgeschlagen (Code {r.returncode})")[:300]
+            return True, last or "OK", score
+        return False, (last or f"Prüfung fehlgeschlagen (Code {r.returncode})")[:300], score
     except subprocess.TimeoutExpired:
-        return False, "Prüfung nach 60 s abgebrochen (Endlosschleife?)"
+        return False, "Prüfung nach 60 s abgebrochen (Endlosschleife?)", 0.0
     except OSError as e:
-        return False, f"Prüfung nicht ausführbar: {e}"
+        return False, f"Prüfung nicht ausführbar: {e}", 0.0
     finally:
         for f in written:
             f.unlink(missing_ok=True)

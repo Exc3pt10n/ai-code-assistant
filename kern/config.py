@@ -98,6 +98,7 @@ DEFAULTS = {
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"
     "max_steps": 30,
     "ocr": True,
+    "selftest": True,               # ohne Tests im Projekt: Modell prüft Änderungen mit kurzem Prüfskript
     "web_access": "fragen",         # Internet-Recherche: aus | fragen | erlaubt
     "web_engine": "bing",           # Suchmaschine im unsichtbaren Browserfenster: bing|google|duckduckgo|ecosia|aus
     "web_ollama_key": "",           # Schlüssel für die Ollama-Websuche (zuverlässiger als DuckDuckGo)
