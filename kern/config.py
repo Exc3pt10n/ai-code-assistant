@@ -24,6 +24,39 @@ def is_free_dir(path) -> bool:
         return False
 
 
+# Ordner, die als Projekt zu allgemein sind (Name direkt im Benutzerordner → Anzeigename)
+BROAD_NAMES = {"desktop": "Desktop", "schreibtisch": "Desktop", "downloads": "Downloads",
+               "documents": "Dokumente", "dokumente": "Dokumente", "eigene dateien": "Dokumente",
+               "onedrive": "OneDrive"}
+MANY_FILES = 3000              # ab so vielen Dateien ist der Ordner vermutlich kein einzelnes Programm
+
+
+def broad_folder(path, home=None) -> str | None:
+    """Anzeigename, wenn `path` als Projekt zu allgemein ist (Benutzerordner, Desktop, Downloads, Dokumente,
+    Laufwerks-Wurzel), sonst None. `path`/`home` dürfen PurePath-Objekte sein (Windows-Pfade in Tests)."""
+    from pathlib import PurePath, PureWindowsPath
+    p = path if isinstance(path, PurePath) else Path(path)
+    h = home if home is not None else Path.home()
+    if not isinstance(h, PurePath):
+        h = type(p)(h)
+    win = isinstance(p, PureWindowsPath)
+
+    def key(x):
+        return tuple(s.rstrip("\\/").casefold() if win else s.rstrip("/") for s in x.parts)
+
+    pk, hk = key(p), key(h)
+    if len(p.parts) <= 1:
+        return f"Laufwerk {p.drive}" if p.drive else "Wurzelverzeichnis"
+    if pk == hk:
+        return "Benutzerordner"
+    if len(hk) > 1 and pk == hk[:-1]:
+        return "Ordner aller Benutzer"
+    parent = pk[:-1]
+    if parent == hk or parent == hk + ("onedrive",):
+        return BROAD_NAMES.get(p.name.casefold())
+    return None
+
+
 def data_dir() -> Path:
     base = os.environ.get("KERN_HOME")
     if base:
@@ -84,22 +117,28 @@ PROFILES = [
 
 # Modelle zum Herunterladen (Modellverwaltung und Modellvergleich). Größen in GB laut Ollama, soweit bekannt.
 CATALOG = [
-    {"name": "qwen3.5:9b", "gb": 6.6, "kind": "Allgemein · denkt nach", "recommended": True,
+    {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "recommended": True,
      "hint": "Empfohlen. Im Modellvergleich auf einer RTX 5050 (8 GB) 9 von 9 Aufgaben gelöst, "
              "braucht wenig Speicher für langen Kontext."},
-    {"name": "qwen2.5-coder:7b", "gb": 4.7, "kind": "Code",
+    {"name": "qwen2.5-coder:7b", "tier": 2, "gb": 4.7, "kind": "Code",
      "hint": "Bewährtes Code-Modell, bisheriger Standard. Schnell, aber bei neuem Code schwächer."},
-    {"name": "qwen3:8b", "gb": 5.2, "kind": "Allgemein · denkt nach",
+    {"name": "qwen3:8b", "tier": 2, "gb": 5.2, "kind": "Allgemein · denkt nach",
      "hint": "Gründlicher bei neuem Code, denkt aber lange nach. Braucht viel Speicher für langen Kontext."},
-    {"name": "qwen2.5-coder:3b", "gb": 1.9, "kind": "Code",
+    {"name": "qwen2.5-coder:3b", "tier": 1, "gb": 1.9, "kind": "Code",
      "hint": "Klein und etwa doppelt so schnell, aber deutlich weniger gründlich."},
-    {"name": "codegemma:7b", "gb": 5.0, "kind": "Code", "hint": "Alternative von Google."},
-    {"name": "qwen2.5-coder:14b", "gb": 9.0, "kind": "Code",
+    {"name": "codegemma:7b", "tier": 1, "gb": 5.0, "kind": "Code", "hint": "Alternative von Google."},
+    {"name": "qwen2.5-coder:14b", "tier": 3, "gb": 9.0, "kind": "Code",
      "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},
-    {"name": "qwen3:14b", "gb": 9.3, "kind": "Allgemein · denkt nach",
+    {"name": "qwen3:14b", "tier": 3, "gb": 9.3, "kind": "Allgemein · denkt nach",
      "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},
-    {"name": "deepseek-coder-v2:16b", "gb": 8.9, "kind": "Code",
+    {"name": "deepseek-coder-v2:16b", "tier": 3, "gb": 8.9, "kind": "Code",
      "hint": "Großes Code-Modell, braucht mehr als 8 GB Grafikspeicher."},
+    {"name": "qwen3.5:27b", "tier": 5, "gb": 17.0, "kind": "Allgemein · gründlich",
+     "hint": "Großes Modell für Grafikkarten mit 20–24 GB: deutlich gründlicher, langsamer als die kleinen. "
+             "Größe geschätzt."},
+    {"name": "qwen3.5:35b", "tier": 4, "gb": 24.0, "kind": "Allgemein · schnell (MoE)",
+     "hint": "Rechnet pro Wort nur mit einem kleinen Teil – schnell trotz Größe. Braucht 24 GB oder viel "
+             "Arbeitsspeicher."},
 ]
 
 DEFAULTS = {
@@ -127,6 +166,7 @@ DEFAULTS = {
     "max_output_tokens": 3000,      # Obergrenze pro Modellantwort (gegen endloses Weiterschreiben)
     "command_timeout": 180,
     "recent_projects": [],
+    "broad_ok": [],                 # allgemeine Ordner, in denen trotzdem gearbeitet werden soll („Trotzdem hier arbeiten“)
     "auto_update": True,            # beim Start nach Updates suchen und installieren
     "update_repo": "Exc3pt10n/ai-code-assistant",
     "update_api": "https://api.github.com",

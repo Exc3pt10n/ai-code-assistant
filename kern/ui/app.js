@@ -158,6 +158,7 @@ async function refresh() {
   const needSetup = !S.backend.running || !modelOk || !S.project
     || (S.project.free && (st.work_mode || "code") !== "chat");      // Code-Modus braucht ein echtes Projekt
   if (needSetup) showSetup(); else showChat();
+  renderBroadHint();
   if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
 }
 
@@ -350,35 +351,29 @@ function showSetup() {
   $("chat").hidden = true;
   $("composer").hidden = true;
   const st = S.settings;
-  const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
-  let step = !S.backend.running ? 1 : !modelOk ? 2 : 3;
-  const stepper = `<div class="stepper">${[1, 2, 3].map((i) => `<div class="${i <= step ? "done" : ""}"></div>`).join("")}</div>`;
-  let html = "";
+  const ollama = S.backend.name === "ollama";
+  const modelOk = st.model && (!ollama || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
+  const step = !S.backend.running ? 1 : !modelOk ? 2 : 3;
+  let body = "";
   if (step === 1) {
-    if (S.backend.name === "ollama") {
-      html = `<h1>Willkommen bei AI Code Assistant</h1>
-        <p class="lead">AI Code Assistant arbeitet komplett auf deinem Rechner. Dafür braucht es <b>Ollama</b>, ein kostenloses Programm,
-        das Sprachmodelle auf deiner Grafikkarte ausführt. Einmal installieren, danach erkennt AI Code Assistant es automatisch.</p>
+    body = ollama
+      ? `<p class="cl-more">Ollama ist ein kostenloses Programm, das Sprachmodelle auf deiner Grafikkarte ausführt.
+          Einmal installieren und starten – AI Code Assistant erkennt es dann von selbst.</p>
         <div class="card-actions">
           <a class="btn primary" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama herunterladen</a>
           <button class="btn" id="otherServer">Ich nutze einen anderen Modell-Server</button>
         </div>
-        <div class="waiting">Warte auf Ollama unter ${esc(st.ollama_url)} …</div>`;
-    } else {
-      html = `<h1>Modell-Server nicht erreichbar</h1>
-        <p class="lead">AI Code Assistant erreicht den Server unter <code>${esc(st.openai_url)}</code> nicht. Bitte starte ihn oder ändere die Adresse.</p>
+        <div class="waiting">Warte auf Ollama unter ${esc(st.ollama_url)} …</div>`
+      : `<p class="cl-more">AI Code Assistant erreicht den Server unter <code>${esc(st.openai_url)}</code> nicht. Bitte starte ihn oder ändere die Adresse.</p>
         <div class="card-actions"><button class="btn primary" id="otherServer">Einstellungen öffnen</button></div>
         <div class="waiting">Prüfe erneut …</div>`;
-    }
   } else if (step === 2) {
     const hw = S.hardware;
     const hwText = hw ? [hw.gpu ? `${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB Grafikspeicher` : "keine Grafikkarte erkannt",
       hw.ram_gb ? `${String(hw.ram_gb).replace(".", ",")} GB Arbeitsspeicher` : ""].filter(Boolean).join(" · ") : "Hardware wird erkannt …";
     const installed = S.models.map((m) => m.name);
     const pulling = S.pulling && !S.pulling.done ? S.pulling : null;
-    html = `<h1>Modell auswählen</h1>
-      <p class="lead">Das Modell ist das „Gehirn“ von AI Code Assistant. Es wird einmal heruntergeladen und läuft danach offline.</p>
-      <div class="hw">Erkannt: ${esc(hwText)}</div>${hw && hw.gpu_note ? `<div class="env-help">${esc(hw.gpu_note)}</div>` : ""}
+    body = `<div class="hw">Erkannt: ${esc(hwText)}</div>${hw && hw.gpu_note ? `<div class="env-help">${esc(hw.gpu_note)}</div>` : ""}
       <div class="profiles">${S.profiles.map((p) => {
         const has = installed.includes(p.model) || installed.includes(p.model + ":latest");
         const rec = hw && hw.recommended_profile === p.id;
@@ -394,21 +389,98 @@ function showSetup() {
       ${S.pulling && S.pulling.error ? `<div class="error">Download fehlgeschlagen: ${esc(S.pulling.error)}</div>` : ""}
       ${installed.length ? `<div class="recent"><b>Bereits installiert</b>${installed.map((m) => `<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}`;
   } else {
-    html = `<h1>Projekt öffnen</h1>
-      <p class="lead">Wähle den Ordner deines Projekts. AI Code Assistant liest ihn einmal ein und merkt sich danach nur noch Änderungen.</p>
-      <div class="card-actions"><button class="btn primary" id="chooseFolder">Ordner auswählen …</button>
-        <button class="btn" id="fromGithub">Von GitHub …</button></div>
+    body = `<div class="card-actions"><button class="btn primary" id="chooseFolder">${ic("folder")} Ordner auswählen …</button>
+        <button class="btn" id="fromGithub">${ic("repo")} Von GitHub …</button>
+        <button class="btn ghost" id="freeChat" title="Fragen stellen, ohne ein Projekt zu öffnen – es wird nichts geändert">${ic("chat")} Ohne Projekt chatten</button></div>
+      <p class="cl-more">Tipp: Am besten hat jedes Programm seinen eigenen Ordner – nicht den ganzen Desktop oder Downloads.</p>
       ${st.recent_projects.length ? `<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
   }
-  $("setup").innerHTML = `<div class="setup-inner">${stepper}${html}</div>`;
+  const items = [
+    { title: ollama ? "Ollama starten" : "Modell-Server erreichen",
+      done: ollama ? `Ollama läuft${S.backend.version ? ` (Version ${esc(S.backend.version)})` : ""}.` : "Der Modell-Server ist erreichbar.",
+      todo: ollama ? "Ollama führt die Sprachmodelle auf deinem Rechner aus – nichts verlässt deinen PC."
+        : "AI Code Assistant braucht einen laufenden Modell-Server." },
+    { title: "Modell auswählen",
+      done: `Modell: <b>${esc(st.model || "")}</b>.`,
+      todo: "Das Modell ist das „Gehirn“. Es wird einmal heruntergeladen und läuft danach offline." },
+    { title: "Projekt öffnen oder einfach chatten",
+      done: "",
+      todo: "Wähle den Ordner deines Programms. AI Code Assistant liest ihn einmal ein – oder du chattest ohne Projekt." },
+  ];
+  const list = items.map((it, k) => {
+    const n = k + 1, state = n < step ? "done" : n === step ? "current" : "todo";
+    return `<li class="cl-step ${state}"${state === "current" ? ' aria-current="step"' : ""}>
+      <span class="cl-mark" aria-hidden="true">${state === "done" ? ic("check") : n}</span>
+      <div class="cl-body"><div class="cl-title">${esc(it.title)}${state === "done" ? '<span class="sr-only"> – erledigt</span>' : ""}</div>
+        <div class="cl-text">${state === "done" ? it.done : it.todo}</div>
+        ${state === "current" ? `<div class="cl-detail">${body}</div>` : ""}</div></li>`;
+  }).join("");
+  const first = step < 3 || !st.recent_projects.length;
+  $("setup").innerHTML = `<div class="setup-inner">
+    <h1>${first ? "Willkommen bei AI Code Assistant" : "Projekt öffnen"}</h1>
+    <p class="lead">${first ? `In drei Schritten startklar – ${step === 1 ? "los geht's mit Schritt 1" : `Schritt ${step} von 3`}.` : "Wähle einen Ordner oder chatte ohne Projekt."}</p>
+    <ol class="checklist">${list}</ol></div>`;
   const other = $("otherServer"); if (other) other.onclick = () => openSettings("server");
   const cf = $("chooseFolder"); if (cf) cf.onclick = chooseFolder;
   const fg = $("fromGithub"); if (fg) fg.onclick = githubPicker;
+  const fc = $("freeChat"); if (fc) fc.onclick = startFreeChat;
   $("setup").querySelectorAll("[data-model]").forEach((b) => (b.onclick = () => pickProfile(b.dataset.model)));
   $("setup").querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => useModel(b.dataset.use)));
   $("setup").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
   clearTimeout(setupTimer);
   if (step === 1) setupTimer = setTimeout(refresh, 2500);
+}
+
+// ---- Hinweis, wenn das Projekt ein sehr allgemeiner Ordner ist (Desktop, Downloads …) oder sehr viele Dateien hat
+let broadKey = "";
+function renderBroadHint() {
+  const box = $("broadHint");
+  const p = S && S.project;
+  const show = view === "chat" && p && p.broad && !((S.settings.work_mode || "code") === "chat" && !projIncluded());
+  if (!show) { box.hidden = true; broadKey = ""; return; }
+  const key = `${p.path}|${p.broad.kind}`;
+  if (key === broadKey && !box.hidden) return;          // nicht neu zeichnen – sonst geht eine angefangene Eingabe verloren
+  broadKey = key;
+  const what = p.broad.kind === "folder"
+    ? `Das ist ein sehr allgemeiner Ordner (${esc(p.broad.label)}).`
+    : `Dieser Ordner enthält sehr viele Dateien (${fmtNum(p.broad.files)}).`;
+  box.innerHTML = `<div class="bh-icon">${ic("folder")}</div><div class="bh-body">
+      <div class="bh-text"><b>${what}</b> Besser: ein eigener Ordner pro Programm – dann arbeitet AI Code Assistant schneller und genauer.</div>
+      <div class="bh-actions"><button class="btn small primary" id="bhNew">Neuen Projektordner anlegen …</button>
+        <button class="btn small ghost" id="bhOk">Trotzdem hier arbeiten</button></div>
+      <form class="bh-form" id="bhForm" hidden>
+        <label for="bhName">Name des neuen Ordners in ${esc(p.name)}</label>
+        <div class="bh-row"><input id="bhName" type="text" maxlength="100" placeholder="z. B. mein-rechner" autocomplete="off">
+          <button class="btn small primary" type="submit">Anlegen und öffnen</button>
+          <button class="btn small ghost" type="button" id="bhCancel">Abbrechen</button></div>
+      </form></div>`;
+  box.hidden = false;
+  $("bhNew").onclick = () => { $("bhForm").hidden = false; $("bhName").focus(); };
+  $("bhCancel").onclick = () => { $("bhForm").hidden = true; };
+  $("bhOk").onclick = async () => {
+    try { await api("/api/project/broad_ok", {}); await refresh(); } catch (e) { toast(e.message); }
+  };
+  $("bhForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $("bhName").value.trim();
+    if (!name) return $("bhName").focus();
+    try {
+      await api("/api/project/subfolder", { name });
+      resetChat();
+      await refresh();
+      toast(`Projektordner „${name}“ angelegt und geöffnet.`);
+    } catch (er) { toast(er.message); }
+  };
+}
+
+// „Ohne Projekt chatten“: Chat-Modus – der Server öffnet dafür einen leeren Arbeitsordner
+async function startFreeChat() {
+  try {
+    if ((S.settings.work_mode || "code") !== "chat") await api("/api/mode", { mode: "chat" });
+    resetChat();
+    await refresh();
+    $("input").focus();
+  } catch (e) { toast(e.message); }
 }
 
 async function pickProfile(model) {
@@ -679,6 +751,13 @@ function ghProjectHtml(st, checking) {
 
 let hubChecking = false, hubPr = null;
 const PR_KEY = "aca.gh.pr";
+function ghOtherHtml(st) {
+  return `<h3>Anderes Repository</h3>
+    <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button>
+      ${st.remote && st.connected ? `<button class="btn" id="hubMove">${ic("repo")} Projekt umziehen …</button>` : ""}</div>
+    <div id="hubMoveBox" class="gh-panel" hidden></div>`;
+}
+
 function renderGithubHub() {
   const st = ghStatus(), g = S.github || {};
   const box = $("hubBox");
@@ -692,14 +771,18 @@ function renderGithubHub() {
         <button class="btn primary" id="hubConnect">GitHub verbinden</button></div>`;
   box.innerHTML = `${account}
     ${!st.git ? `<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
-    <h3>Dieses Projekt</h3>${ghProjectHtml(st, hubChecking)}
-    ${st.repo && st.connected ? `<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
-    ${st.project ? `<h3>Lizenz &amp; Sicherheit</h3>${ghLicenseHtml()}` : ""}
-    <h3>Anderes Repository</h3>
-    <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button>
-      ${st.remote && st.connected ? `<button class="btn" id="hubMove">${ic("repo")} Projekt umziehen …</button>` : ""}</div>
-    <div id="hubMoveBox" class="gh-panel" hidden></div>
+    ${st.project ? `<h3>Dieses Projekt</h3>${ghProjectHtml(st, hubChecking)}` : ""}
+    ${st.project ? `<details class="mg-more gh-more" data-key="gh-more"><summary>Mehr: ${[st.repo && st.connected ? "Bau-Status" : "", "Lizenz &amp; Sicherheit", "anderes Repository"].filter(Boolean).join(", ")}</summary>
+      ${st.repo && st.connected ? `<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
+      <h3>Lizenz &amp; Sicherheit</h3>${ghLicenseHtml()}
+      ${ghOtherHtml(st)}
+    </details>` : ghOtherHtml(st)}
     <div class="form-help hub-tip">Das geht auch im Chat, z. B. „Lade die Änderungen auf GitHub hoch“ oder „Welche Repos habe ich?“.</div>`;
+  box.querySelectorAll("details[data-key]").forEach((d) => {
+    const k = "aca." + d.dataset.key;
+    if (sessionStorage.getItem(k) === "1") d.open = true;
+    d.ontoggle = () => sessionStorage.setItem(k, d.open ? "1" : "0");
+  });
   box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
   on("hubAccount", () => openSettings("github"));
@@ -1039,10 +1122,10 @@ async function githubPicker() {
   $("ghFilter").focus();
 }
 
-const SETTINGS_TABS = [
-  ["allgemein", "Allgemein"], ["server", "Modell-Server"], ["github", "GitHub"],
-  ["updates", "Updates"], ["erweitert", "Erweitert"], ["info", "Über"],
-];
+// Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
+const SETTINGS_TABS = [["allgemein", "Allgemein"], ["erweitert", "Erweitert"]];
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], erweitert: ["server", "erweitert", "info"] };
+let settingsJump = "";
 let settingsTab = "allgemein";
 
 const PERM_TEXT = {
@@ -1051,7 +1134,11 @@ const PERM_TEXT = {
   alles: ["Alles ohne Nachfrage", "Am schnellsten. Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust. Neue GitHub-Repos werden trotzdem immer erst nachgefragt."],
 };
 
-function settingsSection(tab) {
+function settingsSection(group) {
+  return (SETTINGS_PARTS[group] || [group]).map((p) => `<section class="set-part" id="setp-${p}">${settingsPart(p)}</section>`).join("");
+}
+
+function settingsPart(tab) {
   const st = S.settings;
   if (tab === "allgemein") {
     return `<h3>Allgemein</h3>
@@ -1126,7 +1213,7 @@ function settingsSection(tab) {
         : `Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>`;
   }
   if (tab === "erweitert") {
-    return `<h3>Erweitert</h3>
+    return `<h3>Feineinstellungen</h3>
       <div class="set-help" style="margin-bottom:10px">Die Standardwerte passen für die meisten Fälle.</div>
       <div class="set-grid">
         <label for="sTools">Werkzeug-Aufrufe</label>
@@ -1166,14 +1253,19 @@ function settingsSection(tab) {
 }
 
 function openSettings(tab) {
-  if (typeof tab === "string") settingsTab = tab;
+  if (typeof tab === "string") {
+    // alte Seitennamen (z. B. „github“) führen zur Seite, die diesen Abschnitt enthält
+    const group = Object.keys(SETTINGS_PARTS).find((g) => g === tab || SETTINGS_PARTS[g].includes(tab)) || "allgemein";
+    settingsTab = group;
+    settingsJump = group === tab ? "" : tab;
+  }
   $("drawer").hidden = true;
   openModal(`<div class="settings">
     <nav class="set-nav"><h2>Einstellungen</h2>${SETTINGS_TABS.map(([k, t]) => `<button data-tab="${k}">${esc(t)}</button>`).join("")}</nav>
     <div class="set-body"><div id="setBody"></div>
       <div class="modal-actions"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
   $("modalCard").classList.add("wide");
-  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { settingsTab = b.dataset.tab; renderSettingsTab(); }));
+  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { settingsTab = b.dataset.tab; renderSettingsTab(); $("modalCard").scrollTop = 0; }));
   $("sClose").onclick = closeModal;
   renderSettingsTab();
 }
@@ -1193,6 +1285,7 @@ function renderSettingsTab() {
   if (!body) return;
   $("modalCard").querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === settingsTab));
   body.innerHTML = settingsSection(settingsTab);
+  if (settingsJump) { const t = $("setp-" + settingsJump); settingsJump = ""; if (t) requestAnimationFrame(() => t.scrollIntoView({ block: "start" })); }
   body.querySelectorAll('input[name="sPerm"]').forEach((r) => (r.onchange = () => saveSetting({ permission_mode: r.value }, true)));
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
@@ -2320,9 +2413,15 @@ function renderSidebar() {
   const fresh = S.project && !(S.sessions || []).some((x) => x.id === S.session_id) && !q;
   const freeNow = mode === "chat" && !projIncluded();
   if (!items.length && !fresh) {
-    list.innerHTML = `<div class="sb-empty">${q ? "Keine Unterhaltung gefunden." : mode === "chat"
+    const act = q ? ["sbClear", "Suche löschen"] : S.project && !(S.project.free && mode === "code")
+      ? ["sbNew", "Neuer Chat"] : ["sbOpenProj", "Projekt öffnen …"];
+    list.innerHTML = `<div class="sb-empty">${q ? `Nichts gefunden für „${esc(sbFilter.trim())}“.` : mode === "chat"
       ? "Noch keine Unterhaltungen im Chat-Modus. Hier fragst du einfach drauflos – auf Wunsch auch zu deinem Projekt (nur lesen)."
-      : "Noch keine Unterhaltungen. Öffne ein Projekt und schreib eine Aufgabe – der Chat erscheint dann hier und bleibt auch nach einem Neustart erhalten."}</div>`;
+      : "Noch keine Unterhaltungen. Öffne ein Projekt und schreib eine Aufgabe – der Chat erscheint dann hier und bleibt auch nach einem Neustart erhalten."}
+      <button class="btn small sb-empty-act" id="${act[0]}">${esc(act[1])}</button></div>`;
+    const b = $(act[0]);
+    b.onclick = act[0] === "sbClear" ? () => { sbFilter = ""; $("sbSearch").value = ""; renderSidebar(); $("sbSearch").focus(); }
+      : act[0] === "sbNew" ? () => $("newChatBtn").click() : chooseFolder;
     return;
   }
   let html = fresh ? `<div class="sb-group">Aktuell</div><div class="sb-item active"><button class="sb-open" title="Noch leer – wird mit der ersten Nachricht gespeichert">
@@ -2336,7 +2435,7 @@ function renderSidebar() {
       <button class="sb-open" title="${esc(x.title)}${x.free ? " – freier Chat ohne Projekt" : ` – ${esc(x.project)}`}">
         <span class="sb-title">${active && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>
         <span class="sb-meta">${x.free ? "Freier Chat" : esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
-      <button class="sb-more" title="Mehr" aria-expanded="false">⋯</button></div>`;
+      <button class="sb-more" title="Mehr: umbenennen, löschen …" aria-label="Weitere Aktionen für „${esc(x.title)}“" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
   }
   list.innerHTML = html;
   list.querySelectorAll(".sb-item[data-id]").forEach((it) => {
@@ -2508,7 +2607,21 @@ function modelsHtml() {
       </div></div>`;
   }).join("") : '<div class="explain">Noch keine Modelle installiert.</div>';
 
-  const catalog = S.backend.name === "ollama" ? (S.catalog || []).map((c) => {
+  const recs = S.backend.name === "ollama" ? recommendedModels() : [];
+  const recNames = new Set(recs.map((c) => c.name));
+  const recHtml = recs.map((c) => {
+    const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
+    return `<div class="mg-rec${isCur ? " current" : ""}">
+      <div class="mg-title">${esc(c.name)} ${fitText(c.gb)}</div>
+      <div class="mg-sub">${esc(c.hint)}</div>
+      <div class="mg-rec-act">${isCur ? '<span class="tag accent">aktiv</span>'
+        : has ? `<button class="btn primary" data-use="${esc(c.name)}">Verwenden</button>`
+        : `<button class="btn primary" data-pulluse="${esc(c.name)}" ${pulling ? "disabled" : ""}>Installieren &amp; verwenden</button><span class="muted-num">${c.gb ? String(c.gb).replace(".", ",") + " GB" : ""}</span>`}</div>
+    </div>`;
+  }).join("");
+  const vram = S.hardware && S.hardware.gpu ? S.hardware.gpu.vram_gb : null;
+
+  const catalog = S.backend.name === "ollama" ? (S.catalog || []).filter((c) => !recNames.has(c.name)).map((c) => {
     const has = modelInstalled(c.name);
     return `<div class="mg-row">
       <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? '<span class="tag good">empfohlen</span>' : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb)}</div>
@@ -2519,23 +2632,39 @@ function modelsHtml() {
 
   return `<h2>Modelle</h2>
     ${active}
+    ${recs.length ? `<h3 class="form-section">Empfohlen für deinen PC</h3>
+    <div class="explain" style="margin-bottom:8px">${vram ? `Passend zu deiner Grafikkarte (${String(vram).replace(".", ",")} GB Grafikspeicher) – das Beste, was flüssig läuft.`
+      : "Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern."}</div>
+    <div class="mg-recs">${recHtml}</div>
+    <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
     <div class="mg-list">${installed}</div>
-    ${S.backend.name === "ollama" ? `<h3 class="form-section">Herunterladen</h3>
-    <div id="mgPull">${pullHtml()}</div>
-    <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
-      <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
-    <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
-    <div class="mg-cloud">
-      <div class="mg-title">☁ Cloud-Modelle von Ollama</div>
+    ${S.backend.name === "ollama" ? `
+    <details class="mg-more"><summary>Weitere Modelle herunterladen</summary>
+      ${recs.length ? "" : `<div id="mgPull">${pullHtml()}</div>`}
+      <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
+        <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
+      <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
+      <div class="mg-list">${catalog}</div>
+    </details>
+    <details class="mg-more"><summary>☁ Cloud-Modelle von Ollama</summary>
       <div class="explain">Große Modelle wie Kimi, GLM oder Qwen3-Coder laufen auf den Servern von Ollama statt auf deinem Rechner –
         viel stärker als lokale Modelle, ohne Grafikspeicher. Dafür gehen deine Aufträge und die gelesenen Projektdateien an ollama.com.
-        So geht's: in Ollama anmelden (Ollama-Programm oder <code>ollama signin</code>), dann den Namen mit <code>:cloud</code> oben eingeben,
-        z. B. <code>kimi-k2.6:cloud</code>, und „Herunterladen“ (dauert nur Sekunden). Ein kostenloses Konto hat Nutzungsgrenzen.</div>
+        So geht's: in Ollama anmelden (Ollama-Programm oder <code>ollama signin</code>), dann unter „Weitere Modelle herunterladen“ den Namen mit <code>:cloud</code> eingeben,
+        z. B. <code>kimi-k2.6:cloud</code> (dauert nur Sekunden). Ein kostenloses Konto hat Nutzungsgrenzen.</div>
       <div class="card-actions"><button class="btn" id="mgCloudList">Aktuelle Cloud-Modelle ansehen …</button></div>
-    </div>
-    <div class="mg-list">${catalog}</div>` : `<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
+    </details>` : `<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
+}
+
+function recommendedModels() {
+  // Die besten Modelle, die in den Grafikspeicher passen (höchste Stufe zuerst) – für jeden Rechner passend.
+  const vram = S.hardware && S.hardware.gpu ? S.hardware.gpu.vram_gb : null;
+  const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
+  const fits = cat.filter((c) => (vram ? c.gb <= vram : c.gb <= 7));
+  const pool = fits.length ? fits : cat.filter((c) => c.recommended);
+  return pool.slice().sort((a, b) => (b.tier || 0) - (a.tier || 0) || (b.recommended ? 1 : 0) - (a.recommended ? 1 : 0)
+    || (b.gb || 0) - (a.gb || 0)).slice(0, 3);
 }
 
 function openModels() {
@@ -2568,6 +2697,12 @@ function bindModels() {
     try { await api("/api/models/delete", { model: m }); toast(`${m} gelöscht.`); await refresh(); rerenderModels(); } catch (e) { toast(e.message, 6000); }
   }));
   box.querySelectorAll("[data-pull]").forEach((b) => (b.onclick = () => startPull(b.dataset.pull)));
+  box.querySelectorAll("[data-pulluse]").forEach((b) => (b.onclick = () => startPull(b.dataset.pulluse, true)));
+  box.querySelectorAll("details.mg-more").forEach((d) => {
+    const k = "aca.mg." + d.querySelector("summary").textContent;
+    if (sessionStorage.getItem(k) === "1") d.open = true;
+    d.ontoggle = () => sessionStorage.setItem(k, d.open ? "1" : "0");
+  });
   if ($("mgPullBtn")) $("mgPullBtn").onclick = () => startPull($("mgName").value.trim());
   if ($("mgCloudList")) $("mgCloudList").onclick = () => openUrl("https://ollama.com/search?c=cloud");
   if ($("mgName")) $("mgName").onkeydown = (e) => { if (e.key === "Enter") startPull($("mgName").value.trim()); };
@@ -2585,11 +2720,11 @@ async function unloadModel(m) {
   try { await api("/api/models/unload", { model: m }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
 }
 
-async function startPull(name) {
+async function startPull(name, use = false) {
   if (!name) return toast("Bitte einen Modellnamen eingeben.");
-  if (!S.settings.model && !confirmCloud(name)) return;
-  // Ein weiteres Modell nur herunterladen; das aktive bleibt, außer es gibt noch keins
-  try { await api("/api/pull", { model: name, use: !S.settings.model }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
+  if ((use || !S.settings.model) && !confirmCloud(name)) return;
+  // Ein weiteres Modell nur herunterladen; das aktive bleibt – außer „Installieren & verwenden“ oder es gibt noch keins
+  try { await api("/api/pull", { model: name, use: use || !S.settings.model }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
 }
 
 function onPullForModels(ev) {
@@ -2680,15 +2815,19 @@ function renderEnv() {
   const st = S.settings, p = S.project;
   const ld = st.model ? loadedInfo(st.model) : null;
   const m = S.models.find((x) => x.name === st.model);
-  let proj = `<div class="env-help">Kein Projekt geöffnet.</div>`;
-  if (p) {
+  let proj = `<div class="env-help">Kein Projekt geöffnet. Öffne den Ordner deines Programms, damit AI Code Assistant darin arbeiten kann.</div>
+    <div class="card-actions"><button class="btn small" id="envOpenProj">${ic("folder")} Projekt öffnen …</button></div>`;
+  if (p && p.free) {
+    proj = `<div class="env-help">Freier Chat – kein Projekt einbezogen. Für Fragen zu deinem Code oder um Dateien zu ändern, öffne ein Projekt.</div>
+      <div class="card-actions"><button class="btn small" id="envOpenProj">${ic("folder")} Projekt öffnen …</button></div>`;
+  } else if (p) {
     const g = p.git;
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : "keine erkannt"}</div>
-        <div class="env-k">Git</div><div class="env-v">${g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : "kein Git-Repository"}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
@@ -2722,6 +2861,7 @@ function renderEnv() {
     <section class="env-sec"><h4>Dieser Chat</h4>${chat}</section>
     <section class="env-sec"><h4>System <label class="env-switch"><input type="checkbox" id="sysToggle" ${sysEnabled() ? "checked" : ""}> anzeigen</label></h4><div id="sysBox">${sysHtml()}</div></section>`;
   $("envClose").onclick = () => setEnvPanel(false);
+  const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = () => openGithub(b.dataset.gh)));
   $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
     const r = await api("/api/git/pull", {});

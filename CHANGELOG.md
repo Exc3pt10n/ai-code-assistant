@@ -2,6 +2,20 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.3 – 16.12.2026
+
+### Verbessert
+- **Modelle:** Oben stehen bis zu drei Modelle, die zu deinem Grafikspeicher passen („Empfohlen für deinen PC“) –
+  mit einem Klick installieren und verwenden. Alle weiteren Modelle und die Cloud-Modelle sind aufklappbar.
+  Neu in der Liste: qwen3.5:27b und qwen3.5:35b für Grafikkarten mit viel Speicher.
+- **GitHub:** Zuerst das aktuelle Projekt und die wichtigsten Aktionen. Bau-Status, Lizenz & Sicherheit und
+  „Anderes Repository“ liegen unter „Mehr“.
+- **Einstellungen:** Nur noch zwei Reiter, „Allgemein“ und „Erweitert“. Die Reiterleiste bleibt beim Scrollen stehen.
+- **Erster Start:** Eine Checkliste mit drei Schritten (Ollama, Modell, Projekt oder einfach chatten).
+- **Leere Listen** sagen, was zu tun ist, und haben einen passenden Knopf. Symbol-Knöpfe haben Tooltips.
+- **Hinweis bei sehr allgemeinen Ordnern** (z. B. Desktop, Downloads oder ein Ordner mit sehr vielen Dateien):
+  Du kannst einen Unterordner wählen oder den Hinweis ausblenden.
+
 ## 0.3.2 – 16.12.2026
 
 ### Verbessert
