@@ -809,6 +809,9 @@ class Agent:
     def _ask(self, kind: str, detail: dict) -> str:
         if self._stop:
             return "nein"
+        if self.settings.get("unattended"):
+            # Niemand da, der antworten könnte (z. B. Modellvergleich): sofort ablehnen statt bis zum Zeitlimit warten
+            return "nein"
         pid = uuid.uuid4().hex[:10]
         ev = threading.Event()
         self._pending[pid] = {"event": ev, "answer": "nein"}
