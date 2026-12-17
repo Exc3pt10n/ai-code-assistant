@@ -4256,3 +4256,18 @@ def test_going_in_circles_gets_a_hint_then_stops(tmp_path):
     assert any("im Kreis" in n for n in notes) and any("going in circles" in t for t in tools)
     assert any("nichts Neues" in n for n in notes), notes
     assert len(be.script) > 0            # vor dem Schrittlimit beendet
+
+
+def test_changes_without_test_progress_get_the_circle_hint(tmp_path):
+    p = _mkproj(tmp_path / "p", {"a.py": "def f(x):\n    return x - 1\n"})
+    script = []
+    for i in range(4):             # jedes Mal ein anderer Umbau, aber die Prüfungen bleiben gleich schlecht
+        script += [("edit_file", {"path": "a.py", "old_text": "return x", "new_text": f"return x + {i} * 0"}),
+                   ("run_command", _say(f"2 von 5 Prüfungen bestanden{' ' * i}"))]
+        script[-2][1]["old_text"] = "return x" if i == 0 else f"return x + {i - 1} * 0"
+    be = FakeBackend(script + ["Fertig."] * 4)
+    ag, events = run_agent(p, tmp_path, be, text="Was ist in a.py kaputt?")
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("im Kreis" in n for n in notes), notes
+    note = next(str(m["content"]) for m in ag.history if "going in circles" in str(m.get("content")))
+    assert "ORIGINAL" in note and "-    return x - 1" in note

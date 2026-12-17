@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.7 – 17.12.2026
+
+### Verbessert
+- Im Kreis drehen wird jetzt auch erkannt, wenn das Modell jedes Mal etwas anderes umbaut, die Tests aber nicht besser werden: Nach drei Testläufen ohne Verbesserung zeigt AI Code Assistant ihm alle Änderungen gegenüber dem Original und verlangt die kleinste mögliche Änderung.
+
 ## 0.4.6 – 17.12.2026
 
 ### Neu
