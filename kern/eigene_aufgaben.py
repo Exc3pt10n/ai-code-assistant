@@ -243,13 +243,43 @@ def start_files(task: dict) -> dict[str, bytes]:
     return out
 
 
+def _folder(task_id: str) -> Path | None:
+    """Ordner einer gespeicherten Aufgabe – nur für IDs, die load() wirklich liefert (kein Pfad aus der Anfrage)."""
+    task_id = str(task_id or "")
+    for t in load():
+        if t["id"] == task_id:
+            d = Path(t["ordner"])
+            try:
+                if d.resolve().parent == root().resolve():
+                    return d
+            except OSError:
+                return None
+    return None
+
+
+def rename(task_id: str, title: str) -> str:
+    """Titel einer eigenen Aufgabe ändern. Liefert den neuen Titel."""
+    title = " ".join(str(title or "").split())[:120]
+    if not title:
+        raise ValueError("Bitte einen Titel eingeben.")
+    d = _folder(task_id)
+    if d is None:
+        raise ValueError("Diese Aufgabe gibt es nicht mehr.")
+    meta_f = d / "aufgabe.json"
+    info = json.loads(meta_f.read_text(encoding="utf-8"))
+    info["titel"] = title
+    tmp = meta_f.with_name("aufgabe.json.tmp")
+    tmp.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(meta_f)
+    return title
+
+
 def delete(task_id: str) -> bool:
-    name = task_id.removeprefix("eigen_")
-    d = root() / name
-    if not name or "/" in name or "\\" in name or name.startswith(".") or not (d / "aufgabe.json").is_file():
+    d = _folder(task_id)
+    if d is None:
         return False
     shutil.rmtree(d, ignore_errors=True)
-    return True
+    return not d.exists()
 
 
 # ---------------------------------------------------------------- aus dem Agenten

@@ -1,0 +1,52 @@
+# Sprachserver-Tests gegen die echten Server (pyright, typescript-language-server) auf Windows.
+# Eigener Lauf, damit sich das ohne einen Push auf main prüfen lässt. Dazu die Tests zu
+# „Programm starten und beobachten“ (Prozessbaum beenden mit taskkill /T).
+name: Sprachserver unter Windows
+
+on:
+  push:
+    branches: [sprint8-ablauf]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sprachserver-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sprachserver:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Sprachserver installieren
+        shell: bash
+        run: |
+          npm i -g pyright typescript-language-server typescript@5
+          python -m pip install -q pytest psutil
+          python -c "import shutil; print(shutil.which('pyright-langserver')); print(shutil.which('typescript-language-server'))"
+
+      - name: Sprachserver-Tests (echte Server)
+        shell: bash
+        env:
+          KERN_LSP_ECHT: "1"
+        run: python -m pytest -q -rs tests/test_sprachserver_echt.py
+
+      - name: Sprachserver-Tests (nachgebauter Server)
+        shell: bash
+        run: python -m pytest -q -rs tests/test_verstehen.py -k "lsp or sprachserver"
+
+      - name: Programme im Hintergrund
+        shell: bash
+        run: python -m pytest -q -rs tests/test_programme.py

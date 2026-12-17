@@ -1,0 +1,310 @@
+"""Programme im Hintergrund starten und beobachten (Sprint 8, A2).
+
+Für alles, was nicht von selbst endet: Fenster-Programme, Webserver, Fehler, die erst beim Bedienen auftreten.
+Das Modell startet ein Programm mit start_program, liest die Ausgabe mit read_output und beendet es mit
+stop_program. Die Ausgabe (stdout + stderr) landet in einem begrenzten Ringpuffer. Stürzt ein Programm ab
+(Exit-Code ≠ 0 oder Traceback in der Ausgabe), bekommt das Modell beim nächsten Schritt einen Hinweis.
+
+Höchstens MAX_PROGRAMS gleichzeitig. Am Auftragsende, beim Abbrechen und beim Beenden der App wird alles beendet
+(der ganze Prozessbaum: unter Windows taskkill /T, sonst die Prozessgruppe).
+"""
+from __future__ import annotations
+
+import os
+import re
+import signal
+import subprocess
+import threading
+import time
+import weakref
+from collections import deque
+from typing import Callable
+
+from .project import NO_WINDOW
+
+MAX_PROGRAMS = 3
+MAX_LINES = 200
+MAX_BYTES = 32_000
+MAX_LINE = 2000                # sehr lange Zeilen kürzen (z. B. minifizierte Ausgabe)
+START_WAIT = 1.5               # so lange wartet start_program auf erste Ausgabe
+UI_INTERVAL = 0.5              # Ausgabe höchstens so oft an die Oberfläche
+
+# Absturz-Spuren in der Ausgabe – auch wenn das Programm weiterläuft (z. B. Fehler im Klick-Handler)
+CRASH_START = re.compile(
+    r"^(Traceback \(most recent call last\)|Exception in thread|Exception in Tkinter callback|Uncaught\b|"
+    r"Unhandled exception|UnhandledPromiseRejection|panic:|Fatal error:|Segmentation fault)")
+JS_ERROR = re.compile(r"^\S*(Error|Exception)\b")
+JS_AT = re.compile(r"^\s+at .+[:(]\d+")
+
+_ALL: "weakref.WeakSet[ProgramManager]" = weakref.WeakSet()
+
+
+def stop_everything():
+    """Beim Beenden der App: alle Programme aller Aufträge beenden."""
+    for m in list(_ALL):
+        try:
+            m.stop_all()
+        except Exception:  # noqa: BLE001 – beim Beenden nichts mehr melden
+            pass
+
+
+def kill_tree(proc: subprocess.Popen):
+    """Prozess samt Kindprozessen beenden (Webserver starten oft Unterprozesse)."""
+    if proc.poll() is not None and os.name != "nt":
+        try:                       # Elternprozess schon weg, Kinder der Gruppe evtl. nicht
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, ProcessLookupError):
+            pass
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                           creationflags=NO_WINDOW, timeout=15)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, ProcessLookupError, subprocess.SubprocessError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+class Program:
+    def __init__(self, pid: int, command: str, proc: subprocess.Popen):
+        self.id = pid
+        self.command = command
+        self.proc = proc
+        self.started = time.time()
+        self.lines: deque[tuple[int, str]] = deque()
+        self.bytes = 0
+        self.seq = 0               # Nummer der letzten Zeile (zählt weiter, auch wenn alte Zeilen herausfallen)
+        self.dropped = 0
+        self.stopped_by: str | None = None     # "model", "user", "app"
+        self.crash_seq = 0         # Zeile, an der zuletzt ein Absturz erkannt wurde
+        self.seen_seq = 0          # bis hierher hat das Modell die Ausgabe gesehen
+        self.alerted_seq = 0       # bis hierher wurde das Modell schon auf einen Absturz hingewiesen
+        self.exit_alerted = False  # Ende mit Fehler-Code schon gemeldet?
+        self.prev = ""
+        self.lock = threading.Lock()
+        self.done = threading.Event()   # Lesen beendet (Programm zu Ende)
+
+    # ---- Ausgabe ----
+    def _add(self, line: str):
+        if len(line) > MAX_LINE:
+            line = line[:MAX_LINE] + " …"
+        with self.lock:
+            self.seq += 1
+            self.lines.append((self.seq, line))
+            self.bytes += len(line) + 1
+            while self.lines and (len(self.lines) > MAX_LINES or self.bytes > MAX_BYTES):
+                _, old = self.lines.popleft()
+                self.bytes -= len(old) + 1
+                self.dropped += 1
+            if CRASH_START.match(line):
+                self.crash_seq = self.seq
+            elif JS_AT.match(line) and JS_ERROR.match(self.prev) and self.crash_seq < self.seq - 1:
+                self.crash_seq = self.seq - 1          # JavaScript: „TypeError: …“ gefolgt von „    at …“
+            self.prev = line
+
+    def since(self, seq: int) -> list[tuple[int, str]]:
+        with self.lock:
+            return [(s, t) for s, t in self.lines if s > seq]
+
+    def tail(self, n: int = 30) -> str:
+        with self.lock:
+            return "\n".join(t for _, t in list(self.lines)[-n:])
+
+    # ---- Zustand ----
+    @property
+    def code(self) -> int | None:
+        return self.proc.poll()
+
+    @property
+    def running(self) -> bool:
+        return self.proc.poll() is None
+
+    def state_text(self) -> str:
+        code = self.code
+        if code is None:
+            return f"running for {time.time() - self.started:.0f}s"
+        if self.stopped_by == "user":
+            return "stopped by the user"
+        if self.stopped_by:
+            return "stopped"
+        return f"exited with code {code}"
+
+    def crashed(self) -> bool:
+        code = self.code
+        return bool(self.crash_seq) or (code not in (None, 0) and not self.stopped_by)
+
+    def info(self) -> dict:
+        code = self.code
+        return {"id": self.id, "command": self.command, "running": code is None, "code": code,
+                "stopped_by": self.stopped_by, "crashed": self.crashed()}
+
+
+class ProgramManager:
+    """Laufende Programme eines Agenten (eines Chats)."""
+
+    def __init__(self, on_event: Callable[[dict], None] | None = None):
+        self.programs: dict[int, Program] = {}
+        self.next_id = 1
+        self.on_event = on_event or (lambda ev: None)
+        self.lock = threading.Lock()
+        _ALL.add(self)
+
+    def _emit(self, ev: dict):
+        try:
+            self.on_event(ev)
+        except Exception:  # noqa: BLE001 – Oberfläche darf das Programm nicht stören
+            pass
+
+    def running(self) -> list[Program]:
+        return [p for p in self.programs.values() if p.running]
+
+    def get(self, pid) -> Program | None:
+        try:
+            return self.programs.get(int(pid))
+        except (TypeError, ValueError):
+            return None
+
+    def start(self, command: str, argv: list[str] | None, cwd, env: dict) -> Program:
+        with self.lock:
+            if len(self.running()) >= MAX_PROGRAMS:
+                raise ValueError(f"already {MAX_PROGRAMS} programs running – stop one with stop_program first")
+            kw = {}
+            if os.name == "nt":
+                kw["creationflags"] = NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+            else:
+                kw["start_new_session"] = True
+            proc = subprocess.Popen(argv or command, shell=argv is None, cwd=str(cwd), stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, stdin=subprocess.PIPE, env=env, **kw)
+            prog = Program(self.next_id, command, proc)
+            self.next_id += 1
+            self.programs[prog.id] = prog
+        threading.Thread(target=self._reader, args=(prog,), daemon=True).start()
+        threading.Thread(target=self._watch, args=(prog,), daemon=True).start()
+        self._emit({"type": "program", **prog.info(), "output": ""})
+        return prog
+
+    def _reader(self, prog: Program):
+        partial = b""
+        try:
+            while True:
+                chunk = prog.proc.stdout.read1(4096) if hasattr(prog.proc.stdout, "read1") else \
+                    prog.proc.stdout.readline()
+                if not chunk:
+                    break
+                partial += chunk
+                *lines, partial = partial.split(b"\n")
+                for ln in lines:
+                    prog._add(ln.rstrip(b"\r").decode("utf-8", "replace"))
+                if len(partial) > MAX_LINE * 4:          # Fortschrittsbalken ohne Zeilenende
+                    prog._add(partial.decode("utf-8", "replace"))
+                    partial = b""
+        except (OSError, ValueError):
+            pass
+        if partial.strip():
+            prog._add(partial.rstrip(b"\r").decode("utf-8", "replace"))
+        prog.done.set()
+
+    def _watch(self, prog: Program):
+        """Ausgabe gebündelt an die Oberfläche; am Ende Zustand melden."""
+        last = 0
+        while True:
+            finished = prog.done.wait(UI_INTERVAL)
+            new = prog.since(last)
+            if new:
+                last = new[-1][0]
+                self._emit({"type": "program_output", "id": prog.id, "text": "\n".join(t for _, t in new)})
+            if finished:
+                break
+        try:
+            prog.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        self._emit({"type": "program", **prog.info()})
+
+    def wait_output(self, prog: Program, since: int, seconds: float):
+        """Kurz warten, bis neue Ausgabe da ist oder das Programm endet."""
+        end = time.time() + max(0.0, seconds)
+        while time.time() < end and prog.running and prog.seq <= since:
+            time.sleep(0.1)
+        if not prog.running:
+            prog.done.wait(2)                         # Rest der Ausgabe noch einlesen
+
+    def read(self, prog: Program, since: int | None = None) -> str:
+        start = prog.seen_seq if since is None else max(0, int(since))
+        lines = prog.since(start)
+        dropped = (lines[0][0] - start - 1) if lines else 0
+        if lines:
+            prog.seen_seq = max(prog.seen_seq, lines[-1][0])
+        if prog.crash_seq and prog.crash_seq <= prog.seen_seq:
+            prog.alerted_seq = max(prog.alerted_seq, prog.crash_seq)    # Absturz hat das Modell selbst gesehen
+        if not prog.running and prog.seen_seq >= prog.seq:
+            prog.exit_alerted = True
+        head = f"[program {prog.id}: {prog.command} – {prog.state_text()}; output lines {start + 1}–{prog.seq}]"
+        if dropped > 0:
+            head += f"\n[{dropped} older lines were dropped; only the last {MAX_LINES} lines are kept]"
+        body = "\n".join(t for _, t in lines) if lines else "(no new output)"
+        return f"{head}\n{body}\n[next: read_output with since={prog.seq}]"
+
+    def send(self, prog: Program, text: str):
+        if not prog.running:
+            raise ValueError(f"program {prog.id} is not running ({prog.state_text()})")
+        data = (text if text.endswith("\n") else text + "\n").encode("utf-8")
+        try:
+            prog.proc.stdin.write(data)
+            prog.proc.stdin.flush()
+        except (OSError, ValueError) as e:
+            raise ValueError(f"could not send input: {e}") from None
+
+    def stop(self, pid, by: str = "model") -> Program | None:
+        prog = self.get(pid)
+        if not prog:
+            return None
+        if prog.running:
+            prog.stopped_by = by
+            kill_tree(prog.proc)
+        else:
+            kill_tree(prog.proc)                       # Kinder aufräumen, falls noch welche leben
+        prog.done.wait(3)
+        return prog
+
+    def stop_all(self, by: str = "app"):
+        for prog in list(self.programs.values()):
+            if prog.running:
+                self.stop(prog.id, by)
+            else:
+                kill_tree(prog.proc)
+
+    def clear(self):
+        """Nach dem Auftrag: alles beenden und vergessen (Nummern beginnen im nächsten Auftrag wieder bei 1)."""
+        self.stop_all()
+        self.programs.clear()
+        self.next_id = 1
+
+    def alerts(self) -> list[str]:
+        """Absturz-Hinweise für das Modell, die es noch nicht gesehen hat (je Absturz einmal)."""
+        out = []
+        for prog in self.programs.values():
+            if prog.stopped_by:
+                continue
+            code = prog.code
+            new_crash = prog.crash_seq > prog.alerted_seq
+            bad_exit = code not in (None, 0) and not prog.exit_alerted
+            if not (new_crash or bad_exit):
+                continue
+            if code is not None:
+                prog.done.wait(2)                      # Rest der Ausgabe noch einlesen
+            prog.alerted_seq = prog.seq
+            prog.exit_alerted = code is not None
+            what = (f"exited with code {code}" if code not in (None, 0) else
+                    "printed an error and is still running" if code is None else "printed an error and exited")
+            out.append(f"[Note from AI Code Assistant: program {prog.id} ({prog.command}) {what}. "
+                       f"Last output lines:\n{prog.tail(25)}\n]")
+        return out

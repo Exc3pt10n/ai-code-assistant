@@ -334,6 +334,53 @@ Untersitzung parallel V1 → V2 → V3.
 - Ohne Git, ohne Sprachserver und ohne GitHub-Konto verhält sich die App wie bisher.
 - Windows-CI grün.
 
+## Sprint 8 – „Arbeitsablauf“ mit Release 0.7.0
+
+Ziel: Die App passt sich an, wie man arbeitet: Änderungen einzeln annehmen, laufende Programme beobachten, mehrere
+Aufträge am Stück abarbeiten lassen. Dazu werden die offenen Punkte aus Sprint 7 geklärt. Alles bleibt
+hardware-unabhängig. Messgrundlage weiter gemma4:31b-cloud bei 32.768 Token, qwen3.5:9b als Rückschritt-Kontrolle.
+**Eine Version am Ende (0.7.0), keine Zwischenversionen.**
+
+**Block A – Arbeitsablauf**
+
+| # | Punkt | Inhalt | Wer |
+|---|-------|--------|-----|
+| A1 | Änderungen pro Abschnitt annehmen | In der Änderungsansicht jeden Abschnitt einzeln „Behalten“ / „Verwerfen“, dazu „Alle behalten“ wie bisher. Verworfene Abschnitte werden sofort zurückgesetzt, das Modell erfährt davon beim nächsten Auftrag | Hauptsitzung |
+| A2 | Programm starten und beobachten | Neues Werkzeug: Programm im Hintergrund starten (z. B. Fenster-Programm oder Webserver), Ausgabe und Fehler laufend lesen, wieder beenden. Absturzmeldungen gehen ans Modell. Rückfrage wie bei Befehlen; beim Schließen des Auftrags wird alles beendet | Untersitzung |
+| A3 | Aufträge-Warteschlange | Mehrere Aufträge eintragen, die nacheinander laufen (z. B. über Nacht). In Git-Projekten je Auftrag ein eigener Zweig, am Ende ein Bericht: gelöst / nicht gelöst, geprüft womit, geänderte Dateien. Nichts wird hochgeladen, nichts ohne Rückfrage-Regel ausgeführt | Hauptsitzung |
+
+**Block B – Offenes aus Sprint 7**
+
+| # | Punkt | Inhalt | Wer |
+|---|-------|--------|-----|
+| B1 | sql_migration klären | Gegenprobe mit zwei anderen starken Cloud-Modellen. Lösen sie es: Verläufe vergleichen und eine allgemeine Hilfe ableiten (z. B. Hinweis auf fehlende SQL-Funktionen in SQLite, ehrliche Fehlermeldung). Lösen sie es nicht: Aufgabentext prüfen | Hauptsitzung |
+| B2 | gross_filter klären | 1 von 3 – Verläufe der gescheiterten Läufe auswerten (Test „roundtrip“ rot). Ursache in App oder Modell trennen, App-Anteil beheben | Hauptsitzung |
+| B3 | Sprachserver unter Windows | Windows-CI installiert pyright und typescript-language-server und lässt die Sprachserver-Tests gegen die echten Server laufen (nicht nur gegen den nachgebauten) | Untersitzung |
+| B4 | Eigene Prüfaufgaben verwalten | Im Modellvergleich unter „Eigene Aufgaben“: Liste mit Umbenennen und Löschen | Untersitzung |
+| H1 | Messung auf eigener Grafikkarte (sobald der PC mit RX 7900 XTX da ist) | gemma4:31b lokal gegen gemma4:31b-cloud mit denselben Aufgaben – zeigt, wie viel die 4-Bit-Fassung verliert; Empfehlung für 24 GB mit echten Werten statt Cloud-Gegenprobe | du |
+
+**Reihenfolge:** Hauptsitzung B2 → B1 → A1 → A3. Untersitzung parallel B4 → A2 → B3. H1, sobald die Hardware da ist.
+Am Ende zusammenführen, durchklicken, 0.7.0.
+
+**Stand 17.12.2026:**
+- B2 erledigt: Ursache war nicht der Filter. `TestFilters.test_basic` liest seine eigene Testdatei; das Modell hängte
+  beim Einfügen eine Leerzeile ans Dateiende, der Lexer-Roundtrip brach (pytest zeigt den Unterschied ohne `-v` nicht).
+  App-Anteil behoben: Bearbeiten behält das Dateiende bei.
+- B1 App-Anteil erledigt: In den gescheiterten Läufen hat das Modell migration.sql bis zu 25-mal geschrieben und nie
+  ausgeführt. Der SQL-Selbsttest konnte Migrationen nicht ausführen (nur Abfragen). Jetzt: Änderungsskripte laufen nach
+  Schema und Daten, Fehler und geänderte Tabellen werden gezeigt, `aufbauen(...)` für Sonderfälle; nach 4 Änderungen
+  ohne Ausführen fordert die App zum Ausführen auf. Gegenprobe mit anderen Cloud-Modellen folgt bei der Abnahme.
+- A1, A3 erledigt (Hauptsitzung), B4, A2 erledigt (Untersitzung, zusammengeführt). B3 läuft.
+
+**Abnahme 0.7.0:**
+- A1: In einem Auftrag mit drei geänderten Stellen eine verwerfen – Datei stimmt, Tests laufen, das Modell weiß es.
+- A2: Ein Fenster-Programm mit absichtlichem Fehler beim Klick – das Modell sieht die Fehlermeldung und behebt sie.
+- A3: Drei Aufträge in die Warteschlange, App läuft unbeaufsichtigt – drei Zweige, ein verständlicher Bericht.
+- gemma4 (32.768 Token, 3 Durchläufe): schwer ≥ 14 von 15, sehr schwer ≥ 12 von 15, groß ≥ 7 von 9.
+- qwen3.5:9b: Standard und schwer ohne Rückschritt (1 Durchlauf).
+- Ohne Git, ohne Sprachserver und ohne GitHub-Konto verhält sich die App wie bisher. Windows-CI grün, inklusive
+  echter Sprachserver.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |

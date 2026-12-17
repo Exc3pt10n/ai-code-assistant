@@ -42,6 +42,13 @@ def _find_app_browser() -> str | None:
     return None
 
 
+def _quit():
+    """App beenden – vorher die Programme beenden, die das Modell gestartet hat (A2)."""
+    from . import programme
+    programme.stop_everything()
+    os._exit(0)
+
+
 def _exit_when_window_closed(app: App):
     """Beendet AI Code Assistant, wenn länger als 20 s kein Fenster mehr verbunden ist."""
     seen = False
@@ -54,7 +61,7 @@ def _exit_when_window_closed(app: App):
         elif seen:
             idle_since = idle_since or time.time()
             if time.time() - idle_since > 20 and not (app.agent and app.agent.busy):
-                os._exit(0)
+                _quit()
 
 
 def _screens(webview) -> list[tuple[int, int, int, int]]:
@@ -179,7 +186,7 @@ def main(argv=None):
 
                 def main_closed():
                     fenster.close()                         # sonst hielte das Suchfenster das Programm offen
-                    threading.Timer(5, lambda: os._exit(0)).start()
+                    threading.Timer(5, lambda: _quit()).start()
                 win.events.closed += main_closed
                 web.BROWSER = browsersuche.BrowserSearch(
                     fenster, notify=lambda text: app.bus.publish({"type": "notice_global", "text": text}))
@@ -194,7 +201,7 @@ def main(argv=None):
                 webview.start()
             if app.agent:
                 app.agent.stop()
-            os._exit(0)
+            _quit()
         except Exception as e:  # noqa: BLE001 – fehlende Fensterkomponente → nächste Variante
             app.native_window = False
             print(f"Natives Fenster nicht verfügbar ({e}); nutze App-Modus des Browsers.", flush=True)

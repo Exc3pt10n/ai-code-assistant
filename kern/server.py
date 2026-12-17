@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, projektregeln, sessions, speed, updater, web
+from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -90,6 +90,10 @@ class App:
         self.speedtesting = False
         self.comparing = False
         self.compare_stop = False
+        self.queue: list[dict] = []            # A3: Aufgaben-Warteschlange
+        self.queue_paused = False
+        self.queue_cur: dict | None = None
+        self.queue_lock = threading.RLock()
         if not self.settings.get("last_seen_version"):
             # Wer schon ein Modell eingestellt hat, hat eine ältere Version benutzt (vor „Was ist neu“, also
             # höchstens 0.1.56) – neue Installationen sehen das Fenster dagegen erst beim nächsten Update.
@@ -152,6 +156,9 @@ class App:
             "loaded": loaded,
             "catalog": CATALOG,
             "measured": compare.measured(),
+            "queue": [{k: q.get(k) for k in ("id", "title", "status", "branch")} for q in self.queue
+                      if q["status"] in ("wartet", "läuft")],
+            "queue_paused": self.queue_paused,
             "sessions": self.sessions.list(),
             "session_id": self.session_id,
             "data_dir": str(data_dir()),
@@ -267,6 +274,14 @@ class App:
     # ---------- Sitzungen ----------
     def _emit(self, ev: dict):
         self.bus.publish(ev)
+        cur = self.queue_cur
+        if cur is not None:
+            if ev.get("type") == "turn_start" and not cur.get("turn"):
+                cur["turn"] = ev.get("turn")
+            elif ev.get("type") == "turn_end" and ev.get("turn") == cur.get("turn"):
+                threading.Thread(target=self._queue_done, args=(cur, ev), daemon=True).start()
+        elif ev.get("type") == "turn_end" and any(q["status"] == "wartet" for q in self.queue):
+            threading.Thread(target=self._queue_after_turn, daemon=True).start()
         if ev.get("type") in ("turn_start", "turn_end"):
             self.save_session()     # beim Start erscheint die Unterhaltung sofort in der Seitenleiste
 
@@ -302,6 +317,7 @@ class App:
     def open_session(self, sid: str):
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist (oder stoppen).")
+        self._queue_drop()
         if self.comparing:
             raise ValueError("Der Modellvergleich läuft noch.")
         data = self.sessions.load(sid)
@@ -344,6 +360,7 @@ class App:
     def open_project(self, path: str, restore: dict | None = None, sid: str | None = None):
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        self._queue_drop()
         proj = Project(path)
         with self.lock:
             self.project = proj
@@ -449,6 +466,7 @@ class App:
             return
         if self.agent and self.agent.busy:
             raise ValueError("Bitte zuerst die laufende Aufgabe stoppen.")
+        self._queue_drop()
         self.session_id = sessions.new_id()
         self.agent = self._make_agent(self.project)
         self.bus.clear()
@@ -565,6 +583,7 @@ class App:
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         updater.restart(str(self.project.root) if self.project else None)
+        programme.stop_everything()
         threading.Timer(1.0, lambda: os._exit(0)).start()
 
     # ---------- GitHub ----------
@@ -967,6 +986,124 @@ class App:
         threading.Thread(target=self.agent.run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
 
+    # ---------- A3: Warteschlange ----------
+    def _queue_publish(self):
+        self.bus.publish({"type": "queue", "items": [{k: q.get(k) for k in ("id", "title", "status", "branch")}
+                                                     for q in self.queue if q["status"] in ("wartet", "läuft")],
+                          "paused": self.queue_paused})
+
+    def _queue_drop(self):
+        """Wartende Aufträge gehören zum offenen Projekt und Chat – beim Wechsel verwerfen."""
+        with self.queue_lock:
+            if self.queue_cur is None and self.queue:
+                self.queue = []
+                self.queue_paused = False
+
+    def queue_add(self, text: str) -> dict:
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("Leerer Auftrag")
+        if not self.agent or self.project is None:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        if self.agent.free_chat():
+            raise ValueError("Die Warteschlange gibt es nur im Code-Modus mit Projekt.")
+        if not self.settings["model"]:
+            raise ValueError("Bitte zuerst ein Modell auswählen.")
+        with self.queue_lock:
+            if sum(1 for q in self.queue if q["status"] == "wartet") >= 20:
+                raise ValueError("Höchstens 20 wartende Aufträge.")
+            item = {"id": secrets.token_hex(4), "text": text[:20000], "title": warteschlange.title(text),
+                    "status": "wartet", "nr": sum(1 for q in self.queue if not q.get("reported")) + 1}
+            self.queue.append(item)
+        self._queue_publish()
+        self._queue_next()
+        return item
+
+    def queue_remove(self, qid: str):
+        with self.queue_lock:
+            self.queue = [q for q in self.queue if not (q["id"] == qid and q["status"] == "wartet")]
+        self._queue_publish()
+
+    def queue_resume(self):
+        self.queue_paused = False
+        self._queue_publish()
+        self._queue_next()
+
+    def _queue_next(self):
+        with self.queue_lock:
+            if self.queue_cur is not None or self.queue_paused or not self.agent:
+                return
+            if self.agent.busy or self.comparing or self.speedtesting:
+                return
+            item = next((q for q in self.queue if q["status"] == "wartet"), None)
+            if item is None:
+                self._queue_report()
+                return
+            item["status"] = "läuft"
+            self.queue_cur = item
+            root = self.project.root
+            base, why = (warteschlange.branch_ready(root) if self.settings.get("queue_branches", True)
+                         else (None, "eigene Zweige sind ausgeschaltet"))
+            if base:
+                branch, err = warteschlange.start(root, base, item["text"], item["nr"])
+                if branch:
+                    item.update(base=base, branch=branch)
+                    self.project.refresh()
+                else:
+                    item["note"] = "ohne eigenen Zweig – " + err
+            else:
+                item["note"] = "ohne eigenen Zweig – " + why
+            self.agent.busy = True
+        self._queue_publish()                      # die Leiste über dem Eingabefeld zeigt den laufenden Auftrag
+        threading.Thread(target=self.agent.run_turn, args=(item["text"], []), daemon=True).start()
+
+    def _queue_after_turn(self):
+        """Ein normaler Auftrag ist fertig, während schon etwas in der Warteschlange wartet."""
+        for _ in range(300):
+            if not (self.agent and self.agent.busy):
+                break
+            time.sleep(0.1)
+        self._queue_next()
+
+    def _queue_done(self, item: dict, ev: dict):
+        for _ in range(300):                       # run_turn setzt busy direkt nach turn_end zurück
+            if not (self.agent and self.agent.busy):
+                break
+            time.sleep(0.1)
+        res = ev.get("result") or {}
+        item["status"] = "gestoppt" if ev.get("stopped") else "fehler" if ev.get("error") else "fertig"
+        item.update(error=ev.get("error"), check=res.get("check"), ok=res.get("ok"), changed=res.get("changed", 0))
+        if item.get("branch"):
+            commit, err = warteschlange.finish(self.project.root, item["base"], item["branch"], item["text"])
+            item["commit"] = commit
+            if not commit and not err:
+                item["branch"] = None                  # ohne Änderungen: Zweig wieder gelöscht
+            if err:
+                item["note"] = err
+                self.queue_paused = True           # Zweig-Problem: nicht blind weitermachen
+            if self.project:
+                self.project.refresh()
+        with self.queue_lock:
+            self.queue_cur = None
+            if item["status"] == "gestoppt":
+                self.queue_paused = True
+        self.save_session()
+        self._queue_publish()
+        self._queue_next()
+
+    def _queue_report(self):
+        done = [q for q in self.queue if q["status"] in ("fertig", "fehler", "gestoppt") and not q.get("reported")]
+        if not done:
+            return
+        for q in done:
+            q["reported"] = True
+        self.queue = [q for q in self.queue if q["status"] in ("wartet", "läuft")]
+        self._emit({"type": "queue_report", "items": [
+            {k: q.get(k) for k in ("nr", "title", "status", "branch", "base", "commit", "changed", "check", "ok",
+                                   "error", "note", "turn")} for q in done]})
+        self.save_session()
+
+
 def browse(path: str) -> dict:
     """Ordnerliste für die eingebaute Ordnerauswahl (wenn kein natives Fenster da ist)."""
     if not path:
@@ -1131,9 +1268,20 @@ def make_handler(app: App):
                 elif p == "/api/stop":
                     if app.agent:
                         app.agent.stop()
+                elif p == "/api/program/stop":
+                    # A2: „Beenden“ am laufenden Programm im Arbeitsblock
+                    if not app.agent or not app.agent.toolbox.programs.stop(b.get("id"), "user"):
+                        raise ValueError("Dieses Programm läuft nicht mehr.")
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError("Keine offene Rückfrage")
+                elif p == "/api/queue/add":
+                    return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", ""))).items()
+                                                            if k in ("id", "title", "status", "nr")}})
+                elif p == "/api/queue/remove":
+                    app.queue_remove(str(b.get("id", "")))
+                elif p == "/api/queue/resume":
+                    app.queue_resume()
                 elif p == "/api/undo":
                     files = app.agent.undo(str(b.get("turn"))) if app.agent else []
                     if not files:
@@ -1141,6 +1289,16 @@ def make_handler(app: App):
                     app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
                     app.save_session()
                     return self._json({"ok": True, "files": files})
+                elif p == "/api/reject_hunk":
+                    if not app.agent:
+                        raise ValueError("Keine Sitzung offen")
+                    if app.agent.busy:
+                        raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
+                    f = app.agent.reject_hunk(str(b.get("turn")), str(b.get("path")), int(b.get("hunk", -1)),
+                                              str(b.get("text", "")))
+                    app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f})
+                    app.save_session()
+                    return self._json({"ok": True, "file": f})
                 elif p == "/api/pruefaufgabe":
                     # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
                     from . import eigene_aufgaben
@@ -1151,6 +1309,18 @@ def make_handler(app: App):
                     task = eigene_aufgaben.from_agent(app.agent, str(b.get("turn", "")), b.get("titel") or None)
                     app._suites_cache = None                  # Umfang „Eigene Aufgaben“ neu zählen
                     return self._json({"ok": True, "task": task})
+                elif p in ("/api/eigene/rename", "/api/eigene/delete"):
+                    # B4: eigene Prüfaufgaben verwalten – nur IDs, die eigene_aufgaben.load() kennt
+                    from . import eigene_aufgaben
+                    if app.comparing:
+                        raise ValueError("Bitte warten, bis der Modellvergleich fertig ist.")
+                    tid = str(b.get("id", ""))
+                    if p.endswith("rename"):
+                        title = eigene_aufgaben.rename(tid, str(b.get("titel", "")))
+                    elif not eigene_aufgaben.delete(tid):
+                        raise ValueError("Diese Aufgabe gibt es nicht mehr.")
+                    app._suites_cache = None
+                    return self._json({"ok": True, **({"titel": title} if p.endswith("rename") else {})})
                 elif p == "/api/github/connect":
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
                 elif p == "/api/project/subfolder":

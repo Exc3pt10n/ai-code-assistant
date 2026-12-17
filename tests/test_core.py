@@ -4472,3 +4472,175 @@ def test_lint_reports_missing_import_without_ruff(tmp_path, monkeypatch):
     # schon vorher undefiniert: keine neue Meldung
     used, issues = lint.check(tmp_path, {"bestellung.py": (new, new + "\n")})
     assert issues == []
+
+
+def test_edit_keeps_file_end(tmp_path):
+    (tmp_path / "t.py").write_text("def a():\n    pass\n", encoding="utf-8")
+    proj = Project(tmp_path)
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    tb.seen_files.add("t.py")
+    r = tb.t_edit_file("t.py", "    pass\n", "    pass\n\n\ndef b():\n    pass\n\n  \n")
+    assert r.ok
+    assert (tmp_path / "t.py").read_text(encoding="utf-8").endswith("def b():\n    pass\n")
+    r = tb.t_write_file("t.py", "x = 1\n\n\n")
+    assert (tmp_path / "t.py").read_text(encoding="utf-8") == "x = 1\n"
+    # Dateien, die schon mit Leerzeilen enden oder ohne Umbruch, bleiben, wie das Modell sie schreibt
+    (tmp_path / "u.txt").write_text("a\n\n", encoding="utf-8")
+    tb.seen_files.add("u.txt")
+    tb.t_edit_file("u.txt", "a", "b")
+    assert (tmp_path / "u.txt").read_text(encoding="utf-8") == "b\n\n"
+
+
+def test_sql_selftest_runs_migration_scripts(tmp_path):
+    import subprocess, sys as _sys
+    from kern import selbsttest
+    (tmp_path / "schema.sql").write_text("CREATE TABLE k (id INTEGER PRIMARY KEY, name TEXT);\n"
+                                         "CREATE VIEW v AS SELECT name FROM k;\n", encoding="utf-8")
+    (tmp_path / "daten.sql").write_text("INSERT INTO k VALUES (1, 'Anna Schmidt');\n", encoding="utf-8")
+    (tmp_path / "migration.sql").write_text("ALTER TABLE k ADD COLUMN nach TEXT;\nUPDATE k SET nach = reverse(name);\n",
+                                            encoding="utf-8")
+    name, code, note = selbsttest.scaffold("sql", tmp_path, ["migration.sql"])
+    assert "schema.sql" in code and "migration.sql" in note and "aufbauen" in note
+    extra = 'd2 = aufbauen("INSERT INTO k VALUES (2, \'Cher\');")\npruefe("zwei", lambda: len(tabelle("k", verbindung=d2)[1]) == 2)'
+    (tmp_path / name).write_text(code.replace(selbsttest.MARK["sql"], extra), encoding="utf-8")
+    r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True)
+    assert "FEHLT migration.sql läuft nicht" in r.stdout and "reverse" in r.stdout
+    assert "k: ['id', 'name', 'nach']" in r.stdout and r.returncode == 1
+    (tmp_path / "migration.sql").write_text("ALTER TABLE k ADD COLUMN nach TEXT;\nUPDATE k SET nach = 'x';\n",
+                                            encoding="utf-8")
+    r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 0 and "1 von 1 Prüfungen bestanden" in r.stdout, r.stdout
+
+
+def test_blind_changes_get_a_run_hint(tmp_path):
+    proj = Project(tmp_path)
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    texts = [tb.t_write_file("m.sql", f"SELECT {i};\n").text for i in range(4)]
+    assert "without running anything" not in "".join(texts[:3]) and "4 times" in texts[3]
+    tb.t_run_command("echo hi")
+    assert "without running" not in tb.t_write_file("m.sql", "SELECT 9;\n").text
+
+
+def test_reject_single_hunk(tmp_path):
+    from kern.tools import ChangeSet
+    lines = [f"zeile {i}\r\n" for i in range(30)]
+    (tmp_path / "a.txt").write_bytes("".join(lines).encode("cp1252"))
+    proj = Project(tmp_path)
+    cs = ChangeSet()
+    cs.remember(proj, "a.txt")
+    neu = list(lines)
+    neu[2] = "geändert oben\r\n"
+    neu[25] = "geändert unten\r\n"
+    (tmp_path / "a.txt").write_bytes("".join(neu).encode("cp1252"))
+    hunks = cs.hunks(proj, "a.txt")
+    assert len(hunks) == 2 and "geändert oben" in hunks[0]
+    import pytest as _pt
+    with _pt.raises(ValueError):
+        cs.revert_hunk(proj, "a.txt", 0, "@@ veraltet @@")
+    cs.revert_hunk(proj, "a.txt", 0, hunks[0])
+    data = (tmp_path / "a.txt").read_bytes()
+    assert b"zeile 2\r\n" in data and "geändert unten\r\n".encode("cp1252") in data   # Kodierung + CRLF erhalten
+    assert len(cs.hunks(proj, "a.txt")) == 1
+    # neue Datei: einziger Abschnitt abgelehnt -> Datei wieder weg
+    cs.remember(proj, "neu.py")
+    (tmp_path / "neu.py").write_text("x = 1\n", encoding="utf-8")
+    cs.revert_hunk(proj, "neu.py", 0, cs.hunks(proj, "neu.py")[0])
+    assert not (tmp_path / "neu.py").exists()
+
+
+def test_agent_reject_hunk_tells_model(tmp_path):
+    from kern.tools import ChangeSet
+    from kern import server, sessions
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (proj / "a.py").write_text("".join(f"w{i} = {i}\n" for i in range(30)), encoding="utf-8")
+    app = server.App(settings(tmp_path))
+    app.sessions = sessions.SessionStore(tmp_path / "sitz")
+    app.project = Project(str(proj))
+    app.agent = app._make_agent(app.project)
+    cs = ChangeSet()
+    cs.remember(app.project, "a.py")
+    (proj / "a.py").write_text("".join(f"w{i} = {i * (100 if i in (2, 25) else 1)}\n" for i in range(30)),
+                               encoding="utf-8")
+    app.agent.turn_changes["t1"] = cs
+    h = cs.hunks(app.project, "a.py")
+    f = app.agent.reject_hunk("t1", "a.py", 1, h[1])
+    assert f["added"] == 1 and "w25 = 25\n" in (proj / "a.py").read_text(encoding="utf-8")
+    assert "REJECTED" in app.agent.history[-1]["content"] and "w25 = 2500" in app.agent.history[-1]["content"]
+    f = app.agent.reject_hunk("t1", "a.py", 0, cs.hunks(app.project, "a.py")[0])
+    assert f.get("reverted") and f["added"] == 0
+
+
+def test_queue_runs_tasks_on_own_branches(tmp_path):
+    import subprocess, time as _t
+    from kern import server, sessions
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (proj / "a.txt").write_text("eins\n", encoding="utf-8")
+    g = lambda *a: subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@t", *a], cwd=proj,
+                                  capture_output=True, text=True, check=True).stdout.strip()
+    g("init", "-q", "-b", "main")
+    g("add", "-A")
+    g("commit", "-qm", "start")
+    app = server.App(settings(tmp_path, permission_mode="alles", selftest=False, model="m"))
+    app.sessions = sessions.SessionStore(tmp_path / "sitz")
+    app.backend = FakeBackend([("write_file", {"path": "b.txt", "content": "zwei\n"}), "Fertig.",
+                               ("write_file", {"path": "c.txt", "content": "drei\n"}), "Fertig."])
+    app.project = Project(str(proj))
+    app.agent = app._make_agent(app.project)
+    app.agent.busy = True                 # erster Auftrag kommt, während noch etwas läuft -> wartet
+    app.queue_add("Lege b.txt an")
+    app.queue_add("Lege c.txt an")
+    assert [q["status"] for q in app.queue] == ["wartet", "wartet"]
+    app.agent.busy = False
+    app._queue_next()
+    for _ in range(200):
+        if any(e.get("type") == "queue_report" for e in app.bus.log):
+            break
+        _t.sleep(0.05)
+    rep = next(e for e in app.bus.log if e.get("type") == "queue_report")
+    assert [i["status"] for i in rep["items"]] == ["fertig", "fertig"]
+    b1, b2 = rep["items"][0]["branch"], rep["items"][1]["branch"]
+    assert b1.startswith("aufgabe/") and b1 != b2 and rep["items"][0]["commit"]
+    assert g("rev-parse", "--abbrev-ref", "HEAD") == "main"
+    assert not (proj / "b.txt").exists() and not (proj / "c.txt").exists()   # main unverändert
+    assert g("show", f"{b1}:b.txt") == "zwei" and g("show", f"{b2}:c.txt") == "drei"
+    assert "b.txt" not in g("ls-tree", "-r", "--name-only", b2)               # jeder Zweig vom Ausgangsstand
+    assert app.queue == [] and not g("remote")                                 # nichts hochgeladen
+
+
+def test_queue_without_git_runs_in_place(tmp_path):
+    import time as _t
+    from kern import server, sessions
+    proj = tmp_path / "p"
+    proj.mkdir()
+    app = server.App(settings(tmp_path, permission_mode="alles", selftest=False, model="m"))
+    app.sessions = sessions.SessionStore(tmp_path / "sitz")
+    app.backend = FakeBackend([("write_file", {"path": "b.txt", "content": "zwei\n"}), "Fertig."])
+    app.project = Project(str(proj))
+    app.agent = app._make_agent(app.project)
+    app.queue_add("Lege b.txt an")
+    for _ in range(200):
+        if any(e.get("type") == "queue_report" for e in app.bus.log):
+            break
+        _t.sleep(0.05)
+    rep = next(e for e in app.bus.log if e.get("type") == "queue_report")
+    assert rep["items"][0]["status"] == "fertig" and "kein Git-Projekt" in rep["items"][0]["note"]
+    assert (proj / "b.txt").exists()
+
+
+def test_queue_branch_without_changes_is_removed(tmp_path):
+    import subprocess
+    from kern import warteschlange
+    g = lambda *a: subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@t", *a], cwd=tmp_path,
+                                  capture_output=True, text=True).stdout.strip()
+    (tmp_path / "a.txt").write_text("x\n", encoding="utf-8")
+    g("init", "-q", "-b", "main"); g("add", "-A"); g("commit", "-qm", "s")
+    base, why = warteschlange.branch_ready(tmp_path)
+    assert base == "main" and not why
+    br, err = warteschlange.start(tmp_path, base, "Nur eine Frage", 1)
+    assert br and not err
+    assert warteschlange.finish(tmp_path, base, br, "Nur eine Frage") == (None, "")
+    assert br not in g("branch") and g("rev-parse", "--abbrev-ref", "HEAD") == "main"
+    (tmp_path / "a.txt").write_text("y\n", encoding="utf-8")
+    assert warteschlange.branch_ready(tmp_path)[0] is None    # ungespeicherte Änderungen: kein eigener Zweig

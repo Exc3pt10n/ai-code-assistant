@@ -2,6 +2,20 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.7.0 – 17.12.2026
+
+### Arbeitsablauf
+- **Änderungen einzeln annehmen oder ablehnen:** Im Block „Dateien geändert“ hat jeder Abschnitt die Knöpfe „Annehmen“ und „Ablehnen“. Ablehnen nimmt genau diesen Abschnitt sofort zurück (Kodierung und Zeilenenden bleiben); das Modell erfährt es im nächsten Auftrag. „Rückgängig“ für alles gibt es weiterhin.
+- **Programme starten und beobachten:** Das Modell kann ein Programm im Hintergrund starten (z. B. Webserver oder Fenster-Programm), seine Ausgabe lesen und es wieder beenden. Stürzt es ab, sieht das Modell die Fehlermeldung. Im Chat sieht man „Programm läuft“ mit Ausgabe und „Beenden“. Höchstens drei Programme gleichzeitig; Rückfragen wie bei Befehlen; am Ende des Auftrags wird alles beendet.
+- **Warteschlange:** Neuer Knopf neben „Senden“ – Aufträge laufen nacheinander. Während AI Code Assistant arbeitet, stellt Enter den nächsten Auftrag an. In Git-Projekten ohne ungespeicherte Änderungen bekommt jeder Auftrag einen eigenen lokalen Zweig vom selben Ausgangsstand; danach geht es zurück. Am Ende ein Bericht. Nichts wird hochgeladen, Rückfragen gelten wie immer; Stoppen hält die Warteschlange an.
+- **Eigene Prüfaufgaben verwalten:** Im Modellvergleich unter „Eigene Aufgaben“ umbenennen und löschen.
+
+### Genauer arbeiten
+- Beim Bearbeiten bleibt das Dateiende erhalten – Modelle hängen sonst gern unsichtbare Leerzeilen an, die Tests brechen können, die Dateien Zeichen für Zeichen vergleichen.
+- SQL-Selbsttest führt jetzt auch Migrationen aus (ALTER, UPDATE …), zeigt Fehler und die geänderten Tabellen und kann Sonderfälle auf einer zweiten Datenbank prüfen.
+- Ändert das Modell dieselbe Datei viermal, ohne zwischendurch etwas auszuführen, fordert die App es auf, das Ergebnis wirklich anzusehen.
+- Sprachserver ordnen Meldungen unter Windows jetzt zuverlässig zu (Laufwerksbuchstaben in unterschiedlicher Schreibweise). Die Windows-Tests laufen gegen echte pyright- und TypeScript-Sprachserver.
+
 ## 0.6.1 – 17.12.2026
 
 ### Behoben

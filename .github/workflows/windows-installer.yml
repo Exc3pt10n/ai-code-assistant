@@ -32,11 +32,25 @@ jobs:
           v=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)', open('kern/__init__.py').read()).group(1))")
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Sprachserver installieren
+        shell: bash
+        run: npm i -g pyright typescript-language-server typescript@5
+
       - name: Tests
         shell: bash
         run: |
-          python -m pip install -q pytest
+          python -m pip install -q pytest psutil
           python -m pytest -q -rs tests
+
+      - name: Sprachserver-Tests gegen die echten Server
+        shell: bash
+        env:
+          KERN_LSP_ECHT: "1"
+        run: python -m pytest -q -rs tests/test_sprachserver_echt.py
 
       - name: Installer bauen
         shell: pwsh
