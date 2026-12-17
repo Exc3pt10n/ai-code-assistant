@@ -566,7 +566,16 @@ def references(root, rel: str, name: str, line: int | None = None, text: str | N
         if col is None:
             return None
         c.sync(rel, text)
-        return [loc for loc in c.references(rel, line, col, timeout) if loc != (rel, line)]
+        refs = [loc for loc in c.references(rel, line, col, timeout) if loc != (rel, line)]
+        # Ein frisch gestarteter Server (z. B. tsserver) lädt das Projekt im Hintergrund und antwortet
+        # beim ersten Mal oft leer. Nur dann kurz warten und nachfragen.
+        tries = 0
+        while not refs and not getattr(c, "_refs_warm", False) and tries < 4:
+            time.sleep(1.0)
+            tries += 1
+            refs = [loc for loc in c.references(rel, line, col, timeout) if loc != (rel, line)]
+        c._refs_warm = True
+        return refs
     except LspError:
         _failed(c)
         return None
