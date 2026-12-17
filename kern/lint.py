@@ -2,6 +2,8 @@
 
 Grundsätze:
 * Nur Werkzeuge, die im Projekt (.venv, node_modules) oder auf dem PC schon vorhanden sind – nichts wird installiert.
+  Programme aus dem Projektordner nur mit trust_project (Modus „Alles automatisch“): Ein fremdes Projekt könnte
+  dort ein falsches ruff/tsc mitbringen, das sonst ohne Rückfrage liefe.
   Ohne Werkzeug verhält sich die App wie bisher.
 * Nur **neue** Probleme zählen: Alte Warnungen im Projekt sind nicht Sache des Auftrags.
   - Werkzeuge, die einzelne Dateien prüfen (ruff, node --check), prüfen den alten Inhalt zum Vergleich mit.
@@ -43,8 +45,11 @@ class Issue:
 
 
 # ---------------------------------------------------------------- Hilfen
-def _exe(root: Path, name: str) -> str | None:
-    """Werkzeug suchen: erst im Projekt (.venv, venv, node_modules/.bin), dann im Suchpfad."""
+def _exe(root: Path, name: str, trust_project: bool = False) -> str | None:
+    """Werkzeug suchen: erst im Projekt (.venv, venv, node_modules/.bin) – nur mit trust_project –, dann im
+    Suchpfad."""
+    if not trust_project:
+        return shutil.which(name)
     win = os.name == "nt"
     cands = []
     for venv in (".venv", "venv", "env"):
@@ -135,9 +140,9 @@ def _ruff_one(exe: str, root: Path, rel: str, text: str, own: bool) -> list[Issu
                   " ".join(str(d.get("message") or "").split())) for d in data]
 
 
-def lint_ruff(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+def lint_ruff(root: Path, changes: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     files = [r for r in changes if r.endswith(".py") and changes[r][1] is not None]
-    exe = _exe(root, "ruff") if files else None
+    exe = _exe(root, "ruff", trust_project) if files else None
     if not exe:
         return None
     own = _ruff_config(root)
@@ -167,9 +172,9 @@ def _mypy_config(root: Path) -> bool:
     return False
 
 
-def lint_mypy(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+def lint_mypy(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     files = [r for r in changes if r.endswith(".py") and changes[r][1] is not None]
-    exe = _exe(root, "mypy") if files and _mypy_config(root) else None
+    exe = _exe(root, "mypy", trust_project) if files and _mypy_config(root) else None
     if not exe:
         return None
     out = _run([exe, "--no-error-summary", "--no-color-output", "--hide-error-context"] + files, root)
@@ -225,10 +230,10 @@ def lint_node(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
 _TSC_RE = re.compile(r"^(.+?)\((\d+),\d+\): error (TS\d+): (.*)$")
 
 
-def lint_tsc(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+def lint_tsc(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     if not any(r.endswith((".ts", ".tsx", ".mts", ".cts")) for r in changes) or not (root / "tsconfig.json").is_file():
         return None
-    exe = _exe(root, "tsc")
+    exe = _exe(root, "tsc", trust_project)
     if not exe:
         return None
     out = _run([exe, "--noEmit", "--pretty", "false", "-p", "."], root, timeout=TIMEOUT * 2)
@@ -243,10 +248,10 @@ _ESLINT_CONF = ("eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "e
                 ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml")
 
 
-def lint_eslint(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+def lint_eslint(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     files = [r for r in changes if r.endswith(_JS_EXT + (".ts", ".tsx", ".jsx")) and changes[r][1] is not None]
-    if not files or not any((root / c).is_file() for c in _ESLINT_CONF):
-        return None
+    if not trust_project or not files or not any((root / c).is_file() for c in _ESLINT_CONF):
+        return None      # eslint gibt es nur im Projekt – ohne Vertrauen in das Projekt nicht starten
     exe = str(root / "node_modules" / ".bin" / ("eslint.cmd" if os.name == "nt" else "eslint"))
     if not Path(exe).is_file():
         return None      # nur das Projekt-eigene eslint: ein fremdes passt selten zur Konfiguration
@@ -495,12 +500,12 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     return ("Schnittstelle", issues) if ran else None
 
 
-def lint_lsp(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     """Typfehler vom Sprachserver (V2), falls einer installiert ist – nur neue Fehler in geänderten Zeilen."""
     from . import sprachserver
     if not sprachserver.enabled():
         return None
-    used, found = sprachserver.type_errors(root, changes, lines)
+    used, found = sprachserver.type_errors(root, changes, lines, trust_project=trust_project)
     if not used:
         return None
     return (f"Sprachserver {', '.join(used)}",
@@ -508,19 +513,23 @@ def lint_lsp(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] 
 
 
 def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
-          lsp: bool = False) -> tuple[list[str], list[Issue]]:
+          lsp: bool = False, trust_project: bool = False) -> tuple[list[str], list[Issue]]:
     """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
     lsp: zusätzlich einen installierten Sprachserver nach Typfehlern fragen.
+    trust_project: Werkzeuge aus dem Projektordner (.venv, node_modules/.bin) dürfen laufen – nur im Modus
+    „Alles automatisch“; sonst nur Werkzeuge aus dem Suchpfad.
 
     Liefert (benutzte Werkzeuge, neue Probleme). Keine Werkzeuge → ([], [])."""
     root = Path(root)
     changes = {k.replace("\\", "/"): v for k, v in changes.items()}
     lines = {rel: changed_lines(old, new) for rel, (old, new) in changes.items() if new is not None}
     used, issues = [], []
-    for res in (lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes), lint_mypy(root, changes, lines), lint_node(root, changes),
-                lint_tsc(root, changes, lines), lint_eslint(root, changes, lines),
+    t = trust_project
+    for res in (lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
+                lint_mypy(root, changes, lines, t), lint_node(root, changes),
+                lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines),
-                lint_lsp(root, changes, lines) if lsp else None):
+                lint_lsp(root, changes, lines, t) if lsp else None):
         if res is None:
             continue
         name, found = res

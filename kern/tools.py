@@ -394,6 +394,11 @@ class Toolbox:
         from . import sprachserver
         return bool(self.settings.get("language_server", True)) and sprachserver.enabled()
 
+    def _trust_project(self) -> bool:
+        """Programme aus dem Projektordner (node_modules/.bin, .venv) nur im Modus „Alles automatisch“ – sonst
+        würde ein fremdes Projekt Programme ohne die Rückfrage starten, die run_command stellt."""
+        return self.settings.get("permission_mode") == "alles"
+
     def _line(self, rel: str, ln: int) -> str:
         try:
             lines = (self.project.root / rel).read_text(encoding="utf-8", errors="replace").split("\n")
@@ -407,7 +412,8 @@ class Toolbox:
             return []
         from . import sprachserver
         try:
-            return sprachserver.references(self.project.root, rel, name, line=ln) or []
+            return sprachserver.references(self.project.root, rel, name, line=ln,
+                                           trust_project=self._trust_project()) or []
         except Exception:  # noqa: BLE001 – Zusatzinformation, darf das Werkzeug nie stören
             return []
 
@@ -418,7 +424,7 @@ class Toolbox:
         langs.pop(None, None)
         try:
             return sprachserver.workspace_symbols(self.project.root, [lang for lang, _ in langs.most_common(2)],
-                                                  name)[:30]
+                                                  name, trust_project=self._trust_project())[:30]
         except Exception:  # noqa: BLE001
             return []
 
@@ -526,7 +532,8 @@ class Toolbox:
                 known = {(f, ln) for f, ln, _t in items}
                 text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
                 for n in sorted(names)[:3]:
-                    for f, ln in sprachserver.references(self.project.root, rel, n, text=text) or []:
+                    for f, ln in sprachserver.references(self.project.root, rel, n, text=text,
+                                                         trust_project=self._trust_project()) or []:
                         if f != rel and (f, ln) not in known and not any(f == g for g, _l, _t in items):
                             items.append((f, ln, f"uses {n}"))
                             known.add((f, ln))

@@ -499,3 +499,61 @@ def test_eigene_aufgabe_server_endpunkt(tmp_path):
         assert [s for s in app._compare_suites() if s["id"] == "eigene"][0]["anzahl"] == 1
     finally:
         httpd.shutdown()
+
+
+# ---------------------------------------------------------------- Programme aus dem Projektordner nur mit Vertrauen
+def _fake_tool(path, marker):
+    """Ausführbares „Werkzeug“ im Projekt, das beim Start eine Markierungsdatei anlegt."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        path = path.with_suffix(".cmd")
+        path.write_text(f'@echo off\r\necho x > "{marker}"\r\n', encoding="utf-8")
+    else:
+        path.write_text(f'#!/bin/sh\ntouch "{marker}"\n', encoding="utf-8")
+        path.chmod(0o755)
+    return path
+
+
+def test_sprachserver_aus_projektordner_nur_bei_alles(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_LSP", "an")
+    monkeypatch.delenv("KERN_LSP_PY", raising=False)
+    monkeypatch.setattr(sprachserver, "SERVERS", {"py": [["kern-test-langserver", "--stdio"]]})
+    sprachserver._broken.clear()
+    p = _lsp_project(tmp_path)
+    tool = _fake_tool(p.root / "node_modules" / ".bin" / "kern-test-langserver", p.root / "GELAUFEN")
+    assert sprachserver.find_server("py", p.root) is None                     # Standard: nicht vertrauen
+    assert sprachserver.get(p.root, "py") is None
+    assert sprachserver.find_server("py", p.root, trust_project=True)[0] == str(tool)
+    for mode in ("dateien", "fragen"):
+        tb = _toolbox(p, tmp_path, permission_mode=mode)
+        assert not tb._trust_project()
+        tb.run("find_symbol", {"name": "find_user"})
+        tb.run("edit_file", {"path": "shop/repo.py", "old_text": "def find_user(uid):",
+                             "new_text": "def find_user(uid, a=1):"})
+        tb.run("edit_file", {"path": "shop/repo.py", "old_text": "def find_user(uid, a=1):",
+                             "new_text": "def find_user(uid):"})
+    assert not (p.root / "GELAUFEN").exists()
+    assert _toolbox(p, tmp_path, permission_mode="alles")._trust_project()
+    # Umgebungsvariable (nicht aus dem Projekt) gilt weiter
+    monkeypatch.setenv("KERN_LSP_PY", json.dumps([sys.executable, SCHEIN]))
+    assert sprachserver.find_server("py", p.root) == [sys.executable, SCHEIN]
+    sprachserver.close_all()
+    sprachserver._broken.clear()
+
+
+def test_linter_aus_projektordner_nur_bei_alles(tmp_path, monkeypatch):
+    from kern import lint as lint_mod
+    root = tmp_path / "p"
+    _write(root, {"a.py": "x = 1\n", "b.js": "const a = 1\n", "eslint.config.js": "module.exports = []\n"})
+    venv_bin = root / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    ruff = _fake_tool(venv_bin / "ruff", root / "RUFF_GELAUFEN")
+    _fake_tool(root / "node_modules" / ".bin" / "eslint", root / "ESLINT_GELAUFEN")
+    if os.name != "nt":
+        assert lint_mod._exe(root, "ruff", trust_project=True) == str(ruff)
+    assert lint_mod._exe(root, "ruff") != str(ruff)
+    changes = {"a.py": ("x = 1\n", "x = 2\n"), "b.js": ("const a = 1\n", "const a = 2\n")}
+    lint_mod.check(root, changes)                                              # Standard: nur Suchpfad
+    assert not (root / "RUFF_GELAUFEN").exists() and not (root / "ESLINT_GELAUFEN").exists()
+    if os.name != "nt":                                                       # .exe lässt sich hier nicht fälschen
+        lint_mod.check(root, changes, trust_project=True)
+        assert (root / "RUFF_GELAUFEN").exists() and (root / "ESLINT_GELAUFEN").exists()

@@ -7,6 +7,8 @@ csharp-ls/OmniSharp, gopls oder rust-analyzer –, nutzt die App ihn für
 
 Grundsätze:
 * Nichts wird installiert. Ohne Sprachserver (oder mit KERN_LSP=aus) verhält sich die App wie bisher.
+* Server aus dem Projektordner (node_modules/.bin) nur mit trust_project (Modus „Alles automatisch“) – ein
+  fremdes Projekt könnte dort ein falsches Programm mitbringen. Sonst nur Server aus dem Suchpfad.
 * Jeder Aufruf hat ein Zeitlimit; ein Server, der nicht startet oder hängt, wird für diese Sitzung gemieden.
 * Server laufen ohne Konsolenfenster (Windows) und werden beim Beenden, beim Projektwechsel und bei zu vielen
   gleichzeitig laufenden Servern sauber beendet (shutdown/exit, notfalls hart).
@@ -68,8 +70,8 @@ def lang_of(rel: str) -> str | None:
     return EXT_LANG.get(low[dot:]) if dot >= 0 else None
 
 
-def _which(name: str, root: Path | None) -> str | None:
-    if root is not None:
+def _which(name: str, root: Path | None, trust_project: bool = False) -> str | None:
+    if root is not None and trust_project:
         win = os.name == "nt"
         cand = Path(root) / "node_modules" / ".bin" / (name + (".cmd" if win else ""))
         if cand.is_file():
@@ -77,7 +79,7 @@ def _which(name: str, root: Path | None) -> str | None:
     return shutil.which(name)
 
 
-def find_server(lang: str, root: Path | None = None) -> list[str] | None:
+def find_server(lang: str, root: Path | None = None, trust_project: bool = False) -> list[str] | None:
     """Befehl des ersten installierten Servers für eine Sprache. KERN_LSP_<SPRACHE> überschreibt (Tests, eigene
     Server): JSON-Liste oder ein Befehl."""
     override = os.environ.get(f"KERN_LSP_{lang.upper()}")
@@ -88,17 +90,17 @@ def find_server(lang: str, root: Path | None = None) -> list[str] | None:
         except ValueError:
             return override.split()
     for cmd in SERVERS.get(lang, []):
-        exe = _which(cmd[0], root)
+        exe = _which(cmd[0], root, trust_project)
         if exe:
             return [exe, *cmd[1:]]
     return None
 
 
-def available(root: Path) -> dict[str, list[str]]:
+def available(root: Path, trust_project: bool = False) -> dict[str, list[str]]:
     """Sprache → Befehl, für alle installierten Server (für Anzeige und Diagnose)."""
     if not enabled():
         return {}
-    return {lang: cmd for lang in SERVERS if (cmd := find_server(lang, root))}
+    return {lang: cmd for lang in SERVERS if (cmd := find_server(lang, root, trust_project))}
 
 
 def path_to_uri(p: Path) -> str:
@@ -437,26 +439,31 @@ _broken: set[tuple[str, str]] = set()          # startete nicht/hing – in dies
 _reg_lock = threading.Lock()
 
 
-def get(root, lang: str) -> LspClient | None:
-    """Laufender Server für Projekt und Sprache – startet ihn beim ersten Bedarf. None = keiner da."""
+def get(root, lang: str, trust_project: bool = False) -> LspClient | None:
+    """Laufender Server für Projekt und Sprache – startet ihn beim ersten Bedarf. None = keiner da.
+    trust_project: auch einen Server aus dem Projektordner (node_modules/.bin) starten."""
     if not enabled() or not lang:
         return None
     root = Path(root).resolve()
     key = (str(root), lang)
+    cmd = find_server(lang, root, trust_project)
+    old = None
     with _reg_lock:
         c = _clients.get(key)
-        if c and c.alive:
+        if c and c.alive and c.cmd == cmd:
             c.last_used = time.monotonic()
             return c
         if c:
-            _clients.pop(key, None)
+            old = _clients.pop(key, None)            # anderer Befehl (z. B. ohne Vertrauen ins Projekt): nicht weiter
         if key in _broken:
-            return None
-        if lang in MARKERS and not any((root / m).exists() for m in MARKERS[lang]):
-            return None
-        cmd = find_server(lang, root)
-        if not cmd:
-            return None
+            cmd = None
+        elif lang in MARKERS and not any((root / m).exists() for m in MARKERS[lang]):
+            cmd = None
+    if old:
+        threading.Thread(target=old.close, daemon=True).start()
+    if not cmd:
+        return None
+    with _reg_lock:
         while len(_clients) >= MAX_SERVERS:
             old_key = min(_clients, key=lambda k: _clients[k].last_used)
             threading.Thread(target=_clients.pop(old_key).close, daemon=True).start()
@@ -534,10 +541,10 @@ def declaration_line(text: str, name: str) -> int | None:
 
 
 def references(root, rel: str, name: str, line: int | None = None, text: str | None = None,
-               timeout: float = QUERY_TIMEOUT) -> list[tuple[str, int]] | None:
+               timeout: float = QUERY_TIMEOUT, trust_project: bool = False) -> list[tuple[str, int]] | None:
     """Verwendungen des Namens, der in rel (Zeile line, sonst die Deklaration) steht. None = kein Server/Fehler."""
     lang = lang_of(rel)
-    c = get(root, lang) if lang else None
+    c = get(root, lang, trust_project) if lang else None
     if c is None:
         return None
     try:
@@ -558,10 +565,11 @@ def references(root, rel: str, name: str, line: int | None = None, text: str | N
         return None
 
 
-def workspace_symbols(root, langs: list[str], name: str, timeout: float = QUERY_TIMEOUT) -> list[tuple[str, int, str]]:
+def workspace_symbols(root, langs: list[str], name: str, timeout: float = QUERY_TIMEOUT,
+                      trust_project: bool = False) -> list[tuple[str, int, str]]:
     out: list[tuple[str, int, str]] = []
     for lang in langs:
-        c = get(root, lang)
+        c = get(root, lang, trust_project)
         if c is None or not (c.capabilities or {}).get("workspaceSymbolProvider", True):
             continue
         try:
@@ -571,7 +579,8 @@ def workspace_symbols(root, langs: list[str], name: str, timeout: float = QUERY_
     return out
 
 
-def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT) -> tuple[list[str], list[tuple]]:
+def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT,
+                trust_project: bool = False) -> tuple[list[str], list[tuple]]:
     """Typfehler in den geänderten Zeilen. changes: Pfad → (alt, neu). Liefert (benutzte Server,
     [(Pfad, Zeile, Code, Meldung)]). Nur Fehler (keine Warnungen), ohne „Paket nicht installiert“."""
     used: list[str] = []
@@ -580,7 +589,7 @@ def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT)
         lang = lang_of(rel)
         if new is None or not lang or lang == "rs":            # rust-analyzer prüft erst beim Speichern (cargo)
             continue
-        c = get(root, lang)
+        c = get(root, lang, trust_project)
         if c is None:
             continue
         try:

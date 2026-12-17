@@ -1404,7 +1404,8 @@ class Agent:
         if not changes:
             return [], []
         t0 = time.perf_counter()
-        used, issues = lint.check(self.project.root, changes, lsp=bool(self.settings.get("language_server", True)))
+        used, issues = lint.check(self.project.root, changes, lsp=bool(self.settings.get("language_server", True)),
+                                  trust_project=self.toolbox._trust_project())
         if not used:
             return [], []
         self._lint = {"tools": used, "ok": not issues, "count": len(issues)}
