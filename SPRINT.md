@@ -370,7 +370,10 @@ Am Ende zusammenführen, durchklicken, 0.7.0.
   ausgeführt. Der SQL-Selbsttest konnte Migrationen nicht ausführen (nur Abfragen). Jetzt: Änderungsskripte laufen nach
   Schema und Daten, Fehler und geänderte Tabellen werden gezeigt, `aufbauen(...)` für Sonderfälle; nach 4 Änderungen
   ohne Ausführen fordert die App zum Ausführen auf. Gegenprobe mit anderen Cloud-Modellen folgt bei der Abnahme.
-- A1, A3 erledigt (Hauptsitzung), B4, A2 erledigt (Untersitzung, zusammengeführt). B3 läuft.
+- A1, A3 erledigt (Hauptsitzung), B4, A2, B3 erledigt (Untersitzung, zusammengeführt; Windows-Lauf mit echten
+  Sprachservern grün). **0.7.0 veröffentlicht – Abnahme offen.**
+- Offen für später: TypeScript 7 bringt keine tsserver.js mehr mit; typescript-language-server startet dann nicht und
+  die App arbeitet ohne Sprachserver. Kandidat: `tsc --lsp --stdio` von TS 7 direkt ansprechen.
 
 **Abnahme 0.7.0:**
 - A1: In einem Auftrag mit drei geänderten Stellen eine verwerfen – Datei stimmt, Tests laufen, das Modell weiß es.
