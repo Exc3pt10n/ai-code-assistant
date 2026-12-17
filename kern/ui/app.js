@@ -582,6 +582,17 @@ function onUpdateEvent(ev) {
   renderUpdate();
   const box = $("updBox");
   if (box) box.innerHTML = updateStatusHtml();
+  const acts = $("updActions");
+  if (acts) { acts.innerHTML = updateActionsHtml(); bindUpdateActions(); }
+}
+
+// Neustart direkt im Einstellungsfenster anbieten – ohne erst den Dialog schließen zu müssen
+function updateActionsHtml() {
+  const u = (S && S.update) || {};
+  return u.status === "installed" ? ` <button class="btn primary" id="sRestart">Jetzt neu starten</button>` : "";
+}
+function bindUpdateActions() {
+  if ($("sRestart")) $("sRestart").onclick = () => { closeModal(); restartApp(); };
 }
 
 function updateStatusHtml() {
@@ -1219,7 +1230,7 @@ function settingsPart(tab) {
       <div class="set-help" id="updBox">${updateStatusHtml()}</div>
       <label class="set-toggle"><input type="checkbox" id="sAuto" ${st.auto_update ? "checked" : ""}>
         <span><b>Automatisch aktualisieren</b><small>Beim Start nach einer neuen Version suchen und sie installieren. Aktiv nach dem nächsten Neustart.</small></span></label>
-      <div class="set-line"><button class="btn" id="sCheck">Jetzt nach Updates suchen</button></div>
+      <div class="set-line"><button class="btn" id="sCheck">Jetzt nach Updates suchen</button><span id="updActions">${updateActionsHtml()}</span></div>
       <div class="set-help">${S.update && S.update.git ? "Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>."
         : `Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>`;
   }
@@ -1330,6 +1341,7 @@ function renderSettingsTab() {
   if ($("sEngine")) $("sEngine").onchange = (e) => saveSetting({ web_engine: e.target.value });
   if ($("sSearx")) $("sSearx").onchange = (e) => saveSetting({ web_searxng_url: e.target.value.trim() });
   if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
+  bindUpdateActions();
   if ($("sTools")) { $("sTools").value = S.settings.tool_mode; $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value }); }
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
   if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });

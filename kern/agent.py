@@ -1,6 +1,8 @@
 """Die Agenten-Schleife: planen → Werkzeuge nutzen → prüfen → antworten."""
 from __future__ import annotations
 
+import difflib
+import hashlib
 import json
 import os
 import platform
@@ -499,6 +501,13 @@ def splice_python(old: str, snippet: str) -> str | None:
 
 
 _PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
+
+
+STEP_BONUS = 5          # Q2: Verlängerung je Fortschritt
+STEP_BONUS_MAX = 15     # höchstens so viele Zusatzschritte
+IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
+IDLE_STOP = 5           # … und nach so vielen aufhören
+REPEAT_STOP = 8         # Notbremse: so viele übersprungene Wiederholungen
 
 
 def _is_test_file(rel: str) -> bool:
@@ -1136,6 +1145,78 @@ class Agent:
         bad = [ln for ln in lines if re.search(r"fail|error|assert|✗|fehl|expected|erwartet", ln, re.I)]
         last = (bad or lines or [""])[-1]
         return re.sub(r"[\d\s]+", " ", last)[:200].strip()
+
+    @staticmethod
+    def _test_score(out: str) -> tuple[int, int] | None:
+        """(bestanden, fehlgeschlagen) aus einer Test- oder Selbsttest-Ausgabe, sonst None."""
+        out = out or ""
+        m = re.search(r"(\d+) von (\d+) Prüfungen bestanden", out)
+        if m:
+            return int(m.group(1)), int(m.group(2)) - int(m.group(1))
+        p = re.findall(r"(\d+) passed", out)
+        f = re.findall(r"(\d+) (?:failed|errors?)\b", out)
+        if p or f:
+            return (int(p[-1]) if p else 0), sum(int(x) for x in f[-2:])
+        m = re.search(r"Ran (\d+) tests?", out)
+        if m:
+            k = re.search(r"FAILED \((?:failures|errors)=(\d+)(?:, (?:failures|errors)=(\d+))?", out)
+            bad = sum(int(x) for x in k.groups() if x) if k else 0
+            return int(m.group(1)) - bad, bad
+        m = re.search(r"Tests?:\s+(?:(\d+) failed, )?(\d+) passed", out)          # jest
+        if m:
+            return int(m.group(2)), int(m.group(1) or 0)
+        return None
+
+    def _note_progress(self, out: str) -> None:
+        """Bester Prüfstand dieses Auftrags; „at“ = Schritt der letzten Verbesserung (für Q2)."""
+        prog = getattr(self, "_prog", None)
+        sc = self._test_score(out)
+        if prog is None or sc is None:
+            return
+        best = prog["best"]
+        if best is None or sc[0] > best[0] or (sc[0] == best[0] and sc[1] < best[1]):
+            if best is not None:
+                prog["at"] = getattr(self, "_cur_step", -1)
+            prog["best"] = sc
+
+    def _progress_text(self) -> str:
+        best = (getattr(self, "_prog", None) or {}).get("best")
+        if not best:
+            return ""
+        ok, bad = best
+        return (f" Bester Stand: {ok} von {ok + bad} Prüfungen bestanden." if bad
+                else f" Bester Stand: alle {ok} Prüfungen bestanden.")
+
+    def _repeat_note(self, tool: str) -> str:
+        if tool in ("edit_file", "write_file"):
+            return ("You already made exactly this change before (and undid it in between). Going back and forth does "
+                    "not help. Look at the failing check again and make a DIFFERENT, smaller change.")
+        if tool == "read_file":
+            return ("You already read exactly this file several times and it has not changed since. Use what you "
+                    "read: make the change now, or give the final answer.")
+        return ("You already ran exactly this call several times with the same result. Change your approach or "
+                "give the final answer.")
+
+    def _circle_note(self) -> str:
+        """Hinweis bei Leerlauf: Gesamtänderung gegenüber dem Original + Aufforderung zur kleinsten Änderung."""
+        parts = []
+        for rel, orig in list(self.toolbox.changes.originals.items())[:4]:
+            if is_selftest_name(rel):
+                continue
+            try:
+                now = self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                continue
+            before = orig.decode("utf-8", "replace") if isinstance(orig, bytes) else (orig or "")
+            d = "".join(difflib.unified_diff(before.splitlines(True), now.splitlines(True),
+                                             f"a/{rel}", f"b/{rel}", n=2))
+            if d:
+                parts.append(d[:2500])
+        shown = ("\nAll your changes so far compared with the ORIGINAL code:\n" + "\n".join(parts)) if parts else ""
+        return ("[AI Code Assistant: your last steps produced nothing new – you are going in circles." + shown +
+                "\nStop rewriting larger blocks. Bugs are usually ONE wrong expression. If your changes made things "
+                "worse, put the original code back with edit_file. Then find the single line that causes the failing "
+                "check and change only that line.]")
 
     def _selftest_brake(self, st: dict, r) -> tuple[str, str] | None:
         """Bremse für Endlos-Nachbessern: gleicher Fehler dreimal → umdenken; Budget aufgebraucht → aufhören."""
@@ -1807,7 +1888,25 @@ class Agent:
             repeat_nudges = 0
             fit_scale = 1.0
             ctx_retries = parse_retries = 0
-            for _step in range(0 if fast_done else int(self.settings["max_steps"])):
+            # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
+            budget = 0 if fast_done else int(self.settings["max_steps"])
+            bonus, _step = 0, -1
+            self._prog = {"best": None, "at": -1}
+            # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
+            seen_results: set[str] = set()
+            idle, idle_hinted = 0, False
+            while True:
+                _step += 1
+                self._cur_step = _step
+                if _step >= budget:
+                    if budget and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
+                        budget += STEP_BONUS
+                        bonus += STEP_BONUS
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   f"Schrittlimit erreicht, aber die Prüfungen werden gerade besser – AI Code Assistant "
+                                   f"gibt {STEP_BONUS} weitere Schritte."})
+                    else:
+                        break
                 if self._stop:
                     raise Cancelled()
                 msgs = [{"role": "system", "content": self.system}] + self._fit_history(fit_scale)
@@ -2276,6 +2375,7 @@ class Agent:
                                              "content": (visible + "\n" if visible else "") + f"<tool_call>\n{call_txt}\n</tool_call>"})
                 self.emit({"type": "text_end", "turn": tid})
                 text_results = []
+                step_fresh = False
                 for c in calls:
                     if self._stop:
                         raise Cancelled()
@@ -2288,9 +2388,7 @@ class Agent:
                     t0 = time.perf_counter()
                     if signatures[sig] > 2:
                         repeats += 1
-                        r = ToolResult("You already ran exactly this call several times with the same result. "
-                                       "Change your approach or give the final answer.", "Wiederholung übersprungen",
-                                       ok=False)
+                        r = ToolResult(self._repeat_note(c["name"]), "Wiederholung übersprungen", ok=False)
                     elif (c["name"] == "write_file" and getattr(self, "_st_frame", None)
                           and os.path.basename(str(c["arguments"].get("path", ""))) == self._st_frame[0]
                           and not selbsttest.keeps_frame(self._st_frame[2],
@@ -2313,7 +2411,8 @@ class Agent:
                         if r.ok and c["name"] in ("edit_file", "write_file") \
                                 and is_selftest_name(str(c["arguments"].get("path", ""))):
                             self._remember_selftest(str(c["arguments"].get("path", "")))
-                        if r.ok and c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter"):
+                        if r.ok and r.summary != "Datei ist schon so" and \
+                                c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter"):
                             edits_done += 1
                             unverified = True
                             self._plan_update(tid)
@@ -2324,6 +2423,7 @@ class Agent:
                             is_test = bool(test_cmd and test_cmd in cmd_txt) or \
                                 re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b", cmd_txt) or \
                                 (not by_tests and "compileall" in cmd_txt)
+                            self._note_progress(r.text)
                             if is_test:
                                 # Nur ein Prüflauf ändert den Prüfstand – ein beliebiger anderer Befehl nicht
                                 unverified = bool(not r.ok and edits_done)
@@ -2337,6 +2437,11 @@ class Agent:
                                     self.emit({"type": "notice", "turn": tid, "text": note[1]})
                                     if st_brake["budget"]:
                                         rule_followups = 99      # keine weiteren Nachforderungen mehr
+                    key = c["name"] + "\0" + hashlib.sha1((json.dumps(c["arguments"], sort_keys=True, default=str)
+                                                           + "\0" + r.text).encode("utf-8", "replace")).hexdigest()
+                    if key not in seen_results:
+                        seen_results.add(key)
+                        step_fresh = True
                     ms = (time.perf_counter() - t0) * 1000
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
@@ -2353,10 +2458,19 @@ class Agent:
                                          + ("\n" + over_note if over_note else "")})
                 elif over_note:
                     self.history.append({"role": "user", "content": over_note})
-                if repeats >= 3:
+                idle = 0 if step_fresh else idle + 1
+                if idle == IDLE_HINT and not idle_hinted:
+                    # Erst umlenken: Stand gegenüber dem Original zeigen, kleinste Änderung verlangen
+                    idle_hinted = True
+                    self.history.append({"role": "user", "content": self._circle_note()})
                     self.emit({"type": "notice", "turn": tid, "text":
-                               "AI Code Assistant wiederholt dieselben Schritte und kommt mit diesem Modell nicht weiter. "
-                               "Tipp: ein größeres Modell wählen oder die Aufgabe genauer beschreiben."})
+                               "Das Modell dreht sich im Kreis – AI Code Assistant zeigt ihm, was es bisher geändert "
+                               "hat, und verlangt die kleinste mögliche Änderung …"})
+                elif idle >= IDLE_STOP or repeats >= REPEAT_STOP:
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               f"AI Code Assistant hat aufgehört: In den letzten {idle} Schritten kam nichts Neues "
+                               "heraus." + self._progress_text() +
+                               " Tipp: ein größeres Modell wählen oder die Aufgabe genauer beschreiben."})
                     final = True
                     break
             if final:
@@ -2374,7 +2488,8 @@ class Agent:
                            ". Schreib „weiter“, damit AI Code Assistant es noch einmal versucht."})
             if not final and not self._stop:
                 self.emit({"type": "notice", "turn": tid,
-                           "text": "Schrittlimit erreicht. Schreib „weiter“, damit AI Code Assistant fortfährt."})
+                           "text": "Schrittlimit erreicht." + self._progress_text() +
+                                   " Schreib „weiter“, damit AI Code Assistant fortfährt."})
         except Cancelled:
             error = "abgebrochen"
         except BackendError as e:
@@ -2587,6 +2702,8 @@ class Agent:
         self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": name, "label": tool_label(name, args)})
         t0 = time.perf_counter()
         r = self.toolbox.run(name, args)
+        if name == "run_command":
+            self._note_progress(r.text)
         ms = (time.perf_counter() - t0) * 1000
         tool_stats.append({"tool": name, "ms": ms, "ok": r.ok})
         self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,

@@ -4217,3 +4217,42 @@ def test_pytest_skips_test_files_with_missing_packages(tmp_path):
     assert any("Zusatzpaket" in e.get("text", "") for e in events if e["type"] == "notice")
     r2 = ag._run_step("t", "run_command", {"command": sys.executable + " -m pytest -q"}, [])
     assert "--ignore" in [e for e in events if e["type"] == "step_start"][-1]["label"] or "1 failed" in r2.text
+
+
+def _say(t):
+    return {"command": sys.executable + f" -c \"print('{t}')\""}
+
+
+def test_step_budget_grows_only_with_progress(tmp_path):
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    # Fortschritt kurz vor dem Limit → 5 Schritte mehr, Antwort kommt noch durch
+    be = FakeBackend([("run_command", _say("1 von 4 Prüfungen bestanden")),
+                      ("run_command", _say("2 von 4 Prüfungen bestanden")),
+                      ("run_command", _say("3 von 4 Prüfungen bestanden")),
+                      ("run_command", _say("4 von 4 Prüfungen bestanden")),
+                      ("run_command", _say("4 von 4 Prüfungen bestanden ")),
+                      "Fertig."])
+    ag, events = run_agent(p, tmp_path, be, text="Was macht a.py?", max_steps=4)
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("weitere Schritte" in n for n in notes), notes
+    assert not any("Schrittlimit erreicht." in n and "Schreib" in n for n in notes)
+    assert not be.script
+    # ohne Fortschritt: Schluss beim Limit, mit ehrlichem Zwischenstand
+    be = FakeBackend([("run_command", _say(f"1 von 4 Prüfungen bestanden{' ' * i}")) for i in range(6)] + ["Fertig."])
+    ag, events = run_agent(p, tmp_path, be, text="Was macht a.py?", max_steps=4)
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert not any("weitere Schritte" in n for n in notes)
+    assert any("Schrittlimit erreicht" in n and "1 von 4" in n for n in notes), notes
+
+
+def test_going_in_circles_gets_a_hint_then_stops(tmp_path):
+    p = _mkproj(tmp_path / "p", {"a.py": "def f(x):\n    return x - 1\n"})
+    tb_same = ("edit_file", {"path": "a.py", "old_text": "x - 1", "new_text": "x - 1"})
+    be = FakeBackend([("read_file", {"path": "a.py"})] + [tb_same] + [("read_file", {"path": "a.py"})] * 12)
+    ag, events = run_agent(p, tmp_path, be, text="Behebe den Fehler in f")
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    tools = [str(m.get("content")) for m in ag.history if m["role"] in ("tool", "user")]
+    assert any("already contains exactly this" in t for t in tools)
+    assert any("im Kreis" in n for n in notes) and any("going in circles" in t for t in tools)
+    assert any("nichts Neues" in n for n in notes), notes
+    assert len(be.script) > 0            # vor dem Schrittlimit beendet
