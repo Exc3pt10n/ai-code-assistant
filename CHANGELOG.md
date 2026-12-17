@@ -2,6 +2,18 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.12 – 17.12.2026
+
+### Behoben
+- **Lange Aufträge passen ins kleine Gedächtnis:** Innerhalb eines Auftrags werden ältere Rückmeldungen (z. B.
+  Ausgaben fehlgeschlagener Selbsttests) gekürzt und, wenn nötig, die ältesten Arbeitsschritte weggelassen. Der Auftrag
+  selbst, die letzten Schritte und die Liste der geänderten Dateien bleiben erhalten. Im Abnahmelauf mit 0.3.11 lief
+  noch jeder dritte Aufruf voll; mit dem echten Verlauf nachgerechnet bleibt die Eingabe jetzt bei rund 5.700 von
+  8.192 Token.
+- **Weniger Ballast bei kleinem Gedächtnis (bis 12.288 Token):** GitHub- und Internet-Werkzeuge werden dem Modell nur
+  angeboten, wenn der Auftrag danach klingt (z. B. „GitHub“, „Repo“, „recherchiere“, „im Internet“). Das spart rund
+  1.000 Token je Aufruf.
+
 ## 0.3.11 – 17.12.2026
 
 ### Behoben

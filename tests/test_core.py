@@ -3896,3 +3896,41 @@ def test_old_file_writes_are_shortened_when_context_is_tight(proj, tmp_path):
     ag._fit_history()
     calls = [m["tool_calls"][0]["arguments"]["content"] for m in ag.history if m.get("tool_calls")]
     assert "shortened to save context" in calls[0] and calls[-1] == big
+
+
+def test_running_task_is_compacted_when_context_is_small(proj, tmp_path):
+    events = []
+    ag = Agent(proj, FakeBackend([]), settings(tmp_path, permission_mode="alles", num_ctx=8192), events.append)
+    ag.turn_id = "t1"
+    ag._turn_text = "Repariere den Bericht"
+    ag._build_system()
+    ag.history = [{"role": "user", "content": "Repariere den Bericht", "_turn": "t1"}]
+    for i in range(12):
+        ag.history.append({"role": "assistant", "content": "", "tool_calls": [
+            {"id": str(i), "name": "run_command", "arguments": {"command": "python _selbsttest.py"}}]})
+        ag.history.append({"role": "tool", "tool_call_id": str(i), "name": "run_command", "content": "Fehler " * 300})
+        ag.history.append({"role": "user", "content": "[AI Code Assistant ran your self-test: it still FAILS " + "x" * 2500})
+    last = ag.history[-1]["content"]
+    ag._fit_history()
+    h = ag.history
+    assert h[0]["content"] == "Repariere den Bericht"               # Auftrag bleibt
+    assert h[1].get("_dropped") and "Earlier steps of this task were removed" in h[1]["content"]
+    assert h[-1]["content"] == last                                 # letzte Rückmeldung vollständig
+    for i, m in enumerate(h):                                       # kein Ergebnis ohne Aufruf
+        if m["role"] == "tool":
+            assert h[i - 1]["role"] in ("assistant", "tool")
+    total = sum(len(m.get("content") or "") for m in h)
+    assert total < 15000
+
+
+def test_small_context_offers_github_and_web_tools_only_when_asked(proj, tmp_path):
+    ag = Agent(proj, FakeBackend([]), settings(tmp_path, num_ctx=8192), lambda e: None)
+    ag._turn_text = "Repariere die Funktion login"
+    names = {t["function"]["name"] for t in ag._tools()}
+    assert "github_clone" not in names and "web_search" not in names and "edit_file" in names
+    ag._turn_text = "Lade das Repo von GitHub und recherchiere im Internet"
+    names = {t["function"]["name"] for t in ag._tools()}
+    assert "github_clone" in names and "web_search" in names
+    big = Agent(proj, FakeBackend([]), settings(tmp_path, num_ctx=32768), lambda e: None)
+    big._turn_text = "Repariere die Funktion login"
+    assert "github_clone" in {t["function"]["name"] for t in big._tools()}
