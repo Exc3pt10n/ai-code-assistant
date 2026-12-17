@@ -1049,6 +1049,12 @@ class App:
                 if branch:
                     item.update(base=base, branch=branch)
                     self.project.refresh()
+                    if any(m.get("role") == "user" for m in self.agent.history):
+                        # frühere Aufträge dieses Chats liegen auf ihren eigenen Zweigen – nicht in diesen Dateien
+                        self.agent.history.append({"role": "user", "content":
+                            f"[Note: this task runs on its own new branch {branch}, started from {base}. Changes "
+                            "made by earlier tasks in this chat are NOT in these files. Read the files before you "
+                            "describe or change them.]"})
                 else:
                     item["note"] = "ohne eigenen Zweig – " + err
             else:

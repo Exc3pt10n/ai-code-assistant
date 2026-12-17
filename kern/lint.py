@@ -309,6 +309,10 @@ _SKIP_DIRS = {".git", ".hg", ".svn", "venv", ".venv", "env", "node_modules", "__
 MAX_PY_FILES = 2000
 
 
+def _is_selftest(rel: str) -> bool:
+    return os.path.basename(rel.replace("\\", "/")).startswith("_selbsttest")
+
+
 def _py_sources(root: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     for dirpath, dirs, files in os.walk(root):
@@ -492,9 +496,11 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
             if not gone:
                 continue
             # Nur melden, wenn der Name woanders im Projekt noch benutzt wird (sonst: bewusst entfernt/umbenannt)
-            others = {r: t for r, t in _py_sources(root).items() if r.replace("\\", "/") != rel}
+            # das Selbsttest-Gerüst der App zählt nicht als Nutzer (es hat eigene Hilfen wie wirft/pruefe)
+            others = {r: t for r, t in _py_sources(root).items()
+                      if r.replace("\\", "/") != rel and not _is_selftest(r)}
             for r, (o2, n2) in changes.items():
-                if r != rel and n2 is not None and r.endswith(".py"):
+                if r != rel and n2 is not None and r.endswith(".py") and not _is_selftest(r):
                     others[r] = n2
             for name in gone:
                 pat = re.compile(r"\b" + re.escape(name) + r"\b")

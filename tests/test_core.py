@@ -4607,6 +4607,21 @@ def test_queue_runs_tasks_on_own_branches(tmp_path):
     assert g("show", f"{b1}:b.txt") == "zwei" and g("show", f"{b2}:c.txt") == "drei"
     assert "b.txt" not in g("ls-tree", "-r", "--name-only", b2)               # jeder Zweig vom Ausgangsstand
     assert app.queue == [] and not g("remote")                                 # nichts hochgeladen
+    notes = [m["content"] for m in app.agent.history if m.get("role") == "user" and "own new branch" in m["content"]]
+    assert len(notes) == 1 and b2 in notes[0]                                  # nur ab dem 2. Auftrag
+
+
+def test_removed_function_used_only_by_selftest_is_not_reported(tmp_path):
+    from kern import lint
+    (tmp_path / "rechner.py").write_text("def teilen(a, b):\n    return a / b\n", encoding="utf-8")
+    (tmp_path / "_selbsttest.py").write_text("def wirft(f):\n    return True\nwirft(None)\n", encoding="utf-8")
+    old = "def teilen(a, b):\n    return a / b\n\ndef wirft(f):\n    return False\n"
+    ch = {"rechner.py": (old, (tmp_path / "rechner.py").read_text())}
+    res = lint.lint_exports(tmp_path, ch)
+    assert not any("wirft" in str(vars(i)) for i in (res[1] if res else []))
+    (tmp_path / "app.py").write_text("from rechner import wirft\n", encoding="utf-8")
+    res = lint.lint_exports(tmp_path, ch)
+    assert res and any("wirft" in str(vars(i)) for i in res[1])               # echte Nutzer melden weiter
 
 
 def test_queue_without_git_runs_in_place(tmp_path):

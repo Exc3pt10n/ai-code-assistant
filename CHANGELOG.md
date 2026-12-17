@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.7.4 – 17.12.2026
+
+### Behoben
+- Warteschlange: Ab dem zweiten Auftrag erfährt das Modell, dass er auf einem eigenen, neuen Zweig läuft und die Änderungen früherer Aufträge dort nicht vorhanden sind (vorher beschrieb die README z. B. eine Funktion, die es auf dem Zweig gar nicht gab).
+- Gelöschte Funktionen: Die Schnittstellen-Prüfung zählt das Selbsttest-Gerüst `_selbsttest.py` nicht mehr als Nutzer. Das Löschen von `wirft` löste dadurch eine falsche Warnung aus.
+
 ## 0.7.3 – 17.12.2026
 
 ### Behoben
