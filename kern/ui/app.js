@@ -1362,57 +1362,65 @@ function bindDiagnose() {
   });
 }
 
-function openStats() {
-  const d = $("drawer");
+// Messwerte & Vergleich: Seitenleiste mit drei Reitern
+const STATS_TABS = [["vergleich", "Modellvergleich"], ["tempo", "Tempo"], ["bericht", "Fehlerbericht"]];
+let statsTab = localStorage.getItem("aica.statsTab") || "vergleich";
+
+function sessionStatsHtml() {
   const s = S && S.session_stats;
-  let html;
   if (!s || !s.turns) {
-    html = `<h2>Messwerte</h2><p class="explain">Noch keine Aufgaben in dieser Sitzung. Nach jeder Aufgabe misst AI Code Assistant,
-      wofür die Zeit gebraucht wurde. Die Werte landen auch in der Datei <code>messungen.jsonl</code> im Datenordner des Programms.</p>`;
-  } else {
-    const load = s.load_ms || 0;
-    const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms - load);
-    const parts = [["Lesen (Eingabe verarbeiten)", s.prompt_ms, "#6366f1"], ["Schreiben (Antwort erzeugen)", s.gen_ms, "#22c55e"],
-      ["Werkzeuge (Suche, Tests …)", s.tool_ms, "#f59e0b"], ["Modell laden", load, "#ef4444"], ["Sonstiges", other, "#94a3b8"]]
-      .filter((p, i) => i < 3 || p[1] > 0);
-    const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
-    const reread = s.read_chars ? Math.round((100 * s.reread_chars) / s.read_chars) : 0;
-    html = `<h2>Messwerte dieser Sitzung</h2>
-      <p class="explain">Wofür AI Code Assistant die Zeit braucht – die Grundlage, um gezielt schneller zu werden.</p>
-      <div class="bar">${parts.map((p) => `<div style="width:${(100 * p[1]) / tot}%;background:${p[2]}" title="${p[0]}"></div>`).join("")}</div>
-      <div class="legend">${parts.map((p) => `<span style="--c:${p[2]}">${p[0]}: ${fmtMs(p[1])}</span>`).join("")}</div>
-      <table>
-        <tr><td>Aufgaben</td><td>${s.turns}</td></tr>
-        <tr><td>Gesamtzeit</td><td>${fmtMs(s.total_ms)}</td></tr>
-        <tr><td>Eingabe-Token (inkl. Zwischenspeicher)</td><td>${fmtNum(s.prompt_tokens)}</td></tr>
-        <tr><td>Token geschrieben</td><td>${fmtNum(s.completion_tokens)}</td></tr>
-        <tr><td>Schreibtempo</td><td>${s.gen_ms ? (s.completion_tokens / (s.gen_ms / 1000)).toFixed(1).replace(".", ",") + " Token/s" : "–"}</td></tr>
-        <tr><td>Unveränderten Code erneut gelesen</td><td>${reread} %</td></tr>
-      </table>
-      <p class="explain"><b>Erneut gelesen</b> zeigt, wie viel Lesearbeit ein Vorab-Speicher (Stufe 2) einsparen könnte.</p>`;
+    return `<h3>Diese Sitzung</h3><p class="explain">Noch keine Aufgaben. Nach jeder Aufgabe misst AI Code Assistant, wofür die
+      Zeit gebraucht wurde (auch in <code>messungen.jsonl</code> im Datenordner).</p>`;
   }
-  html += `<h2 style="margin-top:22px">Geschwindigkeitstest</h2>
-    <p class="explain">Misst in ca. 30 Sekunden, wie schnell dein Modell liest und schreibt – erst ganz einfach,
-      dann Schritt für Schritt so, wie AI Code Assistant fragt. So sieht man, wo Zeit verloren geht.</p>
-    <div id="speedBox">${renderSpeed()}</div>
-    <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button></div>
-    <h2 style="margin-top:22px">Modellvergleich</h2>
-    <p class="explain">Lässt mehrere Modelle dieselben Aufgaben lösen und prüft die Ergebnisse automatisch: entweder die
-      3 Standardaufgaben an einem kleinen Beispielprojekt (3 Fehler beheben · neue Funktion mit Test · Frage zum Code,
-      etwa 1–5 Minuten pro Modell) oder die größere Aufgabensammlung in mehreren Sprachen.
-      Dein eigenes Projekt bleibt unberührt.</p>
-    ${tuningHtml()}
-    <div id="cmpBox">${renderCompare()}</div>
-    <h2 style="margin-top:22px">Fehlerbericht</h2>
-    ${diagnoseHtml()}
-    <div class="modal-actions"><button class="btn" id="dClose">Schließen</button></div>`;
-  d.innerHTML = html;
+  const load = s.load_ms || 0;
+  const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms - load);
+  const parts = [["Lesen (Eingabe verarbeiten)", s.prompt_ms, "#6366f1"], ["Schreiben (Antwort erzeugen)", s.gen_ms, "#22c55e"],
+    ["Werkzeuge (Suche, Tests …)", s.tool_ms, "#f59e0b"], ["Modell laden", load, "#ef4444"], ["Sonstiges", other, "#94a3b8"]]
+    .filter((p, i) => i < 3 || p[1] > 0);
+  const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
+  const reread = s.read_chars ? Math.round((100 * s.reread_chars) / s.read_chars) : 0;
+  return `<h3>Diese Sitzung</h3>
+    <div class="bar">${parts.map((p) => `<div style="width:${(100 * p[1]) / tot}%;background:${p[2]}" title="${p[0]}"></div>`).join("")}</div>
+    <div class="legend">${parts.map((p) => `<span style="--c:${p[2]}">${p[0]}: ${fmtMs(p[1])}</span>`).join("")}</div>
+    <table>
+      <tr><td>Aufgaben</td><td>${s.turns}</td></tr>
+      <tr><td>Gesamtzeit</td><td>${fmtMs(s.total_ms)}</td></tr>
+      <tr><td>Eingabe-Token (inkl. Zwischenspeicher)</td><td>${fmtNum(s.prompt_tokens)}</td></tr>
+      <tr><td>Token geschrieben</td><td>${fmtNum(s.completion_tokens)}</td></tr>
+      <tr><td>Schreibtempo</td><td>${s.gen_ms ? (s.completion_tokens / (s.gen_ms / 1000)).toFixed(1).replace(".", ",") + " Token/s" : "–"}</td></tr>
+      <tr><td title="Wie viel Lesearbeit ein Vorab-Speicher einsparen könnte">Unveränderten Code erneut gelesen</td><td>${reread} %</td></tr>
+    </table>`;
+}
+
+function openStats(tab) {
+  if (tab) statsTab = tab;
+  if (!STATS_TABS.some(([k]) => k === statsTab)) statsTab = "vergleich";
+  localStorage.setItem("aica.statsTab", statsTab);
+  const d = $("drawer");
+  let body;
+  if (statsTab === "tempo") {
+    body = `<h3>Geschwindigkeitstest</h3>
+      <p class="explain">Misst in ca. 30 Sekunden, wie schnell dein Modell liest und schreibt.</p>
+      <div id="speedBox">${renderSpeed()}</div>
+      <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button></div>
+      ${tuningHtml()}
+      ${sessionStatsHtml()}`;
+  } else if (statsTab === "bericht") {
+    body = diagnoseHtml();
+  } else {
+    body = `<p class="explain">Mehrere Modelle lösen dieselben Aufgaben, versteckte Prüfungen bewerten automatisch.
+      Dein eigenes Projekt bleibt unberührt.</p><div id="cmpBox">${renderCompare()}</div>`;
+  }
+  d.innerHTML = `<div class="drawer-head"><h2>Messwerte &amp; Vergleich</h2>
+      <button class="icon-btn" id="dClose" title="Schließen (Esc)" aria-label="Schließen">✕</button></div>
+    <nav class="drawer-tabs">${STATS_TABS.map(([k, t]) => `<button data-stab="${k}" class="${k === statsTab ? "on" : ""}">${esc(t)}</button>`).join("")}</nav>
+    <div class="drawer-body">${body}</div>`;
   d.hidden = false;
   $("dClose").onclick = () => (d.hidden = true);
-  $("speedBtn").onclick = runSpeedtest;
-  bindDiagnose();
-  bindTuning();
-  bindCompare();
+  d.querySelectorAll("[data-stab]").forEach((b) => (b.onclick = () => { openStats(b.dataset.stab); d.scrollTop = 0; }));
+  if (statsTab === "tempo") { $("speedBtn").onclick = runSpeedtest; bindTuning(); }
+  else if (statsTab === "bericht") bindDiagnose();
+  else bindCompare();
 }
 
 // ------------------------------------------------------------------ Speichersparmodus (Ollama)
@@ -1502,15 +1510,29 @@ function renderCompare() {
     entries.push({ key: m.name, text: m.name, size: m.size_gb, think: m.thinking });
     if (m.thinking) entries.push({ key: m.name + NOTHINK, text: m.name + " · ohne Nachdenken", size: m.size_gb, variant: true });
   });
-  let h = `<div class="cmp-models">${entries.map((e) => `<label class="cmp-model${e.variant ? " variant" : ""}">
+  const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
+  const suites = c.suites || [];
+  let h = "";
+  // 1. Aufgaben
+  if (!running && suites.length) {
+    const cur = suites.find((x) => x.id === cmpSuite) || suites[0];
+    const langs = (x) => Object.entries(x.sprachen || {}).map(([k, n]) => `${n} ${k}`).join(", ");
+    h += `<h3 class="cmp-step">1. Aufgaben</h3>
+      <select id="cmpSuite" class="cmp-wide">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select>
+      <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>
+      ${isColl(cur.id) && c.node === false ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
+  }
+  // 2. Modelle
+  if (!running) h += `<h3 class="cmp-step">2. Modelle</h3>`;
+  h += `<div class="cmp-models">${entries.map((e) => `<label class="cmp-model${e.variant ? " variant" : ""}">
       <input type="checkbox" data-model="${esc(e.key)}" ${cmpSel.has(e.key) ? "checked" : ""} ${running ? "disabled" : ""}>
       <span>${esc(e.text)}</span>${e.think ? '<em title="Denkt vor der Antwort gründlich nach: langsamer, aber oft besser">gründlich</em>' : ""}
-      ${e.size ? `<small>${String(e.size).replace(".", ",")} GB</small>` : ""}</label>`).join("")
+      ${isCloudModel(e.key.replace(NOTHINK, "")) ? '<small title="Läuft auf den Servern von Ollama">☁ Cloud</small>' : e.size ? `<small>${String(e.size).replace(".", ",")} GB</small>` : ""}</label>`).join("")
       || '<p class="explain">Noch keine Modelle installiert.</p>'}</div>`;
   if (!running) {
     h += `<details class="cmp-more"${pull ? " open" : ""}><summary>Weiteres Modell herunterladen …</summary>
-      <p class="explain">Vorschläge (Verfügbarkeit bei Ollama kann sich ändern). Modelle über ca. 7 GB passen nicht ganz in
-        8 GB Grafikspeicher und laufen dann teilweise auf dem Prozessor – deutlich langsamer.</p>
+      <p class="explain">Vorschläge (Verfügbarkeit bei Ollama kann sich ändern). Modelle, die größer sind als dein
+        Grafikspeicher, laufen teilweise auf dem Prozessor – deutlich langsamer.</p>
       <div class="cmp-sugg">${sugg.map((g) => `<button class="chip" data-pull="${esc(g.name)}" title="${esc(g.hint)}">
         ${esc(g.name)} · ${g.gb ? String(g.gb).replace(".", ",") + " GB" : "Größe unbekannt"}</button>`).join("")}</div>
       <div class="cmp-pullrow"><input id="cmpPullName" placeholder="Modellname, z. B. qwen3:8b">
@@ -1518,27 +1540,23 @@ function renderCompare() {
       ${pull ? `<p class="explain" id="cmpPullText">${esc(pull.model)}: ${esc(pull.status)}${pull.total ? ` · ${fmtGB(pull.completed)} von ${fmtGB(pull.total)}` : ""}</p>` : ""}
     </details>`;
   }
-  const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
-  const suites = c.suites || [];
-  if (!running && suites.length) {
-    const cur = suites.find((x) => x.id === cmpSuite) || suites[0];
-    const langs = (x) => Object.entries(x.sprachen || {}).map(([k, n]) => `${n} ${k}`).join(", ");
-    h += `<label class="cmp-quality">Aufgaben:
-      <select id="cmpSuite">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select></label>
-      <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) ? ` – ${esc(langs(cur))}. Jede Aufgabe hat eine versteckte Prüfung.` : "."}</p>
-      ${isColl(cur.id) && c.node === false ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
+  // 3. Ablauf
+  if (!running) {
+    const cloud = ready.some((m) => isCloudModel(m.replace(NOTHINK, "")));
+    h += `<h3 class="cmp-step">3. Ablauf</h3>
+    <div class="cmp-opts">
+      <label title="Ein einzelner Lauf ist bei kleinen Modellen oft Zufall">Durchläufe
+        <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      ${cloud ? `<label title="Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).">Gedächtnis (Cloud)
+        <select id="cmpCloudCtx">${[[0, "groß · 65.536"], [32768, "wie 24 GB · 32.768"], [16384, "wie 16 GB · 16.384"]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
+    </div>
+    <details class="cmp-more"${cmpQuality ? " open" : ""}><summary>Qualitätstest …</summary>
+      <label class="check cmp-quality"><input type="checkbox" id="cmpQuality" ${cmpQuality ? "checked" : ""}>
+        Voller Kontext und kein Zeitlimit je Aufgabe</label>
+      <p class="explain">Zeigt, was ein lokales Modell mit mehr Grafikspeicher lösen würde. Läuft teilweise auf dem
+        Prozessor und dauert sehr lange (pro Modell bis zu einigen Stunden) – am besten über Nacht.</p>
+    </details>`;
   }
-  if (!running) h += `<label class="cmp-quality">Durchläufe je Aufgabe:
-      <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select>
-      <span class="muted">– ein einzelner Lauf ist bei kleinen Modellen oft Zufall</span></label>
-    ${ready.some((m) => isCloudModel(m.replace(NOTHINK, ""))) ? `<label class="cmp-quality">Gedächtnis für Cloud-Modelle:
-      <select id="cmpCloudCtx">${[[0, "groß – wie in der Cloud (65.536 Token)"], [32768, "32.768 Token – etwa wie lokal mit 24 GB"], [16384, "16.384 Token – etwa wie lokal mit 16 GB"]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-      <p class="explain">Zeigt, was dasselbe Modell auf deinem eigenen Rechner schaffen würde. Die Werte für 24/16 GB sind
-      Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit) als in der Cloud.</p>` : ""}
-    <label class="check cmp-quality"><input type="checkbox" id="cmpQuality" ${cmpQuality ? "checked" : ""}>
-      Qualitätstest: voller Kontext und kein 7-Minuten-Limit</label>
-      <p class="explain">Zeigt, was ein Modell mit mehr Grafikspeicher lösen würde. Läuft teilweise auf dem Prozessor und
-      dauert daher sehr lange (pro Modell bis zu einigen Stunden) – am besten über Nacht.</p>`;
   h += `<div class="modal-actions">${running
     ? `<div class="cmp-progress">${cmpProgressHtml(c)}</div><button class="btn" id="cmpStop">Abbrechen</button>`
     : pull ? `<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
@@ -1548,7 +1566,7 @@ function renderCompare() {
       `<tr><td>${esc(r.model)}</td><td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(r.detail)}</td>
        <td>${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
   } else if (!running && c.last) {
-    h += renderCompareResult(c.last);
+    h += `<h3 class="cmp-step">Letztes Ergebnis</h3>` + renderCompareResult(c.last);
   }
   return h;
 }
@@ -1733,7 +1751,7 @@ function renderSpeed() {
 
 async function runSpeedtest() {
   speedRows = [];
-  openStats();
+  openStats("tempo");
   try {
     const r = await api("/api/speedtest", {});
     lastSpeed = r.result;

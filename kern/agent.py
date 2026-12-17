@@ -402,6 +402,7 @@ RULES_MISSING_PROMPT = ("[Your self-test does not check these rules of the task 
                         "run the script again and fix the program code if a check fails. Then give the final answer.]")
 
 SMALL_CTX = 12288           # bis zu dieser Gedächtnisgröße wird mit Platz gegeizt
+MAX_CALLS_PER_REPLY = 8   # mehr Werkzeugaufrufe in einer Antwort werden nicht ausgeführt
 GITHUB_HINT = re.compile(r"github|\brepo|repositor|\bclone|klon|\bpush|\bpull\b|pull request|veröffentlich", re.I)
 WEB_HINT = re.compile(r"internet|\bweb\b|recherch|online|https?://|www\.|google|such\w* im netz|dokumentation|\bdocs?\b|"
                       r"aktuell\w* version|neueste", re.I)
@@ -2178,6 +2179,25 @@ class Agent:
                     final = True
                     break
                 extra_note = ""
+                over_note = ""
+                if len(calls) > MAX_CALLS_PER_REPLY:
+                    # Ausreißer: Ein Modell hat einmal 57 fast gleiche Aufrufe in einer Antwort geschickt. Doppelte
+                    # weglassen, höchstens MAX_CALLS_PER_REPLY ausführen und dem Modell sagen, was passiert ist.
+                    seen_calls, kept = set(), []
+                    for c in calls:
+                        key = c["name"] + json.dumps(c["arguments"], sort_keys=True)
+                        if key not in seen_calls:
+                            seen_calls.add(key)
+                            kept.append(c)
+                        if len(kept) >= MAX_CALLS_PER_REPLY:
+                            break
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               f"Das Modell hat {len(calls)} Werkzeugaufrufe in einer Antwort geschickt – AI Code "
+                               f"Assistant führt nur die ersten {len(kept)} verschiedenen aus."})
+                    over_note = (f"(You sent {len(calls)} tool calls in one message; only the first {len(kept)} "
+                                 "distinct ones were run. Send at most a few calls per message and check each result "
+                                 "before the next step.)")
+                    calls = kept
                 if self.native_tools:
                     self.history.append({"role": "assistant", "content": visible, "tool_calls": calls})
                 else:
@@ -2267,7 +2287,10 @@ class Agent:
                     else:
                         text_results.append(f"<tool_result name=\"{c['name']}\">\n{r.text}\n</tool_result>")
                 if text_results:
-                    self.history.append({"role": "user", "content": "\n".join(text_results) + extra_note})
+                    self.history.append({"role": "user", "content": "\n".join(text_results) + extra_note
+                                         + ("\n" + over_note if over_note else "")})
+                elif over_note:
+                    self.history.append({"role": "user", "content": over_note})
                 if repeats >= 3:
                     self.emit({"type": "notice", "turn": tid, "text":
                                "AI Code Assistant wiederholt dieselben Schritte und kommt mit diesem Modell nicht weiter. "

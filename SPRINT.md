@@ -233,6 +233,10 @@ Rückschritt-Kontrolle mit. Weil gemma4 die schweren Aufgaben schon zu 5 von 5 l
 | V3 | Eigenen Auftrag als Prüfaufgabe aufnehmen | Nach einem gelösten Auftrag: „Als Prüfaufgabe speichern“ – Startstand, Auftrag und die eigenen Tests werden zu einer Aufgabe im Modellvergleich (bleibt lokal) | Untersitzung |
 | V4 | Aufgaben an einem großen Projekt | 3 Aufgaben an einem offenen Projekt mit ≥ 500 Dateien (wird beim ersten Lauf heruntergeladen, Lizenz geprüft) als Umfang „groß“ im Modellvergleich | Untersitzung |
 
+**Messung 1 (0.4.1, gemma4:31b-cloud, 32.768 Token, 1 Durchlauf, sehr schwer):** **4 von 5**, je 5–27 s.
+sql_migration scheiterte, weil das Modell 57 fast gleiche `write_file`-Aufrufe in einer Antwort schickte und die App
+wegen Wiederholung abbrach → 0.4.2 begrenzt auf 8 verschiedene Aufrufe je Antwort und lässt weiterarbeiten.
+
 **Abnahme** (gemessen mit gemma4:31b-cloud bei 32.000 Token Gedächtnis, 3 Durchläufe):
 - Schwere Aufgaben weiter 5 von 5.
 - „Sehr schwer“: mindestens 3 von 5; „groß“: mindestens 2 von 3.
