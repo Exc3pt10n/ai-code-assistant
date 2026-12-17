@@ -2704,6 +2704,7 @@ const CHECK_TEXT = {
   tests: { ok: "Tests bestanden", bad: "Tests schlagen fehl", name: "Tests" },
   build: { ok: "Projekt lässt sich fehlerfrei übersetzen", bad: "Projekt lässt sich nicht übersetzen", name: "Übersetzen" },
   manual: { ok: "", bad: "", name: "selbst ausprobieren" },
+  static: { ok: "", bad: "", name: "statisch geprüft" },
   selftest: { ok: "Selbsttest bestanden", bad: "Selbsttest schlägt fehl", name: "Selbsttest" },
 };
 
@@ -2715,6 +2716,19 @@ function resultCard(r) {
   if (r.check === "manual") {
     kind = "info"; title = "Bitte selbst ausprobieren";
     sub = "Das Programm öffnet ein Fenster oder wartet auf Eingaben – das kann AI Code Assistant nicht automatisch prüfen. Starte es und sag Bescheid, wenn etwas nicht passt.";
+  } else if (r.check === "static") {
+    // ABAP, SQLScript, T-SQL …: lassen sich hier nicht ausführen – ehrlich sagen, was noch zu tun ist
+    const langs = r.langs || [];
+    const steps = [];
+    if (langs.includes("abap")) steps.push("ABAP im SAP-System: Syntaxprüfung (Strg+F2), aktivieren (Strg+F3), ABAP-Unit-Tests ausführen (Strg+Umschalt+F10)");
+    if (langs.includes("hana")) steps.push("SQLScript in HANA: Objekt anlegen bzw. aktivieren und mit Testdaten aufrufen");
+    const other = langs.filter(l => l !== "abap" && l !== "hana");
+    if (other.length) steps.push("SQL in deiner Datenbank ausführen – am besten zuerst in einer Testumgebung");
+    kind = r.ok === false ? "bad" : "info";
+    title = r.ok === false ? "Statische Prüfung meldet noch Fehler" : "Statisch geprüft, nicht ausgeführt";
+    sub = (r.ok === false ? "Die Offline-Prüfung findet noch Fehler. " :
+      r.ok ? "Die Offline-Prüfung findet keine Fehler. " : "Für diese Sprache ist hier keine Prüfung installiert. ")
+      + "Ausführen lässt sich der Code hier nicht. Bitte noch: " + steps.join("; ") + ".";
   } else if (what && r.ok) {
     kind = "ok"; title = "Fertig und geprüft";
     sub = what.ok + (r.check === "build" ? " – Tests gibt es keine, das Verhalten ist also nicht geprüft." : ".");
@@ -2737,6 +2751,8 @@ function resultCard(r) {
     acts.appendChild(b);
   };
   if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
+  else if (r.check === "static" && (r.langs || []).includes("abap"))
+    add("ABAP-Unit-Test schreiben lassen", "check", "Schreibe eine lokale ABAP-Unit-Testklasse (FOR TESTING) für deine Änderung.");
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
   if (r.pruefaufgabe && r.turn) {
     // V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich aufheben

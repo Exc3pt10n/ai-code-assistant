@@ -1,3 +1,5 @@
-# AI Code Assistant selbst braucht nur die Python-Standardbibliothek.
+# AI Code Assistant läuft mit der Python-Standardbibliothek; die Pakete hier sind optional.
 # Optional für ein natives App-Fenster mit Ordner-Dialog:
 pywebview>=5
+# SQL-Syntax in vielen Dialekten prüfen (T-SQL, MySQL, PostgreSQL, Oracle …), reines Python
+sqlglot>=25

@@ -295,6 +295,111 @@ def lint_dotnet(root: Path, changes: dict, trust_project: bool = False) -> tuple
     return "dotnet build", issues
 
 
+def lint_sql(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+    """SQL-Syntax im erkannten Dialekt (sqlglot) bzw. SQLScript-Prüfung für HANA (Sprint 10, D2).
+    Nur neue Fehler – der Parser kennt nicht jede Besonderheit, alter Code soll keinen Alarm auslösen."""
+    from . import sqldialekt
+    files = [r for r in changes if sqldialekt.is_sql_file(r) and changes[r][1] is not None and not _is_selftest(r)]
+    if not files:
+        return None
+    proj = None
+    names, new = [], []
+    for rel in files:
+        old, text = changes[rel]
+        d = sqldialekt.detect(text, rel)
+        if d is None:
+            if proj is None:
+                proj = sqldialekt.project_dialect(root, list(_sources(root, (".sql",) + sqldialekt.HANA_EXT, 80))
+                                                  + [r for r in os.listdir(root) if r.endswith((".db", ".sqlite"))]) \
+                    or ""
+            d = proj or None
+        res = sqldialekt.check(text, d)
+        if res is None:
+            continue
+        tool, errs = res
+        if tool not in names:
+            names.append(tool)
+        after = [Issue(tool, rel, ln, "", msg) for ln, msg in errs]
+        before = []
+        if old is not None and after:
+            b = sqldialekt.check(old, d)
+            before = [Issue(tool, rel, ln, "", msg) for ln, msg in (b[1] if b else [])]
+        new += _new_only(after, before)
+    return (", ".join(names), new) if names else None
+
+
+_ABAP_CONFIG = {
+    "global": {"files": "/src/**/*.*", "skipGeneratedGatewayClasses": True, "skipGeneratedPersistentClasses": True},
+    # Unbekannte Z-Objekte stehen meist nur im SAP-System, nicht im Ordner – nur lokale Namen gelten als Fehler
+    "syntax": {"version": "v757", "errorNamespace": "^(LCL_|LIF_|LTCL_|LTH_)"},
+    "rules": {"parser_error": True, "check_syntax": True},
+}
+_ABAP_KIND = [(re.compile(r"^\s*class\s+(\w+)\s+definition\b(?![^.]*\b(?:local\s+friends|deferred|load)\b)", re.I | re.M),
+               "clas"),
+              (re.compile(r"^\s*interface\s+(\w+)\s*(?:public)?\s*\.", re.I | re.M), "intf"),
+              (re.compile(r"^\s*(?:report|program)\s+(\w+)", re.I | re.M), "prog"),
+              (re.compile(r"^\s*function-pool\s+(\w+)", re.I | re.M), "fugr")]
+
+
+def _abap_name(rel: str, text: str) -> str:
+    """Dateiname im abapGit-Format, wie abaplint ihn erwartet (zcl_x.clas.abap, zreport.prog.abap …)."""
+    base = os.path.basename(rel).lower()
+    if re.search(r"\.(clas|prog|intf|fugr|ddls|tabl|dtel|doma|ttyp|enho|xslt|ssst)(\.[\w.]+)?\.abap$", base):
+        return base
+    for rx, kind in _ABAP_KIND:
+        m = rx.search(text or "")
+        if m:
+            return f"{m.group(1).lower().replace('/', '#')}.{kind}.abap"
+    return re.sub(r"\W", "_", base.rsplit(".", 1)[0]) + ".prog.abap"
+
+
+def lint_abap(root: Path, changes: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
+    """ABAP mit abaplint prüfen (offline, Sprint 10, D3): Syntaxfehler und unbekannte lokale Namen."""
+    files = [r for r in changes if r.lower().endswith(".abap") and changes[r][1] is not None]
+    exe = _exe(root, "abaplint", trust_project) if files else None
+    if not exe:
+        return None
+
+    def run(texts: dict[str, str]) -> list[Issue] | None:
+        with tempfile.TemporaryDirectory(prefix="aica-abap-") as td:
+            src = Path(td) / "src"
+            src.mkdir()
+            back = {}
+            for rel, text in texts.items():
+                name = _abap_name(rel, text)
+                if name in back:
+                    continue
+                (src / name).write_text(text, encoding="utf-8")
+                back[name] = rel
+            (Path(td) / "abaplint.json").write_text(json.dumps(_ABAP_CONFIG), encoding="utf-8")
+            out = _run([exe, "abaplint.json", "-f", "json"], Path(td), timeout=120)
+        if out is None or "[" not in out:
+            return None
+        try:
+            data = json.loads(out[out.index("["):out.rindex("]") + 1])
+        except ValueError:
+            return None
+        found = []
+        for d in data:
+            rel = back.get(os.path.basename(str(d.get("file") or "")))
+            if rel in files:
+                found.append(Issue("abaplint", rel, int((d.get("start") or {}).get("row") or 1), str(d.get("key") or ""),
+                                   " ".join(str(d.get("description") or "").split())))
+        return found
+
+    # Andere ABAP-Dateien des Projekts mitgeben, damit Verweise zwischen ihnen bekannt sind
+    others = {r: t for r, t in _sources(root, (".abap",), 300).items() if r not in changes}
+    after = run({**others, **{r: changes[r][1] for r in files}})
+    if after is None:
+        return None
+    before: list[Issue] = []
+    if after:
+        olds = {r: changes[r][0] for r in files if changes[r][0] is not None}
+        if olds:
+            before = run({**others, **olds}) or []
+    return "abaplint", _new_only(after, before)
+
+
 _TSC_RE = re.compile(r"^(.+?)\((\d+),\d+\): error (TS\d+): (.*)$")
 
 
@@ -674,7 +779,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
                 lint_mypy(root, changes, lines, t), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines), lint_php(root, changes),
-                lint_dotnet(root, changes, t),
+                lint_dotnet(root, changes, t), lint_sql(root, changes), lint_abap(root, changes, t),
                 lint_lsp(root, changes, lines, t) if lsp else None):
         if res is None:
             continue
