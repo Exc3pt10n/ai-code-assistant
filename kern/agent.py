@@ -1197,7 +1197,7 @@ class Agent:
             return None
         self.toolbox.changes.originals.setdefault(name, None)
         self.toolbox.seen_files.add(name)
-        self._st_frame = (name, selbsttest.MARK[lang])
+        self._st_frame = (name, selbsttest.MARK[lang], lang)
         runner = "node" if name.endswith(".js") else (
             "python" if os.name == "nt" or not shutil.which("python3") else "python3")
         return selbsttest.PROMPT.format(name=name, note=note, mark=selbsttest.MARK[lang], cmd=f"{runner} {name}")
@@ -1659,6 +1659,7 @@ class Agent:
         self.turn_id = uuid.uuid4().hex[:8]
         tid = self.turn_id
         self._plan, self._plan_last = None, None       # Plan gilt nur für diesen Auftrag
+        self._st_frame = None                           # Selbsttest-Gerüst dieses Auftrags
         t_start = time.perf_counter()
         calls_stats, tool_stats = [], []
         hist_start = len(self.history)
@@ -2211,6 +2212,14 @@ class Agent:
                         r = ToolResult("You already ran exactly this call several times with the same result. "
                                        "Change your approach or give the final answer.", "Wiederholung übersprungen",
                                        ok=False)
+                    elif (c["name"] == "write_file" and getattr(self, "_st_frame", None)
+                          and os.path.basename(str(c["arguments"].get("path", ""))) == self._st_frame[0]
+                          and not selbsttest.keeps_frame(self._st_frame[2],
+                                                         str(c["arguments"].get("content", "")))):
+                        # Gerüst nicht wegwerfen lassen: das eigene Skript des Modells brachte genau die
+                        # Fehler zurück, die das Gerüst vermeiden soll
+                        r = ToolResult(selbsttest.FRAME_REJECT.format(name=self._st_frame[0], mark=self._st_frame[1]),
+                                       "Gerüst behalten – Prüfungen bitte mit edit_file ergänzen", ok=False)
                     elif report_mode and c["name"] in CHANGE_TOOLS:
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "
                                        "changes or commands. Answer in the chat now.", "Nur Antwort gewünscht – "

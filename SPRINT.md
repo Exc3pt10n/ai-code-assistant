@@ -174,6 +174,10 @@ Schrittlimit (30) – beobachten.
 das Modell verbrauchte Schritte mit Fehlern im eigenen Prüfskript (sql_bericht: richtige Erwartung „Köln/Jan = 2“, aber
 der Test lief nie bis dahin) → 0.3.14 Selbsttest-Gerüst und ungekürzte Protokolle.
 
+**Befund Abnahme 8 (0.3.14, 1 Durchlauf):** **1 von 5** (py_ini). Laut ungekürztem Protokoll hat das Modell das
+Gerüst in 4 von 5 Aufgaben sofort mit `write_file` überschrieben; nur py_ini nutzte `edit_file` – und ist gelöst →
+0.3.15 Gerüst gegen Überschreiben gesperrt, Prüfdateien nicht mehr importiert.
+
 **Abnahme:**
 - Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
 - Leichte Aufgaben: kein Rückschritt.
