@@ -397,6 +397,9 @@ Grundlage: deine Sprachen sind C#, PHP, ABAP, SQL und SQLScript. **Eine Version 
 | C4 | Testbefehl nur bei echten Tests | `dotnet test`, PHPUnit, `cargo test`, `go test`, Maven/Gradle gelten nur als Tests, wenn es Tests gibt – sonst Selbsttest |
 | C5 | Gelöschte Methoden in C#/PHP | Wie bei Python: Wird eine entfernte öffentliche Klasse/Methode/Funktion woanders noch benutzt, erfährt das Modell es |
 
+**Stand 17.12.2026:** C1–C5 erledigt. Alle Tests grün, auch auf Windows mit echtem .NET 8 und PHP 8.3 (neuer
+Testlauf „Tests unter Windows“ für die Sprint-Zweige). **0.8.0 veröffentlicht – Abnahme offen.**
+
 ## Sprint 10 – „ABAP, SQL-Dialekte, SQLScript“ mit Release 0.9.0
 
 Ziel: ABAP und SQLScript lassen sich lokal nicht ausführen (dafür braucht es ein SAP-System). Die App prüft sie
