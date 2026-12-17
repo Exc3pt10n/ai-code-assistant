@@ -1447,6 +1447,7 @@ const cmpSel = new Set();
 const NOTHINK = "|ohne-nachdenken";
 let cmpQuality = false;
 let cmpRepeats = 3;
+let cmpCloudCtx = 0;      // 0 = groß (wie in der Cloud)
 let cmpSuite = "standard";
 let cmpLive = null;      // {status, rows:[{model, task, ok, detail, seconds, out_tokens, tps}]} während des Laufs
 let cmpTimer = null;
@@ -1530,6 +1531,10 @@ function renderCompare() {
   if (!running) h += `<label class="cmp-quality">Durchläufe je Aufgabe:
       <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select>
       <span class="muted">– ein einzelner Lauf ist bei kleinen Modellen oft Zufall</span></label>
+    ${ready.some((m) => isCloudModel(m.replace(NOTHINK, ""))) ? `<label class="cmp-quality">Gedächtnis für Cloud-Modelle:
+      <select id="cmpCloudCtx">${[[0, "groß – wie in der Cloud (65.536 Token)"], [32768, "32.768 Token – etwa wie lokal mit 24 GB"], [16384, "16.384 Token – etwa wie lokal mit 16 GB"]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <p class="explain">Zeigt, was dasselbe Modell auf deinem eigenen Rechner schaffen würde. Die Werte für 24/16 GB sind
+      Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit) als in der Cloud.</p>` : ""}
     <label class="check cmp-quality"><input type="checkbox" id="cmpQuality" ${cmpQuality ? "checked" : ""}>
       Qualitätstest: voller Kontext und kein 7-Minuten-Limit</label>
       <p class="explain">Zeigt, was ein Modell mit mehr Grafikspeicher lösen würde. Läuft teilweise auf dem Prozessor und
@@ -1579,7 +1584,7 @@ function renderCompareResult(last) {
       Für eine sichere Aussage den Vergleich zwei- bis dreimal laufen lassen. Ein Modell wählst du oben in der Modellauswahl.</p>`;
 }
 
-const isColl = (id) => id === "sammlung" || id === "schwer";
+const isColl = (id) => !!id && id !== "standard";      // Aufgabensammlung mit versteckten Prüfungen
 
 // Vergleich mit dem letzten früheren Lauf (gleiches Modell, gleicher Umfang, gleich viele Durchläufe)
 function prevHtml(res) {
@@ -1632,7 +1637,7 @@ function renderCollectionResult(last, res) {
   }).join("")}</tr>`).join("");
   const details = ok.map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, " Token/s")}
     · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"}${!t.ok && !t.skipped && t.score != null ? ` ${pct(t)}` : ""} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
-  return `<p class="explain">${last.suite === "schwer" ? "Schwere Aufgaben" : "Aufgabensammlung"} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? " <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5)." : ""}</p>
+  return `<p class="explain">${esc(((S.compare && S.compare.suites) || []).find((x) => x.id === last.suite)?.titel || "Aufgabensammlung")} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? " <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5)." : ""}</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
     <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
     <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;
@@ -1652,6 +1657,8 @@ function bindCompare() {
   if (q) q.onchange = () => { cmpQuality = q.checked; };
   const rp = $("cmpRepeats");
   if (rp) rp.onchange = () => { cmpRepeats = +rp.value; };
+  const cc = $("cmpCloudCtx");
+  if (cc) cc.onchange = () => { cmpCloudCtx = +cc.value; };
   const su = $("cmpSuite");
   if (su) su.onchange = () => { cmpSuite = su.value; rerenderCompare(); };
   const pb = $("cmpPullBtn");
@@ -1660,7 +1667,7 @@ function bindCompare() {
   if (st) st.onclick = async () => {
     cmpLive = { status: "startet …", rows: [], suite: cmpSuite };
     rerenderCompare();
-    try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, suite: cmpSuite, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
+    try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, suite: cmpSuite, cloud_ctx: cmpCloudCtx || 0, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
     catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
   };
   const sp = $("cmpStop");

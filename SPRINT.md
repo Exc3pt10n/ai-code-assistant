@@ -222,8 +222,8 @@ Rückschritt-Kontrolle mit. Weil gemma4 die schweren Aufgaben schon zu 5 von 5 l
 
 | # | Punkt | Inhalt | Wer |
 |---|-------|--------|-----|
-| K1 | Cloud wie lokal messen | Im Modellvergleich ein Gedächtnis für Cloud-Modelle wählbar (z. B. 16.000 / 32.000 Token statt fest 65.536), damit ein Cloud-Lauf zeigt, was lokal auf 24 GB geht. Im Bericht steht das Gedächtnis dabei | Hauptsitzung |
-| V5 | Umfang „sehr schwer“ | 5 neue Aufgaben über mehrere Dateien (z. B. Schnittstelle ändern und alle Aufrufer anpassen, Fehler aus Stacktrace in fremdem Code, Refactoring mit bestehenden Tests), damit ein starkes Modell nicht gleich 5 von 5 hat | Hauptsitzung |
+| K1 ✅ | Cloud wie lokal messen | Im Modellvergleich ein Gedächtnis für Cloud-Modelle wählbar (z. B. 16.000 / 32.000 Token statt fest 65.536), damit ein Cloud-Lauf zeigt, was lokal auf 24 GB geht. Im Bericht steht das Gedächtnis dabei | Hauptsitzung |
+| V5 ✅ | Umfang „sehr schwer“ | 5 neue Aufgaben über mehrere Dateien (z. B. Schnittstelle ändern und alle Aufrufer anpassen, Fehler aus Stacktrace in fremdem Code, Refactoring mit bestehenden Tests), damit ein starkes Modell nicht gleich 5 von 5 hat | Hauptsitzung |
 | Q1 | Wiederholung auflösen statt abbrechen | Schreibt das Modell eine Datei mit genau demselben Inhalt erneut, bekommt es „Datei ist schon so – führe jetzt den Selbsttest aus“ statt eines Abbruchs; erst echte Leerläufe (nichts Neues in mehreren Schritten) beenden den Auftrag. Anlass: js_ereignisse mit 9b, sechsmal dieselbe Datei | Hauptsitzung |
 | Q2 | Schrittbudget nach Fortschritt | Statt fester 30 Schritte: Verlängerung um bis zu 15 Schritte, solange der Selbsttest mehr Prüfungen besteht als vorher; ohne Fortschritt früher Schluss mit ehrlichem Zwischenstand. Anlass: 3 von 5 schweren Aufgaben liefen ins Limit | Hauptsitzung |
 | Q3 | Empfehlung je Hardware-Klasse | „Empfohlen für deinen PC“ nach K1–K4 (z. B. 24 GB: gemma4:31b, 16 GB: gemma4:26b-a4b), mit passendem Gedächtnis je Klasse und Herkunft der Empfehlung („gemessen“ / „aus Cloud-Gegenprobe“) | Untersitzung |

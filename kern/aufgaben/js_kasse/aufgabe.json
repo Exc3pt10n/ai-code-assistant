@@ -1,0 +1,8 @@
+{
+  "titel": "Kasse mit Gutscheinen",
+  "sprache": "JavaScript",
+  "art": "Regeln über mehrere Dateien",
+  "stufe": "sehrschwer",
+  "auftrag": "Der Online-Shop (artikel.js, warenkorb.js, versand.js, gutscheine.js, kasse.js; CommonJS) soll neue Regeln bekommen. abrechnen(korb, gutschein) in kasse.js liefert weiter { warenwert, rabatt, versand, gesamt } in ganzen Cent, mit gesamt = warenwert - rabatt + versand. (1) Gutscheine: PROZENT10 = 10 % vom Warenwert (auf ganze Cent gerundet), FEST5 = 5,00 € fest, aber nie mehr als der Warenwert, VERSANDFREI = der Versand kostet 0. Groß-/Kleinschreibung des Codes ist egal, Leerzeichen am Anfang und Ende werden ignoriert. Ein unbekannter Code wirft einen Error mit der Meldung 'Unbekannter Gutschein: ' gefolgt vom Code ohne die Leerzeichen am Rand, so wie er eingegeben wurde. Ohne Gutschein (undefined, null oder leerer Text) gibt es keinen Rabatt. (2) Versandfrei ab 50,00 € gilt jetzt für den Warenwert nach Abzug des Rabatts. (3) Ein leerer Warenkorb kostet gar nichts, auch keinen Versand. (4) Legt man denselben Artikel mehrmals in den Warenkorb, zählt die Menge zusammen (eine Position). Die Versandstaffel nach Gewicht in versand.js bleibt, wie sie ist.",
+  "pruefung": {"mit": "node", "datei": "_pruefung_kasse.js"}
+}

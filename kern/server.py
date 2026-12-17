@@ -816,7 +816,8 @@ class App:
             self._suites_cache = compare.suites_info()
         return self._suites_cache
 
-    def compare_start(self, models: list[str], quality: bool = False, repeats: int = 1, suite: str = "standard"):
+    def compare_start(self, models: list[str], quality: bool = False, repeats: int = 1, suite: str = "standard",
+                      cloud_ctx: int | None = None):
         models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
         if not models:
             raise ValueError("Bitte mindestens ein Modell auswählen.")
@@ -847,7 +848,7 @@ class App:
             try:
                 results = compare.run(self.backend, self.settings, models,
                                       publish, lambda: self.compare_stop, quality=quality,
-                                      repeats=repeats, suite=suite)
+                                      repeats=repeats, suite=suite, cloud_ctx=cloud_ctx)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
@@ -1142,9 +1143,11 @@ def make_handler(app: App):
                 elif p == "/api/speedtest":
                     return self._json({"ok": True, "result": app.speedtest()})
                 elif p == "/api/compare":
+                    cc = int(b.get("cloud_ctx") or 0)
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
-                                      b.get("suite") if b.get("suite") in ("sammlung", "schwer") else "standard")
+                                      b.get("suite") if b.get("suite") in compare.SUITES else "standard",
+                                      cc if cc in compare.CLOUD_CTX_CHOICES else None)
                 elif p == "/api/ollama_tuning":
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/stop":

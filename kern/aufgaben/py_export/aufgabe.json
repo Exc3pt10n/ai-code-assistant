@@ -1,0 +1,8 @@
+{
+  "titel": "Summen zusammenführen",
+  "sprache": "Python",
+  "art": "Refactoring mit bestehenden Tests",
+  "stufe": "sehrschwer",
+  "auftrag": "export_json.py, export_csv.py und export_text.py berechnen die Summen einer Bestellung jeweils selbst – und nicht gleich, deshalb zeigen CSV und Text manchmal andere Beträge als JSON. Ziehe die Berechnung in eine neue Funktion berechne_summen(posten) in summen.py heraus und lass alle drei Exporter sie benutzen; keiner rechnet mehr selbst. berechne_summen liefert ein dict mit netto, rabatt und gesamt. Maßgeblich ist die Berechnung, wie sie heute in export_json.py steht. Das Ausgabeformat der drei Exporter bleibt sonst unverändert, und die vorhandenen Tests in test_export.py müssen weiter bestehen.",
+  "pruefung": {"mit": "python", "datei": "_pruefung_export.py"}
+}

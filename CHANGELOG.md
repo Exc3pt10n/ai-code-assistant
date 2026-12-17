@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.1 – 17.12.2026
+
+### Neu
+- **Umfang „Sehr schwere Aufgaben“** im Modellvergleich: 5 Aufgaben über mehrere Dateien – Beträge auf Cent umstellen
+  und alle Aufrufer anpassen, Absturz aus einem Stacktrace beheben (Ursache in anderer Datei), Summen-Berechnung
+  per Refactoring zusammenführen (vorhandene Tests müssen bestehen), Gutschein-Regeln in einem JavaScript-Shop,
+  SQL-Migration mit Sicht und Abfrage.
+- **Cloud-Modelle wie lokal messen:** Im Modellvergleich lässt sich für Cloud-Modelle das Gedächtnis wählen
+  (groß, etwa wie 24 GB, etwa wie 16 GB). So zeigt ein Cloud-Lauf, was dasselbe Modell auf einem eigenen Rechner
+  schaffen würde. Das gewählte Gedächtnis steht im Ergebnis.
+
 ## 0.4.0 – 17.12.2026
 
 ### „Präzision“ – Zusammenfassung des Sprints (0.3.3 bis 0.3.17)
