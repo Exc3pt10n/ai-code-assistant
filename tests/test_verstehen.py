@@ -328,31 +328,24 @@ def test_lsp_process_ends_cleanly(tmp_path, lsp):
 
 
 def test_lsp_uri_roundtrip(tmp_path):
+    import urllib.parse
     f = tmp_path / "ä ö" / "x.py"
     f.parent.mkdir()
     f.write_text("")
     assert sprachserver.uri_to_path(sprachserver.path_to_uri(f)) == f.resolve()
     assert sprachserver.utf16_col("ä😀x", 2) == 3
+    # Server schreiben dieselbe Datei unterschiedlich (kodiert/unkodiert, Laufwerksbuchstabe klein mit %3A)
+    uri = sprachserver.path_to_uri(f)
+    assert sprachserver.uri_key(uri) == sprachserver.uri_key(urllib.parse.unquote(uri))
+    if os.name == "nt":
+        drive, rest = uri[len("file:///"):].split(":", 1)
+        for other in (f"file:///{drive.lower()}%3A{rest}", f"file:///{drive.lower()}:{rest}"):
+            assert sprachserver.uri_key(other) == sprachserver.uri_key(uri), other
+            assert sprachserver.uri_to_path(other).resolve() == f.resolve()
     assert sprachserver.declaration_line("x = 1\nasync def go():\n", "go") == 2
 
 
-@pytest.mark.skipif(not __import__("shutil").which("pyright-langserver"), reason="pyright nicht installiert")
-def test_lsp_echtes_pyright(tmp_path, monkeypatch):
-    """Mit echtem pyright (falls installiert): Verwendungen und ein Typfehler nach einer Änderung."""
-    monkeypatch.setenv("KERN_LSP", "an")
-    monkeypatch.delenv("KERN_LSP_PY", raising=False)
-    sprachserver._broken.clear()
-    _write(tmp_path, {"shop/__init__.py": "", "shop/repo.py": "def find_user(uid: int) -> int:\n    return uid\n",
-                      "shop/service.py": "from shop.repo import find_user\n\n\ndef load():\n    return find_user(1)\n"})
-    try:
-        refs = sprachserver.references(tmp_path, "shop/repo.py", "find_user")
-        assert ("shop/service.py", 5) in refs
-        old = (tmp_path / "shop/service.py").read_text()
-        new = old.replace("find_user(1)", "find_user('x')")
-        used, issues = lint.check(tmp_path, {"shop/service.py": (old, new)}, lsp=True)
-        assert [(i.line, i.code) for i in issues if i.tool == "Sprachserver"] == [(5, "reportArgumentType")]
-    finally:
-        sprachserver.close_all()
+# Echte Server (pyright, typescript-language-server): tests/test_sprachserver_echt.py
 
 
 # ---------------------------------------------------------------- V3: eigener Auftrag als Prüfaufgabe
