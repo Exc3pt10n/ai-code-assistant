@@ -11,7 +11,7 @@ import time
 import uuid
 from typing import Callable
 
-from .backends import BackendError, Cancelled, ToolsUnsupported, is_cloud_model
+from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
 from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln, selbsttest
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
@@ -1243,8 +1243,8 @@ class Agent:
         self.emit({"type": "notice", "turn": tid, "text":
                    "Zweiter Blick: AI Code Assistant lässt den Code Regel für Regel gegen den Auftrag prüfen …"})
         try:
-            res = self.backend.chat(model, [{"role": "user", "content": prompt}], None,
-                                    int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
+            res = cancellable_chat(self.backend.chat, model, [{"role": "user", "content": prompt}], None,
+                                   int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
         except (BackendError, ToolsUnsupported):
             return []
         if self._stop:
@@ -1257,8 +1257,8 @@ class Agent:
         msgs = [{"role": "system", "content": self.system}] + self._fit_history(1.0)
         msgs[-1] = {**msgs[-1], "content": (msgs[-1].get("content") or "") + "\n\n" + PLAN_PROMPT}
         try:
-            res = self.backend.chat(model, msgs, None, int(self.settings["num_ctx"]), lambda d: None,
-                                    lambda: self._stop)
+            res = cancellable_chat(self.backend.chat, model, msgs, None, int(self.settings["num_ctx"]),
+                                   lambda d: None, lambda: self._stop)
         except (BackendError, ToolsUnsupported):
             return
         if self._stop:
@@ -1786,8 +1786,8 @@ class Agent:
                     self.backend.think = False
                 try:
                     try:
-                        res = self.backend.chat(model, self._with_images(msgs), self._tools(),
-                                                int(self.settings["num_ctx"]), on_token, cut_check)
+                        res = cancellable_chat(self.backend.chat, model, self._with_images(msgs), self._tools(),
+                                               int(self.settings["num_ctx"]), on_token, cut_check)
                     except BackendError as e:
                         # Verlauf passt doch nicht in den Kontext: stärker kürzen und noch einmal versuchen,
                         # statt die Arbeit abzubrechen

@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.16 – 17.12.2026
+
+### Behoben
+- **Kein Hängen mehr wegen einer falschen Sicherheitswarnung:** `meinSpeicher.delete('x')` (Methode einer Map oder
+  eines Objekts) galt als „löscht Dateien per Skript“. Jetzt zählen nur echte Dateilöschungen wie `File.Delete(…)`.
+- **Modellvergleich wartet nicht mehr auf eine Erlaubnis:** Braucht ein Befehl eine Zustimmung, obwohl niemand da ist,
+  lehnt die App sofort ab und sagt dem Modell, es soll anders prüfen. Vorher wartete der Vergleich unsichtbar bis zum
+  Zeitlimit (im Cloud-Lauf: js_lru gelöst, aber nach 420 s als „Zeitlimit“ gewertet).
+- **Abbrechen wirkt sofort, auch wenn die Verbindung zum Modell hängt** (z. B. Cloud-Modell in der Warteschlange).
+  Vorher konnte es bis zu 10 Minuten dauern.
+
 ## 0.3.15 – 17.12.2026
 
 ### Behoben
