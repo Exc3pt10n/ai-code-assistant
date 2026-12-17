@@ -2,6 +2,18 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.5.0 – 17.12.2026
+
+### „Verstehen“ – Zusammenfassung des Sprints (0.4.1 bis 0.4.10)
+- **Härtere Prüfaufgaben:** neuer Umfang „sehr schwer“ (5 Aufgaben über mehrere Dateien) und „Großes Projekt“ (3 Aufgaben im echten Projekt Pygments mit rund 2.800 Dateien).
+- **Cloud wie lokal messen:** Im Modellvergleich lässt sich für Cloud-Modelle das Gedächtnis eines lokalen Rechners einstellen (z. B. „wie 24 GB“).
+- **Kein Im-Kreis-Drehen mehr:** Die App erkennt Stillstand (nichts Neues, oder Tests werden nicht besser), zeigt dem Modell seine Änderungen gegenüber dem Original und verlangt die kleinste Änderung. Neues Werkzeug „Original wiederherstellen“.
+- **Schrittbudget nach Fortschritt:** bis zu 15 Zusatzschritte, solange die Prüfungen besser werden; sonst ehrlicher Zwischenstand.
+- **Verlässlichere Testläufe:** fehlendes Testwerkzeug gilt nicht mehr als Fehler, Testdateien mit fehlenden Zusatzpaketen werden übersprungen, vorhandene Tests sind vor dem Überschreiben geschützt.
+- **Robuster:** Cloud-Lesefehler werden wiederholt, Abbrechen wirkt sofort, der Modellvergleich wartet nie mehr auf Erlaubnisse.
+- **Übersichtlicher:** aufgeräumte Seitenleiste „Messwerte & Vergleich“, Neustart-Knopf in den Einstellungen.
+- **Gemessen** mit gemma4:31b-cloud (32.768 Token, 3 Durchläufe): schwer 14 von 15, sehr schwer 12 von 15, groß 5 von 9.
+
 ## 0.4.10 – 17.12.2026
 
 ### Behoben
