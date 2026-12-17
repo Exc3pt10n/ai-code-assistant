@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.17 – 17.12.2026
+
+### Geändert
+- **Aufgabe „Zwischenspeicher mit Ablaufzeit“ eindeutig:** Der Text sagt jetzt, dass ein Eintrag genau nach
+  `lebensdauer` ms schon als abgelaufen gilt. Vorher ließ er diese Grenze offen, die Prüfung verlangte sie aber.
+  Ergebnisse von js_lru vor 0.3.17 sind darum nur eingeschränkt vergleichbar.
+
 ## 0.3.16 – 17.12.2026
 
 ### Behoben
