@@ -1978,9 +1978,12 @@ def test_detect_commands_per_language(tmp_path):
                   "calc.js": "", "calc.test.js": ""}, "node --test", None),
         "npm": ({"package.json": '{"scripts": {"test": "vitest run"}}', "tsconfig.json": "{}"},
                 "npm test", "npx --no-install tsc --noEmit"),
-        "go": ({"go.mod": "module x\n"}, "go test ./...", "go vet ./..."),
-        "rust": ({"Cargo.toml": "[package]\n"}, "cargo test", "cargo check -q"),
-        "maven": ({"pom.xml": "<project/>"}, "mvn -q test", "mvn -q compile"),
+        "go": ({"go.mod": "module x\n", "a_test.go": ""}, "go test ./...", "go vet ./..."),
+        "go-ohne-tests": ({"go.mod": "module x\n", "a.go": ""}, None, "go vet ./..."),
+        "rust": ({"Cargo.toml": "[package]\n", "src/lib.rs": "#[test]\nfn t() {}\n"}, "cargo test", "cargo check -q"),
+        "rust-ohne-tests": ({"Cargo.toml": "[package]\n", "src/main.rs": "fn main() {}\n"}, None, "cargo check -q"),
+        "maven": ({"pom.xml": "<project/>", "src/test/java/ATest.java": ""}, "mvn -q test", "mvn -q compile"),
+        "maven-ohne-tests": ({"pom.xml": "<project/>"}, None, "mvn -q compile"),
         "dotnet": ({"App.Tests.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\"/>"}, "dotnet test", "dotnet build -nologo -v q"),
         "php": ({"composer.json": '{"scripts": {"test": "phpunit"}}'}, "composer test", None),
         "ts-only": ({"tsconfig.json": "{}", "a.ts": ""}, None, "npx --no-install tsc --noEmit"),
@@ -4760,3 +4763,168 @@ def test_selftest_starts_server_module_instead_of_importing(tmp_path):
     (tmp_path / name).write_text(code.replace(selbsttest.MARK["py"], checks), encoding="utf-8")
     r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert r.returncode == 1 and "ZeroDivisionError" in r.stdout and "Ausgabe von server.py" in r.stdout
+
+
+def _net():
+    """Zielplattform passend zum installierten .NET-SDK (net8.0, net10.0 …)."""
+    import subprocess
+    try:
+        v = subprocess.run(["dotnet", "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
+        return f"net{int(v.split('.')[0])}.0"
+    except Exception:
+        return "net8.0"
+
+
+def _needs(tool):
+    import shutil as _sh
+    if not _sh.which(tool):
+        pytest.skip(f"{tool} fehlt")
+
+
+def test_php_selftest_frame_loads_libs_and_serves_pages(tmp_path):
+    import subprocess
+    from kern import selbsttest
+    _needs("php")
+    (tmp_path / "rechner.php").write_text("<?php\nfunction teile($a, $b) {\n  if ($b == 0) { throw new "
+                                          "InvalidArgumentException('null'); }\n  return $a / $b;\n}\n",
+                                          encoding="utf-8")
+    (tmp_path / "seite.php").write_text("<?php\n$a = (int)($_GET['a'] ?? 0);\necho 'Ergebnis: ' . ($a * 2);\n",
+                                        encoding="utf-8")
+    assert not selbsttest.php_is_page((tmp_path / "rechner.php").read_text())
+    assert selbsttest.php_is_page((tmp_path / "seite.php").read_text())
+    assert selbsttest.php_is_page("<html><?php echo 1; ?></html>")
+    name, text, note = selbsttest.scaffold("php", tmp_path, ["rechner.php", "seite.php"])
+    assert name == "_selbsttest.php" and "abrufen(" in note and selbsttest.keeps_frame("php", text)
+    checks = ("pruefe('teile', fn() => teile(6, 3) == 2);\n"
+              "pruefe('null', fn() => wirft(fn() => teile(1, 0), InvalidArgumentException::class));\n"
+              "[$st, $in] = abrufen('seite.php?a=4');\npruefe('seite', $st === 200 && $in === 'Ergebnis: 8');\n"
+              "pruefe('falsch', fn() => $undefiniert === 1);\n")
+    (tmp_path / name).write_text(text.replace(selbsttest.MARK["php"], checks), encoding="utf-8")
+    r = subprocess.run(["php", name], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "OK    teile" in r.stdout and "OK    null" in r.stdout and "OK    seite" in r.stdout
+    assert "FEHLT falsch – ErrorException" in r.stdout and "3 von 4 Prüfungen bestanden" in r.stdout
+    assert selbsttest.command(name) == 'php "_selbsttest.php"'
+
+
+def test_php_selftest_in_agent_turn(tmp_path):
+    from kern import selbsttest
+    _needs("php")
+    p = _mkproj(tmp_path / "p", {"rechner.php": "<?php\nfunction doppelt($x) {\n  return $x;\n}\n"})
+    be = FakeBackend([
+        ("edit_file", {"path": "rechner.php", "old_text": "  return $x;", "new_text": "  return 2 * $x;"}),
+        "Fertig.",
+        ("edit_file", {"path": "_selbsttest.php", "old_text": selbsttest.MARK["php"],
+                       "new_text": "// R1\npruefe('R1 Doppelt', fn() => doppelt(3) === 6);"}),
+        ("run_command", {"command": "php _selbsttest.php"}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="doppelt in rechner.php soll das Doppelte liefern.",
+                           selftest_frame=True)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert any("_selbsttest.php" in u and "It already loads rechner.php" in u for u in users)
+    assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events)
+    assert not (tmp_path / "p" / "_selbsttest.php").exists()
+
+
+def test_cs_selftest_frame_uses_hidden_helper_project(tmp_path):
+    import subprocess
+    from kern import selbsttest
+    _needs("dotnet")
+    (tmp_path / "Lib.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    '
+                                         '<TargetFramework>' + _net() + '</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
+                                         encoding="utf-8")
+    (tmp_path / "Rechner.cs").write_text("namespace Lib.Mathe;\npublic static class Rechner {\n  public static int "
+                                         "Teile(int a, int b) => b == 0 ? throw new System.ArgumentException(\"0\") "
+                                         ": a / b;\n}\n", encoding="utf-8")
+    name, text, note = selbsttest.scaffold("cs", tmp_path, ["Rechner.cs"])
+    extra = selbsttest.extra_files("cs", tmp_path, ["Rechner.cs"])
+    assert name == ".selbsttest/Selbsttest.cs" and "using Lib.Mathe;" in text and "Lib.csproj" in note
+    assert '<ProjectReference Include="../Lib.csproj" />' in extra[".selbsttest/Selbsttest.csproj"]
+    for rel, body in extra.items():
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_text(body, encoding="utf-8")
+    (tmp_path / name).write_text(text.replace(selbsttest.MARK["cs"],
+                                              'pruefe("teile", () => Rechner.Teile(6, 3) == 2);\n'
+                                              'pruefe("null", () => wirft<ArgumentException>(() => Rechner.Teile(1, 0)));\n'
+                                              'pruefe("falsch", () => Rechner.Teile(1, 1) == 2);\n'), encoding="utf-8")
+    cmd = selbsttest.command(name)
+    r = subprocess.run(cmd, shell=True, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "OK    teile" in r.stdout and "OK    null" in r.stdout and "2 von 3 Prüfungen bestanden" in r.stdout
+    b = subprocess.run("dotnet build -nologo -v q", shell=True, cwd=tmp_path, capture_output=True, text=True,
+                       timeout=300)
+    assert b.returncode == 0, b.stdout          # das Hilfsprojekt landet nicht in deinem Projekt
+
+
+def test_cs_selftest_skips_old_style_projects(tmp_path):
+    from kern import selbsttest
+    (tmp_path / "Alt.csproj").write_text('<Project ToolsVersion="15.0"><PropertyGroup><TargetFrameworkVersion>v4.8'
+                                         '</TargetFrameworkVersion></PropertyGroup></Project>', encoding="utf-8")
+    (tmp_path / "A.cs").write_text("class A {}\n", encoding="utf-8")
+    assert selbsttest.scaffold("cs", tmp_path, ["A.cs"]) is None
+    assert selbsttest.scaffold("cs", tmp_path / "x", ["A.cs"]) is None
+
+
+def test_cs_selftest_in_agent_turn_cleans_up(tmp_path):
+    from kern import selbsttest
+    _needs("dotnet")
+    p = _mkproj(tmp_path / "p", {
+        "Lib.csproj": '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>' + _net() + ''
+                      '</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
+        "Rechner.cs": "namespace Lib;\npublic static class Rechner {\n  public static int Doppelt(int x) => x;\n}\n"})
+    be = FakeBackend([
+        ("edit_file", {"path": "Rechner.cs", "old_text": "Doppelt(int x) => x;", "new_text": "Doppelt(int x) => 2 * x;"}),
+        "Fertig.",
+        ("edit_file", {"path": ".selbsttest/Selbsttest.cs", "old_text": selbsttest.MARK["cs"],
+                       "new_text": '// R1\npruefe("R1 Doppelt", () => Rechner.Doppelt(3) == 6);'}),
+        ("run_command", {"command": 'dotnet run --project ".selbsttest/Selbsttest.csproj"'}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Doppelt in Rechner.cs soll das Doppelte liefern.",
+                           selftest_frame=True)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert any(".selbsttest/Selbsttest.cs" in u and "references Lib.csproj" in u for u in users)
+    assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events), \
+        [e for e in events if e["type"] in ("tool_end", "notice")][-6:]
+    assert not (tmp_path / "p" / ".selbsttest").exists()
+
+
+def test_php_lint_reports_only_new_syntax_errors(tmp_path):
+    from kern import lint
+    _needs("php")
+    res = lint.lint_php(tmp_path, {"a.php": ("<?php\nfunction f() {}\n", "<?php\nfunction f( {\n}\n")})
+    assert res[0] == "php -l" and len(res[1]) == 1 and res[1][0].line == 2 and "syntax error" in res[1][0].msg
+    assert lint.lint_php(tmp_path, {"a.php": (None, "<?php\necho 1;\n")})[1] == []
+
+
+def test_removed_php_and_cs_members_still_used_are_reported(tmp_path):
+    from kern import lint
+    (tmp_path / "lib.php").write_text("<?php\nclass Kasse {\n  public function summe() {}\n}\n", encoding="utf-8")
+    (tmp_path / "index.php").write_text("<?php\n$k = new Kasse();\necho $k->summe_alt();\n", encoding="utf-8")
+    old = "<?php\nclass Kasse {\n  public function summe() {}\n  public function summe_alt() {}\n  " \
+          "private function intern() {}\n}\n"
+    new = (tmp_path / "lib.php").read_text()
+    _, issues = lint.lint_exports(tmp_path, {"lib.php": (old, new)})
+    assert len(issues) == 1 and "`summe_alt`" in issues[0].msg and "index.php" in issues[0].msg
+    (tmp_path / "R.cs").write_text("public static class R {\n  public static int B(int x) => x;\n}\n", encoding="utf-8")
+    (tmp_path / "P.cs").write_text("class P { void M() { R.A(1); } }\n", encoding="utf-8")
+    old = "public static class R {\n  public static int A(int x) => x;\n  public static int B(int x) => x;\n}\n"
+    _, issues = lint.lint_exports(tmp_path, {"R.cs": (old, (tmp_path / "R.cs").read_text())})
+    assert len(issues) == 1 and "`A`" in issues[0].msg and "P.cs" in issues[0].msg
+    assert lint.public_names("cs", "  private void G() {}\n  public string Name { get; set; }\n") == {"Name"}
+
+
+def test_dotnet_build_check_reports_broken_callers(tmp_path):
+    from kern import lint
+    _needs("dotnet")
+    (tmp_path / "App.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <OutputType>Exe'
+                                         '</OutputType>\n    <TargetFramework>' + _net() + '</TargetFramework>\n  '
+                                         '</PropertyGroup>\n</Project>\n', encoding="utf-8")
+    (tmp_path / "R.cs").write_text("public static class R {\n  public static int B(int x) => x;\n}\n", encoding="utf-8")
+    (tmp_path / "Program.cs").write_text('System.Console.WriteLine(R.A(1));\nint y = "s";\n', encoding="utf-8")
+    old = "public static class R {\n  public static int A(int x) => x;\n}\n"
+    ch = {"R.cs": (old, (tmp_path / "R.cs").read_text())}
+    assert lint.lint_dotnet(tmp_path, ch, trust_project=False) is None      # Build nur bei „Alles automatisch“
+    name, issues = lint.lint_dotnet(tmp_path, ch, trust_project=True)
+    assert [(i.path, i.code) for i in issues] == [("Program.cs", "CS0117")]   # CS0029 war schon vorher da

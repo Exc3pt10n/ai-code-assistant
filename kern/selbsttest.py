@@ -12,8 +12,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-MARK = {"py": "# >>> PRUEFUNGEN HIER <<<", "sql": "# >>> PRUEFUNGEN HIER <<<", "js": "// >>> PRUEFUNGEN HIER <<<"}
-NAME = {"py": "_selbsttest.py", "sql": "_selbsttest.py", "js": "_selbsttest.js"}
+MARK = {"py": "# >>> PRUEFUNGEN HIER <<<", "sql": "# >>> PRUEFUNGEN HIER <<<", "js": "// >>> PRUEFUNGEN HIER <<<",
+        "cs": "// >>> PRUEFUNGEN HIER <<<", "php": "// >>> PRUEFUNGEN HIER <<<"}
+NAME = {"py": "_selbsttest.py", "sql": "_selbsttest.py", "js": "_selbsttest.js",
+        "cs": ".selbsttest/Selbsttest.cs", "php": "_selbsttest.php"}
+CS_DIR = ".selbsttest"                     # verstecktes Hilfsprojekt: dotnet nimmt Ordner mit Punkt nicht in dein Projekt auf
 
 _PY_HELPER = '''import sys
 import pathlib
@@ -104,7 +107,10 @@ process.exit(fehler ? 1 : 0);
 '''
 
 
-FRAME_SIGN = {"py": "_anzahl = 0", "sql": "_anzahl = 0", "js": "let anzahl = 0;"}
+FRAME_SIGN = {"py": "_anzahl = 0", "sql": "_anzahl = 0", "js": "let anzahl = 0;", "cs": "int anzahl = 0;",
+              "php": "$GLOBALS['anzahl'] = 0;"}
+_HELPER_SIGN = {"py": "def pruefe", "sql": "def pruefe", "js": "function pruefe", "cs": "void pruefe(",
+                "php": "function pruefe("}
 
 
 def is_test_like(name: str) -> bool:
@@ -115,8 +121,8 @@ def is_test_like(name: str) -> bool:
 
 def keeps_frame(lang: str, content: str) -> bool:
     """Enthält ein neu geschriebenes Prüfskript noch das Gerüst (Prüfhilfe und Zähler)?"""
-    return FRAME_SIGN[lang] in (content or "") and "def pruefe" in content if lang != "js" else \
-        FRAME_SIGN["js"] in (content or "") and "function pruefe" in content
+    content = content or ""
+    return FRAME_SIGN[lang] in content and _HELPER_SIGN[lang] in content
 
 
 FRAME_REJECT = ("Not written: {name} is the ready-made self-test frame from AI Code Assistant and your content "
@@ -328,6 +334,286 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
     return head + MARK["sql"] + "\n" + _PY_END, note
 
 
+# ---------------------------------------------------------------- C# (Sprint 9, C1)
+
+_CS_HELPER = '''// Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht, samt Ordner .selbsttest).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+{usings}
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+int anzahl = 0;
+int fehler = 0;
+
+// pruefung: Funktion ohne Argumente, die true/false liefert: () => ... Ausnahmen zählen als Fehler.
+void pruefe(string regel, Func<bool> pruefung, string info = "")
+{{
+    anzahl++;
+    bool ok;
+    try {{ ok = pruefung(); }}
+    catch (Exception e) {{ ok = false; info = e.GetType().Name + ": " + e.Message; }}
+    if (ok) Console.WriteLine("OK    " + regel);
+    else {{ fehler++; Console.WriteLine("FEHLT " + regel + (info != "" ? " – " + info : "")); }}
+}}
+
+// true, wenn funktion() eine Ausnahme vom Typ T wirft: wirft<ArgumentException>(() => ...)
+bool wirft<T>(Action funktion) where T : Exception
+{{
+    try {{ funktion(); }}
+    catch (T) {{ return true; }}
+    catch (Exception) {{ return false; }}
+    return false;
+}}
+
+// Inhalt zweier Folgen gleich (Listen, Arrays)
+bool gleich<T>(IEnumerable<T> a, IEnumerable<T> b) => a.SequenceEqual(b);
+
+'''
+
+_CS_END = '''
+if (anzahl == 0)
+{
+    Console.WriteLine("FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung");
+    return 2;
+}
+Console.WriteLine($"{anzahl - fehler} von {anzahl} Prüfungen bestanden");
+return fehler > 0 ? 1 : 0;
+'''
+
+_CS_NS = re.compile(r"^\s*namespace\s+([\w.]+)", re.MULTILINE)
+
+
+def _cs_project(root: Path, rel: str) -> Path | None:
+    """Nächste SDK-Projektdatei (.csproj) über einer geänderten Datei – innerhalb des Projektordners."""
+    d = (root / rel).parent
+    while True:
+        if CS_DIR in d.parts:
+            return None
+        found = sorted(d.glob("*.csproj"))
+        if found:
+            return found[0]
+        if d == root or root not in d.parents:
+            return None
+        d = d.parent
+
+
+def _cs_framework(csproj_text: str) -> str | None:
+    m = re.search(r"<TargetFrameworks?>\s*([^<;]+)", csproj_text)
+    return m.group(1).strip() if m else None
+
+
+def _cs(root: Path, changed: list[str]) -> tuple[str, str, dict[str, str]] | None:
+    projects, namespaces = [], []
+    for rel in changed:
+        if not rel.endswith(".cs") or rel.startswith(CS_DIR + "/"):
+            continue
+        proj = _cs_project(root, rel)
+        if proj and proj not in projects:
+            projects.append(proj)
+        try:
+            src = (root / rel).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        for ns in _CS_NS.findall(src):
+            if ns not in namespaces:
+                namespaces.append(ns)
+    if not projects:
+        return None
+    proj = projects[0]
+    try:
+        ptext = proj.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return None
+    fw = _cs_framework(ptext)
+    if "Microsoft.NET.Sdk" not in ptext or not fw:
+        return None                       # alte Projektdateien (ohne SDK) lassen sich so nicht referenzieren
+    ref = Path(*([".."] + list(proj.relative_to(root).parts))).as_posix()
+    csproj = ('<Project Sdk="Microsoft.NET.Sdk">\n  <!-- Selbsttest von AI Code Assistant, wird danach gelöscht -->\n'
+              f"  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>{fw}</TargetFramework>\n"
+              "    <ImplicitUsings>enable</ImplicitUsings>\n    <Nullable>disable</Nullable>\n"
+              "    <IsPackable>false</IsPackable>\n    <NoWarn>$(NoWarn);CS8321;CS0168</NoWarn>\n  </PropertyGroup>\n"
+              f'  <ItemGroup>\n    <ProjectReference Include="{ref}" />\n  </ItemGroup>\n</Project>\n')
+    usings = "\n".join(f"using {ns};" for ns in namespaces)
+    text = _CS_HELPER.format(usings=usings) + MARK["cs"] + "\n" + _CS_END
+    note = (f"It is a small extra project in the hidden folder {CS_DIR} that references {proj.name} – your project "
+            "itself stays unchanged" + (f"; it already has `using {', '.join(namespaces)};`" if namespaces else "")
+            + ". Only public types and members are reachable. Write checks as top-level statements, e.g. "
+            "`pruefe(\"Regel 1\", () => Rechner.Plus(2, 3) == 5);`, expected errors as "
+            "`pruefe(\"Fehler\", () => wirft<ArgumentException>(() => Rechner.Teilen(1, 0)));`, sequences with "
+            "`gleich(a, b)`. ")
+    return text, note, {f"{CS_DIR}/Selbsttest.csproj": csproj}
+
+
+# ---------------------------------------------------------------- PHP (Sprint 9, C2)
+
+_PHP_HELPER = '''<?php
+// Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).
+$GLOBALS['anzahl'] = 0;
+$GLOBALS['fehler'] = 0;
+// Warnungen und Hinweise (z. B. undefinierte Variable) zählen als Fehler der Prüfung
+set_error_handler(function ($nr, $text, $datei, $zeile) {
+    throw new ErrorException($text . ' in ' . basename($datei) . ':' . $zeile, 0, $nr, $datei, $zeile);
+});
+
+// $pruefung: Bedingung oder Funktion ohne Argumente (fn() => ...). Ausnahmen zählen als Fehler.
+function pruefe($regel, $pruefung, $info = '')
+{
+    $GLOBALS['anzahl']++;
+    try {
+        $ok = is_callable($pruefung) && !is_string($pruefung) ? $pruefung() : $pruefung;
+    } catch (Throwable $e) {
+        $ok = false;
+        $info = get_class($e) . ': ' . $e->getMessage();
+    }
+    if ($ok) {
+        echo "OK    $regel\n";
+    } else {
+        $GLOBALS['fehler']++;
+        echo "FEHLT $regel" . ($info !== '' ? " – $info" : '') . "\n";
+    }
+}
+
+// true, wenn $funktion() eine Ausnahme der Klasse $art wirft
+function wirft(callable $funktion, $art = 'Throwable')
+{
+    try {
+        $funktion();
+    } catch (Throwable $e) {
+        return $e instanceof $art;
+    }
+    return false;
+}
+
+function gleich($a, $b)
+{
+    return $a == $b;
+}
+'''
+
+_PHP_SERVER = '''
+// Seiten laufen über den eingebauten PHP-Webserver (wird am Ende beendet)
+$_sock = stream_socket_server('tcp://127.0.0.1:0');
+$GLOBALS['adresse'] = 'http://' . stream_socket_get_name($_sock, false);
+fclose($_sock);
+$_server = proc_open([PHP_BINARY, '-S', substr($GLOBALS['adresse'], 7), '-t', __DIR__],
+    [0 => ['pipe', 'r'], 1 => ['file', sys_get_temp_dir() . '/selbsttest_php.log', 'w'],
+     2 => ['file', sys_get_temp_dir() . '/selbsttest_php.log', 'a']], $_rohre);
+register_shutdown_function(function () use ($_server) {
+    proc_terminate($_server);
+    $log = @file_get_contents(sys_get_temp_dir() . '/selbsttest_php.log');
+    if (trim((string) $log) !== '') {
+        echo "--- Ausgabe des PHP-Servers ---\n" . implode("\n", array_slice(explode("\n", trim($log)), -40)) . "\n";
+    }
+});
+usleep(700000);
+
+// Seite abrufen: [Status, Inhalt]. $post: Formularfelder für einen POST-Aufruf
+function abrufen($pfad, $post = null)
+{
+    $optionen = ['http' => ['ignore_errors' => true, 'timeout' => 10]];
+    if ($post !== null) {
+        $optionen['http'] += ['method' => 'POST', 'header' => 'Content-Type: application/x-www-form-urlencoded',
+                              'content' => http_build_query($post)];
+    }
+    $inhalt = @file_get_contents($GLOBALS['adresse'] . '/' . ltrim($pfad, '/'), false,
+                                 stream_context_create($optionen));
+    $status = 0;
+    foreach ($http_response_header ?? [] as $zeile) {
+        if (preg_match('#^HTTP/\\S+\\s+(\\d+)#', $zeile, $m)) {
+            $status = (int) $m[1];
+        }
+    }
+    return [$status, (string) $inhalt];
+}
+'''
+
+_PHP_END = '''
+if ($GLOBALS['anzahl'] === 0) {
+    echo "FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung\n";
+    exit(2);
+}
+echo ($GLOBALS['anzahl'] - $GLOBALS['fehler']) . " von {$GLOBALS['anzahl']} Prüfungen bestanden\n";
+exit($GLOBALS['fehler'] ? 1 : 0);
+'''
+
+_PHP_DECL = re.compile(r"^(?:namespace|use|require|require_once|include|include_once|function|class|interface|trait|"
+                       r"enum|abstract|final|readonly|declare|const|define\s*\(|#\[|\?>|<\?php|\}|\{|$)",
+                       re.IGNORECASE)
+
+
+def _php_strip(src: str) -> str:
+    """Kommentare und Zeichenketten grob entfernen (für die Klammerzählung)."""
+    src = re.sub(r"/\*.*?\*/", " ", src, flags=re.S)
+    src = re.sub(r"(?m)(//|#(?!\[)).*$", "", src)
+    src = re.sub(r"'(?:\\.|[^'\\])*'", "''", src)
+    return re.sub(r'"(?:\\.|[^"\\])*"', '""', src)
+
+
+def php_is_page(source: str) -> bool:
+    """Führt die Datei beim Laden etwas aus (HTML ausgeben, Anfrage verarbeiten), statt nur Funktionen und Klassen
+    zu deklarieren? Dann lädt das Gerüst sie nicht, sondern ruft sie über den PHP-Webserver auf."""
+    if "<?php" not in source and "<?=" not in source:
+        return bool(source.strip())
+    pre, _, _ = source.partition("<?php")
+    if pre.strip() or "?>" in source.split("<?php", 1)[-1].rstrip()[:-2] or "<?=" in source:
+        return True                                  # HTML um den PHP-Teil
+    depth = 0
+    for line in _php_strip(source.split("<?php", 1)[-1]).splitlines():
+        t = line.strip()
+        if depth == 0 and t and not _PHP_DECL.match(t):
+            return True
+        depth += t.count("{") - t.count("}")
+    return False
+
+
+def _php(root: Path, changed: list[str]) -> tuple[str, str]:
+    libs, pages = [], []
+    for rel in changed:
+        if not rel.endswith(".php") or is_test_like(Path(rel).name) or "selbsttest" in rel.lower():
+            continue
+        try:
+            src = (root / rel).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        (pages if php_is_page(src) else libs).append(rel)
+    head = _PHP_HELPER
+    if (root / "vendor" / "autoload.php").exists():
+        head += "\nrequire_once __DIR__ . '/vendor/autoload.php';\n"
+    if libs:
+        head += "\n// geänderte Dateien\n" + "".join(f"require_once __DIR__ . '/{r}';\n" for r in libs)
+    if pages:
+        head += _PHP_SERVER
+    note = (f"It already loads {', '.join(libs)}. " if libs else "Load the file(s) you changed with require_once. "
+            if not pages else "")
+    if pages:
+        note += (f"{', '.join(pages)} output a page when loaded, so they are NOT loaded – the frame runs them on "
+                 "PHP's built-in web server: `[$status, $inhalt] = abrufen('seite.php?x=1')` (or "
+                 "`abrufen('seite.php', ['feld' => 'wert'])` for a form POST). The server output is printed at "
+                 "the end. ")
+    note += ("Write checks like `pruefe('Regel 1', fn() => summe([1, 2]) === 3);` and expected errors as "
+             "`pruefe('Fehler', fn() => wirft(fn() => teile(1, 0), InvalidArgumentException::class));`. ")
+    return head + "\n" + MARK["php"] + "\n" + _PHP_END, note
+
+
+def extra_files(lang: str, root: Path, changed: list[str]) -> dict[str, str]:
+    """Zusätzliche Dateien, die das Gerüst braucht (C#: die Projektdatei des Hilfsprojekts)."""
+    if lang == "cs":
+        res = _cs(Path(root), [c.replace("\\", "/") for c in changed])
+        return res[2] if res else {}
+    return {}
+
+
+def command(name: str, python: str = "python") -> str | None:
+    """Befehl zum Ausführen eines Prüfskripts."""
+    n = name.replace("\\", "/")
+    ext = n.rsplit(".", 1)[-1].lower() if "." in n else ""
+    if ext == "cs":
+        proj = n.rsplit("/", 1)[0] + "/Selbsttest.csproj" if "/" in n else "Selbsttest.csproj"
+        return f'dotnet run --project "{proj}"'
+    runner = {"py": python, "js": "node", "cjs": "node", "mjs": "node", "php": "php"}.get(ext)
+    return f'{runner} "{n}"' if runner else None
+
+
 def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] | None:
     """(Dateiname, Inhalt, Hinweis fürs Modell) oder None, wenn kein Gerüst passt."""
     changed = [c.replace("\\", "/") for c in changed]
@@ -335,6 +621,13 @@ def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] 
         text, note = _py(Path(root), changed)
     elif lang == "js":
         text, note = _js(changed)
+    elif lang == "cs":
+        res = _cs(Path(root), changed)
+        if not res:
+            return None
+        text, note, _ = res
+    elif lang == "php":
+        text, note = _php(Path(root), changed)
     elif lang == "sql":
         res = _sql(Path(root), changed)
         if not res:

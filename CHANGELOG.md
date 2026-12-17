@@ -2,6 +2,18 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.8.0 – 17.12.2026 – Sprint 9 „C# und PHP“
+
+### Neu
+- **Selbsttest für C#:** Hat ein C#-Projekt keine Tests, legt die App ein verstecktes Hilfsprojekt `.selbsttest/` an, das dein Projekt nur referenziert. Das Modell schreibt dort seine Prüfungen (`pruefe(...)`, `wirft<Ausnahme>(...)`), die App führt sie mit `dotnet run` aus und löscht danach alles wieder. Dein Projekt bleibt unverändert.
+- **Selbsttest für PHP:** `_selbsttest.php` lädt die geänderten Dateien. Seiten, die beim Laden etwas ausgeben, ruft der Selbsttest über den eingebauten PHP-Webserver auf (`abrufen('seite.php?x=1')`, auch mit Formular-Daten). Warnungen wie „undefinierte Variable“ zählen als Fehler.
+- **Prüfung nach jeder Änderung:** PHP-Dateien mit `php -l` (nur neue Syntaxfehler). C# im Modus „Alles automatisch“ mit `dotnet build`: Fehler in den geänderten Dateien und kaputte Aufrufe in anderen Dateien.
+- **Gelöschte Methoden und Klassen in PHP und C#:** Wird etwas Entferntes woanders im Projekt noch benutzt, erfährt das Modell es mit Dateiname.
+
+### Geändert
+- `cargo test`, `go test`, Maven und Gradle gelten nur noch als Tests, wenn es im Projekt wirklich Tests gibt. Sonst prüft die App mit Übersetzen bzw. Selbsttest.
+- PHP-Programme, die auf Eingaben warten (`fgets(STDIN)`, `readline()`), bekommen keinen Selbsttest, sondern den ehrlichen Hinweis.
+
 ## 0.7.4 – 17.12.2026
 
 ### Behoben

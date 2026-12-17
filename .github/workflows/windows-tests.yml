@@ -1,0 +1,47 @@
+# Alle Tests auf Windows für die Sprint-Zweige – ohne Installationsprogramm und ohne Release.
+# Mit .NET und PHP, damit die Selbsttests für C# und PHP echt laufen.
+name: Tests unter Windows
+
+on:
+  push:
+    branches: [sprint9, sprint10, sprint11]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+
+      - name: Tests
+        shell: bash
+        run: |
+          python -m pip install -q -r requirements.txt
+          python -m pip install -q pytest psutil
+          dotnet --version
+          php --version
+          python -m pytest -q -rs tests
