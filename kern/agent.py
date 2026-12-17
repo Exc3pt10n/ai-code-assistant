@@ -779,6 +779,7 @@ class Agent:
         self.rule_dismissed: set[str] = set()      # abgelehnte Regel-Vorschläge (nicht noch einmal anbieten)
         self.toolbox = Toolbox(project, settings, self._ask, lambda: self._stop, require_read=True)
         self.turn_changes: dict[str, object] = {}
+        self.last_task: dict | None = None      # letzter gelöster Auftrag – „Als Prüfaufgabe speichern“ (V3)
         self.seen_reads: dict[tuple, int] = {}
         self._inlined: dict[str, str] = {}   # Pfad -> Digest des bereits mitgeschickten Inhalts
         self.recent_files: list[str] = []
@@ -826,6 +827,8 @@ class Agent:
         if not cs:
             return []
         files = cs.undo(self.project)
+        if self.last_task and self.last_task.get("turn") == turn_id:
+            self.last_task = None                        # rückgängig gemacht: nicht mehr „gelöst“
         self.project.refresh()
         self.history.append({"role": "user", "content":
                              f"[Note: the user undid your changes to: {', '.join(files)}]"})
@@ -2539,6 +2542,15 @@ class Agent:
             result["mode"] = "chat" if self.settings.get("work_mode") == "chat" else "code"
             if getattr(self, "_lint", None):
                 result["lint"] = self._lint
+            self.last_task = None
+            if (not error and not self._stop and files and result.get("ok") is True
+                    and result.get("check") in ("tests", "selftest") and not self.settings.get("unattended")):
+                # Gelöst und geprüft: lässt sich als eigene Prüfaufgabe für den Modellvergleich speichern
+                src = getattr(self, "_selftest_src", None) or {}
+                last_st = next(reversed(src.items()), None) if result["check"] == "selftest" else None
+                if result["check"] == "tests" or last_st:
+                    self.last_task = {"turn": tid, "text": text, "check": result["check"], "selftest": last_st}
+                    result.update(pruefaufgabe=True, turn=tid)
             if not error and not self._stop and not any(t["tool"] == "ask_user" for t in tool_stats):
                 # Kleine Modelle fragen oft im Text statt mit ask_user: Auswahl trotzdem als Knöpfe anbieten
                 last = next((m.get("content") for m in reversed(self.history[hist_start:])

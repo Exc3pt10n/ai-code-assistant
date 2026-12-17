@@ -353,3 +353,149 @@ def test_lsp_echtes_pyright(tmp_path, monkeypatch):
         assert [(i.line, i.code) for i in issues if i.tool == "Sprachserver"] == [(5, "reportArgumentType")]
     finally:
         sprachserver.close_all()
+
+
+# ---------------------------------------------------------------- V3: eigener Auftrag als Prüfaufgabe
+from kern import aufgaben, compare, eigene_aufgaben  # noqa: E402
+from kern.config import data_dir  # noqa: E402
+
+
+def _grade(task, tmp_path, fix: dict | None = None):
+    dest = tmp_path / "vergleich" / task["id"]
+    compare.write_project(dest, compare.start_files(task))
+    for rel, text in (fix or {}).items():
+        (dest / rel).write_text(text, encoding="utf-8")
+    return compare.grade_points(task, dest, "")
+
+
+def test_eigene_aufgabe_mit_projekttests(tmp_path):
+    proj_dir = tmp_path / "rechner"
+    _write(proj_dir, {"rechnen.py": "def doppelt(x):\n    return 2 * x\n", "tests/__init__.py": "",
+                      "tests/test_rechnen.py": "import unittest\nfrom rechnen import doppelt\n\n\n"
+                                               "class T(unittest.TestCase):\n    def test_d(self):\n"
+                                               "        self.assertEqual(doppelt(-2), 0)\n",
+                      "daten/bild.bin": "x"})
+    (proj_dir / "daten" / "bild.bin").write_bytes(bytes(range(256)))
+    p = Project(str(proj_dir))
+    p.refresh()
+    originals = {"rechnen.py": b"def doppelt(x):\n    return x\n",           # vorher: falsch
+                 "tests/test_rechnen.py": None,                               # im Auftrag neu geschrieben
+                 "_selbsttest.py": None}
+    res = eigene_aufgaben.save(p, "Doppelt soll bei negativen Zahlen 0 liefern.", originals, "tests",
+                               p.detect_test_command())
+    assert res["pruefung"] == "tests" and res["id"].startswith("eigen_")
+    folder = data_dir() / "eigene_aufgaben"
+    assert str(folder) in res["ordner"] and "ai-code-assistant" not in res["ordner"].replace("\\", "/").split("/")[-2]
+    tasks = compare.tasks_for("eigene")
+    assert [t["id"] for t in tasks] == [res["id"]]
+    t = tasks[0]
+    assert t["prompt"].startswith("Doppelt soll") and t["sprache"] == "Python" and t["sammlung"] and t["eigene"]
+    start = compare.start_files(t)
+    assert start["rechnen.py"] == b"def doppelt(x):\n    return x\n"          # Startstand vor dem Auftrag
+    assert "tests/test_rechnen.py" not in start                              # Test kommt erst mit der Prüfung
+    assert start["daten/bild.bin"] == bytes(range(256))                     # Binärdateien gehören dazu
+    ok, detail, _ = _grade(t, tmp_path)
+    assert not ok and detail.startswith("FEHLER")
+    ok, detail, score = _grade(t, tmp_path, {"rechnen.py": "def doppelt(x):\n    return 0 if x < 0 else 2 * x\n"})
+    assert ok and score == 1.0 and detail.startswith("OK: Projekttests bestanden")
+    # Test „passend gemacht“ hilft nicht: die Prüfung legt die Tests aus dem gelösten Stand zurück
+    cheat = {"tests/test_rechnen.py": "def test_x():\n    pass\n"}
+    assert not _grade(t, tmp_path, cheat)[0]
+    info = {s["id"]: s for s in compare.suites_info()}
+    assert info["eigene"]["titel"] == "Eigene Aufgaben" and info["eigene"]["anzahl"] == 1
+    assert eigene_aufgaben.delete(res["id"]) and compare.tasks_for("eigene") == []
+    assert not eigene_aufgaben.delete("eigen_../x")
+
+
+def test_eigene_aufgabe_aus_selbsttest_im_agenten(tmp_path):
+    from test_core import FakeBackend, _mkproj, run_agent
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = "Ändere f in rechnen.py."
+    check = ("from rechnen import f\nassert f(3) == 6, 'f(3) erwartet 6'\nassert f(-1) == 0, 'f(-1) erwartet 0'\n"
+             "print('OK: 2 Prüfungen bestanden')\n")
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 0 if x < 0 else 2 * x\n"}),
+        "Fertig.",
+        ("write_file", {"path": "_selbsttest.py", "content": check}),
+        ("run_command", {"command": "python3 _selbsttest.py"}),
+        "Geprüft, alles grün.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text=task)
+    end = [e for e in events if e["type"] == "turn_end"][-1]["result"]
+    assert end["check"] == "selftest" and end["ok"] and end["pruefaufgabe"] and end["turn"]
+    with pytest.raises(ValueError):
+        eigene_aufgaben.from_agent(ag, "anderer-auftrag")                      # nur der letzte Auftrag
+    res = eigene_aufgaben.from_agent(ag, end["turn"])
+    assert res["pruefung"] == "selbsttest"
+    with pytest.raises(ValueError):
+        eigene_aufgaben.from_agent(ag, end["turn"])                           # nicht doppelt
+    t = next(x for x in compare.tasks_for("eigene") if x["id"] == res["id"])
+    assert t["pruefung"]["mit"] == "python" and t["pruefung"]["datei"] == "_pruefung_eigene.py"
+    assert compare.start_files(t) == {"rechnen.py": b"def f(x):\n    return x\n"}
+    assert not _grade(t, tmp_path)[0]
+    ok, detail, _ = _grade(t, tmp_path, {"rechnen.py": "def f(x):\n    return max(0, 2 * x)\n"})
+    assert ok and "2 Prüfungen bestanden" in detail
+
+
+def test_eigene_aufgabe_nicht_bei_fehlschlag_oder_ohne_pruefung(tmp_path):
+    from test_core import FakeBackend, _mkproj, run_agent
+    p = _mkproj(tmp_path / "p", {"notiz.txt": "a\n"})
+    be = FakeBackend([("write_file", {"path": "notiz.txt", "content": "b\n"}), "Fertig."])
+    ag, events = run_agent(p, tmp_path, be, text="Ersetze a durch b in notiz.txt", selftest=False)
+    end = [e for e in events if e["type"] == "turn_end"][-1]["result"]
+    assert "pruefaufgabe" not in end and ag.last_task is None
+    with pytest.raises(ValueError):
+        eigene_aufgaben.save(p, "x", {}, "build")
+    with pytest.raises(ValueError):
+        eigene_aufgaben.save(p, "", {}, "tests", "python -m unittest")
+
+
+def test_eigene_aufgabe_fehlendes_werkzeug_wird_uebersprungen(tmp_path):
+    p = Project(str(_write(tmp_path / "w", {"package.json": "{}"}) or tmp_path / "w"))
+    p.refresh()
+    eigene_aufgaben.save(p, "Etwas mit npm", {}, "tests", "gibtsnicht-xyz test")
+    t = compare.tasks_for("eigene")[0]
+    assert t["fehlt"] == "gibtsnicht-xyz ist nicht installiert"
+
+
+def test_eigene_aufgabe_server_endpunkt(tmp_path):
+    """Knopf „Als Prüfaufgabe speichern“: POST /api/pruefaufgabe legt die Aufgabe an, der Umfang zählt neu."""
+    import json as _json
+    import urllib.error
+    import urllib.request
+    from kern.server import App, serve
+    from test_core import FakeBackend, _mkproj, run_agent
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 2 * x\n"}),
+        "Fertig.",
+        ("write_file", {"path": "_selbsttest.py", "content": "from rechnen import f\nassert f(2) == 4\nprint('OK')\n"}),
+        ("run_command", {"command": "python3 _selbsttest.py"}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py.")
+    turn = [e for e in events if e["type"] == "turn_end"][-1]["result"]["turn"]
+    app = App(_settings(tmp_path))
+    app.project, app.agent = p, ag
+    assert [s for s in app._compare_suites() if s["id"] == "eigene"][0]["anzahl"] == 0
+    httpd = serve(app, 0)
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+    def post(path, body):
+        req = urllib.request.Request(base + path, data=_json.dumps(body).encode(), method="POST",
+                                     headers={"X-Kern-Token": app.token, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, _json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, _json.loads(e.read())
+    try:
+        code, r = post("/api/compare", {"suite": "eigene", "models": ["x"]})
+        assert code == 400 and "Als Prüfaufgabe speichern" in r["error"]
+        code, r = post("/api/pruefaufgabe", {"turn": "falsch"})
+        assert code == 400 and "letzten gelösten Auftrag" in r["error"]
+        code, r = post("/api/pruefaufgabe", {"turn": turn})
+        assert code == 200 and r["task"]["titel"] == "Ändere f in rechnen.py." and r["task"]["pruefung"] == "selbsttest"
+        assert [s for s in app._compare_suites() if s["id"] == "eigene"][0]["anzahl"] == 1
+    finally:
+        httpd.shutdown()
