@@ -2,6 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.9.0 – 17.12.2026 – Sprint 10 „ABAP, SQL-Dialekte, SQLScript“
+
+### Neu
+- **SQL-Dialekt erkennen:** SQLite, T-SQL (SQL Server), MySQL/MariaDB, PostgreSQL, Oracle und SAP HANA (SQLScript, auch `.hdbprocedure` & Co.) werden an Datentypen, Funktionen und Schreibweisen erkannt. Das Modell bekommt den Dialekt genannt und soll genau dafür schreiben.
+- **SQL-Prüfung nach jeder Änderung:** Syntaxprüfung im erkannten Dialekt (mit `sqlglot`, wird mitinstalliert). Gemeldet werden nur Fehler, die durch die Änderung neu sind.
+- **SQLScript-Prüfung (HANA):** Offene oder falsch geschlossene Blöcke (`BEGIN/END`, `IF/END IF`, `FOR/END FOR` …) und benutzte `:variablen`, die nirgends deklariert sind.
+- **ABAP-Prüfung mit abaplint** (offline, wenn installiert: `npm i -g @abaplint/cli`): Syntaxfehler und unbekannte lokale Variablen, Klassen und Methoden. Z-Objekte, die nur im SAP-System liegen, gelten nicht als Fehler.
+- **Ehrliches Ergebnis:** Lässt sich der Code hier nicht ausführen (ABAP, SQLScript, T-SQL …), heißt es „Statisch geprüft, nicht ausgeführt“ mit den nächsten Schritten im SAP-System bzw. in der Datenbank. Bei ABAP gibt es den Knopf „ABAP-Unit-Test schreiben lassen“.
+- Die Projektkarte zeigt jetzt auch Tabellen, Sichten und Prozeduren aus SQL-Dateien.
+
+### Geändert
+- Der SQLite-Selbsttest läuft nur noch für SQLite bzw. portables SQL, nicht mehr für T-SQL, HANA & Co.
+
 ## 0.8.0 – 17.12.2026 – Sprint 9 „C# und PHP“
 
 ### Neu
