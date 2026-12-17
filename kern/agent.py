@@ -958,6 +958,24 @@ class Agent:
                     self.history[i] = {**self.history[i], "content": c[:300] + "\n[… shortened to save context]"}
                 if size() <= budget:
                     break
+        if size() > budget:
+            # 1b) alte Werkzeug-Aufrufe mit ganzen Dateien (write_file, edit_file) kürzen – der Inhalt steht in der
+            #     Datei und lässt sich mit read_file wieder holen. Die letzten zwei bleiben vollständig.
+            call_idx = [i for i, m in enumerate(self.history) if m["role"] == "assistant" and m.get("tool_calls")]
+            for i in call_idx[:-2]:
+                m = self.history[i]
+                calls = []
+                for c in m["tool_calls"]:
+                    fn = c.get("function") or c
+                    args = fn.get("arguments")
+                    if isinstance(args, dict) and any(isinstance(v, str) and len(v) > 400 for v in args.values()):
+                        args = {k: (v[:150] + f"\n[… {len(v)} chars, shortened to save context; use read_file]"
+                                    if isinstance(v, str) and len(v) > 400 else v) for k, v in args.items()}
+                        c = {**c, "function": {**fn, "arguments": args}} if "function" in c else {**c, "arguments": args}
+                    calls.append(c)
+                self.history[i] = {**m, "tool_calls": calls}
+                if size() <= budget:
+                    break
         # 2) älteste Runden entfernen – aber nie die laufende Runde: Ohne den aktuellen Auftrag sucht
         #    sich das Modell selbst eine Aufgabe (gesehen: es las AUFGABEN.md und arbeitete die ab).
         cur = self._turn_start_index()
@@ -1650,6 +1668,7 @@ class Agent:
             think_cuts = 0
             repeat_nudges = 0
             fit_scale = 1.0
+            ctx_retries = 0
             for _step in range(0 if fast_done else int(self.settings["max_steps"])):
                 if self._stop:
                     raise Cancelled()
@@ -1693,8 +1712,21 @@ class Agent:
                 if not res.completion_tokens and (res.content or res.tool_calls):
                     # Server liefert keine Zählung → grob schätzen
                     res.completion_tokens = int((len(res.content) + len(json.dumps(res.tool_calls))) / CHARS_PER_TOKEN)
+                redo = False
                 if res.prompt_tokens is None or (res.prompt_tokens == 0 and prompt_chars):
                     res.prompt_tokens = int(prompt_chars / CHARS_PER_TOKEN)
+                elif res.prompt_tokens + (res.completion_tokens or 0) >= int(self.settings["num_ctx"]) - 16 \
+                        or res.prompt_tokens >= int(self.settings["num_ctx"]) * 0.95:
+                    # Kontext randvoll: der Server hat die Eingabe gekappt oder die Antwort am Kontextende
+                    # abgeschnitten. Die gemessene Token-Zahl ist dann gedeckelt und taugt nicht zum Kalibrieren –
+                    # stattdessen stärker kürzen und die abgeschnittene Antwort einmal neu holen.
+                    self._cpt = max(2.0, getattr(self, "_cpt", CHARS_PER_TOKEN) * 0.85)
+                    fit_scale = max(0.3, fit_scale * 0.8)
+                    if ctx_retries < 2 and not (res.tool_calls and res.completion_tokens
+                                                and res.prompt_tokens + res.completion_tokens
+                                                < int(self.settings["num_ctx"]) - 16):
+                        ctx_retries += 1
+                        redo = True
                 elif res.prompt_tokens > 500:
                     # gemessenes Verhältnis Zeichen/Token merken (inkl. Werkzeugbeschreibungen)
                     total = prompt_chars + len(json.dumps(self._tools() or [])) \
@@ -1707,6 +1739,12 @@ class Agent:
                 # Kontextanzeige: so viel lag beim letzten Aufruf im Kontext (Eingabe + Antwort)
                 self.session_stats["ctx_used"] = int((res.prompt_tokens or 0) + (res.completion_tokens or 0))
                 self.session_stats["ctx_max"] = int(self.settings["num_ctx"])
+                if redo:
+                    self.emit({"type": "text_replace", "turn": tid, "text": ""})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               "Das Gedächtnis des Modells war randvoll und die Antwort wurde abgeschnitten – "
+                               "AI Code Assistant kürzt ältere Teile des Verlaufs und fragt noch einmal …"})
+                    continue
                 self.emit({"type": "context", "used": self.session_stats["ctx_used"],
                            "max": self.session_stats["ctx_max"]})
                 if getattr(res, "think_cut", False) and not res.tool_calls and think_cuts < 3:

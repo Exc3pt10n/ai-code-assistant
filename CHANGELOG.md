@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.11 – 17.12.2026
+
+### Behoben
+- **Abgeschnittene Antworten bei kleinem Gedächtnis:** Im Abnahmelauf stieß jeder dritte Modellaufruf an die Grenze
+  des Gedächtnisses (8192 Token). Ollama hat dann den Anfang der Eingabe still abgeschnitten oder die Antwort mitten im
+  Satz beendet – daher die vielen „leeren Antworten“ und halb geschriebenen Dateien. Die App erkennt das jetzt, kürzt
+  ältere Teile des Verlaufs stärker und holt die Antwort einmal neu. Außerdem werden ältere, bereits gespeicherte
+  Datei-Inhalte im Verlauf gekürzt (sie stehen ja in der Datei). Das hilft auf jedem Rechner mit kleinem Gedächtnis.
+
 ## 0.3.10 – 16.12.2026
 
 ### Behoben

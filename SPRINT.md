@@ -155,6 +155,12 @@ In 7 von 15 Läufen wurde der Selbsttest nie geschrieben (leere Antwort, danach 
 Auftrag) → in 0.3.4 behoben. Wo der Selbsttest lief, übersah er Randregeln (gleicher Artikel zweimal, Zählen je
 Gruppe, LRU-Reihenfolge) → P7 „Zweiter Blick“ (0.3.9), Wirkung zeigt der nächste Abnahmelauf.
 
+**Befund Abnahme 4 (0.3.10, qwen3.5:9b, schwer, 3×):** 0 von 15 gelöst, 9,2 Punkte, 3638 s (0.3.2: 2 von 15, 10,1,
+2587 s). Ursache: 93 von 279 Modellaufrufen stießen an die Kontextgrenze (8192), in allen 15 Läufen – Eingabe gekappt,
+Antworten abgeschnitten. Die Kürzung des Verlaufs hatte sich an der gedeckelten Token-Zahl des Servers kalibriert und
+so den Platz überschätzt. Der zweite Blick (P7) lief nur 3-mal (Selbsttest bestand selten) und fand nichts → in 0.3.11
+behoben (Randvoll-Erkennung, neu holen, alte Datei-Inhalte kürzen); Abnahme 5 mit 0.3.11 nötig.
+
 **Abnahme:**
 - Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
 - Leichte Aufgaben: kein Rückschritt.

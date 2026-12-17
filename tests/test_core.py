@@ -3849,3 +3849,50 @@ def test_project_map_sees_files_added_later(tmp_path):
     be.script.append("Ok.")
     ag.run_turn("Hallo")
     assert "level.py" in ag.system
+
+
+class FullCtxBackend(FakeBackend):
+    """Meldet beim ersten Aufruf einen randvollen Kontext (Eingabe gekappt, Antwort abgeschnitten)."""
+    def __init__(self, script, full_calls=1):
+        super().__init__(script)
+        self.full_calls = full_calls
+
+    def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+        res = super().chat(model, messages, tools, num_ctx, on_token, should_stop)
+        if self.full_calls > 0:
+            self.full_calls -= 1
+            res.prompt_tokens, res.completion_tokens = num_ctx - 29, 29
+        return res
+
+
+def test_full_context_answer_is_fetched_again(proj, tmp_path):
+    be = FullCtxBackend(["Ich wer", "Die Funktion login prüft das Passwort."])
+    ag, events = run_agent(proj, tmp_path, be, text="Was macht login?", num_ctx=8192)
+    assert any("randvoll" in e["text"] for e in events if e["type"] == "notice")
+    answers = [m["content"] for m in ag.history if m["role"] == "assistant"]
+    assert answers == ["Die Funktion login prüft das Passwort."]
+    assert ag._cpt < 3.2
+
+
+def test_full_context_retries_at_most_twice(proj, tmp_path):
+    be = FullCtxBackend(["a", "b", "Antwort."], full_calls=3)
+    ag, events = run_agent(proj, tmp_path, be, text="Was macht login?", num_ctx=8192)
+    assert sum("randvoll" in e["text"] for e in events if e["type"] == "notice") == 2
+    assert not be.script
+
+
+def test_old_file_writes_are_shortened_when_context_is_tight(proj, tmp_path):
+    big = "x = 1\n" * 2000
+    events = []
+    ag = Agent(proj, FakeBackend([]), settings(tmp_path, permission_mode="alles", num_ctx=8192), events.append)
+    ag._build_system()
+    ag.history = [{"role": "user", "content": "Bau das"}]
+    for i in range(4):
+        ag.history.append({"role": "assistant", "content": "",
+                           "tool_calls": [{"id": str(i), "name": "write_file",
+                                           "arguments": {"path": f"f{i}.py", "content": big}}]})
+        ag.history.append({"role": "tool", "name": "write_file", "content": "ok"})
+    ag._turn_text = "Bau das"
+    ag._fit_history()
+    calls = [m["tool_calls"][0]["arguments"]["content"] for m in ag.history if m.get("tool_calls")]
+    assert "shortened to save context" in calls[0] and calls[-1] == big
