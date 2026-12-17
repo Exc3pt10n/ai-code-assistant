@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.5 – 17.12.2026
+
+### Verbessert
+- Vorhandene Tests bleiben erhalten: Will das Modell beim Ergänzen eines Tests einen bestehenden Test überschreiben oder löschen, lehnt AI Code Assistant das ab und erklärt, wie man den neuen Test daneben setzt. Ausnahme: Du bittest ausdrücklich darum, Tests zu löschen.
+- Braucht eine Testdatei ein Zusatzpaket, das nicht installiert ist, hat pytest bisher den ganzen Testlauf abgebrochen – kein einziger Test lief. Jetzt überspringt AI Code Assistant solche Dateien, sagt Bescheid und führt die übrigen Tests aus.
+
 ## 0.4.4 – 17.12.2026
 
 ### Verbessert

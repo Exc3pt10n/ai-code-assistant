@@ -498,6 +498,9 @@ def splice_python(old: str, snippet: str) -> str | None:
     return "\n".join(olines)
 
 
+_PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
+
+
 def _is_test_file(rel: str) -> bool:
     return is_test_path(rel)
 
@@ -1741,6 +1744,9 @@ class Agent:
                                  "_turn": tid,
                                  **({"_images": att_images} if att_images else {})})
             self._no_runner = None
+            self.toolbox.allow_test_removal = bool(re.search(
+                r"\b(lösch|entfern|remove|delete|drop)\w*\b[^.\n]{0,40}\btests?\b|"
+                r"\btests?\b[^.\n]{0,40}\b(lösch|entfern|remove|delete|drop)\w*", text, re.I))
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
                                             tool_stats)
             verify = self.project.verify_command()
@@ -2298,7 +2304,10 @@ class Agent:
                                        "changes or commands. Answer in the chat now.", "Nur Antwort gewünscht – "
                                        "keine Änderung", ok=False)
                     else:
-                        r = self.toolbox.run(c["name"], c["arguments"])
+                        if c["name"] == "run_command" and _PYTEST_CMD.search(str(c["arguments"].get("command", ""))):
+                            r = self._run_pytest(tid, c["arguments"], lambda a: self.toolbox.run("run_command", a))
+                        else:
+                            r = self.toolbox.run(c["name"], c["arguments"])
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):
                             acted = True
                         if r.ok and c["name"] in ("edit_file", "write_file") \
@@ -2526,6 +2535,54 @@ class Agent:
         self.history.append({"role": "assistant", "content": text})
 
     def _run_step(self, tid, name, args, tool_stats):
+        if name == "run_command" and _PYTEST_CMD.search(str(args.get("command", ""))):
+            return self._run_pytest(tid, args, lambda a: self._run_step_raw(tid, "run_command", a, tool_stats))
+        return self._run_step_raw(tid, name, args, tool_stats)
+
+    def _run_pytest(self, tid, args, run):
+        """pytest bricht ab, sobald eine Testdatei ein nicht installiertes Zusatzpaket importiert („error during
+        collection“) – dann läuft kein einziger Test und das Modell sieht nur einen fremden Fehler. Solche
+        Dateien werden mit --ignore übersprungen (einmal erkannt, gilt es für den ganzen Auftrag)."""
+        ign = getattr(self, "_pytest_ignores", {})
+        cmd = str(args["command"])
+        add = "".join(f' --ignore="{p}"' for p in ign if p not in cmd)
+        r = run({**args, "command": cmd + add})
+        if r.ok:
+            return r
+        new = {p: m for p, m in self._collection_missing(r.text).items() if p not in ign}
+        if not new:
+            return r
+        ign.update(new)
+        self._pytest_ignores = ign
+        mods = sorted(set(new.values()))
+        self.emit({"type": "notice", "turn": tid, "text":
+                   f"{len(new)} Testdatei(en) brauchen ein nicht installiertes Zusatzpaket ({', '.join(mods)}) – "
+                   "AI Code Assistant überspringt sie und startet die Tests neu …"})
+        add = "".join(f' --ignore="{p}"' for p in ign if p not in cmd)
+        r2 = run({**args, "command": cmd + add})
+        note = ("[Note from AI Code Assistant: these test files were skipped because they import packages that are "
+                "not installed here (" + ", ".join(mods) + "): " + ", ".join(new) +
+                ". This is not caused by your change. Do not install packages.]\n")
+        r2.text = note + r2.text
+        return r2
+
+    def _collection_missing(self, out: str) -> dict[str, str]:
+        """Testdateien, die pytest nicht einsammeln konnte, weil ein fremdes Paket fehlt → {Pfad: Paket}."""
+        found = {}
+        parts = re.split(r"_{3,}\s*ERROR collecting\s+", out or "")
+        for part in parts[1:]:
+            path = part.split(None, 1)[0].strip("_ ").replace("\\", "/")
+            m = re.search(r"No module named '([\w.]+)'", part)
+            if not m or not path:
+                continue
+            top = m.group(1).split(".")[0]
+            root = self.project.root
+            if (root / top).exists() or (root / (top + ".py")).exists() or (root / "src" / top).exists():
+                continue                      # eigenes Modul fehlt → echter Fehler, nicht überspringen
+            found[path] = top
+        return found
+
+    def _run_step_raw(self, tid, name, args, tool_stats):
         sid = uuid.uuid4().hex[:8]
         self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": name, "label": tool_label(name, args)})
         t0 = time.perf_counter()
