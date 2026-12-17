@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.6.1 – 17.12.2026
+
+### Behoben
+- Vergessener Import (z. B. `BestandFehler` benutzt, aber nicht importiert) wird jetzt gleich nach der Änderung gemeldet – auch ohne installiertes ruff und auch dann, wenn das Modell mit einem eigenen Selbsttest prüft. Bisher sah das Modell dort nur „Regel nicht erfüllt“ und suchte den Fehler bis zum Schrittlimit an der falschen Stelle (Abnahmelauf 0.6.0, Aufgabe „Lager und Bestellungen“).
+
 ## 0.6.0 – 17.12.2026
 
 ### „Immer wissen, wo“ – Ort und Arbeitsweise

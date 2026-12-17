@@ -3501,8 +3501,10 @@ def test_lint_without_tools_changes_nothing(tmp_path, monkeypatch):
     from kern import lint
     monkeypatch.setattr(lint.shutil, "which", lambda n: None)
     (tmp_path / "a.py").write_text("x = y\n")
-    # ohne externe Werkzeuge bleibt nur die eingebaute Aufruf-Prüfung (findet hier nichts)
-    assert lint.check(tmp_path, {"a.py": ("x = 1\n", "x = y\n")}) == (["Schnittstelle", "Aufrufe"], [])
+    # ohne externe Werkzeuge bleibt nur die eingebaute Prüfung (Aufrufe und neu undefinierte Namen)
+    assert lint.check(tmp_path, {"a.py": ("x = 1\n", "x = 2\n")}) == (["Schnittstelle", "Aufrufe"], [])
+    used, issues = lint.check(tmp_path, {"a.py": ("x = 1\n", "x = y\n")})
+    assert used == ["Schnittstelle", "Aufrufe"] and len(issues) == 1 and "'y' is not defined" in issues[0].msg
     assert lint.check(tmp_path, {"a.txt": ("x", "y")}) == ([], [])
 
 
@@ -4456,3 +4458,17 @@ def test_crosscheck_server_checks(tmp_path):
     app.compare_last["gegenprobe"] = {"von": "x"}
     with pytest.raises(ValueError, match="schon eine Gegenprobe"):
         app.compare_crosscheck("gut", "schlecht")
+
+
+def test_lint_reports_missing_import_without_ruff(tmp_path, monkeypatch):
+    from kern import lint
+    monkeypatch.setattr(lint, "lint_ruff", lambda *a, **k: None)
+    (tmp_path / "lager.py").write_text("class BestandFehler(Exception):\n    pass\n", encoding="utf-8")
+    old = "from lager import Lager\n\n\ndef bestellen(menge):\n    return menge\n"
+    new = "from lager import Lager\n\n\ndef bestellen(menge):\n    if menge > 5:\n        raise BestandFehler('zu viel')\n    return menge\n"
+    (tmp_path / "bestellung.py").write_text(new, encoding="utf-8")
+    used, issues = lint.check(tmp_path, {"bestellung.py": (old, new)})
+    assert [(i.path, i.line) for i in issues] == [("bestellung.py", 6)] and "BestandFehler" in issues[0].msg
+    # schon vorher undefiniert: keine neue Meldung
+    used, issues = lint.check(tmp_path, {"bestellung.py": (new, new + "\n")})
+    assert issues == []

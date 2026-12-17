@@ -389,6 +389,12 @@ def lint_calls(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
         old = [Issue("Aufrufe", rel, ln, "", msg) for ln, msg in pycheck.call_problems(before[rel], t_before)] \
             if rel in before else []
         new += _new_only(after, old)
+        if rel in changes:
+            # Neu undefinierte Namen (vergessener Import): fällt sonst erst beim Ausführen als NameError auf –
+            # und ein Selbsttest zeigt dann oft nur „Regel nicht erfüllt“ ohne den Grund
+            for name, ln in pycheck.new_undefined_names(before.get(rel), now[rel]).items():
+                new.append(Issue("Aufrufe", rel, ln, "",
+                                 f"name '{name}' is not defined (NameError when this line runs) – missing import?"))
     return "Aufrufe", new
 
 
@@ -535,8 +541,11 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
         name, found = res
         used.append(name)
         issues += found
+    ruff_names = {(i.path, i.line) for i in issues if i.code == "F821"}
     seen, uniq = set(), []
     for i in issues:
+        if i.tool == "Aufrufe" and "is not defined (NameError" in i.msg and (i.path, i.line) in ruff_names:
+            continue                     # ruff meldet dasselbe schon
         k = (i.path, i.line, i.msg)
         if k not in seen:
             seen.add(k)
