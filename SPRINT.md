@@ -362,6 +362,16 @@ hardware-unabhängig. Messgrundlage weiter gemma4:31b-cloud bei 32.768 Token, qw
 **Reihenfolge:** Hauptsitzung B2 → B1 → A1 → A3. Untersitzung parallel B4 → A2 → B3. H1, sobald die Hardware da ist.
 Am Ende zusammenführen, durchklicken, 0.7.0.
 
+**Stand 17.12.2026:**
+- B2 erledigt: Ursache war nicht der Filter. `TestFilters.test_basic` liest seine eigene Testdatei; das Modell hängte
+  beim Einfügen eine Leerzeile ans Dateiende, der Lexer-Roundtrip brach (pytest zeigt den Unterschied ohne `-v` nicht).
+  App-Anteil behoben: Bearbeiten behält das Dateiende bei.
+- B1 App-Anteil erledigt: In den gescheiterten Läufen hat das Modell migration.sql bis zu 25-mal geschrieben und nie
+  ausgeführt. Der SQL-Selbsttest konnte Migrationen nicht ausführen (nur Abfragen). Jetzt: Änderungsskripte laufen nach
+  Schema und Daten, Fehler und geänderte Tabellen werden gezeigt, `aufbauen(...)` für Sonderfälle; nach 4 Änderungen
+  ohne Ausführen fordert die App zum Ausführen auf. Gegenprobe mit anderen Cloud-Modellen folgt bei der Abnahme.
+- A1, A3 erledigt (Hauptsitzung), B4, A2 erledigt (Untersitzung, zusammengeführt). B3 läuft.
+
 **Abnahme 0.7.0:**
 - A1: In einem Auftrag mit drei geänderten Stellen eine verwerfen – Datei stimmt, Tests laufen, das Modell weiß es.
 - A2: Ein Fenster-Programm mit absichtlichem Fehler beim Klick – das Modell sieht die Fehlermeldung und behebt sie.
