@@ -4403,3 +4403,56 @@ def test_measured_prefers_full_runs(tmp_path, monkeypatch):
             {"zeit": "2", "umfang": "schwer", "ergebnisse": [{"model": "m", "suite": "schwer", "solved": 0, "attempts": 1}]}]
     (tmp_path / "modellvergleich.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
     assert compare.measured()["m"]["schwer"]["solved"] == 14
+
+
+def test_compare_crosscheck_only_failed_tasks(tmp_path, monkeypatch):
+    from kern import compare
+    monkeypatch.setattr(compare, "data_dir", lambda: tmp_path)
+    compare._measured_cache = None
+    be = CompareBackend()
+    base = settings(tmp_path)
+    local = compare.run(be, base, ["schlecht"], lambda e: None, lambda: False, task_timeout=60)[0]
+    ids = compare.failed_ids(local)
+    assert set(ids) == {"fehler", "rabatt", "frage"}
+    gp = {"von": "schlecht", "modell": "gut", "basis": local}
+    cross = compare.run(be, base, ["gut"], lambda e: None, lambda: False, task_timeout=60,
+                        only=["fehler", "frage"], gegenprobe=gp)[0]
+    assert [t["id"] for t in cross["tasks"]] == ["fehler", "frage"]
+    urteil = {u["id"]: u for u in gp["urteil"]}
+    assert urteil["fehler"]["art"] == "modell" and urteil["fehler"]["cloud"] == "1/1"
+    assert urteil["rabatt"]["art"] == "offen"            # nicht mitgeprüft
+    # Teil-Lauf: im Verlauf markiert, zählt nicht als Messung, Urteil bleibt nach Neustart erhalten
+    last = compare.last_result()
+    assert last["gegenprobe"]["urteil"] and "basis" not in last["gegenprobe"]
+    assert "gut" not in compare.measured() and compare.measured()["schlecht"]["standard"]["attempts"] == 3
+    with pytest.raises(ValueError):
+        compare.run(be, base, ["gut"], lambda e: None, lambda: False, only=["gibtsnicht"])
+
+
+def test_crosscheck_verdict_and_context():
+    from kern import compare
+    local = {"tasks": [{"id": "a", "task": "A", "ok": False}, {"id": "a", "task": "A", "ok": True},
+                       {"id": "b", "task": "B", "ok": False}, {"id": "c", "task": "C", "ok": False, "skipped": True}]}
+    cloud = {"tasks": [{"id": "a", "ok": True}, {"id": "b", "ok": False, "detail": "Test rot"}]}
+    v = {u["id"]: u for u in compare.verdict(local, cloud)}
+    assert set(v) == {"a", "b"} and v["a"]["art"] == "modell" and v["a"]["lokal"] == "1/2"
+    assert v["b"]["art"] == "app" and v["b"]["detail"] == "Test rot"
+    assert compare.verdict(local, {"error": "x"})[0]["art"] == "offen"
+    assert compare.cross_ctx(8192) == 16384 and compare.cross_ctx(32768) == 32768 and compare.cross_ctx(None) == compare.CLOUD_CTX
+
+
+def test_crosscheck_server_checks(tmp_path):
+    from kern import server
+    app = server.App(settings(tmp_path))
+    app.compare_last = None
+    with pytest.raises(ValueError):
+        app.compare_crosscheck("gut", "schlecht")
+    app.compare_last = {"suite": "standard", "results": [{"model": "schlecht", "tasks": [{"id": "fehler", "ok": True}]}]}
+    with pytest.raises(ValueError, match="keine Aufgabe gescheitert"):
+        app.compare_crosscheck("gut", "schlecht")
+    app.compare_last["results"][0]["tasks"][0]["ok"] = False
+    with pytest.raises(ValueError, match="anderes"):
+        app.compare_crosscheck("schlecht", "schlecht")
+    app.compare_last["gegenprobe"] = {"von": "x"}
+    with pytest.raises(ValueError, match="schon eine Gegenprobe"):
+        app.compare_crosscheck("gut", "schlecht")

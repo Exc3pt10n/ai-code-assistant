@@ -1709,7 +1709,8 @@ function renderCompare() {
       `<tr>${many ? `<td>${esc(r.model)}</td>` : ""}<td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}${runs && r.run ? ` <small>· Lauf ${r.run}</small>` : ""}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}" title="${esc(r.detail || "")}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(short(r.detail))}</td>
        <td class="cmp-time">${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
   } else if (!running && c.last) {
-    h += `<h3 class="cmp-step">Letztes Ergebnis</h3>` + renderCompareResult(c.last);
+    h += `<h3 class="cmp-step">${c.last.gegenprobe ? "Gegenprobe" : "Letztes Ergebnis"}</h3>` + crossVerdictHtml(c.last)
+      + renderCompareResult(c.last) + crossOfferHtml(c.last);
   }
   return h;
 }
@@ -1809,7 +1810,58 @@ function rerenderCompare() {
   if (box) { box.innerHTML = renderCompare(); bindCompare(); }
 }
 
+// Q4: Gegenprobe – trennt „Modell zu schwach“ von „Aufgabe oder App fehlerhaft“
+const failedOf = (r) => [...new Set((r.tasks || []).filter((t) => !t.ok && !t.skipped).map((t) => t.id || t.task))];
+
+function crossOfferHtml(last) {
+  if (!last || last.gegenprobe || last.stopped) return "";
+  const cands = (last.results || []).filter((r) => !r.error && !isCloudModel(r.model) && failedOf(r).length);
+  if (!cands.length) return "";
+  const models = (S.models || []).map((m) => m.name);
+  const strong = [...models.filter(isCloudModel), ...models.filter((m) => !isCloudModel(m))];
+  const pick = (r) => {
+    const cat = (S.catalog || []).find((c) => c.name === r.model || c.name + ":latest" === r.model);
+    return cat && cat.probe && models.includes(cat.probe) ? cat.probe : strong.find((m) => m !== r.model) || "";
+  };
+  return `<div class="cmp-cross"><h3 class="cmp-step">Gegenprobe</h3>
+    <p class="explain">Liegt es am Modell oder an der Aufgabe? Ein starkes Modell löst die gescheiterten Aufgaben einmal.
+      Schafft es sie, ist das lokale Modell zu schwach; scheitert es auch, stimmt mit der Aufgabe oder der App etwas nicht.</p>
+    ${models.some(isCloudModel) ? "" : `<p class="explain">Noch kein Cloud-Modell installiert – z. B. <code>gemma4:31b-cloud</code> unter Modelle → „Weitere Modelle herunterladen“ eingeben.</p>`}
+    ${cands.map((r, i) => `<div class="cmp-cross-row"><span><b>${esc(r.model)}</b>: ${failedOf(r).length} gescheitert</span>
+      <select data-crossmodel="${i}">${strong.filter((m) => m !== r.model).map((m) => `<option ${m === pick(r) ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      <button class="btn" data-cross="${i}" data-of="${esc(r.model)}" ${strong.some((m) => m !== r.model) ? "" : "disabled"}>Gegenprüfen</button></div>`).join("")}
+  </div>`;
+}
+
+function crossVerdictHtml(last) {
+  const g = last && last.gegenprobe;
+  if (!g) return "";
+  const rows = (g.urteil || []).map((u) => `<tr><td>${esc(u.task)}</td><td class="warn">${esc(u.lokal)}</td>
+    <td class="${u.art === "modell" ? "good" : u.art === "app" ? "warn" : ""}">${esc(u.cloud)}</td>
+    <td class="${u.art === "app" ? "warn" : ""}" title="${esc(u.detail || "")}">${esc(u.fazit)}</td></tr>`).join("");
+  const n = (k) => (g.urteil || []).filter((u) => u.art === k).length;
+  return `<p class="explain">Die gescheiterten Aufgaben von <b>${esc(g.von)}</b>, einmal gelöst mit <b>${esc(g.modell)}</b>:
+      ${n("modell")} lösbar (Modell zu schwach)${n("app") ? `, <span class="warn">${n("app")} auch dort gescheitert – Aufgabe oder App prüfen</span>` : ""}.</p>
+    ${rows ? `<div class="cmp-scroll"><table class="cmp-table"><tr><th>Aufgabe</th><th>${esc(g.von)}</th><th>${esc(g.modell)}</th><th>Fazit</th></tr>${rows}</table></div>` : ""}
+    <p class="explain">Ein einzelner Lauf des starken Modells ist eine Stichprobe. Teil-Läufe zählen nicht als Messung des Modells.</p>`;
+}
+
 function bindCompare() {
+  document.querySelectorAll("#cmpBox [data-cross]").forEach((b) => (b.onclick = async () => {
+    const sel = document.querySelector(`#cmpBox [data-crossmodel="${b.dataset.cross}"]`);
+    const model = sel ? sel.value : "";
+    if (!model) return;
+    const last = (S.compare || {}).last || {};
+    const r = (last.results || []).find((x) => x.model === b.dataset.of);
+    const n = r ? failedOf(r).length : 0;
+    if (!confirm(`${n} gescheiterte ${n === 1 ? "Aufgabe wird" : "Aufgaben werden"} einmal mit ${model} gelöst.` +
+      (isCloudModel(model) ? "\n\nDabei gehen die Prüfaufgaben (Beispielcode, nicht dein Projekt) an die Server von Ollama (ollama.com)." : "") +
+      "\n\nFortfahren?")) return;
+    cmpLive = { status: "Gegenprobe startet …", rows: [], suite: last.suite };
+    rerenderCompare();
+    try { await api("/api/compare/crosscheck", { model, of: b.dataset.of }); }
+    catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
+  }));
   document.querySelectorAll("#cmpBox input[data-model]").forEach((cb) => {
     cb.onchange = () => { cb.checked ? cmpSel.add(cb.dataset.model) : cmpSel.delete(cb.dataset.model); rerenderCompare(); };
   });

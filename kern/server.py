@@ -862,8 +862,26 @@ class App:
             self._suites_cache = compare.suites_info()
         return self._suites_cache
 
+    def compare_crosscheck(self, model: str, of: str):
+        """Q4: Gescheiterte Aufgaben des letzten Vergleichs einmal mit einem starken (Cloud-)Modell lösen lassen."""
+        last = self.compare_last or {}
+        if last.get("gegenprobe"):
+            raise ValueError("Das letzte Ergebnis ist schon eine Gegenprobe.")
+        base = next((r for r in last.get("results") or [] if r.get("model") == of and not r.get("error")), None)
+        if not base:
+            raise ValueError("Kein Ergebnis für dieses Modell im letzten Vergleich.")
+        ids = compare.failed_ids(base)
+        if not ids:
+            raise ValueError("Im letzten Vergleich ist keine Aufgabe gescheitert.")
+        model = str(model or "").strip()
+        if not model or model == of:
+            raise ValueError("Bitte ein anderes, stärkeres Modell für die Gegenprobe wählen.")
+        suite = last.get("suite") or "standard"
+        self.compare_start([model], repeats=1, suite=suite, cloud_ctx=compare.cross_ctx(base.get("num_ctx")),
+                           only=ids, gegenprobe={"von": of, "modell": model, "basis": base})
+
     def compare_start(self, models: list[str], quality: bool = False, repeats: int = 1, suite: str = "standard",
-                      cloud_ctx: int | None = None):
+                      cloud_ctx: int | None = None, only: list[str] | None = None, gegenprobe: dict | None = None):
         models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
         if not models:
             raise ValueError("Bitte mindestens ein Modell auswählen.")
@@ -894,13 +912,18 @@ class App:
             try:
                 results = compare.run(self.backend, self.settings, models,
                                       publish, lambda: self.compare_stop, quality=quality,
-                                      repeats=repeats, suite=suite, cloud_ctx=cloud_ctx)
+                                      repeats=repeats, suite=suite, cloud_ctx=cloud_ctx, only=only,
+                                      gegenprobe=gegenprobe)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
                 self.comparing = False
                 self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error, "suite": suite,
                                      "time": time.strftime("%d.%m.%Y %H:%M")}
+                if gegenprobe:
+                    self.compare_last["gegenprobe"] = {
+                        "von": gegenprobe["von"], "modell": gegenprobe["modell"],
+                        "urteil": gegenprobe.get("urteil") or compare.verdict(gegenprobe["basis"], {"error": error or "abgebrochen"})}
                 self.bus.publish({"type": "compare", "phase": "ende", **self.compare_last})
                 self.warmup()          # eigenes Modell wieder laden
 
@@ -1202,6 +1225,8 @@ def make_handler(app: App):
                                       cc if cc in compare.CLOUD_CTX_CHOICES else None)
                 elif p == "/api/ollama_tuning":
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
+                elif p == "/api/compare/crosscheck":
+                    app.compare_crosscheck(str(b.get("model", "")), str(b.get("of", "")))
                 elif p == "/api/compare/stop":
                     app.compare_stop = True
                 elif p == "/api/new_chat":
