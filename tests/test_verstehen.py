@@ -431,7 +431,8 @@ def test_eigene_aufgabe_aus_selbsttest_im_agenten(tmp_path):
         eigene_aufgaben.from_agent(ag, end["turn"])                           # nicht doppelt
     t = next(x for x in compare.tasks_for("eigene") if x["id"] == res["id"])
     assert t["pruefung"]["mit"] == "python" and t["pruefung"]["datei"] == "_pruefung_eigene.py"
-    assert compare.start_files(t) == {"rechnen.py": b"def f(x):\n    return x\n"}
+    start = {k: v.replace(b"\r\n", b"\n") for k, v in compare.start_files(t).items()}   # Windows: _mkproj schreibt CRLF
+    assert start == {"rechnen.py": b"def f(x):\n    return x\n"}
     assert not _grade(t, tmp_path)[0]
     ok, detail, _ = _grade(t, tmp_path, {"rechnen.py": "def f(x):\n    return max(0, 2 * x)\n"})
     assert ok and "2 Prüfungen bestanden" in detail
