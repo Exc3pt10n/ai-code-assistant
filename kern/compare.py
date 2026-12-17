@@ -73,6 +73,9 @@ SUITES = {
     "schwer": {"titel": "Schwere Aufgaben", "hinweis": "mehrere Dateien, genaue Spezifikationen, Randfälle"},
     "sehrschwer": {"titel": "Sehr schwere Aufgaben", "hinweis": "Schnittstelle ändern und alle Aufrufer anpassen, "
                                                                 "Fehler aus Stacktrace, Refactoring mit Tests, Migration"},
+    "sprachen": {"titel": "Meine Sprachen", "hinweis": "C#, PHP (auch eine Webseite), T-SQL und ABAP. Aufgaben ohne "
+                                                     "passendes Werkzeug (dotnet, php, abaplint) werden übersprungen; "
+                                                     "ABAP wird nur statisch bewertet", "zeitlimit": 420},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     "gross": {"titel": "Großes Projekt", "hinweis": grossprojekt.hinweis(), "zeitlimit": 900},
     "eigene": {"titel": "Eigene Aufgaben", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
@@ -88,7 +91,7 @@ CLOUD_CTX_CHOICES = (16384, 32768, CLOUD_CTX)
 def tasks_for(suite: str = "standard") -> list[dict]:
     if suite == "sammlung":
         return aufgaben.load("normal")
-    if suite in ("schwer", "sehrschwer"):
+    if suite in ("schwer", "sehrschwer", "sprachen"):
         return aufgaben.load(suite)
     if suite == "schwer":
         return aufgaben.load("schwer")

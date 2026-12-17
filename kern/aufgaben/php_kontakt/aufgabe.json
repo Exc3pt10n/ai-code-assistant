@@ -1,0 +1,8 @@
+{
+  "titel": "Kontaktformular prüfen",
+  "sprache": "PHP",
+  "art": "Webseite: Formular auswerten, Fehler, Sicherheit",
+  "stufe": "sprachen",
+  "auftrag": "Erweitere kontakt.php so, dass das Formular beim Absenden (POST) ausgewertet wird. Alle Felder werden vorher mit trim bereinigt. Regeln: name darf nicht leer sein (Fehlertext 'Bitte gib deinen Namen an.'), email muss eine gültige E-Mail-Adresse sein (filter_var mit FILTER_VALIDATE_EMAIL; Fehlertext 'Bitte gib eine gültige E-Mail-Adresse an.'), nachricht muss mindestens 10 Zeichen lang sein (mb_strlen; Fehlertext 'Die Nachricht muss mindestens 10 Zeichen lang sein.'). Gibt es Fehler: HTTP-Status 422, die Seite zeigt das Formular wieder und darüber alle Fehlertexte in der Reihenfolge name, email, nachricht, jeden in einem eigenen <li> innerhalb von <ul class=\"fehler\">; die eingegebenen Werte stehen wieder in den Feldern (value bzw. Inhalt der textarea). Ohne Fehler: Status 200 und statt des Formulars <p class=\"danke\">Danke, NAME!</p>. Alle Ausgaben von Benutzereingaben werden mit htmlspecialchars maskiert. Ein Aufruf mit GET zeigt wie bisher nur das Formular (Status 200, keine Fehlerliste).",
+  "pruefung": {"mit": "python", "datei": "_pruefung_kontakt.py", "braucht": ["php"]}
+}

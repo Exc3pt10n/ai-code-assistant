@@ -1196,6 +1196,9 @@ def make_handler(app: App):
                     return self._json({"ok": False, "error": str(e)}, 400)
             if u.path == "/api/system":
                 return self._json(hardware.live())
+            if u.path == "/api/languages":
+                from . import sprachen
+                return self._json(sprachen.overview())
             if u.path == "/api/attachment":
                 # nur Bilder ausliefern (Vorschau im Chat) – mit festem Bildtyp, nie als HTML
                 m = attachments.meta((q.get("id") or [""])[0])

@@ -1,0 +1,15 @@
+-- SQL Server (T-SQL)
+CREATE TABLE dbo.Kunden (
+    Id INT IDENTITY(1,1) PRIMARY KEY,
+    Name NVARCHAR(100) NOT NULL,
+    Region NVARCHAR(50) NULL
+);
+GO
+CREATE TABLE dbo.Bestellungen (
+    Id INT IDENTITY(1,1) PRIMARY KEY,
+    KundeId INT NOT NULL REFERENCES dbo.Kunden(Id),
+    Datum DATE NOT NULL,
+    Betrag DECIMAL(10,2) NOT NULL,
+    Storniert BIT NOT NULL DEFAULT 0
+);
+GO

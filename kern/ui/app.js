@@ -1287,8 +1287,8 @@ async function githubPicker() {
 }
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
-const SETTINGS_TABS = [["allgemein", "Allgemein"], ["erweitert", "Erweitert"]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], erweitert: ["server", "erweitert", "info"] };
+const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweitert", "Erweitert"]];
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
 
@@ -1386,6 +1386,12 @@ function settingsPart(tab) {
       <div class="set-help">${S.update && S.update.git ? "Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>."
         : `Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>`;
   }
+  if (tab === "sprachen") {
+    return `<h3>Sprachen</h3>
+      <div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
+        Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
+      <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
+  }
   if (tab === "erweitert") {
     return `<h3>Feineinstellungen</h3>
       <div class="set-help" style="margin-bottom:10px">Die Standardwerte passen für die meisten Fälle.</div>
@@ -1426,6 +1432,28 @@ function settingsPart(tab) {
       <span>Strg+Umschalt+M</span><span>Code/Chat umschalten</span></div>`;
 }
 
+async function fillLanguages() {
+  const box = $("langBox");
+  let d;
+  try { d = await api("/api/languages"); } catch (e) { d = null; }
+  if (!box || !box.isConnected) return;
+  if (!d || !d.languages) { box.innerHTML = `<div class="set-help">Konnte nicht geprüft werden.</div>`; return; }
+  const rows = d.languages.map((l) => `<div class="lang-card"><b>${esc(l.name)}</b><ul>${l.items.map((it) =>
+    `<li class="${it.ok ? "ok" : "no"}"><span>${it.ok ? "✓" : "–"}</span>${esc(it.text)}</li>`).join("")}</ul></div>`).join("");
+  const miss = d.missing.length ? `<div class="set-label">Nachinstallieren</div>
+    <div class="set-help">Danach AI Code Assistant neu starten, damit es die Werkzeuge findet.</div>
+    <div class="lang-missing">${d.missing.map((m) => {
+      const cmd = !/^https?:/.test(m.install) && !m.install.includes(" (");
+      return `<div class="lang-miss"><span>${esc(m.name)}</span>${cmd
+        ? `<code>${esc(m.install)}</code><button class="btn" data-copy="${esc(m.install)}" style="padding:2px 8px;font-size:12px">Kopieren</button>`
+        : `<span class="set-help">${esc(m.install)}</span>`}</div>`;
+    }).join("")}</div>` : `<div class="set-help" style="margin-top:8px">Alle unterstützten Werkzeuge sind installiert.</div>`;
+  box.innerHTML = `<div class="lang-grid">${rows}</div>${miss}`;
+  box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Kopiert"); } catch (e) { toast(b.dataset.copy); }
+  });
+}
+
 function openSettings(tab) {
   if (typeof tab === "string") {
     // alte Seitennamen (z. B. „github“) führen zur Seite, die diesen Abschnitt enthält
@@ -1463,6 +1491,7 @@ function renderSettingsTab() {
   body.querySelectorAll('input[name="sPerm"]').forEach((r) => (r.onchange = () => saveSetting({ permission_mode: r.value }, true)));
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
+  if ($("langBox")) fillLanguages();
   bindDiagnose();
   if ($("sUrlSave")) {
     const save = () => saveSetting(S.settings.backend === "ollama" ? { ollama_url: $("sUrl").value.trim() } : { openai_url: $("sUrl").value.trim() }, true);

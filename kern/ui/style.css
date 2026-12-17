@@ -986,3 +986,16 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .prog-more summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
 .prog-more .step-detail { margin-left: 0; }
 .prog.failed .prog-label { color: var(--err); }
+
+/* Einstellungen → Sprachen (Sprint 11, E2) */
+.lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
+.lang-card { border: 1px solid var(--border); border-radius: var(--radius, 8px); background: var(--raised); padding: 10px 12px; }
+.lang-card ul { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; }
+.lang-card li { display: flex; gap: 6px; padding: 2px 0; }
+.lang-card li span { width: 14px; flex: none; text-align: center; }
+.lang-card li.ok span { color: var(--ok); }
+.lang-card li.no { opacity: .65; }
+.lang-missing { display: grid; gap: 6px; margin-top: 6px; }
+.lang-miss { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.lang-miss > span:first-child { min-width: 190px; }
+.lang-miss code { padding: 2px 6px; border-radius: 4px; background: var(--code-bg); font-family: var(--mono); }

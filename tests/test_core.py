@@ -1825,16 +1825,21 @@ def test_server_github_confirm_flow(fake_gh, tmp_path):
 def test_aufgaben_collection_is_complete_and_checks_work(tmp_path):
     from kern import aufgaben, compare
     from aufgaben_loesungen import LOESUNGEN
-    tasks = aufgaben.load(None)
+    alle = aufgaben.load(None)
+    sprachen = aufgaben.load("sprachen")
     assert len(aufgaben.load("schwer")) >= 5 and len(aufgaben.load("sehrschwer")) >= 5
-    assert len(aufgaben.load()) == len(tasks) - len(aufgaben.load("schwer")) - len(aufgaben.load("sehrschwer"))
+    assert len(aufgaben.load()) == (len(alle) - len(aufgaben.load("schwer"))
+                                    - len(aufgaben.load("sehrschwer")) - len(sprachen))
+    assert {t["sprache"] for t in sprachen} >= {"C#", "PHP", "T-SQL", "ABAP"}
+    assert all(t["pruefung"].get("braucht") for t in sprachen)       # ohne Werkzeug übersprungen
+    tasks = [t for t in alle if t not in sprachen]
     langs = {}
     for t in tasks:
         langs[t["sprache"]] = langs.get(t["sprache"], 0) + 1
         assert t["prompt"] and t["titel"] and t["pruefung"]["mit"] in ("python", "node")
         assert not set(aufgaben.check_files(t)) & set(aufgaben.start_files(t))   # Prüfung bleibt versteckt
     assert len(tasks) >= 12 and set(langs) == {"Python", "JavaScript", "SQL"} and min(langs.values()) >= 3
-    for t in tasks:
+    for t in alle:
         if aufgaben.missing_runtime(t):
             continue
         d = tmp_path / t["id"]
@@ -5009,3 +5014,28 @@ def test_static_result_for_tsql_change(tmp_path):
     end = events[-1]
     assert end["result"]["check"] == "static" and end["result"]["langs"] == ["tsql"]
     assert end["result"]["ok"] is True
+
+
+# ---------------------------------------------------------------- Sprint 11: Sprachen
+def test_languages_overview_lists_missing_tools(tmp_path, monkeypatch):
+    from kern import sprachen, sprachserver, compare
+    from kern.server import App, serve
+    monkeypatch.setattr(sprachen, "_has", lambda name: name == "python")
+    ov = sprachen.overview()
+    names = [l["name"] for l in ov["languages"]]
+    assert {"Python", "C#", "PHP", "SQL", "SQLScript (SAP HANA)", "ABAP"} <= set(names)
+    tools = [m["tool"] for m in ov["missing"]]
+    assert {"dotnet", "php", "node", "abaplint"} <= set(tools) and "python" not in tools
+    assert len(tools) == len(set(tools)) and all(m["install"] for m in ov["missing"])
+    assert tools.index("node") < tools.index("abaplint")
+    assert sprachserver.SERVERS["php"][0][0] == "intelephense"
+    assert any(s["id"] == "sprachen" and s["anzahl"] >= 5 for s in compare.suites_info())
+    app = App(settings(tmp_path))
+    httpd = serve(app, 0)
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/api/languages",
+                                     headers={"X-Kern-Token": app.token})
+        data = json.loads(urllib.request.urlopen(req).read())
+        assert data["languages"] and "missing" in data
+    finally:
+        httpd.shutdown()

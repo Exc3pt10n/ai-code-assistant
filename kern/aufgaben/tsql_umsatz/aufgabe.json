@@ -1,0 +1,8 @@
+{
+  "titel": "Umsatzbericht für SQL Server",
+  "sprache": "T-SQL",
+  "art": "Abfrage im SQL-Server-Dialekt",
+  "stufe": "sprachen",
+  "auftrag": "Die Datenbank läuft auf Microsoft SQL Server (schema.sql, daten.sql – nicht ändern). Schreibe in bericht.sql eine T-SQL-Abfrage (SELECT ... mit TOP, nicht LIMIT) für die drei Kunden mit dem höchsten Umsatz im Jahr 2026. Umsatz = Summe von Betrag aller nicht stornierten Bestellungen (Storniert = 0) mit Datum im Jahr 2026. Spalten genau in dieser Reihenfolge und mit diesen Namen: Kunde (Name), Region (fehlt sie, der Text 'unbekannt') und Umsatz. Sortiert nach Umsatz absteigend, bei gleichem Umsatz nach Kunde aufsteigend. Kunden ohne Umsatz 2026 erscheinen nicht.",
+  "pruefung": {"mit": "python", "datei": "_pruefung_umsatz.py", "braucht": ["sqlglot"]}
+}
