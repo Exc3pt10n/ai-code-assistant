@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.14 – 17.12.2026
+
+### Neu
+- **Selbsttest mit fertigem Gerüst:** Hat ein Projekt keine Tests, schreibt AI Code Assistant das Prüfskript jetzt
+  selbst vor: Module laden (Python, JavaScript) bzw. Schema und Daten in eine SQLite-Datenbank laden, die Abfrage
+  ausführen und alle Ergebniszeilen anzeigen (SQL), dazu eine Prüfhilfe mit klarer Ausgabe („OK …“ / „FEHLT …“).
+  Das Modell ergänzt nur noch die Prüfungen. Im Abnahmelauf gingen bis zu 7 von 12 Schritten für Fehler im eigenen
+  Prüfskript verloren. Ein Gerüst ohne Prüfungen gilt nie als bestanden.
+- **Vollständige Protokolle:** `letzter_verlauf.json` und die Protokolle im Modellvergleich enthalten wieder den
+  ungekürzten Verlauf, auch wenn die App ihn für das Modell kürzen musste. So lassen sich Fehler genau nachvollziehen.
+
 ## 0.3.13 – 17.12.2026
 
 ### Neu

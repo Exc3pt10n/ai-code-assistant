@@ -160,6 +160,7 @@ DEFAULTS = {
     "plan_mode": "gross",           # Plan zuerst: „gross“ (größere Aufträge), „immer“ oder „nie“
     "rule_review": True,            # zweiter Blick: frischer Modellaufruf prüft den Code Regel für Regel
     "selftest": True,               # ohne Tests im Projekt: Modell prüft Änderungen mit kurzem Prüfskript
+    "selftest_frame": True,         # Gerüst des Prüfskripts schreibt die App selbst (Laden, Prüfhilfe)
     "web_access": "fragen",         # Internet-Recherche: aus | fragen | erlaubt
     "web_engine": "bing",           # Suchmaschine im unsichtbaren Browserfenster: bing|google|duckduckgo|ecosia|aus
     "web_ollama_key": "",           # Schlüssel für die Ollama-Websuche (zuverlässiger als DuckDuckGo)

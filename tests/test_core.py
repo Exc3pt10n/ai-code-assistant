@@ -44,7 +44,7 @@ def settings(tmp_path, **kw):
     d.mkdir(exist_ok=True)
     s = Settings(d / "settings.json")
     # Linter nur in Tests, die ihn ausdrücklich wollen – sonst hängt das Ergebnis davon ab, ob ruff installiert ist
-    s.update(**{"model": "test-model", "lint": False, "plan_mode": "nie", **kw})
+    s.update(**{"model": "test-model", "lint": False, "plan_mode": "nie", "selftest_frame": False, **kw})
     return s
 
 
@@ -3957,3 +3957,60 @@ def test_lint_exports_python_only_when_still_used(tmp_path):
     _, issues = lint.check(tmp_path, {"lager.py": (old, new)})
     msgs = [i.msg for i in issues if i.tool == "Schnittstelle"]
     assert any("`buche`" in m for m in msgs) and not any("`alt`" in m for m in msgs)
+
+
+def test_selftest_frame_is_written_and_used(tmp_path):
+    from kern import selbsttest
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    task = "Ändere f in rechnen.py: f gibt das Doppelte zurück."
+    be = FakeBackend([
+        ("edit_file", {"path": "rechnen.py", "old_text": "    return x", "new_text": "    return 2 * x"}),
+        "Fertig.",
+        ("edit_file", {"path": "_selbsttest.py", "old_text": selbsttest.MARK["py"],
+                       "new_text": 'pruefe("R1 Doppelt", lambda: rechnen.f(3) == 6)'}),
+        ("run_command", {"command": "python _selbsttest.py"}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text=task, selftest_frame=True)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert any("has created the self-test script _selbsttest.py" in u and "It already imports rechnen" in u
+               for u in users)
+    assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events)
+    assert not (tmp_path / "p" / "_selbsttest.py").exists()        # danach wieder gelöscht
+    assert not be.script
+
+
+def test_selftest_frame_without_checks_fails(tmp_path):
+    import subprocess
+    import sys as _sys
+    from kern import selbsttest
+    (tmp_path / "m.py").write_text("X = 1\n", encoding="utf-8")
+    name, text, _ = selbsttest.scaffold("py", tmp_path, ["m.py"])
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 2 and "noch keine Prüfungen" in r.stdout
+    (tmp_path / name).write_text(text.replace(selbsttest.MARK["py"],
+                                              'pruefe("R1", lambda: m.X == 1)\npruefe("R2", lambda: 1 / 0)'),
+                                 encoding="utf-8")
+    r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 1 and "OK    R1" in r.stdout and "FEHLT R2 – ZeroDivisionError" in r.stdout
+
+
+def test_full_log_keeps_what_compaction_shortened(proj, tmp_path):
+    ag = Agent(proj, FakeBackend([]), settings(tmp_path, permission_mode="alles", num_ctx=8192), lambda e: None)
+    ag.turn_id = "t1"
+    ag._turn_text = "Repariere den Bericht"
+    ag._build_system()
+    ag.history = [{"role": "user", "content": "Repariere den Bericht", "_turn": "t1"}]
+    for i in range(12):
+        ag.history.append({"role": "assistant", "content": "", "tool_calls": [
+            {"id": str(i), "name": "run_command", "arguments": {"command": "python _selbsttest.py"}}]})
+        ag.history.append({"role": "tool", "tool_call_id": str(i), "name": "run_command", "content": f"Lauf {i} " * 300})
+        ag.history.append({"role": "user", "content": f"[Rückmeldung {i}] " + "x" * 2500})
+    ag._fit_history()
+    log = ag.full_log()
+    assert len(log) == 37 and not any(m.get("_cut") for m in log)
+    assert log[2]["content"] == "Lauf 0 " * 300                   # im Verlauf gekürzt, im Protokoll vollständig
+    assert len(ag.history) < len(log)
+    ag.history.append({"role": "assistant", "content": "Fertig."})
+    assert ag.full_log()[-1]["content"] == "Fertig."
