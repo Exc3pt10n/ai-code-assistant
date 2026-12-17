@@ -4489,3 +4489,33 @@ def test_edit_keeps_file_end(tmp_path):
     tb.seen_files.add("u.txt")
     tb.t_edit_file("u.txt", "a", "b")
     assert (tmp_path / "u.txt").read_text(encoding="utf-8") == "b\n\n"
+
+
+def test_sql_selftest_runs_migration_scripts(tmp_path):
+    import subprocess, sys as _sys
+    from kern import selbsttest
+    (tmp_path / "schema.sql").write_text("CREATE TABLE k (id INTEGER PRIMARY KEY, name TEXT);\n"
+                                         "CREATE VIEW v AS SELECT name FROM k;\n", encoding="utf-8")
+    (tmp_path / "daten.sql").write_text("INSERT INTO k VALUES (1, 'Anna Schmidt');\n", encoding="utf-8")
+    (tmp_path / "migration.sql").write_text("ALTER TABLE k ADD COLUMN nach TEXT;\nUPDATE k SET nach = reverse(name);\n",
+                                            encoding="utf-8")
+    name, code, note = selbsttest.scaffold("sql", tmp_path, ["migration.sql"])
+    assert "schema.sql" in code and "migration.sql" in note and "aufbauen" in note
+    extra = 'd2 = aufbauen("INSERT INTO k VALUES (2, \'Cher\');")\npruefe("zwei", lambda: len(tabelle("k", verbindung=d2)[1]) == 2)'
+    (tmp_path / name).write_text(code.replace(selbsttest.MARK["sql"], extra), encoding="utf-8")
+    r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True)
+    assert "FEHLT migration.sql läuft nicht" in r.stdout and "reverse" in r.stdout
+    assert "k: ['id', 'name', 'nach']" in r.stdout and r.returncode == 1
+    (tmp_path / "migration.sql").write_text("ALTER TABLE k ADD COLUMN nach TEXT;\nUPDATE k SET nach = 'x';\n",
+                                            encoding="utf-8")
+    r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 0 and "1 von 1 Prüfungen bestanden" in r.stdout, r.stdout
+
+
+def test_blind_changes_get_a_run_hint(tmp_path):
+    proj = Project(tmp_path)
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    texts = [tb.t_write_file("m.sql", f"SELECT {i};\n").text for i in range(4)]
+    assert "without running anything" not in "".join(texts[:3]) and "4 times" in texts[3]
+    tb.t_run_command("echo hi")
+    assert "without running" not in tb.t_write_file("m.sql", "SELECT 9;\n").text

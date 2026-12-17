@@ -332,6 +332,7 @@ class Toolbox:
         self.ask = ask
         self.should_stop = should_stop
         self.changes = ChangeSet()
+        self.unrun: dict[str, int] = {}   # Änderungen je Datei seit dem letzten ausgeführten Befehl
         self.allowed_commands: set[str] = set()
         self.read_log: list[tuple[str, str, int]] = []   # (pfad, digest, zeichen) für die Messung
         self.require_read = require_read
@@ -624,8 +625,8 @@ class Toolbox:
             p.write_bytes(out.encode("utf-8"))   # neue Zeichen passen nicht in die alte Kodierung
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
-        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff), f"+{added} −{removed}",
-                          diff=diff)
+        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff) + self._blind_note(rel),
+                          f"+{added} −{removed}", diff=diff)
 
     def t_rename_symbol(self, old_name: str, new_name: str, path: str = "") -> ToolResult:
         from . import codemod
@@ -874,7 +875,7 @@ class Toolbox:
         p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)
         n = str(content).count("\n") + 1
-        return ToolResult(f"OK, wrote {rel} ({n} lines).", ("neu, " if not old else "") + f"{n} Zeilen", diff=diff)
+        return ToolResult(f"OK, wrote {rel} ({n} lines)." + self._blind_note(rel), ("neu, " if not old else "") + f"{n} Zeilen", diff=diff)
 
     # ---------- Ausführen ----------
     def _command_key(self, command: str) -> str:
@@ -886,7 +887,17 @@ class Toolbox:
             key += " " + (parts[1] if parts[1] != "-m" or len(parts) < 3 else "-m " + parts[2])
         return key
 
+    def _blind_note(self, rel: str) -> str:
+        """Hinweis, wenn eine Datei immer wieder geändert wird, ohne dass dazwischen etwas läuft:
+        Modelle raten dann nur noch, statt das echte Ergebnis anzusehen."""
+        n = self.unrun[rel] = self.unrun.get(rel, 0) + 1
+        if n < 4 or (n - 4) % 3:
+            return ""
+        return (f"\nNote: you have now changed {rel} {n} times without running anything. Stop guessing – run it "
+                "(or the tests / the self-test) and look at the REAL result before you change it again.")
+
     def t_run_command(self, command: str, timeout: int | None = None) -> ToolResult:
+        self.unrun.clear()
         command = str(command).strip()
         if not command:
             raise ValueError("leerer Befehl")
