@@ -307,6 +307,13 @@ SELFTEST_PROMPT = {
            "_selbsttest.py in the project folder that loads the schema and data .sql files into an in-memory "
            "sqlite3 database (executescript), runs your query and compares the rows with the result you expect from "
            "the data" + _SELFTEST_RULES,
+    "cs": "[This project has no tests, so your change is not verified yet. Create a small console project in the "
+          "folder .selbsttest (Selbsttest.csproj with a ProjectReference to your project, Selbsttest.cs with "
+          "top-level statements) and run it with `dotnet run --project .selbsttest/Selbsttest.csproj`"
+          + _SELFTEST_RULES,
+    "php": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
+           "_selbsttest.php in the project folder (require_once the changed files, plain checks that print what "
+           "failed and end with exit(1) on failures)" + _SELFTEST_RULES,
 }
 
 
@@ -395,7 +402,7 @@ LINT_ROUNDS = 2           # so oft schickt AI Code Assistant das Modell wegen Li
 LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your change introduced these problems:\n"
                "{issues}\nFix them with edit_file – at the line shown, or in the called function if the call is what the "
                "task needs (e.g. add the missing parameter) – then give your final answer.]")
-RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R"}
+RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R"}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
                 "{mark}3. AI Code Assistant checks that every number appears.]")
@@ -1168,6 +1175,10 @@ class Agent:
             return "py"
         if exts & {"js", "cjs", "mjs"}:
             return "js"
+        if exts & {"cs"} and shutil.which("dotnet"):
+            return "cs"
+        if exts & {"php"} and shutil.which("php"):
+            return "php"
         if exts & {"sql"}:
             return "sql"
         return None
@@ -1280,10 +1291,9 @@ class Agent:
         rel = next(reversed(self._selftest_src), None)
         if not rel:
             return None
-        ext = rel.rsplit(".", 1)[-1].lower() if "." in rel else ""
         py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
-        runner = {"py": py, "js": "node", "cjs": "node", "mjs": "node"}.get(ext)
-        if not runner:
+        cmd = selbsttest.command(rel, py)
+        if not cmd:
             return None
         try:
             path = self.project.resolve(rel)
@@ -1292,7 +1302,7 @@ class Agent:
                 self.toolbox.changes.originals.setdefault(rel, None)
         except (OSError, ValueError):
             return None
-        self._selftest_cmd = f'{runner} "{rel}"'
+        self._selftest_cmd = cmd
         own_start = "starte(" in (self._selftest_src.get(rel) or "")   # Gerüst startet das Programm schon selbst
         restarted = [] if own_start else self._restart_programs_for_check(tid)
         try:
@@ -1344,15 +1354,21 @@ class Agent:
             path = self.project.resolve(name)
             if path.exists():
                 return None
+            for rel, extra in selbsttest.extra_files(lang, self.project.root, changed).items():
+                xp = self.project.resolve(rel)
+                xp.parent.mkdir(parents=True, exist_ok=True)
+                xp.write_text(extra, encoding="utf-8")
+                self.toolbox.changes.originals.setdefault(rel, None)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
         except (OSError, ValueError):
             return None
         self.toolbox.changes.originals.setdefault(name, None)
         self.toolbox.seen_files.add(name)
         self._st_frame = (name, selbsttest.MARK[lang], lang)
-        runner = "node" if name.endswith(".js") else (
-            "python" if os.name == "nt" or not shutil.which("python3") else "python3")
-        return selbsttest.PROMPT.format(name=name, note=note, mark=selbsttest.MARK[lang], cmd=f"{runner} {name}")
+        py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
+        return selbsttest.PROMPT.format(name=name, note=note, mark=selbsttest.MARK[lang],
+                                        cmd=selbsttest.command(name, py) or name)
 
     def _remember_selftest(self, rel: str):
         """Stand eines Prüfskripts merken – das Modell löscht es manchmal selbst, bevor die App es prüft."""
@@ -1377,6 +1393,9 @@ class Agent:
             for f in d.iterdir() if d.is_dir() else []:
                 if is_selftest_name(f.name):
                     f.unlink(missing_ok=True)
+        cs_dir = self.project.root / selbsttest.CS_DIR          # C#-Hilfsprojekt samt bin/obj
+        if cs_dir.is_dir() and not any(p.suffix in (".cs", ".csproj") for p in cs_dir.glob("*")):
+            shutil.rmtree(cs_dir, ignore_errors=True)
 
     def _rule_review(self, tid, model: str, task: str, rules: list[str]) -> list[tuple[int, str]]:
         """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext."""
@@ -2263,8 +2282,7 @@ class Agent:
                         # prüfung das letzte Wort lassen, die sagt über die Regeln des Auftrags nichts
                         st_missing += 1
                         lang = self._selftest_lang() or "py"
-                        name = {"py": "_selbsttest.py", "js": "_selbsttest.js", "sql": "_selbsttest.py"}.get(lang,
-                                                                                                         "_selbsttest.py")
+                        name = selbsttest.NAME.get(lang, "_selbsttest.py")
                         self.history.append({"role": "assistant", "content": visible})
                         frame = getattr(self, "_st_frame", None)
                         self.history.append({"role": "user", "content": (

@@ -4760,3 +4760,118 @@ def test_selftest_starts_server_module_instead_of_importing(tmp_path):
     (tmp_path / name).write_text(code.replace(selbsttest.MARK["py"], checks), encoding="utf-8")
     r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert r.returncode == 1 and "ZeroDivisionError" in r.stdout and "Ausgabe von server.py" in r.stdout
+
+
+def _needs(tool):
+    import shutil as _sh
+    if not _sh.which(tool):
+        pytest.skip(f"{tool} fehlt")
+
+
+def test_php_selftest_frame_loads_libs_and_serves_pages(tmp_path):
+    import subprocess
+    from kern import selbsttest
+    _needs("php")
+    (tmp_path / "rechner.php").write_text("<?php\nfunction teile($a, $b) {\n  if ($b == 0) { throw new "
+                                          "InvalidArgumentException('null'); }\n  return $a / $b;\n}\n",
+                                          encoding="utf-8")
+    (tmp_path / "seite.php").write_text("<?php\n$a = (int)($_GET['a'] ?? 0);\necho 'Ergebnis: ' . ($a * 2);\n",
+                                        encoding="utf-8")
+    assert not selbsttest.php_is_page((tmp_path / "rechner.php").read_text())
+    assert selbsttest.php_is_page((tmp_path / "seite.php").read_text())
+    assert selbsttest.php_is_page("<html><?php echo 1; ?></html>")
+    name, text, note = selbsttest.scaffold("php", tmp_path, ["rechner.php", "seite.php"])
+    assert name == "_selbsttest.php" and "abrufen(" in note and selbsttest.keeps_frame("php", text)
+    checks = ("pruefe('teile', fn() => teile(6, 3) == 2);\n"
+              "pruefe('null', fn() => wirft(fn() => teile(1, 0), InvalidArgumentException::class));\n"
+              "[$st, $in] = abrufen('seite.php?a=4');\npruefe('seite', $st === 200 && $in === 'Ergebnis: 8');\n"
+              "pruefe('falsch', fn() => $undefiniert === 1);\n")
+    (tmp_path / name).write_text(text.replace(selbsttest.MARK["php"], checks), encoding="utf-8")
+    r = subprocess.run(["php", name], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "OK    teile" in r.stdout and "OK    null" in r.stdout and "OK    seite" in r.stdout
+    assert "FEHLT falsch – ErrorException" in r.stdout and "3 von 4 Prüfungen bestanden" in r.stdout
+    assert selbsttest.command(name) == 'php "_selbsttest.php"'
+
+
+def test_php_selftest_in_agent_turn(tmp_path):
+    from kern import selbsttest
+    _needs("php")
+    p = _mkproj(tmp_path / "p", {"rechner.php": "<?php\nfunction doppelt($x) {\n  return $x;\n}\n"})
+    be = FakeBackend([
+        ("edit_file", {"path": "rechner.php", "old_text": "  return $x;", "new_text": "  return 2 * $x;"}),
+        "Fertig.",
+        ("edit_file", {"path": "_selbsttest.php", "old_text": selbsttest.MARK["php"],
+                       "new_text": "// R1\npruefe('R1 Doppelt', fn() => doppelt(3) === 6);"}),
+        ("run_command", {"command": "php _selbsttest.php"}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="doppelt in rechner.php soll das Doppelte liefern.",
+                           selftest_frame=True)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert any("_selbsttest.php" in u and "It already loads rechner.php" in u for u in users)
+    assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events)
+    assert not (tmp_path / "p" / "_selbsttest.php").exists()
+
+
+def test_cs_selftest_frame_uses_hidden_helper_project(tmp_path):
+    import subprocess
+    from kern import selbsttest
+    _needs("dotnet")
+    (tmp_path / "Lib.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    '
+                                         '<TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
+                                         encoding="utf-8")
+    (tmp_path / "Rechner.cs").write_text("namespace Lib.Mathe;\npublic static class Rechner {\n  public static int "
+                                         "Teile(int a, int b) => b == 0 ? throw new System.ArgumentException(\"0\") "
+                                         ": a / b;\n}\n", encoding="utf-8")
+    name, text, note = selbsttest.scaffold("cs", tmp_path, ["Rechner.cs"])
+    extra = selbsttest.extra_files("cs", tmp_path, ["Rechner.cs"])
+    assert name == ".selbsttest/Selbsttest.cs" and "using Lib.Mathe;" in text and "Lib.csproj" in note
+    assert '<ProjectReference Include="../Lib.csproj" />' in extra[".selbsttest/Selbsttest.csproj"]
+    for rel, body in extra.items():
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_text(body, encoding="utf-8")
+    (tmp_path / name).write_text(text.replace(selbsttest.MARK["cs"],
+                                              'pruefe("teile", () => Rechner.Teile(6, 3) == 2);\n'
+                                              'pruefe("null", () => wirft<ArgumentException>(() => Rechner.Teile(1, 0)));\n'
+                                              'pruefe("falsch", () => Rechner.Teile(1, 1) == 2);\n'), encoding="utf-8")
+    cmd = selbsttest.command(name)
+    r = subprocess.run(cmd, shell=True, cwd=tmp_path, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "OK    teile" in r.stdout and "OK    null" in r.stdout and "2 von 3 Prüfungen bestanden" in r.stdout
+    b = subprocess.run("dotnet build -nologo -v q", shell=True, cwd=tmp_path, capture_output=True, text=True,
+                       timeout=300)
+    assert b.returncode == 0, b.stdout          # das Hilfsprojekt landet nicht in deinem Projekt
+
+
+def test_cs_selftest_skips_old_style_projects(tmp_path):
+    from kern import selbsttest
+    (tmp_path / "Alt.csproj").write_text('<Project ToolsVersion="15.0"><PropertyGroup><TargetFrameworkVersion>v4.8'
+                                         '</TargetFrameworkVersion></PropertyGroup></Project>', encoding="utf-8")
+    (tmp_path / "A.cs").write_text("class A {}\n", encoding="utf-8")
+    assert selbsttest.scaffold("cs", tmp_path, ["A.cs"]) is None
+    assert selbsttest.scaffold("cs", tmp_path / "x", ["A.cs"]) is None
+
+
+def test_cs_selftest_in_agent_turn_cleans_up(tmp_path):
+    from kern import selbsttest
+    _needs("dotnet")
+    p = _mkproj(tmp_path / "p", {
+        "Lib.csproj": '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net10.0'
+                      '</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
+        "Rechner.cs": "namespace Lib;\npublic static class Rechner {\n  public static int Doppelt(int x) => x;\n}\n"})
+    be = FakeBackend([
+        ("edit_file", {"path": "Rechner.cs", "old_text": "Doppelt(int x) => x;", "new_text": "Doppelt(int x) => 2 * x;"}),
+        "Fertig.",
+        ("edit_file", {"path": ".selbsttest/Selbsttest.cs", "old_text": selbsttest.MARK["cs"],
+                       "new_text": '// R1\npruefe("R1 Doppelt", () => Rechner.Doppelt(3) == 6);'}),
+        ("run_command", {"command": 'dotnet run --project ".selbsttest/Selbsttest.csproj"'}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Doppelt in Rechner.cs soll das Doppelte liefern.",
+                           selftest_frame=True)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert any(".selbsttest/Selbsttest.cs" in u and "references Lib.csproj" in u for u in users)
+    assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events), \
+        [e for e in events if e["type"] in ("tool_end", "notice")][-6:]
+    assert not (tmp_path / "p" / ".selbsttest").exists()
