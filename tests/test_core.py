@@ -4519,3 +4519,53 @@ def test_blind_changes_get_a_run_hint(tmp_path):
     assert "without running anything" not in "".join(texts[:3]) and "4 times" in texts[3]
     tb.t_run_command("echo hi")
     assert "without running" not in tb.t_write_file("m.sql", "SELECT 9;\n").text
+
+
+def test_reject_single_hunk(tmp_path):
+    from kern.tools import ChangeSet
+    lines = [f"zeile {i}\r\n" for i in range(30)]
+    (tmp_path / "a.txt").write_bytes("".join(lines).encode("cp1252"))
+    proj = Project(tmp_path)
+    cs = ChangeSet()
+    cs.remember(proj, "a.txt")
+    neu = list(lines)
+    neu[2] = "geändert oben\r\n"
+    neu[25] = "geändert unten\r\n"
+    (tmp_path / "a.txt").write_bytes("".join(neu).encode("cp1252"))
+    hunks = cs.hunks(proj, "a.txt")
+    assert len(hunks) == 2 and "geändert oben" in hunks[0]
+    import pytest as _pt
+    with _pt.raises(ValueError):
+        cs.revert_hunk(proj, "a.txt", 0, "@@ veraltet @@")
+    cs.revert_hunk(proj, "a.txt", 0, hunks[0])
+    data = (tmp_path / "a.txt").read_bytes()
+    assert b"zeile 2\r\n" in data and "geändert unten\r\n".encode("cp1252") in data   # Kodierung + CRLF erhalten
+    assert len(cs.hunks(proj, "a.txt")) == 1
+    # neue Datei: einziger Abschnitt abgelehnt -> Datei wieder weg
+    cs.remember(proj, "neu.py")
+    (tmp_path / "neu.py").write_text("x = 1\n", encoding="utf-8")
+    cs.revert_hunk(proj, "neu.py", 0, cs.hunks(proj, "neu.py")[0])
+    assert not (tmp_path / "neu.py").exists()
+
+
+def test_agent_reject_hunk_tells_model(tmp_path):
+    from kern.tools import ChangeSet
+    from kern import server, sessions
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (proj / "a.py").write_text("".join(f"w{i} = {i}\n" for i in range(30)), encoding="utf-8")
+    app = server.App(settings(tmp_path))
+    app.sessions = sessions.SessionStore(tmp_path / "sitz")
+    app.project = Project(str(proj))
+    app.agent = app._make_agent(app.project)
+    cs = ChangeSet()
+    cs.remember(app.project, "a.py")
+    (proj / "a.py").write_text("".join(f"w{i} = {i * (100 if i in (2, 25) else 1)}\n" for i in range(30)),
+                               encoding="utf-8")
+    app.agent.turn_changes["t1"] = cs
+    h = cs.hunks(app.project, "a.py")
+    f = app.agent.reject_hunk("t1", "a.py", 1, h[1])
+    assert f["added"] == 1 and "w25 = 25\n" in (proj / "a.py").read_text(encoding="utf-8")
+    assert "REJECTED" in app.agent.history[-1]["content"] and "w25 = 2500" in app.agent.history[-1]["content"]
+    f = app.agent.reject_hunk("t1", "a.py", 0, cs.hunks(app.project, "a.py")[0])
+    assert f.get("reverted") and f["added"] == 0

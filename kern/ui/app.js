@@ -140,6 +140,29 @@ function diffHtml(diff) {
   }).join("")}</div>`;
 }
 
+// A1: Unterschied einer Datei in Abschnitte („@@ … @@“) teilen – je Abschnitt Annehmen / Ablehnen.
+function splitHunks(diff) {
+  const head = [], hunks = [];
+  for (const l of String(diff || "").split("\n")) {
+    if (l.startsWith("@@")) hunks.push([l]);
+    else if (hunks.length) hunks[hunks.length - 1].push(l);
+    else head.push(l);
+  }
+  return hunks.map((h) => h.join("\n"));
+}
+
+function hunkDiffHtml(f) {
+  const hunks = splitHunks(f.diff);
+  if (!hunks.length) return f.reverted ? '<div class="explain">Alle Abschnitte abgelehnt – die Datei ist wieder im Originalzustand.</div>' : diffHtml(f.diff);
+  const several = hunks.length > 1;
+  return hunks.map((h, i) => `<div class="hunk-box" data-h="${i}">
+      <div class="hunk-bar"><span class="hunk-no">${several ? `Abschnitt ${i + 1} von ${hunks.length}` : "Änderung"}</span>
+        <span class="hunk-state"></span>
+        <button type="button" class="btn ghost small" data-hunk="ok" title="Diesen Abschnitt behalten">${ic("check")} Annehmen</button>
+        <button type="button" class="btn ghost small danger" data-hunk="no" title="Diesen Abschnitt sofort zurücknehmen – das Modell erfährt es in der nächsten Runde">${ic("undo")} Ablehnen</button></div>
+      ${diffHtml(h)}</div>`).join("");
+}
+
 // ------------------------------------------------------------------ Zustand & Ansichten
 async function refresh() {
   try {
@@ -2383,8 +2406,31 @@ function handle(ev) {
         const nx = row.nextElementSibling;
         if (nx && nx.classList.contains("step-detail")) { row.setAttribute("aria-expanded", "false"); return nx.remove(); }
         row.setAttribute("aria-expanded", "true");
-        row.insertAdjacentElement("afterend", el("div", "step-detail", diffHtml(ev.files[i].diff)));
+        const box = el("div", "step-detail", hunkDiffHtml(ev.files[i]));
+        if (c.classList.contains("undone")) box.querySelectorAll(".hunk-bar .btn").forEach((b) => b.remove());
+        // eine Ablehnung verschiebt die Zeilennummern der folgenden Abschnitte – angenommen bleibt angenommen
+        const texts = splitHunks(ev.files[i].diff);
+        const key = (h) => ev.files[i].path + "\u0000" + texts[h].split("\n").slice(1).join("\n");   // ohne @@-Kopf (Zeilennummern verschieben sich)
+        const mark = (hb) => { hb.classList.add("accepted"); hb.querySelector(".hunk-state").textContent = "angenommen"; };
+        box.querySelectorAll(".hunk-box").forEach((hb) => {
+          const h = +hb.dataset.h;
+          if (c._acc.has(key(h))) mark(hb);
+          hb.querySelector('[data-hunk="ok"]')?.addEventListener("click", () => {
+            c._acc.add(key(h)); mark(hb);
+          });
+          hb.querySelector('[data-hunk="no"]')?.addEventListener("click", async (e) => {
+            if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+            e.currentTarget.disabled = true;
+            try {
+              await api("/api/reject_hunk", { turn: ev.turn, path: ev.files[i].path, hunk: h, text: splitHunks(ev.files[i].diff)[h] });
+            } catch (err) { e.currentTarget.disabled = false; toast(err.message); }
+          });
+        });
+        row.insertAdjacentElement("afterend", box);
       };
+      c._files = ev.files;
+      c._show = showDiff;
+      c._acc = new Set();   // angenommene Abschnitte (nur Anzeige)
       c.querySelectorAll(".file-row").forEach((r) => (r.onclick = () => showDiff(+r.dataset.i)));
       c.querySelector('[data-act="show"]').onclick = (e) => {
         const open = c.querySelectorAll('.file-row[aria-expanded="true"]').length === ev.files.length;
@@ -2397,6 +2443,22 @@ function handle(ev) {
       };
       workClose(t);
       t.el.appendChild(c);
+      break;
+    }
+    case "hunk_rejected": {
+      const c = document.getElementById("changes-" + ev.turn);
+      if (!c || !c._files) break;
+      const i = c._files.findIndex((f) => f.path === ev.path);
+      if (i < 0) break;
+      c._files[i] = Object.assign({}, c._files[i], ev.file);
+      const row = c.querySelector(`.file-row[data-i="${i}"]`);
+      row.querySelector(".fr-num").innerHTML = `<span class="plus">+${ev.file.added}</span> <span class="minus">−${ev.file.removed}</span>`;
+      if (ev.file.reverted) row.classList.add("reverted");
+      const add = c._files.reduce((a, f) => a + f.added, 0), rem = c._files.reduce((a, f) => a + f.removed, 0);
+      const hd = c.querySelector(".ch-head");
+      hd.querySelector(":scope > .plus").textContent = "+" + add;
+      hd.querySelector(":scope > .minus").textContent = "−" + rem;
+      if (row.getAttribute("aria-expanded") === "true") { c._show(i); c._show(i); }   // neu aufbauen
       break;
     }
     case "undone": {

@@ -1141,6 +1141,16 @@ def make_handler(app: App):
                     app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
                     app.save_session()
                     return self._json({"ok": True, "files": files})
+                elif p == "/api/reject_hunk":
+                    if not app.agent:
+                        raise ValueError("Keine Sitzung offen")
+                    if app.agent.busy:
+                        raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
+                    f = app.agent.reject_hunk(str(b.get("turn")), str(b.get("path")), int(b.get("hunk", -1)),
+                                              str(b.get("text", "")))
+                    app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f})
+                    app.save_session()
+                    return self._json({"ok": True, "file": f})
                 elif p == "/api/pruefaufgabe":
                     # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
                     from . import eigene_aufgaben

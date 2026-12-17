@@ -233,6 +233,62 @@ class ChangeSet:
             })
         return files
 
+    @staticmethod
+    def _lines(project: Project, rel: str, orig):
+        p = project.resolve(rel)
+        new = p.read_bytes() if p.exists() else None
+        a_text, _ = decode_text(orig or b"")
+        b_text, enc = decode_text(new or b"")
+        return p, a_text.splitlines(keepends=True), b_text.splitlines(keepends=True), enc
+
+    @staticmethod
+    def _groups(a: list[str], b: list[str]):
+        return list(difflib.SequenceMatcher(None, [x.rstrip("\r\n") for x in a],
+                                            [x.rstrip("\r\n") for x in b], autojunk=False).get_grouped_opcodes(3))
+
+    def hunks(self, project: Project, rel: str) -> list[str]:
+        """Die Abschnitte („@@ … @@“ samt Zeilen) des aktuellen Unterschieds einer Datei."""
+        if rel not in self.originals:
+            return []
+        _, a, b, _ = self._lines(project, rel, self.originals[rel])
+        diff = list(difflib.unified_diff([x.rstrip("\r\n") for x in a], [x.rstrip("\r\n") for x in b],
+                                         lineterm="", n=3))[2:]
+        out: list[list[str]] = []
+        for line in diff:
+            if line.startswith("@@"):
+                out.append([])
+            if out:
+                out[-1].append(line)
+        return ["\n".join(h) for h in out]
+
+    def revert_hunk(self, project: Project, rel: str, index: int, text: str) -> str:
+        """Nimmt genau einen Abschnitt der Änderung zurück (A1). text ist der Abschnitt, wie ihn die
+        Oberfläche gezeigt hat – stimmt er nicht mehr, hat sich die Datei inzwischen geändert."""
+        if rel not in self.originals:
+            raise ValueError("Für diese Datei sind keine Originaldaten mehr gespeichert.")
+        current = self.hunks(project, rel)
+        if not (0 <= index < len(current) and current[index] == text):
+            if text not in current:
+                raise ValueError("Die Datei hat sich inzwischen geändert – bitte die Änderungen neu anzeigen.")
+            index = current.index(text)
+        orig = self.originals[rel]
+        p, a, b, enc = self._lines(project, rel, orig)
+        for tag, i1, i2, j1, j2 in reversed(self._groups(a, b)[index]):
+            if tag != "equal":
+                b[j1:j2] = a[i1:i2]
+        out = "".join(b)
+        if orig is None and not out:
+            p.unlink(missing_ok=True)                   # neue Datei ganz abgelehnt
+        else:
+            try:
+                p.write_bytes(out.encode(enc))
+            except UnicodeEncodeError:
+                p.write_bytes(out.encode("utf-8"))
+        return text
+
+    def file_summary(self, project: Project, rel: str) -> dict | None:
+        return next((f for f in self.summary(project) if f["path"] == rel), None)
+
     def undo(self, project: Project) -> list[str]:
         restored = []
         for rel, orig in self.originals.items():

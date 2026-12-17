@@ -944,3 +944,13 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .cmp-cross { margin-top: 14px; }
 .cmp-cross-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
 .cmp-cross-row select { max-width: 260px; }
+
+/* A1: Abschnitte einer Änderung annehmen / ablehnen */
+.hunk-box { white-space: normal; border: 1px solid var(--border); border-radius: 8px; margin: 6px 0; overflow: hidden; }
+.hunk-bar { font-family: system-ui, "Segoe UI", sans-serif; display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--raised); font-size: 12px; color: var(--muted); }
+.hunk-bar .hunk-no { opacity: .75; }
+.hunk-bar .hunk-state { margin-left: auto; color: var(--ok); }
+.hunk-box .diff { margin: 0; border: 0; border-radius: 0; white-space: pre; padding: 4px 8px; }
+.hunk-box.accepted { border-color: var(--ok); }
+.hunk-box.accepted [data-hunk] { display: none; }
+.file-row.reverted .path { text-decoration: line-through; opacity: .7; }

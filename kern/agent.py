@@ -834,6 +834,21 @@ class Agent:
                              f"[Note: the user undid your changes to: {', '.join(files)}]"})
         return files
 
+    def reject_hunk(self, turn_id: str, rel: str, index: int, text: str) -> dict:
+        """A1: einen Abschnitt einer Änderung ablehnen – sofort zurücknehmen und dem Modell sagen."""
+        cs = self.turn_changes.get(turn_id)
+        if not cs:
+            raise ValueError("Für diese Änderung sind keine Originaldateien mehr gespeichert.")
+        cs.revert_hunk(self.project, rel, index, text)
+        self.project.refresh()
+        if self.last_task and self.last_task.get("turn") == turn_id:
+            self.last_task = None
+        self.history.append({"role": "user", "content":
+                             f"[Note: the user REJECTED this part of your change to {rel}; it is reverted. Do not "
+                             f"make it again unless asked:\n{text[:1500]}]"})
+        f = cs.file_summary(self.project, rel)
+        return f or {"path": rel, "added": 0, "removed": 0, "diff": "", "reverted": True}
+
     # ---------- Prompt ----------
     def free_chat(self) -> bool:
         """Chat-Modus ohne Projekt: ein ganz normaler Chat, das Projekt bleibt außen vor."""
