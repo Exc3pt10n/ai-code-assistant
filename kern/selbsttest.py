@@ -104,6 +104,26 @@ process.exit(fehler ? 1 : 0);
 '''
 
 
+FRAME_SIGN = {"py": "_anzahl = 0", "sql": "_anzahl = 0", "js": "let anzahl = 0;"}
+
+
+def is_test_like(name: str) -> bool:
+    """test_x.py, x_test.py, x.test.js, x.spec.js – Prüfdateien lädt das Gerüst nicht als Modul."""
+    n = name.lower()
+    return bool(re.match(r"^(test_|test\.)", n) or re.search(r"(_test|\.test|\.spec)\.[a-z]+$", n))
+
+
+def keeps_frame(lang: str, content: str) -> bool:
+    """Enthält ein neu geschriebenes Prüfskript noch das Gerüst (Prüfhilfe und Zähler)?"""
+    return FRAME_SIGN[lang] in (content or "") and "def pruefe" in content if lang != "js" else \
+        FRAME_SIGN["js"] in (content or "") and "function pruefe" in content
+
+
+FRAME_REJECT = ("Not written: {name} is the ready-made self-test frame from AI Code Assistant and your content "
+                "would remove it. Do not rewrite the file. Use edit_file on {name}: old_text = the line `{mark}`, "
+                "new_text = your pruefe(...) checks.")
+
+
 def _ident(stem: str) -> str | None:
     return stem if re.fullmatch(r"[A-Za-z_]\w*", stem) else None
 
@@ -112,7 +132,8 @@ def _py(changed: list[str]) -> tuple[str, str]:
     mods = []
     for rel in changed:
         p = Path(rel)
-        if p.suffix == ".py" and len(p.parts) == 1 and _ident(p.stem) and not p.stem.startswith("_"):
+        if p.suffix == ".py" and len(p.parts) == 1 and _ident(p.stem) and not p.stem.startswith("_") \
+                and not is_test_like(p.name):
             mods.append(p.stem)
     imports = "\n".join(f"import {m}" for m in mods)
     head = ("# Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).\n" + _PY_HELPER

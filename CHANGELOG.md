@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.15 – 17.12.2026
+
+### Behoben
+- **Selbsttest-Gerüst bleibt erhalten:** Im Abnahmelauf hat das Modell das fertige Gerüst in 4 von 5 Aufgaben sofort
+  mit einem eigenen, fehlerhaften Skript überschrieben. Jetzt lehnt die App das ab und verlangt, die Prüfungen mit
+  `edit_file` an der Markierung einzufügen. Ein eigenes Skript, das Prüfhilfe und Zähler des Gerüsts behält, ist
+  weiter erlaubt.
+- Das Gerüst lädt keine Prüfdateien mehr als Modul (z. B. `test_bericht.py`, `x.spec.js`), die das Modell vorher
+  selbst angelegt hat.
+
 ## 0.3.14 – 17.12.2026
 
 ### Neu

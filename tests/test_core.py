@@ -4014,3 +4014,34 @@ def test_full_log_keeps_what_compaction_shortened(proj, tmp_path):
     assert len(ag.history) < len(log)
     ag.history.append({"role": "assistant", "content": "Fertig."})
     assert ag.full_log()[-1]["content"] == "Fertig."
+
+
+def test_selftest_frame_cannot_be_overwritten(tmp_path):
+    from kern import selbsttest
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    be = FakeBackend([
+        ("edit_file", {"path": "rechnen.py", "old_text": "    return x", "new_text": "    return 2 * x"}),
+        ("write_file", {"path": "test_rechnen.py", "content": "import rechnen\nprint(rechnen.f(2))\n"}),
+        "Fertig.",
+        ("write_file", {"path": "_selbsttest.py", "content": "import rechnen\nassert rechnen.f(3) == 6\n"}),
+        ("edit_file", {"path": "_selbsttest.py", "old_text": selbsttest.MARK["py"],
+                       "new_text": 'pruefe("R1 Doppelt", lambda: rechnen.f(3) == 6)'}),
+        ("run_command", {"command": "python _selbsttest.py"}),
+        "Geprüft.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt das Doppelte zurück.",
+                           selftest_frame=True)
+    tools = [m["content"] for m in ag.history if m["role"] == "tool"]
+    assert any(t.startswith("Not written: _selbsttest.py is the ready-made self-test frame") for t in tools)
+    prompt = next(str(m["content"]) for m in ag.history if "has created the self-test script" in str(m.get("content")))
+    assert "imports rechnen" in prompt and "test_rechnen" not in prompt
+    assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events)
+    assert not be.script
+
+
+def test_frame_helpers():
+    from kern import selbsttest
+    assert selbsttest.is_test_like("test_bericht.py") and selbsttest.is_test_like("a.spec.js")
+    assert not selbsttest.is_test_like("bestellung.py") and not selbsttest.is_test_like("testament.py")
+    _, text, _ = selbsttest.scaffold("js", ".", ["verteiler.js"])
+    assert selbsttest.keeps_frame("js", text) and not selbsttest.keeps_frame("js", "const a = 1;")
