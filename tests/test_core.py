@@ -4131,3 +4131,52 @@ def test_many_tool_calls_in_one_reply_are_capped_and_deduplicated(tmp_path):
     tool_msgs = [m for m in ag.history if m.get("role") == "tool"]
     assert len(tool_msgs) == 2                       # einmal schreiben, einmal lesen
     assert any("only the first 2 distinct" in (m.get("content") or "") for m in ag.history if m.get("role") == "user")
+
+
+def test_unreadable_tool_call_from_server_is_retried(tmp_path):
+    from kern.backends import BackendError
+
+    class Flaky(FakeBackend):
+        fails = 1
+        def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+            if self.fails:
+                self.fails -= 1
+                raise BackendError("the model returned a tool call that could not be parsed; retry the request")
+            return super().chat(model, messages, tools, num_ctx, on_token, should_stop)
+
+    (tmp_path / "p").mkdir()
+    proj = Project(str(tmp_path / "p"))
+    be = Flaky(["Hallo, alles klar."])
+    events = []
+    Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append).run_turn("Was macht das Projekt?")
+    end = events[-1]
+    assert end["type"] == "turn_end" and end["error"] is None
+    assert any("Werkzeugaufruf nicht lesen" in e.get("text", "") for e in events if e["type"] == "notice")
+
+
+def test_missing_test_tool_is_not_a_test_failure(tmp_path):
+    from kern.agent import Agent as A
+    assert A._runner_missing("python -m pytest -q", r"C:\Python312\python.exe: No module named pytest") == "pytest"
+    assert A._runner_missing("pytest -q", "'pytest' is not recognized as an internal or external command") == "pytest"
+    assert A._runner_missing("python -m pytest -q", "E   ModuleNotFoundError: No module named 'requests'") is None
+    assert A._runner_missing("python -m pytest -q", "1 failed, 3 passed") is None
+
+    p = tmp_path / "p"
+    (p / "tests").mkdir(parents=True)
+    (p / "rechner.py").write_text("def plus(a, b):\n    return a - b\n")
+    (p / "tests" / "test_rechner.py").write_text("from rechner import plus\n\ndef test_plus():\n    assert plus(1, 2) == 3\n")
+    proj = Project(str(p))
+    cmd = sys.executable + " -S -m pytest -q"          # -S: pytest ist nicht auffindbar → „No module named pytest“
+    proj.detect_test_command = lambda: cmd
+    proj.verify_command = lambda: (cmd, "tests")
+    be = FakeBackend([
+        ("edit_file", {"path": "rechner.py", "old_text": "a - b", "new_text": "a + b"}),
+        "Fertig: plus rechnet jetzt richtig.",
+    ] + ["Fertig."] * 6)
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Behebe den Fehler in plus")
+    notices = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("nicht installiert" in n for n in notices), notices
+    assert not any(m.get("role") == "user" and "tests FAIL" in (m.get("content") or "") for m in ag.history)
+    assert not any(e["type"] == "verified" and e["ok"] is False for e in events)

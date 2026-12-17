@@ -1518,6 +1518,27 @@ class Agent:
         feed.state = state
         return feed, should_stop
 
+    @staticmethod
+    def _runner_missing(cmd: str, out: str) -> str | None:
+        """Name des Testwerkzeugs, wenn der Testbefehl scheiterte, weil das Werkzeug selbst fehlt
+        (z. B. „No module named pytest“). Das ist kein Testfehler – die Tests liefen gar nicht."""
+        parts = (cmd or "").replace('"', " ").split()
+        if not parts:
+            return None
+        tool = parts[0]
+        if re.search(r"python[\d.]*(?:\.exe)?$|^py$", tool, re.I) and "-m" in parts[1:-1]:
+            tool = parts[parts.index("-m", 1) + 1]
+        elif tool in ("npx", "npm", "yarn", "pnpm") and len(parts) >= 2:
+            tool = parts[-1] if tool == "npx" else tool
+        name = re.escape(re.split(r"[\\/]", tool)[-1].removesuffix(".exe"))
+        text = out or ""
+        if re.search(r"No module named '?" + name + r"'?\s*$", text, re.I | re.M) or re.search(
+                name + r"[\"'“”]*\s*(?:\S+\s+){0,3}?(?:is not recognized|: (?:command )?not found|"
+                r"wurde nicht als Name|ist entweder falsch geschrieben|konnte nicht gefunden werden)",
+                text, re.I):
+            return name.replace("\\", "")
+        return None
+
     def _pretest(self, tid: str, text: str, test_cmd: str | None, tool_stats: list) -> tuple[str, bool]:
         """Bei Fehler-Aufträgen erst selbst die Tests laufen lassen und dem Modell das echte Ergebnis zeigen.
 
@@ -1529,6 +1550,12 @@ class Agent:
         self.emit({"type": "notice", "turn": tid, "text": "AI Code Assistant führt zuerst die Tests aus …"})
         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
         if "abgelehnt" in r.summary:
+            return "", False
+        if not r.ok and (miss := self._runner_missing(test_cmd, r.text)):
+            self._no_runner = miss
+            self.emit({"type": "notice", "turn": tid, "text":
+                       f"Das Testwerkzeug „{miss}“ ist auf diesem Rechner nicht installiert – die Tests laufen "
+                       "nicht. AI Code Assistant prüft stattdessen mit einem eigenen Prüfskript."})
             return "", False
         if r.ok:
             return f"\n\n[AI Code Assistant ran `{test_cmd}`: all tests pass.]", False
@@ -1713,10 +1740,13 @@ class Agent:
                                  + files_note + report_note,
                                  "_turn": tid,
                                  **({"_images": att_images} if att_images else {})})
+            self._no_runner = None
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
                                             tool_stats)
             verify = self.project.verify_command()
             test_cmd, check_kind = verify if verify and not chat_mode else (None, None)
+            if self._no_runner and check_kind == "tests":
+                test_cmd, check_kind = None, None       # Testwerkzeug fehlt → eigenes Prüfskript statt Tests
             by_tests = check_kind == "tests"
             self._protect_tests = tests_fail
             pending_note = ""
@@ -1770,7 +1800,7 @@ class Agent:
             think_cuts = 0
             repeat_nudges = 0
             fit_scale = 1.0
-            ctx_retries = 0
+            ctx_retries = parse_retries = 0
             for _step in range(0 if fast_done else int(self.settings["max_steps"])):
                 if self._stop:
                     raise Cancelled()
@@ -1790,6 +1820,15 @@ class Agent:
                         res = cancellable_chat(self.backend.chat, model, self._with_images(msgs), self._tools(),
                                                int(self.settings["num_ctx"]), on_token, cut_check)
                     except BackendError as e:
+                        # Server konnte einen Werkzeugaufruf des Modells nicht lesen (vorübergehend, z. B. bei
+                        # Cloud-Modellen): einfach neu fragen statt die Arbeit abzubrechen
+                        if re.search(r"could not be parsed|failed to parse|error parsing tool call|"
+                                     r"invalid tool call", str(e), re.I) and parse_retries < 2:
+                            parse_retries += 1
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       "Der Modell-Server konnte einen Werkzeugaufruf nicht lesen – "
+                                       "AI Code Assistant fragt noch einmal …"})
+                            continue
                         # Verlauf passt doch nicht in den Kontext: stärker kürzen und noch einmal versuchen,
                         # statt die Arbeit abzubrechen
                         if not re.search(r"context length|longer than the context|context window|too long",
@@ -2134,6 +2173,20 @@ class Agent:
                                    "Keine Tests gefunden – AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …"})
                         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
                         unverified = False
+                        if not r.ok and by_tests and (miss := self._runner_missing(test_cmd, r.text)):
+                            # Testwerkzeug fehlt: kein Testfehler – auf das eigene Prüfskript ausweichen
+                            self._no_runner, ran = miss, test_cmd
+                            test_cmd, check_kind, by_tests = None, None, False
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       f"Das Testwerkzeug „{miss}“ ist auf diesem Rechner nicht installiert – "
+                                       "AI Code Assistant prüft stattdessen mit einem eigenen Prüfskript."})
+                            self.history.append({"role": "user", "content": pending_note +
+                                                 f"[AI Code Assistant ran `{ran}` but the test tool `{miss}` "
+                                                 "is not installed on this computer, so the tests did not run. "
+                                                 "This says nothing about your change. Do not install it and do not "
+                                                 "change the tests.]"})
+                            pending_note = ""
+                            continue
                         if r.ok and not by_tests:
                             # Übersetzen klappt – aber fehlt ein Import? (häufigster Fehler, fällt sonst erst
                             # beim Ausführen als NameError auf)
