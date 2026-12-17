@@ -245,6 +245,8 @@ wegen Wiederholung abbrach → 0.4.2 begrenzt auf 8 verschiedene Aufrufe je Antw
 | 0.4.4 | ❌ 0,875 | ✅ | ❌ 0,17 | 1/3 | Modell ersetzte vorhandenen Test; pytest brach an fehlendem Zusatzpaket ab → 0.4.5 |
 | 0.4.5 | ✅ | ✅ | ❌ 0,17 | **2/3** | – (stile: Modell findet `style.py`, baut die Schleife aber um statt die eine Zeile zu ändern; 30 Schritte) |
 | 0.4.6 | ✅ | ✅ | ❌ 0,17 | **2/3** | – (stile: jedes Mal ein anderer großer Umbau, Tests 9× unverändert bei 4 Fehlern → Kreis-Hinweis griff nicht → 0.4.7 erkennt Stillstand auch an den Tests) |
+| 0.4.7 | ❌ 0,75 | ✅ | ❌ 0,17 | 1/3 | Kreis-Hinweis griff in beiden Fehlschlägen, Modell fand aber nicht zum Original zurück → 0.4.8 `restore_file` |
+| 0.4.8 ×3 | ✅ ❌ ✅ | ✅ ✅ ✅ | ❌ ❌ ❌ | **2/3, 1/3, 2/3** (5 von 9) | Abnahmelauf „groß“. stile: Modell nutzt `restore_file` (2–5×), findet die eine Zeile (`token` statt `token.parent`) aber nie |
 
 **Abnahme** (gemessen mit gemma4:31b-cloud bei 32.000 Token Gedächtnis, 3 Durchläufe):
 - Schwere Aufgaben weiter 5 von 5.
