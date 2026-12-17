@@ -244,6 +244,7 @@ wegen Wiederholung abbrach → 0.4.2 begrenzt auf 8 verschiedene Aufrufe je Antw
 | 0.4.3 | Abbruch | ✅ | ❌ 0,17 | 1/3 | Cloud-Lesefehler brach ab; fehlendes pytest galt als „Tests rot“ → 0.4.4 |
 | 0.4.4 | ❌ 0,875 | ✅ | ❌ 0,17 | 1/3 | Modell ersetzte vorhandenen Test; pytest brach an fehlendem Zusatzpaket ab → 0.4.5 |
 | 0.4.5 | ✅ | ✅ | ❌ 0,17 | **2/3** | – (stile: Modell findet `style.py`, baut die Schleife aber um statt die eine Zeile zu ändern; 30 Schritte) |
+| 0.4.6 | ✅ | ✅ | ❌ 0,17 | **2/3** | – (stile: jedes Mal ein anderer großer Umbau, Tests 9× unverändert bei 4 Fehlern → Kreis-Hinweis griff nicht → 0.4.7 erkennt Stillstand auch an den Tests) |
 
 **Abnahme** (gemessen mit gemma4:31b-cloud bei 32.000 Token Gedächtnis, 3 Durchläufe):
 - Schwere Aufgaben weiter 5 von 5.

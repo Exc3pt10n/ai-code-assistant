@@ -506,6 +506,7 @@ _PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
 STEP_BONUS = 5          # Q2: Verlängerung je Fortschritt
 STEP_BONUS_MAX = 15     # höchstens so viele Zusatzschritte
 IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
+STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
 IDLE_STOP = 5           # … und nach so vielen aufhören
 REPEAT_STOP = 8         # Notbremse: so viele übersprungene Wiederholungen
 
@@ -1178,6 +1179,9 @@ class Agent:
             if best is not None:
                 prog["at"] = getattr(self, "_cur_step", -1)
             prog["best"] = sc
+            prog["stuck"] = 0
+        elif sc[1]:
+            prog["stuck"] = prog.get("stuck", 0) + 1     # Prüflauf mit Fehlern, aber nicht besser als bisher
 
     def _progress_text(self) -> str:
         best = (getattr(self, "_prog", None) or {}).get("best")
@@ -1891,7 +1895,7 @@ class Agent:
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, _step = 0, -1
-            self._prog = {"best": None, "at": -1}
+            self._prog = {"best": None, "at": -1, "stuck": 0}
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
             idle, idle_hinted = 0, False
@@ -2459,7 +2463,8 @@ class Agent:
                 elif over_note:
                     self.history.append({"role": "user", "content": over_note})
                 idle = 0 if step_fresh else idle + 1
-                if idle == IDLE_HINT and not idle_hinted:
+                stuck = self._prog.get("stuck", 0)
+                if (idle == IDLE_HINT or (stuck >= STUCK_HINT and edits_done)) and not idle_hinted:
                     # Erst umlenken: Stand gegenüber dem Original zeigen, kleinste Änderung verlangen
                     idle_hinted = True
                     self.history.append({"role": "user", "content": self._circle_note()})
