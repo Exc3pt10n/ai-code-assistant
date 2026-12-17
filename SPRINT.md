@@ -384,6 +384,44 @@ Am Ende zusammenführen, durchklicken, 0.7.0.
 - Ohne Git, ohne Sprachserver und ohne GitHub-Konto verhält sich die App wie bisher. Windows-CI grün, inklusive
   echter Sprachserver.
 
+## Sprint 9 – „C# und PHP“ mit Release 0.8.0
+
+Ziel: Für C# und PHP prüft die App die Arbeit des Modells genauso wie bei Python – auch in Projekten ohne Tests.
+Grundlage: deine Sprachen sind C#, PHP, ABAP, SQL und SQLScript. **Eine Version am Ende (0.8.0).**
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| C1 | Selbsttest C# | Die App legt ein verstecktes Hilfsprojekt `.selbsttest/` an, das dein Projekt nur referenziert (dein Projekt bleibt unverändert). Prüfhilfen `Pruefe(...)`/`Wirft(...)`, Ausführen mit `dotnet run`, danach wird alles gelöscht |
+| C2 | Selbsttest PHP | `_selbsttest.php` lädt die geänderten Dateien, Prüfhilfen `pruefe()`/`wirft()`, Ausführen mit `php` |
+| C3 | Prüfung nach jeder Änderung | PHP: `php -l` für jede geänderte Datei. C#: Übersetzungsfehler aus `dotnet build`, nur neue Fehler in geänderten Dateien |
+| C4 | Testbefehl nur bei echten Tests | `dotnet test`, PHPUnit, `cargo test`, `go test`, Maven/Gradle gelten nur als Tests, wenn es Tests gibt – sonst Selbsttest |
+| C5 | Gelöschte Methoden in C#/PHP | Wie bei Python: Wird eine entfernte öffentliche Klasse/Methode/Funktion woanders noch benutzt, erfährt das Modell es |
+
+## Sprint 10 – „ABAP, SQL-Dialekte, SQLScript“ mit Release 0.9.0
+
+Ziel: ABAP und SQLScript lassen sich lokal nicht ausführen (dafür braucht es ein SAP-System). Die App prüft sie
+deshalb statisch, so gut es offline geht, und sagt ehrlich, was ungeprüft bleibt.
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| D1 | SQL-Dialekt erkennen | SQLite, T-SQL (SQL Server), MySQL, PostgreSQL, Oracle, HANA/SQLScript – aus Dateiinhalt und Projekt. Das Modell bekommt den Dialekt genannt; der SQLite-Selbsttest läuft nur bei passendem Dialekt |
+| D2 | SQL-Prüfung nach jeder Änderung | Syntaxprüfung im erkannten Dialekt (Parser `sqlglot`, mitgeliefert). SQLScript: eigene Prüfung (BEGIN/END, Semikolons, verwendete `:variablen` deklariert) |
+| D3 | ABAP-Prüfung | abaplint (offline, wenn Node da ist): Syntaxfehler und wichtige Regeln in geänderten Dateien gehen ans Modell. abapGit-Dateinamen werden erkannt |
+| D4 | Ehrlicher Abschluss | Bei ABAP/SQLScript ohne Ausführung: statt „geprüft“ der Hinweis „statisch geprüft, nicht ausgeführt“ und eine kurze Prüfliste für dich |
+
+## Sprint 11 – „Sprachserver und Messaufgaben für deine Sprachen“ mit Release 0.10.0
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| E1 | Sprachserver C# und PHP | csharp-ls und intelephense über denselben Anschluss wie pyright, wenn installiert (Typfehler, Symbole) |
+| E2 | Übersicht „Sprachen“ | In den Einstellungen: welche Werkzeuge gefunden wurden (dotnet, php, node, abaplint …) und was pro Sprache geprüft wird, mit Hinweis zum Nachinstallieren |
+| E3 | Messaufgaben | Neue Aufgabengruppe „Meine Sprachen“: C#, PHP, SQL-Dialekte, ABAP (statisch bewertet). Aufgaben ohne passendes Werkzeug werden übersprungen, nicht als Fehler gezählt |
+
+**Später:** ABAP-Unit lokal ausführen (Transpiler von abaplint, braucht Download zusätzlicher Bibliotheken – erst nach
+deiner Freigabe); Go, Rust, Java auf denselben Stand bringen; TypeScript 7 (`tsc --lsp`).
+
+**Abnahme Sprint 8:** Messläufe stehen noch aus (siehe oben).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
