@@ -245,19 +245,18 @@ class ChangeSet:
     def summary(self, project: Project) -> list[dict]:
         files = []
         for rel, orig in self.originals.items():
-            p = project.resolve(rel)
+            p, a, b, _ = self._lines(project, rel, orig)
             new = p.read_bytes() if p.exists() else None
             if new == orig:
                 continue
-            a = decode_text(orig or b"")[0].splitlines()
-            b = decode_text(new or b"")[0].splitlines()
-            diff = list(difflib.unified_diff(a, b, f"a/{rel}", f"b/{rel}", lineterm="", n=3))
+            secs = self._sections(a, b)
+            diff = [f"--- a/{rel}", f"+++ b/{rel}"] + [ln for _, text in secs for ln in text.split("\n")]
             files.append({
                 "path": rel,
                 "created": orig is None,
                 "deleted": new is None,
-                "added": sum(1 for d in diff if d.startswith("+") and not d.startswith("+++")),
-                "removed": sum(1 for d in diff if d.startswith("-") and not d.startswith("---")),
+                "added": sum(1 for d in diff[2:] if d.startswith("+")),
+                "removed": sum(1 for d in diff[2:] if d.startswith("-")),
                 "diff": "\n".join(diff[:2000]),
             })
         return files
@@ -271,24 +270,45 @@ class ChangeSet:
         return p, a_text.splitlines(keepends=True), b_text.splitlines(keepends=True), enc
 
     @staticmethod
-    def _groups(a: list[str], b: list[str]):
-        return list(difflib.SequenceMatcher(None, [x.rstrip("\r\n") for x in a],
-                                            [x.rstrip("\r\n") for x in b], autojunk=False).get_grouped_opcodes(3))
+    def _sections(a: list[str], b: list[str], n: int = 3) -> list[tuple[list, str]]:
+        """Jede zusammenhängende Änderung ist ein eigener Abschnitt (mit bis zu n Zeilen Umfeld) – anders als
+        bei einem normalen Diff werden nahe beieinanderliegende Änderungen NICHT zusammengefasst, damit man
+        sie einzeln annehmen oder ablehnen kann. Liefert [(Opcodes, Abschnittstext „@@ … @@“ + Zeilen)]."""
+        sa = [x.rstrip("\r\n") for x in a]
+        sb = [x.rstrip("\r\n") for x in b]
+        ops = difflib.SequenceMatcher(None, sa, sb, autojunk=False).get_opcodes()
+        runs: list[list] = []
+        for k, op in enumerate(ops):
+            if op[0] == "equal":
+                continue
+            if runs and ops[k - 1][0] != "equal":
+                runs[-1].append(op)
+            else:
+                runs.append([op])
+        out = []
+        for run in runs:
+            i1, j1, i2, j2 = run[0][1], run[0][3], run[-1][2], run[-1][4]
+            before = after = 0
+            k0, k1 = ops.index(run[0]), ops.index(run[-1])
+            if k0 > 0:
+                before = min(n, ops[k0 - 1][2] - ops[k0 - 1][1])
+            if k1 + 1 < len(ops):
+                after = min(n, ops[k1 + 1][2] - ops[k1 + 1][1])
+            la, lb = (i2 - i1) + before + after, (j2 - j1) + before + after
+            head = f"@@ -{i1 - before + (1 if la else 0)},{la} +{j1 - before + (1 if lb else 0)},{lb} @@"
+            lines = [head] + [" " + x for x in sa[i1 - before:i1]]
+            for _, a1, a2, b1, b2 in run:
+                lines += ["-" + x for x in sa[a1:a2]] + ["+" + x for x in sb[b1:b2]]
+            lines += [" " + x for x in sa[i2:i2 + after]]
+            out.append((run, "\n".join(lines)))
+        return out
 
     def hunks(self, project: Project, rel: str) -> list[str]:
         """Die Abschnitte („@@ … @@“ samt Zeilen) des aktuellen Unterschieds einer Datei."""
         if rel not in self.originals:
             return []
         _, a, b, _ = self._lines(project, rel, self.originals[rel])
-        diff = list(difflib.unified_diff([x.rstrip("\r\n") for x in a], [x.rstrip("\r\n") for x in b],
-                                         lineterm="", n=3))[2:]
-        out: list[list[str]] = []
-        for line in diff:
-            if line.startswith("@@"):
-                out.append([])
-            if out:
-                out[-1].append(line)
-        return ["\n".join(h) for h in out]
+        return [text for _, text in self._sections(a, b)]
 
     def revert_hunk(self, project: Project, rel: str, index: int, text: str) -> str:
         """Nimmt genau einen Abschnitt der Änderung zurück (A1). text ist der Abschnitt, wie ihn die
@@ -302,9 +322,8 @@ class ChangeSet:
             index = current.index(text)
         orig = self.originals[rel]
         p, a, b, enc = self._lines(project, rel, orig)
-        for tag, i1, i2, j1, j2 in reversed(self._groups(a, b)[index]):
-            if tag != "equal":
-                b[j1:j2] = a[i1:i2]
+        for _, i1, i2, j1, j2 in reversed(self._sections(a, b)[index][0]):
+            b[j1:j2] = a[i1:i2]
         out = "".join(b)
         if orig is None and not out:
             p.unlink(missing_ok=True)                   # neue Datei ganz abgelehnt

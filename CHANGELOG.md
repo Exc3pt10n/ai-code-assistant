@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.7.1 – 17.12.2026
+
+### Behoben
+- „Annehmen“ / „Ablehnen“: Jede Änderung ist jetzt ein eigener Abschnitt, auch wenn mehrere nur wenige Zeilen auseinanderliegen (z. B. drei Docstrings in einer kurzen Datei). Bisher wurden sie zu einem Abschnitt zusammengefasst und ließen sich nicht einzeln ablehnen.
+
 ## 0.7.0 – 17.12.2026
 
 ### Arbeitsablauf

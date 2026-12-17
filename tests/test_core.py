@@ -4644,3 +4644,23 @@ def test_queue_branch_without_changes_is_removed(tmp_path):
     assert br not in g("branch") and g("rev-parse", "--abbrev-ref", "HEAD") == "main"
     (tmp_path / "a.txt").write_text("y\n", encoding="utf-8")
     assert warteschlange.branch_ready(tmp_path)[0] is None    # ungespeicherte Änderungen: kein eigener Zweig
+
+
+def test_close_changes_are_separate_sections(tmp_path):
+    from kern.tools import ChangeSet
+    src = "import math\n\ndef addieren(a, b):\n    return a + b\n\ndef teilen(a, b):\n    return a / b\n\ndef wurzel(x):\n    return math.sqrt(x)\n"
+    (tmp_path / "r.py").write_text(src, encoding="utf-8")
+    proj = Project(tmp_path)
+    cs = ChangeSet()
+    cs.remember(proj, "r.py")
+    neu = src.replace("b):\n    return a +", 'b):\n    """A."""\n    return a +').replace(
+        "b):\n    return a /", 'b):\n    """T."""\n    return a /').replace("(x):\n", '(x):\n    """W."""\n')
+    (tmp_path / "r.py").write_text(neu, encoding="utf-8")
+    h = cs.hunks(proj, "r.py")
+    assert len(h) == 3 and '"""T."""' in h[1] and '"""A."""' not in h[1]
+    f = cs.summary(proj)[0]
+    assert f["added"] == 3 and f["diff"].count("@@ -") == 3
+    cs.revert_hunk(proj, "r.py", 1, h[1])
+    txt = (tmp_path / "r.py").read_text(encoding="utf-8")
+    assert '"""A."""' in txt and '"""T."""' not in txt and '"""W."""' in txt
+    assert len(cs.hunks(proj, "r.py")) == 2
