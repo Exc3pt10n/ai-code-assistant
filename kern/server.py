@@ -7,6 +7,8 @@ keine fremde Webseite im Browser über localhost Befehle auslösen.
 from __future__ import annotations
 
 import json
+import shutil
+import sys
 import re
 import os
 import queue
@@ -141,6 +143,7 @@ class App:
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project")},
+            "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
             "hardware": self.hardware,
@@ -148,6 +151,7 @@ class App:
             "models": models,
             "loaded": loaded,
             "catalog": CATALOG,
+            "measured": compare.measured(),
             "sessions": self.sessions.list(),
             "session_id": self.session_id,
             "data_dir": str(data_dir()),
@@ -178,7 +182,7 @@ class App:
                        "limited_token": str(s.get("github_token") or "").startswith("github_pat_") or bool(
                            self.gh_user and self.gh_user.get("scopes") is not None
                            and "repo" not in self.gh_user["scopes"]),
-                       "projects_dir": str(github.projects_dir(create=False)),
+                       "projects_dir": str(self.projects_dir(create=False)),
                        "login_available": bool(self._gh_client_id()),
                        "login": {k: v for k, v in self.gh_login.items() if k != "device_code"}},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
@@ -654,6 +658,48 @@ class App:
         except github.GitHubError as e:
             raise ValueError(str(e)) from None
 
+    def projects_dir(self, create: bool = True) -> Path:
+        """Ordner für neue und von GitHub geholte Projekte (vom Nutzer gewählt oder Standard)."""
+        own = str(self.settings.get("projects_dir") or "").strip()
+        p = Path(own).expanduser() if own else github.projects_dir(create=False)
+        if create:
+            p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def set_projects_dir(self, path: str) -> str:
+        d = Path(str(path or "").strip()).expanduser()
+        if not str(path or "").strip() or not d.is_absolute() or not d.is_dir():
+            raise ValueError("Diesen Ordner gibt es nicht.")
+        self.settings.update(projects_dir=str(d))
+        return str(d)
+
+    def new_project(self, name: str) -> str:
+        """Neuen, leeren Projektordner im Projekte-Ordner anlegen und öffnen."""
+        name = str(name or "").strip()
+        if not name or not re.fullmatch(r"[\w][\w .()+-]{0,80}", name) or name.endswith((".", " ")):
+            raise ValueError("Bitte einen einfachen Namen ohne Sonderzeichen wie / \\ : * ? \" < > | verwenden.")
+        dest = self.projects_dir() / name
+        if dest.exists() and any(dest.iterdir()):
+            raise ValueError(f"Den Ordner „{name}“ gibt es dort schon und er ist nicht leer – bitte einen anderen Namen wählen.")
+        dest.mkdir(parents=True, exist_ok=True)
+        self.open_project(str(dest))
+        return str(dest)
+
+    def reveal_project(self):
+        """Aktuellen Projektordner im Explorer öffnen (nur diesen, nie beliebige Pfade)."""
+        if not self.project or is_free_dir(self.project.root):
+            raise ValueError("Kein Projekt geöffnet.")
+        root = str(self.project.root)
+        try:
+            if os.name == "nt":
+                os.startfile(root)  # noqa: S606 – nur der eigene Projektordner
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", root])
+            elif shutil.which("xdg-open"):
+                subprocess.Popen(["xdg-open", root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            raise ValueError(f"Ordner konnte nicht geöffnet werden: {e}") from None
+
     def github_open(self, full_name: str) -> str:
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
@@ -662,7 +708,7 @@ class App:
             repo = next((r for r in client.repos() if r["full_name"] == full_name), None)
             if not repo:
                 raise ValueError(f"Repository {full_name} nicht gefunden.")
-            dest = client.clone(repo)
+            dest = client.clone(repo, self.projects_dir())
         except github.GitHubError as e:
             raise ValueError(str(e)) from None
         self.open_project(str(dest))
@@ -816,8 +862,26 @@ class App:
             self._suites_cache = compare.suites_info()
         return self._suites_cache
 
+    def compare_crosscheck(self, model: str, of: str):
+        """Q4: Gescheiterte Aufgaben des letzten Vergleichs einmal mit einem starken (Cloud-)Modell lösen lassen."""
+        last = self.compare_last or {}
+        if last.get("gegenprobe"):
+            raise ValueError("Das letzte Ergebnis ist schon eine Gegenprobe.")
+        base = next((r for r in last.get("results") or [] if r.get("model") == of and not r.get("error")), None)
+        if not base:
+            raise ValueError("Kein Ergebnis für dieses Modell im letzten Vergleich.")
+        ids = compare.failed_ids(base)
+        if not ids:
+            raise ValueError("Im letzten Vergleich ist keine Aufgabe gescheitert.")
+        model = str(model or "").strip()
+        if not model or model == of:
+            raise ValueError("Bitte ein anderes, stärkeres Modell für die Gegenprobe wählen.")
+        suite = last.get("suite") or "standard"
+        self.compare_start([model], repeats=1, suite=suite, cloud_ctx=compare.cross_ctx(base.get("num_ctx")),
+                           only=ids, gegenprobe={"von": of, "modell": model, "basis": base})
+
     def compare_start(self, models: list[str], quality: bool = False, repeats: int = 1, suite: str = "standard",
-                      cloud_ctx: int | None = None):
+                      cloud_ctx: int | None = None, only: list[str] | None = None, gegenprobe: dict | None = None):
         models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
         if not models:
             raise ValueError("Bitte mindestens ein Modell auswählen.")
@@ -848,13 +912,18 @@ class App:
             try:
                 results = compare.run(self.backend, self.settings, models,
                                       publish, lambda: self.compare_stop, quality=quality,
-                                      repeats=repeats, suite=suite, cloud_ctx=cloud_ctx)
+                                      repeats=repeats, suite=suite, cloud_ctx=cloud_ctx, only=only,
+                                      gegenprobe=gegenprobe)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
                 self.comparing = False
                 self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error, "suite": suite,
                                      "time": time.strftime("%d.%m.%Y %H:%M")}
+                if gegenprobe:
+                    self.compare_last["gegenprobe"] = {
+                        "von": gegenprobe["von"], "modell": gegenprobe["modell"],
+                        "urteil": gegenprobe.get("urteil") or compare.verdict(gegenprobe["basis"], {"error": error or "abgebrochen"})}
                 self.bus.publish({"type": "compare", "phase": "ende", **self.compare_last})
                 self.warmup()          # eigenes Modell wieder laden
 
@@ -1040,6 +1109,12 @@ def make_handler(app: App):
                     app.update_settings(b)
                 elif p == "/api/project":
                     app.open_project(str(b.get("path", "")))
+                elif p == "/api/project/new":
+                    return self._json({"ok": True, "path": app.new_project(str(b.get("name", "")))})
+                elif p == "/api/project/reveal":
+                    app.reveal_project()
+                elif p == "/api/projects_dir":
+                    app.set_projects_dir(str(b.get("path", "")))
                 elif p == "/api/pull":
                     app.pull(str(b.get("model", "")).strip(), use=b.get("use", True) is not False)
                 elif p == "/api/chat":
@@ -1066,6 +1141,16 @@ def make_handler(app: App):
                     app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
                     app.save_session()
                     return self._json({"ok": True, "files": files})
+                elif p == "/api/pruefaufgabe":
+                    # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
+                    from . import eigene_aufgaben
+                    if not app.agent:
+                        raise ValueError("Kein Projekt geöffnet")
+                    if app.agent.busy:
+                        raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
+                    task = eigene_aufgaben.from_agent(app.agent, str(b.get("turn", "")), b.get("titel") or None)
+                    app._suites_cache = None                  # Umfang „Eigene Aufgaben“ neu zählen
+                    return self._json({"ok": True, "task": task})
                 elif p == "/api/github/connect":
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
                 elif p == "/api/project/subfolder":
@@ -1144,12 +1229,17 @@ def make_handler(app: App):
                     return self._json({"ok": True, "result": app.speedtest()})
                 elif p == "/api/compare":
                     cc = int(b.get("cloud_ctx") or 0)
+                    if b.get("suite") == "eigene" and not compare.tasks_for("eigene"):
+                        raise ValueError("Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf "
+                                         "„Als Prüfaufgabe speichern“ klicken.")
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
                                       b.get("suite") if b.get("suite") in compare.SUITES else "standard",
                                       cc if cc in compare.CLOUD_CTX_CHOICES else None)
                 elif p == "/api/ollama_tuning":
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
+                elif p == "/api/compare/crosscheck":
+                    app.compare_crosscheck(str(b.get("model", "")), str(b.get("of", "")))
                 elif p == "/api/compare/stop":
                     app.compare_stop = True
                 elif p == "/api/new_chat":

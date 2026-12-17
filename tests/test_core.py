@@ -3642,7 +3642,7 @@ def test_gpu_choice_prefers_own_card_over_integrated(monkeypatch):
     assert h.gpu_info()["name"] == "AMD Radeon RX 7900 XTX"
     monkeypatch.setattr(h, "ram_gb", lambda: 32.0)
     d = h.detect()
-    assert d["model_mem"] == {"kind": "vram", "gb": 24.0} and d["recommended_profile"] == "qualitaet"
+    assert d["model_mem"] == {"kind": "vram", "gb": 24.0} and d["recommended_profile"] == "gross"
     # nur Grafik im Prozessor: Empfehlung wie ohne Grafikkarte, mit ehrlichem Hinweis
     monkeypatch.setattr(h, "_windows_adapters", lambda: [igpu])
     d = h.detect()
@@ -4305,3 +4305,154 @@ def test_unattended_run_never_waits_for_a_permission(tmp_path):
     t0 = time.monotonic(); t.start(); t.join(20)
     assert not t.is_alive() and time.monotonic() - t0 < 20
     assert not any(e["type"] == "permission" for e in events)
+
+
+def test_new_project_and_projects_dir(tmp_path, monkeypatch):
+    from kern import server
+    app = server.App(settings(tmp_path))
+    monkeypatch.setattr(app, "open_project", lambda p: setattr(app, "_opened", p))
+    with pytest.raises(ValueError):
+        app.set_projects_dir("relativ/ordner")
+    with pytest.raises(ValueError):
+        app.set_projects_dir(str(tmp_path / "gibtsnicht"))
+    base = tmp_path / "projekte"; base.mkdir()
+    assert app.set_projects_dir(str(base)) == str(base)
+    assert app.projects_dir(create=False) == base
+    path = app.new_project("Mein Projekt")
+    assert Path(path) == base / "Mein Projekt" and Path(path).is_dir() and app._opened == path
+    for bad in ("", "../raus", "a/b", "x:y", "name.", "*"):
+        with pytest.raises(ValueError):
+            app.new_project(bad)
+    (base / "voll").mkdir(); (base / "voll" / "a.txt").write_text("x")
+    with pytest.raises(ValueError):
+        app.new_project("voll")
+
+
+def test_reveal_project_needs_open_project(tmp_path):
+    from kern import server
+    app = server.App(settings(tmp_path))
+    app.project = None
+    with pytest.raises(ValueError):
+        app.reveal_project()
+
+
+def test_verlauf_wants_history():
+    from kern import verlauf
+    for t in ("Seit dem letzten Stand stimmen die Farben nicht mehr.", "Seit dem Update geht der Export nicht",
+              "Das hat vorher funktioniert", "It used to work, since the last update it crashes"):
+        assert verlauf.wants_history(t), t
+    for t in ("Schreibe eine Funktion für den Export", "Erkläre mir das Projekt", "Seit wann gibt es Python?"):
+        assert not verlauf.wants_history(t), t
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="git fehlt")
+def test_verlauf_build_history_and_context(tmp_path):
+    from kern import verlauf
+    dest = tmp_path / "p"; dest.mkdir()
+    (dest / "farbe.py").write_text("def farbe(t):\n    return STILE.get(t.parent)\n", encoding="utf-8")
+    (dest / "README.md").write_text("x\n", encoding="utf-8")
+    task = {"eingriff": [{"datei": "farbe.py", "alt": "STILE.get(t.parent)", "neu": "STILE.get(t)"}],
+            "verlauf": {"nachricht": "Aufgeräumt"}}
+    # Startstand ist der fehlerhafte Stand
+    (dest / "farbe.py").write_text("def farbe(t):\n    return STILE.get(t)\n", encoding="utf-8")
+    assert verlauf.build_history(dest, task)
+    assert (dest / "farbe.py").read_text(encoding="utf-8").endswith("STILE.get(t)\n")   # Startstand bleibt
+    block, info = verlauf.context_block(dest, "Seit dem letzten Stand ist die Farbe falsch")
+    assert "Aufgeräumt" in block and "-    return STILE.get(t.parent)" in block and info["files"] == ["farbe.py"]
+    assert verlauf.context_block(dest, "Füge eine Funktion hinzu") == ("", None)
+    # Eingriff passt nicht: kein Verlauf, Dateien unverändert
+    d2 = tmp_path / "q"; d2.mkdir(); (d2 / "farbe.py").write_text("anders\n", encoding="utf-8")
+    assert not verlauf.build_history(d2, task)
+    assert not (d2 / ".git").exists() and (d2 / "farbe.py").read_text(encoding="utf-8") == "anders\n"
+
+
+def test_verlauf_without_git_repo(tmp_path):
+    from kern import verlauf
+    assert verlauf.context_block(tmp_path, "Seit dem Update geht nichts mehr") == ("", None)
+
+
+def test_profiles_by_graphics_memory(monkeypatch):
+    from kern import hardware as h
+    monkeypatch.setattr(h, "ram_gb", lambda: 32.0)
+    for gb, want in ((24.0, "gross"), (16.0, "mittel"), (8.0, "qualitaet"), (6.0, "schnell")):
+        monkeypatch.setattr(h, "gpu_info", lambda gb=gb: {"name": "Karte", "vram_gb": gb, "vendor": "nvidia"})
+        assert h.detect()["recommended_profile"] == want, gb
+
+
+def test_measured_results_from_history(tmp_path, monkeypatch):
+    from kern import compare
+    monkeypatch.setattr(compare, "data_dir", lambda: tmp_path)
+    compare._measured_cache = None
+    assert compare.measured() == {}
+    rows = [{"zeit": "1", "umfang": "schwer", "version": "0.5.0", "ergebnisse": [
+                {"model": "gemma4:31b-cloud", "suite": "schwer", "solved": 4, "attempts": 5}]},
+            {"zeit": "2", "umfang": "schwer", "version": "0.5.1", "ergebnisse": [
+                {"model": "gemma4:31b-cloud", "suite": "schwer", "solved": 5, "attempts": 5},
+                {"model": "leer", "suite": "schwer", "solved": 0, "attempts": 0}]}]
+    (tmp_path / "modellvergleich.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\nkaputt\n", encoding="utf-8")
+    m = compare.measured()
+    assert m == {"gemma4:31b-cloud": {"schwer": {"solved": 5, "attempts": 5, "version": "0.5.1", "zeit": "2",
+                                                 "num_ctx": None, "gpu_percent": None}}}
+
+
+def test_measured_prefers_full_runs(tmp_path, monkeypatch):
+    from kern import compare
+    monkeypatch.setattr(compare, "data_dir", lambda: tmp_path)
+    compare._measured_cache = None
+    rows = [{"zeit": "1", "umfang": "schwer", "ergebnisse": [{"model": "m", "suite": "schwer", "solved": 14, "attempts": 15}]},
+            {"zeit": "2", "umfang": "schwer", "ergebnisse": [{"model": "m", "suite": "schwer", "solved": 0, "attempts": 1}]}]
+    (tmp_path / "modellvergleich.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    assert compare.measured()["m"]["schwer"]["solved"] == 14
+
+
+def test_compare_crosscheck_only_failed_tasks(tmp_path, monkeypatch):
+    from kern import compare
+    monkeypatch.setattr(compare, "data_dir", lambda: tmp_path)
+    compare._measured_cache = None
+    be = CompareBackend()
+    base = settings(tmp_path)
+    local = compare.run(be, base, ["schlecht"], lambda e: None, lambda: False, task_timeout=60)[0]
+    ids = compare.failed_ids(local)
+    assert set(ids) == {"fehler", "rabatt", "frage"}
+    gp = {"von": "schlecht", "modell": "gut", "basis": local}
+    cross = compare.run(be, base, ["gut"], lambda e: None, lambda: False, task_timeout=60,
+                        only=["fehler", "frage"], gegenprobe=gp)[0]
+    assert [t["id"] for t in cross["tasks"]] == ["fehler", "frage"]
+    urteil = {u["id"]: u for u in gp["urteil"]}
+    assert urteil["fehler"]["art"] == "modell" and urteil["fehler"]["cloud"] == "1/1"
+    assert urteil["rabatt"]["art"] == "offen"            # nicht mitgeprüft
+    # Teil-Lauf: im Verlauf markiert, zählt nicht als Messung, Urteil bleibt nach Neustart erhalten
+    last = compare.last_result()
+    assert last["gegenprobe"]["urteil"] and "basis" not in last["gegenprobe"]
+    assert "gut" not in compare.measured() and compare.measured()["schlecht"]["standard"]["attempts"] == 3
+    with pytest.raises(ValueError):
+        compare.run(be, base, ["gut"], lambda e: None, lambda: False, only=["gibtsnicht"])
+
+
+def test_crosscheck_verdict_and_context():
+    from kern import compare
+    local = {"tasks": [{"id": "a", "task": "A", "ok": False}, {"id": "a", "task": "A", "ok": True},
+                       {"id": "b", "task": "B", "ok": False}, {"id": "c", "task": "C", "ok": False, "skipped": True}]}
+    cloud = {"tasks": [{"id": "a", "ok": True}, {"id": "b", "ok": False, "detail": "Test rot"}]}
+    v = {u["id"]: u for u in compare.verdict(local, cloud)}
+    assert set(v) == {"a", "b"} and v["a"]["art"] == "modell" and v["a"]["lokal"] == "1/2"
+    assert v["b"]["art"] == "app" and v["b"]["detail"] == "Test rot"
+    assert compare.verdict(local, {"error": "x"})[0]["art"] == "offen"
+    assert compare.cross_ctx(8192) == 16384 and compare.cross_ctx(32768) == 32768 and compare.cross_ctx(None) == compare.CLOUD_CTX
+
+
+def test_crosscheck_server_checks(tmp_path):
+    from kern import server
+    app = server.App(settings(tmp_path))
+    app.compare_last = None
+    with pytest.raises(ValueError):
+        app.compare_crosscheck("gut", "schlecht")
+    app.compare_last = {"suite": "standard", "results": [{"model": "schlecht", "tasks": [{"id": "fehler", "ok": True}]}]}
+    with pytest.raises(ValueError, match="keine Aufgabe gescheitert"):
+        app.compare_crosscheck("gut", "schlecht")
+    app.compare_last["results"][0]["tasks"][0]["ok"] = False
+    with pytest.raises(ValueError, match="anderes"):
+        app.compare_crosscheck("schlecht", "schlecht")
+    app.compare_last["gegenprobe"] = {"von": "x"}
+    with pytest.raises(ValueError, match="schon eine Gegenprobe"):
+        app.compare_crosscheck("gut", "schlecht")

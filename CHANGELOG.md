@@ -2,6 +2,28 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.6.0 – 17.12.2026
+
+### „Immer wissen, wo“ – Ort und Arbeitsweise
+- **Projekt-Anzeige oben:** Projektname und GitHub-Zustand („nicht auf GitHub“ oder besitzer/repo mit ↑/↓). Ein Klick öffnet das neue **Projekt-Fenster** mit drei Abschnitten: **Ort** (im Explorer öffnen, anderen Ordner, zuletzt benutzt), **GitHub** (optional: hochladen, holen, Zweig) und **Arbeitsweise** (Code/Chat, Rückfragen). Ein Projekt ist immer ein Ordner auf diesem PC – GitHub ist nur ein Anschluss.
+- **Startseite mit drei Wegen:** Ordner öffnen, Projekt von GitHub holen, neues leeres Projekt. Der Ordner für neue Projekte ist sichtbar und änderbar.
+- **GitHub-Konto nur noch in den Einstellungen;** das Hochladen-Formular steht übersichtlich untereinander.
+- **Unter dem Eingabefeld** steht, wo und wie gearbeitet wird („Arbeitet in: … · Code – darf Dateien ändern · Dateien frei, Befehle nach Rückfrage“). Klick öffnet das Projekt-Fenster. Nichts wird mehr abgeschnitten, auch bei 150 % Zoom.
+
+### Verstehen
+- **Abhängigkeiten:** Liest das Modell eine Datei, sieht es, welche Stellen sie verwenden (Python, JavaScript/TypeScript, C#, Java, Go). Ändert es eine Funktionskopfzeile, nennt die App die Aufrufer.
+- **Sprachserver, wo installiert** (pyright, typescript-language-server, OmniSharp/csharp-ls, gopls, rust-analyzer): genaue Verwendungen und neue Typfehler nach einer Änderung. Ohne Sprachserver wie bisher.
+- **Fehler „seit dem letzten Stand“:** Hat das Projekt Git, bekommt das Modell die letzten Commits und ihre Änderungen gleich mit – dort steckt der Fehler meist.
+
+### Empfehlen und Messen
+- **Empfohlen für deinen PC** jetzt auch für große Grafikkarten: 24 GB gemma4:31b, 16 GB gemma4:26b-a4b, 8 GB qwen3.5:9b – mit passendem Gedächtnis und Messwerten (deine eigenen, sonst deine Cloud-Gegenprobe, sonst die des Entwicklers).
+- **Gegenprobe im Modellvergleich:** Gescheiterte Aufgaben einmal mit einem starken (Cloud-)Modell lösen lassen. Die App sagt je Aufgabe, ob das lokale Modell zu schwach war oder ob Aufgabe oder App geprüft werden sollten.
+- **Eigene Prüfaufgaben:** Nach einem gelösten und geprüften Auftrag „Als Prüfaufgabe speichern“ – erscheint im Modellvergleich unter „Eigene Aufgaben“ (bleibt auf diesem PC).
+- Prüfaufgabe „Falsche Farben in allen Stilen“ (großes Projekt) startet jetzt mit Git-Verlauf. Ergebnisse davor sind nicht direkt vergleichbar.
+
+### Sicherheit
+- Lint-Werkzeuge und Sprachserver aus dem Projektordner (z. B. node_modules, .venv) startet die App nur noch im Modus „alles ohne Rückfrage“. Sonst nur Programme, die auf dem PC installiert sind – ein heruntergeladenes Projekt kann so nichts unbemerkt ausführen.
+
 ## 0.5.0 – 17.12.2026
 
 ### „Verstehen“ – Zusammenfassung des Sprints (0.4.1 bis 0.4.10)

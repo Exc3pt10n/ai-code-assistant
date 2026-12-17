@@ -277,16 +277,50 @@ Zwischenstände als 0.4.x; 0.5.0, wenn alles fertig und die Abnahme erreicht ist
 **Bewusst nicht in diesem Sprint:** VS-Code-Erweiterung und Aufträge über Nacht (0.6), Suchproxy über eigenen
 Webserver (weiter zurückgestellt), Messung auf echter AMD-Karte (sobald ein K4-Rechner da ist).
 
-## Sprint 7 – offen (aus Sprint 6 übernommen, noch zu planen)
+## Sprint 7 – „Immer wissen, wo“ mit Release 0.6.0
 
-| # | Punkt |
-|---|-------|
-| V1 | Projektindex mit Abhängigkeiten |
-| V2 | Sprachserver, wo vorhanden |
-| Q3 | Empfehlung je Hardware-Klasse |
-| Q4 | Gegenprobe-Knopf im Modellvergleich |
-| V3 | Eigenen Auftrag als Prüfaufgabe aufnehmen |
-| – | gross_stile: Warum findet das Modell die eine Zeile nicht? (z. B. Hinweis auf „seit dem letzten Stand“ → Vergleich mit Git-Verlauf, wo vorhanden) |
+**Stand 17.12.2026:** Alle Punkte gebaut und mit 0.6.0 veröffentlicht (ohne Zwischenversionen). Oberfläche bei
+100 % und 150 % geprüft, Gegenprobe und eigene Prüfaufgaben im Browser durchgeklickt. Offen: Abnahmelauf (gemma4,
+3 Durchläufe; qwen3.5:9b als Kontrolle) und Windows-Test der Sprachserver. gross_stile startet jetzt mit Git-Verlauf
+und ist dadurch leichter; Werte davor sind nicht direkt vergleichbar.
+
+Ziel: Man sieht jederzeit, **wo** die App arbeitet (welcher Ordner, ob mit GitHub verbunden) und **wie** (Code oder
+Chat, Rückfragen). Es gibt ein einziges Bild: *Projekt = Ordner auf dem PC, GitHub = optionaler Anschluss*. Danach
+versteht die App große Projekte besser (Abhängigkeiten, Sprachserver), und jede Hardware-Klasse bekommt eine
+Modellempfehlung. Alles bleibt hardware-unabhängig. Messgrundlage weiter gemma4:31b-cloud bei 32.768 Token, qwen3.5:9b
+als Rückschritt-Kontrolle.
+
+**Block A – Ort und Arbeitsweise (Oberfläche)**
+
+| # | Punkt | Inhalt | Wer |
+|---|-------|--------|-----|
+| O1 | Projekt-Anzeige statt zwei Knöpfen | Oben eine Anzeige statt „Ordner“ und „GitHub“: Ordnername, Pfad (gekürzt, ganz beim Darüberfahren), GitHub-Zustand („nicht auf GitHub“ / „⇄ besitzer/repo · Zweig main · 2 Änderungen nicht hochgeladen“). Klick öffnet das Projekt-Fenster | Hauptsitzung |
+| O2 | Projekt-Fenster mit drei Abschnitten | **Ort** (Ordner wechseln, im Explorer öffnen, zuletzt benutzt), **GitHub** (veröffentlichen, hochladen, Zweig, Pull-Request), **Arbeitsweise** (Code/Chat, Rückfragen). Ersetzt das heutige GitHub-Fenster; Felder untereinander statt gequetscht, Erklärung über der Schaltfläche | Hauptsitzung |
+| O3 | Startseite: drei Wege, ein Ergebnis | „Ordner auf diesem PC öffnen“, „Projekt von GitHub holen“ (mit Zielordner sichtbar und änderbar), „Neues leeres Projekt“. Alle enden in einem lokalen Ordner | Hauptsitzung |
+| O4 | GitHub-Konto in die Einstellungen | Anmelden/Abmelden nur noch unter Einstellungen → GitHub; im Projekt nur der Zustand des Projekts. Ohne Anmeldung: freundlicher Hinweis mit Knopf dorthin | Hauptsitzung |
+| O5 | Statuszeile unter dem Eingabefeld | „Arbeitet in: serienmail · Code · Dateien ändern nach Rückfrage“; im freien Chat „Freier Chat – kein Projekt“. Klick auf ein Teil öffnet die passende Einstellung | Hauptsitzung |
+
+**Block B – Verstehen und Empfehlen**
+
+| # | Punkt | Inhalt | Wer |
+|---|-------|--------|-----|
+| G1 | Regression über den Verlauf finden | Sagt der Auftrag „seit dem letzten Stand / seit dem Update“ und hat das Projekt Git, bekommt das Modell die letzten Änderungen an den betroffenen Dateien (git log/diff) gezeigt. Prüfaufgabe gross_stile bekommt dafür einen Git-Verlauf mit dem fehlerhaften Commit. Anlass: gross_stile 0 von 3 | Hauptsitzung |
+| V1 | Projektindex mit Abhängigkeiten | Wer importiert/ruft wen (Python, JS/TS, C#, Java, Go). Liest das Modell eine Datei, bekommt es die direkt abhängigen Stellen mit | Untersitzung |
+| V2 | Sprachserver, wo vorhanden | Ist pyright, typescript-language-server, OmniSharp, gopls oder rust-analyzer installiert: „Definition“, „Verwendungen“, Typfehler nach jeder Änderung. Ohne Sprachserver wie bisher | Untersitzung |
+| Q3 | Empfehlung je Hardware-Klasse | „Empfohlen für deinen PC“ im Modelle-Fenster, z. B. 24 GB: gemma4:31b, 16 GB: gemma4:26b-a4b, 8 GB: qwen3.5:9b – mit Messwerten aus dem Modellvergleich | Hauptsitzung |
+| Q4 | Gegenprobe-Knopf | Nach einem Vergleich mit gescheiterten Aufgaben: „Mit Cloud-Modell gegenprüfen“ – dieselben Aufgaben, um Modell- von App-Fehlern zu trennen | Hauptsitzung |
+| V3 | Eigenen Auftrag als Prüfaufgabe | Nach einem gelösten Auftrag: „Als Prüfaufgabe speichern“ – Startstand, Auftrag und Prüfung landen im eigenen Umfang des Modellvergleichs | Untersitzung |
+
+**Reihenfolge:** O1 → O2 → O4 → O3 → O5 (Release 0.5.x nach jedem Schritt, du klickst mit), dann G1 → Q3 → Q4.
+Untersitzung parallel V1 → V2 → V3.
+
+**Abnahme 0.6.0:**
+- Block A: Ein neuer Nutzer kann ohne Erklärung sagen, in welchem Ordner gearbeitet wird und ob er auf GitHub liegt.
+  Du klickst alle drei Startwege und das Projekt-Fenster durch; nichts ist abgeschnitten (auch bei Zoom 150 %).
+- gemma4 (32.768 Token, 3 Durchläufe): schwer ≥ 14 von 15, sehr schwer ≥ 12 von 15, groß ≥ 6 von 9.
+- qwen3.5:9b: schwer und leicht ohne Rückschritt (1 Durchlauf).
+- Ohne Git, ohne Sprachserver und ohne GitHub-Konto verhält sich die App wie bisher.
+- Windows-CI grün.
 
 ## Später (nach Messung)
 

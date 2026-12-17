@@ -881,3 +881,66 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .cmp-opts { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; }
 .cmp-opts label { display: flex; gap: 8px; align-items: center; }
 #cmpBox > .modal-actions { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin-top: 8px; border-top: 1px solid var(--border); }
+
+/* ---- Sprint 7: Projekt-Anzeige, Projekt-Fenster, Startwege, Statuszeile */
+.proj-chip { max-width: min(520px, 46vw); }
+.proj-chip #projectName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-chip .proj-gh { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; margin-left: 2px;
+  border-left: 1px solid var(--border); color: var(--muted); font-size: 12.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.proj-chip .proj-gh:empty { display: none; }
+.proj-chip .proj-gh.linked { color: var(--text); }
+.proj-chip .proj-gh .ic, .proj-chip .proj-gh svg { width: 13px; height: 13px; flex: none; }
+.proj-chip.no-proj #projectName { font-weight: 500; color: var(--muted); }
+.proj-panel section { padding: 14px 0; border-top: 1px solid var(--border); }
+.proj-panel section:first-child { border-top: 0; padding-top: 4px; }
+.proj-panel h3 { display: flex; align-items: center; gap: 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted); margin: 0 0 10px; }
+.proj-panel h3 svg { width: 14px; height: 14px; }
+.proj-panel h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.proj-where { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--raised); }
+.proj-where > svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+.proj-where div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.proj-where code { font-size: 12px; overflow-wrap: anywhere; color: var(--muted); }
+.proj-where small { color: var(--muted); }
+.proj-panel .card-actions { flex-wrap: wrap; margin-top: 10px; }
+.proj-panel .recent { margin-top: 8px; }
+.proj-panel .gh-hub > h3 { display: block; }
+.gh-publish-form { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 10px; max-width: 420px; }
+.gh-publish-form label:not(.check) { font-size: 12.5px; color: var(--muted); }
+.gh-publish-form label.check { display: flex; align-items: center; gap: 6px; }
+.gh-acct { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+.gh-acct img { width: 20px; height: 20px; border-radius: 50%; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.seg-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--border);
+  border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 13px; }
+.seg-btn svg { width: 14px; height: 14px; }
+.seg-btn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
+.proj-perm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; }
+.proj-perm select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; }
+.start-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 6px 0 4px; }
+.start-way { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; text-align: left;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); cursor: pointer; font: inherit; }
+.start-way:hover { border-color: var(--accent); }
+.start-way.primary { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.start-way svg { width: 18px; height: 18px; color: var(--accent); }
+.start-way small { color: var(--muted); font-size: 12px; }
+.link-btn { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.mode-tag.where-tag, .mode-tag.perm-tag { border-color: var(--border); background: transparent; color: var(--muted); max-width: 360px; overflow: hidden; }
+.mode-tag.where-tag b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode-tag.perm-tag.risky { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
+/* Projekt-Chip: Name hat Vorrang vor dem Repo-Namen */
+.proj-chip #projectName { flex: 0 1 auto; min-width: 3.5em; }
+.proj-chip .proj-gh { flex: 0 100 auto; min-width: 0; overflow: hidden; }
+.proj-chip .proj-gh > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+/* Hinweiszeile: Status-Chips dürfen umbrechen, Tastenhinweis weicht */
+.composer-hint { gap: 10px; }
+.hint-left { flex-wrap: wrap; row-gap: 4px; flex: 1 1 auto; }
+.hint-right { flex: 0 0 auto; }
+.composer-hint:has(#whereTag:not([hidden])) .keys,
+.composer-hint:has(#permTag:not([hidden])) .keys { display: none; }
+@media (max-width: 1100px) { .perm-pre { display: none; } }
+.mg-measure { font-size: 12.5px; color: var(--muted); margin: 4px 0 2px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cmp-cross { margin-top: 14px; }
+.cmp-cross-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.cmp-cross-row select { max-width: 260px; }

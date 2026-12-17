@@ -243,10 +243,16 @@ function renderTop() {
   $("modelName").textContent = st.model ? st.model : "kein Modell";
   $("modelDot").className = "dot " + (busy ? "busy" : S.backend.running ? (st.model ? "ok" : "") : "err");
   $("permSelect").value = st.permission_mode;
-  $("projectBtn").hidden = !S.project || S.project.free;
-  if (S.project && !S.project.free) {
+  const real = !!(S.project && !S.project.free);
+  const chatFree = (st.work_mode === "chat") && !projIncluded();
+  $("projectBtn").hidden = false;
+  $("projectBtn").classList.toggle("no-proj", !real || chatFree);
+  if (!real) {
+    $("projectName").textContent = "Kein Projekt geöffnet";
+    $("projectBtn").title = "Ordner auf diesem PC öffnen oder ein Projekt von GitHub holen";
+  } else {
     $("projectName").textContent = S.project.name;
-    $("projectBtn").title = S.project.path + " – Projekt wechseln";
+    $("projectBtn").title = S.project.path + " – klicken für Ort, GitHub und Arbeitsweise";
   }
   renderGhChip();
   updateStatusLine();
@@ -274,8 +280,23 @@ function renderModeSwitch() {
   pt.title = withProj
     ? "AI Code Assistant liest dein Projekt, um Fragen dazu zu beantworten – es ändert nichts. Klicken für einen freien Chat ohne Projekt."
     : "Freier Chat: AI Code Assistant schaut nicht in dein Projekt. Klicken, um das Projekt einzubeziehen (nur lesen).";
+  // Statuszeile: wo (Ordner) · wie (Code/Chat) · was ohne Rückfrage – jedes Teil öffnet die passende Stelle
+  const real = !!(S && S.project && !S.project.free);
+  const wt = $("whereTag");
+  wt.hidden = m === "chat" || !real;
+  if (real) {
+    wt.innerHTML = `${ic("folder")} Arbeitet in: <b>${esc(pname)}</b>`;
+    wt.title = S.project.path + " – klicken für Ort, GitHub und Arbeitsweise";
+  }
+  const pmode = (S && S.settings && S.settings.permission_mode) || "fragen";
+  const PERM_TXT = { fragen: "Änderungen nach Rückfrage", dateien: "Dateien frei, Befehle nach Rückfrage", alles: "alles ohne Rückfrage" };
+  const ptg = $("permTag");
+  ptg.hidden = m === "chat" || !real;
+  ptg.innerHTML = `${ic("shield")} ${PERM_TXT[pmode] || PERM_TXT.fragen}`;
+  ptg.classList.toggle("risky", pmode === "alles");
+  ptg.title = "Was darf AI Code Assistant ohne Rückfrage tun? Klicken zum Ändern.";
   const tag = $("modeTag");
-  tag.innerHTML = m === "chat" ? `${ic("chat")} Nur Fragen – ändert nichts` : `${ic("code")} Darf Dateien ändern`;
+  tag.innerHTML = m === "chat" ? `${ic("chat")} Chat – nur Fragen, ändert nichts` : `${ic("code")} Code – darf Dateien ändern`;
   tag.classList.toggle("chat", m === "chat");
   tag.title = m === "chat"
     ? "Chat-Modus: AI Code Assistant liest nur und antwortet. Klicken, um in den Code-Modus zu wechseln (Strg+Umschalt+M)."
@@ -326,6 +347,8 @@ $("projTag").onclick = async () => {
   if (!turns.size && $("messages").querySelector(".empty")) renderEmpty();
   await refresh();
 };
+$("whereTag").onclick = () => $("projectBtn").onclick();
+$("permTag").onclick = () => $("projectBtn").onclick();
 $("modeTag").onclick = () => setWorkMode(((S && S.settings.work_mode) || "code") === "chat" ? "code" : "chat");
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "M" || e.key === "m")) {
@@ -390,10 +413,16 @@ function showSetup() {
       ${S.pulling && S.pulling.error ? `<div class="error">Download fehlgeschlagen: ${esc(S.pulling.error)}</div>` : ""}
       ${installed.length ? `<div class="recent"><b>Bereits installiert</b>${installed.map((m) => `<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}`;
   } else {
-    body = `<div class="card-actions"><button class="btn primary" id="chooseFolder">${ic("folder")} Ordner auswählen …</button>
-        <button class="btn" id="fromGithub">${ic("repo")} Von GitHub …</button>
-        <button class="btn ghost" id="freeChat" title="Fragen stellen, ohne ein Projekt zu öffnen – es wird nichts geändert">${ic("chat")} Ohne Projekt chatten</button></div>
-      <p class="cl-more">Tipp: Am besten hat jedes Programm seinen eigenen Ordner – nicht den ganzen Desktop oder Downloads.</p>
+    // Drei Wege, ein Ergebnis: Am Ende arbeitet AI Code Assistant immer in einem Ordner auf diesem PC
+    body = `<div class="start-ways">
+        <button class="start-way primary" id="chooseFolder">${ic("folder")}<b>Ordner auf diesem PC öffnen</b>
+          <small>Du hast schon ein Programm in einem Ordner.</small></button>
+        <button class="start-way" id="fromGithub">${ic("download")}<b>Projekt von GitHub holen</b>
+          <small>Wird als Ordner auf diesen PC geladen.</small></button>
+        <button class="start-way" id="newProject">${ic("plus")}<b>Neues leeres Projekt</b>
+          <small>Legt einen neuen Ordner an.</small></button></div>
+      <p class="cl-more">Ein Projekt ist immer ein Ordner auf diesem PC. GitHub ist nur ein optionaler Anschluss zum
+        Sichern und Teilen. · <button class="link-btn" id="freeChat" title="Fragen stellen, ohne ein Projekt zu öffnen – es wird nichts geändert">Ohne Projekt chatten</button></p>
       ${st.recent_projects.length ? `<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
   }
   const items = [
@@ -425,6 +454,7 @@ function showSetup() {
   const cf = $("chooseFolder"); if (cf) cf.onclick = chooseFolder;
   const fg = $("fromGithub"); if (fg) fg.onclick = githubPicker;
   const fc = $("freeChat"); if (fc) fc.onclick = startFreeChat;
+  const np = $("newProject"); if (np) np.onclick = newProjectDialog;
   $("setup").querySelectorAll("[data-model]").forEach((b) => (b.onclick = () => pickProfile(b.dataset.model)));
   $("setup").querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => useModel(b.dataset.use)));
   $("setup").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
@@ -498,13 +528,48 @@ async function useModel(model) {
   await refresh();
 }
 
-async function chooseFolder() {
+// onPick: was mit dem gewählten Ordner passiert (Standard: als Projekt öffnen)
+async function chooseFolder(onPick) {
+  const pick = typeof onPick === "function" ? onPick : openProject;
   if (window.pywebview && window.pywebview.api && window.pywebview.api.choose_folder) {
     const p = await window.pywebview.api.choose_folder();
-    if (p) openProject(p);
+    if (p) pick(p);
     return;
   }
-  folderBrowser();
+  folderBrowser("", pick);
+}
+
+// Ordner für neue und von GitHub geholte Projekte ändern; danach after() aufrufen
+function changeProjectsDir(after) {
+  chooseFolder(async (p) => {
+    try { await api("/api/projects_dir", { path: p }); await refresh(); toast("Neue Projekte landen jetzt in " + p); }
+    catch (e) { toast(e.message); }
+    if (after) after();
+  });
+}
+
+function newProjectDialog() {
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  openModal(`<h2>Neues leeres Projekt</h2>
+    <p class="explain">Legt einen neuen, leeren Ordner auf diesem PC an und öffnet ihn. Danach beschreibst du einfach,
+      was AI Code Assistant bauen soll.</p>
+    <div class="form-row"><label for="npName">Name des Projekts</label>
+      <input id="npName" class="set-input" placeholder="z. B. Haushaltsbuch" autocomplete="off"></div>
+    <div class="form-help">Wird angelegt in <code>${esc(S.projects_dir || "")}</code> ·
+      <a href="#" id="npDir">anderen Ort wählen</a></div>
+    <div class="modal-actions"><button class="btn" id="npCancel">Abbrechen</button>
+      <button class="btn primary" id="npCreate">Anlegen und öffnen</button></div>`);
+  const go = async () => {
+    const name = $("npName").value.trim();
+    if (!name) return $("npName").focus();
+    try { await api("/api/project/new", { name }); closeModal(); resetChat(); await refresh(); toast(`Projekt „${name}“ angelegt.`); }
+    catch (e) { toast(e.message, 6000); }
+  };
+  $("npCreate").onclick = go;
+  $("npName").onkeydown = (e) => { if (e.key === "Enter") go(); };
+  $("npCancel").onclick = closeModal;
+  $("npDir").onclick = (e) => { e.preventDefault(); changeProjectsDir(newProjectDialog); };
+  $("npName").focus();
 }
 
 async function openProject(path) {
@@ -517,10 +582,11 @@ async function openProject(path) {
 }
 
 // ---------------- Ordnerauswahl im Fenster (Ausweichlösung ohne natives Fenster)
-async function folderBrowser(path = "") {
+async function folderBrowser(path = "", pick = openProject) {
   let d;
   try { d = await api("/api/browse?path=" + encodeURIComponent(path)); } catch (e) { return toast(e.message); }
-  openModal(`<h2>Projektordner wählen</h2>
+  const asProject = pick === openProject;
+  openModal(`<h2>${asProject ? "Projektordner wählen" : "Ordner wählen"}</h2>
     <div class="browser-path"><input id="bpPath" value="${esc(d.path)}" placeholder="Pfad eingeben">
       <button class="btn" id="bpGo">Öffnen</button></div>
     <div class="dir-list">
@@ -528,12 +594,12 @@ async function folderBrowser(path = "") {
       ${d.dirs.map((x) => `<button data-dir="${esc(x.path)}">${ic("folder")} <span>${esc(x.name)}</span>${x.git ? ' <span class="badge">git</span>' : ""}</button>`).join("") || '<div class="explain" style="padding:10px">keine Unterordner</div>'}
     </div>
     <div class="modal-actions"><button class="btn" id="bpCancel">Abbrechen</button>
-      <button class="btn primary" id="bpChoose" ${d.path ? "" : "disabled"}>Diesen Ordner öffnen</button></div>`);
-  $("modalCard").querySelectorAll("[data-dir]").forEach((b) => (b.onclick = () => folderBrowser(b.dataset.dir)));
-  $("bpGo").onclick = () => folderBrowser($("bpPath").value);
-  $("bpPath").onkeydown = (e) => { if (e.key === "Enter") folderBrowser($("bpPath").value); };
+      <button class="btn primary" id="bpChoose" ${d.path ? "" : "disabled"}>${asProject ? "Diesen Ordner öffnen" : "Diesen Ordner wählen"}</button></div>`);
+  $("modalCard").querySelectorAll("[data-dir]").forEach((b) => (b.onclick = () => folderBrowser(b.dataset.dir, pick)));
+  $("bpGo").onclick = () => folderBrowser($("bpPath").value, pick);
+  $("bpPath").onkeydown = (e) => { if (e.key === "Enter") folderBrowser($("bpPath").value, pick); };
   $("bpCancel").onclick = closeModal;
-  $("bpChoose").onclick = () => openProject(d.path);
+  $("bpChoose").onclick = () => pick(d.path);
 }
 
 // ---------------- Dialoge
@@ -705,27 +771,30 @@ function ghStatus() {
 
 function renderGhChip() {
   const st = ghStatus();
-  $("ghBtn").hidden = false;                 // GitHub hat genau einen Ort: den Knopf oben
-  if (!st.project) return;
-  $("ghName").textContent = "GitHub";
+  const seg = $("projectGh"), real = !!(S.project && !S.project.free);
   const badge = $("ghBadge"), parts = [];
+  if (!real) { seg.textContent = ""; badge.hidden = true; return; }
+  // Zweiter Teil der Projekt-Anzeige: liegt der Ordner auch auf GitHub?
+  seg.innerHTML = st.remote ? `${ic("repo")}<span>${esc(st.repo || "GitHub")}</span>` : `<span class="muted">nicht auf GitHub</span>`;
+  seg.classList.toggle("linked", !!st.remote);
   if (st.remote && st.toUpload) parts.push(`↑${st.toUpload}`);
   if (st.remote && st.behind) parts.push(`↓${st.behind}`);
   badge.hidden = !parts.length; badge.textContent = parts.join(" ");
-  $("ghBtn").title = !st.connected ? "GitHub verbinden" : !st.remote ? "Projekt auf GitHub veröffentlichen"
-    : `${st.repo || st.remote} · ${st.toUpload ? st.toUpload + " Änderung(en) noch nicht hochgeladen" : "alles hochgeladen"}${st.behind ? ` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}`;
+  if (st.remote) $("projectBtn").title = `${S.project.path}\nGitHub: ${st.repo || st.remote} · ${st.toUpload ? st.toUpload + " Änderung(en) noch nicht hochgeladen" : "alles hochgeladen"}${st.behind ? ` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}\nKlicken für Ort, GitHub und Arbeitsweise`;
 }
 
 function ghProjectHtml(st, checking) {
   if (!st.project) return `<div class="form-help">Öffne ein Projekt, um es hochzuladen oder zu aktualisieren.</div>`;
   if (!st.remote) {
     const name = S.project.name.replace(/[^\w.-]+/g, "-");
-    return `<div class="gh-state">${ic("info")} „${esc(S.project.name)}“ ist noch nicht auf GitHub.</div>
-      <div class="gh-publish">
-        <input id="hubName" value="${esc(name)}" aria-label="Name des neuen Repositorys">
-        <label class="check"><input type="checkbox" id="hubPrivate" checked> privat</label>
-        <button class="btn primary" id="hubPublish" ${st.connected ? "" : "disabled"}>${ic("upload")} Auf GitHub veröffentlichen</button></div>
-      <div class="form-help">Legt ein neues Repository an und lädt das Projekt hoch. Dateien wie <code>.env</code> oder Schlüsseldateien bleiben auf deinem Rechner.</div>`;
+    return `<div class="gh-state">${ic("info")} „${esc(S.project.name)}“ liegt nur auf diesem PC.</div>
+      <div class="form-help">Optional: als Repository in dein GitHub-Konto hochladen – als Sicherung oder zum Teilen.
+        Gearbeitet wird weiter im Ordner auf diesem PC. Dateien wie <code>.env</code> oder Schlüsseldateien bleiben hier.</div>
+      <div class="gh-publish-form">
+        <label for="hubName">Name auf GitHub</label>
+        <input id="hubName" value="${esc(name)}">
+        <label class="check"><input type="checkbox" id="hubPrivate" checked> privat – nur du siehst es</label>
+        <div><button class="btn primary" id="hubPublish" ${st.connected ? "" : "disabled"}>${ic("upload")} Auf GitHub veröffentlichen</button></div></div>`;
   }
   const lines = [];
   lines.push(st.changed ? `<div class="gh-state warn">${ic("upload")} ${st.changed} geänderte Datei${st.changed === 1 ? "" : "en"} noch nicht hochgeladen</div>` : "");
@@ -764,9 +833,10 @@ function ghProjectHtml(st, checking) {
 let hubChecking = false, hubPr = null;
 const PR_KEY = "aca.gh.pr";
 function ghOtherHtml(st) {
-  return `<h3>Anderes Repository</h3>
-    <div class="card-actions"><button class="btn" id="hubOpen" ${st.connected ? "" : "disabled"}>${ic("download")} Repo von GitHub öffnen …</button>
-      ${st.remote && st.connected ? `<button class="btn" id="hubMove">${ic("repo")} Projekt umziehen …</button>` : ""}</div>
+  // „Anderes Repo öffnen“ steht im Abschnitt „Ort“ des Projekt-Fensters; hier bleibt nur der Umzug
+  if (!(st.remote && st.connected)) return "";
+  return `<h3>Umziehen</h3>
+    <div class="card-actions"><button class="btn" id="hubMove">${ic("repo")} Projekt in ein anderes Repository umziehen …</button></div>
     <div id="hubMoveBox" class="gh-panel" hidden></div>`;
 }
 
@@ -774,22 +844,22 @@ function renderGithubHub() {
   const st = ghStatus(), g = S.github || {};
   const box = $("hubBox");
   if (!box) return;
+  // Das Konto selbst wird in den Einstellungen verwaltet – hier nur, mit welchem Konto gearbeitet wird
   const account = st.connected
-    ? `<div class="gh-user compact">${g.user.avatar_url ? `<img src="${esc(g.user.avatar_url)}" alt="">` : ""}
-        <div><b>${esc(g.user.name || g.user.login)}</b><small>verbunden als @${esc(g.user.login)}</small></div>
-        <button class="btn ghost small" id="hubAccount">Konto verwalten</button></div>`
-    : `<div class="gh-connect-cta">${ic("info")} <div><b>GitHub ist noch nicht verbunden.</b>
-        <small>${g.login_available ? "Einmal mit deinem GitHub-Konto anmelden" : "Einmalig einen Schlüssel einfügen"} – danach kannst du hier hochladen, aktualisieren und Repos öffnen.</small></div>
-        <button class="btn primary" id="hubConnect">GitHub verbinden</button></div>`;
-  box.innerHTML = `${account}
+    ? `<div class="gh-acct">${g.user.avatar_url ? `<img src="${esc(g.user.avatar_url)}" alt="">` : ""}
+        <span>Konto: <b>@${esc(g.user.login)}</b></span><button class="btn ghost small" id="hubAccount">ändern</button></div>`
+    : `<div class="gh-connect-cta">${ic("info")} <div><b>Kein GitHub-Konto verbunden.</b>
+        <small>Nur nötig, wenn du das Projekt hochladen oder von GitHub holen willst. Anmelden geht in den Einstellungen.</small></div>
+        <button class="btn" id="hubConnect">Zu den Einstellungen</button></div>`;
+  box.innerHTML = `${st.project ? ghProjectHtml(st, hubChecking) : ""}
     ${!st.git ? `<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
-    ${st.project ? `<h3>Dieses Projekt</h3>${ghProjectHtml(st, hubChecking)}` : ""}
+    ${account}
     ${st.project ? `<details class="mg-more gh-more" data-key="gh-more"><summary>Mehr: ${[st.repo && st.connected ? "Bau-Status" : "", "Lizenz &amp; Sicherheit", "anderes Repository"].filter(Boolean).join(", ")}</summary>
       ${st.repo && st.connected ? `<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
       <h3>Lizenz &amp; Sicherheit</h3>${ghLicenseHtml()}
       ${ghOtherHtml(st)}
-    </details>` : ghOtherHtml(st)}
-    <div class="form-help hub-tip">Das geht auch im Chat, z. B. „Lade die Änderungen auf GitHub hoch“ oder „Welche Repos habe ich?“.</div>`;
+    </details>` : ""}
+    <div class="form-help hub-tip">Tipp: Das geht auch im Chat, z. B. „Lade die Änderungen auf GitHub hoch“.</div>`;
   box.querySelectorAll("details[data-key]").forEach((d) => {
     const k = "aca." + d.dataset.key;
     if (sessionStorage.getItem(k) === "1") d.open = true;
@@ -970,11 +1040,70 @@ async function ghRun(btn, label, fn) {
   if ($("hubBox")) renderGithubHub(); else if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
 }
 
-async function openGithub(action) {
+// ---------------- Projekt-Fenster: Ort (Ordner auf dem PC) · GitHub (optionaler Anschluss) · Arbeitsweise
+function projOrtHtml() {
+  const p = S.project, real = !!(p && !p.free);
+  const recent = (S.settings.recent_projects || []).filter((x) => !real || x !== p.path).slice(0, 6);
+  const here = real
+    ? `<div class="proj-where">${ic("folder")}<div><b>${esc(p.name)}</b><code>${esc(p.path)}</code>
+         <small>Hier liest und ändert AI Code Assistant die Dateien.</small></div></div>`
+    : `<div class="gh-state">${ic("info")} Noch kein Projekt geöffnet. Ein Projekt ist immer ein Ordner auf diesem PC.</div>`;
+  return `${here}
+    <div class="card-actions">
+      ${real ? `<button class="btn" id="pjReveal">${ic("external")} Im Explorer öffnen</button>` : ""}
+      <button class="btn ${real ? "" : "primary"}" id="pjChoose">${ic("folder")} ${real ? "Anderen Ordner öffnen …" : "Ordner auf diesem PC öffnen …"}</button>
+      <button class="btn" id="pjGithub">${ic("download")} Von GitHub holen …</button>
+      <button class="btn ghost" id="pjNew">${ic("plus")} Neues leeres Projekt …</button></div>
+    ${recent.length ? `<details class="mg-more"><summary>Zuletzt benutzt (${recent.length})</summary><div class="recent">${recent.map((x) =>
+      `<button data-open="${esc(x)}">${esc(x.split(/[\\/]/).filter(Boolean).pop() || x)}<small>${esc(x)}</small></button>`).join("")}</div></details>` : ""}`;
+}
+
+function projWorkHtml() {
+  const m = S.settings.work_mode || "code";
+  return `<div class="seg" role="radiogroup">
+      <button class="seg-btn ${m === "code" ? "on" : ""}" data-pmode="code">${ic("code")} Code – darf Dateien ändern</button>
+      <button class="seg-btn ${m === "chat" ? "on" : ""}" data-pmode="chat">${ic("chat")} Chat – nur Fragen, ändert nichts</button></div>
+    ${m === "code" ? `<label class="proj-perm">Ohne Nachfrage erlaubt:
+      <select id="pjPerm">
+        <option value="fragen">nichts – jede Änderung erst zeigen</option>
+        <option value="dateien">Dateien ändern (Befehle mit Nachfrage)</option>
+        <option value="alles">Dateien und Befehle</option></select></label>`
+      : `<div class="form-help">Im Chat-Modus liest AI Code Assistant höchstens und ändert nichts.</div>`}`;
+}
+
+function bindProjectPanel() {
+  const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
+  on("pjReveal", () => api("/api/project/reveal", {}).catch((e) => toast(e.message)));
+  on("pjChoose", chooseFolder);
+  on("pjGithub", githubPicker);
+  on("pjNew", newProjectDialog);
+  $("modalCard").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
+  $("modalCard").querySelectorAll("[data-pmode]").forEach((b) => (b.onclick = async () => {
+    await setWorkMode(b.dataset.pmode);
+    if ($("pjWork")) { $("pjWork").innerHTML = projWorkHtml(); bindProjectPanel(); }
+  }));
+  if ($("pjPerm")) {
+    $("pjPerm").value = S.settings.permission_mode === "nurlesen" ? "fragen" : S.settings.permission_mode;
+    $("pjPerm").onchange = (e) => api("/api/settings", { permission_mode: e.target.value }).then(refresh).catch((er) => toast(er.message));
+  }
+}
+
+async function openGithub(action) { return openProjectPanel(action); }
+
+async function openProjectPanel(action) {
   if (!S) return;
-  openModal(`<h2>GitHub</h2><div id="hubBox" class="gh-hub"></div>
+  const real = !!(S.project && !S.project.free);
+  openModal(`<h2>Projekt</h2>
+    <div class="proj-panel">
+      <section><h3>${ic("folder")} Ort</h3><div id="pjOrt">${projOrtHtml()}</div></section>
+      ${real ? `<section><h3>${ic("repo")} GitHub <small>optional</small></h3><div id="hubBox" class="gh-hub"></div></section>
+      <section><h3>${ic("code")} Arbeitsweise</h3><div id="pjWork">${projWorkHtml()}</div></section>` : ""}
+    </div>
     <div class="modal-actions"><button class="btn" id="hubClose">Schließen</button></div>`);
+  $("modalCard").classList.add("wide");
   $("hubClose").onclick = closeModal;
+  bindProjectPanel();
+  if (!real) return;
   const st = ghStatus();
   hubChecking = st.connected && !!st.remote && action !== "push";
   hubOverview = null;
@@ -1005,12 +1134,7 @@ function githubSettingsHtml() {
       <div class="form-help">AI Code Assistant kann jetzt deine Repositories auflisten, lesen, herunterladen und neue anlegen –
         auch im Chat, z. B. „Lade mein Repo xyz herunter“ oder „Erstelle ein privates Repo für dieses Projekt“.
         Neue Repositories legt AI Code Assistant nie ohne Rückfrage an.</div>
-      ${proj ? `<div class="form-row"><label>Projekt hochladen</label><div class="gh-publish">
-        <input id="ghRepoName" value="${esc(proj.name.replace(/[^\w.-]+/g, "-"))}" aria-label="Name des Repositorys">
-        <label class="check"><input type="checkbox" id="ghPrivate" checked> privat</label>
-        <button class="btn" id="ghPublish">Als neues Repo hochladen</button></div>
-        <div class="form-help">Legt auf GitHub ein neues Repository an und lädt „${esc(proj.name)}“ hoch.
-          Dateien wie <code>.env</code> oder Schlüsseldateien werden nicht mit hochgeladen.</div></div>` : ""}`;
+      <div class="form-help">Ein Projekt hochladen oder aktualisieren: oben auf den Projektnamen klicken → Abschnitt „GitHub“.</div>`;
   }
   const lg = g.login || {};
   const tokenSteps = `<ol class="gh-steps">
@@ -1097,13 +1221,14 @@ function showGithubCreated(url, skipped, turn) {
 
 async function githubPicker() {
   if (!S.github || !S.github.connected) {
-    toast("Bitte zuerst GitHub verbinden (Einstellungen → GitHub).");
-    return openSettings();
+    toast("Zum Holen von GitHub einmal mit deinem GitHub-Konto anmelden (Einstellungen → GitHub).");
+    return openSettings("github");
   }
   openModal(`<h2>Von GitHub öffnen</h2>
     <input id="ghFilter" class="gh-filter" placeholder="Suchen …">
     <div id="ghList" class="recent gh-list"><div class="explain">Lade Repositories …</div></div>
-    <div class="form-help">Wird nach <code>${esc(S.github.projects_dir)}</code> heruntergeladen (bzw. dort aktualisiert) und geöffnet.</div>
+    <div class="form-help">Wird als Ordner auf diesem PC angelegt in <code>${esc(S.projects_dir || S.github.projects_dir)}</code>
+      (gibt es ihn schon, wird er aktualisiert) und geöffnet. <a href="#" id="ghDestChange">Anderen Ort wählen</a></div>
     <div id="ghHint" class="form-help gh-hint" ${S.github.limited_token ? "" : "hidden"}>Private Repos fehlen?
       Dein GitHub-Schlüssel darf nur öffentliche oder einzelne ausgewählte Repos sehen.
       Erstelle einen neuen Schlüssel (Häkchen bei „repo“ ist schon gesetzt) und kopiere ihn. Dann unter Einstellungen → GitHub
@@ -1111,6 +1236,7 @@ async function githubPicker() {
       <button class="btn small" id="ghNewToken">Neuen Schlüssel bei GitHub erstellen</button></div>
     <div class="modal-actions"><button class="btn" id="ghCancel">Abbrechen</button></div>`);
   $("ghCancel").onclick = closeModal;
+  if ($("ghDestChange")) $("ghDestChange").onclick = (e) => { e.preventDefault(); changeProjectsDir(githubPicker); };
   const nt = $("ghNewToken");
   if (nt) nt.onclick = () => { openUrl(S.github.token_url); closeModal(); openSettings(); };
   let repos = [];
@@ -1583,7 +1709,8 @@ function renderCompare() {
       `<tr>${many ? `<td>${esc(r.model)}</td>` : ""}<td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}${runs && r.run ? ` <small>· Lauf ${r.run}</small>` : ""}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}" title="${esc(r.detail || "")}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(short(r.detail))}</td>
        <td class="cmp-time">${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
   } else if (!running && c.last) {
-    h += `<h3 class="cmp-step">Letztes Ergebnis</h3>` + renderCompareResult(c.last);
+    h += `<h3 class="cmp-step">${c.last.gegenprobe ? "Gegenprobe" : "Letztes Ergebnis"}</h3>` + crossVerdictHtml(c.last)
+      + renderCompareResult(c.last) + crossOfferHtml(c.last);
   }
   return h;
 }
@@ -1683,7 +1810,58 @@ function rerenderCompare() {
   if (box) { box.innerHTML = renderCompare(); bindCompare(); }
 }
 
+// Q4: Gegenprobe – trennt „Modell zu schwach“ von „Aufgabe oder App fehlerhaft“
+const failedOf = (r) => [...new Set((r.tasks || []).filter((t) => !t.ok && !t.skipped).map((t) => t.id || t.task))];
+
+function crossOfferHtml(last) {
+  if (!last || last.gegenprobe || last.stopped) return "";
+  const cands = (last.results || []).filter((r) => !r.error && !isCloudModel(r.model) && failedOf(r).length);
+  if (!cands.length) return "";
+  const models = (S.models || []).map((m) => m.name);
+  const strong = [...models.filter(isCloudModel), ...models.filter((m) => !isCloudModel(m))];
+  const pick = (r) => {
+    const cat = (S.catalog || []).find((c) => c.name === r.model || c.name + ":latest" === r.model);
+    return cat && cat.probe && models.includes(cat.probe) ? cat.probe : strong.find((m) => m !== r.model) || "";
+  };
+  return `<div class="cmp-cross"><h3 class="cmp-step">Gegenprobe</h3>
+    <p class="explain">Liegt es am Modell oder an der Aufgabe? Ein starkes Modell löst die gescheiterten Aufgaben einmal.
+      Schafft es sie, ist das lokale Modell zu schwach; scheitert es auch, stimmt mit der Aufgabe oder der App etwas nicht.</p>
+    ${models.some(isCloudModel) ? "" : `<p class="explain">Noch kein Cloud-Modell installiert – z. B. <code>gemma4:31b-cloud</code> unter Modelle → „Weitere Modelle herunterladen“ eingeben.</p>`}
+    ${cands.map((r, i) => `<div class="cmp-cross-row"><span><b>${esc(r.model)}</b>: ${failedOf(r).length} gescheitert</span>
+      <select data-crossmodel="${i}">${strong.filter((m) => m !== r.model).map((m) => `<option ${m === pick(r) ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      <button class="btn" data-cross="${i}" data-of="${esc(r.model)}" ${strong.some((m) => m !== r.model) ? "" : "disabled"}>Gegenprüfen</button></div>`).join("")}
+  </div>`;
+}
+
+function crossVerdictHtml(last) {
+  const g = last && last.gegenprobe;
+  if (!g) return "";
+  const rows = (g.urteil || []).map((u) => `<tr><td>${esc(u.task)}</td><td class="warn">${esc(u.lokal)}</td>
+    <td class="${u.art === "modell" ? "good" : u.art === "app" ? "warn" : ""}">${esc(u.cloud)}</td>
+    <td class="${u.art === "app" ? "warn" : ""}" title="${esc(u.detail || "")}">${esc(u.fazit)}</td></tr>`).join("");
+  const n = (k) => (g.urteil || []).filter((u) => u.art === k).length;
+  return `<p class="explain">Die gescheiterten Aufgaben von <b>${esc(g.von)}</b>, einmal gelöst mit <b>${esc(g.modell)}</b>:
+      ${n("modell")} lösbar (Modell zu schwach)${n("app") ? `, <span class="warn">${n("app")} auch dort gescheitert – Aufgabe oder App prüfen</span>` : ""}.</p>
+    ${rows ? `<div class="cmp-scroll"><table class="cmp-table"><tr><th>Aufgabe</th><th>${esc(g.von)}</th><th>${esc(g.modell)}</th><th>Fazit</th></tr>${rows}</table></div>` : ""}
+    <p class="explain">Ein einzelner Lauf des starken Modells ist eine Stichprobe. Teil-Läufe zählen nicht als Messung des Modells.</p>`;
+}
+
 function bindCompare() {
+  document.querySelectorAll("#cmpBox [data-cross]").forEach((b) => (b.onclick = async () => {
+    const sel = document.querySelector(`#cmpBox [data-crossmodel="${b.dataset.cross}"]`);
+    const model = sel ? sel.value : "";
+    if (!model) return;
+    const last = (S.compare || {}).last || {};
+    const r = (last.results || []).find((x) => x.model === b.dataset.of);
+    const n = r ? failedOf(r).length : 0;
+    if (!confirm(`${n} gescheiterte ${n === 1 ? "Aufgabe wird" : "Aufgaben werden"} einmal mit ${model} gelöst.` +
+      (isCloudModel(model) ? "\n\nDabei gehen die Prüfaufgaben (Beispielcode, nicht dein Projekt) an die Server von Ollama (ollama.com)." : "") +
+      "\n\nFortfahren?")) return;
+    cmpLive = { status: "Gegenprobe startet …", rows: [], suite: last.suite };
+    rerenderCompare();
+    try { await api("/api/compare/crosscheck", { model, of: b.dataset.of }); }
+    catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
+  }));
   document.querySelectorAll("#cmpBox input[data-model]").forEach((cb) => {
     cb.onchange = () => { cb.checked ? cmpSel.add(cb.dataset.model) : cmpSel.delete(cb.dataset.model); rerenderCompare(); };
   });
@@ -2401,6 +2579,22 @@ function resultCard(r) {
   };
   if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
+  if (r.pruefaufgabe && r.turn) {
+    // V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich aufheben
+    const b = el("button", "btn small", `${ic("check")} Als Prüfaufgabe speichern`);
+    b.title = "Startstand, Auftrag und Prüfung werden im Modellvergleich unter „Eigene Aufgaben“ gespeichert (bleibt auf diesem PC)";
+    b.onclick = async () => {
+      if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+      b.disabled = true;
+      try {
+        await api("/api/pruefaufgabe", { turn: r.turn });
+        b.innerHTML = `${ic("check")} Gespeichert`;
+        refresh();                       // Anzahl „Eigene Aufgaben“ im Modellvergleich aktualisieren
+        toast("Gespeichert. Du findest die Aufgabe im Modellvergleich unter „Eigene Aufgaben“.", 5000);
+      } catch (e) { b.disabled = false; toast(e.message, 5000); }
+    };
+    acts.appendChild(b);
+  }
   return c;
 }
 
@@ -2874,7 +3068,7 @@ function modelMem() {
 }
 const MEM_WHERE = { vram: "deine Grafikkarte", unified: "deinen gemeinsamen Speicher", ram: "deinen Arbeitsspeicher" };
 
-function fitText(gb) {
+function fitText(gb, minGb) {
   const m = modelMem();
   if (!gb) return '<span class="tag">Größe unbekannt</span>';
   if (!m) return "";
@@ -2882,6 +3076,7 @@ function fitText(gb) {
     : '<span class="tag warn">ohne Grafikkarte sehr langsam</span>';
   if (gb + 1.5 <= m.gb) return `<span class="tag good">passt in ${MEM_WHERE[m.kind]}</span>`;
   if (gb <= m.gb) return '<span class="tag warn">knapp – kleineres Gedächtnis</span>';
+  if (minGb && minGb <= m.gb) return '<span class="tag warn">teils im Arbeitsspeicher – läuft trotzdem flüssig</span>';
   return `<span class="tag warn">größer als ${MEM_WHERE[m.kind]} – deutlich langsamer</span>`;
 }
 
@@ -2938,8 +3133,9 @@ function modelsHtml() {
   const recHtml = recs.map((c) => {
     const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
     return `<div class="mg-rec${isCur ? " current" : ""}">
-      <div class="mg-title">${esc(c.name)} ${fitText(c.gb)}</div>
+      <div class="mg-title">${esc(c.name)} ${fitText(c.gb, c.min_gb)}</div>
       <div class="mg-sub">${esc(c.hint)}</div>
+      ${measureHtml(c)}
       <div class="mg-rec-act">${isCur ? '<span class="tag accent">aktiv</span>'
         : has ? `<button class="btn primary" data-use="${esc(c.name)}">Verwenden</button>`
         : `<button class="btn primary" data-pulluse="${esc(c.name)}" ${pulling ? "disabled" : ""}>Installieren &amp; verwenden</button><span class="muted-num">${c.gb ? String(c.gb).replace(".", ",") + " GB" : ""}</span>`}</div>
@@ -2950,7 +3146,7 @@ function modelsHtml() {
   const catalog = S.backend.name === "ollama" ? (S.catalog || []).filter((c) => !recNames.has(c.name)).map((c) => {
     const has = modelInstalled(c.name);
     return `<div class="mg-row">
-      <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? '<span class="tag good">empfohlen</span>' : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb)}</div>
+      <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? '<span class="tag good">empfohlen</span>' : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb, c.min_gb)}</div>
         <div class="mg-sub">${c.gb ? String(c.gb).replace(".", ",") + " GB · " : ""}${esc(c.hint)}</div></div>
       <div class="mg-actions">${has ? '<span class="tag good">installiert ✓</span>'
         : `<button class="btn" data-pull="${esc(c.name)}" ${pulling ? "disabled" : ""}>Herunterladen</button>`}</div></div>`;
@@ -2985,11 +3181,31 @@ function modelsHtml() {
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
 
+const SUITE_SHORT = { standard: "Standard", sammlung: "Sammlung", schwer: "schwer", sehrschwer: "sehr schwer", gross: "großes Projekt" };
+
+function measureLine(res) {
+  return ["standard", "schwer", "sehrschwer", "gross", "sammlung"].filter((k) => res[k])
+    .map((k) => `${SUITE_SHORT[k]} ${res[k].solved}/${res[k].attempts}`).join(" · ");
+}
+
+function measureHtml(c) {
+  // Q3: Messwerte zur Empfehlung – eigene Messung zuerst, dann eigene Cloud-Gegenprobe, dann die des Entwicklers
+  const own = (S.measured || {})[c.name], probe = c.probe && (S.measured || {})[c.probe];
+  let src = "", line = "", title = "";
+  if (own && measureLine(own)) { src = "gemessen auf deinem PC"; line = measureLine(own); }
+  else if (probe && measureLine(probe)) { src = "deine Cloud-Gegenprobe"; line = measureLine(probe); title = `Gemessen mit ${c.probe}; lokal (4-Bit) eher etwas schwächer.`; }
+  else if (c.messung) { src = c.messung.quelle === "gemessen" ? "Messung des Entwicklers" : "Cloud-Gegenprobe des Entwicklers"; line = c.messung.text; title = c.messung.detail || ""; }
+  const ctx = c.ctx ? `Gedächtnis: ${fmtNum(c.ctx)} Token` : "";
+  if (!line && !ctx) return "";
+  return `<div class="mg-measure" title="${esc(title)}">${line ? `<span class="tag">${esc(src)}</span> ${esc(line)}` : '<span class="tag">noch nicht gemessen</span>'}</div>${ctx ? `<div class="mg-measure muted-num">${ctx}</div>` : ""}`;
+}
+
 function recommendedModels() {
   // Die besten Modelle, die in den Grafikspeicher passen (höchste Stufe zuerst) – für jeden Rechner passend.
   const m = modelMem();
   const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
-  const fits = cat.filter((c) => (m ? c.gb <= m.gb : c.gb <= 7));
+  // min_gb: läuft auch etwas zu groß noch flüssig (MoE-Modelle, Rest im Arbeitsspeicher)
+  const fits = cat.filter((c) => (m ? (m.kind === "ram" ? c.gb : (c.min_gb || c.gb)) <= m.gb : c.gb <= 7));
   const pool = fits.length ? fits : cat.filter((c) => c.recommended);
   return pool.slice().sort((a, b) => (b.tier || 0) - (a.tier || 0) || (b.recommended ? 1 : 0) - (a.recommended ? 1 : 0)
     || (b.gb || 0) - (a.gb || 0)).slice(0, 3);
@@ -3297,7 +3513,6 @@ function envGhActions() {
       <button class="btn small" data-gh-pull>${ic("download")} Holen</button></div>`;
 }
 $("envBtn").onclick = () => setEnvPanel(!envOpen());
-$("ghBtn").onclick = () => refresh().then(() => openGithub());
 $("sbClose").onclick = () => setSidebar(false);
 $("sbOpen").onclick = () => setSidebar(true);
 $("sbBackdrop").onclick = () => setSidebar(false);
@@ -3305,14 +3520,7 @@ $("sbSearch").oninput = (e) => { sbFilter = e.target.value; renderSidebar(); };
 $("statsBtn").onclick = () => refresh().then(openStats);
 $("projectBtn").onclick = () => {
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-  const recent = S.settings.recent_projects.filter((p) => !S.project || p !== S.project.path);
-  openModal(`<h2>Projekt wechseln</h2>
-    <div class="card-actions"><button class="btn primary" id="pmChoose">Ordner auswählen …</button>
-      <button class="btn" id="pmGithub">Von GitHub …</button></div>
-    ${recent.length ? `<div class="recent">${recent.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`);
-  $("pmChoose").onclick = chooseFolder;
-  $("pmGithub").onclick = githubPicker;
-  $("modalCard").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
+  refresh().then(() => openProjectPanel());
 };
 $("newChatBtn").onclick = async () => {
   if (busy) return toast("Bitte zuerst stoppen.");

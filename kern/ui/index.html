@@ -32,12 +32,12 @@
 <div class="workspace">
 <header class="topbar">
   <button id="sbOpen" class="icon-btn" title="Seitenleiste einblenden" aria-label="Seitenleiste einblenden" data-ic="sidebar" hidden></button>
-  <button id="projectBtn" class="chip" title="Projekt wechseln" hidden>
+  <!-- Eine Anzeige für „wo wird gearbeitet“: Ordner auf dem PC + GitHub-Anschluss (Klick: Projekt-Fenster) -->
+  <button id="projectBtn" class="chip proj-chip" title="Projekt" hidden>
     <span class="chip-icon" data-ic="folder"></span><span id="projectName">–</span>
+    <span id="projectGh" class="proj-gh"></span><span id="ghBadge" class="gh-badge" hidden></span>
   </button>
-  <button id="ghBtn" class="chip" title="GitHub: hochladen, aktualisieren, veröffentlichen" hidden>
-    <span class="chip-icon" data-ic="repo"></span><span id="ghName">GitHub</span><span id="ghBadge" class="gh-badge" hidden></span>
-  </button>
+  <button id="ghBtn" hidden></button>
   <div class="spacer"></div>
   <div class="model-menu-wrap">
     <button id="modelBtn" class="chip" title="Modell wechseln">
@@ -77,7 +77,7 @@
     <textarea id="input" rows="1" placeholder="Beschreibe, was AI Code Assistant tun soll …" aria-label="Auftrag an AI Code Assistant"></textarea>
     <button id="sendBtn" class="send" title="Senden (Enter)" aria-label="Senden"></button>
   </div>
-  <div class="composer-hint"><span class="hint-left"><button type="button" id="modeTag" class="mode-tag"></button><button type="button" id="projTag" class="mode-tag proj-tag" aria-pressed="false" hidden></button><span id="statusLine"></span></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
+  <div class="composer-hint"><span class="hint-left"><button type="button" id="whereTag" class="mode-tag where-tag" hidden></button><button type="button" id="modeTag" class="mode-tag"></button><button type="button" id="permTag" class="mode-tag perm-tag" hidden></button><button type="button" id="projTag" class="mode-tag proj-tag" aria-pressed="false" hidden></button><span id="statusLine"></span></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
 </footer>
 </div>
 <div id="envBackdrop" class="sb-backdrop env-backdrop" hidden></div>

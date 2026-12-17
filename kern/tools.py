@@ -338,6 +338,7 @@ class Toolbox:
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.web_always = False             # „Immer erlauben“ für die Internet-Recherche (bis zum Neustart)
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
+        self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
 
     # ---------- Dispatcher ----------
     def run(self, name: str, args: dict) -> ToolResult:
@@ -364,11 +365,68 @@ class Toolbox:
         return ToolResult(text, f"{len(self.project.files)} Dateien")
 
     def t_find_symbol(self, name: str) -> ToolResult:
-        hits = self.project.find_symbol(str(name).strip())
+        name = str(name).strip()
+        hits = self.project.find_symbol(name)
+        via_lsp = False
+        if not hits and self._lsp_on():
+            # Sprachserver kennt auch Namen, die keine Übersicht zeigt (Attribute, Methoden tief in Klassen …)
+            hits = [(p, ln, self._line(p, ln)) for p, ln, _n in self._lsp_symbols(name)]
+            via_lsp = bool(hits)
         if not hits:
             return ToolResult(f"No declaration named '{name}' found. Try search.", "nichts gefunden")
         text = "\n".join(f"{p}:{ln}: {txt}" for p, ln, txt in hits)
-        return ToolResult(text, f"{len(hits)} Treffer")
+        if via_lsp:
+            text += "\n[found by the language server]"
+        refs = self._lsp_refs(hits[0][0], hits[0][1], name)
+        summary = f"{len(hits)} Treffer"
+        if refs:
+            shown = refs[:20]
+            files = len({r[0] for r in refs})
+            text += (f"\n[Used at {len(refs)} place{'s' if len(refs) != 1 else ''} in {files} file{'s' if files != 1 else ''}"
+                     " (language server):\n"
+                     + "\n".join(f"  {p}:{ln}: {self._line(p, ln)}" for p, ln in shown)
+                     + (f"\n  … and {len(refs) - len(shown)} more" if len(refs) > len(shown) else "") + "]")
+            summary += f", {len(refs)} Verwendungen"
+        return ToolResult(text, summary)
+
+    # ---------- Sprachserver (V2) ----------
+    def _lsp_on(self) -> bool:
+        from . import sprachserver
+        return bool(self.settings.get("language_server", True)) and sprachserver.enabled()
+
+    def _trust_project(self) -> bool:
+        """Programme aus dem Projektordner (node_modules/.bin, .venv) nur im Modus „Alles automatisch“ – sonst
+        würde ein fremdes Projekt Programme ohne die Rückfrage starten, die run_command stellt."""
+        return self.settings.get("permission_mode") == "alles"
+
+    def _line(self, rel: str, ln: int) -> str:
+        try:
+            lines = (self.project.root / rel).read_text(encoding="utf-8", errors="replace").split("\n")
+            return lines[ln - 1].strip()[:200] if 0 < ln <= len(lines) else ""
+        except OSError:
+            return ""
+
+    def _lsp_refs(self, rel: str, ln: int, name: str) -> list[tuple[str, int]]:
+        """Verwendungen über einen installierten Sprachserver; [] ohne Server oder bei Zeitüberschreitung."""
+        if not self._lsp_on():
+            return []
+        from . import sprachserver
+        try:
+            return sprachserver.references(self.project.root, rel, name, line=ln,
+                                           trust_project=self._trust_project()) or []
+        except Exception:  # noqa: BLE001 – Zusatzinformation, darf das Werkzeug nie stören
+            return []
+
+    def _lsp_symbols(self, name: str) -> list[tuple[str, int, str]]:
+        from collections import Counter
+        from . import sprachserver
+        langs = Counter(sprachserver.lang_of(p) for p in self.project.files)
+        langs.pop(None, None)
+        try:
+            return sprachserver.workspace_symbols(self.project.root, [lang for lang, _ in langs.most_common(2)],
+                                                  name, trust_project=self._trust_project())[:30]
+        except Exception:  # noqa: BLE001
+            return []
 
     def t_search(self, pattern: str, path: str = "", regex: bool = False) -> ToolResult:
         pattern = str(pattern)
@@ -432,7 +490,7 @@ class Toolbox:
             ol = self.project.outline_text(rel)
             head = "\n".join(f"{i + 1:>5}| {all_lines[i]}" for i in range(min(150, n)))
             msg = (f"{rel} has {n} lines. Outline:\n{ol or '(no outline)'}\n\nFirst 150 lines:\n{head}\n"
-                   f"[Read more with start_line/end_line]")
+                   f"[Read more with start_line/end_line]") + self._used_by_note(rel)
             self.read_log.append((rel, _digest(data), len(msg)))
             self.seen_files.add(rel)
             return ToolResult(msg, f"{n} Zeilen – Übersicht + Anfang")
@@ -443,9 +501,47 @@ class Toolbox:
         body = "\n".join(f"{i:>5}| {all_lines[i - 1]}" for i in range(s, e + 1))
         if e < n:
             body += f"\n[file continues, {n} lines total]"
+        body += self._used_by_note(rel)
         self.read_log.append((rel, _digest(data), len(body)))
         self.seen_files.add(rel)
         return ToolResult(body, f"Zeilen {s}–{e} von {n}")
+
+    def _used_by_note(self, rel: str) -> str:
+        """Direkt abhängige Stellen (V1) – einmal je Datei und Auftrag, gedeckelt auf wenige Zeilen."""
+        if rel in self.deps_shown or not self.settings.get("deps_hint", True):
+            return ""
+        self.deps_shown.add(rel)
+        from .abhaengigkeiten import format_used_by
+        note = format_used_by(self.project.used_by(rel))
+        return "\n" + note if note else ""
+
+    def _callers_note(self, rel: str, diff: str) -> str:
+        """Geänderte Schnittstelle (Kopfzeile einer Funktion/Klasse): alle Aufrufer nennen, die mitgeändert werden
+        müssen."""
+        if not self.settings.get("deps_hint", True):
+            return ""
+        try:
+            from .abhaengigkeiten import changed_declarations, format_used_by
+            names = changed_declarations(diff, self.project.deps().declared(rel))
+            if not names:
+                return ""
+            items = self.project.used_by(rel, only=names)
+            if self._lsp_on():
+                # Sprachserver findet auch Aufrufe ohne direkten Import (Methoden, Weitergabe als Wert)
+                from . import sprachserver
+                known = {(f, ln) for f, ln, _t in items}
+                text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
+                for n in sorted(names)[:3]:
+                    for f, ln in sprachserver.references(self.project.root, rel, n, text=text,
+                                                         trust_project=self._trust_project()) or []:
+                        if f != rel and (f, ln) not in known and not any(f == g for g, _l, _t in items):
+                            items.append((f, ln, f"uses {n}"))
+                            known.add((f, ln))
+        except Exception:  # noqa: BLE001
+            return ""
+        note = format_used_by(items, max_lines=8, title=f"You changed the signature of {', '.join(sorted(names))}. "
+                                                         "Check these callers")
+        return "\n" + note if note else ""
 
     # ---------- Schreiben ----------
     def _permit_edit(self, rel: str, diff: str) -> bool:
@@ -527,7 +623,8 @@ class Toolbox:
             p.write_bytes(out.encode("utf-8"))   # neue Zeichen passen nicht in die alte Kodierung
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
-        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}", f"+{added} −{removed}", diff=diff)
+        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff), f"+{added} −{removed}",
+                          diff=diff)
 
     def t_rename_symbol(self, old_name: str, new_name: str, path: str = "") -> ToolResult:
         from . import codemod

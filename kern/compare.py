@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben, grossprojekt
+from . import __version__, aufgaben, eigene_aufgaben, grossprojekt, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -75,6 +75,9 @@ SUITES = {
                                                                 "Fehler aus Stacktrace, Refactoring mit Tests, Migration"},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     "gross": {"titel": "Großes Projekt", "hinweis": grossprojekt.hinweis(), "zeitlimit": 900},
+    "eigene": {"titel": "Eigene Aufgaben", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
+                                                       "Prüfaufgabe speichern“. Sie bleiben auf diesem PC.",
+               "zeitlimit": 600},
 }
 
 
@@ -91,6 +94,8 @@ def tasks_for(suite: str = "standard") -> list[dict]:
         return aufgaben.load("schwer")
     if suite == "gross":
         return grossprojekt.load()
+    if suite == "eigene":
+        return eigene_aufgaben.load()
     return TASKS
 
 
@@ -174,6 +179,8 @@ def _read(p: Path) -> str | None:
 
 
 def start_files(task: dict) -> dict[str, str | bytes]:
+    if task.get("eigene"):
+        return eigene_aufgaben.start_files(task)
     if task.get("gross"):
         return grossprojekt.start_files(task)
     return aufgaben.start_files(task) if task.get("sammlung") else project_files(task["basis"])
@@ -244,6 +251,8 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
              should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None,
              log_name: str | None = None, on_step: Callable[[dict], None] | None = None) -> dict:
     write_project(dest, start_files(task))
+    if task.get("verlauf"):
+        verlauf.build_history(dest, task)          # G1: fehlerhafter Commit im Git-Verlauf
     proj = Project(str(dest))
     proj.refresh()
     st = Settings(dest.parent / "einstellungen.json")
@@ -294,6 +303,8 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         agent.run_turn(task["prompt"])
     finally:
         done.set()
+        from . import sprachserver
+        sprachserver.close_root(dest)            # Sprachserver der Aufgabe nicht weiterlaufen lassen
     end = next((e for e in reversed(events) if e.get("type") == "turn_end"), {})
     stats = end.get("stats") or {}
     answer = "\n".join(m.get("content") or "" for m in agent.history if m.get("role") == "assistant")
@@ -322,7 +333,8 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
 
 def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         should_stop: Callable[[], bool], task_timeout: float = 420, quality: bool = False,
-        repeats: int = 1, suite: str = "standard", cloud_ctx: int | None = None) -> list[dict]:
+        repeats: int = 1, suite: str = "standard", cloud_ctx: int | None = None,
+        only: list[str] | None = None, gegenprobe: dict | None = None) -> list[dict]:
     """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}.
 
     quality=True: voller Kontext (auch wenn ein Teil auf dem Prozessor läuft) und Zeitlimit 3 Stunden.
@@ -332,6 +344,11 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
     dasselbe Modell lokal mit begrenztem Grafikspeicher schaffen würde."""
     suite = suite if suite in SUITES else "standard"
     tasks = tasks_for(suite)
+    if only:                       # Q4: nur ausgewählte Aufgaben (Gegenprobe der gescheiterten)
+        want = set(only)
+        tasks = [t for t in tasks if t["id"] in want]
+        if not tasks:
+            raise ValueError("Keine der gewählten Aufgaben gibt es in diesem Umfang.")
     task_timeout = max(task_timeout, SUITES[suite].get("zeitlimit", 0))
     if suite == "gross":           # lädt das Testprojekt beim ersten Lauf; ohne Netz: Aufgaben „übersprungen“
         grossprojekt.vorbereiten(tasks, emit)
@@ -354,6 +371,10 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
     finally:
         if hasattr(backend, "think"):
             backend.think = think_before
+    if gegenprobe:                 # Urteil gleich mitspeichern – bleibt nach einem Neustart sichtbar
+        cloud = results[0] if results else {"error": "abgebrochen"}
+        gegenprobe["urteil"] = verdict(gegenprobe.get("basis") or {}, cloud)
+    gp_save = None if not gegenprobe else {k: v for k, v in gegenprobe.items() if k != "basis"}
     if results:
         hist = history()
         for r in results:
@@ -362,6 +383,8 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         try:
             with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "version": __version__,
+                                    **({"nur": list(only)} if only else {}),
+                                    **({"gegenprobe": gp_save} if gp_save else {}),
                                     "ergebnisse": [{k: v for k, v in r.items() if k != "prev"} for r in results]},
                                    ensure_ascii=False) + "\n")
         except OSError:
@@ -386,10 +409,45 @@ def history(limit: int = 200) -> list[dict]:
     return out
 
 
+_measured_cache: tuple[float, dict] | None = None
+
+
+def measured() -> dict:
+    """Q3: Aussagekräftigstes Ergebnis je Modell und Aufgabenumfang aus den eigenen Vergleichsläufen –
+    der größte Lauf (meiste Versuche), bei Gleichstand der neueste; einzelne Nachläufe zählen so nicht –
+    {Modell: {Umfang: {solved, attempts, version, zeit, num_ctx}}}. Zwischengespeichert, bis sich die Datei ändert."""
+    global _measured_cache
+    p = data_dir() / "modellvergleich.jsonl"
+    try:
+        mt = p.stat().st_mtime
+    except OSError:
+        return {}
+    if _measured_cache and _measured_cache[0] == mt:
+        return _measured_cache[1]
+    out: dict = {}
+    for e in history(1000):
+        if e.get("nur"):              # Teil-Läufe (Gegenprobe) sagen nichts über den ganzen Umfang
+            continue
+        suite = e.get("umfang") or "standard"
+        for r in e.get("ergebnisse") or []:
+            m = r.get("model")
+            if not m or not r.get("attempts"):
+                continue
+            key = r.get("suite") or suite
+            old = out.get(m, {}).get(key)
+            if old and old["attempts"] > r.get("attempts", 0):
+                continue
+            out.setdefault(m, {})[key] = {
+                "solved": r.get("solved", 0), "attempts": r.get("attempts", 0), "version": e.get("version", ""),
+                "zeit": e.get("zeit", ""), "num_ctx": r.get("num_ctx"), "gpu_percent": r.get("gpu_percent")}
+    _measured_cache = (mt, out)
+    return out
+
+
 def previous(hist: list[dict], res: dict, suite: str) -> dict | None:
     """Letzter früherer Lauf mit demselben Modell, Umfang und gleich vielen Durchläufen – für „+2 gelöst“."""
     for e in reversed(hist):
-        if (e.get("umfang") or "standard") != suite:
+        if (e.get("umfang") or "standard") != suite or e.get("nur"):
             continue
         for r in e["ergebnisse"]:
             if r.get("model") == res.get("model") and (r.get("repeats") or 1) == (res.get("repeats") or 1) \
@@ -412,7 +470,45 @@ def last_result() -> dict | None:
     except ValueError:
         pass
     return {"results": e["ergebnisse"], "stopped": False, "error": None, "suite": e.get("umfang") or "standard",
-            "time": zeit}
+            "time": zeit, **({"gegenprobe": e["gegenprobe"]} if e.get("gegenprobe") else {})}
+
+
+def failed_ids(res: dict) -> list[str]:
+    """Aufgaben, die in mindestens einem Lauf nicht gelöst wurden (übersprungene zählen nicht)."""
+    out = []
+    for t in res.get("tasks") or []:
+        tid = t.get("id") or t.get("task")
+        if tid and not t.get("ok") and not t.get("skipped") and tid not in out:
+            out.append(tid)
+    return out
+
+
+def cross_ctx(local_ctx: int | None) -> int:
+    """Gedächtnis für die Gegenprobe: wie im lokalen Lauf (nächstgrößere Stufe), damit nur das Modell sich unterscheidet."""
+    for c in CLOUD_CTX_CHOICES:
+        if local_ctx and c >= local_ctx:
+            return c
+    return CLOUD_CTX
+
+
+def verdict(local: dict, cloud: dict) -> list[dict]:
+    """Q4: Je gescheiterter Aufgabe – liegt es am Modell oder an Aufgabe/App?"""
+    out = []
+    for tid in failed_ids(local):
+        lo = [t for t in local.get("tasks") or [] if (t.get("id") or t.get("task")) == tid]
+        cl = [t for t in cloud.get("tasks") or [] if (t.get("id") or t.get("task")) == tid]
+        title = (lo[0].get("task") if lo else "") or tid
+        n_cl = sum(1 for t in cl if t.get("ok"))
+        if not cl or all(t.get("skipped") for t in cl) or cloud.get("error"):
+            fazit, art = "nicht geprüft – die Gegenprobe lief nicht", "offen"
+        elif n_cl:
+            fazit, art = "lösbar – das lokale Modell ist hier zu schwach", "modell"
+        else:
+            fazit, art = "auch das Cloud-Modell scheitert – Aufgabe oder App prüfen", "app"
+        out.append({"id": tid, "task": title, "lokal": f"{sum(1 for t in lo if t.get('ok'))}/{len(lo)}",
+                    "cloud": f"{n_cl}/{len(cl)}", "fazit": fazit, "art": art,
+                    "detail": (cl[0].get("detail") if cl else "") or ""})
+    return out
 
 
 def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False,

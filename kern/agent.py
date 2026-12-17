@@ -14,7 +14,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln, selbsttest
+from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln, selbsttest, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -779,6 +779,7 @@ class Agent:
         self.rule_dismissed: set[str] = set()      # abgelehnte Regel-Vorschläge (nicht noch einmal anbieten)
         self.toolbox = Toolbox(project, settings, self._ask, lambda: self._stop, require_read=True)
         self.turn_changes: dict[str, object] = {}
+        self.last_task: dict | None = None      # letzter gelöster Auftrag – „Als Prüfaufgabe speichern“ (V3)
         self.seen_reads: dict[tuple, int] = {}
         self._inlined: dict[str, str] = {}   # Pfad -> Digest des bereits mitgeschickten Inhalts
         self.recent_files: list[str] = []
@@ -826,6 +827,8 @@ class Agent:
         if not cs:
             return []
         files = cs.undo(self.project)
+        if self.last_task and self.last_task.get("turn") == turn_id:
+            self.last_task = None                        # rückgängig gemacht: nicht mehr „gelöst“
         self.project.refresh()
         self.history.append({"role": "user", "content":
                              f"[Note: the user undid your changes to: {', '.join(files)}]"})
@@ -1401,7 +1404,8 @@ class Agent:
         if not changes:
             return [], []
         t0 = time.perf_counter()
-        used, issues = lint.check(self.project.root, changes)
+        used, issues = lint.check(self.project.root, changes, lsp=bool(self.settings.get("language_server", True)),
+                                  trust_project=self.toolbox._trust_project())
         if not used:
             return [], []
         self._lint = {"tools": used, "ok": not issues, "count": len(issues)}
@@ -1784,6 +1788,7 @@ class Agent:
         hist_start = len(self.history)
         error = None
         self.toolbox.changes = type(self.toolbox.changes)()
+        self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.read_log = []
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
         self.emit({"type": "turn_start", "turn": tid, "text": text,
@@ -1823,10 +1828,15 @@ class Agent:
                            "then answer directly in the chat. Do not create or change files. Ignore earlier "
                            "instructions to write code.]" if report_mode else "")
             err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
+            hist_block, hist_info = ("", None) if free else verlauf.context_block(self.project.root, text)
+            if hist_info:
+                files = ", ".join(hist_info["files"][:4]) or "keine Dateien"
+                self.emit({"type": "notice", "turn": tid, "text":
+                           f"Git-Verlauf mitgegeben: letzte Änderungen ({files}) – der Fehler steckt oft dort."})
             if err_items:
                 # Fehlermeldung eingefügt: Stelle im Projekt ohne Modell gefunden – Code gleich mitgeben
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
-            self.history.append({"role": "user", "content": text + att_text + err_block
+            self.history.append({"role": "user", "content": text + att_text + err_block + hist_block
                                  + ("" if free else self._context_hint(text))
                                  + files_note + report_note,
                                  "_turn": tid,
@@ -2538,6 +2548,15 @@ class Agent:
             result["mode"] = "chat" if self.settings.get("work_mode") == "chat" else "code"
             if getattr(self, "_lint", None):
                 result["lint"] = self._lint
+            self.last_task = None
+            if (not error and not self._stop and files and result.get("ok") is True
+                    and result.get("check") in ("tests", "selftest") and not self.settings.get("unattended")):
+                # Gelöst und geprüft: lässt sich als eigene Prüfaufgabe für den Modellvergleich speichern
+                src = getattr(self, "_selftest_src", None) or {}
+                last_st = next(reversed(src.items()), None) if result["check"] == "selftest" else None
+                if result["check"] == "tests" or last_st:
+                    self.last_task = {"turn": tid, "text": text, "check": result["check"], "selftest": last_st}
+                    result.update(pruefaufgabe=True, turn=tid)
             if not error and not self._stop and not any(t["tool"] == "ask_user" for t in tool_stats):
                 # Kleine Modelle fragen oft im Text statt mit ask_user: Auswahl trotzdem als Knöpfe anbieten
                 last = next((m.get("content") for m in reversed(self.history[hist_start:])
