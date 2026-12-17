@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.10.0 – 17.12.2026
+
+Sprint 11 – Sprachserver und Messaufgaben für deine Sprachen
+
+### Neu
+- **Sprachserver für PHP:** Ist `intelephense` (oder `phpactor`) installiert, findet die App unbekannte Funktionen, falsche Anzahl von Argumenten und Typfehler in PHP – wie schon bei Python und TypeScript. Für C# wird `csharp-ls` genutzt; die erste Prüfung dauert dort bis zu einer Minute, weil der Server das Projekt einliest.
+- **Einstellungen → Sprachen:** Zeigt je Sprache (Python, JavaScript/TypeScript, C#, PHP, SQL, SQLScript, ABAP), was die App prüfen kann und was fehlt. Fehlende Werkzeuge stehen mit Installationsbefehl zum Kopieren darunter.
+- **Messumfang „Meine Sprachen“** im Modellvergleich mit fünf Aufgaben: C#-Warenkorb mit Rabatt und Rundung, PHP-Rechnung mit Mehrwertsteuer, PHP-Kontaktformular (geprüft über den eingebauten PHP-Webserver), T-SQL-Bericht und ABAP-Klasse mit ABAP-Unit-Tests. Die ABAP-Aufgabe wird nur statisch bewertet (abaplint und feste Prüfpunkte), weil es ohne SAP-System keine Ausführung gibt. Fehlt das nötige Werkzeug (dotnet, php, abaplint), wird die Aufgabe übersprungen und nicht als Fehler gezählt.
+
 ## 0.9.1 – 17.12.2026
 
 Version 0.9.0 wurde nicht veröffentlicht, weil ein Test beim Bau unter Windows fehlschlug. 0.9.1 enthält alles aus 0.9.0 und zusätzlich:

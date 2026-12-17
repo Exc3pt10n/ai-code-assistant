@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).parent
-SPRACHEN = ("Python", "JavaScript", "SQL")
+SPRACHEN = ("Python", "JavaScript", "SQL", "C#", "PHP", "T-SQL", "ABAP")
 
 
 def _read_dir(d: Path) -> dict[str, str]:
@@ -32,7 +32,8 @@ def _read_dir(d: Path) -> dict[str, str]:
 
 
 def load(stufe: str | None = "normal") -> list[dict]:
-    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer"; None = alle), sortiert nach Sprache und Ordnername."""
+    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen"; None = alle), sortiert nach Sprache und
+    Ordnername."""
     tasks = []
     for d in sorted(HERE.iterdir()):
         meta = d / "aufgabe.json"
@@ -66,6 +67,14 @@ def missing_runtime(task: dict) -> str | None:
     """Warum die Aufgabe hier nicht geprüft werden kann (None = geht)."""
     if task["pruefung"]["mit"] == "node" and not node_cmd():
         return "node ist nicht installiert"
+    for tool in task["pruefung"].get("braucht", []):      # „Meine Sprachen“: dotnet, php, abaplint, sqlglot
+        if tool == "sqlglot":
+            try:
+                import sqlglot  # noqa: F401
+            except ImportError:
+                return "sqlglot ist nicht installiert"
+        elif not shutil.which(tool):
+            return f"{tool} ist nicht installiert"
     return None
 
 

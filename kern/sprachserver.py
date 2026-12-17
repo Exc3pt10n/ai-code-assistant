@@ -38,13 +38,14 @@ SERVERS: dict[str, list[list[str]]] = {
     "cs": [["csharp-ls"], ["OmniSharp", "-lsp"], ["omnisharp", "-lsp"]],
     "go": [["gopls"]],
     "rs": [["rust-analyzer"]],
+    "php": [["intelephense", "--stdio"], ["phpactor", "language-server"]],
 }
 EXT_LANG = {".py": "py", ".pyi": "py",
             ".ts": "ts", ".tsx": "ts", ".js": "ts", ".jsx": "ts", ".mjs": "ts", ".cjs": "ts", ".mts": "ts", ".cts": "ts",
-            ".cs": "cs", ".go": "go", ".rs": "rs"}
+            ".cs": "cs", ".go": "go", ".rs": "rs", ".php": "php"}
 LANGUAGE_ID = {".py": "python", ".pyi": "python", ".ts": "typescript", ".tsx": "typescriptreact",
                ".mts": "typescript", ".cts": "typescript", ".js": "javascript", ".jsx": "javascriptreact",
-               ".mjs": "javascript", ".cjs": "javascript", ".cs": "csharp", ".go": "go", ".rs": "rust"}
+               ".mjs": "javascript", ".cjs": "javascript", ".cs": "csharp", ".go": "go", ".rs": "rust", ".php": "php"}
 # Ohne diese Dateien startet der Server nicht sinnvoll (z. B. rust-analyzer ohne Cargo.toml)
 MARKERS = {"go": ("go.mod",), "rs": ("Cargo.toml",)}
 

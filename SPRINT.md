@@ -423,6 +423,10 @@ abaplint. **0.9.0 veröffentlicht – Abnahme offen.** ABAP-Unit lokal ausführe
 | E2 | Übersicht „Sprachen“ | In den Einstellungen: welche Werkzeuge gefunden wurden (dotnet, php, node, abaplint …) und was pro Sprache geprüft wird, mit Hinweis zum Nachinstallieren |
 | E3 | Messaufgaben | Neue Aufgabengruppe „Meine Sprachen“: C#, PHP, SQL-Dialekte, ABAP (statisch bewertet). Aufgaben ohne passendes Werkzeug werden übersprungen, nicht als Fehler gezählt |
 
+**Stand:** E1–E3 umgesetzt, 0.10.0 gebaut; Abnahme offen. Eine HANA-Messaufgabe gibt es bewusst nicht: SQLScript
+lässt sich hier nur statisch prüfen, das Ergebnis wäre als Messwert wenig wert. T-SQL wird zum Bewerten nach SQLite
+übersetzt – das deckt Abfragen ab, aber keine T-SQL-Eigenheiten wie Prozeduren.
+
 **Später:** ABAP-Unit lokal ausführen (Transpiler von abaplint, braucht Download zusätzlicher Bibliotheken – erst nach
 deiner Freigabe); Go, Rust, Java auf denselben Stand bringen; TypeScript 7 (`tsc --lsp`).
 
