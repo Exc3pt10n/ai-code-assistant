@@ -498,6 +498,29 @@ def test_eigene_aufgabe_server_endpunkt(tmp_path):
         code, r = post("/api/pruefaufgabe", {"turn": turn})
         assert code == 200 and r["task"]["titel"] == "Ändere f in rechnen.py." and r["task"]["pruefung"] == "selbsttest"
         assert [s for s in app._compare_suites() if s["id"] == "eigene"][0]["anzahl"] == 1
+        # B4: Liste mit Datum und Prüfart, Umbenennen und Löschen nur über bekannte IDs
+        tid = r["task"]["id"]
+        info = [s for s in app._compare_suites() if s["id"] == "eigene"][0]["tasks"][0]
+        assert info["id"] == tid and info["pruefung"] == "selbsttest" and info["erstellt"][:2] == "20"
+        code, r = post("/api/eigene/rename", {"id": tid, "titel": "  Neuer   Titel "})
+        assert code == 200 and r["titel"] == "Neuer Titel"
+        assert [s for s in app._compare_suites() if s["id"] == "eigene"][0]["tasks"][0]["titel"] == "Neuer Titel"
+        assert compare.tasks_for("eigene")[0]["prompt"] == "Ändere f in rechnen.py."     # Auftrag bleibt
+        code, r = post("/api/eigene/rename", {"id": tid, "titel": "   "})
+        assert code == 400
+        outside = tmp_path / "fremd"
+        (outside / "x").mkdir(parents=True)
+        (outside / "x" / "aufgabe.json").write_text("{}", encoding="utf-8")
+        for bad in ("eigen_../fremd/x", "../fremd/x", str(outside / "x"), "eigen_", ""):
+            assert post("/api/eigene/delete", {"id": bad})[0] == 400
+            assert post("/api/eigene/rename", {"id": bad, "titel": "x"})[0] == 400
+        assert (outside / "x" / "aufgabe.json").exists()
+        app.comparing = True
+        assert post("/api/eigene/delete", {"id": tid})[0] == 400                # nicht während eines Vergleichs
+        app.comparing = False
+        code, r = post("/api/eigene/delete", {"id": tid})
+        assert code == 200 and [s for s in app._compare_suites() if s["id"] == "eigene"][0]["anzahl"] == 0
+        assert post("/api/eigene/delete", {"id": tid})[0] == 400
     finally:
         httpd.shutdown()
 

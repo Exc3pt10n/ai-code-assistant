@@ -99,6 +99,14 @@ def tasks_for(suite: str = "standard") -> list[dict]:
     return TASKS
 
 
+def _task_info(t: dict) -> dict:
+    info = {"id": t["id"], "titel": t["titel"], "sprache": t.get("sprache", "Python")}
+    if t.get("eigene"):                 # B4: für die Liste „Eigene Aufgaben“ (Umbenennen, Löschen)
+        info.update(erstellt=t.get("erstellt", ""), pruefung=(t.get("pruefung") or {}).get("art", ""),
+                    projekt=t.get("projekt", ""), fehlt=t.get("fehlt", ""))
+    return info
+
+
 def suites_info() -> list[dict]:
     """Für die Oberfläche: Umfänge mit Anzahl der Aufgaben je Sprache."""
     out = []
@@ -108,7 +116,7 @@ def suites_info() -> list[dict]:
         for t in ts:
             langs[t.get("sprache", "Python")] = langs.get(t.get("sprache", "Python"), 0) + 1
         out.append({"id": key, **s, "anzahl": len(ts), "sprachen": langs,
-                    "tasks": [{"id": t["id"], "titel": t["titel"], "sprache": t.get("sprache", "Python")} for t in ts]})
+                    "tasks": [_task_info(t) for t in ts]})
     return out
 
 
