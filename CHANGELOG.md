@@ -2,6 +2,25 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.0 – 17.12.2026
+
+### „Präzision“ – Zusammenfassung des Sprints (0.3.3 bis 0.3.17)
+- **Feste Prüfungen nach jeder Änderung:** Linter und Typprüfer (was im Projekt oder auf dem PC vorhanden ist),
+  dazu eingebaute Prüfungen für falsche Funktionsaufrufe und veränderte Schnittstellen.
+- **Projektregeln** in `.aica/regeln.md`, die bei jedem Auftrag mitgehen.
+- **Plan zuerst** bei größeren Aufträgen, mit Fortschritt je Schritt.
+- **Fehlermeldung → Stelle:** Eingefügte Stacktraces und Fehler-Screenshots führen direkt zur Datei und Zeile.
+- **Rückfragen als Auswahl** mit Knöpfen.
+- **Grafikkarten aller Hersteller** werden erkannt.
+- **Selbsttest mit Gerüst und zweitem Blick:** Das Modell prüft seine Änderung Regel für Regel; ein frischer
+  Modellaufruf sucht danach noch übersehene Regeln.
+- **Kleines Gedächtnis besser genutzt:** Volle Anfragen werden erkannt und gekürzt wiederholt, lange Aufträge
+  verdichten ältere Schritte.
+
+### Abnahme
+- Schwere Aufgaben, starkes Modell (gemma4:31b-cloud): **5 von 5**.
+- qwen3.5:9b: schwere Aufgaben 1 von 5 (Punkte 3,1 von 5), leichte Aufgaben 3 von 3 – kein Rückschritt.
+
 ## 0.3.17 – 17.12.2026
 
 ### Geändert
