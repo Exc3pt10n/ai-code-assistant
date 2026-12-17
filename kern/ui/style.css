@@ -239,6 +239,13 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .cmp-pullrow input { flex: 1; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 .cmp-scroll { overflow-x: auto; }
 .drawer .cmp-table td, .drawer .cmp-table th { text-align: left; white-space: nowrap; }
+/* Breite Fenster: Seitenleiste darf mitwachsen; Inhalte brechen um statt rechts abgeschnitten zu werden */
+.drawer { width: min(100%, clamp(560px, 42vw, 900px)); }
+.drawer .cmp-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.drawer .cmp-table td.cmp-time, .drawer .cmp-table th.cmp-time { white-space: nowrap; }
+.drawer .cmp-live { table-layout: fixed; }
+.drawer .cmp-live th.cmp-time { width: 64px; }
+.drawer .cmp-progress { min-width: 0; overflow-wrap: anywhere; }
 .drawer .cmp-table td.warn, .drawer .cmp-table td.good { white-space: normal; }
 .drawer td.good { color: var(--ok); }
 .cmp-details { font-size: 12.5px; color: var(--muted); padding-left: 18px; }
