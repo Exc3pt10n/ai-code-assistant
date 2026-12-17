@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.4 – 17.12.2026
+
+### Verbessert
+- Fehlt auf dem Rechner das Testwerkzeug (z. B. „No module named pytest“), gilt das nicht mehr als „Tests schlagen fehl“. AI Code Assistant sagt Bescheid und prüft stattdessen mit einem eigenen Prüfskript. Vorher bekam das Modell die falsche Meldung, seine Änderung sei kaputt.
+- Kann der Modell-Server einen Werkzeugaufruf nicht lesen („tool call could not be parsed“, kommt bei Cloud-Modellen vor), fragt AI Code Assistant bis zu zweimal neu, statt die Aufgabe abzubrechen.
+
 ## 0.4.3 – 17.12.2026
 
 ### Neu
