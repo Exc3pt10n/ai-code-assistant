@@ -275,7 +275,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     try:   # Protokoll zur Fehlersuche: was hat das Modell getan?
         log = {"aufgabe": task["prompt"], "modell": model, "kontext": st["num_ctx"], "messwerte": stats,
                "hinweise": [e.get("text") for e in events if e.get("type") == "notice"],
-               "verlauf": agent.history}
+               "verlauf": agent.full_log() if hasattr(agent, "full_log") else agent.history}
         (dest.parent / (log_name or f"{task['id']}_verlauf.json")).write_text(
             json.dumps(log, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     except (OSError, TypeError):

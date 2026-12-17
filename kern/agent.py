@@ -12,7 +12,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, is_cloud_model
-from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln
+from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln, selbsttest
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -328,10 +328,14 @@ SELFTEST_EMPTY = 2
 SELFTEST_EMPTY_NOTE = ("\n[Your last answer was EMPTY. Do not stop. Your next message must be a tool call: "
                        "read_file the code the failing check is about, then edit_file to fix it.]")
 SELFTEST_MISSING = 2      # so oft fordert AI Code Assistant ein nicht geschriebenes Prüfskript erneut an
-SELFTEST_MISSING_NOTE = ("[You have not written the self-test yet{empty}. The task is NOT finished without it. "
+SELFTEST_MISSING_NOTE = ("[You have not written the self-test yet{{empty}}. The task is NOT finished without it. "
                          "Your next message must be a tool call: write_file {name} with plain checks for every rule "
                          "of the task (expected values worked out by hand from the task text), then run it with "
                          "run_command.]")
+SELFTEST_FRAME_MISSING_NOTE = ("[You have not added the checks to the self-test yet{{empty}}. The task is NOT finished "
+                               "without them. Your next message must be a tool call: edit_file {name}, replace the "
+                               "line `{mark}` with pruefe(...) calls for every rule of the task (expected values "
+                               "worked out by hand from the task text), then run it with run_command.]")
 PLAN_WORDS = re.compile(
     r"\b(baue?|entwickl\w*|implementier\w*|programmier\w*|refaktor\w*|umbau\w*|"
     r"umstrukturier\w*|migrier\w*|architektur\w*|oberfläche|gui|neue[nsr]? (funktion|feature|modul|seite|ansicht)|"
@@ -952,7 +956,30 @@ class Agent:
             out.append(f"Current content of {p}:\n```\n{content.replace(chr(13) + chr(10), chr(10)).rstrip()}\n```")
         return out
 
+    def _sync_log(self):
+        """Vollständiges Protokoll für Berichte nachführen: jede Nachricht so, wie sie zuerst im Verlauf stand –
+        bevor sie zum Platzsparen gekürzt oder weggelassen wurde."""
+        log = self.__dict__.setdefault("transcript", [])
+        seen = self.__dict__.setdefault("_logged", set())
+        for m in self.history:
+            if id(m) not in seen and not m.get("_cut"):
+                seen.add(id(m))
+                log.append(m)
+        if len(log) > 3000:                      # sehr lange Sitzungen: nur das Ende behalten
+            del log[:len(log) - 3000]
+
+    def full_log(self, turn_only: bool = False) -> list[dict]:
+        """Ungekürzter Verlauf (für Protokolle und Berichte); turn_only: nur die laufende/letzte Runde."""
+        self._sync_log()
+        log = self.transcript
+        if turn_only:
+            start = max((i for i, m in enumerate(log) if m.get("role") == "user" and m.get("_turn") == self.turn_id),
+                        default=0)
+            return log[start:]
+        return list(log)
+
     def _fit_history(self, scale: float = 1.0) -> list[dict]:
+        self._sync_log()
         num_ctx = int(self.settings["num_ctx"])
         # Platz für die Antwort freihalten und die Werkzeugbeschreibungen mitzählen. Zeichen je Token werden
         # gemessen (Code wie C# braucht mehr Tokens je Zeichen als Prosa), nicht fest angenommen.
@@ -971,7 +998,7 @@ class Agent:
             for i in tool_idx[:-3]:
                 c = self.history[i]["content"]
                 if len(c) > 400:
-                    self.history[i] = {**self.history[i], "content": c[:300] + "\n[… shortened to save context]"}
+                    self.history[i] = {**self.history[i], "_cut": True, "content": c[:300] + "\n[… shortened to save context]"}
                 if size() <= budget:
                     break
         if size() > budget:
@@ -989,7 +1016,7 @@ class Agent:
                                     if isinstance(v, str) and len(v) > 400 else v) for k, v in args.items()}
                         c = {**c, "function": {**fn, "arguments": args}} if "function" in c else {**c, "arguments": args}
                     calls.append(c)
-                self.history[i] = {**m, "tool_calls": calls}
+                self.history[i] = {**m, "_cut": True, "tool_calls": calls}
                 if size() <= budget:
                     break
         cur0 = self._turn_start_index()
@@ -1002,7 +1029,7 @@ class Agent:
             for i in idx[:-2]:
                 c = self.history[i].get("content") or ""
                 if len(c) > 500 and not c.endswith(SHORT_NOTE):
-                    self.history[i] = {**self.history[i], "content": c[:350] + SHORT_NOTE}
+                    self.history[i] = {**self.history[i], "_cut": True, "content": c[:350] + SHORT_NOTE}
                 if size() <= budget:
                     break
         if size() > budget and len(self.history) - cur0 > 8:
@@ -1013,9 +1040,9 @@ class Agent:
                     + (", ".join(changed[:12]) or "none") + ". Re-read a file with read_file if you need it.]")
             start = cur0 + 1
             if not (start < len(self.history) and self.history[start].get("_dropped")):
-                self.history.insert(start, {"role": "user", "content": note, "_dropped": True})
+                self.history.insert(start, {"role": "user", "content": note, "_dropped": True, "_cut": True})
             else:
-                self.history[start] = {**self.history[start], "content": note}
+                self.history[start] = {**self.history[start], "_cut": True, "content": note}
             start += 1
             while size() > budget and len(self.history) - start > 6:
                 self.history.pop(start)
@@ -1041,7 +1068,7 @@ class Agent:
             over = size() - budget
             keep = max(len(self._turn_text) + 200, len(c) - over - 200)
             if keep < len(c):
-                self.history[0] = {**self.history[0],
+                self.history[0] = {**self.history[0], "_cut": True,
                                    "content": c[:keep] + "\n[… attached files shortened to fit the context; use read_file if needed]"}
         return self.history
 
@@ -1149,6 +1176,31 @@ class Agent:
             return None
         self._selftest_brake(st, r)
         return r
+
+    def _selftest_frame(self, lang: str) -> str | None:
+        """Gerüst des Selbsttests selbst anlegen (Laden, Ausführen, Prüfhilfe) – das Modell ergänzt nur die Prüfungen.
+        Liefert die Aufforderung ans Modell oder None (dann schreibt das Modell das Skript wie bisher selbst)."""
+        self._st_frame = None
+        if not self.settings.get("selftest_frame", True):
+            return None
+        changed = [r for r in self.toolbox.changes.originals if not is_selftest_name(r)]
+        sc = selbsttest.scaffold(lang, self.project.root, changed)
+        if not sc:
+            return None
+        name, content, note = sc
+        try:
+            path = self.project.resolve(name)
+            if path.exists():
+                return None
+            path.write_text(content, encoding="utf-8")
+        except (OSError, ValueError):
+            return None
+        self.toolbox.changes.originals.setdefault(name, None)
+        self.toolbox.seen_files.add(name)
+        self._st_frame = (name, selbsttest.MARK[lang])
+        runner = "node" if name.endswith(".js") else (
+            "python" if os.name == "nt" or not shutil.which("python3") else "python3")
+        return selbsttest.PROMPT.format(name=name, note=note, mark=selbsttest.MARK[lang], cmd=f"{runner} {name}")
 
     def _remember_selftest(self, rel: str):
         """Stand eines Prüfskripts merken – das Modell löscht es manchmal selbst, bevor die App es prüft."""
@@ -1965,7 +2017,7 @@ class Agent:
                         # Keine Tests im Projekt: Das Modell muss seine Änderung mit einem kurzen Prüfskript gegen
                         # die Regeln der Aufgabe testen. Das Skript löscht AI Code Assistant am Ende wieder.
                         selftest_asked = True
-                        prompt = SELFTEST_PROMPT[st_lang]
+                        prompt = self._selftest_frame(st_lang) or SELFTEST_PROMPT[st_lang]
                         if rules:
                             prompt += (RULES_PROMPT.format(mark=RULE_MARK[st_lang]) + "\n"
                                        + regeln.format_rules(rules))
@@ -1989,8 +2041,11 @@ class Agent:
                         name = {"py": "_selbsttest.py", "js": "_selbsttest.js", "sql": "_selbsttest.py"}.get(lang,
                                                                                                          "_selbsttest.py")
                         self.history.append({"role": "assistant", "content": visible})
-                        self.history.append({"role": "user", "content": SELFTEST_MISSING_NOTE.format(
-                            empty=" and your last answer was EMPTY" if not visible.strip() else "", name=name)})
+                        frame = getattr(self, "_st_frame", None)
+                        self.history.append({"role": "user", "content": (
+                            SELFTEST_FRAME_MISSING_NOTE.format(name=frame[0], mark=frame[1]) if frame else
+                            SELFTEST_MISSING_NOTE.format(name=name)).format(
+                            empty=" and your last answer was EMPTY" if not visible.strip() else "")})
                         self.emit({"type": "text_end", "turn": tid})
                         self.emit({"type": "notice", "turn": tid, "text":
                                    "Das Modell hat den Selbsttest noch nicht geschrieben – AI Code Assistant fordert "
@@ -2255,7 +2310,7 @@ class Agent:
                 if not self.write_logs:
                     raise OSError("kein Protokoll")
                 with open(data_dir() / "letzter_verlauf.json", "w", encoding="utf-8") as f:
-                    json.dump([{"role": "system", "content": self.system}] + self.history, f,
+                    json.dump([{"role": "system", "content": self.system}] + self.full_log(), f,
                               ensure_ascii=False, indent=1)
             except (OSError, TypeError):
                 pass

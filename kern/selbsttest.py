@@ -1,0 +1,202 @@
+"""Gerüst für den Selbsttest (Sprint 5, nach Abnahme 7).
+
+Im Abnahmelauf verbrauchte das Modell viele Schritte mit Fehlern im eigenen Prüfskript (Daten laden, Zeilen
+entpacken, fetchall auf einer Liste …), bevor der Test den eigentlichen Fehler zeigen konnte. Die App schreibt
+deshalb das Grundgerüst selbst: Laden, Ausführen, eine Prüfhilfe mit klarer Ausgabe. Das Modell ergänzt nur
+noch die Prüfungen an der Markierung.
+
+Ohne Prüfungen schlägt das Gerüst absichtlich fehl – ein leeres Skript darf nicht als bestanden gelten.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+MARK = {"py": "# >>> PRUEFUNGEN HIER <<<", "sql": "# >>> PRUEFUNGEN HIER <<<", "js": "// >>> PRUEFUNGEN HIER <<<"}
+NAME = {"py": "_selbsttest.py", "sql": "_selbsttest.py", "js": "_selbsttest.js"}
+
+_PY_HELPER = '''import sys
+import pathlib
+import traceback
+
+HIER = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HIER))
+_anzahl = 0
+_fehler = 0
+
+
+def pruefe(regel, pruefung, info=""):
+    """pruefung: Bedingung oder Funktion ohne Argumente (lambda: ...). Ausnahmen zählen als Fehler."""
+    global _anzahl, _fehler
+    _anzahl += 1
+    try:
+        ok = pruefung() if callable(pruefung) else pruefung
+    except Exception as e:
+        ok, info = False, f"{type(e).__name__}: {e}"
+    if ok:
+        print(f"OK    {regel}")
+    else:
+        _fehler += 1
+        print(f"FEHLT {regel}" + (f" – {info}" if info else ""))
+
+
+def wirft(funktion, ausnahme=Exception):
+    """True, wenn funktion() die Ausnahme auslöst."""
+    try:
+        funktion()
+    except ausnahme:
+        return True
+    except Exception:
+        return False
+    return False
+'''
+
+_PY_END = '''
+if _anzahl == 0:
+    print("FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung")
+    sys.exit(2)
+print(f"{_anzahl - _fehler} von {_anzahl} Prüfungen bestanden")
+sys.exit(1 if _fehler else 0)
+'''
+
+_JS_HELPER = '''"use strict";
+const path = require("path");
+let anzahl = 0;
+let fehler = 0;
+
+// pruefung: Funktion ohne Argumente, die true/false liefert. Ausnahmen zählen als Fehler.
+function pruefe(regel, pruefung, info = "") {
+  anzahl += 1;
+  let ok = false;
+  try {
+    ok = typeof pruefung === "function" ? pruefung() : pruefung;
+  } catch (e) {
+    ok = false;
+    info = `${e && e.name}: ${e && e.message}`;
+  }
+  if (ok) console.log(`OK    ${regel}`);
+  else {
+    fehler += 1;
+    console.log(`FEHLT ${regel}` + (info ? ` – ${info}` : ""));
+  }
+}
+
+// true, wenn funktion() eine Ausnahme wirft (optional: von der Klasse art)
+function wirft(funktion, art) {
+  try {
+    funktion();
+  } catch (e) {
+    return art ? e instanceof art : true;
+  }
+  return false;
+}
+
+const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+'''
+
+_JS_END = '''
+if (anzahl === 0) {
+  console.log("FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung");
+  process.exit(2);
+}
+console.log(`${anzahl - fehler} von ${anzahl} Prüfungen bestanden`);
+process.exit(fehler ? 1 : 0);
+'''
+
+
+def _ident(stem: str) -> str | None:
+    return stem if re.fullmatch(r"[A-Za-z_]\w*", stem) else None
+
+
+def _py(changed: list[str]) -> tuple[str, str]:
+    mods = []
+    for rel in changed:
+        p = Path(rel)
+        if p.suffix == ".py" and len(p.parts) == 1 and _ident(p.stem) and not p.stem.startswith("_"):
+            mods.append(p.stem)
+    imports = "\n".join(f"import {m}" for m in mods)
+    head = ("# Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).\n" + _PY_HELPER
+            + ("\n# geänderte Module\n" + imports + "\n" if imports else ""))
+    note = (f"It already imports {', '.join(mods)}. " if mods else "Import the module(s) you changed. ")
+    return head + "\n" + MARK["py"] + "\n" + _PY_END, note
+
+
+def _js(changed: list[str]) -> tuple[str, str]:
+    reqs, names = [], []
+    for rel in changed:
+        p = Path(rel)
+        if p.suffix in (".js", ".cjs") and len(p.parts) == 1:
+            var = re.sub(r"\W", "_", p.stem) + "Modul"
+            reqs.append(f'const {var} = require(path.join(__dirname, "{p.name}"));')
+            names.append(f"{var} = require('./{p.name}')")
+    head = ("// Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).\n" + _JS_HELPER
+            + ("\n// geänderte Module (genau so, wie ein Aufrufer sie lädt)\n" + "\n".join(reqs) + "\n" if reqs else ""))
+    note = (f"It already loads {', '.join(names)} – use exactly what the task says the module exports, e.g. "
+            "`const { Name } = ...Modul`. " if names else "Require the module(s) you changed. ")
+    return head + "\n" + MARK["js"] + "\n" + _JS_END, note
+
+
+def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
+    schema, data, queries = [], [], []
+    for p in sorted(root.glob("*.sql")):
+        try:
+            t = p.read_text(encoding="utf-8", errors="replace").lower()
+        except OSError:
+            continue
+        if "create table" in t:
+            schema.append(p.name)
+        elif "insert into" in t:
+            data.append(p.name)
+        else:
+            queries.append(p.name)
+    q = [Path(c).name for c in changed if c.endswith(".sql") and Path(c).name in queries] or queries
+    if not q:
+        return None
+    load = ", ".join(repr(n) for n in schema + data)
+    body = (f"import sqlite3\n\ndb = sqlite3.connect(':memory:')\nfor _datei in [{load}]:\n"
+            "    db.executescript((HIER / _datei).read_text(encoding='utf-8'))\n\n\n"
+            f"def abfrage(datei={q[0]!r}):\n"
+            "    \"\"\"Führt die Abfrage aus der Datei aus: (Spaltennamen, Liste von Zeilen als Tupel).\"\"\"\n"
+            "    cur = db.execute((HIER / datei).read_text(encoding='utf-8'))\n"
+            "    if cur.description is None:\n"
+            "        raise ValueError(datei + ' liefert keine Zeilen (leer oder keine SELECT-Abfrage)')\n"
+            "    return [d[0] for d in cur.description], [tuple(z) for z in cur.fetchall()]\n\n\n"
+            "try:\n    spalten, zeilen = abfrage()\nexcept Exception as _e:\n"
+            "    print(f'FEHLT Abfrage läuft nicht – {type(_e).__name__}: {_e}')\n    spalten, zeilen = [], []\n    _fehler += 1\n"
+            "print('Spalten:', spalten)\nfor _z in zeilen[:30]:\n    print('Zeile:', _z)\n"
+            "# Hilfe: ein Wert nach Spaltenname, z. B. wert(zeilen[0], 'umsatz')\n"
+            "def wert(zeile, spalte):\n    return zeile[spalten.index(spalte)]\n\n")
+    head = "# Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).\n" + _PY_HELPER + "\n" + body
+    note = (f"It already loads {', '.join(schema + data) or 'the schema and data files'} into an in-memory SQLite "
+            f"database, runs {q[0]} and prints all result rows. `spalten` holds the column names, `zeilen` the rows "
+            "as tuples, `wert(zeile, 'spalte')` reads one value. Work out the expected rows by hand from the data "
+            "files. ")
+    return head + MARK["sql"] + "\n" + _PY_END, note
+
+
+def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] | None:
+    """(Dateiname, Inhalt, Hinweis fürs Modell) oder None, wenn kein Gerüst passt."""
+    changed = [c.replace("\\", "/") for c in changed]
+    if lang == "py":
+        text, note = _py(changed)
+    elif lang == "js":
+        text, note = _js(changed)
+    elif lang == "sql":
+        res = _sql(Path(root), changed)
+        if not res:
+            return None
+        text, note = res
+    else:
+        return None
+    return NAME[lang], text, note
+
+
+PROMPT = ("[This project has no tests, so your change is not verified yet. AI Code Assistant has created the "
+          "self-test script {name} for you. {note}It has a helper pruefe(rule, check, info) – check is a condition "
+          "or a function without arguments (lambda: ... / () => ...); exceptions count as failures – and "
+          "wirft(function, exception) for expected errors. Use edit_file to replace the line `{mark}` with one or "
+          "more pruefe(...) calls per rule of the task, with concrete values worked out by hand from the task text "
+          "(never copied from your own code); include edge cases (empty input, boundaries, duplicates, invalid "
+          "input, errors). Do not change the frame above the marker. Then run it with run_command `{cmd}`. If a "
+          "check fails, fix the program code (only change an expectation if it contradicts the task) and run it "
+          "again until everything passes. Do not delete the script – AI Code Assistant removes it afterwards.]")

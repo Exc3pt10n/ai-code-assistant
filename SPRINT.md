@@ -170,6 +170,10 @@ volle Aufrufe nur noch 13 von 146 (9 %, vorher 33 %). js_ereignisse scheiterte a
 (`module.exports = Verteiler` statt `{ Verteiler }`) → 0.3.13 Schnittstellen-Prüfung. 4 von 5 Aufgaben liefen ins
 Schrittlimit (30) – beobachten.
 
+**Befund Abnahme 7 (0.3.13, 1 Durchlauf):** wieder **2 von 5** (py_ini, py_lager). 3 von 5 liefen ins Schrittlimit;
+das Modell verbrauchte Schritte mit Fehlern im eigenen Prüfskript (sql_bericht: richtige Erwartung „Köln/Jan = 2“, aber
+der Test lief nie bis dahin) → 0.3.14 Selbsttest-Gerüst und ungekürzte Protokolle.
+
 **Abnahme:**
 - Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
 - Leichte Aufgaben: kein Rückschritt.
