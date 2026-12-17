@@ -279,10 +279,22 @@ Webserver (weiter zurückgestellt), Messung auf echter AMD-Karte (sobald ein K4-
 
 ## Sprint 7 – „Immer wissen, wo“ mit Release 0.6.0
 
-**Stand 17.12.2026:** Alle Punkte gebaut und mit 0.6.0 veröffentlicht (ohne Zwischenversionen). Oberfläche bei
-100 % und 150 % geprüft, Gegenprobe und eigene Prüfaufgaben im Browser durchgeklickt. Offen: Abnahmelauf (gemma4,
-3 Durchläufe; qwen3.5:9b als Kontrolle) und Windows-Test der Sprachserver. gross_stile startet jetzt mit Git-Verlauf
-und ist dadurch leichter; Werte davor sind nicht direkt vergleichbar.
+**Abgeschlossen am 17.12.2026 mit 0.6.0 / 0.6.1.** Alle Punkte (O1–O5, G1, V1–V3, Q3, Q4) in einer Version
+veröffentlicht, ohne Zwischenversionen. 0.6.1 behebt einen Fehler aus dem Abnahmelauf: Ein vergessener Import wurde im
+Selbsttest-Weg nicht gemeldet.
+
+| Abnahme | Ergebnis | Ziel |
+|---|---|---|
+| gemma4, schwer (0.6.1, 3 Durchläufe) | 15 von 15 | ≥ 14 |
+| gemma4, sehr schwer (0.6.0) | 12 von 15 | ≥ 12 |
+| gemma4, großes Projekt (0.6.0) | 7 von 9 (Stile 3/3 dank Git-Verlauf) | ≥ 6 |
+| qwen3.5:9b, Standard / schwer (0.6.0) | 3 von 3 / 1 von 5 | kein Rückschritt |
+| Windows-CI | grün | grün |
+
+Offen für später: Sprachserver für TypeScript, Go und C# unter Windows testen (bisher nur gegen einen
+nachgebauten Testserver); Gegenprobe bei sql_migration (gemma4 0 von 3, Aufgabe hat eine geprüfte Lösung);
+gross_filter 1 von 3; Löschen eigener Prüfaufgaben in der Oberfläche. „Sehr schwer“ und „groß“ wurden mit 0.6.1
+nicht neu gemessen.
 
 Ziel: Man sieht jederzeit, **wo** die App arbeitet (welcher Ordner, ob mit GitHub verbunden) und **wie** (Code oder
 Chat, Rückfragen). Es gibt ein einziges Bild: *Projekt = Ordner auf dem PC, GitHub = optionaler Anschluss*. Danach
