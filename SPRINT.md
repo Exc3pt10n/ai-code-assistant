@@ -237,6 +237,14 @@ Rückschritt-Kontrolle mit. Weil gemma4 die schweren Aufgaben schon zu 5 von 5 l
 sql_migration scheiterte, weil das Modell 57 fast gleiche `write_file`-Aufrufe in einer Antwort schickte und die App
 wegen Wiederholung abbrach → 0.4.2 begrenzt auf 8 verschiedene Aufrufe je Antwort und lässt weiterarbeiten.
 
+**Messungen „groß“ (gemma4:31b-cloud, 32.768 Token, je 1 Durchlauf):**
+
+| Version | filter | optionen | stile | Ergebnis | App-Ursachen, danach behoben |
+|---|---|---|---|---|---|
+| 0.4.3 | Abbruch | ✅ | ❌ 0,17 | 1/3 | Cloud-Lesefehler brach ab; fehlendes pytest galt als „Tests rot“ → 0.4.4 |
+| 0.4.4 | ❌ 0,875 | ✅ | ❌ 0,17 | 1/3 | Modell ersetzte vorhandenen Test; pytest brach an fehlendem Zusatzpaket ab → 0.4.5 |
+| 0.4.5 | ✅ | ✅ | ❌ 0,17 | **2/3** | – (stile: Modell findet `style.py`, baut die Schleife aber um statt die eine Zeile zu ändern; 30 Schritte) |
+
 **Abnahme** (gemessen mit gemma4:31b-cloud bei 32.000 Token Gedächtnis, 3 Durchläufe):
 - Schwere Aufgaben weiter 5 von 5.
 - „Sehr schwer“: mindestens 3 von 5; „groß“: mindestens 2 von 3.
