@@ -279,6 +279,12 @@ Webserver (weiter zurückgestellt), Messung auf echter AMD-Karte (sobald ein K4-
 
 ## Sprint 7 – „Immer wissen, wo“ mit Release 0.6.0
 
+**Stand 17.12.2026:** Hauptsitzung fertig (O1–O5, G1, Q3, Q4 auf Zweig sprint7, alle Tests grün, noch nicht
+veröffentlicht). Untersitzung: V1–V3 gebaut; offen ist noch eine Sicherheitskorrektur (Programme aus dem
+Projektordner nur im Modus „alles ohne Rückfrage“ starten). Danach zusammenführen und 0.6.0 veröffentlichen –
+nach Wunsch ohne Zwischenversionen. Hinweis: gross_stile startet jetzt mit Git-Verlauf und ist dadurch leichter;
+Werte davor sind nicht direkt vergleichbar.
+
 Ziel: Man sieht jederzeit, **wo** die App arbeitet (welcher Ordner, ob mit GitHub verbunden) und **wie** (Code oder
 Chat, Rückfragen). Es gibt ein einziges Bild: *Projekt = Ordner auf dem PC, GitHub = optionaler Anschluss*. Danach
 versteht die App große Projekte besser (Abhängigkeiten, Sprachserver), und jede Hardware-Klasse bekommt eine
