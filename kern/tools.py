@@ -723,6 +723,11 @@ class Toolbox:
             return ToolResult(f"BLOCKED by a safety rule ({why}). This command is never executed. Do not try to "
                               "work around it with another command; tell the user what you wanted to do instead.",
                               f"gesperrt: {why}", ok=False)
+        if level == "ask" and self.settings.get("unattended"):
+            # niemand da, der zustimmen könnte (Modellvergleich): sofort ablehnen statt bis zum Zeitlimit warten
+            return ToolResult(f"Not run: this command needs the user's approval ({why}), and no user is available. "
+                              "Do the check another way that does not delete or move files.",
+                              f"abgelehnt (niemand da): {why}", ok=False)
         if level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):

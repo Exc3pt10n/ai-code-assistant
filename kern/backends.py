@@ -87,6 +87,47 @@ def _post_stream(url: str, payload: dict, timeout: float = 600):
         raise BackendError(f"Modell-Server nicht erreichbar ({url}): {e}") from None
 
 
+def cancellable_chat(chat: Callable, model, messages, tools, num_ctx, on_token, should_stop, poll: float = 0.25):
+    """Modellaufruf, der sich jederzeit abbrechen lässt.
+
+    Die Abbruchprüfung im Lese-Loop greift erst, wenn der Server die nächste Zeile schickt. Hängt die
+    Verbindung (z. B. ein Cloud-Modell in der Warteschlange), käme ein Abbruch oder das Zeitlimit des
+    Vergleichs erst nach dem Netz-Timeout (bis zu 10 Minuten) an. Darum läuft der Aufruf in einem eigenen
+    Faden; der aufrufende Faden prüft regelmäßig und gibt sofort auf. Der verlassene Faden endet von selbst
+    (er sieht den Abbruch bei der nächsten Zeile oder beim Timeout) und schreibt nichts mehr in die Anzeige.
+    """
+    import threading
+    gone = threading.Event()
+    box: dict = {}
+
+    def tok(d):
+        if not gone.is_set():
+            on_token(d)
+
+    def stop():
+        return True if gone.is_set() else should_stop()
+
+    def work():
+        try:
+            box["r"] = chat(model, messages, tools, num_ctx, tok, stop)
+        except BaseException as e:      # noqa: BLE001 – wird im aufrufenden Faden weitergegeben
+            box["e"] = e
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    while True:
+        t.join(poll)
+        if not t.is_alive():
+            break
+        s = should_stop()
+        if s and s != "cut":
+            gone.set()
+            raise Cancelled()
+    if "e" in box:
+        raise box["e"]
+    return box["r"]
+
+
 def _get_json(url: str, timeout: float = 3):
     try:
         with urllib.request.urlopen(url, timeout=timeout) as r:

@@ -81,7 +81,7 @@ def _tokens(segment: str) -> list[str]:
         return segment.split()
 
 
-_CODE_DELETE = re.compile(r"(rmtree|os\.remove|os\.unlink|os\.rmdir|unlinkSync|rmSync|rmdirSync|Delete)\(\s*r?['\"]([^'\"]+)['\"]", _I)
+_CODE_DELETE = re.compile(r"(rmtree|os\.remove|os\.unlink|os\.rmdir|unlinkSync|rmSync|rmdirSync|(?:File|Directory)(?:\.|\]::)Delete)\(\s*r?['\"]([^'\"]+)['\"]", _I)
 
 
 def _outside(token: str, root: Path) -> bool:

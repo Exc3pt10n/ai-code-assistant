@@ -4045,3 +4045,45 @@ def test_frame_helpers():
     assert not selbsttest.is_test_like("bestellung.py") and not selbsttest.is_test_like("testament.py")
     _, text, _ = selbsttest.scaffold("js", ".", ["verteiler.js"])
     assert selbsttest.keeps_frame("js", text) and not selbsttest.keeps_frame("js", "const a = 1;")
+
+
+def test_map_delete_is_not_a_file_deletion(tmp_path):
+    from kern import guard
+    c = "node -e \"const m=new Map();m.set('a',1);console.log(m.delete('nix'),m.delete('a'))\""
+    assert guard.check(c, tmp_path)[0] == "ok"
+    assert guard.check("python -c \"import shutil; shutil.rmtree('build')\"", tmp_path)[0] == "ask"
+    assert guard.check("powershell -c \"[IO.File]::Delete('a.txt')\"", tmp_path)[0] == "ask"
+
+
+def test_unattended_risky_command_is_declined_at_once(tmp_path):
+    from kern.tools import Toolbox
+    asked = []
+    s = settings(tmp_path)
+    s.values.update(unattended=True, permission_mode="alles")
+    tb = Toolbox(Project(str(tmp_path)), s, lambda k, d: asked.append(k) or "ja", lambda: False)
+    r = tb.t_run_command("python -c \"import shutil; shutil.rmtree('x')\"")
+    assert not r.ok and "no user is available" in r.text and not asked
+
+
+def test_stop_interrupts_a_hanging_model_call():
+    import threading
+    from kern.backends import Cancelled, cancellable_chat
+    flag = {"stop": False}
+    release = threading.Event()
+    seen = []
+
+    def chat(model, messages, tools, num_ctx, on_token, should_stop):
+        release.wait(10)            # Verbindung hängt
+        on_token("spät")
+        return "x"
+
+    threading.Timer(0.3, lambda: flag.update(stop=True)).start()
+    t0 = time.monotonic()
+    try:
+        cancellable_chat(chat, "m", [], None, 8192, seen.append, lambda: flag["stop"])
+        assert False, "kein Abbruch"
+    except Cancelled:
+        pass
+    assert time.monotonic() - t0 < 2
+    release.set(); time.sleep(0.1)
+    assert not seen                 # verlassener Aufruf schreibt nichts mehr in die Anzeige

@@ -178,6 +178,11 @@ der Test lief nie bis dahin) → 0.3.14 Selbsttest-Gerüst und ungekürzte Proto
 Gerüst in 4 von 5 Aufgaben sofort mit `write_file` überschrieben; nur py_ini nutzte `edit_file` – und ist gelöst →
 0.3.15 Gerüst gegen Überschreiben gesperrt, Prüfdateien nicht mehr importiert.
 
+**Gegenprobe Cloud (0.3.15, deepseek-v4.1-flash:cloud, 1 Durchlauf):** **4 von 5**, das fünfte (js_lru) war
+inhaltlich auch richtig (6 von 6 Prüfungen), lief aber in das Zeitlimit: `Map.delete()` wurde als Dateilöschung
+gewertet, die App wartete still auf eine Erlaubnis → 0.3.16. Damit sind Aufgaben, Bewertung und App-Ablauf bestätigt;
+die Lücke beim 9b liegt am Modell (Randfälle, Anweisungen befolgen) und am kleinen Kontext.
+
 **Abnahme:**
 - Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
 - Leichte Aufgaben: kein Rückschritt.
