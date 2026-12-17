@@ -1575,9 +1575,13 @@ function renderCompare() {
     : pull ? `<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
     : `<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} ${ready.length === 1 ? "Modell" : "Modelle"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
-    h += `<table class="cmp-table"><tr><th>Modell</th><th>Aufgabe</th><th>Ergebnis</th><th>Zeit</th></tr>${cmpLive.rows.map((r) =>
-      `<tr><td>${esc(r.model)}</td><td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(r.detail)}</td>
-       <td>${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
+    // Eine Spalte „Modell“ nur, wenn mehrere Modelle laufen; lange Fehlertexte gekürzt (voller Text beim Darüberfahren)
+    const many = new Set(cmpLive.rows.map((r) => r.model)).size > 1;
+    const runs = cmpLive.rows.some((r) => r.run > 1);
+    const short = (t) => (t && t.length > 170 ? t.slice(0, 167) + " …" : t || "");
+    h += `<table class="cmp-table cmp-live"><tr>${many ? "<th>Modell</th>" : ""}<th>Aufgabe</th><th>Ergebnis</th><th class="cmp-time">Zeit</th></tr>${cmpLive.rows.map((r) =>
+      `<tr>${many ? `<td>${esc(r.model)}</td>` : ""}<td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}${runs && r.run ? ` <small>· Lauf ${r.run}</small>` : ""}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}" title="${esc(r.detail || "")}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(short(r.detail))}</td>
+       <td class="cmp-time">${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
   } else if (!running && c.last) {
     h += `<h3 class="cmp-step">Letztes Ergebnis</h3>` + renderCompareResult(c.last);
   }
@@ -1606,7 +1610,7 @@ function renderCompareResult(last) {
     return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${att}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
   }).join("");
   const details = res.filter((r) => !r.error).map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
-    · ${num(r.tps, " Token/s")} · ${r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
+    · ${num(r.tps, " Token/s")} · ${/[:-]cloud$/.test(r.model || "") ? "läuft in der Cloud" : r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
     · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
   return `<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Details unter der Tabelle.</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
@@ -1727,7 +1731,7 @@ async function onCompareEvent(ev) {
     const box = document.querySelector(".cmp-progress");
     if (box) { box.innerHTML = cmpProgressHtml(S && S.compare); return; }
   } else if (ev.phase === "laden") { cmpLive.status = `${ev.model}: Modell wird geladen …`; cmpLive.loading = true; }
-  else if (ev.phase === "geladen") { cmpLive.loading = false; cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`; }
+  else if (ev.phase === "geladen") { cmpLive.loading = false; cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${/[:-]cloud$/.test(ev.model || "") ? "läuft in der Cloud" : ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`; }
   else if (ev.phase === "aufgabe") {
     cmpLive.status = `${ev.model}: ${ev.task} …`;
     Object.assign(prog, { model: ev.model, task: ev.task, index: ev.index, total: ev.total || prog.total,

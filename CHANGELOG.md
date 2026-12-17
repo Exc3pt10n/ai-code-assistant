@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.9 – 17.12.2026
+
+### Verbessert
+- „Messwerte & Vergleich“: Die Ergebnistabelle wird nicht mehr rechts abgeschnitten. Lange Fehlermeldungen brechen um und sind gekürzt (ganzer Text beim Darüberfahren). Die Spalte „Modell“ erscheint nur, wenn mehrere Modelle laufen, dafür steht bei mehreren Durchläufen „Lauf 1, 2, 3“ an der Aufgabe. Auf breiten Bildschirmen wird die Seitenleiste breiter.
+- Bei Cloud-Modellen steht „läuft in der Cloud“ statt „Grafikspeicher unbekannt“.
+
 ## 0.4.8 – 17.12.2026
 
 ### Neu
