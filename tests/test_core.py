@@ -4305,3 +4305,32 @@ def test_unattended_run_never_waits_for_a_permission(tmp_path):
     t0 = time.monotonic(); t.start(); t.join(20)
     assert not t.is_alive() and time.monotonic() - t0 < 20
     assert not any(e["type"] == "permission" for e in events)
+
+
+def test_new_project_and_projects_dir(tmp_path, monkeypatch):
+    from kern import server
+    app = server.App(settings(tmp_path))
+    monkeypatch.setattr(app, "open_project", lambda p: setattr(app, "_opened", p))
+    with pytest.raises(ValueError):
+        app.set_projects_dir("relativ/ordner")
+    with pytest.raises(ValueError):
+        app.set_projects_dir(str(tmp_path / "gibtsnicht"))
+    base = tmp_path / "projekte"; base.mkdir()
+    assert app.set_projects_dir(str(base)) == str(base)
+    assert app.projects_dir(create=False) == base
+    path = app.new_project("Mein Projekt")
+    assert Path(path) == base / "Mein Projekt" and Path(path).is_dir() and app._opened == path
+    for bad in ("", "../raus", "a/b", "x:y", "name.", "*"):
+        with pytest.raises(ValueError):
+            app.new_project(bad)
+    (base / "voll").mkdir(); (base / "voll" / "a.txt").write_text("x")
+    with pytest.raises(ValueError):
+        app.new_project("voll")
+
+
+def test_reveal_project_needs_open_project(tmp_path):
+    from kern import server
+    app = server.App(settings(tmp_path))
+    app.project = None
+    with pytest.raises(ValueError):
+        app.reveal_project()

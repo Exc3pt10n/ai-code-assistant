@@ -170,6 +170,7 @@ DEFAULTS = {
     "max_output_tokens": 3000,      # Obergrenze pro Modellantwort (gegen endloses Weiterschreiben)
     "command_timeout": 180,
     "recent_projects": [],
+    "projects_dir": "",             # Ordner für neue und von GitHub geholte Projekte (leer = Standard)
     "broad_ok": [],                 # allgemeine Ordner, in denen trotzdem gearbeitet werden soll („Trotzdem hier arbeiten“)
     "auto_update": True,            # beim Start nach Updates suchen und installieren
     "update_repo": "Exc3pt10n/ai-code-assistant",

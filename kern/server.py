@@ -7,6 +7,8 @@ keine fremde Webseite im Browser über localhost Befehle auslösen.
 from __future__ import annotations
 
 import json
+import shutil
+import sys
 import re
 import os
 import queue
@@ -141,6 +143,7 @@ class App:
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project")},
+            "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
             "hardware": self.hardware,
@@ -178,7 +181,7 @@ class App:
                        "limited_token": str(s.get("github_token") or "").startswith("github_pat_") or bool(
                            self.gh_user and self.gh_user.get("scopes") is not None
                            and "repo" not in self.gh_user["scopes"]),
-                       "projects_dir": str(github.projects_dir(create=False)),
+                       "projects_dir": str(self.projects_dir(create=False)),
                        "login_available": bool(self._gh_client_id()),
                        "login": {k: v for k, v in self.gh_login.items() if k != "device_code"}},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
@@ -654,6 +657,48 @@ class App:
         except github.GitHubError as e:
             raise ValueError(str(e)) from None
 
+    def projects_dir(self, create: bool = True) -> Path:
+        """Ordner für neue und von GitHub geholte Projekte (vom Nutzer gewählt oder Standard)."""
+        own = str(self.settings.get("projects_dir") or "").strip()
+        p = Path(own).expanduser() if own else github.projects_dir(create=False)
+        if create:
+            p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def set_projects_dir(self, path: str) -> str:
+        d = Path(str(path or "").strip()).expanduser()
+        if not str(path or "").strip() or not d.is_absolute() or not d.is_dir():
+            raise ValueError("Diesen Ordner gibt es nicht.")
+        self.settings.update(projects_dir=str(d))
+        return str(d)
+
+    def new_project(self, name: str) -> str:
+        """Neuen, leeren Projektordner im Projekte-Ordner anlegen und öffnen."""
+        name = str(name or "").strip()
+        if not name or not re.fullmatch(r"[\w][\w .()+-]{0,80}", name) or name.endswith((".", " ")):
+            raise ValueError("Bitte einen einfachen Namen ohne Sonderzeichen wie / \\ : * ? \" < > | verwenden.")
+        dest = self.projects_dir() / name
+        if dest.exists() and any(dest.iterdir()):
+            raise ValueError(f"Den Ordner „{name}“ gibt es dort schon und er ist nicht leer – bitte einen anderen Namen wählen.")
+        dest.mkdir(parents=True, exist_ok=True)
+        self.open_project(str(dest))
+        return str(dest)
+
+    def reveal_project(self):
+        """Aktuellen Projektordner im Explorer öffnen (nur diesen, nie beliebige Pfade)."""
+        if not self.project or is_free_dir(self.project.root):
+            raise ValueError("Kein Projekt geöffnet.")
+        root = str(self.project.root)
+        try:
+            if os.name == "nt":
+                os.startfile(root)  # noqa: S606 – nur der eigene Projektordner
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", root])
+            elif shutil.which("xdg-open"):
+                subprocess.Popen(["xdg-open", root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            raise ValueError(f"Ordner konnte nicht geöffnet werden: {e}") from None
+
     def github_open(self, full_name: str) -> str:
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
@@ -662,7 +707,7 @@ class App:
             repo = next((r for r in client.repos() if r["full_name"] == full_name), None)
             if not repo:
                 raise ValueError(f"Repository {full_name} nicht gefunden.")
-            dest = client.clone(repo)
+            dest = client.clone(repo, self.projects_dir())
         except github.GitHubError as e:
             raise ValueError(str(e)) from None
         self.open_project(str(dest))
@@ -1040,6 +1085,12 @@ def make_handler(app: App):
                     app.update_settings(b)
                 elif p == "/api/project":
                     app.open_project(str(b.get("path", "")))
+                elif p == "/api/project/new":
+                    return self._json({"ok": True, "path": app.new_project(str(b.get("name", "")))})
+                elif p == "/api/project/reveal":
+                    app.reveal_project()
+                elif p == "/api/projects_dir":
+                    app.set_projects_dir(str(b.get("path", "")))
                 elif p == "/api/pull":
                     app.pull(str(b.get("model", "")).strip(), use=b.get("use", True) is not False)
                 elif p == "/api/chat":
