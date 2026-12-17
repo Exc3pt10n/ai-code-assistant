@@ -112,6 +112,15 @@ def uri_to_path(uri: str) -> Path:
     return Path(urllib.request.url2pathname(urllib.parse.unquote(parsed.path)))
 
 
+def uri_key(uri: str) -> str:
+    """Vergleichbarer Schlüssel einer Datei-URI. Server schreiben dieselbe Datei verschieden, unter Windows z. B.
+    file:///C:/x/a.py, file:///c%3A/x/a.py oder file:///c:/x/a.py."""
+    try:
+        return os.path.normcase(os.path.normpath(str(uri_to_path(uri))))
+    except (ValueError, OSError):
+        return uri
+
+
 def utf16_col(line: str, col: int) -> int:
     return len(line[:col].encode("utf-16-le")) // 2
 
@@ -252,7 +261,7 @@ class LspClient:
             p = msg.get("params") or {}
             with self._diag_cv:
                 self._diag_count += 1
-                self._diags[p.get("uri", "")] = (self._diag_count, p.get("version"), p.get("diagnostics") or [])
+                self._diags[uri_key(p.get("uri", ""))] = (self._diag_count, p.get("version"), p.get("diagnostics") or [])
                 self._diag_cv.notify_all()
 
     def wait_ready(self, timeout: float, quiet: float = 0.4) -> bool:
@@ -385,7 +394,7 @@ class LspClient:
         deadline = time.monotonic() + timeout
         with self._diag_cv:
             while True:
-                got = self._diags.get(uri)
+                got = self._diags.get(uri_key(uri))
                 if got and got[0] > start and (got[1] is None or got[1] >= ver):
                     return got[2]
                 if got and got[1] is not None and got[1] >= ver:

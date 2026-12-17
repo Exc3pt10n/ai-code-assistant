@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, projektregeln, sessions, speed, updater, warteschlange, web
+from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -583,6 +583,7 @@ class App:
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         updater.restart(str(self.project.root) if self.project else None)
+        programme.stop_everything()
         threading.Timer(1.0, lambda: os._exit(0)).start()
 
     # ---------- GitHub ----------
@@ -1267,6 +1268,10 @@ def make_handler(app: App):
                 elif p == "/api/stop":
                     if app.agent:
                         app.agent.stop()
+                elif p == "/api/program/stop":
+                    # A2: „Beenden“ am laufenden Programm im Arbeitsblock
+                    if not app.agent or not app.agent.toolbox.programs.stop(b.get("id"), "user"):
+                        raise ValueError("Dieses Programm läuft nicht mehr.")
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError("Keine offene Rückfrage")
@@ -1304,6 +1309,18 @@ def make_handler(app: App):
                     task = eigene_aufgaben.from_agent(app.agent, str(b.get("turn", "")), b.get("titel") or None)
                     app._suites_cache = None                  # Umfang „Eigene Aufgaben“ neu zählen
                     return self._json({"ok": True, "task": task})
+                elif p in ("/api/eigene/rename", "/api/eigene/delete"):
+                    # B4: eigene Prüfaufgaben verwalten – nur IDs, die eigene_aufgaben.load() kennt
+                    from . import eigene_aufgaben
+                    if app.comparing:
+                        raise ValueError("Bitte warten, bis der Modellvergleich fertig ist.")
+                    tid = str(b.get("id", ""))
+                    if p.endswith("rename"):
+                        title = eigene_aufgaben.rename(tid, str(b.get("titel", "")))
+                    elif not eigene_aufgaben.delete(tid):
+                        raise ValueError("Diese Aufgabe gibt es nicht mehr.")
+                    app._suites_cache = None
+                    return self._json({"ok": True, **({"titel": title} if p.endswith("rename") else {})})
                 elif p == "/api/github/connect":
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
                 elif p == "/api/project/subfolder":

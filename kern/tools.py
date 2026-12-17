@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
-from . import guard
+from . import guard, programme
 from .compact import compact_output
 from .project import NO_WINDOW, Project, is_test_path
 
@@ -82,6 +82,25 @@ TOOL_SPECS = [
         {"command": {"type": "string"},
          "timeout": {"type": "integer", "description": "Seconds, default 180"}},
         ["command"]),
+    _fn("start_program",
+        "Start a program that keeps running (window/GUI program, web server, watcher) in the background in the "
+        "project folder. Returns its id and the first output. Use read_output to see further output and errors "
+        "(e.g. after the program was used), stop_program when done. For commands that finish on their own "
+        "(tests, scripts, builds) use run_command instead.",
+        {"command": {"type": "string"}}, ["command"]),
+    _fn("read_output",
+        "Read new output (stdout and stderr) of a program started with start_program. Waits up to `wait` "
+        "seconds for new output.",
+        {"id": {"type": "integer"},
+         "since": {"type": "integer", "description": "Line number from the last read; omit for unread lines"},
+         "wait": {"type": "integer", "description": "Seconds to wait for new output, default 2, max 30"}},
+        ["id"]),
+    _fn("send_input",
+        "Send a line of text to the standard input of a running program (for console programs that ask for input).",
+        {"id": {"type": "integer"}, "text": {"type": "string"}}, ["id", "text"]),
+    _fn("stop_program",
+        "Stop a program started with start_program (including its child processes).",
+        {"id": {"type": "integer"}}, ["id"]),
     _fn("ask_user",
         "Ask the user a question when you need a decision only they can make (which variant, a missing "
         "requirement, an unclear goal). Give 2-4 short options, your recommendation first; the user can also "
@@ -122,13 +141,14 @@ TOOL_SPECS = [
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 WEB_TOOLS = {"web_search", "web_fetch"}
+PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
 FREE_CHAT_TOOLS = WEB_TOOLS | {"ask_user"}
 
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
 CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "restore_file", "run_command",
-                "github_create_repo", "github_clone"}
+                "github_create_repo", "github_clone"} | PROGRAM_TOOLS
 
 
 def tool_specs(settings) -> list[dict]:
@@ -145,6 +165,7 @@ def tool_specs(settings) -> list[dict]:
     if settings.get("unattended"):
         skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
         skip |= WEB_TOOLS          # Vergleich bleibt offline und damit fair und wiederholbar
+        skip |= PROGRAM_TOOLS      # keine Hintergrund-Programme ohne jemanden, der zusieht
     return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
 
 
@@ -175,6 +196,14 @@ def tool_label(name: str, a: dict) -> str:
         return f"Stelle {a.get('path', '')} wieder her"
     if name == "run_command":
         return f"Führe aus: {a.get('command', '')}"
+    if name == "start_program":
+        return f"Starte Programm: {a.get('command', '')}"
+    if name == "read_output":
+        return f"Lese Ausgabe von Programm {a.get('id', '')}"
+    if name == "send_input":
+        return f"Eingabe an Programm {a.get('id', '')}: {a.get('text', '')}"
+    if name == "stop_program":
+        return f"Beende Programm {a.get('id', '')}"
     if name == "ask_user":
         return f"Rückfrage: {a.get('question', '')}"
     if name == "web_search":
@@ -396,6 +425,7 @@ class Toolbox:
         self.web_always = False             # „Immer erlauben“ für die Internet-Recherche (bis zum Neustart)
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
+        self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
 
     # ---------- Dispatcher ----------
     def run(self, name: str, args: dict) -> ToolResult:
@@ -952,8 +982,10 @@ class Toolbox:
         return (f"\nNote: you have now changed {rel} {n} times without running anything. Stop guessing – run it "
                 "(or the tests / the self-test) and look at the REAL result before you change it again.")
 
-    def t_run_command(self, command: str, timeout: int | None = None) -> ToolResult:
-        self.unrun.clear()
+
+    def _permit_command(self, command: str) -> tuple[str, str, ToolResult | None]:
+        """Sicherheitsregeln und Rückfrage für einen Befehl (run_command und start_program, gleiche Freigaben).
+        Liefert (angepasster Befehl, Original, Ablehnung oder None)."""
         command = str(command).strip()
         if not command:
             raise ValueError("leerer Befehl")
@@ -962,24 +994,42 @@ class Toolbox:
         key = self._command_key(command)
         level, why = guard.check(command, self.project.root)
         if level == "block":
-            return ToolResult(f"BLOCKED by a safety rule ({why}). This command is never executed. Do not try to "
-                              "work around it with another command; tell the user what you wanted to do instead.",
-                              f"gesperrt: {why}", ok=False)
+            return command, original, ToolResult(
+                f"BLOCKED by a safety rule ({why}). This command is never executed. Do not try to "
+                "work around it with another command; tell the user what you wanted to do instead.",
+                f"gesperrt: {why}", ok=False)
         if level == "ask" and self.settings.get("unattended"):
             # niemand da, der zustimmen könnte (Modellvergleich): sofort ablehnen statt bis zum Zeitlimit warten
-            return ToolResult(f"Not run: this command needs the user's approval ({why}), and no user is available. "
-                              "Do the check another way that does not delete or move files.",
-                              f"abgelehnt (niemand da): {why}", ok=False)
+            return command, original, ToolResult(
+                f"Not run: this command needs the user's approval ({why}), and no user is available. "
+                "Do the check another way that does not delete or move files.",
+                f"abgelehnt (niemand da): {why}", ok=False)
         if level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
-                return ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
+                return command, original, ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
         elif self.settings["permission_mode"] != "alles" and key not in self.allowed_commands:
             ans = self.ask("command", {"command": command, "key": key})
             if ans == "immer":
                 self.allowed_commands.add(key)
             elif ans != "ja":
-                return ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
+                return command, original, ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
+        return command, original, None
+
+    def _command_env(self) -> dict:
+        env = dict(os.environ)
+        # Kein veralteter Python-Bytecode nach schnellen Änderungen; keine Farbcodes/Interaktion
+        env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
+                   NO_COLOR="1", CI="1", GIT_PAGER="cat", PAGER="cat")
+        if self.settings.get("github_token"):
+            env = self._github().git_env(env)   # git push/pull mit GitHub-Anmeldung, nichts gespeichert
+        return env
+
+    def t_run_command(self, command: str, timeout: int | None = None) -> ToolResult:
+        self.unrun.clear()
+        command, original, refused = self._permit_command(command)
+        if refused:
+            return refused
         first = command.split()[0].lower() if command.split() else ""
         if first in ("sqlite3", "sqlite3.exe") and not shutil.which("sqlite3"):
             return ToolResult("Error: sqlite3 is not installed on this computer. To test SQL, write a short Python "
@@ -1000,14 +1050,8 @@ class Toolbox:
             kw["creationflags"] = NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
         else:
             kw["start_new_session"] = True
-        env = dict(os.environ)
-        # Kein veralteter Python-Bytecode nach schnellen Änderungen; keine Farbcodes/Interaktion
-        env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
-                   NO_COLOR="1", CI="1",
-                   GIT_PAGER="cat", PAGER="cat",
-                   MPLBACKEND="Agg")       # matplotlib: kein Fenster, das den Befehl bis zum Zeitlimit blockiert
-        if self.settings.get("github_token"):
-            env = self._github().git_env(env)   # git push/pull mit GitHub-Anmeldung, nichts gespeichert
+        env = self._command_env()
+        env["MPLBACKEND"] = "Agg"       # matplotlib: kein Fenster, das den Befehl bis zum Zeitlimit blockiert
         proc = subprocess.Popen(argv or command, shell=argv is None, cwd=self.project.root, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, **kw)
         out_chunks: list[bytes] = []
@@ -1042,6 +1086,73 @@ class Toolbox:
 
 
 # ---------- Hilfsfunktionen ----------
+
+    # ---------- Programme im Hintergrund (A2) ----------
+    def _hide_token(self, text: str) -> str:
+        tok = self.settings.get("github_token")
+        return text.replace(tok, "***") if tok else text
+
+    def _program(self, id) -> "programme.Program":   # noqa: A002 – Name kommt vom Modell
+        prog = self.programs.get(id)
+        if prog is None:
+            known = ", ".join(f"{p.id} ({p.command})" for p in self.programs.programs.values()) or "none"
+            raise ValueError(f"no program with id {id}. Programs in this task: {known}")
+        return prog
+
+    def t_start_program(self, command: str) -> ToolResult:
+        self.unrun.clear()
+        if self.settings.get("unattended"):
+            return ToolResult("Error: start_program is not available here. Use run_command.", "nicht verfügbar",
+                              ok=False)
+        command, original, refused = self._permit_command(command)
+        if refused:
+            return refused
+        if "\n" in command:
+            return ToolResult("Error: start_program takes a single command line. Put the code into a file with "
+                              "write_file and start that file.", "mehrzeiliger Befehl", ok=False)
+        argv = inline_script(command)
+        try:
+            prog = self.programs.start(command, argv, self.project.root, self._command_env())
+        except ValueError as e:
+            return ToolResult(f"Error: {e}", "zu viele Programme", ok=False)
+        self.programs.wait_output(prog, 0, programme.START_WAIT)
+        if prog.running:
+            time.sleep(0.3)                     # erste Zeilen vollständig einsammeln
+        text = self._hide_token(self.programs.read(prog))
+        adapted = f"(adapted from: {original})\n" if original != command else ""
+        if prog.running:
+            summary = f"läuft (Programm {prog.id})"
+            text = (f"Started program {prog.id}. {adapted}" + text +
+                    "\nThe program keeps running. Use read_output to see new output, stop_program to end it.")
+        else:
+            summary = f"beendet · Exit {prog.code}"
+            text = f"Program {prog.id} ended right away. {adapted}" + text
+        return ToolResult(text, summary, ok=prog.running or prog.code == 0, detail=prog.tail(60))
+
+    def t_read_output(self, id: int, since: int | None = None, wait: int | None = None) -> ToolResult:  # noqa: A002
+        prog = self._program(id)
+        start = prog.seen_seq if since is None else int(since)
+        self.programs.wait_output(prog, start, min(30, max(0, int(2 if wait is None else wait))))
+        text = self._hide_token(self.programs.read(prog, since))
+        n = max(0, prog.seq - start)
+        summary = (f"{n} neue Zeile{'' if n == 1 else 'n'}" if n else "keine neue Ausgabe") + \
+            ("" if prog.running else f" · beendet (Exit {prog.code})")
+        if prog.crash_seq > start:
+            summary += " · Fehlermeldung"
+        return ToolResult(text, summary, ok=True, detail="\n".join(t for _, t in prog.since(start)))
+
+    def t_send_input(self, id: int, text: str) -> ToolResult:  # noqa: A002
+        prog = self._program(id)
+        self.programs.send(prog, str(text))
+        return ToolResult(f"Sent to program {prog.id}: {text}\nUse read_output to see the reaction.", "gesendet")
+
+    def t_stop_program(self, id: int) -> ToolResult:  # noqa: A002
+        prog = self._program(id)
+        was = prog.running
+        self.programs.stop(prog.id, "model")
+        tail = self._hide_token(prog.tail(20))
+        return ToolResult(f"Program {prog.id} {'stopped' if was else 'had already ended (' + prog.state_text() + ')'}."
+                          + (f" Last output:\n{tail}" if tail else ""), "beendet" if was else "war schon beendet")
 
     # ---------- GitHub ----------
     def _github(self) -> "gh.GitHub":

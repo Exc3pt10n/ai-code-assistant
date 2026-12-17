@@ -1685,6 +1685,7 @@ function renderCompare() {
       <select id="cmpSuite" class="cmp-wide">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select>
       <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>
       ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
+      ${cur.id === "eigene" ? ownTasksHtml(cur.tasks || []) : ""}
       ${cur.zeitlimit ? `<p class="explain">${ic("info")} Zeitlimit je Aufgabe ${Math.round(cur.zeitlimit / 60)} Minuten.${cur.id === "gross" ? " Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt)." : ""}</p>` : ""}`;
   }
   // 2. Modelle
@@ -1872,7 +1873,43 @@ function crossVerdictHtml(last) {
     <p class="explain">Ein einzelner Lauf des starken Modells ist eine Stichprobe. Teil-Läufe zählen nicht als Messung des Modells.</p>`;
 }
 
+// B4: eigene Prüfaufgaben verwalten (Umbenennen, Löschen)
+let ownOpen = false;
+function ownTasksHtml(tasks) {
+  if (!tasks.length) return `<p class="explain">Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf „Als Prüfaufgabe speichern“ klicken.</p>`;
+  const art = (a) => a === "tests" ? "Projekttests" : a === "selbsttest" ? "Selbsttest" : a || "–";
+  const date = (d) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : esc(d || "–"); };
+  return `<details class="cmp-more own-tasks"${ownOpen ? " open" : ""}><summary>Eigene Aufgaben verwalten (${tasks.length})</summary>
+    <div class="cmp-scroll"><table class="cmp-table"><tr><th>Titel</th><th>Gespeichert</th><th>Prüfung</th><th></th></tr>
+    ${tasks.map((t) => `<tr><td>${esc(t.titel)}${t.projekt ? ` <small>· ${esc(t.projekt)}</small>` : ""}${t.fehlt ? `<br><small class="warn">${esc(t.fehlt)} – wird übersprungen</small>` : ""}</td>
+      <td class="cmp-time">${date(t.erstellt)}</td><td class="cmp-time">${esc(art(t.pruefung))}</td>
+      <td class="cmp-time"><button class="btn small ghost" data-own-rename="${esc(t.id)}">Umbenennen</button>
+        <button class="btn small ghost danger" data-own-delete="${esc(t.id)}">Löschen</button></td></tr>`).join("")}
+    </table></div></details>`;
+}
+
+function bindOwnTasks() {
+  const tasks = (((S.compare || {}).suites || []).find((x) => x.id === "eigene") || {}).tasks || [];
+  const find = (id) => tasks.find((t) => t.id === id) || {};
+  const det = document.querySelector("#cmpBox .own-tasks");
+  if (det) det.ontoggle = () => { ownOpen = det.open; };
+  document.querySelectorAll("#cmpBox [data-own-rename]").forEach((b) => (b.onclick = async () => {
+    const t = find(b.dataset.ownRename);
+    const titel = prompt("Neuer Titel der Prüfaufgabe:", t.titel || "");
+    if (!titel || !titel.trim() || titel.trim() === t.titel) return;
+    try { await api("/api/eigene/rename", { id: b.dataset.ownRename, titel }); await refresh(); rerenderCompare(); }
+    catch (e) { toast(e.message, 6000); }
+  }));
+  document.querySelectorAll("#cmpBox [data-own-delete]").forEach((b) => (b.onclick = async () => {
+    const t = find(b.dataset.ownDelete);
+    if (!confirm(`Prüfaufgabe „${t.titel || ""}“ löschen? Gespeicherter Startstand und Prüfung werden entfernt. Dein Projekt bleibt unverändert.`)) return;
+    try { await api("/api/eigene/delete", { id: b.dataset.ownDelete }); await refresh(); rerenderCompare(); }
+    catch (e) { toast(e.message, 6000); }
+  }));
+}
+
 function bindCompare() {
+  bindOwnTasks();
   document.querySelectorAll("#cmpBox [data-cross]").forEach((b) => (b.onclick = async () => {
     const sel = document.querySelector(`#cmpBox [data-crossmodel="${b.dataset.cross}"]`);
     const model = sel ? sel.value : "";
@@ -2317,6 +2354,46 @@ function handle(ev) {
         };
       }
       setThinking(turnCtx(ev.turn), true);
+      break;
+    }
+    case "program": {
+      // A2: Programm im Hintergrund – Eintrag im Arbeitsblock mit „Beenden“ und aufklappbarer Ausgabe
+      const t = turnCtx(ev.turn);
+      let p = document.getElementById(`prog-${ev.turn}-${ev.id}`);
+      if (!p) {
+        p = el("div", "step prog");
+        p.id = `prog-${ev.turn}-${ev.id}`;
+        p.innerHTML = `<div class="prog-row"><span class="step-icon run"></span><span class="prog-label"></span>
+            <button type="button" class="btn small ghost prog-stop">Beenden</button></div>
+          <details class="prog-more"><summary>Ausgabe</summary><pre class="step-detail prog-out">(noch keine Ausgabe)</pre></details>`;
+        p.querySelector(".prog-stop").onclick = async (e) => {
+          e.target.disabled = true;
+          try { await api("/api/program/stop", { id: ev.id }); } catch (err) { toast(err.message); e.target.disabled = false; }
+        };
+        (t.steps || workOpen(t).body).appendChild(p);
+        scrollDown();
+      }
+      const cmd = `<code>${esc(ev.command || "")}</code>`;
+      const label = p.querySelector(".prog-label"), icon = p.querySelector(".step-icon");
+      if (ev.running) { label.innerHTML = `Programm läuft: ${cmd}`; icon.className = "step-icon run"; }
+      else {
+        const why = ev.stopped_by === "user" ? "von dir beendet" : ev.stopped_by === "model" ? "beendet"
+          : ev.stopped_by ? "beendet (Auftrag zu Ende)" : ev.code === 0 ? "beendet" : `abgestürzt (Exit-Code ${ev.code})`;
+        label.innerHTML = `Programm ${why}: ${cmd}`;
+        icon.className = "step-icon " + (ev.crashed || (ev.code && !ev.stopped_by) ? "err" : "ok");
+        const b = p.querySelector(".prog-stop"); if (b) b.remove();
+      }
+      if (ev.crashed) p.classList.add("failed");
+      break;
+    }
+    case "program_output": {
+      const p = document.getElementById(`prog-${ev.turn}-${ev.id}`);
+      if (!p) break;
+      const out = p.querySelector(".prog-out");
+      const old = out.dataset.has ? out.textContent + "\n" : "";
+      out.dataset.has = "1";
+      out.textContent = (old + ev.text).split("\n").slice(-400).join("\n");
+      if (p.querySelector(".prog-more").open) out.scrollTop = out.scrollHeight;
       break;
     }
     case "permission": {
