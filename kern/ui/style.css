@@ -858,3 +858,19 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .el-chip:hover, .el-chip[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 .el-code { flex-basis: 100%; margin: 4px 0 0; padding: 8px 10px; background: var(--code-bg); border-radius: 8px;
   font: 12.5px/1.5 var(--mono); overflow-x: auto; white-space: pre; }
+
+/* Messwerte & Vergleich: Kopf, Reiter, Schritte */
+.drawer { padding-top: 0; }
+.drawer-head { position: sticky; top: 0; z-index: 2; background: var(--panel); display: flex; align-items: center; justify-content: space-between; padding: 16px 0 8px; }
+.drawer-head h2 { margin: 0; }
+.drawer-head .icon-btn { border: 0; background: none; font-size: 16px; color: var(--muted); cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+.drawer-head .icon-btn:hover { background: var(--hover, rgba(127,127,127,.12)); color: var(--text); }
+.drawer-tabs { position: sticky; top: 52px; z-index: 2; background: var(--panel); display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 0 0 14px; }
+.drawer-tabs button { border: 0; background: none; padding: 8px 12px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.drawer-tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.drawer h3 { font-size: 15px; margin: 18px 0 6px; }
+.drawer h3.cmp-step { margin-top: 16px; }
+.drawer .cmp-wide { width: 100%; }
+.cmp-opts { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; }
+.cmp-opts label { display: flex; gap: 8px; align-items: center; }
+#cmpBox > .modal-actions { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin-top: 8px; border-top: 1px solid var(--border); }

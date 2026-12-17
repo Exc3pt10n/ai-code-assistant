@@ -4104,3 +4104,30 @@ def test_compare_cloud_model_can_use_local_like_context(tmp_path):
                                60, tasks=[], cloud_ctx=32768)
     assert big["num_ctx"] == compare.CLOUD_CTX and small["num_ctx"] == 32768
     assert 32768 in compare.CLOUD_CTX_CHOICES
+
+
+def test_many_tool_calls_in_one_reply_are_capped_and_deduplicated(tmp_path):
+    class ManyCalls(FakeBackend):
+        def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+            if self.script and self.script[0] == "MANY":
+                self.script.pop(0)
+                self.seen.append((messages, tools))
+                res = ChatResult(prompt_tokens=100, completion_tokens=10, prompt_ms=5, gen_ms=20, total_ms=30)
+                same = {"path": "a.txt", "content": "x\n"}
+                res.tool_calls = [{"id": str(i), "name": "write_file", "arguments": dict(same)} for i in range(57)]
+                res.tool_calls.append({"id": "99", "name": "read_file", "arguments": {"path": "a.txt"}})
+                return res
+            return super().chat(model, messages, tools, num_ctx, on_token, should_stop)
+
+    (tmp_path / "p").mkdir()
+    proj = Project(str(tmp_path / "p"))
+    be = ManyCalls(["MANY", "Fertig."])
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Schreibe a.txt")
+    notices = [e["text"] for e in events if e.get("type") == "notice"]
+    assert any("58 Werkzeugaufrufe" in n for n in notices), notices
+    assert not any("wiederholt dieselben Schritte" in n for n in notices)
+    tool_msgs = [m for m in ag.history if m.get("role") == "tool"]
+    assert len(tool_msgs) == 2                       # einmal schreiben, einmal lesen
+    assert any("only the first 2 distinct" in (m.get("content") or "") for m in ag.history if m.get("role") == "user")

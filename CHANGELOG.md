@@ -2,6 +2,20 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.2 – 17.12.2026
+
+### Verbessert
+- **„Messwerte & Vergleich“ aufgeräumt:** Kopfzeile mit Schließen-Knopf und drei Reitern – Modellvergleich, Tempo
+  (Geschwindigkeitstest, Speichersparmodus, Messwerte der Sitzung) und Fehlerbericht. Die App merkt sich den Reiter.
+  Der Modellvergleich geht in drei Schritten vor: 1. Aufgaben, 2. Modelle, 3. Ablauf (Durchläufe, Gedächtnis für
+  Cloud-Modelle, Qualitätstest eingeklappt). Der Start-Knopf bleibt beim Blättern sichtbar, Cloud-Modelle sind
+  markiert, das letzte Ergebnis hat eine eigene Überschrift.
+
+### Behoben
+- Schickt ein Modell sehr viele Werkzeugaufrufe in einer Antwort (im Vergleich einmal 57 fast gleiche), führt die App
+  nur die ersten 8 verschiedenen aus, sagt dem Modell Bescheid und lässt es weiterarbeiten. Vorher endete der Auftrag
+  sofort mit „wiederholt dieselben Schritte“.
+
 ## 0.4.1 – 17.12.2026
 
 ### Neu
