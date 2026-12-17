@@ -3501,7 +3501,7 @@ def test_lint_without_tools_changes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(lint.shutil, "which", lambda n: None)
     (tmp_path / "a.py").write_text("x = y\n")
     # ohne externe Werkzeuge bleibt nur die eingebaute Aufruf-Prüfung (findet hier nichts)
-    assert lint.check(tmp_path, {"a.py": ("x = 1\n", "x = y\n")}) == (["Aufrufe"], [])
+    assert lint.check(tmp_path, {"a.py": ("x = 1\n", "x = y\n")}) == (["Schnittstelle", "Aufrufe"], [])
     assert lint.check(tmp_path, {"a.txt": ("x", "y")}) == ([], [])
 
 
@@ -3515,13 +3515,13 @@ def test_lint_sends_new_problems_back_to_the_model(tmp_path):
     be = FakeBackend(script)
     ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt x + 1 zurück.", selftest=False,
                            lint=True)
-    asks = [m["content"] for m in ag.history if m["role"] == "user" and "ran Aufrufe, ruff" in str(m["content"])]
+    asks = [m["content"] for m in ag.history if m["role"] == "user" and "ran Schnittstelle, Aufrufe, ruff" in str(m["content"])]
     assert len(asks) == 1 and "Undefined name `y`" in asks[0] and "undefined_old" not in asks[0]
     notes = [e["text"] for e in events if e["type"] == "notice"]
-    assert any(n.startswith("Linter (Aufrufe, ruff): 1 neues Problem") for n in notes)
-    assert any(n == "Linter (Aufrufe, ruff): keine neuen Probleme" for n in notes)
+    assert any(n.startswith("Linter (Schnittstelle, Aufrufe, ruff): 1 neues Problem") for n in notes)
+    assert any(n == "Linter (Schnittstelle, Aufrufe, ruff): keine neuen Probleme" for n in notes)
     end = [e for e in events if e["type"] == "turn_end"][-1]
-    assert end["result"]["lint"] == {"tools": ["Aufrufe", "ruff"], "ok": True, "count": 0}
+    assert end["result"]["lint"] == {"tools": ["Schnittstelle", "Aufrufe", "ruff"], "ok": True, "count": 0}
     assert not be.script
 
 
@@ -3934,3 +3934,26 @@ def test_small_context_offers_github_and_web_tools_only_when_asked(proj, tmp_pat
     big = Agent(proj, FakeBackend([]), settings(tmp_path, num_ctx=32768), lambda e: None)
     big._turn_text = "Repariere die Funktion login"
     assert "github_clone" in {t["function"]["name"] for t in big._tools()}
+
+
+def test_lint_exports_js_shape_and_removed_names(tmp_path):
+    from kern import lint
+    old = "class Verteiler {}\nmodule.exports = { Verteiler };\n"
+    used, issues = lint.check(tmp_path, {"verteiler.js": (old, old.replace("{ Verteiler }", "Verteiler"))})
+    assert "Schnittstelle" in used and any("export changed" in i.msg for i in issues)
+    old2 = "function a(){}\nfunction b(){}\nmodule.exports = { a, b };\n"
+    _, issues = lint.check(tmp_path, {"x.js": (old2, old2.replace("{ a, b }", "{ a }"))})
+    assert any("`b` was exported before" in i.msg for i in issues)
+    _, issues = lint.check(tmp_path, {"x.js": (old2, old2 + "// neu\n")})
+    assert not [i for i in issues if i.tool == "Schnittstelle"]
+
+
+def test_lint_exports_python_only_when_still_used(tmp_path):
+    from kern import lint
+    (tmp_path / "main.py").write_text("from lager import buche\nbuche()\n", encoding="utf-8")
+    old = "def buche():\n    pass\n\ndef alt():\n    pass\n"
+    new = "def buchen():\n    pass\n"
+    (tmp_path / "lager.py").write_text(new, encoding="utf-8")
+    _, issues = lint.check(tmp_path, {"lager.py": (old, new)})
+    msgs = [i.msg for i in issues if i.tool == "Schnittstelle"]
+    assert any("`buche`" in m for m in msgs) and not any("`alt`" in m for m in msgs)

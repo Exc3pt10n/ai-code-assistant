@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.3.13 – 17.12.2026
+
+### Neu
+- **Schnittstellen-Prüfung:** Nach jeder Änderung prüft die App ohne Modell, ob eine Datei noch dasselbe anbietet wie
+  vorher. Wird aus `module.exports = { Verteiler }` plötzlich `module.exports = Verteiler`, fällt ein exportierter Name
+  weg oder verschwindet eine Python-Funktion, die woanders im Projekt noch benutzt wird, bekommt das Modell das sofort
+  als Fehler zurück. Anlass: Im Abnahmelauf war der Code von js_ereignisse großteils richtig, aber die geänderte
+  Exportzeile ließ jeden Aufrufer scheitern.
+
 ## 0.3.12 – 17.12.2026
 
 ### Behoben

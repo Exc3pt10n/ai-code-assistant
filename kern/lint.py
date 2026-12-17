@@ -388,6 +388,113 @@ def lint_calls(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
 
 
 # ---------------------------------------------------------------- Einstieg
+# ---------------------------------------------------------------- Schnittstelle (eingebaut)
+_CJS_OBJ_RE = re.compile(r"^\s*module\.exports\s*=\s*\{([^}]*)\}", re.M)
+_CJS_ONE_RE = re.compile(r"^\s*module\.exports\s*=\s*(?!\{)([A-Za-z_$][\w$]*)\s*;?\s*$", re.M)
+_CJS_PROP_RE = re.compile(r"^\s*(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=", re.M)
+_ESM_DECL_RE = re.compile(r"^\s*export\s+(default\s+)?(?:async\s+)?(?:class|function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)", re.M)
+_ESM_LIST_RE = re.compile(r"^\s*export\s*\{([^}]*)\}", re.M)
+_ESM_DEFAULT_RE = re.compile(r"^\s*export\s+default\b", re.M)
+
+
+def js_exports(text: str) -> tuple[set[str], str | None, int]:
+    """Exportierte Namen einer JS-Datei, die Art des Exports (obj/one/esm) und die Zeile der Exportanweisung."""
+    names, kind, line = set(), None, 0
+    for m in _CJS_OBJ_RE.finditer(text):
+        kind, line = "obj", text.count("\n", 0, m.start()) + 1
+        for part in m.group(1).split(","):
+            key = part.split(":")[0].strip().lstrip("...").strip()
+            if re.fullmatch(r"[A-Za-z_$][\w$]*", key or ""):
+                names.add(key)
+    for m in _CJS_ONE_RE.finditer(text):
+        kind, line = "one", text.count("\n", 0, m.start()) + 1
+        names.add("=" + m.group(1))
+    for m in _CJS_PROP_RE.finditer(text):
+        kind = kind or "obj"
+        names.add(m.group(1))
+    for m in _ESM_DECL_RE.finditer(text):
+        kind = "esm"
+        names.add("default" if m.group(1) else m.group(2))
+    for m in _ESM_LIST_RE.finditer(text):
+        kind = "esm"
+        for part in m.group(1).split(","):
+            bits = part.strip().split(" as ")
+            if bits[-1].strip():
+                names.add(bits[-1].strip())
+    if _ESM_DEFAULT_RE.search(text):
+        kind = "esm"
+        names.add("default")
+    return names, kind, line
+
+
+def py_public(text: str) -> dict[str, int] | None:
+    """Öffentliche Funktionen und Klassen auf oberster Ebene (Name → Zeile); None bei Syntaxfehler."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    return {n.name: n.lineno for n in tree.body
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not n.name.startswith("_")}
+
+
+def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+    """Fallen Namen weg, die eine Datei vorher angeboten hat, oder ändert sich die Form des Exports, bricht jeder
+    Aufrufer – auch wenn der Code in der Datei selbst stimmt (gesehen: `module.exports = { Verteiler }` wurde zu
+    `module.exports = Verteiler`)."""
+    from .agent import is_selftest_name
+    issues, ran = [], False
+    keep = " Restore it, unless the task explicitly asks for this change."
+    for rel, (old, new) in changes.items():
+        if old is None or new is None or is_selftest_name(os.path.basename(rel)):
+            continue
+        low = rel.lower()
+        if low.endswith(_JS_EXT + (".ts", ".tsx", ".jsx")):
+            ran = True
+            o_names, o_kind, _ = js_exports(old)
+            n_names, n_kind, n_line = js_exports(new)
+            if not o_kind:
+                continue
+            if o_kind == "obj" and n_kind == "one":
+                one = next((x[1:] for x in n_names if x.startswith("=")), "?")
+                was = ", ".join(sorted(x for x in o_names if not x.startswith("=")))
+                issues.append(Issue("Schnittstelle", rel, n_line or 1, "",
+                                    f"export changed: before `module.exports = {{ {was} }}`, now `module.exports = "
+                                    f"{one}`. Code that does `const {{ {was} }} = require(...)` breaks." + keep))
+                continue
+            gone = sorted(x for x in o_names - n_names if not x.startswith("="))
+            if o_kind == "one" and n_kind == "obj":
+                gone = [x[1:] for x in o_names if x.startswith("=")]
+                issues.append(Issue("Schnittstelle", rel, n_line or 1, "",
+                                    f"export changed: before `module.exports = {gone[0]}`, now an object. Code that "
+                                    f"does `const {gone[0]} = require(...)` breaks." + keep))
+                continue
+            for name in gone:
+                issues.append(Issue("Schnittstelle", rel, n_line or 1, "",
+                                    f"`{name}` was exported before and is no longer exported – callers break." + keep))
+        elif low.endswith(".py") and not os.path.basename(low).startswith("test"):
+            ran = True
+            before, after = py_public(old), py_public(new)
+            if before is None or after is None:
+                continue
+            gone = sorted(set(before) - set(after))
+            if not gone:
+                continue
+            # Nur melden, wenn der Name woanders im Projekt noch benutzt wird (sonst: bewusst entfernt/umbenannt)
+            others = {r: t for r, t in _py_sources(root).items() if r.replace("\\", "/") != rel}
+            for r, (o2, n2) in changes.items():
+                if r != rel and n2 is not None and r.endswith(".py"):
+                    others[r] = n2
+            for name in gone:
+                pat = re.compile(r"\b" + re.escape(name) + r"\b")
+                if not any(pat.search(t) for t in others.values()):
+                    continue
+                issues.append(Issue("Schnittstelle", rel, 1, "",
+                                    f"`{name}` (function/class) existed before and is gone now – imports and calls "
+                                    "of it break." + keep))
+    return ("Schnittstelle", issues) if ran else None
+
+
 def check(root: Path, changes: dict[str, tuple[str | None, str | None]]) -> tuple[list[str], list[Issue]]:
     """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
 
@@ -396,7 +503,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]]) -> tupl
     changes = {k.replace("\\", "/"): v for k, v in changes.items()}
     lines = {rel: changed_lines(old, new) for rel, (old, new) in changes.items() if new is not None}
     used, issues = [], []
-    for res in (lint_calls(root, changes), lint_ruff(root, changes), lint_mypy(root, changes, lines), lint_node(root, changes),
+    for res in (lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes), lint_mypy(root, changes, lines), lint_node(root, changes),
                 lint_tsc(root, changes, lines), lint_eslint(root, changes, lines),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines)):
         if res is None:

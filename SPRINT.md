@@ -165,6 +165,11 @@ behoben (Randvoll-Erkennung, neu holen, alte Datei-Inhalte kürzen); Abnahme 5 m
 sich kaum etwas kürzen (Selbsttest-Rückmeldungen ~10.000 Zeichen, Werkzeugbeschreibungen ~2.000 Token fest) → 0.3.12:
 Kürzen innerhalb des Auftrags, schlankere Werkzeugliste bei kleinem Gedächtnis.
 
+**Befund Abnahme 6 (0.3.12, 1 Durchlauf):** **2 von 5 gelöst** (py_ini, py_lager – py_lager zum ersten Mal),
+volle Aufrufe nur noch 13 von 146 (9 %, vorher 33 %). js_ereignisse scheiterte an der Exportzeile
+(`module.exports = Verteiler` statt `{ Verteiler }`) → 0.3.13 Schnittstellen-Prüfung. 4 von 5 Aufgaben liefen ins
+Schrittlimit (30) – beobachten.
+
 **Abnahme:**
 - Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
 - Leichte Aufgaben: kein Rückschritt.
