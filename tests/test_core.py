@@ -4569,3 +4569,78 @@ def test_agent_reject_hunk_tells_model(tmp_path):
     assert "REJECTED" in app.agent.history[-1]["content"] and "w25 = 2500" in app.agent.history[-1]["content"]
     f = app.agent.reject_hunk("t1", "a.py", 0, cs.hunks(app.project, "a.py")[0])
     assert f.get("reverted") and f["added"] == 0
+
+
+def test_queue_runs_tasks_on_own_branches(tmp_path):
+    import subprocess, time as _t
+    from kern import server, sessions
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (proj / "a.txt").write_text("eins\n", encoding="utf-8")
+    g = lambda *a: subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@t", *a], cwd=proj,
+                                  capture_output=True, text=True, check=True).stdout.strip()
+    g("init", "-q", "-b", "main")
+    g("add", "-A")
+    g("commit", "-qm", "start")
+    app = server.App(settings(tmp_path, permission_mode="alles", selftest=False, model="m"))
+    app.sessions = sessions.SessionStore(tmp_path / "sitz")
+    app.backend = FakeBackend([("write_file", {"path": "b.txt", "content": "zwei\n"}), "Fertig.",
+                               ("write_file", {"path": "c.txt", "content": "drei\n"}), "Fertig."])
+    app.project = Project(str(proj))
+    app.agent = app._make_agent(app.project)
+    app.agent.busy = True                 # erster Auftrag kommt, während noch etwas läuft -> wartet
+    app.queue_add("Lege b.txt an")
+    app.queue_add("Lege c.txt an")
+    assert [q["status"] for q in app.queue] == ["wartet", "wartet"]
+    app.agent.busy = False
+    app._queue_next()
+    for _ in range(200):
+        if any(e.get("type") == "queue_report" for e in app.bus.log):
+            break
+        _t.sleep(0.05)
+    rep = next(e for e in app.bus.log if e.get("type") == "queue_report")
+    assert [i["status"] for i in rep["items"]] == ["fertig", "fertig"]
+    b1, b2 = rep["items"][0]["branch"], rep["items"][1]["branch"]
+    assert b1.startswith("aufgabe/") and b1 != b2 and rep["items"][0]["commit"]
+    assert g("rev-parse", "--abbrev-ref", "HEAD") == "main"
+    assert not (proj / "b.txt").exists() and not (proj / "c.txt").exists()   # main unverändert
+    assert g("show", f"{b1}:b.txt") == "zwei" and g("show", f"{b2}:c.txt") == "drei"
+    assert "b.txt" not in g("ls-tree", "-r", "--name-only", b2)               # jeder Zweig vom Ausgangsstand
+    assert app.queue == [] and not g("remote")                                 # nichts hochgeladen
+
+
+def test_queue_without_git_runs_in_place(tmp_path):
+    import time as _t
+    from kern import server, sessions
+    proj = tmp_path / "p"
+    proj.mkdir()
+    app = server.App(settings(tmp_path, permission_mode="alles", selftest=False, model="m"))
+    app.sessions = sessions.SessionStore(tmp_path / "sitz")
+    app.backend = FakeBackend([("write_file", {"path": "b.txt", "content": "zwei\n"}), "Fertig."])
+    app.project = Project(str(proj))
+    app.agent = app._make_agent(app.project)
+    app.queue_add("Lege b.txt an")
+    for _ in range(200):
+        if any(e.get("type") == "queue_report" for e in app.bus.log):
+            break
+        _t.sleep(0.05)
+    rep = next(e for e in app.bus.log if e.get("type") == "queue_report")
+    assert rep["items"][0]["status"] == "fertig" and "kein Git-Projekt" in rep["items"][0]["note"]
+    assert (proj / "b.txt").exists()
+
+
+def test_queue_branch_without_changes_is_removed(tmp_path):
+    import subprocess
+    from kern import warteschlange
+    g = lambda *a: subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@t", *a], cwd=tmp_path,
+                                  capture_output=True, text=True).stdout.strip()
+    (tmp_path / "a.txt").write_text("x\n", encoding="utf-8")
+    g("init", "-q", "-b", "main"); g("add", "-A"); g("commit", "-qm", "s")
+    base, why = warteschlange.branch_ready(tmp_path)
+    assert base == "main" and not why
+    br, err = warteschlange.start(tmp_path, base, "Nur eine Frage", 1)
+    assert br and not err
+    assert warteschlange.finish(tmp_path, base, br, "Nur eine Frage") == (None, "")
+    assert br not in g("branch") and g("rev-parse", "--abbrev-ref", "HEAD") == "main"
+    (tmp_path / "a.txt").write_text("y\n", encoding="utf-8")
+    assert warteschlange.branch_ready(tmp_path)[0] is None    # ungespeicherte Änderungen: kein eigener Zweig

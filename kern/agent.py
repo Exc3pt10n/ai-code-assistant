@@ -2595,7 +2595,8 @@ class Agent:
                        if r not in self.rule_dismissed]
                 if sug:
                     self.emit({"type": "rule_suggest", "turn": tid, "rules": sug})
-            self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "result": result})
+            self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "result": result,
+                       "stopped": bool(self._stop)})
             self.busy = False
 
     def _verified(self, tid, kind: str, ok: bool, summary: str = ""):
