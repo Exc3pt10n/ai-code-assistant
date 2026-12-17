@@ -17,6 +17,7 @@ import inspect
 import io
 import json
 import math
+import os
 import random
 import re
 import sys
@@ -275,6 +276,7 @@ def _ein_test(fx, fn, werte, ergebnis, kenn, skip_grund):
         ergebnis[kenn] = "SKIP"
         return
     lokal, abbau = dict(werte), []
+    ordner = os.getcwd()
     try:
         for n in fx.autouse():
             fx.hole(n, lokal, abbau)
@@ -290,6 +292,7 @@ def _ein_test(fx, fn, werte, ergebnis, kenn, skip_grund):
             _abbauen(abbau)
         except Exception:  # noqa: BLE001
             pass
+        os.chdir(ordner)
 
 
 class _UTErgebnis(unittest.TestResult):
@@ -451,6 +454,7 @@ def projekttests(wurzel):
 
 PRUEFUNGEN = []
 _LAUF = {}
+WURZEL = Path.cwd().resolve()      # Projektordner; manche Projekttests wechseln das Arbeitsverzeichnis
 
 
 def pruefung(name):
@@ -463,12 +467,12 @@ def pruefung(name):
 def lauf():
     """Ergebnis der Projekttests im aktuellen Ordner (einmal ausgeführt, dann gemerkt)."""
     if "erg" not in _LAUF:
-        _LAUF["erg"] = projekttests(Path.cwd())
+        _LAUF["erg"] = projekttests(WURZEL)
     return _LAUF["erg"]
 
 
 def basis():
-    return set(json.loads(Path("_pruefung_basis.json").read_text(encoding="utf-8"))["bestanden"])
+    return set(json.loads((WURZEL / "_pruefung_basis.json").read_text(encoding="utf-8"))["bestanden"])
 
 
 def rueckschritte():

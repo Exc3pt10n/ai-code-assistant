@@ -22,6 +22,11 @@ def f():
 """
 
 
+class Puffer(io.BytesIO):
+    def close(self):          # pygmentize schließt seine Ausgabe – Inhalt soll lesbar bleiben
+        pass
+
+
 def entfernt(tt, behalten=True):
     from pygments.token import Comment
     if tt not in Comment:
@@ -88,11 +93,10 @@ def _():
         Path(name).write_bytes(PY_CODE.encode("utf-8"))
         for zusatz, behalten in (("", True), (":keep_preproc=false", False)):
             alt = sys.stdout
-            puffer = io.BytesIO()
+            puffer = Puffer()
             sys.stdout = io.TextIOWrapper(puffer, "utf-8")
             try:
                 rc = cmdline.main(["pygmentize", "-l", "python", "-f", "text", "-F", "removecomments" + zusatz, name])
-                sys.stdout.flush()
             finally:
                 sys.stdout = alt
             soll = "".join(v for _t, v in erwartet(PythonLexer, PY_CODE, behalten))
