@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben
+from . import __version__, aufgaben, grossprojekt
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -71,6 +71,8 @@ SUITES = {
                                                           "neue Funktion, Frage zum Code"},
     "sammlung": {"titel": "Aufgabensammlung", "hinweis": "kleine Aufgaben in Python, JavaScript und SQL"},
     "schwer": {"titel": "Schwere Aufgaben", "hinweis": "mehrere Dateien, genaue Spezifikationen, Randfälle"},
+    # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
+    "gross": {"titel": "Großes Projekt", "hinweis": grossprojekt.hinweis(), "zeitlimit": 900},
 }
 
 
@@ -79,6 +81,8 @@ def tasks_for(suite: str = "standard") -> list[dict]:
         return aufgaben.load("normal")
     if suite == "schwer":
         return aufgaben.load("schwer")
+    if suite == "gross":
+        return grossprojekt.load()
     return TASKS
 
 
@@ -122,13 +126,20 @@ def python_cmd() -> list[str]:
     return [sys.executable]
 
 
-def write_project(dest: Path, files: dict[str, str]):
+def write_project(dest: Path, files: dict[str, str | bytes]):
+    """Schreibt ein Projekt neu (Text mit \\n; Bytes unverändert – z. B. das große Testprojekt)."""
     if dest.exists():
         shutil.rmtree(dest, ignore_errors=True)
+    made: set[Path] = set()
     for rel, content in files.items():
         f = dest / rel
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(content, encoding="utf-8", newline="\n")
+        if f.parent not in made:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            made.add(f.parent)
+        if isinstance(content, bytes):
+            f.write_bytes(content)
+        else:
+            f.write_text(content, encoding="utf-8", newline="\n")
 
 
 def run_unittest(dest: Path, extra: str | None = None) -> tuple[bool, str]:
@@ -154,12 +165,16 @@ def _read(p: Path) -> str | None:
         return None
 
 
-def start_files(task: dict) -> dict[str, str]:
+def start_files(task: dict) -> dict[str, str | bytes]:
+    if task.get("gross"):
+        return grossprojekt.start_files(task)
     return aufgaben.start_files(task) if task.get("sammlung") else project_files(task["basis"])
 
 
 def grade(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
     """Bewertet das Ergebnis einer Aufgabe automatisch: (gelöst?, kurze Begründung)."""
+    if task.get("gross"):
+        return grossprojekt.grade_ex(task, dest, python_cmd(), NO_WINDOW)[:2]
     if task.get("sammlung"):
         return aufgaben.grade(task, dest, python_cmd(), NO_WINDOW)
     return _grade_standard(task, dest, answer)
@@ -167,6 +182,8 @@ def grade(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
 
 def grade_points(task: dict, dest: Path, answer: str) -> tuple[bool, str, float]:
     """Wie grade, dazu Teilpunkte 0–1 (Anteil bestandener Teilprüfungen)."""
+    if task.get("gross"):
+        return grossprojekt.grade_ex(task, dest, python_cmd(), NO_WINDOW)
     if task.get("sammlung"):
         return aufgaben.grade_ex(task, dest, python_cmd(), NO_WINDOW)
     ok, detail = _grade_standard(task, dest, answer)
@@ -305,6 +322,9 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
     suite: "standard" (3 Aufgaben am Rechnungsprogramm) oder "sammlung" (Aufgabensammlung)."""
     suite = suite if suite in SUITES else "standard"
     tasks = tasks_for(suite)
+    task_timeout = max(task_timeout, SUITES[suite].get("zeitlimit", 0))
+    if suite == "gross":           # lädt das Testprojekt beim ersten Lauf; ohne Netz: Aufgaben „übersprungen“
+        grossprojekt.vorbereiten(tasks, emit)
     if quality:
         task_timeout = 3 * 3600
     repeats = max(1, min(10, int(repeats or 1)))
@@ -414,7 +434,7 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     for run, task in plan:
         if should_stop():
             break
-        why = aufgaben.missing_runtime(task) if task.get("sammlung") else None
+        why = task.get("fehlt") or (aufgaben.missing_runtime(task) if task.get("sammlung") else None)
         if why:                      # z. B. kein node: zählt weder als gelöst noch als Fehler
             tr = {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
                   "skipped": True, "detail": f"übersprungen – {why}", "seconds": 0, "calls": 0, "out_tokens": 0,

@@ -1525,7 +1525,8 @@ function renderCompare() {
     h += `<label class="cmp-quality">Aufgaben:
       <select id="cmpSuite">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select></label>
       <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) ? ` – ${esc(langs(cur))}. Jede Aufgabe hat eine versteckte Prüfung.` : "."}</p>
-      ${isColl(cur.id) && c.node === false ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
+      ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
+      ${cur.zeitlimit ? `<p class="explain">${ic("info")} Zeitlimit je Aufgabe ${Math.round(cur.zeitlimit / 60)} Minuten.${cur.id === "gross" ? " Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt)." : ""}</p>` : ""}`;
   }
   if (!running) h += `<label class="cmp-quality">Durchläufe je Aufgabe:
       <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select>
@@ -1579,7 +1580,7 @@ function renderCompareResult(last) {
       Für eine sichere Aussage den Vergleich zwei- bis dreimal laufen lassen. Ein Modell wählst du oben in der Modellauswahl.</p>`;
 }
 
-const isColl = (id) => id === "sammlung" || id === "schwer";
+const isColl = (id) => id === "sammlung" || id === "schwer" || id === "gross";
 
 // Vergleich mit dem letzten früheren Lauf (gleiches Modell, gleicher Umfang, gleich viele Durchläufe)
 function prevHtml(res) {
@@ -1632,7 +1633,8 @@ function renderCollectionResult(last, res) {
   }).join("")}</tr>`).join("");
   const details = ok.map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, " Token/s")}
     · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"}${!t.ok && !t.skipped && t.score != null ? ` ${pct(t)}` : ""} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
-  return `<p class="explain">${last.suite === "schwer" ? "Schwere Aufgaben" : "Aufgabensammlung"} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? " <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5)." : ""}</p>
+  const suite = ((S.compare && S.compare.suites) || []).find((x) => x.id === last.suite);
+  return `<p class="explain">${esc(suite ? suite.titel : "Aufgabensammlung")} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? " <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5)." : ""}</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
     <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
     <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;
@@ -1684,7 +1686,11 @@ async function cmpPull(name) {
 async function onCompareEvent(ev) {
   if (!cmpLive) cmpLive = { status: "", rows: [], suite: cmpSuite };
   const prog = cmpLive.prog || (cmpLive.prog = {});
-  if (ev.phase === "laden") { cmpLive.status = `${ev.model}: Modell wird geladen …`; cmpLive.loading = true; }
+  if (ev.phase === "testprojekt") {          // großes Projekt: Download beim ersten Lauf
+    cmpLive.status = ev.text; cmpLive.loading = true;
+    const box = document.querySelector(".cmp-progress");
+    if (box) { box.innerHTML = cmpProgressHtml(S && S.compare); return; }
+  } else if (ev.phase === "laden") { cmpLive.status = `${ev.model}: Modell wird geladen …`; cmpLive.loading = true; }
   else if (ev.phase === "geladen") { cmpLive.loading = false; cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`; }
   else if (ev.phase === "aufgabe") {
     cmpLive.status = `${ev.model}: ${ev.task} …`;
