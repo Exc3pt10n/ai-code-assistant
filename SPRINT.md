@@ -213,10 +213,17 @@ macOS/Linux-Installationsprogramme.
 
 Ziel: Das kleine Modell verliert keine Schritte mehr an vermeidbare Schleifen (M1), jede Hardware-Klasse bekommt
 eine gemessene Modellempfehlung, und die App findet in großen Projekten gezielt die zusammengehörigen Stellen statt
-per Textsuche. Alles bleibt hardware-unabhängig; gemessen wird auf K2 (lokal) und mit Cloud-Modellen als Ersatz für K4.
+per Textsuche. Alles bleibt hardware-unabhängig.
+
+**Messgrundlage (geändert am 17.12.2026):** Bis der K4-Rechner (RX 7900 XTX, 24 GB) da ist, wird mit
+**gemma4:31b-cloud** gemessen – dasselbe Modell gibt es lokal mit ~19–20 GB. qwen3.5:9b auf K2 läuft nur noch als
+Rückschritt-Kontrolle mit. Weil gemma4 die schweren Aufgaben schon zu 5 von 5 löst, braucht es schwerere Aufgaben
+(V4, V5), und die Cloud muss mit dem Gedächtnis rechnen, das lokal auf 24 GB realistisch ist (K1).
 
 | # | Punkt | Inhalt | Wer |
 |---|-------|--------|-----|
+| K1 | Cloud wie lokal messen | Im Modellvergleich ein Gedächtnis für Cloud-Modelle wählbar (z. B. 16.000 / 32.000 Token statt fest 65.536), damit ein Cloud-Lauf zeigt, was lokal auf 24 GB geht. Im Bericht steht das Gedächtnis dabei | Hauptsitzung |
+| V5 | Umfang „sehr schwer“ | 5 neue Aufgaben über mehrere Dateien (z. B. Schnittstelle ändern und alle Aufrufer anpassen, Fehler aus Stacktrace in fremdem Code, Refactoring mit bestehenden Tests), damit ein starkes Modell nicht gleich 5 von 5 hat | Hauptsitzung |
 | Q1 | Wiederholung auflösen statt abbrechen | Schreibt das Modell eine Datei mit genau demselben Inhalt erneut, bekommt es „Datei ist schon so – führe jetzt den Selbsttest aus“ statt eines Abbruchs; erst echte Leerläufe (nichts Neues in mehreren Schritten) beenden den Auftrag. Anlass: js_ereignisse mit 9b, sechsmal dieselbe Datei | Hauptsitzung |
 | Q2 | Schrittbudget nach Fortschritt | Statt fester 30 Schritte: Verlängerung um bis zu 15 Schritte, solange der Selbsttest mehr Prüfungen besteht als vorher; ohne Fortschritt früher Schluss mit ehrlichem Zwischenstand. Anlass: 3 von 5 schweren Aufgaben liefen ins Limit | Hauptsitzung |
 | Q3 | Empfehlung je Hardware-Klasse | „Empfohlen für deinen PC“ nach K1–K4 (z. B. 24 GB: gemma4:31b, 16 GB: gemma4:26b-a4b), mit passendem Gedächtnis je Klasse und Herkunft der Empfehlung („gemessen“ / „aus Cloud-Gegenprobe“) | Untersitzung |
@@ -226,14 +233,15 @@ per Textsuche. Alles bleibt hardware-unabhängig; gemessen wird auf K2 (lokal) u
 | V3 | Eigenen Auftrag als Prüfaufgabe aufnehmen | Nach einem gelösten Auftrag: „Als Prüfaufgabe speichern“ – Startstand, Auftrag und die eigenen Tests werden zu einer Aufgabe im Modellvergleich (bleibt lokal) | Untersitzung |
 | V4 | Aufgaben an einem großen Projekt | 3 Aufgaben an einem offenen Projekt mit ≥ 500 Dateien (wird beim ersten Lauf heruntergeladen, Lizenz geprüft) als Umfang „groß“ im Modellvergleich | Untersitzung |
 
-**Abnahme:**
-- qwen3.5:9b, schwere Aufgaben, 3 Durchläufe: im Schnitt mindestens 2 von 5 (heute 1 von 5); das Ziel 3 von 5 (M1)
-  bleibt der Maßstab.
-- Starkes Modell (Cloud): schwere Aufgaben weiter 5 von 5; Umfang „groß“ mindestens 2 von 3.
-- Leichte Aufgaben ohne Rückschritt; ohne Sprachserver verhält sich die App wie bisher.
+**Abnahme** (gemessen mit gemma4:31b-cloud bei 32.000 Token Gedächtnis, 3 Durchläufe):
+- Schwere Aufgaben weiter 5 von 5.
+- „Sehr schwer“: mindestens 3 von 5; „groß“: mindestens 2 von 3.
+- qwen3.5:9b: schwer und leicht ohne Rückschritt (1 Durchlauf).
+- Ohne Sprachserver verhält sich die App wie bisher.
 - Windows-CI grün, Oberfläche durchgeklickt.
 
-**Reihenfolge:** Q1 → Q2 zuerst (klein, wirken sofort auf M1), dann V1 → V2. Untersitzung parallel Q3 → Q4 → V3 → V4.
+**Reihenfolge:** K1 → V5 zuerst (ohne sie lässt sich kein Fortschritt messen), dann V1 → V2 → Q1 → Q2.
+Untersitzung parallel V4 → Q3 → Q4 → V3.
 Zwischenstände als 0.4.x; 0.5.0, wenn alles fertig und die Abnahme erreicht ist.
 
 **Bewusst nicht in diesem Sprint:** VS-Code-Erweiterung und Aufträge über Nacht (0.6), Suchproxy über eigenen
