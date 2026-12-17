@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben, grossprojekt, verlauf
+from . import __version__, aufgaben, eigene_aufgaben, grossprojekt, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -75,6 +75,9 @@ SUITES = {
                                                                 "Fehler aus Stacktrace, Refactoring mit Tests, Migration"},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     "gross": {"titel": "Großes Projekt", "hinweis": grossprojekt.hinweis(), "zeitlimit": 900},
+    "eigene": {"titel": "Eigene Aufgaben", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
+                                                       "Prüfaufgabe speichern“. Sie bleiben auf diesem PC.",
+               "zeitlimit": 600},
 }
 
 
@@ -91,6 +94,8 @@ def tasks_for(suite: str = "standard") -> list[dict]:
         return aufgaben.load("schwer")
     if suite == "gross":
         return grossprojekt.load()
+    if suite == "eigene":
+        return eigene_aufgaben.load()
     return TASKS
 
 
@@ -174,6 +179,8 @@ def _read(p: Path) -> str | None:
 
 
 def start_files(task: dict) -> dict[str, str | bytes]:
+    if task.get("eigene"):
+        return eigene_aufgaben.start_files(task)
     if task.get("gross"):
         return grossprojekt.start_files(task)
     return aufgaben.start_files(task) if task.get("sammlung") else project_files(task["basis"])
@@ -296,6 +303,8 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         agent.run_turn(task["prompt"])
     finally:
         done.set()
+        from . import sprachserver
+        sprachserver.close_root(dest)            # Sprachserver der Aufgabe nicht weiterlaufen lassen
     end = next((e for e in reversed(events) if e.get("type") == "turn_end"), {})
     stats = end.get("stats") or {}
     answer = "\n".join(m.get("content") or "" for m in agent.history if m.get("role") == "assistant")

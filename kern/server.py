@@ -1141,6 +1141,16 @@ def make_handler(app: App):
                     app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
                     app.save_session()
                     return self._json({"ok": True, "files": files})
+                elif p == "/api/pruefaufgabe":
+                    # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
+                    from . import eigene_aufgaben
+                    if not app.agent:
+                        raise ValueError("Kein Projekt geöffnet")
+                    if app.agent.busy:
+                        raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
+                    task = eigene_aufgaben.from_agent(app.agent, str(b.get("turn", "")), b.get("titel") or None)
+                    app._suites_cache = None                  # Umfang „Eigene Aufgaben“ neu zählen
+                    return self._json({"ok": True, "task": task})
                 elif p == "/api/github/connect":
                     return self._json({"ok": True, "user": app.github_connect(str(b.get("token", "")))})
                 elif p == "/api/project/subfolder":
@@ -1219,6 +1229,9 @@ def make_handler(app: App):
                     return self._json({"ok": True, "result": app.speedtest()})
                 elif p == "/api/compare":
                     cc = int(b.get("cloud_ctx") or 0)
+                    if b.get("suite") == "eigene" and not compare.tasks_for("eigene"):
+                        raise ValueError("Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf "
+                                         "„Als Prüfaufgabe speichern“ klicken.")
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
                                       b.get("suite") if b.get("suite") in compare.SUITES else "standard",

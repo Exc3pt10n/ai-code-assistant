@@ -190,6 +190,8 @@ DEFAULTS = {
     "work_mode": "code",            # „code“: Modell ändert Dateien; „chat“: Modell liest nur und antwortet
     "ui_zoom": 1.0,                 # Größe der Oberfläche (Strg + Mausrad / Strg + Plus/Minus/0)
     "last_seen_version": "",        # für „Was ist neu“ nach einem Update
+    "language_server": True,        # installierten Sprachserver nutzen (pyright, gopls …): Verwendungen, Typfehler
+    "deps_hint": True,              # beim Lesen einer Datei die direkt abhängigen Stellen mitgeben („Used by“)
     "lint": True,                   # nach Änderungen vorhandene Linter/Typprüfer laufen lassen (ruff, tsc, go vet …)
     "plan_mode": "gross",           # Plan zuerst: „gross“ (größere Aufträge), „immer“ oder „nie“
     "rule_review": True,            # zweiter Blick: frischer Modellaufruf prüft den Code Regel für Regel

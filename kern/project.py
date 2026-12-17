@@ -73,6 +73,7 @@ class Project:
         self.indexed = False
         self.last_index_ms = 0.0
         self.version = 0  # steigt bei jeder inhaltlichen Änderung
+        self._deps = None  # Abhängigkeits-Index (V1), erst bei Bedarf
 
     # ---------- Cache ----------
     def _load_cache(self):
@@ -443,6 +444,20 @@ class Project:
                 used += len(line) + 1
             out.append("\n".join(lines))
         return "".join(out)
+
+    def deps(self):
+        """Abhängigkeits-Index (wer importiert/ruft wen) – beim ersten Zugriff aufgebaut, danach nur nachgezogen."""
+        if self._deps is None:
+            from .abhaengigkeiten import DepIndex
+            self._deps = DepIndex(self)
+        return self._deps
+
+    def used_by(self, rel: str, only: set[str] | None = None) -> list[tuple[str, int, str]]:
+        """Direkt abhängige Stellen einer Datei: [(Datei, Zeile, Beschreibung)]. Nie ein Fehler nach außen."""
+        try:
+            return self.deps().dependents(rel, only)
+        except Exception:  # noqa: BLE001 – Zusatzinformation, darf das Lesen nie stören
+            return []
 
     def find_symbol(self, name: str, limit: int = 30, ignore_case: bool | None = None) -> list[tuple[str, int, str]]:
         """Sucht Deklarationen in den gebackenen Übersichten (ohne Dateien zu lesen)."""

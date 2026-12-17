@@ -2579,6 +2579,21 @@ function resultCard(r) {
   };
   if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
+  if (r.pruefaufgabe && r.turn) {
+    // V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich aufheben
+    const b = el("button", "btn small", `${ic("check")} Als Prüfaufgabe speichern`);
+    b.title = "Startstand, Auftrag und Prüfung werden im Modellvergleich unter „Eigene Aufgaben“ gespeichert (bleibt auf diesem PC)";
+    b.onclick = async () => {
+      if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+      b.disabled = true;
+      try {
+        await api("/api/pruefaufgabe", { turn: r.turn });
+        b.innerHTML = `${ic("check")} Gespeichert`;
+        toast("Gespeichert. Du findest die Aufgabe im Modellvergleich unter „Eigene Aufgaben“.", 5000);
+      } catch (e) { b.disabled = false; toast(e.message, 5000); }
+    };
+    acts.appendChild(b);
+  }
   return c;
 }
 
