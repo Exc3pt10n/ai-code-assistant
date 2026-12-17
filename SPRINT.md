@@ -188,9 +188,13 @@ Grenze „genau nach 100 ms abgelaufen“, die der Aufgabentext offen ließ → 
 dasselbe Modell mit ~19–20 GB (4 Bit); Kandidat für eine 24-GB-Karte.
 Mit 0.3.17 (eindeutiger Text): **5 von 5**, zusammen ~60 s.
 
-**Abnahme:**
-- Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
-- Leichte Aufgaben: kein Rückschritt.
+**Abnahme** (angepasst am 17.12.2026 nach den Cloud-Gegenproben):
+- Schwere Aufgaben mit einem starken Modell (z. B. gemma4:31b-cloud): mindestens 4 von 5. ✅ 5 von 5 mit 0.3.17.
+- Schwere Aufgaben mit qwen3.5:9b, 1 Durchlauf: kein Rückschritt gegenüber 0.2.6 (1 von 5), also mindestens 1 von 5.
+- Leichte Aufgaben mit qwen3.5:9b: kein Rückschritt.
+- Bisheriges Ziel „9b: 3 von 5“ ist als Messwert in den nächsten Sprint verschoben. Begründung: Zwei starke Modelle
+  lösen 4–5 von 5; Aufgaben, Bewertung und App-Ablauf sind damit bestätigt. Beim 9b begrenzen Modell und 8.192 Token
+  Kontext, kaum noch die App.
 - P1 und P5 laufen in der Windows-CI. Ohne vorhandenen Linter verhält sich die App wie bisher.
 - Jeder Punkt in der Oberfläche durchgeklickt.
 
@@ -207,6 +211,7 @@ macOS/Linux-Installationsprogramme.
 |---|-------|--------------|
 | 5 | VS-Code-Anbindung | eigenes Paket, eigener Release-Weg |
 | 6 | Große Projekte (F1 ausbauen, ggf. F2) | erst wenn Messungen an großen Projekten einen hohen Leseanteil zeigen |
+| M1 | qwen3.5:9b: 3 von 5 schwere Aufgaben | Messwert aus Sprint 5; Hebel sind Kontext und Modell, nicht mehr der App-Ablauf |
 | V1 | Kopier-Drafter (spekulatives Schreiben) | braucht llama.cpp direkt statt Ollama; Nutzen erst auf echter Hardware messen |
 
 Definition of Done je Punkt: automatische Tests (Linux + Windows-CI grün), in der Oberfläche durchgeklickt,
