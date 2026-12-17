@@ -332,7 +332,8 @@ SELFTEST_FAILS_PROMPT = ("[AI Code Assistant ran your self-test `{cmd}`: it stil
 INTERACTIVE_RE = re.compile(
     r"\b(?:import\s+tkinter|from\s+tkinter|import\s+turtle|matplotlib|pyplot|PyQt\d|PySide\d|import\s+pygame|"
     r"import\s+kivy|import\s+wx\b|import\s+pyautogui|import\s+curses|plt\.show|"
-    r"require\(['\"]readline['\"]\)|require\(['\"]electron['\"]\))|(?<![\w.])input\s*\(")
+    r"require\(['\"]readline['\"]\)|require\(['\"]electron['\"]\))|(?<![\w.])input\s*\(|"
+    r"\bfgets\s*\(\s*STDIN\b|(?<![\w>$:.])readline\s*\(")
 SELFTEST_EMPTY = 2
 SELFTEST_EMPTY_NOTE = ("\n[Your last answer was EMPTY. Do not stop. Your next message must be a tool call: "
                        "read_file the code the failing check is about, then edit_file to fix it.]")
@@ -1154,7 +1155,7 @@ class Agent:
         """Öffnet das geänderte Programm ein Fenster oder wartet es auf Eingaben? Dann kann ein Selbsttest
         das Wichtige nicht prüfen (bleibt das Fenster offen? stimmt die Grafik?) – lieber ehrlich sagen."""
         for rel in self.toolbox.changes.originals:
-            if is_selftest_name(rel) or not re.search(r"\.(py|pyw|js|cjs|mjs)$", rel, re.I):
+            if is_selftest_name(rel) or not re.search(r"\.(py|pyw|js|cjs|mjs|php)$", rel, re.I):
                 continue
             try:
                 src = self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")

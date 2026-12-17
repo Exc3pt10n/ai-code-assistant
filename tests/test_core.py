@@ -4800,7 +4800,7 @@ def test_php_selftest_frame_loads_libs_and_serves_pages(tmp_path):
               "[$st, $in] = abrufen('seite.php?a=4');\npruefe('seite', $st === 200 && $in === 'Ergebnis: 8');\n"
               "pruefe('falsch', fn() => $undefiniert === 1);\n")
     (tmp_path / name).write_text(text.replace(selbsttest.MARK["php"], checks), encoding="utf-8")
-    r = subprocess.run(["php", name], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["php", name], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 1, r.stdout + r.stderr
     assert "OK    teile" in r.stdout and "OK    null" in r.stdout and "OK    seite" in r.stdout
     assert "FEHLT falsch – ErrorException" in r.stdout and "3 von 4 Prüfungen bestanden" in r.stdout
@@ -4849,7 +4849,7 @@ def test_cs_selftest_frame_uses_hidden_helper_project(tmp_path):
                                               'pruefe("null", () => wirft<ArgumentException>(() => Rechner.Teile(1, 0)));\n'
                                               'pruefe("falsch", () => Rechner.Teile(1, 1) == 2);\n'), encoding="utf-8")
     cmd = selbsttest.command(name)
-    r = subprocess.run(cmd, shell=True, cwd=tmp_path, capture_output=True, text=True, timeout=300)
+    r = subprocess.run(cmd, shell=True, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=300)
     assert r.returncode == 1, r.stdout + r.stderr
     assert "OK    teile" in r.stdout and "OK    null" in r.stdout and "2 von 3 Prüfungen bestanden" in r.stdout
     b = subprocess.run("dotnet build -nologo -v q", shell=True, cwd=tmp_path, capture_output=True, text=True,
