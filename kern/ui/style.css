@@ -944,3 +944,12 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .cmp-cross { margin-top: 14px; }
 .cmp-cross-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
 .cmp-cross-row select { max-width: 260px; }
+/* A2: Programm im Hintergrund */
+.prog { margin: 4px 0; }
+.prog-row { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.prog-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.prog-label code { font: 12px var(--mono); }
+.prog-more { margin-left: 24px; }
+.prog-more summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.prog-more .step-detail { margin-left: 0; }
+.prog.failed .prog-label { color: var(--err); }

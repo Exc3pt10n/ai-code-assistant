@@ -2313,6 +2313,46 @@ function handle(ev) {
       setThinking(turnCtx(ev.turn), true);
       break;
     }
+    case "program": {
+      // A2: Programm im Hintergrund – Eintrag im Arbeitsblock mit „Beenden“ und aufklappbarer Ausgabe
+      const t = turnCtx(ev.turn);
+      let p = document.getElementById(`prog-${ev.turn}-${ev.id}`);
+      if (!p) {
+        p = el("div", "step prog");
+        p.id = `prog-${ev.turn}-${ev.id}`;
+        p.innerHTML = `<div class="prog-row"><span class="step-icon run"></span><span class="prog-label"></span>
+            <button type="button" class="btn small ghost prog-stop">Beenden</button></div>
+          <details class="prog-more"><summary>Ausgabe</summary><pre class="step-detail prog-out">(noch keine Ausgabe)</pre></details>`;
+        p.querySelector(".prog-stop").onclick = async (e) => {
+          e.target.disabled = true;
+          try { await api("/api/program/stop", { id: ev.id }); } catch (err) { toast(err.message); e.target.disabled = false; }
+        };
+        (t.steps || workOpen(t).body).appendChild(p);
+        scrollDown();
+      }
+      const cmd = `<code>${esc(ev.command || "")}</code>`;
+      const label = p.querySelector(".prog-label"), icon = p.querySelector(".step-icon");
+      if (ev.running) { label.innerHTML = `Programm läuft: ${cmd}`; icon.className = "step-icon run"; }
+      else {
+        const why = ev.stopped_by === "user" ? "von dir beendet" : ev.stopped_by === "model" ? "beendet"
+          : ev.stopped_by ? "beendet (Auftrag zu Ende)" : ev.code === 0 ? "beendet" : `abgestürzt (Exit-Code ${ev.code})`;
+        label.innerHTML = `Programm ${why}: ${cmd}`;
+        icon.className = "step-icon " + (ev.crashed || (ev.code && !ev.stopped_by) ? "err" : "ok");
+        const b = p.querySelector(".prog-stop"); if (b) b.remove();
+      }
+      if (ev.crashed) p.classList.add("failed");
+      break;
+    }
+    case "program_output": {
+      const p = document.getElementById(`prog-${ev.turn}-${ev.id}`);
+      if (!p) break;
+      const out = p.querySelector(".prog-out");
+      const old = out.dataset.has ? out.textContent + "\n" : "";
+      out.dataset.has = "1";
+      out.textContent = (old + ev.text).split("\n").slice(-400).join("\n");
+      if (p.querySelector(".prog-more").open) out.scrollTop = out.scrollHeight;
+      break;
+    }
     case "permission": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
