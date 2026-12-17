@@ -34,7 +34,7 @@ SYSTEM_PROMPT = """You are AI Code Assistant, a fast local coding assistant work
 
 Rules:
 - Answer in the user's language (usually German). Be brief: every word you write costs the user time.
-- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol, move or rename a file (imports included) with move_file, rename a Python parameter incl. call sites with rename_parameter.
+- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol, move or rename a file (imports included) with move_file, rename a Python parameter incl. call sites with rename_parameter. If your edits made a file worse, undo them all at once with restore_file.
 - Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
 - Never invent files, functions or APIs. Check with the tools first.
@@ -1219,7 +1219,7 @@ class Agent:
         shown = ("\nAll your changes so far compared with the ORIGINAL code:\n" + "\n".join(parts)) if parts else ""
         return ("[AI Code Assistant: your last steps produced nothing new – you are going in circles." + shown +
                 "\nStop rewriting larger blocks. Bugs are usually ONE wrong expression. If your changes made things "
-                "worse, put the original code back with edit_file. Then find the single line that causes the failing "
+                "worse, call restore_file to get the original file back in one step. Then find the single line that causes the failing "
                 "check and change only that line.]")
 
     def _selftest_brake(self, st: dict, r) -> tuple[str, str] | None:
@@ -2383,7 +2383,7 @@ class Agent:
                 for c in calls:
                     if self._stop:
                         raise Cancelled()
-                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter") else f"#{edits_done}"
+                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file") else f"#{edits_done}"
                     sig = c["name"] + json.dumps(c["arguments"], sort_keys=True) + state
                     signatures[sig] = signatures.get(sig, 0) + 1
                     sid = uuid.uuid4().hex[:8]
@@ -2416,7 +2416,7 @@ class Agent:
                                 and is_selftest_name(str(c["arguments"].get("path", ""))):
                             self._remember_selftest(str(c["arguments"].get("path", "")))
                         if r.ok and r.summary != "Datei ist schon so" and \
-                                c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter"):
+                                c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file"):
                             edits_done += 1
                             unverified = True
                             self._plan_update(tid)

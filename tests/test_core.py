@@ -4271,3 +4271,20 @@ def test_changes_without_test_progress_get_the_circle_hint(tmp_path):
     assert any("im Kreis" in n for n in notes), notes
     note = next(str(m["content"]) for m in ag.history if "going in circles" in str(m.get("content")))
     assert "ORIGINAL" in note and "-    return x - 1" in note
+
+
+def test_restore_file_puts_the_original_back(tmp_path):
+    proj = _mkproj(tmp_path / "p", {"a.py": "def f(x):\n    return x - 1\n"})
+    p = proj.root
+    tb = Toolbox(proj, settings(tmp_path, permission_mode="alles"), lambda *a, **k: True, lambda: False)
+    tb.seen_files.add("a.py")
+    assert tb.run("restore_file", {"path": "a.py"}).summary == "unverändert"
+    assert tb.run("edit_file", {"path": "a.py", "old_text": "x - 1", "new_text": "x * 99"}).ok
+    assert tb.run("write_file", {"path": "neu.py", "content": "y = 1\n"}).ok
+    r = tb.run("restore_file", {"path": "a.py"})
+    assert r.ok and (p / "a.py").read_text() == "def f(x):\n    return x - 1\n" and "x * 99" in r.diff
+    assert tb.run("restore_file", {"path": "neu.py"}).summary == "wieder entfernt" and not (p / "neu.py").exists()
+    assert tb.run("restore_file", {"path": "a.py"}).summary == "schon im Original"
+    from kern.tools import CHANGE_TOOLS, tool_specs
+    assert "restore_file" in CHANGE_TOOLS
+    assert "restore_file" not in {t["function"]["name"] for t in tool_specs({"work_mode": "chat", "chat_project": True})}

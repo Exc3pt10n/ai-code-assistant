@@ -1868,7 +1868,7 @@ function turnCtx(id) {
 
 // ---------- Arbeitsblock: alle Schritte eines Abschnitts zusammengeklappt, oben eine Live-Statuszeile ----------
 const READ_TOOLS = /^(read_file|github_read)$/;
-const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter)$/;
+const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter|restore_file)$/;
 
 function workOpen(t) {
   if (t.work && !t.work.done) return t.work;

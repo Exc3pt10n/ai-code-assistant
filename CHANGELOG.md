@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.8 – 17.12.2026
+
+### Neu
+- Neues Werkzeug „Original wiederherstellen“: Hat sich das Modell verrannt, setzt es eine Datei mit einem Schritt auf den Stand vor dem Auftrag zurück, statt den alten Code mühsam nachzubauen. Der Hinweis „im Kreis gedreht“ bietet das jetzt ausdrücklich an. Im Chat-Modus ist das Werkzeug wie alle ändernden Werkzeuge aus.
+
 ## 0.4.7 – 17.12.2026
 
 ### Verbessert
