@@ -14,11 +14,11 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln, selbsttest, verlauf
+from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
-from .tools import CHANGE_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, tool_label, tool_specs
+from .tools import CHANGE_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, tool_label, tool_specs
 
 CHARS_PER_TOKEN = 3.2
 CUT_AFTER_CHARS = 160   # so viel Erklärtext nach dem Code genügt; danach wird das Schreiben beendet
@@ -1293,11 +1293,40 @@ class Agent:
         except (OSError, ValueError):
             return None
         self._selftest_cmd = f'{runner} "{rel}"'
-        r = self._run_step(tid, "run_command", {"command": self._selftest_cmd}, tool_stats)
+        restarted = self._restart_programs_for_check(tid)
+        try:
+            r = self._run_step(tid, "run_command", {"command": self._selftest_cmd}, tool_stats)
+        finally:
+            for prog in restarted:
+                self.toolbox.programs.stop(prog.id, "app")
         if "abgelehnt" in r.summary:
             return None
         self._selftest_brake(st, r)
         return r
+
+    def _restart_programs_for_check(self, tid) -> list:
+        """Hat das Modell für seinen Selbsttest ein Programm gestartet (z. B. einen Webserver) und es danach selbst
+        beendet, scheitert die Prüfung der App sonst an „Verbindung abgelehnt“. Solche Programme startet die App
+        für die Prüfung kurz neu (sie waren in diesem Auftrag schon erlaubt) und beendet sie danach wieder."""
+        progs = self.toolbox.programs
+        if progs.running():
+            return []
+        cmds = []
+        for p in progs.programs.values():
+            if p.stopped_by == "model" and not p.crashed() and p.command not in cmds:
+                cmds.append(p.command)
+        started = []
+        for cmd in cmds[-programme.MAX_PROGRAMS:]:
+            try:
+                prog = progs.start(cmd, inline_script(cmd), self.project.root, self.toolbox._command_env())
+            except (OSError, ValueError):
+                continue
+            progs.wait_output(prog, 0, programme.START_WAIT)
+            started.append(prog)
+        if started:
+            self.emit({"type": "notice", "turn": tid, "text": "Für die Prüfung startet AI Code Assistant "
+                       + ", ".join(p.command for p in started) + " kurz wieder (das Modell hatte es beendet)."})
+        return started
 
     def _selftest_frame(self, lang: str) -> str | None:
         """Gerüst des Selbsttests selbst anlegen (Laden, Ausführen, Prüfhilfe) – das Modell ergänzt nur die Prüfungen.

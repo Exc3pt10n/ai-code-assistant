@@ -381,6 +381,9 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
     windows = os.name == "nt" if windows is None else windows
     name = root.name
     if name and not (root / name).exists():
+        # „cd projekt && python x.py“ im Projektordner „projekt“ – der Befehl läuft schon dort
+        command = re.sub(r"^\s*cd\s+(?:/d\s+)?[\"']?\.?[/\\]?" + re.escape(name) + r"[/\\]?[\"']?\s*(?:&&|;)\s*",
+                         "", command, flags=re.IGNORECASE)
         # „python projekt/x.py“ im Projektordner „projekt“ → „python x.py“
         def strip(m: re.Match) -> str:
             rest = m.group(2)
@@ -1044,8 +1047,19 @@ class Toolbox:
             env = self._github().git_env(env)   # git push/pull mit GitHub-Anmeldung, nichts gespeichert
         return env
 
+    def _program_hint(self) -> str:
+        if self.settings.get("unattended") or self.settings.get("work_mode") == "chat":
+            return ""
+        return (" If it is a server or window program that keeps running, start it with start_program instead "
+                "(then read_output / stop_program).")
+
     def t_run_command(self, command: str, timeout: int | None = None) -> ToolResult:
         self.unrun.clear()
+        if re.search(r"(?<![&|])&\s*$", str(command)) or re.match(r"\s*(start|nohup)\s", str(command), re.I):
+            return ToolResult("Not run: run_command always waits until the command has finished – a trailing `&`, "
+                              "`start` or `nohup` does not run it in the background here; it would only block until "
+                              "the time limit." + (self._program_hint() or " Run commands that finish on their own."),
+                              "im Hintergrund geht so nicht", ok=False)
         command, original, refused = self._permit_command(command)
         if refused:
             return refused
@@ -1101,6 +1115,13 @@ class Toolbox:
         head = (f"$ {command}\n" + (f"(adapted from: {original})\n" if original != command else "")
                 + f"[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n")
         summary = f"Exit {code} · {dt:.1f} s" if not status else f"{status} · {dt:.1f} s"
+        if status and status != "abgebrochen":
+            out += "\n[The command did not finish within the time limit and was stopped.]" + self._program_hint()
+        helper = re.search(r"module '([\w.]+)' has no attribute '(pruefe|wirft|wert|tabelle|aufbauen|abfrage)'", out)
+        if helper and "_selbsttest" in command:
+            out += (f"\n[Note: {helper.group(2)}(...) is a helper defined in _selbsttest.py itself – call it directly as "
+                    f"{helper.group(2)}(...), not as {helper.group(1)}.{helper.group(2)}(...). Do NOT add it to "
+                    f"{helper.group(1)}; the project code must not change for the test.]")
         return ToolResult(head + out, summary, ok=(code == 0 and not status), detail=out)
 
 

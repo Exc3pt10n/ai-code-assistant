@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.7.2 – 17.12.2026
+
+### Behoben
+- Server, die das Modell für seinen Selbsttest gestartet und wieder beendet hat, startet die App für ihre eigene Prüfung kurz neu. Bisher scheiterte die Prüfung dann an „Verbindung abgelehnt“, und das Modell drehte sich im Kreis.
+- `python server.py &` blockierte bis zum Zeitlimit (über 90 Sekunden). Jetzt sagt die App sofort, dass so nichts im Hintergrund läuft, und verweist auf „Programm starten“. Auch bei Zeitüberschreitung kommt dieser Hinweis.
+- Befehle wie `cd abnahme && python server.py` im Projekt „abnahme“ scheiterten („Pfad nicht gefunden“) – der Befehl läuft schon im Projektordner, das `cd` wird jetzt weggelassen.
+- Ruft das Modell im Selbsttest eine Prüfhilfe falsch auf (z. B. `rechner.wirft(...)`), erklärt die App das – statt dass das Modell die Hilfe in den Projektcode schreibt.
+
 ## 0.7.1 – 17.12.2026
 
 ### Behoben

@@ -4664,3 +4664,53 @@ def test_close_changes_are_separate_sections(tmp_path):
     txt = (tmp_path / "r.py").read_text(encoding="utf-8")
     assert '"""A."""' in txt and '"""T."""' not in txt and '"""W."""' in txt
     assert len(cs.hunks(proj, "r.py")) == 2
+
+
+def test_cd_into_project_prefix_is_dropped(tmp_path):
+    from kern.tools import adapt_command
+    root = tmp_path / "abnahme"
+    root.mkdir()
+    assert adapt_command("cd abnahme && python server.py", root, windows=False) == "python server.py"
+    assert adapt_command('cd "abnahme"; python x.py', root, windows=False) == "python x.py"
+    assert adapt_command("cd andere && python x.py", root, windows=False) == "cd andere && python x.py"
+    (root / "abnahme").mkdir()                     # gibt es den Unterordner wirklich, bleibt der Befehl
+    assert adapt_command("cd abnahme && python x.py", root, windows=False) == "cd abnahme && python x.py"
+
+
+def test_run_command_background_and_timeout_hints(tmp_path):
+    import sys as _sys
+    proj = Project(tmp_path)
+    tb = Toolbox(proj, settings(tmp_path, permission_mode="alles"), lambda k, d: "ja", lambda: False)
+    r = tb.t_run_command("python server.py &")
+    assert not r.ok and "start_program" in r.text
+    assert tb.t_run_command("echo a && echo b").ok
+    (tmp_path / "lang.py").write_text("import time\nprint('Server running', flush=True)\ntime.sleep(30)\n",
+                                      encoding="utf-8")
+    r = tb.t_run_command(f'"{_sys.executable}" lang.py', timeout=2)
+    assert not r.ok and "start_program" in r.text
+    (tmp_path / "_selbsttest.py").write_text("import rechner\nrechner.wirft(1)\n", encoding="utf-8")
+    (tmp_path / "rechner.py").write_text("x = 1\n", encoding="utf-8")
+    r = tb.t_run_command(f'"{_sys.executable}" _selbsttest.py')
+    assert "helper defined in _selbsttest.py" in r.text
+
+
+def test_selftest_restarts_server_the_model_stopped(tmp_path):
+    import sys as _sys
+    proj = Project(tmp_path)
+    (tmp_path / "srv.py").write_text("import time\nprint('Server running', flush=True)\ntime.sleep(60)\n",
+                                     encoding="utf-8")
+    events = []
+    ag = Agent(proj, FakeBackend([]), settings(tmp_path, permission_mode="alles"), events.append)
+    r = ag.toolbox.t_start_program(f'"{_sys.executable}" srv.py')
+    assert r.ok
+    ag.toolbox.t_stop_program(1)
+    assert not ag.toolbox.programs.running()
+    started = ag._restart_programs_for_check("t1")
+    try:
+        assert len(started) == 1 and started[0].running
+        assert any("kurz wieder" in e.get("text", "") for e in events)
+    finally:
+        for p in started:
+            ag.toolbox.programs.stop(p.id, "app")
+    assert not ag.toolbox.programs.running()
+    ag.toolbox.programs.clear()
