@@ -245,6 +245,18 @@ wegen Wiederholung abbrach → 0.4.2 begrenzt auf 8 verschiedene Aufrufe je Antw
 | 0.4.4 | ❌ 0,875 | ✅ | ❌ 0,17 | 1/3 | Modell ersetzte vorhandenen Test; pytest brach an fehlendem Zusatzpaket ab → 0.4.5 |
 | 0.4.5 | ✅ | ✅ | ❌ 0,17 | **2/3** | – (stile: Modell findet `style.py`, baut die Schleife aber um statt die eine Zeile zu ändern; 30 Schritte) |
 | 0.4.6 | ✅ | ✅ | ❌ 0,17 | **2/3** | – (stile: jedes Mal ein anderer großer Umbau, Tests 9× unverändert bei 4 Fehlern → Kreis-Hinweis griff nicht → 0.4.7 erkennt Stillstand auch an den Tests) |
+| 0.4.7 | ❌ 0,75 | ✅ | ❌ 0,17 | 1/3 | Kreis-Hinweis griff in beiden Fehlschlägen, Modell fand aber nicht zum Original zurück → 0.4.8 `restore_file` |
+| 0.4.8 ×3 | ✅ ❌ ✅ | ✅ ✅ ✅ | ❌ ❌ ❌ | **2/3, 1/3, 2/3** (5 von 9) | Abnahmelauf „groß“. stile: Modell nutzt `restore_file` (2–5×), findet die eine Zeile (`token` statt `token.parent`) aber nie |
+
+**Abnahmelauf (17.12.2026, 0.4.8/0.4.9, gemma4:31b-cloud bei 32.768 Token, 3 Durchläufe):**
+
+| Umfang | Lauf 1 | Lauf 2 | Lauf 3 | Ziel | Bewertung |
+|---|---|---|---|---|---|
+| Schwer | 5/5 | 4/5 | 5/5 | 5 von 5 | knapp verfehlt (py_lager in Lauf 2: 5 von 6 Prüfungen) |
+| Sehr schwer | 4/5 | 4/5 | 4/5 | ≥ 3 von 5 | ✅ – 2× sql_migration durch App-Fehler (Warten auf Internet-Erlaubnis) → 0.4.10 |
+| Groß | 2/3 | 1/3 | 2/3 | ≥ 2 von 3 | knapp verfehlt; gross_stile 0 von 3 (Modell findet die eine Zeile nicht) |
+| qwen3.5:9b schwer (1 Lauf) | 1/5, 3,35 Punkte | | | ≥ 1 von 5 | ✅ (vorher 1/5, 3,13 Punkte) |
+| qwen3.5:9b leicht (1 Lauf) | 3/3 | | | kein Rückschritt | ✅ |
 
 **Abnahme** (gemessen mit gemma4:31b-cloud bei 32.000 Token Gedächtnis, 3 Durchläufe):
 - Schwere Aufgaben weiter 5 von 5.

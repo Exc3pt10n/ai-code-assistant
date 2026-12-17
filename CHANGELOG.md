@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.10 – 17.12.2026
+
+### Behoben
+- Modellvergleich: Wollte ein Modell im Internet suchen, wartete die App bis zum Zeitlimit (7 Minuten) auf eine Erlaubnis, die im Vergleich niemand geben kann. Jetzt werden Rückfragen im Vergleich sofort abgelehnt, und die Internet-Werkzeuge sind dort ganz aus – der Vergleich bleibt offline, fair und wiederholbar.
+
 ## 0.4.9 – 17.12.2026
 
 ### Verbessert

@@ -4288,3 +4288,20 @@ def test_restore_file_puts_the_original_back(tmp_path):
     from kern.tools import CHANGE_TOOLS, tool_specs
     assert "restore_file" in CHANGE_TOOLS
     assert "restore_file" not in {t["function"]["name"] for t in tool_specs({"work_mode": "chat", "chat_project": True})}
+
+
+def test_unattended_run_never_waits_for_a_permission(tmp_path):
+    import threading
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    s = settings(tmp_path, permission_mode="fragen", web_access="fragen")
+    s.values.update(unattended=True)          # wie im Modellvergleich
+    from kern.tools import tool_specs
+    assert not {"web_search", "web_fetch"} & {t["function"]["name"] for t in tool_specs(s)}
+    be = FakeBackend([("web_search", {"query": "sqlite split name"}),
+                      ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"}), "Fertig."])
+    events = []
+    ag = Agent(p, be, s, events.append)
+    t = threading.Thread(target=ag.run_turn, args=("Ändere x in a.py auf 2",), daemon=True)
+    t0 = time.monotonic(); t.start(); t.join(20)
+    assert not t.is_alive() and time.monotonic() - t0 < 20
+    assert not any(e["type"] == "permission" for e in events)

@@ -144,6 +144,7 @@ def tool_specs(settings) -> list[dict]:
             skip |= {t["function"]["name"] for t in TOOL_SPECS} - FREE_CHAT_TOOLS
     if settings.get("unattended"):
         skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
+        skip |= WEB_TOOLS          # Vergleich bleibt offline und damit fair und wiederholbar
     return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
 
 
@@ -684,6 +685,8 @@ class Toolbox:
             return "Internet access is turned off by the user. Answer from your own knowledge and say so."
         if mode == "erlaubt" or self.web_always:
             return None
+        if self.settings.get("unattended"):
+            return "No user is available to allow internet access in this run. Continue without it."
         ans = self.ask("web", {"action": action, "what": what})
         if ans == "immer":
             self.web_always = True
