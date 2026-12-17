@@ -53,6 +53,14 @@ def _children(pid: int) -> list:
         return []
 
 
+def _lives(proc) -> bool:
+    import psutil
+    try:
+        return proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE
+    except (psutil.NoSuchProcess, psutil.AccessDenied):     # gerade beendet
+        return False
+
+
 def _all_gone(children, timeout: float = 10.0) -> bool:
     end = time.time() + timeout
     while time.time() < end:
@@ -64,7 +72,7 @@ def _all_gone(children, timeout: float = 10.0) -> bool:
                     alive.append(c)
                 except (ProcessLookupError, PermissionError):
                     pass
-            elif c.is_running() and c.status() != "zombie":
+            elif _lives(c):
                 alive.append(c)
         if not alive:
             return True
