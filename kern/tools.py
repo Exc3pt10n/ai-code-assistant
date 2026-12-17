@@ -15,7 +15,7 @@ from typing import Callable
 from . import github as gh
 from . import guard
 from .compact import compact_output
-from .project import NO_WINDOW, Project
+from .project import NO_WINDOW, Project, is_test_path
 
 MAX_READ_LINES = 400
 
@@ -291,6 +291,27 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
     return command
 
 
+_TEST_DEF = re.compile(r"^[ \t]*(?:async\s+)?def\s+(test\w*)\s*\(|"
+                       r"\b(?:it|test)\s*\(\s*(['\"`])((?:(?!\2).){1,200})\2", re.M)
+
+
+def _test_names(text: str) -> list[str]:
+    """Testnamen in einer Testdatei (Python: def test_…, JavaScript/TypeScript: it('…') / test('…'))."""
+    out = []
+    for m in _TEST_DEF.finditer(text or ""):
+        n = m.group(1) or m.group(3)
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def _tests_removed_msg(rel: str, gone: list[str]) -> str:
+    names = ", ".join(gone[:5])
+    return (f"Not changed: this would remove the existing test(s) {names} from {rel}. Keep every existing test "
+            "unchanged and ADD your new test next to them (e.g. insert it after the last test of the class, "
+            "with old_text = that test's last lines and new_text = those same lines plus your new test).")
+
+
 class Toolbox:
     def __init__(self, project: Project, settings, ask: AskFn, should_stop: Callable[[], bool],
                  require_read: bool = False):
@@ -304,6 +325,7 @@ class Toolbox:
         self.require_read = require_read
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.web_always = False             # „Immer erlauben“ für die Internet-Recherche (bis zum Neustart)
+        self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
 
     # ---------- Dispatcher ----------
     def run(self, name: str, args: dict) -> ToolResult:
@@ -420,6 +442,14 @@ class Toolbox:
         ans = self.ask("edit", {"path": rel, "diff": diff})
         return ans in ("ja", "immer")
 
+    def _tests_removed(self, rel: str, before: str, after: str) -> list[str]:
+        """Namen vorhandener Tests, die eine Änderung aus einer Testdatei entfernen würde.
+        Modelle ersetzen beim „Test ergänzen“ gern einen vorhandenen Test – das fällt sonst erst viel später auf."""
+        if self.allow_test_removal or not before or not is_test_path(rel):
+            return []
+        old, new = _test_names(before), set(_test_names(after))
+        return [n for n in old if n not in new]
+
     def t_edit_file(self, path: str, old_text: str, new_text: str) -> ToolResult:
         p = self.project.resolve(path)
         if not p.is_file():
@@ -470,6 +500,8 @@ class Toolbox:
         else:
             start = text.index(old)
             updated = text[:start] + _indent_continuation(text, start, old, new) + text[start + len(old):]
+        if (gone := self._tests_removed(rel, text, updated)):
+            return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
         diff = _diff(text, updated, rel)
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected this edit. Ask what they want instead.", "abgelehnt", ok=False)
@@ -688,6 +720,8 @@ class Toolbox:
         p = self.project.resolve(path)
         rel = self.project.rel(p)
         old = decode_text(p.read_bytes())[0] if p.exists() else ""
+        if (gone := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
+            return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
         diff = _diff(old, str(content), rel)
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected writing this file.", "abgelehnt", ok=False)

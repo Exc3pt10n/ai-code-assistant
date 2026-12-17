@@ -4180,3 +4180,40 @@ def test_missing_test_tool_is_not_a_test_failure(tmp_path):
     assert any("nicht installiert" in n for n in notices), notices
     assert not any(m.get("role") == "user" and "tests FAIL" in (m.get("content") or "") for m in ag.history)
     assert not any(e["type"] == "verified" and e["ok"] is False for e in events)
+
+
+def test_existing_tests_are_not_replaced(tmp_path):
+    p = tmp_path / "p"
+    (p / "tests").mkdir(parents=True)
+    t = p / "tests" / "test_a.py"
+    t.write_text("def test_alt():\n    assert True\n")
+    proj = Project(str(p))
+    tb = Toolbox(proj, settings(tmp_path, permission_mode="alles"), lambda *a, **k: True, lambda: False)
+    tb.seen_files.add("tests/test_a.py")
+    r = tb.run("edit_file", {"path": "tests/test_a.py", "old_text": "def test_alt():", "new_text": "def test_neu():"})
+    assert not r.ok and "test_alt" in r.text and "test_alt" in t.read_text()
+    r = tb.run("edit_file", {"path": "tests/test_a.py", "old_text": "    assert True\n",
+                             "new_text": "    assert True\n\n\ndef test_neu():\n    assert 1\n"})
+    assert r.ok and "test_neu" in t.read_text()
+    r = tb.run("write_file", {"path": "tests/test_a.py", "content": "def test_neu():\n    assert 1\n"})
+    assert not r.ok
+    tb.allow_test_removal = True
+    r = tb.run("write_file", {"path": "tests/test_a.py", "content": "def test_neu():\n    assert 1\n"})
+    assert r.ok
+
+
+def test_pytest_skips_test_files_with_missing_packages(tmp_path):
+    p = tmp_path / "p"
+    (p / "tests").mkdir(parents=True)
+    (p / "tests" / "test_gut.py").write_text("def test_gut():\n    assert 1 == 2\n")
+    (p / "tests" / "test_extra.py").write_text("import paket_das_es_nicht_gibt\n\ndef test_x():\n    pass\n")
+    proj = Project(str(p))
+    events = []
+    ag = Agent(proj, FakeBackend([]), settings(tmp_path, permission_mode="alles"), events.append)
+    r = ag._run_step("t", "run_command", {"command": sys.executable + " -m pytest -q"}, [])
+    assert "paket_das_es_nicht_gibt" in r.text and "test_gut" in r.text and "1 failed" in r.text
+    assert "error" not in r.text.split("Note from AI Code Assistant")[1].split("]")[1].lower().split("short test summary")[0] \
+        or "test_extra" not in r.text.split("]", 1)[1]
+    assert any("Zusatzpaket" in e.get("text", "") for e in events if e["type"] == "notice")
+    r2 = ag._run_step("t", "run_command", {"command": sys.executable + " -m pytest -q"}, [])
+    assert "--ignore" in [e for e in events if e["type"] == "step_start"][-1]["label"] or "1 failed" in r2.text
