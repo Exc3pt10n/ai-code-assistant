@@ -227,6 +227,74 @@ def lint_node(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     return "node --check", new
 
 
+_PHP_LINT_RE = re.compile(r"(?:PHP )?(Parse error|Fatal error):\s*(.*?) in .*? on line (\d+)")
+
+
+def _php_check(exe: str, text: str, rel: str) -> list[Issue] | None:
+    out = _run([exe, "-n", "-l", "-d", "display_errors=1"], Path(tempfile.gettempdir()), stdin=text)
+    if out is None:
+        return None
+    found = []
+    for m in _PHP_LINT_RE.finditer(out):
+        found.append(Issue("php -l", rel, int(m.group(3)), "", f"{m.group(1)}: {' '.join(m.group(2).split())}"))
+    return found
+
+
+def lint_php(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+    """Syntaxprüfung jeder geänderten PHP-Datei mit `php -l` (Sprint 9, C3)."""
+    files = [r for r in changes if r.lower().endswith(".php") and changes[r][1] is not None]
+    exe = shutil.which("php") if files else None
+    if not exe:
+        return None
+    new: list[Issue] = []
+    for rel in files:
+        old, text = changes[rel]
+        after = _php_check(exe, text, rel)
+        if after is None:
+            return None
+        before = _php_check(exe, old, rel) or [] if old is not None else []
+        new += _new_only(after, before)
+    return "php -l", new
+
+
+_CS_ERR = re.compile(r"^(.+?)\((\d+),\d+\): error (CS\d+): (.*?)(?:\s+\[[^\]]*\])?\s*$", re.MULTILINE)
+# Fehler in anderen Dateien, die typisch von einer geänderten Schnittstelle kommen (entfernt, umbenannt, Parameter)
+_CS_API = {"CS0103", "CS0117", "CS1061", "CS0246", "CS0234", "CS1501", "CS7036", "CS1503", "CS0122", "CS0619"}
+
+
+def lint_dotnet(root: Path, changes: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
+    """C#: Übersetzungsfehler aus `dotnet build` (Sprint 9, C3). Nur im Modus „Alles automatisch“ – ein Build führt
+    Schritte aus der Projektdatei aus."""
+    from .selbsttest import _cs_project
+    files = [r for r in changes if r.lower().endswith(".cs") and changes[r][1] is not None and not _is_selftest(r)]
+    exe = shutil.which("dotnet") if files and trust_project else None
+    if not exe:
+        return None
+    projects = []
+    for rel in files:
+        proj = _cs_project(root, rel)
+        if proj and proj not in projects:
+            projects.append(proj)
+    if not projects:
+        return None
+    issues, seen = [], set()
+    for proj in projects[:2]:
+        out = _run([exe, "build", str(proj), "-nologo", "-v", "q", "-clp:NoSummary"], proj.parent, timeout=240)
+        if out is None:
+            return None
+        for m in _CS_ERR.finditer(out):
+            rel = _rel(root, m.group(1))
+            if not os.path.isabs(m.group(1)):
+                rel = _rel(root, str(proj.parent / m.group(1)))
+            key = (rel, m.group(2), m.group(3))
+            if key in seen:
+                continue
+            seen.add(key)
+            if rel in changes or m.group(3) in _CS_API:
+                issues.append(Issue("dotnet build", rel, int(m.group(2)), m.group(3), " ".join(m.group(4).split())))
+    return "dotnet build", issues
+
+
 _TSC_RE = re.compile(r"^(.+?)\((\d+),\d+\): error (TS\d+): (.*)$")
 
 
@@ -311,6 +379,51 @@ MAX_PY_FILES = 2000
 
 def _is_selftest(rel: str) -> bool:
     return os.path.basename(rel.replace("\\", "/")).startswith("_selbsttest")
+
+
+def _sources(root: Path, exts: tuple[str, ...], limit: int = MAX_PY_FILES) -> dict[str, str]:
+    """Quelltexte mit diesen Endungen (ohne Abhängigkeiten, Build-Ordner und Selbsttest)."""
+    out: dict[str, str] = {}
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and d not in ("bin", "obj", "vendor")
+                   and not d.startswith(".")]
+        for f in files:
+            if not f.lower().endswith(exts) or _is_selftest(f):
+                continue
+            p = Path(dirpath) / f
+            try:
+                if p.stat().st_size > 500_000:
+                    continue
+                out[p.relative_to(root).as_posix()] = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if len(out) >= limit:
+                return out
+    return out
+
+
+_PHP_FUNC = re.compile(r"^[ \t]*((?:(?:public|protected|private|static|final|abstract)\s+)*)function\s+&?(\w+)",
+                       re.MULTILINE | re.IGNORECASE)
+_PHP_TYPE = re.compile(r"^[ \t]*(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)",
+                       re.MULTILINE | re.IGNORECASE)
+_CS_TYPE = re.compile(r"^[ \t]*public\s+(?:(?:static|sealed|abstract|partial|readonly)\s+)*"
+                      r"(?:class|interface|struct|record|enum)\s+(\w+)", re.MULTILINE)
+_CS_MEMBER = re.compile(r"^[ \t]*public\s+(?:(?:static|virtual|override|async|abstract|sealed|new|extern|unsafe)\s+)*"
+                        r"[\w<>\[\],.?]+(?:\s*<[^>]*>)?\s+(\w+)\s*(?:\(|\{|=>)", re.MULTILINE)
+
+
+def public_names(lang: str, text: str) -> set[str]:
+    """Von außen nutzbare Namen einer PHP- oder C#-Datei (Funktionen, öffentliche Methoden, Klassen)."""
+    text = re.sub(r"/\*.*?\*/", " ", text or "", flags=re.S)
+    text = re.sub(r"(?m)//.*$", "", text)
+    if lang == "php":
+        names = {m.group(2) for m in _PHP_FUNC.finditer(text)
+                 if not re.search(r"private|protected", m.group(1), re.I) and not m.group(2).startswith("__")}
+        return names | set(_PHP_TYPE.findall(text))
+    if lang == "cs":
+        return set(_CS_TYPE.findall(text)) | {n for n in _CS_MEMBER.findall(text)
+                                              if n not in ("get", "set", "operator", "implicit", "explicit")}
+    return set()
 
 
 def _py_sources(root: Path) -> dict[str, str]:
@@ -509,6 +622,26 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                 issues.append(Issue("Schnittstelle", rel, 1, "",
                                     f"`{name}` (function/class) existed before and is gone now – imports and calls "
                                     "of it break." + keep))
+        elif low.endswith((".php", ".cs")):
+            ran = True
+            lang = "php" if low.endswith(".php") else "cs"
+            gone = sorted(public_names(lang, old) - public_names(lang, new))
+            if not gone:
+                continue
+            ext = (".php",) if lang == "php" else (".cs", ".cshtml", ".razor")
+            others = {r: t for r, t in _sources(root, ext).items() if r != rel}
+            for r, (o2, n2) in changes.items():
+                if r != rel and n2 is not None and r.lower().endswith(ext) and not _is_selftest(r):
+                    others[r] = n2
+            for name in gone:
+                pat = re.compile(r"\b" + re.escape(name) + r"\b")
+                users = sorted(r for r, t in others.items() if pat.search(t))
+                if not users:
+                    continue
+                kind = "function/method/class" if lang == "php" else "public type/member"
+                issues.append(Issue("Schnittstelle", rel, 1, "",
+                                    f"`{name}` ({kind}) existed before and is gone now – it is still used in "
+                                    f"{', '.join(users[:3])}." + keep))
     return ("Schnittstelle", issues) if ran else None
 
 
@@ -540,7 +673,8 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     for res in (lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
                 lint_mypy(root, changes, lines, t), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
-                lint_go(root, changes, lines), lint_cargo(root, changes, lines),
+                lint_go(root, changes, lines), lint_cargo(root, changes, lines), lint_php(root, changes),
+                lint_dotnet(root, changes, t),
                 lint_lsp(root, changes, lines, t) if lsp else None):
         if res is None:
             continue

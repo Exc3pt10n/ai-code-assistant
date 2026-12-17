@@ -260,13 +260,15 @@ class Project:
             if any(re.search(r"\.(test|spec)\.(c|m)?js$", p) or re.search(r"(^|/)test/[^/]+\.(c|m)?js$", p)
                    for p in self.files):
                 return "node --test"
-        if self._has("Cargo.toml"):
+        # Nur echte Tests zählen: „cargo test“ ohne einen einzigen #[test] ist grün, prüft aber nichts (Sprint 9, C4)
+        if self._has("Cargo.toml") and self._rust_has_tests():
             return "cargo test"
-        if self._has("go.mod"):
+        if self._has("go.mod") and any(p.endswith("_test.go") for p in self.files):
             return "go test ./..."
-        if self._has("pom.xml"):
+        java_tests = any(re.search(r"(^|/)src/test/", p) for p in self.files)
+        if self._has("pom.xml") and java_tests:
             return f"{self._maven()} -q test"
-        if self._has("build.gradle", "build.gradle.kts"):
+        if self._has("build.gradle", "build.gradle.kts") and java_tests:
             return f"{self._gradle()} test"
         if self._dotnet_buildable() and any(self._is_dotnet_test(p) for p in self.files if p.endswith(".csproj")):
             return "dotnet test"
@@ -299,6 +301,17 @@ class Project:
                 return "python -m unittest"
             return "python -m pytest -q"
         return None
+
+    def _rust_has_tests(self) -> bool:
+        if any(p.startswith("tests/") and p.endswith(".rs") for p in self.files):
+            return True
+        for p in [p for p in self.files if p.endswith(".rs")][:200]:
+            try:
+                if "#[test]" in (self.root / p).read_text(encoding="utf-8", errors="replace"):
+                    return True
+            except OSError:
+                continue
+        return False
 
     def detect_check_command(self) -> str | None:
         """Übersetzen ohne Tests – die Selbstprüfung für Projekte ohne Tests (findet Syntax- und Typfehler)."""

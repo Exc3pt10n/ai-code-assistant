@@ -1978,9 +1978,12 @@ def test_detect_commands_per_language(tmp_path):
                   "calc.js": "", "calc.test.js": ""}, "node --test", None),
         "npm": ({"package.json": '{"scripts": {"test": "vitest run"}}', "tsconfig.json": "{}"},
                 "npm test", "npx --no-install tsc --noEmit"),
-        "go": ({"go.mod": "module x\n"}, "go test ./...", "go vet ./..."),
-        "rust": ({"Cargo.toml": "[package]\n"}, "cargo test", "cargo check -q"),
-        "maven": ({"pom.xml": "<project/>"}, "mvn -q test", "mvn -q compile"),
+        "go": ({"go.mod": "module x\n", "a_test.go": ""}, "go test ./...", "go vet ./..."),
+        "go-ohne-tests": ({"go.mod": "module x\n", "a.go": ""}, None, "go vet ./..."),
+        "rust": ({"Cargo.toml": "[package]\n", "src/lib.rs": "#[test]\nfn t() {}\n"}, "cargo test", "cargo check -q"),
+        "rust-ohne-tests": ({"Cargo.toml": "[package]\n", "src/main.rs": "fn main() {}\n"}, None, "cargo check -q"),
+        "maven": ({"pom.xml": "<project/>", "src/test/java/ATest.java": ""}, "mvn -q test", "mvn -q compile"),
+        "maven-ohne-tests": ({"pom.xml": "<project/>"}, None, "mvn -q compile"),
         "dotnet": ({"App.Tests.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\"/>"}, "dotnet test", "dotnet build -nologo -v q"),
         "php": ({"composer.json": '{"scripts": {"test": "phpunit"}}'}, "composer test", None),
         "ts-only": ({"tsconfig.json": "{}", "a.ts": ""}, None, "npx --no-install tsc --noEmit"),
@@ -4762,6 +4765,16 @@ def test_selftest_starts_server_module_instead_of_importing(tmp_path):
     assert r.returncode == 1 and "ZeroDivisionError" in r.stdout and "Ausgabe von server.py" in r.stdout
 
 
+def _net():
+    """Zielplattform passend zum installierten .NET-SDK (net8.0, net10.0 …)."""
+    import subprocess
+    try:
+        v = subprocess.run(["dotnet", "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
+        return f"net{int(v.split('.')[0])}.0"
+    except Exception:
+        return "net8.0"
+
+
 def _needs(tool):
     import shutil as _sh
     if not _sh.which(tool):
@@ -4819,7 +4832,7 @@ def test_cs_selftest_frame_uses_hidden_helper_project(tmp_path):
     from kern import selbsttest
     _needs("dotnet")
     (tmp_path / "Lib.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    '
-                                         '<TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
+                                         '<TargetFramework>' + _net() + '</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
                                          encoding="utf-8")
     (tmp_path / "Rechner.cs").write_text("namespace Lib.Mathe;\npublic static class Rechner {\n  public static int "
                                          "Teile(int a, int b) => b == 0 ? throw new System.ArgumentException(\"0\") "
@@ -4857,7 +4870,7 @@ def test_cs_selftest_in_agent_turn_cleans_up(tmp_path):
     from kern import selbsttest
     _needs("dotnet")
     p = _mkproj(tmp_path / "p", {
-        "Lib.csproj": '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net10.0'
+        "Lib.csproj": '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>' + _net() + ''
                       '</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
         "Rechner.cs": "namespace Lib;\npublic static class Rechner {\n  public static int Doppelt(int x) => x;\n}\n"})
     be = FakeBackend([
@@ -4875,3 +4888,43 @@ def test_cs_selftest_in_agent_turn_cleans_up(tmp_path):
     assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events), \
         [e for e in events if e["type"] in ("tool_end", "notice")][-6:]
     assert not (tmp_path / "p" / ".selbsttest").exists()
+
+
+def test_php_lint_reports_only_new_syntax_errors(tmp_path):
+    from kern import lint
+    _needs("php")
+    res = lint.lint_php(tmp_path, {"a.php": ("<?php\nfunction f() {}\n", "<?php\nfunction f( {\n}\n")})
+    assert res[0] == "php -l" and len(res[1]) == 1 and res[1][0].line == 2 and "syntax error" in res[1][0].msg
+    assert lint.lint_php(tmp_path, {"a.php": (None, "<?php\necho 1;\n")})[1] == []
+
+
+def test_removed_php_and_cs_members_still_used_are_reported(tmp_path):
+    from kern import lint
+    (tmp_path / "lib.php").write_text("<?php\nclass Kasse {\n  public function summe() {}\n}\n", encoding="utf-8")
+    (tmp_path / "index.php").write_text("<?php\n$k = new Kasse();\necho $k->summe_alt();\n", encoding="utf-8")
+    old = "<?php\nclass Kasse {\n  public function summe() {}\n  public function summe_alt() {}\n  " \
+          "private function intern() {}\n}\n"
+    new = (tmp_path / "lib.php").read_text()
+    _, issues = lint.lint_exports(tmp_path, {"lib.php": (old, new)})
+    assert len(issues) == 1 and "`summe_alt`" in issues[0].msg and "index.php" in issues[0].msg
+    (tmp_path / "R.cs").write_text("public static class R {\n  public static int B(int x) => x;\n}\n", encoding="utf-8")
+    (tmp_path / "P.cs").write_text("class P { void M() { R.A(1); } }\n", encoding="utf-8")
+    old = "public static class R {\n  public static int A(int x) => x;\n  public static int B(int x) => x;\n}\n"
+    _, issues = lint.lint_exports(tmp_path, {"R.cs": (old, (tmp_path / "R.cs").read_text())})
+    assert len(issues) == 1 and "`A`" in issues[0].msg and "P.cs" in issues[0].msg
+    assert lint.public_names("cs", "  private void G() {}\n  public string Name { get; set; }\n") == {"Name"}
+
+
+def test_dotnet_build_check_reports_broken_callers(tmp_path):
+    from kern import lint
+    _needs("dotnet")
+    (tmp_path / "App.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <OutputType>Exe'
+                                         '</OutputType>\n    <TargetFramework>' + _net() + '</TargetFramework>\n  '
+                                         '</PropertyGroup>\n</Project>\n', encoding="utf-8")
+    (tmp_path / "R.cs").write_text("public static class R {\n  public static int B(int x) => x;\n}\n", encoding="utf-8")
+    (tmp_path / "Program.cs").write_text('System.Console.WriteLine(R.A(1));\nint y = "s";\n', encoding="utf-8")
+    old = "public static class R {\n  public static int A(int x) => x;\n}\n"
+    ch = {"R.cs": (old, (tmp_path / "R.cs").read_text())}
+    assert lint.lint_dotnet(tmp_path, ch, trust_project=False) is None      # Build nur bei „Alles automatisch“
+    name, issues = lint.lint_dotnet(tmp_path, ch, trust_project=True)
+    assert [(i.path, i.code) for i in issues] == [("Program.cs", "CS0117")]   # CS0029 war schon vorher da
