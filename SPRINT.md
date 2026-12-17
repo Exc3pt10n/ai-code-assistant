@@ -183,6 +183,10 @@ inhaltlich auch richtig (6 von 6 Prüfungen), lief aber in das Zeitlimit: `Map.d
 gewertet, die App wartete still auf eine Erlaubnis → 0.3.16. Damit sind Aufgaben, Bewertung und App-Ablauf bestätigt;
 die Lücke beim 9b liegt am Modell (Randfälle, Anweisungen befolgen) und am kleinen Kontext.
 
+**Gegenprobe gemma4:31b-cloud (0.3.16, 1 Durchlauf):** **4 von 5** in je 8–15 s. js_lru scheiterte nur an der
+Grenze „genau nach 100 ms abgelaufen“, die der Aufgabentext offen ließ → Text in 0.3.17 eindeutig. Lokal gibt es
+dasselbe Modell mit ~19–20 GB (4 Bit); Kandidat für eine 24-GB-Karte.
+
 **Abnahme:**
 - Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
 - Leichte Aufgaben: kein Rückschritt.
