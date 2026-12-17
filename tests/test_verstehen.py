@@ -206,3 +206,150 @@ def test_index_speed_many_files(tmp_path):
     p.used_by("pkg/basis.py")
     warm = time.perf_counter() - t0
     assert cold < 15 and warm < 0.5, (cold, warm)
+
+
+# ---------------------------------------------------------------- V2: Sprachserver
+import json  # noqa: E402
+import sys  # noqa: E402
+
+from kern import lint, sprachserver  # noqa: E402
+
+SCHEIN = os.path.join(os.path.dirname(__file__), "fixtures", "schein_sprachserver.py")
+
+
+@pytest.fixture
+def lsp(monkeypatch):
+    """Schein-Sprachserver für Python einschalten; danach alle Server beenden."""
+    monkeypatch.setenv("KERN_LSP", "an")
+    monkeypatch.setenv("KERN_LSP_PY", json.dumps([sys.executable, SCHEIN]))
+    sprachserver._broken.clear()
+    yield
+    sprachserver.close_all()
+    sprachserver._broken.clear()
+
+
+def _lsp_project(tmp_path):
+    _write(tmp_path, {
+        "shop/__init__.py": "",
+        "shop/repo.py": "class Repo:\n    def __init__(self):\n        self.cache = {}\n\n\n"
+                        "def find_user(uid):\n    return uid\n",
+        "shop/service.py": "from shop import repo\n\n\ndef load(uid):\n    return repo.find_user(uid)\n",
+        "shop/web.py": "import shop.repo as r\nHANDLER = r.find_user\n",
+    })
+    p = Project(str(tmp_path))
+    p.refresh()
+    return p
+
+
+def test_lsp_off_by_default_without_server(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_LSP", "an")
+    monkeypatch.setattr(sprachserver, "SERVERS", {"py": [["gibt-es-nicht-langserver", "--stdio"]]})
+    monkeypatch.delenv("KERN_LSP_PY", raising=False)
+    p = _lsp_project(tmp_path)
+    assert sprachserver.get(p.root, "py") is None
+    assert sprachserver.available(p.root) == {}
+    r = _toolbox(p, tmp_path).run("find_symbol", {"name": "find_user"})
+    assert "language server" not in r.text and r.summary == "2 Treffer"       # genau wie bisher
+
+
+def test_lsp_disabled_by_env_even_if_installed(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_LSP_PY", json.dumps([sys.executable, SCHEIN]))     # KERN_LSP=aus aus conftest
+    p = _lsp_project(tmp_path)
+    assert sprachserver.get(p.root, "py") is None
+    used, issues = lint.check(p.root, {"shop/repo.py": ("x = 1\n", "x = 1  # TYPFEHLER\n")}, lsp=True)
+    assert not any(u.startswith("Sprachserver") for u in used) and issues == []
+
+
+def test_lsp_find_symbol_lists_references(tmp_path, lsp):
+    p = _lsp_project(tmp_path)
+    r = _toolbox(p, tmp_path).run("find_symbol", {"name": "find_user"})
+    assert r.text.startswith("shop/repo.py:6: def find_user(uid):")
+    assert "[Used at 2 places in 2 files (language server):" in r.text
+    assert "shop/service.py:5: return repo.find_user(uid)" in r.text and "shop/web.py:2" in r.text
+    assert r.summary == "2 Treffer, 2 Verwendungen"
+    off = _toolbox(p, tmp_path, language_server=False).run("find_symbol", {"name": "find_user"})
+    assert "language server" not in off.text
+
+
+def test_lsp_find_symbol_fallback_workspace_symbol(tmp_path, lsp):
+    p = _lsp_project(tmp_path)
+    r = _toolbox(p, tmp_path).run("find_symbol", {"name": "cache"})       # Attribut – keine Übersichtszeile
+    assert "shop/repo.py:3: self.cache = {}" in r.text and "[found by the language server]" in r.text
+
+
+def test_lsp_type_errors_only_new_and_in_changed_lines(tmp_path, lsp):
+    p = _lsp_project(tmp_path)
+    old = (p.root / "shop/repo.py").read_text()
+    new = old.replace("    return uid\n", "    return uid  # TYPFEHLER\nimport y  # FEHLT_PAKET\nz = 1  # WARNUNG\n")
+    used, issues = lint.check(p.root, {"shop/repo.py": (old, new)}, lsp=True)
+    assert any(u.startswith("Sprachserver") for u in used)
+    assert [(i.path, i.line, i.code) for i in issues] == [("shop/repo.py", 7, "reportTyp")]
+    # Fehler, den es vorher schon gab, zählt nicht
+    used, issues = lint.check(p.root, {"shop/repo.py": (new, new + "\n")}, lsp=True)
+    assert issues == []
+
+
+def test_lsp_signature_change_adds_callers_without_import(tmp_path, lsp):
+    p = _lsp_project(tmp_path)
+    r = _toolbox(p, tmp_path).run("edit_file", {"path": "shop/repo.py", "old_text": "def find_user(uid):",
+                                                "new_text": "def find_user(uid, aktiv=True):"})
+    assert "You changed the signature of find_user" in r.text
+    assert "shop/service.py:5 (calls find_user)" in r.text                # aus dem Index (V1)
+    assert "shop/web.py:2 (uses find_user)" in r.text                     # Weitergabe als Wert
+
+
+def test_lsp_timeout_and_broken_server_is_avoided(tmp_path, lsp, monkeypatch):
+    p = _lsp_project(tmp_path)
+    monkeypatch.setenv("SCHEIN_LANGSAM", "2")
+    t0 = time.perf_counter()
+    assert sprachserver.references(p.root, "shop/repo.py", "find_user", timeout=0.8) is None
+    assert time.perf_counter() - t0 < 2
+    assert sprachserver.get(p.root, "py") is not None                      # einmal zu langsam: noch im Einsatz
+    assert sprachserver.references(p.root, "shop/repo.py", "find_user", timeout=0.8) is None
+    assert sprachserver.get(p.root, "py") is None                          # zweimal: gemieden
+    sprachserver.close_all()
+    sprachserver._broken.clear()
+    monkeypatch.setenv("SCHEIN_STUMM", "1")
+    monkeypatch.setattr(sprachserver, "START_TIMEOUT", 1.0)
+    t0 = time.perf_counter()
+    assert sprachserver.get(p.root, "py") is None                          # antwortet nicht → aufgeben
+    assert time.perf_counter() - t0 < 4
+    t0 = time.perf_counter()
+    assert sprachserver.get(p.root, "py") is None                          # und nicht ständig neu versuchen
+    assert time.perf_counter() - t0 < 0.2
+
+
+def test_lsp_process_ends_cleanly(tmp_path, lsp):
+    p = _lsp_project(tmp_path)
+    c = sprachserver.get(p.root, "py")
+    assert c is not None and c.alive and sprachserver.running()
+    sprachserver.close_root(p.root)
+    assert c.proc.poll() is not None and not sprachserver.running()
+
+
+def test_lsp_uri_roundtrip(tmp_path):
+    f = tmp_path / "ä ö" / "x.py"
+    f.parent.mkdir()
+    f.write_text("")
+    assert sprachserver.uri_to_path(sprachserver.path_to_uri(f)) == f.resolve()
+    assert sprachserver.utf16_col("ä😀x", 2) == 3
+    assert sprachserver.declaration_line("x = 1\nasync def go():\n", "go") == 2
+
+
+@pytest.mark.skipif(not __import__("shutil").which("pyright-langserver"), reason="pyright nicht installiert")
+def test_lsp_echtes_pyright(tmp_path, monkeypatch):
+    """Mit echtem pyright (falls installiert): Verwendungen und ein Typfehler nach einer Änderung."""
+    monkeypatch.setenv("KERN_LSP", "an")
+    monkeypatch.delenv("KERN_LSP_PY", raising=False)
+    sprachserver._broken.clear()
+    _write(tmp_path, {"shop/__init__.py": "", "shop/repo.py": "def find_user(uid: int) -> int:\n    return uid\n",
+                      "shop/service.py": "from shop.repo import find_user\n\n\ndef load():\n    return find_user(1)\n"})
+    try:
+        refs = sprachserver.references(tmp_path, "shop/repo.py", "find_user")
+        assert ("shop/service.py", 5) in refs
+        old = (tmp_path / "shop/service.py").read_text()
+        new = old.replace("find_user(1)", "find_user('x')")
+        used, issues = lint.check(tmp_path, {"shop/service.py": (old, new)}, lsp=True)
+        assert [(i.line, i.code) for i in issues if i.tool == "Sprachserver"] == [(5, "reportArgumentType")]
+    finally:
+        sprachserver.close_all()

@@ -365,11 +365,62 @@ class Toolbox:
         return ToolResult(text, f"{len(self.project.files)} Dateien")
 
     def t_find_symbol(self, name: str) -> ToolResult:
-        hits = self.project.find_symbol(str(name).strip())
+        name = str(name).strip()
+        hits = self.project.find_symbol(name)
+        via_lsp = False
+        if not hits and self._lsp_on():
+            # Sprachserver kennt auch Namen, die keine Übersicht zeigt (Attribute, Methoden tief in Klassen …)
+            hits = [(p, ln, self._line(p, ln)) for p, ln, _n in self._lsp_symbols(name)]
+            via_lsp = bool(hits)
         if not hits:
             return ToolResult(f"No declaration named '{name}' found. Try search.", "nichts gefunden")
         text = "\n".join(f"{p}:{ln}: {txt}" for p, ln, txt in hits)
-        return ToolResult(text, f"{len(hits)} Treffer")
+        if via_lsp:
+            text += "\n[found by the language server]"
+        refs = self._lsp_refs(hits[0][0], hits[0][1], name)
+        summary = f"{len(hits)} Treffer"
+        if refs:
+            shown = refs[:20]
+            files = len({r[0] for r in refs})
+            text += (f"\n[Used at {len(refs)} place{'s' if len(refs) != 1 else ''} in {files} file{'s' if files != 1 else ''}"
+                     " (language server):\n"
+                     + "\n".join(f"  {p}:{ln}: {self._line(p, ln)}" for p, ln in shown)
+                     + (f"\n  … and {len(refs) - len(shown)} more" if len(refs) > len(shown) else "") + "]")
+            summary += f", {len(refs)} Verwendungen"
+        return ToolResult(text, summary)
+
+    # ---------- Sprachserver (V2) ----------
+    def _lsp_on(self) -> bool:
+        from . import sprachserver
+        return bool(self.settings.get("language_server", True)) and sprachserver.enabled()
+
+    def _line(self, rel: str, ln: int) -> str:
+        try:
+            lines = (self.project.root / rel).read_text(encoding="utf-8", errors="replace").split("\n")
+            return lines[ln - 1].strip()[:200] if 0 < ln <= len(lines) else ""
+        except OSError:
+            return ""
+
+    def _lsp_refs(self, rel: str, ln: int, name: str) -> list[tuple[str, int]]:
+        """Verwendungen über einen installierten Sprachserver; [] ohne Server oder bei Zeitüberschreitung."""
+        if not self._lsp_on():
+            return []
+        from . import sprachserver
+        try:
+            return sprachserver.references(self.project.root, rel, name, line=ln) or []
+        except Exception:  # noqa: BLE001 – Zusatzinformation, darf das Werkzeug nie stören
+            return []
+
+    def _lsp_symbols(self, name: str) -> list[tuple[str, int, str]]:
+        from collections import Counter
+        from . import sprachserver
+        langs = Counter(sprachserver.lang_of(p) for p in self.project.files)
+        langs.pop(None, None)
+        try:
+            return sprachserver.workspace_symbols(self.project.root, [lang for lang, _ in langs.most_common(2)],
+                                                  name)[:30]
+        except Exception:  # noqa: BLE001
+            return []
 
     def t_search(self, pattern: str, path: str = "", regex: bool = False) -> ToolResult:
         pattern = str(pattern)
@@ -469,6 +520,16 @@ class Toolbox:
             if not names:
                 return ""
             items = self.project.used_by(rel, only=names)
+            if self._lsp_on():
+                # Sprachserver findet auch Aufrufe ohne direkten Import (Methoden, Weitergabe als Wert)
+                from . import sprachserver
+                known = {(f, ln) for f, ln, _t in items}
+                text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
+                for n in sorted(names)[:3]:
+                    for f, ln in sprachserver.references(self.project.root, rel, n, text=text) or []:
+                        if f != rel and (f, ln) not in known and not any(f == g for g, _l, _t in items):
+                            items.append((f, ln, f"uses {n}"))
+                            known.add((f, ln))
         except Exception:  # noqa: BLE001
             return ""
         note = format_used_by(items, max_lines=8, title=f"You changed the signature of {', '.join(sorted(names))}. "

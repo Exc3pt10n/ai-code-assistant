@@ -495,8 +495,22 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     return ("Schnittstelle", issues) if ran else None
 
 
-def check(root: Path, changes: dict[str, tuple[str | None, str | None]]) -> tuple[list[str], list[Issue]]:
+def lint_lsp(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+    """Typfehler vom Sprachserver (V2), falls einer installiert ist – nur neue Fehler in geänderten Zeilen."""
+    from . import sprachserver
+    if not sprachserver.enabled():
+        return None
+    used, found = sprachserver.type_errors(root, changes, lines)
+    if not used:
+        return None
+    return (f"Sprachserver {', '.join(used)}",
+            [Issue("Sprachserver", rel, ln, code, msg) for rel, ln, code, msg in found])
+
+
+def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
+          lsp: bool = False) -> tuple[list[str], list[Issue]]:
     """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
+    lsp: zusätzlich einen installierten Sprachserver nach Typfehlern fragen.
 
     Liefert (benutzte Werkzeuge, neue Probleme). Keine Werkzeuge → ([], [])."""
     root = Path(root)
@@ -505,7 +519,8 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]]) -> tupl
     used, issues = [], []
     for res in (lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes), lint_mypy(root, changes, lines), lint_node(root, changes),
                 lint_tsc(root, changes, lines), lint_eslint(root, changes, lines),
-                lint_go(root, changes, lines), lint_cargo(root, changes, lines)):
+                lint_go(root, changes, lines), lint_cargo(root, changes, lines),
+                lint_lsp(root, changes, lines) if lsp else None):
         if res is None:
             continue
         name, found = res

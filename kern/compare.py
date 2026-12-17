@@ -294,6 +294,8 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         agent.run_turn(task["prompt"])
     finally:
         done.set()
+        from . import sprachserver
+        sprachserver.close_root(dest)            # Sprachserver der Aufgabe nicht weiterlaufen lassen
     end = next((e for e in reversed(events) if e.get("type") == "turn_end"), {})
     stats = end.get("stats") or {}
     answer = "\n".join(m.get("content") or "" for m in agent.history if m.get("role") == "assistant")
