@@ -3642,7 +3642,7 @@ def test_gpu_choice_prefers_own_card_over_integrated(monkeypatch):
     assert h.gpu_info()["name"] == "AMD Radeon RX 7900 XTX"
     monkeypatch.setattr(h, "ram_gb", lambda: 32.0)
     d = h.detect()
-    assert d["model_mem"] == {"kind": "vram", "gb": 24.0} and d["recommended_profile"] == "qualitaet"
+    assert d["model_mem"] == {"kind": "vram", "gb": 24.0} and d["recommended_profile"] == "gross"
     # nur Grafik im Prozessor: Empfehlung wie ohne Grafikkarte, mit ehrlichem Hinweis
     monkeypatch.setattr(h, "_windows_adapters", lambda: [igpu])
     d = h.detect()
@@ -4369,3 +4369,37 @@ def test_verlauf_build_history_and_context(tmp_path):
 def test_verlauf_without_git_repo(tmp_path):
     from kern import verlauf
     assert verlauf.context_block(tmp_path, "Seit dem Update geht nichts mehr") == ("", None)
+
+
+def test_profiles_by_graphics_memory(monkeypatch):
+    from kern import hardware as h
+    monkeypatch.setattr(h, "ram_gb", lambda: 32.0)
+    for gb, want in ((24.0, "gross"), (16.0, "mittel"), (8.0, "qualitaet"), (6.0, "schnell")):
+        monkeypatch.setattr(h, "gpu_info", lambda gb=gb: {"name": "Karte", "vram_gb": gb, "vendor": "nvidia"})
+        assert h.detect()["recommended_profile"] == want, gb
+
+
+def test_measured_results_from_history(tmp_path, monkeypatch):
+    from kern import compare
+    monkeypatch.setattr(compare, "data_dir", lambda: tmp_path)
+    compare._measured_cache = None
+    assert compare.measured() == {}
+    rows = [{"zeit": "1", "umfang": "schwer", "version": "0.5.0", "ergebnisse": [
+                {"model": "gemma4:31b-cloud", "suite": "schwer", "solved": 4, "attempts": 5}]},
+            {"zeit": "2", "umfang": "schwer", "version": "0.5.1", "ergebnisse": [
+                {"model": "gemma4:31b-cloud", "suite": "schwer", "solved": 5, "attempts": 5},
+                {"model": "leer", "suite": "schwer", "solved": 0, "attempts": 0}]}]
+    (tmp_path / "modellvergleich.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\nkaputt\n", encoding="utf-8")
+    m = compare.measured()
+    assert m == {"gemma4:31b-cloud": {"schwer": {"solved": 5, "attempts": 5, "version": "0.5.1", "zeit": "2",
+                                                 "num_ctx": None, "gpu_percent": None}}}
+
+
+def test_measured_prefers_full_runs(tmp_path, monkeypatch):
+    from kern import compare
+    monkeypatch.setattr(compare, "data_dir", lambda: tmp_path)
+    compare._measured_cache = None
+    rows = [{"zeit": "1", "umfang": "schwer", "ergebnisse": [{"model": "m", "suite": "schwer", "solved": 14, "attempts": 15}]},
+            {"zeit": "2", "umfang": "schwer", "ergebnisse": [{"model": "m", "suite": "schwer", "solved": 0, "attempts": 1}]}]
+    (tmp_path / "modellvergleich.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    assert compare.measured()["m"]["schwer"]["solved"] == 14

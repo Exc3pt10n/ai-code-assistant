@@ -3000,7 +3000,7 @@ function modelMem() {
 }
 const MEM_WHERE = { vram: "deine Grafikkarte", unified: "deinen gemeinsamen Speicher", ram: "deinen Arbeitsspeicher" };
 
-function fitText(gb) {
+function fitText(gb, minGb) {
   const m = modelMem();
   if (!gb) return '<span class="tag">Größe unbekannt</span>';
   if (!m) return "";
@@ -3008,6 +3008,7 @@ function fitText(gb) {
     : '<span class="tag warn">ohne Grafikkarte sehr langsam</span>';
   if (gb + 1.5 <= m.gb) return `<span class="tag good">passt in ${MEM_WHERE[m.kind]}</span>`;
   if (gb <= m.gb) return '<span class="tag warn">knapp – kleineres Gedächtnis</span>';
+  if (minGb && minGb <= m.gb) return '<span class="tag warn">teils im Arbeitsspeicher – läuft trotzdem flüssig</span>';
   return `<span class="tag warn">größer als ${MEM_WHERE[m.kind]} – deutlich langsamer</span>`;
 }
 
@@ -3064,8 +3065,9 @@ function modelsHtml() {
   const recHtml = recs.map((c) => {
     const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
     return `<div class="mg-rec${isCur ? " current" : ""}">
-      <div class="mg-title">${esc(c.name)} ${fitText(c.gb)}</div>
+      <div class="mg-title">${esc(c.name)} ${fitText(c.gb, c.min_gb)}</div>
       <div class="mg-sub">${esc(c.hint)}</div>
+      ${measureHtml(c)}
       <div class="mg-rec-act">${isCur ? '<span class="tag accent">aktiv</span>'
         : has ? `<button class="btn primary" data-use="${esc(c.name)}">Verwenden</button>`
         : `<button class="btn primary" data-pulluse="${esc(c.name)}" ${pulling ? "disabled" : ""}>Installieren &amp; verwenden</button><span class="muted-num">${c.gb ? String(c.gb).replace(".", ",") + " GB" : ""}</span>`}</div>
@@ -3076,7 +3078,7 @@ function modelsHtml() {
   const catalog = S.backend.name === "ollama" ? (S.catalog || []).filter((c) => !recNames.has(c.name)).map((c) => {
     const has = modelInstalled(c.name);
     return `<div class="mg-row">
-      <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? '<span class="tag good">empfohlen</span>' : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb)}</div>
+      <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? '<span class="tag good">empfohlen</span>' : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb, c.min_gb)}</div>
         <div class="mg-sub">${c.gb ? String(c.gb).replace(".", ",") + " GB · " : ""}${esc(c.hint)}</div></div>
       <div class="mg-actions">${has ? '<span class="tag good">installiert ✓</span>'
         : `<button class="btn" data-pull="${esc(c.name)}" ${pulling ? "disabled" : ""}>Herunterladen</button>`}</div></div>`;
@@ -3111,11 +3113,31 @@ function modelsHtml() {
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
 
+const SUITE_SHORT = { standard: "Standard", sammlung: "Sammlung", schwer: "schwer", sehrschwer: "sehr schwer", gross: "großes Projekt" };
+
+function measureLine(res) {
+  return ["standard", "schwer", "sehrschwer", "gross", "sammlung"].filter((k) => res[k])
+    .map((k) => `${SUITE_SHORT[k]} ${res[k].solved}/${res[k].attempts}`).join(" · ");
+}
+
+function measureHtml(c) {
+  // Q3: Messwerte zur Empfehlung – eigene Messung zuerst, dann eigene Cloud-Gegenprobe, dann die des Entwicklers
+  const own = (S.measured || {})[c.name], probe = c.probe && (S.measured || {})[c.probe];
+  let src = "", line = "", title = "";
+  if (own && measureLine(own)) { src = "gemessen auf deinem PC"; line = measureLine(own); }
+  else if (probe && measureLine(probe)) { src = "deine Cloud-Gegenprobe"; line = measureLine(probe); title = `Gemessen mit ${c.probe}; lokal (4-Bit) eher etwas schwächer.`; }
+  else if (c.messung) { src = c.messung.quelle === "gemessen" ? "Messung des Entwicklers" : "Cloud-Gegenprobe des Entwicklers"; line = c.messung.text; title = c.messung.detail || ""; }
+  const ctx = c.ctx ? `Gedächtnis: ${fmtNum(c.ctx)} Token` : "";
+  if (!line && !ctx) return "";
+  return `<div class="mg-measure" title="${esc(title)}">${line ? `<span class="tag">${esc(src)}</span> ${esc(line)}` : '<span class="tag">noch nicht gemessen</span>'}</div>${ctx ? `<div class="mg-measure muted-num">${ctx}</div>` : ""}`;
+}
+
 function recommendedModels() {
   // Die besten Modelle, die in den Grafikspeicher passen (höchste Stufe zuerst) – für jeden Rechner passend.
   const m = modelMem();
   const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
-  const fits = cat.filter((c) => (m ? c.gb <= m.gb : c.gb <= 7));
+  // min_gb: läuft auch etwas zu groß noch flüssig (MoE-Modelle, Rest im Arbeitsspeicher)
+  const fits = cat.filter((c) => (m ? (m.kind === "ram" ? c.gb : (c.min_gb || c.gb)) <= m.gb : c.gb <= 7));
   const pool = fits.length ? fits : cat.filter((c) => c.recommended);
   return pool.slice().sort((a, b) => (b.tier || 0) - (a.tier || 0) || (b.recommended ? 1 : 0) - (a.recommended ? 1 : 0)
     || (b.gb || 0) - (a.gb || 0)).slice(0, 3);

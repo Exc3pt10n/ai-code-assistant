@@ -388,6 +388,39 @@ def history(limit: int = 200) -> list[dict]:
     return out
 
 
+_measured_cache: tuple[float, dict] | None = None
+
+
+def measured() -> dict:
+    """Q3: Aussagekräftigstes Ergebnis je Modell und Aufgabenumfang aus den eigenen Vergleichsläufen –
+    der größte Lauf (meiste Versuche), bei Gleichstand der neueste; einzelne Nachläufe zählen so nicht –
+    {Modell: {Umfang: {solved, attempts, version, zeit, num_ctx}}}. Zwischengespeichert, bis sich die Datei ändert."""
+    global _measured_cache
+    p = data_dir() / "modellvergleich.jsonl"
+    try:
+        mt = p.stat().st_mtime
+    except OSError:
+        return {}
+    if _measured_cache and _measured_cache[0] == mt:
+        return _measured_cache[1]
+    out: dict = {}
+    for e in history(1000):
+        suite = e.get("umfang") or "standard"
+        for r in e.get("ergebnisse") or []:
+            m = r.get("model")
+            if not m or not r.get("attempts"):
+                continue
+            key = r.get("suite") or suite
+            old = out.get(m, {}).get(key)
+            if old and old["attempts"] > r.get("attempts", 0):
+                continue
+            out.setdefault(m, {})[key] = {
+                "solved": r.get("solved", 0), "attempts": r.get("attempts", 0), "version": e.get("version", ""),
+                "zeit": e.get("zeit", ""), "num_ctx": r.get("num_ctx"), "gpu_percent": r.get("gpu_percent")}
+    _measured_cache = (mt, out)
+    return out
+
+
 def previous(hist: list[dict], res: dict, suite: str) -> dict | None:
     """Letzter früherer Lauf mit demselben Modell, Umfang und gleich vielen Durchläufen – für „+2 gelöst“."""
     for e in reversed(hist):

@@ -151,6 +151,7 @@ class App:
             "models": models,
             "loaded": loaded,
             "catalog": CATALOG,
+            "measured": compare.measured(),
             "sessions": self.sessions.list(),
             "session_id": self.session_id,
             "data_dir": str(data_dir()),

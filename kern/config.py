@@ -87,13 +87,33 @@ def default_ctx(model: str) -> int:
 # kann zusätzlich frei gewählt werden.
 PROFILES = [
     {
+        "id": "gross",
+        "label": "Sehr gründlich",
+        "model": "gemma4:31b",
+        "size_gb": 20.0,
+        "min_vram_gb": 22.0,
+        "num_ctx": 32768,
+        "text": "Für Grafikkarten mit 24 GB. Löst auch schwere Aufgaben über mehrere Dateien "
+                "(Cloud-Gegenprobe: schwer 14 von 15).",
+    },
+    {
+        "id": "mittel",
+        "label": "Gründlich",
+        "model": "gemma4:26b-a4b",
+        "size_gb": 18.0,
+        "min_vram_gb": 15.0,
+        "num_ctx": 16384,
+        "text": "Für Grafikkarten mit 16 GB. Rechnet pro Wort nur mit einem Teil – flüssig, auch wenn es "
+                "nicht ganz hineinpasst. Noch nicht gemessen.",
+    },
+    {
         "id": "qualitaet",
         "label": "Qualität",
         "model": "qwen3.5:9b",
         "size_gb": 6.6,
         "min_vram_gb": 7.0,
         "num_ctx": 24576,
-        "text": "Beste Ergebnisse auf Grafikkarten mit 8 GB (im Test 9 von 9 Aufgaben gelöst).",
+        "text": "Beste Wahl für Grafikkarten mit 8 GB (im Test alle Standardaufgaben gelöst).",
     },
     {
         "id": "schnell",
@@ -117,9 +137,11 @@ PROFILES = [
 
 # Modelle zum Herunterladen (Modellverwaltung und Modellvergleich). Größen in GB laut Ollama, soweit bekannt.
 CATALOG = [
-    {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "recommended": True,
-     "hint": "Empfohlen. Im Modellvergleich auf einer RTX 5050 (8 GB) 9 von 9 Aufgaben gelöst, "
-             "braucht wenig Speicher für langen Kontext."},
+    {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "recommended": True, "ctx": 16384,
+     "messung": {"quelle": "gemessen", "text": "Standard 3/3 · schwer 1/5",
+                 "detail": "RTX 5050 Laptop (8 GB), Gedächtnis 8.192–16.384 Token, Version 0.4.9"},
+     "hint": "Empfohlen für Grafikkarten mit 8 GB: braucht wenig Speicher für langen Kontext. Alltägliche "
+             "Aufgaben gut, bei schweren Aufgaben deutlich schwächer als große Modelle."},
     {"name": "qwen2.5-coder:7b", "tier": 2, "gb": 4.7, "kind": "Code",
      "hint": "Bewährtes Code-Modell, bisheriger Standard. Schnell, aber bei neuem Code schwächer."},
     {"name": "qwen3:8b", "tier": 2, "gb": 5.2, "kind": "Allgemein · denkt nach",
@@ -133,6 +155,18 @@ CATALOG = [
      "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},
     {"name": "deepseek-coder-v2:16b", "tier": 3, "gb": 8.9, "kind": "Code",
      "hint": "Großes Code-Modell, braucht mehr als 8 GB Grafikspeicher."},
+    # Q3: Empfehlungen für größere Grafikkarten. „messung“ = Ergebnis des Entwicklers im Modellvergleich,
+    # „probe“ = Cloud-Fassung desselben Modells, mit der die Messung gemacht wurde (lokal 4-Bit: eher etwas schwächer).
+    {"name": "gemma4:31b", "tier": 7, "gb": 20.0, "kind": "Allgemein · gründlich", "ctx": 32768,
+     "probe": "gemma4:31b-cloud",
+     "messung": {"quelle": "Cloud-Gegenprobe", "text": "schwer 14/15 · sehr schwer 12/15 · großes Projekt 5/9",
+                 "detail": "3 Durchläufe mit gemma4:31b-cloud, Gedächtnis 32.768 Token, Version 0.4.9"},
+     "hint": "Für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090). Das stärkste Modell in unseren "
+             "Messungen, das noch auf einen Rechner passt. Gedächtnis 32.768 Token passt mit hinein."},
+    {"name": "gemma4:26b-a4b", "tier": 6, "gb": 18.0, "min_gb": 16, "kind": "Allgemein · schnell (MoE)",
+     "ctx": 16384,
+     "hint": "Für Grafikkarten mit 16 GB: passt nicht ganz hinein, rechnet pro Wort aber nur mit einem kleinen "
+             "Teil – darum trotzdem flüssig, wenn ein Rest im Arbeitsspeicher liegt. Noch nicht gemessen."},
     {"name": "qwen3.5:27b", "tier": 5, "gb": 17.0, "kind": "Allgemein · gründlich",
      "hint": "Großes Modell für Grafikkarten mit 20–24 GB: deutlich gründlicher, langsamer als die kleinen. "
              "Größe geschätzt."},
