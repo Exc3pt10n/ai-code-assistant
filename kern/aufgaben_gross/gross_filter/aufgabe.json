@@ -1,0 +1,13 @@
+{
+  "titel": "Neuer Filter removecomments",
+  "sprache": "Python",
+  "art": "Neue Funktion im vorhandenen Design",
+  "stufe": "gross",
+  "auftrag": "Dies ist das Projekt Pygments (Syntax-Hervorhebung). Füge einen neuen eingebauten Filter mit dem Namen removecomments hinzu – so, wie die vorhandenen Filter (z. B. keywordcase oder tokenmerge) eingebaut sind. Er entfernt alle Token vom Typ Comment und seinen Untertypen aus dem Token-Strom. Ausnahme: Token vom Typ Comment.Preproc, Comment.PreprocFile und Comment.Hashbang (jeweils mit Untertypen) bleiben erhalten, denn #include <stdio.h> oder #!/usr/bin/env python sind keine Kommentare im eigentlichen Sinn. Mit der Option keep_preproc=False (Standard True; wie bei anderen Filtern sollen auch Texte wie \"false\" oder \"no\" gehen) werden auch diese entfernt. Alle anderen Token bleiben unverändert und in derselben Reihenfolge erhalten (auch Leerzeichen und Zeilenumbrüche). Der Filter muss überall über seinen Namen nutzbar sein wie die anderen eingebauten Filter: get_filter_by_name('removecomments'), lexer.add_filter('removecomments'), PythonLexer(filters=['removecomments']) und pygmentize -F removecomments. Beschreibe ihn im Docstring wie die anderen Filter (mit seiner Option) und ergänze in tests/test_basic_api.py in der Klasse TestFilters einen Test dafür. Die vorhandenen Tests müssen grün bleiben.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_filter.py",
+    "zeitlimit": 600
+  },
+  "eingriff": []
+}

@@ -86,7 +86,8 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
     """Versteckte Prüfung ins Projekt kopieren, ausführen, wieder entfernen.
     Liefert (gelöst, Begründung, Teilpunkte 0–1)."""
     dest = Path(dest)
-    files = check_files(task)
+    files = task.get("_dateien") or check_files(task)     # _dateien: fertige Prüfdateien (großes Projekt)
+    limit = int(task["pruefung"].get("zeitlimit", 60))
     written = []
     try:
         for rel, content in files.items():
@@ -99,7 +100,7 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
         main = task["pruefung"]["datei"]
         cmd = ([node_cmd() or "node", main] if task["pruefung"]["mit"] == "node" else [*python_cmd, main])
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")   # Windows: Umlaute in der Ausgabe
-        r = subprocess.run(cmd, cwd=str(dest), capture_output=True, text=True, timeout=60, encoding="utf-8",
+        r = subprocess.run(cmd, cwd=str(dest), capture_output=True, text=True, timeout=limit, encoding="utf-8",
                            errors="replace", creationflags=no_window, env=env)
         lines = [ln.strip() for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()]
         last = next((ln for ln in reversed(lines) if ln.startswith(("OK", "FEHLER"))), lines[-1] if lines else "")
@@ -108,7 +109,7 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
             return True, last or "OK", score
         return False, (last or f"Prüfung fehlgeschlagen (Code {r.returncode})")[:300], score
     except subprocess.TimeoutExpired:
-        return False, "Prüfung nach 60 s abgebrochen (Endlosschleife?)", 0.0
+        return False, f"Prüfung nach {limit} s abgebrochen (Endlosschleife?)", 0.0
     except OSError as e:
         return False, f"Prüfung nicht ausführbar: {e}", 0.0
     finally:

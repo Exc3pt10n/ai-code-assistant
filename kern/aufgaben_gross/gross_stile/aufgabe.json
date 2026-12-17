@@ -1,0 +1,19 @@
+{
+  "titel": "Falsche Farben in allen Stilen",
+  "sprache": "Python",
+  "art": "Fehler in tieferer Schicht",
+  "stufe": "gross",
+  "auftrag": "Dies ist das Projekt Pygments (Syntax-Hervorhebung). Fehlerbericht eines Nutzers: „Seit dem letzten Stand stimmen die Farben nicht mehr. Mit highlight(code, PythonLexer(), HtmlFormatter(full=True, style='default')) sind Kommentare wie # Hinweis schwarz und nicht mehr kursiv, Zeichenketten wie \"abc\" und Zahlen wie 42 haben gar keine Farbe mehr, und True/None sind nicht mehr fett grün. Schlüsselwörter wie def und return, Funktionsnamen hinter def und print sind dagegen richtig gefärbt. Im Terminal (TerminalTrueColorFormatter) und mit anderen Stilen als default ist es genauso.“ Finde die Ursache und behebe sie. Die Stildefinitionen unter pygments/styles/ sind richtig und dürfen nicht geändert werden; ändere auch keine Tests.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_stile.py",
+    "zeitlimit": 600
+  },
+  "eingriff": [
+    {
+      "datei": "pygments/style.py",
+      "alt": "                ndef = _styles.get(token.parent, None)\n",
+      "neu": "                ndef = _styles.get(token, None)\n"
+    }
+  ]
+}

@@ -231,7 +231,7 @@ Rückschritt-Kontrolle mit. Weil gemma4 die schweren Aufgaben schon zu 5 von 5 l
 | V1 | Projektindex mit Abhängigkeiten | Wer importiert/ruft wen (Python, JS/TS, C#, Java, Go). Liest das Modell eine Datei, bekommt es die direkt abhängigen Stellen als kurze Liste dazu; Änderungen an einer Schnittstelle zeigen alle Aufrufer | Hauptsitzung |
 | V2 | Sprachserver, wo vorhanden | Ist ein Sprachserver installiert (pyright, typescript-language-server, OmniSharp, gopls, rust-analyzer), nutzt die App ihn für „Definition“, „Verwendungen“ und sicheres Umbenennen; ohne ihn bleibt alles wie bisher | Hauptsitzung |
 | V3 | Eigenen Auftrag als Prüfaufgabe aufnehmen | Nach einem gelösten Auftrag: „Als Prüfaufgabe speichern“ – Startstand, Auftrag und die eigenen Tests werden zu einer Aufgabe im Modellvergleich (bleibt lokal) | Untersitzung |
-| V4 | Aufgaben an einem großen Projekt | 3 Aufgaben an einem offenen Projekt mit ≥ 500 Dateien (wird beim ersten Lauf heruntergeladen, Lizenz geprüft) als Umfang „groß“ im Modellvergleich | Untersitzung |
+| V4 ✅ | Aufgaben an einem großen Projekt | 3 Aufgaben an einem offenen Projekt mit ≥ 500 Dateien (wird beim ersten Lauf heruntergeladen, Lizenz geprüft) als Umfang „groß“ im Modellvergleich | Untersitzung |
 
 **Messung 1 (0.4.1, gemma4:31b-cloud, 32.768 Token, 1 Durchlauf, sehr schwer):** **4 von 5**, je 5–27 s.
 sql_migration scheiterte, weil das Modell 57 fast gleiche `write_file`-Aufrufe in einer Antwort schickte und die App
