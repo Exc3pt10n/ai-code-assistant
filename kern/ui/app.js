@@ -1520,7 +1520,8 @@ function renderCompare() {
     h += `<h3 class="cmp-step">1. Aufgaben</h3>
       <select id="cmpSuite" class="cmp-wide">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select>
       <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>
-      ${isColl(cur.id) && c.node === false ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
+      ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
+      ${cur.zeitlimit ? `<p class="explain">${ic("info")} Zeitlimit je Aufgabe ${Math.round(cur.zeitlimit / 60)} Minuten.${cur.id === "gross" ? " Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt)." : ""}</p>` : ""}`;
   }
   // 2. Modelle
   if (!running) h += `<h3 class="cmp-step">2. Modelle</h3>`;
@@ -1709,7 +1710,11 @@ async function cmpPull(name) {
 async function onCompareEvent(ev) {
   if (!cmpLive) cmpLive = { status: "", rows: [], suite: cmpSuite };
   const prog = cmpLive.prog || (cmpLive.prog = {});
-  if (ev.phase === "laden") { cmpLive.status = `${ev.model}: Modell wird geladen …`; cmpLive.loading = true; }
+  if (ev.phase === "testprojekt") {          // großes Projekt: Download beim ersten Lauf
+    cmpLive.status = ev.text; cmpLive.loading = true;
+    const box = document.querySelector(".cmp-progress");
+    if (box) { box.innerHTML = cmpProgressHtml(S && S.compare); return; }
+  } else if (ev.phase === "laden") { cmpLive.status = `${ev.model}: Modell wird geladen …`; cmpLive.loading = true; }
   else if (ev.phase === "geladen") { cmpLive.loading = false; cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`; }
   else if (ev.phase === "aufgabe") {
     cmpLive.status = `${ev.model}: ${ev.task} …`;

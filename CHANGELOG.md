@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.3 – 17.12.2026
+
+### Neu
+- **Umfang „Großes Projekt“** im Modellvergleich: 3 Aufgaben am echten Open-Source-Projekt Pygments 2.21.0
+  (Lizenz BSD-2-Clause, 2.796 Dateien): ein Fehler in der Stil-Vererbung, ein neuer Filter an der richtigen Stelle
+  und eine Schnittstellen-Änderung mit 12 Aufrufern. Das Projekt wird beim ersten Lauf geladen (ca. 5 MB), über
+  eine Prüfsumme kontrolliert und sicher entpackt. Die Bewertung zählt auch Rückschritte in den über 2.000
+  vorhandenen Tests des Projekts. Zeitlimit je Aufgabe 15 Minuten. Ohne Internet beim ersten Lauf werden die
+  Aufgaben übersprungen, nicht als Fehler gezählt.
+
 ## 0.4.2 – 17.12.2026
 
 ### Verbessert
