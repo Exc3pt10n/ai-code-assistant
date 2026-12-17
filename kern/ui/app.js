@@ -2589,6 +2589,7 @@ function resultCard(r) {
       try {
         await api("/api/pruefaufgabe", { turn: r.turn });
         b.innerHTML = `${ic("check")} Gespeichert`;
+        refresh();                       // Anzahl „Eigene Aufgaben“ im Modellvergleich aktualisieren
         toast("Gespeichert. Du findest die Aufgabe im Modellvergleich unter „Eigene Aufgaben“.", 5000);
       } catch (e) { b.disabled = false; toast(e.message, 5000); }
     };
