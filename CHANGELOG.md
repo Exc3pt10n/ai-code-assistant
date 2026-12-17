@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.9.1 – 17.12.2026
+
+Version 0.9.0 wurde nicht veröffentlicht, weil ein Test beim Bau unter Windows fehlschlug. 0.9.1 enthält alles aus 0.9.0 und zusätzlich:
+
+- Sprachserver: Ein gerade gestarteter Server (z. B. für TypeScript) liefert bei der ersten Frage nach Verwendungen manchmal noch nichts, weil er das Projekt erst lädt. Die App fragt dann bis zu viermal im Abstand von einer Sekunde nach.
+- Beim Bau werden auch die SQL-Prüfungen mitgetestet.
+
 ## 0.9.0 – 17.12.2026 – Sprint 10 „ABAP, SQL-Dialekte, SQLScript“
 
 ### Neu
