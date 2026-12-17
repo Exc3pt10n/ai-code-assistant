@@ -224,8 +224,8 @@ Rückschritt-Kontrolle mit. Weil gemma4 die schweren Aufgaben schon zu 5 von 5 l
 |---|-------|--------|-----|
 | K1 ✅ | Cloud wie lokal messen | Im Modellvergleich ein Gedächtnis für Cloud-Modelle wählbar (z. B. 16.000 / 32.000 Token statt fest 65.536), damit ein Cloud-Lauf zeigt, was lokal auf 24 GB geht. Im Bericht steht das Gedächtnis dabei | Hauptsitzung |
 | V5 ✅ | Umfang „sehr schwer“ | 5 neue Aufgaben über mehrere Dateien (z. B. Schnittstelle ändern und alle Aufrufer anpassen, Fehler aus Stacktrace in fremdem Code, Refactoring mit bestehenden Tests), damit ein starkes Modell nicht gleich 5 von 5 hat | Hauptsitzung |
-| Q1 | Wiederholung auflösen statt abbrechen | Schreibt das Modell eine Datei mit genau demselben Inhalt erneut, bekommt es „Datei ist schon so – führe jetzt den Selbsttest aus“ statt eines Abbruchs; erst echte Leerläufe (nichts Neues in mehreren Schritten) beenden den Auftrag. Anlass: js_ereignisse mit 9b, sechsmal dieselbe Datei | Hauptsitzung |
-| Q2 | Schrittbudget nach Fortschritt | Statt fester 30 Schritte: Verlängerung um bis zu 15 Schritte, solange der Selbsttest mehr Prüfungen besteht als vorher; ohne Fortschritt früher Schluss mit ehrlichem Zwischenstand. Anlass: 3 von 5 schweren Aufgaben liefen ins Limit | Hauptsitzung |
+| Q1 ✅ | Wiederholung auflösen statt abbrechen | Schreibt das Modell eine Datei mit genau demselben Inhalt erneut, bekommt es „Datei ist schon so – führe jetzt den Selbsttest aus“ statt eines Abbruchs; erst echte Leerläufe (nichts Neues in mehreren Schritten) beenden den Auftrag. Anlass: js_ereignisse mit 9b, sechsmal dieselbe Datei | Hauptsitzung |
+| Q2 ✅ | Schrittbudget nach Fortschritt | Statt fester 30 Schritte: Verlängerung um bis zu 15 Schritte, solange der Selbsttest mehr Prüfungen besteht als vorher; ohne Fortschritt früher Schluss mit ehrlichem Zwischenstand. Anlass: 3 von 5 schweren Aufgaben liefen ins Limit | Hauptsitzung |
 | Q3 | Empfehlung je Hardware-Klasse | „Empfohlen für deinen PC“ nach K1–K4 (z. B. 24 GB: gemma4:31b, 16 GB: gemma4:26b-a4b), mit passendem Gedächtnis je Klasse und Herkunft der Empfehlung („gemessen“ / „aus Cloud-Gegenprobe“) | Untersitzung |
 | Q4 | Gegenprobe-Knopf im Modellvergleich | Nach einem Lauf mit gescheiterten Aufgaben: „Mit Cloud-Modell gegenprüfen“ – dieselben Aufgaben einmal mit einem starken Modell. Trennt „Modell zu schwach“ von „App oder Aufgabe fehlerhaft“; fragt vorher, weil Code an ollama.com geht | Untersitzung |
 | V1 | Projektindex mit Abhängigkeiten | Wer importiert/ruft wen (Python, JS/TS, C#, Java, Go). Liest das Modell eine Datei, bekommt es die direkt abhängigen Stellen als kurze Liste dazu; Änderungen an einer Schnittstelle zeigen alle Aufrufer | Hauptsitzung |
@@ -236,6 +236,14 @@ Rückschritt-Kontrolle mit. Weil gemma4 die schweren Aufgaben schon zu 5 von 5 l
 **Messung 1 (0.4.1, gemma4:31b-cloud, 32.768 Token, 1 Durchlauf, sehr schwer):** **4 von 5**, je 5–27 s.
 sql_migration scheiterte, weil das Modell 57 fast gleiche `write_file`-Aufrufe in einer Antwort schickte und die App
 wegen Wiederholung abbrach → 0.4.2 begrenzt auf 8 verschiedene Aufrufe je Antwort und lässt weiterarbeiten.
+
+**Messungen „groß“ (gemma4:31b-cloud, 32.768 Token, je 1 Durchlauf):**
+
+| Version | filter | optionen | stile | Ergebnis | App-Ursachen, danach behoben |
+|---|---|---|---|---|---|
+| 0.4.3 | Abbruch | ✅ | ❌ 0,17 | 1/3 | Cloud-Lesefehler brach ab; fehlendes pytest galt als „Tests rot“ → 0.4.4 |
+| 0.4.4 | ❌ 0,875 | ✅ | ❌ 0,17 | 1/3 | Modell ersetzte vorhandenen Test; pytest brach an fehlendem Zusatzpaket ab → 0.4.5 |
+| 0.4.5 | ✅ | ✅ | ❌ 0,17 | **2/3** | – (stile: Modell findet `style.py`, baut die Schleife aber um statt die eine Zeile zu ändern; 30 Schritte) |
 
 **Abnahme** (gemessen mit gemma4:31b-cloud bei 32.000 Token Gedächtnis, 3 Durchläufe):
 - Schwere Aufgaben weiter 5 von 5.

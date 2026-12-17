@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.4.6 – 17.12.2026
+
+### Neu
+- Ist ein Update installiert, steht in den Einstellungen unter „Updates“ jetzt direkt neben „Jetzt nach Updates suchen“ der Knopf „Jetzt neu starten“. Den Dialog muss man dafür nicht mehr schließen.
+
+### Verbessert
+- Schrittbudget nach Fortschritt: Werden die Tests oder der Selbsttest kurz vor dem Schrittlimit besser, bekommt das Modell bis zu 15 weitere Schritte (je 5). Ohne Fortschritt ist beim Limit Schluss, mit ehrlichem Zwischenstand („Bester Stand: 3 von 5 Prüfungen bestanden“).
+- Im Kreis drehen: Bringen drei Schritte nacheinander nichts Neues, zeigt AI Code Assistant dem Modell alle seine Änderungen gegenüber dem Original und verlangt die kleinste mögliche Änderung. Bringen auch die nächsten Schritte nichts, hört es ehrlich auf, statt bis zum Schrittlimit weiterzulaufen.
+- Eine Änderung, die nichts ändert, meldet jetzt „Datei ist schon so – führe den Test aus“ statt „geändert“.
+
 ## 0.4.5 – 17.12.2026
 
 ### Verbessert

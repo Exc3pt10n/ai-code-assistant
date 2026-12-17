@@ -305,6 +305,10 @@ def _test_names(text: str) -> list[str]:
     return out
 
 
+_SAME_MSG = ("Nothing changed: {rel} already contains exactly this. Do not send it again. Next step: run the "
+             "self-test or the tests to check the current state, or make a DIFFERENT change.")
+
+
 def _tests_removed_msg(rel: str, gone: list[str]) -> str:
     names = ", ".join(gone[:5])
     return (f"Not changed: this would remove the existing test(s) {names} from {rel}. Keep every existing test "
@@ -502,6 +506,8 @@ class Toolbox:
             updated = text[:start] + _indent_continuation(text, start, old, new) + text[start + len(old):]
         if (gone := self._tests_removed(rel, text, updated)):
             return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
+        if updated == text:
+            return ToolResult(_SAME_MSG.format(rel=rel), "Datei ist schon so", ok=True)
         diff = _diff(text, updated, rel)
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected this edit. Ask what they want instead.", "abgelehnt", ok=False)
@@ -722,6 +728,8 @@ class Toolbox:
         old = decode_text(p.read_bytes())[0] if p.exists() else ""
         if (gone := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
             return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
+        if old and old.replace("\r\n", "\n") == str(content).replace("\r\n", "\n"):
+            return ToolResult(_SAME_MSG.format(rel=rel), "Datei ist schon so", ok=True)
         diff = _diff(old, str(content), rel)
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected writing this file.", "abgelehnt", ok=False)
