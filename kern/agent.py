@@ -397,6 +397,12 @@ RULES_MISSING_PROMPT = ("[Your self-test does not check these rules of the task 
                         "Add at least one check with concrete values for each (mark it with a comment like {mark}), "
                         "run the script again and fix the program code if a check fails. Then give the final answer.]")
 
+SMALL_CTX = 12288           # bis zu dieser Gedächtnisgröße wird mit Platz gegeizt
+GITHUB_HINT = re.compile(r"github|\brepo|repositor|\bclone|klon|\bpush|\bpull\b|pull request|veröffentlich", re.I)
+WEB_HINT = re.compile(r"internet|\bweb\b|recherch|online|https?://|www\.|google|such\w* im netz|dokumentation|\bdocs?\b|"
+                      r"aktuell\w* version|neueste", re.I)
+SHORT_NOTE = "\n[… shortened to save context]"
+
 # Zweiter Blick: ein frischer Modellaufruf (ohne langen Verlauf) prüft den fertigen Code Regel für Regel
 REVIEW_PROMPT = ("You are a strict code reviewer. Check the program code below against each numbered rule of the "
                  "task. Think about edge cases (same item twice, empty input, counting per group, order, limits). "
@@ -812,6 +818,16 @@ class Agent:
 
     def _tools(self) -> list | None:
         specs = tool_specs(self.settings) if self.native_tools else None
+        if specs and int(self.settings.get("num_ctx") or 0) <= SMALL_CTX:
+            # Kleines Gedächtnis: die Werkzeugbeschreibungen belegen sonst ein Viertel davon. GitHub- und
+            # Internet-Werkzeuge nur, wenn der Auftrag danach klingt.
+            txt = getattr(self, "_turn_text", "") or ""
+            skip = set()
+            if not GITHUB_HINT.search(txt):
+                skip |= {t["function"]["name"] for t in specs if t["function"]["name"].startswith("github_")}
+            if not WEB_HINT.search(txt):
+                skip |= {"web_search", "web_fetch"}
+            specs = [t for t in specs if t["function"]["name"] not in skip]
         return specs or None
 
     def _build_system(self):
@@ -976,6 +992,38 @@ class Agent:
                 self.history[i] = {**m, "tool_calls": calls}
                 if size() <= budget:
                     break
+        cur0 = self._turn_start_index()
+        if size() > budget:
+            # 1c) ältere Rückmeldungen der App (Selbsttest-Ausgaben, Regel-Hinweise) und längere Zwischentexte des
+            #     Modells in der laufenden Runde kürzen – die letzten zwei bleiben vollständig
+            idx = [i for i, m in enumerate(self.history)
+                   if i > cur0 and ((m["role"] == "user" and not (m.get("content") or "").startswith("<tool_result"))
+                                    or (m["role"] == "assistant" and not m.get("tool_calls")))]
+            for i in idx[:-2]:
+                c = self.history[i].get("content") or ""
+                if len(c) > 500 and not c.endswith(SHORT_NOTE):
+                    self.history[i] = {**self.history[i], "content": c[:350] + SHORT_NOTE}
+                if size() <= budget:
+                    break
+        if size() > budget and len(self.history) - cur0 > 8:
+            # 1d) immer noch zu groß: die ältesten Schritte der laufenden Runde weglassen (Auftrag und die letzten
+            #     Schritte bleiben). Werkzeug-Aufruf und -Ergebnis werden nur gemeinsam entfernt.
+            changed = sorted(self.toolbox.changes.originals)
+            note = ("[Earlier steps of this task were removed to save context. Files changed so far: "
+                    + (", ".join(changed[:12]) or "none") + ". Re-read a file with read_file if you need it.]")
+            start = cur0 + 1
+            if not (start < len(self.history) and self.history[start].get("_dropped")):
+                self.history.insert(start, {"role": "user", "content": note, "_dropped": True})
+            else:
+                self.history[start] = {**self.history[start], "content": note}
+            start += 1
+            while size() > budget and len(self.history) - start > 6:
+                self.history.pop(start)
+                # kein Werkzeug-Ergebnis ohne seinen Aufruf am Anfang stehen lassen
+                while start < len(self.history) and (self.history[start]["role"] == "tool" or (
+                        self.history[start]["role"] == "user"
+                        and (self.history[start].get("content") or "").startswith("<tool_result"))):
+                    self.history.pop(start)
         # 2) älteste Runden entfernen – aber nie die laufende Runde: Ohne den aktuellen Auftrag sucht
         #    sich das Modell selbst eine Aufgabe (gesehen: es las AUFGABEN.md und arbeitete die ab).
         cur = self._turn_start_index()

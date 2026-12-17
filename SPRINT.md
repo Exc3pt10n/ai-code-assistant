@@ -161,6 +161,10 @@ Antworten abgeschnitten. Die Kürzung des Verlaufs hatte sich an der gedeckelten
 so den Platz überschätzt. Der zweite Blick (P7) lief nur 3-mal (Selbsttest bestand selten) und fand nichts → in 0.3.11
 behoben (Randvoll-Erkennung, neu holen, alte Datei-Inhalte kürzen); Abnahme 5 mit 0.3.11 nötig.
 
+**Befund Abnahme 5 (0.3.11, 1 Durchlauf):** weiterhin 32 von 97 Aufrufen randvoll – innerhalb eines Auftrags ließ
+sich kaum etwas kürzen (Selbsttest-Rückmeldungen ~10.000 Zeichen, Werkzeugbeschreibungen ~2.000 Token fest) → 0.3.12:
+Kürzen innerhalb des Auftrags, schlankere Werkzeugliste bei kleinem Gedächtnis.
+
 **Abnahme:**
 - Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
 - Leichte Aufgaben: kein Rückschritt.
