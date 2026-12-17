@@ -1,0 +1,8 @@
+{
+  "titel": "Kundennamen aufteilen",
+  "sprache": "SQL",
+  "art": "Migration, Sicht und Abfrage anpassen",
+  "stufe": "sehrschwer",
+  "auftrag": "In der SQLite-Datenbank (schema.sql, daten.sql) steht der Kundenname in einer Spalte name, mal als 'Vorname Nachname', mal als 'Nachname, Vorname'. (1) schema.sql und daten.sql bleiben unverändert. Schreibe migration.sql – sie läuft nach schema.sql und daten.sql auf derselben Datenbank und muss auch für andere Namen als die in daten.sql stimmen: Füge der Tabelle kunden die Spalten vorname und nachname hinzu und fülle sie aus name. Mit Komma: der Teil vor dem Komma ist der Nachname, der Teil danach der Vorname. Ohne Komma: das letzte Wort ist der Nachname, alles davor der Vorname (das können mehrere Wörter sein; besteht der Name nur aus einem Wort, ist der Vorname ein leerer Text ''). Leerzeichen am Anfang und Ende jedes Teils werden entfernt. Die Spalte name bleibt erhalten. (2) Ersetze in migration.sql die Sicht kunden_umsatz so, dass sie statt name die Spalten nachname, vorname, umsatz liefert; umsatz wird wie bisher berechnet. (3) Passe top_kunden.sql an: die drei Kunden mit dem höchsten Umsatz aus kunden_umsatz, Spalten nachname, vorname, umsatz; bei gleichem Umsatz nach nachname, dann vorname sortiert.",
+  "pruefung": {"mit": "python", "datei": "_pruefung_migration.py"}
+}

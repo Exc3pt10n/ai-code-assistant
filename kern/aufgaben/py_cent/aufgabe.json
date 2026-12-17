@@ -1,0 +1,8 @@
+{
+  "titel": "Beträge in Cent",
+  "sprache": "Python",
+  "art": "Schnittstelle ändern, alle Aufrufer anpassen",
+  "stufe": "sehrschwer",
+  "auftrag": "Das Rechnungsprogramm (geld.py, posten.py, rechnung.py, rabatt.py) rechnet mit Euro als Kommazahl (float) und hat dadurch Rundungsfehler. Stelle es komplett auf ganze Cent (int) um: (1) Posten(name, preis_cent, menge=1): das Feld preis heißt jetzt preis_cent und ist der Preis je Stück in Cent; summe() liefert Cent als int. (2) formatiere(cent) bekommt Cent (int) und liefert z. B. für 123456 den Text '1.234,56 €' (Punkt als Tausendertrenner, Komma vor den Cent). (3) netto, steuer und brutto in rechnung.py liefern Cent als int. Die MwSt ist 19 % vom Netto, auf ganze Cent kaufmännisch gerundet (ab einem halben Cent aufrunden, z. B. 28,5 Cent -> 29 Cent); brutto = netto + steuer. (4) mit_rabatt(posten_liste, prozent) in rabatt.py liefert neue Posten, deren Stückpreis um prozent (ganze Zahl) reduziert und ebenfalls kaufmännisch auf ganze Cent gerundet ist; die übergebene Liste bleibt unverändert. (5) drucke(posten) liefert denselben Text wie bisher, nur mit den richtigen Beträgen. Passe alle Dateien an, die diese Funktionen benutzen.",
+  "pruefung": {"mit": "python", "datei": "_pruefung_cent.py"}
+}

@@ -1826,7 +1826,8 @@ def test_aufgaben_collection_is_complete_and_checks_work(tmp_path):
     from kern import aufgaben, compare
     from aufgaben_loesungen import LOESUNGEN
     tasks = aufgaben.load(None)
-    assert len(aufgaben.load("schwer")) >= 5 and len(aufgaben.load()) == len(tasks) - len(aufgaben.load("schwer"))
+    assert len(aufgaben.load("schwer")) >= 5 and len(aufgaben.load("sehrschwer")) >= 5
+    assert len(aufgaben.load()) == len(tasks) - len(aufgaben.load("schwer")) - len(aufgaben.load("sehrschwer"))
     langs = {}
     for t in tasks:
         langs[t["sprache"]] = langs.get(t["sprache"], 0) + 1
@@ -4087,3 +4088,19 @@ def test_stop_interrupts_a_hanging_model_call():
     assert time.monotonic() - t0 < 2
     release.set(); time.sleep(0.1)
     assert not seen                 # verlassener Aufruf schreibt nichts mehr in die Anzeige
+
+
+def test_compare_cloud_model_can_use_local_like_context(tmp_path):
+    from kern import compare
+
+    class B:
+        name = "ollama"
+        def list_models(self): return []
+    s = settings(tmp_path)
+    events = []
+    big = compare._run_model(B(), s, "gemma4:31b-cloud", "gemma4:31b-cloud", tmp_path, events.append, lambda: False,
+                             60, tasks=[])
+    small = compare._run_model(B(), s, "gemma4:31b-cloud", "gemma4:31b-cloud", tmp_path, events.append, lambda: False,
+                               60, tasks=[], cloud_ctx=32768)
+    assert big["num_ctx"] == compare.CLOUD_CTX and small["num_ctx"] == 32768
+    assert 32768 in compare.CLOUD_CTX_CHOICES

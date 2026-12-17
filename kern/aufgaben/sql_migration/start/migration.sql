@@ -1,0 +1,1 @@
+-- Migration: Vor- und Nachname aus kunden.name (läuft nach schema.sql und daten.sql)

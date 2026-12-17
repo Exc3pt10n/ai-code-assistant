@@ -71,14 +71,20 @@ SUITES = {
                                                           "neue Funktion, Frage zum Code"},
     "sammlung": {"titel": "Aufgabensammlung", "hinweis": "kleine Aufgaben in Python, JavaScript und SQL"},
     "schwer": {"titel": "Schwere Aufgaben", "hinweis": "mehrere Dateien, genaue Spezifikationen, Randfälle"},
+    "sehrschwer": {"titel": "Sehr schwere Aufgaben", "hinweis": "Schnittstelle ändern und alle Aufrufer anpassen, "
+                                                                "Fehler aus Stacktrace, Refactoring mit Tests, Migration"},
 }
+
+
+# Gedächtnis für Cloud-Modelle im Vergleich: wie eine 16-GB- bzw. 24-GB-Karte lokal (Schätzung) oder groß
+CLOUD_CTX_CHOICES = (16384, 32768, CLOUD_CTX)
 
 
 def tasks_for(suite: str = "standard") -> list[dict]:
     if suite == "sammlung":
         return aufgaben.load("normal")
-    if suite == "schwer":
-        return aufgaben.load("schwer")
+    if suite in ("schwer", "sehrschwer"):
+        return aufgaben.load(suite)
     return TASKS
 
 
@@ -297,12 +303,14 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
 
 def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         should_stop: Callable[[], bool], task_timeout: float = 420, quality: bool = False,
-        repeats: int = 1, suite: str = "standard") -> list[dict]:
+        repeats: int = 1, suite: str = "standard", cloud_ctx: int | None = None) -> list[dict]:
     """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}.
 
     quality=True: voller Kontext (auch wenn ein Teil auf dem Prozessor läuft) und Zeitlimit 3 Stunden.
     repeats: jede Aufgabe so oft – ein einzelner Lauf ist bei kleinen Modellen oft Zufall.
-    suite: "standard" (3 Aufgaben am Rechnungsprogramm) oder "sammlung" (Aufgabensammlung)."""
+    suite: "standard" (3 Aufgaben am Rechnungsprogramm) oder "sammlung" (Aufgabensammlung).
+    cloud_ctx: Gedächtnis für Cloud-Modelle (None = groß, CLOUD_CTX). Kleiner gewählt, zeigt ein Cloud-Lauf, was
+    dasselbe Modell lokal mit begrenztem Grafikspeicher schaffen würde."""
     suite = suite if suite in SUITES else "standard"
     tasks = tasks_for(suite)
     if quality:
@@ -320,7 +328,7 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
             if hasattr(backend, "think"):
                 backend.think = think
             results.append(_run_model(backend, base_settings, model, label(entry), root, emit, should_stop,
-                                      task_timeout, quality, repeats, tasks, suite, progress))
+                                      task_timeout, quality, repeats, tasks, suite, progress, cloud_ctx))
     finally:
         if hasattr(backend, "think"):
             backend.think = think_before
@@ -386,7 +394,7 @@ def last_result() -> dict | None:
 
 
 def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False,
-               repeats=1, tasks=None, suite="standard", progress=None) -> dict:
+               repeats=1, tasks=None, suite="standard", progress=None, cloud_ctx=None) -> dict:
     tasks = TASKS if tasks is None else tasks
     emit({"type": "compare", "phase": "laden", "model": name})
     t0 = time.perf_counter()
@@ -394,7 +402,8 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
         # Jedes Modell startet beim vollen Kontext (nicht bei dem, der für ein anderes Modell verkleinert wurde)
         ctx = max(int(base_settings.get("num_ctx") or 0), default_ctx(model))
         if is_cloud_model(model):
-            ctx = max(ctx, CLOUD_CTX)             # läuft bei Ollama in der Cloud – kein Vorladen nötig
+            # läuft bei Ollama in der Cloud – kein Vorladen nötig; auf Wunsch mit dem Gedächtnis wie lokal
+            ctx = int(cloud_ctx) if cloud_ctx else max(ctx, CLOUD_CTX)
         elif getattr(backend, "name", "") == "ollama" and not quality:
             ctx, _ = fit_context(backend, model, ctx)     # ganz in den Grafikspeicher, sonst sehr langsam
         else:

@@ -32,7 +32,7 @@ def _read_dir(d: Path) -> dict[str, str]:
 
 
 def load(stufe: str | None = "normal") -> list[dict]:
-    """Aufgaben einer Stufe ("normal", "schwer"; None = alle), sortiert nach Sprache und Ordnername."""
+    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer"; None = alle), sortiert nach Sprache und Ordnername."""
     tasks = []
     for d in sorted(HERE.iterdir()):
         meta = d / "aufgabe.json"

@@ -209,13 +209,51 @@ Abnahme erreicht ist.
 **Bewusst nicht in diesem Sprint:** Suchproxy über eigenen Webserver (weiter zurückgestellt), VS-Code-Anbindung,
 macOS/Linux-Installationsprogramme.
 
+## Sprint 6 – „Verstehen“ mit Release 0.5.0
+
+Ziel: Das kleine Modell verliert keine Schritte mehr an vermeidbare Schleifen (M1), jede Hardware-Klasse bekommt
+eine gemessene Modellempfehlung, und die App findet in großen Projekten gezielt die zusammengehörigen Stellen statt
+per Textsuche. Alles bleibt hardware-unabhängig.
+
+**Messgrundlage (geändert am 17.12.2026):** Bis der K4-Rechner (RX 7900 XTX, 24 GB) da ist, wird mit
+**gemma4:31b-cloud** gemessen – dasselbe Modell gibt es lokal mit ~19–20 GB. qwen3.5:9b auf K2 läuft nur noch als
+Rückschritt-Kontrolle mit. Weil gemma4 die schweren Aufgaben schon zu 5 von 5 löst, braucht es schwerere Aufgaben
+(V4, V5), und die Cloud muss mit dem Gedächtnis rechnen, das lokal auf 24 GB realistisch ist (K1).
+
+| # | Punkt | Inhalt | Wer |
+|---|-------|--------|-----|
+| K1 ✅ | Cloud wie lokal messen | Im Modellvergleich ein Gedächtnis für Cloud-Modelle wählbar (z. B. 16.000 / 32.000 Token statt fest 65.536), damit ein Cloud-Lauf zeigt, was lokal auf 24 GB geht. Im Bericht steht das Gedächtnis dabei | Hauptsitzung |
+| V5 ✅ | Umfang „sehr schwer“ | 5 neue Aufgaben über mehrere Dateien (z. B. Schnittstelle ändern und alle Aufrufer anpassen, Fehler aus Stacktrace in fremdem Code, Refactoring mit bestehenden Tests), damit ein starkes Modell nicht gleich 5 von 5 hat | Hauptsitzung |
+| Q1 | Wiederholung auflösen statt abbrechen | Schreibt das Modell eine Datei mit genau demselben Inhalt erneut, bekommt es „Datei ist schon so – führe jetzt den Selbsttest aus“ statt eines Abbruchs; erst echte Leerläufe (nichts Neues in mehreren Schritten) beenden den Auftrag. Anlass: js_ereignisse mit 9b, sechsmal dieselbe Datei | Hauptsitzung |
+| Q2 | Schrittbudget nach Fortschritt | Statt fester 30 Schritte: Verlängerung um bis zu 15 Schritte, solange der Selbsttest mehr Prüfungen besteht als vorher; ohne Fortschritt früher Schluss mit ehrlichem Zwischenstand. Anlass: 3 von 5 schweren Aufgaben liefen ins Limit | Hauptsitzung |
+| Q3 | Empfehlung je Hardware-Klasse | „Empfohlen für deinen PC“ nach K1–K4 (z. B. 24 GB: gemma4:31b, 16 GB: gemma4:26b-a4b), mit passendem Gedächtnis je Klasse und Herkunft der Empfehlung („gemessen“ / „aus Cloud-Gegenprobe“) | Untersitzung |
+| Q4 | Gegenprobe-Knopf im Modellvergleich | Nach einem Lauf mit gescheiterten Aufgaben: „Mit Cloud-Modell gegenprüfen“ – dieselben Aufgaben einmal mit einem starken Modell. Trennt „Modell zu schwach“ von „App oder Aufgabe fehlerhaft“; fragt vorher, weil Code an ollama.com geht | Untersitzung |
+| V1 | Projektindex mit Abhängigkeiten | Wer importiert/ruft wen (Python, JS/TS, C#, Java, Go). Liest das Modell eine Datei, bekommt es die direkt abhängigen Stellen als kurze Liste dazu; Änderungen an einer Schnittstelle zeigen alle Aufrufer | Hauptsitzung |
+| V2 | Sprachserver, wo vorhanden | Ist ein Sprachserver installiert (pyright, typescript-language-server, OmniSharp, gopls, rust-analyzer), nutzt die App ihn für „Definition“, „Verwendungen“ und sicheres Umbenennen; ohne ihn bleibt alles wie bisher | Hauptsitzung |
+| V3 | Eigenen Auftrag als Prüfaufgabe aufnehmen | Nach einem gelösten Auftrag: „Als Prüfaufgabe speichern“ – Startstand, Auftrag und die eigenen Tests werden zu einer Aufgabe im Modellvergleich (bleibt lokal) | Untersitzung |
+| V4 | Aufgaben an einem großen Projekt | 3 Aufgaben an einem offenen Projekt mit ≥ 500 Dateien (wird beim ersten Lauf heruntergeladen, Lizenz geprüft) als Umfang „groß“ im Modellvergleich | Untersitzung |
+
+**Abnahme** (gemessen mit gemma4:31b-cloud bei 32.000 Token Gedächtnis, 3 Durchläufe):
+- Schwere Aufgaben weiter 5 von 5.
+- „Sehr schwer“: mindestens 3 von 5; „groß“: mindestens 2 von 3.
+- qwen3.5:9b: schwer und leicht ohne Rückschritt (1 Durchlauf).
+- Ohne Sprachserver verhält sich die App wie bisher.
+- Windows-CI grün, Oberfläche durchgeklickt.
+
+**Reihenfolge:** K1 → V5 zuerst (ohne sie lässt sich kein Fortschritt messen), dann V1 → V2 → Q1 → Q2.
+Untersitzung parallel V4 → Q3 → Q4 → V3.
+Zwischenstände als 0.4.x; 0.5.0, wenn alles fertig und die Abnahme erreicht ist.
+
+**Bewusst nicht in diesem Sprint:** VS-Code-Erweiterung und Aufträge über Nacht (0.6), Suchproxy über eigenen
+Webserver (weiter zurückgestellt), Messung auf echter AMD-Karte (sobald ein K4-Rechner da ist).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
 |---|-------|--------------|
 | 5 | VS-Code-Anbindung | eigenes Paket, eigener Release-Weg |
 | 6 | Große Projekte (F1 ausbauen, ggf. F2) | erst wenn Messungen an großen Projekten einen hohen Leseanteil zeigen |
-| M1 | qwen3.5:9b: 3 von 5 schwere Aufgaben | Messwert aus Sprint 5; Hebel sind Kontext und Modell, nicht mehr der App-Ablauf |
+| M1 | qwen3.5:9b: 3 von 5 schwere Aufgaben | Messwert aus Sprint 5; Q1/Q2 in Sprint 6 greifen die vermeidbaren Verluste an, der Rest hängt an Kontext und Modell |
 | V1 | Kopier-Drafter (spekulatives Schreiben) | braucht llama.cpp direkt statt Ollama; Nutzen erst auf echter Hardware messen |
 
 Definition of Done je Punkt: automatische Tests (Linux + Windows-CI grün), in der Oberfläche durchgeklickt,
