@@ -262,6 +262,62 @@ class ChangeSet:
             })
         return files
 
+    @staticmethod
+    def _lines(project: Project, rel: str, orig):
+        p = project.resolve(rel)
+        new = p.read_bytes() if p.exists() else None
+        a_text, _ = decode_text(orig or b"")
+        b_text, enc = decode_text(new or b"")
+        return p, a_text.splitlines(keepends=True), b_text.splitlines(keepends=True), enc
+
+    @staticmethod
+    def _groups(a: list[str], b: list[str]):
+        return list(difflib.SequenceMatcher(None, [x.rstrip("\r\n") for x in a],
+                                            [x.rstrip("\r\n") for x in b], autojunk=False).get_grouped_opcodes(3))
+
+    def hunks(self, project: Project, rel: str) -> list[str]:
+        """Die Abschnitte („@@ … @@“ samt Zeilen) des aktuellen Unterschieds einer Datei."""
+        if rel not in self.originals:
+            return []
+        _, a, b, _ = self._lines(project, rel, self.originals[rel])
+        diff = list(difflib.unified_diff([x.rstrip("\r\n") for x in a], [x.rstrip("\r\n") for x in b],
+                                         lineterm="", n=3))[2:]
+        out: list[list[str]] = []
+        for line in diff:
+            if line.startswith("@@"):
+                out.append([])
+            if out:
+                out[-1].append(line)
+        return ["\n".join(h) for h in out]
+
+    def revert_hunk(self, project: Project, rel: str, index: int, text: str) -> str:
+        """Nimmt genau einen Abschnitt der Änderung zurück (A1). text ist der Abschnitt, wie ihn die
+        Oberfläche gezeigt hat – stimmt er nicht mehr, hat sich die Datei inzwischen geändert."""
+        if rel not in self.originals:
+            raise ValueError("Für diese Datei sind keine Originaldaten mehr gespeichert.")
+        current = self.hunks(project, rel)
+        if not (0 <= index < len(current) and current[index] == text):
+            if text not in current:
+                raise ValueError("Die Datei hat sich inzwischen geändert – bitte die Änderungen neu anzeigen.")
+            index = current.index(text)
+        orig = self.originals[rel]
+        p, a, b, enc = self._lines(project, rel, orig)
+        for tag, i1, i2, j1, j2 in reversed(self._groups(a, b)[index]):
+            if tag != "equal":
+                b[j1:j2] = a[i1:i2]
+        out = "".join(b)
+        if orig is None and not out:
+            p.unlink(missing_ok=True)                   # neue Datei ganz abgelehnt
+        else:
+            try:
+                p.write_bytes(out.encode(enc))
+            except UnicodeEncodeError:
+                p.write_bytes(out.encode("utf-8"))
+        return text
+
+    def file_summary(self, project: Project, rel: str) -> dict | None:
+        return next((f for f in self.summary(project) if f["path"] == rel), None)
+
     def undo(self, project: Project) -> list[str]:
         restored = []
         for rel, orig in self.originals.items():
@@ -361,6 +417,7 @@ class Toolbox:
         self.ask = ask
         self.should_stop = should_stop
         self.changes = ChangeSet()
+        self.unrun: dict[str, int] = {}   # Änderungen je Datei seit dem letzten ausgeführten Befehl
         self.allowed_commands: set[str] = set()
         self.read_log: list[tuple[str, str, int]] = []   # (pfad, digest, zeichen) für die Messung
         self.require_read = require_read
@@ -638,6 +695,7 @@ class Toolbox:
         else:
             start = text.index(old)
             updated = text[:start] + _indent_continuation(text, start, old, new) + text[start + len(old):]
+        updated = _keep_file_end(text, updated)
         if (gone := self._tests_removed(rel, text, updated)):
             return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
         if updated == text:
@@ -653,8 +711,8 @@ class Toolbox:
             p.write_bytes(out.encode("utf-8"))   # neue Zeichen passen nicht in die alte Kodierung
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
-        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff), f"+{added} −{removed}",
-                          diff=diff)
+        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff) + self._blind_note(rel),
+                          f"+{added} −{removed}", diff=diff)
 
     def t_rename_symbol(self, old_name: str, new_name: str, path: str = "") -> ToolResult:
         from . import codemod
@@ -886,6 +944,8 @@ class Toolbox:
         p = self.project.resolve(path)
         rel = self.project.rel(p)
         old = decode_text(p.read_bytes())[0] if p.exists() else ""
+        if old:
+            content = _keep_file_end(old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
         if (gone := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
             return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
         if old and old.replace("\r\n", "\n") == str(content).replace("\r\n", "\n"):
@@ -901,7 +961,7 @@ class Toolbox:
         p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)
         n = str(content).count("\n") + 1
-        return ToolResult(f"OK, wrote {rel} ({n} lines).", ("neu, " if not old else "") + f"{n} Zeilen", diff=diff)
+        return ToolResult(f"OK, wrote {rel} ({n} lines)." + self._blind_note(rel), ("neu, " if not old else "") + f"{n} Zeilen", diff=diff)
 
     # ---------- Ausführen ----------
     def _command_key(self, command: str) -> str:
@@ -912,6 +972,16 @@ class Toolbox:
         if key in ("python", "python3", "py", "npm", "npx", "cargo", "go", "dotnet", "git", "mvn", "yarn", "pnpm") and len(parts) > 1:
             key += " " + (parts[1] if parts[1] != "-m" or len(parts) < 3 else "-m " + parts[2])
         return key
+
+    def _blind_note(self, rel: str) -> str:
+        """Hinweis, wenn eine Datei immer wieder geändert wird, ohne dass dazwischen etwas läuft:
+        Modelle raten dann nur noch, statt das echte Ergebnis anzusehen."""
+        n = self.unrun[rel] = self.unrun.get(rel, 0) + 1
+        if n < 4 or (n - 4) % 3:
+            return ""
+        return (f"\nNote: you have now changed {rel} {n} times without running anything. Stop guessing – run it "
+                "(or the tests / the self-test) and look at the REAL result before you change it again.")
+
 
     def _permit_command(self, command: str) -> tuple[str, str, ToolResult | None]:
         """Sicherheitsregeln und Rückfrage für einen Befehl (run_command und start_program, gleiche Freigaben).
@@ -956,6 +1026,7 @@ class Toolbox:
         return env
 
     def t_run_command(self, command: str, timeout: int | None = None) -> ToolResult:
+        self.unrun.clear()
         command, original, refused = self._permit_command(command)
         if refused:
             return refused
@@ -1029,6 +1100,7 @@ class Toolbox:
         return prog
 
     def t_start_program(self, command: str) -> ToolResult:
+        self.unrun.clear()
         if self.settings.get("unattended"):
             return ToolResult("Error: start_program is not available here. Use run_command.", "nicht verfügbar",
                               ok=False)
@@ -1253,6 +1325,19 @@ def _reindent(new: str, matched: str, old: str) -> str:
 _LINENO = re.compile(r"^\s*\d+\| ?")
 _OUTLINE_NO = re.compile(r"^\s*\d+: ")
 _DOC_NOTE = re.compile(r"\s*⟨doc:[^⟩]*⟩")
+
+
+_TRAILING_BLANKS = re.compile(r"\n[ \t]*(?:\n[ \t]*)+\Z")
+
+
+def _keep_file_end(before: str, after: str) -> str:
+    """Endete die Datei mit genau einem Zeilenumbruch, bleibt das so: Modelle hängen beim
+    Einfügen am Dateiende gern Leerzeilen an. Das ist unsichtbar, kann aber Tests brechen,
+    die Dateien Zeichen für Zeichen vergleichen (z. B. ein Lexer-Roundtrip über die eigene
+    Testdatei) – und pytest zeigt diesen Unterschied ohne -v nicht."""
+    if not before.endswith("\n") or before.endswith("\n\n") or not after.endswith("\n"):
+        return after
+    return _TRAILING_BLANKS.sub("\n", after)
 
 
 def _strip_artifacts(s: str) -> str:

@@ -70,11 +70,13 @@
 </main>
 
 <footer id="composer" class="composer" hidden>
+  <div id="queueRow" class="queue-row" hidden></div>
   <div id="attRow" class="att-row" hidden></div>
   <div class="composer-box">
     <button id="attachBtn" class="attach-btn" title="Datei oder Screenshot anhängen (auch Strg+V oder hineinziehen)" aria-label="Datei anhängen" data-ic="clip"></button>
     <input type="file" id="fileInput" multiple hidden>
     <textarea id="input" rows="1" placeholder="Beschreibe, was AI Code Assistant tun soll …" aria-label="Auftrag an AI Code Assistant"></textarea>
+    <button id="queueBtn" class="queue-btn" title="In die Warteschlange stellen: Aufträge laufen nacheinander, in Git-Projekten jeder auf einem eigenen Zweig" aria-label="In die Warteschlange stellen" data-ic="list" hidden></button>
     <button id="sendBtn" class="send" title="Senden (Enter)" aria-label="Senden"></button>
   </div>
   <div class="composer-hint"><span class="hint-left"><button type="button" id="whereTag" class="mode-tag where-tag" hidden></button><button type="button" id="modeTag" class="mode-tag"></button><button type="button" id="permTag" class="mode-tag perm-tag" hidden></button><button type="button" id="projTag" class="mode-tag proj-tag" aria-pressed="false" hidden></button><span id="statusLine"></span></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>

@@ -157,41 +157,83 @@ def _js(changed: list[str]) -> tuple[str, str]:
     return head + "\n" + MARK["js"] + "\n" + _JS_END, note
 
 
+_SQL_CHANGE = re.compile(r"\balter\s+table\b|\bupdate\s+[\w\"\[\]`.]+\s+set\b|\bdelete\s+from\b|\bdrop\s+(?:table|view)\b")
+_SQL_TOUCHED = re.compile(r"\b(?:alter\s+table|update|delete\s+from|create\s+view|insert\s+into)\s+(?:if\s+not\s+exists\s+)?[\"\[`]?(\w+)")
+
+
 def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
-    schema, data, queries = [], [], []
+    schema, data, scripts, queries = [], [], [], []
+    texts = {}
     for p in sorted(root.glob("*.sql")):
         try:
             t = p.read_text(encoding="utf-8", errors="replace").lower()
         except OSError:
             continue
-        if "create table" in t:
+        texts[p.name] = t
+        if _SQL_CHANGE.search(t):          # Änderungsskript (Migration): läuft nach Schema und Daten
+            scripts.append(p.name)
+        elif "create table" in t:
             schema.append(p.name)
         elif "insert into" in t:
             data.append(p.name)
         else:
             queries.append(p.name)
-    q = [Path(c).name for c in changed if c.endswith(".sql") and Path(c).name in queries] or queries
-    if not q:
+    changed_names = [Path(c).name for c in changed if c.endswith(".sql")]
+    scripts.sort(key=lambda n: (n in changed_names, n))      # geänderte Skripte zuletzt
+    q = [n for n in changed_names if n in queries] or queries
+    touched = []
+    for n in scripts:
+        for t in _SQL_TOUCHED.findall(texts[n]):
+            if t not in touched:
+                touched.append(t)
+    if not q and not scripts:
         return None
     load = ", ".join(repr(n) for n in schema + data)
-    body = (f"import sqlite3\n\ndb = sqlite3.connect(':memory:')\nfor _datei in [{load}]:\n"
-            "    db.executescript((HIER / _datei).read_text(encoding='utf-8'))\n\n\n"
-            f"def abfrage(datei={q[0]!r}):\n"
-            "    \"\"\"Führt die Abfrage aus der Datei aus: (Spaltennamen, Liste von Zeilen als Tupel).\"\"\"\n"
-            "    cur = db.execute((HIER / datei).read_text(encoding='utf-8'))\n"
-            "    if cur.description is None:\n"
-            "        raise ValueError(datei + ' liefert keine Zeilen (leer oder keine SELECT-Abfrage)')\n"
-            "    return [d[0] for d in cur.description], [tuple(z) for z in cur.fetchall()]\n\n\n"
-            "try:\n    spalten, zeilen = abfrage()\nexcept Exception as _e:\n"
-            "    print(f'FEHLT Abfrage läuft nicht – {type(_e).__name__}: {_e}')\n    spalten, zeilen = [], []\n    _fehler += 1\n"
-            "print('Spalten:', spalten)\nfor _z in zeilen[:30]:\n    print('Zeile:', _z)\n"
-            "# Hilfe: ein Wert nach Spaltenname, z. B. wert(zeilen[0], 'umsatz')\n"
-            "def wert(zeile, spalte):\n    return zeile[spalten.index(spalte)]\n\n")
+    body = ("import sqlite3\n\n\ndef aufbauen(extra_sql=''):\n"
+            "    \"\"\"Neue Datenbank im Speicher: Schema und Daten laden, dann extra_sql (z. B. zusätzliche\n"
+            "    INSERTs für ungewöhnliche Fälle), dann die Änderungsskripte. Gibt die Verbindung zurück.\"\"\"\n"
+            "    global _anzahl, _fehler\n    neu = sqlite3.connect(':memory:')\n"
+            f"    for datei in [{load}]:\n"
+            "        neu.executescript((HIER / datei).read_text(encoding='utf-8'))\n"
+            "    if extra_sql:\n        neu.executescript(extra_sql)\n")
+    if scripts:
+        body += (f"    for datei in {scripts!r}:   # Änderungsskripte, in dieser Reihenfolge\n"
+                 "        try:\n            neu.executescript((HIER / datei).read_text(encoding='utf-8'))\n"
+                 "        except Exception as e:\n"
+                 "            print(f'FEHLT {datei} läuft nicht – {type(e).__name__}: {e}')\n            _anzahl += 1\n            _fehler += 1\n")
+    body += ("    return neu\n\n\ndb = aufbauen()\n\n\n"
+             "def tabelle(name, grenze=30, verbindung=None):\n"
+             "    \"\"\"Inhalt einer Tabelle oder Sicht: (Spaltennamen, Liste von Zeilen als Tupel).\"\"\"\n"
+             "    cur = (verbindung or db).execute(f'SELECT * FROM {name} LIMIT {int(grenze)}')\n"
+             "    return [d[0] for d in cur.description], [tuple(z) for z in cur.fetchall()]\n\n\n")
+    for t in touched:
+        body += (f"try:   # nach den Änderungsskripten\n    _sp, _ze = tabelle({t!r})\n"
+                 f"    print({t + ':'!r}, _sp)\n    for _z in _ze:\n        print('  ', _z)\n"
+                 "except Exception as _e:\n"
+                 f"    print('FEHLT Tabelle {t} nicht lesbar –', type(_e).__name__, _e)\n    _fehler += 1\n")
+    if q:
+        body += (f"\n\ndef abfrage(datei={q[0]!r}):\n"
+                 "    \"\"\"Führt die Abfrage aus der Datei aus: (Spaltennamen, Liste von Zeilen als Tupel).\"\"\"\n"
+                 "    cur = db.execute((HIER / datei).read_text(encoding='utf-8'))\n"
+                 "    if cur.description is None:\n"
+                 "        raise ValueError(datei + ' liefert keine Zeilen (leer oder keine SELECT-Abfrage)')\n"
+                 "    return [d[0] for d in cur.description], [tuple(z) for z in cur.fetchall()]\n\n\n"
+                 "try:\n    spalten, zeilen = abfrage()\nexcept Exception as _e:\n"
+                 "    print(f'FEHLT Abfrage läuft nicht – {type(_e).__name__}: {_e}')\n    spalten, zeilen = [], []\n    _fehler += 1\n"
+                 "print('Spalten:', spalten)\nfor _z in zeilen[:30]:\n    print('Zeile:', _z)\n"
+                 "# Hilfe: ein Wert nach Spaltenname, z. B. wert(zeilen[0], 'umsatz')\n"
+                 "def wert(zeile, spalte):\n    return zeile[spalten.index(spalte)]\n\n")
     head = "# Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).\n" + _PY_HELPER + "\n" + body
-    note = (f"It already loads {', '.join(schema + data) or 'the schema and data files'} into an in-memory SQLite "
-            f"database, runs {q[0]} and prints all result rows. `spalten` holds the column names, `zeilen` the rows "
-            "as tuples, `wert(zeile, 'spalte')` reads one value. Work out the expected rows by hand from the data "
-            "files. ")
+    note = f"It already loads {', '.join(schema + data) or 'the schema and data files'} into an in-memory SQLite database"
+    if scripts:
+        note += (f", runs the change script(s) {', '.join(scripts)} after them and prints "
+                 f"{', '.join(touched) or 'the changed tables'} (`tabelle('name')` returns (columns, rows))")
+    if q:
+        note += (f", runs {q[0]} and prints all result rows. `spalten` holds the column names, `zeilen` the rows "
+                 "as tuples, `wert(zeile, 'spalte')` reads one value")
+    note += (". Work out the expected rows by hand from the data files. For unusual inputs the task names, build a "
+             "second database with `aufbauen(\"INSERT INTO ... VALUES ...;\")` – the extra rows are inserted BEFORE "
+             "the change scripts run – and check `tabelle('name', verbindung=that_db)`. ")
     return head + MARK["sql"] + "\n" + _PY_END, note
 
 

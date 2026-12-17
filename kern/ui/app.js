@@ -52,6 +52,7 @@ const ICONS = {
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
@@ -140,6 +141,29 @@ function diffHtml(diff) {
   }).join("")}</div>`;
 }
 
+// A1: Unterschied einer Datei in Abschnitte („@@ … @@“) teilen – je Abschnitt Annehmen / Ablehnen.
+function splitHunks(diff) {
+  const head = [], hunks = [];
+  for (const l of String(diff || "").split("\n")) {
+    if (l.startsWith("@@")) hunks.push([l]);
+    else if (hunks.length) hunks[hunks.length - 1].push(l);
+    else head.push(l);
+  }
+  return hunks.map((h) => h.join("\n"));
+}
+
+function hunkDiffHtml(f) {
+  const hunks = splitHunks(f.diff);
+  if (!hunks.length) return f.reverted ? '<div class="explain">Alle Abschnitte abgelehnt – die Datei ist wieder im Originalzustand.</div>' : diffHtml(f.diff);
+  const several = hunks.length > 1;
+  return hunks.map((h, i) => `<div class="hunk-box" data-h="${i}">
+      <div class="hunk-bar"><span class="hunk-no">${several ? `Abschnitt ${i + 1} von ${hunks.length}` : "Änderung"}</span>
+        <span class="hunk-state"></span>
+        <button type="button" class="btn ghost small" data-hunk="ok" title="Diesen Abschnitt behalten">${ic("check")} Annehmen</button>
+        <button type="button" class="btn ghost small danger" data-hunk="no" title="Diesen Abschnitt sofort zurücknehmen – das Modell erfährt es in der nächsten Runde">${ic("undo")} Ablehnen</button></div>
+      ${diffHtml(h)}</div>`).join("");
+}
+
 // ------------------------------------------------------------------ Zustand & Ansichten
 async function refresh() {
   try {
@@ -148,6 +172,8 @@ async function refresh() {
     return;
   }
   applyZoom(S.settings.ui_zoom);
+  queueItems = S.queue || []; queuePaused = !!S.queue_paused;
+  renderQueue();
   renderTop();
   renderUpdate();
   renderSidebar();
@@ -269,7 +295,7 @@ function renderModeSwitch() {
   $("composer").classList.toggle("chat-mode", m === "chat");
   const withProj = projIncluded();
   const pname = S && S.project ? S.project.name : "";
-  $("input").placeholder = m !== "chat" ? "Beschreibe, was AI Code Assistant tun soll …"
+  $("input").placeholder = m !== "chat" ? (busy && S && S.project ? "Nächsten Auftrag eingeben – Enter stellt ihn in die Warteschlange …" : "Beschreibe, was AI Code Assistant tun soll …")
     : withProj ? `Frag etwas zu ${pname || "deinem Projekt"} – es wird nichts geändert …` : "Frag mich etwas …";
   // Im Chat-Modus: Projekt einbeziehen (nur lesen) oder freier Chat ohne Projekt
   const pt = $("projTag");
@@ -2071,7 +2097,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); }
+  if (S) { renderTop(); renderSidebar(); renderModeSwitch(); renderQueue(); }
 }
 
 function turnCtx(id) {
@@ -2194,6 +2220,23 @@ function handle(ev) {
     case "notice_global":
       toast(ev.text, 9000);
       break;
+    case "queue":
+      queueItems = ev.items || []; queuePaused = !!ev.paused; renderQueue();
+      break;
+    case "queue_report": {
+      const c = el("div", "card queue-report");
+      const lbl = { fertig: "fertig", fehler: "Fehler", gestoppt: "gestoppt" };
+      const chk = (i) => i.check ? (i.ok ? " · geprüft ✓" : i.ok === false ? " · Prüfung fehlgeschlagen" : "") : "";
+      c.innerHTML = `<div class="ch-head">${ic("list")}<span class="ch-title">Warteschlange abgearbeitet: ${ev.items.length} ${ev.items.length === 1 ? "Auftrag" : "Aufträge"}</span></div>
+        <div class="qr-list">${ev.items.map((i) => `<div class="qr-item"><span class="qr-st ${esc(i.status)}">${lbl[i.status] || esc(i.status)}</span>
+          <div class="qr-body"><div class="qr-title">${i.nr}. ${esc(i.title)}</div>
+          <div class="explain">${i.changed || 0} Datei(en) geändert${chk(i)}${i.branch ? ` · Zweig <code>${esc(i.branch)}</code>${i.commit ? ` (Commit <code>${esc(i.commit)}</code>)` : ""}` : ""}${i.note ? ` · ${esc(i.note)}` : ""}${i.error ? ` · ${esc(i.error)}` : ""}</div></div></div>`).join("")}</div>
+        <div class="explain" style="margin-top:6px">${ev.items.some((i) => i.branch)
+          ? `Jeder Auftrag mit Änderungen liegt auf einem eigenen lokalen Zweig, ausgehend von <code>${esc((ev.items.find((i) => i.base) || {}).base || "")}</code>, auf dem du jetzt wieder bist. Nichts wurde hochgeladen – prüfen und zusammenführen kannst du die Zweige z. B. mit Git oder über „Projekt“ → GitHub.`
+          : "Die Aufträge liefen direkt im Projektordner (ohne eigene Git-Zweige)."}</div>`;
+      $("messages").appendChild(c);
+      break;
+    }
     case "project":
       turns.clear(); $("messages").innerHTML = ""; setBusy(false); ctxLive = null; envReset(); renderCtxHint();
       if (S) { S.project = { ...(S.project || {}), name: ev.name, path: ev.path }; renderTop(); }
@@ -2460,8 +2503,31 @@ function handle(ev) {
         const nx = row.nextElementSibling;
         if (nx && nx.classList.contains("step-detail")) { row.setAttribute("aria-expanded", "false"); return nx.remove(); }
         row.setAttribute("aria-expanded", "true");
-        row.insertAdjacentElement("afterend", el("div", "step-detail", diffHtml(ev.files[i].diff)));
+        const box = el("div", "step-detail", hunkDiffHtml(ev.files[i]));
+        if (c.classList.contains("undone")) box.querySelectorAll(".hunk-bar .btn").forEach((b) => b.remove());
+        // eine Ablehnung verschiebt die Zeilennummern der folgenden Abschnitte – angenommen bleibt angenommen
+        const texts = splitHunks(ev.files[i].diff);
+        const key = (h) => ev.files[i].path + "\u0000" + texts[h].split("\n").slice(1).join("\n");   // ohne @@-Kopf (Zeilennummern verschieben sich)
+        const mark = (hb) => { hb.classList.add("accepted"); hb.querySelector(".hunk-state").textContent = "angenommen"; };
+        box.querySelectorAll(".hunk-box").forEach((hb) => {
+          const h = +hb.dataset.h;
+          if (c._acc.has(key(h))) mark(hb);
+          hb.querySelector('[data-hunk="ok"]')?.addEventListener("click", () => {
+            c._acc.add(key(h)); mark(hb);
+          });
+          hb.querySelector('[data-hunk="no"]')?.addEventListener("click", async (e) => {
+            if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+            e.currentTarget.disabled = true;
+            try {
+              await api("/api/reject_hunk", { turn: ev.turn, path: ev.files[i].path, hunk: h, text: splitHunks(ev.files[i].diff)[h] });
+            } catch (err) { e.currentTarget.disabled = false; toast(err.message); }
+          });
+        });
+        row.insertAdjacentElement("afterend", box);
       };
+      c._files = ev.files;
+      c._show = showDiff;
+      c._acc = new Set();   // angenommene Abschnitte (nur Anzeige)
       c.querySelectorAll(".file-row").forEach((r) => (r.onclick = () => showDiff(+r.dataset.i)));
       c.querySelector('[data-act="show"]').onclick = (e) => {
         const open = c.querySelectorAll('.file-row[aria-expanded="true"]').length === ev.files.length;
@@ -2474,6 +2540,22 @@ function handle(ev) {
       };
       workClose(t);
       t.el.appendChild(c);
+      break;
+    }
+    case "hunk_rejected": {
+      const c = document.getElementById("changes-" + ev.turn);
+      if (!c || !c._files) break;
+      const i = c._files.findIndex((f) => f.path === ev.path);
+      if (i < 0) break;
+      c._files[i] = Object.assign({}, c._files[i], ev.file);
+      const row = c.querySelector(`.file-row[data-i="${i}"]`);
+      row.querySelector(".fr-num").innerHTML = `<span class="plus">+${ev.file.added}</span> <span class="minus">−${ev.file.removed}</span>`;
+      if (ev.file.reverted) row.classList.add("reverted");
+      const add = c._files.reduce((a, f) => a + f.added, 0), rem = c._files.reduce((a, f) => a + f.removed, 0);
+      const hd = c.querySelector(".ch-head");
+      hd.querySelector(":scope > .plus").textContent = "+" + add;
+      hd.querySelector(":scope > .minus").textContent = "−" + rem;
+      if (row.getAttribute("aria-expanded") === "true") { c._show(i); c._show(i); }   // neu aufbauen
       break;
     }
     case "undone": {
@@ -2884,7 +2966,45 @@ function friendlyError(e) {
   return e;
 }
 
+// ---------------------------------------------------------------- A3: Aufgaben-Warteschlange
+let queueItems = [], queuePaused = false;
+const queueAllowed = () => S && S.project && (S.settings.work_mode || "code") !== "chat";
+
+function renderQueue() {
+  const row = $("queueRow");
+  $("queueBtn").hidden = !queueAllowed();
+  const show = queueItems.length || queuePaused;
+  row.hidden = !show;
+  if (!show) { row.innerHTML = ""; return; }
+  const st = { wartet: "wartet", "läuft": "läuft" };
+  row.innerHTML = `<div class="q-head">${ic("list")}<span>Warteschlange</span>${queuePaused
+      ? '<span class="q-paused">angehalten</span><button type="button" class="btn ghost small" data-q="resume">Fortsetzen</button>' : ""}</div>`
+    + queueItems.map((q, i) => `<div class="q-item ${q.status === "läuft" ? "running" : ""}"><span class="q-nr">${i + 1}.</span>
+        <span class="q-title" title="${esc(q.title)}">${esc(q.title)}</span>
+        ${q.branch ? `<span class="q-branch" title="Eigener Git-Zweig">${ic("branch")} ${esc(q.branch)}</span>` : ""}
+        <span class="q-st">${st[q.status] || esc(q.status)}</span>
+        ${q.status === "wartet" ? `<button type="button" class="q-x" data-qx="${esc(q.id)}" title="Aus der Warteschlange nehmen" aria-label="Entfernen">×</button>` : ""}</div>`).join("");
+  row.querySelectorAll("[data-qx]").forEach((b) => (b.onclick = () => api("/api/queue/remove", { id: b.dataset.qx }).catch((e) => toast(e.message))));
+  const r = row.querySelector('[data-q="resume"]');
+  if (r) r.onclick = () => api("/api/queue/resume", {}).catch((e) => toast(e.message));
+}
+
+async function queueAdd() {
+  const inp = $("input");
+  const text = inp.value.trim();
+  if (!text) { toast("Erst den Auftrag eingeben, dann in die Warteschlange stellen."); inp.focus(); return; }
+  if (pendingAtt.length) { toast("Anhänge gehen nicht mit der Warteschlange – bitte direkt senden."); return; }
+  try {
+    const r = await api("/api/queue/add", { text });
+    inp.value = ""; autosize();
+    if (busy) toast(`In die Warteschlange gestellt (${r.item.title}). Er startet, sobald der laufende Auftrag fertig ist.`);
+  } catch (e) { toast(e.message); }
+}
+
 async function send(fromKey) {
+  if (busy && fromKey === true && queueAllowed() && $("input").value.trim()) {
+    return queueAdd();                   // während AI Code Assistant arbeitet: Enter stellt den nächsten Auftrag an
+  }
   if (busy) {
     // Enter stoppt nie (doppeltes Enter hat Aufträge sofort abgebrochen); der ■-Knopf erst nach
     // einer kurzen Schonfrist, damit ein Doppelklick auf „Senden“ nicht gleich wieder stoppt.
@@ -3533,6 +3653,7 @@ $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(true); }
 });
 $("sendBtn").onclick = () => send(false);
+$("queueBtn").onclick = () => queueAdd();
 $("attachBtn").onclick = () => $("fileInput").click();
 $("fileInput").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("input").addEventListener("paste", (e) => {
