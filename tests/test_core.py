@@ -4472,3 +4472,20 @@ def test_lint_reports_missing_import_without_ruff(tmp_path, monkeypatch):
     # schon vorher undefiniert: keine neue Meldung
     used, issues = lint.check(tmp_path, {"bestellung.py": (new, new + "\n")})
     assert issues == []
+
+
+def test_edit_keeps_file_end(tmp_path):
+    (tmp_path / "t.py").write_text("def a():\n    pass\n", encoding="utf-8")
+    proj = Project(tmp_path)
+    tb = Toolbox(proj, settings(tmp_path), lambda k, d: "ja", lambda: False)
+    tb.seen_files.add("t.py")
+    r = tb.t_edit_file("t.py", "    pass\n", "    pass\n\n\ndef b():\n    pass\n\n  \n")
+    assert r.ok
+    assert (tmp_path / "t.py").read_text(encoding="utf-8").endswith("def b():\n    pass\n")
+    r = tb.t_write_file("t.py", "x = 1\n\n\n")
+    assert (tmp_path / "t.py").read_text(encoding="utf-8") == "x = 1\n"
+    # Dateien, die schon mit Leerzeilen enden oder ohne Umbruch, bleiben, wie das Modell sie schreibt
+    (tmp_path / "u.txt").write_text("a\n\n", encoding="utf-8")
+    tb.seen_files.add("u.txt")
+    tb.t_edit_file("u.txt", "a", "b")
+    assert (tmp_path / "u.txt").read_text(encoding="utf-8") == "b\n\n"

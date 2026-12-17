@@ -608,6 +608,7 @@ class Toolbox:
         else:
             start = text.index(old)
             updated = text[:start] + _indent_continuation(text, start, old, new) + text[start + len(old):]
+        updated = _keep_file_end(text, updated)
         if (gone := self._tests_removed(rel, text, updated)):
             return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
         if updated == text:
@@ -856,6 +857,8 @@ class Toolbox:
         p = self.project.resolve(path)
         rel = self.project.rel(p)
         old = decode_text(p.read_bytes())[0] if p.exists() else ""
+        if old:
+            content = _keep_file_end(old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
         if (gone := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
             return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
         if old and old.replace("\r\n", "\n") == str(content).replace("\r\n", "\n"):
@@ -1144,6 +1147,19 @@ def _reindent(new: str, matched: str, old: str) -> str:
 _LINENO = re.compile(r"^\s*\d+\| ?")
 _OUTLINE_NO = re.compile(r"^\s*\d+: ")
 _DOC_NOTE = re.compile(r"\s*⟨doc:[^⟩]*⟩")
+
+
+_TRAILING_BLANKS = re.compile(r"\n[ \t]*(?:\n[ \t]*)+\Z")
+
+
+def _keep_file_end(before: str, after: str) -> str:
+    """Endete die Datei mit genau einem Zeilenumbruch, bleibt das so: Modelle hängen beim
+    Einfügen am Dateiende gern Leerzeilen an. Das ist unsichtbar, kann aber Tests brechen,
+    die Dateien Zeichen für Zeichen vergleichen (z. B. ein Lexer-Roundtrip über die eigene
+    Testdatei) – und pytest zeigt diesen Unterschied ohne -v nicht."""
+    if not before.endswith("\n") or before.endswith("\n\n") or not after.endswith("\n"):
+        return after
+    return _TRAILING_BLANKS.sub("\n", after)
 
 
 def _strip_artifacts(s: str) -> str:
