@@ -68,6 +68,11 @@ TOOL_SPECS = [
         {"source": {"type": "string"}, "target": {"type": "string",
                                                   "description": "New path (file name or folder ending in /)"}},
         ["source", "target"]),
+    _fn("restore_file",
+        "Undo ALL your changes to one file: put it back exactly as it was before this task started (a file you "
+        "created is removed again). Use this when your edits made things worse instead of rebuilding the old code "
+        "by hand.",
+        {"path": {"type": "string"}}, ["path"]),
     _fn("write_file",
         "Create a new file or completely overwrite a small file.",
         {"path": {"type": "string"}, "content": {"type": "string"}},
@@ -122,7 +127,7 @@ FREE_CHAT_TOOLS = WEB_TOOLS | {"ask_user"}
 
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
-CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "run_command",
+CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "restore_file", "run_command",
                 "github_create_repo", "github_clone"}
 
 
@@ -165,6 +170,8 @@ def tool_label(name: str, a: dict) -> str:
         return f"Benenne Parameter „{a.get('old_name', '')}“ von {a.get('function', '')} in „{a.get('new_name', '')}“ um"
     if name == "move_file":
         return f"Verschiebe {a.get('source', '')} nach {a.get('target', '')}"
+    if name == "restore_file":
+        return f"Stelle {a.get('path', '')} wieder her"
     if name == "run_command":
         return f"Führe aus: {a.get('command', '')}"
     if name == "ask_user":
@@ -595,6 +602,29 @@ class Toolbox:
                           f"{plan.total} places in {len(plan.files)} files.\n{listing}\n{diff[-3000:]}",
                           f"{plan.total} Stellen in {len(plan.files)} Datei{'en' if len(plan.files) != 1 else ''}",
                           diff=diff, detail=listing)
+
+    def t_restore_file(self, path: str) -> ToolResult:
+        """Datei auf den Stand vor diesem Auftrag zurücksetzen (aus der Änderungsliste)."""
+        p = self.project.resolve(path)
+        rel = self.project.rel(p)
+        if rel not in self.changes.originals:
+            return ToolResult(f"{rel} was not changed in this task – it is already the original.",
+                              "unverändert", ok=True)
+        orig = self.changes.originals[rel]
+        now = p.read_bytes() if p.exists() else None
+        if now == orig:
+            return ToolResult(f"{rel} is already back to the original.", "schon im Original", ok=True)
+        diff = _diff(decode_text(now or b"")[0], decode_text(orig or b"")[0], rel)
+        if not self._permit_edit(rel, diff):
+            return ToolResult("The user rejected restoring this file.", "abgelehnt", ok=False)
+        if orig is None:
+            p.unlink()
+            return ToolResult(f"OK, removed {rel} again (it did not exist before this task).",
+                              "wieder entfernt", diff=diff)
+        p.write_bytes(orig)
+        self.seen_files.discard(rel)
+        return ToolResult(f"OK, {rel} is back to the original. Read it again before you edit it.",
+                          "Original wiederhergestellt", diff=diff)
 
     def t_move_file(self, source: str, target: str) -> ToolResult:
         from . import codemod
