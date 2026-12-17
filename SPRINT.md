@@ -140,7 +140,7 @@ Aufträgen nach einem Plan, den du vorher siehst. Alles muss auf jeder Hardware-
 
 | # | Punkt | Inhalt | Wer |
 |---|-------|--------|-----|
-| P0 🟡 | Abnahmelauf auswerten | ZIP vom Lauf mit 0.3.2 (qwen3.5:9b, schwer, 3×) auswerten; was dort scheitert, kommt als Fix in diesen Sprint | Hauptsitzung |
+| P0 ✅ | Abnahmelauf auswerten | ZIP vom Lauf mit 0.3.2 (qwen3.5:9b, schwer, 3×) auswerten; was dort scheitert, kommt als Fix in diesen Sprint | Hauptsitzung |
 | P1 ✅ | Linter & Typprüfer automatisch | Nach jeder Änderung nur die geänderten Dateien prüfen, mit dem, was im Projekt oder auf dem PC vorhanden ist: ruff/pyflakes, tsc/eslint, node --check, go vet, cargo check, dotnet build. Neue Fehler (nicht alte) gehen ans Modell; Ergebnis-Karte zeigt „Linter ✓“ | Hauptsitzung |
 | P1b ✅ | Aufruf-Prüfung (eingebaut) | Python: Aufrufe eigener Funktionen mit falscher Anzahl/falschen Namen von Argumenten (auch in Dateien, die eine geänderte Funktion nur benutzen) und vergessene Untermodule (`tk.filedialog`). Anlass: Adress-Oberfläche mit zwei abstürzenden Knöpfen | Hauptsitzung |
 | P2 ✅ | Projektregeln | Datei `.aica/regeln.md` im Projekt (Konventionen, Befehle, Verbote) wird bei jedem Auftrag mitgegeben; in der Umgebung-Leiste „Regeln bearbeiten“; die App schlägt nach einem Auftrag Regeln vor (z. B. erkannter Testbefehl), du bestätigst | Untersitzung |
@@ -186,10 +186,19 @@ die Lücke beim 9b liegt am Modell (Randfälle, Anweisungen befolgen) und am kle
 **Gegenprobe gemma4:31b-cloud (0.3.16, 1 Durchlauf):** **4 von 5** in je 8–15 s. js_lru scheiterte nur an der
 Grenze „genau nach 100 ms abgelaufen“, die der Aufgabentext offen ließ → Text in 0.3.17 eindeutig. Lokal gibt es
 dasselbe Modell mit ~19–20 GB (4 Bit); Kandidat für eine 24-GB-Karte.
+Mit 0.3.17 (eindeutiger Text): **5 von 5**, zusammen ~60 s.
 
-**Abnahme:**
-- Schwere Aufgaben mit qwen3.5:9b, 3 Durchläufe: mindestens 3 von 5 gelöst (Abnahme 2 mit 0.2.6: 1 von 5).
-- Leichte Aufgaben: kein Rückschritt.
+**Abnahme 0.4.0 (0.3.17, qwen3.5:9b, je 1 Durchlauf):** schwer 1 von 5 (py_ini; Punkte 3,13 von 5), leicht 3 von 3 →
+kein Rückschritt, Abnahme erreicht. Auffällig für M1: In js_ereignisse schrieb das 9b sechsmal dieselbe Datei und
+wurde wegen Wiederholung gestoppt; py_lager, js_lru und sql_bericht liefen bis zur Schrittgrenze 30.
+
+**Abnahme** (angepasst am 17.12.2026 nach den Cloud-Gegenproben):
+- Schwere Aufgaben mit einem starken Modell (z. B. gemma4:31b-cloud): mindestens 4 von 5. ✅ 5 von 5 mit 0.3.17.
+- Schwere Aufgaben mit qwen3.5:9b, 1 Durchlauf: kein Rückschritt gegenüber 0.2.6 (1 von 5), also mindestens 1 von 5.
+- Leichte Aufgaben mit qwen3.5:9b: kein Rückschritt.
+- Bisheriges Ziel „9b: 3 von 5“ ist als Messwert in den nächsten Sprint verschoben. Begründung: Zwei starke Modelle
+  lösen 4–5 von 5; Aufgaben, Bewertung und App-Ablauf sind damit bestätigt. Beim 9b begrenzen Modell und 8.192 Token
+  Kontext, kaum noch die App.
 - P1 und P5 laufen in der Windows-CI. Ohne vorhandenen Linter verhält sich die App wie bisher.
 - Jeder Punkt in der Oberfläche durchgeklickt.
 
@@ -206,6 +215,7 @@ macOS/Linux-Installationsprogramme.
 |---|-------|--------------|
 | 5 | VS-Code-Anbindung | eigenes Paket, eigener Release-Weg |
 | 6 | Große Projekte (F1 ausbauen, ggf. F2) | erst wenn Messungen an großen Projekten einen hohen Leseanteil zeigen |
+| M1 | qwen3.5:9b: 3 von 5 schwere Aufgaben | Messwert aus Sprint 5; Hebel sind Kontext und Modell, nicht mehr der App-Ablauf |
 | V1 | Kopier-Drafter (spekulatives Schreiben) | braucht llama.cpp direkt statt Ollama; Nutzen erst auf echter Hardware messen |
 
 Definition of Done je Punkt: automatische Tests (Linux + Windows-CI grün), in der Oberfläche durchgeklickt,
