@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.7.3 – 17.12.2026
+
+### Behoben
+- Die App blieb scheinbar hängen, wenn eine geänderte Python-Datei beim Laden ein Programm startet (z. B. einen Webserver ohne `if __name__ == "__main__":`). Der Selbsttest hat sie importiert und wartete dann bis zum Zeitlimit (3 Minuten, mehrfach). Jetzt erkennt die App solche Dateien, startet sie im Hintergrund statt sie zu importieren, beendet sie am Ende und zeigt ihre Ausgabe samt Fehlermeldungen.
+
 ## 0.7.2 – 17.12.2026
 
 ### Behoben

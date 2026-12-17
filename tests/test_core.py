@@ -4714,3 +4714,34 @@ def test_selftest_restarts_server_the_model_stopped(tmp_path):
             ag.toolbox.programs.stop(p.id, "app")
     assert not ag.toolbox.programs.running()
     ag.toolbox.programs.clear()
+
+
+def test_runs_on_import_detection():
+    from kern.selbsttest import runs_on_import
+    assert runs_on_import("from http.server import HTTPServer\nHTTPServer(('', 1), None).serve_forever()\n")
+    assert runs_on_import("import tkinter as tk\nroot = tk.Tk()\nroot.mainloop()\n")
+    assert runs_on_import("name = input('Name: ')\n")
+    assert runs_on_import("def main():\n    pass\n\nmain()\n")
+    assert runs_on_import("while True:\n    pass\n")
+    assert not runs_on_import("import os\nBASE = os.path.join('a', 'b')\n\ndef f():\n    input()\n")
+    assert not runs_on_import("def main():\n    pass\n\nif __name__ == '__main__':\n    main()\n")
+    assert not runs_on_import("kaputt(:\n")
+
+
+def test_selftest_starts_server_module_instead_of_importing(tmp_path):
+    import subprocess, sys as _sys, socket
+    from kern import selbsttest
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    (tmp_path / "server.py").write_text(
+        "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+        "class H(BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        1 / 0\n"
+        f"HTTPServer(('127.0.0.1', {port}), H).serve_forever()\n", encoding="utf-8")
+    name, code, note = selbsttest.scaffold("py", tmp_path, ["server.py"])
+    assert "import server" not in code and "starte('server.py')" in code and "NOT imported" in note
+    checks = ("import urllib.request\n"
+              f"pruefe('antwort', lambda: urllib.request.urlopen('http://127.0.0.1:{port}/', timeout=5))\n")
+    (tmp_path / name).write_text(code.replace(selbsttest.MARK["py"], checks), encoding="utf-8")
+    r = subprocess.run([_sys.executable, name], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "ZeroDivisionError" in r.stdout and "Ausgabe von server.py" in r.stdout

@@ -1293,7 +1293,8 @@ class Agent:
         except (OSError, ValueError):
             return None
         self._selftest_cmd = f'{runner} "{rel}"'
-        restarted = self._restart_programs_for_check(tid)
+        own_start = "starte(" in (self._selftest_src.get(rel) or "")   # Gerüst startet das Programm schon selbst
+        restarted = [] if own_start else self._restart_programs_for_check(tid)
         try:
             r = self._run_step(tid, "run_command", {"command": self._selftest_cmd}, tool_stats)
         finally:

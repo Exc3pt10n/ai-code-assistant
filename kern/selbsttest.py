@@ -128,17 +128,108 @@ def _ident(stem: str) -> str | None:
     return stem if re.fullmatch(r"[A-Za-z_]\w*", stem) else None
 
 
-def _py(changed: list[str]) -> tuple[str, str]:
-    mods = []
+_BLOCKING = {"serve_forever", "mainloop", "run", "run_forever", "run_until_complete", "input", "exec", "exec_",
+             "listen", "start_polling", "run_polling", "sleep", "main", "serve"}
+
+
+def runs_on_import(source: str) -> bool:
+    """Startet die Datei beim bloßen Import ein Programm (Server, Fenster-Schleife, input(), main(), Endlosschleife)?
+    Dann darf der Selbsttest sie nicht importieren – er würde bis zum Zeitlimit hängen."""
+    import ast
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return False
+
+    def is_main_guard(node) -> bool:
+        return isinstance(node, ast.If) and "__name__" in ast.dump(node.test) and "__main__" in ast.dump(node.test)
+
+    def calls(node):
+        for sub in ast.walk(node):
+            if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            if isinstance(sub, ast.Call):
+                f = sub.func
+                name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
+                yield name
+
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)):
+            continue
+        if is_main_guard(node):
+            continue
+        if isinstance(node, ast.While):
+            return True
+        if isinstance(node, (ast.Expr, ast.With, ast.Assign, ast.If, ast.Try, ast.For)):
+            if any(n in _BLOCKING for n in calls(node)):
+                return True
+    return False
+
+
+_PY_START = '''
+import atexit
+import subprocess
+import tempfile
+import time
+
+_programme = []
+
+
+def starte(datei, warten=2.0):
+    """Startet eine Projektdatei als eigenes Programm im Hintergrund (z. B. einen Webserver) und beendet es am Ende
+    wieder. Was es ausgibt (auch Fehlermeldungen beim Aufruf), steht am Schluss unter „Ausgabe von …“."""
+    log = tempfile.TemporaryFile()
+    proc = subprocess.Popen([sys.executable, str(HIER / datei)], cwd=str(HIER), stdout=log, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL)
+    _programme.append((datei, proc, log))
+    time.sleep(warten)
+    return proc
+
+
+def _ende():
+    for datei, proc, log in _programme:
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            proc.wait(5)
+        except Exception:
+            pass
+        log.seek(0)
+        text = log.read().decode("utf-8", "replace").strip()
+        if text:
+            print(f"--- Ausgabe von {datei} ---")
+            print("\\n".join(text.splitlines()[-40:]))
+
+
+atexit.register(_ende)
+'''
+
+
+def _py(root: Path, changed: list[str]) -> tuple[str, str]:
+    mods, progs = [], []
     for rel in changed:
         p = Path(rel)
         if p.suffix == ".py" and len(p.parts) == 1 and _ident(p.stem) and not p.stem.startswith("_") \
                 and not is_test_like(p.name):
-            mods.append(p.stem)
+            try:
+                src = (Path(root) / p).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                src = ""
+            (progs if runs_on_import(src) else mods).append(p.name if runs_on_import(src) else p.stem)
     imports = "\n".join(f"import {m}" for m in mods)
+    starts = "\n".join(f"starte({f!r})" for f in progs)
     head = ("# Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).\n" + _PY_HELPER
-            + ("\n# geänderte Module\n" + imports + "\n" if imports else ""))
-    note = (f"It already imports {', '.join(mods)}. " if mods else "Import the module(s) you changed. ")
+            + (_PY_START if progs else "")
+            + ("\n# geänderte Module\n" + imports + "\n" if imports else "")
+            + ("\n# startet beim Laden ein Programm – deshalb nicht importiert, sondern im Hintergrund gestartet\n"
+               + starts + "\n" if starts else ""))
+    note = (f"It already imports {', '.join(mods)}. " if mods else "" if progs else "Import the module(s) you changed. ")
+    if progs:
+        note += (f"{', '.join(progs)} starts a program as soon as it is loaded (e.g. a server), so it is NOT imported – "
+                 f"the frame already starts it in the background with starte(...) and stops it at the end; its "
+                 "output (including tracebacks) is printed at the end. Test it from outside, e.g. with "
+                 "urllib.request against its address; catch urllib.error.HTTPError to check error answers. "
+                 "Do not import it and do not add test helpers to it. ")
     return head + "\n" + MARK["py"] + "\n" + _PY_END, note
 
 
@@ -241,7 +332,7 @@ def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] 
     """(Dateiname, Inhalt, Hinweis fürs Modell) oder None, wenn kein Gerüst passt."""
     changed = [c.replace("\\", "/") for c in changed]
     if lang == "py":
-        text, note = _py(changed)
+        text, note = _py(Path(root), changed)
     elif lang == "js":
         text, note = _js(changed)
     elif lang == "sql":
