@@ -21,6 +21,8 @@ LANG = {
     ".vba": "vb", ".bas": "vb", ".cls": "vb", ".frm": "vb", ".vbs": "vb", ".vb": "vb",
     ".ps1": "powershell", ".psm1": "powershell",
     ".abap": "abap",
+    ".sql": "sql", ".hdbprocedure": "sql", ".hdbfunction": "sql", ".hdbtablefunction": "sql", ".hdbview": "sql",
+    ".hdbtable": "sql",
 }
 
 _PATTERNS = {
@@ -49,6 +51,8 @@ _PATTERNS = {
     "vb": [r"(?i)^\s*((Public|Private|Friend)\s+)?(Static\s+)?(Sub|Function|Property\s+(Get|Let|Set))\s+\w+",
            r"(?i)^\s*((Public|Private)\s+)?(Type|Enum|Class|Module)\s+\w+"],
     "powershell": [r"(?i)^\s*(function|filter|class)\s+[\w-]+"],
+    "sql": [r"(?i)^\s*(CREATE\s+(OR\s+(REPLACE|ALTER)\s+)?)?(COLUMN\s+|ROW\s+|GLOBAL\s+TEMPORARY\s+)?"
+            r"(PROCEDURE|PROC|FUNCTION|VIEW|TABLE|TRIGGER|TYPE|PACKAGE(\s+BODY)?)\s+(IF\s+NOT\s+EXISTS\s+)?[\w\".\[\]`]+"],
     "abap": [r"(?i)^\s*(REPORT|PROGRAM|FUNCTION-POOL|FORM|METHOD|FUNCTION|MODULE)\s+[\w/]+",
              r"(?i)^\s*CLASS\s+[\w/]+\s+(DEFINITION|IMPLEMENTATION)"],
 }

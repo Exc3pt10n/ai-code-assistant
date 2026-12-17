@@ -14,7 +14,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, verlauf
+from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -906,7 +906,8 @@ class Agent:
         s = SYSTEM_PROMPT.format(
             os=platform.system(), name=self.project.root.name,
             tests=(f"Test command: `{test}`." if test else
-                   f"No tests found. Build check: `{check}`." if check else "No test command detected."),
+                   f"No tests found. Build check: `{check}`." if check else "No test command detected.")
+                  + self._language_note(),
             github=("GitHub: connected. Use the github_* tools for the user's repositories; git push/pull "
                     "via run_command is authenticated automatically." if self.settings.get("github_token")
                     else "GitHub: not connected (the user can connect it in the settings).")
@@ -1166,6 +1167,47 @@ class Agent:
                 return m.group(0).strip()
         return None
 
+    def _static_only(self, files) -> list[str]:
+        """Sprachen der geänderten Dateien, die sich hier nicht ausführen lassen (ABAP, SQLScript, andere
+        SQL-Dialekte als SQLite) – leer, wenn auch ausführbarer Code dabei ist."""
+        langs, runnable = [], False
+        for rel in files or []:
+            rel = rel.get("path", "") if isinstance(rel, dict) else str(rel)
+            low = rel.lower()
+            if is_selftest_name(low):
+                continue
+            if low.endswith(".abap"):
+                langs.append("abap")
+            elif sqldialekt.is_sql_file(low):
+                try:
+                    text = self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")
+                except (OSError, ValueError):
+                    text = ""
+                d = sqldialekt.detect(text, low) or sqldialekt.project_dialect(self.project.root,
+                                                                               list(self.project.files))
+                if d in (None, "sqlite"):
+                    runnable = True
+                else:
+                    langs.append(d)
+            elif "." in low.rsplit("/", 1)[-1] and not low.endswith((".md", ".txt", ".json", ".xml", ".yml",
+                                                                     ".yaml", ".gitignore", ".csv")):
+                runnable = True
+        return [] if runnable else list(dict.fromkeys(langs))
+
+    def _language_note(self) -> str:
+        """SQL-Dialekt und ABAP-Hinweis für die Systemanweisung (Sprint 10, D1)."""
+        files = list(self.project.files)
+        out = ""
+        if any(sqldialekt.is_sql_file(f) for f in files):
+            d = sqldialekt.project_dialect(self.project.root, files)
+            if d:
+                out += (f" SQL dialect of this project: {sqldialekt.NAMES[d]} – write SQL for exactly this dialect "
+                        "(its data types, functions and procedure syntax).")
+        if any(f.lower().endswith(".abap") for f in files):
+            out += (" ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
+                    "that activates without errors.")
+        return out
+
     def _selftest_lang(self) -> str | None:
         """Sprache des Selbsttests, wenn in dieser Runde Programmcode geändert wurde (sonst None)."""
         if not self.settings.get("selftest", True):
@@ -1181,7 +1223,10 @@ class Agent:
         if exts & {"php"} and shutil.which("php"):
             return "php"
         if exts & {"sql"}:
-            return "sql"
+            # Der Selbsttest läuft mit SQLite – T-SQL, HANA & Co. lassen sich damit nicht ausführen
+            d = sqldialekt.project_dialect(self.project.root, [r for r in self.toolbox.changes.originals
+                                                               if not is_selftest_name(r)] + list(self.project.files))
+            return "sql" if d in (None, "sqlite") else None
         return None
 
     @staticmethod
@@ -2626,6 +2671,11 @@ class Agent:
             except (OSError, TypeError):
                 pass
             result = dict(getattr(self, "_last_check", None) or {"check": None, "ok": None})
+            static = self._static_only(files)
+            if static and result.get("check") in (None, "build"):
+                # ABAP, SQLScript, T-SQL …: nur statisch prüfbar – ehrlich sagen, was ungeprüft bleibt (D4)
+                lt = getattr(self, "_lint", None)
+                result = {"check": "static", "ok": lt.get("ok") if lt else None, "langs": static}
             if not error and not self._stop and files and result.get("ok") is not False:
                 self._plan_update(tid, finished=True)       # geprüft oder ohne Fehler fertig: Plan abgehakt
             result["changed"] = len(files or [])

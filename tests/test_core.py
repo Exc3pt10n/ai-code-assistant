@@ -4928,3 +4928,84 @@ def test_dotnet_build_check_reports_broken_callers(tmp_path):
     assert lint.lint_dotnet(tmp_path, ch, trust_project=False) is None      # Build nur bei „Alles automatisch“
     name, issues = lint.lint_dotnet(tmp_path, ch, trust_project=True)
     assert [(i.path, i.code) for i in issues] == [("Program.cs", "CS0117")]   # CS0029 war schon vorher da
+
+
+def test_sql_dialect_detection():
+    from kern import sqldialekt as d
+    assert d.detect("CREATE PROCEDURE dbo.P @id INT AS\nBEGIN\n SET NOCOUNT ON;\n SELECT TOP 5 [Name] FROM dbo.K;\nEND\nGO\n") == "tsql"
+    assert d.detect("CREATE TABLE `t` (id INT AUTO_INCREMENT) ENGINE=InnoDB;") == "mysql"
+    assert d.detect("CREATE TABLE t (id SERIAL, d JSONB);") == "postgres"
+    assert d.detect("SELECT NVL(a, 0) FROM dual;") == "oracle"
+    assert d.detect("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT);") == "sqlite"
+    assert d.detect("PROCEDURE p LANGUAGE SQLSCRIPT AS BEGIN END") == "hana"
+    assert d.detect("anything", "x.hdbprocedure") == "hana"
+    assert d.detect("SELECT name FROM kunden WHERE id = 1;") is None          # portables SQL
+
+
+def test_sql_syntax_check_per_dialect():
+    from kern import sqldialekt as d
+    pytest.importorskip("sqlglot")
+    assert d.check("CREATE PROCEDURE dbo.P @id INT AS\nBEGIN\n SELECT TOP 5 [Name] FROM dbo.K WHERE Id = @id;\nEND\nGO\n",
+                   "tsql")[1] == []
+    tool, errs = d.check("SELECT name,\nFROM kunden WHERE;\n", "tsql")
+    assert "T-SQL" in tool and errs and "<class" not in errs[0][1]
+    assert d.check("CREATE OR REPLACE PROCEDURE p AS\nBEGIN\n NULL;\nEND;\n/\n", "oracle")[1] == []   # PL/SQL: kein Fehlalarm
+
+
+def test_sqlscript_check_finds_blocks_and_undeclared_variables():
+    from kern import sqldialekt as d
+    ok = ("PROCEDURE p (IN iv_jahr INTEGER, OUT ot TABLE (k NVARCHAR(10)))\nLANGUAGE SQLSCRIPT AS\nBEGIN\n"
+          "  DECLARE lv_min INTEGER := 0;\n  lt = SELECT k FROM t WHERE jahr = :iv_jahr;\n"
+          "  IF :lv_min > 0 THEN\n    lt = SELECT * FROM :lt;\n  ELSEIF :lv_min < 0 THEN\n    lv_min = 1;\n  END IF;\n"
+          "  FOR i IN 1..3 DO\n    lv_min = :lv_min + :i;\n  END FOR;\n"
+          "  ot = SELECT CASE WHEN k = 'a' THEN 'x' ELSE 'y' END AS k FROM :lt WHERE NOT EXISTS (SELECT 1 FROM t);\nEND")
+    assert d.sqlscript_errors(ok) == []
+    bad = ok.replace("  END IF;\n", "").replace(":lv_min + :i", ":lv_mni + :i")
+    msgs = [m for _, m in d.sqlscript_errors(bad)]
+    assert any("fehlt END IF" in m for m in msgs) and any(":lv_mni" in m for m in msgs)
+
+
+def test_lint_sql_reports_only_new_errors(tmp_path):
+    from kern import lint
+    pytest.importorskip("sqlglot")
+    old = "SELECT name FROM kunden;\n"
+    res = lint.lint_sql(tmp_path, {"a.sql": (old, "SELECT name,\nFROM kunden WHERE;\n")})
+    assert res and res[1] and res[1][0].path == "a.sql"
+    assert lint.lint_sql(tmp_path, {"a.sql": ("SELECT FROM WHERE;", "SELECT FROM WHERE;\n-- x")})[1] == []
+    res = lint.lint_sql(tmp_path, {"p.hdbprocedure": (None, "PROCEDURE p AS BEGIN\n IF 1 = 1 THEN\n x = 1;\nEND")})
+    assert res[0] == "SQLScript-Prüfung" and any("END IF" in i.msg for i in res[1])
+
+
+def test_abap_file_names_for_abaplint():
+    from kern import lint
+    assert lint._abap_name("src/zcl_x.clas.abap", "") == "zcl_x.clas.abap"
+    assert lint._abap_name("zbericht.abap", "REPORT zbericht.\nWRITE 1.") == "zbericht.prog.abap"
+    assert lint._abap_name("klasse.abap", "CLASS zcl_rechner DEFINITION PUBLIC.\nENDCLASS.") == "zcl_rechner.clas.abap"
+    assert lint._abap_name("x.abap", "CLASS lcl_a DEFINITION DEFERRED.\nREPORT zx.") == "zx.prog.abap"
+
+
+def test_lint_abap_with_abaplint(tmp_path):
+    import shutil as _sh
+    from kern import lint
+    if not _sh.which("abaplint"):
+        pytest.skip("abaplint nicht installiert")
+    old = "REPORT zfehler.\nDATA lv_a TYPE i.\nlv_a = 5.\nWRITE lv_a.\n"
+    new = "REPORT zfehler.\nDATA lv_a TYPE i.\nlv_b = 5.\nWRITE lv_a.\nDATA(lo) = zcl_im_system=>create( ).\n"
+    name, issues = lint.lint_abap(tmp_path, {"zfehler.abap": (old, new)})
+    assert name == "abaplint" and [i.line for i in issues] == [3] and "lv_b" in issues[0].msg   # Z-Objekte erlaubt
+
+
+def test_static_result_for_tsql_change(tmp_path):
+    pytest.importorskip("sqlglot")
+    p = _mkproj(tmp_path / "p", {"bericht.sql": "SELECT TOP 5 [Name] FROM dbo.Kunden;\nGO\n"})
+    be = FakeBackend([
+        ("edit_file", {"path": "bericht.sql", "old_text": "TOP 5", "new_text": "TOP 10"}),
+        "Fertig.",
+    ])
+    ag, events = run_agent(p, tmp_path, be, text="Zeige 10 statt 5 Kunden.", lint=True)
+    assert "SQL dialect of this project: T-SQL" in ag.system
+    users = " ".join(str(m.get("content")) for m in ag.history if m["role"] == "user")
+    assert "_selbsttest.py" not in users                      # kein SQLite-Selbsttest für T-SQL
+    end = events[-1]
+    assert end["result"]["check"] == "static" and end["result"]["langs"] == ["tsql"]
+    assert end["result"]["ok"] is True

@@ -412,6 +412,9 @@ deshalb statisch, so gut es offline geht, und sagt ehrlich, was ungeprüft bleib
 | D3 | ABAP-Prüfung | abaplint (offline, wenn Node da ist): Syntaxfehler und wichtige Regeln in geänderten Dateien gehen ans Modell. abapGit-Dateinamen werden erkannt |
 | D4 | Ehrlicher Abschluss | Bei ABAP/SQLScript ohne Ausführung: statt „geprüft“ der Hinweis „statisch geprüft, nicht ausgeführt“ und eine kurze Prüfliste für dich |
 
+**Stand 17.12.2026:** D1–D4 erledigt, dazu SQL-Objekte in der Projektkarte. Tests grün, auch auf Windows mit echtem
+abaplint. **0.9.0 veröffentlicht – Abnahme offen.** ABAP-Unit lokal ausführen bleibt für später (braucht Downloads).
+
 ## Sprint 11 – „Sprachserver und Messaufgaben für deine Sprachen“ mit Release 0.10.0
 
 | # | Punkt | Inhalt |
