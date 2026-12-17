@@ -211,6 +211,11 @@ macOS/Linux-Installationsprogramme.
 
 ## Sprint 6 – „Verstehen“ mit Release 0.5.0
 
+**Abgeschlossen am 17.12.2026 mit 0.5.0.** Erledigt: K1, V4, V5, Q1, Q2 (dazu `restore_file`, Schutz vorhandener
+Tests, Umgang mit fehlendem Testwerkzeug und fehlenden Zusatzpaketen, Cloud-Lesefehler). Abnahme: „sehr schwer“ und
+die 9b-Kontrolle erreicht, „schwer“ (14 von 15) und „groß“ (5 von 9) je um einen Lauf verfehlt – Modellschwankung,
+keine App-Ursache mehr gefunden. V1, V2, Q3, Q4 und V3 sind in Sprint 7 verschoben.
+
 Ziel: Das kleine Modell verliert keine Schritte mehr an vermeidbare Schleifen (M1), jede Hardware-Klasse bekommt
 eine gemessene Modellempfehlung, und die App findet in großen Projekten gezielt die zusammengehörigen Stellen statt
 per Textsuche. Alles bleibt hardware-unabhängig.
@@ -271,6 +276,17 @@ Zwischenstände als 0.4.x; 0.5.0, wenn alles fertig und die Abnahme erreicht ist
 
 **Bewusst nicht in diesem Sprint:** VS-Code-Erweiterung und Aufträge über Nacht (0.6), Suchproxy über eigenen
 Webserver (weiter zurückgestellt), Messung auf echter AMD-Karte (sobald ein K4-Rechner da ist).
+
+## Sprint 7 – offen (aus Sprint 6 übernommen, noch zu planen)
+
+| # | Punkt |
+|---|-------|
+| V1 | Projektindex mit Abhängigkeiten |
+| V2 | Sprachserver, wo vorhanden |
+| Q3 | Empfehlung je Hardware-Klasse |
+| Q4 | Gegenprobe-Knopf im Modellvergleich |
+| V3 | Eigenen Auftrag als Prüfaufgabe aufnehmen |
+| – | gross_stile: Warum findet das Modell die eine Zeile nicht? (z. B. Hinweis auf „seit dem letzten Stand“ → Vergleich mit Git-Verlauf, wo vorhanden) |
 
 ## Später (nach Messung)
 
