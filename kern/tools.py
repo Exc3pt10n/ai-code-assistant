@@ -338,6 +338,7 @@ class Toolbox:
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.web_always = False             # „Immer erlauben“ für die Internet-Recherche (bis zum Neustart)
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
+        self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
 
     # ---------- Dispatcher ----------
     def run(self, name: str, args: dict) -> ToolResult:
@@ -432,7 +433,7 @@ class Toolbox:
             ol = self.project.outline_text(rel)
             head = "\n".join(f"{i + 1:>5}| {all_lines[i]}" for i in range(min(150, n)))
             msg = (f"{rel} has {n} lines. Outline:\n{ol or '(no outline)'}\n\nFirst 150 lines:\n{head}\n"
-                   f"[Read more with start_line/end_line]")
+                   f"[Read more with start_line/end_line]") + self._used_by_note(rel)
             self.read_log.append((rel, _digest(data), len(msg)))
             self.seen_files.add(rel)
             return ToolResult(msg, f"{n} Zeilen – Übersicht + Anfang")
@@ -443,9 +444,36 @@ class Toolbox:
         body = "\n".join(f"{i:>5}| {all_lines[i - 1]}" for i in range(s, e + 1))
         if e < n:
             body += f"\n[file continues, {n} lines total]"
+        body += self._used_by_note(rel)
         self.read_log.append((rel, _digest(data), len(body)))
         self.seen_files.add(rel)
         return ToolResult(body, f"Zeilen {s}–{e} von {n}")
+
+    def _used_by_note(self, rel: str) -> str:
+        """Direkt abhängige Stellen (V1) – einmal je Datei und Auftrag, gedeckelt auf wenige Zeilen."""
+        if rel in self.deps_shown or not self.settings.get("deps_hint", True):
+            return ""
+        self.deps_shown.add(rel)
+        from .abhaengigkeiten import format_used_by
+        note = format_used_by(self.project.used_by(rel))
+        return "\n" + note if note else ""
+
+    def _callers_note(self, rel: str, diff: str) -> str:
+        """Geänderte Schnittstelle (Kopfzeile einer Funktion/Klasse): alle Aufrufer nennen, die mitgeändert werden
+        müssen."""
+        if not self.settings.get("deps_hint", True):
+            return ""
+        try:
+            from .abhaengigkeiten import changed_declarations, format_used_by
+            names = changed_declarations(diff, self.project.deps().declared(rel))
+            if not names:
+                return ""
+            items = self.project.used_by(rel, only=names)
+        except Exception:  # noqa: BLE001
+            return ""
+        note = format_used_by(items, max_lines=8, title=f"You changed the signature of {', '.join(sorted(names))}. "
+                                                         "Check these callers")
+        return "\n" + note if note else ""
 
     # ---------- Schreiben ----------
     def _permit_edit(self, rel: str, diff: str) -> bool:
@@ -527,7 +555,8 @@ class Toolbox:
             p.write_bytes(out.encode("utf-8"))   # neue Zeichen passen nicht in die alte Kodierung
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
-        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}", f"+{added} −{removed}", diff=diff)
+        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff), f"+{added} −{removed}",
+                          diff=diff)
 
     def t_rename_symbol(self, old_name: str, new_name: str, path: str = "") -> ToolResult:
         from . import codemod

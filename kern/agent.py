@@ -1784,6 +1784,7 @@ class Agent:
         hist_start = len(self.history)
         error = None
         self.toolbox.changes = type(self.toolbox.changes)()
+        self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.read_log = []
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
         self.emit({"type": "turn_start", "turn": tid, "text": text,
