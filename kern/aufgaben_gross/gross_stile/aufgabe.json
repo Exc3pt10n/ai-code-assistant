@@ -15,5 +15,9 @@
       "alt": "                ndef = _styles.get(token.parent, None)\n",
       "neu": "                ndef = _styles.get(token, None)\n"
     }
-  ]
+  ],
+  "verlauf": {
+    "vorher": "Stand 2.21.0 – alle Tests grün",
+    "nachricht": "style.py: Token-Auflösung vereinfacht und aufgeräumt"
+  }
 }

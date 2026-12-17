@@ -14,7 +14,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln, selbsttest
+from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, projektregeln, pycheck, regeln, selbsttest, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -1823,10 +1823,15 @@ class Agent:
                            "then answer directly in the chat. Do not create or change files. Ignore earlier "
                            "instructions to write code.]" if report_mode else "")
             err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
+            hist_block, hist_info = ("", None) if free else verlauf.context_block(self.project.root, text)
+            if hist_info:
+                files = ", ".join(hist_info["files"][:4]) or "keine Dateien"
+                self.emit({"type": "notice", "turn": tid, "text":
+                           f"Git-Verlauf mitgegeben: letzte Änderungen ({files}) – der Fehler steckt oft dort."})
             if err_items:
                 # Fehlermeldung eingefügt: Stelle im Projekt ohne Modell gefunden – Code gleich mitgeben
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
-            self.history.append({"role": "user", "content": text + att_text + err_block
+            self.history.append({"role": "user", "content": text + att_text + err_block + hist_block
                                  + ("" if free else self._context_hint(text))
                                  + files_note + report_note,
                                  "_turn": tid,

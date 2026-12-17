@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben, grossprojekt
+from . import __version__, aufgaben, grossprojekt, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -244,6 +244,8 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
              should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None,
              log_name: str | None = None, on_step: Callable[[dict], None] | None = None) -> dict:
     write_project(dest, start_files(task))
+    if task.get("verlauf"):
+        verlauf.build_history(dest, task)          # G1: fehlerhafter Commit im Git-Verlauf
     proj = Project(str(dest))
     proj.refresh()
     st = Settings(dest.parent / "einstellungen.json")

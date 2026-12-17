@@ -4334,3 +4334,38 @@ def test_reveal_project_needs_open_project(tmp_path):
     app.project = None
     with pytest.raises(ValueError):
         app.reveal_project()
+
+
+def test_verlauf_wants_history():
+    from kern import verlauf
+    for t in ("Seit dem letzten Stand stimmen die Farben nicht mehr.", "Seit dem Update geht der Export nicht",
+              "Das hat vorher funktioniert", "It used to work, since the last update it crashes"):
+        assert verlauf.wants_history(t), t
+    for t in ("Schreibe eine Funktion für den Export", "Erkläre mir das Projekt", "Seit wann gibt es Python?"):
+        assert not verlauf.wants_history(t), t
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="git fehlt")
+def test_verlauf_build_history_and_context(tmp_path):
+    from kern import verlauf
+    dest = tmp_path / "p"; dest.mkdir()
+    (dest / "farbe.py").write_text("def farbe(t):\n    return STILE.get(t.parent)\n", encoding="utf-8")
+    (dest / "README.md").write_text("x\n", encoding="utf-8")
+    task = {"eingriff": [{"datei": "farbe.py", "alt": "STILE.get(t.parent)", "neu": "STILE.get(t)"}],
+            "verlauf": {"nachricht": "Aufgeräumt"}}
+    # Startstand ist der fehlerhafte Stand
+    (dest / "farbe.py").write_text("def farbe(t):\n    return STILE.get(t)\n", encoding="utf-8")
+    assert verlauf.build_history(dest, task)
+    assert (dest / "farbe.py").read_text(encoding="utf-8").endswith("STILE.get(t)\n")   # Startstand bleibt
+    block, info = verlauf.context_block(dest, "Seit dem letzten Stand ist die Farbe falsch")
+    assert "Aufgeräumt" in block and "-    return STILE.get(t.parent)" in block and info["files"] == ["farbe.py"]
+    assert verlauf.context_block(dest, "Füge eine Funktion hinzu") == ("", None)
+    # Eingriff passt nicht: kein Verlauf, Dateien unverändert
+    d2 = tmp_path / "q"; d2.mkdir(); (d2 / "farbe.py").write_text("anders\n", encoding="utf-8")
+    assert not verlauf.build_history(d2, task)
+    assert not (d2 / ".git").exists() and (d2 / "farbe.py").read_text(encoding="utf-8") == "anders\n"
+
+
+def test_verlauf_without_git_repo(tmp_path):
+    from kern import verlauf
+    assert verlauf.context_block(tmp_path, "Seit dem Update geht nichts mehr") == ("", None)
