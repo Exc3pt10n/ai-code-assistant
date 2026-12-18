@@ -1435,6 +1435,15 @@ def make_handler(app: App):
                     return self._json({"ok": True, "commands": [
                         {k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")}
                         for c in befehle.all_commands(root)], "dir": befehle.PROJECT_DIR if root else ""})
+                elif p == "/api/files/find":
+                    # C3: Vorschläge für „@datei“ – Name zuerst, dann Pfad; Ordner mit Punkt am Anfang zuletzt
+                    q = str(b.get("q", "")).lower().replace("\\", "/")
+                    files = list(app.project.files) if app.project and not (app.agent and app.agent.free_chat()) else []
+                    def rank(f):
+                        name = f.rsplit("/", 1)[-1].lower()
+                        return (0 if name.startswith(q) else 1 if q in name else 2, "/." in "/" + f, len(f), f)
+                    hits = sorted((f for f in files if q in f.lower()), key=rank)[:30]
+                    return self._json({"ok": True, "files": hits, "total": len(files)})
                 elif p == "/api/commands/example":
                     from . import befehle, diagnose
                     if not app.project:

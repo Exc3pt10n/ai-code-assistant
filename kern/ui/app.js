@@ -2287,6 +2287,15 @@ function handle(ev) {
       scrollDown(true);
       break;
     }
+    case "mentions": {
+      const ok = (ev.files || []).filter((f) => !f.skipped);
+      const skip = (ev.files || []).filter((f) => f.skipped);
+      if (!ok.length && !skip.length) break;
+      const t = turnCtx(ev.turn);
+      const w = workReopen(t) || workOpen(t);
+      w.body.appendChild(el("div", "notice", `${ic("file")}<span>Mitgegeben: ${ok.map((f) => `<code>${esc(f.path)}</code> (${f.lines} Zeilen${f.cut ? ", gekürzt" : ""})`).join(", ")}${skip.length ? ` · nicht mitgegeben: ${skip.map((f) => `${esc(f.path)} (${esc(f.skipped)})`).join(", ")}` : ""}</span>`));
+      break;
+    }
     case "github_created":
       showGithubCreated(ev.url, ev.skipped, ev.turn);
       break;
@@ -3948,9 +3957,37 @@ async function commandSuggest() {
   suggestShow(items, (it) => { inp.value = `/${it.name} `; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); autosize(); }, foot);
 }
 
+// C3: „@datei“ – Datei gezielt mitgeben
+let fileSugT = null;
+function fileSuggest() {
+  const inp = $("input");
+  const before = inp.value.slice(0, inp.selectionStart);
+  const m = /(^|[\s(„"'])@([\w.\-\/\\]*)$/.exec(before);
+  if (!m) return false;
+  clearTimeout(fileSugT);
+  fileSugT = setTimeout(async () => {
+    let r;
+    try { r = await api("/api/files/find", { q: m[2] }); } catch { return suggestHide(); }
+    if (!r.files.length) return suggestHide();
+    sug.sel = 0;
+    const items = r.files.map((f) => {
+      const i = f.lastIndexOf("/");
+      return { label: "@" + f.slice(i + 1), desc: i > 0 ? f.slice(0, i + 1) : "", path: f };
+    });
+    suggestShow(items, (it) => {
+      const start = inp.selectionStart - m[2].length - 1;
+      const after = inp.value.slice(inp.selectionStart);
+      inp.value = inp.value.slice(0, start) + "@" + it.path + " " + after.replace(/^\S*/, "").replace(/^ /, "");
+      const pos = start + it.path.length + 2;
+      inp.focus(); inp.setSelectionRange(pos, pos); autosize();
+    }, r.files.length >= 30 ? "Weitertippen, um die Liste einzugrenzen" : "");
+  }, 80);
+  return true;
+}
+
 // ------------------------------------------------------------------ Ereignisse der Bedienelemente
 $("input").addEventListener("input", autosize);
-$("input").addEventListener("input", () => { commandSuggest(); });
+$("input").addEventListener("input", () => { if (!fileSuggest()) commandSuggest(); });
 $("input").addEventListener("blur", () => setTimeout(suggestHide, 150));
 $("input").addEventListener("keydown", (e) => {
   if (suggestKey(e)) return;

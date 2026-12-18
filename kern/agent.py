@@ -14,7 +14,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, checkpoint, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
+from . import attachments, befehle, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -2200,10 +2200,20 @@ class Agent:
                 files = ", ".join(hist_info["files"][:4]) or "keine Dateien"
                 self.emit({"type": "notice", "turn": tid, "text":
                            f"Git-Verlauf mitgegeben: letzte Änderungen ({files}) – der Fehler steckt oft dort."})
+            at_block = ""
+            if not free:   # C3: „@datei“ gibt die Datei gezielt mit
+                at_files = erwaehnung.find(text, self.project.files)
+                if at_files:
+                    at_block, at_info = erwaehnung.block(
+                        self.project.root, at_files, int(int(self.settings["num_ctx"]) * 3 * 0.4))
+                    for i in at_info:
+                        if not i.get("skipped"):
+                            self.toolbox.seen_files.add(i["path"])
+                    self.emit({"type": "mentions", "turn": tid, "files": at_info})
             if err_items:
                 # Fehlermeldung eingefügt: Stelle im Projekt ohne Modell gefunden – Code gleich mitgeben
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
-            self.history.append({"role": "user", "content": text + att_text + err_block + hist_block
+            self.history.append({"role": "user", "content": text + att_text + at_block + err_block + hist_block
                                  + ("" if free else self._context_hint(text))
                                  + files_note + report_note,
                                  "_turn": tid,

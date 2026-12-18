@@ -599,6 +599,11 @@ committen. C2-Runde auf dem PC (gemma4, 5 Aufgaben): alle inhaltlich richtig, 2�
 falsche Rabattgrenze und die Division durch 0, /test schrieb 10 Tests, die eine falsche Rabattgrenze bemerken.
 Ein „nicht bestanden“ lag an meiner zu engen Prüfung (erwartete das Wort „rabatt“), kein App- oder Modellfehler.
 
+**C3 Stand:** gebaut. `@pfad` oder ein eindeutiger Dateiname (`@rechnung.py`) gibt die Datei gezielt mit; das
+Modell muss sie nicht erst lesen und darf sie gleich ändern. Nur echte Projektdateien zählen (`@Override`,
+E-Mail-Adressen bleiben Text). Höchstens 8 Dateien, zusammen etwa 40 % des Kontexts, lange Dateien gekürzt mit
+Hinweis. Vorschlagsliste beim Tippen von „@“ (Dateiname zuerst, dann Pfad). Auf dem PC noch nicht gemessen.
+
 **Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
 IDE-Anbindung (siehe Später, Punkt 5).
 
