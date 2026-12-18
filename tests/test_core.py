@@ -5786,3 +5786,26 @@ def test_chat_code_goes_to_file_named_in_task(tmp_path):
     be = FakeBackend([code, "Fertig."])
     run_agent(p, tmp_path, be, text="Schreibe main.js, das KebaAPI nutzt. Exportiere { ueberschussStrom }.")
     assert (tmp_path / "main.js").exists() and not (tmp_path / "script.js").exists()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js fehlt")
+def test_js_frame_udp_server_helper(tmp_path):
+    # Gesehen 18.12.2026: das Modell bildete dgram nach und scheiterte 8-mal – jetzt gibt es einen echten Testserver
+    from kern import selbsttest
+    (tmp_path / "api.js").write_text(
+        "const dgram = require('dgram');\nclass Api { constructor(h, p) { this.h = h; this.p = p; }\n"
+        "  frage(t) { return new Promise((ok, no) => { const c = dgram.createSocket('udp4');\n"
+        "    const z = setTimeout(() => { c.close(); no(new Error('timeout')); }, 800);\n"
+        "    c.on('message', (m) => { clearTimeout(z); c.close(); ok(m.toString()); }); c.send(t, this.p, this.h); }); } }\n"
+        "module.exports = { Api };\n", encoding="utf-8")
+    text, note = selbsttest._js(["api.js"])
+    assert "udpServer" in note
+    checks = ('(async () => { const srv = await udpServer((t) => (t === "a" ? "b" : null));\n'
+              'const api = new apiModul.Api(srv.host, srv.port);\n'
+              'pruefe("Antwort", async () => (await api.frage("a")) === "b");\n'
+              'pruefe("Timeout", async () => { try { await api.frage("x"); return false; } catch (e) { return true; } });\n'
+              'setTimeout(() => srv.schliesse(), 2000); })();\n')
+    (tmp_path / "_selbsttest.js").write_text(text.replace(selbsttest.MARK["js"], checks), encoding="utf-8")
+    r = subprocess.run(["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30,
+                       encoding="utf-8")
+    assert r.returncode == 0 and "2 von 2 Pr" in r.stdout, r.stdout + r.stderr

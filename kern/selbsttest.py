@@ -123,6 +123,39 @@ Module._load = function (anfrage, eltern, ...rest) {
     throw e;
   }
 };
+// Netzwerkcode echt prüfen statt die Bibliothek nachzubilden: kleiner Server nur auf diesem Rechner.
+// antwort(text) liefert die Antwort (Text/Objekt) oder null; empfangen sammelt alle Anfragen; danach schliesse().
+async function udpServer(antwort) {
+  const dgram = require("dgram");
+  const s = dgram.createSocket("udp4");
+  const empfangen = [];
+  s.on("message", (m, r) => {
+    const t = m.toString();
+    empfangen.push(t);
+    const a = antwort ? antwort(t) : null;
+    if (a !== null && a !== undefined) s.send(typeof a === "string" ? a : JSON.stringify(a), r.port, r.address);
+  });
+  await new Promise((ok) => s.bind(0, "127.0.0.1", ok));
+  return { host: "127.0.0.1", port: s.address().port, empfangen, schliesse: () => s.close() };
+}
+async function httpServer(antwort) {
+  const http = require("http");
+  const empfangen = [];
+  const s = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      empfangen.push({ methode: req.method, pfad: req.url, body });
+      const a = antwort ? antwort(req.method, req.url, body) : null;
+      res.writeHead(a === null || a === undefined ? 404 : 200, { "Content-Type": "application/json" });
+      res.end(a === null || a === undefined ? "" : typeof a === "string" ? a : JSON.stringify(a));
+    });
+  });
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  return { host: "127.0.0.1", port: s.address().port, url: `http://127.0.0.1:${s.address().port}`, empfangen,
+           schliesse: () => s.close() };
+}
+
 function neu(datei) {
   const voll = require.resolve(path.join(__dirname, datei));
   delete require.cache[voll];
@@ -306,7 +339,11 @@ def _js(changed: list[str]) -> tuple[str, str]:
             + ("\n// geänderte Module (genau so, wie ein Aufrufer sie lädt)\n" + "\n".join(reqs) + "\n" if reqs else ""))
     note = (f"It already loads {', '.join(names)} – use exactly what the task says the module exports, e.g. "
             "`const { Name } = ...Modul`. " if names else "Require the module(s) you changed. ")
-    note += ("pruefe() accepts async functions; no top-level await. A package the program only gets at runtime "
+    note += ("For network code use the helpers `const srv = await udpServer((text) => reply)` or "
+             "`await httpServer((method, path, body) => reply)` inside an async function: a real server on 127.0.0.1 "
+             "(srv.host, srv.port, srv.empfangen = received requests, srv.schliesse()); give the code that host and "
+             "port. Never fake dgram/net/http. "
+             "pruefe() accepts async functions; no top-level await. A package the program only gets at runtime "
              "(framework, config) is replaced by a placeholder automatically; for real values call "
              "ersatz(\"name\", {...}) and then neu(\"file.js\"). Never change program code just so the self-test "
              "can load it. ")
@@ -935,6 +972,6 @@ PROMPT = ("[This project has no tests, so your change is not verified yet. AI Co
           "wirft(function, exception) for expected errors. Use edit_file to replace the line `{mark}` with one or "
           "more pruefe(...) calls per rule of the task, with concrete values worked out by hand from the task text "
           "(never copied from your own code); include edge cases (empty input, boundaries, duplicates, invalid "
-          "input, errors). Do not change the frame above the marker. Then run it with run_command `{cmd}`. If a "
+          "input, errors). Network code: talk to a small real server on 127.0.0.1 started in the script, never fake the network library. Do not change the frame above the marker. Then run it with run_command `{cmd}`. If a "
           "check fails, fix the program code (only change an expectation if it contradicts the task) and run it "
           "again until everything passes. Do not delete the script – AI Code Assistant removes it afterwards.]")
