@@ -1011,3 +1011,8 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .setup-sub { margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .busy-note { margin-top: 8px; }
 .lang-action { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+
+/* Git im Chat (C1) */
+.card .commit-msg { margin: 8px 0 4px; padding: 8px 10px; background: var(--code-bg); border-radius: 6px; font: 13px var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto; }
+.card .commit-files { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; font-size: 13px; }
+.card .commit-files li { margin: 2px 0; }

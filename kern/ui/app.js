@@ -2290,6 +2290,18 @@ function handle(ev) {
     case "github_created":
       showGithubCreated(ev.url, ev.skipped, ev.turn);
       break;
+    case "github_pr": {
+      if (!ev.url) break;
+      const c = el("div", "card");
+      c.innerHTML = `<div class="card-title">${ic("upload")} Pull-Request geöffnet</div>
+        <div class="explain">Zweig <code>${esc(ev.branch)}</code> ist auf GitHub. Prüfe die Änderungen dort, bevor du zusammenführst.</div>
+        <div class="card-actions"><button class="btn primary">${ic("external")} Auf GitHub ansehen</button></div>`;
+      c.querySelector("button").onclick = () => openUrl(ev.url);
+      turnCtx(ev.turn).el.appendChild(c);
+      scrollDown(true);
+      refresh();
+      break;
+    }
     case "github_login":
       if (ev.state === "done") toast(`Mit GitHub verbunden: @${ev.login}`);
       else if (ev.state === "error") toast(ev.error, 8000);
@@ -2519,6 +2531,34 @@ function handle(ev) {
           <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "git_commit") {
+        c.dataset.what = (ev.message || "").split("\n")[0];
+        const files = (ev.files || []).map((f) => `<li><code>${esc(f)}</code></li>`).join("");
+        const more = ev.count > (ev.files || []).length ? `<li>… und ${ev.count - ev.files.length} weitere</li>` : "";
+        const skip = (ev.skipped || []).length ? `<div class="explain">Bleibt draußen: ${ev.skipped.map(esc).join(", ")}</div>` : "";
+        c.innerHTML = `<div class="card-title">${ic("check")} Commit auf <code>${esc(ev.branch)}</code> anlegen?</div>
+          <pre class="commit-msg">${esc(ev.message)}</pre>
+          <div class="explain">${ev.count} Datei${ev.count === 1 ? "" : "en"} – nur auf deinem Rechner, es wird nichts hochgeladen.</div>
+          <ul class="commit-files">${files}${more}</ul>${skip}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Committen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "git_branch") {
+        c.dataset.what = ev.name;
+        c.innerHTML = `<div class="card-title">${ic("branch")} Neuen Zweig <code>${esc(ev.name)}</code> anlegen?</div>
+          <div class="explain">Abgezweigt von <code>${esc(ev.from)}</code>. Offene Änderungen wandern mit – nichts geht verloren.</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "github_pr") {
+        c.dataset.what = ev.title;
+        const commits = (ev.commits || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        c.innerHTML = `<div class="card-title">${ic("upload")} Hochladen und Pull-Request öffnen?</div>
+          <div style="margin-top:6px"><b>${esc(ev.title)}</b></div>
+          <div class="explain">Zweig <code>${esc(ev.branch)}</code> → <code>${esc(ev.base)}</code> in <b>${esc(ev.repo)}</b> · ${ev.count} Commit${ev.count === 1 ? "" : "s"}. Danach ist der Stand auf GitHub sichtbar.</div>
+          <ul class="commit-files">${commits}</ul>
+          ${(ev.uncommitted || []).length ? `<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(esc).join(", ")}</div>` : ""}
+          ${ev.body ? `<details><summary>Beschreibung</summary><pre class="commit-msg">${esc(ev.body)}</pre></details>` : ""}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Hochladen und öffnen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
         c.innerHTML = `<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${esc(ev.name)}</b></div>
@@ -2566,12 +2606,13 @@ function handle(ev) {
       // Internet-Rückfragen nach der Antwort ausblenden: der Schritt darüber zeigt das Ergebnis schon
       if (c && c.dataset.kind === "web" && ev.answer !== "nein") { c.remove(); break; }
       // Erlaubte Befehle/Dateiänderungen: Karte wird zu einer Zeile im Arbeitsblock (der Schritt zeigt das Ergebnis)
-      if (c && (c.dataset.kind === "command" || c.dataset.kind === "file" || c.dataset.kind === "edit") && ev.answer !== "nein") {
+      if (c && ["command", "file", "edit", "git_commit", "git_branch"].includes(c.dataset.kind) && ev.answer !== "nein") {
         const t = turns.get(c.dataset.turn);
         c.remove();
         if (t) {
           const w = workReopen(t) || workOpen(t);
-          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${c.dataset.kind === "command" ? "Befehl" : "Änderung"} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${esc(c.dataset.what)}</code></span>`));
+          const what = { command: "Befehl", git_commit: "Commit", git_branch: "Zweig" }[c.dataset.kind] || "Änderung";
+          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${what} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${esc(c.dataset.what)}</code></span>`));
         }
         break;
       }

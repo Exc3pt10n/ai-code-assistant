@@ -1,0 +1,181 @@
+"""Sprint 15, C1: Git im Chat – Status, Unterschiede, Verlauf, Commit, Zweig, Pull-Request."""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from kern import github as gh  # noqa: E402
+from kern.project import Project  # noqa: E402
+from kern.tools import Toolbox, tool_specs  # noqa: E402
+from test_core import settings  # noqa: E402
+
+
+def g(root, *a):
+    return subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, check=True).stdout
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    g(root, "init", "-q", "-b", "main")
+    g(root, "config", "user.email", "t@example.invalid")
+    g(root, "config", "user.name", "Test")
+    (root / "rechnung.py").write_text("def netto(b):\n    return b / 1.19\n", encoding="utf-8")
+    (root / "README.md").write_text("Rechnung\n", encoding="utf-8")
+    g(root, "add", "-A")
+    g(root, "commit", "-q", "-m", "Start")
+    return root
+
+
+def changed(root):
+    (root / "rechnung.py").write_text("def netto(b):\n    return round(b / 1.19, 2)\n", encoding="utf-8")
+    (root / "neu.py").write_text("X = 1\n", encoding="utf-8")
+    (root / "_selbsttest.py").write_text("print('ok')\n", encoding="utf-8")
+    (root / ".env").write_text("KEY=geheim\n", encoding="utf-8")
+
+
+def box(root, tmp_path, asks, answer="ja", **kw):
+    def ask(kind, data):
+        asks.append((kind, data))
+        return answer
+    return Toolbox(Project(root), settings(tmp_path, permission_mode="fragen", **kw), ask, lambda: False)
+
+
+def test_status_diff_log_show_changes_and_mark_helpers(repo, tmp_path):
+    changed(repo)
+    tb = box(repo, tmp_path, [])
+    st = tb.run("git_status", {})
+    assert st.ok and "Branch: main" in st.text
+    assert "rechnung.py" in st.text and "+1 -1" in st.text and "neu.py" in st.text
+    assert any("_selbsttest.py" in l and "self-test helper" in l for l in st.text.splitlines())
+    d = tb.run("git_diff", {"path": "rechnung.py"})
+    assert d.ok and "+    return round(b / 1.19, 2)" in d.text and d.diff
+    d_all = tb.run("git_diff", {})
+    assert "neu.py" in d_all.text and "_selbsttest.py" not in d_all.text
+    lg = tb.run("git_log", {"count": 5})
+    assert lg.ok and "Test: Start" in lg.text
+
+
+def test_commit_asks_and_leaves_helpers_and_secrets_out(repo, tmp_path):
+    changed(repo)
+    asks = []
+    tb = box(repo, tmp_path, asks)
+    r = tb.run("git_commit", {"message": "Netto auf Cent runden"})
+    assert r.ok, r.text
+    assert asks and asks[0][0] == "git_commit"
+    data = asks[0][1]
+    assert sorted(data["files"]) == ["neu.py", "rechnung.py"] and data["branch"] == "main"
+    assert any("_selbsttest.py" in s for s in data["skipped"]) and any(".env" in s for s in data["skipped"])
+    assert g(repo, "log", "-1", "--format=%s").strip() == "Netto auf Cent runden"
+    assert sorted(g(repo, "show", "--name-only", "--format=", "HEAD").split()) == ["neu.py", "rechnung.py"]
+    rest = g(repo, "status", "--porcelain", "--untracked-files=all")
+    assert "_selbsttest.py" in rest and ".env" in rest
+
+
+def test_commit_only_given_files_and_refusal_commits_nothing(repo, tmp_path):
+    changed(repo)
+    tb = box(repo, tmp_path, [], answer="nein")
+    r = tb.run("git_commit", {"message": "x"})
+    assert not r.ok and "did not allow" in r.text
+    assert g(repo, "rev-list", "--count", "HEAD").strip() == "1"
+    tb = box(repo, tmp_path, [])
+    r = tb.run("git_commit", {"message": "Nur die Rechnung", "files": ["rechnung.py"]})
+    assert r.ok
+    assert g(repo, "show", "--name-only", "--format=", "HEAD").split() == ["rechnung.py"]
+    assert "neu.py" in g(repo, "status", "--porcelain", "--untracked-files=all")
+
+
+def test_commit_without_asking_in_full_auto_mode(repo, tmp_path):
+    changed(repo)
+    asks = []
+    tb = Toolbox(Project(repo), settings(tmp_path, permission_mode="alles"),
+                 lambda k, d: asks.append(k) or "nein", lambda: False)
+    assert tb.run("git_commit", {"message": "auto"}).ok and asks == []
+
+
+def test_branch_moves_changes_and_rejects_bad_names(repo, tmp_path):
+    changed(repo)
+    tb = box(repo, tmp_path, [])
+    r = tb.run("git_branch", {"name": "fix/rundung"})
+    assert r.ok, r.text
+    assert g(repo, "branch", "--show-current").strip() == "fix/rundung"
+    assert "rechnung.py" in g(repo, "status", "--porcelain")
+    assert not tb.run("git_branch", {"name": "-x"}).ok
+    assert not tb.run("git_branch", {"name": "fix/rundung"}).ok
+
+
+def test_no_git_repo_gives_clear_message(tmp_path):
+    root = tmp_path / "plain"
+    root.mkdir()
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    tb = box(root, tmp_path, [])
+    r = tb.run("git_status", {})
+    assert not r.ok and "not a git repository" in r.text
+
+
+def test_tool_lists_per_mode(tmp_path):
+    names = lambda s: {t["function"]["name"] for t in tool_specs(s)}  # noqa: E731
+    chat = names(settings(tmp_path, work_mode="chat", chat_project=True))
+    assert {"git_status", "git_diff", "git_log"} <= chat and not ({"git_commit", "create_pull_request"} & chat)
+    unatt = names(settings(tmp_path, unattended=True))
+    assert "git_status" in unatt and not ({"git_commit", "git_branch", "create_pull_request"} & unatt)
+
+
+def test_pull_request_needs_branch_and_commit_then_always_asks(repo, tmp_path, monkeypatch):
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    g(repo, "remote", "add", "origin", str(origin))
+    g(repo, "push", "-q", "-u", "origin", "main")
+    made = {}
+    monkeypatch.setattr(gh.GitHub, "repo_name", lambda self, root: "nutzer/rechnung")
+    monkeypatch.setattr(gh.GitHub, "is_public", lambda self, root: False)
+    monkeypatch.setattr(gh.GitHub, "find_pr", lambda self, full, br: None)
+    monkeypatch.setattr(gh.GitHub, "default_branch", lambda self, root: "main")
+
+    def create_pr(self, full, head, base, title, body=""):
+        made.update(full=full, head=head, base=base, title=title)
+        return {"number": 7, "html_url": "https://github.com/nutzer/rechnung/pull/7", "title": title}
+    monkeypatch.setattr(gh.GitHub, "create_pr", create_pr)
+    changed(repo)
+    asks = []
+    tb = Toolbox(Project(repo), settings(tmp_path, permission_mode="alles", github_token="t0ken"),
+                 lambda k, d: asks.append((k, d)) or "ja", lambda: False)
+    r = tb.run("create_pull_request", {"title": "Rundung"})
+    assert not r.ok and "main branch" in r.text
+    assert tb.run("git_branch", {"name": "fix/rundung"}).ok
+    r = tb.run("create_pull_request", {"title": "Rundung"})
+    assert not r.ok and "uncommitted" in r.text and "git_commit" in r.text
+    assert tb.run("git_commit", {"message": "Netto runden"}).ok
+    r = tb.run("create_pull_request", {"title": "Rundung", "body": "Getestet mit pytest"})
+    assert r.ok, r.text
+    assert [k for k, _ in asks] == ["github_pr"]          # Hochladen fragt auch bei „Alles automatisch“
+    assert asks[0][1]["count"] == 1 and asks[0][1]["base"] == "main" and asks[0][1]["uncommitted"] == [".env"]
+    assert ".env" in r.text and "stay local" in r.text
+    assert made == {"full": "nutzer/rechnung", "head": "fix/rundung", "base": "main", "title": "Rundung"}
+    assert "fix/rundung" in subprocess.run(["git", "branch"], cwd=origin, capture_output=True, text=True).stdout
+    assert r.event and r.event["url"].endswith("/pull/7")
+
+
+def test_agent_commit_request_runs_without_nudges(repo, tmp_path):
+    from kern.agent import Agent
+    from test_core import FakeBackend
+    changed(repo)
+    (repo / ".env").unlink()
+    be = FakeBackend([("git_status", {}), ("git_diff", {}),
+                      ("git_commit", {"message": "Netto auf Cent runden, neu.py ergänzt"}),
+                      "Committet als ein Commit auf main."])
+    events = []
+    p = Project(str(repo))
+    p.refresh()
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Committe bitte die Änderungen mit einer passenden Nachricht.")
+    assert not any(e["type"] == "notice" and "Noch nichts" in e.get("text", "") for e in events)
+    assert g(repo, "log", "-1", "--format=%s").strip() == "Netto auf Cent runden, neu.py ergänzt"
+    assert "Git: use git_status" in be.seen[0][0][0]["content"]
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["error"] is None

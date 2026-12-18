@@ -575,6 +575,16 @@ Weitere App-Befunde (Ergebnis trotzdem richtig): cmd.exe deutete `>= 100` in `py
 (Datei „100“, Kreis-Stopp, App meldete Rot); ein vom Modell angelegtes xUnit-Projekt galt nicht als Tests
 (Umweg über Selbsttest, bis 159 s). Alle drei App-Befunde behoben (C6, Branch c0-fixes).
 
+Nachmessung der betroffenen Aufgaben mit den C6-Korrekturen: alle bestanden. Dabei zwei weitere App-Befunde,
+ebenfalls behoben: Schrittlimit bei rotem Selbsttest ergab kein Ergebnis; `dotnet test` ohne Projektmappe im
+Hauptordner scheiterte (MSB1003) – jetzt mit ausdrücklichem Testprojekt. cs_tests (deepseek): 37 s statt 159 s,
+App prüft selbst mit den Tests des Modells. Offen bleibt nur abap_neu bei gemma4 (Modell).
+
+**C1 Stand:** fertig. Werkzeuge `git_status`, `git_diff`, `git_log` (nur lesen, auch im Chat-Modus),
+`git_commit`, `git_branch` (Rückfrage außer bei „Alles automatisch“) und `create_pull_request` (fragt immer,
+prüft öffentliche Repos auf Zugangsdaten). Selbsttest-Hilfsdateien und Dateien, die nach Zugangsdaten
+aussehen, kommen nie in einen Commit. Im Modellvergleich gibt es keine verändernden Git-Werkzeuge.
+
 **Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
 IDE-Anbindung (siehe Später, Punkt 5).
 
