@@ -5896,8 +5896,9 @@ def test_js_frame_early_close_and_async_wirft(tmp_path):
               'pruefe("Setzen", async () => (await api.setze(6000)) === "ok:curr 6000");\n'
               'pruefe("Zu klein", () => wirft(() => api.setze(5999), RangeError));\n'
               'pruefe("Falsche Art", async () => !(await wirft(() => api.setze(5999), TypeError)));\n'
+              'pruefe("Art als Text", () => wirft(() => api.setze(1), "RangeError"));\n'
               'srv.schliesse(); })();\n')
     (tmp_path / "_selbsttest.js").write_text(text.replace(selbsttest.MARK["js"], checks), encoding="utf-8")
     r = subprocess.run(["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30,
                        encoding="utf-8")
-    assert r.returncode == 0 and "4 von 4 Pr" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and "5 von 5 Pr" in r.stdout, r.stdout + r.stderr

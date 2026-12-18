@@ -177,14 +177,17 @@ function neu(datei) {
 // true, wenn funktion() eine Ausnahme wirft (optional: von der Klasse art).
 // Bei async-Funktionen kommt ein Promise zurück, das pruefe(...) abwartet.
 function wirft(funktion, art) {
+  // art: Fehlerklasse (RangeError) oder ihr Name als Text ("RangeError")
+  const passt = (e) => !art ? true : typeof art === "function" ? e instanceof art
+    : !!e && (e.name === String(art) || (e.constructor && e.constructor.name === String(art)));
   let r;
   try {
     r = funktion();
   } catch (e) {
-    return art ? e instanceof art : true;
+    return passt(e);
   }
   if (r && typeof r.then === "function") {
-    return Promise.resolve(r).then(() => false, (e) => (art ? e instanceof art : true));
+    return Promise.resolve(r).then(() => false, (e) => passt(e));
   }
   return false;
 }
