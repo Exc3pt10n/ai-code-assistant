@@ -442,6 +442,41 @@ deiner Freigabe); Go, Rust, Java auf denselben Stand bringen; TypeScript 7 (`tsc
 - „Meine Sprachen“ (1 Durchlauf): C#, PHP (2), ABAP, T-SQL alle richtig (T-SQL nach Bewertungsfehler-Fix in 0.10.3).
 - A1, A2, A3 von dir im Alltag geprüft; Windows-CI mit echten Sprachservern grün.
 
+## Sprint 12 – „Nicht im Kreis laufen“ mit Release 0.12.0
+
+Ziel: Bleibt das Modell hängen, merkt die App das früher, hilft gezielt – und fragt dich, statt Schritte zu
+verbrennen. Projekte ohne Tests (dein Alltag mit C#, PHP, ABAP, SQL) bekommen auf Wunsch echte, bleibende Tests.
+Alles bleibt hardware-unabhängig. Messgrundlage weiter gemma4:31b-cloud bei 32.768 Token, qwen3.5:9b als
+Rückschritt-Kontrolle. **Eine Version am Ende (0.12.0), keine Zwischenversionen** (außer Fehlerbehebungen).
+
+Anlass (18.12.2026): sql_migration 2 von 3 Läufen und der C#-Verlauf „Der Test schlägt fehl“ – beide Male hat das
+Modell das Problem gesehen, aber dieselben Schritte wiederholt, bis die Kreiserkennung abbrach.
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| K1 | Kreis früh erkennen | Schlägt dieselbe Prüfung nach 3 verschiedenen Änderungen weiter fehl, zeigt die App dem Modell gezielt: welche Prüfung, erwartet gegen tatsächlich, und was sich zwischen den Versuchen geändert hat. Dazu der Auftrag, erst ein kleines Experiment zu machen (eine Zeile ausprobieren), statt die Datei neu zu schreiben. |
+| K2 | Dich fragen statt abbrechen | Hilft K1 nicht, hält die App an und fragt dich mit Auswahl (wie bei Rückfragen): „Weiter versuchen“, „Anderes Modell für diesen Schritt“ (z. B. Cloud-Modell), „Hinweis geben …“, „Stoppen, Stand behalten“. Bisher endete das mit einer Kreis-Meldung. |
+| K3 | Berechtigte Rückfragen als Auswahl | Fragt das Modell nach fehlender Information („Wo liegen die Tests?“), wird daraus eine Auswahl-Karte mit passenden Antworten, z. B. „Es gibt keine Tests – schreib einen Selbsttest“, „Ich füge die Fehlermeldung ein“. |
+| T1 | Bleibende Tests anlegen | Neuer Knopf/Auftrag „Echte Tests anlegen“: C# → xUnit-Testprojekt neben dem Projekt, PHP → PHPUnit (wenn Composer da ist, sonst einfacher Test-Runner), Python → pytest, SQL → Prüfskript. Danach erkennt die App die Tests automatisch, Selbsttest entfällt. Nur auf Wunsch – nichts wird ungefragt ins Projekt gelegt. |
+| T2 | Selbsttest wird Test | Nach einem grünen Selbsttest: Angebot „Als bleibenden Test übernehmen“ – die Prüfungen wandern in das Testprojekt aus T1, statt gelöscht zu werden. |
+| U1 | Oberfläche Rest | Ergebnis-Karte ohne Doppelungen zum Prüfungs-Kasten; Modelle-Fenster: empfohlenes, schon installiertes Modell nur einmal zeigen; Tastatur-Bedienung der Karten (Tab/Enter/Esc) durchgehen. |
+| M1 | Messaufgaben „ohne Tests“ | Zwei neue Aufgaben in „Meine Sprachen“: C#- und PHP-Projekt ohne Tests mit einem Fehler, Auftrag „Der Test schlägt fehl“. Bewertet wird, ob der Fehler behoben ist und ob das Modell dabei nicht im Kreis lief. |
+
+**Entscheidung von dir nötig:** ABAP-Unit lokal ausführen (Transpiler von abaplint) lädt zusätzliche
+Open-Source-Bibliotheken (open-abap) aus dem Internet nach. Ohne deine Freigabe bleibt ABAP weiter nur statisch
+geprüft. Kann als Punkt A1 in diesen Sprint, sonst „Später“.
+
+**Abnahme 0.12.0:**
+- gemma4 (32.768 Token, 3 Durchläufe): schwer ≥ 14 von 15, sehr schwer ≥ 13 von 15 (sql_migration ≥ 2 von 3),
+  groß ≥ 7 von 9, Meine Sprachen alle gelöst (neu mit M1).
+- qwen3.5:9b: Standard 3 von 3, schwer ≥ 1 von 5 (1 Durchlauf).
+- K2: Kein Lauf in den Messungen endet mehr mit „im Kreis“ ohne vorherige Frage an dich (im Modellvergleich,
+  wo niemand antwortet: K1 greift, die Frage entfällt).
+- T1/T2 von dir an deinen Beispielprojekten (C#, PHP) geprüft: Tests liegen danach im Projekt und laufen.
+- Windows-CI grün, inklusive echter Sprachserver.
+
+**Reihenfolge:** K1 → K3 → K2 → T1 → T2 → M1 → U1, dann Abnahmelauf.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
