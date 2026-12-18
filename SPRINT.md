@@ -498,6 +498,12 @@ Standardformat (xUnit, PHPUnit). Alles hardware-unabhängig, **eine Version am E
 
 **Reihenfolge:** S1 → A2 → M2 → X1, dann Abnahmelauf.
 
+**Stand 18.12.2026 – umgesetzt, Release 0.13.0, Abnahme durch dich offen:**
+- S1, A2, M2 erledigt; X1 für C# (xUnit) erledigt, mit echtem `dotnet test` geprüft. 355 Tests grün.
+- **PHPUnit (Teil von X1) verschoben:** In dieser Umgebung kommt Composer nicht ins Netz, ich konnte PHPUnit nicht
+  echt testen – ungeprüft baue ich es nicht ein. Steht unter „Später“.
+- M2: Die T-SQL-Aufgabe wurde schon vorher übersetzt ausgeführt; neu ist die ausgeführte Bewertung der ABAP-Aufgabe.
+
 **Abnahme 0.13.0:**
 - gemma4 (32.768 Token, 3 Durchläufe): Meine Sprachen alle gelöst, schwer ≥ 14 von 15 (keine Verschlechterung).
 - qwen3.5:9b: Standard 3 von 3 (1 Durchlauf).
@@ -512,6 +518,7 @@ Standardformat (xUnit, PHPUnit). Alles hardware-unabhängig, **eine Version am E
 | 5 | VS-Code-Anbindung | eigenes Paket, eigener Release-Weg |
 | 6 | Große Projekte (F1 ausbauen, ggf. F2) | erst wenn Messungen an großen Projekten einen hohen Leseanteil zeigen |
 | M1 | qwen3.5:9b: 3 von 5 schwere Aufgaben | Messwert aus Sprint 5; Q1/Q2 in Sprint 6 greifen die vermeidbaren Verluste an, der Rest hängt an Kontext und Modell |
+| X2 | Bleibende PHP-Prüfungen als PHPUnit | in der Entwicklungsumgebung ohne Packagist-Zugang nicht echt testbar; braucht einen Windows-CI-Schritt mit Composer |
 | V1 | Kopier-Drafter (spekulatives Schreiben) | braucht llama.cpp direkt statt Ollama; Nutzen erst auf echter Hardware messen |
 
 Definition of Done je Punkt: automatische Tests (Linux + Windows-CI grün), in der Oberfläche durchgeklickt,

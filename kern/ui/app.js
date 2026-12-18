@@ -3731,7 +3731,7 @@ function renderEnv() {
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
-        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
+        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a></div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
@@ -3770,6 +3770,15 @@ function renderEnv() {
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
+  const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {
+    e.preventDefault();
+    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+    try {
+      const res = await api("/api/pruefungen/xunit", {});
+      toast(`Umgewandelt: ${res.files.join(", ")}. Die Prüfungen laufen jetzt mit dotnet test – auch im Test-Explorer von Visual Studio.`, 7000);
+      refresh();
+    } catch (err) { toast(err.message, 6000); }
+  };
   $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = () => openGithub(b.dataset.gh)));
   $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
     const r = await api("/api/git/pull", {});

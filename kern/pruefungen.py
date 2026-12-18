@@ -15,7 +15,7 @@ from . import selbsttest
 PERM = {"py": "pruefungen.py", "sql": "pruefungen.py", "js": "pruefungen.js", "php": "pruefungen.php",
         "cs": ".pruefungen/Pruefungen.cs"}
 CS_PROJ = ".pruefungen/Pruefungen.csproj"
-_HEAD_OLD = re.compile(r"Selbsttest – Gerüst von AI Code Assistant( für (\w+))? \(wird nach dem Auftrag gelöscht\)\.?")
+_HEAD_OLD = re.compile(r"Selbsttest – Gerüst von AI Code Assistant( für (\w+))? \(wird nach dem Auftrag gelöscht[^)]*\)\.?")
 # Beginn des Abschlussblocks (Zusammenfassung + Rückgabewert) je Sprache
 _END_START = re.compile(r"^(if _anzahl == 0:|if \(anzahl === 0\) \{|if \(anzahl == 0\)|"
                         r"if \(\$GLOBALS\['anzahl'\] === 0\) \{)\s*$", re.M)
@@ -36,7 +36,7 @@ def command(root: Path, python: str = "python") -> str | None:
     cmds = []
     for rel in existing(root):
         if rel.endswith(".cs"):
-            cmds.append(f'dotnet run --project "{CS_PROJ}"')
+            cmds.append(f'dotnet test "{CS_PROJ}"' if is_xunit(root) else f'dotnet run --project "{CS_PROJ}"')
         else:
             cmds.append(f'{ {"py": python, "js": "node", "php": "php"}[rel.rsplit(".", 1)[1]]} "{rel}"')
     return " && ".join(cmds) or None
@@ -186,3 +186,100 @@ def create(root: Path, files: list[str], lang: str | None = None) -> dict:
         "Beispiele mit erwarteten Ergebnissen, auch Grenzfälle und Fehlerfälle. Ändere den Programmcode nicht. "
         f"Führe die Prüfungen danach mit `{_run_hint(lang, target)}` aus. Schlägt eine Prüfung fehl, sag mir, "
         "ob der Fehler im Programm oder in der Prüfung liegt, statt das Programm zu ändern.")}
+
+
+# ---------------------------------------------------------------- X1: ins Standardformat umwandeln (Sprint 13)
+XUNIT_PACKAGES = (("Microsoft.NET.Test.Sdk", "17.11.1"), ("xunit", "2.9.2"), ("xunit.runner.visualstudio", "2.8.2"))
+
+
+def is_xunit(root: Path) -> bool:
+    p = Path(root) / CS_PROJ
+    try:
+        return "xunit" in p.read_text(encoding="utf-8").lower()
+    except OSError:
+        return False
+
+
+def to_xunit(root: Path) -> list[str]:
+    """Bleibende C#-Prüfungen in ein xUnit-Testprojekt umwandeln: eine Testzeile je Regel (Theory über die Regeln).
+    Der Prüfcode bleibt Wort für Wort erhalten; er läuft einmal, xUnit zeigt jede Regel einzeln."""
+    root = Path(root)
+    cs, proj = root / PERM["cs"], root / CS_PROJ
+    if not cs.is_file() or not proj.is_file():
+        raise ValueError("Es gibt noch keine bleibenden C#-Prüfungen (.pruefungen).")
+    if is_xunit(root):
+        raise ValueError("Die Prüfungen sind schon ein xUnit-Projekt.")
+    text, ptext = cs.read_text(encoding="utf-8-sig"), proj.read_text(encoding="utf-8-sig")
+    mark = selbsttest.MARK["cs"]
+    head, checks, _end = _split(text, mark)
+    if mark not in text:
+        raise ValueError("Die Prüfdatei hat ihre Markierung verloren – automatisch umwandeln geht nicht.")
+    ref = re.search(r'<ProjectReference\s+Include="([^"]+)"', ptext)
+    fw = re.search(r"<TargetFrameworks?>([^<;]+)", ptext)
+    if not ref or not fw:
+        raise ValueError("In .pruefungen/Pruefungen.csproj fehlen Projektverweis oder Zielframework.")
+    usings = sorted({l.strip() for l in head.splitlines() if re.match(r"\s*using\s+[\w.]+\s*;", l)}
+                    | {"using System;", "using System.Collections.Generic;", "using System.Linq;", "using Xunit;"})
+    body = "\n".join(("        " + l) if l.strip() else "" for l in checks.strip("\n").splitlines())
+    cs.write_text("// Bleibende Prüfungen als xUnit-Tests – angelegt von AI Code Assistant. Ausführen: dotnet test "
+                  f"{CS_PROJ}\n" + "\n".join(usings) + _XUNIT_CLASS.replace("{checks}", body), encoding="utf-8")
+    pkgs = "".join(f'    <PackageReference Include="{n}" Version="{v}" />\n' for n, v in XUNIT_PACKAGES)
+    proj.write_text('<Project Sdk="Microsoft.NET.Sdk">\n  <!-- Bleibende Prüfungen von AI Code Assistant (xUnit) -->\n'
+                    f"  <PropertyGroup>\n    <TargetFramework>{fw.group(1).strip()}</TargetFramework>\n"
+                    "    <ImplicitUsings>enable</ImplicitUsings>\n    <Nullable>disable</Nullable>\n"
+                    "    <IsPackable>false</IsPackable>\n    <IsTestProject>true</IsTestProject>\n"
+                    "    <NoWarn>$(NoWarn);CS8321;CS0168</NoWarn>\n  </PropertyGroup>\n"
+                    f"  <ItemGroup>\n{pkgs}  </ItemGroup>\n"
+                    f'  <ItemGroup>\n    <ProjectReference Include="{ref.group(1)}" />\n  </ItemGroup>\n</Project>\n',
+                    encoding="utf-8")
+    return [PERM["cs"], CS_PROJ]
+
+
+_XUNIT_CLASS = """
+
+public class Pruefungen
+{
+    // Alle Prüfungen laufen einmal; xUnit zeigt danach jede Regel als eigenen Test.
+    static readonly List<(string Regel, bool Ok, string Info)> Ergebnisse = Ausfuehren();
+
+    public static IEnumerable<object[]> Regeln() => Ergebnisse.Select(e => new object[] { e.Regel });
+
+    [Theory]
+    [MemberData(nameof(Regeln))]
+    public void Regel(string regel)
+    {
+        var e = Ergebnisse.First(x => x.Regel == regel);
+        Assert.True(e.Ok, e.Regel + (e.Info != "" ? " – " + e.Info : ""));
+    }
+
+    static List<(string Regel, bool Ok, string Info)> Ausfuehren()
+    {
+        var _aicaListe = new List<(string Regel, bool Ok, string Info)>();
+
+        void pruefe(string regel, Func<bool> pruefung, string info = "")
+        {
+            bool ok;
+            try { ok = pruefung(); }
+            catch (Exception e) { ok = false; info = e.GetType().Name + ": " + e.Message; }
+            var name = regel;
+            for (int i = 2; _aicaListe.Any(x => x.Regel == name); i++) name = regel + " (" + i + ")";
+            _aicaListe.Add((name, ok, info));
+        }
+
+        bool wirft<T>(Action funktion) where T : Exception
+        {
+            try { funktion(); }
+            catch (T) { return true; }
+            catch (Exception) { return false; }
+            return false;
+        }
+
+        bool gleich<T>(IEnumerable<T> a, IEnumerable<T> b) => a.SequenceEqual(b);
+
+{checks}
+
+        if (_aicaListe.Count == 0) _aicaListe.Add(("noch keine Prüfungen", false, "ergänze pruefe(...)"));
+        return _aicaListe;
+    }
+}
+"""

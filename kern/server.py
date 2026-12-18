@@ -1323,6 +1323,16 @@ def make_handler(app: App):
                     app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f})
                     app.save_session()
                     return self._json({"ok": True, "file": f})
+                elif p == "/api/pruefungen/xunit":
+                    # X1: bleibende C#-Prüfungen in ein xUnit-Projekt umwandeln – nur auf Knopfdruck
+                    from . import pruefungen
+                    if not app.project:
+                        raise ValueError("Kein Projekt geöffnet")
+                    if app.agent and app.agent.busy:
+                        raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
+                    files = pruefungen.to_xunit(app.project.root)
+                    app.project.refresh()
+                    return self._json({"ok": True, "files": files})
                 elif p in ("/api/pruefungen/keep", "/api/pruefungen/create"):
                     # T1/T2: bleibende Prüfungen – nur auf Knopfdruck, nie ungefragt
                     if not app.agent:

@@ -5555,3 +5555,32 @@ def test_m2_abap_task_graded_with_abapunit(tmp_path):
     finally:
         del os.environ["AICA_ABAPUNIT"]
     assert ok and score == 1.0 and "ABAP-Unit lokal" in detail, detail
+
+
+# ---------------------------------------------------------------- Sprint 13, X1: bleibende Prüfungen als xUnit
+@pytest.mark.skipif(not shutil.which("dotnet"), reason="dotnet fehlt")
+def test_x1_csharp_checks_become_xunit_real_dotnet(tmp_path):
+    from kern import pruefungen
+    p = _mkproj(tmp_path / "p", {
+        "Rechner.csproj": '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n'
+                          '  </PropertyGroup>\n</Project>\n',
+        "Rechner.cs": "namespace Demo;\npublic static class Rechner { public static int Plus(int a, int b) => a + b; }\n"})
+    pruefungen.create(p.root, list(p.files))
+    text = (p.root / pruefungen.PERM["cs"]).read_text(encoding="utf-8")
+    assert "gelöscht" not in text and "Bleibende Prüfungen" in text
+    _fill_checks(p.root, pruefungen.PERM["cs"], "cs", [
+        'pruefe("Plus", () => Rechner.Plus(2, 3) == 5);',
+        'var liste = new[] { 1, 2 };',
+        'pruefe("Folge", () => gleich(liste, new[] { 1, 2 }));',
+        'pruefe("Absichtlich falsch", () => Rechner.Plus(1, 1) == 3);'])
+    assert pruefungen.to_xunit(p.root) == [pruefungen.PERM["cs"], pruefungen.CS_PROJ]
+    with pytest.raises(ValueError):
+        pruefungen.to_xunit(p.root)
+    p.refresh()
+    cmd = p.detect_test_command()
+    assert cmd == f'dotnet test "{pruefungen.CS_PROJ}"'
+    env = {**os.environ, "DOTNET_ROLL_FORWARD": "Major", "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
+    run = subprocess.run(cmd, shell=True, cwd=p.root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=600, env=env)
+    out = run.stdout + run.stderr
+    assert run.returncode != 0 and "Failed:     1, Passed:     2" in out and "Absichtlich falsch" in out, out[-3000:]

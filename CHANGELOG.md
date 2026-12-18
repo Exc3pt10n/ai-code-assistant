@@ -2,6 +2,24 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.13.0 – 18.12.2026
+
+### SQL anderer Datenbanken ausprobieren
+- T-SQL (SQL Server), MySQL, PostgreSQL und Oracle-SQL laufen jetzt angenähert auf deinem PC: Die App übersetzt sie mit sqlglot nach SQLite und führt Schema, Daten, Änderungsskripte und Abfrage in einer leeren Testdatenbank aus. Das Modell sieht das echte Ergebnis, und der SQL-Selbsttest funktioniert auch für diese Dialekte.
+- Immer als „angenähert“ gekennzeichnet: Datentypen, Rundung und Datumsrechnung können im Detail abweichen. `IF`, `DECLARE`, Prozeduren und SQLScript (HANA) laufen hier nicht – das sagt die App ausdrücklich.
+- Funktionen wie `LEFT`, `RIGHT`, `REVERSE`, `CHARINDEX`, `LEN`, `SPLIT_PART` werden in der Testdatenbank nachgebildet. Schema-Präfixe wie `dbo.` und `[dbo].[Tabelle]` werden verstanden.
+
+### ABAP-Unit
+- Auch globale Testklassen (`FOR TESTING` im Hauptteil einer Klasse) werden jetzt ausgeführt. Dein Code bleibt unverändert, umgebaut wird nur die Arbeitskopie.
+- Fehlt eine Standardklasse in der lokalen Nachbildung (z. B. `CL_SALV_TABLE`), erklärt die App das und nennt den Ausweg (Interface und Test-Double).
+- Die Ergebnis-Karte sagt bei ABAP-Unit: „lokal nachgebildet (ohne SAP-System)“.
+
+### Bleibende Prüfungen als xUnit
+- Neu in der Umgebung: **„in xUnit umwandeln“** für bleibende C#-Prüfungen. Daraus wird ein xUnit-Testprojekt, jede Regel ist ein eigener Test (auch im Test-Explorer von Visual Studio). Danach läuft `dotnet test`. Beim ersten Lauf lädt dotnet die xUnit-Pakete von NuGet.
+
+### Messung
+- Die ABAP-Aufgabe in „Meine Sprachen“ wird mit eingerichtetem ABAP-Unit zusätzlich ausgeführt bewertet: gegen versteckte Tests und mit den eigenen Tests des Modells.
+
 ## 0.12.0 – 18.12.2026
 
 ### Nicht im Kreis laufen
