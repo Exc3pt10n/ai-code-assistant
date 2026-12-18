@@ -73,7 +73,15 @@ def context_block(root: Path, text: str) -> tuple[str, dict | None]:
     if dirty.strip():
         cut = dirty if len(dirty) <= MAX_DIFF // 2 else dirty[:MAX_DIFF // 2] + "\n… (gekürzt)"
         parts.append(f"\n\nNot yet committed changes (git diff HEAD):\n```diff\n{cut.rstrip()}\n```")
-    if not diff.strip() and not dirty.strip():
+    new = [f for f in (_git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines()
+           if f.strip() and not re.search(r"selbsttest|selftest", f, re.I)]
+    if new:
+        # neue Dateien zeigt git diff nicht – ohne sie fehlt in „Was habe ich geändert?“ die Hälfte
+        parts.append("\n\nNew files, not yet in Git: " + ", ".join(new[:30])
+                     + (f" and {len(new) - 30} more" if len(new) > 30 else "")
+                     + " (read them or use git_diff to see their content).")
+        files += new[:30]
+    if not diff.strip() and not dirty.strip() and not new:
         parts.append("\n(No earlier commit to compare with.)")
     parts.append("\nA recent change is the most likely cause. Check these changed lines first; "
                  "you can run git log -p or git diff yourself for more.]")

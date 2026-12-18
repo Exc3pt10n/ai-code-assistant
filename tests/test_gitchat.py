@@ -179,3 +179,63 @@ def test_agent_commit_request_runs_without_nudges(repo, tmp_path):
     assert "Git: use git_status" in be.seen[0][0][0]["content"]
     end = [e for e in events if e["type"] == "turn_end"][-1]
     assert end["error"] is None
+
+
+def _agent(repo, tmp_path, script, text, **kw):
+    from kern.agent import Agent
+    from test_core import FakeBackend
+    events = []
+    p = Project(str(repo))
+    p.refresh()
+    be = FakeBackend(script)
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles", **kw), events.append)
+    ag.run_turn(text)
+    return events
+
+
+def test_commit_waits_until_the_change_is_checked(repo, tmp_path):
+    # Gesehen 18.12.2026 (C1, gemma4): Commit vor dem Selbsttest – bei Rot wäre Ungeprüftes committet gewesen
+    (repo / "test_rechnung.py").write_text("from rechnung import netto\n\ndef test_netto():\n"
+                                            "    assert netto(119) == 100\n", encoding="utf-8")
+    g(repo, "add", "-A")
+    g(repo, "commit", "-q", "-m", "Test")
+    script = [("edit_file", {"path": "rechnung.py", "old_text": "return b / 1.19", "new_text": "return round(b / 1.19, 2)"}),
+              ("git_commit", {"message": "Netto auf Cent runden"}), "Erledigt und committet."]
+    ev = _agent(repo, tmp_path, script, "Runde netto auf Cent und committe die Änderung.")
+    steps = [(e["type"], e.get("tool")) for e in ev if e["type"] in ("step_start", "verified")]
+    first_commit = next(e for e in ev if e["type"] == "step_end" and e.get("summary") == "Commit folgt nach der Prüfung")
+    assert first_commit
+    i_ver = steps.index(("verified", None))
+    i_commit = max(i for i, s in enumerate(steps) if s == ("step_start", "git_commit"))
+    assert i_ver < i_commit, steps
+    assert g(repo, "log", "-1", "--format=%s").strip() == "Netto auf Cent runden"
+    assert "rechnung.py" not in g(repo, "status", "--porcelain")
+
+
+def test_commit_skipped_when_check_is_red(repo, tmp_path):
+    (repo / "test_rechnung.py").write_text("from rechnung import netto\n\ndef test_netto():\n"
+                                            "    assert netto(119) == 99\n", encoding="utf-8")
+    g(repo, "add", "-A")
+    g(repo, "commit", "-q", "-m", "Test")
+    script = [("edit_file", {"path": "rechnung.py", "old_text": "return b / 1.19", "new_text": "return round(b / 1.19, 2)"}),
+              ("git_commit", {"message": "Netto runden"})] + ["Fertig."] * 8
+    ev = _agent(repo, tmp_path, script, "Runde netto auf Cent und committe die Änderung.", max_steps=6)
+    assert g(repo, "rev-list", "--count", "HEAD").strip() == "2"
+    assert any(e["type"] == "notice" and "Commit nicht ausgeführt" in e.get("text", "") for e in ev)
+
+
+def test_branch_name_with_fix_does_not_start_test_run(repo, tmp_path):
+    (repo / "test_rechnung.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+    g(repo, "add", "-A")
+    g(repo, "commit", "-q", "-m", "Test")
+    ev = _agent(repo, tmp_path, [("git_branch", {"name": "fix/netto-runden"}), "Zweig angelegt."],
+                "Lege einen Branch fix/netto-runden an.")
+    assert not any("führt zuerst die Tests aus" in e.get("text", "") for e in ev if e["type"] == "notice")
+    assert g(repo, "branch", "--show-current").strip() == "fix/netto-runden"
+
+
+def test_history_context_lists_new_files(repo):
+    from kern import verlauf
+    changed(repo)
+    text, info = verlauf.context_block(repo, "Was habe ich seit dem letzten Commit geändert?")
+    assert "neu.py" in text and "_selbsttest.py" not in text and "neu.py" in info["files"]

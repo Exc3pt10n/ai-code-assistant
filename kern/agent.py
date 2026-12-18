@@ -1995,7 +1995,8 @@ class Agent:
         Kleine Modelle raten sonst, lesen planlos Dateien oder geben auf. Mit der Fehlermeldung und dem
         Code, den die fehlschlagenden Tests prüfen, sehen sie direkt, wo der Fehler liegt – ohne eigene
         Such- und Leseschritte (jeder kostet einen Modellaufruf). Liefert (Kontext, Tests schlagen fehl?)."""
-        if not test_cmd or not FIX_WORDS.search(text) or is_question(text):
+        # Zweig- und Dateinamen wie fix/netto-runden sind kein Fehlerauftrag (gesehen 18.12.2026, C1)
+        if not test_cmd or not FIX_WORDS.search(re.sub(r"\S+/\S+", " ", text)) or is_question(text):
             return "", False
         self.emit({"type": "notice", "turn": tid, "text": "AI Code Assistant führt zuerst die Tests aus …"})
         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
@@ -2284,6 +2285,7 @@ class Agent:
             self._prog = {"best": None, "at": -1, "stuck": 0}
             self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
             self._circle_stop = False
+            self._pending_commit = None       # C1: Commit erst nach der Prüfung
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
             idle, idle_hinted = 0, False
@@ -2820,6 +2822,13 @@ class Agent:
                         # Fehler zurück, die das Gerüst vermeiden soll
                         r = ToolResult(selbsttest.FRAME_REJECT.format(name=self._st_frame[0], mark=self._st_frame[1]),
                                        "Gerüst behalten – Prüfungen bitte mit edit_file ergänzen", ok=False)
+                    elif c["name"] == "git_commit" and self._commit_waits():
+                        # Code geändert, aber noch nicht geprüft: erst prüfen, dann committen (wie ein Entwickler)
+                        self._pending_commit = {k: v for k, v in c["arguments"].items() if not k.startswith("_")}
+                        acted = True
+                        r = ToolResult("Noted. AI Code Assistant makes this commit automatically after the change has "
+                                       "been checked (tests or self-test). Do not call git_commit again; finish the "
+                                       "task now.", "Commit folgt nach der Prüfung")
                     elif report_mode and c["name"] in CHANGE_TOOLS:
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "
                                        "changes or commands. Answer in the chat now.", "Nur Antwort gewünscht – "
@@ -2924,6 +2933,19 @@ class Agent:
                             "Achtung: Das Projekt lässt sich noch nicht übersetzen") +
                            (f" ({', '.join(fails[:4])})" if fails else "") +
                            ". Schreib „weiter“, damit AI Code Assistant es noch einmal versucht."})
+            if self._pending_commit:
+                pc, self._pending_commit = self._pending_commit, None
+                red = ((self._last_check or {}).get("ok") is False
+                       or (last_test is not None and not last_test[0] and test_cmd)
+                       or (selftest_asked and st_brake.get("last_ok") is False))
+                if final and not self._stop and not red:
+                    self._remove_selftests()
+                    self._run_step(tid, "git_commit", pc, tool_stats)
+                else:
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               "Commit nicht ausgeführt: " + ("die Prüfung ist noch rot." if red else
+                                                             "der Auftrag wurde nicht fertig.") +
+                               " Die Änderungen bleiben offen."})
             if not final and not self._stop:
                 self.emit({"type": "notice", "turn": tid,
                            "text": "Schrittlimit erreicht." + self._progress_text() +
@@ -3141,6 +3163,13 @@ class Agent:
         self.emit({"type": "text", "turn": tid, "delta": text})
         self.emit({"type": "text_end", "turn": tid})
         self.history.append({"role": "assistant", "content": text})
+
+    def _commit_waits(self) -> bool:
+        """Commit zurückstellen? Ja, wenn dieser Auftrag Code geändert hat (nicht nur Prüfskripte)."""
+        if self.settings.get("unattended"):
+            return False
+        return any(not is_selftest_name(rel) and not self._is_frame_file(rel)
+                   for rel in self.toolbox.changes.originals)
 
     def _run_step(self, tid, name, args, tool_stats):
         if name == "run_command" and _PYTEST_CMD.search(str(args.get("command", ""))):
