@@ -5360,6 +5360,20 @@ def test_k2_stuck_model_asks_user(tmp_path):
     assert not any(e["type"] == "choices" for e in ev)
 
 
+
+def test_circle_stop_with_red_selftest_reports_failure(tmp_path):
+    # Gesehen 18.12.2026: angehalten wegen Kreisdrehens, Selbsttest rot – Ergebnis war trotzdem „check: null“
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return x + 0\n"}), "Fertig.",
+              ("write_file", {"path": "_selbsttest.py", "content": "assert False, 'R1: f(2) ist 2, erwartet 4'\n"}),
+              ("run_command", {"command": "python _selbsttest.py"})]
+    script += [("read_file", {"path": "rechnen.py"})] * 14 + ["Fertig."]
+    be = FakeBackend(script)
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt das Doppelte zurück.")
+    assert any("nichts Neues" in e.get("text", "") for e in events if e["type"] == "notice")
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] is False, end["result"]
+
 # ---------------------------------------------------------------- Sprint 12, T1/T2: bleibende Prüfungen
 def _fill_checks(root, rel, lang, lines):
     from kern import selbsttest
@@ -5809,3 +5823,30 @@ def test_js_frame_udp_server_helper(tmp_path):
     r = subprocess.run(["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30,
                        encoding="utf-8")
     assert r.returncode == 0 and "2 von 2 Pr" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
+def test_js_frame_early_close_and_async_wirft(tmp_path):
+    # Gesehen 18.12.2026: srv.schliesse() direkt am Ende der async-Funktion -> Zeitüberschreitung;
+    # wirft(() => asyncMethode()) -> unbehandelter Fehler. Beides muss jetzt gehen.
+    from kern import selbsttest
+    (tmp_path / "api.js").write_text(
+        "const dgram = require('dgram');\nclass Api { constructor(h, p) { this.h = h; this.p = p; }\n"
+        "  frage(t) { return new Promise((ok, no) => { const c = dgram.createSocket('udp4');\n"
+        "    const z = setTimeout(() => { c.close(); no(new Error('timeout')); }, 800);\n"
+        "    c.on('message', (m) => { clearTimeout(z); c.close(); ok(m.toString()); }); c.send(t, this.p, this.h); }); }\n"
+        "  async setze(a) { if (a < 6000) throw new RangeError('zu klein'); return this.frage('curr ' + a); } }\n"
+        "module.exports = { Api };\n", encoding="utf-8")
+    text, note = selbsttest._js(["api.js"])
+    assert "closes the servers itself" in note
+    checks = ('(async () => { const srv = await udpServer((t) => "ok:" + t);\n'
+              'const api = new apiModul.Api(srv.host, srv.port);\n'
+              'pruefe("Antwort", async () => (await api.frage("a")) === "ok:a");\n'
+              'pruefe("Setzen", async () => (await api.setze(6000)) === "ok:curr 6000");\n'
+              'pruefe("Zu klein", () => wirft(() => api.setze(5999), RangeError));\n'
+              'pruefe("Falsche Art", async () => !(await wirft(() => api.setze(5999), TypeError)));\n'
+              'srv.schliesse(); })();\n')
+    (tmp_path / "_selbsttest.js").write_text(text.replace(selbsttest.MARK["js"], checks), encoding="utf-8")
+    r = subprocess.run(["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30,
+                       encoding="utf-8")
+    assert r.returncode == 0 and "4 von 4 Pr" in r.stdout, r.stdout + r.stderr

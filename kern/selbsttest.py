@@ -124,19 +124,27 @@ Module._load = function (anfrage, eltern, ...rest) {
   }
 };
 // Netzwerkcode echt prüfen statt die Bibliothek nachzubilden: kleiner Server nur auf diesem Rechner.
-// antwort(text) liefert die Antwort (Text/Objekt) oder null; empfangen sammelt alle Anfragen; danach schliesse().
+// antwort(text) liefert die Antwort (Text/Objekt) oder null; empfangen sammelt alle Anfragen.
+// schliesse() wirkt erst am Ende, wenn alle Prüfungen fertig sind – ein zu frühes Schließen kann nichts kaputt machen.
+const offeneServer = [];
+let netzAktiv = 0;
+function merkeServer(s) {
+  offeneServer.push(s);
+  return () => {};
+}
 async function udpServer(antwort) {
   const dgram = require("dgram");
   const s = dgram.createSocket("udp4");
   const empfangen = [];
   s.on("message", (m, r) => {
+    netzAktiv = Date.now();
     const t = m.toString();
     empfangen.push(t);
     const a = antwort ? antwort(t) : null;
     if (a !== null && a !== undefined) s.send(typeof a === "string" ? a : JSON.stringify(a), r.port, r.address);
   });
   await new Promise((ok) => s.bind(0, "127.0.0.1", ok));
-  return { host: "127.0.0.1", port: s.address().port, empfangen, schliesse: () => s.close() };
+  return { host: "127.0.0.1", port: s.address().port, empfangen, schliesse: merkeServer(s) };
 }
 async function httpServer(antwort) {
   const http = require("http");
@@ -145,6 +153,7 @@ async function httpServer(antwort) {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
+      netzAktiv = Date.now();
       empfangen.push({ methode: req.method, pfad: req.url, body });
       const a = antwort ? antwort(req.method, req.url, body) : null;
       res.writeHead(a === null || a === undefined ? 404 : 200, { "Content-Type": "application/json" });
@@ -153,7 +162,7 @@ async function httpServer(antwort) {
   });
   await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
   return { host: "127.0.0.1", port: s.address().port, url: `http://127.0.0.1:${s.address().port}`, empfangen,
-           schliesse: () => s.close() };
+           schliesse: merkeServer(s) };
 }
 
 function neu(datei) {
@@ -162,12 +171,17 @@ function neu(datei) {
   return require(voll);
 }
 
-// true, wenn funktion() eine Ausnahme wirft (optional: von der Klasse art)
+// true, wenn funktion() eine Ausnahme wirft (optional: von der Klasse art).
+// Bei async-Funktionen kommt ein Promise zurück, das pruefe(...) abwartet.
 function wirft(funktion, art) {
+  let r;
   try {
-    funktion();
+    r = funktion();
   } catch (e) {
     return art ? e instanceof art : true;
+  }
+  if (r && typeof r.then === "function") {
+    return Promise.resolve(r).then(() => false, (e) => (art ? e instanceof art : true));
   }
   return false;
 }
@@ -180,11 +194,12 @@ _JS_END = '''
 (async () => {
   const start = Date.now();
   let zuletzt = "";
-  while (zuletzt !== `${anzahl}/${offen.length}` && Date.now() - start < 10000) {
+  while ((zuletzt !== `${anzahl}/${offen.length}` || Date.now() - netzAktiv < 300) && Date.now() - start < 10000) {
     zuletzt = `${anzahl}/${offen.length}`;
     await Promise.allSettled(offen);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, offeneServer.length ? 200 : 50));
   }
+  for (const s of offeneServer) { try { s.close(); } catch (e) {} }
   if (anzahl === 0) {
     console.log("FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung");
     process.exit(2);
@@ -341,9 +356,10 @@ def _js(changed: list[str]) -> tuple[str, str]:
             "`const { Name } = ...Modul`. " if names else "Require the module(s) you changed. ")
     note += ("For network code use the helpers `const srv = await udpServer((text) => reply)` or "
              "`await httpServer((method, path, body) => reply)` inside an async function: a real server on 127.0.0.1 "
-             "(srv.host, srv.port, srv.empfangen = received requests, srv.schliesse()); give the code that host and "
-             "port. Never fake dgram/net/http. "
-             "pruefe() accepts async functions; no top-level await. A package the program only gets at runtime "
+             "(srv.host, srv.port, srv.empfangen = received requests); the frame closes the servers itself after all "
+             "checks. Give the code that host and port. Never fake dgram/net/http. "
+             "pruefe() accepts async functions, and wirft() also works with async functions "
+             "(`pruefe(\"Fehler\", () => wirft(() => obj.methode(x)))`); no top-level await. A package the program only gets at runtime "
              "(framework, config) is replaced by a placeholder automatically; for real values call "
              "ersatz(\"name\", {...}) and then neu(\"file.js\"). Never change program code just so the self-test "
              "can load it. ")

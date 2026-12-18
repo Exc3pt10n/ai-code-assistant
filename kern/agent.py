@@ -2920,6 +2920,11 @@ class Agent:
                               ensure_ascii=False, indent=1)
             except (OSError, TypeError):
                 pass
+            if getattr(self, "_circle_stop", False) and selftest_asked \
+                    and st_brake.get("last_ok") is False and self._last_check is None:
+                # Angehalten, während der Selbsttest noch rot war: das muss auf der Ergebniskarte stehen
+                self._verified(tid, "selftest", False, "Selbsttest nicht bestanden – angehalten, weil das "
+                               "Modell nicht weiterkam")
             result = dict(getattr(self, "_last_check", None) or {"check": None, "ok": None})
             static = self._static_only(files)
             if static and result.get("check") in (None, "build"):
