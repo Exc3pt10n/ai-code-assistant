@@ -602,7 +602,12 @@ Ein „nicht bestanden“ lag an meiner zu engen Prüfung (erwartete das Wort �
 **C3 Stand:** gebaut. `@pfad` oder ein eindeutiger Dateiname (`@rechnung.py`) gibt die Datei gezielt mit; das
 Modell muss sie nicht erst lesen und darf sie gleich ändern. Nur echte Projektdateien zählen (`@Override`,
 E-Mail-Adressen bleiben Text). Höchstens 8 Dateien, zusammen etwa 40 % des Kontexts, lange Dateien gekürzt mit
-Hinweis. Vorschlagsliste beim Tippen von „@“ (Dateiname zuerst, dann Pfad). Auf dem PC noch nicht gemessen.
+Hinweis. Vorschlagsliste beim Tippen von „@“ (Dateiname zuerst, dann Pfad). C3-Runde auf dem PC (gemma4,
+3 Aufgaben, 18 Dateien mit einer gleichnamigen alten Kopie): alle bestanden, das Modell änderte die genannte Datei
+im ersten Schritt ohne Suchen und Lesen. App-Befund behoben: das Python-Selbsttest-Gerüst importierte Dateien in
+Paketen (`src/preise.py`) nicht – der erste Selbsttest scheiterte jedes Mal mit NameError. Nachmessung: Selbsttest
+beim ersten Lauf grün, 6 und 8 s. Bleibt: gemma4 versucht jedes Mal zuerst, das Gerüst mit write_file zu
+überschreiben (ein abgelehnter Schritt, ~1 s) – Modellverhalten, die App fängt es ab.
 
 **Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
 IDE-Anbindung (siehe Später, Punkt 5).
