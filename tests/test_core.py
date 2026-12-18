@@ -5361,6 +5361,32 @@ def test_k2_stuck_model_asks_user(tmp_path):
 
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
+def test_js_frame_await_at_marker_and_script_error(tmp_path):
+    # Gesehen 18.12.2026: „await“ direkt an der Markierung → ERR_AMBIGUOUS_MODULE_SYNTAX, 8 Läufe verloren
+    from kern import selbsttest
+    (tmp_path / "m.js").write_text("exports.doppelt = async (x) => x * 2;\n", encoding="utf-8")
+    text, _ = selbsttest._js(["m.js"])
+    run = lambda checks: subprocess.run(
+        ["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30, encoding="utf-8",
+        input=None) if (tmp_path / "_selbsttest.js").write_text(
+            text.replace(selbsttest.MARK["js"], checks), encoding="utf-8") else None
+    r = run('const { doppelt } = require("./m.js");\nconst v = await doppelt(2);\npruefe("doppelt", () => v === 4);\n')
+    assert r.returncode == 0 and "1 von 1 Pr" in r.stdout, r.stdout + r.stderr
+    r = run('pruefe("eins", () => true);\nKebaAPI.neu();\n')             # Fehler im Prüfskript selbst
+    assert r.returncode == 1 and "ReferenceError" in r.stdout and "1 von 2 Pr" in r.stdout, r.stdout + r.stderr
+
+
+def test_identical_write_is_not_nudged_into_another_file(tmp_path):
+    # Gesehen 18.12.2026: main.js war schon richtig („Datei ist schon so“) – der Schubs ließ das Modell
+    # eine zweite Datei keba_controller.js anlegen
+    p = _mkproj(tmp_path / "p", {"main.js": "console.log(1);\n"})
+    be = FakeBackend([("write_file", {"path": "main.js", "content": "console.log(1);\n"}),
+                      "main.js ist schon fertig.", ("write_file", {"path": "andere.js", "content": "x\n"}), "Fertig."])
+    ag, events = run_agent(p, tmp_path, be, text="Schreibe main.js, das 1 ausgibt.", selftest=False)
+    assert not any("Noch nichts geändert" in e.get("text", "") for e in events if e["type"] == "notice")
+    assert not (p.root / "andere.js").exists()
+
 def test_circle_stop_with_red_selftest_reports_failure(tmp_path):
     # Gesehen 18.12.2026: angehalten wegen Kreisdrehens, Selbsttest rot – Ergebnis war trotzdem „check: null“
     p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})

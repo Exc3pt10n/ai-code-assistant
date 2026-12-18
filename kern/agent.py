@@ -2220,6 +2220,7 @@ class Agent:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
+            already_there = False  # eine Datei war schon genau so, wie das Modell sie schreiben wollte
             self._stalled = False  # Änderungsauftrag, aber das Modell hat nur beschrieben
             auto_checks = 0
             unverified = False
@@ -2489,6 +2490,8 @@ class Agent:
                     if not tests_fail and not wants_new and _asks_for_info(visible):
                         action_nudges = 99     # fragt nach fehlender Information (z. B. „wo sind die Tests?“) – berechtigt
                     limit = 2 if (tests_fail or (ACTION_WORDS.search(text) and ANNOUNCE_WORDS.search(visible))) else 1
+                    if already_there and not tests_fail:
+                        action_nudges = 99     # Datei war schon so – kein Grund, eine andere Datei anzulegen
                     if action_nudges < limit and not self.toolbox.changes.originals and not acted:
                         # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern
                         # (bei fehlschlagenden Tests zweimal – dort ist klar, dass etwas zu tun ist)
@@ -2797,6 +2800,9 @@ class Agent:
                                 and (is_selftest_name(str(c["arguments"].get("path", "")))
                                      or self._is_frame_file(str(c["arguments"].get("path", "")))):
                             self._remember_selftest(str(c["arguments"].get("path", "")))
+                        if r.ok and r.summary == "Datei ist schon so" \
+                                and not is_selftest_name(str(c["arguments"].get("path", ""))):
+                            already_there = True
                         if r.ok and r.summary != "Datei ist schon so" and \
                                 c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file"):
                             edits_done += 1

@@ -189,9 +189,23 @@ function wirft(funktion, art) {
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 '''
 
-_JS_END = '''
+# Die Prüfungen stehen in einer async-Funktion: „await“ geht dort direkt (gesehen 18.12.2026: Top-Level-await
+# mit require → ERR_AMBIGUOUS_MODULE_SYNTAX, acht Prüfläufe verloren)
+_JS_START = '''
+// Prüfungen (async-Funktion – await geht hier direkt)
+const haupt = (async () => {
+'''
+
+_JS_END = '''})();
+
 // Ende: auch auf async-Prüfungen warten (höchstens 10 s), dann Ergebnis melden
 (async () => {
+  try {
+    await haupt;
+  } catch (e) {
+    anzahl += 1;
+    melde("Prüfskript lief durch", false, `${e && e.name}: ${e && e.message}`);
+  }
   const start = Date.now();
   let zuletzt = "";
   while ((zuletzt !== `${anzahl}/${offen.length}` || Date.now() - netzAktiv < 300) && Date.now() - start < 10000) {
@@ -358,12 +372,13 @@ def _js(changed: list[str]) -> tuple[str, str]:
              "`await httpServer((method, path, body) => reply)` inside an async function: a real server on 127.0.0.1 "
              "(srv.host, srv.port, srv.empfangen = received requests); the frame closes the servers itself after all "
              "checks. Give the code that host and port. Never fake dgram/net/http. "
+             "The checks go at the marker, which is already inside an async function: `await` works there directly. "
              "pruefe() accepts async functions, and wirft() also works with async functions "
-             "(`pruefe(\"Fehler\", () => wirft(() => obj.methode(x)))`); no top-level await. A package the program only gets at runtime "
+             "(`pruefe(\"Fehler\", () => wirft(() => obj.methode(x)))`). A package the program only gets at runtime "
              "(framework, config) is replaced by a placeholder automatically; for real values call "
              "ersatz(\"name\", {...}) and then neu(\"file.js\"). Never change program code just so the self-test "
              "can load it. ")
-    return head + "\n" + MARK["js"] + "\n" + _JS_END, note
+    return head + _JS_START + MARK["js"] + "\n" + _JS_END, note
 
 
 _SQL_CHANGE = re.compile(r"\balter\s+table\b|\bupdate\s+[\w\"\[\]`.]+\s+set\b|\bdelete\s+from\b|\bdrop\s+(?:table|view)\b")
