@@ -592,6 +592,13 @@ unnötiger Testlauf wegen „fix/…“ im Zweignamen, „Was habe ich geändert
 draußen, Commit nimmt nur die Dateien des Auftrags). Dritter Lauf: sauber. Je Aufgabe 1–6 s.
 Nicht mit echtem GitHub getestet: `create_pull_request` (nur mit Attrappe).
 
+**C2 Stand:** fertig. Eingebaut: `/review`, `/test`, `/erklaere`, `/commit`; eigene Befehle als Markdown-Datei in
+`.aica/befehle/` (Projekt) oder im Datenordner unter `befehle/` (alle Projekte), mit `beschreibung:`, `modus:` und
+`$ARGUMENTE`. Vorschlagsliste beim Tippen von „/“. Befehle mit Modus „antwort“ dürfen weder Dateien ändern noch
+committen. C2-Runde auf dem PC (gemma4, 5 Aufgaben): alle inhaltlich richtig, 2–5 s je Aufgabe – /review fand die
+falsche Rabattgrenze und die Division durch 0, /test schrieb 10 Tests, die eine falsche Rabattgrenze bemerken.
+Ein „nicht bestanden“ lag an meiner zu engen Prüfung (erwartete das Wort „rabatt“), kein App- oder Modellfehler.
+
 **Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
 IDE-Anbindung (siehe Später, Punkt 5).
 
