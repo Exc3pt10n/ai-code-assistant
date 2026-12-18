@@ -2,6 +2,27 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.14.0 – 18.12.2026
+
+Produktionsreif: verlässlichere Updates, Fehler werden festgehalten, Schlüssel liegen verschlüsselt.
+
+### Neu
+- **Updates nur aus geprüften Versionen:** Die App lädt Updates jetzt aus dem neuesten veröffentlichten Release,
+  nicht mehr vom Entwicklungsstand. Ein Release entsteht erst, wenn alle Tests unter Windows bestanden sind.
+  Passt die Version im Download nicht, wird das Update abgebrochen.
+- **Fehlerprotokoll:** Unerwartete Fehler landen mit Ablauf in `logs/app.log` im Datenordner (höchstens 4 × 1 MB,
+  ohne Schlüssel). Fehlermeldungen in der App tragen eine kurze Nummer, die du im Protokoll wiederfindest.
+  **Einstellungen → Erweitert → Fehlerprotokoll zeigen.** Der Fehlerbericht enthält das Protokoll.
+- **Schlüssel verschlüsselt:** GitHub-Zugang und Websuche-Schlüssel speichert die App unter Windows verschlüsselt
+  (Windows-Datenschutz-API, an dein Windows-Konto gebunden). Vorhandene Schlüssel werden beim ersten Start umgestellt.
+- **Beschädigte Einstellungen gehen nicht verloren:** Die alte Datei wird als `settings.json.defekt-<Zeit>`
+  gesichert, die App startet mit Standardwerten und sagt dir das.
+- **Über AI Code Assistant:** Lizenz und Bestandteile Dritter lassen sich direkt öffnen.
+
+### Doku
+- README mit Systemvoraussetzungen, einer ehrlichen Tabelle „Was verlässt den Rechner“ (auch für Cloud-Modelle)
+  und einer Fehlerbehebung. Neu: SECURITY.md. Bestandteile Dritter vollständig (sqlglot und nachladbare Werkzeuge).
+
 ## 0.13.0 – 18.12.2026
 
 ### SQL anderer Datenbanken ausprobieren

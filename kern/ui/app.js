@@ -165,6 +165,7 @@ function hunkDiffHtml(f) {
 }
 
 // ------------------------------------------------------------------ Zustand & Ansichten
+const shownNotices = new Set();
 async function refresh() {
   try {
     S = await api("/api/state");
@@ -172,6 +173,10 @@ async function refresh() {
     return;
   }
   applyZoom(S.settings.ui_zoom);
+  for (const n of S.notices || []) {                       // R3/R4: z. B. beschädigte Einstellungen gesichert
+    if (shownNotices.has(n)) continue;
+    shownNotices.add(n); toast(n, 12000);
+  }
   queueItems = S.queue || []; queuePaused = !!S.queue_paused;
   renderQueue();
   renderTop();
@@ -1442,7 +1447,13 @@ function settingsPart(tab) {
         <button class="btn" id="sCopyDir" style="margin-left:6px;padding:2px 8px;font-size:12px">Kopieren</button></span>
     </div>
     <div class="set-help" style="margin-top:10px">Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>),
-      Messwerte (<code>messungen.jsonl</code>) und der Modellvergleich. Alles bleibt auf deinem Rechner.</div>
+      Messwerte (<code>messungen.jsonl</code>), der Modellvergleich und das Fehlerprotokoll (<code>logs</code>).
+      Alles bleibt auf deinem Rechner. Schlüssel (GitHub, Websuche) liegen unter Windows verschlüsselt darin.</div>
+    <div class="set-label">Lizenz</div>
+    <div class="set-help">© Sebastian Jansen. Proprietäre Lizenz, alle Rechte vorbehalten – Einzelheiten in der Lizenzdatei.
+      Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.</div>
+    <div class="diag-row"><button class="btn ghost" data-notice="license">Lizenz zeigen</button>
+      <button class="btn ghost" data-notice="third">Bestandteile Dritter</button></div>
     <div class="set-label">Fehlerbericht</div>
     ${diagnoseHtml()}
     <div class="set-label">Tastenkürzel</div>
@@ -1566,11 +1577,25 @@ let lastSpeed = null;   // letztes Testergebnis
 function diagnoseHtml() {
   return `<p class="explain">Alle Verläufe, Messwerte und Vergleichsprotokolle in einer ZIP-Datei – zum Weitergeben, wenn
       etwas nicht klappt. Schlüssel (GitHub, Websuche) werden entfernt; enthalten sind aber Dateipfade und Code aus deinen
-      Aufgaben. Die Datei landet im Ordner „Downloads“.</p>
-    <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button><span class="diag-out muted"></span></div>`;
+      Aufgaben. Die Datei landet im Ordner „Downloads“. Das Fehlerprotokoll der App ist enthalten.</p>
+    <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button>
+      <button class="btn ghost diag-log" title="Zeigt die Datei app.log im Explorer – technische Fehlermeldungen mit Ablauf, ohne Schlüssel">Fehlerprotokoll zeigen</button>
+      <span class="diag-out muted"></span></div>`;
 }
 
 function bindDiagnose() {
+  document.querySelectorAll("[data-notice]").forEach((b) => {
+    b.onclick = async () => {
+      try { await api("/api/notices/reveal", { which: b.dataset.notice }); }
+      catch (e) { toast(e.message, 5000); }
+    };
+  });
+  document.querySelectorAll(".diag-log").forEach((b) => {
+    b.onclick = async () => {
+      try { const r = await api("/api/log/reveal", {}); toast("Fehlerprotokoll: " + r.path, 6000); }
+      catch (e) { toast(e.message, 5000); }
+    };
+  });
   document.querySelectorAll(".diag-btn").forEach((b) => {
     b.onclick = async () => {
       b.disabled = true;

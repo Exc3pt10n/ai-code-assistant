@@ -1,9 +1,10 @@
 """Automatische Updates von GitHub.
 
 Ablauf:
-1. Prüfen: Versionsnummer in kern/__init__.py auf GitHub (Zweig main) lesen und mit der
-   laufenden Version vergleichen.
-2. Installieren: Archiv des Zweigs laden und nur die Programmdateien ersetzen. Einstellungen,
+1. Prüfen: neuestes veröffentlichtes Release auf GitHub lesen und mit der laufenden Version vergleichen.
+   Releases entstehen nur, nachdem der Windows-Build mit allen Tests grün war – ein Stand auf `main`, der
+   noch geprüft wird (oder durchgefallen ist), wird nie angeboten (Sprint 14, R1).
+2. Installieren: Quellarchiv genau dieses Releases laden und nur die Programmdateien ersetzen. Einstellungen,
    Messdaten (Datenordner des Programms) und die Python-Umgebung (.venv) bleiben unberührt.
    Ist der Programmordner ein Git-Klon, wird stattdessen `git pull --ff-only` ausgeführt.
 3. Aktiv wird die neue Version nach einem Neustart (Knopf in der Oberfläche oder nächster Start).
@@ -60,15 +61,22 @@ def _request(url: str, token: str = "", accept: str = "application/vnd.github+js
     return data
 
 
+def latest_release(repo: str, token: str = "", api: str = "https://api.github.com") -> tuple[str, str]:
+    """(Tag, Version) des neuesten veröffentlichten Releases – Entwürfe und Vorabversionen zählen nicht."""
+    try:
+        info = json.loads(_request(f"{api}/repos/{repo}/releases/latest", token).decode("utf-8", "replace"))
+    except ValueError:
+        raise UpdateError("Antwort von GitHub nicht lesbar.") from None
+    tag = str(info.get("tag_name") or "")
+    if not re.fullmatch(r"v?\d+(\.\d+){1,3}", tag) or info.get("draft") or info.get("prerelease"):
+        raise UpdateError("Keine gültige veröffentlichte Version gefunden.")
+    return tag, tag.lstrip("v")
+
+
 def check(repo: str, token: str = "", api: str = "https://api.github.com", branch: str = "main") -> dict:
-    """Liefert {"current", "latest", "available"}."""
-    raw = _request(f"{api}/repos/{repo}/contents/kern/__init__.py?ref={branch}", token,
-                   accept="application/vnd.github.raw")
-    m = re.search(r'__version__\s*=\s*["\']([^"\']+)', raw.decode("utf-8", "replace"))
-    if not m:
-        raise UpdateError("Versionsnummer auf GitHub nicht gefunden.")
-    latest = m.group(1)
-    return {"current": __version__, "latest": latest,
+    """Liefert {"current", "latest", "available", "tag"} – nur geprüfte Releases, nie der Stand eines Zweigs."""
+    tag, latest = latest_release(repo, token, api)
+    return {"current": __version__, "latest": latest, "tag": tag,
             "available": parse_version(latest) > parse_version(__version__)}
 
 
@@ -88,7 +96,8 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
             raise UpdateError("git pull fehlgeschlagen: " + (r.stderr or r.stdout).strip()[:300])
         return {"version": _local_version(root), "changed": None}
 
-    data = _request(f"{api}/repos/{repo}/zipball/{branch}", token, timeout=120)
+    tag, release_version = latest_release(repo, token, api)
+    data = _request(f"{api}/repos/{repo}/zipball/{tag}", token, timeout=120)
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
@@ -108,6 +117,8 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
     if "kern/__init__.py" not in files or "kern/server.py" not in files:
         raise UpdateError("Update-Archiv enthält kein AI Code Assistant.")
     new_version = re.search(r'__version__\s*=\s*["\']([^"\']+)', files["kern/__init__.py"].decode("utf-8", "replace"))
+    if not new_version or new_version.group(1) != release_version:
+        raise UpdateError("Das Archiv passt nicht zur veröffentlichten Version – Update abgebrochen.")
 
     old_req = (root / "requirements.txt").read_bytes() if (root / "requirements.txt").exists() else b""
     # Erst alles in einen Zwischenordner schreiben, dann Datei für Datei austauschen.

@@ -2854,7 +2854,9 @@ class Agent:
         except BackendError as e:
             error = str(e)
         except Exception as e:  # noqa: BLE001 – Fehler sichtbar machen statt abstürzen
-            error = f"Interner Fehler: {type(e).__name__}: {e}"
+            from . import protokoll
+            ref = protokoll.error("Fehler im Auftrag", e)
+            error = f"Interner Fehler: {type(e).__name__}: {e} (Nr. {ref}, Details im Fehlerprotokoll unter Messwerte & Vergleich → Fehlerbericht)"
         finally:
             self.toolbox.programs.clear()              # A2: Auftrag zu Ende – gestartete Programme beenden
             self._remove_selftests()
