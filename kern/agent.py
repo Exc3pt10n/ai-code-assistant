@@ -152,6 +152,16 @@ _DEFAULT_NAME = {".py": "script.py", ".js": "script.js", ".ts": "script.ts", ".p
 _SHELL_LANGS = {"sh", "bash", "shell", "cmd", "console", "powershell", "ps1", "ps", "bat", "batch", ""}
 
 
+_PERMISSION_Q = re.compile(r"\b(soll ich|sollen wir|darf ich|möchtest du,? dass ich|möchten sie,? dass ich|"
+                           r"wollen sie,? dass ich|willst du,? dass ich|shall i|should i|do you want me to)\b", re.I)
+
+
+def _asks_for_info(answer: str) -> bool:
+    """Endet die Antwort mit einer Rückfrage nach fehlender Information (nicht „Soll ich …?“)?"""
+    end = answer.strip()[-400:]
+    return "?" in end and not _PERMISSION_Q.search(end)
+
+
 def _code_blocks(answer: str) -> tuple[str, str] | None:
     """Hauptcode der Antwort: alle Blöcke der Hauptsprache (ab 3 Zeilen) aneinandergehängt.
 
@@ -1474,6 +1484,7 @@ class Agent:
         self.toolbox.changes.originals.setdefault(name, None)
         self.toolbox.seen_files.add(name)
         self._st_frame = (name, selbsttest.MARK[lang], lang)
+        self.toolbox.frames[name] = (content, selbsttest.MARK[lang], lang)
         py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
         return selbsttest.PROMPT.format(name=name, note=note, mark=selbsttest.MARK[lang],
                                         cmd=selbsttest.command(name, py) or name)
@@ -1967,6 +1978,7 @@ class Agent:
         tid = self.turn_id
         self._plan, self._plan_last = None, None       # Plan gilt nur für diesen Auftrag
         self._st_frame = None                           # Selbsttest-Gerüst dieses Auftrags
+        self.toolbox.frames = {}
         t_start = time.perf_counter()
         calls_stats, tool_stats = [], []
         hist_start = len(self.history)
@@ -2333,6 +2345,8 @@ class Agent:
                         break
                     if REPORT_WORDS.search(text) and len(visible) > 400 and "```" not in visible and not tests_fail:
                         action_nudges = 99     # ausführliche Analyse geliefert – das war die Antwort, kein Versäumnis
+                    if not tests_fail and not wants_new and _asks_for_info(visible):
+                        action_nudges = 99     # fragt nach fehlender Information (z. B. „wo sind die Tests?“) – berechtigt
                     limit = 2 if (tests_fail or (ACTION_WORDS.search(text) and ANNOUNCE_WORDS.search(visible))) else 1
                     if action_nudges < limit and not self.toolbox.changes.originals and not acted:
                         # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern

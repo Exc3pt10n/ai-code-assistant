@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.11.1 – 18.12.2026
+
+### Behoben
+- Selbsttest: Schreibt das Modell das ganze Prüfskript neu und löscht dabei das Gerüst (`pruefe`, `wirft` …), setzt die App seine Zeilen wieder an die Markierung im Gerüst. Bisher scheiterte das Skript dann an „Der Name pruefe ist nicht vorhanden“, und das Modell kam nicht mehr heraus. Bei C# kommen `using`-Zeilen dabei an den Anfang.
+- `restore_file` auf das Prüfskript stellt das frische Gerüst wieder her, statt die Datei zu löschen.
+- Fragt das Modell nach fehlender Information (z. B. „Wo liegen die Tests?“), drängt die App es nicht mehr mit „Noch nichts geändert“ zu einer Änderung. Fragen wie „Soll ich das ändern?“ werden weiter zur Umsetzung angestoßen.
+
 ## 0.11.0 – 18.12.2026
 
 ### Oberfläche aufgeräumt

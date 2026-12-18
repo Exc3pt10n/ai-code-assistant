@@ -5232,3 +5232,35 @@ def test_allowed_command_is_not_asked_twice_in_one_task(proj, tmp_path):
     tb.turn_allowed = set()                                      # neuer Auftrag
     tb.run("run_command", {"command": cmd})
     assert len(asked) == 3
+
+
+def test_selftest_frame_survives_full_rewrite(tmp_path):
+    from kern import selbsttest
+    frame = "using System;\nusing R;\nint anzahl = 0;\nvoid pruefe(string r, Func<bool> p) { }\n// >>> PRUEFUNGEN HIER <<<\nreturn 0;\n"
+    new = "using R;\nusing System.Text;\n\npruefe(\"A\", () => P.A() == 1);\n"
+    out = selbsttest.merge_into_frame(frame, "// >>> PRUEFUNGEN HIER <<<", "cs", new)
+    assert "void pruefe" in out and 'pruefe("A"' in out and out.count("using R;") == 1
+    assert out.index("using System.Text;") < out.index("int anzahl")          # using vor den Anweisungen
+    assert out.rstrip().endswith("return 0;")
+    assert selbsttest.merge_into_frame(frame, "// >>> PRUEFUNGEN HIER <<<", "cs", frame) is None
+
+
+def test_toolbox_keeps_frame_and_restore_gives_it_back(proj, tmp_path):
+    tb = Toolbox(proj, settings(tmp_path, permission_mode="alles"), lambda k, d: "ja", lambda: False)
+    frame = "def pruefe(r, p):\n    pass\n# >>> PRUEFUNGEN HIER <<<\nprint('ende')\n"
+    (proj.root / "selbsttest.py").write_text(frame, encoding="utf-8")
+    tb.changes.originals["selbsttest.py"] = None
+    tb.seen_files.add("selbsttest.py")
+    tb.frames["selbsttest.py"] = (frame, "# >>> PRUEFUNGEN HIER <<<", "py")
+    r = tb.run("write_file", {"path": "selbsttest.py", "content": "pruefe('x', lambda: True)\n"})
+    text = (proj.root / "selbsttest.py").read_text(encoding="utf-8")
+    assert r.ok and "frame" in r.text and "def pruefe" in text and "pruefe('x'" in text
+    r = tb.run("restore_file", {"path": "selbsttest.py"})
+    assert r.ok and (proj.root / "selbsttest.py").read_text(encoding="utf-8") == frame
+
+
+def test_no_change_nudge_when_model_asks_for_missing_info(proj, tmp_path):
+    be = FakeBackend(["Ich finde keine Tests im Projekt. Wo liegen die Tests, oder kannst du mir die Fehlermeldung schicken?"])
+    ag, ev = run_agent(proj, tmp_path, be, text="Der Test schlägt fehl, bitte beheben", selftest=False)
+    assert len(be.seen) == 1
+    assert not any(e["type"] == "notice" and "Noch nichts geändert" in e["text"] for e in ev)
