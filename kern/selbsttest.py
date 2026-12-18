@@ -311,7 +311,7 @@ def sql_probe(root: Path, rel: str, budget_s: float = 3.0) -> str | None:
             except sqlite3.Error as e:
                 why = (f"stopped after {budget_s:g} s – endless loop?" if str(e) == "interrupted"
                        else f"{type(e).__name__}: {e}")
-                out.append(f"{name}: ERROR – {why}")
+                out.append(f"{name}: ERROR – {why}{_sqlite_hint(str(e))}")
             for t in _SQL_TOUCHED.findall(texts[name]):
                 if t not in touched:
                     touched.append(t)
@@ -330,10 +330,39 @@ def sql_probe(root: Path, rel: str, budget_s: float = 3.0) -> str | None:
                     out += [f"  {tuple(z)}" for z in cur.fetchmany(12)]
             except sqlite3.Error as e:
                 out.append(f"{rel}: ERROR – " + (f"stopped after {budget_s:g} s – endless loop?"
-                           if str(e) == "interrupted" else f"{type(e).__name__}: {e}"))
+                           if str(e) == "interrupted" else f"{type(e).__name__}: {e}{_sqlite_hint(str(e))}"))
     finally:
         db.close()
     return "\n".join(out)[:2500] if out else None
+
+
+# Funktionen anderer Datenbanken, die SQLite nicht kennt – mit dem üblichen SQLite-Ersatz
+_SQLITE_ALT = {
+    "reverse": "SQLite has no REVERSE. Last word of s: substr(s, length(rtrim(s, replace(s, ' ', ''))) + 1); "
+               "everything before it: rtrim(rtrim(s, replace(s, ' ', ''))). Or use a recursive CTE.",
+    "left": "SQLite has no LEFT: use substr(s, 1, n).",
+    "right": "SQLite has no RIGHT: use substr(s, -n).",
+    "len": "SQLite has no LEN: use length(s).",
+    "charindex": "SQLite has no CHARINDEX: use instr(s, sub) (note the swapped arguments).",
+    "locate": "SQLite has no LOCATE: use instr(s, sub).",
+    "position": "SQLite has no POSITION: use instr(s, sub).",
+    "split_part": "SQLite has no SPLIT_PART: combine instr() and substr().",
+    "substring_index": "SQLite has no SUBSTRING_INDEX: combine instr() and substr().",
+    "isnull": "SQLite has no ISNULL(a, b): use ifnull(a, b) or coalesce(a, b).",
+    "nvl": "SQLite has no NVL: use ifnull(a, b) or coalesce(a, b).",
+    "getdate": "SQLite has no GETDATE: use datetime('now').",
+    "now": "SQLite has no NOW(): use datetime('now').",
+    "dateadd": "SQLite has no DATEADD: use date(d, '+3 days') or datetime(d, '+1 month').",
+    "datediff": "SQLite has no DATEDIFF: use julianday(a) - julianday(b).",
+    "to_char": "SQLite has no TO_CHAR: use strftime(format, d).",
+}
+_NO_FUNC = re.compile(r"no such function: (\w+)", re.I)
+
+
+def _sqlite_hint(msg: str) -> str:
+    m = _NO_FUNC.search(msg)
+    alt = _SQLITE_ALT.get(m.group(1).lower()) if m else None
+    return f"\n  Hint: {alt}" if alt else ""
 
 
 def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:

@@ -2029,6 +2029,7 @@ class Agent:
             self.toolbox.allow_test_removal = bool(re.search(
                 r"\b(lösch|entfern|remove|delete|drop)\w*\b[^.\n]{0,40}\btests?\b|"
                 r"\btests?\b[^.\n]{0,40}\b(lösch|entfern|remove|delete|drop)\w*", text, re.I))
+            self.toolbox.turn_allowed = set()   # „Erlauben“ gilt für diesen Auftrag – ab dem ersten Testlauf
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
                                             tool_stats)
             verify = self.project.verify_command()

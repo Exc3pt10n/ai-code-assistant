@@ -317,7 +317,7 @@ function renderModeSwitch() {
   const pmode = (S && S.settings && S.settings.permission_mode) || "fragen";
   const PERM_TXT = { fragen: "Änderungen nach Rückfrage", dateien: "Dateien frei, Befehle nach Rückfrage", alles: "alles ohne Rückfrage" };
   const ptg = $("permTag");
-  ptg.hidden = m === "chat" || !real;
+  ptg.hidden = true;   // steht schon oben in der Leiste („Darf ändern“) – unten nur noch Ort und Arbeitsweise
   ptg.innerHTML = `${ic("shield")} ${PERM_TXT[pmode] || PERM_TXT.fragen}`;
   ptg.classList.toggle("risky", pmode === "alles");
   ptg.title = "Was darf AI Code Assistant ohne Rückfrage tun? Klicken zum Ändern.";
@@ -389,7 +389,6 @@ function updateStatusLine() {
   const p = S.project;
   const parts = [];
   if (p.indexing) parts.push("Projekt wird eingelesen …");
-  if (p.test_command) parts.push(`Tests: ${p.test_command}`);
   $("statusLine").textContent = parts.join(" · ");
 }
 
@@ -472,10 +471,23 @@ function showSetup() {
         ${state === "current" ? `<div class="cl-detail">${body}</div>` : ""}</div></li>`;
   }).join("");
   const first = step < 3 || !st.recent_projects.length;
-  $("setup").innerHTML = `<div class="setup-inner">
-    <h1>${first ? "Willkommen bei AI Code Assistant" : "Projekt öffnen"}</h1>
-    <p class="lead">${first ? `In drei Schritten startklar – ${step === 1 ? "los geht's mit Schritt 1" : `Schritt ${step} von 3`}.` : "Wähle einen Ordner oder chatte ohne Projekt."}</p>
-    <ol class="checklist">${list}</ol></div>`;
+  if (first) {
+    $("setup").innerHTML = `<div class="setup-inner">
+      <h1>Willkommen bei AI Code Assistant</h1>
+      <p class="lead">In drei Schritten startklar – ${step === 1 ? "los geht's mit Schritt 1" : `Schritt ${step} von 3`}.</p>
+      <ol class="checklist">${list}</ol></div>`;
+  } else {
+    // Alles eingerichtet: keine Checkliste mehr, zuletzt benutzte Projekte zuerst – das ist der häufigste Weg
+    const recent = st.recent_projects.slice(0, 6);
+    $("setup").innerHTML = `<div class="setup-inner">
+      <h1>Projekt öffnen</h1>
+      <p class="lead ready">${ic("check")} ${ollama ? "Ollama läuft" : "Modell-Server erreichbar"} · Modell <b>${esc(st.model || "")}</b>
+        · <button class="link-btn" id="setupModels">ändern</button></p>
+      <div class="recent recent-top"><b>Zuletzt verwendet</b>${recent.map((p) => `<button data-open="${esc(p)}">${ic("folder")}<span>${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></span></button>`).join("")}</div>
+      <h3 class="setup-sub">Oder</h3>
+      ${body.replace(/<div class="recent">[\s\S]*$/, "")}</div>`;
+    const sm = $("setupModels"); if (sm) sm.onclick = openModels;
+  }
   const other = $("otherServer"); if (other) other.onclick = () => openSettings("server");
   const cf = $("chooseFolder"); if (cf) cf.onclick = chooseFolder;
   const fg = $("fromGithub"); if (fg) fg.onclick = githubPicker;
@@ -816,7 +828,7 @@ function ghProjectHtml(st, checking) {
     return `<div class="gh-state">${ic("info")} „${esc(S.project.name)}“ liegt nur auf diesem PC.</div>
       <div class="form-help">Optional: als Repository in dein GitHub-Konto hochladen – als Sicherung oder zum Teilen.
         Gearbeitet wird weiter im Ordner auf diesem PC. Dateien wie <code>.env</code> oder Schlüsseldateien bleiben hier.</div>
-      <div class="gh-publish-form">
+      <div class="gh-publish-form" ${st.connected ? "" : "hidden"}>
         <label for="hubName">Name auf GitHub</label>
         <input id="hubName" value="${esc(name)}">
         <label class="check"><input type="checkbox" id="hubPrivate" checked> privat – nur du siehst es</label>
@@ -1104,6 +1116,14 @@ function bindProjectPanel() {
   on("pjGithub", githubPicker);
   on("pjNew", newProjectDialog);
   $("modalCard").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
+  if (busy) {
+    $("modalCard").querySelectorAll("#pjChoose, #pjGithub, #pjNew, [data-open]").forEach((b) => {
+      b.disabled = true; b.title = "Geht, sobald AI Code Assistant mit dem Auftrag fertig ist.";
+    });
+    const o = $("pjOrt");
+    if (o && !o.querySelector(".busy-note")) o.appendChild(el("div", "form-help busy-note",
+      "Während AI Code Assistant arbeitet, bleibt der Ordner gleich. Wechseln geht danach."));
+  }
   $("modalCard").querySelectorAll("[data-pmode]").forEach((b) => (b.onclick = async () => {
     await setWorkMode(b.dataset.pmode);
     if ($("pjWork")) { $("pjWork").innerHTML = projWorkHtml(); bindProjectPanel(); }
@@ -1763,7 +1783,7 @@ function renderCompare() {
     const short = (t) => (t && t.length > 170 ? t.slice(0, 167) + " …" : t || "");
     h += `<table class="cmp-table cmp-live"><tr>${many ? "<th>Modell</th>" : ""}<th>Aufgabe</th><th>Ergebnis</th><th class="cmp-time">Zeit</th></tr>${cmpLive.rows.map((r) =>
       `<tr>${many ? `<td>${esc(r.model)}</td>` : ""}<td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}${runs && r.run ? ` <small>· Lauf ${r.run}</small>` : ""}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}" title="${esc(r.detail || "")}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(short(r.detail))}</td>
-       <td class="cmp-time">${r.seconds ? String(r.seconds).replace(".", ",") + " s" : "–"}</td></tr>`).join("")}</table>`;
+       <td class="cmp-time">${r.seconds ? (r.seconds >= 90 ? fmtDur(r.seconds) : String(r.seconds).replace(".", ",") + " s") : "–"}</td></tr>`).join("")}</table>`;
   } else if (!running && c.last) {
     h += `<h3 class="cmp-step">${c.last.gegenprobe ? "Gegenprobe" : "Letztes Ergebnis"}</h3>` + crossVerdictHtml(c.last)
       + renderCompareResult(c.last) + crossOfferHtml(c.last);
@@ -1790,7 +1810,7 @@ function renderCompareResult(last) {
         <small>Ø ${num(Math.round(avg * 10) / 10, " s")}</small></td>`;
     }).join("");
     const att = r.attempts || r.tasks.length || tasks.length;
-    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${att}</b></td>${cells}<td>${num(r.seconds, " s")}</td></tr>`;
+    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${att}</b></td>${cells}<td>${r.seconds >= 90 ? fmtDur(r.seconds) : num(r.seconds, " s")}</td></tr>`;
   }).join("");
   const details = res.filter((r) => !r.error).map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
     · ${num(r.tps, " Token/s")} · ${/[:-]cloud$/.test(r.model || "") ? "läuft in der Cloud" : r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
@@ -1839,7 +1859,7 @@ function renderCollectionResult(last, res) {
       const cls = g.solved === g.attempts ? "good" : g.solved ? "" : "warn";
       return `<td class="${cls}">${g.solved} / ${g.attempts}${g.points != null && g.points !== g.solved ? ` <small title="Teilpunkte">(${num(g.points)})</small>` : ""}${g.skipped ? ` <small>(${g.skipped} übersprungen)</small>` : ""}</td>`;
     }).join("");
-    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${r.attempts}</b></td>${hasPts ? `<td>${r.points != null ? `${num(r.points)} / ${r.attempts}` : "–"}</td>` : ""}${cells}<td>${num(r.seconds, " s")}</td></tr>`;
+    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${r.attempts}</b></td>${hasPts ? `<td>${r.points != null ? `${num(r.points)} / ${r.attempts}` : "–"}</td>` : ""}${cells}<td>${r.seconds >= 90 ? fmtDur(r.seconds) : num(r.seconds, " s")}</td></tr>`;
   }).join("");
   // je Aufgabe: Zeilen = Aufgaben, Spalten = Modelle
   const ok = res.filter((r) => !r.error);
@@ -2146,6 +2166,9 @@ const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_p
 
 function workOpen(t) {
   if (t.work && !t.work.done) return t.work;
+  // Steht nichts zwischen dem letzten Block und jetzt, geht es darin weiter – kein zweiter Block direkt darunter
+  const again = workReopen(t);
+  if (again) return again;
   const box = el("div", "work running");
   box.innerHTML = `<button type="button" class="work-head" aria-expanded="false">
       <span class="work-icon"></span><span class="work-status">Arbeitet …</span>
@@ -2153,7 +2176,7 @@ function workOpen(t) {
     <div class="work-body steps" hidden></div>`;
   const w = { box, body: box.querySelector(".work-body"), status: box.querySelector(".work-status"),
               meta: box.querySelector(".work-meta"), steps: 0, failed: 0, read: new Set(), changed: new Set(),
-              cmds: 0, t0: Date.now(), done: false };
+              cmds: 0, t0: Date.now(), done: false, afterText: !!(t.lastText || (t.text && t.textRaw.trim())) };
   box.querySelector(".work-head").onclick = (e) => {
     const open = w.body.hidden;
     w.body.hidden = !open;
@@ -2195,7 +2218,10 @@ function workClose(t) {
   if (w.read.size) parts.push(`${w.read.size} Datei${w.read.size === 1 ? "" : "en"} angesehen`);
   if (w.changed.size) parts.push(`${w.changed.size} geändert`);
   if (w.cmds) parts.push(`${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}`);
-  w.status.textContent = parts.length ? parts.join(" · ") : (w.steps ? "Arbeitsschritte" : "Hinweise");
+  // Nach der Antwort ohne gelesene/geänderte Dateien: das ist die eigene Prüfung der App
+  const check = w.afterText && !w.read.size && !w.changed.size;
+  w.status.textContent = check ? "Prüfung durch AI Code Assistant" + (w.cmds ? ` · ${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}` : "")
+    : parts.length ? parts.join(" · ") : (w.steps ? "Arbeitsschritte" : "Hinweise");
   const ms = Date.now() - w.t0;
   w.meta.textContent = [w.steps ? `${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "",
     w.failed ? `${w.failed} mit Fehler` : "", ms > 1500 ? fmtMs(ms) : ""].filter(Boolean).join(" · ");
@@ -2350,6 +2376,8 @@ function handle(ev) {
       w.tools[ev.step] = ev.tool || "";
       workStatus(w, ev.label + " …");
       const s = el("div", "step");
+      // Erster Testlauf der App vor der Arbeit: ein Fehlschlag ist hier die Ausgangslage, kein Fehler
+      if (w.baselineNext && ev.tool === "run_command") { s.dataset.baseline = "1"; w.baselineNext = false; }
       s.id = "step-" + ev.step;
       s.innerHTML = `<div class="step-row"><span class="step-icon run"></span><span class="step-label">${esc(ev.label)}</span>
         <span class="step-summary"></span><span class="step-ms"></span></div>`;
@@ -2360,15 +2388,17 @@ function handle(ev) {
     case "step_end": {
       const s = document.getElementById("step-" + ev.step);
       if (!s) break;
-      s.querySelector(".step-icon").className = "step-icon " + (ev.ok ? "ok" : "err");
-      s.classList.toggle("failed", !ev.ok);
+      const base = s.dataset.baseline === "1" && !ev.ok;
+      s.querySelector(".step-icon").className = "step-icon " + (base ? "base" : ev.ok ? "ok" : "err");
+      s.classList.toggle("failed", !ev.ok && !base);
       s.querySelector(".step-summary").title = ev.summary || "";
-      s.querySelector(".step-summary").textContent = ev.summary ? "· " + ev.summary : "";
+      s.querySelector(".step-summary").textContent = base ? "· Ausgangslage: Tests schlagen fehl"
+        : ev.summary ? "· " + ev.summary : "";
       s.querySelector(".step-ms").textContent = fmtMs(ev.ms);
       const tw = turnCtx(ev.turn).work;
       if (tw && tw.tools && ev.step in tw.tools) {
         const tool = tw.tools[ev.step], label = s.querySelector(".step-label").textContent;
-        if (!ev.ok) tw.failed += 1;
+        if (!ev.ok && !base) tw.failed += 1;
         if (CHANGE_TOOLS_UI.test(tool)) tw.changed.add(label);
         else if (tool === "run_command") tw.cmds += 1;
         else if (READ_TOOLS.test(tool)) tw.read.add(label);
@@ -2637,7 +2667,10 @@ function handle(ev) {
       const t = turnCtx(ev.turn), n = noticeEl(ev.text);
       if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
       else if (t.lastText && t.work && t.work.done && !t.text) t.work.body.appendChild(n);   // nach der Antwort: in den letzten Block
-      else { const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …"); }
+      else {
+        const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …");
+        if (/führt zuerst die Tests aus/.test(ev.text)) w.baselineNext = true;
+      }
       break;
     }
     case "plan": {
@@ -3762,7 +3795,7 @@ $("sbBackdrop").onclick = () => setSidebar(false);
 $("sbSearch").oninput = (e) => { sbFilter = e.target.value; renderSidebar(); };
 $("statsBtn").onclick = () => refresh().then(openStats);
 $("projectBtn").onclick = () => {
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  // Auch während der Arbeit ansehen; nur Ordner wechseln geht erst danach (siehe bindProjectPanel)
   refresh().then(() => openProjectPanel());
 };
 $("newChatBtn").onclick = async () => {

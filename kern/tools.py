@@ -441,6 +441,7 @@ class Toolbox:
         self.changes = ChangeSet()
         self.unrun: dict[str, int] = {}   # Änderungen je Datei seit dem letzten ausgeführten Befehl
         self.allowed_commands: set[str] = set()
+        self.turn_allowed: set[str] = set()     # „Erlauben“ gilt für genau diesen Befehl bis zum Ende des Auftrags
         self.read_log: list[tuple[str, str, int]] = []   # (pfad, digest, zeichen) für die Messung
         self.require_read = require_read
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
@@ -1049,11 +1050,14 @@ class Toolbox:
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
                 return command, original, ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
-        elif self.settings["permission_mode"] != "alles" and key not in self.allowed_commands:
+        elif (self.settings["permission_mode"] != "alles" and key not in self.allowed_commands
+              and command not in self.turn_allowed):
             ans = self.ask("command", {"command": command, "key": key})
             if ans == "immer":
                 self.allowed_commands.add(key)
-            elif ans != "ja":
+            elif ans == "ja":
+                self.turn_allowed.add(command)  # z. B. die Prüfung am Ende fragt nicht ein zweites Mal
+            else:
                 return command, original, ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
         return command, original, None
 

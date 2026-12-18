@@ -2,6 +2,21 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.11.0 – 18.12.2026
+
+### Oberfläche aufgeräumt
+- Ein „Erlauben“ gilt für genau diesen Befehl bis zum Ende des Auftrags. Die Prüfung am Ende (z. B. `python -m pytest`) fragt nicht mehr ein zweites Mal.
+- Nach der Antwort gibt es nur noch einen Kasten **„Prüfung durch AI Code Assistant“** statt „Hinweise“ und „1 Befehl“ untereinander. Allgemein: Zwei Arbeitsblöcke direkt untereinander werden zu einem.
+- Der erste Testlauf vor der Arbeit gilt nicht mehr als Fehler (rotes ✕, „1 mit Fehler“). Er heißt jetzt „Ausgangslage: Tests schlagen fehl“.
+- Startseite: Ist alles eingerichtet, verschwindet die Checkliste. Oben stehen die zuletzt benutzten Projekte, darunter die drei Wege. Eine Zeile zeigt, dass Ollama läuft und welches Modell aktiv ist.
+- Fußzeile unter dem Eingabefeld: nur noch Ort und Arbeitsweise. „Darf ändern“ steht schon oben, der Testbefehl in der Umgebung. Keine zweite Zeile mehr bei schmalem Fenster.
+- Das Projekt-Fenster lässt sich auch während der Arbeit öffnen. Nur das Wechseln des Ordners wartet, bis der Auftrag fertig ist.
+- Ohne GitHub-Konto zeigt das Projekt-Fenster kein ausgegrautes Hochlade-Formular mehr, nur den Hinweis.
+- Modellvergleich: Lange Zeiten stehen in Minuten (21:43 min statt 1303,3 s).
+
+### SQL
+- Kennt SQLite eine Funktion nicht (z. B. `REVERSE`, `LEFT`, `DATEDIFF`, `GETDATE`), nennt die App dem Modell den üblichen SQLite-Ersatz.
+
 ## 0.10.4 – 18.12.2026
 
 ### Verbessert
