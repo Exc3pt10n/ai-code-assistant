@@ -434,7 +434,9 @@ deiner Freigabe); Go, Rust, Java auf denselben Stand bringen; TypeScript 7 (`tsc
 - schwer 14 von 15 (14,83 Punkte) ✅ · groß 9 von 9 ✅ · sehr schwer 11 von 15 (12,40 Punkte) ❌ – Ziel 12 knapp verfehlt.
   Ursache: sql_migration 0 von 3. Das Modell schrieb migration.sql bis zu 20-mal neu, ohne sie je auszuführen, und
   benutzte `REVERSE()`, das es in SQLite nicht gibt. Behoben in 0.10.4 (die App führt SQL dann selbst aus und zeigt
-  Fehler und Tabellen). Nachmessung „sehr schwer“ mit 0.10.4 offen.
+  Fehler und Tabellen). **Nachmessung mit 0.10.4: 13 von 15 (13,40 Punkte) ✅** – sql_migration 1 von 3; in den
+  beiden anderen Läufen sah das Modell das falsche Ergebnis, fand aber ohne REVERSE keinen Weg zum letzten Wort
+  (0.11.0 nennt bei unbekannten Funktionen den SQLite-Ersatz).
 - qwen3.5:9b: Standard 3 von 3 ✅; schwer 0 von 5 (3,27 Punkte) gegenüber 1 von 5 (3,35 Punkte) vorher – ein einzelner
   Durchlauf bei 8.192 Token, Punkte praktisch gleich; vermutlich Zufall, Wiederholung offen.
 - „Meine Sprachen“ (1 Durchlauf): C#, PHP (2), ABAP, T-SQL alle richtig (T-SQL nach Bewertungsfehler-Fix in 0.10.3).
