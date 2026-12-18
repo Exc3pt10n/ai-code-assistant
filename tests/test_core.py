@@ -5146,7 +5146,7 @@ def test_ensure_packages_installs_missing_pure_wheel(tmp_path):
 
 def test_selftest_not_run_twice_on_same_state(tmp_path):
     from kern import selbsttest
-    py = "python3" if shutil.which("python3") else "python"
+    py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"   # wie die App
     name, mark = selbsttest.NAME["py"], selbsttest.MARK["py"]
     cmd = selbsttest.command(name, py)
 
