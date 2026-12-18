@@ -872,6 +872,24 @@ class Agent:
                              f"[Note: the user undid your changes to: {', '.join(files)}]"})
         return files
 
+    def keep_selftest(self, turn_id: str) -> list[str]:
+        """T2: den grünen Selbsttest dieses Auftrags als bleibende Prüfung ins Projekt schreiben."""
+        from . import pruefungen
+        k = getattr(self, "keep_offer", None)
+        if not k or k["turn"] != turn_id:
+            raise ValueError("Dieser Selbsttest ist nicht mehr verfügbar – nur der letzte Auftrag lässt sich übernehmen.")
+        written = pruefungen.keep(self.project.root, k["lang"], k["rel"], k["content"], k["extra"])
+        self.keep_offer = None
+        self.project.refresh()
+        return written
+
+    def create_pruefungen(self) -> dict:
+        """T1: Gerüst für bleibende Prüfungen anlegen; gibt den Auftrag zurück, der es füllt."""
+        from . import pruefungen
+        res = pruefungen.create(self.project.root, list(self.project.files))
+        self.project.refresh()
+        return res
+
     def reject_hunk(self, turn_id: str, rel: str, index: int, text: str) -> dict:
         """A1: einen Abschnitt einer Änderung ablehnen – sofort zurücknehmen und dem Modell sagen."""
         cs = self.turn_changes.get(turn_id)
@@ -1547,6 +1565,7 @@ class Agent:
                 xp.parent.mkdir(parents=True, exist_ok=True)
                 xp.write_text(extra, encoding="utf-8")
                 self.toolbox.changes.originals.setdefault(rel, None)
+                self._selftest_extra[rel] = extra          # für „Als bleibende Prüfung übernehmen“ (T2)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
         except (OSError, ValueError):
@@ -2189,6 +2208,7 @@ class Agent:
             st_brake = {"runs": 0, "same": 0, "sig": None, "rethink": False, "budget": False,
                         "gate": 0, "passed_at": -1}
             self._selftest_src = {}            # letzter Stand der Prüfskripte (falls das Modell sie selbst löscht)
+            self._selftest_extra = {}
             final = fast_done
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
             think_cuts = 0
@@ -2877,6 +2897,16 @@ class Agent:
                 if result["check"] == "tests" or last_st:
                     self.last_task = {"turn": tid, "text": text, "check": result["check"], "selftest": last_st}
                     result.update(pruefaufgabe=True, turn=tid)
+                if last_st:
+                    # T2: grüner Selbsttest – auf Wunsch als bleibende Prüfung im Projekt behalten
+                    rel, content = last_st
+                    fr = self.toolbox.frames.get(rel)
+                    lang = fr[2] if fr else {"py": "py", "js": "js", "php": "php", "cs": "cs"}.get(
+                        rel.rsplit(".", 1)[-1].lower())
+                    if lang:
+                        self.keep_offer = {"turn": tid, "lang": lang, "rel": rel, "content": content,
+                                           "extra": dict(getattr(self, "_selftest_extra", {}))}
+                        result.update(keep_offer=True, turn=tid)
             if not error and not self._stop and not any(t["tool"] == "ask_user" for t in tool_stats):
                 # Kleine Modelle fragen oft im Text statt mit ask_user: Auswahl trotzdem als Knöpfe anbieten
                 last = next((m.get("content") for m in reversed(self.history[hist_start:])

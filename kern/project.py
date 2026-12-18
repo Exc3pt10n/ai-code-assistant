@@ -250,6 +250,12 @@ class Project:
             return None
 
     def detect_test_command(self) -> str | None:
+        base = self._detect_test_base()
+        from . import pruefungen                       # bleibende Prüfungen (Sprint 12, T1/T2) laufen mit
+        extra = pruefungen.command(self.root)
+        return f"{base} && {extra}" if base and extra else base or extra
+
+    def _detect_test_base(self) -> str | None:
         r = self.root
         pkg = self._package_json()
         if pkg is not None:

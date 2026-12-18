@@ -1323,6 +1323,18 @@ def make_handler(app: App):
                     app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f})
                     app.save_session()
                     return self._json({"ok": True, "file": f})
+                elif p in ("/api/pruefungen/keep", "/api/pruefungen/create"):
+                    # T1/T2: bleibende Prüfungen – nur auf Knopfdruck, nie ungefragt
+                    if not app.agent:
+                        raise ValueError("Kein Projekt geöffnet")
+                    if app.agent.busy:
+                        raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
+                    if p.endswith("keep"):
+                        files = app.agent.keep_selftest(str(b.get("turn", "")))
+                        res = {"ok": True, "files": files}
+                    else:
+                        res = {"ok": True, **app.agent.create_pruefungen()}
+                    return self._json(res)
                 elif p == "/api/pruefaufgabe":
                     # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
                     from . import eigene_aufgaben

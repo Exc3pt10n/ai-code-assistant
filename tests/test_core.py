@@ -5348,3 +5348,102 @@ def test_k2_stuck_model_asks_user(tmp_path):
     ev = []
     Agent(_mkproj(root, {}), be, st, ev.append).run_turn("Ändere x auf 2")
     assert not any(e["type"] == "choices" for e in ev)
+
+
+# ---------------------------------------------------------------- Sprint 12, T1/T2: bleibende Prüfungen
+def _fill_checks(root, rel, lang, lines):
+    from kern import selbsttest
+    p = root / rel
+    mark = selbsttest.MARK[lang]
+    p.write_text(p.read_text(encoding="utf-8").replace(mark, mark + "\n" + "\n".join(lines)), encoding="utf-8")
+
+
+@pytest.mark.parametrize("lang,files,check,tool", [
+    ("py", {"rechnen.py": "def plus(a, b):\n    return a + b\n"}, 'pruefe("plus", lambda: rechnen.plus(2, 3) == 5)', "python3"),
+    ("php", {"rechnen.php": "<?php\nfunction plus($a, $b) { return $a + $b; }\n"}, 'pruefe("plus", fn() => plus(2, 3) === 5);', "php"),
+    ("js", {"rechnen.js": "exports.plus = (a, b) => a + b;\n"}, 'pruefe("plus", () => rechnenModul.plus(2, 3) === 5);', "node"),
+])
+def test_t1_permanent_checks_run_as_tests(tmp_path, lang, files, check, tool):
+    import shutil, subprocess
+    from kern import pruefungen
+    if not shutil.which(tool):
+        pytest.skip(tool)
+    p = _mkproj(tmp_path / "p", files)
+    assert p.detect_test_command() is None
+    res = pruefungen.create(p.root, list(p.files))
+    assert res["lang"] == lang and res["files"] == [pruefungen.PERM[lang]] and "Ändere den Programmcode nicht" in res["task"]
+    text = (p.root / res["files"][0]).read_text(encoding="utf-8")
+    assert "Bleibende Prüfungen" in text and "gelöscht" not in text
+    _fill_checks(p.root, res["files"][0], lang, [check])
+    p.refresh()
+    cmd = p.detect_test_command()
+    assert cmd and pruefungen.PERM[lang] in cmd
+    run = subprocess.run(cmd.replace("python ", sys.executable + " ", 1), shell=True, cwd=p.root,
+                         capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "1 von 1 Prüfungen bestanden" in run.stdout
+    with pytest.raises(ValueError):
+        pruefungen.create(p.root, list(p.files))       # nichts doppelt anlegen
+
+
+def test_t1_chains_with_existing_tests(tmp_path):
+    from kern import pruefungen
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n", "test_a.py": "import a\n\ndef test_x():\n    assert a.x == 1\n"})
+    (p.root / "pruefungen.py").write_text("# leer\n", encoding="utf-8")
+    p.refresh()
+    assert p.detect_test_command() == 'python -m pytest -q && python "pruefungen.py"'
+
+
+def test_t2_keep_green_selftest(tmp_path):
+    from kern import pruefungen
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    st = tmp_path / "st"
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 2 * x\n"}),
+        "Fertig.",
+        ("edit_file", {"path": "_selbsttest.py", "old_text": "# >>> PRUEFUNGEN HIER <<<",
+                       "new_text": "# >>> PRUEFUNGEN HIER <<<\npruefe('R1 doppelt', lambda: rechnen.f(3) == 6)"}),
+        "Geprüft.",
+    ])
+    ag, ev = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt das Doppelte zurück.",
+                       selftest_frame=True)
+    end = [e for e in ev if e["type"] == "turn_end"][-1]["result"]
+    assert end["check"] == "selftest" and end["ok"] and end.get("keep_offer"), end
+    assert not (p.root / "_selbsttest.py").exists()
+    with pytest.raises(ValueError):
+        ag.keep_selftest("falsch")
+    files = ag.keep_selftest(end["turn"])
+    assert files == ["pruefungen.py"]
+    text = (p.root / "pruefungen.py").read_text(encoding="utf-8")
+    assert "R1 doppelt" in text and "Bleibende Prüfungen" in text
+    assert "pruefungen.py" in p.detect_test_command()
+    # ein zweiter Selbsttest wird angehängt, nicht ersetzt
+    new = text.replace("R1 doppelt", "R2 null").replace("rechnen.f(3) == 6", "rechnen.f(0) == 0").replace(
+        "import rechnen", "import rechnen\nimport math")
+    merged = pruefungen.merge(text, new, "py")
+    assert merged.count("pruefe('R1 doppelt'") == 1 and "pruefe('R2 null'" in merged and "import math" in merged
+    run = subprocess.run([sys.executable, "-"], input=merged, capture_output=True, text=True, cwd=p.root, timeout=60)
+    assert "2 von 2 Prüfungen bestanden" in run.stdout, run.stdout + run.stderr
+
+
+@pytest.mark.skipif(not shutil.which("dotnet"), reason="dotnet fehlt")
+def test_t1_csharp_permanent_checks_real_dotnet(tmp_path):
+    import subprocess
+    from kern import pruefungen
+    p = _mkproj(tmp_path / "p", {
+        "Rechner.csproj": '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n'
+                          '    <OutputType>Library</OutputType>\n  </PropertyGroup>\n</Project>\n',
+        "Rechner.cs": "namespace Demo;\npublic static class Rechner { public static int Plus(int a, int b) => a + b; }\n"})
+    res = pruefungen.create(p.root, list(p.files))
+    assert res["files"] == [pruefungen.PERM["cs"], pruefungen.CS_PROJ]
+    _fill_checks(p.root, pruefungen.PERM["cs"], "cs", ['pruefe("Plus", () => Rechner.Plus(2, 3) == 5);'])
+    p.refresh()
+    cmd = p.detect_test_command()
+    assert cmd == f'dotnet run --project "{pruefungen.CS_PROJ}"'
+    env = {**os.environ, "DOTNET_ROLL_FORWARD": "Major", "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
+    run = subprocess.run(cmd, shell=True, cwd=p.root, capture_output=True, text=True, timeout=300, env=env)
+    assert run.returncode == 0 and "1 von 1 Prüfungen bestanden" in run.stdout, run.stdout[-2000:] + run.stderr[-2000:]
+    # das Hauptprojekt baut weiter ohne die Prüfdatei
+    b = subprocess.run("dotnet build -nologo -v q", shell=True, cwd=p.root, capture_output=True, text=True,
+                       timeout=300, env=env)
+    assert b.returncode == 0, b.stdout[-2000:]

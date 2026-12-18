@@ -2826,6 +2826,30 @@ function resultCard(r) {
   else if (r.check === "static" && (r.langs || []).includes("abap"))
     add("ABAP-Unit-Test schreiben lassen", "check", "Schreibe ABAP-Unit-Tests (lokale Testklasse FOR TESTING) für deine Änderung. Bei einer globalen Klasse zcl_x gehören sie in die Datei zcl_x.clas.testclasses.abap.");
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
+  if (r.keep_offer && r.turn) {
+    // T2: grüner Selbsttest bleibt als Prüfung im Projekt, statt gelöscht zu werden
+    const b = el("button", "btn small", `${ic("check")} Als bleibende Prüfung übernehmen`);
+    b.title = "Die Prüfungen des Selbsttests kommen als eigene Datei in dein Projekt und laufen künftig als Test mit";
+    b.onclick = async () => {
+      if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+      b.disabled = true;
+      try {
+        const res = await api("/api/pruefungen/keep", { turn: r.turn });
+        b.innerHTML = `${ic("check")} Übernommen`;
+        refresh();
+        toast(`Übernommen in ${res.files.join(", ")}. Diese Prüfungen laufen ab jetzt als Test mit.`, 6000);
+      } catch (e) { b.disabled = false; toast(e.message, 6000); }
+    };
+    acts.appendChild(b);
+  }
+  if (!r.keep_offer && (r.check === "static" || r.check === "build" || r.check === "none" || !r.check)
+      && r.mode !== "chat" && S.project && !S.project.test_command) {
+    // T1: Projekt ohne Tests – bleibende Prüfungen nur auf Wunsch anlegen
+    const b = el("button", "btn small", `${ic("plus")} Bleibende Prüfungen anlegen`);
+    b.title = "Legt eine Prüfdatei in deinem Projekt an und lässt das Modell Prüfungen für das wichtigste Verhalten schreiben";
+    b.onclick = async () => { b.disabled = true; if (!(await makePermanentChecks())) b.disabled = false; };
+    acts.appendChild(b);
+  }
   if (r.pruefaufgabe && r.turn) {
     // V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich aufheben
     const b = el("button", "btn small", `${ic("check")} Als Prüfaufgabe speichern`);
@@ -2843,6 +2867,17 @@ function resultCard(r) {
     acts.appendChild(b);
   }
   return c;
+}
+
+async function makePermanentChecks() {
+  // T1: Prüfdatei anlegen, dann das Modell die Prüfungen schreiben lassen
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  try {
+    const res = await api("/api/pruefungen/create", {});
+    toast(`Angelegt: ${res.files.join(", ")}`, 5000);
+    sendText(res.task);
+    return true;
+  } catch (e) { toast(e.message, 6000); return false; }
 }
 
 // ---------------------------------------------------------------- Rückfragen als Auswahl
@@ -3663,7 +3698,7 @@ function renderEnv() {
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
-        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : "keine erkannt"}</div>
+        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a></div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
@@ -3701,6 +3736,7 @@ function renderEnv() {
   $("envClose").onclick = () => setEnvPanel(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
+  const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = () => openGithub(b.dataset.gh)));
   $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
     const r = await api("/api/git/pull", {});
