@@ -5168,3 +5168,20 @@ def test_selftest_not_run_twice_on_same_state(tmp_path):
     ev, runs = turn(base + [("edit_file", {"path": "calc.py", "old_text": "return 2 * x", "new_text": "return x * 2"}),
                             "Geprüft."])
     assert len(runs) == 2 and any(e["type"] == "verified" and e["ok"] for e in ev)
+
+
+def test_sqlglot_task_is_graded_with_the_apps_python(tmp_path, monkeypatch):
+    pytest.importorskip("sqlglot")
+    from kern import aufgaben, compare
+    from aufgaben_loesungen import LOESUNGEN
+    t = next(t for t in aufgaben.load("sprachen") if t["id"] == "tsql_umsatz")
+    d = tmp_path / "p"
+    compare.write_project(d, aufgaben.start_files(t))
+    for rel, content in LOESUNGEN["tsql_umsatz"].items():
+        (d / rel).write_text(content, encoding="utf-8")
+    # installiertes Python ohne sqlglot (wie beim Praxistest): trotzdem richtig bewertet
+    fake = tmp_path / "py"
+    fake.write_text("#!/bin/sh\necho 'FEHLER: sqlglot ist nicht installiert'\nexit 1\n")
+    fake.chmod(0o755)
+    ok, detail = aufgaben.grade(t, d, [str(fake)])
+    assert ok, detail
