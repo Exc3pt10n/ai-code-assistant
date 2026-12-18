@@ -2781,7 +2781,7 @@ function resultCard(r) {
   };
   if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
   else if (r.check === "static" && (r.langs || []).includes("abap"))
-    add("ABAP-Unit-Test schreiben lassen", "check", "Schreibe eine lokale ABAP-Unit-Testklasse (FOR TESTING) für deine Änderung.");
+    add("ABAP-Unit-Test schreiben lassen", "check", "Schreibe ABAP-Unit-Tests (lokale Testklasse FOR TESTING) für deine Änderung. Bei einer globalen Klasse zcl_x gehören sie in die Datei zcl_x.clas.testclasses.abap.");
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
   if (r.pruefaufgabe && r.turn) {
     // V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich aufheben

@@ -5039,3 +5039,103 @@ def test_languages_overview_lists_missing_tools(tmp_path, monkeypatch):
         assert data["languages"] and "missing" in data
     finally:
         httpd.shutdown()
+
+
+# ---------------------------------------------------------------- 0.10.1: Rückmeldungen aus dem Praxistest
+def test_removed_function_mentioned_only_in_comment_is_not_reported(tmp_path):
+    from kern import lint
+    (tmp_path / "anzeige.php").write_text("<?php\n$u = \"http://x\";\n// brutto() wurde entfernt\n"
+                                          "/* brutto(1) */ # brutto\necho 'ok';\n", encoding="utf-8")
+    old = "<?php\nfunction brutto($n) { return $n; }\n"
+    assert lint.lint_exports(tmp_path, {"preise.php": (old, "<?php\n")})[1] == []
+    (tmp_path / "anzeige.php").write_text("<?php\n$u = \"http://x\"; echo brutto(1); // alt\n", encoding="utf-8")
+    assert len(lint.lint_exports(tmp_path, {"preise.php": (old, "<?php\n")})[1]) == 1
+    (tmp_path / "P.cs").write_text("class P { // R.A(1) gibt es nicht mehr\n}\n", encoding="utf-8")
+    old = "public static class R {\n  public static int A(int x) => x;\n}\n"
+    assert lint.lint_exports(tmp_path, {"R.cs": (old, "public static class R {\n}\n")})[1] == []
+
+
+def test_abap_test_class_in_wrong_file_is_reported(tmp_path):
+    from kern import lint
+    good = "CLASS zcl_rabatt DEFINITION PUBLIC FINAL CREATE PUBLIC.\nENDCLASS.\n"
+    assert lint.lint_abap_files(tmp_path, {"zcl_rabatt.clas.abap": (None, good)}) == ("ABAP-Dateien", [])
+    bad = "CLASS ltcl_rabatt_test DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.\nENDCLASS.\n"
+    _, issues = lint.lint_abap_files(tmp_path, {"zcl_rabatt_test.clas.abap": (None, bad)})
+    assert len(issues) == 1 and "zcl_rabatt.clas.testclasses.abap" in issues[0].msg
+    assert lint.lint_abap_files(tmp_path, {"zcl_rabatt.clas.testclasses.abap": (None, bad)}) is None
+    assert lint.lint_abap_files(tmp_path, {"zreport.abap": (None, "REPORT zreport.\n")}) is None
+
+
+def test_abap_class_project_gets_class_rules(tmp_path):
+    from kern import agent as agmod
+    p = _mkproj(tmp_path / "p", {"zcl_rabatt.clas.abap": "CLASS zcl_rabatt DEFINITION PUBLIC.\nENDCLASS.\n"})
+    ag = Agent(p, FakeBackend([]), settings(tmp_path), lambda e: None)
+    ctx = ag._context_hint("Ab 500 soll es 10 % Rabatt geben")
+    assert agmod.ABAP_CLASS_HINTS in ctx and "REPORT statement first" not in ctx
+    p2 = _mkproj(tmp_path / "q", {"zreport.abap": "REPORT zreport.\n"})
+    ctx = Agent(p2, FakeBackend([]), settings(tmp_path), lambda e: None)._context_hint("Füge ALV hinzu")
+    assert "REPORT statement first" in ctx
+
+
+def test_test_button_without_project_tests_prepares_frame(tmp_path):
+    from kern import selbsttest
+    from kern.agent import TEST_BUTTON_RE
+    p = _mkproj(tmp_path / "p", {"calc.py": "def doppelt(x):\n    return x\n"})
+    be = FakeBackend([
+        ("edit_file", {"path": "calc.py", "old_text": "return x", "new_text": "return 2 * x"}),
+        "Fertig.",
+    ])
+    events = []
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles", selftest=False, selftest_frame=True), events.append)
+    ag.run_turn("doppelt soll das Doppelte liefern")
+    assert ag._prev_changed == ["calc.py"]
+    ag.settings.update(selftest=True)
+    name, mark = selbsttest.NAME["py"], selbsttest.MARK["py"]
+    be.script += [
+        ("edit_file", {"path": name, "old_text": mark,
+                       "new_text": "pruefe('doppelt', lambda: calc.doppelt(3) == 6)"}),
+        "Geprüft.",
+    ]
+    text = "Schreibe einen kurzen Test für deine Änderung und führe ihn aus."
+    assert TEST_BUTTON_RE.match(text)
+    events.clear()
+    ag.run_turn(text)
+    users = [str(m.get("content")) for m in ag.history if m["role"] == "user"]
+    assert any(name in u and mark in u for u in users)
+    assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events), \
+        [e for e in events if e["type"] in ("step_end", "notice")][-6:]
+    assert not (tmp_path / "p" / name).exists()
+
+
+def test_ensure_packages_installs_missing_pure_wheel(tmp_path):
+    import hashlib, io as _io, zipfile as _zf
+    from kern import updater
+    root, site = tmp_path / "app", tmp_path / "site"
+    root.mkdir(); site.mkdir()
+    (root / "requirements.txt").write_text("# Kommentar\npywebview>=5\naica_demo_pkg>=1.0\n", encoding="utf-8")
+    buf = _io.BytesIO()
+    with _zf.ZipFile(buf, "w") as z:
+        z.writestr("aica_demo_pkg/__init__.py", "WERT = 42\n")
+    wheel = buf.getvalue()
+    calls = []
+
+    def fetch(url, digest=hashlib.sha256(wheel).hexdigest()):
+        calls.append(url)
+        if url.endswith("/aica_demo_pkg/json"):
+            return json.dumps({"info": {"version": "1.2"}, "urls": [
+                {"packagetype": "bdist_wheel", "filename": "aica_demo_pkg-1.2-cp312-win_amd64.whl", "url": "x"},
+                {"packagetype": "bdist_wheel", "filename": "aica_demo_pkg-1.2-py3-none-any.whl",
+                 "url": "https://files/aica.whl", "digests": {"sha256": digest}}]}).encode()
+        if url == "https://files/aica.whl":
+            return wheel
+        raise updater.UpdateError("unerwartet: " + url)
+
+    res = updater.ensure_packages(root, site, fetch)
+    assert res["installed"] == ["aica_demo_pkg 1.2"] and (site / "aica_demo_pkg" / "__init__.py").exists()
+    assert all("pywebview" not in c for c in calls) or "pywebview" in res["failed"]   # nie als Fehler gemeldet ohne Versuch
+    # falsche Prüfsumme: nichts entpacken
+    site2 = tmp_path / "site2"; site2.mkdir()
+    res = updater.ensure_packages(root, site2, lambda u, f=fetch: fetch(u, digest="0" * 64))
+    assert "aica_demo_pkg" in res["failed"] and not (site2 / "aica_demo_pkg").exists()
+    # kein mitgeliefertes Python: nichts tun
+    assert updater.ensure_packages(root, None, fetch) == {"installed": [], "failed": {}}
