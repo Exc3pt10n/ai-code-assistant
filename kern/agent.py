@@ -114,9 +114,26 @@ FILE_ASK = re.compile(
     re.IGNORECASE)
 
 
+CODE_FILE_RE = re.compile(r"\b[\w.-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|cs|php|abap|sql|java|go|rs|ps1|vbs?|bas|"
+                          r"html?|css|json|xml|yaml|yml|sh|bat|cpp|c|h)\b", re.IGNORECASE)
+
+
 def is_report_request(text: str) -> bool:
-    """Bericht/Analyse im Chat gewünscht (kein Code, keine Datei)?"""
-    return bool(REPORT_WORDS.search(text)) and not FILE_ASK.search(text)
+    """Bericht/Analyse im Chat gewünscht (kein Code, keine Datei)?
+
+    Code im Auftrag zählt nicht: Methoden wie `report(nr)` oder Befehle in Anführungszeichen ('report 1') sind keine
+    Bitte um einen Bericht (gesehen 18.12.2026: ein Wallbox-Auftrag landete deshalb im Antwortmodus)."""
+    plain = re.sub(r"`[^`]*`|'[^'\n]*'|\"[^\"\n]*\"|„[^“\n]*“", " ", text)
+    plain = re.sub(r"[\w.$]+\s*\(", " ", plain)                 # Funktions-/Methodennamen
+    plain = re.sub(r"\b[\w.-]+\.[A-Za-z]{1,5}\b", " ", plain)  # Dateinamen
+    rep = REPORT_WORDS.search(plain)
+    if not rep or FILE_ASK.search(text):
+        return False
+    # „Schreibe in keba_api.js eine Klasse …“: zuerst ein Schreib-/Änderungsauftrag an einer Code-Datei
+    first = min((m.start() for m in (CREATE_WORDS.search(plain), ACTION_WORDS.search(plain)) if m), default=None)
+    if first is not None and first < rep.start() and CODE_FILE_RE.search(text):
+        return False
+    return True
 
 
 ABAP_RE = re.compile(r"\b(abap|alv|sap)\b", re.IGNORECASE)
@@ -317,6 +334,8 @@ _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete exa
                    "the expected values by hand from the task text – never copy them from your own code. Print one "
                    "line per check. Run it with run_command. If a check fails, fix the program code (only change an "
                    "expectation if it contradicts the task) and run the script again until everything passes. "
+                   "Network code (UDP/TCP/HTTP): start a small real server on 127.0.0.1 inside the script and "
+                   "talk to it, instead of faking the network library; close it at the end. "
                    "Do not delete the script yourself – AI Code Assistant removes it afterwards.]")
 SELFTEST_PROMPT = {
     "abap": "[This ABAP class has no unit tests, so your change is not verified yet. Write local test classes in "
@@ -1416,6 +1435,7 @@ class Agent:
     def _selftest_brake(self, st: dict, r) -> tuple[str, str] | None:
         """Bremse für Endlos-Nachbessern: gleicher Fehler dreimal → umdenken; Budget aufgebraucht → aufhören."""
         st["runs"] += 1
+        st["last_ok"] = bool(r.ok)
         if r.ok:
             st["same"], st["sig"] = 0, None
             return None
@@ -1820,6 +1840,15 @@ class Agent:
                       and not (protect_tests and _is_test_file(f))]
         if user_named:
             name = None
+        elif wants_new:
+            # „Schreibe main.js …“: eine neue Datei, die der Auftrag selbst nennt, statt eines geratenen Namens
+            ext = _LANG_EXT.get(lang, "")
+            asked = [m.group(0) for m in CODE_FILE_RE.finditer(user_text)
+                     if m.group(0).lower() not in lower and m.group(0).rsplit("/", 1)[-1].lower() not in base_names
+                     and (not ext or "." + m.group(0).rsplit(".", 1)[-1].lower() == ext
+                          or LANG.get("." + m.group(0).rsplit(".", 1)[-1].lower()) == fam)]
+            if len(set(a.lower() for a in asked)) == 1:
+                name = asked[0]
         if wants_new and name and name.lower() not in lower:
             if not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
                 return [(name, code, True)]
@@ -2191,6 +2220,7 @@ class Agent:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
+            already_there = False  # eine Datei war schon genau so, wie das Modell sie schreiben wollte
             self._stalled = False  # Änderungsauftrag, aber das Modell hat nur beschrieben
             auto_checks = 0
             unverified = False
@@ -2460,6 +2490,8 @@ class Agent:
                     if not tests_fail and not wants_new and _asks_for_info(visible):
                         action_nudges = 99     # fragt nach fehlender Information (z. B. „wo sind die Tests?“) – berechtigt
                     limit = 2 if (tests_fail or (ACTION_WORDS.search(text) and ANNOUNCE_WORDS.search(visible))) else 1
+                    if already_there and not tests_fail:
+                        action_nudges = 99     # Datei war schon so – kein Grund, eine andere Datei anzulegen
                     if action_nudges < limit and not self.toolbox.changes.originals and not acted:
                         # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern
                         # (bei fehlschlagenden Tests zweimal – dort ist klar, dass etwas zu tun ist)
@@ -2581,6 +2613,11 @@ class Agent:
                                        "Achtung: Der Selbsttest des Modells schlägt weiterhin fehl – die Änderung "
                                        "erfüllt den Auftrag wahrscheinlich noch nicht ganz. Schreib „weiter“, "
                                        "damit AI Code Assistant es noch einmal versucht."})
+                    if selftest_asked and st_brake["budget"] and st_brake.get("last_ok") is False \
+                            and self._last_check is None:
+                        # Budget aufgebraucht, letzter Lauf rot: das muss auf der Ergebniskarte stehen
+                        self._verified(tid, "selftest", False, "Selbsttest nach "
+                                       f"{st_brake['runs']} Läufen noch nicht bestanden")
                     if selftest_asked and rules and rule_followups < 2 and self._selftest_src:
                         # Regel-Checkliste: deckt das Prüfskript jede Regel des Auftrags ab?
                         lost = regeln.missing(rules, list(self._selftest_src.values()))
@@ -2763,6 +2800,9 @@ class Agent:
                                 and (is_selftest_name(str(c["arguments"].get("path", "")))
                                      or self._is_frame_file(str(c["arguments"].get("path", "")))):
                             self._remember_selftest(str(c["arguments"].get("path", "")))
+                        if r.ok and r.summary == "Datei ist schon so" \
+                                and not is_selftest_name(str(c["arguments"].get("path", ""))):
+                            already_there = True
                         if r.ok and r.summary != "Datei ist schon so" and \
                                 c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file"):
                             edits_done += 1
@@ -2886,6 +2926,11 @@ class Agent:
                               ensure_ascii=False, indent=1)
             except (OSError, TypeError):
                 pass
+            if getattr(self, "_circle_stop", False) and selftest_asked \
+                    and st_brake.get("last_ok") is False and self._last_check is None:
+                # Angehalten, während der Selbsttest noch rot war: das muss auf der Ergebniskarte stehen
+                self._verified(tid, "selftest", False, "Selbsttest nicht bestanden – angehalten, weil das "
+                               "Modell nicht weiterkam")
             result = dict(getattr(self, "_last_check", None) or {"check": None, "ok": None})
             static = self._static_only(files)
             if static and result.get("check") in (None, "build"):

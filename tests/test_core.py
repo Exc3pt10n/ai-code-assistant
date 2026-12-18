@@ -2908,6 +2908,9 @@ def test_selftest_edge_hints_and_brake(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("dreimal am selben Fehler" in n for n in notes) and any("Prüfläufen beendet" in n for n in notes)
     assert not be.script
+    # Budget aufgebraucht und letzter Lauf rot → die Ergebniskarte sagt „Selbsttest nicht bestanden“ (18.12.2026)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] is False
 
 
 def test_diagnose_package_without_secrets(tmp_path, monkeypatch):
@@ -5357,6 +5360,71 @@ def test_k2_stuck_model_asks_user(tmp_path):
     assert not any(e["type"] == "choices" for e in ev)
 
 
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
+def test_js_frame_await_at_marker_and_script_error(tmp_path):
+    # Gesehen 18.12.2026: „await“ direkt an der Markierung → ERR_AMBIGUOUS_MODULE_SYNTAX, 8 Läufe verloren
+    from kern import selbsttest
+    (tmp_path / "m.js").write_text("exports.doppelt = async (x) => x * 2;\n", encoding="utf-8")
+    text, _ = selbsttest._js(["m.js"])
+    run = lambda checks: subprocess.run(
+        ["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30, encoding="utf-8",
+        input=None) if (tmp_path / "_selbsttest.js").write_text(
+            text.replace(selbsttest.MARK["js"], checks), encoding="utf-8") else None
+    r = run('const { doppelt } = require("./m.js");\nconst v = await doppelt(2);\npruefe("doppelt", () => v === 4);\n')
+    assert r.returncode == 0 and "1 von 1 Pr" in r.stdout, r.stdout + r.stderr
+    r = run('pruefe("eins", () => true);\nKebaAPI.neu();\n')             # Fehler im Prüfskript selbst
+    assert r.returncode == 1 and "ReferenceError" in r.stdout and "1 von 2 Pr" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
+def test_js_frame_catches_forgotten_timer_and_skips_gone_helpers(tmp_path):
+    # Gesehen 18.12.2026: Zeitgeber nach der Antwort nicht gestoppt -> close() auf geschlossenem Socket,
+    # Absturz erst nach dem Selbsttest; außerdem lud das Gerüst ein schon gelöschtes Hilfsskript
+    from kern import selbsttest
+    api = ("const dgram = require('dgram');\nclass Api { constructor(h, p) { this.h = h; this.p = p; }\n"
+           "  frage(t) { return new Promise((ok, no) => { const c = dgram.createSocket('udp4');\n"
+           "    c.on('message', (m) => { %s c.close(); ok(m.toString()); }); c.send(t, this.p, this.h);\n"
+           "    %s setTimeout(() => { c.close(); no(new Error('timeout')); }, 400); }); } }\n"
+           "module.exports = { Api };\n")
+    checks = ('const srv = await udpServer((t) => "ok:" + t);\nconst api = new apiModul.Api(srv.host, srv.port);\n'
+              'pruefe("Antwort", async () => (await api.frage("a")) === "ok:a");\n')
+    (tmp_path / "api.js").write_text("", encoding="utf-8")
+    (tmp_path / "_tmp_check.js").write_text("", encoding="utf-8")          # Hilfsskript des Modells
+    name, text, _ = selbsttest.scaffold("js", tmp_path, ["api.js", "_tmp_check.js", "weg.js"])
+    assert "_tmp_check" not in text and "weg.js" not in text
+    for bug, want in ((True, 1), (False, 0)):
+        (tmp_path / "api.js").write_text(api % (("", "") if bug else ("clearTimeout(z);", "const z =")),
+                                         encoding="utf-8")
+        (tmp_path / name).write_text(text.replace(selbsttest.MARK["js"], checks), encoding="utf-8")
+        r = subprocess.run(["node", name], cwd=tmp_path, capture_output=True, text=True, timeout=30,
+                           encoding="utf-8")
+        assert r.returncode == want, r.stdout + r.stderr
+        assert ("Kein Fehler nach den Prüfungen" in r.stdout) == bug, r.stdout
+
+def test_identical_write_is_not_nudged_into_another_file(tmp_path):
+    # Gesehen 18.12.2026: main.js war schon richtig („Datei ist schon so“) – der Schubs ließ das Modell
+    # eine zweite Datei keba_controller.js anlegen
+    p = _mkproj(tmp_path / "p", {"main.js": "console.log(1);\n"})
+    be = FakeBackend([("write_file", {"path": "main.js", "content": "console.log(1);\n"}),
+                      "main.js ist schon fertig.", ("write_file", {"path": "andere.js", "content": "x\n"}), "Fertig."])
+    ag, events = run_agent(p, tmp_path, be, text="Schreibe main.js, das 1 ausgibt.", selftest=False)
+    assert not any("Noch nichts geändert" in e.get("text", "") for e in events if e["type"] == "notice")
+    assert not (p.root / "andere.js").exists()
+
+def test_circle_stop_with_red_selftest_reports_failure(tmp_path):
+    # Gesehen 18.12.2026: angehalten wegen Kreisdrehens, Selbsttest rot – Ergebnis war trotzdem „check: null“
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return x + 0\n"}), "Fertig.",
+              ("write_file", {"path": "_selbsttest.py", "content": "assert False, 'R1: f(2) ist 2, erwartet 4'\n"}),
+              ("run_command", {"command": "python _selbsttest.py"})]
+    script += [("read_file", {"path": "rechnen.py"})] * 14 + ["Fertig."]
+    be = FakeBackend(script)
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt das Doppelte zurück.")
+    assert any("nichts Neues" in e.get("text", "") for e in events if e["type"] == "notice")
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] is False, end["result"]
+
 # ---------------------------------------------------------------- Sprint 12, T1/T2: bleibende Prüfungen
 def _fill_checks(root, rel, lang, lines):
     from kern import selbsttest
@@ -5761,3 +5829,76 @@ def test_js_frame_async_checks_and_missing_packages(tmp_path):
     assert r.returncode == 1, r.stdout + r.stderr
     assert "OK    A" in r.stdout and "OK    B" in r.stdout and "FEHLT C" in r.stdout and "FEHLT D" in r.stdout
     assert "2 von 4 Pr" in r.stdout and "Platzhalter" in r.stdout
+
+
+def test_code_words_do_not_switch_to_report_mode():
+    # Gesehen 18.12.2026: „async report(nr) sendet 'report <nr>'“ → Antwortmodus, keine Datei geschrieben
+    from kern.agent import is_report_request
+    assert not is_report_request("Schreibe in keba_api.js eine Klasse KebaAPI. Methoden: async report(nr) sendet "
+                                 "'report <nr>' und liefert das JSON der Antwort")
+    assert not is_report_request("Füge in main.js eine Übersicht der Zustände hinzu")
+    assert is_report_request("Analysiere main.js und erkläre die Funktionen")
+    assert is_report_request("Gib mir eine Übersicht über das Projekt")
+
+
+def test_chat_code_goes_to_file_named_in_task(tmp_path):
+    # Gesehen 18.12.2026: „Schreibe main.js …“ → Code aus dem Chat landete in script.js
+    (tmp_path / "keba_api.js").write_text("class KebaAPI {}\nmodule.exports = { KebaAPI };\n", encoding="utf-8")
+    p = Project(str(tmp_path))
+    p.refresh()
+    code = ("```javascript\nconst { KebaAPI } = require('./keba_api');\n\nfunction ueberschussStrom(watt) {\n"
+            "  return watt;\n}\n\nmodule.exports = { ueberschussStrom };\n```")
+    be = FakeBackend([code, "Fertig."])
+    run_agent(p, tmp_path, be, text="Schreibe main.js, das KebaAPI nutzt. Exportiere { ueberschussStrom }.")
+    assert (tmp_path / "main.js").exists() and not (tmp_path / "script.js").exists()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js fehlt")
+def test_js_frame_udp_server_helper(tmp_path):
+    # Gesehen 18.12.2026: das Modell bildete dgram nach und scheiterte 8-mal – jetzt gibt es einen echten Testserver
+    from kern import selbsttest
+    (tmp_path / "api.js").write_text(
+        "const dgram = require('dgram');\nclass Api { constructor(h, p) { this.h = h; this.p = p; }\n"
+        "  frage(t) { return new Promise((ok, no) => { const c = dgram.createSocket('udp4');\n"
+        "    const z = setTimeout(() => { c.close(); no(new Error('timeout')); }, 800);\n"
+        "    c.on('message', (m) => { clearTimeout(z); c.close(); ok(m.toString()); }); c.send(t, this.p, this.h); }); } }\n"
+        "module.exports = { Api };\n", encoding="utf-8")
+    text, note = selbsttest._js(["api.js"])
+    assert "udpServer" in note
+    checks = ('(async () => { const srv = await udpServer((t) => (t === "a" ? "b" : null));\n'
+              'const api = new apiModul.Api(srv.host, srv.port);\n'
+              'pruefe("Antwort", async () => (await api.frage("a")) === "b");\n'
+              'pruefe("Timeout", async () => { try { await api.frage("x"); return false; } catch (e) { return true; } });\n'
+              'setTimeout(() => srv.schliesse(), 2000); })();\n')
+    (tmp_path / "_selbsttest.js").write_text(text.replace(selbsttest.MARK["js"], checks), encoding="utf-8")
+    r = subprocess.run(["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30,
+                       encoding="utf-8")
+    assert r.returncode == 0 and "2 von 2 Pr" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
+def test_js_frame_early_close_and_async_wirft(tmp_path):
+    # Gesehen 18.12.2026: srv.schliesse() direkt am Ende der async-Funktion -> Zeitüberschreitung;
+    # wirft(() => asyncMethode()) -> unbehandelter Fehler. Beides muss jetzt gehen.
+    from kern import selbsttest
+    (tmp_path / "api.js").write_text(
+        "const dgram = require('dgram');\nclass Api { constructor(h, p) { this.h = h; this.p = p; }\n"
+        "  frage(t) { return new Promise((ok, no) => { const c = dgram.createSocket('udp4');\n"
+        "    const z = setTimeout(() => { c.close(); no(new Error('timeout')); }, 800);\n"
+        "    c.on('message', (m) => { clearTimeout(z); c.close(); ok(m.toString()); }); c.send(t, this.p, this.h); }); }\n"
+        "  async setze(a) { if (a < 6000) throw new RangeError('zu klein'); return this.frage('curr ' + a); } }\n"
+        "module.exports = { Api };\n", encoding="utf-8")
+    text, note = selbsttest._js(["api.js"])
+    assert "closes the servers itself" in note
+    checks = ('(async () => { const srv = await udpServer((t) => "ok:" + t);\n'
+              'const api = new apiModul.Api(srv.host, srv.port);\n'
+              'pruefe("Antwort", async () => (await api.frage("a")) === "ok:a");\n'
+              'pruefe("Setzen", async () => (await api.setze(6000)) === "ok:curr 6000");\n'
+              'pruefe("Zu klein", () => wirft(() => api.setze(5999), RangeError));\n'
+              'pruefe("Falsche Art", async () => !(await wirft(() => api.setze(5999), TypeError)));\n'
+              'pruefe("Art als Text", () => wirft(() => api.setze(1), "RangeError"));\n'
+              'srv.schliesse(); })();\n')
+    (tmp_path / "_selbsttest.js").write_text(text.replace(selbsttest.MARK["js"], checks), encoding="utf-8")
+    r = subprocess.run(["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30,
+                       encoding="utf-8")
+    assert r.returncode == 0 and "5 von 5 Pr" in r.stdout, r.stdout + r.stderr

@@ -2,6 +2,33 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.14.2 – 18.12.2026
+
+Korrekturen aus echten Testläufen mit gemma4:31b-cloud und deepseek-v4.1-flash (Keba-Wallbox-Aufgabe).
+
+### Behoben
+- **Auftrag statt Bericht:** Aufträge wie „Schreibe … mit async report(nr)“ wurden wegen des Wortes „report“ als
+  Bitte um einen Bericht verstanden – es wurde keine Datei geschrieben. Code-Namen und Dateinamen zählen dafür
+  jetzt nicht mehr.
+- **Dateiname aus dem Auftrag:** Zeigt das Modell neuen Code nur im Chat, speichert die App ihn unter dem im
+  Auftrag genannten Namen (z. B. `main.js`) statt unter `script.js`.
+- **Ehrliches Ergebnis:** Sind die Prüfläufe aufgebraucht oder hält die App an, weil das Modell im Kreis läuft,
+  steht auf der Ergebniskarte jetzt „Selbsttest nicht bestanden“ statt gar nichts.
+- **Kein falscher Schubs:** Ist eine Datei schon genau so, wie das Modell sie schreiben will, drängt die App es
+  nicht mehr zu einer Änderung – vorher entstand dadurch eine überflüssige Zweitdatei.
+
+### JavaScript-Selbsttest
+- **Echte Testserver für Netzwerkcode:** `udpServer(...)` und `httpServer(...)` starten einen kleinen Server auf
+  127.0.0.1. Das Modell soll dgram/http nicht mehr nachbilden. Die Server schließen erst, wenn alle Prüfungen
+  fertig sind.
+- **`await` geht direkt** an der Stelle für die Prüfungen. Bisher brach Node mit `ERR_AMBIGUOUS_MODULE_SYNTAX` ab.
+- **`wirft(...)`** erkennt auch Fehler aus async-Funktionen und nimmt die Fehlerart als Klasse oder als Namen.
+- **Vergessene Zeitgeber werden erkannt:** Der Selbsttest wartet kurz (höchstens 6 s) auf noch laufende
+  Zeitgeber. Stürzt dabei etwas ab – z. B. ein Socket, der nach der Antwort noch einmal geschlossen wird –,
+  schlägt der Selbsttest fehl. Vorher fiel so ein Fehler erst im Betrieb auf.
+- Ein Fehler im Prüfskript selbst zählt als fehlgeschlagene Prüfung mit klarer Meldung; gelöschte Hilfsskripte
+  des Modells werden nicht mehr geladen.
+
 ## 0.14.1 – 18.12.2026
 
 Korrekturen aus dem ioBroker-Adapter-Verlauf.

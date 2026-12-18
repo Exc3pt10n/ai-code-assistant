@@ -67,6 +67,9 @@ _JS_HELPER = '''"use strict";
 const path = require("path");
 let anzahl = 0;
 let fehler = 0;
+// Fehler, die außerhalb einer Prüfung auftreten (z. B. ein Zeitgeber, der nach der Antwort noch feuert)
+const spaeteFehler = [];
+process.on("uncaughtException", (e) => spaeteFehler.push(e));
 
 const offen = [];
 
@@ -123,18 +126,68 @@ Module._load = function (anfrage, eltern, ...rest) {
     throw e;
   }
 };
+// Netzwerkcode echt prüfen statt die Bibliothek nachzubilden: kleiner Server nur auf diesem Rechner.
+// antwort(text) liefert die Antwort (Text/Objekt) oder null; empfangen sammelt alle Anfragen.
+// schliesse() wirkt erst am Ende, wenn alle Prüfungen fertig sind – ein zu frühes Schließen kann nichts kaputt machen.
+const offeneServer = [];
+let netzAktiv = 0;
+function merkeServer(s) {
+  offeneServer.push(s);
+  return () => {};
+}
+async function udpServer(antwort) {
+  const dgram = require("dgram");
+  const s = dgram.createSocket("udp4");
+  const empfangen = [];
+  s.on("message", (m, r) => {
+    netzAktiv = Date.now();
+    const t = m.toString();
+    empfangen.push(t);
+    const a = antwort ? antwort(t) : null;
+    if (a !== null && a !== undefined) s.send(typeof a === "string" ? a : JSON.stringify(a), r.port, r.address);
+  });
+  await new Promise((ok) => s.bind(0, "127.0.0.1", ok));
+  return { host: "127.0.0.1", port: s.address().port, empfangen, schliesse: merkeServer(s) };
+}
+async function httpServer(antwort) {
+  const http = require("http");
+  const empfangen = [];
+  const s = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      netzAktiv = Date.now();
+      empfangen.push({ methode: req.method, pfad: req.url, body });
+      const a = antwort ? antwort(req.method, req.url, body) : null;
+      res.writeHead(a === null || a === undefined ? 404 : 200, { "Content-Type": "application/json" });
+      res.end(a === null || a === undefined ? "" : typeof a === "string" ? a : JSON.stringify(a));
+    });
+  });
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  return { host: "127.0.0.1", port: s.address().port, url: `http://127.0.0.1:${s.address().port}`, empfangen,
+           schliesse: merkeServer(s) };
+}
+
 function neu(datei) {
   const voll = require.resolve(path.join(__dirname, datei));
   delete require.cache[voll];
   return require(voll);
 }
 
-// true, wenn funktion() eine Ausnahme wirft (optional: von der Klasse art)
+// true, wenn funktion() eine Ausnahme wirft (optional: von der Klasse art).
+// Bei async-Funktionen kommt ein Promise zurück, das pruefe(...) abwartet.
 function wirft(funktion, art) {
+  // art: Fehlerklasse (RangeError) oder ihr Name als Text ("RangeError")
+  const passt = (e) => !art ? true : typeof art === "function" ? e instanceof art
+    : !!e && (e.name === String(art) || (e.constructor && e.constructor.name === String(art)));
+  let r;
   try {
-    funktion();
+    r = funktion();
   } catch (e) {
-    return art ? e instanceof art : true;
+    return passt(e);
+  }
+  if (r && typeof r.then === "function") {
+    return Promise.resolve(r).then(() => false, (e) => passt(e));
   }
   return false;
 }
@@ -142,15 +195,42 @@ function wirft(funktion, art) {
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 '''
 
-_JS_END = '''
+# Die Prüfungen stehen in einer async-Funktion: „await“ geht dort direkt (gesehen 18.12.2026: Top-Level-await
+# mit require → ERR_AMBIGUOUS_MODULE_SYNTAX, acht Prüfläufe verloren)
+_JS_START = '''
+// Prüfungen (async-Funktion – await geht hier direkt)
+const haupt = (async () => {
+'''
+
+_JS_END = '''})();
+
 // Ende: auch auf async-Prüfungen warten (höchstens 10 s), dann Ergebnis melden
 (async () => {
+  try {
+    await haupt;
+  } catch (e) {
+    anzahl += 1;
+    melde("Prüfskript lief durch", false, `${e && e.name}: ${e && e.message}`);
+  }
   const start = Date.now();
   let zuletzt = "";
-  while (zuletzt !== `${anzahl}/${offen.length}` && Date.now() - start < 10000) {
+  while ((zuletzt !== `${anzahl}/${offen.length}` || Date.now() - netzAktiv < 300) && Date.now() - start < 10000) {
     zuletzt = `${anzahl}/${offen.length}`;
     await Promise.allSettled(offen);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, offeneServer.length ? 200 : 50));
+  }
+  for (const s of offeneServer) { try { s.close(); } catch (e) {} }
+  // Noch laufende Zeitgeber des Programms abwarten (höchstens 6 s): ein vergessenes clearTimeout fällt sonst
+  // erst im Betrieb auf
+  const nachlauf = Date.now();
+  while (typeof process.getActiveResourcesInfo === "function" && Date.now() - nachlauf < 6000
+         && process.getActiveResourcesInfo().includes("Timeout")) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  for (const e of spaeteFehler) {
+    anzahl += 1;
+    melde("Kein Fehler nach den Prüfungen", false, `${e && e.name}: ${e && e.message} – tritt außerhalb einer `
+          + "Prüfung auf, z. B. ein Zeitgeber ohne clearTimeout oder ein Socket, der zweimal geschlossen wird");
   }
   if (anzahl === 0) {
     console.log("FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung");
@@ -306,11 +386,17 @@ def _js(changed: list[str]) -> tuple[str, str]:
             + ("\n// geänderte Module (genau so, wie ein Aufrufer sie lädt)\n" + "\n".join(reqs) + "\n" if reqs else ""))
     note = (f"It already loads {', '.join(names)} – use exactly what the task says the module exports, e.g. "
             "`const { Name } = ...Modul`. " if names else "Require the module(s) you changed. ")
-    note += ("pruefe() accepts async functions; no top-level await. A package the program only gets at runtime "
+    note += ("For network code use the helpers `const srv = await udpServer((text) => reply)` or "
+             "`await httpServer((method, path, body) => reply)` inside an async function: a real server on 127.0.0.1 "
+             "(srv.host, srv.port, srv.empfangen = received requests); the frame closes the servers itself after all "
+             "checks. Give the code that host and port. Never fake dgram/net/http. "
+             "The checks go at the marker, which is already inside an async function: `await` works there directly. "
+             "pruefe() accepts async functions, and wirft() also works with async functions "
+             "(`pruefe(\"Fehler\", () => wirft(() => obj.methode(x)))`). A package the program only gets at runtime "
              "(framework, config) is replaced by a placeholder automatically; for real values call "
              "ersatz(\"name\", {...}) and then neu(\"file.js\"). Never change program code just so the self-test "
              "can load it. ")
-    return head + "\n" + MARK["js"] + "\n" + _JS_END, note
+    return head + _JS_START + MARK["js"] + "\n" + _JS_END, note
 
 
 _SQL_CHANGE = re.compile(r"\balter\s+table\b|\bupdate\s+[\w\"\[\]`.]+\s+set\b|\bdelete\s+from\b|\bdrop\s+(?:table|view)\b")
@@ -882,7 +968,8 @@ def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] 
     if lang == "py":
         text, note = _py(Path(root), changed)
     elif lang == "js":
-        text, note = _js(changed)
+        # nur Dateien, die es noch gibt – keine Hilfsskripte des Modells („_tmp_check.js“, gesehen 18.12.2026)
+        text, note = _js([c for c in changed if (Path(root) / c).is_file() and not Path(c).name.startswith("_")])
     elif lang == "cs":
         res = _cs(Path(root), changed)
         if not res:
@@ -935,6 +1022,6 @@ PROMPT = ("[This project has no tests, so your change is not verified yet. AI Co
           "wirft(function, exception) for expected errors. Use edit_file to replace the line `{mark}` with one or "
           "more pruefe(...) calls per rule of the task, with concrete values worked out by hand from the task text "
           "(never copied from your own code); include edge cases (empty input, boundaries, duplicates, invalid "
-          "input, errors). Do not change the frame above the marker. Then run it with run_command `{cmd}`. If a "
+          "input, errors). Network code: talk to a small real server on 127.0.0.1 started in the script, never fake the network library. Do not change the frame above the marker. Then run it with run_command `{cmd}`. If a "
           "check fails, fix the program code (only change an expectation if it contradicts the task) and run it "
           "again until everything passes. Do not delete the script – AI Code Assistant removes it afterwards.]")
