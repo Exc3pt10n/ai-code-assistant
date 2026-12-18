@@ -564,6 +564,17 @@ gemma4 vergaß `clearTimeout`, deepseek nicht – die App hat es erst mit einer 
 **Reihenfolge:** C0 → C6 (laufend) → C1 → C2 → C3 → C4 → C5 → C0 wiederholen → 0.15.0. Die Reihenfolge von
 C1–C5 passt sich an, wenn C0 etwas anderes als wichtigsten Engpass zeigt.
 
+**C0 Ausgangsmessung (18.12.2026, App-Stand db156ed ≈ 0.14.2, je Aufgabe ein Lauf, unabhängige Prüfung):**
+
+| Modell | bestanden | nicht bestanden | Ursache |
+|---|---|---|---|
+| gemma4:31b-cloud | 11 von 12 | abap_neu | Modell: ungültige ABAP-Signatur (`TYPE p LENGTH` ohne `TYPES`), schob es auf den Linter |
+| deepseek-v4.1-flash | 11 von 12 | js_umbenennen | **App:** Schnittstellen-Fehlalarm nach Umbenennung → Modell baute einen Zweitnamen ein |
+
+Weitere App-Befunde (Ergebnis trotzdem richtig): cmd.exe deutete `>= 100` in `python -c` als Umleitung
+(Datei „100“, Kreis-Stopp, App meldete Rot); ein vom Modell angelegtes xUnit-Projekt galt nicht als Tests
+(Umweg über Selbsttest, bis 159 s). Alle drei App-Befunde behoben (C6, Branch c0-fixes).
+
 **Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
 IDE-Anbindung (siehe Später, Punkt 5).
 
