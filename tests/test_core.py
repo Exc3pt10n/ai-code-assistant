@@ -5201,6 +5201,7 @@ def test_sql_rewritten_without_running_gets_real_result(tmp_path):
     ag, ev = run_agent(_mkproj(p, {}), tmp_path, be, text="Migration schreiben", selftest=False)
     tool_msgs = [m["content"] for m in ag.history if m["role"] == "tool"]
     assert "no such function: REVERSE" in tool_msgs[0]       # erster Versuch: gezeigt, weil Fehler
+    assert "Hint: SQLite has no REVERSE" in tool_msgs[0]
     assert "migration.sql: ran without error" in tool_msgs[1]
     assert "'xyz'" in tool_msgs[1]
 
@@ -5216,3 +5217,18 @@ def test_sql_probe_guards(tmp_path):
     assert selbsttest.sql_probe(tmp_path, "sub/x.sql") is None
     empty = tmp_path / "e"; empty.mkdir(); (empty / "q.sql").write_text("SELECT 1;", encoding="utf-8")
     assert selbsttest.sql_probe(empty, "q.sql") is None
+
+
+def test_allowed_command_is_not_asked_twice_in_one_task(proj, tmp_path):
+    asked = []
+    tb = Toolbox(proj, settings(tmp_path, permission_mode="dateien"),
+                 lambda k, d: asked.append(d.get("command")) or "ja", lambda: False)
+    cmd = "python -c \"print('ok')\""
+    assert tb.run("run_command", {"command": cmd}).ok
+    assert tb.run("run_command", {"command": cmd}).ok           # z. B. die Prüfung der App am Ende
+    assert len(asked) == 1
+    tb.run("run_command", {"command": "python -c \"print('anders')\""})
+    assert len(asked) == 2                                       # anderer Befehl: wieder fragen
+    tb.turn_allowed = set()                                      # neuer Auftrag
+    tb.run("run_command", {"command": cmd})
+    assert len(asked) == 3
