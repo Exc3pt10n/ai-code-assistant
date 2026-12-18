@@ -14,11 +14,11 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, checkpoint, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
+from . import attachments, befehle, checkpoint, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
-from .tools import CHANGE_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, tool_label, tool_specs
+from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, tool_label, tool_specs
 
 CHARS_PER_TOKEN = 3.2
 CUT_AFTER_CHARS = 160   # so viel Erklärtext nach dem Code genügt; danach wird das Schreiben beendet
@@ -2148,7 +2148,16 @@ class Agent:
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.read_log = []
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
-        self.emit({"type": "turn_start", "turn": tid, "text": text,
+        shown = text
+        try:   # C2: „/review“, „/commit“ … und eigene Abläufe aus .aica/befehle
+            cmd = befehle.expand(text, None if self.free_chat() else self.project.root)
+        except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
+            cmd = None
+        if cmd:
+            text = cmd["prompt"]
+        self._command = cmd
+        self.emit({"type": "turn_start", "turn": tid, "text": shown,
+                   **({"command": {"name": cmd["name"], "quelle": cmd["quelle"]}} if cmd else {}),
                    **({"attachments": [{k: a[k] for k in ("id", "name", "size", "kind")} for a in atts]}
                       if atts else {})})
         cp = None
@@ -2177,7 +2186,8 @@ class Agent:
             att_text, att_images = self._attachment_block(tid, atts)
             chat_mode = self.settings.get("work_mode") == "chat"
             free = self.free_chat()
-            report_mode = chat_mode or is_report_request(text)
+            report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
+                                        else is_report_request(text) if not cmd else False)
             report_note = "" if free else ("\n[Chat mode: the user wants an answer in the chat. You can only read the project. "
                            "Read what you need, then answer directly. If code would help, show a short example in "
                            "the chat; do not try to change files.]" if chat_mode else
@@ -2834,7 +2844,7 @@ class Agent:
                         r = ToolResult("Noted. AI Code Assistant makes this commit automatically after the change has "
                                        "been checked (tests or self-test). Do not call git_commit again; finish the "
                                        "task now.", "Commit folgt nach der Prüfung")
-                    elif report_mode and c["name"] in CHANGE_TOOLS:
+                    elif report_mode and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS):
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "
                                        "changes or commands. Answer in the chat now.", "Nur Antwort gewünscht – "
                                        "keine Änderung", ok=False)

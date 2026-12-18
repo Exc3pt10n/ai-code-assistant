@@ -1429,6 +1429,19 @@ def make_handler(app: App):
                                                  "server": app.settings.get("backend")})
                     diagnose.reveal(path)
                     return self._json({"ok": True, "path": str(path)})
+                elif p == "/api/commands":
+                    from . import befehle
+                    root = app.project.root if app.project and not (app.agent and app.agent.free_chat()) else None
+                    return self._json({"ok": True, "commands": [
+                        {k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")}
+                        for c in befehle.all_commands(root)], "dir": befehle.PROJECT_DIR if root else ""})
+                elif p == "/api/commands/example":
+                    from . import befehle, diagnose
+                    if not app.project:
+                        raise ValueError("Bitte zuerst ein Projekt öffnen.")
+                    f = befehle.create_example(app.project.root)
+                    diagnose.reveal(f)
+                    return self._json({"ok": True, "path": str(f)})
                 elif p == "/api/notices/reveal":
                     from . import diagnose
                     name = "LICENSE" if b.get("which") == "license" else "THIRD-PARTY-NOTICES.md"

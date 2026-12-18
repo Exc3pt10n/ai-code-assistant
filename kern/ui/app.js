@@ -3887,9 +3887,73 @@ function renderCtxHint() {
   h.className = "ctx-hint" + (cx.pct >= 80 ? " warn" : "");
 }
 
+// ------------------------------------------------------------------ Vorschlagsliste (C2: „/“-Befehle)
+const sug = { items: [], sel: 0, pick: null, cmds: null, cmdsFor: null };
+function suggestHide() { $("suggest").hidden = true; sug.items = []; sug.pick = null; }
+function suggestShow(items, pick, footer) {
+  const box = $("suggest");
+  if (!items.length && !footer) return suggestHide();
+  sug.items = items; sug.pick = pick; sug.sel = Math.min(sug.sel, Math.max(0, items.length - 1));
+  box.innerHTML = items.map((it, i) => `<div class="sug-row${i === sug.sel ? " sel" : ""}" role="option" data-i="${i}" aria-selected="${i === sug.sel}">
+      <span class="sug-name">${esc(it.label)}</span>${it.hint ? `<span class="sug-args">${esc(it.hint)}</span>` : ""}
+      <span class="sug-desc">${esc(it.desc || "")}</span>${it.badge ? `<span class="sug-badge">${esc(it.badge)}</span>` : ""}</div>`).join("")
+    + (footer ? `<div class="sug-foot">${footer}</div>` : "");
+  box.hidden = false;
+  box.querySelectorAll(".sug-row").forEach((r) => {
+    r.onmousedown = (e) => { e.preventDefault(); sug.sel = +r.dataset.i; suggestPick(); };
+  });
+  const ex = box.querySelector("[data-cmd-example]");
+  if (ex) ex.onmousedown = (e) => {
+    e.preventDefault();
+    api("/api/commands/example", {}).then((r) => { sug.cmds = null; toast(`Beispiel angelegt: ${r.path}`, 6000); suggestHide(); })
+      .catch((err) => toast(err.message));
+  };
+  const s = box.querySelector(".sug-row.sel"); if (s) s.scrollIntoView({ block: "nearest" });
+}
+function suggestPick() {
+  const it = sug.items[sug.sel];
+  if (it && sug.pick) sug.pick(it);
+  suggestHide();
+}
+function suggestKey(e) {
+  if ($("suggest").hidden) return false;
+  if (e.key === "Escape") { suggestHide(); e.preventDefault(); return true; }
+  if (!sug.items.length) return false;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    sug.sel = (sug.sel + (e.key === "ArrowDown" ? 1 : sug.items.length - 1)) % sug.items.length;
+    suggestShow(sug.items, sug.pick, $("suggest").querySelector(".sug-foot")?.innerHTML || "");
+    return true;
+  }
+  if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); suggestPick(); return true; }
+  return false;
+}
+const QUELLE = { projekt: "Projekt", eigene: "eigener", eingebaut: "" };
+async function commandSuggest() {
+  const inp = $("input");
+  const m = /^\/([\wäöüÄÖÜß-]*)$/.exec(inp.value.slice(0, inp.selectionStart));
+  if (!m || inp.value.includes("\n")) return suggestHide();
+  const key = ((S && S.project && S.project.path) || "") + "|" + ((S && S.settings && S.settings.work_mode) || "");
+  if (!sug.cmds || sug.cmdsFor !== key || inp.value === "/") {   // neu angelegte Befehlsdateien sofort sehen
+    try { const r = await api("/api/commands", {}); sug.cmds = r.commands; sug.cmdsDir = r.dir; sug.cmdsFor = key; }
+    catch { return suggestHide(); }
+  }
+  const q = m[1].toLowerCase();
+  const items = sug.cmds.filter((c) => c.name.startsWith(q)).map((c) => ({
+    label: "/" + c.name, hint: c.argumente, desc: c.beschreibung + (c.modus === "antwort" ? " · ändert nichts" : ""),
+    badge: QUELLE[c.quelle] || "", name: c.name }));
+  if (!items.length && q) return suggestHide();
+  sug.sel = 0;
+  const foot = sug.cmdsDir ? `Eigene Befehle: Textdatei <code>${esc(sug.cmdsDir)}/name.md</code> im Projekt · <a href="#" data-cmd-example>Beispiel anlegen</a>` : "";
+  suggestShow(items, (it) => { inp.value = `/${it.name} `; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); autosize(); }, foot);
+}
+
 // ------------------------------------------------------------------ Ereignisse der Bedienelemente
 $("input").addEventListener("input", autosize);
+$("input").addEventListener("input", () => { commandSuggest(); });
+$("input").addEventListener("blur", () => setTimeout(suggestHide, 150));
 $("input").addEventListener("keydown", (e) => {
+  if (suggestKey(e)) return;
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(true); }
 });
 $("sendBtn").onclick = () => send(false);
