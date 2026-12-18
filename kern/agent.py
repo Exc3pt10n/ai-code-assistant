@@ -1325,6 +1325,53 @@ class Agent:
         return ("You already ran exactly this call several times with the same result. Change your approach or "
                 "give the final answer.")
 
+    _FAIL_LINE = re.compile(r"FEHLT|ERROR|Error|error:|FAIL|AssertionError|Expected|expected|erwartet|"
+                            r"Traceback|Exception", re.I)
+
+    def _k1_note(self, c: dict, r) -> str | None:
+        """K1: Nach 4 Änderungen an derselben Datei, ohne dass eine Prüfung grün wurde, einmal pro Datei: zeigen, was
+        noch fehlschlägt (erwartet/tatsächlich), und ein kleines Experiment statt einer weiteren Neufassung verlangen."""
+        name = c["name"]
+        text = r.text or ""
+        if name == "run_command":
+            if r.ok:
+                self._fail_lines = []
+            else:
+                self._fail_lines = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l)][-8:]
+            return None
+        if name not in ("edit_file", "write_file") or not r.ok or r.summary == "Datei ist schon so":
+            return None
+        rel = str(c["arguments"].get("path", "")).replace("\\", "/")
+        if is_selftest_name(rel) or self._is_frame_file(rel):
+            return None
+        if "REAL result now" in text:        # SQL-Probe der App: ihr Ergebnis ist der aktuelle Prüfstand
+            self._fail_lines = [l.strip() for l in text.split("REAL result now", 1)[1].splitlines()
+                                if l.strip()][:14]
+        self._file_edits[rel] = self._file_edits.get(rel, 0) + 1
+        if self._file_edits[rel] < 4 or rel in self._k1_sent:
+            return None
+        self._k1_sent.add(rel)
+        shown = ("\nWhat is still wrong (last check):\n" + "\n".join("  " + l for l in self._fail_lines)
+                 if self._fail_lines else "")
+        return (f"[AI Code Assistant: this is your {self._file_edits[rel]}th change to {rel} and it is still not "
+                f"right.{shown}\nStop rewriting the file. First do ONE small experiment with run_command that tests "
+                "only the expression you are unsure about, with the concrete input from the failing check "
+                "(e.g. python -c \"...\", node -e \"...\", or a one-line SELECT in sqlite3 via python -c). Compare its "
+                "output with the expected value, then change only that expression.]")
+
+    def _info_choices(self, task: str, answer: str) -> dict:
+        """K3: Antworten auf eine Rückfrage nach fehlender Information – passend zur Lage im Projekt."""
+        q = next((l.strip() for l in reversed(answer.strip().splitlines()) if "?" in l), "Rückfrage")[:300]
+        no_tests = not self.project.detect_test_command()
+        if no_tests and re.search(r"\btests?\b|prüf|schlägt fehl|fehlschl", task + " " + answer, re.I):
+            opts = ["Es gibt keine Tests – schreib einen kurzen Test und behebe den Fehler",
+                    "Such den Fehler selbst im Code und behebe ihn"]
+        elif re.search(r"fehlermeldung|error message|stack ?trace|log", answer, re.I):
+            opts = ["Such den Fehler selbst im Code und behebe ihn"]
+        else:
+            opts = ["Entscheide selbst sinnvoll und setz es um"]
+        return {"question": q, "options": opts}
+
     def _circle_note(self) -> str:
         """Hinweis bei Leerlauf: Gesamtänderung gegenüber dem Original + Aufforderung zur kleinsten Änderung."""
         parts = []
@@ -2152,6 +2199,8 @@ class Agent:
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, _step = 0, -1
             self._prog = {"best": None, "at": -1, "stuck": 0}
+            self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
+            self._circle_stop = False
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
             idle, idle_hinted = 0, False
@@ -2709,6 +2758,12 @@ class Agent:
                                     self.emit({"type": "notice", "turn": tid, "text": note[1]})
                                     if st_brake["budget"]:
                                         rule_followups = 99      # keine weiteren Nachforderungen mehr
+                    k1 = self._k1_note(c, r)
+                    if k1:
+                        r = ToolResult(r.text + "\n" + k1, r.summary, r.ok, r.detail, r.diff, r.event)
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "Mehrere Versuche an derselben Datei ohne Erfolg – AI Code Assistant zeigt dem Modell, "
+                                   "was noch nicht stimmt, und verlangt erst ein kleines Experiment …"})
                     key = c["name"] + "\0" + hashlib.sha1((json.dumps(c["arguments"], sort_keys=True, default=str)
                                                            + "\0" + r.text).encode("utf-8", "replace")).hexdigest()
                     if key not in seen_results:
@@ -2741,9 +2796,10 @@ class Agent:
                                "hat, und verlangt die kleinste mögliche Änderung …"})
                 elif idle >= IDLE_STOP or repeats >= REPEAT_STOP:
                     self.emit({"type": "notice", "turn": tid, "text":
-                               f"AI Code Assistant hat aufgehört: In den letzten {idle} Schritten kam nichts Neues "
-                               "heraus." + self._progress_text() +
-                               " Tipp: ein größeres Modell wählen oder die Aufgabe genauer beschreiben."})
+                               f"AI Code Assistant hat angehalten: In den letzten {idle} Schritten kam nichts Neues "
+                               "heraus." + self._progress_text()
+                               + ("" if self.settings.get("unattended") else " Wie soll es weitergehen?")})
+                    self._circle_stop = True          # K2: dich fragen statt einfach aufhören
                     final = True
                     break
             if final:
@@ -2836,6 +2892,15 @@ class Agent:
                                   "„Gedächtnis“ auf „mittel“ stellen und einen neuen Chat beginnen." if small else "")})
                     ch = {"question": "Soll AI Code Assistant es jetzt umsetzen?",
                           "options": ["Jetzt umsetzen", "Erst einen kleinen Teil umsetzen"]}
+                if getattr(self, "_circle_stop", False) and not self.settings.get("unattended"):
+                    ch = {"question": "Das Modell kommt nicht weiter. Wie soll es weitergehen?",
+                          "options": ["Mach weiter, aber mit einem anderen Ansatz als bisher"],
+                          "actions": [{"label": "Anderes Modell wählen …", "act": "model"},
+                                      {"label": "Stoppen – Stand behalten", "act": "stop"}],
+                          "own_label": "Hinweis geben …"}
+                elif not ch and not files and last and _asks_for_info(last) \
+                        and self.settings.get("work_mode", "code") != "chat":
+                    ch = self._info_choices(text, last)          # K3: berechtigte Rückfrage als Auswahl
                 if ch:
                     self.emit({"type": "choices", "turn": tid, **ch})
             if not error and not self._stop and not self.free_chat() and not self.settings.get("unattended"):

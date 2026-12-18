@@ -3032,7 +3032,15 @@ function choiceCard(ch) {
   c.setAttribute("aria-label", ch.question);
   c.innerHTML = `<div class="ch-opts">${ch.options.map((o, i) =>
     `<button class="btn small${i === 0 ? " primary" : ""}" data-i="${i}">${esc(o)}</button>`).join("")}
-    <button class="btn small ghost" data-own>Eigene Antwort …</button></div>`;
+    ${(ch.actions || []).map((a) => `<button class="btn small" data-act="${esc(a.act)}">${esc(a.label)}</button>`).join("")}
+    <button class="btn small ghost" data-own>${esc(ch.own_label || "Eigene Antwort …")}</button></div>`;
+  // K2: Aktionen ohne Nachricht ans Modell – anderes Modell wählen oder einfach hier aufhören
+  c.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.act === "model") { $("modelBtn").click(); toast("Modell wählen, dann „Mach weiter …“ klicken."); return; }
+    c.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    b.classList.add("chosen");
+    toast("Angehalten – die bisherigen Änderungen bleiben, du kannst sie oben ansehen oder rückgängig machen.");
+  }));
   c.querySelectorAll("[data-i]").forEach((b) => (b.onclick = async () => {
     if (await sendText(ch.options[+b.dataset.i])) { c.querySelectorAll("button").forEach((x) => (x.disabled = true)); b.classList.add("chosen"); }
   }));

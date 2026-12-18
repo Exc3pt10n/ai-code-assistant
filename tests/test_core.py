@@ -5308,3 +5308,43 @@ def test_abapunit_real_run(tmp_path):
         "  ENDMETHOD.\nENDCLASS.\n", encoding="utf-8")
     code, text = abapunit.run(tmp_path, Path(os.environ["ABAPUNIT_TOOLS"]))
     assert code == 1 and "OK    ZCL_R → LTCL->GUT" in text and "Expected '5', got '4'" in text
+
+
+def test_k1_experiment_after_four_changes_to_same_file(tmp_path):
+    root = tmp_path / "p"; root.mkdir()
+    (root / "rechne.py").write_text("def f(x):\n    return x\n", encoding="utf-8")
+    steps = [("write_file", {"path": "rechne.py", "content": f"def f(x):\n    return x + {i}\n"}) for i in range(1, 6)]
+    be = FakeBackend([("read_file", {"path": "rechne.py"}),
+                      ("run_command", {"command": "python -c \"raise SystemExit('FEHLT f(2) erwartet 4, ist 2')\""}),
+                      *steps, "Fertig."])
+    ag, ev = run_agent(_mkproj(root, {}), tmp_path, be, text="Ändere f so, dass f(2) == 4", selftest=False)
+    tool_msgs = [m["content"] for m in be.seen[-1][0] if m["role"] == "tool"]
+    hits = [t for t in tool_msgs if "small experiment" in t.lower() or "ONE small experiment" in t]
+    assert len(hits) == 1 and "4th change to rechne.py" in hits[0] and "erwartet 4" in hits[0]
+    assert any(e["type"] == "notice" and "kleines Experiment" in e["text"] for e in ev)
+
+
+def test_k3_info_question_becomes_choices(tmp_path):
+    root = tmp_path / "p"; root.mkdir()
+    (root / "preise.py").write_text("def brutto(n, s):\n    return n * (100 + s) / 100\n", encoding="utf-8")
+    be = FakeBackend(["Ich finde keine Tests im Projekt. Wo liegen die Tests, oder kannst du mir die Fehlermeldung schicken?"])
+    ag, ev = run_agent(_mkproj(root, {}), tmp_path, be, text="Der Test schlägt fehl, bitte beheben", selftest=False)
+    ch = [e for e in ev if e["type"] == "choices"]
+    assert len(ch) == 1 and ch[0]["options"][0].startswith("Es gibt keine Tests")
+
+
+def test_k2_stuck_model_asks_user(tmp_path):
+    root = tmp_path / "p"; root.mkdir()
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    be = FakeBackend([("read_file", {"path": "a.py"})] * 14 + ["Fertig."])
+    ag, ev = run_agent(_mkproj(root, {}), tmp_path, be, text="Ändere x auf 2", selftest=False)
+    ch = [e for e in ev if e["type"] == "choices"]
+    assert ch and [a["act"] for a in ch[-1]["actions"]] == ["model", "stop"]
+    assert ch[-1]["own_label"] == "Hinweis geben …"
+    # unbeaufsichtigt (Modellvergleich): keine Frage
+    be = FakeBackend([("read_file", {"path": "a.py"})] * 14 + ["Fertig."])
+    st = settings(tmp_path, selftest=False)
+    st.values.update(unattended=True)          # so setzt es der Modellvergleich
+    ev = []
+    Agent(_mkproj(root, {}), be, st, ev.append).run_turn("Ändere x auf 2")
+    assert not any(e["type"] == "choices" for e in ev)
