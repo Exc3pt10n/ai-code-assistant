@@ -5379,9 +5379,10 @@ def test_t1_permanent_checks_run_as_tests(tmp_path, lang, files, check, tool):
     cmd = p.detect_test_command()
     assert cmd and pruefungen.PERM[lang] in cmd
     run = subprocess.run(cmd.replace("python ", sys.executable + " ", 1), shell=True, cwd=p.root,
-                         capture_output=True, text=True, timeout=60)
-    assert run.returncode == 0, run.stdout + run.stderr
-    assert "1 von 1 Prüfungen bestanden" in run.stdout
+                         capture_output=True, timeout=60, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    out = run.stdout.decode("utf-8", "replace")
+    assert run.returncode == 0, out + run.stderr.decode("utf-8", "replace")
+    assert "1 von 1 Pr" in out
     with pytest.raises(ValueError):
         pruefungen.create(p.root, list(p.files))       # nichts doppelt anlegen
 
@@ -5422,8 +5423,10 @@ def test_t2_keep_green_selftest(tmp_path):
         "import rechnen", "import rechnen\nimport math")
     merged = pruefungen.merge(text, new, "py")
     assert merged.count("pruefe('R1 doppelt'") == 1 and "pruefe('R2 null'" in merged and "import math" in merged
-    run = subprocess.run([sys.executable, "-"], input=merged, capture_output=True, text=True, cwd=p.root, timeout=60)
-    assert "2 von 2 Prüfungen bestanden" in run.stdout, run.stdout + run.stderr
+    run = subprocess.run([sys.executable, "-"], input=merged.encode("utf-8"), capture_output=True, cwd=p.root,
+                         timeout=60, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    out = run.stdout.decode("utf-8", "replace")
+    assert "2 von 2 Pr" in out, out + run.stderr.decode("utf-8", "replace")
 
 
 @pytest.mark.skipif(not shutil.which("dotnet"), reason="dotnet fehlt")
@@ -5441,8 +5444,9 @@ def test_t1_csharp_permanent_checks_real_dotnet(tmp_path):
     cmd = p.detect_test_command()
     assert cmd == f'dotnet run --project "{pruefungen.CS_PROJ}"'
     env = {**os.environ, "DOTNET_ROLL_FORWARD": "Major", "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
-    run = subprocess.run(cmd, shell=True, cwd=p.root, capture_output=True, text=True, timeout=300, env=env)
-    assert run.returncode == 0 and "1 von 1 Prüfungen bestanden" in run.stdout, run.stdout[-2000:] + run.stderr[-2000:]
+    run = subprocess.run(cmd, shell=True, cwd=p.root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=300, env=env)
+    assert run.returncode == 0 and "1 von 1 Pr" in run.stdout, run.stdout[-2000:] + run.stderr[-2000:]
     # das Hauptprojekt baut weiter ohne die Prüfdatei
     b = subprocess.run("dotnet build -nologo -v q", shell=True, cwd=p.root, capture_output=True, text=True,
                        timeout=300, env=env)
