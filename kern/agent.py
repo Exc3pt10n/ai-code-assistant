@@ -1276,6 +1276,25 @@ class Agent:
                     "that activates without errors.")
         return out
 
+    _TEST_CASE_RE = re.compile(r"^\s*(?:async\s+)?def\s+test_|\[(?:Fact|Theory|Test|TestMethod)\b|"
+                               r"\b(?:it|test)\s*\(\s*['\"`]|function\s+test\w*\s*\(|@Test\b", re.M)
+
+    def _new_real_tests(self, before_files) -> bool:
+        """Hat das Modell in diesem Auftrag Testdateien mit echten Testfällen angelegt? Ein „test_x.py“, das nur
+        etwas ausgibt, zählt nicht (kleine Modelle schreiben so etwas gern)."""
+        created = {r for r, o in self.toolbox.changes.originals.items() if o is None}
+        created |= set(self.project.files) - set(before_files)
+        for rel in created:
+            if not is_test_path(rel) or is_selftest_name(rel):
+                continue
+            try:
+                text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if self._TEST_CASE_RE.search(text):
+                return True
+        return False
+
     def _selftest_lang(self, files: list[str] | None = None) -> str | None:
         """Sprache des Selbsttests, wenn in dieser Runde (oder in files) Programmcode geändert wurde (sonst None)."""
         if not self.settings.get("selftest", True):
@@ -2529,6 +2548,20 @@ class Agent:
                                 tools=", ".join(used), issues="\n".join(i.text() for i in issues))})
                             self.emit({"type": "text_end", "turn": tid})
                             continue
+                    if not (selftest_asked or by_tests or chat_mode or is_question(text)) and self._selftest_lang():
+                        # Hat das Modell in diesem Auftrag selbst Tests angelegt (z. B. dotnet new xunit), gelten
+                        # diese als Prüfung – kein zusätzlicher Selbsttest (gesehen 18.12.2026, C0 cs_tests)
+                        before_files = set(self.project.files)
+                        try:
+                            self.project.refresh()
+                        except Exception:  # noqa: BLE001 – Einlesen ist nur ein Versuch
+                            pass
+                        verify = self.project.verify_command()
+                        if verify and verify[1] == "tests" and not self._no_runner \
+                                and self._new_real_tests(before_files):
+                            test_cmd, check_kind, by_tests = verify[0], "tests", True
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       "Das Modell hat Tests angelegt – AI Code Assistant prüft mit diesen Tests."})
                     st_lang = None if (selftest_asked or by_tests or is_question(text)) else self._selftest_lang()
                     hit = self._interactive_change() if st_lang else None
                     if hit:

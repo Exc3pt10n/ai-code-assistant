@@ -357,15 +357,18 @@ AskFn = Callable[[str, dict], str]   # (art, details) -> "ja" | "nein" | "immer"
 _INLINE_RE = re.compile(r'^(python3?|py|node)(?:\.exe)?\s+(-c|-e)\s+(["\'])(.*)\3\s*$', re.DOTALL | re.IGNORECASE)
 
 
-def inline_script(command: str) -> list[str] | None:
+def inline_script(command: str, windows: bool | None = None) -> list[str] | None:
     """`python -c "…mehrzeilig…"` / `node -e "…"` direkt als Argumentliste starten. Die Windows-Shell führt
-    sonst nur die erste Zeile aus – und meldet trotzdem Erfolg."""
-    if "\n" not in command:
-        return None
+    sonst nur die erste Zeile aus – und meldet trotzdem Erfolg. Unter Windows auch einzeilig, wenn der Code
+    Zeichen enthält, die cmd.exe selbst deutet (gesehen 18.12.2026: `HAVING summe >= 100` wurde zur Umleitung
+    in eine Datei „100“, die Ausgabe fehlte, das Modell drehte sich im Kreis)."""
+    windows = os.name == "nt" if windows is None else windows
     m = _INLINE_RE.match(command.strip())
     if not m:
         return None
     exe, flag, quote, code = m.groups()
+    if "\n" not in command and not (windows and re.search(r"[<>|&^%]", code)):
+        return None
     if quote == '"':
         code = code.replace('\\"', '"')
     return [exe, flag, code]

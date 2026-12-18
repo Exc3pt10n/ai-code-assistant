@@ -783,6 +783,16 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                                     f"export changed: before `module.exports = {gone[0]}`, now an object. Code that "
                                     f"does `const {gone[0]} = require(...)` breaks." + keep))
                 continue
+            if gone and report_names:
+                # Nur Namen melden, die eine andere Datei noch benutzt – nach einer Umbenennung im ganzen Projekt
+                # (gesehen 18.12.2026: rename_symbol berechneNetto → nettoAusBrutto) ist nichts kaputt
+                others = {r: t for r, t in _sources(root, _JS_EXT + (".ts", ".tsx", ".jsx")).items() if r != rel}
+                for r, (o2, n2) in changes.items():
+                    if r != rel and n2 is not None and r.lower().endswith(_JS_EXT + (".ts", ".tsx", ".jsx")) \
+                            and not _is_selftest(r):
+                        others[r] = n2
+                others = {r: _strip_comments("cs", t) for r, t in others.items()}    # //- und /* */-Kommentare
+                gone = [x for x in gone if any(re.search(r"\b" + re.escape(x) + r"\b", t) for t in others.values())]
             for name in gone if report_names else ():
                 issues.append(Issue("Schnittstelle", rel, n_line or 1, "",
                                     f"`{name}` was exported before and is no longer exported – callers break." + keep))

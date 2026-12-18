@@ -3969,6 +3969,47 @@ def test_lint_exports_js_shape_and_removed_names(tmp_path):
     assert not [i for i in issues if i.tool == "Schnittstelle"]
 
 
+def test_lint_exports_js_rename_across_project_is_fine(tmp_path):
+    # Gesehen 18.12.2026 (C0 js_umbenennen): rename_symbol im ganzen Projekt – die Schnittstellenprüfung meldete
+    # trotzdem „berechneNetto … callers break“, weil bestellung.js util.js lädt
+    from kern import lint
+    old = "function berechneNetto(b) { return b / 1.19; }\nmodule.exports = { berechneNetto };\n"
+    new = old.replace("berechneNetto", "nettoAusBrutto")
+    (tmp_path / "util.js").write_text(new, encoding="utf-8")
+    (tmp_path / "bestellung.js").write_text(
+        "const { nettoAusBrutto } = require('./util');\n// früher: berechneNetto\n", encoding="utf-8")
+    _, issues = lint.check(tmp_path, {"util.js": (old, new)})
+    assert not [i for i in issues if i.tool == "Schnittstelle"], [i.msg for i in issues]
+    (tmp_path / "rechnung.js").write_text("const u = require('./util');\nu.berechneNetto(1);\n", encoding="utf-8")
+    _, issues = lint.check(tmp_path, {"util.js": (old, new)})
+    assert any("`berechneNetto` was exported before" in i.msg for i in issues)   # echter Nutzer: weiter melden
+
+
+def test_inline_script_bypasses_cmd_for_shell_characters():
+    # Gesehen 18.12.2026 (C0 sql_abfrage): cmd.exe las „>= 100“ im python -c-Code als Umleitung
+    from kern.tools import inline_script
+    cmd = 'python -c "import sqlite3; print(\\"x >= 100\\")"'
+    assert inline_script(cmd, windows=True) == ["python", "-c", 'import sqlite3; print("x >= 100")']
+    assert inline_script(cmd, windows=False) is None                           # Linux: Shell deutet das nicht
+    assert inline_script('python -c "print(1)"', windows=True) is None         # harmlos: wie bisher
+    assert inline_script('python -c "print(1)" > aus.txt', windows=True) is None   # gewollte Umleitung bleibt
+
+
+def test_tests_created_by_model_are_used_as_check(tmp_path):
+    # Gesehen 18.12.2026 (C0 cs_tests): das Modell legte ein Testprojekt an und ließ es grün laufen –
+    # die App verlangte trotzdem „Keine Tests im Projekt“ einen Selbsttest
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def doppelt(x):\n    return x\n"})
+    be = FakeBackend([("write_file", {"path": "rechnen.py", "content": "def doppelt(x):\n    return 2 * x\n"}),
+                      ("write_file", {"path": "test_rechnen.py", "content":
+                                      "from rechnen import doppelt\n\ndef test_doppelt():\n    assert doppelt(2) == 4\n"}),
+                      "Fertig, Tests geschrieben."] + ["Fertig."] * 4)
+    ag, events = run_agent(p, tmp_path, be, text="Schreibe Tests für doppelt in rechnen.py und behebe den Fehler.")
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("Tests angelegt" in n for n in notes), notes
+    assert not any("kurzen Selbsttest" in n for n in notes), notes
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "tests" and end["result"]["ok"] is True, end["result"]
+
 def test_lint_exports_python_only_when_still_used(tmp_path):
     from kern import lint
     (tmp_path / "main.py").write_text("from lager import buche\nbuche()\n", encoding="utf-8")
