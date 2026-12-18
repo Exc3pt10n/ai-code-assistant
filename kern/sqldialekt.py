@@ -198,3 +198,102 @@ def check(text: str, dialect: str | None) -> tuple[str, list[tuple[int, str]]] |
         return "SQLScript-Prüfung", sqlscript_errors(text)
     res = sqlglot_errors(text, dialect)
     return None if res is None else (f"SQL-Syntax ({NAMES.get(dialect or 'sqlite', dialect)})", res)
+
+
+# ---------------------------------------------------------------- angenähert ausführen (Sprint 13, S1)
+
+_READ = {"tsql": "tsql", "mysql": "mysql", "postgres": "postgres", "oracle": "oracle", "sqlite": "sqlite"}
+# Ablaufsteuerung und Prozeduren: lassen sich in SQLite nicht nachbilden – ehrlich als „nicht ausführbar“ melden
+_NOT_RUNNABLE = re.compile(
+    r"^\s*(declare\b|if\b|while\b|begin\b|exec(ute)?\b|print\b|set\s+(nocount|ansi|quoted)\b|use\s+\w|raiserror\b|"
+    r"throw\b|delimiter\b|do\s+\$\$|create\s+(or\s+(alter|replace)\s+)?(proc(edure)?|function|trigger|package|type)\b|"
+    r"alter\s+(proc(edure)?|function)\b|grant\b|revoke\b|commit\b|rollback\b|begin\s+tran)", re.IGNORECASE)
+
+
+def _split_statements(text: str, read: str | None) -> list[str]:
+    """Anweisungen an den Semikolons der obersten Ebene trennen (Zeichenketten und Kommentare beachtet)."""
+    from sqlglot.dialects.dialect import Dialect
+    from sqlglot.tokens import TokenType
+    try:
+        tokens = Dialect.get_or_raise(read).tokenize(text)
+    except Exception:
+        return [s for s in (p.strip() for p in text.split(";")) if s]
+    out, start = [], 0
+    for t in tokens:
+        if t.token_type == TokenType.SEMICOLON:
+            out.append(text[start:t.start])
+            start = t.end + 1
+    out.append(text[start:])
+    return [s.strip() for s in out if s.strip()]
+
+
+def to_sqlite(text: str, dialect: str | None) -> tuple[list[str], list[str]]:
+    """SQL eines anderen Dialekts nach SQLite übersetzen: (ausführbare Anweisungen, übersprungene mit Grund).
+    Angenähert: Datentypen, Rundung, Datumsrechnung und Sortierung können sich im Detail unterscheiden."""
+    import logging
+    import sqlglot
+    from sqlglot import exp
+    logging.getLogger("sqlglot").setLevel(logging.ERROR)       # Warnungen zur Datumsrechnung nicht ausgeben
+    read = _READ.get(dialect or "")
+    text = re.sub(r"(?im)^\s*go\s*;?\s*$", ";", text)           # T-SQL: Stapeltrenner
+    ok, skipped = [], []
+    for stmt in _split_statements(text, read):
+        first = stmt.strip().splitlines()[0][:80]
+        body = re.sub(r"^(\s*--[^\n]*\n)+", "", stmt)               # führende Kommentare
+        if _NOT_RUNNABLE.match(body):
+            skipped.append(f"{first} – Ablaufsteuerung/Prozedur, lässt sich hier nicht ausführen")
+            continue
+        try:
+            tree = sqlglot.parse_one(body, read=read)
+        except Exception as e:
+            skipped.append(f"{first} – nicht übersetzbar ({str(e).splitlines()[0][:100]})")
+            continue
+        for t in tree.find_all(exp.Table):                         # dbo.Kunden → Kunden (SQLite kennt kein Schema)
+            t.set("db", None)
+            t.set("catalog", None)
+        for n in list(tree.find_all(exp.National)):                # N'Text' → 'Text'
+            n.replace(exp.Literal.string(n.this))
+        try:
+            sql = tree.sql(dialect="sqlite")
+        except Exception as e:
+            skipped.append(f"{first} – nicht übersetzbar ({str(e).splitlines()[0][:100]})")
+            continue
+        sql = re.sub(r"\b(BIG|SMALL)?SERIAL\b", "INTEGER", sql, flags=re.IGNORECASE)
+        ok.append(sql)
+    return ok, skipped
+
+
+# Ersatz für Funktionen anderer Datenbanken – als Text, damit der SQL-Selbsttest (läuft im Python des Nutzers, ohne
+# die App) genau dieselben Funktionen bekommt wie die Rückmeldung der App
+COMPAT_PY = '''
+def _kompat(conn):
+    """Funktionen anderer Datenbanken, die SQLite fehlen (LEFT, REVERSE, CHARINDEX …), nachbilden."""
+    def sicher(f):
+        return lambda *a: None if any(x is None for x in a) else f(*a)
+    fns = {
+        ("left", 2): lambda s, n: str(s)[:int(n)],
+        ("right", 2): lambda s, n: str(s)[-int(n):] if int(n) > 0 else "",
+        ("reverse", 1): lambda s: str(s)[::-1],
+        ("len", 1): lambda s: len(str(s).rstrip()),
+        ("charindex", 2): lambda sub, s: str(s).find(str(sub)) + 1,
+        ("split_part", 3): lambda s, d, i: (str(s).split(str(d)) + [""] * int(i))[int(i) - 1] if int(i) > 0 else "",
+        ("lpad", 3): lambda s, n, p: (str(p) * int(n) + str(s))[-int(n):] if len(str(s)) < int(n) else str(s)[:int(n)],
+        ("rpad", 3): lambda s, n, p: (str(s) + str(p) * int(n))[:int(n)],
+    }
+    for (name, n), f in fns.items():
+        try:
+            conn.create_function(name, n, sicher(f), deterministic=True)
+        except Exception:
+            pass
+'''
+
+
+def register_compat(conn) -> None:
+    ns: dict = {}
+    exec(COMPAT_PY, ns)                       # noqa: S102 – fester Text aus diesem Modul
+    ns["_kompat"](conn)
+
+
+def runnable(dialect: str | None) -> bool:
+    """Lässt sich SQL dieses Dialekts (angenähert) in SQLite ausführen? SQLScript (HANA) nicht."""
+    return dialect != "hana"

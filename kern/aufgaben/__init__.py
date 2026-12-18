@@ -121,6 +121,12 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
             python_cmd = own_python_cmd()
         cmd = ([node_cmd() or "node", main] if task["pruefung"]["mit"] == "node" else [*python_cmd, main])
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")   # Windows: Umlaute in der Ausgabe
+        try:                                   # ABAP: zusätzlich ausgeführt bewerten, wenn ABAP-Unit da ist (M2)
+            from .. import abapunit
+            if abapunit.ready():
+                env["AICA_ABAPUNIT"] = abapunit.command(abapunit.tools_dir())
+        except Exception:
+            pass
         r = subprocess.run(cmd, cwd=str(dest), capture_output=True, text=True, timeout=limit, encoding="utf-8",
                            errors="replace", creationflags=no_window, env=env)
         lines = [ln.strip() for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()]

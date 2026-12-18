@@ -1035,9 +1035,13 @@ class Toolbox:
             from pathlib import Path
             from . import selbsttest, sqldialekt
             sql_files = [p.name for p in Path(self.project.root).glob("*.sql")]
-            if sqldialekt.project_dialect(self.project.root, sql_files) not in (None, "sqlite"):
-                return None                     # T-SQL & Co. lassen sich in SQLite nicht ehrlich ausführen
-            return selbsttest.sql_probe(self.project.root, rel)
+            d = sqldialekt.project_dialect(self.project.root, sql_files)
+            if (Path(self.project.root) / selbsttest.SQL_COPY).is_dir():
+                selbsttest.sql_translate_copies(self.project.root)   # Selbsttest liest die übersetzten Kopien
+            if d == "hana":
+                return None                     # SQLScript (HANA) lässt sich in SQLite nicht nachbilden
+            # T-SQL, MySQL, PostgreSQL, Oracle: angenähert über sqlglot (Sprint 13, S1)
+            return selbsttest.sql_probe(self.project.root, rel, dialect=d)
         except Exception:                       # nur ein Hinweis – darf den Auftrag nie abbrechen
             return None
 

@@ -141,6 +141,38 @@ def _extract(data: bytes, dest: Path):
     tmp.rename(dest)
 
 
+_GLOBAL_TEST = re.compile(r"^\s*CLASS\s+(\w+)\s+DEFINITION\b[^.]*\bFOR\s+TESTING\b[^.]*\.", re.I | re.M)
+OWNER = "zcl_aica_globaltests"
+
+
+def _globals_to_local(src: Path) -> dict[str, str]:
+    """Globale Testklassen (FOR TESTING im Hauptteil der Klasse) führt der Transpiler nicht aus. In der Arbeitskopie
+    werden sie zu lokalen Testklassen einer Hilfsklasse. Gibt {lokaler Name: Originalname} zurück."""
+    names, parts = {}, []
+    for p in sorted(src.rglob("*.clas.abap")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        m = _GLOBAL_TEST.search(text)
+        if not m or not re.search(r"\bPUBLIC\b", m.group(0), re.I):
+            continue
+        orig = m.group(1)
+        local = f"lt_g{len(names) + 1}"
+        head = re.sub(r"\s+CREATE\s+(PUBLIC|PROTECTED|PRIVATE)\b|\s+PUBLIC\b", "", m.group(0), flags=re.I)
+        text = text[:m.start()] + head + text[m.end():]
+        text = re.sub(rf"\b{re.escape(orig)}\b", local, text, flags=re.I)
+        parts.append(text)
+        names[local.upper()] = orig.upper()
+        p.unlink()
+        xml = p.with_name(p.name[:-len(".abap")] + ".xml")
+        if xml.exists():
+            xml.unlink()
+    if parts:
+        (src / f"{OWNER}.clas.abap").write_text(
+            f"CLASS {OWNER} DEFINITION PUBLIC FINAL CREATE PUBLIC.\nENDCLASS.\n"
+            f"CLASS {OWNER} IMPLEMENTATION.\nENDCLASS.\n", encoding="utf-8")
+        (src / f"{OWNER}.clas.testclasses.abap").write_text("\n".join(parts), encoding="utf-8")
+    return names
+
+
 def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
     """ABAP-Unit-Tests des Projekts ausführen. Liefert (Exit-Code, lesbare Ausgabe)."""
     root, tools = Path(root).resolve(), Path(tools)
@@ -157,6 +189,7 @@ def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
             n += 1
         if not n:
             return 0, "Keine ABAP-Dateien gefunden."
+        renamed = _globals_to_local(work / "src")
         lib = ({"folder": str(_lib(tools).resolve()), "files": "/src/**"} if (_lib(tools) / "src").is_dir()
                else {"url": OAC_REPO, "ref": OAC_COMMIT})
         cfg = {"input_folder": "src", "input_filter": [], "output_folder": "out", "libs": [lib],
@@ -168,17 +201,34 @@ def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
                            text=True, encoding="utf-8", errors="replace", timeout=timeout)
         runner = work / "out" / "_unit_open.mjs"
         if t.returncode != 0 or not runner.exists():
-            return 2, "Übersetzung nach JavaScript gescheitert:\n" + _tail((t.stdout or "") + (t.stderr or ""))
+            return 2, _explain("Übersetzung nach JavaScript gescheitert:\n" + _tail((t.stdout or "") + (t.stderr or "")))
         u = subprocess.run([_node(), str(runner)], cwd=work, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout)
         out = work / "out" / "output.json"
         if not out.exists():
-            return 1, "ABAP-Unit lief nicht durch:\n" + _tail((u.stdout or "") + (u.stderr or ""))
-        return _report(json.loads(out.read_text(encoding="utf-8") or "[]"))
+            return 1, _explain("ABAP-Unit lief nicht durch:\n" + _tail((u.stdout or "") + (u.stderr or "")))
+        return _report(json.loads(out.read_text(encoding="utf-8") or "[]"), renamed)
     except subprocess.TimeoutExpired:
         return 1, f"ABAP-Unit nach {timeout} s abgebrochen – Endlosschleife?"
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+_MISSING = re.compile(r"Void type:\s*(\w+)|(\w+) not found|Unknown (?:class|type|interface)\s*:?\s*\"?(\w+)", re.I)
+
+
+def _explain(text: str) -> str:
+    """Fehlende Standardklassen verständlich erklären (die lokale Nachbildung kennt nicht den ganzen SAP-Standard)."""
+    names = []
+    for m in _MISSING.finditer(text):
+        n = next(g for g in m.groups() if g).upper()
+        if n not in names and re.match(r"^(CL_|IF_|CX_|/)", n):
+            names.append(n)
+    if not names:
+        return text
+    return (text + f"\n\nHinweis: {', '.join(names[:5])} gibt es in der lokalen Nachbildung (open-abap) nicht. "
+            "Tests, die das brauchen, laufen nur im SAP-System. Ausweg für lokale Tests: den Zugriff hinter ein "
+            "Interface legen und im Test durch ein Test-Double ersetzen.")
 
 
 _NOISE = re.compile(r"^\s*(at |Transpiler CLI|Using config|\d+ files (added|skipped)|Building|Clone:|commit:)")
@@ -189,12 +239,17 @@ def _tail(text: str, n: int = 30) -> str:
     return "\n".join(lines[-n:])
 
 
-def _report(results: list) -> tuple[int, str]:
+def _report(results: list, renamed: dict[str, str] | None = None) -> tuple[int, str]:
     if not results:
         return 0, "Keine ABAP-Unit-Testmethoden gefunden (Testklassen mit FOR TESTING)."
     lines, bad = [], 0
+    renamed = renamed or {}
     for r in results:
-        name = f"{r.get('class_name', '').strip()} → {r.get('testclass_name', '').strip()}->{r.get('method_name', '').strip()}"
+        tc = r.get("testclass_name", "").strip()
+        if tc.upper() in renamed:                      # globale Testklasse: unter ihrem echten Namen melden
+            name = f"{renamed[tc.upper()]}->{r.get('method_name', '').strip()}"
+        else:
+            name = f"{r.get('class_name', '').strip()} → {tc}->{r.get('method_name', '').strip()}"
         if r.get("status") == "SUCCESS":
             lines.append(f"OK    {name}")
         else:

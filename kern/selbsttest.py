@@ -256,7 +256,8 @@ def _js(changed: list[str]) -> tuple[str, str]:
 
 
 _SQL_CHANGE = re.compile(r"\balter\s+table\b|\bupdate\s+[\w\"\[\]`.]+\s+set\b|\bdelete\s+from\b|\bdrop\s+(?:table|view)\b")
-_SQL_TOUCHED = re.compile(r"\b(?:alter\s+table|update|delete\s+from|create\s+view|insert\s+into)\s+(?:if\s+not\s+exists\s+)?[\"\[`]?(\w+)")
+_SQL_TOUCHED = re.compile(r"\b(?:alter\s+table|update|delete\s+from|create\s+view|insert\s+into)\s+(?:if\s+not\s+exists\s+)?"
+                          r"(?:[\"\[`]?\w+[\"\]`]?\.)?[\"\[`]?(\w+)")   # „dbo.Kunden“, „[dbo].[Kunden]“ → Kunden
 
 
 def _sql_classify(root: Path, changed: list[str]):
@@ -282,7 +283,21 @@ def _sql_classify(root: Path, changed: list[str]):
     return schema, data, scripts, queries, texts, changed_names
 
 
-def sql_probe(root: Path, rel: str, budget_s: float = 3.0) -> str | None:
+def _exec_sql(db, text: str, dialect: str | None, skipped: list[str]):
+    """SQL ausführen – bei anderen Dialekten erst nach SQLite übersetzt (angenähert, Sprint 13 S1). Gibt den Cursor
+    der letzten Anweisung zurück."""
+    if not dialect or dialect == "sqlite":
+        return db.executescript(text)
+    from . import sqldialekt
+    stmts, skip = sqldialekt.to_sqlite(text, dialect)
+    skipped += skip
+    cur = None
+    for st in stmts:
+        cur = db.execute(st)
+    return cur
+
+
+def sql_probe(root: Path, rel: str, budget_s: float = 3.0, dialect: str | None = None) -> str | None:
     """SQLite-Projekt: Schema, Daten und Änderungsskripte im Speicher ausführen und das ECHTE Ergebnis zeigen
     (Fehler, betroffene Tabellen, Ergebnis der geänderten Abfrage). Für Modelle, die eine SQL-Datei immer wieder
     umschreiben, ohne sie je auszuführen – SQL-Dateien hat kein Befehl „ausgeführt“. None, wenn nicht passend."""
@@ -294,19 +309,23 @@ def sql_probe(root: Path, rel: str, budget_s: float = 3.0) -> str | None:
     if not (schema or data):
         return None
     out: list[str] = []
+    skipped: list[str] = []
     db = sqlite3.connect(":memory:")
+    if dialect and dialect != "sqlite":
+        from . import sqldialekt
+        sqldialekt.register_compat(db)
     deadline = time.monotonic() + budget_s
     db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)   # Endlosschleife abbrechen
     try:
         for name in schema + data:
             try:
-                db.executescript((root / name).read_text(encoding="utf-8", errors="replace"))
+                _exec_sql(db, (root / name).read_text(encoding="utf-8", errors="replace"), dialect, skipped)
             except sqlite3.Error as e:
                 return f"{name} (unchanged base file) fails: {e}"
         touched = []
         for name in scripts:
             try:
-                db.executescript((root / name).read_text(encoding="utf-8", errors="replace"))
+                _exec_sql(db, (root / name).read_text(encoding="utf-8", errors="replace"), dialect, skipped)
                 out.append(f"{name}: ran without error.")
             except sqlite3.Error as e:
                 why = (f"stopped after {budget_s:g} s – endless loop?" if str(e) == "interrupted"
@@ -324,8 +343,9 @@ def sql_probe(root: Path, rel: str, budget_s: float = 3.0) -> str | None:
                 out.append(f"{t}: cannot be read – {e}")
         if rel in queries or Path(rel).name in queries:
             try:
-                cur = db.execute((root / rel).read_text(encoding="utf-8", errors="replace"))
-                if cur.description:
+                q = (root / rel).read_text(encoding="utf-8", errors="replace")
+                cur = db.execute(q) if not dialect or dialect == "sqlite" else _exec_sql(db, q, dialect, skipped)
+                if cur is not None and cur.description:
                     out.append(f"{rel} returns columns {[d[0] for d in cur.description]}")
                     out += [f"  {tuple(z)}" for z in cur.fetchmany(12)]
             except sqlite3.Error as e:
@@ -333,6 +353,11 @@ def sql_probe(root: Path, rel: str, budget_s: float = 3.0) -> str | None:
                            if str(e) == "interrupted" else f"{type(e).__name__}: {e}{_sqlite_hint(str(e))}"))
     finally:
         db.close()
+    if out and dialect and dialect != "sqlite":
+        from . import sqldialekt
+        out.insert(0, f"(approximated: {sqldialekt.NAMES.get(dialect, dialect)} translated to SQLite – types, "
+                      "rounding and date arithmetic can differ in details; the real database decides)")
+        out += [f"not run here: {x}" for x in skipped[:6]]
     return "\n".join(out)[:2500] if out else None
 
 
@@ -365,7 +390,37 @@ def _sqlite_hint(msg: str) -> str:
     return f"\n  Hint: {alt}" if alt else ""
 
 
+SQL_COPY = ".selbsttest_sql"      # übersetzte Kopien (T-SQL & Co. → SQLite) für den SQL-Selbsttest, Sprint 13 S1
+
+
+def sql_dialect(root: Path) -> str | None:
+    from . import sqldialekt
+    return sqldialekt.project_dialect(root, [p.name for p in Path(root).glob("*.sql")])
+
+
+def sql_translate_copies(root: Path) -> str | None:
+    """Bei T-SQL, MySQL, PostgreSQL, Oracle: alle SQL-Dateien des Projektordners nach SQLite übersetzt in den
+    versteckten Ordner SQL_COPY legen (vor jedem Selbsttest neu). Gibt den Dialekt zurück, None bei SQLite."""
+    from . import sqldialekt
+    root = Path(root)
+    d = sql_dialect(root)
+    if d in (None, "sqlite") or not sqldialekt.runnable(d):
+        return None
+    out = root / SQL_COPY
+    out.mkdir(exist_ok=True)
+    for f in root.glob("*.sql"):
+        stmts, skipped = sqldialekt.to_sqlite(f.read_text(encoding="utf-8", errors="replace"), d)
+        head = "".join(f"-- hier nicht ausführbar: {x}\n" for x in skipped)
+        (out / f.name).write_text(head + "".join(st + ";\n" for st in stmts), encoding="utf-8")
+    return d
+
+
 def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
+    from . import sqldialekt
+    dialect = sql_dialect(root)
+    if not sqldialekt.runnable(dialect):
+        return None
+    approx = dialect not in (None, "sqlite")
     schema, data, scripts, queries, texts, changed_names = _sql_classify(root, changed)
     q = [n for n in changed_names if n in queries] or queries
     touched = []
@@ -376,16 +431,25 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
     if not q and not scripts:
         return None
     load = ", ".join(repr(n) for n in schema + data)
-    body = ("import sqlite3\n\n\ndef aufbauen(extra_sql=''):\n"
+    body = "import sqlite3\n\n"
+    if approx:
+        body += (f"# {sqldialekt.NAMES.get(dialect, dialect)}: AI Code Assistant übersetzt die SQL-Dateien vor jedem Lauf "
+                 f"nach SQLite ({SQL_COPY}/) – angenähert,\n# Datentypen, Rundung und Datumsrechnung können "
+                 "abweichen. Ablaufsteuerung (IF, DECLARE, Prozeduren) läuft hier nicht.\n"
+                 f"QUELLE = HIER / {SQL_COPY!r}\n" + sqldialekt.COMPAT_PY + "\n")
+    else:
+        body += "QUELLE = HIER\n"
+    body += ("\ndef aufbauen(extra_sql=''):\n"
             "    \"\"\"Neue Datenbank im Speicher: Schema und Daten laden, dann extra_sql (z. B. zusätzliche\n"
             "    INSERTs für ungewöhnliche Fälle), dann die Änderungsskripte. Gibt die Verbindung zurück.\"\"\"\n"
             "    global _anzahl, _fehler\n    neu = sqlite3.connect(':memory:')\n"
+            + ("    _kompat(neu)\n" if approx else "") +
             f"    for datei in [{load}]:\n"
-            "        neu.executescript((HIER / datei).read_text(encoding='utf-8'))\n"
+            "        neu.executescript((QUELLE / datei).read_text(encoding='utf-8'))\n"
             "    if extra_sql:\n        neu.executescript(extra_sql)\n")
     if scripts:
         body += (f"    for datei in {scripts!r}:   # Änderungsskripte, in dieser Reihenfolge\n"
-                 "        try:\n            neu.executescript((HIER / datei).read_text(encoding='utf-8'))\n"
+                 "        try:\n            neu.executescript((QUELLE / datei).read_text(encoding='utf-8'))\n"
                  "        except Exception as e:\n"
                  "            print(f'FEHLT {datei} läuft nicht – {type(e).__name__}: {e}')\n            _anzahl += 1\n            _fehler += 1\n")
     body += ("    return neu\n\n\ndb = aufbauen()\n\n\n"
@@ -401,7 +465,10 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
     if q:
         body += (f"\n\ndef abfrage(datei={q[0]!r}):\n"
                  "    \"\"\"Führt die Abfrage aus der Datei aus: (Spaltennamen, Liste von Zeilen als Tupel).\"\"\"\n"
-                 "    cur = db.execute((HIER / datei).read_text(encoding='utf-8'))\n"
+                 "    sql = [s for s in (QUELLE / datei).read_text(encoding='utf-8').split(';\\n') if s.strip()\n"
+                 "           and not s.lstrip().startswith('-- hier nicht')]\n"
+                 "    for s in sql[:-1]:\n        db.execute(s)\n"
+                 "    cur = db.execute(sql[-1] if sql else 'SELECT 1 WHERE 0')\n"
                  "    if cur.description is None:\n"
                  "        raise ValueError(datei + ' liefert keine Zeilen (leer oder keine SELECT-Abfrage)')\n"
                  "    return [d[0] for d in cur.description], [tuple(z) for z in cur.fetchall()]\n\n\n"
@@ -412,6 +479,9 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
                  "def wert(zeile, spalte):\n    return zeile[spalten.index(spalte)]\n\n")
     head = "# Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).\n" + _PY_HELPER + "\n" + body
     note = f"It already loads {', '.join(schema + data) or 'the schema and data files'} into an in-memory SQLite database"
+    if approx:
+        note = (f"Your SQL is {sqldialekt.NAMES.get(dialect, dialect)}; AI Code Assistant translates it to SQLite before "
+                "every run (approximation – keep writing your dialect, do not rewrite it as SQLite). " + note)
     if scripts:
         note += (f", runs the change script(s) {', '.join(scripts)} after them and prints "
                  f"{', '.join(touched) or 'the changed tables'} (`tabelle('name')` returns (columns, rows))")

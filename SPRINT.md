@@ -483,6 +483,34 @@ Stand gepinnt), nur auf Knopfdruck „ABAP-Unit einrichten“.
 
 **Reihenfolge:** K1 → K3 → K2 → T1 → T2 → M1 → U1, dann Abnahmelauf.
 
+## Sprint 13 – „Deine Sprachen ausführen“ mit Release 0.13.0
+
+Ziel: Was heute bei T-SQL, HANA-SQL und ABAP nur statisch geprüft wird, soll so weit wie ehrlich möglich auf
+deinem PC laufen – ohne Datenbank-Server und ohne SAP-System. Bleibende Prüfungen gibt es auf Wunsch auch im
+Standardformat (xUnit, PHPUnit). Alles hardware-unabhängig, **eine Version am Ende (0.13.0)**.
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| S1 | SQL anderer Dialekte angenähert ausführen | T-SQL, MySQL, PostgreSQL und einfaches HANA-SQL werden mit sqlglot nach SQLite übersetzt und in einer leeren Testdatenbank ausgeführt (Schema, Daten, Änderung, Abfrage) – für die SQL-Rückmeldung ans Modell und den SQL-Selbsttest. Immer als „angenähert“ gekennzeichnet; was sich nicht übersetzen lässt (Prozeduren, T-SQL-Ablaufsteuerung, SQLScript-Blöcke), wird ehrlich als „hier nicht ausführbar“ gemeldet. |
+| A2 | ABAP-Unit vollständiger | Auch Testklassen im Hauptteil der Klasse (FOR TESTING) und in Funktionsgruppen/Programmen erkennen; verständliche Meldung, wenn eine Standardklasse in open-abap fehlt; Ergebnis in der Ergebnis-Karte als „ABAP-Unit lokal“. |
+| X1 | Bleibende Prüfungen im Standardformat | Knopf „In xUnit umwandeln“ (C#) bzw. „In PHPUnit umwandeln“ (PHP, wenn Composer da ist): aus `.pruefungen`/`pruefungen.php` wird ein Testprojekt bzw. eine TestCase-Klasse, eine Prüfung je Regel. Danach erkennt die App die Tests über `dotnet test`/`phpunit`. Nur auf Wunsch. |
+| M2 | Messaufgaben ausführbar | Die T-SQL- und ABAP-Aufgaben in „Meine Sprachen“ werden zusätzlich ausgeführt bewertet (S1 bzw. ABAP-Unit), wenn die Werkzeuge da sind; sonst wie bisher statisch. |
+
+**Reihenfolge:** S1 → A2 → M2 → X1, dann Abnahmelauf.
+
+**Stand 18.12.2026 – umgesetzt, Release 0.13.0, Abnahme durch dich offen:**
+- S1, A2, M2 erledigt; X1 für C# (xUnit) erledigt, mit echtem `dotnet test` geprüft. 355 Tests grün.
+- **PHPUnit (Teil von X1) verschoben:** In dieser Umgebung kommt Composer nicht ins Netz, ich konnte PHPUnit nicht
+  echt testen – ungeprüft baue ich es nicht ein. Steht unter „Später“.
+- M2: Die T-SQL-Aufgabe wurde schon vorher übersetzt ausgeführt; neu ist die ausgeführte Bewertung der ABAP-Aufgabe.
+
+**Abnahme 0.13.0:**
+- gemma4 (32.768 Token, 3 Durchläufe): Meine Sprachen alle gelöst, schwer ≥ 14 von 15 (keine Verschlechterung).
+- qwen3.5:9b: Standard 3 von 3 (1 Durchlauf).
+- Von dir an einem T-SQL- und einem ABAP-Beispiel: die App zeigt echte (angenäherte) Ergebnisse statt nur
+  „statisch geprüft“.
+- X1 an deinem C#-Beispiel: `dotnet test` läuft nach dem Umwandeln.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
@@ -490,6 +518,7 @@ Stand gepinnt), nur auf Knopfdruck „ABAP-Unit einrichten“.
 | 5 | VS-Code-Anbindung | eigenes Paket, eigener Release-Weg |
 | 6 | Große Projekte (F1 ausbauen, ggf. F2) | erst wenn Messungen an großen Projekten einen hohen Leseanteil zeigen |
 | M1 | qwen3.5:9b: 3 von 5 schwere Aufgaben | Messwert aus Sprint 5; Q1/Q2 in Sprint 6 greifen die vermeidbaren Verluste an, der Rest hängt an Kontext und Modell |
+| X2 | Bleibende PHP-Prüfungen als PHPUnit | in der Entwicklungsumgebung ohne Packagist-Zugang nicht echt testbar; braucht einen Windows-CI-Schritt mit Composer |
 | V1 | Kopier-Drafter (spekulatives Schreiben) | braucht llama.cpp direkt statt Ollama; Nutzen erst auf echter Hardware messen |
 
 Definition of Done je Punkt: automatische Tests (Linux + Windows-CI grün), in der Oberfläche durchgeklickt,

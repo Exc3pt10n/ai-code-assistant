@@ -1275,10 +1275,11 @@ class Agent:
                 self.project.root, [r for r in changed if not is_selftest_name(r)]):
             return "abap"                     # ABAP-Klasse ohne Testklassen: ABAP-Unit lokal (Sprint 12, A1)
         if exts & {"sql"}:
-            # Der Selbsttest läuft mit SQLite – T-SQL, HANA & Co. lassen sich damit nicht ausführen
+            # Der Selbsttest läuft mit SQLite; T-SQL, MySQL, PostgreSQL, Oracle angenähert übersetzt (Sprint 13, S1).
+            # SQLScript (HANA) lässt sich so nicht ausführen.
             d = sqldialekt.project_dialect(self.project.root, [r for r in changed
                                                                if not is_selftest_name(r)] + list(self.project.files))
-            return "sql" if d in (None, "sqlite") else None
+            return "sql" if sqldialekt.runnable(d) else None
         return None
 
     @staticmethod
@@ -1479,6 +1480,12 @@ class Agent:
         if not rel:
             return None
         py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
+        fr = self.toolbox.frames.get(rel)
+        if fr and fr[2] == "sql":
+            try:
+                selbsttest.sql_translate_copies(self.project.root)    # T-SQL & Co.: frische Übersetzung je Lauf
+            except Exception:
+                pass
         cmd = selbsttest.command(rel, py)
         if not cmd:
             return None
@@ -1565,9 +1572,11 @@ class Agent:
                 xp.parent.mkdir(parents=True, exist_ok=True)
                 xp.write_text(extra, encoding="utf-8")
                 self.toolbox.changes.originals.setdefault(rel, None)
-                self._selftest_extra[rel] = extra          # für „Als bleibende Prüfung übernehmen“ (T2)
+                self.__dict__.setdefault("_selftest_extra", {})[rel] = extra   # für „Als bleibende Prüfung übernehmen“ (T2)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
+            if lang == "sql":
+                selbsttest.sql_translate_copies(self.project.root)   # T-SQL & Co.: übersetzte Kopien (S1)
         except (OSError, ValueError):
             return None
         self.toolbox.changes.originals.setdefault(name, None)
@@ -1610,6 +1619,7 @@ class Agent:
             for f in d.iterdir() if d.is_dir() else []:
                 if is_selftest_name(f.name):
                     f.unlink(missing_ok=True)
+        shutil.rmtree(self.project.root / selbsttest.SQL_COPY, ignore_errors=True)   # übersetzte SQL-Kopien
         cs_dir = self.project.root / selbsttest.CS_DIR          # C#-Hilfsprojekt samt bin/obj
         if cs_dir.is_dir() and not any(p.suffix in (".cs", ".csproj") for p in cs_dir.glob("*")):
             shutil.rmtree(cs_dir, ignore_errors=True)
@@ -2903,6 +2913,8 @@ class Agent:
                     fr = self.toolbox.frames.get(rel)
                     lang = fr[2] if fr else {"py": "py", "js": "js", "php": "php", "cs": "cs"}.get(
                         rel.rsplit(".", 1)[-1].lower())
+                    if lang == "sql" and selbsttest.SQL_COPY in (content or ""):
+                        lang = None          # übersetzter SQL-Selbsttest braucht die App – nicht als Datei behalten
                     if lang:
                         self.keep_offer = {"turn": tid, "lang": lang, "rel": rel, "content": content,
                                            "extra": dict(getattr(self, "_selftest_extra", {}))}
@@ -2947,9 +2959,16 @@ class Agent:
         """Prüfergebnis melden und für die Ergebnis-Karte am Ende des Auftrags merken."""
         prev = getattr(self, "_last_check", None)
         # „Übersetzt fehlerfrei“ sagt weniger als ein Selbsttest – nur ein Fehler ersetzt dessen Ergebnis
+        local = None
+        if kind in ("tests", "selftest"):
+            cmd = (self.project.detect_test_command() or "") if kind == "tests" else ""
+            fr = [f for f in self.toolbox.frames.values() if f[2] == "abap"] if kind == "selftest" else []
+            if "abapunit.py" in cmd or fr:
+                local = "abap"                      # ABAP-Unit lokal nachgebildet, ohne SAP-System (A2)
         if not (prev and prev["check"] in ("selftest", "manual") and kind == "build" and ok):
-            self._last_check = {"check": kind, "ok": bool(ok)}
-        self.emit({"type": "verified", "turn": tid, "ok": bool(ok), "kind": kind, "summary": summary})
+            self._last_check = {"check": kind, "ok": bool(ok), **({"local": local} if local else {})}
+        self.emit({"type": "verified", "turn": tid, "ok": bool(ok), "kind": kind, "summary": summary,
+                   **({"local": local} if local else {})})
 
     def _fast_rename(self, tid, rn: tuple[str, str], test_cmd, by_tests, tool_stats):
         """Reiner Umbenennen-Auftrag: festes Werkzeug statt Modell (Sekunden statt Minuten, keine Tippfehler).
