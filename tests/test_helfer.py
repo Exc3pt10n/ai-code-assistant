@@ -78,3 +78,11 @@ def test_helper_is_listed_in_project_mode_but_not_in_free_chat(tmp_path):
     assert "delegate_task" in names
     free = {t["function"]["name"] for t in tool_specs(settings(tmp_path, work_mode="chat"))}
     assert "delegate_task" not in free
+
+
+def test_nothing_to_change_means_answer_only():
+    from kern.agent import is_report_request
+    assert is_report_request("Finde alle Stellen, an denen versandkosten aufgerufen wird. Liste sie auf. Nichts ändern.")
+    assert is_report_request("Find all callers of foo, do not change anything")
+    assert not is_report_request("Schreibe eine Funktion, ohne etwas zu ändern an b.py")
+    assert not is_report_request("Behebe den Fehler in a.py")

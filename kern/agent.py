@@ -119,12 +119,24 @@ CODE_FILE_RE = re.compile(r"\b[\w.-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|cs|php|abap|s
                           r"html?|css|json|xml|yaml|yml|sh|bat|cpp|c|h)\b", re.IGNORECASE)
 
 
+# „Nichts ändern.“: ausdrücklich nur nachsehen – gilt vor allen anderen Wörtern (gesehen 18.12.2026: „Finde alle
+# Stellen … Nichts ändern.“ wurde als Änderungsauftrag behandelt und das Modell zum Ändern gedrängt)
+NO_CHANGE = re.compile(
+    r"\b(nichts|keine\s+dateien?)\s+(ver)?ändern\b|\bohne\s+(etwas|dateien|irgendwas)?\s*zu\s+ändern\b|"
+    r"\bnichts\s+(anfassen|umbauen|bearbeiten)\b|\b(do\s+not|don'?t)\s+change\s+(anything|any\s+files?)\b|"
+    r"\bwithout\s+changing\s+(anything|any\s+files?)\b|\bchange\s+nothing\b", re.IGNORECASE)
+
+
 def is_report_request(text: str) -> bool:
     """Bericht/Analyse im Chat gewünscht (kein Code, keine Datei)?
 
     Code im Auftrag zählt nicht: Methoden wie `report(nr)` oder Befehle in Anführungszeichen ('report 1') sind keine
     Bitte um einen Bericht (gesehen 18.12.2026: ein Wallbox-Auftrag landete deshalb im Antwortmodus)."""
     plain = re.sub(r"`[^`]*`|'[^'\n]*'|\"[^\"\n]*\"|„[^“\n]*“", " ", text)
+    if NO_CHANGE.search(plain):
+        rest = NO_CHANGE.sub(" ", plain)
+        if not (CREATE_WORDS.search(rest) or ACTION_WORDS.search(rest)):
+            return True
     plain = re.sub(r"[\w.$]+\s*\(", " ", plain)                 # Funktions-/Methodennamen
     plain = re.sub(r"\b[\w.-]+\.[A-Za-z]{1,5}\b", " ", plain)  # Dateinamen
     rep = REPORT_WORDS.search(plain)
