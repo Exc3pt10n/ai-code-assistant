@@ -441,7 +441,8 @@ class Toolbox:
         self.changes = ChangeSet()
         self.unrun: dict[str, int] = {}   # Änderungen je Datei seit dem letzten ausgeführten Befehl
         self.allowed_commands: set[str] = set()
-        self.turn_allowed: set[str] = set()     # „Erlauben“ gilt für genau diesen Befehl bis zum Ende des Auftrags
+        self.turn_allowed: set[str] = set()
+        self.frames: dict[str, tuple[str, str, str]] = {}   # Selbsttest-Gerüste: Datei → (Inhalt, Markierung, Sprache)     # „Erlauben“ gilt für genau diesen Befehl bis zum Ende des Auftrags
         self.read_log: list[tuple[str, str, int]] = []   # (pfad, digest, zeichen) für die Messung
         self.require_read = require_read
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
@@ -826,6 +827,12 @@ class Toolbox:
         diff = _diff(decode_text(now or b"")[0], decode_text(orig or b"")[0], rel)
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected restoring this file.", "abgelehnt", ok=False)
+        if orig is None and rel in self.frames:
+            # Selbsttest-Skript: zurück zum frischen Gerüst der App, nicht löschen
+            p.write_text(self.frames[rel][0], encoding="utf-8", newline="")
+            self.seen_files.add(rel)
+            return ToolResult(f"OK, {rel} is the fresh self-test frame again. Replace the line `{self.frames[rel][1]}` "
+                              "with your checks using edit_file.", "Gerüst wiederhergestellt", diff=diff)
         if orig is None:
             p.unlink()
             return ToolResult(f"OK, removed {rel} again (it did not exist before this task).",
@@ -971,6 +978,15 @@ class Toolbox:
             content = _keep_file_end(old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
         if (gone := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
             return ToolResult(_tests_removed_msg(rel, gone), "vorhandener Test würde entfernt", ok=False)
+        frame_note = ""
+        if rel in self.frames:
+            from . import selbsttest
+            merged = selbsttest.merge_into_frame(*self.frames[rel][:2], self.frames[rel][2], str(content))
+            if merged is not None:
+                content = merged
+                frame_note = ("\nNote: you replaced the whole self-test script and its frame (pruefe, wirft, …) was "
+                              "gone. AI Code Assistant put your lines back at the marker inside the frame. Next time "
+                              "change only the checks with edit_file.")
         if old and old.replace("\r\n", "\n") == str(content).replace("\r\n", "\n"):
             return ToolResult(_SAME_MSG.format(rel=rel), "Datei ist schon so", ok=True)
         diff = _diff(old, str(content), rel)
@@ -984,7 +1000,8 @@ class Toolbox:
         p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)
         n = str(content).count("\n") + 1
-        return ToolResult(f"OK, wrote {rel} ({n} lines)." + self._blind_note(rel), ("neu, " if not old else "") + f"{n} Zeilen", diff=diff)
+        return ToolResult(f"OK, wrote {rel} ({n} lines)." + frame_note + self._blind_note(rel),
+                          ("neu, " if not old else "") + f"{n} Zeilen", diff=diff)
 
     # ---------- Ausführen ----------
     def _command_key(self, command: str) -> str:

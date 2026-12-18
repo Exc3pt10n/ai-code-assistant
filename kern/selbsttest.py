@@ -728,6 +728,34 @@ def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] 
     return NAME[lang], text, note
 
 
+_HELPER_DEF = re.compile(r"(def|void|function)\s+pruefe\s*\(|(const|let|var)\s+pruefe\s*=|function\s+pruefe\b")
+
+
+def merge_into_frame(frame: str, mark: str, lang: str, new: str) -> str | None:
+    """Hat das Modell das ganze Skript neu geschrieben und dabei das Gerüst (pruefe, wirft …) verloren, kommen seine
+    Zeilen an die Markierung des ursprünglichen Gerüsts. None: das Gerüst ist noch da, nichts zu tun."""
+    if _HELPER_DEF.search(new) or mark not in frame:
+        return None
+    head, tail = frame.split(mark, 1)
+    have = {l.strip() for l in head.splitlines() if l.strip()}
+    keep, usings = [], []
+    for line in new.replace("\r\n", "\n").split("\n"):
+        s = line.strip()
+        if s in have or s in ("<?php", "?>") or s == mark:
+            continue
+        if lang == "cs" and re.match(r"using\s+[\w.]+(\s*=\s*[\w.<>]+)?\s*;$", s):
+            usings.append(s)                      # C#: using-Zeilen müssen vor den Anweisungen stehen
+            continue
+        keep.append(line)
+    body = "\n".join(keep).strip("\n")
+    if lang == "cs" and usings:
+        lines = head.split("\n")
+        last = max((i for i, l in enumerate(lines) if l.startswith("using ")), default=-1)
+        lines[last + 1:last + 1] = usings
+        head = "\n".join(lines)
+    return head + body + "\n" + tail
+
+
 PROMPT = ("[This project has no tests, so your change is not verified yet. AI Code Assistant has created the "
           "self-test script {name} for you – a fresh file: checks from earlier tasks are NOT in it, the marker line is "
           "still there. {note}It has a helper pruefe(rule, check, info) – check is a condition "
