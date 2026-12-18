@@ -584,8 +584,10 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
     else:
         body += "QUELLE = HIER\n"
     body += ("\ndef aufbauen(extra_sql=''):\n"
-            "    \"\"\"Neue Datenbank im Speicher: Schema und Daten laden, dann extra_sql (z. B. zusätzliche\n"
-            "    INSERTs für ungewöhnliche Fälle), dann die Änderungsskripte. Gibt die Verbindung zurück.\"\"\"\n"
+            "    \"\"\"Neue Datenbank im Speicher: Schema UND alle vorhandenen Daten laden, dann extra_sql (z. B.\n"
+            "    zusätzliche INSERTs für ungewöhnliche Fälle), dann die Änderungsskripte. Gibt die Verbindung zurück.\n"
+            "    Achtung: Die Zeilen aus den Daten-Dateien sind immer mit dabei – Erwartungen für extra_sql müssen sie\n"
+            "    einrechnen (oder nur die eigenen Zeilen herausfiltern).\"\"\"\n"
             "    global _anzahl, _fehler\n    neu = sqlite3.connect(':memory:')\n"
             + ("    _kompat(neu)\n" if approx else "") +
             f"    for datei in [{load}]:\n"
@@ -633,7 +635,8 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
         note += (f", runs {q[0]} and prints all result rows. `spalten` holds the column names, `zeilen` the rows "
                  "as tuples, `wert(zeile, 'spalte')` reads one value")
     note += (". Work out the expected rows by hand from the data files. For unusual inputs the task names, build a "
-             "second database with `aufbauen(\"INSERT INTO ... VALUES ...;\")` – the extra rows are inserted BEFORE "
+             "second database with `aufbauen(\"INSERT INTO ... VALUES ...;\")` – the extra rows are ADDED to all rows "
+             "from the data files (those are always there, include them in the expected result) and inserted BEFORE "
              "the change scripts run – and check `tabelle('name', verbindung=that_db)`. ")
     return head + MARK["sql"] + "\n" + _PY_END, note
 

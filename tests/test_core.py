@@ -4002,6 +4002,7 @@ def test_tests_created_by_model_are_used_as_check(tmp_path):
     be = FakeBackend([("write_file", {"path": "rechnen.py", "content": "def doppelt(x):\n    return 2 * x\n"}),
                       ("write_file", {"path": "test_rechnen.py", "content":
                                       "from rechnen import doppelt\n\ndef test_doppelt():\n    assert doppelt(2) == 4\n"}),
+                      ("run_command", {"command": "python -m pytest -q"}),     # wie deepseek: selbst grün laufen lassen
                       "Fertig, Tests geschrieben."] + ["Fertig."] * 4)
     ag, events = run_agent(p, tmp_path, be, text="Schreibe Tests für doppelt in rechnen.py und behebe den Fehler.")
     notes = [e["text"] for e in events if e["type"] == "notice"]
@@ -4009,6 +4010,8 @@ def test_tests_created_by_model_are_used_as_check(tmp_path):
     assert not any("kurzen Selbsttest" in n for n in notes), notes
     end = [e for e in events if e["type"] == "turn_end"][-1]
     assert end["result"]["check"] == "tests" and end["result"]["ok"] is True, end["result"]
+    runs = [e for e in events if e["type"] == "step_start" and "pytest" in str(e.get("label", ""))]
+    assert len(runs) >= 2, "App führt die neuen Tests nach dem Modell noch einmal selbst aus"
 
 def test_lint_exports_python_only_when_still_used(tmp_path):
     from kern import lint
@@ -5452,6 +5455,20 @@ def test_identical_write_is_not_nudged_into_another_file(tmp_path):
     ag, events = run_agent(p, tmp_path, be, text="Schreibe main.js, das 1 ausgibt.", selftest=False)
     assert not any("Noch nichts geändert" in e.get("text", "") for e in events if e["type"] == "notice")
     assert not (p.root / "andere.js").exists()
+
+def test_step_limit_with_red_selftest_reports_failure(tmp_path):
+    # Gesehen 18.12.2026 (C0 sql_abfrage): Schrittlimit bei rotem Selbsttest → Ergebniskarte ohne Ergebnis
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return x + 0\n"}), "Fertig.",
+              ("write_file", {"path": "_selbsttest.py", "content": "assert False, 'R1'\n"}),
+              ("run_command", {"command": "python _selbsttest.py"})]
+    for i in range(30):     # immer etwas Neues, damit kein Kreis-Stopp greift
+        script += [("read_file", {"path": "rechnen.py", "start": 1 + i % 2})]
+    be = FakeBackend(script + ["Fertig."] * 3)
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt das Doppelte zurück.",
+                           max_steps=6)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] is False, end["result"]
 
 def test_circle_stop_with_red_selftest_reports_failure(tmp_path):
     # Gesehen 18.12.2026: angehalten wegen Kreisdrehens, Selbsttest rot – Ergebnis war trotzdem „check: null“

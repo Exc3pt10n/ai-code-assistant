@@ -2560,6 +2560,7 @@ class Agent:
                         if verify and verify[1] == "tests" and not self._no_runner \
                                 and self._new_real_tests(before_files):
                             test_cmd, check_kind, by_tests = verify[0], "tests", True
+                            unverified = True          # eigene Läufe des Modells zählten vorher nicht als Tests
                             self.emit({"type": "notice", "turn": tid, "text":
                                        "Das Modell hat Tests angelegt – AI Code Assistant prüft mit diesen Tests."})
                     st_lang = None if (selftest_asked or by_tests or is_question(text)) else self._selftest_lang()
@@ -2959,11 +2960,12 @@ class Agent:
                               ensure_ascii=False, indent=1)
             except (OSError, TypeError):
                 pass
-            if getattr(self, "_circle_stop", False) and selftest_asked \
-                    and st_brake.get("last_ok") is False and self._last_check is None:
-                # Angehalten, während der Selbsttest noch rot war: das muss auf der Ergebniskarte stehen
+            if selftest_asked and st_brake.get("last_ok") is False and self._last_check is None:
+                # Auftrag endet, während der Selbsttest noch rot ist (Kreis-Stopp, Schrittlimit, Stopp …):
+                # das muss auf der Ergebniskarte stehen (gesehen 18.12.2026: Schrittlimit → „kein Ergebnis“)
                 self._verified(tid, "selftest", False, "Selbsttest nicht bestanden – angehalten, weil das "
-                               "Modell nicht weiterkam")
+                               "Modell nicht weiterkam" if getattr(self, "_circle_stop", False) else
+                               "Selbsttest beim Ende des Auftrags noch nicht bestanden")
             result = dict(getattr(self, "_last_check", None) or {"check": None, "ok": None})
             static = self._static_only(files)
             if static and result.get("check") in (None, "build"):
