@@ -430,7 +430,15 @@ lässt sich hier nur statisch prüfen, das Ergebnis wäre als Messwert wenig wer
 **Später:** ABAP-Unit lokal ausführen (Transpiler von abaplint, braucht Download zusätzlicher Bibliotheken – erst nach
 deiner Freigabe); Go, Rust, Java auf denselben Stand bringen; TypeScript 7 (`tsc --lsp`).
 
-**Abnahme Sprint 8:** Messläufe stehen noch aus (siehe oben).
+**Abnahme Sprint 8 (18.12.2026, Version 0.10.2, gemma4:31b-cloud bei 32.768 Token, 3 Durchläufe):**
+- schwer 14 von 15 (14,83 Punkte) ✅ · groß 9 von 9 ✅ · sehr schwer 11 von 15 (12,40 Punkte) ❌ – Ziel 12 knapp verfehlt.
+  Ursache: sql_migration 0 von 3. Das Modell schrieb migration.sql bis zu 20-mal neu, ohne sie je auszuführen, und
+  benutzte `REVERSE()`, das es in SQLite nicht gibt. Behoben in 0.10.4 (die App führt SQL dann selbst aus und zeigt
+  Fehler und Tabellen). Nachmessung „sehr schwer“ mit 0.10.4 offen.
+- qwen3.5:9b: Standard 3 von 3 ✅; schwer 0 von 5 (3,27 Punkte) gegenüber 1 von 5 (3,35 Punkte) vorher – ein einzelner
+  Durchlauf bei 8.192 Token, Punkte praktisch gleich; vermutlich Zufall, Wiederholung offen.
+- „Meine Sprachen“ (1 Durchlauf): C#, PHP (2), ABAP, T-SQL alle richtig (T-SQL nach Bewertungsfehler-Fix in 0.10.3).
+- A1, A2, A3 von dir im Alltag geprüft; Windows-CI mit echten Sprachservern grün.
 
 ## Später (nach Messung)
 
