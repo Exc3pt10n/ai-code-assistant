@@ -239,3 +239,26 @@ def test_history_context_lists_new_files(repo):
     changed(repo)
     text, info = verlauf.context_block(repo, "Was habe ich seit dem letzten Commit geändert?")
     assert "neu.py" in text and "_selbsttest.py" not in text and "neu.py" in info["files"]
+
+
+def test_build_artifacts_stay_out_and_deferred_commit_takes_task_files(repo, tmp_path):
+    # Gesehen 18.12.2026 (C1, gemma4): zurückgestellter Commit nahm __pycache__/rechnung.cpython-312.pyc mit
+    (repo / "notizen.txt").write_text("alte offene Notiz\n", encoding="utf-8")
+    script = [("edit_file", {"path": "rechnung.py", "old_text": "return b / 1.19", "new_text": "return round(b / 1.19, 2)"}),
+              ("run_command", {"command": "python -c \"import rechnung\""}),
+              ("git_commit", {"message": "Netto auf Cent runden"}), "Erledigt."]
+    _agent(repo, tmp_path, script, "Runde netto auf Cent und committe die Korrektur.", selftest=False)
+    assert (repo / "__pycache__").is_dir()
+    assert g(repo, "show", "--name-only", "--format=", "HEAD").split() == ["rechnung.py"]
+    assert "notizen.txt" in g(repo, "status", "--porcelain", "--untracked-files=all")
+
+
+def test_commit_plan_skips_artifacts_unless_named(repo):
+    from kern import gitchat
+    (repo / "__pycache__").mkdir()
+    (repo / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    (repo / ".env").write_text("K=1\n", encoding="utf-8")
+    keep, skipped = gitchat.commit_plan(repo, [], gh.SECRET_PATTERNS)
+    assert keep == [] and any("x.pyc" in s for s in skipped) and any(".env" in s for s in skipped)
+    keep, _ = gitchat.commit_plan(repo, ["__pycache__/x.pyc"], gh.SECRET_PATTERNS)
+    assert keep == ["__pycache__/x.pyc"]

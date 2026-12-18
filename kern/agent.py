@@ -2825,6 +2825,11 @@ class Agent:
                     elif c["name"] == "git_commit" and self._commit_waits():
                         # Code geändert, aber noch nicht geprüft: erst prüfen, dann committen (wie ein Entwickler)
                         self._pending_commit = {k: v for k, v in c["arguments"].items() if not k.startswith("_")}
+                        if not self._pending_commit.get("files"):
+                            # „committe die Korrektur“: gemeint sind die Änderungen dieses Auftrags
+                            self._pending_commit["files"] = sorted(
+                                rel for rel in self.toolbox.changes.originals
+                                if not is_selftest_name(rel) and not self._is_frame_file(rel))
                         acted = True
                         r = ToolResult("Noted. AI Code Assistant makes this commit automatically after the change has "
                                        "been checked (tests or self-test). Do not call git_commit again; finish the "

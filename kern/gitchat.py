@@ -13,6 +13,10 @@ from .project import NO_WINDOW
 
 _BASE = ["git", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.pager=cat"]
 _SELFTEST = re.compile(r"(^|/)(\.selbsttest(_sql)?(/|$)|[^/]*(selbsttest|selftest)[^/]*$)", re.I)
+# Erzeugtes, das ohne .gitignore sonst mit in den Commit rutscht (gesehen 18.12.2026: __pycache__/*.pyc)
+_ARTIFACT = re.compile(r"(^|/)(__pycache__|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.aicode|"
+                       r"bin|obj|dist|build|\.vs|\.idea|coverage|htmlcov)(/|$)|\.(pyc|pyo|class|o|obj|exe|dll|pdb|"
+                       r"log|tmp|cache)$|(^|/)(\.DS_Store|Thumbs\.db|\.coverage)$", re.I)
 BRANCH_RE = re.compile(r"[A-Za-z0-9][\w./-]{0,99}")
 
 
@@ -136,14 +140,17 @@ def commit_plan(root: Path, files: list[str] | None, secret_re) -> tuple[list[st
     """Welche Dateien kämen in den Commit? → (Dateien, ausgelassen mit Grund)."""
     changed = [p for _c, p in changed_files(root)]
     if files:
-        want = {f.replace("\\", "/").strip().lstrip("./") for f in files if str(f).strip()}
+        want = {f.replace("\\", "/").strip().removeprefix("./") for f in files if str(f).strip()}
         chosen = [p for p in changed if p in want or any(p.startswith(w.rstrip("/") + "/") for w in want)]
     else:
         chosen = changed
     skipped = []
     keep = []
+    named = set(want) if files else set()
     for p in chosen:
-        if is_helper(p):
+        if _ARTIFACT.search(p) and p not in named:
+            skipped.append(f"{p} (erzeugte Datei)")
+        elif is_helper(p):
             skipped.append(f"{p} (Selbsttest-Hilfsdatei)")
         elif secret_re.search(p):
             skipped.append(f"{p} (sieht nach Zugangsdaten aus)")
