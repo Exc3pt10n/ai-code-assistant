@@ -3956,7 +3956,12 @@ def test_lint_exports_js_shape_and_removed_names(tmp_path):
     assert "Schnittstelle" in used and any("export changed" in i.msg for i in issues)
     old2 = "function a(){}\nfunction b(){}\nmodule.exports = { a, b };\n"
     _, issues = lint.check(tmp_path, {"x.js": (old2, old2.replace("{ a, b }", "{ a }"))})
+    assert not any("`b` was exported before" in i.msg for i in issues)     # niemand lädt x.js
+    (tmp_path / "nutzer.js").write_text("const { b } = require('./x.js');\n", encoding="utf-8")
+    _, issues = lint.check(tmp_path, {"x.js": (old2, old2.replace("{ a, b }", "{ a }"))})
     assert any("`b` was exported before" in i.msg for i in issues)
+    _, issues = lint.check(tmp_path, {"main.js": (old, old.replace("{ Verteiler }", "Verteiler"))})
+    assert not any(i.tool == "Schnittstelle" for i in issues)                # Programmeinstieg: Umbau erlaubt
     _, issues = lint.check(tmp_path, {"x.js": (old2, old2 + "// neu\n")})
     assert not [i for i in issues if i.tool == "Schnittstelle"]
 
@@ -5709,3 +5714,50 @@ def test_r3_real_dpapi_roundtrip():
     assert enc.startswith("dpapi:") and "echt" not in enc
     assert geheim.unprotect(enc) == ("ghp_echt-unter-windows-123", True)
     assert geheim.unprotect("dpapi:AAAA")[1] is False
+
+
+def test_github_publish_public_without_git(fake_gh, tmp_path):
+    # Gesehen 18.12.2026: öffentliches Repo aus einem Ordner ohne Git → „git add fehlgeschlagen: not a git repository“
+    from kern import github
+    from gh_fake import TOKEN
+    proj = tmp_path / "adapter"
+    proj.mkdir()
+    (proj / "main.js").write_text("console.log(1);\n", encoding="utf-8")
+    repo = github.GitHub(TOKEN, fake_gh.api).publish(proj, "adapter", private=False)
+    assert not repo["private"]
+    pushed = subprocess.run(["git", "--git-dir", repo["clone_url"], "ls-tree", "-r", "--name-only", "HEAD"],
+                            capture_output=True, text=True).stdout.split()
+    assert "main.js" in pushed
+
+
+def test_js_removed_export_only_reported_with_importers(tmp_path):
+    from kern import lint
+    (tmp_path / "main.js").write_text("module.exports = { init, run };\n", encoding="utf-8")
+    changes = {"main.js": ("module.exports = { init, run };\n", "module.exports = { run };\n")}
+    res = lint.lint_exports(tmp_path, changes)
+    assert res is not None and res[1] == []                    # niemand lädt main.js → gewollter Umbau
+    (tmp_path / "start.js").write_text("const { init } = require('./main');\n", encoding="utf-8")
+    res = lint.lint_exports(tmp_path, changes)
+    assert any("`init`" in i.msg for i in res[1])
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js fehlt")
+def test_js_frame_async_checks_and_missing_packages(tmp_path):
+    # Gesehen 18.12.2026: pruefe(async …) galt immer als bestanden; fehlende Laufzeitpakete brachen den Selbsttest
+    # ab, und das Modell änderte dafür den Programmcode.
+    from kern import selbsttest
+    (tmp_path / "main.js").write_text(
+        "const utils = require('@iobroker/adapter-core');\nconst config = require('config');\n"
+        "class K extends utils.Adapter { constructor(o) { super(o); this.n = config.n; }\n"
+        "  async f(x) { if (x < 0) throw new Error('neg'); return x * 2; } }\n"
+        "setInterval(() => {}, 1000);\nmodule.exports = (o) => new K(o);\n", encoding="utf-8")
+    text, _ = selbsttest._js(["main.js"])
+    checks = ('ersatz("config", { n: 5 });\nconst k = neu("main.js")({});\n'
+              'pruefe("A", () => k.n === 5);\npruefe("B", async () => (await k.f(2)) === 4);\n'
+              'pruefe("C", async () => (await k.f(2)) === 5);\npruefe("D", async () => { await k.f(-1); return true; });\n')
+    (tmp_path / "_selbsttest.js").write_text(text.replace(selbsttest.MARK["js"], checks), encoding="utf-8")
+    r = subprocess.run(["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30,
+                       encoding="utf-8")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "OK    A" in r.stdout and "OK    B" in r.stdout and "FEHLT C" in r.stdout and "FEHLT D" in r.stdout
+    assert "2 von 4 Pr" in r.stdout and "Platzhalter" in r.stdout

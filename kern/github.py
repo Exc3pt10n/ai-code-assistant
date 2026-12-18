@@ -284,7 +284,7 @@ class GitHub:
         if not private and not secrets_ok:
             self._check_secrets(root, scan_secrets(root, revs=["HEAD"], token=self.token),
                                 "Bevor das Projekt öffentlich wird")
-        else:
+        if not (root / ".git").exists():     # früher nur bei privaten Repos – öffentliche scheiterten an „git add“
             try:
                 self._git(["init", "-q", "-b", "main"], root)
             except GitHubError:              # sehr altes git ohne -b
