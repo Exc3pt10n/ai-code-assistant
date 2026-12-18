@@ -585,6 +585,13 @@ App prüft selbst mit den Tests des Modells. Offen bleibt nur abap_neu bei gemma
 prüft öffentliche Repos auf Zugangsdaten). Selbsttest-Hilfsdateien und Dateien, die nach Zugangsdaten
 aussehen, kommen nie in einen Commit. Im Modellvergleich gibt es keine verändernden Git-Werkzeuge.
 
+C1-Runde auf dem PC (gemma4:31b-cloud, 4 Aufgaben, unabhängige Prüfung): erster Lauf 3 von 4 – drei App-Befunde,
+behoben: Commit vor der Prüfung (jetzt zurückgestellt bis nach Tests/Selbsttest, bei Rot kein Commit),
+unnötiger Testlauf wegen „fix/…“ im Zweignamen, „Was habe ich geändert?“ ohne neue Dateien. Zweiter Lauf
+4 von 4; dabei rutschte `__pycache__/*.pyc` in den zurückgestellten Commit – behoben (erzeugte Dateien bleiben
+draußen, Commit nimmt nur die Dateien des Auftrags). Dritter Lauf: sauber. Je Aufgabe 1–6 s.
+Nicht mit echtem GitHub getestet: `create_pull_request` (nur mit Attrappe).
+
 **Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
 IDE-Anbindung (siehe Später, Punkt 5).
 
