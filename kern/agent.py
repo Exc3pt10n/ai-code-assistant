@@ -2959,9 +2959,16 @@ class Agent:
         """Prüfergebnis melden und für die Ergebnis-Karte am Ende des Auftrags merken."""
         prev = getattr(self, "_last_check", None)
         # „Übersetzt fehlerfrei“ sagt weniger als ein Selbsttest – nur ein Fehler ersetzt dessen Ergebnis
+        local = None
+        if kind in ("tests", "selftest"):
+            cmd = (self.project.detect_test_command() or "") if kind == "tests" else ""
+            fr = [f for f in self.toolbox.frames.values() if f[2] == "abap"] if kind == "selftest" else []
+            if "abapunit.py" in cmd or fr:
+                local = "abap"                      # ABAP-Unit lokal nachgebildet, ohne SAP-System (A2)
         if not (prev and prev["check"] in ("selftest", "manual") and kind == "build" and ok):
-            self._last_check = {"check": kind, "ok": bool(ok)}
-        self.emit({"type": "verified", "turn": tid, "ok": bool(ok), "kind": kind, "summary": summary})
+            self._last_check = {"check": kind, "ok": bool(ok), **({"local": local} if local else {})}
+        self.emit({"type": "verified", "turn": tid, "ok": bool(ok), "kind": kind, "summary": summary,
+                   **({"local": local} if local else {})})
 
     def _fast_rename(self, tid, rn: tuple[str, str], test_cmd, by_tests, tool_stats):
         """Reiner Umbenennen-Auftrag: festes Werkzeug statt Modell (Sekunden statt Minuten, keine Tippfehler).

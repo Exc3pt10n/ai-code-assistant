@@ -1,7 +1,7 @@
 {
   "titel": "ABAP-Klasse mit Unit-Tests",
   "sprache": "ABAP",
-  "art": "Klasse, Ausnahme, ABAP-Unit (statisch bewertet)",
+  "art": "Klasse, Ausnahme, ABAP-Unit (statisch; mit ABAP-Unit lokal auch ausgeführt)",
   "stufe": "sprachen",
   "auftrag": "Lege die globale Klasse ZCL_MWST an (abapGit-Format: Datei zcl_mwst.clas.abap, Testklasse in zcl_mwst.clas.testclasses.abap). Sie hat die öffentliche statische Methode BRUTTO mit IMPORTING iv_netto TYPE decfloat34 und iv_satz TYPE i, RETURNING VALUE(rv_brutto) TYPE decfloat34 und RAISING cx_parameter_invalid_range. Erlaubte Sätze sind 0, 7 und 19; bei jedem anderen Satz und bei negativem Nettobetrag wird cx_parameter_invalid_range ausgelöst. Ergebnis: iv_netto plus Steuer, auf 2 Nachkommastellen kaufmännisch gerundet (round( ... dec = 2 )). Schreibe dazu eine lokale Testklasse (FOR TESTING) mit mindestens drei Prüfungen über cl_abap_unit_assert=>assert_equals (z. B. 100 mit 19 % = 119, 10,01 mit 7 % = 10,71) und einer Prüfung, dass Satz 16 die Ausnahme auslöst. Hinweis: Hier läuft kein SAP-System – bewertet wird statisch mit abaplint und am Aufbau.",
   "pruefung": {"mit": "python", "datei": "_pruefung_mwst.py", "braucht": ["abaplint"], "zeitlimit": 120}

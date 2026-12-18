@@ -2813,7 +2813,9 @@ function resultCard(r) {
       + "Ausführen lässt sich der Code hier nicht. Bitte noch: " + steps.join("; ") + ".";
   } else if (what && r.ok) {
     kind = "ok"; title = "Fertig und geprüft";
-    sub = what.ok + (r.check === "build" ? " – Tests gibt es keine, das Verhalten ist also nicht geprüft." : ".");
+    sub = what.ok + (r.check === "build" ? " – Tests gibt es keine, das Verhalten ist also nicht geprüft."
+      : r.local === "abap" ? " – mit ABAP-Unit, lokal nachgebildet (ohne SAP-System). Im SAP-System noch aktivieren und dort die Tests laufen lassen."
+      : ".");
     if (r.check === "build") kind = "info";
   } else if (what) {
     kind = "bad"; title = "Noch nicht fertig"; sub = what.bad + ". AI Code Assistant kann weiter nachbessern.";

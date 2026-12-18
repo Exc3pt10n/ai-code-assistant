@@ -5495,3 +5495,63 @@ def test_s1_hana_not_run_and_sqlite_unchanged(tmp_path):
     assert selbsttest.sql_translate_copies(p.root) is None
     out = selbsttest.sql_probe(p.root, "q.sql", dialect="sqlite")
     assert "approximated" not in out and "('x',)" in out
+
+
+# ---------------------------------------------------------------- Sprint 13, A2: ABAP-Unit vollständiger
+_ABAP_R = ("CLASS zcl_r DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n"
+           "    CLASS-METHODS doppelt IMPORTING iv TYPE i RETURNING VALUE(rv) TYPE i.\nENDCLASS.\n"
+           "CLASS zcl_r IMPLEMENTATION.\n  METHOD doppelt.\n    rv = iv * 2.\n  ENDMETHOD.\nENDCLASS.\n")
+_ABAP_GT = ("CLASS zcl_r_test DEFINITION PUBLIC FINAL CREATE PUBLIC FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.\n"
+            "  PRIVATE SECTION.\n    DATA mo TYPE REF TO zcl_r_test.\n    METHODS gut FOR TESTING.\nENDCLASS.\n"
+            "CLASS zcl_r_test IMPLEMENTATION.\n  METHOD gut.\n"
+            "    cl_abap_unit_assert=>assert_equals( act = zcl_r=>doppelt( 3 ) exp = 6 ).\n  ENDMETHOD.\nENDCLASS.\n")
+
+
+def test_a2_global_test_class_becomes_local(tmp_path):
+    from kern import abapunit
+    src = tmp_path / "src"; src.mkdir()
+    (src / "zcl_r.clas.abap").write_text(_ABAP_R, encoding="utf-8")
+    (src / "zcl_r_test.clas.abap").write_text(_ABAP_GT, encoding="utf-8")
+    (src / "zcl_r_test.clas.xml").write_text("<xml/>", encoding="utf-8")
+    names = abapunit._globals_to_local(src)
+    assert names == {"LT_G1": "ZCL_R_TEST"}
+    assert not (src / "zcl_r_test.clas.abap").exists() and not (src / "zcl_r_test.clas.xml").exists()
+    local = (src / f"{abapunit.OWNER}.clas.testclasses.abap").read_text(encoding="utf-8")
+    assert local.startswith("CLASS lt_g1 DEFINITION FINAL FOR TESTING") and "TYPE REF TO lt_g1" in local
+    assert "PUBLIC" not in local.split("\n")[0]
+    assert (src / "zcl_r.clas.abap").read_text(encoding="utf-8") == _ABAP_R      # Programmcode unverändert
+    code, text = abapunit._report([{"class_name": abapunit.OWNER.upper(), "testclass_name": "LT_G1",
+                                    "method_name": "GUT", "status": "SUCCESS"}], names)
+    assert code == 0 and text.startswith("OK    ZCL_R_TEST->GUT")
+
+
+def test_a2_missing_standard_class_explained():
+    from kern import abapunit
+    t = abapunit._explain("ABAP-Unit lief nicht durch:\nError: Void type: CL_SALV_TABLE")
+    assert "CL_SALV_TABLE gibt es in der lokalen Nachbildung" in t and "Test-Double" in t
+    assert abapunit._explain("Error: Void type: ZCL_EIGEN") == "Error: Void type: ZCL_EIGEN"
+
+
+@pytest.mark.skipif(not os.environ.get("ABAPUNIT_TOOLS"), reason="ABAP-Unit-Werkzeuge nicht eingerichtet")
+def test_a2_global_test_class_real_run(tmp_path):
+    from kern import abapunit
+    (tmp_path / "zcl_r.clas.abap").write_text(_ABAP_R, encoding="utf-8")
+    (tmp_path / "zcl_r_test.clas.abap").write_text(_ABAP_GT, encoding="utf-8")
+    code, text = abapunit.run(tmp_path, Path(os.environ["ABAPUNIT_TOOLS"]))
+    assert code == 0 and "OK    ZCL_R_TEST->GUT" in text, text
+
+
+@pytest.mark.skipif(not os.environ.get("ABAPUNIT_TOOLS") or not shutil.which("abaplint"),
+                    reason="ABAP-Unit-Werkzeuge oder abaplint fehlen")
+def test_m2_abap_task_graded_with_abapunit(tmp_path):
+    from kern import abapunit, aufgaben
+    from aufgaben_loesungen import LOESUNGEN
+    t = next(t for t in aufgaben.load("sprachen") if t["id"] == "abap_mwst")
+    for rel, content in LOESUNGEN["abap_mwst"].items():
+        (tmp_path / rel).write_text(content, encoding="utf-8")
+    os.environ["AICA_ABAPUNIT"] = abapunit.command(Path(os.environ["ABAPUNIT_TOOLS"]))
+    try:
+        ok, detail, score = aufgaben.grade_ex(t, tmp_path, [sys.executable])
+    finally:
+        del os.environ["AICA_ABAPUNIT"]
+    assert ok and score == 1.0 and "ABAP-Unit lokal" in detail, detail

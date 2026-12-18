@@ -75,7 +75,7 @@ SUITES = {
                                                                 "Fehler aus Stacktrace, Refactoring mit Tests, Migration"},
     "sprachen": {"titel": "Meine Sprachen", "hinweis": "C#, PHP (auch eine Webseite), T-SQL und ABAP, dazu je ein C#- und PHP-Projekt ohne Tests. Aufgaben ohne "
                                                      "passendes Werkzeug (dotnet, php, abaplint) werden übersprungen; "
-                                                     "ABAP wird nur statisch bewertet", "zeitlimit": 420},
+                                                     "ABAP wird statisch bewertet, mit eingerichtetem ABAP-Unit zusätzlich ausgeführt", "zeitlimit": 420},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     "gross": {"titel": "Großes Projekt", "hinweis": grossprojekt.hinweis(), "zeitlimit": 900},
     "eigene": {"titel": "Eigene Aufgaben", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
