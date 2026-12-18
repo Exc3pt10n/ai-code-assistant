@@ -2,6 +2,24 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.14.1 – 18.12.2026
+
+Korrekturen aus dem ioBroker-Adapter-Verlauf.
+
+### Behoben
+- **Öffentliches GitHub-Repo aus einem Ordner ohne Git** scheiterte mit „git add fehlgeschlagen: not a git
+  repository“. Die App legt Git jetzt in jedem Fall selbst an.
+- **JavaScript-Selbsttest:** Asynchrone Prüfungen (`pruefe("…", async () => …)`) galten bisher immer als bestanden.
+  Jetzt wartet der Selbsttest auf ihr Ergebnis.
+- **Fehlende Laufzeitpakete im Selbsttest** (z. B. `@iobroker/adapter-core`, `config`): Statt abzubrechen setzt
+  der Selbsttest einen gekennzeichneten Platzhalter ein; mit `ersatz(…)` lassen sich echte Werte vorgeben.
+  Das Modell soll dafür nicht mehr den Programmcode umbauen.
+- **Schnittstellenprüfung (JavaScript):** Weggefallene Exporte werden nur noch gemeldet, wenn eine andere Datei im
+  Projekt das Modul lädt. Bei Programmeinstiegen (z. B. `main.js`) ist ein Umbau erlaubt. Bisher hat die Prüfung
+  das Modell zu überflüssigen „Kompatibilitäts-Exporten“ gedrängt.
+- Kann ein gewünschtes Prüfwerkzeug nicht laufen, soll das Modell das klar sagen, statt eine eigene Bewertung als
+  dessen Ergebnis auszugeben.
+
 ## 0.14.0 – 18.12.2026
 
 Produktionsreif: verlässlichere Updates, Fehler werden festgehalten, Schlüssel liegen verschlüsselt.

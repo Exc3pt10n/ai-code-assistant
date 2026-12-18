@@ -713,6 +713,36 @@ def py_public(text: str) -> dict[str, int] | None:
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not n.name.startswith("_")}
 
 
+def _js_entry(root: Path, rel: str) -> bool:
+    """Programmeinstieg statt Bibliothek: `main` in package.json oder ein typischer Startdateiname."""
+    stem = os.path.basename(rel).rsplit(".", 1)[0].lower()
+    if stem in ("main", "app", "server", "cli", "start"):
+        return True
+    try:
+        pkg = json.loads((Path(root) / "package.json").read_text(encoding="utf-8"))
+        main = str(pkg.get("main") or "").lstrip("./")
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(main) and main.replace("\\", "/") == rel.replace("\\", "/")
+
+
+def _js_importers(root: Path, rel: str, changes: dict) -> list[str]:
+    """Andere JS/TS-Dateien, die `rel` per require/import laden (Pfad endet auf den Dateinamen, mit oder ohne Endung)."""
+    ext = _JS_EXT + (".ts", ".tsx", ".jsx")
+    others = {r: t for r, t in _sources(root, ext).items() if r != rel}
+    for r, (_o, n) in changes.items():
+        if r != rel and n is not None and r.lower().endswith(ext) and not _is_selftest(r):
+            others[r] = n
+    base = os.path.basename(rel)
+    stem = base.rsplit(".", 1)[0]
+    names = {base, stem}
+    if stem == "index" and os.path.dirname(rel):           # require('./lib') lädt lib/index.js
+        names.add(os.path.basename(os.path.dirname(rel)))
+    alt = "|".join(re.escape(n) for n in sorted(names))
+    pat = re.compile(r"""(?:require\s*\(|from\s|import\s*\(?)\s*['"](?:[^'"]*/)?(?:""" + alt + r""")['"]""")
+    return sorted(r for r, t in others.items() if pat.search(t))
+
+
 def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     """Fallen Namen weg, die eine Datei vorher angeboten hat, oder ändert sich die Form des Exports, bricht jeder
     Aufrufer – auch wenn der Code in der Datei selbst stimmt (gesehen: `module.exports = { Verteiler }` wurde zu
@@ -730,6 +760,15 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
             n_names, n_kind, n_line = js_exports(new)
             if not o_kind:
                 continue
+            # Lädt keine andere Datei im Projekt dieses Modul, ist ein Umbau meist gewollt (gesehen: ein ioBroker-
+            # Einstiegsskript sollte alte Exporte „wiederherstellen“, die niemand nutzt). Dann: weggefallene Namen
+            # nicht melden; einen Formwechsel nur bei Modulen, die kein Programmeinstieg sind (Messaufgabe: eine
+            # versteckte Prüfung lud `const { Verteiler } = require(...)`).
+            report_names = True
+            if not _js_importers(root, rel, changes):
+                if _js_entry(root, rel):
+                    continue
+                report_names = False
             if o_kind == "obj" and n_kind == "one":
                 one = next((x[1:] for x in n_names if x.startswith("=")), "?")
                 was = ", ".join(sorted(x for x in o_names if not x.startswith("=")))
@@ -744,7 +783,7 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                                     f"export changed: before `module.exports = {gone[0]}`, now an object. Code that "
                                     f"does `const {gone[0]} = require(...)` breaks." + keep))
                 continue
-            for name in gone:
+            for name in gone if report_names else ():
                 issues.append(Issue("Schnittstelle", rel, n_line or 1, "",
                                     f"`{name}` was exported before and is no longer exported – callers break." + keep))
         elif low.endswith(".py") and not os.path.basename(low).startswith("test"):

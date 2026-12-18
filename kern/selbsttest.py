@@ -68,21 +68,65 @@ const path = require("path");
 let anzahl = 0;
 let fehler = 0;
 
-// pruefung: Funktion ohne Argumente, die true/false liefert. Ausnahmen zählen als Fehler.
+const offen = [];
+
+function melde(regel, ok, info) {
+  if (ok) console.log(`OK    ${regel}`);
+  else {
+    fehler += 1;
+    console.log(`FEHLT ${regel}` + (info ? ` – ${info}` : ""));
+  }
+}
+
+// pruefung: Funktion ohne Argumente, die true/false liefert – auch async. Ausnahmen zählen als Fehler.
 function pruefe(regel, pruefung, info = "") {
   anzahl += 1;
   let ok = false;
   try {
     ok = typeof pruefung === "function" ? pruefung() : pruefung;
   } catch (e) {
-    ok = false;
-    info = `${e && e.name}: ${e && e.message}`;
+    return melde(regel, false, `${e && e.name}: ${e && e.message}`);
   }
-  if (ok) console.log(`OK    ${regel}`);
-  else {
-    fehler += 1;
-    console.log(`FEHLT ${regel}` + (info ? ` – ${info}` : ""));
+  if (ok && typeof ok.then === "function") {           // async: auf das Ergebnis warten, nicht das Promise zählen
+    offen.push(Promise.resolve(ok).then((v) => melde(regel, v, info),
+      (e) => melde(regel, false, `${e && e.name}: ${e && e.message}`)));
+    return;
   }
+  melde(regel, ok, info);
+}
+
+// Fehlt ein Paket, das das Programm erst zur Laufzeit hat (z. B. vom Framework), hier einen Ersatz eintragen –
+// nie den Programmcode dafür ändern. Gilt nur für Pakete, die wirklich fehlen. neu("datei.js") lädt ein Modul frisch.
+const Module = require("module");
+const ersatzListe = {};
+function ersatz(paket, wert) { ersatzListe[paket] = wert; }
+function platzhalter(name) {
+  const f = function () { return platzhalter(name); };
+  return new Proxy(f, {
+    get: (t, k) => (k === "prototype" ? {} : k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : platzhalter(name)),
+    apply: () => platzhalter(name),
+    construct: (t, a, neuTyp) => Object.create(neuTyp && neuTyp.prototype ? neuTyp.prototype : {}),
+  });
+}
+const ladeOriginal = Module._load;
+Module._load = function (anfrage, eltern, ...rest) {
+  try {
+    return ladeOriginal.call(this, anfrage, eltern, ...rest);
+  } catch (e) {
+    if (e && e.code === "MODULE_NOT_FOUND" && !anfrage.startsWith(".") && !path.isAbsolute(anfrage)) {
+      if (!(anfrage in ersatzListe)) {
+        console.log(`HINWEIS Paket "${anfrage}" fehlt hier – Platzhalter eingesetzt (ersatz("${anfrage}", ...) für eigene Werte)`);
+        ersatzListe[anfrage] = platzhalter(anfrage);
+      }
+      return ersatzListe[anfrage];
+    }
+    throw e;
+  }
+};
+function neu(datei) {
+  const voll = require.resolve(path.join(__dirname, datei));
+  delete require.cache[voll];
+  return require(voll);
 }
 
 // true, wenn funktion() eine Ausnahme wirft (optional: von der Klasse art)
@@ -99,12 +143,22 @@ const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 '''
 
 _JS_END = '''
-if (anzahl === 0) {
-  console.log("FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung");
-  process.exit(2);
-}
-console.log(`${anzahl - fehler} von ${anzahl} Prüfungen bestanden`);
-process.exit(fehler ? 1 : 0);
+// Ende: auch auf async-Prüfungen warten (höchstens 10 s), dann Ergebnis melden
+(async () => {
+  const start = Date.now();
+  let zuletzt = "";
+  while (zuletzt !== `${anzahl}/${offen.length}` && Date.now() - start < 10000) {
+    zuletzt = `${anzahl}/${offen.length}`;
+    await Promise.allSettled(offen);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  if (anzahl === 0) {
+    console.log("FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung");
+    process.exit(2);
+  }
+  console.log(`${anzahl - fehler} von ${anzahl} Prüfungen bestanden`);
+  process.exit(fehler ? 1 : 0);
+})();
 '''
 
 
@@ -252,6 +306,10 @@ def _js(changed: list[str]) -> tuple[str, str]:
             + ("\n// geänderte Module (genau so, wie ein Aufrufer sie lädt)\n" + "\n".join(reqs) + "\n" if reqs else ""))
     note = (f"It already loads {', '.join(names)} – use exactly what the task says the module exports, e.g. "
             "`const { Name } = ...Modul`. " if names else "Require the module(s) you changed. ")
+    note += ("pruefe() accepts async functions; no top-level await. A package the program only gets at runtime "
+             "(framework, config) is replaced by a placeholder automatically; for real values call "
+             "ersatz(\"name\", {...}) and then neu(\"file.js\"). Never change program code just so the self-test "
+             "can load it. ")
     return head + "\n" + MARK["js"] + "\n" + _JS_END, note
 
 
