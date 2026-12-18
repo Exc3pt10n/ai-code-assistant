@@ -535,7 +535,7 @@ Windows-Build noch rot war.
 **Stand 18.12.2026:** R1–R6 umgesetzt in 0.14.0 (359 Tests grün, 9 übersprungen). R2 statt „Details kopieren“: Fehlernummer in der
 Meldung + Knopf „Fehlerprotokoll zeigen“. R3 echte DPAPI wird nur im Windows-Build geprüft (eigener Test).
 R6: Private Sicherheitsmeldungen müssen im Repo noch eingeschaltet werden (Settings → Code security →
-Private vulnerability reporting). R7 offen – wartet auf deine Entscheidung.
+Private vulnerability reporting). R7 entschieden (18.12.2026): Installer bleibt unsigniert; README und SECURITY.md nennen die SmartScreen-Warnung.
 
 **Abnahme 0.14.0:** Update von 0.13.0 auf 0.14.0 über „Update prüfen“ klappt; Diagnosepaket enthält das
 Fehlerprotokoll; GitHub-Token steht nicht mehr lesbar in settings.json; App startet mit absichtlich kaputter
