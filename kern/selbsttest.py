@@ -347,24 +347,39 @@ atexit.register(_ende)
 
 
 def _py(root: Path, changed: list[str]) -> tuple[str, str]:
-    mods, progs = [], []
+    mods, progs, lines, shown = [], [], [], []
     for rel in changed:
         p = Path(rel)
-        if p.suffix == ".py" and len(p.parts) == 1 and _ident(p.stem) and not p.stem.startswith("_") \
-                and not is_test_like(p.name):
-            try:
-                src = (Path(root) / p).read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                src = ""
-            (progs if runs_on_import(src) else mods).append(p.name if runs_on_import(src) else p.stem)
-    imports = "\n".join(f"import {m}" for m in mods)
+        if p.suffix != ".py" or not all(_ident(x) for x in (*p.parts[:-1], p.stem)) or p.stem.startswith("_") \
+                or is_test_like(p.name) or any(x.startswith((".", "_")) for x in p.parts[:-1]):
+            continue
+        try:
+            src = (Path(root) / p).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            src = ""
+        if runs_on_import(src):
+            if len(p.parts) == 1:
+                progs.append(p.name)
+            continue
+        if len(p.parts) == 1:
+            mods.append(p.stem)
+            lines.append(f"import {p.stem}")
+            shown.append(p.stem)
+        else:
+            # Datei in einem Paket (gesehen 18.12.2026, C3: src/preise.py) – so, wie das Projekt sie importiert
+            alias = p.stem if p.stem not in mods else "_".join((*p.parts[:-1], p.stem))
+            mods.append(alias)
+            lines.append(f"import {'.'.join((*p.parts[:-1], p.stem))} as {alias}")
+            shown.append(f"{alias} (= {p.as_posix()})")
+    imports = "\n".join(lines)
     starts = "\n".join(f"starte({f!r})" for f in progs)
     head = ("# Selbsttest – Gerüst von AI Code Assistant (wird nach dem Auftrag gelöscht).\n" + _PY_HELPER
             + (_PY_START if progs else "")
             + ("\n# geänderte Module\n" + imports + "\n" if imports else "")
             + ("\n# startet beim Laden ein Programm – deshalb nicht importiert, sondern im Hintergrund gestartet\n"
                + starts + "\n" if starts else ""))
-    note = (f"It already imports {', '.join(mods)}. " if mods else "" if progs else "Import the module(s) you changed. ")
+    note = (f"It already imports {', '.join(shown)} – use these names, e.g. {mods[0]}.function(...). " if mods
+            else "" if progs else "Import the module(s) you changed. ")
     if progs:
         note += (f"{', '.join(progs)} starts a program as soon as it is loaded (e.g. a server), so it is NOT imported – "
                  f"the frame already starts it in the background with starte(...) and stops it at the end; its "

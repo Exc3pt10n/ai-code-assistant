@@ -48,3 +48,21 @@ def test_agent_attaches_mentioned_file_and_allows_edit_without_reading(tmp_path)
     m = next(e for e in events if e["type"] == "mentions")
     assert m["files"][0]["path"] == "src/rechnung.py"
     assert "round(b / 1.19, 2)" in (root / "src" / "rechnung.py").read_text(encoding="utf-8")
+
+
+def test_python_frame_imports_files_inside_packages(tmp_path):
+    # Gesehen 18.12.2026 (C3, gemma4): src/preise.py wurde nicht importiert → NameError im ersten Selbsttest
+    import subprocess
+    from kern import selbsttest
+    (tmp_path / "src" / "alt").mkdir(parents=True)
+    (tmp_path / "src" / "preise.py").write_text("def brutto(n):\n    return n * 1.19\n", encoding="utf-8")
+    (tmp_path / "src" / "alt" / "preise.py").write_text("def brutto(n):\n    return n * 1.16\n", encoding="utf-8")
+    (tmp_path / "haupt.py").write_text("X = 1\n", encoding="utf-8")
+    name, text, note = selbsttest.scaffold("py", tmp_path, ["src/preise.py", "src/alt/preise.py", "haupt.py"])
+    assert "import src.preise as preise" in text and "import src.alt.preise as src_alt_preise" in text
+    assert "import haupt" in text and "preise (= src/preise.py)" in note
+    text = text.replace(selbsttest.MARK["py"], "pruefe('brutto', round(preise.brutto(100), 2) == 119.0)\n"
+                        "pruefe('alt', round(src_alt_preise.brutto(100), 2) == 116.0)")
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    r = subprocess.run([sys.executable, name], cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
