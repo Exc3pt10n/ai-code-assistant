@@ -353,6 +353,48 @@ def _abap_name(rel: str, text: str) -> str:
     return re.sub(r"\W", "_", base.rsplit(".", 1)[0]) + ".prog.abap"
 
 
+_STR = r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
+_COMMENT_RE = {
+    "php": re.compile(_STR + r"|(/\*.*?\*/|//[^\n]*|#(?!\[)[^\n]*)", re.S),
+    "cs": re.compile(_STR + r"|(/\*.*?\*/|//[^\n]*)", re.S),
+}
+
+
+def _strip_comments(lang: str, text: str) -> str:
+    """Kommentare entfernen; Zeichenketten bleiben stehen (ein „//“ in einer URL ist kein Kommentar),
+    Zeilenumbrüche auch."""
+    rx = _COMMENT_RE.get(lang)
+    if not rx:
+        return text
+    return rx.sub(lambda m: "\n" * m.group(1).count("\n") if m.group(1) is not None else m.group(0), text)
+
+
+def lint_abap_files(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+    """abapGit-Dateinamen prüfen (ohne Werkzeug): zcl_x.clas.abap muss die globale Klasse zcl_x enthalten.
+    Häufiger Fehler: lokale Testklassen in einer neuen Datei zcl_x_test.clas.abap statt zcl_x.clas.testclasses.abap."""
+    issues = []
+    ran = False
+    for rel, (old, new) in changes.items():
+        base = os.path.basename(rel).lower()
+        m = re.fullmatch(r"([\w#]+)\.(clas|intf)\.abap", base)
+        if not m or new is None:
+            continue
+        ran = True
+        name = m.group(1).replace("#", "/")
+        kind = "CLASS" if m.group(2) == "clas" else "INTERFACE"
+        if re.search(rf"^\s*{kind}\s+{re.escape(name)}\s+(DEFINITION\b|PUBLIC\b)", new, re.I | re.M):
+            continue
+        hint = ""
+        if kind == "CLASS" and re.search(r"\bFOR\s+TESTING\b", new, re.I):
+            main = re.sub(r"_?tests?$", "", m.group(1))
+            hint = (f" Local test classes (FOR TESTING) belong in {main}.clas.testclasses.abap, next to "
+                    f"{main}.clas.abap – move them there and delete {base}.")
+        issues.append(Issue("ABAP-Dateien", rel, 1, "",
+                            f"The file name {base} means the global {kind.lower()} {name.upper()}, but the file "
+                            f"has no `{kind} {name} DEFINITION PUBLIC`." + hint))
+    return ("ABAP-Dateien", issues) if ran else None
+
+
 def lint_abap(root: Path, changes: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     """ABAP mit abaplint prüfen (offline, Sprint 10, D3): Syntaxfehler und unbekannte lokale Namen."""
     files = [r for r in changes if r.lower().endswith(".abap") and changes[r][1] is not None]
@@ -738,6 +780,8 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
             for r, (o2, n2) in changes.items():
                 if r != rel and n2 is not None and r.lower().endswith(ext) and not _is_selftest(r):
                     others[r] = n2
+            # Ein Kommentar wie „// brutto() wurde entfernt“ ist keine Verwendung
+            others = {r: _strip_comments(lang, t) for r, t in others.items()}
             for name in gone:
                 pat = re.compile(r"\b" + re.escape(name) + r"\b")
                 users = sorted(r for r, t in others.items() if pat.search(t))
@@ -779,7 +823,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
                 lint_mypy(root, changes, lines, t), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines), lint_php(root, changes),
-                lint_dotnet(root, changes, t), lint_sql(root, changes), lint_abap(root, changes, t),
+                lint_dotnet(root, changes, t), lint_sql(root, changes), lint_abap(root, changes, t), lint_abap_files(root, changes),
                 lint_lsp(root, changes, lines, t) if lsp else None):
         if res is None:
             continue

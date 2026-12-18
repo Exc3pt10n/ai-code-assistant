@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.10.1 – 18.12.2026
+
+Korrekturen aus dem ersten Praxistest mit C#, PHP, SQL und ABAP.
+
+### Behoben
+- **SQL-Syntaxprüfung fehlte nach einem Update:** Ein Update aus der App heraus ersetzt nur den Programmcode. Das neue Zusatzpaket sqlglot (für T-SQL, MySQL, PostgreSQL, Oracle) kam deshalb nie an, und T-SQL wurde gar nicht geprüft. Die App lädt fehlende Zusatzpakete jetzt beim Start selbst von PyPI nach (nur Pakete für alle Plattformen, mit Prüfsumme). Nach diesem Update einmal neu starten, dann ist die Prüfung da.
+- **Falscher Alarm beim Löschen (PHP, C#):** Ein Kommentar wie `// brutto() wurde entfernt` zählte als Verwendung der gelöschten Funktion. Kommentare werden jetzt ignoriert, Zeichenketten bleiben unberührt.
+- **„Test schreiben lassen“ ohne Tests im Projekt:** Die App legt jetzt dasselbe Gerüst an wie beim Selbsttest (bei C# das versteckte Hilfsprojekt) und löscht es danach wieder. Vorher baute das Modell das Hilfsprojekt von Hand und brauchte mehrere Anläufe.
+- **ABAP-Klassen:** Projekte mit globalen Klassen (`zcl_x.clas.abap`) bekommen jetzt Regeln für Klassen statt für Reports: Unit-Tests gehören in `zcl_x.clas.testclasses.abap`, Grenzwerte testen, Ausnahmen mit RAISING deklarieren.
+- **Neue Prüfung „ABAP-Dateien“:** Sie meldet, wenn eine Datei `zcl_x_test.clas.abap` keine globale Klasse dieses Namens enthält, also zum Beispiel nur lokale Testklassen. Das würde abapGit nicht importieren.
+
 ## 0.10.0 – 17.12.2026
 
 Sprint 11 – Sprachserver und Messaufgaben für deine Sprachen

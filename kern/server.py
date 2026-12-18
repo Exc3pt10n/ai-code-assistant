@@ -113,6 +113,14 @@ class App:
         self.pull_cancel = False
         self.lock = threading.Lock()
         threading.Thread(target=self._detect_hw, daemon=True).start()
+        threading.Thread(target=self._ensure_packages, daemon=True).start()
+
+    def _ensure_packages(self):
+        """Installer-Version: Zusatzpakete, die per Update neu dazukamen (z. B. sqlglot), einmalig nachladen."""
+        try:
+            updater.ensure_packages()
+        except Exception:   # noqa: BLE001 – ohne Netz oder bei Fehlern läuft die App ohne das Paket weiter
+            pass
 
     def _detect_hw(self):
         self.hardware = hardware.detect()

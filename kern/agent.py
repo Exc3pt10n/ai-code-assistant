@@ -119,6 +119,12 @@ def is_report_request(text: str) -> bool:
 
 
 ABAP_RE = re.compile(r"\b(abap|alv|sap)\b", re.IGNORECASE)
+ABAP_CLASS_HINTS = """ABAP rules for classes (abapGit files; the code must compile in a real SAP system):
+- zcl_x.clas.abap holds exactly the global class: CLASS zcl_x DEFINITION PUBLIC ... ENDCLASS. CLASS zcl_x IMPLEMENTATION ... ENDCLASS. No REPORT, no START-OF-SELECTION.
+- ABAP Unit tests for zcl_x go into zcl_x.clas.testclasses.abap as local classes: CLASS ltcl_x DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS. Never create a new zcl_x_test.clas.abap for them.
+- Tests: cl_abap_unit_assert=>assert_equals( act = ... exp = ... ), cl_abap_unit_assert=>fail( ). Cover the limits (just below, exactly at, above) and the error case.
+- Invalid input: raise a fitting existing exception (e.g. cx_parameter_invalid_range) or the project's own exception class, and declare it in the method signature with RAISING.
+- Only real SAP APIs. Strings: templates |Text { lv_var }| or &&. Boolean: abap_bool, xsdbool( )."""
 ABAP_HINTS = """ABAP rules (the code must compile in a real SAP system; prefer short, correct code over long code):
 - REPORT statement first, then PARAMETERS / SELECT-OPTIONS, then local classes (CLASS lcl_app DEFINITION ... ENDCLASS, CLASS lcl_app IMPLEMENTATION ... ENDCLASS), then START-OF-SELECTION. NEW lcl_app( )->run( ).
 - Only real SAP APIs. ALV: cl_salv_table=>factory( IMPORTING r_salv_table = DATA(lo_alv) CHANGING t_table = <lt_data> ); filter/sort/export via lo_alv->get_functions( )->set_all( abap_true ); lo_alv->display( ). Catch cx_salv_msg. Never invent classes such as CL_ABAP_ALV_*.
@@ -284,6 +290,9 @@ def _tail(text: str, lines: int, chars: int) -> str:
     """Letzte Zeilen einer Ausgabe – dort steht bei Prüfläufen der Fehler."""
     out = "\n".join((text or "").rstrip().splitlines()[-lines:])
     return out[-chars:]
+
+
+TEST_BUTTON_RE = re.compile(r"\s*Schreibe einen kurzen Test für deine Änderung und führe ihn aus\.?\s*$", re.I)
 
 
 def is_selftest_name(rel: str) -> bool:
@@ -976,8 +985,13 @@ class Agent:
         if hits:
             parts.append("Possibly relevant declarations:\n" + "\n".join(hits))
         parts += self._inline_files(text)
-        if ABAP_RE.search(text) or any(p.lower().endswith(".abap") for p in self.project.files):
-            parts.append(ABAP_HINTS)
+        abap = [p.lower() for p in self.project.files if p.lower().endswith(".abap")]
+        if ABAP_RE.search(text) or abap:
+            # Klassen-Projekt (abapGit: *.clas.abap) bekommt Klassen-Regeln, sonst die Report-Regeln
+            classes = any(re.search(r"\.(clas|intf)(\.\w+)?\.abap$", p) for p in abap)
+            reports = any(re.search(r"\.prog\.abap$", p) or not re.search(r"\.\w+\.abap$", p) for p in abap)
+            parts.append(ABAP_CLASS_HINTS if classes and not reports else
+                         ABAP_HINTS + "\n\n" + ABAP_CLASS_HINTS if classes else ABAP_HINTS)
         return ("\n\n[auto context]\n" + "\n\n".join(parts)) if parts else ""
 
     def _inline_files(self, text: str) -> list[str]:
@@ -1208,11 +1222,12 @@ class Agent:
                     "that activates without errors.")
         return out
 
-    def _selftest_lang(self) -> str | None:
-        """Sprache des Selbsttests, wenn in dieser Runde Programmcode geändert wurde (sonst None)."""
+    def _selftest_lang(self, files: list[str] | None = None) -> str | None:
+        """Sprache des Selbsttests, wenn in dieser Runde (oder in files) Programmcode geändert wurde (sonst None)."""
         if not self.settings.get("selftest", True):
             return None
-        exts = {rel.rsplit(".", 1)[-1].lower() for rel in self.toolbox.changes.originals
+        changed = list(self.toolbox.changes.originals) if files is None else files
+        exts = {rel.rsplit(".", 1)[-1].lower() for rel in changed
                 if "." in rel and not is_selftest_name(rel)}
         if exts & {"py"}:
             return "py"
@@ -1224,7 +1239,7 @@ class Agent:
             return "php"
         if exts & {"sql"}:
             # Der Selbsttest läuft mit SQLite – T-SQL, HANA & Co. lassen sich damit nicht ausführen
-            d = sqldialekt.project_dialect(self.project.root, [r for r in self.toolbox.changes.originals
+            d = sqldialekt.project_dialect(self.project.root, [r for r in changed
                                                                if not is_selftest_name(r)] + list(self.project.files))
             return "sql" if d in (None, "sqlite") else None
         return None
@@ -1385,13 +1400,14 @@ class Agent:
                        + ", ".join(p.command for p in started) + " kurz wieder (das Modell hatte es beendet)."})
         return started
 
-    def _selftest_frame(self, lang: str) -> str | None:
+    def _selftest_frame(self, lang: str, changed: list[str] | None = None) -> str | None:
         """Gerüst des Selbsttests selbst anlegen (Laden, Ausführen, Prüfhilfe) – das Modell ergänzt nur die Prüfungen.
         Liefert die Aufforderung ans Modell oder None (dann schreibt das Modell das Skript wie bisher selbst)."""
         self._st_frame = None
         if not self.settings.get("selftest_frame", True):
             return None
-        changed = [r for r in self.toolbox.changes.originals if not is_selftest_name(r)]
+        changed = [r for r in (self.toolbox.changes.originals if changed is None else changed)
+                   if not is_selftest_name(r)]
         sc = selbsttest.scaffold(lang, self.project.root, changed)
         if not sc:
             return None
@@ -2011,6 +2027,19 @@ class Agent:
             auto_checks = 0
             unverified = False
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
+            prev = [r for r in (getattr(self, "_prev_changed", None) or []) if (self.project.root / r).exists()]
+            if (TEST_BUTTON_RE.match(text) and prev and not chat_mode and not by_tests and not fast_done):
+                # Knopf „Test schreiben lassen“ ohne Projekttests: dasselbe Gerüst wie beim Selbsttest anlegen,
+                # statt das Modell ein Hilfsprojekt von Hand bauen zu lassen (C#: .selbsttest/…csproj)
+                lang = self._selftest_lang(prev)
+                frame = self._selftest_frame(lang, prev) if lang else None
+                if frame:
+                    selftest_asked = True
+                    msg = next(m for m in reversed(self.history) if m.get("_turn") == tid and m["role"] == "user")
+                    msg["content"] += "\n\n" + frame
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               "Keine Tests im Projekt – AI Code Assistant legt das Gerüst für den Test an; das "
+                               "Modell ergänzt die Prüfungen (wird danach wieder gelöscht) …"})
             st_manual = False          # Programm mit Fenster/Eingabe: kein Selbsttest
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
             lint_at, lint_rounds = -1, 0   # Linter: zuletzt geprüfter Stand, Nachbesserungen wegen Linter-Fehlern
@@ -2679,6 +2708,9 @@ class Agent:
             if not error and not self._stop and files and result.get("ok") is not False:
                 self._plan_update(tid, finished=True)       # geprüft oder ohne Fehler fertig: Plan abgehakt
             result["changed"] = len(files or [])
+            if files:     # für „Test schreiben lassen“ in der nächsten Runde
+                self._prev_changed = [p for p in (f.get("path", "") if isinstance(f, dict) else str(f)
+                                                  for f in files) if p and not is_selftest_name(p)]
             result["mode"] = "chat" if self.settings.get("work_mode") == "chat" else "code"
             if getattr(self, "_lint", None):
                 result["lint"] = self._lint

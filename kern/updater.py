@@ -137,6 +137,10 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
+    try:
+        ensure_packages(root)        # mitgeliefertes Python: neue reine Python-Pakete nachladen
+    except Exception:                # noqa: BLE001 – ein fehlendes Zusatzpaket darf das Update nicht stoppen
+        pass
     new_req = files.get("requirements.txt", b"")
     if new_req and new_req != old_req and (root / ".venv").exists():
         py = Path(sys.executable)
@@ -145,6 +149,78 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
         subprocess.run([str(py), "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
                         str(root / "requirements.txt")], cwd=root, capture_output=True, timeout=600)
     return {"version": new_version.group(1) if new_version else "?", "changed": changed}
+
+
+# Paketname in requirements.txt → Modulname (sonst: Name mit _ statt -)
+IMPORT_NAME = {"pywebview": "webview"}
+PYPI = "https://pypi.org/pypi"
+
+
+def _embedded_site_packages() -> Path | None:
+    """site-packages des mitgelieferten Python (Installer: python*._pth neben python.exe), sonst None."""
+    exe_dir = Path(sys.executable).resolve().parent
+    if not list(exe_dir.glob("python*._pth")):
+        return None
+    sp = exe_dir / "Lib" / "site-packages"
+    return sp if sp.is_dir() else None
+
+
+def _requirements(text: str) -> list[tuple[str, str]]:
+    out = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        m = re.match(r"([A-Za-z0-9_.-]+)\s*(?:>=\s*([\w.]+))?\s*$", line)
+        if m:
+            out.append((m.group(1), m.group(2) or ""))
+    return out
+
+
+def ensure_packages(root: Path = INSTALL_DIR, site: Path | None = None, fetch=None) -> dict:
+    """Fehlende reine Python-Pakete aus requirements.txt nachladen – nur im mitgelieferten Python des Installers.
+    Dort gibt es kein pip, und ein Update aus der App ersetzt nur den Programmcode: Ohne diesen Schritt käme ein
+    neu hinzugekommenes Paket (z. B. sqlglot für die SQL-Prüfung) nie an. Geladen wird nur ein Wheel für alle
+    Plattformen (py3-none-any) von PyPI, geprüft mit der SHA-256-Prüfsumme aus PyPI.
+    Liefert {"installed": [...], "failed": {name: grund}}."""
+    import hashlib
+    import importlib
+    import importlib.util
+    site = site or _embedded_site_packages()
+    res: dict = {"installed": [], "failed": {}}
+    req = root / "requirements.txt"
+    if site is None or not req.exists():
+        return res
+    fetch = fetch or (lambda url: _request(url, accept="application/json", timeout=60))
+    for name, minimum in _requirements(req.read_text(encoding="utf-8", errors="replace")):
+        mod = IMPORT_NAME.get(name.lower(), name.replace("-", "_"))
+        try:
+            if importlib.util.find_spec(mod) is not None:
+                continue
+        except (ImportError, ValueError):
+            pass
+        try:
+            meta = json.loads(fetch(f"{PYPI}/{name}/json"))
+            ver = meta["info"]["version"]
+            if minimum and parse_version(ver) < parse_version(minimum):
+                raise UpdateError(f"nur Version {ver} verfügbar")
+            wheel = next((u for u in meta.get("urls", []) if u.get("packagetype") == "bdist_wheel"
+                          and u.get("filename", "").endswith("-py3-none-any.whl")), None)
+            if not wheel:
+                raise UpdateError("kein Paket für alle Plattformen")
+            data = fetch(wheel["url"])
+            if hashlib.sha256(data).hexdigest() != (wheel.get("digests") or {}).get("sha256"):
+                raise UpdateError("Prüfsumme stimmt nicht")
+            zf = zipfile.ZipFile(io.BytesIO(data))
+            base = site.resolve()
+            for info in zf.infolist():
+                dest = (site / info.filename).resolve()
+                if base not in dest.parents and dest != base:
+                    raise UpdateError("ungültiger Pfad im Paket")
+            zf.extractall(site)
+            importlib.invalidate_caches()
+            res["installed"].append(f"{name} {ver}")
+        except (UpdateError, KeyError, ValueError, zipfile.BadZipFile, OSError) as e:
+            res["failed"][name] = str(e)
+    return res
 
 
 def _local_version(root: Path) -> str:
