@@ -3150,11 +3150,16 @@ def test_dotnet_commands_only_for_sdk_projects_with_tests(tmp_path):
     p = _mkproj(tmp_path / "vsto", {"Addin.sln": "", "Addin/Addin.csproj": old, "Addin/Ribbon.cs": "class R {}\n"})
     assert p.detect_test_command() is None and p.detect_check_command() is None
     sdk = '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n'
+    # Projekt im Unterordner, keine Projektmappe: dotnet braucht das Ziel ausdrücklich (sonst MSB1003, 18.12.2026)
     p = _mkproj(tmp_path / "app", {"App/App.csproj": sdk, "App/Program.cs": "class P {}\n"})
-    assert p.detect_test_command() is None and p.detect_check_command() == "dotnet build -nologo -v q"
-    p = _mkproj(tmp_path / "mit", {"App/App.csproj": sdk, "App.Tests/App.Tests.csproj":
-                                   '<Project Sdk="Microsoft.NET.Sdk">\n<PackageReference Include="xunit" />\n</Project>\n'})
-    assert p.detect_test_command() == "dotnet test"
+    assert p.detect_test_command() is None and p.detect_check_command() == 'dotnet build "App/App.csproj" -nologo -v q'
+    xu = '<Project Sdk="Microsoft.NET.Sdk">\n<PackageReference Include="xunit" />\n</Project>\n'
+    p = _mkproj(tmp_path / "mit", {"App/App.csproj": sdk, "App.Tests/App.Tests.csproj": xu})
+    assert p.detect_test_command() == 'dotnet test "App.Tests/App.Tests.csproj"'
+    p = _mkproj(tmp_path / "sln", {"App.sln": "", "App/App.csproj": sdk, "App.Tests/App.Tests.csproj": xu})
+    assert p.detect_test_command() == "dotnet test" and p.detect_check_command() == "dotnet build -nologo -v q"
+    p = _mkproj(tmp_path / "flach", {"App.csproj": sdk, "Program.cs": "class P {}\n"})
+    assert p.detect_check_command() == "dotnet build -nologo -v q"
 
 
 def test_report_request_blocks_file_changes(tmp_path):
