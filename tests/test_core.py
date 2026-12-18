@@ -4893,6 +4893,9 @@ def test_cs_selftest_in_agent_turn_cleans_up(tmp_path):
     assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in events), \
         [e for e in events if e["type"] in ("tool_end", "notice")][-6:]
     assert not (tmp_path / "p" / ".selbsttest").exists()
+    # Selbsttest lief beim Modell grün: kein zweiter Lauf, und „dotnet build“ ist damit auch erledigt
+    labels = [e["label"] for e in events if e["type"] == "step_start" and e["tool"] == "run_command"]
+    assert len(labels) == 1 and "Selbsttest.csproj" in labels[0], labels
 
 
 def test_php_lint_reports_only_new_syntax_errors(tmp_path):
@@ -5139,3 +5142,29 @@ def test_ensure_packages_installs_missing_pure_wheel(tmp_path):
     assert "aica_demo_pkg" in res["failed"] and not (site2 / "aica_demo_pkg").exists()
     # kein mitgeliefertes Python: nichts tun
     assert updater.ensure_packages(root, None, fetch) == {"installed": [], "failed": {}}
+
+
+def test_selftest_not_run_twice_on_same_state(tmp_path):
+    from kern import selbsttest
+    py = "python3" if shutil.which("python3") else "python"
+    name, mark = selbsttest.NAME["py"], selbsttest.MARK["py"]
+    cmd = selbsttest.command(name, py)
+
+    def turn(script):
+        p = _mkproj(tmp_path / f"p{len(script)}", {"calc.py": "def doppelt(x):\n    return x\n"})
+        ag, ev = run_agent(p, tmp_path, FakeBackend(script), text="doppelt soll das Doppelte liefern",
+                           selftest_frame=True)
+        runs = [e for e in ev if e["type"] == "step_start" and e["tool"] == "run_command" and name in e["label"]]
+        return ev, runs
+
+    base = [("edit_file", {"path": "calc.py", "old_text": "return x", "new_text": "return 2 * x"}), "Fertig.",
+            ("edit_file", {"path": name, "old_text": mark, "new_text": "pruefe('d', lambda: calc.doppelt(3) == 6)"}),
+            ("run_command", {"command": cmd})]
+    ev, runs = turn(base + ["Geprüft."])
+    assert len(runs) == 1, [e.get("label") for e in runs]          # Modell hat es schon grün ausgeführt
+    assert any(e["type"] == "verified" and e["ok"] and e["kind"] == "selftest" for e in ev)
+    assert any(e["type"] == "notice" and "nicht noch einmal" in e["text"] for e in ev)
+    # danach noch geändert: dann prüft die App selbst noch einmal
+    ev, runs = turn(base + [("edit_file", {"path": "calc.py", "old_text": "return 2 * x", "new_text": "return x * 2"}),
+                            "Geprüft."])
+    assert len(runs) == 2 and any(e["type"] == "verified" and e["ok"] for e in ev)

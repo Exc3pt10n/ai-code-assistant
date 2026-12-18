@@ -639,7 +639,8 @@ def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] 
 
 
 PROMPT = ("[This project has no tests, so your change is not verified yet. AI Code Assistant has created the "
-          "self-test script {name} for you. {note}It has a helper pruefe(rule, check, info) – check is a condition "
+          "self-test script {name} for you – a fresh file: checks from earlier tasks are NOT in it, the marker line is "
+          "still there. {note}It has a helper pruefe(rule, check, info) – check is a condition "
           "or a function without arguments (lambda: ... / () => ...); exceptions count as failures – and "
           "wirft(function, exception) for expected errors. Use edit_file to replace the line `{mark}` with one or "
           "more pruefe(...) calls per rule of the task, with concrete values worked out by hand from the task text "

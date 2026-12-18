@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.10.2 – 18.12.2026
+
+### Schneller
+- **Keine doppelten Prüfläufe mehr:** Hat das Modell den Selbsttest gerade selbst fehlerfrei ausgeführt und seitdem nichts mehr geändert, übernimmt die App dieses Ergebnis, statt ihn noch einmal zu starten. Bei C# entfällt dann auch das anschließende `dotnet build`, weil der Selbsttest das Projekt schon übersetzt hat. Im Praxistest spart das bei C# 15–20 Sekunden pro Auftrag.
+- **Selbsttest im zweiten Auftrag:** Das Modell erfährt jetzt, dass das Gerüst neu angelegt ist und die Prüfungen aus dem letzten Auftrag fehlen. Bisher scheiterte sein erster Änderungsversuch daran regelmäßig.
+
 ## 0.10.1 – 18.12.2026
 
 Korrekturen aus dem ersten Praxistest mit C#, PHP, SQL und ABAP.

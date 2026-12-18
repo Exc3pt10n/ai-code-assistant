@@ -1347,6 +1347,48 @@ class Agent:
                     "Der Selbsttest scheitert dreimal am selben Fehler – das Modell soll den Ansatz überdenken …")
         return None
 
+    def _files_state(self) -> str:
+        """Fingerabdruck aller in diesem Auftrag geänderten Dateien (Inhalt), inklusive Selbsttest."""
+        h = hashlib.sha1()
+        for rel in sorted(self.toolbox.changes.originals):
+            h.update(rel.encode("utf-8", "replace") + b"\0")
+            try:
+                h.update(self.project.resolve(rel).read_bytes())
+            except (OSError, ValueError):
+                h.update(b"\1missing")
+            h.update(b"\0")
+        return h.hexdigest()
+
+    def _note_ok_run(self, args: dict, r) -> None:
+        """Erfolgreichen Befehl mit dem Stand der Dateien merken (für _cached_run)."""
+        if r.ok:
+            self._ok_runs = getattr(self, "_ok_runs", None) or {}
+            self._ok_runs[" ".join(str(args.get("command", "")).split())] = (self._files_state(), r)
+
+    def _cached_run(self, tid, cmd: str):
+        """Ergebnis eines erfolgreichen Laufs genau dieses Befehls, wenn seither keine Datei geändert wurde –
+        z. B. hat das Modell den Selbsttest gerade selbst grün ausgeführt. Spart einen zweiten Lauf (bei C#
+        jeweils rund 10 Sekunden). Nicht, solange Programme des Auftrags laufen oder liefen (Webserver usw.)."""
+        runs = getattr(self, "_ok_runs", None) or {}
+        if not runs or self.toolbox.programs.programs:
+            return None
+        key = " ".join(cmd.split())
+        state = self._files_state()
+        hit = runs.get(key)
+        if not hit and key.startswith("dotnet build") and len(self._root_csprojs()) == 1:
+            # Der Selbsttest (Hilfsprojekt mit Verweis auf das einzige Projekt) hat es gerade mit übersetzt
+            hit = next((v for k, v in runs.items() if ".selbsttest/" in k and k.startswith("dotnet run")), None)
+        if not hit or hit[0] != state:
+            return None
+        self.emit({"type": "notice", "turn": tid, "text":
+                   f"„{cmd}“ lief auf genau diesem Stand gerade fehlerfrei – AI Code Assistant führt es nicht "
+                   "noch einmal aus."})
+        return hit[1]
+
+    def _root_csprojs(self) -> list[str]:
+        return [p for p in self.project.files if p.lower().endswith(".csproj") and not is_selftest_name(p)
+                and not p.startswith(".")]
+
     def _run_selftest(self, tid, tool_stats, st: dict):
         """Das zuletzt geschriebene Prüfskript selbst ausführen (None, wenn es keins gibt oder es abgelehnt wird)."""
         rel = next(reversed(self._selftest_src), None)
@@ -1364,6 +1406,10 @@ class Agent:
         except (OSError, ValueError):
             return None
         self._selftest_cmd = cmd
+        cached = self._cached_run(tid, cmd)
+        if cached is not None:
+            self._selftest_brake(st, cached)
+            return cached
         own_start = "starte(" in (self._selftest_src.get(rel) or "")   # Gerüst startet das Programm schon selbst
         restarted = [] if own_start else self._restart_programs_for_check(tid)
         try:
@@ -2027,6 +2073,7 @@ class Agent:
             auto_checks = 0
             unverified = False
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
+            self._ok_runs = {}         # erfolgreiche Befehle dieses Auftrags (für _cached_run)
             prev = [r for r in (getattr(self, "_prev_changed", None) or []) if (self.project.root / r).exists()]
             if (TEST_BUTTON_RE.match(text) and prev and not chat_mode and not by_tests and not fast_done):
                 # Knopf „Test schreiben lassen“ ohne Projekttests: dasselbe Gerüst wie beim Selbsttest anlegen,
@@ -2448,7 +2495,8 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    "AI Code Assistant prüft die Änderung selbst mit den Tests …" if by_tests else
                                    "Keine Tests gefunden – AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …"})
-                        r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
+                        r = (None if by_tests else self._cached_run(tid, test_cmd)) or \
+                            self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
                         unverified = False
                         if not r.ok and by_tests and (miss := self._runner_missing(test_cmd, r.text)):
                             # Testwerkzeug fehlt: kein Testfehler – auf das eigene Prüfskript ausweichen
@@ -2580,6 +2628,8 @@ class Agent:
                             r = self._run_pytest(tid, c["arguments"], lambda a: self.toolbox.run("run_command", a))
                         else:
                             r = self.toolbox.run(c["name"], c["arguments"])
+                        if c["name"] == "run_command":
+                            self._note_ok_run(c["arguments"], r)
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):
                             acted = True
                         if r.ok and c["name"] in ("edit_file", "write_file") \
@@ -2898,6 +2948,7 @@ class Agent:
         r = self.toolbox.run(name, args)
         if name == "run_command":
             self._note_progress(r.text)
+            self._note_ok_run(args, r)
         ms = (time.perf_counter() - t0) * 1000
         tool_stats.append({"tool": name, "ms": ms, "ok": r.ok})
         self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
