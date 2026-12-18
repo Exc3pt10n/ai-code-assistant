@@ -5185,3 +5185,34 @@ def test_sqlglot_task_is_graded_with_the_apps_python(tmp_path, monkeypatch):
     fake.chmod(0o755)
     ok, detail = aufgaben.grade(t, d, [str(fake)])
     assert ok, detail
+
+
+def test_sql_rewritten_without_running_gets_real_result(tmp_path):
+    from kern import aufgaben, compare
+    t = next(t for t in aufgaben.load("sehrschwer") if t["id"] == "sql_migration")
+    p = tmp_path / "p"
+    compare.write_project(p, aufgaben.start_files(t))
+    bad = ("ALTER TABLE kunden ADD COLUMN nachname TEXT;\n"
+           "UPDATE kunden SET nachname = REVERSE(name);\n")
+    ok = "ALTER TABLE kunden ADD COLUMN nachname TEXT;\nUPDATE kunden SET nachname = 'xyz';\n"
+    be = FakeBackend([("write_file", {"path": "migration.sql", "content": bad}),
+                      ("write_file", {"path": "migration.sql", "content": ok}),
+                      "Fertig."])
+    ag, ev = run_agent(_mkproj(p, {}), tmp_path, be, text="Migration schreiben", selftest=False)
+    tool_msgs = [m["content"] for m in ag.history if m["role"] == "tool"]
+    assert "no such function: REVERSE" in tool_msgs[0]       # erster Versuch: gezeigt, weil Fehler
+    assert "migration.sql: ran without error" in tool_msgs[1]
+    assert "'xyz'" in tool_msgs[1]
+
+
+def test_sql_probe_guards(tmp_path):
+    from kern import selbsttest
+    (tmp_path / "schema.sql").write_text("CREATE TABLE t(a INT);", encoding="utf-8")
+    (tmp_path / "loop.sql").write_text(
+        "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r) SELECT count(*) FROM r;", encoding="utf-8")
+    out = selbsttest.sql_probe(tmp_path, "loop.sql", budget_s=0.5)
+    assert out and "endless loop" in out
+    (tmp_path / "sub").mkdir(); (tmp_path / "sub" / "x.sql").write_text("SELECT 1;", encoding="utf-8")
+    assert selbsttest.sql_probe(tmp_path, "sub/x.sql") is None
+    empty = tmp_path / "e"; empty.mkdir(); (empty / "q.sql").write_text("SELECT 1;", encoding="utf-8")
+    assert selbsttest.sql_probe(empty, "q.sql") is None

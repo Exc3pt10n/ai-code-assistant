@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.10.4 – 18.12.2026
+
+### Verbessert
+- SQL-Dateien (SQLite): Schreibt das Modell eine `.sql`-Datei neu, ohne sie auszuführen, führt AI Code Assistant Schema, Daten und Änderungsskripte selbst in einer leeren Testdatenbank aus und zeigt dem Modell das echte Ergebnis – Fehlermeldung und die betroffenen Tabellen mit ihren Zeilen. Bei einem Fehler schon beim ersten Mal, sonst ab dem zweiten blinden Versuch.
+- Beispiel aus der Messung „Sehr schwer“: Das Modell benutzte `REVERSE()`, das es in SQLite nicht gibt, und schrieb die Migration bis zu 20-mal neu, ohne es zu merken. Jetzt sieht es „no such function: REVERSE“ und die leeren Spalten sofort.
+- Endlosschleifen in SQL (z. B. rekursive Abfragen ohne Ende) werden nach 3 Sekunden abgebrochen und als solche benannt.
+- T-SQL, SQLScript und andere Dialekte werden dabei nicht in SQLite ausgeführt.
+
 ## 0.10.3 – 18.12.2026
 
 ### Behoben

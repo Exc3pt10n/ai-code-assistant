@@ -999,10 +999,29 @@ class Toolbox:
         """Hinweis, wenn eine Datei immer wieder geändert wird, ohne dass dazwischen etwas läuft:
         Modelle raten dann nur noch, statt das echte Ergebnis anzusehen."""
         n = self.unrun[rel] = self.unrun.get(rel, 0) + 1
+        probe = self._sql_probe(rel)
+        if probe and (n >= 2 or "ERROR" in probe):          # erster Versuch: nur bei einem Fehler
+            # SQL-Dateien „führt“ kein Befehl aus: Modelle schreiben sie sonst bis zu 25-mal blind um.
+            # Die App zeigt das echte Ergebnis in SQLite gleich mit.
+            return ("\n[AI Code Assistant ran schema, data and change scripts in SQLite for you – the REAL result "
+                    f"now:]\n{probe}\nCompare this with what the task asks for before you change {rel} again.")
         if n < 4 or (n - 4) % 3:
             return ""
         return (f"\nNote: you have now changed {rel} {n} times without running anything. Stop guessing – run it "
                 "(or the tests / the self-test) and look at the REAL result before you change it again.")
+
+    def _sql_probe(self, rel: str) -> str | None:
+        if not rel.lower().endswith(".sql"):
+            return None
+        try:
+            from pathlib import Path
+            from . import selbsttest, sqldialekt
+            sql_files = [p.name for p in Path(self.project.root).glob("*.sql")]
+            if sqldialekt.project_dialect(self.project.root, sql_files) not in (None, "sqlite"):
+                return None                     # T-SQL & Co. lassen sich in SQLite nicht ehrlich ausführen
+            return selbsttest.sql_probe(self.project.root, rel)
+        except Exception:                       # nur ein Hinweis – darf den Auftrag nie abbrechen
+            return None
 
 
     def _permit_command(self, command: str) -> tuple[str, str, ToolResult | None]:
