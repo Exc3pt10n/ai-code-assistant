@@ -2908,6 +2908,9 @@ def test_selftest_edge_hints_and_brake(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("dreimal am selben Fehler" in n for n in notes) and any("Prüfläufen beendet" in n for n in notes)
     assert not be.script
+    # Budget aufgebraucht und letzter Lauf rot → die Ergebniskarte sagt „Selbsttest nicht bestanden“ (18.12.2026)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] is False
 
 
 def test_diagnose_package_without_secrets(tmp_path, monkeypatch):

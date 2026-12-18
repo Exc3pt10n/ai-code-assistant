@@ -334,6 +334,8 @@ _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete exa
                    "the expected values by hand from the task text – never copy them from your own code. Print one "
                    "line per check. Run it with run_command. If a check fails, fix the program code (only change an "
                    "expectation if it contradicts the task) and run the script again until everything passes. "
+                   "Network code (UDP/TCP/HTTP): start a small real server on 127.0.0.1 inside the script and "
+                   "talk to it, instead of faking the network library; close it at the end. "
                    "Do not delete the script yourself – AI Code Assistant removes it afterwards.]")
 SELFTEST_PROMPT = {
     "abap": "[This ABAP class has no unit tests, so your change is not verified yet. Write local test classes in "
@@ -1433,6 +1435,7 @@ class Agent:
     def _selftest_brake(self, st: dict, r) -> tuple[str, str] | None:
         """Bremse für Endlos-Nachbessern: gleicher Fehler dreimal → umdenken; Budget aufgebraucht → aufhören."""
         st["runs"] += 1
+        st["last_ok"] = bool(r.ok)
         if r.ok:
             st["same"], st["sig"] = 0, None
             return None
@@ -2607,6 +2610,11 @@ class Agent:
                                        "Achtung: Der Selbsttest des Modells schlägt weiterhin fehl – die Änderung "
                                        "erfüllt den Auftrag wahrscheinlich noch nicht ganz. Schreib „weiter“, "
                                        "damit AI Code Assistant es noch einmal versucht."})
+                    if selftest_asked and st_brake["budget"] and st_brake.get("last_ok") is False \
+                            and self._last_check is None:
+                        # Budget aufgebraucht, letzter Lauf rot: das muss auf der Ergebniskarte stehen
+                        self._verified(tid, "selftest", False, "Selbsttest nach "
+                                       f"{st_brake['runs']} Läufen noch nicht bestanden")
                     if selftest_asked and rules and rule_followups < 2 and self._selftest_src:
                         # Regel-Checkliste: deckt das Prüfskript jede Regel des Auftrags ab?
                         lost = regeln.missing(rules, list(self._selftest_src.values()))
