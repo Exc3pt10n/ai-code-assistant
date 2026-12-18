@@ -609,6 +609,42 @@ Paketen (`src/preise.py`) nicht – der erste Selbsttest scheiterte jedes Mal mi
 beim ersten Lauf grün, 6 und 8 s. Bleibt: gemma4 versucht jedes Mal zuerst, das Gerüst mit write_file zu
 überschreiben (ein abgelehnter Schritt, ~1 s) – Modellverhalten, die App fängt es ab.
 
+**C4 Stand:** fertig. Werkzeug `delegate_task`: ein Helfer mit eigenem, frischem Gedächtnis (nur eigener Systemtext und
+die Frage), der nur lesen darf (Projektkarte, Symbolsuche, Textsuche, Datei lesen, Git ansehen), höchstens 12 Runden,
+und dem Hauptmodell nur seinen Bericht (bis 3000 Zeichen) zurückgibt. Im Chat erscheint ein Schritt „Helfer: …“, der
+live zeigt, was der Helfer gerade tut; aufgeklappt stehen seine Schritte und der Bericht. Bei großen Projekten (ab 60
+Dateien) weist der Systemtext darauf hin. Modellaufrufe des Helfers zählen in der Statistik mit.
+C4-Runde auf dem PC (92 Dateien, ein Aufruf über Alias, einer über den Modulpfad): gemma4 und deepseek je 3 von 3.
+„Lass einen Helfer untersuchen …“: Helfer 3 Schritte, richtige Tabelle, 7 s (gemma4) / 17 s (deepseek). Bei der
+Suche ohne Hinweis suchte gemma4 selbst (2 s) statt einen Helfer zu nehmen – bei kleinen Dateien sinnvoll.
+**Modell:** gemma4 übersah dabei einmal den Aufruf über den Alias `vk(...)` (Prüfung jetzt strenger, Datei:Zeile je
+Stelle). **App-Befund behoben:** „… Nichts ändern.“ galt nicht als reine Frage – die App drängte das Modell danach
+zum Ändern und meldete „nur beschrieben“. Jetzt gilt ein ausdrückliches „nichts ändern“ als Antwortmodus, außer der
+Auftrag verlangt sonst eine Änderung.
+
+**C5 Stand:** fertig. Datei `.aica/nach_aenderung.txt` im Projekt, eine Zeile pro Befehl (`*.py: ruff format {datei}`),
+in der App unter Projekt → „Nach Änderung“ bearbeitbar. Nach jeder Änderung durch das Modell laufen die passenden
+Befehle (60 s Zeitlimit); eine Fehlermeldung oder Ausgabe geht an das Modell zurück, hat ein Formatierer die Datei
+verändert, erfährt es das ebenfalls. Weil die Datei aus einem fremden Repository stammen kann, laufen die Befehle
+erst nach einmaliger Freigabe genau dieses Inhalts (Rückfragekarte); ändert sich die Datei, wird wieder gefragt.
+Selbst in der App gespeichert = freigegeben. Im Modellvergleich (unbeaufsichtigt) laufen sie nicht.
+C5-Runde auf dem PC (3 Aufgaben: Hausregel-Prüfer, Formatierer, Prüfer mit für das Modell unsichtbarer Regel):
+gemma4 und deepseek inhaltlich je 3 von 3. Im Fehlerfall meldete der Prüfer den Verstoß, das Modell bessert im
+nächsten Schritt nach, zweiter Lauf grün (gemma4, 10 s gesamt). Rote Ergebnisse unterwegs lagen an meinen Prüfungen
+(„€“ in der Windows-Konsole; Regel sichtbar, weil kleine Projekte ganz mitgegeben werden; „muss fragen“ bei schon
+freigegebener Datei) – keine App- oder Modellfehler.
+
+**C0 Wiederholung (18.12.2026, Stand 3e2f6f8, je Aufgabe ein Lauf):**
+
+| Modell | Anfang | Ende | nicht bestanden am Ende | Ursache |
+|---|---|---|---|---|
+| gemma4:31b-cloud | 11 von 12 | 11 von 12 | abap_neu | Modell (wie am Anfang: `TYPE p LENGTH` in der Signatur, schiebt es auf den Linter) |
+| deepseek-v4.1-flash | 11 von 12 | 12 von 12 | – | – |
+
+Zeiten am Ende: gemma4 gesamt 230 s (C# 39–67 s, sonst 1–15 s), deepseek 439 s (abap_neu allein 153 s). Die
+Erklär-Aufgabe zählte bei gemma4 zuerst als rot – die Antwort war richtig, mein Suchmuster zu eng (korrigiert).
+Ergebnis: alle App-Ursachen aus C0 sind behoben; was bleibt, liegt am Modell.
+
 **Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
 IDE-Anbindung (siehe Später, Punkt 5).
 
