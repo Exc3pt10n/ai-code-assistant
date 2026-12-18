@@ -5761,3 +5761,25 @@ def test_js_frame_async_checks_and_missing_packages(tmp_path):
     assert r.returncode == 1, r.stdout + r.stderr
     assert "OK    A" in r.stdout and "OK    B" in r.stdout and "FEHLT C" in r.stdout and "FEHLT D" in r.stdout
     assert "2 von 4 Pr" in r.stdout and "Platzhalter" in r.stdout
+
+
+def test_code_words_do_not_switch_to_report_mode():
+    # Gesehen 18.12.2026: „async report(nr) sendet 'report <nr>'“ → Antwortmodus, keine Datei geschrieben
+    from kern.agent import is_report_request
+    assert not is_report_request("Schreibe in keba_api.js eine Klasse KebaAPI. Methoden: async report(nr) sendet "
+                                 "'report <nr>' und liefert das JSON der Antwort")
+    assert not is_report_request("Füge in main.js eine Übersicht der Zustände hinzu")
+    assert is_report_request("Analysiere main.js und erkläre die Funktionen")
+    assert is_report_request("Gib mir eine Übersicht über das Projekt")
+
+
+def test_chat_code_goes_to_file_named_in_task(tmp_path):
+    # Gesehen 18.12.2026: „Schreibe main.js …“ → Code aus dem Chat landete in script.js
+    (tmp_path / "keba_api.js").write_text("class KebaAPI {}\nmodule.exports = { KebaAPI };\n", encoding="utf-8")
+    p = Project(str(tmp_path))
+    p.refresh()
+    code = ("```javascript\nconst { KebaAPI } = require('./keba_api');\n\nfunction ueberschussStrom(watt) {\n"
+            "  return watt;\n}\n\nmodule.exports = { ueberschussStrom };\n```")
+    be = FakeBackend([code, "Fertig."])
+    run_agent(p, tmp_path, be, text="Schreibe main.js, das KebaAPI nutzt. Exportiere { ueberschussStrom }.")
+    assert (tmp_path / "main.js").exists() and not (tmp_path / "script.js").exists()

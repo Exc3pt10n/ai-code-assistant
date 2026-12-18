@@ -114,9 +114,26 @@ FILE_ASK = re.compile(
     re.IGNORECASE)
 
 
+CODE_FILE_RE = re.compile(r"\b[\w.-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|cs|php|abap|sql|java|go|rs|ps1|vbs?|bas|"
+                          r"html?|css|json|xml|yaml|yml|sh|bat|cpp|c|h)\b", re.IGNORECASE)
+
+
 def is_report_request(text: str) -> bool:
-    """Bericht/Analyse im Chat gewünscht (kein Code, keine Datei)?"""
-    return bool(REPORT_WORDS.search(text)) and not FILE_ASK.search(text)
+    """Bericht/Analyse im Chat gewünscht (kein Code, keine Datei)?
+
+    Code im Auftrag zählt nicht: Methoden wie `report(nr)` oder Befehle in Anführungszeichen ('report 1') sind keine
+    Bitte um einen Bericht (gesehen 18.12.2026: ein Wallbox-Auftrag landete deshalb im Antwortmodus)."""
+    plain = re.sub(r"`[^`]*`|'[^'\n]*'|\"[^\"\n]*\"|„[^“\n]*“", " ", text)
+    plain = re.sub(r"[\w.$]+\s*\(", " ", plain)                 # Funktions-/Methodennamen
+    plain = re.sub(r"\b[\w.-]+\.[A-Za-z]{1,5}\b", " ", plain)  # Dateinamen
+    rep = REPORT_WORDS.search(plain)
+    if not rep or FILE_ASK.search(text):
+        return False
+    # „Schreibe in keba_api.js eine Klasse …“: zuerst ein Schreib-/Änderungsauftrag an einer Code-Datei
+    first = min((m.start() for m in (CREATE_WORDS.search(plain), ACTION_WORDS.search(plain)) if m), default=None)
+    if first is not None and first < rep.start() and CODE_FILE_RE.search(text):
+        return False
+    return True
 
 
 ABAP_RE = re.compile(r"\b(abap|alv|sap)\b", re.IGNORECASE)
@@ -1820,6 +1837,15 @@ class Agent:
                       and not (protect_tests and _is_test_file(f))]
         if user_named:
             name = None
+        elif wants_new:
+            # „Schreibe main.js …“: eine neue Datei, die der Auftrag selbst nennt, statt eines geratenen Namens
+            ext = _LANG_EXT.get(lang, "")
+            asked = [m.group(0) for m in CODE_FILE_RE.finditer(user_text)
+                     if m.group(0).lower() not in lower and m.group(0).rsplit("/", 1)[-1].lower() not in base_names
+                     and (not ext or "." + m.group(0).rsplit(".", 1)[-1].lower() == ext
+                          or LANG.get("." + m.group(0).rsplit(".", 1)[-1].lower()) == fam)]
+            if len(set(a.lower() for a in asked)) == 1:
+                name = asked[0]
         if wants_new and name and name.lower() not in lower:
             if not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
                 return [(name, code, True)]
