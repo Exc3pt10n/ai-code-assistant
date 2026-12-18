@@ -5447,3 +5447,47 @@ def test_t1_csharp_permanent_checks_real_dotnet(tmp_path):
     b = subprocess.run("dotnet build -nologo -v q", shell=True, cwd=p.root, capture_output=True, text=True,
                        timeout=300, env=env)
     assert b.returncode == 0, b.stdout[-2000:]
+
+
+# ---------------------------------------------------------------- Sprint 13, S1: SQL anderer Dialekte angenähert
+_TSQL = {
+    "schema.sql": "CREATE TABLE dbo.Kunden (Id INT IDENTITY(1,1) PRIMARY KEY, Name NVARCHAR(100) NOT NULL,\n"
+                  "  Umsatz DECIMAL(10,2) DEFAULT 0);\nGO\n",
+    "daten.sql": "INSERT INTO dbo.Kunden (Name, Umsatz) VALUES (N'Anna Maria', 120.5), (N'Jan', 80), (N'Uwe', 300);\n",
+    "top.sql": "SELECT TOP 2 Name, LEFT(Name, 2) AS Kurz, ISNULL(Umsatz, 0) AS U\nFROM [dbo].[Kunden]\nORDER BY Umsatz DESC;\n",
+}
+
+
+def test_s1_tsql_translated_and_run(tmp_path):
+    from kern import sqldialekt
+    ok, skipped = sqldialekt.to_sqlite("DECLARE @x INT = 1;\nGO\nSELECT TOP 1 LEN(N'ab ') AS l FROM dbo.t;\n"
+                                       "CREATE PROCEDURE dbo.p AS SELECT 1;", "tsql")
+    assert ok == ["SELECT LENGTH(CAST('ab ' AS TEXT)) AS l FROM t LIMIT 1"] or (len(ok) == 1 and "LIMIT 1" in ok[0])
+    assert len(skipped) == 2 and all("nicht ausführen" in s for s in skipped)
+
+
+def test_s1_probe_and_selftest_for_tsql(tmp_path):
+    import subprocess
+    from kern import selbsttest
+    p = _mkproj(tmp_path / "p", _TSQL)
+    probe = selbsttest.sql_probe(p.root, "top.sql", dialect="tsql")
+    assert probe.startswith("(approximated: T-SQL")
+    assert "('Uwe', 'Uw', 300.0)" in probe and "('Anna Maria', 'An', 120.5)" in probe, probe
+    # Selbsttest: Gerüst liest die übersetzten Kopien, Ergebnis echt aus SQLite
+    name, text, note = selbsttest.scaffold("sql", p.root, ["top.sql"])
+    assert "translates it to SQLite" in note
+    assert selbsttest.sql_translate_copies(p.root) == "tsql"
+    text = text.replace(selbsttest.MARK["sql"], selbsttest.MARK["sql"] + "\npruefe('Top 2', lambda: [z[0] for z in zeilen] == ['Uwe', 'Anna Maria'])")
+    (p.root / name).write_text(text, encoding="utf-8")
+    run = subprocess.run([sys.executable, name], cwd=p.root, capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0 and "1 von 1 Prüfungen bestanden" in run.stdout, run.stdout + run.stderr
+
+
+def test_s1_hana_not_run_and_sqlite_unchanged(tmp_path):
+    from kern import selbsttest, sqldialekt
+    assert not sqldialekt.runnable("hana") and sqldialekt.runnable("tsql") and sqldialekt.runnable(None)
+    p = _mkproj(tmp_path / "p", {"schema.sql": "CREATE TABLE t (a INTEGER PRIMARY KEY AUTOINCREMENT, b TEXT);\n",
+                                 "daten.sql": "INSERT INTO t (b) VALUES ('x');\n", "q.sql": "SELECT b FROM t;\n"})
+    assert selbsttest.sql_translate_copies(p.root) is None
+    out = selbsttest.sql_probe(p.root, "q.sql", dialect="sqlite")
+    assert "approximated" not in out and "('x',)" in out
