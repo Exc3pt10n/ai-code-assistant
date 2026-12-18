@@ -16,6 +16,7 @@ import re
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -63,6 +64,14 @@ def node_cmd() -> str | None:
     return shutil.which("node")
 
 
+def own_python_cmd() -> list[str]:
+    """Das Python, in dem die App selbst läuft (python.exe statt pythonw.exe, damit Ausgaben ankommen)."""
+    exe = Path(sys.executable)          # Installer: „AI Code Assistant.exe“ ist eine Kopie von pythonw.exe
+    if exe.name.lower() != "python.exe" and exe.with_name("python.exe").exists():
+        exe = exe.with_name("python.exe")
+    return [str(exe)]
+
+
 def missing_runtime(task: dict) -> str | None:
     """Warum die Aufgabe hier nicht geprüft werden kann (None = geht)."""
     if task["pruefung"]["mit"] == "node" and not node_cmd():
@@ -107,6 +116,9 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
             f.write_text(content, encoding="utf-8", newline="\n")
             written.append(f)
         main = task["pruefung"]["datei"]
+        if "sqlglot" in task["pruefung"].get("braucht", []):
+            # sqlglot steckt im Python der App (nachgeladen), nicht unbedingt im installierten Python
+            python_cmd = own_python_cmd()
         cmd = ([node_cmd() or "node", main] if task["pruefung"]["mit"] == "node" else [*python_cmd, main])
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")   # Windows: Umlaute in der Ausgabe
         r = subprocess.run(cmd, cwd=str(dest), capture_output=True, text=True, timeout=limit, encoding="utf-8",

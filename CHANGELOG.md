@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.10.3 – 18.12.2026
+
+### Behoben
+- **Messaufgabe „T-SQL-Bericht“ wurde fälschlich als Fehler gezählt („sqlglot ist nicht installiert“):** Die Prüfung lief mit dem auf dem Rechner installierten Python, in dem sqlglot fehlt. Sie läuft jetzt mit dem Python der App, das sqlglot mitbringt.
+
 ## 0.10.2 – 18.12.2026
 
 ### Schneller
