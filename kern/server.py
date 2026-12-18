@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
+from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -180,6 +180,7 @@ class App:
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
                 "git": git_info(self.project.root) if self.project.indexed else None,
                 "rules": 0 if is_free_dir(self.project.root) else projektregeln.count(self.project.root),
+                "hooks": 0 if is_free_dir(self.project.root) else hooks.count(self.project.root),
             },
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
@@ -1376,6 +1377,14 @@ def make_handler(app: App):
                     root = app.rules_root()
                     return self._json({"ok": True, "text": projektregeln.read(root) or projektregeln.TEMPLATE,
                                        "path": projektregeln.REL_PATH, "exists": projektregeln.path(root).exists()})
+                elif p == "/api/project/hooks":
+                    root = app.rules_root()
+                    return self._json({"ok": True, "text": hooks.read(root) or hooks.TEMPLATE, "path": hooks.REL_PATH})
+                elif p == "/api/project/hooks/save":
+                    root = app.rules_root()
+                    hooks.write(root, str(b.get("text", ""))[:20000])
+                    hooks.trust(root)          # selbst geschrieben = freigegeben
+                    return self._json({"ok": True, "count": hooks.count(root)})
                 elif p == "/api/project/rules/save":
                     projektregeln.write(app.rules_root(), str(b.get("text", "")))
                 elif p == "/api/project/rules/add":

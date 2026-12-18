@@ -11,10 +11,11 @@ import shutil
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -2897,6 +2898,7 @@ class Agent:
                             edits_done += 1
                             unverified = True
                             self._plan_update(tid)
+                            r = self._after_change(tid, c, r)
                         elif c["name"] == "run_command" and "abgelehnt" not in r.summary:
                             # Eigener Testlauf des Modells: nur ein grüner Lauf gilt als geprüft. Ein roter Lauf
                             # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
@@ -3273,6 +3275,69 @@ class Agent:
         detail = "Schritte des Helfers:\n" + ("\n".join(log) or "(keine)") + "\n\nBericht:\n" + report
         return ToolResult("Helper report (fresh memory, read-only, " + str(steps) + " tool steps):\n" + report,
                           f"Bericht nach {steps} Schritten", detail=detail)
+
+    def _after_change(self, tid: str, c: dict, r: ToolResult) -> ToolResult:
+        """C5: Befehle aus .aica/nach_aenderung.txt nach jeder Änderung ausführen – das Ergebnis geht an
+        das Modell zurück. Laufen erst nach einmaliger Freigabe genau dieses Inhalts durch den Nutzer."""
+        if c["name"] not in ("edit_file", "write_file") or self.free_chat():
+            return r
+        raw = str(c["arguments"].get("path", ""))
+        root = self.project.root
+        try:
+            p = Path(raw)
+            rel = os.path.relpath(p if p.is_absolute() else root / p, root).replace("\\", "/")
+        except ValueError:
+            return r
+        if rel.startswith("..") or rel.startswith(".aica/") or is_selftest_name(rel) or self._is_frame_file(rel):
+            return r
+        cmds = hooks.matching(root, rel)
+        if not cmds:
+            return r
+        if not hooks.is_trusted(root):
+            h = hooks.digest(hooks.read(root))
+            declined = self.__dict__.setdefault("_hooks_declined", set())
+            if h in declined:
+                return r
+            if self.settings.get("unattended"):
+                declined.add(h)
+                self.emit({"type": "notice", "turn": tid, "text": f"Befehle nach Änderungen ({hooks.REL_PATH}) sind "
+                           "noch nicht freigegeben – übersprungen."})
+                return r
+            ans = self.toolbox.ask("hook_trust", {"path": hooks.REL_PATH,
+                                                  "commands": [cmd for _, cmd in hooks.parse(hooks.read(root))]})
+            if ans not in ("ja", "immer"):
+                declined.add(h)
+                return r
+            hooks.trust(root)
+        target = root / rel
+
+        def _sig():
+            try:
+                return hashlib.sha1(target.read_bytes()).hexdigest()
+            except OSError:
+                return ""
+        before, notes = _sig(), []
+        for cmd in cmds:
+            if self._stop:
+                raise Cancelled()
+            sid = uuid.uuid4().hex[:8]
+            self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": "hook",
+                       "label": "Nach Änderung: " + hooks.expand(cmd, rel)})
+            ok, out, sec = hooks.run(root, cmd, rel, env=self.toolbox._command_env())
+            self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": ok,
+                       "summary": "ok" if ok else "meldet Fehler", "detail": out[:20000], "diff": "",
+                       "ms": round(sec * 1000)})
+            if not ok or out:
+                tail = out[-hooks.OUTPUT_CHARS:]
+                notes.append(f"[After-change command `{hooks.expand(cmd, rel)}` (set by the user): "
+                             + ("OK" if ok else "FAILED – fix what it reports") + "]" + ("\n" + tail if tail else ""))
+        if _sig() != before:
+            notes.append(f"[{rel} was changed by these commands (e.g. formatted). Read it again before the next "
+                         "edit_file.]")
+            self.toolbox.seen_files.discard(rel)
+        if not notes:
+            return r
+        return ToolResult(r.text + "\n" + "\n".join(notes), r.summary, r.ok, r.detail, r.diff, r.event)
 
     def _commit_waits(self) -> bool:
         """Commit zurückstellen? Ja, wenn dieser Auftrag Code geändert hat (nicht nur Prüfskripte)."""

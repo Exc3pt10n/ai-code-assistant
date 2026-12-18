@@ -2567,6 +2567,14 @@ function handle(ev) {
           <div class="explain">Abgezweigt von <code>${esc(ev.from)}</code>. Offene Änderungen wandern mit – nichts geht verloren.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "hook_trust") {
+        c.dataset.what = ev.path;
+        const cmds = (ev.commands || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        c.innerHTML = `<div class="card-title">${ic("info")} Befehle nach Änderungen freigeben?</div>
+          <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass nach jeder Änderung diese Befehle laufen. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
+          <ul class="commit-files">${cmds}</ul>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
+          <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "github_pr") {
         c.dataset.what = ev.title;
         const commits = (ev.commits || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
@@ -3156,6 +3164,27 @@ async function openRules() {
   $("rulesSave").onclick = async () => {
     try { await api("/api/project/rules/save", { text: ta.value }); closeModal(); toast("Projektregeln gespeichert – gelten ab dem nächsten Auftrag."); refresh(); }
     catch (e) { toast(e.message); }
+  };
+}
+
+async function openHooks() {
+  // C5: Befehle nach jeder Änderung (Formatierer, Linter)
+  let r;
+  try { r = await api("/api/project/hooks", {}); } catch (e) { return toast(e.message); }
+  openModal(`<h2>Nach jeder Änderung ausführen</h2>
+    <div class="set-help" style="margin-bottom:8px">Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Das Ergebnis geht an das Modell zurück – meldet der Befehl einen Fehler, behebt es ihn. Gespeichert in <code>${esc(r.path)}</code> im Projekt.</div>
+    <textarea id="hooksText" class="rules-edit" rows="12" spellcheck="false" aria-label="Befehle nach Änderungen">${esc(r.text)}</textarea>
+    <div class="card-actions"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
+  $("modalCard").classList.add("wide");
+  $("hooksText").focus();
+  $("hooksCancel").onclick = closeModal;
+  $("hooksSave").onclick = async () => {
+    try {
+      const s = await api("/api/project/hooks/save", { text: $("hooksText").value });
+      closeModal();
+      toast(s.count ? `${s.count} Befehl${s.count === 1 ? "" : "e"} gespeichert – laufen ab der nächsten Änderung.` : "Gespeichert – keine aktiven Befehle.");
+      refresh();
+    } catch (e) { toast(e.message); }
   };
 }
 
@@ -3819,6 +3848,7 @@ function renderEnv() {
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a></div>
+        ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
@@ -3854,6 +3884,7 @@ function renderEnv() {
   $("envClose").onclick = () => setEnvPanel(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
+  const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {
     e.preventDefault();
