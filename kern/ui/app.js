@@ -2667,6 +2667,16 @@ function handle(ev) {
       // kein neuer, fast leerer Block.
       const t = turnCtx(ev.turn), w = t.work && t.work.done ? t.work : workOpen(t);
       const what = CHECK_TEXT[ev.kind || "tests"] || CHECK_TEXT.tests;
+      // U1: derselbe Lauf steht schon als Schritt direkt darüber – dort ergänzen statt eine zweite Zeile
+      const prev = (t.steps && t.steps.lastElementChild) || w.body.lastElementChild;
+      const pSum = prev && prev.classList.contains("step") && prev.querySelector(".step-summary");
+      const pIcon = pSum && prev.querySelector(".step-icon");
+      if (pSum && pIcon.classList.contains(ev.ok ? "ok" : "err")
+          && pSum.textContent === (ev.summary ? "· " + ev.summary : "")) {
+        pSum.textContent = `· ${ev.ok ? what.ok : what.bad}${ev.summary ? " · " + ev.summary : ""}`;
+        if (!w.done) workStatus(w, ev.ok ? what.ok : what.bad);
+        break;
+      }
       const v = el("div", "notice", `${ic(ev.ok ? "check" : "x")}<span>${esc(ev.ok ? what.ok : what.bad)}${ev.summary ? ` · ${esc(ev.summary)}` : ""}</span>`);
       w.body.appendChild(v);
       if (!w.done) workStatus(w, ev.ok ? what.ok : what.bad);
@@ -2936,6 +2946,7 @@ function questionCard(c, ev) {
   });
   if (sendBtn) sendBtn.onclick = () => answer(JSON.stringify(collect()));
   c.querySelector("[data-q-skip]").onclick = () => answer("skip");
+  cardKeys(c, () => answer("skip"));
   setTimeout(() => { const f = c.querySelector(".q-opt") || c.querySelector(".q-own"); if (f) f.focus({ preventScroll: true }); }, 50);
 }
 
@@ -3061,6 +3072,20 @@ async function openRules() {
   };
 }
 
+function cardKeys(c, onEsc) {
+  // U1: Karten mit der Tastatur – Pfeiltasten wandern zwischen den Knöpfen, Esc schließt bzw. überspringt
+  c.addEventListener("keydown", (e) => {
+    if (e.target.matches("input, textarea")) { if (e.key === "Escape" && onEsc) { e.preventDefault(); onEsc(); } return; }
+    const bs = [...c.querySelectorAll("button:not([disabled])")];
+    const i = bs.indexOf(document.activeElement);
+    if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(e.key) && i >= 0) {
+      e.preventDefault();
+      const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+      bs[(i + d + bs.length) % bs.length].focus();
+    } else if (e.key === "Escape" && onEsc) { e.preventDefault(); onEsc(); }
+  });
+}
+
 function choiceCard(ch) {
   const c = el("div", "choice-card");
   // Die Frage steht direkt darüber in der Antwort – hier nur die Knöpfe
@@ -3080,6 +3105,10 @@ function choiceCard(ch) {
     if (await sendText(ch.options[+b.dataset.i])) { c.querySelectorAll("button").forEach((x) => (x.disabled = true)); b.classList.add("chosen"); }
   }));
   c.querySelector("[data-own]").onclick = () => { $("input").focus(); };
+  cardKeys(c, () => $("input").focus());
+  // Nur wenn gerade nichts getippt wird: erster Vorschlag hat den Fokus, Enter wählt ihn
+  setTimeout(() => { if (!$("input").value.trim() && document.activeElement === $("input") || document.activeElement === document.body)
+    { const f = c.querySelector("[data-i]"); if (f) f.focus({ preventScroll: true }); } }, 50);
   return c;
 }
 
@@ -3442,12 +3471,16 @@ function modelsHtml() {
       ${isCloudModel(st.model) ? "" : '<div class="explain" style="margin-top:6px">Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.</div>'}
     </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
+  // U1: ein empfohlenes Modell, das schon installiert ist, steht nur einmal da – unter „Installiert“ mit Hinweis
+  const recs = S.backend.name === "ollama" ? recommendedModels() : [];
+  const recNames = new Set(recs.map((c) => c.name));
+  const isRec = (name) => recNames.has(name) || recNames.has(name.replace(/:latest$/, ""));
   const installed = S.models.length ? S.models.map((m) => {
     const l = loadedInfo(m.name);
     const isCur = m.name === st.model;
     const sub = [m.params, m.quant, m.size_gb ? String(m.size_gb).replace(".", ",") + " GB" : "", m.family].filter(Boolean).join(" · ");
     return `<div class="mg-row${isCur ? " current" : ""}">
-      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${modelTags(m)}${l ? `<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
+      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${isRec(m.name) && !modelTags(m).includes("empfohlen") ? '<span class="tag good">empfohlen</span>' : ""}${modelTags(m)}${l ? `<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
         <div class="mg-sub">${esc(sub)}</div></div>
       <div class="mg-actions">
         ${isCur ? '<span class="tag accent">aktiv</span>' : `<button class="btn primary" data-use="${esc(m.name)}">Verwenden</button>`}
@@ -3456,9 +3489,7 @@ function modelsHtml() {
       </div></div>`;
   }).join("") : '<div class="explain">Noch keine Modelle installiert.</div>';
 
-  const recs = S.backend.name === "ollama" ? recommendedModels() : [];
-  const recNames = new Set(recs.map((c) => c.name));
-  const recHtml = recs.map((c) => {
+  const recHtml = recs.filter((c) => !modelInstalled(c.name)).map((c) => {
     const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
     return `<div class="mg-rec${isCur ? " current" : ""}">
       <div class="mg-title">${esc(c.name)} ${fitText(c.gb, c.min_gb)}</div>
@@ -3487,7 +3518,7 @@ function modelsHtml() {
       : mem.kind === "vram" ? `Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", ",")} GB Grafikspeicher) – das Beste, was flüssig läuft.`
       : mem.kind === "unified" ? `Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", ",")} GB für Modelle nutzbar) – das Beste, was flüssig läuft.`
       : "Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor noch gut laufen."}</div>
-    <div class="mg-recs">${recHtml}</div>
+    ${recHtml ? `<div class="mg-recs">${recHtml}</div>` : '<div class="explain">Die empfohlenen Modelle sind schon installiert – du findest sie unten unter „Installiert“.</div>'}
     <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
     <div class="mg-list">${installed}</div>
