@@ -10,6 +10,7 @@ Ohne Prüfungen schlägt das Gerüst absichtlich fehl – ein leeres Skript darf
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 
 MARK = {"py": "# >>> PRUEFUNGEN HIER <<<", "sql": "# >>> PRUEFUNGEN HIER <<<", "js": "// >>> PRUEFUNGEN HIER <<<",
@@ -258,7 +259,8 @@ _SQL_CHANGE = re.compile(r"\balter\s+table\b|\bupdate\s+[\w\"\[\]`.]+\s+set\b|\b
 _SQL_TOUCHED = re.compile(r"\b(?:alter\s+table|update|delete\s+from|create\s+view|insert\s+into)\s+(?:if\s+not\s+exists\s+)?[\"\[`]?(\w+)")
 
 
-def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
+def _sql_classify(root: Path, changed: list[str]):
+    """SQL-Dateien im Projektordner sortieren: (Schema, Daten, Änderungsskripte, Abfragen, Texte klein)."""
     schema, data, scripts, queries = [], [], [], []
     texts = {}
     for p in sorted(root.glob("*.sql")):
@@ -277,6 +279,65 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
             queries.append(p.name)
     changed_names = [Path(c).name for c in changed if c.endswith(".sql")]
     scripts.sort(key=lambda n: (n in changed_names, n))      # geänderte Skripte zuletzt
+    return schema, data, scripts, queries, texts, changed_names
+
+
+def sql_probe(root: Path, rel: str, budget_s: float = 3.0) -> str | None:
+    """SQLite-Projekt: Schema, Daten und Änderungsskripte im Speicher ausführen und das ECHTE Ergebnis zeigen
+    (Fehler, betroffene Tabellen, Ergebnis der geänderten Abfrage). Für Modelle, die eine SQL-Datei immer wieder
+    umschreiben, ohne sie je auszuführen – SQL-Dateien hat kein Befehl „ausgeführt“. None, wenn nicht passend."""
+    import sqlite3
+    root = Path(root)
+    if not rel.lower().endswith(".sql") or "/" in rel.replace("\\", "/"):
+        return None
+    schema, data, scripts, queries, texts, changed_names = _sql_classify(root, [rel])
+    if not (schema or data):
+        return None
+    out: list[str] = []
+    db = sqlite3.connect(":memory:")
+    deadline = time.monotonic() + budget_s
+    db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)   # Endlosschleife abbrechen
+    try:
+        for name in schema + data:
+            try:
+                db.executescript((root / name).read_text(encoding="utf-8", errors="replace"))
+            except sqlite3.Error as e:
+                return f"{name} (unchanged base file) fails: {e}"
+        touched = []
+        for name in scripts:
+            try:
+                db.executescript((root / name).read_text(encoding="utf-8", errors="replace"))
+                out.append(f"{name}: ran without error.")
+            except sqlite3.Error as e:
+                why = (f"stopped after {budget_s:g} s – endless loop?" if str(e) == "interrupted"
+                       else f"{type(e).__name__}: {e}")
+                out.append(f"{name}: ERROR – {why}")
+            for t in _SQL_TOUCHED.findall(texts[name]):
+                if t not in touched:
+                    touched.append(t)
+        for t in touched[:4]:
+            try:
+                cur = db.execute(f"SELECT * FROM {t} LIMIT 12")
+                out.append(f"{t} now: columns {[d[0] for d in cur.description]}")
+                out += [f"  {tuple(z)}" for z in cur.fetchall()]
+            except sqlite3.Error as e:
+                out.append(f"{t}: cannot be read – {e}")
+        if rel in queries or Path(rel).name in queries:
+            try:
+                cur = db.execute((root / rel).read_text(encoding="utf-8", errors="replace"))
+                if cur.description:
+                    out.append(f"{rel} returns columns {[d[0] for d in cur.description]}")
+                    out += [f"  {tuple(z)}" for z in cur.fetchmany(12)]
+            except sqlite3.Error as e:
+                out.append(f"{rel}: ERROR – " + (f"stopped after {budget_s:g} s – endless loop?"
+                           if str(e) == "interrupted" else f"{type(e).__name__}: {e}"))
+    finally:
+        db.close()
+    return "\n".join(out)[:2500] if out else None
+
+
+def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
+    schema, data, scripts, queries, texts, changed_names = _sql_classify(root, changed)
     q = [n for n in changed_names if n in queries] or queries
     touched = []
     for n in scripts:
