@@ -1429,6 +1429,14 @@ def make_handler(app: App):
                                                  "server": app.settings.get("backend")})
                     diagnose.reveal(path)
                     return self._json({"ok": True, "path": str(path)})
+                elif p == "/api/notices/reveal":
+                    from . import diagnose
+                    name = "LICENSE" if b.get("which") == "license" else "THIRD-PARTY-NOTICES.md"
+                    f = Path(__file__).resolve().parent.parent / name
+                    if not f.exists():
+                        raise ValueError(f"{name} fehlt im Programmordner.")
+                    diagnose.reveal(f)
+                    return self._json({"ok": True, "path": str(f)})
                 elif p == "/api/log/reveal":
                     from . import diagnose, protokoll
                     f = protokoll.log_file()

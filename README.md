@@ -1,8 +1,23 @@
 # AI Code Assistant – lokaler Programmier-Assistent
 
-Version 0.2 · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Was geplant ist: [ROADMAP.md](ROADMAP.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md)
+Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Was geplant ist: [ROADMAP.md](ROADMAP.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md)
 
 AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
+
+## Systemvoraussetzungen
+
+| | Mindestens | Empfohlen |
+|---|---|---|
+| Betriebssystem | Windows 10 (64 Bit) | Windows 11 |
+| Arbeitsspeicher | 16 GB | 32 GB |
+| Grafikkarte (lokale Modelle) | 8 GB Grafikspeicher, NVIDIA, AMD oder Intel | 16–24 GB |
+| Festplatte | 2 GB für die App + 5–20 GB je Modell | SSD |
+| Modell-Server | [Ollama](https://ollama.com/download) (oder ein OpenAI-kompatibler Server) | |
+
+Ohne passende Grafikkarte geht es auch mit einem Cloud-Modell von Ollama (Name endet auf `-cloud`) –
+dann verlässt dein Code allerdings den Rechner (siehe „Datenschutz“).
+Optional, nur für die jeweilige Sprache: Git, Node.js, .NET SDK, PHP. Was fehlt, zeigt
+**Einstellungen → Sprachen** mit dem Installationsbefehl.
 
 ## Installation (Windows 10/11)
 
@@ -169,7 +184,23 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 
 ## Datenschutz und Sicherheit
 
-- Dein Code bleibt lokal. Verbindungen ins Internet gibt es nur für Updates und GitHub (wenn verbunden), Modell-Downloads und – falls eingeschaltet – die Internet-Recherche. Dabei gehen nur Suchbegriffe und Webadressen hinaus, nie Projektdateien.
+**Was deinen Rechner verlässt – und was nicht:**
+
+| Wann | Was geht hinaus | Wohin |
+|---|---|---|
+| Lokales Modell (Standard) | nichts – Code und Chat bleiben auf dem PC | – |
+| Cloud-Modell (Name endet auf `-cloud`) | dein Auftrag, die gelesenen Dateiausschnitte und Befehlsausgaben | Ollama-Cloud |
+| Update-Prüfung | nur die Abfrage der neuesten Version | GitHub |
+| GitHub verbunden | was du ausdrücklich hoch- oder herunterlädst | GitHub |
+| Internet-Recherche (falls eingeschaltet) | Suchbegriffe und Webadressen, nie Projektdateien | gewählter Suchdienst |
+| Sprachwerkzeuge nachinstallieren | nur die Paket-Downloads, die du anstößt | npm / NuGet / GitHub |
+
+Es gibt keine Telemetrie und keine Nutzungsstatistik. Ein Fehlerbericht entsteht nur, wenn du ihn selbst speicherst,
+und du entscheidest, wem du ihn schickst.
+
+- Schlüssel (GitHub-Zugang, Websuche) speichert AI Code Assistant unter Windows verschlüsselt (Windows-Datenschutz-API):
+  Nur dein Windows-Konto auf diesem PC kann sie lesen. Im Fehlerprotokoll und im Fehlerbericht erscheinen sie nie.
+- Updates kommen nur aus veröffentlichten Releases. Ein Release entsteht erst, wenn alle Tests unter Windows bestanden sind.
 - Der AI Code Assistant-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
 - Befehle laufen im Projektordner. Ohne deine Erlaubnis (Standard) wird kein Befehl ausgeführt.
 - **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles automatisch“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“.
@@ -177,13 +208,27 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 - **Sicherungspunkt vor jeder Aufgabe:** AI Code Assistant hält vor jeder Aufgabe den Stand aller Projektdateien fest (in einem eigenen Speicher im Datenordner, das Projekt selbst wird nicht angefasst). Haben Befehle Dateien verändert, erscheint im Chat **„Stand vor dieser Aufgabe“** – ein Klick setzt alles zurück. Per `.gitignore` ausgeschlossene Dateien und Bau-/Paketordner (`node_modules`, `build`, …) werden nicht gesichert.
 - Die Regeln sind eine Schutzschicht gegen typische Fehlgriffe eines Modells, keine vollständige Abschottung. Bei fremden, unbekannten Projekten bleib bei „Immer fragen“.
 - Daten liegen unter `%LOCALAPPDATA%\AI Code Assistant` (Windows) bzw. `~/.kern`:
-  - `settings.json`: Einstellungen
+  - `settings.json`: Einstellungen (Schlüssel verschlüsselt). Ist die Datei beschädigt, wird sie als
+    `settings.json.defekt-<Zeit>` gesichert und die App startet mit Standardwerten.
+  - `logs/app.log`: Fehlerprotokoll (höchstens 4 × 1 MB, ohne Schlüssel)
   - `cache/`: gespeicherte Projektübersichten
   - `messungen.jsonl`: Messwerte jeder Aufgabe, auch einzeln pro Modellaufruf
   - `geschwindigkeit.jsonl`: Ergebnisse des Geschwindigkeitstests
   - `modellvergleich.jsonl`: Ergebnisse des Modellvergleichs (Arbeitskopien im Ordner `modellvergleich`)
   - `letzter_verlauf.json`: der letzte Gesprächsverlauf mit dem Modell (zur Fehlersuche)
   - `sicherungspunkte/`: Sicherungspunkte vor jeder Aufgabe (je Projekt die letzten 60)
+
+## Fehlerbehebung
+
+| Problem | Lösung |
+|---|---|
+| „Der Computer wurde durch Windows geschützt“ | **Weitere Informationen → Trotzdem ausführen**. Das Installationsprogramm ist nicht digital signiert. |
+| „Modell-Server nicht erreichbar“ | Ollama starten (Startmenü) oder in **Einstellungen → Erweitert → Modell-Server** die Adresse prüfen. |
+| Antworten sehr langsam | Modell zu groß für den Grafikspeicher. Ein kleineres Modell oder weniger Kontext wählen; **Einstellungen → Modelle** zeigt, was passt. |
+| Assistent dreht sich im Kreis | Er fragt nach einigen Versuchen selbst nach. Sonst: Auftrag genauer formulieren oder ein stärkeres Modell wählen. |
+| Eine Sprache wird „nicht geprüft“ | **Einstellungen → Sprachen** zeigt das fehlende Werkzeug und den Installationsbefehl. |
+| Fehlermeldung mit „Nr. …“ | Die Nummer steht im Fehlerprotokoll: **Einstellungen → Erweitert → Fehlerprotokoll zeigen**. |
+| Etwas anderes geht schief | **Einstellungen → Erweitert → Fehlerbericht speichern** und den Bericht (ZIP) weitergeben. Schlüssel sind entfernt, **Dateipfade und Codeausschnitte aus deinen Aufgaben aber enthalten** – vorher hineinschauen, wenn das Projekt vertraulich ist. |
 
 ## Grenzen (ehrlich)
 

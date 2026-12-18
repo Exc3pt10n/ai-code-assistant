@@ -9,7 +9,27 @@ Sie stehen unter ihren eigenen Lizenzen; die Lizenz von AI Code Assistant (LICEN
 | pywebview | BSD-3-Clause | https://github.com/r0x0r/pywebview |
 | pythonnet (von pywebview unter Windows genutzt) | MIT | https://github.com/pythonnet/pythonnet |
 | clr_loader, proxy_tools, bottle, typing_extensions (Abhängigkeiten von pywebview) | MIT / PSF | jeweilige Projektseiten auf PyPI |
+| sqlglot (SQL-Syntax vieler Dialekte prüfen und annähern) | MIT | https://github.com/tobymao/sqlglot |
 | Inno Setup (Installationsprogramm) | Inno Setup License | https://jrsoftware.org/isinfo.php |
 
-Nicht enthalten, sondern separat vom Nutzer installiert: Ollama (MIT), Sprachmodelle (jeweils eigene
+## Nur auf deinen Wunsch geladen
+
+Diese Bausteine sind nicht im Installationsprogramm. AI Code Assistant lädt sie erst, wenn du die zugehörige
+Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
+
+| Komponente | Wofür | Lizenz | Quelle |
+|---|---|---|---|
+| @abaplint/transpiler-cli, @abaplint/runtime | ABAP-Unit lokal nachbilden | MIT | https://github.com/abaplint/transpiler |
+| open-abap-core (fester Stand 7aae1a13) | ABAP-Standardklassen für ABAP-Unit | MIT | https://github.com/open-abap/open-abap-core |
+| @abaplint/cli | ABAP-Syntaxprüfung | MIT | https://github.com/abaplint/abaplint |
+| xunit, xunit.runner.visualstudio | C#-Prüfungen als xUnit-Tests (über NuGet) | Apache-2.0 | https://github.com/xunit/xunit |
+| Microsoft.NET.Test.Sdk | Testlauf für xUnit (über NuGet) | MIT | https://github.com/microsoft/vstest |
+| pyright | Sprachserver Python | MIT | https://github.com/microsoft/pyright |
+| typescript-language-server, typescript | Sprachserver JavaScript/TypeScript | Apache-2.0 | https://github.com/typescript-language-server/typescript-language-server |
+| csharp-ls | Sprachserver C# | MIT | https://github.com/razzmatazz/csharp-language-server |
+| intelephense | Sprachserver PHP | eigene Lizenz (Grundfunktionen frei) | https://intelephense.com/ |
+
+## Nicht enthalten, sondern separat von dir installiert
+
+ Ollama (MIT), Sprachmodelle (jeweils eigene
 Lizenzen, z. B. Apache 2.0 bei Qwen-Modellen – bitte die Lizenz des gewählten Modells beachten), Git.
