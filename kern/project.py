@@ -250,6 +250,12 @@ class Project:
             return None
 
     def detect_test_command(self) -> str | None:
+        base = self._detect_test_base()
+        from . import pruefungen                       # bleibende Prüfungen (Sprint 12, T1/T2) laufen mit
+        extra = pruefungen.command(self.root)
+        return f"{base} && {extra}" if base and extra else base or extra
+
+    def _detect_test_base(self) -> str | None:
         r = self.root
         pkg = self._package_json()
         if pkg is not None:
@@ -270,6 +276,10 @@ class Project:
             return f"{self._maven()} -q test"
         if self._has("build.gradle", "build.gradle.kts") and java_tests:
             return f"{self._gradle()} test"
+        if any(p.lower().endswith(".abap") for p in self.files):
+            from . import abapunit
+            if abapunit.ready() and abapunit.has_tests(r):
+                return abapunit.command(abapunit.tools_dir())     # ABAP-Unit lokal (Transpiler, Sprint 12)
         if self._dotnet_buildable() and any(self._is_dotnet_test(p) for p in self.files if p.endswith(".csproj")):
             return "dotnet test"
         if self._has("composer.json") or self._has("phpunit.xml", "phpunit.xml.dist"):

@@ -5264,3 +5264,186 @@ def test_no_change_nudge_when_model_asks_for_missing_info(proj, tmp_path):
     ag, ev = run_agent(proj, tmp_path, be, text="Der Test schlägt fehl, bitte beheben", selftest=False)
     assert len(be.seen) == 1
     assert not any(e["type"] == "notice" and "Noch nichts geändert" in e["text"] for e in ev)
+
+
+def test_abapunit_report_and_detection(tmp_path, monkeypatch):
+    from kern import abapunit, selbsttest
+    code, text = abapunit._report([
+        {"class_name": "ZCL_R", "testclass_name": "LTCL", "method_name": "A", "status": "SUCCESS"},
+        {"class_name": "ZCL_R", "testclass_name": "LTCL", "method_name": "B", "status": "FAILED",
+         "message": "Expected '1', got '0'"}])
+    assert code == 1 and "FEHLT ZCL_R → LTCL->B – Expected '1', got '0'" in text and "1 von 2" in text
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "zcl_r.clas.abap").write_text("CLASS zcl_r DEFINITION PUBLIC. ENDCLASS.", encoding="utf-8")
+    assert not abapunit.has_tests(tmp_path)
+    assert selbsttest.abap_target(tmp_path, ["src/zcl_r.clas.abap"]) == ("zcl_r", "src/zcl_r.clas.testclasses.abap")
+    name, frame, cls = selbsttest.scaffold("abap", tmp_path, ["src/zcl_r.clas.abap"])
+    assert name.endswith(".testclasses.abap") and "FOR TESTING" in frame and cls == "zcl_r"
+    (tmp_path / "src" / "zcl_r.clas.testclasses.abap").write_text(frame, encoding="utf-8")
+    assert abapunit.has_tests(tmp_path)
+    assert selbsttest.abap_target(tmp_path, ["src/zcl_r.clas.abap"]) is None     # hat schon Testklassen
+    code, text = abapunit.run(tmp_path, tmp_path / "keine-werkzeuge")
+    assert code == 3 and "einrichten" in text
+    # Testbefehl nur, wenn ABAP-Unit eingerichtet ist
+    p = Project(str(tmp_path)); p.refresh()
+    monkeypatch.setattr(abapunit, "ready", lambda: False)
+    assert p.detect_test_command() is None
+    monkeypatch.setattr(abapunit, "ready", lambda: True)
+    assert "abapunit.py" in p.detect_test_command()
+
+
+@pytest.mark.skipif(not os.environ.get("ABAPUNIT_TOOLS"), reason="ABAP-Unit-Werkzeuge nicht eingerichtet")
+def test_abapunit_real_run(tmp_path):
+    from kern import abapunit
+    src = tmp_path / "src"; src.mkdir()
+    (src / "zcl_r.clas.abap").write_text(
+        "CLASS zcl_r DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n"
+        "    CLASS-METHODS doppelt IMPORTING iv TYPE i RETURNING VALUE(rv) TYPE i.\nENDCLASS.\n"
+        "CLASS zcl_r IMPLEMENTATION.\n  METHOD doppelt.\n    rv = iv * 2.\n  ENDMETHOD.\nENDCLASS.\n", encoding="utf-8")
+    (src / "zcl_r.clas.testclasses.abap").write_text(
+        "CLASS ltcl DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.\n  PRIVATE SECTION.\n"
+        "    METHODS gut FOR TESTING.\n    METHODS schlecht FOR TESTING.\nENDCLASS.\n"
+        "CLASS ltcl IMPLEMENTATION.\n  METHOD gut.\n    cl_abap_unit_assert=>assert_equals( act = zcl_r=>doppelt( 2 ) exp = 4 ).\n"
+        "  ENDMETHOD.\n  METHOD schlecht.\n    cl_abap_unit_assert=>assert_equals( act = zcl_r=>doppelt( 2 ) exp = 5 ).\n"
+        "  ENDMETHOD.\nENDCLASS.\n", encoding="utf-8")
+    code, text = abapunit.run(tmp_path, Path(os.environ["ABAPUNIT_TOOLS"]))
+    assert code == 1 and "OK    ZCL_R → LTCL->GUT" in text and "Expected '5', got '4'" in text
+
+
+def test_k1_experiment_after_four_changes_to_same_file(tmp_path):
+    root = tmp_path / "p"; root.mkdir()
+    (root / "rechne.py").write_text("def f(x):\n    return x\n", encoding="utf-8")
+    steps = [("write_file", {"path": "rechne.py", "content": f"def f(x):\n    return x + {i}\n"}) for i in range(1, 6)]
+    be = FakeBackend([("read_file", {"path": "rechne.py"}),
+                      ("run_command", {"command": "python -c \"raise SystemExit('FEHLT f(2) erwartet 4, ist 2')\""}),
+                      *steps, "Fertig."])
+    ag, ev = run_agent(_mkproj(root, {}), tmp_path, be, text="Ändere f so, dass f(2) == 4", selftest=False)
+    tool_msgs = [m["content"] for m in be.seen[-1][0] if m["role"] == "tool"]
+    hits = [t for t in tool_msgs if "small experiment" in t.lower() or "ONE small experiment" in t]
+    assert len(hits) == 1 and "4th change to rechne.py" in hits[0] and "erwartet 4" in hits[0]
+    assert any(e["type"] == "notice" and "kleines Experiment" in e["text"] for e in ev)
+
+
+def test_k3_info_question_becomes_choices(tmp_path):
+    root = tmp_path / "p"; root.mkdir()
+    (root / "preise.py").write_text("def brutto(n, s):\n    return n * (100 + s) / 100\n", encoding="utf-8")
+    be = FakeBackend(["Ich finde keine Tests im Projekt. Wo liegen die Tests, oder kannst du mir die Fehlermeldung schicken?"])
+    ag, ev = run_agent(_mkproj(root, {}), tmp_path, be, text="Der Test schlägt fehl, bitte beheben", selftest=False)
+    ch = [e for e in ev if e["type"] == "choices"]
+    assert len(ch) == 1 and ch[0]["options"][0].startswith("Es gibt keine Tests")
+
+
+def test_k2_stuck_model_asks_user(tmp_path):
+    root = tmp_path / "p"; root.mkdir()
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    be = FakeBackend([("read_file", {"path": "a.py"})] * 14 + ["Fertig."])
+    ag, ev = run_agent(_mkproj(root, {}), tmp_path, be, text="Ändere x auf 2", selftest=False)
+    ch = [e for e in ev if e["type"] == "choices"]
+    assert ch and [a["act"] for a in ch[-1]["actions"]] == ["model", "stop"]
+    assert ch[-1]["own_label"] == "Hinweis geben …"
+    # unbeaufsichtigt (Modellvergleich): keine Frage
+    be = FakeBackend([("read_file", {"path": "a.py"})] * 14 + ["Fertig."])
+    st = settings(tmp_path, selftest=False)
+    st.values.update(unattended=True)          # so setzt es der Modellvergleich
+    ev = []
+    Agent(_mkproj(root, {}), be, st, ev.append).run_turn("Ändere x auf 2")
+    assert not any(e["type"] == "choices" for e in ev)
+
+
+# ---------------------------------------------------------------- Sprint 12, T1/T2: bleibende Prüfungen
+def _fill_checks(root, rel, lang, lines):
+    from kern import selbsttest
+    p = root / rel
+    mark = selbsttest.MARK[lang]
+    p.write_text(p.read_text(encoding="utf-8").replace(mark, mark + "\n" + "\n".join(lines)), encoding="utf-8")
+
+
+@pytest.mark.parametrize("lang,files,check,tool", [
+    ("py", {"rechnen.py": "def plus(a, b):\n    return a + b\n"}, 'pruefe("plus", lambda: rechnen.plus(2, 3) == 5)', "python3"),
+    ("php", {"rechnen.php": "<?php\nfunction plus($a, $b) { return $a + $b; }\n"}, 'pruefe("plus", fn() => plus(2, 3) === 5);', "php"),
+    ("js", {"rechnen.js": "exports.plus = (a, b) => a + b;\n"}, 'pruefe("plus", () => rechnenModul.plus(2, 3) === 5);', "node"),
+])
+def test_t1_permanent_checks_run_as_tests(tmp_path, lang, files, check, tool):
+    import shutil, subprocess
+    from kern import pruefungen
+    if not shutil.which(tool):
+        pytest.skip(tool)
+    p = _mkproj(tmp_path / "p", files)
+    assert p.detect_test_command() is None
+    res = pruefungen.create(p.root, list(p.files))
+    assert res["lang"] == lang and res["files"] == [pruefungen.PERM[lang]] and "Ändere den Programmcode nicht" in res["task"]
+    text = (p.root / res["files"][0]).read_text(encoding="utf-8")
+    assert "Bleibende Prüfungen" in text and "gelöscht" not in text
+    _fill_checks(p.root, res["files"][0], lang, [check])
+    p.refresh()
+    cmd = p.detect_test_command()
+    assert cmd and pruefungen.PERM[lang] in cmd
+    run = subprocess.run(cmd.replace("python ", sys.executable + " ", 1), shell=True, cwd=p.root,
+                         capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "1 von 1 Prüfungen bestanden" in run.stdout
+    with pytest.raises(ValueError):
+        pruefungen.create(p.root, list(p.files))       # nichts doppelt anlegen
+
+
+def test_t1_chains_with_existing_tests(tmp_path):
+    from kern import pruefungen
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n", "test_a.py": "import a\n\ndef test_x():\n    assert a.x == 1\n"})
+    (p.root / "pruefungen.py").write_text("# leer\n", encoding="utf-8")
+    p.refresh()
+    assert p.detect_test_command() == 'python -m pytest -q && python "pruefungen.py"'
+
+
+def test_t2_keep_green_selftest(tmp_path):
+    from kern import pruefungen
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    st = tmp_path / "st"
+    be = FakeBackend([
+        ("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 2 * x\n"}),
+        "Fertig.",
+        ("edit_file", {"path": "_selbsttest.py", "old_text": "# >>> PRUEFUNGEN HIER <<<",
+                       "new_text": "# >>> PRUEFUNGEN HIER <<<\npruefe('R1 doppelt', lambda: rechnen.f(3) == 6)"}),
+        "Geprüft.",
+    ])
+    ag, ev = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt das Doppelte zurück.",
+                       selftest_frame=True)
+    end = [e for e in ev if e["type"] == "turn_end"][-1]["result"]
+    assert end["check"] == "selftest" and end["ok"] and end.get("keep_offer"), end
+    assert not (p.root / "_selbsttest.py").exists()
+    with pytest.raises(ValueError):
+        ag.keep_selftest("falsch")
+    files = ag.keep_selftest(end["turn"])
+    assert files == ["pruefungen.py"]
+    text = (p.root / "pruefungen.py").read_text(encoding="utf-8")
+    assert "R1 doppelt" in text and "Bleibende Prüfungen" in text
+    assert "pruefungen.py" in p.detect_test_command()
+    # ein zweiter Selbsttest wird angehängt, nicht ersetzt
+    new = text.replace("R1 doppelt", "R2 null").replace("rechnen.f(3) == 6", "rechnen.f(0) == 0").replace(
+        "import rechnen", "import rechnen\nimport math")
+    merged = pruefungen.merge(text, new, "py")
+    assert merged.count("pruefe('R1 doppelt'") == 1 and "pruefe('R2 null'" in merged and "import math" in merged
+    run = subprocess.run([sys.executable, "-"], input=merged, capture_output=True, text=True, cwd=p.root, timeout=60)
+    assert "2 von 2 Prüfungen bestanden" in run.stdout, run.stdout + run.stderr
+
+
+@pytest.mark.skipif(not shutil.which("dotnet"), reason="dotnet fehlt")
+def test_t1_csharp_permanent_checks_real_dotnet(tmp_path):
+    import subprocess
+    from kern import pruefungen
+    p = _mkproj(tmp_path / "p", {
+        "Rechner.csproj": '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n'
+                          '    <OutputType>Library</OutputType>\n  </PropertyGroup>\n</Project>\n',
+        "Rechner.cs": "namespace Demo;\npublic static class Rechner { public static int Plus(int a, int b) => a + b; }\n"})
+    res = pruefungen.create(p.root, list(p.files))
+    assert res["files"] == [pruefungen.PERM["cs"], pruefungen.CS_PROJ]
+    _fill_checks(p.root, pruefungen.PERM["cs"], "cs", ['pruefe("Plus", () => Rechner.Plus(2, 3) == 5);'])
+    p.refresh()
+    cmd = p.detect_test_command()
+    assert cmd == f'dotnet run --project "{pruefungen.CS_PROJ}"'
+    env = {**os.environ, "DOTNET_ROLL_FORWARD": "Major", "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
+    run = subprocess.run(cmd, shell=True, cwd=p.root, capture_output=True, text=True, timeout=300, env=env)
+    assert run.returncode == 0 and "1 von 1 Prüfungen bestanden" in run.stdout, run.stdout[-2000:] + run.stderr[-2000:]
+    # das Hauptprojekt baut weiter ohne die Prüfdatei
+    b = subprocess.run("dotnet build -nologo -v q", shell=True, cwd=p.root, capture_output=True, text=True,
+                       timeout=300, env=env)
+    assert b.returncode == 0, b.stdout[-2000:]

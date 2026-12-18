@@ -1,0 +1,188 @@
+"""Bleibende Prüfungen (Sprint 12, T1/T2).
+
+Ein Projekt ohne Tests bekommt auf Wunsch eine eigene Prüfdatei im selben Format wie der Selbsttest:
+pruefungen.py (Python, SQL), pruefungen.js, pruefungen.php, bei C# ein kleines Konsolenprojekt in .pruefungen/
+(Ordner mit Punkt: dotnet nimmt ihn nicht in dein Projekt auf), bei ABAP die lokale Testklassen-Datei.
+Die Datei braucht keine zusätzlichen Pakete (kein NuGet, kein Composer) und wird danach automatisch als Test erkannt.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from . import selbsttest
+
+PERM = {"py": "pruefungen.py", "sql": "pruefungen.py", "js": "pruefungen.js", "php": "pruefungen.php",
+        "cs": ".pruefungen/Pruefungen.cs"}
+CS_PROJ = ".pruefungen/Pruefungen.csproj"
+_HEAD_OLD = re.compile(r"Selbsttest – Gerüst von AI Code Assistant( für (\w+))? \(wird nach dem Auftrag gelöscht\)\.?")
+# Beginn des Abschlussblocks (Zusammenfassung + Rückgabewert) je Sprache
+_END_START = re.compile(r"^(if _anzahl == 0:|if \(anzahl === 0\) \{|if \(anzahl == 0\)|"
+                        r"if \(\$GLOBALS\['anzahl'\] === 0\) \{)\s*$", re.M)
+_SRC_EXT = {"py": (".py",), "js": (".js", ".cjs"), "php": (".php",), "cs": (".cs",), "sql": (".sql",),
+            "abap": (".clas.abap",)}
+
+
+def existing(root: Path) -> list[str]:
+    root = Path(root)
+    out = [n for n in ("pruefungen.py", "pruefungen.js", "pruefungen.php") if (root / n).is_file()]
+    if (root / CS_PROJ).is_file() and (root / PERM["cs"]).is_file():
+        out.append(PERM["cs"])
+    return out
+
+
+def command(root: Path, python: str = "python") -> str | None:
+    """Befehl, der alle bleibenden Prüfungen ausführt (None: keine da)."""
+    cmds = []
+    for rel in existing(root):
+        if rel.endswith(".cs"):
+            cmds.append(f'dotnet run --project "{CS_PROJ}"')
+        else:
+            cmds.append(f'{ {"py": python, "js": "node", "php": "php"}[rel.rsplit(".", 1)[1]]} "{rel}"')
+    return " && ".join(cmds) or None
+
+
+def _permanent(text: str, run: str) -> str:
+    def head(m):
+        what = f" für {m.group(2)}" if m.group(2) else ""
+        return f"Bleibende Prüfungen{what} – angelegt von AI Code Assistant. Ausführen: {run}"
+    return _HEAD_OLD.sub(head, text, count=1)
+
+
+def _run_hint(lang: str, rel: str) -> str:
+    if lang == "abap":
+        return "ABAP-Unit (Strg+Umsch+F10 in Eclipse/ADT)"
+    if lang == "cs":
+        return f"dotnet run --project {CS_PROJ}"
+    return f'{ {"py": "python", "sql": "python", "js": "node", "php": "php"}[lang]} {rel}'
+
+
+def _split(text: str, mark: str) -> tuple[str, str, str]:
+    """(Kopf bis vor die Markierung, Prüfungen, Abschluss)."""
+    if mark not in text:
+        return text, "", ""
+    head, rest = text.split(mark, 1)
+    m = _END_START.search(rest)
+    return head, (rest[:m.start()] if m else rest), (rest[m.start():] if m else "")
+
+
+def merge(old: str, new: str, lang: str) -> str:
+    """Neue Prüfungen aus einem Selbsttest an eine bestehende Prüfdatei anhängen (Kopfzeilen wie import/using
+    ergänzen, Prüfungen vor den Abschluss)."""
+    mark = selbsttest.MARK[lang]
+    o_head, o_checks, o_end = _split(old, mark)
+    n_head, n_checks, _ = _split(new, mark)
+    if mark not in old or mark not in new:
+        return old
+    have = {l.strip() for l in old.splitlines() if l.strip()}
+    add_head = [l for l in n_head.splitlines() if l.strip() and l.strip() not in have
+                and re.match(r"\s*(import |from \S+ import |const \w+ = require\(|require_once |using [\w.]+;)", l)]
+    usings = [l for l in add_head if l.strip().startswith("using ")]
+    other = [l for l in add_head if l not in usings]
+    checks = [l for l in n_checks.strip("\n").splitlines() if l.strip() not in have or not l.strip()]
+    out = ("\n".join(usings) + "\n" if usings else "") + o_head
+    if other:
+        out = out.rstrip("\n") + "\n" + "\n".join(other) + "\n"
+    out += mark + o_checks.rstrip("\n") + ("\n" + "\n".join(checks) if checks else "") + "\n" + o_end
+    return out
+
+
+def keep(root: Path, lang: str, rel: str, content: str, extra: dict[str, str] | None = None) -> list[str]:
+    """T2: einen grünen Selbsttest als bleibende Prüfung ins Projekt übernehmen. Gibt die geschriebenen Dateien zurück."""
+    root = Path(root)
+    if lang == "abap":
+        (root / rel).write_text(_permanent(content, _run_hint(lang, rel)), encoding="utf-8")
+        return [rel]
+    target = PERM.get(lang)
+    if not target:
+        raise ValueError(f"Für diese Sprache ({lang}) gibt es noch keine bleibenden Prüfungen.")
+    path = root / target
+    written = []
+    if path.is_file():
+        old = path.read_text(encoding="utf-8")
+        path.write_text(merge(old, content, lang), encoding="utf-8")
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_permanent(content, _run_hint(lang, target)), encoding="utf-8")
+    written.append(target)
+    if lang == "cs" and not (root / CS_PROJ).is_file():
+        proj = next((v for k, v in (extra or {}).items() if k.endswith(".csproj")), None)
+        if not proj:
+            raise ValueError("Die Projektdatei des C#-Selbsttests fehlt – bitte „Bleibende Prüfungen anlegen“ nutzen.")
+        (root / CS_PROJ).write_text(proj.replace("Selbsttest von AI Code Assistant, wird danach gelöscht",
+                                                 "Bleibende Prüfungen von AI Code Assistant"), encoding="utf-8")
+        written.append(CS_PROJ)
+    return written
+
+
+def _sources(root: Path, files: list[str], lang: str) -> list[str]:
+    ext = _SRC_EXT[lang]
+    out = []
+    for f in files:
+        name = f.rsplit("/", 1)[-1]
+        low = f.lower()
+        if not low.endswith(ext) or selbsttest.is_test_like(name) or "selbsttest" in low or "pruefungen" in low:
+            continue
+        if lang == "cs" and (low.startswith((".", "obj/", "bin/")) or "/obj/" in low or "/bin/" in low):
+            continue
+        out.append(f)
+    return out[:12]
+
+
+def language(files: list[str]) -> str | None:
+    """Hauptsprache eines Projekts ohne Tests – die mit den meisten Quelldateien."""
+    count = {}
+    for lang, ext in _SRC_EXT.items():
+        count[lang] = sum(1 for f in files if f.lower().endswith(ext))
+    best = max(count, key=lambda k: count[k])
+    return best if count[best] else None
+
+
+def create(root: Path, files: list[str], lang: str | None = None) -> dict:
+    """T1: Prüfdatei anlegen (noch ohne Prüfungen). Gibt {lang, files, task} zurück; task ist der Auftrag ans Modell."""
+    root = Path(root)
+    lang = lang or language(files)
+    if not lang:
+        raise ValueError("Keine Quelldateien gefunden, für die AI Code Assistant Prüfungen anlegen kann.")
+    src = _sources(root, files, lang)
+    if lang == "abap":
+        written = []
+        for f in src:
+            t = selbsttest.abap_target(root, [f])
+            if t:
+                (root / t[1]).write_text(_permanent(selbsttest.abap_frame(t[0]), _run_hint("abap", t[1])),
+                                         encoding="utf-8")
+                written.append(t[1])
+        if not written:
+            raise ValueError("Alle ABAP-Klassen haben schon Testklassen.")
+        return {"lang": lang, "files": written, "task": (
+            f"Schreibe ABAP-Unit-Tests in {', '.join(written)}: eine Testmethode je Regel, mit "
+            "cl_abap_unit_assert=>assert_equals und konkreten Beispielen, auch Grenzfällen. Ändere den "
+            "Programmcode nicht, nur die Testklassen. Führe die Tests danach aus.")}
+    if lang in ("py", "js") and any("/" in f for f in src):
+        src = [f for f in src if "/" not in f] or src        # Gerüst lädt nur Module im Projektordner direkt
+    target = PERM[lang]
+    if (root / target).exists():
+        raise ValueError(f"{target} gibt es schon – neue Prüfungen kommen dort hinein.")
+    sc = selbsttest.scaffold(lang, root, src)
+    if not sc:
+        raise ValueError("Für dieses Projekt kann AI Code Assistant noch keine Prüfdatei anlegen "
+                         "(bei C# braucht es eine SDK-Projektdatei).")
+    _, text, _note = sc
+    path = root / target
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_permanent(text, _run_hint(lang, target)), encoding="utf-8")
+    written = [target]
+    if lang == "cs":
+        for rel, extra in selbsttest.extra_files("cs", root, src).items():
+            (root / CS_PROJ).write_text(extra.replace("Selbsttest von AI Code Assistant, wird danach gelöscht",
+                                                      "Bleibende Prüfungen von AI Code Assistant"), encoding="utf-8")
+            written.append(CS_PROJ)
+            break
+    names = ", ".join(src) if src else "die wichtigsten Dateien"
+    return {"lang": lang, "files": written, "task": (
+        f"In {target} liegt jetzt ein Gerüst für bleibende Prüfungen (Hilfsfunktion pruefe). Schreibe an der "
+        f"Markierung „{selbsttest.MARK[lang]}“ Prüfungen für das wichtigste Verhalten von {names}: konkrete "
+        "Beispiele mit erwarteten Ergebnissen, auch Grenzfälle und Fehlerfälle. Ändere den Programmcode nicht. "
+        f"Führe die Prüfungen danach mit `{_run_hint(lang, target)}` aus. Schlägt eine Prüfung fehl, sag mir, "
+        "ob der Fehler im Programm oder in der Prüfung liegt, statt das Programm zu ändern.")}

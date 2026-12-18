@@ -1267,6 +1267,13 @@ def make_handler(app: App):
                     return self._json({"ok": True, "path": app.new_project(str(b.get("name", "")))})
                 elif p == "/api/project/reveal":
                     app.reveal_project()
+                elif p == "/api/abapunit/install":
+                    # ABAP-Unit lokal: npm-Pakete + open-abap-core laden (nur auf Knopfdruck des Nutzers)
+                    from . import abapunit
+                    ok, msg = abapunit.install(abapunit.tools_dir(), log=lambda m: None)
+                    if ok and app.project:
+                        app.project.refresh()
+                    return self._json({"ok": ok, "message": msg})
                 elif p == "/api/projects_dir":
                     app.set_projects_dir(str(b.get("path", "")))
                 elif p == "/api/pull":
@@ -1316,6 +1323,18 @@ def make_handler(app: App):
                     app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f})
                     app.save_session()
                     return self._json({"ok": True, "file": f})
+                elif p in ("/api/pruefungen/keep", "/api/pruefungen/create"):
+                    # T1/T2: bleibende Prüfungen – nur auf Knopfdruck, nie ungefragt
+                    if not app.agent:
+                        raise ValueError("Kein Projekt geöffnet")
+                    if app.agent.busy:
+                        raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
+                    if p.endswith("keep"):
+                        files = app.agent.keep_selftest(str(b.get("turn", "")))
+                        res = {"ok": True, "files": files}
+                    else:
+                        res = {"ok": True, **app.agent.create_pruefungen()}
+                    return self._json(res)
                 elif p == "/api/pruefaufgabe":
                     # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
                     from . import eigene_aufgaben

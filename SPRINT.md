@@ -462,9 +462,15 @@ Modell das Problem gesehen, aber dieselben Schritte wiederholt, bis die Kreiserk
 | U1 | Oberfläche Rest | Ergebnis-Karte ohne Doppelungen zum Prüfungs-Kasten; Modelle-Fenster: empfohlenes, schon installiertes Modell nur einmal zeigen; Tastatur-Bedienung der Karten (Tab/Enter/Esc) durchgehen. |
 | M1 | Messaufgaben „ohne Tests“ | Zwei neue Aufgaben in „Meine Sprachen“: C#- und PHP-Projekt ohne Tests mit einem Fehler, Auftrag „Der Test schlägt fehl“. Bewertet wird, ob der Fehler behoben ist und ob das Modell dabei nicht im Kreis lief. |
 
-**Entscheidung von dir nötig:** ABAP-Unit lokal ausführen (Transpiler von abaplint) lädt zusätzliche
-Open-Source-Bibliotheken (open-abap) aus dem Internet nach. Ohne deine Freigabe bleibt ABAP weiter nur statisch
-geprüft. Kann als Punkt A1 in diesen Sprint, sonst „Später“.
+**A1 (freigegeben 18.12.2026):** ABAP-Unit lokal mit dem abaplint-Transpiler und open-abap-core (fest auf einen
+Stand gepinnt), nur auf Knopfdruck „ABAP-Unit einrichten“.
+
+**Stand 18.12.2026 – alles umgesetzt, Release 0.12.0, Abnahme durch dich offen:**
+- A1, K1, K2, K3, T1, T2, M1, U1 erledigt; 347 Tests grün (ABAP-Unit mit echtem Transpiler, C# mit echtem dotnet).
+- Abweichung T1/T2: Statt xUnit/PHPUnit/pytest nutzen die bleibenden Prüfungen das Format des Selbsttests
+  (`pruefungen.py/.php/.js`, C# in `.pruefungen/`, ABAP: Testklassen-Datei). Grund: läuft ohne NuGet/Composer und
+  ohne Umbau der Projektdatei; der Selbsttest lässt sich 1:1 übernehmen. xUnit/PHPUnit bei Bedarf später.
+- M1 bewertet, ob der Fehler behoben ist; ob das Modell im Kreis lief, steht in den Hinweisen des Protokolls.
 
 **Abnahme 0.12.0:**
 - gemma4 (32.768 Token, 3 Durchläufe): schwer ≥ 14 von 15, sehr schwer ≥ 13 von 15 (sql_migration ≥ 2 von 3),

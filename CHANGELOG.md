@@ -2,6 +2,29 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.12.0 – 18.12.2026
+
+### Nicht im Kreis laufen
+- Ändert das Modell dieselbe Datei zum vierten Mal und die Prüfung schlägt weiter fehl, zeigt die App ihm, was noch falsch ist (erwartet gegen tatsächlich), und verlangt erst ein kleines Experiment statt einer weiteren Neufassung.
+- Kommt das Modell trotzdem nicht weiter, hält die App an und fragt dich: **„Mach weiter, aber mit einem anderen Ansatz“**, **„Anderes Modell wählen …“**, **„Stoppen – Stand behalten“** oder ein eigener Hinweis. Bisher brach der Auftrag einfach ab.
+- Fragt das Modell zurück, weil ihm etwas fehlt (z. B. „Wo sind die Tests?“), bekommst du Knöpfe zur Auswahl, z. B. „Es gibt keine Tests – schreib einen kurzen Test und behebe den Fehler“.
+
+### Bleibende Prüfungen
+- Neu: **„Bleibende Prüfungen anlegen“** – in der Ergebnis-Karte und in der Umgebung („Tests: keine erkannt“). Die App legt eine Prüfdatei an (`pruefungen.py`, `pruefungen.php`, `pruefungen.js`, bei C# ein kleines Projekt im Ordner `.pruefungen`, bei ABAP die Testklassen-Datei), das Modell schreibt die Prüfungen hinein. Danach laufen sie bei jedem Auftrag als Test mit. Es braucht keine zusätzlichen Pakete (kein NuGet, kein Composer).
+- Neu: Nach einem grünen Selbsttest **„Als bleibende Prüfung übernehmen“** – die Prüfungen kommen in diese Datei, statt gelöscht zu werden. Gibt es die Datei schon, werden sie angehängt.
+- Nichts davon passiert ungefragt.
+
+### ABAP-Unit auf deinem PC
+- Einstellungen → Sprachen → **„ABAP-Unit einrichten“** (braucht Node.js): lädt den abaplint-Transpiler und die Bibliothek open-abap-core. Danach führt die App ABAP-Unit-Tests (lokale Testklassen in `*.clas.testclasses.abap`) ohne SAP-System aus – als Test und als Selbsttest. Nicht alles aus dem SAP-Standard ist nachgebaut; Datenbankzugriffe und viele Standardklassen fehlen.
+
+### Messung
+- „Meine Sprachen“ hat zwei neue Aufgaben: ein C#- und ein PHP-Projekt ohne Tests mit je einem Fehler, Auftrag „Der Test schlägt fehl …“.
+
+### Oberfläche
+- Der letzte Testlauf steht im Prüfungs-Kasten nur noch einmal („Führe aus … · Tests bestanden · Exit 0“).
+- Modelle: Ein empfohlenes Modell, das schon installiert ist, steht nur noch unter „Installiert“ (mit „empfohlen“).
+- Auswahl- und Rückfrage-Karten: Pfeiltasten wechseln zwischen den Knöpfen, Esc überspringt bzw. springt ins Eingabefeld.
+
 ## 0.11.1 – 18.12.2026
 
 ### Behoben

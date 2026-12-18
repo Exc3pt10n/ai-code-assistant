@@ -52,6 +52,15 @@ jobs:
           KERN_LSP_ECHT: "1"
         run: python -m pytest -q -rs tests/test_sprachserver_echt.py
 
+      - name: ABAP-Unit lokal (Transpiler) gegen echtes ABAP
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/abapunit"
+          cd "$RUNNER_TEMP/abapunit" && echo '{"private": true}' > package.json
+          npm install --no-audit --no-fund @abaplint/transpiler-cli@2.15.3 @abaplint/runtime@2.15.3
+          cd "$GITHUB_WORKSPACE"
+          ABAPUNIT_TOOLS="$RUNNER_TEMP/abapunit" python -m pytest -q -rs tests/test_core.py -k abapunit_real_run
+
       - name: Installer bauen
         shell: pwsh
         run: ./installer/build.ps1 -Version ${{ steps.v.outputs.version }}

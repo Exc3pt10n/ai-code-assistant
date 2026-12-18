@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import shutil
 
-from . import sprachserver
+from . import abapunit, sprachserver
 
 # Werkzeug → (Anzeigename, Installationsbefehl oder Hinweis)
 TOOLS = {
@@ -83,13 +83,20 @@ def overview() -> dict:
             item("Ausführen – nur im HANA-System", False)]},
         {"name": "ABAP", "items": [
             item("Syntaxprüfung offline (abaplint)", have["abaplint"] and have["node"], "abaplint"),
-            item("Ausführen und ABAP-Unit – nur im SAP-System", False)]},
+            item("ABAP-Unit lokal ausführen (Transpiler, ohne SAP-System)", abapunit.ready(), "abap-unit"),
+            item("Selbsttest für ABAP-Klassen (Testklasse wird danach gelöscht)", abapunit.ready(), "abap-unit"),
+            item("SAP-Tabellen und Funktionsbausteine – nur im SAP-System", False)],
+         "action": None if abapunit.ready() else {
+             "id": "abapunit", "label": "ABAP-Unit einrichten",
+             "help": "Lädt einmalig den Transpiler von abaplint (npm) und die Open-Source-Bibliothek open-abap-core "
+                     "von GitHub (zusammen etwa 20 MB) in den Datenordner der App. Braucht Node.js."
+                     + ("" if have["node"] else " Node.js fehlt noch – zuerst installieren.")}},
     ]
     missing = []
     for lang in langs:
         for it in lang["items"]:
             t = it["tool"]
-            if t and not it["ok"] and not have.get(t, True) and t not in [m["tool"] for m in missing]:
+            if t and t in TOOLS and not it["ok"] and not have.get(t, True) and t not in [m["tool"] for m in missing]:
                 missing.append({"tool": t, "name": TOOLS[t][0], "install": TOOLS[t][1]})
     if any(m["tool"] == "abaplint" for m in missing) and not have["node"] and \
             not any(m["tool"] == "node" for m in missing):

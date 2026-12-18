@@ -14,7 +14,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
+from . import attachments, checkpoint, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -318,6 +318,9 @@ _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete exa
                    "expectation if it contradicts the task) and run the script again until everything passes. "
                    "Do not delete the script yourself – AI Code Assistant removes it afterwards.]")
 SELFTEST_PROMPT = {
+    "abap": "[This ABAP class has no unit tests, so your change is not verified yet. Write local test classes in "
+            "<class>.clas.testclasses.abap (CLASS ltcl_selbsttest DEFINITION FINAL FOR TESTING DURATION SHORT RISK "
+            "LEVEL HARMLESS, one test method per rule, cl_abap_unit_assert=>assert_equals)" + _SELFTEST_RULES,
     "py": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
           "_selbsttest.py in the project folder (plain asserts, no pytest)" + _SELFTEST_RULES,
     "js": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
@@ -422,7 +425,7 @@ LINT_ROUNDS = 2           # so oft schickt AI Code Assistant das Modell wegen Li
 LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your change introduced these problems:\n"
                "{issues}\nFix them with edit_file – at the line shown, or in the called function if the call is what the "
                "task needs (e.g. add the missing parameter) – then give your final answer.]")
-RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R"}
+RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R", "abap": '" R'}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
                 "{mark}3. AI Code Assistant checks that every number appears.]")
@@ -869,6 +872,24 @@ class Agent:
                              f"[Note: the user undid your changes to: {', '.join(files)}]"})
         return files
 
+    def keep_selftest(self, turn_id: str) -> list[str]:
+        """T2: den grünen Selbsttest dieses Auftrags als bleibende Prüfung ins Projekt schreiben."""
+        from . import pruefungen
+        k = getattr(self, "keep_offer", None)
+        if not k or k["turn"] != turn_id:
+            raise ValueError("Dieser Selbsttest ist nicht mehr verfügbar – nur der letzte Auftrag lässt sich übernehmen.")
+        written = pruefungen.keep(self.project.root, k["lang"], k["rel"], k["content"], k["extra"])
+        self.keep_offer = None
+        self.project.refresh()
+        return written
+
+    def create_pruefungen(self) -> dict:
+        """T1: Gerüst für bleibende Prüfungen anlegen; gibt den Auftrag zurück, der es füllt."""
+        from . import pruefungen
+        res = pruefungen.create(self.project.root, list(self.project.files))
+        self.project.refresh()
+        return res
+
     def reject_hunk(self, turn_id: str, rel: str, index: int, text: str) -> dict:
         """A1: einen Abschnitt einer Änderung ablehnen – sofort zurücknehmen und dem Modell sagen."""
         cs = self.turn_changes.get(turn_id)
@@ -1228,7 +1249,10 @@ class Agent:
                 out += (f" SQL dialect of this project: {sqldialekt.NAMES[d]} – write SQL for exactly this dialect "
                         "(its data types, functions and procedure syntax).")
         if any(f.lower().endswith(".abap") for f in files):
-            out += (" ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
+            out += (" ABAP-Unit tests run locally (abaplint transpiler with open-abap, no SAP system): test classes "
+                    "go into <class>.clas.testclasses.abap; SAP tables and standard function modules are not "
+                    "available there." if abapunit.ready() else
+                    " ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
                     "that activates without errors.")
         return out
 
@@ -1247,6 +1271,9 @@ class Agent:
             return "cs"
         if exts & {"php"} and shutil.which("php"):
             return "php"
+        if exts & {"abap"} and abapunit.ready() and selbsttest.abap_target(
+                self.project.root, [r for r in changed if not is_selftest_name(r)]):
+            return "abap"                     # ABAP-Klasse ohne Testklassen: ABAP-Unit lokal (Sprint 12, A1)
         if exts & {"sql"}:
             # Der Selbsttest läuft mit SQLite – T-SQL, HANA & Co. lassen sich damit nicht ausführen
             d = sqldialekt.project_dialect(self.project.root, [r for r in changed
@@ -1315,6 +1342,53 @@ class Agent:
                     "read: make the change now, or give the final answer.")
         return ("You already ran exactly this call several times with the same result. Change your approach or "
                 "give the final answer.")
+
+    _FAIL_LINE = re.compile(r"FEHLT|ERROR|Error|error:|FAIL|AssertionError|Expected|expected|erwartet|"
+                            r"Traceback|Exception", re.I)
+
+    def _k1_note(self, c: dict, r) -> str | None:
+        """K1: Nach 4 Änderungen an derselben Datei, ohne dass eine Prüfung grün wurde, einmal pro Datei: zeigen, was
+        noch fehlschlägt (erwartet/tatsächlich), und ein kleines Experiment statt einer weiteren Neufassung verlangen."""
+        name = c["name"]
+        text = r.text or ""
+        if name == "run_command":
+            if r.ok:
+                self._fail_lines = []
+            else:
+                self._fail_lines = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l)][-8:]
+            return None
+        if name not in ("edit_file", "write_file") or not r.ok or r.summary == "Datei ist schon so":
+            return None
+        rel = str(c["arguments"].get("path", "")).replace("\\", "/")
+        if is_selftest_name(rel) or self._is_frame_file(rel):
+            return None
+        if "REAL result now" in text:        # SQL-Probe der App: ihr Ergebnis ist der aktuelle Prüfstand
+            self._fail_lines = [l.strip() for l in text.split("REAL result now", 1)[1].splitlines()
+                                if l.strip()][:14]
+        self._file_edits[rel] = self._file_edits.get(rel, 0) + 1
+        if self._file_edits[rel] < 4 or rel in self._k1_sent:
+            return None
+        self._k1_sent.add(rel)
+        shown = ("\nWhat is still wrong (last check):\n" + "\n".join("  " + l for l in self._fail_lines)
+                 if self._fail_lines else "")
+        return (f"[AI Code Assistant: this is your {self._file_edits[rel]}th change to {rel} and it is still not "
+                f"right.{shown}\nStop rewriting the file. First do ONE small experiment with run_command that tests "
+                "only the expression you are unsure about, with the concrete input from the failing check "
+                "(e.g. python -c \"...\", node -e \"...\", or a one-line SELECT in sqlite3 via python -c). Compare its "
+                "output with the expected value, then change only that expression.]")
+
+    def _info_choices(self, task: str, answer: str) -> dict:
+        """K3: Antworten auf eine Rückfrage nach fehlender Information – passend zur Lage im Projekt."""
+        q = next((l.strip() for l in reversed(answer.strip().splitlines()) if "?" in l), "Rückfrage")[:300]
+        no_tests = not self.project.detect_test_command()
+        if no_tests and re.search(r"\btests?\b|prüf|schlägt fehl|fehlschl", task + " " + answer, re.I):
+            opts = ["Es gibt keine Tests – schreib einen kurzen Test und behebe den Fehler",
+                    "Such den Fehler selbst im Code und behebe ihn"]
+        elif re.search(r"fehlermeldung|error message|stack ?trace|log", answer, re.I):
+            opts = ["Such den Fehler selbst im Code und behebe ihn"]
+        else:
+            opts = ["Entscheide selbst sinnvoll und setz es um"]
+        return {"question": q, "options": opts}
 
     def _circle_note(self) -> str:
         """Hinweis bei Leerlauf: Gesamtänderung gegenüber dem Original + Aufforderung zur kleinsten Änderung."""
@@ -1468,6 +1542,20 @@ class Agent:
         if not sc:
             return None
         name, content, note = sc
+        if lang == "abap":
+            try:
+                path = self.project.resolve(name)
+                if path.exists():
+                    return None
+                path.write_text(content, encoding="utf-8")
+            except (OSError, ValueError):
+                return None
+            self.toolbox.changes.originals.setdefault(name, None)
+            self.toolbox.seen_files.add(name)
+            self.toolbox.frames[name] = (content, selbsttest.ABAP_MARK, "abap")
+            self._st_frame = (name, selbsttest.ABAP_MARK, "abap")
+            return selbsttest.PROMPT_ABAP.format(name=name, cls=note,
+                                                 cmd=abapunit.command(abapunit.tools_dir()))
         try:
             path = self.project.resolve(name)
             if path.exists():
@@ -1477,6 +1565,7 @@ class Agent:
                 xp.parent.mkdir(parents=True, exist_ok=True)
                 xp.write_text(extra, encoding="utf-8")
                 self.toolbox.changes.originals.setdefault(rel, None)
+                self._selftest_extra[rel] = extra          # für „Als bleibende Prüfung übernehmen“ (T2)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
         except (OSError, ValueError):
@@ -1488,6 +1577,13 @@ class Agent:
         py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
         return selbsttest.PROMPT.format(name=name, note=note, mark=selbsttest.MARK[lang],
                                         cmd=selbsttest.command(name, py) or name)
+
+    def _is_frame_file(self, rel: str) -> bool:
+        """Gerüst-Datei des Selbsttests dieses Auftrags (ABAP: Testklassen-Datei mit Klassennamen)?"""
+        try:
+            return self.project.rel(self.project.resolve(rel)) in self.toolbox.frames
+        except (OSError, ValueError):
+            return False
 
     def _remember_selftest(self, rel: str):
         """Stand eines Prüfskripts merken – das Modell löscht es manchmal selbst, bevor die App es prüft."""
@@ -1502,7 +1598,9 @@ class Agent:
     def _remove_selftests(self):
         """Prüfskripte des Selbsttests wieder entfernen – sie gehören nicht zum Projekt."""
         for rel, orig in list(self.toolbox.changes.originals.items()):
-            if orig is None and is_selftest_name(rel):          # nur selbst angelegte Dateien
+            # nur selbst angelegte Dateien (ABAP: die Testklassen-Datei des Selbsttests heißt wie die Klasse)
+            if orig is None and (is_selftest_name(rel) or (rel in self.toolbox.frames
+                                                           and self.toolbox.frames[rel][2] == "abap")):
                 try:
                     self.project.resolve(rel).unlink(missing_ok=True)
                 except (OSError, ValueError):
@@ -2110,6 +2208,7 @@ class Agent:
             st_brake = {"runs": 0, "same": 0, "sig": None, "rethink": False, "budget": False,
                         "gate": 0, "passed_at": -1}
             self._selftest_src = {}            # letzter Stand der Prüfskripte (falls das Modell sie selbst löscht)
+            self._selftest_extra = {}
             final = fast_done
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
             think_cuts = 0
@@ -2120,6 +2219,8 @@ class Agent:
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, _step = 0, -1
             self._prog = {"best": None, "at": -1, "stuck": 0}
+            self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
+            self._circle_stop = False
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
             idle, idle_hinted = 0, False
@@ -2648,7 +2749,8 @@ class Agent:
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):
                             acted = True
                         if r.ok and c["name"] in ("edit_file", "write_file") \
-                                and is_selftest_name(str(c["arguments"].get("path", ""))):
+                                and (is_selftest_name(str(c["arguments"].get("path", "")))
+                                     or self._is_frame_file(str(c["arguments"].get("path", "")))):
                             self._remember_selftest(str(c["arguments"].get("path", "")))
                         if r.ok and r.summary != "Datei ist schon so" and \
                                 c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file"):
@@ -2676,6 +2778,12 @@ class Agent:
                                     self.emit({"type": "notice", "turn": tid, "text": note[1]})
                                     if st_brake["budget"]:
                                         rule_followups = 99      # keine weiteren Nachforderungen mehr
+                    k1 = self._k1_note(c, r)
+                    if k1:
+                        r = ToolResult(r.text + "\n" + k1, r.summary, r.ok, r.detail, r.diff, r.event)
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "Mehrere Versuche an derselben Datei ohne Erfolg – AI Code Assistant zeigt dem Modell, "
+                                   "was noch nicht stimmt, und verlangt erst ein kleines Experiment …"})
                     key = c["name"] + "\0" + hashlib.sha1((json.dumps(c["arguments"], sort_keys=True, default=str)
                                                            + "\0" + r.text).encode("utf-8", "replace")).hexdigest()
                     if key not in seen_results:
@@ -2708,9 +2816,10 @@ class Agent:
                                "hat, und verlangt die kleinste mögliche Änderung …"})
                 elif idle >= IDLE_STOP or repeats >= REPEAT_STOP:
                     self.emit({"type": "notice", "turn": tid, "text":
-                               f"AI Code Assistant hat aufgehört: In den letzten {idle} Schritten kam nichts Neues "
-                               "heraus." + self._progress_text() +
-                               " Tipp: ein größeres Modell wählen oder die Aufgabe genauer beschreiben."})
+                               f"AI Code Assistant hat angehalten: In den letzten {idle} Schritten kam nichts Neues "
+                               "heraus." + self._progress_text()
+                               + ("" if self.settings.get("unattended") else " Wie soll es weitergehen?")})
+                    self._circle_stop = True          # K2: dich fragen statt einfach aufhören
                     final = True
                     break
             if final:
@@ -2788,6 +2897,16 @@ class Agent:
                 if result["check"] == "tests" or last_st:
                     self.last_task = {"turn": tid, "text": text, "check": result["check"], "selftest": last_st}
                     result.update(pruefaufgabe=True, turn=tid)
+                if last_st:
+                    # T2: grüner Selbsttest – auf Wunsch als bleibende Prüfung im Projekt behalten
+                    rel, content = last_st
+                    fr = self.toolbox.frames.get(rel)
+                    lang = fr[2] if fr else {"py": "py", "js": "js", "php": "php", "cs": "cs"}.get(
+                        rel.rsplit(".", 1)[-1].lower())
+                    if lang:
+                        self.keep_offer = {"turn": tid, "lang": lang, "rel": rel, "content": content,
+                                           "extra": dict(getattr(self, "_selftest_extra", {}))}
+                        result.update(keep_offer=True, turn=tid)
             if not error and not self._stop and not any(t["tool"] == "ask_user" for t in tool_stats):
                 # Kleine Modelle fragen oft im Text statt mit ask_user: Auswahl trotzdem als Knöpfe anbieten
                 last = next((m.get("content") for m in reversed(self.history[hist_start:])
@@ -2803,6 +2922,15 @@ class Agent:
                                   "„Gedächtnis“ auf „mittel“ stellen und einen neuen Chat beginnen." if small else "")})
                     ch = {"question": "Soll AI Code Assistant es jetzt umsetzen?",
                           "options": ["Jetzt umsetzen", "Erst einen kleinen Teil umsetzen"]}
+                if getattr(self, "_circle_stop", False) and not self.settings.get("unattended"):
+                    ch = {"question": "Das Modell kommt nicht weiter. Wie soll es weitergehen?",
+                          "options": ["Mach weiter, aber mit einem anderen Ansatz als bisher"],
+                          "actions": [{"label": "Anderes Modell wählen …", "act": "model"},
+                                      {"label": "Stoppen – Stand behalten", "act": "stop"}],
+                          "own_label": "Hinweis geben …"}
+                elif not ch and not files and last and _asks_for_info(last) \
+                        and self.settings.get("work_mode", "code") != "chat":
+                    ch = self._info_choices(text, last)          # K3: berechtigte Rückfrage als Auswahl
                 if ch:
                     self.emit({"type": "choices", "turn": tid, **ch})
             if not error and not self._stop and not self.free_chat() and not self.settings.get("unattended"):

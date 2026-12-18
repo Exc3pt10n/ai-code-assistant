@@ -1459,7 +1459,9 @@ async function fillLanguages() {
   if (!box || !box.isConnected) return;
   if (!d || !d.languages) { box.innerHTML = `<div class="set-help">Konnte nicht geprüft werden.</div>`; return; }
   const rows = d.languages.map((l) => `<div class="lang-card"><b>${esc(l.name)}</b><ul>${l.items.map((it) =>
-    `<li class="${it.ok ? "ok" : "no"}"><span>${it.ok ? "✓" : "–"}</span>${esc(it.text)}</li>`).join("")}</ul></div>`).join("");
+    `<li class="${it.ok ? "ok" : "no"}"><span>${it.ok ? "✓" : "–"}</span>${esc(it.text)}</li>`).join("")}</ul>${l.action
+    ? `<div class="lang-action"><button class="btn primary" data-langact="${esc(l.action.id)}">${esc(l.action.label)}</button>
+       <div class="set-help">${esc(l.action.help)}</div></div>` : ""}</div>`).join("");
   const miss = d.missing.length ? `<div class="set-label">Nachinstallieren</div>
     <div class="set-help">Danach AI Code Assistant neu starten, damit es die Werkzeuge findet.</div>
     <div class="lang-missing">${d.missing.map((m) => {
@@ -1469,6 +1471,14 @@ async function fillLanguages() {
         : `<span class="set-help">${esc(m.install)}</span>`}</div>`;
     }).join("")}</div>` : `<div class="set-help" style="margin-top:8px">Alle unterstützten Werkzeuge sind installiert.</div>`;
   box.innerHTML = `<div class="lang-grid">${rows}</div>${miss}`;
+  box.querySelectorAll("[data-langact]").forEach((b) => b.onclick = async () => {
+    b.disabled = true; b.textContent = "Wird eingerichtet … (kann eine Minute dauern)";
+    try {
+      const r = await api("/api/" + b.dataset.langact + "/install", {});
+      toast(r.message);
+    } catch (e) { toast(e.message); }
+    fillLanguages();
+  });
   box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); toast("Kopiert"); } catch (e) { toast(b.dataset.copy); }
   });
@@ -2657,6 +2667,16 @@ function handle(ev) {
       // kein neuer, fast leerer Block.
       const t = turnCtx(ev.turn), w = t.work && t.work.done ? t.work : workOpen(t);
       const what = CHECK_TEXT[ev.kind || "tests"] || CHECK_TEXT.tests;
+      // U1: derselbe Lauf steht schon als Schritt direkt darüber – dort ergänzen statt eine zweite Zeile
+      const prev = (t.steps && t.steps.lastElementChild) || w.body.lastElementChild;
+      const pSum = prev && prev.classList.contains("step") && prev.querySelector(".step-summary");
+      const pIcon = pSum && prev.querySelector(".step-icon");
+      if (pSum && pIcon.classList.contains(ev.ok ? "ok" : "err")
+          && pSum.textContent === (ev.summary ? "· " + ev.summary : "")) {
+        pSum.textContent = `· ${ev.ok ? what.ok : what.bad}${ev.summary ? " · " + ev.summary : ""}`;
+        if (!w.done) workStatus(w, ev.ok ? what.ok : what.bad);
+        break;
+      }
       const v = el("div", "notice", `${ic(ev.ok ? "check" : "x")}<span>${esc(ev.ok ? what.ok : what.bad)}${ev.summary ? ` · ${esc(ev.summary)}` : ""}</span>`);
       w.body.appendChild(v);
       if (!w.done) workStatus(w, ev.ok ? what.ok : what.bad);
@@ -2816,6 +2836,30 @@ function resultCard(r) {
   else if (r.check === "static" && (r.langs || []).includes("abap"))
     add("ABAP-Unit-Test schreiben lassen", "check", "Schreibe ABAP-Unit-Tests (lokale Testklasse FOR TESTING) für deine Änderung. Bei einer globalen Klasse zcl_x gehören sie in die Datei zcl_x.clas.testclasses.abap.");
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
+  if (r.keep_offer && r.turn) {
+    // T2: grüner Selbsttest bleibt als Prüfung im Projekt, statt gelöscht zu werden
+    const b = el("button", "btn small", `${ic("check")} Als bleibende Prüfung übernehmen`);
+    b.title = "Die Prüfungen des Selbsttests kommen als eigene Datei in dein Projekt und laufen künftig als Test mit";
+    b.onclick = async () => {
+      if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+      b.disabled = true;
+      try {
+        const res = await api("/api/pruefungen/keep", { turn: r.turn });
+        b.innerHTML = `${ic("check")} Übernommen`;
+        refresh();
+        toast(`Übernommen in ${res.files.join(", ")}. Diese Prüfungen laufen ab jetzt als Test mit.`, 6000);
+      } catch (e) { b.disabled = false; toast(e.message, 6000); }
+    };
+    acts.appendChild(b);
+  }
+  if (!r.keep_offer && (r.check === "static" || r.check === "build" || r.check === "none" || !r.check)
+      && r.mode !== "chat" && S.project && !S.project.test_command) {
+    // T1: Projekt ohne Tests – bleibende Prüfungen nur auf Wunsch anlegen
+    const b = el("button", "btn small", `${ic("plus")} Bleibende Prüfungen anlegen`);
+    b.title = "Legt eine Prüfdatei in deinem Projekt an und lässt das Modell Prüfungen für das wichtigste Verhalten schreiben";
+    b.onclick = async () => { b.disabled = true; if (!(await makePermanentChecks())) b.disabled = false; };
+    acts.appendChild(b);
+  }
   if (r.pruefaufgabe && r.turn) {
     // V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich aufheben
     const b = el("button", "btn small", `${ic("check")} Als Prüfaufgabe speichern`);
@@ -2833,6 +2877,17 @@ function resultCard(r) {
     acts.appendChild(b);
   }
   return c;
+}
+
+async function makePermanentChecks() {
+  // T1: Prüfdatei anlegen, dann das Modell die Prüfungen schreiben lassen
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  try {
+    const res = await api("/api/pruefungen/create", {});
+    toast(`Angelegt: ${res.files.join(", ")}`, 5000);
+    sendText(res.task);
+    return true;
+  } catch (e) { toast(e.message, 6000); return false; }
 }
 
 // ---------------------------------------------------------------- Rückfragen als Auswahl
@@ -2891,6 +2946,7 @@ function questionCard(c, ev) {
   });
   if (sendBtn) sendBtn.onclick = () => answer(JSON.stringify(collect()));
   c.querySelector("[data-q-skip]").onclick = () => answer("skip");
+  cardKeys(c, () => answer("skip"));
   setTimeout(() => { const f = c.querySelector(".q-opt") || c.querySelector(".q-own"); if (f) f.focus({ preventScroll: true }); }, 50);
 }
 
@@ -3016,17 +3072,43 @@ async function openRules() {
   };
 }
 
+function cardKeys(c, onEsc) {
+  // U1: Karten mit der Tastatur – Pfeiltasten wandern zwischen den Knöpfen, Esc schließt bzw. überspringt
+  c.addEventListener("keydown", (e) => {
+    if (e.target.matches("input, textarea")) { if (e.key === "Escape" && onEsc) { e.preventDefault(); onEsc(); } return; }
+    const bs = [...c.querySelectorAll("button:not([disabled])")];
+    const i = bs.indexOf(document.activeElement);
+    if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(e.key) && i >= 0) {
+      e.preventDefault();
+      const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+      bs[(i + d + bs.length) % bs.length].focus();
+    } else if (e.key === "Escape" && onEsc) { e.preventDefault(); onEsc(); }
+  });
+}
+
 function choiceCard(ch) {
   const c = el("div", "choice-card");
   // Die Frage steht direkt darüber in der Antwort – hier nur die Knöpfe
   c.setAttribute("aria-label", ch.question);
   c.innerHTML = `<div class="ch-opts">${ch.options.map((o, i) =>
     `<button class="btn small${i === 0 ? " primary" : ""}" data-i="${i}">${esc(o)}</button>`).join("")}
-    <button class="btn small ghost" data-own>Eigene Antwort …</button></div>`;
+    ${(ch.actions || []).map((a) => `<button class="btn small" data-act="${esc(a.act)}">${esc(a.label)}</button>`).join("")}
+    <button class="btn small ghost" data-own>${esc(ch.own_label || "Eigene Antwort …")}</button></div>`;
+  // K2: Aktionen ohne Nachricht ans Modell – anderes Modell wählen oder einfach hier aufhören
+  c.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.act === "model") { $("modelBtn").click(); toast("Modell wählen, dann „Mach weiter …“ klicken."); return; }
+    c.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    b.classList.add("chosen");
+    toast("Angehalten – die bisherigen Änderungen bleiben, du kannst sie oben ansehen oder rückgängig machen.");
+  }));
   c.querySelectorAll("[data-i]").forEach((b) => (b.onclick = async () => {
     if (await sendText(ch.options[+b.dataset.i])) { c.querySelectorAll("button").forEach((x) => (x.disabled = true)); b.classList.add("chosen"); }
   }));
   c.querySelector("[data-own]").onclick = () => { $("input").focus(); };
+  cardKeys(c, () => $("input").focus());
+  // Nur wenn gerade nichts getippt wird: erster Vorschlag hat den Fokus, Enter wählt ihn
+  setTimeout(() => { if (!$("input").value.trim() && document.activeElement === $("input") || document.activeElement === document.body)
+    { const f = c.querySelector("[data-i]"); if (f) f.focus({ preventScroll: true }); } }, 50);
   return c;
 }
 
@@ -3389,12 +3471,16 @@ function modelsHtml() {
       ${isCloudModel(st.model) ? "" : '<div class="explain" style="margin-top:6px">Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.</div>'}
     </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
+  // U1: ein empfohlenes Modell, das schon installiert ist, steht nur einmal da – unter „Installiert“ mit Hinweis
+  const recs = S.backend.name === "ollama" ? recommendedModels() : [];
+  const recNames = new Set(recs.map((c) => c.name));
+  const isRec = (name) => recNames.has(name) || recNames.has(name.replace(/:latest$/, ""));
   const installed = S.models.length ? S.models.map((m) => {
     const l = loadedInfo(m.name);
     const isCur = m.name === st.model;
     const sub = [m.params, m.quant, m.size_gb ? String(m.size_gb).replace(".", ",") + " GB" : "", m.family].filter(Boolean).join(" · ");
     return `<div class="mg-row${isCur ? " current" : ""}">
-      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${modelTags(m)}${l ? `<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
+      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${isRec(m.name) && !modelTags(m).includes("empfohlen") ? '<span class="tag good">empfohlen</span>' : ""}${modelTags(m)}${l ? `<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
         <div class="mg-sub">${esc(sub)}</div></div>
       <div class="mg-actions">
         ${isCur ? '<span class="tag accent">aktiv</span>' : `<button class="btn primary" data-use="${esc(m.name)}">Verwenden</button>`}
@@ -3403,9 +3489,7 @@ function modelsHtml() {
       </div></div>`;
   }).join("") : '<div class="explain">Noch keine Modelle installiert.</div>';
 
-  const recs = S.backend.name === "ollama" ? recommendedModels() : [];
-  const recNames = new Set(recs.map((c) => c.name));
-  const recHtml = recs.map((c) => {
+  const recHtml = recs.filter((c) => !modelInstalled(c.name)).map((c) => {
     const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
     return `<div class="mg-rec${isCur ? " current" : ""}">
       <div class="mg-title">${esc(c.name)} ${fitText(c.gb, c.min_gb)}</div>
@@ -3434,7 +3518,7 @@ function modelsHtml() {
       : mem.kind === "vram" ? `Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", ",")} GB Grafikspeicher) – das Beste, was flüssig läuft.`
       : mem.kind === "unified" ? `Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", ",")} GB für Modelle nutzbar) – das Beste, was flüssig läuft.`
       : "Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor noch gut laufen."}</div>
-    <div class="mg-recs">${recHtml}</div>
+    ${recHtml ? `<div class="mg-recs">${recHtml}</div>` : '<div class="explain">Die empfohlenen Modelle sind schon installiert – du findest sie unten unter „Installiert“.</div>'}
     <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
     <div class="mg-list">${installed}</div>
@@ -3645,7 +3729,7 @@ function renderEnv() {
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
-        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : "keine erkannt"}</div>
+        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a></div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
@@ -3683,6 +3767,7 @@ function renderEnv() {
   $("envClose").onclick = () => setEnvPanel(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
+  const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = () => openGithub(b.dataset.gh)));
   $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
     const r = await api("/api/git/pull", {});

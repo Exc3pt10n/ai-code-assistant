@@ -1,0 +1,225 @@
+"""ABAP-Unit lokal ausführen (Sprint 12, A1) – ohne SAP-System.
+
+Der Transpiler von abaplint übersetzt ABAP nach JavaScript; Node führt die Testklassen aus. Die nötigen
+Bausteine (npm-Pakete @abaplint/transpiler-cli und @abaplint/runtime, die Open-Source-Bibliothek open-abap-core)
+lädt die App einmal in ihren Datenordner – nur nach Zustimmung des Nutzers (Einstellungen → Sprachen).
+
+Grenzen, ehrlich: open-abap bildet nur einen Teil des SAP-Standards nach (keine Datenbanktabellen des Systems,
+keine Funktionsbausteine aus dem SAP-Standard). Reine Logik in Klassen lässt sich gut prüfen.
+
+Die Datei läuft auch als eigenständiges Skript (nur Standardbibliothek), so wie ein Testbefehl:
+    python abapunit.py --tools <Werkzeugordner>
+im Projektordner. Exit-Code 0 = alle Tests bestanden, 1 = Test fehlgeschlagen, 2 = Übersetzung gescheitert,
+3 = ABAP-Unit nicht eingerichtet.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+import uuid
+import zipfile
+from pathlib import Path
+
+VERSION = "2.15.3"                                           # @abaplint/transpiler-cli und @abaplint/runtime
+OAC_REPO = "https://github.com/open-abap/open-abap-core"
+OAC_COMMIT = "7aae1a13d7ab1b8f36be7fa342bf1c623303bde5"      # fester Stand – gleiche Ergebnisse auf jedem PC
+OAC_ZIP = f"https://codeload.github.com/open-abap/open-abap-core/zip/{OAC_COMMIT}"
+SKIP_DIRS = {".git", "node_modules", ".selbsttest", "__pycache__", "bin", "obj", "vendor"}
+TIMEOUT = 300
+
+
+def tools_dir() -> Path:
+    """Werkzeugordner im Datenordner der App (nur aus der App heraus aufrufen)."""
+    from .config import data_dir
+    return data_dir() / "werkzeuge" / "abap-unit"
+
+
+def ready() -> bool:
+    """ABAP-Unit eingerichtet und Node vorhanden?"""
+    try:
+        st = status(tools_dir())
+    except Exception:
+        return False
+    return st["installed"] and st["node"]
+
+
+def _node() -> str | None:
+    return shutil.which("node")
+
+
+def _npm() -> str | None:
+    return shutil.which("npm") or shutil.which("npm.cmd")
+
+
+def _cli(tools: Path) -> Path:
+    return tools / "node_modules" / "@abaplint" / "transpiler-cli" / "abap_transpile"
+
+
+def _lib(tools: Path) -> Path:
+    return tools / "open-abap-core"
+
+
+def status(tools: Path) -> dict:
+    tools = Path(tools)
+    return {"node": bool(_node()), "npm": bool(_npm()),
+            "installed": _cli(tools).exists() and (tools / "node_modules" / "@abaplint" / "runtime").exists(),
+            "library": (_lib(tools) / "src").is_dir() or bool(shutil.which("git"))}
+
+
+def has_tests(root: Path) -> bool:
+    """Gibt es im Projekt ABAP-Unit-Testklassen?"""
+    for p in _abap_files(Path(root)):
+        if p.name.lower().endswith(".testclasses.abap"):
+            return True
+        if p.suffix.lower() == ".abap":
+            try:
+                if re.search(r"\bFOR\s+TESTING\b", p.read_text(encoding="utf-8", errors="replace"), re.I):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def _abap_files(root: Path):
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        for f in files:
+            if f.lower().endswith((".abap", ".xml")):
+                yield Path(dirpath) / f
+
+
+def install(tools: Path, log=print) -> tuple[bool, str]:
+    """npm-Pakete und open-abap-core in den Werkzeugordner laden. Liefert (ok, Meldung)."""
+    tools = Path(tools)
+    if not _node() or not _npm():
+        return False, "Node.js (mit npm) fehlt. Installieren: winget install OpenJS.NodeJS.LTS – danach die App neu starten."
+    tools.mkdir(parents=True, exist_ok=True)
+    if not (tools / "package.json").exists():
+        (tools / "package.json").write_text('{"name": "aica-abap-unit", "private": true}\n', encoding="utf-8")
+    log("Lade den ABAP-Transpiler (npm) …")
+    r = subprocess.run([_npm(), "install", "--no-audit", "--no-fund", "--loglevel=error",
+                        f"@abaplint/transpiler-cli@{VERSION}", f"@abaplint/runtime@{VERSION}"],
+                       cwd=tools, capture_output=True, text=True, timeout=TIMEOUT,
+                       shell=os.name == "nt")
+    if r.returncode != 0 or not _cli(tools).exists():
+        return False, "npm install ist fehlgeschlagen: " + (r.stderr or r.stdout).strip()[-600:]
+    if not (_lib(tools) / "src").is_dir():
+        log("Lade die Bibliothek open-abap-core …")
+        try:
+            with urllib.request.urlopen(OAC_ZIP, timeout=120) as resp:
+                data = resp.read()
+            _extract(data, _lib(tools))
+        except (OSError, zipfile.BadZipFile, ValueError) as e:
+            if not shutil.which("git"):
+                return False, f"open-abap-core ließ sich nicht laden ({e})."
+            log("Download nicht möglich – der Transpiler holt die Bibliothek beim ersten Lauf mit git.")
+    return True, "ABAP-Unit ist eingerichtet."
+
+
+def _extract(data: bytes, dest: Path):
+    """GitHub-Zip entpacken (oberster Ordner entfällt), nur Pfade innerhalb von dest."""
+    tmp = dest.with_name(dest.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for info in z.infolist():
+            parts = Path(info.filename).parts[1:]
+            if not parts or info.is_dir() or ".." in parts or Path(info.filename).is_absolute():
+                continue
+            target = tmp.joinpath(*parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(z.read(info))
+    if not (tmp / "src").is_dir():
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise ValueError("unerwarteter Inhalt im Archiv")
+    shutil.rmtree(dest, ignore_errors=True)
+    tmp.rename(dest)
+
+
+def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
+    """ABAP-Unit-Tests des Projekts ausführen. Liefert (Exit-Code, lesbare Ausgabe)."""
+    root, tools = Path(root).resolve(), Path(tools)
+    if not status(tools)["installed"] or not _node():
+        return 3, ("ABAP-Unit ist noch nicht eingerichtet: Einstellungen → Sprachen → ABAP → „ABAP-Unit einrichten“. "
+                   "Bis dahin prüft AI Code Assistant ABAP nur statisch.")
+    work = tools / "work" / uuid.uuid4().hex[:8]          # unter tools: Node findet dort node_modules
+    try:
+        n = 0
+        for p in _abap_files(root):
+            target = work / "src" / p.relative_to(root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, target)
+            n += 1
+        if not n:
+            return 0, "Keine ABAP-Dateien gefunden."
+        lib = ({"folder": str(_lib(tools).resolve()), "files": "/src/**"} if (_lib(tools) / "src").is_dir()
+               else {"url": OAC_REPO, "ref": OAC_COMMIT})
+        cfg = {"input_folder": "src", "input_filter": [], "output_folder": "out", "libs": [lib],
+               "write_unit_tests": True, "write_source_map": False,
+               "options": {"ignoreSyntaxCheck": False, "addFilenames": True, "addCommonJS": True,
+                           "unknownTypes": "runtimeError"}}
+        (work / "abap_transpile.json").write_text(json.dumps(cfg), encoding="utf-8")
+        t = subprocess.run([_node(), str(_cli(tools)), "abap_transpile.json"], cwd=work, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        runner = work / "out" / "_unit_open.mjs"
+        if t.returncode != 0 or not runner.exists():
+            return 2, "Übersetzung nach JavaScript gescheitert:\n" + _tail((t.stdout or "") + (t.stderr or ""))
+        u = subprocess.run([_node(), str(runner)], cwd=work, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout)
+        out = work / "out" / "output.json"
+        if not out.exists():
+            return 1, "ABAP-Unit lief nicht durch:\n" + _tail((u.stdout or "") + (u.stderr or ""))
+        return _report(json.loads(out.read_text(encoding="utf-8") or "[]"))
+    except subprocess.TimeoutExpired:
+        return 1, f"ABAP-Unit nach {timeout} s abgebrochen – Endlosschleife?"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+_NOISE = re.compile(r"^\s*(at |Transpiler CLI|Using config|\d+ files (added|skipped)|Building|Clone:|commit:)")
+
+
+def _tail(text: str, n: int = 30) -> str:
+    lines = [l for l in text.splitlines() if l.strip() and not _NOISE.match(l)]
+    return "\n".join(lines[-n:])
+
+
+def _report(results: list) -> tuple[int, str]:
+    if not results:
+        return 0, "Keine ABAP-Unit-Testmethoden gefunden (Testklassen mit FOR TESTING)."
+    lines, bad = [], 0
+    for r in results:
+        name = f"{r.get('class_name', '').strip()} → {r.get('testclass_name', '').strip()}->{r.get('method_name', '').strip()}"
+        if r.get("status") == "SUCCESS":
+            lines.append(f"OK    {name}")
+        else:
+            bad += 1
+            msg = r.get("message") or r.get("status") or "fehlgeschlagen"
+            lines.append(f"FEHLT {name} – {msg}")
+    lines.append(f"{len(results) - bad} von {len(results)} ABAP-Unit-Tests bestanden")
+    return (1 if bad else 0), "\n".join(lines)
+
+
+def command(tools: Path) -> str:
+    """Testbefehl für ABAP-Projekte (läuft im Projektordner)."""
+    exe = Path(sys.executable)
+    if exe.name.lower() != "python.exe" and exe.with_name("python.exe").exists():
+        exe = exe.with_name("python.exe")          # pythonw (App) hat keine Ausgabe
+    return f'"{exe}" "{Path(__file__).resolve()}" --tools "{Path(tools).resolve()}"'
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    tools_dir = Path(args[args.index("--tools") + 1]) if "--tools" in args else Path.cwd() / ".abap-unit"
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+    code, text = run(Path.cwd(), tools_dir)
+    print(text)
+    sys.exit(code)
