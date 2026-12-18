@@ -795,10 +795,12 @@ def _fake_github(tmp_path, version, extra_files=None, token=None):
         def do_GET(self):
             if token and self.headers.get("Authorization") != f"Bearer {token}":
                 self.send_response(404); self.end_headers(); return
-            if "/contents/kern/__init__.py" in self.path:
-                body = f'__version__ = "{version}"\n'.encode()
-            elif "/zipball/main" in self.path:
+            if self.path.endswith("/releases/latest"):
+                body = json.dumps({"tag_name": f"v{version}", "draft": False, "prerelease": False}).encode()
+            elif self.path.endswith(f"/zipball/v{version}"):
                 body = zipdata
+            elif "/zipball/main" in self.path or "/contents/" in self.path:
+                body = b"ungeprueft"       # R1: der Stand von main darf nie geladen werden
             else:
                 self.send_response(404); self.end_headers(); return
             self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
@@ -5584,3 +5586,33 @@ def test_x1_csharp_checks_become_xunit_real_dotnet(tmp_path):
                          errors="replace", timeout=600, env=env)
     out = run.stdout + run.stderr
     assert run.returncode != 0 and "Failed:     1, Passed:     2" in out and "Absichtlich falsch" in out, out[-3000:]
+
+
+# ---------------------------------------------------------------- Sprint 14, R1: Updates nur aus Releases
+def test_r1_update_only_from_published_release(tmp_path, monkeypatch):
+    import io as _io, zipfile as _zf
+    from kern import updater
+    calls = []
+
+    def fake(url, token="", accept="", timeout=20):
+        calls.append(url)
+        if url.endswith("/releases/latest"):
+            return json.dumps(rel).encode()
+        buf = _io.BytesIO()
+        with _zf.ZipFile(buf, "w") as z:
+            z.writestr("o-kern-x/kern/__init__.py", '__version__ = "9.9.8"\n')
+            z.writestr("o-kern-x/kern/server.py", "# neu\n")
+        return buf.getvalue()
+    monkeypatch.setattr(updater, "_request", fake)
+    root = tmp_path / "inst"; (root / "kern").mkdir(parents=True)
+    (root / "kern" / "__init__.py").write_text('__version__ = "0.1.0"\n', encoding="utf-8")
+    for rel in ({"tag_name": "v9.9.9", "draft": True}, {"tag_name": "v9.9.9", "prerelease": True},
+                {"tag_name": "main"}):
+        with pytest.raises(updater.UpdateError):
+            updater.check("o/kern", "", "http://x")
+    rel = {"tag_name": "v9.9.9"}
+    assert updater.check("o/kern", "", "http://x")["tag"] == "v9.9.9"
+    with pytest.raises(updater.UpdateError, match="passt nicht"):
+        updater.install("o/kern", "", "http://x", root=root)          # Archiv 9.9.8 ≠ Release 9.9.9
+    assert '"0.1.0"' in (root / "kern" / "__init__.py").read_text()   # nichts ersetzt
+    assert any(u.endswith("/zipball/v9.9.9") for u in calls) and not any("main" in u for u in calls)
