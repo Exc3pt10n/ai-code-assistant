@@ -1,0 +1,8 @@
+{
+  "titel": "Namenskürzel: Fehler ohne Tests finden",
+  "sprache": "PHP",
+  "art": "Fehler beheben, Projekt ohne Tests",
+  "stufe": "sprachen",
+  "auftrag": "Der Test schlägt fehl: kuerzel('Anna  Maria Schmidt') – mit zwei Leerzeichen zwischen Anna und Maria – gibt eine Warnung „Uninitialized string offset“ aus. Erwartet ist einfach 'AMS'. Bitte behebe den Fehler in namen.php.",
+  "pruefung": {"mit": "python", "datei": "_pruefung_namen.py", "braucht": ["php"]}
+}

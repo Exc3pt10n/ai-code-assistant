@@ -1,0 +1,8 @@
+{
+  "titel": "Lager: Fehler ohne Tests finden",
+  "sprache": "C#",
+  "art": "Fehler beheben, Projekt ohne Tests",
+  "stufe": "sprachen",
+  "auftrag": "Der Test schlägt fehl: Wenn 10 Schrauben auf Lager sind, wirft Abbuchen(\"Schrauben\", 10) eine InvalidOperationException. Man soll aber den ganzen Bestand abbuchen dürfen. Bitte behebe den Fehler.",
+  "pruefung": {"mit": "python", "datei": "_pruefung_lager.py", "braucht": ["dotnet"], "zeitlimit": 240}
+}
