@@ -541,6 +541,35 @@ Private vulnerability reporting). R7 entschieden (18.12.2026): Installer bleibt 
 Fehlerprotokoll; GitHub-Token steht nicht mehr lesbar in settings.json; App startet mit absichtlich kaputter
 settings.json und meldet das.
 
+## Sprint 15 – „Arbeiten wie in Claude Code“ mit Release 0.15.0
+
+Ziel: In AI Code Assistant so arbeiten wie in Claude Code – soweit es an der App liegt. Wir messen den Abstand
+mit Alltagsaufgaben, statt ihn zu schätzen, und trennen jeden Fehlschlag in **App** (beheben wir) und
+**Modell** (sagen wir offen). **Eine Version am Ende (0.15.0).**
+
+Grenze (ehrlich): Die App kann Arbeitsweise, Werkzeuge und Prüfungen wie Claude Code anbieten. Wie gut das
+Modell Aufträge versteht, Fehler findet und plant, kann sie nur auffangen, nicht ersetzen (gesehen 18.12.2026:
+gemma4 vergaß `clearTimeout`, deepseek nicht – die App hat es erst mit einer neuen Prüfung sichtbar gemacht).
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| C0 | Alltags-Messrunde | 12–15 typische Aufgaben in deinen Sprachen (C#, PHP, SQL, JavaScript, etwas ABAP): neu schreiben, Fehler suchen und beheben, Umbau über mehrere Dateien, Tests schreiben, Code erklären, Review. Läuft über die Fernsteuerung auf deinem PC mit gemma4:31b-cloud und zum Vergleich mit deepseek-v4.1-flash. Ergebnis je Aufgabe: bestanden / nicht bestanden, Zeit, Ursache (App oder Modell). Am Anfang und am Ende des Sprints. Deine eigenen Beispielaufgaben haben Vorrang. |
+| C1 | Git im Chat | Das Modell kann Status und Unterschiede ansehen, einen Commit mit passender Nachricht vorschlagen, einen Branch anlegen und einen Pull Request öffnen – jeweils mit Rückfrage. Baut auf dem vorhandenen Push/PR auf. |
+| C2 | Befehle mit „/“ | `/review`, `/test`, `/erklaere`, `/commit` und eigene Abläufe als Textdatei im Projekt (wie Skills). Eingabefeld mit Vorschlagsliste. |
+| C3 | Dateien mit „@“ | `@datei` im Eingabefeld fügt die Datei gezielt in den Auftrag ein, mit Vorschlagsliste aus dem Projekt. |
+| C4 | Unteraufgaben | Für Suchen und Analysen in großen Projekten startet das Modell einen Helfer mit eigenem, frischem Gedächtnis, der nur eine Zusammenfassung zurückgibt. Gerade bei 32k Kontext spart das Platz für die eigentliche Arbeit. |
+| C5 | Hooks | Pro Projekt einstellbar: nach jeder Änderung z. B. Formatierer oder Linter ausführen; Ergebnis geht zurück an das Modell. |
+| C6 | App-Fehler aus C0 | Alles, was C0 als App-Ursache zeigt, wird hier behoben – das hat Vorrang vor C1–C5. |
+
+**Reihenfolge:** C0 → C6 (laufend) → C1 → C2 → C3 → C4 → C5 → C0 wiederholen → 0.15.0. Die Reihenfolge von
+C1–C5 passt sich an, wenn C0 etwas anderes als wichtigsten Engpass zeigt.
+
+**Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
+IDE-Anbindung (siehe Später, Punkt 5).
+
+**Abnahme 0.15.0:** C0-Runde am Ende im Vergleich zum Anfang (Zahl bestandener Aufgaben je Modell, Ursachen);
+du erledigst zwei deiner eigenen Alltagsaufgaben in der App und bewertest, wie nah es sich an Claude Code anfühlt.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
