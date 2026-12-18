@@ -14,7 +14,7 @@ import uuid
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, checkpoint, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
+from . import attachments, checkpoint, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
@@ -318,6 +318,9 @@ _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete exa
                    "expectation if it contradicts the task) and run the script again until everything passes. "
                    "Do not delete the script yourself – AI Code Assistant removes it afterwards.]")
 SELFTEST_PROMPT = {
+    "abap": "[This ABAP class has no unit tests, so your change is not verified yet. Write local test classes in "
+            "<class>.clas.testclasses.abap (CLASS ltcl_selbsttest DEFINITION FINAL FOR TESTING DURATION SHORT RISK "
+            "LEVEL HARMLESS, one test method per rule, cl_abap_unit_assert=>assert_equals)" + _SELFTEST_RULES,
     "py": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
           "_selbsttest.py in the project folder (plain asserts, no pytest)" + _SELFTEST_RULES,
     "js": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
@@ -422,7 +425,7 @@ LINT_ROUNDS = 2           # so oft schickt AI Code Assistant das Modell wegen Li
 LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your change introduced these problems:\n"
                "{issues}\nFix them with edit_file – at the line shown, or in the called function if the call is what the "
                "task needs (e.g. add the missing parameter) – then give your final answer.]")
-RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R"}
+RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R", "abap": '" R'}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
                 "{mark}3. AI Code Assistant checks that every number appears.]")
@@ -1228,7 +1231,10 @@ class Agent:
                 out += (f" SQL dialect of this project: {sqldialekt.NAMES[d]} – write SQL for exactly this dialect "
                         "(its data types, functions and procedure syntax).")
         if any(f.lower().endswith(".abap") for f in files):
-            out += (" ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
+            out += (" ABAP-Unit tests run locally (abaplint transpiler with open-abap, no SAP system): test classes "
+                    "go into <class>.clas.testclasses.abap; SAP tables and standard function modules are not "
+                    "available there." if abapunit.ready() else
+                    " ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
                     "that activates without errors.")
         return out
 
@@ -1247,6 +1253,9 @@ class Agent:
             return "cs"
         if exts & {"php"} and shutil.which("php"):
             return "php"
+        if exts & {"abap"} and abapunit.ready() and selbsttest.abap_target(
+                self.project.root, [r for r in changed if not is_selftest_name(r)]):
+            return "abap"                     # ABAP-Klasse ohne Testklassen: ABAP-Unit lokal (Sprint 12, A1)
         if exts & {"sql"}:
             # Der Selbsttest läuft mit SQLite – T-SQL, HANA & Co. lassen sich damit nicht ausführen
             d = sqldialekt.project_dialect(self.project.root, [r for r in changed
@@ -1468,6 +1477,20 @@ class Agent:
         if not sc:
             return None
         name, content, note = sc
+        if lang == "abap":
+            try:
+                path = self.project.resolve(name)
+                if path.exists():
+                    return None
+                path.write_text(content, encoding="utf-8")
+            except (OSError, ValueError):
+                return None
+            self.toolbox.changes.originals.setdefault(name, None)
+            self.toolbox.seen_files.add(name)
+            self.toolbox.frames[name] = (content, selbsttest.ABAP_MARK, "abap")
+            self._st_frame = (name, selbsttest.ABAP_MARK, "abap")
+            return selbsttest.PROMPT_ABAP.format(name=name, cls=note,
+                                                 cmd=abapunit.command(abapunit.tools_dir()))
         try:
             path = self.project.resolve(name)
             if path.exists():
@@ -1489,6 +1512,13 @@ class Agent:
         return selbsttest.PROMPT.format(name=name, note=note, mark=selbsttest.MARK[lang],
                                         cmd=selbsttest.command(name, py) or name)
 
+    def _is_frame_file(self, rel: str) -> bool:
+        """Gerüst-Datei des Selbsttests dieses Auftrags (ABAP: Testklassen-Datei mit Klassennamen)?"""
+        try:
+            return self.project.rel(self.project.resolve(rel)) in self.toolbox.frames
+        except (OSError, ValueError):
+            return False
+
     def _remember_selftest(self, rel: str):
         """Stand eines Prüfskripts merken – das Modell löscht es manchmal selbst, bevor die App es prüft."""
         try:
@@ -1502,7 +1532,9 @@ class Agent:
     def _remove_selftests(self):
         """Prüfskripte des Selbsttests wieder entfernen – sie gehören nicht zum Projekt."""
         for rel, orig in list(self.toolbox.changes.originals.items()):
-            if orig is None and is_selftest_name(rel):          # nur selbst angelegte Dateien
+            # nur selbst angelegte Dateien (ABAP: die Testklassen-Datei des Selbsttests heißt wie die Klasse)
+            if orig is None and (is_selftest_name(rel) or (rel in self.toolbox.frames
+                                                           and self.toolbox.frames[rel][2] == "abap")):
                 try:
                     self.project.resolve(rel).unlink(missing_ok=True)
                 except (OSError, ValueError):
@@ -2648,7 +2680,8 @@ class Agent:
                         if r.ok and c["name"] in ("github_create_repo", "github_clone"):
                             acted = True
                         if r.ok and c["name"] in ("edit_file", "write_file") \
-                                and is_selftest_name(str(c["arguments"].get("path", ""))):
+                                and (is_selftest_name(str(c["arguments"].get("path", "")))
+                                     or self._is_frame_file(str(c["arguments"].get("path", "")))):
                             self._remember_selftest(str(c["arguments"].get("path", "")))
                         if r.ok and r.summary != "Datei ist schon so" and \
                                 c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file"):

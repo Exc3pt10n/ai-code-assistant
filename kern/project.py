@@ -270,6 +270,10 @@ class Project:
             return f"{self._maven()} -q test"
         if self._has("build.gradle", "build.gradle.kts") and java_tests:
             return f"{self._gradle()} test"
+        if any(p.lower().endswith(".abap") for p in self.files):
+            from . import abapunit
+            if abapunit.ready() and abapunit.has_tests(r):
+                return abapunit.command(abapunit.tools_dir())     # ABAP-Unit lokal (Transpiler, Sprint 12)
         if self._dotnet_buildable() and any(self._is_dotnet_test(p) for p in self.files if p.endswith(".csproj")):
             return "dotnet test"
         if self._has("composer.json") or self._has("phpunit.xml", "phpunit.xml.dist"):

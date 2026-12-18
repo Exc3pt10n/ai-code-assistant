@@ -1267,6 +1267,13 @@ def make_handler(app: App):
                     return self._json({"ok": True, "path": app.new_project(str(b.get("name", "")))})
                 elif p == "/api/project/reveal":
                     app.reveal_project()
+                elif p == "/api/abapunit/install":
+                    # ABAP-Unit lokal: npm-Pakete + open-abap-core laden (nur auf Knopfdruck des Nutzers)
+                    from . import abapunit
+                    ok, msg = abapunit.install(abapunit.tools_dir(), log=lambda m: None)
+                    if ok and app.project:
+                        app.project.refresh()
+                    return self._json({"ok": ok, "message": msg})
                 elif p == "/api/projects_dir":
                     app.set_projects_dir(str(b.get("path", "")))
                 elif p == "/api/pull":

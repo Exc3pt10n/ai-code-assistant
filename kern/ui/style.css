@@ -1010,3 +1010,4 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .recent-top small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setup-sub { margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .busy-note { margin-top: 8px; }
+.lang-action { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }

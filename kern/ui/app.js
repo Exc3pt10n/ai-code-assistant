@@ -1459,7 +1459,9 @@ async function fillLanguages() {
   if (!box || !box.isConnected) return;
   if (!d || !d.languages) { box.innerHTML = `<div class="set-help">Konnte nicht geprüft werden.</div>`; return; }
   const rows = d.languages.map((l) => `<div class="lang-card"><b>${esc(l.name)}</b><ul>${l.items.map((it) =>
-    `<li class="${it.ok ? "ok" : "no"}"><span>${it.ok ? "✓" : "–"}</span>${esc(it.text)}</li>`).join("")}</ul></div>`).join("");
+    `<li class="${it.ok ? "ok" : "no"}"><span>${it.ok ? "✓" : "–"}</span>${esc(it.text)}</li>`).join("")}</ul>${l.action
+    ? `<div class="lang-action"><button class="btn primary" data-langact="${esc(l.action.id)}">${esc(l.action.label)}</button>
+       <div class="set-help">${esc(l.action.help)}</div></div>` : ""}</div>`).join("");
   const miss = d.missing.length ? `<div class="set-label">Nachinstallieren</div>
     <div class="set-help">Danach AI Code Assistant neu starten, damit es die Werkzeuge findet.</div>
     <div class="lang-missing">${d.missing.map((m) => {
@@ -1469,6 +1471,14 @@ async function fillLanguages() {
         : `<span class="set-help">${esc(m.install)}</span>`}</div>`;
     }).join("")}</div>` : `<div class="set-help" style="margin-top:8px">Alle unterstützten Werkzeuge sind installiert.</div>`;
   box.innerHTML = `<div class="lang-grid">${rows}</div>${miss}`;
+  box.querySelectorAll("[data-langact]").forEach((b) => b.onclick = async () => {
+    b.disabled = true; b.textContent = "Wird eingerichtet … (kann eine Minute dauern)";
+    try {
+      const r = await api("/api/" + b.dataset.langact + "/install", {});
+      toast(r.message);
+    } catch (e) { toast(e.message); }
+    fillLanguages();
+  });
   box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); toast("Kopiert"); } catch (e) { toast(b.dataset.copy); }
   });

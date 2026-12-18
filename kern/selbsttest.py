@@ -696,6 +696,9 @@ def extra_files(lang: str, root: Path, changed: list[str]) -> dict[str, str]:
 def command(name: str, python: str = "python") -> str | None:
     """Befehl zum Ausführen eines Prüfskripts."""
     n = name.replace("\\", "/")
+    if n.lower().endswith(".testclasses.abap"):
+        from . import abapunit
+        return abapunit.command(abapunit.tools_dir()) if abapunit.ready() else None
     ext = n.rsplit(".", 1)[-1].lower() if "." in n else ""
     if ext == "cs":
         proj = n.rsplit("/", 1)[0] + "/Selbsttest.csproj" if "/" in n else "Selbsttest.csproj"
@@ -704,9 +707,50 @@ def command(name: str, python: str = "python") -> str | None:
     return f'{runner} "{n}"' if runner else None
 
 
+ABAP_MARK = '"! >>> PRUEFUNGEN HIER <<<'
+
+
+def abap_target(root: Path, changed: list[str]) -> tuple[str, str] | None:
+    """(Klassenname, Datei der lokalen Testklassen) für die erste geänderte ABAP-Klasse ohne Testklassen."""
+    for rel in changed:
+        low = rel.lower()
+        if low.endswith(".clas.abap"):
+            name = rel.replace("\\", "/").rsplit("/", 1)[-1][:-len(".clas.abap")]
+            test = rel[:-len(".abap")] + ".testclasses.abap"
+            if not (Path(root) / test).exists():
+                return name, test
+    return None
+
+
+def abap_frame(cls: str) -> str:
+    return (f'"! Selbsttest – Gerüst von AI Code Assistant für {cls} (wird nach dem Auftrag gelöscht).\n'
+            "CLASS ltcl_selbsttest DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.\n"
+            "  PRIVATE SECTION.\n"
+            f"    {ABAP_MARK}\n"
+            "ENDCLASS.\n\n"
+            "CLASS ltcl_selbsttest IMPLEMENTATION.\n"
+            "ENDCLASS.\n")
+
+
+PROMPT_ABAP = ("[This ABAP class has no unit tests, so your change is not verified yet. AI Code Assistant has created "
+               "the local test class file {name} for {cls} – it runs here with ABAP-Unit (abaplint transpiler, no SAP "
+               "system). Write it completely with write_file: keep CLASS ltcl_selbsttest DEFINITION FINAL FOR TESTING "
+               "DURATION SHORT RISK LEVEL HARMLESS; declare ONE test method per rule of the task in the PRIVATE "
+               "SECTION (`METHODS regel_1 FOR TESTING.`) and implement each in the IMPLEMENTATION part with "
+               "`cl_abap_unit_assert=>assert_equals( act = {cls}=>method( ... ) exp = ... msg = 'Regel 1: …' ).` "
+               "(one method per rule: a failing assertion stops its method). Work out the expected values by hand "
+               "from the task text, never copy them from your own code; include edge cases. Only standard ABAP "
+               "statements – no SAP tables or function modules. Then run `{cmd}` with run_command. If a test fails, "
+               "fix the program code (only change an expectation if it contradicts the task) and run it again until "
+               "everything passes. Do not delete the file – AI Code Assistant removes it afterwards.]")
+
+
 def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] | None:
     """(Dateiname, Inhalt, Hinweis fürs Modell) oder None, wenn kein Gerüst passt."""
     changed = [c.replace("\\", "/") for c in changed]
+    if lang == "abap":
+        t = abap_target(Path(root), changed)
+        return (t[1], abap_frame(t[0]), t[0]) if t else None
     if lang == "py":
         text, note = _py(Path(root), changed)
     elif lang == "js":
@@ -734,8 +778,8 @@ _HELPER_DEF = re.compile(r"(def|void|function)\s+pruefe\s*\(|(const|let|var)\s+p
 def merge_into_frame(frame: str, mark: str, lang: str, new: str) -> str | None:
     """Hat das Modell das ganze Skript neu geschrieben und dabei das Gerüst (pruefe, wirft …) verloren, kommen seine
     Zeilen an die Markierung des ursprünglichen Gerüsts. None: das Gerüst ist noch da, nichts zu tun."""
-    if _HELPER_DEF.search(new) or mark not in frame:
-        return None
+    if lang == "abap" or _HELPER_DEF.search(new) or mark not in frame:
+        return None                               # ABAP: das Modell schreibt die Testklasse ganz selbst
     head, tail = frame.split(mark, 1)
     have = {l.strip() for l in head.splitlines() if l.strip()}
     keep, usings = [], []

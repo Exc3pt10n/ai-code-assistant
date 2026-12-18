@@ -5264,3 +5264,47 @@ def test_no_change_nudge_when_model_asks_for_missing_info(proj, tmp_path):
     ag, ev = run_agent(proj, tmp_path, be, text="Der Test schlägt fehl, bitte beheben", selftest=False)
     assert len(be.seen) == 1
     assert not any(e["type"] == "notice" and "Noch nichts geändert" in e["text"] for e in ev)
+
+
+def test_abapunit_report_and_detection(tmp_path, monkeypatch):
+    from kern import abapunit, selbsttest
+    code, text = abapunit._report([
+        {"class_name": "ZCL_R", "testclass_name": "LTCL", "method_name": "A", "status": "SUCCESS"},
+        {"class_name": "ZCL_R", "testclass_name": "LTCL", "method_name": "B", "status": "FAILED",
+         "message": "Expected '1', got '0'"}])
+    assert code == 1 and "FEHLT ZCL_R → LTCL->B – Expected '1', got '0'" in text and "1 von 2" in text
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "zcl_r.clas.abap").write_text("CLASS zcl_r DEFINITION PUBLIC. ENDCLASS.", encoding="utf-8")
+    assert not abapunit.has_tests(tmp_path)
+    assert selbsttest.abap_target(tmp_path, ["src/zcl_r.clas.abap"]) == ("zcl_r", "src/zcl_r.clas.testclasses.abap")
+    name, frame, cls = selbsttest.scaffold("abap", tmp_path, ["src/zcl_r.clas.abap"])
+    assert name.endswith(".testclasses.abap") and "FOR TESTING" in frame and cls == "zcl_r"
+    (tmp_path / "src" / "zcl_r.clas.testclasses.abap").write_text(frame, encoding="utf-8")
+    assert abapunit.has_tests(tmp_path)
+    assert selbsttest.abap_target(tmp_path, ["src/zcl_r.clas.abap"]) is None     # hat schon Testklassen
+    code, text = abapunit.run(tmp_path, tmp_path / "keine-werkzeuge")
+    assert code == 3 and "einrichten" in text
+    # Testbefehl nur, wenn ABAP-Unit eingerichtet ist
+    p = Project(str(tmp_path)); p.refresh()
+    monkeypatch.setattr(abapunit, "ready", lambda: False)
+    assert p.detect_test_command() is None
+    monkeypatch.setattr(abapunit, "ready", lambda: True)
+    assert "abapunit.py" in p.detect_test_command()
+
+
+@pytest.mark.skipif(not os.environ.get("ABAPUNIT_TOOLS"), reason="ABAP-Unit-Werkzeuge nicht eingerichtet")
+def test_abapunit_real_run(tmp_path):
+    from kern import abapunit
+    src = tmp_path / "src"; src.mkdir()
+    (src / "zcl_r.clas.abap").write_text(
+        "CLASS zcl_r DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n"
+        "    CLASS-METHODS doppelt IMPORTING iv TYPE i RETURNING VALUE(rv) TYPE i.\nENDCLASS.\n"
+        "CLASS zcl_r IMPLEMENTATION.\n  METHOD doppelt.\n    rv = iv * 2.\n  ENDMETHOD.\nENDCLASS.\n", encoding="utf-8")
+    (src / "zcl_r.clas.testclasses.abap").write_text(
+        "CLASS ltcl DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.\n  PRIVATE SECTION.\n"
+        "    METHODS gut FOR TESTING.\n    METHODS schlecht FOR TESTING.\nENDCLASS.\n"
+        "CLASS ltcl IMPLEMENTATION.\n  METHOD gut.\n    cl_abap_unit_assert=>assert_equals( act = zcl_r=>doppelt( 2 ) exp = 4 ).\n"
+        "  ENDMETHOD.\n  METHOD schlecht.\n    cl_abap_unit_assert=>assert_equals( act = zcl_r=>doppelt( 2 ) exp = 5 ).\n"
+        "  ENDMETHOD.\nENDCLASS.\n", encoding="utf-8")
+    code, text = abapunit.run(tmp_path, Path(os.environ["ABAPUNIT_TOOLS"]))
+    assert code == 1 and "OK    ZCL_R → LTCL->GUT" in text and "Expected '5', got '4'" in text
