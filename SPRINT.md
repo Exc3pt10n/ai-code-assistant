@@ -511,6 +511,31 @@ Standardformat (xUnit, PHPUnit). Alles hardware-unabhängig, **eine Version am E
   „statisch geprüft“.
 - X1 an deinem C#-Beispiel: `dotnet test` läuft nach dem Umwandeln.
 
+## Sprint 14 – „Produktionsreif“ mit Release 0.14.0
+
+Ziel: Die App ist für andere Nutzer verlässlich: Updates nur aus geprüften Versionen, Fehler werden festgehalten
+statt zu verschwinden, Schlüssel liegen verschlüsselt, kaputte Einstellungen gehen nicht verloren, Lizenzen und
+Datenschutz sind vollständig beschrieben. **Eine Version am Ende (0.14.0).**
+
+Anlass (Audit 18.12.2026): Das Update lud den Stand von `main` – am 18.12. lag 0.12.0 dort, während der
+Windows-Build noch rot war.
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| R1 | Updates nur aus geprüften Releases | Versionsprüfung und Download über das neueste GitHub-Release (entsteht nur nach grünem Windows-Build), nicht über `main`. Git-Arbeitskopien wie bisher. |
+| R2 | Fehlerprotokoll | Protokolldatei im Datenordner (rotierend, begrenzt), unbehandelte Fehler aus allen Threads und Server-Fehler mit Ablauf. Im Diagnosepaket enthalten (ohne Schlüssel). Fehler in der Oberfläche mit „Details kopieren“. |
+| R3 | Schlüssel verschlüsselt | GitHub-Token und Websuche-Schlüssel unter Windows mit DPAPI (an dein Windows-Konto gebunden) verschlüsselt; vorhandene Klartext-Schlüssel werden beim Start umgestellt. |
+| R4 | Einstellungen robust | Kaputte settings.json wird gesichert statt überschrieben, mit Hinweis in der App. |
+| R5 | Lizenzen und Info | THIRD-PARTY-NOTICES vollständig (sqlglot, nachgeladene Werkzeuge); „Über AI Code Assistant“ mit Version, Lizenz, Datenordner, Hinweisen. |
+| R6 | Doku für Nutzer | README neu gegliedert: Installation, Systemanforderungen, Datenschutz (was verlässt den PC), Fehlerbehebung; SECURITY.md. |
+| R7 | Code-Signatur | **Entscheidung von dir nötig:** Signierter Installer ohne SmartScreen-Warnung braucht ein Zertifikat (z. B. Azure Trusted Signing, ca. 10 $/Monat, oder ein klassisches Code-Signing-Zertifikat). Ohne Freigabe bleibt der Installer unsigniert. |
+
+**Reihenfolge:** R1 → R2 → R3 → R4 → R5 → R6.
+
+**Abnahme 0.14.0:** Update von 0.13.0 auf 0.14.0 über „Update prüfen“ klappt; Diagnosepaket enthält das
+Fehlerprotokoll; GitHub-Token steht nicht mehr lesbar in settings.json; App startet mit absichtlich kaputter
+settings.json und meldet das.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
