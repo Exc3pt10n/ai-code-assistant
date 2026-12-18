@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 
@@ -220,18 +221,65 @@ DEFAULTS = {
 OLD_UPDATE_REPOS = {"Exc3pt10n/kern"}
 
 
+SECRET_KEYS = ("github_token", "web_ollama_key")
+
+
 class Settings:
     def __init__(self, path: Path | None = None):
         self.path = path or (data_dir() / "settings.json")
         self._lock = threading.Lock()
         self.values = dict(DEFAULTS)
+        self.notices: list[str] = []            # Hinweise für die Oberfläche (R3/R4)
         if self.path.exists():
             try:
-                self.values.update(json.loads(self.path.read_text(encoding="utf-8")))
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    raise ValueError("kein Objekt")
+                self.values.update(data)
             except (OSError, ValueError):
-                pass
+                self._keep_broken()
+        self._decrypt_secrets()
+        self._register_secrets()
         if self.values.get("update_repo") in OLD_UPDATE_REPOS:   # Projekt ist umgezogen
             self.values["update_repo"] = DEFAULTS["update_repo"]
+
+    def _keep_broken(self):
+        # R4: Eine kaputte Datei nicht stillschweigend überschreiben – sichern und sagen, was passiert ist
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup = self.path.with_name(f"{self.path.name}.defekt-{stamp}")
+        try:
+            self.path.replace(backup)
+            self.notices.append(f"Die Einstellungen waren beschädigt und wurden zurückgesetzt. "
+                                f"Die alte Datei liegt als „{backup.name}“ im Datenordner.")
+        except OSError:
+            self.notices.append("Die Einstellungen ließen sich nicht lesen und gelten bis zum nächsten Speichern "
+                                "als zurückgesetzt.")
+
+    def _decrypt_secrets(self):
+        from . import geheim
+        lost, plain = [], False
+        for k in SECRET_KEYS:
+            v = self.values.get(k) or ""
+            if isinstance(v, str) and v and not v.startswith(geheim.PREFIX):
+                plain = True
+            clear, ok = geheim.unprotect(v)
+            self.values[k] = clear
+            if not ok:
+                lost.append(k)
+        if lost:
+            names = {"github_token": "GitHub-Zugang", "web_ollama_key": "Websuche-Schlüssel"}
+            self.notices.append(" und ".join(names.get(k, k) for k in lost) + " ließ sich auf diesem PC/Konto nicht "
+                                "entschlüsseln und muss neu eingegeben werden.")
+        if plain and geheim.available():         # Altbestand im Klartext → gleich verschlüsselt speichern
+            try:
+                self._save()
+            except OSError:
+                pass
+
+    def _register_secrets(self):
+        from . import protokoll                  # Schlüssel nie im Klartext ins Fehlerprotokoll (R2)
+        for k in SECRET_KEYS:
+            protokoll.add_secret(str(self.values.get(k) or ""))
 
     def get(self, key, default=None):
         return self.values.get(key, default)
@@ -244,6 +292,7 @@ class Settings:
             for k, v in kw.items():
                 if k in DEFAULTS:
                     self.values[k] = v
+            self._register_secrets()
             self._save()
 
     def add_recent_project(self, path: str):
@@ -253,6 +302,17 @@ class Settings:
             self._save()
 
     def _save(self):
+        from . import geheim
+        data = dict(self.values)
+        for k in SECRET_KEYS:                    # R3: Schlüssel nur verschlüsselt auf die Platte
+            if data.get(k):
+                data[k] = geheim.protect(str(data[k]))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.values, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        if not geheim.available():
+            try:
+                os.chmod(tmp, 0o600)             # nur für dich lesbar
+            except OSError:
+                pass
         tmp.replace(self.path)

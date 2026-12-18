@@ -149,6 +149,7 @@ class App:
         seen = s.get("last_seen_version") or __version__
         return {
             "version": __version__,
+            "notices": list(getattr(s, "notices", [])),
             "whats_new": changelog.newer_than(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps",
@@ -1428,6 +1429,13 @@ def make_handler(app: App):
                                                  "server": app.settings.get("backend")})
                     diagnose.reveal(path)
                     return self._json({"ok": True, "path": str(path)})
+                elif p == "/api/log/reveal":
+                    from . import diagnose, protokoll
+                    f = protokoll.log_file()
+                    if not f.exists():
+                        raise ValueError("Noch kein Fehlerprotokoll – bisher ist nichts schiefgegangen.")
+                    diagnose.reveal(f)
+                    return self._json({"ok": True, "path": str(f)})
                 elif p == "/api/open_url":
                     url = str(b.get("url", ""))
                     # nur Web-Links (vom Nutzer angeklickt), nie Dateien oder Programme
@@ -1481,6 +1489,24 @@ def make_handler(app: App):
             except (ValueError, json.JSONDecodeError) as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
 
+    def safe(method):
+        # R2: Unerwartete Fehler nicht still verschlucken – ins Fehlerprotokoll, Oberfläche bekommt eine Nummer
+        def run(self):
+            try:
+                return method(self)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return None                    # Fenster geschlossen, während die Antwort unterwegs war
+            except Exception as e:  # noqa: BLE001
+                from . import protokoll
+                ref = protokoll.error(f"Fehler bei {self.command} {urlparse(self.path).path}", e)
+                try:
+                    return self._json({"ok": False, "error": f"Interner Fehler ({type(e).__name__}). Nr. {ref} – "
+                                       "Details stehen im Fehlerprotokoll (Messwerte & Vergleich → Fehlerbericht).", "ref": ref}, 500)
+                except Exception:  # noqa: BLE001 – Verbindung schon weg
+                    return None
+        return run
+    Handler.do_GET = safe(Handler.do_GET)
+    Handler.do_POST = safe(Handler.do_POST)
     return Handler
 
 

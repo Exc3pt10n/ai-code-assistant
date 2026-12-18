@@ -91,6 +91,13 @@ def build(dest: Path | None = None, extra: dict | None = None) -> Path:
         p = base / name
         if p.is_file():
             files.append((name, _tail(p, lines)))
+    try:
+        from . import protokoll
+        log = protokoll.tail(2000)
+        if log:
+            files.append(("fehlerprotokoll.log", log))
+    except Exception:  # noqa: BLE001 – Bericht soll trotzdem entstehen
+        pass
     cmp_dir = base / "modellvergleich"
     if cmp_dir.is_dir():
         logs = sorted(cmp_dir.rglob("*_verlauf.json"), key=lambda f: f.stat().st_mtime, reverse=True)

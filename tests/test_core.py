@@ -5616,3 +5616,96 @@ def test_r1_update_only_from_published_release(tmp_path, monkeypatch):
         updater.install("o/kern", "", "http://x", root=root)          # Archiv 9.9.8 ≠ Release 9.9.9
     assert '"0.1.0"' in (root / "kern" / "__init__.py").read_text()   # nichts ersetzt
     assert any(u.endswith("/zipball/v9.9.9") for u in calls) and not any("main" in u for u in calls)
+
+
+# ---------------------------------------------------------------- Sprint 14, R2: Fehlerprotokoll
+def test_r2_error_log_redacts_and_server_returns_ref(tmp_path, monkeypatch):
+    import json as _json
+    import logging
+    import urllib.request
+    from kern import protokoll, server, diagnose
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    for h in list(protokoll.LOG.handlers):
+        protokoll.LOG.removeHandler(h)
+    monkeypatch.setattr(protokoll, "_ready", False)
+    old_hooks = (sys.excepthook, threading.excepthook)
+    try:
+        f = protokoll.setup()
+        assert f == protokoll.log_file()
+        st = settings(tmp_path, auto_update=False, web_ollama_key="geheimer-schluessel-123")
+        st.update(github_token="ghp_" + "A" * 30)
+        ref = protokoll.error("Test mit ghp_" + "A" * 30 + " und geheimer-schluessel-123", ValueError("kaputt"))
+        text = protokoll.tail()
+        assert ref in text and "ValueError: kaputt" in text
+        assert "AAAAAAAAAA" not in text and "geheimer-schluessel-123" not in text and "***" in text
+
+        app = server.App(st)
+        monkeypatch.setattr(app, "state", lambda *a, **k: 1 / 0)
+        httpd = server.serve(app)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        port = httpd.server_address[1]
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/state",
+                                     headers={"X-Kern-Token": app.token})
+        try:
+            urllib.request.urlopen(req, timeout=10)
+            raise AssertionError("500 erwartet")
+        except urllib.error.HTTPError as e:
+            assert e.code == 500
+            body = _json.loads(e.read().decode("utf-8"))
+        httpd.shutdown()
+        assert body["ref"] and body["ref"] in body["error"] and "Fehlerprotokoll" in body["error"]
+        assert body["ref"] in protokoll.tail() and "ZeroDivisionError" in protokoll.tail()
+        import zipfile
+        z = diagnose.build(tmp_path / "diag.zip")
+        assert "fehlerprotokoll.log" in zipfile.ZipFile(z).namelist()
+    finally:
+        for h in list(protokoll.LOG.handlers):
+            h.close()
+            protokoll.LOG.removeHandler(h)
+        sys.excepthook, threading.excepthook = old_hooks
+
+
+# ---------------------------------------------------------------- Sprint 14, R3/R4: Schlüssel und kaputte Datei
+def test_r3_secrets_encrypted_on_disk_and_migrated(tmp_path, monkeypatch):
+    import base64
+    from kern import config, geheim
+    monkeypatch.setattr(geheim, "available", lambda: True)          # Windows-DPAPI nachgestellt (umkehrbar)
+    monkeypatch.setattr(geheim, "_call", lambda fn, data: bytes(b ^ 0x5A for b in data))
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"github_token": "ghp_klartext12345", "model": "m"}), encoding="utf-8")
+    st = config.Settings(p)                                          # Altbestand im Klartext wird umgestellt
+    assert st["github_token"] == "ghp_klartext12345"
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    assert raw["github_token"].startswith("dpapi:") and "klartext" not in p.read_text(encoding="utf-8")
+    st.update(web_ollama_key="websuche-geheim-1")
+    assert "websuche-geheim" not in p.read_text(encoding="utf-8")
+    assert config.Settings(p)["web_ollama_key"] == "websuche-geheim-1"
+    # andere Maschine/anderes Konto: nicht entschlüsselbar → leer und Hinweis, kein Absturz
+    def broken(fn, data):
+        raise OSError("falscher Schlüssel")
+    monkeypatch.setattr(geheim, "_call", broken)
+    st2 = config.Settings(p)
+    assert st2["github_token"] == "" and any("neu eingegeben" in n for n in st2.notices)
+    assert base64.b64decode(raw["github_token"][6:])                 # gültiges Base64
+
+
+def test_r4_broken_settings_are_kept_and_reported(tmp_path):
+    from kern import config
+    p = tmp_path / "settings.json"
+    p.write_text('{"model": "abc", kaputt', encoding="utf-8")
+    st = config.Settings(p)
+    assert st["model"] == config.DEFAULTS["model"]
+    backups = list(tmp_path.glob("settings.json.defekt-*"))
+    assert len(backups) == 1 and "kaputt" in backups[0].read_text(encoding="utf-8")
+    assert st.notices and backups[0].name in st.notices[0]
+    st.update(model="neu")                                           # danach normal speicherbar
+    assert json.loads(p.read_text(encoding="utf-8"))["model"] == "neu"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI gibt es nur unter Windows")
+def test_r3_real_dpapi_roundtrip():
+    from kern import geheim
+    enc = geheim.protect("ghp_echt-unter-windows-123")
+    assert enc.startswith("dpapi:") and "echt" not in enc
+    assert geheim.unprotect(enc) == ("ghp_echt-unter-windows-123", True)
+    assert geheim.unprotect("dpapi:AAAA")[1] is False

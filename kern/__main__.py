@@ -141,6 +141,9 @@ def main(argv=None):
     ap.add_argument("--project", help="Projektordner direkt öffnen")
     args = ap.parse_args(argv)
 
+    from . import __version__, protokoll
+    protokoll.setup()                       # Fehler aus allen Threads landen im Fehlerprotokoll (R2)
+    protokoll.LOG.info("Start AI Code Assistant %s", __version__)
     app = App()
     httpd = serve(app, args.port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
