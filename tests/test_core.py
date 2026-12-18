@@ -5377,6 +5377,31 @@ def test_js_frame_await_at_marker_and_script_error(tmp_path):
     assert r.returncode == 1 and "ReferenceError" in r.stdout and "1 von 2 Pr" in r.stdout, r.stdout + r.stderr
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
+def test_js_frame_catches_forgotten_timer_and_skips_gone_helpers(tmp_path):
+    # Gesehen 18.12.2026: Zeitgeber nach der Antwort nicht gestoppt -> close() auf geschlossenem Socket,
+    # Absturz erst nach dem Selbsttest; außerdem lud das Gerüst ein schon gelöschtes Hilfsskript
+    from kern import selbsttest
+    api = ("const dgram = require('dgram');\nclass Api { constructor(h, p) { this.h = h; this.p = p; }\n"
+           "  frage(t) { return new Promise((ok, no) => { const c = dgram.createSocket('udp4');\n"
+           "    c.on('message', (m) => { %s c.close(); ok(m.toString()); }); c.send(t, this.p, this.h);\n"
+           "    %s setTimeout(() => { c.close(); no(new Error('timeout')); }, 400); }); } }\n"
+           "module.exports = { Api };\n")
+    checks = ('const srv = await udpServer((t) => "ok:" + t);\nconst api = new apiModul.Api(srv.host, srv.port);\n'
+              'pruefe("Antwort", async () => (await api.frage("a")) === "ok:a");\n')
+    (tmp_path / "api.js").write_text("", encoding="utf-8")
+    (tmp_path / "_tmp_check.js").write_text("", encoding="utf-8")          # Hilfsskript des Modells
+    name, text, _ = selbsttest.scaffold("js", tmp_path, ["api.js", "_tmp_check.js", "weg.js"])
+    assert "_tmp_check" not in text and "weg.js" not in text
+    for bug, want in ((True, 1), (False, 0)):
+        (tmp_path / "api.js").write_text(api % (("", "") if bug else ("clearTimeout(z);", "const z =")),
+                                         encoding="utf-8")
+        (tmp_path / name).write_text(text.replace(selbsttest.MARK["js"], checks), encoding="utf-8")
+        r = subprocess.run(["node", name], cwd=tmp_path, capture_output=True, text=True, timeout=30,
+                           encoding="utf-8")
+        assert r.returncode == want, r.stdout + r.stderr
+        assert ("Kein Fehler nach den Prüfungen" in r.stdout) == bug, r.stdout
+
 def test_identical_write_is_not_nudged_into_another_file(tmp_path):
     # Gesehen 18.12.2026: main.js war schon richtig („Datei ist schon so“) – der Schubs ließ das Modell
     # eine zweite Datei keba_controller.js anlegen

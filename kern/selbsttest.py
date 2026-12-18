@@ -67,6 +67,9 @@ _JS_HELPER = '''"use strict";
 const path = require("path");
 let anzahl = 0;
 let fehler = 0;
+// Fehler, die außerhalb einer Prüfung auftreten (z. B. ein Zeitgeber, der nach der Antwort noch feuert)
+const spaeteFehler = [];
+process.on("uncaughtException", (e) => spaeteFehler.push(e));
 
 const offen = [];
 
@@ -214,6 +217,18 @@ _JS_END = '''})();
     await new Promise((r) => setTimeout(r, offeneServer.length ? 200 : 50));
   }
   for (const s of offeneServer) { try { s.close(); } catch (e) {} }
+  // Noch laufende Zeitgeber des Programms abwarten (höchstens 6 s): ein vergessenes clearTimeout fällt sonst
+  // erst im Betrieb auf
+  const nachlauf = Date.now();
+  while (typeof process.getActiveResourcesInfo === "function" && Date.now() - nachlauf < 6000
+         && process.getActiveResourcesInfo().includes("Timeout")) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  for (const e of spaeteFehler) {
+    anzahl += 1;
+    melde("Kein Fehler nach den Prüfungen", false, `${e && e.name}: ${e && e.message} – tritt außerhalb einer `
+          + "Prüfung auf, z. B. ein Zeitgeber ohne clearTimeout oder ein Socket, der zweimal geschlossen wird");
+  }
   if (anzahl === 0) {
     console.log("FEHLT noch keine Prüfungen – ergänze pruefe(...) an der Markierung");
     process.exit(2);
@@ -950,7 +965,8 @@ def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] 
     if lang == "py":
         text, note = _py(Path(root), changed)
     elif lang == "js":
-        text, note = _js(changed)
+        # nur Dateien, die es noch gibt – keine Hilfsskripte des Modells („_tmp_check.js“, gesehen 18.12.2026)
+        text, note = _js([c for c in changed if (Path(root) / c).is_file() and not Path(c).name.startswith("_")])
     elif lang == "cs":
         res = _cs(Path(root), changed)
         if not res:
