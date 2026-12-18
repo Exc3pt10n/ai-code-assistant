@@ -2441,6 +2441,16 @@ function handle(ev) {
       scrollDown();
       break;
     }
+    case "step_progress": {
+      // C4: Helfer arbeitet – letzter Schritt erscheint hinter dem Eintrag
+      const s = document.getElementById("step-" + ev.step);
+      if (!s) break;
+      s.dataset.sub = String(Number(s.dataset.sub || 0) + 1);
+      s.querySelector(".step-summary").textContent = `· ${s.dataset.sub}: ${ev.text}`;
+      const tw = turnCtx(ev.turn).work;
+      if (tw) workStatus(tw, "Helfer: " + ev.text + " …");
+      break;
+    }
     case "step_end": {
       const s = document.getElementById("step-" + ev.step);
       if (!s) break;

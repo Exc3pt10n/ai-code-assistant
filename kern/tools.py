@@ -130,6 +130,13 @@ TOOL_SPECS = [
         {"path": {"type": "string", "description": "Optional file or folder"},
          "staged": {"type": "boolean", "description": "Only changes already staged"},
          "ref": {"type": "string", "description": "Optional: compare with this branch/commit, e.g. main"}}, []),
+    _fn("delegate_task",
+        "Give a search or analysis job to a helper with its own fresh memory. The helper can only read "
+        "(project map, find_symbol, search, read_file, git status/diff/log) and returns a short report. Use it for "
+        "broad questions in big projects (where is X used, how does Y work, which files are affected) so your own "
+        "memory stays free for the actual change. Describe exactly what the report must contain.",
+        {"task": {"type": "string", "description": "The question for the helper, e.g. 'Find every place that "
+                  "computes a discount and list file:line with one sentence each'"}}, ["task"]),
     _fn("git_log",
         "Git: the latest commits (short hash, date, author, message), optionally for one path.",
         {"count": {"type": "integer", "description": "Default 10, max 50"},
@@ -176,6 +183,8 @@ PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
 FREE_CHAT_TOOLS = WEB_TOOLS | {"ask_user"}
 GIT_READ_TOOLS = {"git_status", "git_diff", "git_log"}
+# C4: was ein Helfer mit frischem Gedächtnis benutzen darf – nur Lesen
+HELPER_TOOLS = {"project_overview", "find_symbol", "search", "read_file"} | GIT_READ_TOOLS
 GIT_CHANGE_TOOLS = {"git_commit", "git_branch", "create_pull_request"}
 
 
@@ -209,6 +218,9 @@ def tool_label(name: str, a: dict) -> str:
     """Kurze deutsche Beschreibung eines Schritts für die Oberfläche."""
     if name == "project_overview":
         return "Projektüberblick" + (f" zu „{a.get('focus')}“" if a.get("focus") else "")
+    if name == "delegate_task":
+        t = " ".join(str(a.get("task", "")).split())
+        return "Helfer: " + (t[:80] + "…" if len(t) > 80 else t)
     if name == "find_symbol":
         return f"Suche Definition „{a.get('name', '')}“"
     if name == "search":
