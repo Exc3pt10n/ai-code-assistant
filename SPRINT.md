@@ -704,6 +704,21 @@ Repository-Einstellungen einschalten.
 **Grenze (ehrlich):** D1 kostet pro Verdichtung einen Modellaufruf, und eine Zusammenfassung verliert immer
 Einzelheiten. Sie ist besser als Wegwerfen, aber kein Ersatz für mehr Kontext (7900 XTX).
 
+## Sprint 17 – „Auspacken und loslegen“ mit Release 0.17.0
+
+Ziel: Auf einem frischen Windows-PC (erster Test: RX 7900 XTX, 19.12.) musste der Nutzer Node.js, Git, PHP, .NET und
+die Sprachserver von Hand mit Befehlszeilen installieren. Das soll die App selbst erledigen. Dazu die ersten
+Befunde aus dem Alltagstest auf dem neuen PC (D5).
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| E1 | Werkzeuge einrichten | Einstellungen › Sprachen: ein Knopf, die App zeigt, was fehlt (mit Größe), lädt nach Zustimmung Node.js, die Sprachserver, abaplint und ABAP-Unit, PHP, MinGit und auf Wunsch .NET SDK + csharp-ls in ihren Datenordner (`werkzeuge/`), prüft jede Datei gegen die Prüfsumme des Herstellers und nutzt sie sofort – ohne Administratorrechte, ohne Änderung am System, ohne Neustart. Vorhandene Installationen haben Vorrang. Befehlszeilen bleiben als „Lieber selbst installieren“. |
+| E2 | GitHub-Projekt im leeren Projekt | Fragt man im Code-Modus in einem leeren Projekt nach einem GitHub-Link, steht `open_repository` wie im Chat-Modus zur Verfügung (gesehen 19.12. auf dem neuen PC). |
+| E3 | Arbeitsspeicher bei Modellen auf der Grafikkarte | Auf dem neuen PC belegt Ollamas Rechenkern 20 GB Arbeitsspeicher zusätzlich zu 23 GB Grafikspeicher (gemma4:31b). Messen, ob `use_mmap: false` das behebt, ohne das Laden spürbar zu verlangsamen; wenn ja, setzt die App es, sobald das Modell ganz auf die Karte passt. |
+| E4 | Kleinigkeiten | Unplausible Modellgröße von Ollama (2,1 GB für 31b) als „unbekannt“ zeigen; „Kopieren“ rutscht bei langen Befehlen in die nächste Zeile. |
+
+**Reihenfolge:** E1 → E2 → E3 → E4 → Gegenprobe → 0.17.0. D0 läuft nebenher (Verläufe vom neuen PC).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
