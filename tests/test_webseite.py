@@ -58,3 +58,14 @@ def test_question_gets_answer_at_step_limit(tmp_path, monkeypatch):
     assert "Step limit reached" in be.seen[-1][0][-1]["content"]
     assert ag.history[-1]["content"].startswith("Bisher gefunden")
     assert not any(n.startswith("Schrittlimit erreicht.") for n in notes)
+
+
+def test_link_hint_in_free_chat(tmp_path):
+    from tests.test_core import FakeBackend, _mkproj, run_agent
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    be = FakeBackend(["ok"])
+    run_agent(p, tmp_path, be, text="Schau dir https://github.com/a/b an", work_mode="chat")
+    assert "contains a link, read it with web_fetch" in be.seen[0][0][0]["content"]
+    be = FakeBackend(["ok"])
+    run_agent(p, tmp_path, be, text="Hallo", work_mode="chat", web_access="aus")
+    assert "contains a link" not in be.seen[0][0][0]["content"]
