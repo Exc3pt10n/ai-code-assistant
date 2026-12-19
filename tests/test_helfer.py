@@ -86,3 +86,11 @@ def test_nothing_to_change_means_answer_only():
     assert is_report_request("Find all callers of foo, do not change anything")
     assert not is_report_request("Schreibe eine Funktion, ohne etwas zu ändern an b.py")
     assert not is_report_request("Behebe den Fehler in a.py")
+
+
+def test_folder_name_is_not_a_report_request():
+    from kern.agent import is_report_request
+    t = ("Die Mehrwertsteuer ist in shop/kasse.py und berichte/monat.py fest eingebaut. Lege shop/steuer.py an "
+         "und stelle beide Dateien darauf um.")
+    assert not is_report_request(t)
+    assert is_report_request("Gib mir einen kurzen Bericht über berichte/monat.py")

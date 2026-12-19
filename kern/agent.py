@@ -140,7 +140,7 @@ def is_report_request(text: str) -> bool:
         if not (CREATE_WORDS.search(rest) or ACTION_WORDS.search(rest)):
             return True
     plain = re.sub(r"[\w.$]+\s*\(", " ", plain)                 # Funktions-/Methodennamen
-    plain = re.sub(r"\b[\w.-]+\.[A-Za-z]{1,5}\b", " ", plain)  # Dateinamen
+    plain = re.sub(r"[\w./\\-]+\.[A-Za-z]{1,5}\b", " ", plain)  # Dateinamen samt Ordner („berichte/monat.py“)
     rep = REPORT_WORDS.search(plain)
     if not rep or FILE_ASK.search(text):
         return False
