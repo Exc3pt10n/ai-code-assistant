@@ -678,6 +678,14 @@ in einer Sitzung, 8k Kontext, Frage nach einer Info aus Auftrag 1): alt **nicht 
 über Kunde Meier gesprochen“); neu gemma4 2× bestanden, deepseek bestanden. Unterwegs behoben: Zusammenfassung wurde
 direkt wieder weggeworfen; Fakten am Ende fielen beim Kürzen heraus; „Ändere nichts“ galt nicht als Frage (App).
 
+**D2 Stand:** fertig. Neues Werkzeug `open_repository` (nur im freien Chat, nur mit Internet, nicht in
+Messläufen): fragt nach, lädt ein öffentliches GitHub-Projekt flach in `fremde-projekte/` (höchstens 300 MB) und
+schaltet für diesen Chat die Lese-Werkzeuge ein (Überblick, Symbolsuche, Suche, Lesen, Helfer) – ändern bleibt aus.
+Danach Knopf zum Öffnen als Projekt. Keba-Frage auf dem PC: gemma4 lädt, sieht sich den Überblick an und liest
+gezielt die Speicher-Logik in `main.js` – Antwort nach 7 s (0.15.2: nur Anleitung, Code erst nach Nachfrage).
+deepseek liest 30 Schritte tief im Code und antwortet am Schrittlimit mit dem Gefundenen (damit ist auch die
+Antwort am Schrittlimit aus 0.15.2 auf dem PC bestätigt).
+
 **Von dir gebraucht:** 2–3 echte Aufgaben für D0 (Projektordner auf deinem PC und Auftragstext). Für einen
 echten Pull-Request-Test ein leeres Test-Repository; „Private vulnerability reporting“ in den
 Repository-Einstellungen einschalten.
