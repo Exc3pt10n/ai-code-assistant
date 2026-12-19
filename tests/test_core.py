@@ -3227,7 +3227,7 @@ def test_free_chat_mode_leaves_the_project_out(tmp_path):
     from kern.tools import tool_specs
     # Ohne Internet bleibt im freien Chat nur die Rückfrage als Auswahl
     assert [t["function"]["name"] for t in tool_specs({"work_mode": "chat", "web_access": "aus"})] == ["ask_user"]
-    assert {t["function"]["name"] for t in tool_specs({"work_mode": "chat"})} == {"web_search", "web_fetch", "ask_user"}
+    assert {t["function"]["name"] for t in tool_specs({"work_mode": "chat"})} == {"web_search", "web_fetch", "open_repository", "ask_user"}
     p = _mkproj(tmp_path / "p", {"geheim_projekt.py": "def f(x):\n    return x\n"})
     be = FakeBackend(["Hallo! Wie kann ich helfen?"])
     ag, events = run_agent(p, tmp_path, be, text="Hallo!", work_mode="chat", web_access="aus")
