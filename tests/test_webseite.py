@@ -69,3 +69,11 @@ def test_link_hint_in_free_chat(tmp_path):
     be = FakeBackend(["ok"])
     run_agent(p, tmp_path, be, text="Hallo", work_mode="chat", web_access="aus")
     assert "contains a link" not in be.seen[0][0][0]["content"]
+
+
+def test_free_chat_does_not_report_missing_files(tmp_path):
+    from tests.test_core import FakeBackend, _mkproj, run_agent
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    be = FakeBackend(["In main.js ruft checkWallboxPower() in Zeile 2484 die Funktion auf."])
+    ag, events = run_agent(p, tmp_path, be, text="Wie funktioniert der Adapter?", work_mode="chat")
+    assert not any("diese Datei gibt es nicht" in e.get("text", "") for e in events if e["type"] == "notice")

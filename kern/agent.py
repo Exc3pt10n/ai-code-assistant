@@ -3023,7 +3023,8 @@ class Agent:
                     final = True
                     break
             if final:
-                missing = self._claimed_missing_files(locals().get("visible") or "")
+                missing = (None if self.free_chat() else    # ohne Projekt gibt es keine Dateien zu vermissen
+                           self._claimed_missing_files(locals().get("visible") or ""))
                 if missing:
                     self.emit({"type": "notice", "turn": tid, "text":
                                "Hinweis: Die Antwort nennt " + ", ".join(missing) +
