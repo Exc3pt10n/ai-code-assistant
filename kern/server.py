@@ -180,6 +180,9 @@ class App:
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
                 "git": git_info(self.project.root) if self.project.indexed else None,
                 "rules": 0 if is_free_dir(self.project.root) else projektregeln.count(self.project.root),
+                "rule_files": [] if is_free_dir(self.project.root) else
+                [{"name": f["name"], "chars": f["chars"], "cut": f["cut"]}
+                 for f in projektregeln.other_files(self.project.root)],
                 "hooks": 0 if is_free_dir(self.project.root) else hooks.count(self.project.root),
             },
             "busy": bool(self.agent and self.agent.busy),
