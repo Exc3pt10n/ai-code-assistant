@@ -70,3 +70,17 @@ def test_aendere_nichts_is_report_request():
     from kern.agent import is_report_request
     assert is_report_request("Lies daten/log_1.txt und nenne die häufigsten Fehler. Ändere nichts.")
     assert is_report_request("Schau dir a.py an, mach keine Änderungen")
+
+
+def test_summary_survives_when_context_is_tight(tmp_path):
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    ag = Agent(p, FakeBackend([]), settings(tmp_path, compact=True, num_ctx=4096), lambda e: None)
+    ag.history = [{"role": "user", "content": SUMMARY_MARK + "\n- Kunde Meier: 7 %\n" + "z" * 3000,
+                   "_summary": True, "_cut": True},
+                  {"role": "user", "content": "alt " + "a" * 6000, "_turn": "alt"},
+                  {"role": "assistant", "content": "b" * 6000},
+                  {"role": "user", "content": "Neue Frage", "_turn": ag.turn_id}]
+    ag._compact_failed = True                       # kein zweiter Modellaufruf in diesem Test
+    out = ag._fit_history()
+    assert out[0].get("_summary") and "Kunde Meier: 7 %" in out[0]["content"]
+    assert out[-1]["content"] == "Neue Frage" and not any(m["content"].startswith("alt ") for m in out)

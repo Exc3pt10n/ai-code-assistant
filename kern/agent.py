@@ -599,7 +599,7 @@ SUMMARY_MAX = 6000
 COMPACT_PROMPT = ("You write notes for yourself so you can continue this conversation without its full text. "
                   "Summarize the conversation the user gives you in the language the user wrote in, at most about "
                   "350 words, as short bullet points under these headings: Tasks (what the user asked, in their own "
-                  "words where it matters), Findings and decisions, Files changed or created, Open points. Keep exact "
+                  "words where it matters), Facts the user told you (names, numbers, preferences – even if not used yet), Findings and decisions, Files changed or created, Open points. Keep exact "
                   "names: files, functions, settings, numbers, URLs. If it starts with an earlier summary, merge it "
                   "in. Do not invent anything and do not add advice.")
 # Gesehen 19.12.2026: Link zu einem GitHub-Adapter im Chat → das Modell antwortete aus dem Gedächtnis, ohne ihn zu lesen
@@ -1238,13 +1238,21 @@ class Agent:
         # 2) älteste Runden entfernen – aber nie die laufende Runde: Ohne den aktuellen Auftrag sucht
         #    sich das Modell selbst eine Aufgabe (gesehen: es las AUFGABEN.md und arbeitete die ab).
         cur = self._turn_start_index()
-        while size() > budget and cur > 0:
-            self.history.pop(0)
+        # D1: eine Zusammenfassung am Anfang bleibt stehen (gesehen 19.12.2026: bei 8k Kontext wurde sie sofort
+        # wieder weggeworfen) – sie wird höchstens gekürzt
+        keep = 1 if self.history and self.history[0].get("_summary") else 0
+        while size() > budget and cur > keep:
+            self.history.pop(keep)
             cur -= 1
-            while cur > 0 and not (self.history[0]["role"] == "user"
-                                   and not self.history[0]["content"].startswith("<tool_result")):
-                self.history.pop(0)
+            while cur > keep and not (self.history[keep]["role"] == "user"
+                                      and not self.history[keep]["content"].startswith("<tool_result")):
+                self.history.pop(keep)
                 cur -= 1
+        if keep and size() > budget:
+            c = self.history[0]["content"]
+            short = c[:max(len(SUMMARY_MARK) + 600, len(c) - (size() - budget) - 50)]
+            if len(short) < len(c):
+                self.history[0] = {**self.history[0], "content": short + " …"}
         if size() > budget and cur == 0 and self.history and self.history[0]["role"] == "user":
             # 3) immer noch zu groß: den mitgeschickten Teil des Auftrags (Dateien, Testausgabe) kürzen,
             #    der eigentliche Text des Nutzers bleibt vollständig erhalten.
