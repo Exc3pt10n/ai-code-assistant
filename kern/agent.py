@@ -961,6 +961,8 @@ class Agent:
             not self.settings.get("chat_project") or is_free_dir(self.project.root))
 
     def _tools(self) -> list | None:
+        if getattr(self, "_last_round", False):
+            return None                     # letzte Runde am Schrittlimit: nur noch antworten
         specs = tool_specs(self.settings) if self.native_tools else None
         if specs and int(self.settings.get("num_ctx") or 0) <= SMALL_CTX:
             # Kleines Gedächtnis: die Werkzeugbeschreibungen belegen sonst ein Viertel davon. GitHub- und
@@ -2343,6 +2345,7 @@ class Agent:
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, _step = 0, -1
+            self._last_round = False
             self._prog = {"best": None, "at": -1, "stuck": 0}
             self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
             self._circle_stop = False
@@ -2360,6 +2363,17 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    f"Schrittlimit erreicht, aber die Prüfungen werden gerade besser – AI Code Assistant "
                                    f"gibt {STEP_BONUS} weitere Schritte."})
+                    elif report_mode and budget and not self._last_round:
+                        # Frage/Analyse: am Schrittlimit nicht stumm aufhören, sondern mit dem Gefundenen antworten
+                        self._last_round = True
+                        budget += 1
+                        self.history.append({"role": "user", "content":
+                                             "[Step limit reached. Do not call any more tools. Answer the user's "
+                                             "question now with what you have found so far, and say clearly what "
+                                             "you could not check.]"})
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "Schrittlimit erreicht – AI Code Assistant bittet das Modell, mit dem bisher "
+                                   "Gefundenen zu antworten."})
                     else:
                         break
                 if self._stop:
@@ -3040,6 +3054,7 @@ class Agent:
             ref = protokoll.error("Fehler im Auftrag", e)
             error = f"Interner Fehler: {type(e).__name__}: {e} (Nr. {ref}, Details im Fehlerprotokoll unter Messwerte & Vergleich → Fehlerbericht)"
         finally:
+            self._last_round = False
             self.toolbox.programs.clear()              # A2: Auftrag zu Ende – gestartete Programme beenden
             self._remove_selftests()
             files = self.toolbox.changes.summary(self.project)
