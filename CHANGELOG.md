@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.15.2 – 19.12.2026
+- Lange Webseiten und Dateien aus dem Internet liest das Modell jetzt in Teilen weiter oder sucht gezielt nach einem Wort (z. B. einem Funktionsnamen). Bisher sah es nur die ersten 20.000 Zeichen.
+- Steht ein Link in deiner Nachricht, liest das Modell ihn zuerst, statt aus dem Gedächtnis zu antworten. Bei GitHub-Projekten geht es über die Dateiliste.
+- Bei Fragen gibt es am Schrittlimit trotzdem eine Antwort mit dem bisher Gefundenen.
+- Im Chat ohne Projekt kommt nicht mehr die falsche Meldung, eine genannte Datei gebe es nicht.
+
 ## 0.15.1 – 19.12.2026
 - „weiter“ setzt den letzten Auftrag fort, auch wenn er vorher abgebrochen wurde. Bisher wusste das Modell danach oft nicht mehr, worum es ging.
 - Liest das Modell sehr lange nur, ohne etwas zu ändern, bittet AI Code Assistant es einmal, mit dem Schreiben anzufangen.
