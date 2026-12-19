@@ -19,7 +19,7 @@ from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, cod
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, is_test_path
 from .outline import LANG
-from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, tool_label, tool_specs
+from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, tool_label, tool_specs
 
 CHARS_PER_TOKEN = 3.2
 CUT_AFTER_CHARS = 160   # so viel Erklärtext nach dem Code genügt; danach wird das Schreiben beendet
@@ -1033,6 +1033,9 @@ class Agent:
                    + ("\nGit: use git_status, git_diff and git_log to look at changes; git_commit, git_branch and "
                       "create_pull_request only when the user asks for a commit, branch or pull request (the user "
                       "confirms each)." if (self.project.root / ".git").exists() else "")
+                   + ("\nTask list: for a job with 3 or more steps (several files, a feature, a refactoring) call "
+                      "update_todos first with the steps, keep it current (one in_progress, finished ones done) and "
+                      "finish every item. Not for small jobs." if self.native_tools else "")
                    + ("\nBig project: for broad questions (where is X used, which files are affected, how does Y "
                       "work) call delegate_task – a helper with fresh memory searches and returns a short report, "
                       "so your memory stays free for the change." if self.native_tools
@@ -1341,6 +1344,8 @@ class Agent:
             return False
         if len(summ) > SUMMARY_MAX:
             summ = summ[:SUMMARY_MAX] + " …"
+        if self._todos_open():
+            summ = "Task list:\n" + self._todo_text() + "\n" + summ
         self._sync_log()                       # die ungekürzten Nachrichten bleiben im Protokoll
         self.history[:upto] = [{"role": "user", "content": SUMMARY_MARK + "\n" + summ,
                                 "_summary": True, "_cut": True}]
@@ -1872,6 +1877,12 @@ class Agent:
         self.history[-1]["content"] += PLAN_AGREED.format(plan=plan)
         self._plan = steps
         self.emit({"type": "plan", "turn": tid, "steps": steps})
+        if self.native_tools:          # D3: der Plan wird zur Aufgabenliste, die das Modell weiterführt
+            self._todos = [{"text": s[:140], "status": "in_progress" if i == 0 else "pending"}
+                           for i, s in enumerate(steps[:12])]
+            self.history[-1]["content"] += ("\n[This plan is your task list now – update it with update_todos as "
+                                            "you go.]")
+            self.emit({"type": "todos", "turn": tid, "items": self._todos})
         self.emit({"type": "plan_progress", "turn": tid, "done": [], "current": 0})
 
     def _plan_update(self, tid, finished: bool = False):
@@ -2327,8 +2338,14 @@ class Agent:
             # Den eigentlichen Auftrag mitgeben – sonst fällt er beim Kürzen des Verlaufs heraus
             text = (prev_task + "\n\n[The user said „" + text.strip() + "“: continue this task where you stopped. "
                     "Do not start over and do not re-read what you already know; produce the result now.]")
+            if self._todos_open():
+                text += "\n[Your task list so far – continue with the first open item and keep it updated:\n" \
+                        + self._todo_text() + "]"
+                self._show_todos_at_start = True
         elif text and text.strip():
             self._task_text = text[:4000]
+            if getattr(self, "_todos", None) and not self._todos_open():
+                self._todos = []                 # erledigte Liste gehört zum letzten Auftrag
         try:   # C2: „/review“, „/commit“ … und eigene Abläufe aus .aica/befehle
             cmd = befehle.expand(text, None if self.free_chat() else self.project.root)
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
@@ -2340,6 +2357,9 @@ class Agent:
                    **({"command": {"name": cmd["name"], "quelle": cmd["quelle"]}} if cmd else {}),
                    **({"attachments": [{k: a[k] for k in ("id", "name", "size", "kind")} for a in atts]}
                       if atts else {})})
+        if getattr(self, "_show_todos_at_start", False):
+            self._show_todos_at_start = False
+            self.emit({"type": "todos", "turn": tid, "items": self._todos})
         cp = None
         try:
             t_cp = time.perf_counter()
@@ -3047,6 +3067,8 @@ class Agent:
                         r = ToolResult("Noted. AI Code Assistant makes this commit automatically after the change has "
                                        "been checked (tests or self-test). Do not call git_commit again; finish the "
                                        "task now.", "Commit folgt nach der Prüfung")
+                    elif c["name"] == "update_todos":
+                        r = self._update_todos(tid, c["arguments"])
                     elif c["name"] == "open_repository":
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
@@ -3155,6 +3177,11 @@ class Agent:
                     self._circle_stop = True          # K2: dich fragen statt einfach aufhören
                     final = True
                     break
+            if final and self._todos_open() and not self._stop:
+                rest = self._todos_open()
+                self.emit({"type": "notice", "turn": tid, "text":
+                           f"Laut Aufgabenliste noch offen ({len(rest)}): " + "; ".join(i["text"] for i in rest[:4])
+                           + (" …" if len(rest) > 4 else "") + ". Schreib „weiter“, damit das Modell sie abarbeitet."})
             if final:
                 missing = (None if self.free_chat() else    # ohne Projekt gibt es keine Dateien zu vermissen
                            self._claimed_missing_files(locals().get("visible") or ""))
@@ -3400,6 +3427,28 @@ class Agent:
         self.emit({"type": "text", "turn": tid, "delta": text})
         self.emit({"type": "text_end", "turn": tid})
         self.history.append({"role": "assistant", "content": text})
+
+    def _todo_text(self) -> str:
+        mark = {"done": "[x]", "in_progress": "[>]", "pending": "[ ]"}
+        return "\n".join(f"{mark[i['status']]} {i['text']}" for i in getattr(self, "_todos", None) or [])
+
+    def _todos_open(self) -> list[dict]:
+        return [i for i in getattr(self, "_todos", None) or [] if i["status"] != "done"]
+
+    def _update_todos(self, tid: str, args: dict) -> ToolResult:
+        """D3: Aufgabenliste des Modells übernehmen und in der Oberfläche zeigen."""
+        items = normalize_todos(args.get("items"))
+        if not items:
+            return ToolResult("Error: give items as a list of {text, status} with status pending, in_progress or done.",
+                              "leere Aufgabenliste", ok=False)
+        self._todos = items
+        self.emit({"type": "todos", "turn": tid, "items": items})
+        done = sum(1 for i in items if i["status"] == "done")
+        nxt = next((i["text"] for i in items if i["status"] == "in_progress"), None) or \
+            next((i["text"] for i in items if i["status"] == "pending"), None)
+        return ToolResult(f"Task list saved ({done} of {len(items)} done)." +
+                          (f" Now: {nxt}" if nxt else " All done – give the final answer."),
+                          f"{done} von {len(items)} erledigt")
 
     def _repo_note(self) -> str:
         r = self._repo

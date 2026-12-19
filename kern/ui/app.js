@@ -2800,6 +2800,22 @@ function handle(ev) {
       if (c) { c.dataset.steps = JSON.stringify(ev.steps || []); planDone(c, "los"); }
       break;
     }
+    case "todos": {
+      // D3: Aufgabenliste des Modells – eine Karte je Auftrag, wird bei jeder Änderung neu gefüllt
+      const t = turnCtx(ev.turn);
+      if (!t.todoCard) {
+        t.todoCard = el("div", "card todo-card");
+        workClose(t);
+        t.el.appendChild(t.todoCard);
+      }
+      const items = ev.items || [];
+      const done = items.filter((i) => i.status === "done").length;
+      const mark = { done: ic("check"), in_progress: "▶", pending: "○" };
+      t.todoCard.innerHTML = `<div class="card-title">${ic("list")} Aufgabenliste · ${done} von ${items.length} erledigt</div>
+        <ul class="todo-list">${items.map((i) => `<li class="${i.status}"><span class="todo-mark">${mark[i.status] || "○"}</span>${esc(i.text)}</li>`).join("")}</ul>`;
+      scrollDown();
+      break;
+    }
     case "plan_progress": {
       const c = turnCtx(ev.turn).planCard;
       if (c) planProgress(c, ev.done || [], ev.current);

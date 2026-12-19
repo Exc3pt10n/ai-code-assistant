@@ -135,6 +135,12 @@ TOOL_SPECS = [
         {"path": {"type": "string", "description": "Optional file or folder"},
          "staged": {"type": "boolean", "description": "Only changes already staged"},
          "ref": {"type": "string", "description": "Optional: compare with this branch/commit, e.g. main"}}, []),
+    _fn("update_todos",
+        "Keep a short task list for a job with 3 or more steps; the user sees it live. Send the whole list each "
+        "time: one item in_progress, finished items done. Skip it for small jobs.",
+        {"items": {"type": "array", "items": {"type": "object", "properties": {
+            "text": {"type": "string"}, "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}},
+            "required": ["text", "status"]}}}, ["items"]),
     _fn("delegate_task",
         "Give a search or analysis job to a helper with its own fresh memory. The helper can only read "
         "(project map, find_symbol, search, read_file, git status/diff/log) and returns a short report. Use it for "
@@ -232,6 +238,9 @@ def tool_label(name: str, a: dict) -> str:
     """Kurze deutsche Beschreibung eines Schritts für die Oberfläche."""
     if name == "project_overview":
         return "Projektüberblick" + (f" zu „{a.get('focus')}“" if a.get("focus") else "")
+    if name == "update_todos":
+        items = normalize_todos(a.get("items"))
+        return f"Aufgabenliste: {sum(1 for i in items if i['status'] == 'done')} von {len(items)} erledigt"
     if name == "open_repository":
         return f"Lade GitHub-Projekt {a.get('url', '')}"
     if name == "delegate_task":
@@ -1737,6 +1746,31 @@ def unix_on_windows(command: str, output: str) -> str:
     return ("[Note: this computer runs Windows; commands run in cmd.exe. Linux tools such as tail, head, rm, grep, "
             "ls, cat and redirections like 2>/dev/null (use 2>nul) do not exist here." + alt
             + " For reading files and searching prefer read_file and search.]")
+
+
+TODO_MAX = 12
+
+
+def normalize_todos(items) -> list[dict]:
+    """D3: Aufgabenliste des Modells in eine saubere Form bringen (auch als JSON-Text oder Liste von Texten)."""
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except ValueError:
+            items = [l.strip(" -*\t") for l in items.splitlines() if l.strip(" -*\t")]
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if isinstance(it, str):
+            it = {"text": it, "status": "pending"}
+        if not isinstance(it, dict):
+            continue
+        text = " ".join(str(it.get("text") or it.get("content") or it.get("task") or "").split())[:140]
+        st = str(it.get("status") or "pending").lower().replace(" ", "_").replace("-", "_")
+        st = {"completed": "done", "erledigt": "done", "fertig": "done", "in_arbeit": "in_progress",
+              "active": "in_progress", "doing": "in_progress", "offen": "pending", "todo": "pending"}.get(st, st)
+        if text:
+            out.append({"text": text, "status": st if st in ("pending", "in_progress", "done") else "pending"})
+    return out[:TODO_MAX]
 
 
 WEB_PART = 20000
