@@ -679,14 +679,14 @@ in einer Sitzung, 8k Kontext, Frage nach einer Info aus Auftrag 1): alt **nicht 
 direkt wieder weggeworfen; Fakten am Ende fielen beim Kürzen heraus; „Ändere nichts“ galt nicht als Frage (App).
 
 **D2 Stand:** fertig. Neues Werkzeug `open_repository` (nur im freien Chat, nur mit Internet, nicht in
-
-**D3 Stand:** fertig. Neues Werkzeug `update_todos`: bei Aufträgen ab 3 Schritten legt das Modell eine Liste an und hakt ab; die Oberfläche zeigt sie als Karte („Aufgabenliste · d von n erledigt“). „Plan zuerst“ füllt die Liste mit den Planschritten, „weiter“ gibt dem Modell die offenen Punkte mit, D1 übernimmt sie in die Zusammenfassung, am Ende meldet die App offene Punkte. Messung Runde c8 (MwSt-Umbau über 6 Dateien): gemma 6/6 abgehakt, bestanden, 22 s; deepseek 7/7 abgehakt, bestanden, 81 s. Dabei gefunden und behoben (App): der Ordnername `berichte/` wurde als Bitte um einen Bericht gelesen, der Auftrag lief deshalb im Antwortmodus. Modell: deepseek ließ ein eigenes Prüfskript `check_mwst.py` im Projekt liegen.
 Messläufen): fragt nach, lädt ein öffentliches GitHub-Projekt flach in `fremde-projekte/` (höchstens 300 MB) und
 schaltet für diesen Chat die Lese-Werkzeuge ein (Überblick, Symbolsuche, Suche, Lesen, Helfer) – ändern bleibt aus.
 Danach Knopf zum Öffnen als Projekt. Keba-Frage auf dem PC: gemma4 lädt, sieht sich den Überblick an und liest
 gezielt die Speicher-Logik in `main.js` – Antwort nach 7 s (0.15.2: nur Anleitung, Code erst nach Nachfrage).
 deepseek liest 30 Schritte tief im Code und antwortet am Schrittlimit mit dem Gefundenen (damit ist auch die
 Antwort am Schrittlimit aus 0.15.2 auf dem PC bestätigt).
+
+**D3 Stand:** fertig. Neues Werkzeug `update_todos`: bei Aufträgen ab 3 Schritten legt das Modell eine Liste an und hakt ab; die Oberfläche zeigt sie als Karte („Aufgabenliste · d von n erledigt“). „Plan zuerst“ füllt die Liste mit den Planschritten, „weiter“ gibt dem Modell die offenen Punkte mit, D1 übernimmt sie in die Zusammenfassung, am Ende meldet die App offene Punkte. Messung Runde c8 (MwSt-Umbau über 6 Dateien): gemma 6/6 abgehakt, bestanden, 22 s; deepseek 7/7 abgehakt, bestanden, 81 s. Dabei gefunden und behoben (App): der Ordnername `berichte/` wurde als Bitte um einen Bericht gelesen, der Auftrag lief deshalb im Antwortmodus. Modell: deepseek ließ ein eigenes Prüfskript `check_mwst.py` im Projekt liegen.
 
 **Von dir gebraucht:** 2–3 echte Aufgaben für D0 (Projektordner auf deinem PC und Auftragstext). Für einen
 echten Pull-Request-Test ein leeres Test-Repository; „Private vulnerability reporting“ in den
