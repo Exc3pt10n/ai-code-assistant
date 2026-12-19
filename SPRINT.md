@@ -671,6 +671,13 @@ lesen. Wie in Sprint 15 trennen wir jeden Fehlschlag in **App** und **Modell**. 
 **Reihenfolge:** D0 (deine Aufgaben) → D5 (laufend) → D1 → D2 → D3 → D4 → D0 wiederholen → 0.16.0.
 Zeigt D0 einen anderen Engpass, passt sich die Reihenfolge an.
 
+**D1 Stand:** fertig. Wird das Gedächtnis voll, fasst das Modell ältere Runden zusammen (Fakten des Nutzers
+zuerst, dann Änderungen, Aufträge, offene Punkte); die Zusammenfassung bleibt beim Kürzen stehen und wird höchstens
+gekürzt. Klappt sie nicht, wird wie bisher weggelassen. `/kompakt` fasst von Hand zusammen. Runde c7 (6 Aufträge
+in einer Sitzung, 8k Kontext, Frage nach einer Info aus Auftrag 1): alt **nicht bestanden** („Wir haben noch nicht
+über Kunde Meier gesprochen“); neu gemma4 2× bestanden, deepseek bestanden. Unterwegs behoben: Zusammenfassung wurde
+direkt wieder weggeworfen; Fakten am Ende fielen beim Kürzen heraus; „Ändere nichts“ galt nicht als Frage (App).
+
 **Von dir gebraucht:** 2–3 echte Aufgaben für D0 (Projektordner auf deinem PC und Auftragstext). Für einen
 echten Pull-Request-Test ein leeres Test-Repository; „Private vulnerability reporting“ in den
 Repository-Einstellungen einschalten.
