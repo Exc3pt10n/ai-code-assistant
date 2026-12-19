@@ -1033,9 +1033,6 @@ class Agent:
                    + ("\nGit: use git_status, git_diff and git_log to look at changes; git_commit, git_branch and "
                       "create_pull_request only when the user asks for a commit, branch or pull request (the user "
                       "confirms each)." if (self.project.root / ".git").exists() else "")
-                   + ("\nTask list: for a job with 3 or more steps (several files, a feature, a refactoring) call "
-                      "update_todos first with the steps, keep it current (one in_progress, finished ones done) and "
-                      "finish every item. Not for small jobs." if self.native_tools else "")
                    + ("\nBig project: for broad questions (where is X used, which files are affected, how does Y "
                       "work) call delegate_task – a helper with fresh memory searches and returns a short report, "
                       "so your memory stays free for the change." if self.native_tools

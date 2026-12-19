@@ -32,7 +32,8 @@ def test_todos_shown_and_open_items_reported(tmp_path):
     todos = [e for e in events if e["type"] == "todos"]
     assert len(todos) == 2 and todos[-1]["items"][0]["status"] == "done"
     assert "update_todos" in {t["function"]["name"] for t in ag.backend.seen[0][1]}
-    assert "Task list: for a job with 3 or more steps" in ag.backend.seen[0][0][0]["content"]
+    # kein eigener Satz im Systemtext: er lenkte gemma bei Suchaufträgen vom Weitersuchen ab (Gegenprobe c4)
+    assert "update_todos first" not in ag.backend.seen[0][0][0]["content"]
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any(n.startswith("Laut Aufgabenliste noch offen (1): b.py ändern") for n in notes), notes
 
