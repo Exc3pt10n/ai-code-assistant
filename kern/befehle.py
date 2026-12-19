@@ -25,6 +25,12 @@ NAME_RE = re.compile(r"^/([A-Za-zÄÖÜäöüß][\w-]{0,40})(?:\s+(.*))?$", re.S
 MAX_CHARS = 8000
 
 BUILTIN: dict[str, dict] = {
+    "kompakt": {
+        "beschreibung": "Bisherige Unterhaltung zusammenfassen und so Gedächtnis freimachen",
+        "argumente": "",
+        "modus": "intern",
+        "text": "(wird von AI Code Assistant selbst ausgeführt)",
+    },
     "review": {
         "beschreibung": "Änderungen prüfen wie ein Reviewer – Fehler, Randfälle, Sicherheit",
         "argumente": "[Datei oder Zweig]",
@@ -133,7 +139,7 @@ def expand(text: str, root=None) -> dict | None:
         return None
     name, args = m.group(1).lower(), (m.group(2) or "").strip()
     cmd = next((c for c in all_commands(root) if c["name"] == name), None)
-    if cmd is None:
+    if cmd is None or cmd.get("modus") == "intern":
         return None
     body = cmd["text"]
     if cmd["quelle"] == "eingebaut":

@@ -44,7 +44,8 @@ def settings(tmp_path, **kw):
     d.mkdir(exist_ok=True)
     s = Settings(d / "settings.json")
     # Linter nur in Tests, die ihn ausdrücklich wollen – sonst hängt das Ergebnis davon ab, ob ruff installiert ist
-    s.update(**{"model": "test-model", "lint": False, "plan_mode": "nie", "selftest_frame": False, **kw})
+    s.update(**{"model": "test-model", "lint": False, "plan_mode": "nie", "selftest_frame": False,
+                 "compact": False, **kw})   # D1: Zusammenfassen nur in Tests, die es wollen
     return s
 
 

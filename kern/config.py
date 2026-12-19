@@ -185,6 +185,7 @@ DEFAULTS = {
     "tool_mode": "auto",            # "auto", "native", "text"
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"
     "max_steps": 30,
+    "compact": True,              # D1: volles Gedächtnis → ältere Unterhaltung zusammenfassen statt wegwerfen
     "ocr": True,
     "num_ctx_local": 0,             # Kontext des letzten lokalen Modells (beim Wechsel von einem Cloud-Modell zurück)
     "chat_project": False,          # Chat-Modus: Projekt einbeziehen (sonst freier Chat ohne Projekt)

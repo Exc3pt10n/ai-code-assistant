@@ -124,7 +124,9 @@ CODE_FILE_RE = re.compile(r"\b[\w.-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|cs|php|abap|s
 NO_CHANGE = re.compile(
     r"\b(nichts|keine\s+dateien?)\s+(ver)?ändern\b|\bohne\s+(etwas|dateien|irgendwas)?\s*zu\s+ändern\b|"
     r"\bnichts\s+(anfassen|umbauen|bearbeiten)\b|\b(do\s+not|don'?t)\s+change\s+(anything|any\s+files?)\b|"
-    r"\bwithout\s+changing\s+(anything|any\s+files?)\b|\bchange\s+nothing\b", re.IGNORECASE)
+    r"\bwithout\s+changing\s+(anything|any\s+files?)\b|\bchange\s+nothing\b|"
+    r"\b(ä|ae)ndere\s+(bitte\s+)?nichts\b|\b(nimm|mach|mache)\s+(bitte\s+)?keine\s+(ä|ae)nderungen\b",
+    re.IGNORECASE)
 
 
 def is_report_request(text: str) -> bool:
@@ -590,6 +592,16 @@ HELPER_PROMPT = (
 CONTINUE_RE = re.compile(r"^\s*(bitte\s+)?(mach(e)?\s+(bitte\s+)?)?(weiter(machen)?|fortfahren|fortsetzen|continue|go\s+on|"
                          r"keep\s+going|weiter\s+so|und\s+weiter)(\s+bitte)?\s*[.!]*\s*$", re.IGNORECASE)
 READ_STREAK = 25        # so viele Schritte ohne Änderung bei einem Änderungsauftrag → einmal zum Schreiben drängen
+# D1: alten Teil der Unterhaltung zusammenfassen statt wegwerfen
+COMPACT_RE = re.compile(r"^\s*/(kompakt|compact)\s*$", re.IGNORECASE)
+SUMMARY_MARK = "[Summary of the earlier conversation – written to save context. Treat it as your own notes:]"
+SUMMARY_MAX = 6000
+COMPACT_PROMPT = ("You write notes for yourself so you can continue this conversation without its full text. "
+                  "Summarize the conversation the user gives you in the language the user wrote in, at most about "
+                  "350 words, as short bullet points under these headings: Tasks (what the user asked, in their own "
+                  "words where it matters), Findings and decisions, Files changed or created, Open points. Keep exact "
+                  "names: files, functions, settings, numbers, URLs. If it starts with an earlier summary, merge it "
+                  "in. Do not invent anything and do not add advice.")
 # Gesehen 19.12.2026: Link zu einem GitHub-Adapter im Chat → das Modell antwortete aus dem Gedächtnis, ohne ihn zu lesen
 WEB_LINK_HINT = ("\nIf the user's message contains a link, read it with web_fetch before answering – do not answer "
                  "from memory. For a GitHub repository, get the file list from "
@@ -1217,6 +1229,12 @@ class Agent:
                         self.history[start]["role"] == "user"
                         and (self.history[start].get("content") or "").startswith("<tool_result"))):
                     self.history.pop(start)
+        # 2a) D1: ältere Runden erst zusammenfassen – nur wenn das nicht hilft, wegwerfen
+        cur = self._turn_start_index()
+        if (size() > budget and cur > 0 and not (cur == 1 and self.history[0].get("_summary"))
+                and not getattr(self, "_compact_failed", False) and self.settings.get("compact", True)):
+            if not self._compact(cur):
+                self._compact_failed = True        # in diesem Auftrag nicht noch einmal versuchen
         # 2) älteste Runden entfernen – aber nie die laufende Runde: Ohne den aktuellen Auftrag sucht
         #    sich das Modell selbst eine Aufgabe (gesehen: es las AUFGABEN.md und arbeitete die ab).
         cur = self._turn_start_index()
@@ -1237,6 +1255,81 @@ class Agent:
                 self.history[0] = {**self.history[0], "_cut": True,
                                    "content": c[:keep] + "\n[… attached files shortened to fit the context; use read_file if needed]"}
         return self.history
+
+    @staticmethod
+    def _render_for_summary(msgs: list[dict], limit: int) -> str:
+        """Alte Nachrichten als knapper Text für die Zusammenfassung: Nutzer und Antworten möglichst ganz,
+        Werkzeugaufrufe als eine Zeile, Werkzeugergebnisse nur angerissen. Passt es nicht, wird jede Nachricht
+        stärker gekürzt – der erste Auftrag ist oft der wichtigste und darf nicht vorne herausfallen."""
+        def render(cu, ca, ct):
+            parts = []
+            for m in msgs:
+                c = m.get("content") or ""
+                if m.get("_summary"):
+                    parts.append("EARLIER SUMMARY:\n" + c.replace(SUMMARY_MARK, "").strip())
+                elif m["role"] == "user" and not c.startswith("<tool_result"):
+                    parts.append("USER: " + (c if len(c) <= cu else c[:cu] + " …"))
+                elif m["role"] == "assistant":
+                    t = clean_text(c).strip()
+                    if t:
+                        parts.append("ASSISTANT: " + (t if len(t) <= ca else t[:ca] + " …"))
+                    for tc in m.get("tool_calls") or []:
+                        fn = tc.get("function") or tc
+                        args = fn.get("arguments")
+                        if isinstance(args, dict):
+                            args = {k: (v[:100] + "…" if isinstance(v, str) and len(v) > 100 else v)
+                                    for k, v in args.items()}
+                        parts.append(f"TOOL CALL: {fn.get('name')} {json.dumps(args, ensure_ascii=False)[:250]}")
+                elif ct:
+                    parts.append("TOOL RESULT: " + c[:ct])
+            return "\n".join(parts)
+        for caps in ((3000, 2500, 400), (1500, 1200, 200), (700, 500, 100), (300, 250, 0)):
+            text = render(*caps)
+            if len(text) <= limit:
+                return text
+        return text[:limit // 3] + "\n[…]\n" + text[-(limit * 2 // 3 - 10):]
+
+    def _compact(self, upto: int, manual: bool = False) -> bool:
+        """D1: history[:upto] durch eine Zusammenfassung ersetzen. False, wenn es nicht geklappt hat."""
+        old = self.history[:upto]
+        if not old or (len(old) == 1 and old[0].get("_summary")):
+            return False
+        num_ctx = int(self.settings["num_ctx"])
+        cpt = getattr(self, "_cpt", CHARS_PER_TOKEN)
+        limit = max(4000, int((num_ctx * 0.75 - 1200) * cpt) - len(COMPACT_PROMPT))
+        src = self._render_for_summary(old, limit)
+        self.emit({"type": "notice", "turn": self.turn_id, "text":
+                   "Das Gedächtnis wird voll – AI Code Assistant fasst den älteren Teil der Unterhaltung zusammen …"
+                   if not manual else "AI Code Assistant fasst die bisherige Unterhaltung zusammen …"})
+        think_before = getattr(self.backend, "think", None)
+        if think_before is not None:
+            self.backend.think = False
+        try:
+            res = cancellable_chat(self.backend.chat, self.settings["model"],
+                                   [{"role": "system", "content": COMPACT_PROMPT},
+                                    {"role": "user", "content": "Conversation to summarize:\n\n" + src}],
+                                   None, num_ctx, lambda d: None, lambda: self._stop)
+            summ = clean_text(res.content or "").strip()
+        except Cancelled:
+            raise
+        except Exception:  # noqa: BLE001 – dann wie bisher wegwerfen
+            summ = ""
+        finally:
+            if think_before is not None:
+                self.backend.think = think_before
+        if len(summ) < 40:
+            self.emit({"type": "notice", "turn": self.turn_id, "text":
+                       "Zusammenfassen hat nicht geklappt – ältere Nachrichten werden wie bisher weggelassen."})
+            return False
+        if len(summ) > SUMMARY_MAX:
+            summ = summ[:SUMMARY_MAX] + " …"
+        self._sync_log()                       # die ungekürzten Nachrichten bleiben im Protokoll
+        self.history[:upto] = [{"role": "user", "content": SUMMARY_MARK + "\n" + summ,
+                                "_summary": True, "_cut": True}]
+        self.emit({"type": "notice", "turn": self.turn_id, "compacted": len(old), "text":
+                   f"{len(old)} ältere Nachrichten zu einer Zusammenfassung verdichtet "
+                   f"({len(summ):,} Zeichen).".replace(",", ".")})
+        return True
 
     def _claimed_missing_files(self, answer: str) -> list[str]:
         """Dateinamen, die die Schlussantwort nennt, die es aber nicht gibt (erfundene Erfolgsmeldung)."""
@@ -2191,6 +2284,26 @@ class Agent:
         self.toolbox.read_log = []
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
         shown = text
+        self._compact_failed = False
+        if COMPACT_RE.match(text or "") and not atts:
+            # D1: „/kompakt“ – Unterhaltung von Hand zusammenfassen, kein Auftrag ans Modell
+            self.emit({"type": "turn_start", "turn": tid, "text": shown, "command": {"name": "kompakt",
+                                                                                     "quelle": "eingebaut"}})
+            error = None
+            try:
+                if len(self.history) < 2 or (len(self.history) == 1 and self.history[0].get("_summary")):
+                    self.emit({"type": "notice", "turn": tid, "text": "Es gibt noch nichts zusammenzufassen."})
+                else:
+                    self._compact(len(self.history), manual=True)
+            except Cancelled:
+                error = "abgebrochen"
+            except BackendError as e:
+                error = str(e)
+            finally:
+                self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": None, "result": None,
+                           "stopped": bool(self._stop)})
+                self.busy = False
+            return
         prev_task = getattr(self, "_task_text", "")
         if CONTINUE_RE.match(text or "") and prev_task and not self.free_chat():
             # Den eigentlichen Auftrag mitgeben – sonst fällt er beim Kürzen des Verlaufs heraus
