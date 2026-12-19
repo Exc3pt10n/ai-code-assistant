@@ -651,6 +651,33 @@ IDE-Anbindung (siehe Später, Punkt 5).
 **Abnahme 0.15.0:** C0-Runde am Ende im Vergleich zum Anfang (Zahl bestandener Aufgaben je Modell, Ursachen);
 du erledigst zwei deiner eigenen Alltagsaufgaben in der App und bewertest, wie nah es sich an Claude Code anfühlt.
 
+## Sprint 16 – „Echte Projekte, lange Sitzungen“ mit Release 0.16.0
+
+Ziel: Der Abstand zu Claude Code zeigt sich jetzt weniger in einzelnen Aufgaben (C0: 11–12 von 12) als in
+**langen Sitzungen** und **fremdem Code**. Gesehen 19.12.2026 (Keba-Adapter): Nach zweimal „weiter“ war der
+Auftrag aus dem Gedächtnis gefallen, und ein GitHub-Projekt ließ sich nur Seite für Seite über das Internet
+lesen. Wie in Sprint 15 trennen wir jeden Fehlschlag in **App** und **Modell**. **Eine Version am Ende
+(0.16.0).**
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| D0 | Messung mit deinen Aufgaben | 2–3 echte Aufgaben von dir in C#, PHP, ABAP oder SQL (dein Code, deine Wortwahl), dazu die C0-Runde als Rückfallprüfung. Läuft über die Fernsteuerung mit gemma4:31b-cloud und deepseek-v4.1-flash. Prüft auch die in 0.15.1/0.15.2 nur per Test gesicherten Teile (Hinweis nach langem Lesen, Rückfrage-Optionen als Text, Linux-Befehle unter Windows, Antwort am Schrittlimit). Am Anfang und am Ende. |
+| D1 | Verlauf verdichten statt wegwerfen | Wird das Gedächtnis voll, fasst die App ältere Abschnitte zusammen (Auftrag, Entscheidungen, geänderte Dateien, offene Punkte), statt sie zu streichen. Dazu `/kompakt` zum Auslösen von Hand. Hinweis in der Oberfläche, wenn verdichtet wurde. Messung: lange Sitzung mit 16k Kontext, Wissen aus Auftrag 1 muss in Auftrag 5 noch da sein. |
+| D2 | GitHub-Link → Projekt | Steht im Chat ein Link zu einem GitHub-Projekt, bietet die App an, es herunterzuladen (flach, nur lesen) und als Projekt zu öffnen. Dann arbeiten Suche, Symbolsuche und Helfer wie bei eigenen Projekten, statt Webseiten in Teilen zu holen. Auch ohne GitHub-Anmeldung für öffentliche Projekte. Messung: die Keba-Frage noch einmal. |
+| D3 | Sichtbare Aufgabenliste | Bei Aufträgen mit mehreren Schritten führt das Modell eine Liste (offen / in Arbeit / erledigt), die in der Oberfläche mitläuft. Sie übersteht „weiter“ und D1. Messung: Umbau über mehrere Dateien, Liste muss am Ende stimmen. |
+| D4 | AGENTS.md und CLAUDE.md lesen | Neben `.aica/regeln.md` liest die App auch diese verbreiteten Regeldateien aus dem Projekt (mit Größengrenze) und zeigt sie in der Projektumgebung an. |
+| D5 | App-Fehler aus D0 | Alles, was D0 als App-Ursache zeigt, wird hier behoben – Vorrang vor D1–D4. |
+
+**Reihenfolge:** D0 (deine Aufgaben) → D5 (laufend) → D1 → D2 → D3 → D4 → D0 wiederholen → 0.16.0.
+Zeigt D0 einen anderen Engpass, passt sich die Reihenfolge an.
+
+**Von dir gebraucht:** 2–3 echte Aufgaben für D0 (Projektordner auf deinem PC und Auftragstext). Für einen
+echten Pull-Request-Test ein leeres Test-Repository; „Private vulnerability reporting“ in den
+Repository-Einstellungen einschalten.
+
+**Grenze (ehrlich):** D1 kostet pro Verdichtung einen Modellaufruf, und eine Zusammenfassung verliert immer
+Einzelheiten. Sie ist besser als Wegwerfen, aber kein Ersatz für mehr Kontext (7900 XTX).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
