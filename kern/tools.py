@@ -1229,6 +1229,9 @@ class Toolbox:
             out += (f"\n[Note: {helper.group(2)}(...) is a helper defined in _selbsttest.py itself – call it directly as "
                     f"{helper.group(2)}(...), not as {helper.group(1)}.{helper.group(2)}(...). Do NOT add it to "
                     f"{helper.group(1)}; the project code must not change for the test.]")
+        unix = unix_on_windows(command, raw) if os.name == "nt" else ""
+        if unix:
+            out += "\n" + unix
         return ToolResult(head + out, summary, ok=(code == 0 and not status), detail=out)
 
 
@@ -1695,8 +1698,54 @@ def _opt(o) -> dict | None:
     return {"label": label, "description": " ".join(str(desc).split())[:240]} if label else None
 
 
+_UNIX_ONLY = {"tail": "more +N or node/python", "head": "node -e or python -c", "rm": "del (files) / rmdir /s /q (folders)",
+              "grep": "findstr or the search tool", "ls": "dir /b", "cat": "type or read_file", "wc": "find /c /v \"\"",
+              "sed": "edit_file", "awk": "node -e or python -c", "touch": "write_file", "cp": "copy", "mv": "move_file",
+              "which": "where", "export": "set"}
+_NOT_FOUND = re.compile(r'"(\w+)" ist entweder falsch geschrieben|\'(\w+)\' is not recognized as an internal or external')
+
+
+def unix_on_windows(command: str, output: str) -> str:
+    """Linux-Befehl in der Windows-Konsole (gesehen 19.12.2026: tail, head, rm mehrfach im selben Auftrag)."""
+    m = _NOT_FOUND.search(output or "")
+    name = (m.group(1) or m.group(2)).lower() if m else ""
+    if name not in _UNIX_ONLY and not re.search(r"2>\s*/dev/null", command or ""):
+        return ""
+    alt = f" Use {_UNIX_ONLY[name]} instead of {name}." if name in _UNIX_ONLY else ""
+    return ("[Note: this computer runs Windows; commands run in cmd.exe. Linux tools such as tail, head, rm, grep, "
+            "ls, cat and redirections like 2>/dev/null (use 2>nul) do not exist here." + alt
+            + " For reading files and searching prefer read_file and search.]")
+
+
+def _questions_from_text(question, raw: str):
+    """Optionen als JSON-Text – manchmal mit einer zweiten Frage dahinter: '[{..}, {..}]}, {"question": ..}]'."""
+    raw = raw.strip()
+    if not raw.startswith(("[", "{")):
+        return None
+    for cand in (raw, '[{"question": ' + json.dumps(str(question or "")) + ', "options": ' + raw):
+        try:
+            data = json.loads(cand)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            data = [data]
+        if not isinstance(data, list):
+            continue
+        if all(isinstance(x, dict) and "question" in x for x in data):
+            return data                                   # mehrere Fragen
+        return [{"question": question, "options": data}]   # nur die Optionen
+    labels = re.findall(r'"label"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
+    return [{"question": question, "options": labels}] if labels else None
+
+
 def normalize_questions(question="", options=None, multi_select=False, questions=None) -> list[dict]:
     """Bringt die Rückfrage in eine feste Form: [{question, options:[{label, description}], multi}], höchstens 4."""
+    if isinstance(questions, str):
+        questions = _questions_from_text(question, questions)
+    if not (isinstance(questions, list) and questions) and isinstance(options, str):
+        parsed = _questions_from_text(question, options)
+        if parsed:
+            questions = [{**q, "multi_select": q.get("multi_select", multi_select)} for q in parsed]
     raw = questions if isinstance(questions, list) and questions else [
         {"question": question, "options": options, "multi_select": multi_select}]
     out = []
