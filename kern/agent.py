@@ -585,6 +585,11 @@ HELPER_PROMPT = (
     "When you know enough, answer WITHOUT a tool call with a short, factual report for the assistant: "
     "file paths with line numbers, the exact names, and what you found. No advice about next steps unless "
     "asked, no repetition of the question. Maximum about 25 lines. Answer in the language of the question.")
+# „weiter“ & Co.: der Auftrag davor gilt weiter (gesehen 19.12.2026: nach zwei „weiter“ war der eigentliche
+# Auftrag aus dem Gedächtnis gefallen, das Modell fragte „woran soll ich weitermachen?“)
+CONTINUE_RE = re.compile(r"^\s*(bitte\s+)?(mach(e)?\s+(bitte\s+)?)?(weiter(machen)?|fortfahren|fortsetzen|continue|go\s+on|"
+                         r"keep\s+going|weiter\s+so|und\s+weiter)(\s+bitte)?\s*[.!]*\s*$", re.IGNORECASE)
+READ_STREAK = 25        # so viele Schritte ohne Änderung bei einem Änderungsauftrag → einmal zum Schreiben drängen
 IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
 IDLE_STOP = 5           # … und nach so vielen aufhören
@@ -2177,6 +2182,13 @@ class Agent:
         self.toolbox.read_log = []
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
         shown = text
+        prev_task = getattr(self, "_task_text", "")
+        if CONTINUE_RE.match(text or "") and prev_task and not self.free_chat():
+            # Den eigentlichen Auftrag mitgeben – sonst fällt er beim Kürzen des Verlaufs heraus
+            text = (prev_task + "\n\n[The user said „" + text.strip() + "“: continue this task where you stopped. "
+                    "Do not start over and do not re-read what you already know; produce the result now.]")
+        elif text and text.strip():
+            self._task_text = text[:4000]
         try:   # C2: „/review“, „/commit“ … und eigene Abläufe aus .aica/befehle
             cmd = befehle.expand(text, None if self.free_chat() else self.project.root)
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
@@ -2283,7 +2295,8 @@ class Agent:
                     and wants_plan(text, self.settings.get("plan_mode") or "gross"):
                 self._plan_first(tid, model)
             signatures: dict[str, int] = {}
-            edits_done = repeats = 0
+            edits_done = repeats = streak = 0
+            read_nudged = False
             nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text))
@@ -2959,6 +2972,18 @@ class Agent:
                                          + ("\n" + over_note if over_note else "")})
                 elif over_note:
                     self.history.append({"role": "user", "content": over_note})
+                streak = 0 if edits_done or report_mode else streak + len(calls)
+                if streak >= READ_STREAK and not read_nudged:
+                    read_nudged = True
+                    self.history.append({"role": "user", "content":
+                                         f"[You have taken {streak} steps without changing any file. Stop researching "
+                                         "now and start producing the result: write the first file or make the first "
+                                         "change with write_file/edit_file. If you need more facts from a big file or "
+                                         "folder, call delegate_task – a helper reads it and returns a short report, "
+                                         "so your memory stays free. The task: " + self._turn_text[:600] + "]"})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               f"Schon {streak} Schritte nur gelesen – AI Code Assistant bittet das Modell, jetzt mit "
+                               "dem Schreiben anzufangen."})
                 idle = 0 if step_fresh else idle + 1
                 stuck = self._prog.get("stuck", 0)
                 if (idle == IDLE_HINT or (stuck >= STUCK_HINT and edits_done)) and not idle_hinted:
