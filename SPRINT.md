@@ -653,6 +653,9 @@ du erledigst zwei deiner eigenen Alltagsaufgaben in der App und bewertest, wie n
 
 ## Sprint 16 – „Echte Projekte, lange Sitzungen“ mit Release 0.16.0
 
+**Abgeschlossen am 19.12.2026 mit 0.16.0.** Erledigt: D1, D2, D3, D4 (je auf dem PC gemessen), Gegenprobe c0–c9 mit
+zwei behobenen Rückschritten. D0 und D5 verschoben, bis echte Aufgaben anfallen.
+
 Ziel: Der Abstand zu Claude Code zeigt sich jetzt weniger in einzelnen Aufgaben (C0: 11–12 von 12) als in
 **langen Sitzungen** und **fremdem Code**. Gesehen 19.12.2026 (Keba-Adapter): Nach zweimal „weiter“ war der
 Auftrag aus dem Gedächtnis gefallen, und ein GitHub-Projekt ließ sich nur Seite für Seite über das Internet
