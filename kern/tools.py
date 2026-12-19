@@ -519,6 +519,26 @@ def _tests_removed_msg(rel: str, gone: list[str]) -> str:
             "with old_text = that test's last lines and new_text = those same lines plus your new test).")
 
 
+def alias_note(word: str, lines: list[str]) -> str:
+    """Treffer, die `word` unter anderem Namen einführen (`import x as y`, `{ x as y }`, `use A\\x as y`).
+
+    Ohne Hinweis übersehen Modelle die Aufrufe über den neuen Namen (Gegenprobe Sprint 16, c4)."""
+    word = (word or "").strip()
+    if not re.fullmatch(r"[A-Za-z_][\w]*", word):
+        return ""
+    rx = re.compile(rf"\b{re.escape(word)}\s+as\s+([A-Za-z_]\w*)")
+    found: dict[str, str] = {}
+    for ln in lines:
+        m = rx.search(ln.split(":", 2)[-1])
+        if m and m.group(1) != word:
+            found.setdefault(m.group(1), ln.split(":", 1)[0])
+    if not found:
+        return ""
+    names = ", ".join(f"{a} (in {f})" for a, f in list(found.items())[:5])
+    return (f"\n[Note: '{word}' is imported under another name: {names}. Calls through that name do not contain "
+            f"'{word}' – search for them too, e.g. search '{next(iter(found))}(' in that file.]")
+
+
 class Toolbox:
     def __init__(self, project: Project, settings, ask: AskFn, should_stop: Callable[[], bool],
                  require_read: bool = False):
@@ -672,6 +692,7 @@ class Toolbox:
         text = "\n".join(shown)
         if len(lines) > len(shown):
             text += f"\n[… {len(lines) - len(shown)} more matches; narrow the search]"
+        text += alias_note(pattern if not regex else "", lines)
         return ToolResult(text, f"{len(lines)} Treffer in {len(files)} Dateien")
 
     def t_read_file(self, path: str, start_line: int | None = None, end_line: int | None = None) -> ToolResult:
