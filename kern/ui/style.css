@@ -997,8 +997,8 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .lang-card li.ok span { color: var(--ok); }
 .lang-card li.no { opacity: .65; }
 .lang-missing { display: grid; gap: 6px; margin-top: 6px; }
-.lang-miss { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
-.lang-miss > span:first-child { min-width: 190px; }
+.lang-miss { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; }
+.lang-miss code { overflow-wrap: anywhere; }
 .lang-miss code { padding: 2px 6px; border-radius: 4px; background: var(--code-bg); font-family: var(--mono); }
 
 /* Startseite, wenn alles eingerichtet ist */
@@ -1038,3 +1038,18 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .todo-list li.done .todo-mark { color: var(--ok, #3fb950); }
 .todo-list li.in_progress { font-weight: 600; }
 .todo-list li.in_progress .todo-mark { color: var(--accent, #58a6ff); }
+
+/* Werkzeuge einrichten (E1) */
+.tools-card { border: 1px solid var(--accent); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; display: grid; gap: 8px; }
+.tools-card.done { border-color: var(--border); }
+.tools-card b { display: flex; align-items: center; gap: 6px; }
+.tools-list { display: grid; gap: 4px; }
+.tools-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+.tools-mb { color: var(--muted); font-size: 12px; }
+.tools-actions { display: flex; align-items: center; gap: 10px; }
+.tools-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.tools-bar > div { height: 100%; background: var(--accent); transition: width .3s; }
+.tools-res { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
+.tools-res li { display: flex; gap: 6px; }
+.tools-res li.ok span { color: var(--ok); } .tools-res li.no span { color: var(--err, #e5484d); }
+.lang-manual { margin-top: 12px; } .lang-manual summary { cursor: pointer; color: var(--muted); font-size: 13px; }

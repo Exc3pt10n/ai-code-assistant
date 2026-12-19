@@ -76,7 +76,40 @@ class EventBus:
 
 
 class App:
+    def start_tools_install(self, ids: list[str]) -> bool:
+        from . import werkzeuge
+        job = self.tools_job
+        if job["running"] or not ids:
+            return False
+        job.update(running=True, step="", pct=0.0, log=[], results=None)
+
+        def log(msg):
+            job["log"] = (job["log"] + [str(msg)])[-30:]
+            job["step"] = str(msg)
+
+        def work():
+            try:
+                job["results"] = werkzeuge.install(ids, log=log,
+                                                   progress=lambda cid, x: job.__setitem__("pct", round(x, 3)))
+            except Exception as e:      # noqa: BLE001 – Fehler gehören in die Anzeige, nicht in einen toten Thread
+                from . import protokoll
+                protokoll.LOG.exception("Werkzeuge einrichten")
+                job["results"] = [{"id": "?", "ok": False, "text": f"{type(e).__name__}: {e}"}]
+            finally:
+                job.update(running=False, pct=1.0)
+                if self.project:
+                    try:
+                        self.project.refresh()
+                    except OSError:
+                        pass
+
+        threading.Thread(target=work, daemon=True, name="werkzeuge").start()
+        return True
+
     def __init__(self, settings: Settings | None = None):
+        from . import werkzeuge
+        werkzeuge.activate()             # von der App eingerichtete Werkzeuge (E1) sofort im Suchpfad
+        self.tools_job = {"running": False, "step": "", "pct": 0.0, "log": [], "results": None}
         self.settings = settings or Settings()
         self.token = secrets.token_urlsafe(24)
         self.bus = EventBus()
@@ -1210,8 +1243,10 @@ def make_handler(app: App):
             if u.path == "/api/system":
                 return self._json(hardware.live())
             if u.path == "/api/languages":
-                from . import sprachen
-                return self._json(sprachen.overview())
+                from . import sprachen, werkzeuge
+                return self._json({**sprachen.overview(), "tools": werkzeuge.plan(), "tools_job": app.tools_job})
+            if u.path == "/api/tools/job":
+                return self._json(app.tools_job)
             if u.path == "/api/attachment":
                 # nur Bilder ausliefern (Vorschau im Chat) – mit festem Bildtyp, nie als HTML
                 m = attachments.meta((q.get("id") or [""])[0])
@@ -1272,6 +1307,12 @@ def make_handler(app: App):
                     return self._json({"ok": True, "path": app.new_project(str(b.get("name", "")))})
                 elif p == "/api/project/reveal":
                     app.reveal_project()
+                elif p == "/api/tools/install":
+                    # E1: fehlende Werkzeuge in den Datenordner laden (nur auf Knopfdruck des Nutzers)
+                    ids = [str(x) for x in (b.get("ids") or [])][:10]
+                    if not app.start_tools_install(ids):
+                        return self._json({"ok": False, "error": "Die Einrichtung läuft schon."}, 409)
+                    return self._json({"ok": True})
                 elif p == "/api/abapunit/install":
                     # ABAP-Unit lokal: npm-Pakete + open-abap-core laden (nur auf Knopfdruck des Nutzers)
                     from . import abapunit

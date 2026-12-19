@@ -1463,6 +1463,70 @@ function settingsPart(tab) {
       <span>Strg+Umschalt+M</span><span>Code/Chat umschalten</span></div>`;
 }
 
+// ---------------------------------------------------------------- Werkzeuge einrichten (E1)
+function toolsCardHtml(tools, job) {
+  const missing = tools.filter((t) => !t.have);
+  if (job.running) {
+    const pct = Math.round((job.pct || 0) * 100);
+    return `<div class="tools-card"><b>${ic("download")} Werkzeuge werden eingerichtet …</b>
+      <div class="tools-bar"><div style="width:${pct}%"></div></div>
+      <div class="set-help">${esc(job.step || "Startet …")} · ${pct} %</div></div>`;
+  }
+  const res = (job.results || []).length ? `<ul class="tools-res">${job.results.map((r) =>
+    `<li class="${r.ok ? "ok" : "no"}"><span>${r.ok ? "✓" : "✗"}</span>${esc(r.text)}</li>`).join("")}</ul>` : "";
+  if (!missing.length) {
+    const ours = tools.filter((t) => t.ours).map((t) => t.label);
+    return `<div class="tools-card done"><b>${ic("check")} Alle Werkzeuge sind da.</b>${ours.length
+      ? `<div class="set-help">Von AI Code Assistant eingerichtet: ${esc(ours.join(", "))}.</div>` : ""}${res}</div>`;
+  }
+  return `<div class="tools-card"><b>${ic("download")} Werkzeuge einrichten</b>
+    <div class="set-help">Damit AI Code Assistant Code prüfen und ausführen kann, fehlen noch Werkzeuge. Die App lädt sie in
+      ihren Datenordner – ohne Administratorrechte, ohne Änderung an Windows, ohne Neustart – und prüft jede Datei gegen die
+      Prüfsumme des Herstellers.</div>
+    <div class="tools-list">${missing.map((t) => `<label class="tools-row"><input type="checkbox" data-tool="${esc(t.id)}" ${t.checked ? "checked" : ""}>
+      <span>${esc(t.label)}</span><span class="tools-mb">ca. ${fmtNum(t.mb)} MB</span></label>`).join("")}</div>
+    ${res}<div class="tools-actions"><button class="btn primary" id="toolsGo">Einrichten</button><span class="set-help" id="toolsSum"></span></div></div>`;
+}
+
+function wireToolsCard(box, tools) {
+  const go = box.querySelector("#toolsGo");
+  const boxes = [...box.querySelectorAll("[data-tool]")];
+  const sum = () => {
+    const mb = boxes.filter((b) => b.checked).reduce((n, b) => n + ((tools.find((t) => t.id === b.dataset.tool) || {}).mb || 0), 0);
+    if (go) go.disabled = !mb;
+    const s = box.querySelector("#toolsSum");
+    if (s) s.textContent = mb ? `Download zusammen ca. ${fmtNum(mb)} MB` : "Nichts ausgewählt";
+  };
+  boxes.forEach((b) => (b.onchange = sum));
+  sum();
+  if (go) go.onclick = async () => {
+    go.disabled = true;
+    try { await api("/api/tools/install", { ids: boxes.filter((b) => b.checked).map((b) => b.dataset.tool) }); }
+    catch (e) { toast(e.message); }
+    pollTools();
+  };
+  if (box.querySelector(".tools-bar")) pollTools();
+}
+
+let toolsPoll = null;
+function pollTools() {
+  clearTimeout(toolsPoll);
+  toolsPoll = setTimeout(async () => {
+    const box = $("langBox");
+    if (!box || !box.isConnected) return;
+    let j;
+    try { j = await api("/api/tools/job"); } catch (e) { return; }
+    if (j.running) {
+      const card = box.querySelector(".tools-card");
+      if (card) card.outerHTML = toolsCardHtml([], j);
+      pollTools();
+    } else {
+      fillLanguages();
+      refresh();
+    }
+  }, 800);
+}
+
 async function fillLanguages() {
   const box = $("langBox");
   let d;
@@ -1473,15 +1537,16 @@ async function fillLanguages() {
     `<li class="${it.ok ? "ok" : "no"}"><span>${it.ok ? "✓" : "–"}</span>${esc(it.text)}</li>`).join("")}</ul>${l.action
     ? `<div class="lang-action"><button class="btn primary" data-langact="${esc(l.action.id)}">${esc(l.action.label)}</button>
        <div class="set-help">${esc(l.action.help)}</div></div>` : ""}</div>`).join("");
-  const miss = d.missing.length ? `<div class="set-label">Nachinstallieren</div>
+  const miss = d.missing.length ? `<details class="lang-manual"><summary>Lieber selbst installieren</summary>
     <div class="set-help">Danach AI Code Assistant neu starten, damit es die Werkzeuge findet.</div>
     <div class="lang-missing">${d.missing.map((m) => {
       const cmd = !/^https?:/.test(m.install) && !m.install.includes(" (");
       return `<div class="lang-miss"><span>${esc(m.name)}</span>${cmd
         ? `<code>${esc(m.install)}</code><button class="btn" data-copy="${esc(m.install)}" style="padding:2px 8px;font-size:12px">Kopieren</button>`
         : `<span class="set-help">${esc(m.install)}</span>`}</div>`;
-    }).join("")}</div>` : `<div class="set-help" style="margin-top:8px">Alle unterstützten Werkzeuge sind installiert.</div>`;
-  box.innerHTML = `<div class="lang-grid">${rows}</div>${miss}`;
+    }).join("")}</div></details>` : "";
+  box.innerHTML = `${toolsCardHtml(d.tools || [], d.tools_job || {})}<div class="lang-grid">${rows}</div>${miss}`;
+  wireToolsCard(box, d.tools || []);
   box.querySelectorAll("[data-langact]").forEach((b) => b.onclick = async () => {
     b.disabled = true; b.textContent = "Wird eingerichtet … (kann eine Minute dauern)";
     try {

@@ -13,7 +13,7 @@ from . import abapunit, sprachserver
 TOOLS = {
     "python": ("Python", "https://www.python.org/downloads/ (beim Installieren „Add to PATH“ ankreuzen)"),
     "node": ("Node.js", "winget install OpenJS.NodeJS.LTS"),
-    "dotnet": (".NET SDK", "winget install Microsoft.DotNet.SDK.8"),
+    "dotnet": (".NET SDK", "winget install Microsoft.DotNet.SDK.10"),
     "php": ("PHP", "https://windows.php.net/download/ (Ordner mit php.exe zum Suchpfad hinzufügen)"),
     "abaplint": ("abaplint", "npm i -g @abaplint/cli"),
     "pyright": ("pyright (Sprachserver)", "npm i -g pyright"),
