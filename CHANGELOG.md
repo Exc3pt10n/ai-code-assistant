@@ -2,6 +2,29 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.16.0 – 19.12.2026
+
+„Echte Projekte, lange Sitzungen“. Gemessen auf einem echten PC mit gemma4:31b-cloud und deepseek-v4.1-flash.
+
+### Neu
+- **Lange Unterhaltungen:** Wird das Gedächtnis des Modells voll, fasst AI Code Assistant den älteren Teil zusammen,
+  statt ihn wegzuwerfen. Was du dem Modell gesagt hast und was geändert wurde, bleibt erhalten. Mit `/kompakt`
+  geht das auch von Hand.
+- **GitHub-Link im Chat:** Fragst du im Chat ohne Projekt zu einem öffentlichen GitHub-Projekt, kann das Modell es
+  (nach deiner Zustimmung) herunterladen und darin suchen und lesen wie in einem eigenen Projekt. Danach kannst du
+  es mit einem Klick als Projekt öffnen.
+- **Aufgabenliste:** Bei Aufträgen mit mehreren Schritten legt das Modell eine Liste an und hakt sie ab. Du siehst
+  sie im Chat mitlaufen. „weiter“ setzt bei den offenen Punkten an; bleibt etwas offen, sagt die App es dir.
+- **AGENTS.md und CLAUDE.md:** Liegen diese Dateien im Projekt, gibt AI Code Assistant sie dem Modell mit
+  (nach deinen eigenen Projektregeln, zusammen höchstens 6000 Zeichen). Die Projektumgebung zeigt, welche gelesen
+  werden. Sie können keine Rechte freischalten.
+
+### Verbessert
+- Die Suche weist darauf hin, wenn eine Funktion unter anderem Namen importiert wird (`import x as y`), damit das
+  Modell auch diese Aufrufe findet.
+- „Ändere nichts“ und „mach keine Änderungen“ gelten jetzt sicher als Frage, nicht als Änderungsauftrag.
+- Ein Ordnername wie `berichte/` im Auftrag wird nicht mehr als Bitte um einen Bericht verstanden.
+
 ## 0.15.2 – 19.12.2026
 - Lange Webseiten und Dateien aus dem Internet liest das Modell jetzt in Teilen weiter oder sucht gezielt nach einem Wort (z. B. einem Funktionsnamen). Bisher sah es nur die ersten 20.000 Zeichen.
 - Steht ein Link in deiner Nachricht, liest das Modell ihn zuerst, statt aus dem Gedächtnis zu antworten. Bei GitHub-Projekten geht es über die Dateiliste.

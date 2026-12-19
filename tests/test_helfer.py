@@ -86,3 +86,21 @@ def test_nothing_to_change_means_answer_only():
     assert is_report_request("Find all callers of foo, do not change anything")
     assert not is_report_request("Schreibe eine Funktion, ohne etwas zu ändern an b.py")
     assert not is_report_request("Behebe den Fehler in a.py")
+
+
+def test_folder_name_is_not_a_report_request():
+    from kern.agent import is_report_request
+    t = ("Die Mehrwertsteuer ist in shop/kasse.py und berichte/monat.py fest eingebaut. Lege shop/steuer.py an "
+         "und stelle beide Dateien darauf um.")
+    assert not is_report_request(t)
+    assert is_report_request("Gib mir einen kurzen Bericht über berichte/monat.py")
+
+
+def test_search_points_to_alias_imports():
+    from kern.tools import alias_note
+    lines = ["shop/retoure.py:1:from shop.versand import versandkosten as vk", "shop/kasse.py:6:x = versandkosten(1)"]
+    n = alias_note("versandkosten", lines)
+    assert "vk (in shop/retoure.py)" in n and "search 'vk('" in n
+    assert alias_note("versandkosten", lines[1:]) == ""
+    assert "kosten (in a.js)" in alias_note("versand", ["a.js:1:import { versand as kosten } from './v'"])
+    assert alias_note("x.y", lines) == ""

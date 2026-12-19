@@ -2593,6 +2593,14 @@ function handle(ev) {
           ${ghFindingsHtml(ev.findings || [])}
           <div class="card-actions"><button class="btn primary" data-a="nein">Abbrechen</button>
           <button class="btn danger" data-a="ja">Trotzdem hochladen</button></div>`;
+      } else if (ev.kind === "repo") {
+        const mb = ev.size_kb ? ` · etwa ${Math.max(1, Math.round(ev.size_kb / 1024))} MB` : "";
+        c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt zum Lesen herunterladen</div>
+          <div style="margin-top:6px"><code>${esc(ev.name)}</code>${esc(mb)}</div>
+          ${ev.description ? `<div class="explain">${esc(ev.description)}</div>` : ""}
+          <div class="explain">Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern.</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>
@@ -2790,6 +2798,22 @@ function handle(ev) {
       // Endgültige Schritte (ggf. vom Nutzer geändert) für die Fortschrittsanzeige merken
       const c = turnCtx(ev.turn).planCard;
       if (c) { c.dataset.steps = JSON.stringify(ev.steps || []); planDone(c, "los"); }
+      break;
+    }
+    case "todos": {
+      // D3: Aufgabenliste des Modells – eine Karte je Auftrag, wird bei jeder Änderung neu gefüllt
+      const t = turnCtx(ev.turn);
+      if (!t.todoCard) {
+        t.todoCard = el("div", "card todo-card");
+        workClose(t);
+        t.el.appendChild(t.todoCard);
+      }
+      const items = ev.items || [];
+      const done = items.filter((i) => i.status === "done").length;
+      const mark = { done: ic("check"), in_progress: "▶", pending: "○" };
+      t.todoCard.innerHTML = `<div class="card-title">${ic("list")} Aufgabenliste · ${done} von ${items.length} erledigt</div>
+        <ul class="todo-list">${items.map((i) => `<li class="${i.status}"><span class="todo-mark">${mark[i.status] || "○"}</span>${esc(i.text)}</li>`).join("")}</ul>`;
+      scrollDown();
       break;
     }
     case "plan_progress": {
@@ -3847,7 +3871,7 @@ function renderEnv() {
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
-        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a></div>
+        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}

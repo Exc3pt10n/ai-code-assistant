@@ -135,6 +135,12 @@ TOOL_SPECS = [
         {"path": {"type": "string", "description": "Optional file or folder"},
          "staged": {"type": "boolean", "description": "Only changes already staged"},
          "ref": {"type": "string", "description": "Optional: compare with this branch/commit, e.g. main"}}, []),
+    _fn("update_todos",
+        "Keep a short task list for a job with 3 or more steps; the user sees it live. Send the whole list each "
+        "time: one item in_progress, finished items done. Skip it for small jobs.",
+        {"items": {"type": "array", "items": {"type": "object", "properties": {
+            "text": {"type": "string"}, "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}},
+            "required": ["text", "status"]}}}, ["items"]),
     _fn("delegate_task",
         "Give a search or analysis job to a helper with its own fresh memory. The helper can only read "
         "(project map, find_symbol, search, read_file, git status/diff/log) and returns a short report. Use it for "
@@ -172,6 +178,12 @@ TOOL_SPECS = [
         {"repo": {"type": "string", "description": "owner/name"},
          "path": {"type": "string", "description": "File or folder path, empty for the root"}},
         ["repo"]),
+    _fn("open_repository",
+        "Download a public GitHub repository (read-only, current state only) so you can work with its code like a "
+        "project: project_overview, find_symbol, search, read_file, delegate_task. Much better than reading its "
+        "files with web_fetch. Use it when the user links a GitHub project and asks about its code. The user is "
+        "asked first.",
+        {"url": {"type": "string", "description": "e.g. https://github.com/OWNER/REPO"}}, ["url"]),
     _fn("github_clone",
         "Download (git clone) one of the user's GitHub repositories to their computer so it can be opened "
         "as a project in AI Code Assistant.",
@@ -186,7 +198,8 @@ TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 WEB_TOOLS = {"web_search", "web_fetch"}
 PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
-FREE_CHAT_TOOLS = WEB_TOOLS | {"ask_user"}
+REPO_TOOLS = {"open_repository"}           # D2: fremdes GitHub-Projekt zum Lesen holen (nur freier Chat)
+FREE_CHAT_TOOLS = WEB_TOOLS | REPO_TOOLS | {"ask_user"}
 GIT_READ_TOOLS = {"git_status", "git_diff", "git_log"}
 # C4: was ein Helfer mit frischem Gedächtnis benutzen darf – nur Lesen
 HELPER_TOOLS = {"project_overview", "find_symbol", "search", "read_file"} | GIT_READ_TOOLS
@@ -203,7 +216,9 @@ def tool_specs(settings) -> list[dict]:
     verändernde Werkzeuge im Chat-Modus (dann liest und antwortet das Modell nur)."""
     skip = set()
     if (settings.get("web_access") or "fragen") == "aus":
-        skip |= WEB_TOOLS
+        skip |= WEB_TOOLS | REPO_TOOLS
+    if not (settings.get("work_mode") == "chat" and not settings.get("chat_project")):
+        skip |= REPO_TOOLS
     if settings.get("work_mode") == "chat":
         skip |= CHANGE_TOOLS
         if not settings.get("chat_project"):
@@ -214,7 +229,7 @@ def tool_specs(settings) -> list[dict]:
     if settings.get("unattended"):
         skip |= GIT_CHANGE_TOOLS   # Vergleichsläufe committen nie
         skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
-        skip |= WEB_TOOLS          # Vergleich bleibt offline und damit fair und wiederholbar
+        skip |= WEB_TOOLS | REPO_TOOLS   # Vergleich bleibt offline und damit fair und wiederholbar
         skip |= PROGRAM_TOOLS      # keine Hintergrund-Programme ohne jemanden, der zusieht
     return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
 
@@ -223,6 +238,11 @@ def tool_label(name: str, a: dict) -> str:
     """Kurze deutsche Beschreibung eines Schritts für die Oberfläche."""
     if name == "project_overview":
         return "Projektüberblick" + (f" zu „{a.get('focus')}“" if a.get("focus") else "")
+    if name == "update_todos":
+        items = normalize_todos(a.get("items"))
+        return f"Aufgabenliste: {sum(1 for i in items if i['status'] == 'done')} von {len(items)} erledigt"
+    if name == "open_repository":
+        return f"Lade GitHub-Projekt {a.get('url', '')}"
     if name == "delegate_task":
         t = " ".join(str(a.get("task", "")).split())
         return "Helfer: " + (t[:80] + "…" if len(t) > 80 else t)
@@ -499,6 +519,26 @@ def _tests_removed_msg(rel: str, gone: list[str]) -> str:
             "with old_text = that test's last lines and new_text = those same lines plus your new test).")
 
 
+def alias_note(word: str, lines: list[str]) -> str:
+    """Treffer, die `word` unter anderem Namen einführen (`import x as y`, `{ x as y }`, `use A\\x as y`).
+
+    Ohne Hinweis übersehen Modelle die Aufrufe über den neuen Namen (Gegenprobe Sprint 16, c4)."""
+    word = (word or "").strip()
+    if not re.fullmatch(r"[A-Za-z_][\w]*", word):
+        return ""
+    rx = re.compile(rf"\b{re.escape(word)}\s+as\s+([A-Za-z_]\w*)")
+    found: dict[str, str] = {}
+    for ln in lines:
+        m = rx.search(ln.split(":", 2)[-1])
+        if m and m.group(1) != word:
+            found.setdefault(m.group(1), ln.split(":", 1)[0])
+    if not found:
+        return ""
+    names = ", ".join(f"{a} (in {f})" for a, f in list(found.items())[:5])
+    return (f"\n[Note: '{word}' is imported under another name: {names}. Calls through that name do not contain "
+            f"'{word}' – search for them too, e.g. search '{next(iter(found))}(' in that file.]")
+
+
 class Toolbox:
     def __init__(self, project: Project, settings, ask: AskFn, should_stop: Callable[[], bool],
                  require_read: bool = False):
@@ -652,6 +692,7 @@ class Toolbox:
         text = "\n".join(shown)
         if len(lines) > len(shown):
             text += f"\n[… {len(lines) - len(shown)} more matches; narrow the search]"
+        text += alias_note(pattern if not regex else "", lines)
         return ToolResult(text, f"{len(lines)} Treffer in {len(files)} Dateien")
 
     def t_read_file(self, path: str, start_line: int | None = None, end_line: int | None = None) -> ToolResult:
@@ -1726,6 +1767,31 @@ def unix_on_windows(command: str, output: str) -> str:
     return ("[Note: this computer runs Windows; commands run in cmd.exe. Linux tools such as tail, head, rm, grep, "
             "ls, cat and redirections like 2>/dev/null (use 2>nul) do not exist here." + alt
             + " For reading files and searching prefer read_file and search.]")
+
+
+TODO_MAX = 12
+
+
+def normalize_todos(items) -> list[dict]:
+    """D3: Aufgabenliste des Modells in eine saubere Form bringen (auch als JSON-Text oder Liste von Texten)."""
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except ValueError:
+            items = [l.strip(" -*\t") for l in items.splitlines() if l.strip(" -*\t")]
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if isinstance(it, str):
+            it = {"text": it, "status": "pending"}
+        if not isinstance(it, dict):
+            continue
+        text = " ".join(str(it.get("text") or it.get("content") or it.get("task") or "").split())[:140]
+        st = str(it.get("status") or "pending").lower().replace(" ", "_").replace("-", "_")
+        st = {"completed": "done", "erledigt": "done", "fertig": "done", "in_arbeit": "in_progress",
+              "active": "in_progress", "doing": "in_progress", "offen": "pending", "todo": "pending"}.get(st, st)
+        if text:
+            out.append({"text": text, "status": st if st in ("pending", "in_progress", "done") else "pending"})
+    return out[:TODO_MAX]
 
 
 WEB_PART = 20000

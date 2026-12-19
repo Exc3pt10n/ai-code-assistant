@@ -65,7 +65,7 @@ def test_link_hint_in_free_chat(tmp_path):
     p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
     be = FakeBackend(["ok"])
     run_agent(p, tmp_path, be, text="Schau dir https://github.com/a/b an", work_mode="chat")
-    assert "contains a link, read it with web_fetch" in be.seen[0][0][0]["content"]
+    assert "contains a link, read it before answering" in be.seen[0][0][0]["content"]
     be = FakeBackend(["ok"])
     run_agent(p, tmp_path, be, text="Hallo", work_mode="chat", web_access="aus")
     assert "contains a link" not in be.seen[0][0][0]["content"]

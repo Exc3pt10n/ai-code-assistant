@@ -653,6 +653,9 @@ du erledigst zwei deiner eigenen Alltagsaufgaben in der App und bewertest, wie n
 
 ## Sprint 16 – „Echte Projekte, lange Sitzungen“ mit Release 0.16.0
 
+**Abgeschlossen am 19.12.2026 mit 0.16.0.** Erledigt: D1, D2, D3, D4 (je auf dem PC gemessen), Gegenprobe c0–c9 mit
+zwei behobenen Rückschritten. D0 und D5 verschoben, bis echte Aufgaben anfallen.
+
 Ziel: Der Abstand zu Claude Code zeigt sich jetzt weniger in einzelnen Aufgaben (C0: 11–12 von 12) als in
 **langen Sitzungen** und **fremdem Code**. Gesehen 19.12.2026 (Keba-Adapter): Nach zweimal „weiter“ war der
 Auftrag aus dem Gedächtnis gefallen, und ein GitHub-Projekt ließ sich nur Seite für Seite über das Internet
@@ -670,6 +673,29 @@ lesen. Wie in Sprint 15 trennen wir jeden Fehlschlag in **App** und **Modell**. 
 
 **Reihenfolge:** D0 (deine Aufgaben) → D5 (laufend) → D1 → D2 → D3 → D4 → D0 wiederholen → 0.16.0.
 Zeigt D0 einen anderen Engpass, passt sich die Reihenfolge an.
+
+**D1 Stand:** fertig. Wird das Gedächtnis voll, fasst das Modell ältere Runden zusammen (Fakten des Nutzers
+zuerst, dann Änderungen, Aufträge, offene Punkte); die Zusammenfassung bleibt beim Kürzen stehen und wird höchstens
+gekürzt. Klappt sie nicht, wird wie bisher weggelassen. `/kompakt` fasst von Hand zusammen. Runde c7 (6 Aufträge
+in einer Sitzung, 8k Kontext, Frage nach einer Info aus Auftrag 1): alt **nicht bestanden** („Wir haben noch nicht
+über Kunde Meier gesprochen“); neu gemma4 2× bestanden, deepseek bestanden. Unterwegs behoben: Zusammenfassung wurde
+direkt wieder weggeworfen; Fakten am Ende fielen beim Kürzen heraus; „Ändere nichts“ galt nicht als Frage (App).
+
+**D2 Stand:** fertig. Neues Werkzeug `open_repository` (nur im freien Chat, nur mit Internet, nicht in
+Messläufen): fragt nach, lädt ein öffentliches GitHub-Projekt flach in `fremde-projekte/` (höchstens 300 MB) und
+schaltet für diesen Chat die Lese-Werkzeuge ein (Überblick, Symbolsuche, Suche, Lesen, Helfer) – ändern bleibt aus.
+Danach Knopf zum Öffnen als Projekt. Keba-Frage auf dem PC: gemma4 lädt, sieht sich den Überblick an und liest
+gezielt die Speicher-Logik in `main.js` – Antwort nach 7 s (0.15.2: nur Anleitung, Code erst nach Nachfrage).
+deepseek liest 30 Schritte tief im Code und antwortet am Schrittlimit mit dem Gefundenen (damit ist auch die
+Antwort am Schrittlimit aus 0.15.2 auf dem PC bestätigt).
+
+**D3 Stand:** fertig. Neues Werkzeug `update_todos`: bei Aufträgen ab 3 Schritten legt das Modell eine Liste an und hakt ab; die Oberfläche zeigt sie als Karte („Aufgabenliste · d von n erledigt“). „Plan zuerst“ füllt die Liste mit den Planschritten, „weiter“ gibt dem Modell die offenen Punkte mit, D1 übernimmt sie in die Zusammenfassung, am Ende meldet die App offene Punkte. Messung Runde c8 (MwSt-Umbau über 6 Dateien): gemma 6/6 abgehakt, bestanden, 22 s; deepseek 7/7 abgehakt, bestanden, 81 s. Dabei gefunden und behoben (App): der Ordnername `berichte/` wurde als Bitte um einen Bericht gelesen, der Auftrag lief deshalb im Antwortmodus. Modell: deepseek ließ ein eigenes Prüfskript `check_mwst.py` im Projekt liegen.
+
+**D4 Stand:** fertig. `AGENTS.md` und `CLAUDE.md` im Projektordner (Groß-/Kleinschreibung egal) gehen nach den eigenen Regeln aus `.aica/regeln.md` ans Modell, zusammen höchstens 6000 Zeichen, mit dem Hinweis, dass sie keine Rechte freischalten. Die Projektumgebung zeigt „Liest auch AGENTS.md (… Zeichen)“. Änderungen gelten ab dem nächsten Auftrag. Messung Runde c9 (17 Dateien, AGENTS.md mit einer Regel, die nur dort steht: neue Funktionen in CHANGELOG.md eintragen): vorher (0d6789b) gemma und deepseek je NICHT bestanden (kein Eintrag); nachher (ec1420c) je 2 von 2 bestanden (gemma 9–10 s, deepseek 16–18 s). Hinweis: bei Projekten bis 12 kleinen Dateien schickte die App AGENTS.md schon vorher mit allen Dateien mit.
+
+**Gegenprobe Sprint 16 (gemma4, PC, 19.12.):** Runden c0–c9. Zwei Rückschritte gefunden und behoben (App): (1) der Satz zur Aufgabenliste im Systemtext hielt gemma bei c4 helfer_suche vom Weitersuchen ab (0.15.2: 2/2, sprint16: 0/3, ohne den Satz 3/3; die Liste führt gemma auch ohne ihn, c8 2×6/6) → Satz entfernt; (2) c4 helfer_direkt: der Helfer fand `versandkosten as vk`, suchte aber nicht nach `vk(` (0.15.2: 3/3 nur zufällig, sprint16: 0/4) → die Suche nennt jetzt Importe unter anderem Namen. Endstand 5cf7455: c0 11/12 (abap_neu wie immer Modell), c1 4/4 und c2 5/5 (im Modus „Dateien automatisch“, weil „Alles automatisch“ ohne Rückfrage committet), c3 3/3, c4 3/3 (deepseek ebenfalls 3/3), c5 3/3 (Befehle liefen; Rückfrage entfiel, weil die Freigabe von der C5-Messung noch gilt), c6 bestanden, c7 bestanden (Zusammenfassung lief), c8 und c9 bestanden. Erkenntnis: gemma4 in der Cloud antwortet bei gleicher Eingabe gleich – Wiederholungen zeigen keinen Durchschnitt, kleine Textänderungen können Ergebnisse kippen. Messrunden sollten deshalb Varianten der Aufgabe enthalten statt Wiederholungen.
+
+**D0:** verschoben, bis echte Aufgaben anfallen (Verlauf schicken → Messrunde).
 
 **Von dir gebraucht:** 2–3 echte Aufgaben für D0 (Projektordner auf deinem PC und Auftragstext). Für einen
 echten Pull-Request-Test ein leeres Test-Repository; „Private vulnerability reporting“ in den
