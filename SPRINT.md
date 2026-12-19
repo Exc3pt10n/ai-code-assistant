@@ -688,6 +688,8 @@ Antwort am Schrittlimit aus 0.15.2 auf dem PC bestätigt).
 
 **D3 Stand:** fertig. Neues Werkzeug `update_todos`: bei Aufträgen ab 3 Schritten legt das Modell eine Liste an und hakt ab; die Oberfläche zeigt sie als Karte („Aufgabenliste · d von n erledigt“). „Plan zuerst“ füllt die Liste mit den Planschritten, „weiter“ gibt dem Modell die offenen Punkte mit, D1 übernimmt sie in die Zusammenfassung, am Ende meldet die App offene Punkte. Messung Runde c8 (MwSt-Umbau über 6 Dateien): gemma 6/6 abgehakt, bestanden, 22 s; deepseek 7/7 abgehakt, bestanden, 81 s. Dabei gefunden und behoben (App): der Ordnername `berichte/` wurde als Bitte um einen Bericht gelesen, der Auftrag lief deshalb im Antwortmodus. Modell: deepseek ließ ein eigenes Prüfskript `check_mwst.py` im Projekt liegen.
 
+**D4 Stand:** fertig. `AGENTS.md` und `CLAUDE.md` im Projektordner (Groß-/Kleinschreibung egal) gehen nach den eigenen Regeln aus `.aica/regeln.md` ans Modell, zusammen höchstens 6000 Zeichen, mit dem Hinweis, dass sie keine Rechte freischalten. Die Projektumgebung zeigt „Liest auch AGENTS.md (… Zeichen)“. Änderungen gelten ab dem nächsten Auftrag. Messung Runde c9 (17 Dateien, AGENTS.md mit einer Regel, die nur dort steht: neue Funktionen in CHANGELOG.md eintragen): vorher (0d6789b) gemma und deepseek je NICHT bestanden (kein Eintrag); nachher (ec1420c) je 2 von 2 bestanden (gemma 9–10 s, deepseek 16–18 s). Hinweis: bei Projekten bis 12 kleinen Dateien schickte die App AGENTS.md schon vorher mit allen Dateien mit.
+
 **Von dir gebraucht:** 2–3 echte Aufgaben für D0 (Projektordner auf deinem PC und Auftragstext). Für einen
 echten Pull-Request-Test ein leeres Test-Repository; „Private vulnerability reporting“ in den
 Repository-Einstellungen einschalten.
