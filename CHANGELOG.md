@@ -2,6 +2,35 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.15.0 – 19.12.2026
+
+„Arbeiten wie in Claude Code“: Git, Befehle, Dateien und Helfer direkt im Chat. Gemessen auf einem echten PC mit
+gemma4:31b-cloud und deepseek-v4.1-flash: Alltagsrunde (12 Aufgaben in C#, PHP, SQL, JavaScript, ABAP) jetzt
+11/12 bzw. 12/12 – der eine Rest ist ein ABAP-Fehler des Modells.
+
+### Neu
+- **Git im Chat:** Das Modell sieht Status, Unterschiede und Verlauf und kann – jeweils mit Rückfrage – einen Commit
+  mit passender Nachricht machen, einen Zweig anlegen und einen Pull-Request öffnen. Ein Commit kommt erst, wenn
+  die Änderung geprüft ist; bei Rot gibt es keinen. Hilfsdateien des Selbsttests, erzeugte Dateien (z. B.
+  `__pycache__`) und Dateien, die nach Zugangsdaten aussehen, kommen nie in einen Commit.
+- **Befehle mit „/“:** `/review`, `/test`, `/erklaere`, `/commit` und eigene Abläufe als Textdatei in
+  `.aica/befehle/` (Projekt) oder im Datenordner (alle Projekte). Beim Tippen von „/“ erscheint eine Liste.
+- **Dateien mit „@“:** `@rechnung.py` oder `@src/preise.py` gibt die Datei gezielt mit – das Modell kann sie sofort
+  ändern, ohne sie erst zu suchen. Beim Tippen von „@“ erscheint eine Liste mit Projektdateien.
+- **Helfer mit frischem Gedächtnis:** Für Such- und Analysefragen in großen Projekten kann das Modell einen Helfer
+  losschicken, der nur liest und eine kurze Zusammenfassung zurückgibt. So bleibt das Gedächtnis des Modells frei
+  für die eigentliche Änderung. Im Chat sieht man live, was der Helfer gerade tut.
+- **Befehle nach jeder Änderung:** Unter Projekt → „Nach Änderung“ z. B. einen Formatierer oder Linter eintragen
+  (`*.py: ruff format {datei}`). Meldet er einen Fehler, behebt das Modell ihn. Stammt die Datei aus einem fremden
+  Projekt, laufen die Befehle erst nach deiner Freigabe.
+
+### Behoben
+- Nach einer Umbenennung meldete die Prüfung der Schnittstelle fälschlich einen Fehler.
+- Unter Windows wurde `>=` in einem `python -c`-Befehl als Umleitung verstanden.
+- Vom Modell angelegte xUnit-Projekte zählen als Tests; `dotnet test` klappt auch ohne Projektmappe.
+- Der Python-Selbsttest bindet geänderte Dateien in Unterordnern (z. B. `src/preise.py`) gleich ein.
+- „… Nichts ändern.“ gilt als reine Frage – die App drängt das Modell danach nicht mehr zu einer Änderung.
+
 ## 0.14.2 – 18.12.2026
 
 Korrekturen aus echten Testläufen mit gemma4:31b-cloud und deepseek-v4.1-flash (Keba-Wallbox-Aufgabe).
