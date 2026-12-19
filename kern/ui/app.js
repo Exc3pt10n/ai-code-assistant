@@ -2593,6 +2593,14 @@ function handle(ev) {
           ${ghFindingsHtml(ev.findings || [])}
           <div class="card-actions"><button class="btn primary" data-a="nein">Abbrechen</button>
           <button class="btn danger" data-a="ja">Trotzdem hochladen</button></div>`;
+      } else if (ev.kind === "repo") {
+        const mb = ev.size_kb ? ` · etwa ${Math.max(1, Math.round(ev.size_kb / 1024))} MB` : "";
+        c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt zum Lesen herunterladen</div>
+          <div style="margin-top:6px"><code>${esc(ev.name)}</code>${esc(mb)}</div>
+          ${ev.description ? `<div class="explain">${esc(ev.description)}</div>` : ""}
+          <div class="explain">Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern.</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>

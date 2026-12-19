@@ -172,6 +172,12 @@ TOOL_SPECS = [
         {"repo": {"type": "string", "description": "owner/name"},
          "path": {"type": "string", "description": "File or folder path, empty for the root"}},
         ["repo"]),
+    _fn("open_repository",
+        "Download a public GitHub repository (read-only, current state only) so you can work with its code like a "
+        "project: project_overview, find_symbol, search, read_file, delegate_task. Much better than reading its "
+        "files with web_fetch. Use it when the user links a GitHub project and asks about its code. The user is "
+        "asked first.",
+        {"url": {"type": "string", "description": "e.g. https://github.com/OWNER/REPO"}}, ["url"]),
     _fn("github_clone",
         "Download (git clone) one of the user's GitHub repositories to their computer so it can be opened "
         "as a project in AI Code Assistant.",
@@ -186,7 +192,8 @@ TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 WEB_TOOLS = {"web_search", "web_fetch"}
 PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
-FREE_CHAT_TOOLS = WEB_TOOLS | {"ask_user"}
+REPO_TOOLS = {"open_repository"}           # D2: fremdes GitHub-Projekt zum Lesen holen (nur freier Chat)
+FREE_CHAT_TOOLS = WEB_TOOLS | REPO_TOOLS | {"ask_user"}
 GIT_READ_TOOLS = {"git_status", "git_diff", "git_log"}
 # C4: was ein Helfer mit frischem Gedächtnis benutzen darf – nur Lesen
 HELPER_TOOLS = {"project_overview", "find_symbol", "search", "read_file"} | GIT_READ_TOOLS
@@ -203,7 +210,9 @@ def tool_specs(settings) -> list[dict]:
     verändernde Werkzeuge im Chat-Modus (dann liest und antwortet das Modell nur)."""
     skip = set()
     if (settings.get("web_access") or "fragen") == "aus":
-        skip |= WEB_TOOLS
+        skip |= WEB_TOOLS | REPO_TOOLS
+    if not (settings.get("work_mode") == "chat" and not settings.get("chat_project")):
+        skip |= REPO_TOOLS
     if settings.get("work_mode") == "chat":
         skip |= CHANGE_TOOLS
         if not settings.get("chat_project"):
@@ -214,7 +223,7 @@ def tool_specs(settings) -> list[dict]:
     if settings.get("unattended"):
         skip |= GIT_CHANGE_TOOLS   # Vergleichsläufe committen nie
         skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
-        skip |= WEB_TOOLS          # Vergleich bleibt offline und damit fair und wiederholbar
+        skip |= WEB_TOOLS | REPO_TOOLS   # Vergleich bleibt offline und damit fair und wiederholbar
         skip |= PROGRAM_TOOLS      # keine Hintergrund-Programme ohne jemanden, der zusieht
     return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
 
@@ -223,6 +232,8 @@ def tool_label(name: str, a: dict) -> str:
     """Kurze deutsche Beschreibung eines Schritts für die Oberfläche."""
     if name == "project_overview":
         return "Projektüberblick" + (f" zu „{a.get('focus')}“" if a.get("focus") else "")
+    if name == "open_repository":
+        return f"Lade GitHub-Projekt {a.get('url', '')}"
     if name == "delegate_task":
         t = " ".join(str(a.get("task", "")).split())
         return "Helfer: " + (t[:80] + "…" if len(t) > 80 else t)
