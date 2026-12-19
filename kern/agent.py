@@ -598,10 +598,13 @@ SUMMARY_MARK = "[Summary of the earlier conversation – written to save context
 SUMMARY_MAX = 6000
 COMPACT_PROMPT = ("You write notes for yourself so you can continue this conversation without its full text. "
                   "Summarize the conversation the user gives you in the language the user wrote in, at most about "
-                  "350 words, as short bullet points under these headings: Tasks (what the user asked, in their own "
-                  "words where it matters), Facts the user told you (names, numbers, preferences – even if not used yet), Findings and decisions, Files changed or created, Open points. Keep exact "
-                  "names: files, functions, settings, numbers, URLs. If it starts with an earlier summary, merge it "
-                  "in. Do not invent anything and do not add advice.")
+                  "300 words, as short bullet points under these headings, in this order: "
+                  "1. Facts the user told you (names, numbers, preferences, plans – even if not used yet). "
+                  "2. Changes made (file, what changed, exact values). "
+                  "3. Tasks and results (merge similar tasks into one line; keep key results and numbers). "
+                  "4. Open points. "
+                  "Keep exact names: files, functions, settings, numbers, URLs. If it starts with an earlier summary, "
+                  "keep every fact and change from it. Do not invent anything and do not add advice.")
 # Gesehen 19.12.2026: Link zu einem GitHub-Adapter im Chat → das Modell antwortete aus dem Gedächtnis, ohne ihn zu lesen
 WEB_LINK_HINT = ("\nIf the user's message contains a link, read it with web_fetch before answering – do not answer "
                  "from memory. For a GitHub repository, get the file list from "
