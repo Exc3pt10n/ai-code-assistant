@@ -226,6 +226,24 @@ class Project:
         return bool(projs) and all(re.search(r"<Project[^>]*\bSdk=", self._csproj_text(p))
                                    and not re.search(r"OfficeTools|VSTO", self._csproj_text(p)) for p in projs)
 
+    def _dotnet_cmd(self, verb: str, extra: str = "") -> str:
+        """`dotnet test`/`dotnet build` findet ohne Ziel nur eine Projektmappe oder ein Projekt direkt im Ordner.
+        Liegen die Projekte in Unterordnern (gesehen 18.12.2026: Rechner/ und Rechner.Tests/), braucht es das Ziel
+        ausdrücklich – sonst MSB1003 und die Ergebniskarte zeigt Rot, obwohl alles stimmt."""
+        top = sorted(p.name for p in self.root.iterdir()
+                     if p.is_file() and p.suffix.lower() in (".sln", ".slnx")) if self.root.is_dir() else []
+        root_proj = [p for p in self.files if "/" not in p and p.endswith(".csproj")]
+        if len(top) == 1 or (not top and len(root_proj) == 1):
+            return f"dotnet {verb}{extra}"
+        if top:                                    # mehrere Projektmappen: dotnet bräuchte eine Auswahl
+            return f'dotnet {verb} "{top[0]}"{extra}'
+        projs = sorted(p for p in self.files if p.endswith(".csproj"))
+        if verb == "test":
+            projs = [p for p in projs if self._is_dotnet_test(p)]
+        if not projs:
+            return f"dotnet {verb}{extra}"
+        return " && ".join(f'dotnet {verb} "{p}"{extra}' for p in projs)
+
     def _is_dotnet_test(self, rel: str) -> bool:
         return bool(re.search(r"test", rel.rsplit("/", 1)[-1], re.I)) or bool(re.search(
             r"Microsoft\.NET\.Test\.Sdk|xunit|nunit|MSTest", self._csproj_text(rel), re.I))
@@ -281,7 +299,7 @@ class Project:
             if abapunit.ready() and abapunit.has_tests(r):
                 return abapunit.command(abapunit.tools_dir())     # ABAP-Unit lokal (Transpiler, Sprint 12)
         if self._dotnet_buildable() and any(self._is_dotnet_test(p) for p in self.files if p.endswith(".csproj")):
-            return "dotnet test"
+            return self._dotnet_cmd("test")
         if self._has("composer.json") or self._has("phpunit.xml", "phpunit.xml.dist"):
             try:
                 comp = json.loads((r / "composer.json").read_text(encoding="utf-8")) if self._has("composer.json") else {}
@@ -336,7 +354,7 @@ class Project:
         if self._has("build.gradle", "build.gradle.kts"):
             return f"{self._gradle()} classes"
         if self._dotnet_buildable():
-            return "dotnet build -nologo -v q"
+            return self._dotnet_cmd("build", " -nologo -v q")
         if any(p.endswith(".py") for p in self.files):
             return 'python -m compileall -q -x "(venv|node_modules|\\.git)" .'
         return None

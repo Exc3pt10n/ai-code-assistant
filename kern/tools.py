@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
-from . import guard, programme
+from . import gitchat, guard, programme
 from .compact import compact_output
 from .project import NO_WINDOW, Project, is_test_path
 
@@ -121,6 +121,44 @@ TOOL_SPECS = [
     _fn("web_fetch",
         "Read a web page (http/https) as text, e.g. documentation found with web_search.",
         {"url": {"type": "string"}}, ["url"]),
+    _fn("git_status",
+        "Git: current branch, distance to GitHub and all changed/new/deleted files with +/- lines. Use this "
+        "instead of run_command for git status.", {}, []),
+    _fn("git_diff",
+        "Git: show the changes as a unified diff – all uncommitted changes (default), one path, the staged "
+        "changes, or the difference to a ref (branch, tag or commit).",
+        {"path": {"type": "string", "description": "Optional file or folder"},
+         "staged": {"type": "boolean", "description": "Only changes already staged"},
+         "ref": {"type": "string", "description": "Optional: compare with this branch/commit, e.g. main"}}, []),
+    _fn("delegate_task",
+        "Give a search or analysis job to a helper with its own fresh memory. The helper can only read "
+        "(project map, find_symbol, search, read_file, git status/diff/log) and returns a short report. Use it for "
+        "broad questions in big projects (where is X used, how does Y work, which files are affected) so your own "
+        "memory stays free for the actual change. Describe exactly what the report must contain.",
+        {"task": {"type": "string", "description": "The question for the helper, e.g. 'Find every place that "
+                  "computes a discount and list file:line with one sentence each'"}}, ["task"]),
+    _fn("git_log",
+        "Git: the latest commits (short hash, date, author, message), optionally for one path.",
+        {"count": {"type": "integer", "description": "Default 10, max 50"},
+         "path": {"type": "string"}}, []),
+    _fn("git_commit",
+        "Git: commit changes with a message. Look at git_status/git_diff first and write a short, specific "
+        "message in the user's language (first line max ~70 characters, what and why). Without `files` all "
+        "changes are committed. Self-test helper files and files that look like secrets are left out "
+        "automatically. The user confirms the commit. Only commit when the user asked for it.",
+        {"message": {"type": "string"},
+         "files": {"type": "array", "items": {"type": "string"}, "description": "Optional: only these paths"}},
+        ["message"]),
+    _fn("git_branch",
+        "Git: create a new branch and switch to it. Uncommitted changes move along. Use short names like "
+        "fix/rechnung-rundung.",
+        {"name": {"type": "string"}}, ["name"]),
+    _fn("create_pull_request",
+        "GitHub: upload the current branch (all its commits) and open a pull request into the main branch. "
+        "Commit first (git_commit) and work on a branch other than the main branch (git_branch). The user "
+        "always confirms. Only do this when the user asked for it.",
+        {"title": {"type": "string"}, "body": {"type": "string", "description": "What changed and how it was tested"}},
+        ["title"]),
     _fn("github_repos",
         "List the user's GitHub repositories (needs a connected GitHub account).",
         {"filter": {"type": "string", "description": "Optional part of the name"}}, []),
@@ -144,6 +182,10 @@ WEB_TOOLS = {"web_search", "web_fetch"}
 PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
 FREE_CHAT_TOOLS = WEB_TOOLS | {"ask_user"}
+GIT_READ_TOOLS = {"git_status", "git_diff", "git_log"}
+# C4: was ein Helfer mit frischem Gedächtnis benutzen darf – nur Lesen
+HELPER_TOOLS = {"project_overview", "find_symbol", "search", "read_file"} | GIT_READ_TOOLS
+GIT_CHANGE_TOOLS = {"git_commit", "git_branch", "create_pull_request"}
 
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
@@ -162,7 +204,10 @@ def tool_specs(settings) -> list[dict]:
         if not settings.get("chat_project"):
             # Freier Chat ohne Projekt: höchstens die Internet-Werkzeuge
             skip |= {t["function"]["name"] for t in TOOL_SPECS} - FREE_CHAT_TOOLS
+    if settings.get("work_mode") == "chat":
+        skip |= GIT_CHANGE_TOOLS
     if settings.get("unattended"):
+        skip |= GIT_CHANGE_TOOLS   # Vergleichsläufe committen nie
         skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
         skip |= WEB_TOOLS          # Vergleich bleibt offline und damit fair und wiederholbar
         skip |= PROGRAM_TOOLS      # keine Hintergrund-Programme ohne jemanden, der zusieht
@@ -173,6 +218,9 @@ def tool_label(name: str, a: dict) -> str:
     """Kurze deutsche Beschreibung eines Schritts für die Oberfläche."""
     if name == "project_overview":
         return "Projektüberblick" + (f" zu „{a.get('focus')}“" if a.get("focus") else "")
+    if name == "delegate_task":
+        t = " ".join(str(a.get("task", "")).split())
+        return "Helfer: " + (t[:80] + "…" if len(t) > 80 else t)
     if name == "find_symbol":
         return f"Suche Definition „{a.get('name', '')}“"
     if name == "search":
@@ -210,6 +258,18 @@ def tool_label(name: str, a: dict) -> str:
         return f"Suche im Internet: „{a.get('query', '')}“"
     if name == "web_fetch":
         return f"Lese Webseite {a.get('url', '')}"
+    if name == "git_status":
+        return "Git: Status"
+    if name == "git_diff":
+        return "Git: Unterschiede" + (f" in {a['path']}" if a.get("path") else "") + (f" zu {a['ref']}" if a.get("ref") else "")
+    if name == "git_log":
+        return "Git: letzte Commits" + (f" zu {a['path']}" if a.get("path") else "")
+    if name == "git_commit":
+        return f"Git: Commit „{str(a.get('message', '')).splitlines()[0] if a.get('message') else ''}“"
+    if name == "git_branch":
+        return f"Git: neuer Zweig {a.get('name', '')}"
+    if name == "create_pull_request":
+        return f"GitHub: Pull-Request „{a.get('title', '')}“"
     if name == "github_repos":
         return "GitHub: Repositories auflisten"
     if name == "github_read":
@@ -357,15 +417,18 @@ AskFn = Callable[[str, dict], str]   # (art, details) -> "ja" | "nein" | "immer"
 _INLINE_RE = re.compile(r'^(python3?|py|node)(?:\.exe)?\s+(-c|-e)\s+(["\'])(.*)\3\s*$', re.DOTALL | re.IGNORECASE)
 
 
-def inline_script(command: str) -> list[str] | None:
+def inline_script(command: str, windows: bool | None = None) -> list[str] | None:
     """`python -c "…mehrzeilig…"` / `node -e "…"` direkt als Argumentliste starten. Die Windows-Shell führt
-    sonst nur die erste Zeile aus – und meldet trotzdem Erfolg."""
-    if "\n" not in command:
-        return None
+    sonst nur die erste Zeile aus – und meldet trotzdem Erfolg. Unter Windows auch einzeilig, wenn der Code
+    Zeichen enthält, die cmd.exe selbst deutet (gesehen 18.12.2026: `HAVING summe >= 100` wurde zur Umleitung
+    in eine Datei „100“, die Ausgabe fehlte, das Modell drehte sich im Kreis)."""
+    windows = os.name == "nt" if windows is None else windows
     m = _INLINE_RE.match(command.strip())
     if not m:
         return None
     exe, flag, quote, code = m.groups()
+    if "\n" not in command and not (windows and re.search(r"[<>|&^%]", code)):
+        return None
     if quote == '"':
         code = code.replace('\\"', '"')
     return [exe, flag, code]
@@ -1285,6 +1348,162 @@ class Toolbox:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         return ToolResult(f"Cloned to {dest}. Tell the user they can open it with the button shown in the chat.",
                           f"nach {dest}", event={"type": "open_suggestion", "path": str(dest), "name": hit["full_name"]})
+
+    # ---------- Git im Chat (Sprint 15, C1) ----------
+    def _git_root(self):
+        root = self.project.root
+        if not gitchat.is_repo(root):
+            return None, ToolResult("This project is not a git repository (no .git folder). Git tools are not "
+                                    "available; tell the user if they asked for a commit.", "kein Git-Repository", ok=False)
+        return root, None
+
+    def t_git_status(self) -> ToolResult:
+        root, err = self._git_root()
+        if err:
+            return err
+        try:
+            text = gitchat.status(root)
+        except gitchat.GitError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        n = sum(1 for l in text.splitlines() if l.startswith("  "))
+        return ToolResult(text, f"{text.splitlines()[0]} · {n} geänderte Datei{'' if n == 1 else 'en'}", detail=text)
+
+    def t_git_diff(self, path: str = "", staged: bool = False, ref: str = "") -> ToolResult:
+        root, err = self._git_root()
+        if err:
+            return err
+        try:
+            text = gitchat.diff(root, str(path or ""), bool(staged), str(ref or ""))
+        except gitchat.GitError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        files = len(re.findall(r"^diff --git ", text, re.M))
+        return ToolResult(text, "keine Unterschiede" if files == 0 else f"{files} Datei{'' if files == 1 else 'en'}",
+                          diff=text if files else "")
+
+    def t_git_log(self, count: int = 10, path: str = "") -> ToolResult:
+        root, err = self._git_root()
+        if err:
+            return err
+        try:
+            text = gitchat.log(root, count, str(path or ""))
+        except (gitchat.GitError, ValueError) as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        return ToolResult(text, f"{len(text.splitlines())} Commits", detail=text)
+
+    def _git_confirm(self, kind: str, data: dict, always: bool = False) -> bool:
+        """Commit/Zweig: Rückfrage außer bei „Alles automatisch“; Hochladen (always) fragt immer."""
+        if self.settings.get("unattended"):
+            return False
+        if not always and self.settings.get("permission_mode") == "alles":
+            return True
+        return self.ask(kind, data) in ("ja", "immer")
+
+    def t_git_commit(self, message: str = "", files=None) -> ToolResult:
+        root, err = self._git_root()
+        if err:
+            return err
+        message = str(message or "").strip()
+        if not message:
+            return ToolResult("Error: give a commit message.", "Nachricht fehlt", ok=False)
+        if isinstance(files, str):
+            files = [files]
+        try:
+            chosen, skipped = gitchat.commit_plan(root, list(files or []), gh.SECRET_PATTERNS)
+            if not chosen:
+                why = f" Left out: {', '.join(skipped)}." if skipped else ""
+                return ToolResult("Nothing to commit – no matching changed files." + why, "nichts zu committen", ok=False)
+            br = gitchat.branch(root)
+            if not self._git_confirm("git_commit", {"message": message, "files": chosen[:100], "count": len(chosen),
+                                                    "skipped": skipped[:20], "branch": br}):
+                return ToolResult("The user did not allow the commit. Nothing was committed.", "abgelehnt", ok=False)
+            if not gitchat.has_commits(root) or not gitchat.git(root, "config", "user.email", check=False).strip():
+                try:
+                    self._github()._ensure_identity(root)
+                except Exception:
+                    pass
+            h = gitchat.commit(root, message, chosen)
+        except gitchat.GitError as e:
+            t = str(e)
+            if "user.email" in t or "Please tell me who you are" in t:
+                t = ("Git kennt noch keinen Namen/keine E-Mail für Commits. Bitte GitHub in den Einstellungen "
+                     "verbinden oder einmal „git config --global user.name/user.email“ setzen.")
+            return ToolResult(f"Error: {t}", t, ok=False)
+        note = f" Left out: {', '.join(skipped)}." if skipped else ""
+        return ToolResult(f"Committed {len(chosen)} file(s) on branch {br} as {h}.{note}",
+                          f"{h} auf {br} · {len(chosen)} Datei{'' if len(chosen) == 1 else 'en'}",
+                          detail="\n".join(chosen))
+
+    def t_git_branch(self, name: str = "") -> ToolResult:
+        root, err = self._git_root()
+        if err:
+            return err
+        name = str(name or "").strip()
+        try:
+            cur = gitchat.branch(root)
+            if not self._git_confirm("git_branch", {"name": name, "from": cur}):
+                return ToolResult("The user did not allow creating the branch.", "abgelehnt", ok=False)
+            gitchat.create_branch(root, name)
+        except gitchat.GitError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        return ToolResult(f"Created branch {name} from {cur} and switched to it. Uncommitted changes moved along.",
+                          f"{name} (von {cur})")
+
+    def t_create_pull_request(self, title: str = "", body: str = "") -> ToolResult:
+        root, err = self._git_root()
+        if err:
+            return err
+        title = str(title or "").strip()[:120]
+        if not title:
+            return ToolResult("Error: give a title.", "Titel fehlt", ok=False)
+        g = self._github()
+        try:
+            br = g._need_repo(root)
+            base = g.default_branch(root)
+            if br == base:
+                return ToolResult(f"Error: you are on the main branch {base}. Create a branch first with git_branch "
+                                  "(changes move along), commit there, then open the pull request.",
+                                  f"auf {base} – erst einen Zweig anlegen", ok=False)
+            open_files = [p for c, p in gitchat.changed_files(root) if not gitchat.is_helper(p)]
+            commits = gitchat.commits_ahead(root, base)
+            if not commits:
+                return ToolResult(f"Error: branch {br} has no commits that are not in {base}"
+                                  + (" – the changes are still uncommitted. Commit them with git_commit first."
+                                     if open_files else "."), "erst committen" if open_files else "keine neuen Commits",
+                                  ok=False)
+            full = g.repo_name(root)
+            if not full or not g.token:
+                return ToolResult("Error: GitHub is not connected (Settings → GitHub). Tell the user.",
+                                  "GitHub nicht verbunden", ok=False)
+            if not self._git_confirm("github_pr", {"title": title, "body": str(body or ""), "branch": br, "base": base,
+                                                   "repo": full, "commits": commits[:30], "count": len(commits),
+                                                   "uncommitted": open_files[:20]},
+                                     always=True):
+                return ToolResult("The user did not allow the upload. Nothing was uploaded.", "abgelehnt", ok=False)
+            if g.is_public(root):
+                res = gh.scan_secrets(root, files=[], revs=["HEAD", "--not", "--remotes=origin"], token=g.token)
+                if res["findings"]:
+                    ans = self.ask("github_secrets", {"name": full, "findings": res["findings"][:20],
+                                                      "count": len(res["findings"])})
+                    if ans not in ("ja", "immer"):
+                        return ToolResult("The user stopped the upload because possible secrets were found. "
+                                          "Nothing was uploaded.", "abgebrochen (mögliche Zugangsdaten)", ok=False)
+            g._git(["push", "-q", "-u", "origin", br], root, timeout=300)
+            pr = g.find_pr(full, br) or g.create_pr(full, br, base, title, str(body or "").strip() or
+                                                    "Von AI Code Assistant angelegt. Bitte prüfen, bevor du zusammenführst.")
+        except gh.GitHubError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        except gitchat.GitError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        finally:
+            try:
+                from .project import git_info_reset
+                git_info_reset(root)
+            except Exception:
+                pass
+        url = (pr or {}).get("html_url") or (pr or {}).get("url") or ""
+        local = (f" Not included (uncommitted, stay local): {', '.join(open_files[:10])}." if open_files else "")
+        return ToolResult(f"Pushed {br} ({len(commits)} commit(s)) and opened the pull request: {url}.{local}",
+                          url or f"{br} hochgeladen", event={"type": "github_pr", "url": url, "branch": br})
 
     def t_github_create_repo(self, name: str, private: bool = True, description: str = "") -> ToolResult:
         if isinstance(private, str):

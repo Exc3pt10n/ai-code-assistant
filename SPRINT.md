@@ -564,6 +564,87 @@ gemma4 vergaß `clearTimeout`, deepseek nicht – die App hat es erst mit einer 
 **Reihenfolge:** C0 → C6 (laufend) → C1 → C2 → C3 → C4 → C5 → C0 wiederholen → 0.15.0. Die Reihenfolge von
 C1–C5 passt sich an, wenn C0 etwas anderes als wichtigsten Engpass zeigt.
 
+**C0 Ausgangsmessung (18.12.2026, App-Stand db156ed ≈ 0.14.2, je Aufgabe ein Lauf, unabhängige Prüfung):**
+
+| Modell | bestanden | nicht bestanden | Ursache |
+|---|---|---|---|
+| gemma4:31b-cloud | 11 von 12 | abap_neu | Modell: ungültige ABAP-Signatur (`TYPE p LENGTH` ohne `TYPES`), schob es auf den Linter |
+| deepseek-v4.1-flash | 11 von 12 | js_umbenennen | **App:** Schnittstellen-Fehlalarm nach Umbenennung → Modell baute einen Zweitnamen ein |
+
+Weitere App-Befunde (Ergebnis trotzdem richtig): cmd.exe deutete `>= 100` in `python -c` als Umleitung
+(Datei „100“, Kreis-Stopp, App meldete Rot); ein vom Modell angelegtes xUnit-Projekt galt nicht als Tests
+(Umweg über Selbsttest, bis 159 s). Alle drei App-Befunde behoben (C6, Branch c0-fixes).
+
+Nachmessung der betroffenen Aufgaben mit den C6-Korrekturen: alle bestanden. Dabei zwei weitere App-Befunde,
+ebenfalls behoben: Schrittlimit bei rotem Selbsttest ergab kein Ergebnis; `dotnet test` ohne Projektmappe im
+Hauptordner scheiterte (MSB1003) – jetzt mit ausdrücklichem Testprojekt. cs_tests (deepseek): 37 s statt 159 s,
+App prüft selbst mit den Tests des Modells. Offen bleibt nur abap_neu bei gemma4 (Modell).
+
+**C1 Stand:** fertig. Werkzeuge `git_status`, `git_diff`, `git_log` (nur lesen, auch im Chat-Modus),
+`git_commit`, `git_branch` (Rückfrage außer bei „Alles automatisch“) und `create_pull_request` (fragt immer,
+prüft öffentliche Repos auf Zugangsdaten). Selbsttest-Hilfsdateien und Dateien, die nach Zugangsdaten
+aussehen, kommen nie in einen Commit. Im Modellvergleich gibt es keine verändernden Git-Werkzeuge.
+
+C1-Runde auf dem PC (gemma4:31b-cloud, 4 Aufgaben, unabhängige Prüfung): erster Lauf 3 von 4 – drei App-Befunde,
+behoben: Commit vor der Prüfung (jetzt zurückgestellt bis nach Tests/Selbsttest, bei Rot kein Commit),
+unnötiger Testlauf wegen „fix/…“ im Zweignamen, „Was habe ich geändert?“ ohne neue Dateien. Zweiter Lauf
+4 von 4; dabei rutschte `__pycache__/*.pyc` in den zurückgestellten Commit – behoben (erzeugte Dateien bleiben
+draußen, Commit nimmt nur die Dateien des Auftrags). Dritter Lauf: sauber. Je Aufgabe 1–6 s.
+Nicht mit echtem GitHub getestet: `create_pull_request` (nur mit Attrappe).
+
+**C2 Stand:** fertig. Eingebaut: `/review`, `/test`, `/erklaere`, `/commit`; eigene Befehle als Markdown-Datei in
+`.aica/befehle/` (Projekt) oder im Datenordner unter `befehle/` (alle Projekte), mit `beschreibung:`, `modus:` und
+`$ARGUMENTE`. Vorschlagsliste beim Tippen von „/“. Befehle mit Modus „antwort“ dürfen weder Dateien ändern noch
+committen. C2-Runde auf dem PC (gemma4, 5 Aufgaben): alle inhaltlich richtig, 2–5 s je Aufgabe – /review fand die
+falsche Rabattgrenze und die Division durch 0, /test schrieb 10 Tests, die eine falsche Rabattgrenze bemerken.
+Ein „nicht bestanden“ lag an meiner zu engen Prüfung (erwartete das Wort „rabatt“), kein App- oder Modellfehler.
+
+**C3 Stand:** gebaut. `@pfad` oder ein eindeutiger Dateiname (`@rechnung.py`) gibt die Datei gezielt mit; das
+Modell muss sie nicht erst lesen und darf sie gleich ändern. Nur echte Projektdateien zählen (`@Override`,
+E-Mail-Adressen bleiben Text). Höchstens 8 Dateien, zusammen etwa 40 % des Kontexts, lange Dateien gekürzt mit
+Hinweis. Vorschlagsliste beim Tippen von „@“ (Dateiname zuerst, dann Pfad). C3-Runde auf dem PC (gemma4,
+3 Aufgaben, 18 Dateien mit einer gleichnamigen alten Kopie): alle bestanden, das Modell änderte die genannte Datei
+im ersten Schritt ohne Suchen und Lesen. App-Befund behoben: das Python-Selbsttest-Gerüst importierte Dateien in
+Paketen (`src/preise.py`) nicht – der erste Selbsttest scheiterte jedes Mal mit NameError. Nachmessung: Selbsttest
+beim ersten Lauf grün, 6 und 8 s. Bleibt: gemma4 versucht jedes Mal zuerst, das Gerüst mit write_file zu
+überschreiben (ein abgelehnter Schritt, ~1 s) – Modellverhalten, die App fängt es ab.
+
+**C4 Stand:** fertig. Werkzeug `delegate_task`: ein Helfer mit eigenem, frischem Gedächtnis (nur eigener Systemtext und
+die Frage), der nur lesen darf (Projektkarte, Symbolsuche, Textsuche, Datei lesen, Git ansehen), höchstens 12 Runden,
+und dem Hauptmodell nur seinen Bericht (bis 3000 Zeichen) zurückgibt. Im Chat erscheint ein Schritt „Helfer: …“, der
+live zeigt, was der Helfer gerade tut; aufgeklappt stehen seine Schritte und der Bericht. Bei großen Projekten (ab 60
+Dateien) weist der Systemtext darauf hin. Modellaufrufe des Helfers zählen in der Statistik mit.
+C4-Runde auf dem PC (92 Dateien, ein Aufruf über Alias, einer über den Modulpfad): gemma4 und deepseek je 3 von 3.
+„Lass einen Helfer untersuchen …“: Helfer 3 Schritte, richtige Tabelle, 7 s (gemma4) / 17 s (deepseek). Bei der
+Suche ohne Hinweis suchte gemma4 selbst (2 s) statt einen Helfer zu nehmen – bei kleinen Dateien sinnvoll.
+**Modell:** gemma4 übersah dabei einmal den Aufruf über den Alias `vk(...)` (Prüfung jetzt strenger, Datei:Zeile je
+Stelle). **App-Befund behoben:** „… Nichts ändern.“ galt nicht als reine Frage – die App drängte das Modell danach
+zum Ändern und meldete „nur beschrieben“. Jetzt gilt ein ausdrückliches „nichts ändern“ als Antwortmodus, außer der
+Auftrag verlangt sonst eine Änderung.
+
+**C5 Stand:** fertig. Datei `.aica/nach_aenderung.txt` im Projekt, eine Zeile pro Befehl (`*.py: ruff format {datei}`),
+in der App unter Projekt → „Nach Änderung“ bearbeitbar. Nach jeder Änderung durch das Modell laufen die passenden
+Befehle (60 s Zeitlimit); eine Fehlermeldung oder Ausgabe geht an das Modell zurück, hat ein Formatierer die Datei
+verändert, erfährt es das ebenfalls. Weil die Datei aus einem fremden Repository stammen kann, laufen die Befehle
+erst nach einmaliger Freigabe genau dieses Inhalts (Rückfragekarte); ändert sich die Datei, wird wieder gefragt.
+Selbst in der App gespeichert = freigegeben. Im Modellvergleich (unbeaufsichtigt) laufen sie nicht.
+C5-Runde auf dem PC (3 Aufgaben: Hausregel-Prüfer, Formatierer, Prüfer mit für das Modell unsichtbarer Regel):
+gemma4 und deepseek inhaltlich je 3 von 3. Im Fehlerfall meldete der Prüfer den Verstoß, das Modell bessert im
+nächsten Schritt nach, zweiter Lauf grün (gemma4, 10 s gesamt). Rote Ergebnisse unterwegs lagen an meinen Prüfungen
+(„€“ in der Windows-Konsole; Regel sichtbar, weil kleine Projekte ganz mitgegeben werden; „muss fragen“ bei schon
+freigegebener Datei) – keine App- oder Modellfehler.
+
+**C0 Wiederholung (18.12.2026, Stand 3e2f6f8, je Aufgabe ein Lauf):**
+
+| Modell | Anfang | Ende | nicht bestanden am Ende | Ursache |
+|---|---|---|---|---|
+| gemma4:31b-cloud | 11 von 12 | 11 von 12 | abap_neu | Modell (wie am Anfang: `TYPE p LENGTH` in der Signatur, schiebt es auf den Linter) |
+| deepseek-v4.1-flash | 11 von 12 | 12 von 12 | – | – |
+
+Zeiten am Ende: gemma4 gesamt 230 s (C# 39–67 s, sonst 1–15 s), deepseek 439 s (abap_neu allein 153 s). Die
+Erklär-Aufgabe zählte bei gemma4 zuerst als rot – die Antwort war richtig, mein Suchmuster zu eng (korrigiert).
+Ergebnis: alle App-Ursachen aus C0 sind behoben; was bleibt, liegt am Modell.
+
 **Nicht in diesem Sprint:** Erweiterungen über MCP (eigener Aufwand, erst wenn C0 Bedarf zeigt) und eine
 IDE-Anbindung (siehe Später, Punkt 5).
 

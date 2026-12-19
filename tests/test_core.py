@@ -3150,11 +3150,16 @@ def test_dotnet_commands_only_for_sdk_projects_with_tests(tmp_path):
     p = _mkproj(tmp_path / "vsto", {"Addin.sln": "", "Addin/Addin.csproj": old, "Addin/Ribbon.cs": "class R {}\n"})
     assert p.detect_test_command() is None and p.detect_check_command() is None
     sdk = '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n'
+    # Projekt im Unterordner, keine Projektmappe: dotnet braucht das Ziel ausdrücklich (sonst MSB1003, 18.12.2026)
     p = _mkproj(tmp_path / "app", {"App/App.csproj": sdk, "App/Program.cs": "class P {}\n"})
-    assert p.detect_test_command() is None and p.detect_check_command() == "dotnet build -nologo -v q"
-    p = _mkproj(tmp_path / "mit", {"App/App.csproj": sdk, "App.Tests/App.Tests.csproj":
-                                   '<Project Sdk="Microsoft.NET.Sdk">\n<PackageReference Include="xunit" />\n</Project>\n'})
-    assert p.detect_test_command() == "dotnet test"
+    assert p.detect_test_command() is None and p.detect_check_command() == 'dotnet build "App/App.csproj" -nologo -v q'
+    xu = '<Project Sdk="Microsoft.NET.Sdk">\n<PackageReference Include="xunit" />\n</Project>\n'
+    p = _mkproj(tmp_path / "mit", {"App/App.csproj": sdk, "App.Tests/App.Tests.csproj": xu})
+    assert p.detect_test_command() == 'dotnet test "App.Tests/App.Tests.csproj"'
+    p = _mkproj(tmp_path / "sln", {"App.sln": "", "App/App.csproj": sdk, "App.Tests/App.Tests.csproj": xu})
+    assert p.detect_test_command() == "dotnet test" and p.detect_check_command() == "dotnet build -nologo -v q"
+    p = _mkproj(tmp_path / "flach", {"App.csproj": sdk, "Program.cs": "class P {}\n"})
+    assert p.detect_check_command() == "dotnet build -nologo -v q"
 
 
 def test_report_request_blocks_file_changes(tmp_path):
@@ -3968,6 +3973,50 @@ def test_lint_exports_js_shape_and_removed_names(tmp_path):
     _, issues = lint.check(tmp_path, {"x.js": (old2, old2 + "// neu\n")})
     assert not [i for i in issues if i.tool == "Schnittstelle"]
 
+
+def test_lint_exports_js_rename_across_project_is_fine(tmp_path):
+    # Gesehen 18.12.2026 (C0 js_umbenennen): rename_symbol im ganzen Projekt – die Schnittstellenprüfung meldete
+    # trotzdem „berechneNetto … callers break“, weil bestellung.js util.js lädt
+    from kern import lint
+    old = "function berechneNetto(b) { return b / 1.19; }\nmodule.exports = { berechneNetto };\n"
+    new = old.replace("berechneNetto", "nettoAusBrutto")
+    (tmp_path / "util.js").write_text(new, encoding="utf-8")
+    (tmp_path / "bestellung.js").write_text(
+        "const { nettoAusBrutto } = require('./util');\n// früher: berechneNetto\n", encoding="utf-8")
+    _, issues = lint.check(tmp_path, {"util.js": (old, new)})
+    assert not [i for i in issues if i.tool == "Schnittstelle"], [i.msg for i in issues]
+    (tmp_path / "rechnung.js").write_text("const u = require('./util');\nu.berechneNetto(1);\n", encoding="utf-8")
+    _, issues = lint.check(tmp_path, {"util.js": (old, new)})
+    assert any("`berechneNetto` was exported before" in i.msg for i in issues)   # echter Nutzer: weiter melden
+
+
+def test_inline_script_bypasses_cmd_for_shell_characters():
+    # Gesehen 18.12.2026 (C0 sql_abfrage): cmd.exe las „>= 100“ im python -c-Code als Umleitung
+    from kern.tools import inline_script
+    cmd = 'python -c "import sqlite3; print(\\"x >= 100\\")"'
+    assert inline_script(cmd, windows=True) == ["python", "-c", 'import sqlite3; print("x >= 100")']
+    assert inline_script(cmd, windows=False) is None                           # Linux: Shell deutet das nicht
+    assert inline_script('python -c "print(1)"', windows=True) is None         # harmlos: wie bisher
+    assert inline_script('python -c "print(1)" > aus.txt', windows=True) is None   # gewollte Umleitung bleibt
+
+
+def test_tests_created_by_model_are_used_as_check(tmp_path):
+    # Gesehen 18.12.2026 (C0 cs_tests): das Modell legte ein Testprojekt an und ließ es grün laufen –
+    # die App verlangte trotzdem „Keine Tests im Projekt“ einen Selbsttest
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def doppelt(x):\n    return x\n"})
+    be = FakeBackend([("write_file", {"path": "rechnen.py", "content": "def doppelt(x):\n    return 2 * x\n"}),
+                      ("write_file", {"path": "test_rechnen.py", "content":
+                                      "from rechnen import doppelt\n\ndef test_doppelt():\n    assert doppelt(2) == 4\n"}),
+                      ("run_command", {"command": "python -m pytest -q"}),     # wie deepseek: selbst grün laufen lassen
+                      "Fertig, Tests geschrieben."] + ["Fertig."] * 4)
+    ag, events = run_agent(p, tmp_path, be, text="Schreibe Tests für doppelt in rechnen.py und behebe den Fehler.")
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("Tests angelegt" in n for n in notes), notes
+    assert not any("kurzen Selbsttest" in n for n in notes), notes
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "tests" and end["result"]["ok"] is True, end["result"]
+    runs = [e for e in events if e["type"] == "step_start" and "pytest" in str(e.get("label", ""))]
+    assert len(runs) >= 2, "App führt die neuen Tests nach dem Modell noch einmal selbst aus"
 
 def test_lint_exports_python_only_when_still_used(tmp_path):
     from kern import lint
@@ -5411,6 +5460,20 @@ def test_identical_write_is_not_nudged_into_another_file(tmp_path):
     ag, events = run_agent(p, tmp_path, be, text="Schreibe main.js, das 1 ausgibt.", selftest=False)
     assert not any("Noch nichts geändert" in e.get("text", "") for e in events if e["type"] == "notice")
     assert not (p.root / "andere.js").exists()
+
+def test_step_limit_with_red_selftest_reports_failure(tmp_path):
+    # Gesehen 18.12.2026 (C0 sql_abfrage): Schrittlimit bei rotem Selbsttest → Ergebniskarte ohne Ergebnis
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    script = [("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return x + 0\n"}), "Fertig.",
+              ("write_file", {"path": "_selbsttest.py", "content": "assert False, 'R1'\n"}),
+              ("run_command", {"command": "python _selbsttest.py"})]
+    for i in range(30):     # immer etwas Neues, damit kein Kreis-Stopp greift
+        script += [("read_file", {"path": "rechnen.py", "start": 1 + i % 2})]
+    be = FakeBackend(script + ["Fertig."] * 3)
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py: f gibt das Doppelte zurück.",
+                           max_steps=6)
+    end = [e for e in events if e["type"] == "turn_end"][-1]
+    assert end["result"]["check"] == "selftest" and end["result"]["ok"] is False, end["result"]
 
 def test_circle_stop_with_red_selftest_reports_failure(tmp_path):
     # Gesehen 18.12.2026: angehalten wegen Kreisdrehens, Selbsttest rot – Ergebnis war trotzdem „check: null“

@@ -2287,9 +2287,30 @@ function handle(ev) {
       scrollDown(true);
       break;
     }
+    case "mentions": {
+      const ok = (ev.files || []).filter((f) => !f.skipped);
+      const skip = (ev.files || []).filter((f) => f.skipped);
+      if (!ok.length && !skip.length) break;
+      const t = turnCtx(ev.turn);
+      const w = workReopen(t) || workOpen(t);
+      w.body.appendChild(el("div", "notice", `${ic("file")}<span>Mitgegeben: ${ok.map((f) => `<code>${esc(f.path)}</code> (${f.lines} Zeilen${f.cut ? ", gekürzt" : ""})`).join(", ")}${skip.length ? ` · nicht mitgegeben: ${skip.map((f) => `${esc(f.path)} (${esc(f.skipped)})`).join(", ")}` : ""}</span>`));
+      break;
+    }
     case "github_created":
       showGithubCreated(ev.url, ev.skipped, ev.turn);
       break;
+    case "github_pr": {
+      if (!ev.url) break;
+      const c = el("div", "card");
+      c.innerHTML = `<div class="card-title">${ic("upload")} Pull-Request geöffnet</div>
+        <div class="explain">Zweig <code>${esc(ev.branch)}</code> ist auf GitHub. Prüfe die Änderungen dort, bevor du zusammenführst.</div>
+        <div class="card-actions"><button class="btn primary">${ic("external")} Auf GitHub ansehen</button></div>`;
+      c.querySelector("button").onclick = () => openUrl(ev.url);
+      turnCtx(ev.turn).el.appendChild(c);
+      scrollDown(true);
+      refresh();
+      break;
+    }
     case "github_login":
       if (ev.state === "done") toast(`Mit GitHub verbunden: @${ev.login}`);
       else if (ev.state === "error") toast(ev.error, 8000);
@@ -2420,6 +2441,16 @@ function handle(ev) {
       scrollDown();
       break;
     }
+    case "step_progress": {
+      // C4: Helfer arbeitet – letzter Schritt erscheint hinter dem Eintrag
+      const s = document.getElementById("step-" + ev.step);
+      if (!s) break;
+      s.dataset.sub = String(Number(s.dataset.sub || 0) + 1);
+      s.querySelector(".step-summary").textContent = `· ${s.dataset.sub}: ${ev.text}`;
+      const tw = turnCtx(ev.turn).work;
+      if (tw) workStatus(tw, "Helfer: " + ev.text + " …");
+      break;
+    }
     case "step_end": {
       const s = document.getElementById("step-" + ev.step);
       if (!s) break;
@@ -2519,6 +2550,42 @@ function handle(ev) {
           <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "git_commit") {
+        c.dataset.what = (ev.message || "").split("\n")[0];
+        const files = (ev.files || []).map((f) => `<li><code>${esc(f)}</code></li>`).join("");
+        const more = ev.count > (ev.files || []).length ? `<li>… und ${ev.count - ev.files.length} weitere</li>` : "";
+        const skip = (ev.skipped || []).length ? `<div class="explain">Bleibt draußen: ${ev.skipped.map(esc).join(", ")}</div>` : "";
+        c.innerHTML = `<div class="card-title">${ic("check")} Commit auf <code>${esc(ev.branch)}</code> anlegen?</div>
+          <pre class="commit-msg">${esc(ev.message)}</pre>
+          <div class="explain">${ev.count} Datei${ev.count === 1 ? "" : "en"} – nur auf deinem Rechner, es wird nichts hochgeladen.</div>
+          <ul class="commit-files">${files}${more}</ul>${skip}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Committen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "git_branch") {
+        c.dataset.what = ev.name;
+        c.innerHTML = `<div class="card-title">${ic("branch")} Neuen Zweig <code>${esc(ev.name)}</code> anlegen?</div>
+          <div class="explain">Abgezweigt von <code>${esc(ev.from)}</code>. Offene Änderungen wandern mit – nichts geht verloren.</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "hook_trust") {
+        c.dataset.what = ev.path;
+        const cmds = (ev.commands || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        c.innerHTML = `<div class="card-title">${ic("info")} Befehle nach Änderungen freigeben?</div>
+          <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass nach jeder Änderung diese Befehle laufen. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
+          <ul class="commit-files">${cmds}</ul>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
+          <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
+      } else if (ev.kind === "github_pr") {
+        c.dataset.what = ev.title;
+        const commits = (ev.commits || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        c.innerHTML = `<div class="card-title">${ic("upload")} Hochladen und Pull-Request öffnen?</div>
+          <div style="margin-top:6px"><b>${esc(ev.title)}</b></div>
+          <div class="explain">Zweig <code>${esc(ev.branch)}</code> → <code>${esc(ev.base)}</code> in <b>${esc(ev.repo)}</b> · ${ev.count} Commit${ev.count === 1 ? "" : "s"}. Danach ist der Stand auf GitHub sichtbar.</div>
+          <ul class="commit-files">${commits}</ul>
+          ${(ev.uncommitted || []).length ? `<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(esc).join(", ")}</div>` : ""}
+          ${ev.body ? `<details><summary>Beschreibung</summary><pre class="commit-msg">${esc(ev.body)}</pre></details>` : ""}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Hochladen und öffnen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
         c.innerHTML = `<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${esc(ev.name)}</b></div>
@@ -2566,12 +2633,13 @@ function handle(ev) {
       // Internet-Rückfragen nach der Antwort ausblenden: der Schritt darüber zeigt das Ergebnis schon
       if (c && c.dataset.kind === "web" && ev.answer !== "nein") { c.remove(); break; }
       // Erlaubte Befehle/Dateiänderungen: Karte wird zu einer Zeile im Arbeitsblock (der Schritt zeigt das Ergebnis)
-      if (c && (c.dataset.kind === "command" || c.dataset.kind === "file" || c.dataset.kind === "edit") && ev.answer !== "nein") {
+      if (c && ["command", "file", "edit", "git_commit", "git_branch"].includes(c.dataset.kind) && ev.answer !== "nein") {
         const t = turns.get(c.dataset.turn);
         c.remove();
         if (t) {
           const w = workReopen(t) || workOpen(t);
-          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${c.dataset.kind === "command" ? "Befehl" : "Änderung"} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${esc(c.dataset.what)}</code></span>`));
+          const what = { command: "Befehl", git_commit: "Commit", git_branch: "Zweig" }[c.dataset.kind] || "Änderung";
+          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${what} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${esc(c.dataset.what)}</code></span>`));
         }
         break;
       }
@@ -3096,6 +3164,27 @@ async function openRules() {
   $("rulesSave").onclick = async () => {
     try { await api("/api/project/rules/save", { text: ta.value }); closeModal(); toast("Projektregeln gespeichert – gelten ab dem nächsten Auftrag."); refresh(); }
     catch (e) { toast(e.message); }
+  };
+}
+
+async function openHooks() {
+  // C5: Befehle nach jeder Änderung (Formatierer, Linter)
+  let r;
+  try { r = await api("/api/project/hooks", {}); } catch (e) { return toast(e.message); }
+  openModal(`<h2>Nach jeder Änderung ausführen</h2>
+    <div class="set-help" style="margin-bottom:8px">Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Das Ergebnis geht an das Modell zurück – meldet der Befehl einen Fehler, behebt es ihn. Gespeichert in <code>${esc(r.path)}</code> im Projekt.</div>
+    <textarea id="hooksText" class="rules-edit" rows="12" spellcheck="false" aria-label="Befehle nach Änderungen">${esc(r.text)}</textarea>
+    <div class="card-actions"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
+  $("modalCard").classList.add("wide");
+  $("hooksText").focus();
+  $("hooksCancel").onclick = closeModal;
+  $("hooksSave").onclick = async () => {
+    try {
+      const s = await api("/api/project/hooks/save", { text: $("hooksText").value });
+      closeModal();
+      toast(s.count ? `${s.count} Befehl${s.count === 1 ? "" : "e"} gespeichert – laufen ab der nächsten Änderung.` : "Gespeichert – keine aktiven Befehle.");
+      refresh();
+    } catch (e) { toast(e.message); }
   };
 }
 
@@ -3759,6 +3848,7 @@ function renderEnv() {
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a></div>
+        ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
@@ -3794,6 +3884,7 @@ function renderEnv() {
   $("envClose").onclick = () => setEnvPanel(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
+  const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {
     e.preventDefault();
@@ -3846,9 +3937,101 @@ function renderCtxHint() {
   h.className = "ctx-hint" + (cx.pct >= 80 ? " warn" : "");
 }
 
+// ------------------------------------------------------------------ Vorschlagsliste (C2: „/“-Befehle)
+const sug = { items: [], sel: 0, pick: null, cmds: null, cmdsFor: null };
+function suggestHide() { $("suggest").hidden = true; sug.items = []; sug.pick = null; }
+function suggestShow(items, pick, footer) {
+  const box = $("suggest");
+  if (!items.length && !footer) return suggestHide();
+  sug.items = items; sug.pick = pick; sug.sel = Math.min(sug.sel, Math.max(0, items.length - 1));
+  box.innerHTML = items.map((it, i) => `<div class="sug-row${i === sug.sel ? " sel" : ""}" role="option" data-i="${i}" aria-selected="${i === sug.sel}">
+      <span class="sug-name">${esc(it.label)}</span>${it.hint ? `<span class="sug-args">${esc(it.hint)}</span>` : ""}
+      <span class="sug-desc">${esc(it.desc || "")}</span>${it.badge ? `<span class="sug-badge">${esc(it.badge)}</span>` : ""}</div>`).join("")
+    + (footer ? `<div class="sug-foot">${footer}</div>` : "");
+  box.hidden = false;
+  box.querySelectorAll(".sug-row").forEach((r) => {
+    r.onmousedown = (e) => { e.preventDefault(); sug.sel = +r.dataset.i; suggestPick(); };
+  });
+  const ex = box.querySelector("[data-cmd-example]");
+  if (ex) ex.onmousedown = (e) => {
+    e.preventDefault();
+    api("/api/commands/example", {}).then((r) => { sug.cmds = null; toast(`Beispiel angelegt: ${r.path}`, 6000); suggestHide(); })
+      .catch((err) => toast(err.message));
+  };
+  const s = box.querySelector(".sug-row.sel"); if (s) s.scrollIntoView({ block: "nearest" });
+}
+function suggestPick() {
+  const it = sug.items[sug.sel];
+  if (it && sug.pick) sug.pick(it);
+  suggestHide();
+}
+function suggestKey(e) {
+  if ($("suggest").hidden) return false;
+  if (e.key === "Escape") { suggestHide(); e.preventDefault(); return true; }
+  if (!sug.items.length) return false;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    sug.sel = (sug.sel + (e.key === "ArrowDown" ? 1 : sug.items.length - 1)) % sug.items.length;
+    suggestShow(sug.items, sug.pick, $("suggest").querySelector(".sug-foot")?.innerHTML || "");
+    return true;
+  }
+  if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); suggestPick(); return true; }
+  return false;
+}
+const QUELLE = { projekt: "Projekt", eigene: "eigener", eingebaut: "" };
+async function commandSuggest() {
+  const inp = $("input");
+  const m = /^\/([\wäöüÄÖÜß-]*)$/.exec(inp.value.slice(0, inp.selectionStart));
+  if (!m || inp.value.includes("\n")) return suggestHide();
+  const key = ((S && S.project && S.project.path) || "") + "|" + ((S && S.settings && S.settings.work_mode) || "");
+  if (!sug.cmds || sug.cmdsFor !== key || inp.value === "/") {   // neu angelegte Befehlsdateien sofort sehen
+    try { const r = await api("/api/commands", {}); sug.cmds = r.commands; sug.cmdsDir = r.dir; sug.cmdsFor = key; }
+    catch { return suggestHide(); }
+  }
+  const q = m[1].toLowerCase();
+  const items = sug.cmds.filter((c) => c.name.startsWith(q)).map((c) => ({
+    label: "/" + c.name, hint: c.argumente, desc: c.beschreibung + (c.modus === "antwort" ? " · ändert nichts" : ""),
+    badge: QUELLE[c.quelle] || "", name: c.name }));
+  if (!items.length && q) return suggestHide();
+  sug.sel = 0;
+  const foot = sug.cmdsDir ? `Eigene Befehle: Textdatei <code>${esc(sug.cmdsDir)}/name.md</code> im Projekt · <a href="#" data-cmd-example>Beispiel anlegen</a>` : "";
+  suggestShow(items, (it) => { inp.value = `/${it.name} `; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); autosize(); }, foot);
+}
+
+// C3: „@datei“ – Datei gezielt mitgeben
+let fileSugT = null;
+function fileSuggest() {
+  const inp = $("input");
+  const before = inp.value.slice(0, inp.selectionStart);
+  const m = /(^|[\s(„"'])@([\w.\-\/\\]*)$/.exec(before);
+  if (!m) return false;
+  clearTimeout(fileSugT);
+  fileSugT = setTimeout(async () => {
+    let r;
+    try { r = await api("/api/files/find", { q: m[2] }); } catch { return suggestHide(); }
+    if (!r.files.length) return suggestHide();
+    sug.sel = 0;
+    const items = r.files.map((f) => {
+      const i = f.lastIndexOf("/");
+      return { label: "@" + f.slice(i + 1), desc: i > 0 ? f.slice(0, i + 1) : "", path: f };
+    });
+    suggestShow(items, (it) => {
+      const start = inp.selectionStart - m[2].length - 1;
+      const after = inp.value.slice(inp.selectionStart);
+      inp.value = inp.value.slice(0, start) + "@" + it.path + " " + after.replace(/^\S*/, "").replace(/^ /, "");
+      const pos = start + it.path.length + 2;
+      inp.focus(); inp.setSelectionRange(pos, pos); autosize();
+    }, r.files.length >= 30 ? "Weitertippen, um die Liste einzugrenzen" : "");
+  }, 80);
+  return true;
+}
+
 // ------------------------------------------------------------------ Ereignisse der Bedienelemente
 $("input").addEventListener("input", autosize);
+$("input").addEventListener("input", () => { if (!fileSuggest()) commandSuggest(); });
+$("input").addEventListener("blur", () => setTimeout(suggestHide, 150));
 $("input").addEventListener("keydown", (e) => {
+  if (suggestKey(e)) return;
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(true); }
 });
 $("sendBtn").onclick = () => send(false);

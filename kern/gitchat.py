@@ -1,0 +1,184 @@
+"""Git im Chat (Sprint 15, C1): Status, Unterschiede, Verlauf, Commit, Zweig – lokal, ohne Netz.
+
+Pull-Requests laufen über github.GitHub (Anmeldung, Prüfung auf Zugangsdaten). Alles hier ruft git mit einer
+festen Argumentliste auf (keine Shell), damit Nachrichten und Dateinamen nichts ausführen können."""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from .project import NO_WINDOW
+
+_BASE = ["git", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.pager=cat"]
+_SELFTEST = re.compile(r"(^|/)(\.selbsttest(_sql)?(/|$)|[^/]*(selbsttest|selftest)[^/]*$)", re.I)
+# Erzeugtes, das ohne .gitignore sonst mit in den Commit rutscht (gesehen 18.12.2026: __pycache__/*.pyc)
+_ARTIFACT = re.compile(r"(^|/)(__pycache__|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.aicode|"
+                       r"bin|obj|dist|build|\.vs|\.idea|coverage|htmlcov)(/|$)|\.(pyc|pyo|class|o|obj|exe|dll|pdb|"
+                       r"log|tmp|cache)$|(^|/)(\.DS_Store|Thumbs\.db|\.coverage)$", re.I)
+BRANCH_RE = re.compile(r"[A-Za-z0-9][\w./-]{0,99}")
+
+
+class GitError(Exception):
+    pass
+
+
+def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: str | None = None) -> str:
+    try:
+        r = subprocess.run([*_BASE, *args], cwd=str(root), capture_output=True, input=inp, timeout=timeout,
+                           creationflags=NO_WINDOW)
+    except FileNotFoundError:
+        raise GitError("Git ist nicht installiert.") from None
+    except subprocess.TimeoutExpired:
+        raise GitError(f"git {args[0]} hat zu lange gedauert.") from None
+    out = r.stdout.decode("utf-8", errors="replace")
+    if check and r.returncode != 0:
+        err = (r.stderr.decode("utf-8", errors="replace") or out).strip()
+        raise GitError(f"git {args[0]}: {err[-600:]}")
+    return out
+
+
+def is_repo(root: Path) -> bool:
+    if not shutil.which("git"):
+        return False
+    try:
+        return git(root, "rev-parse", "--is-inside-work-tree", timeout=10).strip() == "true"
+    except GitError:
+        return False
+
+
+def has_commits(root: Path) -> bool:
+    return bool(git(root, "rev-parse", "--verify", "-q", "HEAD", check=False).strip())
+
+
+def branch(root: Path) -> str:
+    return git(root, "branch", "--show-current").strip() or "(kein Zweig)"
+
+
+def is_helper(rel: str) -> bool:
+    """Hilfsdateien des Selbsttests gehören nie in einen Commit."""
+    return bool(_SELFTEST.search(rel.replace("\\", "/")))
+
+
+def changed_files(root: Path) -> list[tuple[str, str]]:
+    """(Kennung, Pfad) aller geänderten, neuen und gelöschten Dateien, wie git status --porcelain."""
+    out = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    items, parts, i = [], out.split("\0"), 0
+    while i < len(parts):
+        p = parts[i]
+        i += 1
+        if len(p) < 4:
+            continue
+        code, path = p[:2], p[3:]
+        if code[0] in "RC":           # umbenannt: danach folgt der alte Name
+            i += 1
+        items.append((code, path))
+    return items
+
+
+def status(root: Path) -> str:
+    """Text fürs Modell: Zweig, Abstand zu GitHub, geänderte Dateien mit +/- Zeilen."""
+    lines = [l for l in git(root, "status", "--short", "--branch", "--untracked-files=all").splitlines()]
+    head = lines[0][3:] if lines and lines[0].startswith("## ") else branch(root)
+    files = [l for l in lines[1:] if l.strip()]
+    stat = {}
+    if has_commits(root):
+        for l in git(root, "diff", "--numstat", "HEAD").splitlines():
+            a, d, f = (l.split("\t", 2) + ["", ""])[:3]
+            stat[f] = f"+{a} -{d}" if a != "-" else "binär"
+    out = [f"Branch: {head}"]
+    if not files:
+        out.append("Working tree clean – nothing to commit.")
+    else:
+        out.append(f"{len(files)} changed file(s) (XY: M modified, A added, D deleted, ?? new/untracked):")
+        for l in files[:200]:
+            path = l[3:].split(" -> ")[-1]
+            note = " (self-test helper, never committed)" if is_helper(path) else ""
+            out.append(f"  {l[:2]} {l[3:]}  {stat.get(path, '')}{note}".rstrip())
+        if len(files) > 200:
+            out.append(f"  … {len(files) - 200} more")
+    return "\n".join(out)
+
+
+def diff(root: Path, path: str = "", staged: bool = False, ref: str = "", limit: int = 12000) -> str:
+    args = ["diff", "--no-ext-diff", "-U3"]
+    if ref:
+        if not re.fullmatch(r"[\w./~^@{}-]+", ref) or ref.startswith("-"):
+            raise GitError("Ungültige Angabe für ref.")
+        args.append(ref)
+    elif staged:
+        args.append("--cached")
+    elif has_commits(root):
+        args.append("HEAD")
+    if path:
+        args += ["--", path]
+    out = git(root, *args)
+    if not ref and not staged:
+        # neue, noch nicht vorgemerkte Dateien zeigt git diff nicht – kurz anhängen
+        new = [p for c, p in changed_files(root) if c == "??" and not is_helper(p) and (not path or p == path or p.startswith(path.rstrip("/") + "/"))]
+        for p in new[:20]:
+            out += git(root, "diff", "--no-index", "--no-ext-diff", "--", "/dev/null", p, check=False)
+    if not out.strip():
+        return "No differences."
+    if len(out) > limit:
+        out = out[:limit] + f"\n… (cut, {len(out) - limit} more characters – ask for one path to see the rest)"
+    return out
+
+
+def log(root: Path, count: int = 10, path: str = "") -> str:
+    if not has_commits(root):
+        return "No commits yet."
+    count = max(1, min(int(count or 10), 50))
+    args = ["log", f"-{count}", "--date=short", "--format=%h %ad %an: %s"]
+    if path:
+        args += ["--", path]
+    return git(root, *args).strip() or "No commits for this path."
+
+
+def commit_plan(root: Path, files: list[str] | None, secret_re) -> tuple[list[str], list[str]]:
+    """Welche Dateien kämen in den Commit? → (Dateien, ausgelassen mit Grund)."""
+    changed = [p for _c, p in changed_files(root)]
+    if files:
+        want = {f.replace("\\", "/").strip().removeprefix("./") for f in files if str(f).strip()}
+        chosen = [p for p in changed if p in want or any(p.startswith(w.rstrip("/") + "/") for w in want)]
+    else:
+        chosen = changed
+    skipped = []
+    keep = []
+    named = set(want) if files else set()
+    for p in chosen:
+        if _ARTIFACT.search(p) and p not in named:
+            skipped.append(f"{p} (erzeugte Datei)")
+        elif is_helper(p):
+            skipped.append(f"{p} (Selbsttest-Hilfsdatei)")
+        elif secret_re.search(p):
+            skipped.append(f"{p} (sieht nach Zugangsdaten aus)")
+        else:
+            keep.append(p)
+    return keep, skipped
+
+
+def commit(root: Path, message: str, files: list[str]) -> str:
+    """Genau diese Dateien committen (andere vorgemerkte Änderungen bleiben unberührt). → kurzer Hash."""
+    if not files:
+        raise GitError("Nichts zu committen.")
+    git(root, "add", "-A", "--", *files)
+    git(root, "commit", "-q", "-F", "-", "--", *files, inp=message.encode("utf-8"))
+    return git(root, "rev-parse", "--short", "HEAD").strip()
+
+
+def create_branch(root: Path, name: str) -> None:
+    if not BRANCH_RE.fullmatch(name or "") or ".." in name or name.endswith((".lock", "/", ".")):
+        raise GitError("Ungültiger Zweigname (erlaubt: Buchstaben, Ziffern, . _ - /).")
+    if git(root, "branch", "--list", name).strip():
+        raise GitError(f"Den Zweig „{name}“ gibt es schon.")
+    git(root, "switch", "-q", "-c", name)          # nimmt offene Änderungen mit
+
+
+def commits_ahead(root: Path, base: str) -> list[str]:
+    for ref in (f"origin/{base}", base):
+        out = git(root, "log", "--format=%h %s", f"{ref}..HEAD", check=False)
+        if git(root, "rev-parse", "--verify", "-q", ref, check=False).strip():
+            return [l for l in out.splitlines() if l.strip()]
+    return [l for l in git(root, "log", "--format=%h %s", "-20").splitlines() if l.strip()]
