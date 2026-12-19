@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.15.1 – 19.12.2026
+- „weiter“ setzt den letzten Auftrag fort, auch wenn er vorher abgebrochen wurde. Bisher wusste das Modell danach oft nicht mehr, worum es ging.
+- Liest das Modell sehr lange nur, ohne etwas zu ändern, bittet AI Code Assistant es einmal, mit dem Schreiben anzufangen.
+- Rückfragen, deren Antworten das Modell als Text statt als Liste schickt, erscheinen jetzt trotzdem als Auswahl.
+- Nutzt das Modell unter Windows Linux-Befehle wie `tail` oder `rm`, bekommt es einen Hinweis, dass hier cmd.exe läuft.
+
 ## 0.15.0 – 19.12.2026
 
 „Arbeiten wie in Claude Code“: Git, Befehle, Dateien und Helfer direkt im Chat. Gemessen auf einem echten PC mit
