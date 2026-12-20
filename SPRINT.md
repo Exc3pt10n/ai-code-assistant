@@ -719,6 +719,23 @@ Befunde aus dem Alltagstest auf dem neuen PC (D5).
 
 **Reihenfolge:** E1 → E2 → E3 → E4 → Gegenprobe → 0.17.0. D0 läuft nebenher (Verläufe vom neuen PC).
 
+## Sprint 18 – „Anschließen statt nachbauen“ mit Release 0.18.0
+
+Ziel: Claude Code arbeitet mit den echten Systemen des Nutzers (Datenbanken, Tickets, eigene Werkzeuge) und merkt sich
+Freigaben dauerhaft. AI Code Assistant kann SQL und SQLScript bisher nur im Kopf oder in SQLite prüfen und fragt
+nach jedem Neustart wieder nach denselben Befehlen.
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| F0 | Messrunde „großes Projekt“ | Ein echtes, öffentliches C#- und ein PHP-Projekt (je einige hundert Dateien) mit 4–5 Aufgaben in Varianten (keine Wiederholungen, siehe Gegenprobe 16). Misst Leseanteil, Schritte, Erfolg – Grundlage für F3. |
+| F1 | Freigaben merken | „Immer erlauben“ gilt bisher bis zum Neustart. Neu: dauerhaft je Projekt (`.aica/freigaben.json`, z. B. `dotnet test`, `php vendor/bin/phpunit`), in der Projektumgebung sicht- und löschbar. Gefährliche Befehle (Löschen, Push, Netz) nie dauerhaft. |
+| F2 | Eigene Datenbank | Verbindung zu einer Datenbank des Nutzers über ODBC (SQL Server, MySQL, PostgreSQL, SAP HANA): Das Modell kann Tabellen und Spalten nachsehen und SQL/SQLScript **nur lesend** ausführen, jede Abfrage mit Rückfrage, Zugangsdaten verschlüsselt wie der GitHub-Schlüssel. Schließt die Lücke „Andere Dialekte ausführen – nur in deiner Datenbank“. |
+| F3 | Große Projekte | Je nach F0: gezielteres Lesen (Symbolsuche zuerst, Ausschnitte statt ganzer Dateien), Projektkarte nach Bedarf statt vollständig. Entscheidung erst nach der Messung. |
+| F4 | MCP-Server anbinden | Werkzeuge anderer Anbieter über das Model Context Protocol (z. B. Jira, Datenbanken, interne Dienste): Server in den Einstellungen oder per `.mcp.json` im Projekt eintragen, ihre Werkzeuge erscheinen für das Modell, jeder Aufruf mit Rückfrage. Nur lokale Server (stdio) in der ersten Stufe. |
+
+**Reihenfolge:** F0 → F1 → F2 → F4 → F3 (nach Messung) → Gegenprobe → 0.18.0. F2 braucht eine Testdatenbank des Nutzers
+(oder eine lokale SQL Server Express / MySQL zum Ausprobieren).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
