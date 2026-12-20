@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
-from . import gitchat, guard, programme
+from . import freigaben, gitchat, guard, programme
 from .compact import compact_output
 from .project import NO_WINDOW, Project, is_test_path
 
@@ -1120,6 +1120,15 @@ class Toolbox:
                           ("neu, " if not old else "") + f"{n} Zeilen", diff=diff)
 
     # ---------- Ausführen ----------
+    def _remembered(self, command: str) -> bool:
+        """F1: dauerhaft für dieses Projekt erlaubt? (nicht in Messläufen – die sollen sauber bleiben)"""
+        if self.settings.get("unattended"):
+            return False
+        try:
+            return freigaben.allowed(self.project.root, command)
+        except OSError:
+            return False
+
     def _command_key(self, command: str) -> str:
         parts = command.strip().split()
         if not parts:
@@ -1188,10 +1197,14 @@ class Toolbox:
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
                 return command, original, ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
         elif (self.settings["permission_mode"] != "alles" and key not in self.allowed_commands
-              and command not in self.turn_allowed):
-            ans = self.ask("command", {"command": command, "key": key})
+              and command not in self.turn_allowed and not self._remembered(command)):
+            remember = None if self.settings.get("unattended") else freigaben.entry(command)
+            ans = self.ask("command", {"command": command, "key": remember or key, "remember": bool(remember)})
             if ans == "immer":
-                self.allowed_commands.add(key)
+                if remember:
+                    freigaben.add(self.project.root, command)   # F1: bleibt für dieses Projekt
+                else:
+                    self.allowed_commands.add(key)
             elif ans == "ja":
                 self.turn_allowed.add(command)  # z. B. die Prüfung am Ende fragt nicht ein zweites Mal
             else:

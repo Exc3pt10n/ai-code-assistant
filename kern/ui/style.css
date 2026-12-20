@@ -375,6 +375,11 @@ body.sb-hidden .sidebar { display: none; }
 .env-v .warn, .env-v.warn, .ctx-hint.warn { color: var(--warn); }
 .env-v .ok { color: var(--ok); }
 .env-help { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.env-approvals { display: flex; flex-wrap: wrap; gap: 4px; }
+.env-approval { max-width: 100%; display: inline-flex; align-items: center; gap: 2px; background: var(--bg-2, rgba(127,127,127,.12)); border-radius: 6px; padding: 1px 2px 1px 6px; }
+.env-approval code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.env-approval .icon-btn { flex: none; width: 20px; height: 20px; padding: 2px; }
+.env-approval .icon-btn svg { width: 12px; height: 12px; }
 .env-details { margin-top: 6px; } .env-details summary { cursor: pointer; color: var(--accent); }
 .env-files { display: flex; flex-direction: column; gap: 2px; }
 .env-file { display: flex; gap: 6px; align-items: center; font: 12px var(--mono); padding: 2px 0; }

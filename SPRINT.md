@@ -755,6 +755,16 @@ nach jedem Neustart wieder nach denselben Befehlen.
 **Reihenfolge:** F0 → F1 → F2 → F4 → F3 (nach Messung) → Gegenprobe → 0.18.0. F2 braucht eine Testdatenbank des Nutzers
 (oder eine lokale SQL Server Express / MySQL zum Ausprobieren).
 
+**F1 Stand:** fertig. „Immer erlauben“ bei einem Befehl gilt jetzt dauerhaft für dieses Projekt und steht in der
+Projektumgebung unter „Freigaben“ (dort mit × löschbar). Gemerkt wird der Anfang des Befehls (`dotnet test`,
+`php vendor/bin/phpunit`, `python -m pytest`, `npm run build`). **Abweichung vom Plan:** gespeichert im Datenordner der
+App (`befehl_freigaben.json`), nicht in `.aica/freigaben.json` im Projekt – sonst könnte ein heruntergeladenes Projekt
+sich seine Freigaben selbst mitbringen. Nie dauerhaft: Shells, Netz (curl, git push/pull/fetch/clone), Löschen,
+Installieren (npm install, pip, composer install, dotnet add), Code auf der Befehlszeile (`python -c`, `php -r`),
+verkettete Befehle und Umleitungen, Pfade außerhalb des Projekts; dafür bleibt „Immer erlauben“ wie bisher bis zum
+Neustart. Riskante Befehle fragen weiter jedes Mal. Messläufe benutzen keine gemerkten Freigaben. Tests:
+`tests/test_freigaben.py` (6).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |

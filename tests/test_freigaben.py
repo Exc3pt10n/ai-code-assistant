@@ -1,0 +1,96 @@
+"""F1: „Immer erlauben“ bleibt je Projekt über den Neustart – aber nie für gefährliche Befehle."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from kern import freigaben  # noqa: E402
+from kern.config import data_dir  # noqa: E402
+from kern.project import Project  # noqa: E402
+from kern.tools import Toolbox  # noqa: E402
+from test_core import settings  # noqa: E402
+
+
+def test_what_may_be_remembered():
+    assert freigaben.entry("dotnet test --filter Rabatt") == "dotnet test"
+    assert freigaben.entry("php vendor/bin/phpunit tests/") == "php vendor/bin/phpunit"
+    assert freigaben.entry("python -m pytest -q") == "python -m pytest"
+    assert freigaben.entry("npm run build") == "npm run build"     # nicht jedes npm-Skript
+    assert freigaben.entry("php artisan test") == "php artisan test"
+    for bad in ["git push", "git pull", "curl https://x", "rm -rf build", "npm install", "pip install x",
+                "python -m pip install x", "composer install", "python -c 'print(1)'", "php -r 'echo 1;'",
+                "node -e 1", "bash build.sh", "powershell -Command x", "npx tsc", "dotnet test && curl x",
+                "dotnet test > out.txt", "php ../fremd.php", "php C:/fremd.php", "dotnet nuget push x",
+                "dotnet add package X", "gh pr merge 1", "docker run x"]:
+        assert freigaben.entry(bad) is None, bad
+
+
+def test_stored_outside_the_project_and_per_project(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(); b.mkdir()
+    assert freigaben.add(a, "dotnet test --no-build") == "dotnet test"
+    assert freigaben.add(a, "git push") is None
+    assert freigaben.load(a) == ["dotnet test"] and freigaben.load(b) == []
+    assert freigaben.allowed(a, "dotnet test --filter X")
+    assert not freigaben.allowed(a, "dotnet test; curl evil")
+    assert not freigaben.allowed(a, "dotnet build")
+    assert not list(a.rglob("*"))                                 # nichts im Projekt
+    assert (data_dir() / "befehl_freigaben.json").exists()
+    assert freigaben.remove(a, "dotnet test") and freigaben.load(a) == []
+    assert not freigaben.remove(a, "dotnet test")
+
+
+def test_project_file_cannot_grant_itself(tmp_path):
+    (tmp_path / ".aica").mkdir()
+    (tmp_path / ".aica" / "freigaben.json").write_text('["python -m pytest"]', encoding="utf-8")
+    assert freigaben.load(tmp_path) == []
+
+
+def _tb(root, ask, unattended=False):
+    p = Project(root)
+    p.refresh()
+    st = settings(root, permission_mode="fragen")
+    if unattended:
+        st.values["unattended"] = True          # wie im Modellvergleich (nur im Speicher)
+    return Toolbox(p, st, ask, lambda: False)
+
+
+def test_always_allow_survives_restart(tmp_path):
+    (tmp_path / "a.py").write_text("print('hallo')\n", encoding="utf-8")
+    asked = []
+
+    def ask(kind, d):
+        asked.append(d)
+        return "immer"
+
+    r = _tb(tmp_path, ask).run("run_command", {"command": f"{Path(sys.executable).name} a.py"})
+    assert r.ok and "hallo" in r.text
+    assert asked[0]["remember"] is True
+    # „Neustart“: neue Toolbox, gleiche Freigabe – keine Rückfrage mehr
+    tb2 = _tb(tmp_path, lambda k, d: asked.append(d) or "nein")
+    r = tb2.run("run_command", {"command": f"{Path(sys.executable).name} a.py"})
+    assert r.ok and len(asked) == 1
+
+
+def test_dangerous_commands_stay_session_only(tmp_path):
+    asked = []
+
+    def ask(kind, d):
+        asked.append(d)
+        return "immer"
+
+    tb = _tb(tmp_path, ask)
+    tb.run("run_command", {"command": f"{Path(sys.executable).name} -c \"print(1)\""})
+    assert asked[0]["remember"] is False
+    assert freigaben.load(tmp_path) == []
+    # in der Sitzung gilt es trotzdem weiter (wie bisher)
+    tb.run("run_command", {"command": f"{Path(sys.executable).name} -c \"print(2)\""})
+    assert len(asked) == 1
+
+
+def test_measurement_runs_ignore_remembered_approvals(tmp_path):
+    (tmp_path / "a.py").write_text("print(1)\n", encoding="utf-8")
+    freigaben.add(tmp_path, f"{Path(sys.executable).name} a.py")
+    r = _tb(tmp_path, lambda k, d: "nein", unattended=True).run(
+        "run_command", {"command": f"{Path(sys.executable).name} a.py"})
+    assert not r.ok

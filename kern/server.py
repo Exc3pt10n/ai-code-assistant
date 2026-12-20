@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -217,6 +217,7 @@ class App:
                 [{"name": f["name"], "chars": f["chars"], "cut": f["cut"]}
                  for f in projektregeln.other_files(self.project.root)],
                 "hooks": 0 if is_free_dir(self.project.root) else hooks.count(self.project.root),
+                "approvals": [] if is_free_dir(self.project.root) else freigaben.load(self.project.root),
             },
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
@@ -1347,6 +1348,10 @@ def make_handler(app: App):
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError("Keine offene Rückfrage")
+                elif p == "/api/approvals/remove":
+                    # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
+                    if not app.project or not freigaben.remove(app.project.root, str(b.get("entry", ""))):
+                        raise ValueError("Diese Freigabe gibt es nicht mehr.")
                 elif p == "/api/queue/add":
                     return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", ""))).items()
                                                             if k in ("id", "title", "status", "nr")}})
