@@ -126,7 +126,8 @@ def plan() -> list[dict]:
         path = {"node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
                 "dotnet": "dotnet", "csharp-ls": "csharp-ls"}.get(cid)
         out.append({"id": cid, "label": label, "mb": mb, "have": have,
-                    "ours": bool(path and have and _ours(_which(path))),
+                    # ABAP-Unit liegt immer im Datenordner der App
+                    "ours": bool(have and (cid == "abapunit" or (path and _ours(_which(path))))),
                     "checked": not have})
     return out
 

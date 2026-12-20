@@ -30,13 +30,13 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Alles einrichten
-        shell: pwsh
+        shell: python
         env:
           KERN_HOME: ${{ runner.temp }}\kernhome
           PYTHONIOENCODING: utf-8
         run: |
-          python -c "
-          import json, os, shutil
+          import json, os, shutil, sys
+          sys.path.insert(0, os.getcwd())
           from kern import werkzeuge
           ids = [c[0] for c in werkzeuge.COMPONENTS]
           res = werkzeuge.install(ids, log=lambda m: print('  |', str(m)[:300]))
@@ -51,23 +51,23 @@ jobs:
               if not ours: bad.append(exe)
           for p in werkzeuge.plan(): print('PLAN', p)
           raise SystemExit(1 if bad else 0)
-          "
 
       - name: Programme starten
-        shell: pwsh
+        shell: python
         env:
           KERN_HOME: ${{ runner.temp }}\kernhome
         run: |
-          python -c "
-          import subprocess, shutil
+          import subprocess, shutil, sys, os
+          sys.path.insert(0, os.getcwd())
           from kern import werkzeuge
           werkzeuge.activate()
-          for cmd in (['php', '-r', 'echo PHP_VERSION, \" \", extension_loaded(\"mbstring\") ? \"mb\" : \"kein-mb\", \" \", extension_loaded(\"pdo_sqlite\") ? \"sqlite\" : \"kein-sqlite\";'],
-                      ['git', '--version'], ['node', '-v'], ['dotnet', '--list-sdks']):
+          php = 'echo PHP_VERSION, " ", extension_loaded("mbstring") ? "mb" : "kein-mb", " ", extension_loaded("pdo_sqlite") ? "sqlite" : "kein-sqlite";'
+          for cmd in (["php", "-r", php], ["git", "--version"], ["node", "-v"], ["dotnet", "--list-sdks"]):
               r = subprocess.run([shutil.which(cmd[0])] + cmd[1:], capture_output=True, text=True)
               print(cmd[0], r.returncode, (r.stdout + r.stderr).strip()[:300])
               assert r.returncode == 0
-          "
+          r = subprocess.run([shutil.which("php"), "-r", php], capture_output=True, text=True)
+          assert "kein-" not in r.stdout, r.stdout
 
       - name: Selbsttests mit den eigenen Werkzeugen
         shell: pwsh
