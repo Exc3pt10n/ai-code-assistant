@@ -57,6 +57,7 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
+  plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0V8ZM12 18v4"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
@@ -1312,8 +1313,8 @@ async function githubPicker() {
 }
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
-const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweitert", "Erweitert"]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweitert: ["server", "erweitert", "info"] };
+const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweiterungen", "Erweiterungen"], ["erweitert", "Erweitert"]];
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["mcp"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
 
@@ -1416,6 +1417,13 @@ function settingsPart(tab) {
       <div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
         Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
       <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
+  }
+  if (tab === "mcp") {
+    return `<h3>MCP-Server</h3>
+      <div class="set-help">Über das Model Context Protocol bekommt das Modell Werkzeuge anderer Programme – z. B. Jira,
+        eine Datenbank oder interne Dienste. AI Code Assistant startet die Server auf diesem Rechner und fragt
+        <b>vor jedem Aufruf</b> nach, auch bei „Alles ohne Nachfrage“. Trage nur Server ein, denen du vertraust.</div>
+      <div id="mcpBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "erweitert") {
     return `<h3>Feineinstellungen</h3>
@@ -1527,6 +1535,66 @@ function pollTools() {
   }, 800);
 }
 
+let mcpPoll = null;
+async function fillMcp() {
+  const box = $("mcpBox");
+  let d;
+  try { d = await api("/api/mcp"); } catch (e) { d = null; }
+  if (!box || !box.isConnected) return;
+  if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  const have = new Set(d.servers.map((s) => s.name));
+  const cmdline = (s) => [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+  const card = (s) => {
+    const state = !s.enabled ? `<span class="muted">ausgeschaltet</span>`
+      : s.running ? `<span class="ok">läuft</span> · ${s.tools.length} Werkzeug${s.tools.length === 1 ? "" : "e"}`
+      : s.error ? `<span class="warn">Fehler</span>` : d.starting ? "startet …" : `<span class="muted">startet beim nächsten Auftrag</span>`;
+    return `<div class="mcp-card" data-name="${esc(s.name)}">
+      <div class="mcp-head"><label class="mcp-on"><input type="checkbox" data-mcp-on ${s.enabled ? "checked" : ""}> <b>${esc(s.name)}</b></label>
+        <span class="mcp-state">${state}</span>
+        <span class="mcp-acts"><button class="btn small" data-mcp-edit>Bearbeiten</button><button class="btn small danger" data-mcp-del>Entfernen</button></span></div>
+      <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
+      ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
+      ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
+      ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
+  };
+  const fromProject = (d.project || []).filter((s) => !have.has(s.name));
+  box.innerHTML = `${d.servers.length ? d.servers.map(card).join("") : `<div class="set-help">Noch kein Server eingetragen.</div>`}
+    ${fromProject.length ? `<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
+      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir den Befehl vorher an.
+        Platzhalter wie <code>\${TOKEN}</code> trägst du danach über „Bearbeiten“ selbst ein.</div>
+      ${fromProject.map((s) => `<div class="mcp-cmd"><b>${esc(s.name)}</b> <code>${esc(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map(esc).join(", ")}</span>` : ""}</div>`).join("")}
+      <div class="card-actions"><button class="btn" id="mcpImport">Übernehmen</button></div></div>` : ""}
+    <details class="mcp-add" id="mcpAdd"><summary>Server hinzufügen</summary>
+      <div class="mcp-form">
+        <label>Name<input class="set-input" id="mcpName" placeholder="z. B. jira"></label>
+        <label>Befehl<input class="set-input" id="mcpCmd" placeholder="z. B. npx oder C:\\Tools\\server.exe"></label>
+        <label>Argumente<input class="set-input" id="mcpArgs" placeholder='z. B. -y @modelcontextprotocol/server-filesystem "C:\\Daten"'></label>
+        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label>
+        <div class="card-actions"><button class="btn primary" id="mcpSave">Speichern und starten</button></div>
+      </div></details>`;
+  const reload = () => fillMcp();
+  box.querySelectorAll(".mcp-card").forEach((c) => {
+    const s = d.servers.find((x) => x.name === c.dataset.name);
+    c.querySelector("[data-mcp-on]").onchange = (e) => api("/api/mcp/save", { ...s, args: s.args, enabled: e.target.checked }).then(reload).catch((er) => toast(er.message));
+    c.querySelector("[data-mcp-del]").onclick = () => { if (confirm(`MCP-Server „${s.name}“ entfernen?`)) api("/api/mcp/remove", { name: s.name }).then(reload).catch((er) => toast(er.message)); };
+    const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
+    c.querySelector("[data-mcp-edit]").onclick = () => {
+      $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command;
+      $("mcpArgs").value = s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+      $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
+    };
+  });
+  if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { names: fromProject.map((s) => s.name) }).then(reload).catch((e) => toast(e.message));
+  $("mcpSave").onclick = () => {
+    const env = {};
+    $("mcpEnv").value.split("\n").forEach((l) => { const i = l.indexOf("="); if (i > 0) env[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
+    api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, enabled: true })
+      .then(reload).catch((e) => toast(e.message));
+  };
+  clearTimeout(mcpPoll);
+  if (d.starting) mcpPoll = setTimeout(() => { if ($("mcpBox") && !($("mcpAdd") || {}).open) fillMcp(); }, 1200);
+}
+
 async function fillLanguages() {
   const box = $("langBox");
   let d;
@@ -1598,6 +1666,7 @@ function renderSettingsTab() {
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
+  if ($("mcpBox")) fillMcp();
   bindDiagnose();
   if ($("sUrlSave")) {
     const save = () => saveSetting(S.settings.backend === "ollama" ? { ollama_url: $("sUrl").value.trim() } : { openai_url: $("sUrl").value.trim() }, true);
@@ -2673,6 +2742,13 @@ function handle(ev) {
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>
           <div style="margin-top:6px">${search ? `„${esc(ev.what)}“` : `<code>${esc(ev.what)}</code>`}</div>
           <div class="explain">${search ? "Nur der Suchbegriff wird an die Suchmaschine geschickt – kein Code aus deinem Projekt." : "Die Seite wird abgerufen und dem Modell als Text gegeben."}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "mcp") {
+        c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${esc(ev.tool)}</code> vom MCP-Server „${esc(ev.server)}“</div>
+          <div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.args)}</pre></div>
+          <div class="explain">Diese Angaben gehen an den Server. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;

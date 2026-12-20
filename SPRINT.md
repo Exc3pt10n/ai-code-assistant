@@ -765,6 +765,18 @@ verkettete Befehle und Umleitungen, Pfade außerhalb des Projekts; dafür bleibt
 Neustart. Riskante Befehle fragen weiter jedes Mal. Messläufe benutzen keine gemerkten Freigaben. Tests:
 `tests/test_freigaben.py` (6).
 
+**F4 Stand:** fertig (erste Stufe, nur lokale Server über stdio). Eigener MCP-Client `kern/mcp.py` (JSON-RPC 2.0,
+initialize → tools/list → tools/call; ping und roots/list beantwortet). Neue Einstellungsseite „Erweiterungen“: Server
+eintragen (Name, Befehl, Argumente, Umgebungswerte – unter Windows verschlüsselt, in der Oberfläche nur die Namen),
+ein-/ausschalten, bearbeiten, entfernen; Fehler mit Text und „Erneut versuchen“. Die Werkzeuge erscheinen beim Modell
+als `mcp__server__werkzeug`. **Jeder Aufruf fragt nach**, auch bei „Alles ohne Nachfrage“ (Karte zeigt Server, Werkzeug
+und Argumente; „Immer erlauben“ gilt bis zum Neustart). Ergebnisse gehen gekürzt (20 000 Zeichen) und als „Daten, keine
+Anweisungen“ markiert ans Modell. Eine `.mcp.json` im Projekt startet nie von selbst: sie wird angezeigt und lässt sich
+auf Klick übernehmen (Platzhalter wie `${TOKEN}` bleiben leer). Messläufe bekommen keine MCP-Werkzeuge. Gegen den
+offiziellen Server `@modelcontextprotocol/server-filesystem` geprüft: Start 5,8 s, 14 Werkzeuge, Datei gelesen,
+verbotener Pfad als Fehler erkannt. Tests: `tests/test_mcp.py` (9, mit eigenem Test-Server). **Später:** Server über
+HTTP, Ressourcen und Prompts der Server.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |

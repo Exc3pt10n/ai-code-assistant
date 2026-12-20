@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -76,6 +76,22 @@ class EventBus:
 
 
 class App:
+    mcp_starting = False
+
+    def restart_mcp(self) -> None:
+        """F4: Server nach einer Änderung im Hintergrund (neu) starten – das kann bei npx dauern."""
+        root = self.project.root if self.project and not is_free_dir(self.project.root) else None
+
+        def go():
+            self.mcp_starting = True
+            try:
+                mcp.MANAGER.set_cwd(root)
+                mcp.MANAGER.stop_all()
+                mcp.MANAGER.ensure()
+            finally:
+                self.mcp_starting = False
+        threading.Thread(target=go, daemon=True).start()
+
     def start_tools_install(self, ids: list[str]) -> bool:
         from . import werkzeuge
         job = self.tools_job
@@ -1248,6 +1264,10 @@ def make_handler(app: App):
             if u.path == "/api/languages":
                 from . import sprachen, werkzeuge
                 return self._json({**sprachen.overview(), "tools": werkzeuge.plan(), "tools_job": app.tools_job})
+            if u.path == "/api/mcp":
+                root = app.project.root if app.project and not is_free_dir(app.project.root) else None
+                return self._json({"servers": mcp.MANAGER.status(), "starting": app.mcp_starting,
+                                   "project": mcp.project_file(root)})
             if u.path == "/api/tools/job":
                 return self._json(app.tools_job)
             if u.path == "/api/attachment":
@@ -1348,6 +1368,19 @@ def make_handler(app: App):
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError("Keine offene Rückfrage")
+                elif p == "/api/mcp/save":
+                    mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "enabled")})
+                    app.restart_mcp()
+                elif p == "/api/mcp/remove":
+                    mcp.remove(str(b.get("name", "")))
+                    app.restart_mcp()
+                elif p == "/api/mcp/retry":
+                    app.restart_mcp()
+                elif p == "/api/mcp/import":
+                    if not app.project or is_free_dir(app.project.root):
+                        raise ValueError("Kein Projekt geöffnet.")
+                    mcp.import_project(app.project.root, b.get("names"))
+                    app.restart_mcp()
                 elif p == "/api/approvals/remove":
                     # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
                     if not app.project or not freigaben.remove(app.project.root, str(b.get("entry", ""))):

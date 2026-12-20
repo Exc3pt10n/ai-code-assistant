@@ -1058,3 +1058,19 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .tools-res li { display: flex; gap: 6px; }
 .tools-res li.ok span { color: var(--ok); } .tools-res li.no span { color: var(--err, #e5484d); }
 .lang-manual { margin-top: 12px; } .lang-manual summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+
+/* F4: MCP-Server */
+.mcp-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.mcp-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mcp-on { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.mcp-state { font-size: 12.5px; color: var(--muted); }
+.mcp-state .ok { color: var(--ok); } .mcp-state .warn { color: var(--warn, #b45309); }
+.mcp-acts { margin-left: auto; display: flex; gap: 6px; }
+.mcp-cmd { margin-top: 6px; font-size: 12.5px; overflow-wrap: anywhere; }
+.mcp-err { margin-top: 6px; font-size: 12.5px; color: var(--danger, #b91c1c); overflow-wrap: anywhere; }
+.mcp-project { margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; }
+.mcp-add { margin-top: 14px; } .mcp-add summary { cursor: pointer; color: var(--accent); }
+.mcp-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.mcp-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.mcp-form textarea { font-family: var(--mono, monospace); font-size: 12.5px; resize: vertical; }
+pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; }

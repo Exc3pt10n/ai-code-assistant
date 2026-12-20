@@ -1012,7 +1012,23 @@ class Agent:
             if not PROGRAM_HINT.search(txt):
                 skip |= PROGRAM_TOOLS
             specs = [t for t in specs if t["function"]["name"] not in skip]
+        if specs and not self.settings.get("unattended"):
+            from . import mcp
+            specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
         return specs or None
+
+    def _start_mcp(self):
+        """F4: eingetragene MCP-Server starten (laufende bleiben). Nie in Messläufen."""
+        from . import mcp
+        if self.settings.get("unattended") or not any(s["enabled"] for s in mcp.load()):
+            return
+        mcp.MANAGER.set_cwd(None if self.free_chat() else self.project.root)
+        before = dict(mcp.MANAGER.errors)
+        mcp.MANAGER.ensure()
+        for name, err in mcp.MANAGER.errors.items():
+            if before.get(name) != err:
+                self.emit({"type": "notice", "turn": self.turn_id,
+                           "text": f"MCP-Server „{name}“ ist nicht verfügbar: {err}"})
 
     def _build_system(self):
         self._system_kind = "frei" if self.free_chat() else "projekt"
@@ -2365,6 +2381,7 @@ class Agent:
                    **({"command": {"name": cmd["name"], "quelle": cmd["quelle"]}} if cmd else {}),
                    **({"attachments": [{k: a[k] for k in ("id", "name", "size", "kind")} for a in atts]}
                       if atts else {})})
+        self._start_mcp()
         if getattr(self, "_show_todos_at_start", False):
             self._show_todos_at_start = False
             self.emit({"type": "todos", "turn": tid, "items": self._todos})
