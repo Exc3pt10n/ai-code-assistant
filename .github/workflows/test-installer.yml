@@ -1,0 +1,48 @@
+# Test-Installationsprogramm aus einem Sprint-Zweig – nur als Download im Lauf, KEIN Release.
+# Version 0.<minor>.90, damit das nächste echte Release es als Update ersetzt.
+name: Test-Installer
+
+on:
+  push:
+    branches: [sprint17]
+    paths: ["kern/**", "installer/**", "requirements.txt", ".github/workflows/test-installer.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Testversion festlegen
+        id: v
+        shell: bash
+        run: |
+          v=$(python -c "import re; a=re.search(r'__version__\s*=\s*\"(\d+)\.(\d+)', open('kern/__init__.py').read()); print(f'{a.group(1)}.{a.group(2)}.90')")
+          sed -i -E "s/__version__ = \"[^\"]+\"/__version__ = \"$v\"/" kern/__init__.py
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Installer bauen
+        shell: pwsh
+        run: ./installer/build.ps1 -Version ${{ steps.v.outputs.version }}
+
+      - name: Installer testen
+        shell: pwsh
+        run: ./installer/smoke-test.ps1 -Setup "dist/AI-Code-Assistant-Setup-${{ steps.v.outputs.version }}.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AI-Code-Assistant-Test-${{ steps.v.outputs.version }}-${{ github.sha }}
+          path: dist/*.exe
+          retention-days: 14
