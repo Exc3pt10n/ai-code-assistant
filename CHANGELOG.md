@@ -9,7 +9,8 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 ### Neu
 - **Werkzeuge einrichten:** Unter Einstellungen › Sprachen richtet AI Code Assistant fehlende Werkzeuge mit einem
   Klick selbst ein – Node.js, die Sprachserver, ABAP-Unit, PHP, Git und .NET mit dem C#-Sprachserver. Alles landet im
-  Datenordner der App, ohne Administratorrechte und ohne Neustart. Downloads werden mit Prüfsummen kontrolliert.
+  Datenordner der App, ohne Administratorrechte und ohne Neustart. Node.js, PHP und Git werden mit Prüfsummen
+  kontrolliert; .NET kommt über das offizielle Installationsskript von Microsoft.
 - **MCP-Server:** Unter Einstellungen › Erweiterungen trägst du MCP-Server ein (z. B. für Jira, eine Datenbank oder
   interne Dienste). Ihre Werkzeuge stehen dem Modell dann zur Verfügung. Vor jedem Aufruf fragt die App nach – auch
   bei „Alles ohne Nachfrage“. Eine `.mcp.json` im Projekt startet nie von selbst, du kannst sie aber per Klick
