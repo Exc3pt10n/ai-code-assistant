@@ -722,8 +722,11 @@ Befunde aus dem Alltagstest auf dem neuen PC (D5).
 **E1 Stand:** gebaut. Modul `kern/werkzeuge.py`, Karte „Werkzeuge einrichten“ in Einstellungen › Sprachen. Auf Linux von
 Anfang bis Ende getestet (leerer Datenordner, Suchpfad ohne Werkzeuge): Node.js v26.15.1 6 s, Sprachserver 14 s,
 ABAP-Unit, .NET SDK 10.0.405 17 s, csharp-ls 11 s – danach überall Häkchen ohne Neustart. csharp-ls: die neueste Version
-passt nicht zum LTS-SDK, die App probiert ältere (hier 0.28.0). **Offen:** Windows-Test (PHP, MinGit, .NET per
-PowerShell, npm-`.cmd`) auf dem neuen PC.
+passt nicht zum LTS-SDK, die App probiert ältere (hier 0.28.0). Unter Windows auf einem sauberen GitHub-Rechner
+getestet (Lauf „Werkzeuge unter Windows“): alle sieben Bausteine eingerichtet (Node 1 s, Sprachserver 13 s, ABAP-Unit
+2 s, PHP 8.6.1 2 s mit mbstring und pdo_sqlite, MinGit 2.56.1 1 s, .NET SDK 10.0.405 23 s, csharp-ls 0.28.0 6 s); alle
+Programme kommen aus dem Datenordner der App, auch die npm-`.cmd`-Dateien. **Offen:** Test der Oberfläche auf dem
+neuen PC (Virenscanner, fehlende VC++-Laufzeit für PHP lassen sich nur dort sehen).
 
 **E2 Stand:** fertig. Im leeren Projekt bietet die App `open_repository` auch im Code-Modus an; das Projekt wird mit
 `.git` in den Projektordner geklont (vorhandene Einträge bleiben) und ist danach ein normales, änderbares Projekt.
