@@ -2,6 +2,31 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.17.0 – 20.12.2026
+
+„Auspacken und loslegen“. Getestet auf einem neuen PC mit AMD RX 7900 XTX und auf sauberen Windows-Rechnern.
+
+### Neu
+- **Werkzeuge einrichten:** Unter Einstellungen › Sprachen richtet AI Code Assistant fehlende Werkzeuge mit einem
+  Klick selbst ein – Node.js, die Sprachserver, ABAP-Unit, PHP, Git und .NET mit dem C#-Sprachserver. Alles landet im
+  Datenordner der App, ohne Administratorrechte und ohne Neustart. Downloads werden mit Prüfsummen kontrolliert.
+- **MCP-Server:** Unter Einstellungen › Erweiterungen trägst du MCP-Server ein (z. B. für Jira, eine Datenbank oder
+  interne Dienste). Ihre Werkzeuge stehen dem Modell dann zur Verfügung. Vor jedem Aufruf fragt die App nach – auch
+  bei „Alles ohne Nachfrage“. Eine `.mcp.json` im Projekt startet nie von selbst, du kannst sie aber per Klick
+  übernehmen. In dieser Version nur Server, die auf deinem Rechner laufen.
+- **Freigaben merken:** „Immer erlauben“ bei einem Befehl wie `dotnet test` gilt jetzt dauerhaft für dieses Projekt.
+  Die Liste steht in der Projektumgebung und lässt sich dort löschen. Befehle, die löschen, hochladen, installieren
+  oder ins Internet gehen, merkt sich die App nie dauerhaft.
+- **GitHub-Projekt ins leere Projekt:** Ist dein Projektordner leer, kann das Modell ein GitHub-Projekt direkt dorthin
+  laden. Danach ist es ein ganz normales Projekt, das du ändern kannst.
+
+### Verbessert
+- **Weniger Arbeitsspeicher mit Ollama:** Passt das Modell ganz in den Grafikspeicher, hält Ollama die Modelldatei
+  nicht mehr zusätzlich im Arbeitsspeicher. Gemessen mit einem 31B-Modell auf 24 GB: 1,9 statt 18,4 GB
+  Arbeitsspeicher, Laden in 10 statt 19 Sekunden, Antworten gleich schnell. Schalter unter Einstellungen › Erweitert.
+- Meldet Ollama eine offensichtlich falsche Modellgröße, zeigt die App „unbekannt“ statt der falschen Zahl.
+- Die Liste der Installationsbefehle unter Einstellungen › Sprachen bricht nicht mehr unschön um.
+
 ## 0.16.0 – 19.12.2026
 
 „Echte Projekte, lange Sitzungen“. Gemessen auf einem echten PC mit gemma4:31b-cloud und deepseek-v4.1-flash.

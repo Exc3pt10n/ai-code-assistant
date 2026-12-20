@@ -706,6 +706,9 @@ Einzelheiten. Sie ist besser als Wegwerfen, aber kein Ersatz für mehr Kontext (
 
 ## Sprint 17 – „Auspacken und loslegen“ mit Release 0.17.0
 
+**Abgeschlossen am 20.12.2026 mit 0.17.0.** Mit dabei aus Sprint 18: F1 (Freigaben merken) und F4 (MCP-Server). Gegenprobe
+ausgelassen (Messrunden liegen auf dem alten PC; kleine Änderungen am Modellverhalten) – auf Wunsch des Nutzers.
+
 Ziel: Auf einem frischen Windows-PC (erster Test: RX 7900 XTX, 19.12.) musste der Nutzer Node.js, Git, PHP, .NET und
 die Sprachserver von Hand mit Befehlszeilen installieren. Das soll die App selbst erledigen. Dazu die ersten
 Befunde aus dem Alltagstest auf dem neuen PC (D5).
