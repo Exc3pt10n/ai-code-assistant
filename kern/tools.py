@@ -217,8 +217,9 @@ def tool_specs(settings) -> list[dict]:
     skip = set()
     if (settings.get("web_access") or "fragen") == "aus":
         skip |= WEB_TOOLS | REPO_TOOLS
-    if not (settings.get("work_mode") == "chat" and not settings.get("chat_project")):
-        skip |= REPO_TOOLS
+    if not (settings.get("work_mode") == "chat" and not settings.get("chat_project")) \
+            and not settings.get("repo_into_project"):
+        skip |= REPO_TOOLS              # E2: im leeren Projekt lädt open_repository in den Projektordner
     if settings.get("work_mode") == "chat":
         skip |= CHANGE_TOOLS
         if not settings.get("chat_project"):

@@ -137,6 +137,8 @@ def _get_json(url: str, timeout: float = 3):
 
 
 class OllamaBackend:
+    load_opts: dict = {}          # Ladeoptionen, die in jeder Anfrage gleich sein müssen (sonst lädt Ollama neu)
+
     name = "ollama"
 
     def __init__(self, url: str, max_tokens: int = 3000):
@@ -203,7 +205,7 @@ class OllamaBackend:
         der feste Anfang jeder Anfrage (Anweisungen + Werkzeugliste) schon einmal gelesen und
         bleibt im Zwischenspeicher – der erste Auftrag muss ihn dann nicht mehr lesen.
         """
-        opts = {"num_predict": 1}
+        opts = {"num_predict": 1, **self.load_opts}
         if num_ctx:
             opts["num_ctx"] = int(num_ctx)
         try:
@@ -243,12 +245,32 @@ class OllamaBackend:
         except BackendError:
             return []
         out = []
+        files = self._file_sizes() if data.get("models") else {}
         for m in data.get("models", []):
+            name = m.get("name") or m.get("model")
             size, vram = m.get("size") or 0, m.get("size_vram") or 0
-            out.append({"name": m.get("name") or m.get("model"), "size": size, "size_vram": vram,
-                        "gpu_percent": round(100 * vram / size) if size else None,
-                        "context": m.get("context_length")})
+            item = {"name": name, "size": size, "size_vram": vram,
+                    "gpu_percent": round(100 * vram / size) if size else None,
+                    "context": m.get("context_length")}
+            # E4: Manche Ollama-Rechenkerne (gesehen: „llamacpp“ auf AMD) melden viel zu kleine Größen,
+            # z. B. 2,1 GB für ein 20-GB-Modell. Geladen ist mindestens die Modelldatei – sonst „unbekannt“.
+            if files.get(name) and size and size < 0.6 * files[name]:
+                item.update(size=None, size_vram=None, size_unknown=True)
+            out.append(item)
         return out
+
+    def _file_sizes(self) -> dict[str, int]:
+        """Größe der Modelldateien (Ollama /api/tags), eine Minute zwischengespeichert."""
+        now = time.time()
+        cache = getattr(self, "_tags_cache", None)
+        if cache and now - cache[0] < 60:
+            return cache[1]
+        try:
+            sizes = {m["name"]: int(m.get("size") or 0) for m in _get_json(self.url + "/api/tags").get("models", [])}
+        except (BackendError, KeyError, TypeError, ValueError):
+            sizes = {}
+        self._tags_cache = (now, sizes)
+        return sizes
 
     def raw(self, path: str, payload: dict, timeout: float = 600) -> dict:
         """Eine Anfrage ohne Streaming; liefert die Messwerte von Ollama (für den Geschwindigkeitstest)."""
@@ -299,7 +321,7 @@ class OllamaBackend:
             "messages": self._convert(messages),
             "stream": True,
             "keep_alive": "30m",
-            "options": {"num_ctx": num_ctx, "temperature": 0.2, "num_predict": limit},
+            "options": {"num_ctx": num_ctx, "temperature": 0.2, "num_predict": limit, **self.load_opts},
         }
         if tools:
             payload["tools"] = tools
@@ -548,4 +570,7 @@ def make_backend(settings) -> OllamaBackend | OpenAIBackend:
         return OpenAIBackend(settings["openai_url"], mt)
     be = OllamaBackend(settings["ollama_url"], mt)
     be.think = settings.get("think", True) is not False
+    # E3 (Messung): Modell nicht zusätzlich als eingeblendete Datei im Arbeitsspeicher halten
+    if settings.get("ollama_no_mmap"):
+        be.load_opts = {"use_mmap": False}
     return be

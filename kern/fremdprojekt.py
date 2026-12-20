@@ -59,6 +59,37 @@ def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
                           encoding="utf-8", errors="replace", timeout=TIMEOUT, **kw)
 
 
+def fetch_into(owner: str, name: str, dest: Path) -> int:
+    """E2: flach in einen (leeren) Projektordner klonen. Vorhandenes bleibt, nichts wird überschrieben.
+    Liefert die Zahl der Einträge, die neu im Ordner liegen."""
+    if not shutil.which("git"):
+        raise RepoError("Git ist nicht installiert – Einstellungen › Sprachen › Werkzeuge einrichten.")
+    dest = Path(dest)
+    tmp = dest.parent / f".aica-klon-{name}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        r = _git(["clone", "--depth", "1", "--single-branch", "-q", f"https://github.com/{owner}/{name}.git",
+                  str(tmp)], dest.parent)
+    except subprocess.TimeoutExpired:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RepoError(f"Herunterladen dauerte länger als {TIMEOUT} Sekunden.") from None
+    if r.returncode != 0:
+        shutil.rmtree(tmp, ignore_errors=True)
+        err = (r.stderr or r.stdout).strip()
+        if re.search(r"not found|could not read Username|Authentication", err, re.I):
+            raise RepoError("Das Repository gibt es nicht oder es ist privat.")
+        raise RepoError("git clone fehlgeschlagen: " + err[-400:])
+    moved = 0
+    try:
+        for item in tmp.iterdir():
+            if not (dest / item.name).exists():
+                shutil.move(str(item), str(dest / item.name))
+                moved += 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return moved
+
+
 def fetch(owner: str, name: str) -> Path:
     """Flach klonen oder eine vorhandene Kopie auf den neuesten Stand bringen."""
     if not shutil.which("git"):

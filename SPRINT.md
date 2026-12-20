@@ -719,6 +719,22 @@ Befunde aus dem Alltagstest auf dem neuen PC (D5).
 
 **Reihenfolge:** E1 → E2 → E3 → E4 → Gegenprobe → 0.17.0. D0 läuft nebenher (Verläufe vom neuen PC).
 
+**E1 Stand:** gebaut. Modul `kern/werkzeuge.py`, Karte „Werkzeuge einrichten“ in Einstellungen › Sprachen. Auf Linux von
+Anfang bis Ende getestet (leerer Datenordner, Suchpfad ohne Werkzeuge): Node.js v26.15.1 6 s, Sprachserver 14 s,
+ABAP-Unit, .NET SDK 10.0.405 17 s, csharp-ls 11 s – danach überall Häkchen ohne Neustart. csharp-ls: die neueste Version
+passt nicht zum LTS-SDK, die App probiert ältere (hier 0.28.0). **Offen:** Windows-Test (PHP, MinGit, .NET per
+PowerShell, npm-`.cmd`) auf dem neuen PC.
+
+**E2 Stand:** fertig. Im leeren Projekt bietet die App `open_repository` auch im Code-Modus an; das Projekt wird mit
+`.git` in den Projektordner geklont (vorhandene Einträge bleiben) und ist danach ein normales, änderbares Projekt.
+Nebenbei behoben: der Systemtext empfahl `open_repository` auch in Projekten, in denen es das Werkzeug nicht gibt.
+
+**E3 Stand:** vorbereitet. Einstellung `ollama_no_mmap` (Standard aus) schickt `use_mmap: false` mit jeder Anfrage.
+Messung auf dem neuen PC: Arbeitsspeicher von `llama-server.exe`, Ladezeit, Antwortzeit – mit und ohne.
+
+**E4 Stand:** fertig. Meldet Ollama eine Größe unter 60 % der Modelldatei, zeigt die Projektumgebung „davon Modell:
+unbekannt“. „Kopieren“ bleibt bei langen Befehlen in der Zeile.
+
 ## Sprint 18 – „Anschließen statt nachbauen“ mit Release 0.18.0
 
 Ziel: Claude Code arbeitet mit den echten Systemen des Nutzers (Datenbanken, Tickets, eigene Werkzeuge) und merkt sich

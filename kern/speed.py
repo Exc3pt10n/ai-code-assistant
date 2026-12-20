@@ -71,7 +71,7 @@ def run(backend, model: str, num_ctx: int, system: str | None, tools: list | Non
     result = {"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "modell": model, "num_ctx": int(num_ctx),
               "werkzeuge": bool(tools), "schritte": out,
               "gpu_prozent": gpu["gpu_percent"] if gpu else None,
-              "modell_gb": round(gpu["size"] / 1e9, 1) if gpu else None}
+              "modell_gb": round(gpu["size"] / 1e9, 1) if gpu and gpu.get("size") else None}
     result["urteil"] = verdict(result)
     try:
         with open(data_dir() / "geschwindigkeit.jsonl", "a", encoding="utf-8") as f:

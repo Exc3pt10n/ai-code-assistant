@@ -2660,10 +2660,12 @@ function handle(ev) {
           <button class="btn danger" data-a="ja">Trotzdem hochladen</button></div>`;
       } else if (ev.kind === "repo") {
         const mb = ev.size_kb ? ` · etwa ${Math.max(1, Math.round(ev.size_kb / 1024))} MB` : "";
-        c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt zum Lesen herunterladen</div>
+        c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt ${ev.into ? "in dein Projekt" : "zum Lesen"} herunterladen</div>
           <div style="margin-top:6px"><code>${esc(ev.name)}</code>${esc(mb)}</div>
           ${ev.description ? `<div class="explain">${esc(ev.description)}</div>` : ""}
-          <div class="explain">Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern.</div>
+          <div class="explain">${ev.into
+            ? `Nur der aktuelle Stand, in deinen (leeren) Projektordner „${esc(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
+            : "Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
@@ -3907,7 +3909,8 @@ function sysHtml() {
     if (g.mem_total_gb) {
       const ld = S && S.settings.model ? loadedInfo(S.settings.model) : null;
       rows.push(`<div class="env-k">Grafikspeicher</div><div class="env-v">${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB${meter(100 * g.mem_used_gb / g.mem_total_gb, 95)}
-        ${ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>` : ""}</div>`);
+        ${ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>`
+          : ld && ld.size_unknown ? `<div class="env-help" title="Ollama meldet für dieses Modell eine Größe, die kleiner ist als die Modelldatei – der Wert stimmt so nicht.">davon Modell: unbekannt</div>` : ""}</div>`);
     }
     rows.push(`<div class="env-k">GPU-Temperatur</div><div class="env-v ${g.temp >= 85 ? "warn" : ""}"${g.temp == null ? ' title="Für diese Grafikkarte liefert Windows ohne Zusatzprogramm keine Temperatur."' : ""}>${g.temp == null ? "–" : Math.round(g.temp) + " °C"}</div>`);
     if (g.power != null) rows.push(`<div class="env-k">GPU-Leistung</div><div class="env-v">${Math.round(g.power)} W</div>`);

@@ -204,6 +204,7 @@ DEFAULTS = {
     "web_ollama_key": "",           # Schlüssel für die Ollama-Websuche (zuverlässiger als DuckDuckGo)
     "web_searxng_url": "",          # eigener SearXNG-Server (optional)
     "window": {},                   # Fenstergröße, -position und „maximiert“ vom letzten Mal                    # Text in Bildern erkennen, wenn das Modell keine Bilder sehen kann
+    "ollama_no_mmap": False,        # E3: use_mmap=false an Ollama (Messung auf AMD: 20 GB Arbeitsspeicher zusätzlich)
     "think": True,                  # denkende Modelle (z. B. qwen3) überlegen vor der Antwort
     "max_output_tokens": 3000,      # Obergrenze pro Modellantwort (gegen endloses Weiterschreiben)
     "command_timeout": 180,

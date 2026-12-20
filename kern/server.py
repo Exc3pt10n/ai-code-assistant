@@ -270,6 +270,8 @@ class App:
             self.start_update_check()
         if "think" in clean and hasattr(self.backend, "think"):
             self.backend.think = clean["think"] is not False
+        if "ollama_no_mmap" in clean and hasattr(self.backend, "load_opts"):
+            self.backend.load_opts = {"use_mmap": False} if clean["ollama_no_mmap"] else {}
         if new_backend != old_backend:
             self.backend = make_backend(self.settings)
             if self.agent:
