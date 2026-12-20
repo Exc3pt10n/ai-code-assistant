@@ -1,0 +1,76 @@
+# Prüft „Werkzeuge einrichten“ auf einem echten Windows-Rechner: alle Bausteine in einen
+# leeren Datenordner laden und danach prüfen, dass die Programme von dort laufen.
+name: Werkzeuge unter Windows
+
+on:
+  push:
+    branches: [sprint17]
+    paths: ["kern/werkzeuge.py", "kern/abapunit.py", ".github/workflows/werkzeuge-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: werkzeuge-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  werkzeuge:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Abhängigkeiten
+        run: python -m pip install -r requirements.txt
+
+      - name: Alles einrichten
+        shell: pwsh
+        env:
+          KERN_HOME: ${{ runner.temp }}\kernhome
+          PYTHONIOENCODING: utf-8
+        run: |
+          python -c "
+          import json, os, shutil
+          from kern import werkzeuge
+          ids = [c[0] for c in werkzeuge.COMPONENTS]
+          res = werkzeuge.install(ids, log=lambda m: print('  |', str(m)[:300]))
+          for r in res: print('ERGEBNIS', json.dumps(r, ensure_ascii=False))
+          werkzeuge.activate()
+          base = str(werkzeuge.base()).lower()
+          bad = [r['id'] for r in res if not r['ok']]
+          for exe in ['node', 'npm', 'php', 'git', 'dotnet', 'csharp-ls', 'pyright-langserver', 'intelephense', 'abaplint']:
+              p = shutil.which(exe) or ''
+              ours = p.lower().startswith(base)
+              print('PROGRAMM', exe, p, 'unser' if ours else 'FREMD')
+              if not ours: bad.append(exe)
+          for p in werkzeuge.plan(): print('PLAN', p)
+          raise SystemExit(1 if bad else 0)
+          "
+
+      - name: Programme starten
+        shell: pwsh
+        env:
+          KERN_HOME: ${{ runner.temp }}\kernhome
+        run: |
+          python -c "
+          import subprocess, shutil
+          from kern import werkzeuge
+          werkzeuge.activate()
+          for cmd in (['php', '-r', 'echo PHP_VERSION, \" \", extension_loaded(\"mbstring\") ? \"mb\" : \"kein-mb\", \" \", extension_loaded(\"pdo_sqlite\") ? \"sqlite\" : \"kein-sqlite\";'],
+                      ['git', '--version'], ['node', '-v'], ['dotnet', '--list-sdks']):
+              r = subprocess.run([shutil.which(cmd[0])] + cmd[1:], capture_output=True, text=True)
+              print(cmd[0], r.returncode, (r.stdout + r.stderr).strip()[:300])
+              assert r.returncode == 0
+          "
+
+      - name: Selbsttests mit den eigenen Werkzeugen
+        shell: pwsh
+        env:
+          KERN_HOME: ${{ runner.temp }}\kernhome
+        run: python -m pytest -q tests/test_werkzeuge.py
