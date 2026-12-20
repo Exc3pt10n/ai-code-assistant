@@ -57,6 +57,7 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
+  plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0V8ZM12 18v4"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
@@ -1312,8 +1313,8 @@ async function githubPicker() {
 }
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
-const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweitert", "Erweitert"]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweitert: ["server", "erweitert", "info"] };
+const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweiterungen", "Erweiterungen"], ["erweitert", "Erweitert"]];
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["mcp"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
 
@@ -1417,6 +1418,13 @@ function settingsPart(tab) {
         Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
       <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
   }
+  if (tab === "mcp") {
+    return `<h3>MCP-Server</h3>
+      <div class="set-help">Über das Model Context Protocol bekommt das Modell Werkzeuge anderer Programme – z. B. Jira,
+        eine Datenbank oder interne Dienste. AI Code Assistant startet die Server auf diesem Rechner und fragt
+        <b>vor jedem Aufruf</b> nach, auch bei „Alles ohne Nachfrage“. Trage nur Server ein, denen du vertraust.</div>
+      <div id="mcpBox"><div class="set-help">Wird geladen …</div></div>`;
+  }
   if (tab === "erweitert") {
     return `<h3>Feineinstellungen</h3>
       <div class="set-help" style="margin-bottom:10px">Die Standardwerte passen für die meisten Fälle.</div>
@@ -1425,6 +1433,14 @@ function settingsPart(tab) {
         <div><select id="sTools" class="set-input">
           <option value="auto">automatisch (empfohlen)</option><option value="native">immer die eingebaute Werkzeug-Unterstützung</option>
           <option value="text">immer Textprotokoll (geht mit jedem Modell)</option></select></div>
+        ${st.backend === "ollama" ? `<label for="sMmap">Modelldatei im Arbeitsspeicher</label>
+        <div><select id="sMmap" class="set-input">
+          <option value="auto">automatisch (empfohlen)</option>
+          <option value="aus">nie zusätzlich einblenden (use_mmap aus)</option>
+          <option value="an">immer einblenden (Ollama-Standard)</option></select>
+          <div class="set-help">Automatisch: Passt das Modell ganz in den Grafikspeicher, hält Ollama die Modelldatei nicht
+            zusätzlich im Arbeitsspeicher. Gemessen mit einem 31B-Modell auf 24 GB: 1,9 statt 18,4 GB Arbeitsspeicher,
+            Laden 10 statt 19 Sekunden, Antworten gleich schnell. Gilt ab dem nächsten Laden des Modells.</div></div>` : ""}
         <label for="sSteps">Max. Schritte pro Aufgabe</label>
         <div><input id="sSteps" class="set-input" type="number" min="1" max="200" value="${st.max_steps}">
           <div class="set-help">Danach hört AI Code Assistant auf und fragt, ob es weitermachen soll.</div></div>
@@ -1463,6 +1479,130 @@ function settingsPart(tab) {
       <span>Strg+Umschalt+M</span><span>Code/Chat umschalten</span></div>`;
 }
 
+// ---------------------------------------------------------------- Werkzeuge einrichten (E1)
+function toolsCardHtml(tools, job) {
+  const missing = tools.filter((t) => !t.have);
+  if (job.running) {
+    const pct = Math.round((job.pct || 0) * 100);
+    return `<div class="tools-card"><b>${ic("download")} Werkzeuge werden eingerichtet …</b>
+      <div class="tools-bar"><div style="width:${pct}%"></div></div>
+      <div class="set-help">${esc(job.step || "Startet …")} · ${pct} %</div></div>`;
+  }
+  const res = (job.results || []).length ? `<ul class="tools-res">${job.results.map((r) =>
+    `<li class="${r.ok ? "ok" : "no"}"><span>${r.ok ? "✓" : "✗"}</span>${esc(r.text)}</li>`).join("")}</ul>` : "";
+  if (!missing.length) {
+    const ours = tools.filter((t) => t.ours).map((t) => t.label);
+    return `<div class="tools-card done"><b>${ic("check")} Alle Werkzeuge sind da.</b>${ours.length
+      ? `<div class="set-help">Von AI Code Assistant eingerichtet: ${esc(ours.join(", "))}.</div>` : ""}${res}</div>`;
+  }
+  return `<div class="tools-card"><b>${ic("download")} Werkzeuge einrichten</b>
+    <div class="set-help">Damit AI Code Assistant Code prüfen und ausführen kann, fehlen noch Werkzeuge. Die App lädt sie in
+      ihren Datenordner – ohne Administratorrechte, ohne Änderung an Windows, ohne Neustart – und prüft jede Datei gegen die
+      Prüfsumme des Herstellers.</div>
+    <div class="tools-list">${missing.map((t) => `<label class="tools-row"><input type="checkbox" data-tool="${esc(t.id)}" ${t.checked ? "checked" : ""}>
+      <span>${esc(t.label)}</span><span class="tools-mb">ca. ${fmtNum(t.mb)} MB</span></label>`).join("")}</div>
+    ${res}<div class="tools-actions"><button class="btn primary" id="toolsGo">Einrichten</button><span class="set-help" id="toolsSum"></span></div></div>`;
+}
+
+function wireToolsCard(box, tools) {
+  const go = box.querySelector("#toolsGo");
+  const boxes = [...box.querySelectorAll("[data-tool]")];
+  const sum = () => {
+    const mb = boxes.filter((b) => b.checked).reduce((n, b) => n + ((tools.find((t) => t.id === b.dataset.tool) || {}).mb || 0), 0);
+    if (go) go.disabled = !mb;
+    const s = box.querySelector("#toolsSum");
+    if (s) s.textContent = mb ? `Download zusammen ca. ${fmtNum(mb)} MB` : "Nichts ausgewählt";
+  };
+  boxes.forEach((b) => (b.onchange = sum));
+  sum();
+  if (go) go.onclick = async () => {
+    go.disabled = true;
+    try { await api("/api/tools/install", { ids: boxes.filter((b) => b.checked).map((b) => b.dataset.tool) }); }
+    catch (e) { toast(e.message); }
+    pollTools();
+  };
+  if (box.querySelector(".tools-bar")) pollTools();
+}
+
+let toolsPoll = null;
+function pollTools() {
+  clearTimeout(toolsPoll);
+  toolsPoll = setTimeout(async () => {
+    const box = $("langBox");
+    if (!box || !box.isConnected) return;
+    let j;
+    try { j = await api("/api/tools/job"); } catch (e) { return; }
+    if (j.running) {
+      const card = box.querySelector(".tools-card");
+      if (card) card.outerHTML = toolsCardHtml([], j);
+      pollTools();
+    } else {
+      fillLanguages();
+      refresh();
+    }
+  }, 800);
+}
+
+let mcpPoll = null;
+async function fillMcp() {
+  const box = $("mcpBox");
+  let d;
+  try { d = await api("/api/mcp"); } catch (e) { d = null; }
+  if (!box || !box.isConnected) return;
+  if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  const have = new Set(d.servers.map((s) => s.name));
+  const cmdline = (s) => [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+  const card = (s) => {
+    const state = !s.enabled ? `<span class="muted">ausgeschaltet</span>`
+      : s.running ? `<span class="ok">läuft</span> · ${s.tools.length} Werkzeug${s.tools.length === 1 ? "" : "e"}`
+      : s.error ? `<span class="warn">Fehler</span>` : d.starting ? "startet …" : `<span class="muted">startet beim nächsten Auftrag</span>`;
+    return `<div class="mcp-card" data-name="${esc(s.name)}">
+      <div class="mcp-head"><label class="mcp-on"><input type="checkbox" data-mcp-on ${s.enabled ? "checked" : ""}> <b>${esc(s.name)}</b></label>
+        <span class="mcp-state">${state}</span>
+        <span class="mcp-acts"><button class="btn small" data-mcp-edit>Bearbeiten</button><button class="btn small danger" data-mcp-del>Entfernen</button></span></div>
+      <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
+      ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
+      ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
+      ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
+  };
+  const fromProject = (d.project || []).filter((s) => !have.has(s.name));
+  box.innerHTML = `${d.servers.length ? d.servers.map(card).join("") : `<div class="set-help">Noch kein Server eingetragen.</div>`}
+    ${fromProject.length ? `<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
+      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir den Befehl vorher an.
+        Platzhalter wie <code>\${TOKEN}</code> trägst du danach über „Bearbeiten“ selbst ein.</div>
+      ${fromProject.map((s) => `<div class="mcp-cmd"><b>${esc(s.name)}</b> <code>${esc(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map(esc).join(", ")}</span>` : ""}</div>`).join("")}
+      <div class="card-actions"><button class="btn" id="mcpImport">Übernehmen</button></div></div>` : ""}
+    <details class="mcp-add" id="mcpAdd"><summary>Server hinzufügen</summary>
+      <div class="mcp-form">
+        <label>Name<input class="set-input" id="mcpName" placeholder="z. B. jira"></label>
+        <label>Befehl<input class="set-input" id="mcpCmd" placeholder="z. B. npx oder C:\\Tools\\server.exe"></label>
+        <label>Argumente<input class="set-input" id="mcpArgs" placeholder='z. B. -y @modelcontextprotocol/server-filesystem "C:\\Daten"'></label>
+        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label>
+        <div class="card-actions"><button class="btn primary" id="mcpSave">Speichern und starten</button></div>
+      </div></details>`;
+  const reload = () => fillMcp();
+  box.querySelectorAll(".mcp-card").forEach((c) => {
+    const s = d.servers.find((x) => x.name === c.dataset.name);
+    c.querySelector("[data-mcp-on]").onchange = (e) => api("/api/mcp/save", { ...s, args: s.args, enabled: e.target.checked }).then(reload).catch((er) => toast(er.message));
+    c.querySelector("[data-mcp-del]").onclick = () => { if (confirm(`MCP-Server „${s.name}“ entfernen?`)) api("/api/mcp/remove", { name: s.name }).then(reload).catch((er) => toast(er.message)); };
+    const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
+    c.querySelector("[data-mcp-edit]").onclick = () => {
+      $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command;
+      $("mcpArgs").value = s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+      $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
+    };
+  });
+  if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { names: fromProject.map((s) => s.name) }).then(reload).catch((e) => toast(e.message));
+  $("mcpSave").onclick = () => {
+    const env = {};
+    $("mcpEnv").value.split("\n").forEach((l) => { const i = l.indexOf("="); if (i > 0) env[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
+    api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, enabled: true })
+      .then(reload).catch((e) => toast(e.message));
+  };
+  clearTimeout(mcpPoll);
+  if (d.starting) mcpPoll = setTimeout(() => { if ($("mcpBox") && !($("mcpAdd") || {}).open) fillMcp(); }, 1200);
+}
+
 async function fillLanguages() {
   const box = $("langBox");
   let d;
@@ -1473,15 +1613,16 @@ async function fillLanguages() {
     `<li class="${it.ok ? "ok" : "no"}"><span>${it.ok ? "✓" : "–"}</span>${esc(it.text)}</li>`).join("")}</ul>${l.action
     ? `<div class="lang-action"><button class="btn primary" data-langact="${esc(l.action.id)}">${esc(l.action.label)}</button>
        <div class="set-help">${esc(l.action.help)}</div></div>` : ""}</div>`).join("");
-  const miss = d.missing.length ? `<div class="set-label">Nachinstallieren</div>
+  const miss = d.missing.length ? `<details class="lang-manual"><summary>Lieber selbst installieren</summary>
     <div class="set-help">Danach AI Code Assistant neu starten, damit es die Werkzeuge findet.</div>
     <div class="lang-missing">${d.missing.map((m) => {
       const cmd = !/^https?:/.test(m.install) && !m.install.includes(" (");
       return `<div class="lang-miss"><span>${esc(m.name)}</span>${cmd
         ? `<code>${esc(m.install)}</code><button class="btn" data-copy="${esc(m.install)}" style="padding:2px 8px;font-size:12px">Kopieren</button>`
         : `<span class="set-help">${esc(m.install)}</span>`}</div>`;
-    }).join("")}</div>` : `<div class="set-help" style="margin-top:8px">Alle unterstützten Werkzeuge sind installiert.</div>`;
-  box.innerHTML = `<div class="lang-grid">${rows}</div>${miss}`;
+    }).join("")}</div></details>` : "";
+  box.innerHTML = `${toolsCardHtml(d.tools || [], d.tools_job || {})}<div class="lang-grid">${rows}</div>${miss}`;
+  wireToolsCard(box, d.tools || []);
   box.querySelectorAll("[data-langact]").forEach((b) => b.onclick = async () => {
     b.disabled = true; b.textContent = "Wird eingerichtet … (kann eine Minute dauern)";
     try {
@@ -1533,6 +1674,7 @@ function renderSettingsTab() {
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
+  if ($("mcpBox")) fillMcp();
   bindDiagnose();
   if ($("sUrlSave")) {
     const save = () => saveSetting(S.settings.backend === "ollama" ? { ollama_url: $("sUrl").value.trim() } : { openai_url: $("sUrl").value.trim() }, true);
@@ -1565,6 +1707,11 @@ function renderSettingsTab() {
   if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
   bindUpdateActions();
   if ($("sTools")) { $("sTools").value = S.settings.tool_mode; $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value }); }
+  if ($("sMmap")) {
+    const m = S.settings.ollama_no_mmap;
+    $("sMmap").value = m === true ? "aus" : m === false ? "an" : "auto";
+    $("sMmap").onchange = (e) => saveSetting({ ollama_no_mmap: { auto: "auto", aus: true, an: false }[e.target.value] });
+  }
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
   if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });
   if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast("Pfad kopiert."), () => toast(S.data_dir));
@@ -2595,10 +2742,12 @@ function handle(ev) {
           <button class="btn danger" data-a="ja">Trotzdem hochladen</button></div>`;
       } else if (ev.kind === "repo") {
         const mb = ev.size_kb ? ` · etwa ${Math.max(1, Math.round(ev.size_kb / 1024))} MB` : "";
-        c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt zum Lesen herunterladen</div>
+        c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt ${ev.into ? "in dein Projekt" : "zum Lesen"} herunterladen</div>
           <div style="margin-top:6px"><code>${esc(ev.name)}</code>${esc(mb)}</div>
           ${ev.description ? `<div class="explain">${esc(ev.description)}</div>` : ""}
-          <div class="explain">Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern.</div>
+          <div class="explain">${ev.into
+            ? `Nur der aktuelle Stand, in deinen (leeren) Projektordner „${esc(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
+            : "Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
@@ -2606,6 +2755,13 @@ function handle(ev) {
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>
           <div style="margin-top:6px">${search ? `„${esc(ev.what)}“` : `<code>${esc(ev.what)}</code>`}</div>
           <div class="explain">${search ? "Nur der Suchbegriff wird an die Suchmaschine geschickt – kein Code aus deinem Projekt." : "Die Seite wird abgerufen und dem Modell als Text gegeben."}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "mcp") {
+        c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${esc(ev.tool)}</code> vom MCP-Server „${esc(ev.server)}“</div>
+          <div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.args)}</pre></div>
+          <div class="explain">Diese Angaben gehen an den Server. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
@@ -2620,7 +2776,7 @@ function handle(ev) {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte einen Befehl ausführen</div>
           <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">Immer erlauben für „${esc(ev.key)}“</button>
+          <button class="btn" data-a="immer" title="${ev.remember ? "Gilt dauerhaft für dieses Projekt. In der Projektumgebung (Freigaben) wieder löschbar." : "Gilt bis zum Neustart der App."}">Immer erlauben für „${esc(ev.key)}“${ev.remember ? " in diesem Projekt" : " (bis zum Neustart)"}</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else {
         c.innerHTML = `<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${esc(ev.path)}</code> ändern</div>
@@ -3842,7 +3998,8 @@ function sysHtml() {
     if (g.mem_total_gb) {
       const ld = S && S.settings.model ? loadedInfo(S.settings.model) : null;
       rows.push(`<div class="env-k">Grafikspeicher</div><div class="env-v">${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB${meter(100 * g.mem_used_gb / g.mem_total_gb, 95)}
-        ${ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>` : ""}</div>`);
+        ${ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>`
+          : ld && ld.size_unknown ? `<div class="env-help" title="Ollama meldet für dieses Modell eine Größe, die kleiner ist als die Modelldatei – der Wert stimmt so nicht.">davon Modell: unbekannt</div>` : ""}</div>`);
     }
     rows.push(`<div class="env-k">GPU-Temperatur</div><div class="env-v ${g.temp >= 85 ? "warn" : ""}"${g.temp == null ? ' title="Für diese Grafikkarte liefert Windows ohne Zusatzprogramm keine Temperatur."' : ""}>${g.temp == null ? "–" : Math.round(g.temp) + " °C"}</div>`);
     if (g.power != null) rows.push(`<div class="env-k">GPU-Leistung</div><div class="env-v">${Math.round(g.power)} W</div>`);
@@ -3872,6 +4029,7 @@ function renderEnv() {
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
+        ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
@@ -3908,6 +4066,8 @@ function renderEnv() {
   $("envClose").onclick = () => setEnvPanel(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
+  document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
+    api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));
   const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {

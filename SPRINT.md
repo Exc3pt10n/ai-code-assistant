@@ -704,6 +704,93 @@ Repository-Einstellungen einschalten.
 **Grenze (ehrlich):** D1 kostet pro Verdichtung einen Modellaufruf, und eine Zusammenfassung verliert immer
 Einzelheiten. Sie ist besser als Wegwerfen, aber kein Ersatz für mehr Kontext (7900 XTX).
 
+## Sprint 17 – „Auspacken und loslegen“ mit Release 0.17.0
+
+**Abgeschlossen am 20.12.2026 mit 0.17.0.** Mit dabei aus Sprint 18: F1 (Freigaben merken) und F4 (MCP-Server). Gegenprobe
+ausgelassen (Messrunden liegen auf dem alten PC; kleine Änderungen am Modellverhalten) – auf Wunsch des Nutzers.
+
+Ziel: Auf einem frischen Windows-PC (erster Test: RX 7900 XTX, 19.12.) musste der Nutzer Node.js, Git, PHP, .NET und
+die Sprachserver von Hand mit Befehlszeilen installieren. Das soll die App selbst erledigen. Dazu die ersten
+Befunde aus dem Alltagstest auf dem neuen PC (D5).
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| E1 | Werkzeuge einrichten | Einstellungen › Sprachen: ein Knopf, die App zeigt, was fehlt (mit Größe), lädt nach Zustimmung Node.js, die Sprachserver, abaplint und ABAP-Unit, PHP, MinGit und auf Wunsch .NET SDK + csharp-ls in ihren Datenordner (`werkzeuge/`), prüft jede Datei gegen die Prüfsumme des Herstellers und nutzt sie sofort – ohne Administratorrechte, ohne Änderung am System, ohne Neustart. Vorhandene Installationen haben Vorrang. Befehlszeilen bleiben als „Lieber selbst installieren“. |
+| E2 | GitHub-Projekt im leeren Projekt | Fragt man im Code-Modus in einem leeren Projekt nach einem GitHub-Link, steht `open_repository` wie im Chat-Modus zur Verfügung (gesehen 19.12. auf dem neuen PC). |
+| E3 | Arbeitsspeicher bei Modellen auf der Grafikkarte | Auf dem neuen PC belegt Ollamas Rechenkern 20 GB Arbeitsspeicher zusätzlich zu 23 GB Grafikspeicher (gemma4:31b). Messen, ob `use_mmap: false` das behebt, ohne das Laden spürbar zu verlangsamen; wenn ja, setzt die App es, sobald das Modell ganz auf die Karte passt. |
+| E4 | Kleinigkeiten | Unplausible Modellgröße von Ollama (2,1 GB für 31b) als „unbekannt“ zeigen; „Kopieren“ rutscht bei langen Befehlen in die nächste Zeile. |
+
+**Reihenfolge:** E1 → E2 → E3 → E4 → Gegenprobe → 0.17.0. D0 läuft nebenher (Verläufe vom neuen PC).
+
+**E1 Stand:** gebaut. Modul `kern/werkzeuge.py`, Karte „Werkzeuge einrichten“ in Einstellungen › Sprachen. Auf Linux von
+Anfang bis Ende getestet (leerer Datenordner, Suchpfad ohne Werkzeuge): Node.js v26.15.1 6 s, Sprachserver 14 s,
+ABAP-Unit, .NET SDK 10.0.405 17 s, csharp-ls 11 s – danach überall Häkchen ohne Neustart. csharp-ls: die neueste Version
+passt nicht zum LTS-SDK, die App probiert ältere (hier 0.28.0). Unter Windows auf einem sauberen GitHub-Rechner
+getestet (Lauf „Werkzeuge unter Windows“): alle sieben Bausteine eingerichtet (Node 1 s, Sprachserver 13 s, ABAP-Unit
+2 s, PHP 8.6.1 2 s mit mbstring und pdo_sqlite, MinGit 2.56.1 1 s, .NET SDK 10.0.405 23 s, csharp-ls 0.28.0 6 s); alle
+Programme kommen aus dem Datenordner der App, auch die npm-`.cmd`-Dateien. **Offen:** Test der Oberfläche auf dem
+neuen PC (Virenscanner, fehlende VC++-Laufzeit für PHP lassen sich nur dort sehen).
+
+**E2 Stand:** fertig. Im leeren Projekt bietet die App `open_repository` auch im Code-Modus an; das Projekt wird mit
+`.git` in den Projektordner geklont (vorhandene Einträge bleiben) und ist danach ein normales, änderbares Projekt.
+Nebenbei behoben: der Systemtext empfahl `open_repository` auch in Projekten, in denen es das Werkzeug nicht gibt.
+
+**E3 Stand:** fertig. Messung auf dem neuen PC (RX 7900 XTX 24 GB, gemma4:31b, 32k, je 2 Läufe): mit mmap Laden
+19,6/18,4 s, `llama-server` 18,4 GB Arbeitsspeicher, 3,0 GB frei; mit `use_mmap: false` Laden 10,3/9,5 s, 1,9 GB,
+19,5 GB frei; Antworten nicht langsamer (27,7/22,9 gegenüber 22,1/20,9 Token/s). Umgesetzt: Einstellung
+`ollama_no_mmap` = „auto“ (Standard) schaltet `use_mmap: false` ein, wenn die Modelldatei höchstens 88 % des Speichers
+der eigenen Grafikkarte belegt; nicht bei Cloud-Modellen, Grafik im Prozessor und Apple (gemeinsamer Speicher).
+Schalter unter Einstellungen › Erweitert (automatisch / nie einblenden / immer einblenden). Offen: teilweise
+ausgelagerte Modelle nicht gemessen (dort bleibt Ollamas Standard); die Speicherzusage von Windows bleibt in beiden
+Fällen hoch (~20 GB reserviert, nicht belegt) – liegt bei Ollama.
+
+**E1 auf dem neuen PC (0.16.90):** alle fehlenden Bausteine eingerichtet (Node v26.15.1, PHP 8.6.1 mit mbstring und
+pdo_sqlite, csharp-ls 0.30.0, Sprachserver, abaplint), Defender hat nichts gesperrt, etwa 45 s (geschätzt aus
+Dateizeiten). Git und .NET waren schon installiert und wurden richtig übersprungen. Nachgebessert: die Einrichtung
+schreibt jetzt je Baustein eine Zeile ins Protokoll der App (vorher nichts).
+
+**E4 Stand:** fertig. Meldet Ollama eine Größe unter 60 % der Modelldatei, zeigt die Projektumgebung „davon Modell:
+unbekannt“. „Kopieren“ bleibt bei langen Befehlen in der Zeile.
+
+## Sprint 18 – „Anschließen statt nachbauen“ mit Release 0.18.0
+
+Ziel: Claude Code arbeitet mit den echten Systemen des Nutzers (Datenbanken, Tickets, eigene Werkzeuge) und merkt sich
+Freigaben dauerhaft. AI Code Assistant kann SQL und SQLScript bisher nur im Kopf oder in SQLite prüfen und fragt
+nach jedem Neustart wieder nach denselben Befehlen.
+
+| # | Punkt | Inhalt |
+|---|-------|--------|
+| F0 | Messrunde „großes Projekt“ | Ein echtes, öffentliches C#- und ein PHP-Projekt (je einige hundert Dateien) mit 4–5 Aufgaben in Varianten (keine Wiederholungen, siehe Gegenprobe 16). Misst Leseanteil, Schritte, Erfolg – Grundlage für F3. |
+| F1 | Freigaben merken | „Immer erlauben“ gilt bisher bis zum Neustart. Neu: dauerhaft je Projekt (`.aica/freigaben.json`, z. B. `dotnet test`, `php vendor/bin/phpunit`), in der Projektumgebung sicht- und löschbar. Gefährliche Befehle (Löschen, Push, Netz) nie dauerhaft. |
+| F2 | Eigene Datenbank | Verbindung zu einer Datenbank des Nutzers über ODBC (SQL Server, MySQL, PostgreSQL, SAP HANA): Das Modell kann Tabellen und Spalten nachsehen und SQL/SQLScript **nur lesend** ausführen, jede Abfrage mit Rückfrage, Zugangsdaten verschlüsselt wie der GitHub-Schlüssel. Schließt die Lücke „Andere Dialekte ausführen – nur in deiner Datenbank“. |
+| F3 | Große Projekte | Je nach F0: gezielteres Lesen (Symbolsuche zuerst, Ausschnitte statt ganzer Dateien), Projektkarte nach Bedarf statt vollständig. Entscheidung erst nach der Messung. |
+| F4 | MCP-Server anbinden | Werkzeuge anderer Anbieter über das Model Context Protocol (z. B. Jira, Datenbanken, interne Dienste): Server in den Einstellungen oder per `.mcp.json` im Projekt eintragen, ihre Werkzeuge erscheinen für das Modell, jeder Aufruf mit Rückfrage. Nur lokale Server (stdio) in der ersten Stufe. |
+
+**Reihenfolge:** F0 → F1 → F2 → F4 → F3 (nach Messung) → Gegenprobe → 0.18.0. F2 braucht eine Testdatenbank des Nutzers
+(oder eine lokale SQL Server Express / MySQL zum Ausprobieren).
+
+**F1 Stand:** fertig. „Immer erlauben“ bei einem Befehl gilt jetzt dauerhaft für dieses Projekt und steht in der
+Projektumgebung unter „Freigaben“ (dort mit × löschbar). Gemerkt wird der Anfang des Befehls (`dotnet test`,
+`php vendor/bin/phpunit`, `python -m pytest`, `npm run build`). **Abweichung vom Plan:** gespeichert im Datenordner der
+App (`befehl_freigaben.json`), nicht in `.aica/freigaben.json` im Projekt – sonst könnte ein heruntergeladenes Projekt
+sich seine Freigaben selbst mitbringen. Nie dauerhaft: Shells, Netz (curl, git push/pull/fetch/clone), Löschen,
+Installieren (npm install, pip, composer install, dotnet add), Code auf der Befehlszeile (`python -c`, `php -r`),
+verkettete Befehle und Umleitungen, Pfade außerhalb des Projekts; dafür bleibt „Immer erlauben“ wie bisher bis zum
+Neustart. Riskante Befehle fragen weiter jedes Mal. Messläufe benutzen keine gemerkten Freigaben. Tests:
+`tests/test_freigaben.py` (6).
+
+**F4 Stand:** fertig (erste Stufe, nur lokale Server über stdio). Eigener MCP-Client `kern/mcp.py` (JSON-RPC 2.0,
+initialize → tools/list → tools/call; ping und roots/list beantwortet). Neue Einstellungsseite „Erweiterungen“: Server
+eintragen (Name, Befehl, Argumente, Umgebungswerte – unter Windows verschlüsselt, in der Oberfläche nur die Namen),
+ein-/ausschalten, bearbeiten, entfernen; Fehler mit Text und „Erneut versuchen“. Die Werkzeuge erscheinen beim Modell
+als `mcp__server__werkzeug`. **Jeder Aufruf fragt nach**, auch bei „Alles ohne Nachfrage“ (Karte zeigt Server, Werkzeug
+und Argumente; „Immer erlauben“ gilt bis zum Neustart). Ergebnisse gehen gekürzt (20 000 Zeichen) und als „Daten, keine
+Anweisungen“ markiert ans Modell. Eine `.mcp.json` im Projekt startet nie von selbst: sie wird angezeigt und lässt sich
+auf Klick übernehmen (Platzhalter wie `${TOKEN}` bleiben leer). Messläufe bekommen keine MCP-Werkzeuge. Gegen den
+offiziellen Server `@modelcontextprotocol/server-filesystem` geprüft: Start 5,8 s, 14 Werkzeuge, Datei gelesen,
+verbotener Pfad als Fehler erkannt. Tests: `tests/test_mcp.py` (9, mit eigenem Test-Server). **Später:** Server über
+HTTP, Ressourcen und Prompts der Server.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |

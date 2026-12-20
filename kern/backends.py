@@ -137,6 +137,23 @@ def _get_json(url: str, timeout: float = 3):
 
 
 class OllamaBackend:
+    # E3: Modelldatei zusätzlich im Arbeitsspeicher einblenden (mmap)? „auto“ | True (nie einblenden) | False.
+    # Gemessen (RX 7900 XTX, gemma4:31b, 32k): mit mmap 18,4 GB Arbeitsspeicher für llama-server und 19 s Laden,
+    # mit use_mmap=false 1,9 GB und 10 s – Antworten gleich schnell. Gilt, wenn das Modell ganz in den
+    # Grafikspeicher passt; bei teilweise ausgelagerten Modellen bleibt Ollamas Standard.
+    no_mmap: object = "auto"
+    vram_bytes: int = 0           # eigene Grafikkarte (0 = keine/unbekannt/gemeinsamer Speicher)
+    MMAP_FIT = 0.88               # Modelldatei höchstens so viel vom Grafikspeicher (Rest: Kontext-Speicher)
+
+    def load_opts(self, model: str | None) -> dict:
+        """Ladeoptionen, die in JEDER Anfrage für dieses Modell gleich sein müssen (sonst lädt Ollama neu)."""
+        if self.no_mmap is True:
+            return {"use_mmap": False}
+        if self.no_mmap != "auto" or not model or is_cloud_model(model) or not self.vram_bytes:
+            return {}
+        size = self._file_sizes().get(model) or self._file_sizes().get(model + ":latest") or 0
+        return {"use_mmap": False} if 0 < size <= self.MMAP_FIT * self.vram_bytes else {}
+
     name = "ollama"
 
     def __init__(self, url: str, max_tokens: int = 3000):
@@ -203,7 +220,7 @@ class OllamaBackend:
         der feste Anfang jeder Anfrage (Anweisungen + Werkzeugliste) schon einmal gelesen und
         bleibt im Zwischenspeicher – der erste Auftrag muss ihn dann nicht mehr lesen.
         """
-        opts = {"num_predict": 1}
+        opts = {"num_predict": 1, **self.load_opts(model)}
         if num_ctx:
             opts["num_ctx"] = int(num_ctx)
         try:
@@ -243,12 +260,32 @@ class OllamaBackend:
         except BackendError:
             return []
         out = []
+        files = self._file_sizes() if data.get("models") else {}
         for m in data.get("models", []):
+            name = m.get("name") or m.get("model")
             size, vram = m.get("size") or 0, m.get("size_vram") or 0
-            out.append({"name": m.get("name") or m.get("model"), "size": size, "size_vram": vram,
-                        "gpu_percent": round(100 * vram / size) if size else None,
-                        "context": m.get("context_length")})
+            item = {"name": name, "size": size, "size_vram": vram,
+                    "gpu_percent": round(100 * vram / size) if size else None,
+                    "context": m.get("context_length")}
+            # E4: Manche Ollama-Rechenkerne (gesehen: „llamacpp“ auf AMD) melden viel zu kleine Größen,
+            # z. B. 2,1 GB für ein 20-GB-Modell. Geladen ist mindestens die Modelldatei – sonst „unbekannt“.
+            if files.get(name) and size and size < 0.6 * files[name]:
+                item.update(size=None, size_vram=None, size_unknown=True)
+            out.append(item)
         return out
+
+    def _file_sizes(self) -> dict[str, int]:
+        """Größe der Modelldateien (Ollama /api/tags), eine Minute zwischengespeichert."""
+        now = time.time()
+        cache = getattr(self, "_tags_cache", None)
+        if cache and now - cache[0] < 60:
+            return cache[1]
+        try:
+            sizes = {m["name"]: int(m.get("size") or 0) for m in _get_json(self.url + "/api/tags").get("models", [])}
+        except (BackendError, KeyError, TypeError, ValueError):
+            sizes = {}
+        self._tags_cache = (now, sizes)
+        return sizes
 
     def raw(self, path: str, payload: dict, timeout: float = 600) -> dict:
         """Eine Anfrage ohne Streaming; liefert die Messwerte von Ollama (für den Geschwindigkeitstest)."""
@@ -299,7 +336,7 @@ class OllamaBackend:
             "messages": self._convert(messages),
             "stream": True,
             "keep_alive": "30m",
-            "options": {"num_ctx": num_ctx, "temperature": 0.2, "num_predict": limit},
+            "options": {"num_ctx": num_ctx, "temperature": 0.2, "num_predict": limit, **self.load_opts(model)},
         }
         if tools:
             payload["tools"] = tools
@@ -548,4 +585,21 @@ def make_backend(settings) -> OllamaBackend | OpenAIBackend:
         return OpenAIBackend(settings["openai_url"], mt)
     be = OllamaBackend(settings["ollama_url"], mt)
     be.think = settings.get("think", True) is not False
+    set_mmap(be, settings.get("ollama_no_mmap", "auto"))
     return be
+
+
+def set_mmap(be, mode) -> None:
+    """E3: Einstellung übernehmen; bei „auto“ die eigene Grafikkarte einmal nachsehen."""
+    if not hasattr(be, "no_mmap"):
+        return
+    be.no_mmap = mode if mode in (True, False) else "auto"
+    if be.no_mmap == "auto" and not be.vram_bytes:
+        try:
+            from . import hardware
+            g = hardware.gpu_info() or {}
+            # gemeinsamer Speicher (Grafik im Prozessor, Apple): mmap spart dort nichts – Standard lassen
+            if not g.get("integrated") and g.get("vendor") != "apple":
+                be.vram_bytes = int(float(g.get("vram_gb") or 0) * 2**30)
+        except Exception:  # noqa: BLE001 – ohne Angabe bleibt einfach Ollamas Standard
+            be.vram_bytes = 0

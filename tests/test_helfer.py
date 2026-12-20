@@ -104,3 +104,17 @@ def test_search_points_to_alias_imports():
     assert alias_note("versandkosten", lines[1:]) == ""
     assert "kosten (in a.js)" in alias_note("versand", ["a.js:1:import { versand as kosten } from './v'"])
     assert alias_note("x.y", lines) == ""
+
+
+def test_implausible_model_size_from_ollama_is_unknown(monkeypatch):
+    from kern import backends
+    b = backends.OllamaBackend.__new__(backends.OllamaBackend)
+    b.url = "http://x"
+    data = {"/api/ps": {"models": [{"name": "gemma4:31b", "size": 2_100_000_000, "size_vram": 2_100_000_000},
+                                   {"name": "qwen3.5:9b", "size": 8_000_000_000, "size_vram": 8_000_000_000}]},
+            "/api/tags": {"models": [{"name": "gemma4:31b", "size": 19_900_000_000},
+                                     {"name": "qwen3.5:9b", "size": 6_600_000_000}]}}
+    monkeypatch.setattr(backends, "_get_json", lambda url, timeout=10: data[url[len("http://x"):]])
+    g, q = b.ps()
+    assert g["size_unknown"] and g["size"] is None and g["gpu_percent"] == 100
+    assert not q.get("size_unknown") and q["size"] == 8_000_000_000

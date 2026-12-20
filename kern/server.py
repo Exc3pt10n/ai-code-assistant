@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, github, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -76,7 +76,64 @@ class EventBus:
 
 
 class App:
+    mcp_starting = False
+
+    def restart_mcp(self) -> None:
+        """F4: Server nach einer Änderung im Hintergrund (neu) starten – das kann bei npx dauern."""
+        root = self.project.root if self.project and not is_free_dir(self.project.root) else None
+
+        def go():
+            self.mcp_starting = True
+            try:
+                mcp.MANAGER.set_cwd(root)
+                mcp.MANAGER.stop_all()
+                mcp.MANAGER.ensure()
+            finally:
+                self.mcp_starting = False
+        threading.Thread(target=go, daemon=True).start()
+
+    def start_tools_install(self, ids: list[str]) -> bool:
+        from . import werkzeuge
+        job = self.tools_job
+        if job["running"] or not ids:
+            return False
+        job.update(running=True, step="", pct=0.0, log=[], results=None)
+
+        from . import protokoll
+
+        def log(msg):
+            job["log"] = (job["log"] + [str(msg)])[-30:]
+            job["step"] = str(msg)
+            protokoll.LOG.info("Werkzeuge: %s", str(msg)[:300])
+
+        def work():
+            protokoll.LOG.info("Werkzeuge einrichten: %s (Ordner %s)", ", ".join(ids), werkzeuge.base())
+            try:
+                job["results"] = werkzeuge.install(ids, log=log,
+                                                   progress=lambda cid, x: job.__setitem__("pct", round(x, 3)))
+                for r in job["results"]:
+                    (protokoll.LOG.info if r["ok"] else protokoll.LOG.warning)(
+                        "Werkzeuge: %s %s – %s%s", r["id"], "ok" if r["ok"] else "FEHLER", r["text"][:300],
+                        f" ({r['s']} s)" if r.get("s") is not None else "")
+            except Exception as e:      # noqa: BLE001 – Fehler gehören in die Anzeige, nicht in einen toten Thread
+                from . import protokoll
+                protokoll.LOG.exception("Werkzeuge einrichten")
+                job["results"] = [{"id": "?", "ok": False, "text": f"{type(e).__name__}: {e}"}]
+            finally:
+                job.update(running=False, pct=1.0)
+                if self.project:
+                    try:
+                        self.project.refresh()
+                    except OSError:
+                        pass
+
+        threading.Thread(target=work, daemon=True, name="werkzeuge").start()
+        return True
+
     def __init__(self, settings: Settings | None = None):
+        from . import werkzeuge
+        werkzeuge.activate()             # von der App eingerichtete Werkzeuge (E1) sofort im Suchpfad
+        self.tools_job = {"running": False, "step": "", "pct": 0.0, "log": [], "results": None}
         self.settings = settings or Settings()
         self.token = secrets.token_urlsafe(24)
         self.bus = EventBus()
@@ -155,7 +212,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project")},
+                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap")},
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
@@ -184,6 +241,7 @@ class App:
                 [{"name": f["name"], "chars": f["chars"], "cut": f["cut"]}
                  for f in projektregeln.other_files(self.project.root)],
                 "hooks": 0 if is_free_dir(self.project.root) else hooks.count(self.project.root),
+                "approvals": [] if is_free_dir(self.project.root) else freigaben.load(self.project.root),
             },
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
@@ -221,6 +279,8 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
+            if k == "ollama_no_mmap" and v not in (True, False, "auto"):
+                continue
             if k in ("num_ctx", "max_steps", "command_timeout"):
                 try:
                     v = max(1, int(v))
@@ -237,6 +297,9 @@ class App:
             self.start_update_check()
         if "think" in clean and hasattr(self.backend, "think"):
             self.backend.think = clean["think"] is not False
+        if "ollama_no_mmap" in clean:
+            from .backends import set_mmap
+            set_mmap(self.backend, clean["ollama_no_mmap"])
         if new_backend != old_backend:
             self.backend = make_backend(self.settings)
             if self.agent:
@@ -1210,8 +1273,14 @@ def make_handler(app: App):
             if u.path == "/api/system":
                 return self._json(hardware.live())
             if u.path == "/api/languages":
-                from . import sprachen
-                return self._json(sprachen.overview())
+                from . import sprachen, werkzeuge
+                return self._json({**sprachen.overview(), "tools": werkzeuge.plan(), "tools_job": app.tools_job})
+            if u.path == "/api/mcp":
+                root = app.project.root if app.project and not is_free_dir(app.project.root) else None
+                return self._json({"servers": mcp.MANAGER.status(), "starting": app.mcp_starting,
+                                   "project": mcp.project_file(root)})
+            if u.path == "/api/tools/job":
+                return self._json(app.tools_job)
             if u.path == "/api/attachment":
                 # nur Bilder ausliefern (Vorschau im Chat) – mit festem Bildtyp, nie als HTML
                 m = attachments.meta((q.get("id") or [""])[0])
@@ -1272,6 +1341,12 @@ def make_handler(app: App):
                     return self._json({"ok": True, "path": app.new_project(str(b.get("name", "")))})
                 elif p == "/api/project/reveal":
                     app.reveal_project()
+                elif p == "/api/tools/install":
+                    # E1: fehlende Werkzeuge in den Datenordner laden (nur auf Knopfdruck des Nutzers)
+                    ids = [str(x) for x in (b.get("ids") or [])][:10]
+                    if not app.start_tools_install(ids):
+                        return self._json({"ok": False, "error": "Die Einrichtung läuft schon."}, 409)
+                    return self._json({"ok": True})
                 elif p == "/api/abapunit/install":
                     # ABAP-Unit lokal: npm-Pakete + open-abap-core laden (nur auf Knopfdruck des Nutzers)
                     from . import abapunit
@@ -1304,6 +1379,23 @@ def make_handler(app: App):
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError("Keine offene Rückfrage")
+                elif p == "/api/mcp/save":
+                    mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "enabled")})
+                    app.restart_mcp()
+                elif p == "/api/mcp/remove":
+                    mcp.remove(str(b.get("name", "")))
+                    app.restart_mcp()
+                elif p == "/api/mcp/retry":
+                    app.restart_mcp()
+                elif p == "/api/mcp/import":
+                    if not app.project or is_free_dir(app.project.root):
+                        raise ValueError("Kein Projekt geöffnet.")
+                    mcp.import_project(app.project.root, b.get("names"))
+                    app.restart_mcp()
+                elif p == "/api/approvals/remove":
+                    # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
+                    if not app.project or not freigaben.remove(app.project.root, str(b.get("entry", ""))):
+                        raise ValueError("Diese Freigabe gibt es nicht mehr.")
                 elif p == "/api/queue/add":
                     return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", ""))).items()
                                                             if k in ("id", "title", "status", "nr")}})

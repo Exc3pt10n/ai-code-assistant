@@ -1,0 +1,433 @@
+"""Werkzeuge einrichten (Sprint 17, E1): fehlende Entwicklerwerkzeuge mit einem Klick in den Datenordner laden.
+
+Auf einem frischen PC fehlen Node.js, Git, PHP, .NET und die Sprachserver. Statt Befehlszeilen abzutippen, lädt die
+App sie nach Zustimmung in `<Datenordner>/werkzeuge/` – ohne Administratorrechte, ohne Änderung am System. Jede Datei
+wird gegen die Prüfsumme des Herstellers geprüft. `activate()` setzt die Ordner vorne in den Suchpfad dieses
+Prozesses; alle Prüfungen (`shutil.which`) und gestarteten Befehle finden die Werkzeuge damit sofort.
+Vorhandene Installationen des Systems haben Vorrang: Was schon gefunden wird, wird nicht geladen.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+import zipfile
+from pathlib import Path
+
+WIN = os.name == "nt"
+NO_WINDOW = 0x08000000 if WIN else 0
+UA = {"User-Agent": "AI-Code-Assistant (Werkzeuge einrichten)"}
+NPM_PACKAGES = ["pyright", "typescript-language-server", "typescript@5", "intelephense", "@abaplint/cli"]
+NPM_BINS = ["pyright-langserver", "typescript-language-server", "intelephense", "abaplint"]
+NODE_INDEX = "https://nodejs.org/dist/index.json"
+PHP_INDEX = "https://windows.php.net/downloads/releases/releases.json"
+PHP_BASE = "https://windows.php.net/downloads/releases/"
+GIT_RELEASE = "https://api.github.com/repos/git-for-windows/git/releases/latest"
+DOTNET_SCRIPT = "https://dot.net/v1/dotnet-install." + ("ps1" if WIN else "sh")
+CSHARP_LS_INDEX = "https://api.nuget.org/v3-flatcontainer/csharp-ls/index.json"
+VCREDIST = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+TIMEOUT = 60
+
+
+class ToolError(Exception):
+    pass
+
+
+def base() -> Path:
+    from .config import data_dir
+    return data_dir() / "werkzeuge"
+
+
+def _dirs(b: Path | None = None) -> dict[str, Path]:
+    b = b or base()
+    return {"node": b / "node" if WIN else b / "node" / "bin",
+            "npm": b / "npm" if WIN else b / "npm" / "bin",
+            "php": b / "php",
+            "git": b / "git" / "cmd",
+            "dotnet": b / "dotnet",
+            "dotnet-tools": b / "dotnet-tools"}
+
+
+def activate(b: Path | None = None) -> list[str]:
+    """Vorhandene Werkzeugordner vorne in PATH dieses Prozesses (und damit aller gestarteten Befehle)."""
+    added = []
+    parts = os.environ.get("PATH", "").split(os.pathsep)
+    low = {p.lower().rstrip("\\/") for p in parts}
+    for name, d in _dirs(b).items():
+        if d.is_dir() and str(d).lower().rstrip("\\/") not in low:
+            added.append(str(d))
+    if added:
+        os.environ["PATH"] = os.pathsep.join(added + parts)
+    dn = _dirs(b)["dotnet"]
+    if (dn / ("dotnet.exe" if WIN else "dotnet")).exists() and not os.environ.get("DOTNET_ROOT"):
+        os.environ["DOTNET_ROOT"] = str(dn)        # csharp-ls und dotnet-Tools finden die Laufzeit
+    return added
+
+
+def _which(name: str) -> str | None:
+    return shutil.which(name) or (shutil.which(name + ".cmd") if WIN else None)
+
+
+def _ours(path: str | None) -> bool:
+    try:
+        return bool(path) and Path(path).resolve().is_relative_to(base().resolve())
+    except (OSError, ValueError):
+        return False
+
+
+# --------------------------------------------------------------------------------------------- Plan
+COMPONENTS = [
+    # id, Anzeige, ungefähre Größe in MB, nur Windows?
+    ("node", "Node.js", 35, False),
+    ("sprachserver", "Sprachserver (TypeScript, PHP, Python) und abaplint", 70, False),
+    ("abapunit", "ABAP-Unit (Transpiler und open-abap-core)", 20, False),
+    ("php", "PHP", 32, True),
+    ("git", "Git (MinGit)", 40, True),
+    ("dotnet", ".NET SDK", 250, False),
+    ("csharp-ls", "C#-Sprachserver (csharp-ls)", 30, False),
+]
+
+
+def _have(cid: str) -> bool:
+    if cid == "node":
+        return bool(_which("node") and _which("npm"))
+    if cid == "sprachserver":
+        return all(_which(b) for b in NPM_BINS)
+    if cid == "abapunit":
+        from . import abapunit
+        return abapunit.ready()
+    if cid == "php":
+        return bool(_which("php"))
+    if cid == "git":
+        return bool(_which("git"))
+    if cid == "dotnet":
+        return bool(_which("dotnet"))
+    if cid == "csharp-ls":
+        return bool(_which("csharp-ls"))
+    return False
+
+
+def plan() -> list[dict]:
+    """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt."""
+    out = []
+    for cid, label, mb, win_only in COMPONENTS:
+        if win_only and not WIN:
+            continue
+        have = _have(cid)
+        path = {"node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
+                "dotnet": "dotnet", "csharp-ls": "csharp-ls"}.get(cid)
+        out.append({"id": cid, "label": label, "mb": mb, "have": have,
+                    # ABAP-Unit liegt immer im Datenordner der App
+                    "ours": bool(have and (cid == "abapunit" or (path and _ours(_which(path))))),
+                    "checked": not have})
+    return out
+
+
+# --------------------------------------------------------------------------------------------- Laden
+def _get(url: str, timeout: int = TIMEOUT) -> bytes:
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def download(url: str, sha256: str | None, progress=None) -> Path:
+    """In eine temporäre Datei laden; mit Prüfsumme vergleichen (falsch → Datei weg, Fehler)."""
+    req = urllib.request.Request(url, headers=UA)
+    h = hashlib.sha256()
+    fd, tmp = tempfile.mkstemp(prefix="aica-", suffix="-" + url.rsplit("/", 1)[-1][:60])
+    try:
+        with os.fdopen(fd, "wb") as f, urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            total = int(r.headers.get("Content-Length") or 0)
+            done = 0
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                h.update(chunk)
+                done += len(chunk)
+                if progress and total:
+                    progress(done / total)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    if sha256 and h.hexdigest().lower() != sha256.lower():
+        Path(tmp).unlink(missing_ok=True)
+        raise ToolError(f"Prüfsumme stimmt nicht für {url.rsplit('/', 1)[-1]} – Download verworfen.")
+    return Path(tmp)
+
+
+def _safe_target(dest: Path, parts: tuple[str, ...]) -> Path | None:
+    if not parts or ".." in parts or any(p.endswith(":") for p in parts):
+        return None
+    return dest.joinpath(*parts)
+
+
+def extract(archive: Path, dest: Path, strip: int = 0) -> None:
+    """Zip oder tar.* nach dest (vorher leer), optional obersten Ordner weglassen. Nur Pfade innerhalb von dest."""
+    tmp = dest.with_name(dest.name + ".neu")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    name = archive.name.lower()
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(archive) as z:
+            for info in z.infolist():
+                parts = Path(info.filename.replace("\\", "/")).parts[strip:]
+                t = _safe_target(tmp, parts)
+                if t is None or Path(info.filename).is_absolute():
+                    continue
+                if info.is_dir():
+                    t.mkdir(parents=True, exist_ok=True)
+                    continue
+                t.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as src, open(t, "wb") as out:
+                    shutil.copyfileobj(src, out)
+    else:
+        with tarfile.open(archive) as tf:
+            for m in tf.getmembers():
+                parts = Path(m.name).parts[strip:]
+                t = _safe_target(tmp, parts)
+                if t is None or m.name.startswith("/"):
+                    continue
+                if m.isdir():
+                    t.mkdir(parents=True, exist_ok=True)
+                elif m.issym():
+                    # nur Verknüpfungen, die innerhalb des Zielordners bleiben (Node: bin/npm → ../lib/…)
+                    if not os.path.isabs(m.linkname) and \
+                            os.path.normpath(t.parent / m.linkname).startswith(str(tmp) + os.sep):
+                        t.parent.mkdir(parents=True, exist_ok=True)
+                        t.unlink(missing_ok=True)
+                        os.symlink(m.linkname, t)
+                elif m.isfile():
+                    t.parent.mkdir(parents=True, exist_ok=True)
+                    with tf.extractfile(m) as src, open(t, "wb") as out:
+                        shutil.copyfileobj(src, out)
+                    if m.mode & 0o111:
+                        t.chmod(0o755)
+    shutil.rmtree(dest, ignore_errors=True)
+    tmp.rename(dest)
+
+
+def _run(cmd: list[str], timeout: int = 900, **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, creationflags=NO_WINDOW, **kw)
+
+
+# --------------------------------------------------------------------------------------------- Bausteine
+def node_source() -> tuple[str, str, str]:
+    """(Version, URL, Dateiname) der aktuellen LTS-Version für dieses System."""
+    idx = json.loads(_get(NODE_INDEX))
+    lts = next(v for v in idx if v.get("lts"))
+    ver = lts["version"]
+    machine = os.environ.get("PROCESSOR_ARCHITECTURE", "") if WIN else os.uname().machine
+    arch = "arm64" if machine.lower() in ("arm64", "aarch64") else "x64"
+    fname = f"node-{ver}-win-{arch}.zip" if WIN else f"node-{ver}-linux-{arch}.tar.xz"
+    return ver, f"https://nodejs.org/dist/{ver}/{fname}", fname
+
+
+def node_sha(ver: str, fname: str) -> str:
+    sums = _get(f"https://nodejs.org/dist/{ver}/SHASUMS256.txt").decode("utf-8", "replace")
+    for line in sums.splitlines():
+        p = line.split()
+        if len(p) == 2 and p[1] == fname:
+            return p[0]
+    raise ToolError(f"Keine Prüfsumme für {fname} gefunden.")
+
+
+def install_node(log, progress) -> str:
+    ver, url, fname = node_source()
+    sha = node_sha(ver, fname)
+    log(f"Lade Node.js {ver} …")
+    f = download(url, sha, progress)
+    try:
+        extract(f, base() / "node", strip=1)
+    finally:
+        f.unlink(missing_ok=True)
+    return f"Node.js {ver}"
+
+
+def install_npm(log, progress) -> str:
+    npm = _which("npm")
+    if not npm:
+        raise ToolError("Node.js fehlt – zuerst Node.js einrichten.")
+    log("Lade die Sprachserver und abaplint (npm) …")
+    prefix = base() / "npm"
+    prefix.mkdir(parents=True, exist_ok=True)
+    r = _run([npm, "install", "-g", "--prefix", str(prefix), "--no-audit", "--no-fund", "--loglevel=error",
+              *NPM_PACKAGES], shell=WIN)
+    if r.returncode != 0:
+        raise ToolError("npm install ist fehlgeschlagen: " + (r.stderr or r.stdout).strip()[-500:])
+    return "Sprachserver und abaplint"
+
+
+def install_abapunit(log, progress) -> str:
+    from . import abapunit
+    ok, msg = abapunit.install(abapunit.tools_dir(), log=log)
+    if not ok:
+        raise ToolError(msg)
+    return "ABAP-Unit"
+
+
+def php_source(index: dict) -> tuple[str, str, str]:
+    """(Version, Dateiname, sha256) der neuesten PHP-Version (NTS, x64)."""
+    def key(v):
+        return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+    for minor in sorted(index, key=key, reverse=True):
+        rel = index[minor]
+        for k, v in rel.items():
+            if isinstance(v, dict) and k.startswith("nts-") and k.endswith("-x64") and v.get("zip"):
+                return rel.get("version", minor), v["zip"]["path"], v["zip"].get("sha256", "")
+    raise ToolError("Keine passende PHP-Version gefunden.")
+
+
+PHP_EXTENSIONS = ["curl", "fileinfo", "mbstring", "openssl", "pdo_sqlite", "sqlite3", "zip"]
+
+
+def php_ini(dest: Path) -> None:
+    """php.ini aus der Vorlage: Erweiterungen aus ext/, die Composer und PHPUnit brauchen."""
+    src = dest / "php.ini-development"
+    text = src.read_text(encoding="utf-8", errors="replace") if src.exists() else ""
+    text = re.sub(r'^;\s*extension_dir\s*=\s*"ext"', 'extension_dir = "ext"', text, flags=re.M)
+    for ext in PHP_EXTENSIONS:
+        text = re.sub(rf"^;\s*extension\s*=\s*{ext}\s*$", f"extension={ext}", text, flags=re.M)
+    if 'extension_dir = "ext"' not in text:
+        text += '\nextension_dir = "ext"\n' + "".join(f"extension={e}\n" for e in PHP_EXTENSIONS)
+    (dest / "php.ini").write_text(text, encoding="utf-8")
+
+
+def install_php(log, progress) -> str:
+    ver, fname, sha = php_source(json.loads(_get(PHP_INDEX)))
+    if not sha:
+        raise ToolError("windows.php.net nennt keine Prüfsumme – abgebrochen.")
+    log(f"Lade PHP {ver} …")
+    f = download(PHP_BASE + fname, sha, progress)
+    dest = base() / "php"
+    try:
+        extract(f, dest)
+    finally:
+        f.unlink(missing_ok=True)
+    php_ini(dest)
+    r = _run([str(dest / "php.exe"), "-v"], timeout=30)
+    if r.returncode != 0:
+        raise ToolError("PHP ist geladen, startet aber nicht – meist fehlt die Microsoft Visual C++ Laufzeit. "
+                        f"Bitte installieren: {VCREDIST} – danach funktioniert PHP ohne neuen Download.")
+    return f"PHP {ver}"
+
+
+def git_source(release: dict) -> tuple[str, str, str]:
+    """(Version, URL, sha256) von MinGit 64 bit (ohne busybox)."""
+    for a in release.get("assets") or []:
+        n = a.get("name", "")
+        if re.fullmatch(r"MinGit-[\d.]+(?:\.windows\.\d+)?-64-bit\.zip", n):
+            sha = (a.get("digest") or "").removeprefix("sha256:")
+            if not sha:
+                m = re.search(re.escape(n) + r"\s*\|\s*([0-9a-f]{64})", release.get("body") or "")
+                sha = m.group(1) if m else ""
+            return release.get("tag_name", ""), a["browser_download_url"], sha
+    raise ToolError("MinGit nicht in der aktuellen Git-for-Windows-Version gefunden.")
+
+
+def install_git(log, progress) -> str:
+    ver, url, sha = git_source(json.loads(_get(GIT_RELEASE)))
+    if not sha:
+        raise ToolError("GitHub nennt keine Prüfsumme für MinGit – abgebrochen.")
+    log(f"Lade Git {ver} …")
+    f = download(url, sha, progress)
+    try:
+        extract(f, base() / "git")
+    finally:
+        f.unlink(missing_ok=True)
+    return f"Git {ver}"
+
+
+def install_dotnet(log, progress) -> str:
+    log("Lade das .NET SDK (Installationsskript von Microsoft) …")
+    script = download(DOTNET_SCRIPT, None)
+    dest = base() / "dotnet"
+    try:
+        if WIN:
+            ps1 = script.with_suffix(".ps1")
+            script.rename(ps1)
+            script = ps1
+            cmd = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script),
+                   "-Channel", "LTS", "-InstallDir", str(dest), "-NoPath"]
+        else:
+            script.chmod(0o755)
+            cmd = ["bash", str(script), "--channel", "LTS", "--install-dir", str(dest), "--no-path"]
+        r = _run(cmd, timeout=1800)
+    finally:
+        script.unlink(missing_ok=True)
+    exe = dest / ("dotnet.exe" if WIN else "dotnet")
+    if r.returncode != 0 or not exe.exists():
+        raise ToolError("Das .NET SDK ließ sich nicht einrichten: " + (r.stderr or r.stdout).strip()[-500:])
+    activate()
+    v = _run([str(exe), "--version"], timeout=60).stdout.strip()
+    return f".NET SDK {v}".strip()
+
+
+def install_csharp_ls(log, progress) -> str:
+    dotnet = _which("dotnet")
+    if not dotnet:
+        raise ToolError(".NET SDK fehlt – zuerst .NET einrichten.")
+    log("Lade den C#-Sprachserver (dotnet tool) …")
+    # Neue csharp-ls-Versionen verlangen oft ein neueres SDK als das installierte (LTS) – dann ältere probieren.
+    try:
+        versions = json.loads(_get(CSHARP_LS_INDEX)).get("versions") or []
+    except (OSError, ValueError):
+        versions = []
+    tries = [None] + [v for v in reversed(versions) if "-" not in v][:12]
+    last = ""
+    for v in tries:
+        cmd = [dotnet, "tool", "install", "csharp-ls", "--tool-path", str(base() / "dotnet-tools")]
+        r = _run(cmd + (["--version", v] if v else []), timeout=900)
+        out = r.stdout + r.stderr
+        if r.returncode == 0 or "already installed" in out:
+            return "C#-Sprachserver" + (f" {v}" if v else "")
+        last = out.strip()[-500:]
+        if not re.search(r"DotnetToolSettings|not compatible|requires|framework|NETSDK", out, re.I):
+            break                                   # anderer Fehler (z. B. kein Netz) – nicht weiter raten
+    raise ToolError("csharp-ls ließ sich nicht installieren: " + last)
+
+
+INSTALLERS = {"node": install_node, "sprachserver": install_npm, "abapunit": install_abapunit, "php": install_php,
+              "git": install_git, "dotnet": install_dotnet, "csharp-ls": install_csharp_ls}
+ORDER = [c[0] for c in COMPONENTS]
+NEEDS = {"sprachserver": "node", "abapunit": "node", "csharp-ls": "dotnet"}
+
+
+def install(ids: list[str], log=print, progress=None) -> list[dict]:
+    """Bausteine der Reihe nach einrichten. Ein Fehler hält die anderen nicht auf (außer abhängige)."""
+    base().mkdir(parents=True, exist_ok=True)
+    todo = [c for c in ORDER if c in set(ids)]
+    results, failed = [], set()
+    for i, cid in enumerate(todo):
+        def prog(x, i=i):
+            if progress:
+                progress(cid, (i + max(0.0, min(1.0, x))) / len(todo))
+        prog(0)
+        if NEEDS.get(cid) in failed:
+            results.append({"id": cid, "ok": False, "text": "übersprungen – Voraussetzung fehlt"})
+            failed.add(cid)
+            continue
+        t0 = time.time()
+        try:
+            text = INSTALLERS[cid](log, prog)
+            activate()
+            results.append({"id": cid, "ok": True, "text": text, "s": round(time.time() - t0)})
+        except (ToolError, OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError,
+                zipfile.BadZipFile, tarfile.TarError, json.JSONDecodeError) as e:
+            failed.add(cid)
+            msg = str(e) if isinstance(e, ToolError) else f"{type(e).__name__}: {e}"
+            results.append({"id": cid, "ok": False, "text": msg[:600]})
+            log(msg)
+        prog(1)
+    return results

@@ -21,6 +21,7 @@ def test_tool_only_in_free_chat():
     assert "open_repository" in names({"work_mode": "chat"})
     assert "open_repository" not in names({"work_mode": "chat", "web_access": "aus"})
     assert "open_repository" not in names({"work_mode": "code"})
+    assert "open_repository" in names({"work_mode": "code", "repo_into_project": True})
     assert "open_repository" not in names({"work_mode": "chat", "chat_project": True})
     assert "open_repository" not in names({"work_mode": "chat", "unattended": True})
 
@@ -83,3 +84,48 @@ def test_fetch_real_git_clone(tmp_path, monkeypatch):
     dest = fremdprojekt.fetch("acme", "wallbox")
     assert (dest / "main.js").exists() and dest == tmp_path / "daten" / "fremde-projekte" / "acme__wallbox"
     assert fremdprojekt.fetch("acme", "wallbox") == dest                # zweites Mal: aktualisieren
+
+
+def _git_src(tmp_path):
+    src = _fake_repo(tmp_path)
+    for cmd in (["init", "-q", "-b", "main"], ["add", "-A"],
+                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]):
+        subprocess.run(["git", *cmd], cwd=src, check=True, capture_output=True)
+    return src
+
+
+def test_empty_code_project_downloads_into_project(tmp_path, monkeypatch):
+    src = _git_src(tmp_path)
+    real_git = fremdprojekt._git
+    monkeypatch.setattr(fremdprojekt, "_git", lambda args, cwd: real_git(
+        [a if not a.startswith("https://github.com/") else src.as_uri() for a in args], cwd))
+    monkeypatch.setattr(fremdprojekt, "info", lambda o, n: {"size_kb": 10, "full_name": f"{o}/{n}"})
+    from kern.project import Project
+    (tmp_path / "kecontact").mkdir()
+    p = Project(str(tmp_path / "kecontact"))
+    p.refresh()
+    be = FakeBackend([("open_repository", {"url": "https://github.com/acme/wallbox"}),
+                      ("search", {"pattern": "stopCharging"}), "In main.js."])
+    events = []
+    ag = Agent(p, be, settings(tmp_path, web_access="fragen"), events.append)
+    ag._ask = lambda kind, d: events.append({"type": "ask", "kind": kind, **d}) or "ja"
+    assert "open_repository" in {t["function"]["name"] for t in ag._tools()}
+    ag.run_turn("Schau dir https://github.com/acme/wallbox an: wo wird das Laden gestoppt?")
+    ask = [e for e in events if e["type"] == "ask"][0]
+    assert ask["into"] == "kecontact"
+    root = tmp_path / "kecontact"
+    assert (root / "main.js").exists() and (root / ".git").is_dir()
+    assert not any(x.name.startswith(".aica-klon") for x in tmp_path.iterdir())
+    assert "main.js" in [m for m in ag.history if m["role"] == "tool"][-1]["content"]
+    # jetzt hat das Projekt Dateien: Werkzeug und Hinweis verschwinden
+    assert "open_repository" not in {t["function"]["name"] for t in ag._tools()}
+
+
+def test_project_with_files_gets_no_repo_tool_hint(tmp_path):
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    be = FakeBackend(["ok"])
+    ag = Agent(p, be, settings(tmp_path, web_access="fragen"), lambda e: None)
+    ag.run_turn("Was macht a.py?")
+    sysmsg = be.seen[0][0][0]["content"]
+    assert "open_repository" not in sysmsg and "raw.githubusercontent.com" in sysmsg
+    assert "open_repository" not in {t["function"]["name"] for t in be.seen[0][1]}
