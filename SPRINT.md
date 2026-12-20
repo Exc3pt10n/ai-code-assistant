@@ -732,8 +732,19 @@ neuen PC (Virenscanner, fehlende VC++-Laufzeit für PHP lassen sich nur dort seh
 `.git` in den Projektordner geklont (vorhandene Einträge bleiben) und ist danach ein normales, änderbares Projekt.
 Nebenbei behoben: der Systemtext empfahl `open_repository` auch in Projekten, in denen es das Werkzeug nicht gibt.
 
-**E3 Stand:** vorbereitet. Einstellung `ollama_no_mmap` (Standard aus) schickt `use_mmap: false` mit jeder Anfrage.
-Messung auf dem neuen PC: Arbeitsspeicher von `llama-server.exe`, Ladezeit, Antwortzeit – mit und ohne.
+**E3 Stand:** fertig. Messung auf dem neuen PC (RX 7900 XTX 24 GB, gemma4:31b, 32k, je 2 Läufe): mit mmap Laden
+19,6/18,4 s, `llama-server` 18,4 GB Arbeitsspeicher, 3,0 GB frei; mit `use_mmap: false` Laden 10,3/9,5 s, 1,9 GB,
+19,5 GB frei; Antworten nicht langsamer (27,7/22,9 gegenüber 22,1/20,9 Token/s). Umgesetzt: Einstellung
+`ollama_no_mmap` = „auto“ (Standard) schaltet `use_mmap: false` ein, wenn die Modelldatei höchstens 88 % des Speichers
+der eigenen Grafikkarte belegt; nicht bei Cloud-Modellen, Grafik im Prozessor und Apple (gemeinsamer Speicher).
+Schalter unter Einstellungen › Erweitert (automatisch / nie einblenden / immer einblenden). Offen: teilweise
+ausgelagerte Modelle nicht gemessen (dort bleibt Ollamas Standard); die Speicherzusage von Windows bleibt in beiden
+Fällen hoch (~20 GB reserviert, nicht belegt) – liegt bei Ollama.
+
+**E1 auf dem neuen PC (0.16.90):** alle fehlenden Bausteine eingerichtet (Node v26.15.1, PHP 8.6.1 mit mbstring und
+pdo_sqlite, csharp-ls 0.30.0, Sprachserver, abaplint), Defender hat nichts gesperrt, etwa 45 s (geschätzt aus
+Dateizeiten). Git und .NET waren schon installiert und wurden richtig übersprungen. Nachgebessert: die Einrichtung
+schreibt jetzt je Baustein eine Zeile ins Protokoll der App (vorher nichts).
 
 **E4 Stand:** fertig. Meldet Ollama eine Größe unter 60 % der Modelldatei, zeigt die Projektumgebung „davon Modell:
 unbekannt“. „Kopieren“ bleibt bei langen Befehlen in der Zeile.

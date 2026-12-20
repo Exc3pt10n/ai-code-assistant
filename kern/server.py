@@ -99,14 +99,22 @@ class App:
             return False
         job.update(running=True, step="", pct=0.0, log=[], results=None)
 
+        from . import protokoll
+
         def log(msg):
             job["log"] = (job["log"] + [str(msg)])[-30:]
             job["step"] = str(msg)
+            protokoll.LOG.info("Werkzeuge: %s", str(msg)[:300])
 
         def work():
+            protokoll.LOG.info("Werkzeuge einrichten: %s (Ordner %s)", ", ".join(ids), werkzeuge.base())
             try:
                 job["results"] = werkzeuge.install(ids, log=log,
                                                    progress=lambda cid, x: job.__setitem__("pct", round(x, 3)))
+                for r in job["results"]:
+                    (protokoll.LOG.info if r["ok"] else protokoll.LOG.warning)(
+                        "Werkzeuge: %s %s – %s%s", r["id"], "ok" if r["ok"] else "FEHLER", r["text"][:300],
+                        f" ({r['s']} s)" if r.get("s") is not None else "")
             except Exception as e:      # noqa: BLE001 – Fehler gehören in die Anzeige, nicht in einen toten Thread
                 from . import protokoll
                 protokoll.LOG.exception("Werkzeuge einrichten")
@@ -204,7 +212,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project")},
+                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap")},
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
@@ -271,6 +279,8 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
+            if k == "ollama_no_mmap" and v not in (True, False, "auto"):
+                continue
             if k in ("num_ctx", "max_steps", "command_timeout"):
                 try:
                     v = max(1, int(v))
@@ -287,8 +297,9 @@ class App:
             self.start_update_check()
         if "think" in clean and hasattr(self.backend, "think"):
             self.backend.think = clean["think"] is not False
-        if "ollama_no_mmap" in clean and hasattr(self.backend, "load_opts"):
-            self.backend.load_opts = {"use_mmap": False} if clean["ollama_no_mmap"] else {}
+        if "ollama_no_mmap" in clean:
+            from .backends import set_mmap
+            set_mmap(self.backend, clean["ollama_no_mmap"])
         if new_backend != old_backend:
             self.backend = make_backend(self.settings)
             if self.agent:

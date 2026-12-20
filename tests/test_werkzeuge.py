@@ -77,3 +77,25 @@ def test_failed_step_skips_dependents(monkeypatch, tmp_path):
     r = w.install(["sprachserver", "node"], log=lambda m: None)
     assert [x["id"] for x in r] == ["node", "sprachserver"] and not r[0]["ok"] and not r[1]["ok"]
     assert "Voraussetzung" in r[1]["text"] and calls == []
+
+
+def test_mmap_off_only_when_model_fits_on_own_gpu(monkeypatch):
+    from kern.backends import OllamaBackend, set_mmap
+    be = OllamaBackend("http://127.0.0.1:1", 100)
+    monkeypatch.setattr(be, "_file_sizes", lambda: {"gross:31b": 20 * 2**30, "klein:7b": 5 * 2**30})
+    be.vram_bytes = 24 * 2**30
+    assert be.load_opts("gross:31b") == {"use_mmap": False}      # 20 von 24 GB: passt
+    assert be.load_opts("klein") == {}                           # unbekannte Größe: Ollama-Standard
+    assert be.load_opts("gpt-oss:120b-cloud") == {}
+    be.vram_bytes = 8 * 2**30
+    assert be.load_opts("gross:31b") == {}                       # teilweise auf der CPU: Standard
+    assert be.load_opts("klein:7b") == {"use_mmap": False}
+    set_mmap(be, True)
+    assert be.load_opts("gross:31b") == {"use_mmap": False}
+    set_mmap(be, False)
+    assert be.load_opts("klein:7b") == {}
+    be.vram_bytes = 0
+    import kern.hardware as hw
+    monkeypatch.setattr(hw, "gpu_info", lambda: {"vram_gb": 16, "vendor": "intel", "integrated": True})
+    set_mmap(be, "auto")
+    assert be.vram_bytes == 0 and be.load_opts("klein:7b") == {}   # gemeinsamer Speicher: nichts ändern

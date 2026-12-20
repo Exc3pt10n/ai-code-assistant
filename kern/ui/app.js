@@ -1433,6 +1433,14 @@ function settingsPart(tab) {
         <div><select id="sTools" class="set-input">
           <option value="auto">automatisch (empfohlen)</option><option value="native">immer die eingebaute Werkzeug-Unterstützung</option>
           <option value="text">immer Textprotokoll (geht mit jedem Modell)</option></select></div>
+        ${st.backend === "ollama" ? `<label for="sMmap">Modelldatei im Arbeitsspeicher</label>
+        <div><select id="sMmap" class="set-input">
+          <option value="auto">automatisch (empfohlen)</option>
+          <option value="aus">nie zusätzlich einblenden (use_mmap aus)</option>
+          <option value="an">immer einblenden (Ollama-Standard)</option></select>
+          <div class="set-help">Automatisch: Passt das Modell ganz in den Grafikspeicher, hält Ollama die Modelldatei nicht
+            zusätzlich im Arbeitsspeicher. Gemessen mit einem 31B-Modell auf 24 GB: 1,9 statt 18,4 GB Arbeitsspeicher,
+            Laden 10 statt 19 Sekunden, Antworten gleich schnell. Gilt ab dem nächsten Laden des Modells.</div></div>` : ""}
         <label for="sSteps">Max. Schritte pro Aufgabe</label>
         <div><input id="sSteps" class="set-input" type="number" min="1" max="200" value="${st.max_steps}">
           <div class="set-help">Danach hört AI Code Assistant auf und fragt, ob es weitermachen soll.</div></div>
@@ -1699,6 +1707,11 @@ function renderSettingsTab() {
   if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
   bindUpdateActions();
   if ($("sTools")) { $("sTools").value = S.settings.tool_mode; $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value }); }
+  if ($("sMmap")) {
+    const m = S.settings.ollama_no_mmap;
+    $("sMmap").value = m === true ? "aus" : m === false ? "an" : "auto";
+    $("sMmap").onchange = (e) => saveSetting({ ollama_no_mmap: { auto: "auto", aus: true, an: false }[e.target.value] });
+  }
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
   if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });
   if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast("Pfad kopiert."), () => toast(S.data_dir));
