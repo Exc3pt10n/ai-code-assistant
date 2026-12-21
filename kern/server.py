@@ -135,6 +135,10 @@ class App:
         werkzeuge.activate()             # von der App eingerichtete Werkzeuge (E1) sofort im Suchpfad
         self.tools_job = {"running": False, "step": "", "pct": 0.0, "log": [], "results": None}
         self.settings = settings or Settings()
+        if not self.settings.get("chat_project_auto"):
+            # 0.17.1: bis dahin war „Projekt einbeziehen“ im Chat aus – das führte zu „kein Projekt
+            # angeschlossen“, obwohl eins offen war. Einmalig einschalten; „Freier Chat“ bleibt wählbar.
+            self.settings.update(chat_project=True, chat_project_auto=True)
         self.token = secrets.token_urlsafe(24)
         self.bus = EventBus()
         self.backend = make_backend(self.settings)
@@ -445,6 +449,9 @@ class App:
             self.session_id = sid or sessions.new_id()
         if not is_free_dir(proj.root):
             self.settings.add_recent_project(str(proj.root))
+            if not restore and not self.settings.get("chat_project"):
+                # Projekt gewählt: im Chat gehört es dazu („Freier Chat“ wählt man ausdrücklich)
+                self.settings.update(chat_project=True)
         self.bus.clear()
         self.bus.publish({"type": "project", "path": str(proj.root), "name": proj.root.name})
         if restore:

@@ -188,7 +188,8 @@ DEFAULTS = {
     "compact": True,              # D1: volles Gedächtnis → ältere Unterhaltung zusammenfassen statt wegwerfen
     "ocr": True,
     "num_ctx_local": 0,             # Kontext des letzten lokalen Modells (beim Wechsel von einem Cloud-Modell zurück)
-    "chat_project": False,          # Chat-Modus: Projekt einbeziehen (sonst freier Chat ohne Projekt)
+    "chat_project": True,           # Chat-Modus: Projekt einbeziehen (sonst freier Chat ohne Projekt)
+    "chat_project_auto": False,     # einmalig: alte Einstellung „aus“ auf „an“ umgestellt (0.17.1)
     "work_mode": "code",            # „code“: Modell ändert Dateien; „chat“: Modell liest nur und antwortet
     "ui_zoom": 1.0,                 # Größe der Oberfläche (Strg + Mausrad / Strg + Plus/Minus/0)
     "last_seen_version": "",        # für „Was ist neu“ nach einem Update
