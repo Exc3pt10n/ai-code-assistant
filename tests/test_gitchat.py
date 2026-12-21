@@ -122,7 +122,7 @@ def test_tool_lists_per_mode(tmp_path):
     names = lambda s: {t["function"]["name"] for t in tool_specs(s)}  # noqa: E731
     chat = names(settings(tmp_path, work_mode="chat", chat_project=True))
     assert {"git_status", "git_diff", "git_log"} <= chat and not ({"git_commit", "create_pull_request"} & chat)
-    unatt = names(settings(tmp_path, unattended=True))
+    unatt = names(settings(tmp_path, work_mode="code", unattended=True))
     assert "git_status" in unatt and not ({"git_commit", "git_branch", "create_pull_request"} & unatt)
 
 
