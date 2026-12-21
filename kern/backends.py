@@ -152,7 +152,19 @@ class OllamaBackend:
         if self.no_mmap != "auto" or not model or is_cloud_model(model) or not self.vram_bytes:
             return {}
         size = self._file_sizes().get(model) or self._file_sizes().get(model + ":latest") or 0
-        return {"use_mmap": False} if 0 < size <= self.MMAP_FIT * self.vram_bytes else {}
+        off = 0 < size <= self.MMAP_FIT * self.vram_bytes
+        self._log_mmap(model, off, size)
+        return {"use_mmap": False} if off else {}
+
+    def _log_mmap(self, model: str, off: bool, size: int) -> None:
+        """Einmal je Modell ins Protokoll: hilft, wenn der Arbeitsspeicher trotzdem voll ist."""
+        seen = self.__dict__.setdefault("_mmap_logged", {})
+        if seen.get(model) == (off, size, self.vram_bytes):
+            return
+        seen[model] = (off, size, self.vram_bytes)
+        from . import protokoll
+        protokoll.LOG.info("Ollama %s: use_mmap %s (Modelldatei %.1f GB, Grafikspeicher %.1f GB)", model,
+                           "aus" if off else "Standard", size / 2**30, self.vram_bytes / 2**30)
 
     name = "ollama"
 

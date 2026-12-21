@@ -45,7 +45,9 @@ def settings(tmp_path, **kw):
     s = Settings(d / "settings.json")
     # Linter nur in Tests, die ihn ausdrücklich wollen – sonst hängt das Ergebnis davon ab, ob ruff installiert ist
     s.update(**{"model": "test-model", "lint": False, "plan_mode": "nie", "selftest_frame": False,
-                 "compact": False, **kw})   # D1: Zusammenfassen nur in Tests, die es wollen
+                 "compact": False,          # D1: Zusammenfassen nur in Tests, die es wollen
+                 "chat_project": False, "chat_project_auto": True,   # Chat-Tests: freier Chat, wenn nicht anders gesagt
+                 **kw})
     return s
 
 
@@ -3267,6 +3269,8 @@ def test_free_chat_is_saved_without_project_and_opens_in_current_project(tmp_pat
     pb = _mkproj(tmp_path / "b", {"b.py": "y = 2\n"})
     app = server.App(settings(tmp_path, auto_update=False, work_mode="chat"))
     app.open_project(str(pa.root))
+    assert app.settings.get("chat_project")                 # Projekt gewählt: im Chat dabei
+    app.settings.update(chat_project=False)                  # „Freier Chat“ ausdrücklich gewählt
     for _ in range(100):
         if app.agent is not None:
             break

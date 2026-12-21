@@ -3001,6 +3001,10 @@ function handle(ev) {
       turnCtx(ev.turn).ruleSug = ev.rules || [];
       break;
     }
+    case "suggest_project": {
+      turnCtx(ev.turn).projSug = { name: ev.name, text: ev.text };
+      break;
+    }
     case "choices": {
       // Auswahl, die das Modell nur als Text geschrieben hat – Knöpfe erscheinen mit dem Ende des Auftrags
       turnCtx(ev.turn).choices = { question: ev.question, options: ev.options || [] };
@@ -3015,6 +3019,7 @@ function handle(ev) {
       if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) t.el.appendChild(rc); }
       if (!ev.error && t.choices) { t.el.appendChild(choiceCard(t.choices)); t.choices = null; }
       if (!ev.error && t.ruleSug && t.ruleSug.length) { t.el.appendChild(ruleSuggestCard(t.ruleSug)); t.ruleSug = null; }
+      if (!ev.error && t.projSug) { t.el.appendChild(projSuggestCard(t.projSug)); t.projSug = null; }
       if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
         ? el("div", "notice", `${ic("stop")}<span>Gestoppt</span>`)
         : el("div", "error", `${ic("alert")}<span>${esc(friendlyError(ev.error))}</span>`));
@@ -3474,6 +3479,24 @@ async function send(fromKey) {
   const ids = pendingAtt.filter((a) => a.id).map((a) => a.id);
   if (!text && !ids.length) return;
   if (await sendText(text, ids)) { inp.value = ""; autosize(); pendingAtt = []; renderAtt(); }
+}
+
+// Freier Chat, obwohl ein Projekt offen ist, und die Frage klingt nach dem Projekt: mit einem Klick nachholen
+function projSuggestCard(s) {
+  const c = el("div", "card proj-suggest");
+  c.innerHTML = `<div class="card-title">${ic("folder")} Das Projekt „${esc(s.name)}“ war in diesem Chat nicht einbezogen</div>
+    <div class="explain">Im freien Chat sieht das Modell keine Dateien. Mit Projekt liest es den Code – ändern kann es im Chat-Modus trotzdem nichts.</div>
+    <div class="card-actions"><button class="btn primary" data-go>Mit Projekt nochmal fragen</button></div>`;
+  c.querySelector("[data-go]").onclick = async () => {
+    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+    try { await api("/api/settings", { chat_project: true }); } catch (e) { return toast(e.message); }
+    S.settings.chat_project = true;
+    renderModeSwitch();
+    c.remove();
+    await refresh();
+    sendText(s.text, []);
+  };
+  return c;
 }
 
 async function sendText(text, attachments) {
