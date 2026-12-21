@@ -4,8 +4,8 @@ name: Werkzeuge unter Windows
 
 on:
   push:
-    branches: [sprint17]
-    paths: ["kern/werkzeuge.py", "kern/abapunit.py", ".github/workflows/werkzeuge-test.yml"]
+    branches: [sprint17, fix-0173]
+    paths: ["kern/werkzeuge.py", "kern/aufgaben/__init__.py", "kern/abapunit.py", ".github/workflows/werkzeuge-test.yml"]
   workflow_dispatch:
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
           werkzeuge.activate()
           base = str(werkzeuge.base()).lower()
           bad = [r['id'] for r in res if not r['ok']]
-          for exe in ['node', 'npm', 'php', 'git', 'dotnet', 'csharp-ls', 'pyright-langserver', 'intelephense', 'abaplint']:
+          for exe in ['python', 'node', 'npm', 'php', 'git', 'dotnet', 'csharp-ls', 'pyright-langserver', 'intelephense', 'abaplint']:
               p = shutil.which(exe) or ''
               ours = p.lower().startswith(base)
               print('PROGRAMM', exe, p, 'unser' if ours else 'FREMD')
@@ -62,7 +62,7 @@ jobs:
           from kern import werkzeuge
           werkzeuge.activate()
           php = 'echo PHP_VERSION, " ", extension_loaded("mbstring") ? "mb" : "kein-mb", " ", extension_loaded("pdo_sqlite") ? "sqlite" : "kein-sqlite";'
-          for cmd in (["php", "-r", php], ["git", "--version"], ["node", "-v"], ["dotnet", "--list-sdks"]):
+          for cmd in (["python", "-c", "import sys,ssl,sqlite3; print(sys.version)"], ["python", "-m", "pip", "--version"], ["php", "-r", php], ["git", "--version"], ["node", "-v"], ["dotnet", "--list-sdks"]):
               r = subprocess.run([shutil.which(cmd[0])] + cmd[1:], capture_output=True, text=True)
               print(cmd[0], r.returncode, (r.stdout + r.stderr).strip()[:300])
               assert r.returncode == 0
