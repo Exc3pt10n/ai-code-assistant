@@ -211,6 +211,9 @@ CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename
                 "github_create_repo", "github_clone"} | PROGRAM_TOOLS
 
 
+_LOOKS_REGEX = re.compile(r"(?<!\\)\||\\[()\[\].*+?{}|sdwb]|\.\*|\.\+|\[[^\]]+\]")
+
+
 def tool_specs(settings) -> list[dict]:
     """Werkzeuge für das Modell – ohne Internet-Werkzeuge, wenn die Recherche ausgeschaltet ist, und ohne
     verändernde Werkzeuge im Chat-Modus (dann liest und antwortet das Modell nur)."""
@@ -660,6 +663,15 @@ class Toolbox:
             raise ValueError("leeres Suchmuster")
         base = self.project.resolve(path) if path else self.project.root
         lines: list[str] = []
+        auto_rx = ""
+        if not regex and _LOOKS_REGEX.search(pattern):
+            # Modelle schreiben „a|b“ oder „name\(“ und meinen einen regulären Ausdruck (gesehen 21.12.2026:
+            # „maxGridPowerActive|maxAmperageActive“ ergab „keine Treffer“, obwohl beides im Code steht)
+            try:
+                re.compile(pattern)
+                regex, auto_rx = True, "[searched as a regular expression]\n"
+            except re.error:
+                pass
         rg = shutil.which("rg")
         if rg:
             cmd = [rg, "-n", "--no-heading", "--color", "never", "-S", "--max-count", "30",
@@ -693,10 +705,11 @@ class Toolbox:
                 if len(lines) > 400:
                     break
         if not lines:
-            return ToolResult(f"No matches for '{pattern}'.", "keine Treffer")
+            return ToolResult(f"No matches for '{pattern}'" + (" (as a regular expression)." if auto_rx else "."),
+                              "keine Treffer")
         files = {ln.split(":", 1)[0] for ln in lines}
         shown = lines[:80]
-        text = "\n".join(shown)
+        text = auto_rx + "\n".join(shown)
         if len(lines) > len(shown):
             text += f"\n[… {len(lines) - len(shown)} more matches; narrow the search]"
         text += alias_note(pattern if not regex else "", lines)

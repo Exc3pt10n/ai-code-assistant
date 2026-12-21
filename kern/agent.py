@@ -108,6 +108,11 @@ REPORT_WORDS = re.compile(
     r"\b(audit\w*|analys\w*|analyz\w*|review\w*|übersicht\w*|überblick\w*|bericht\w*|report\w*|"
     r"zusammenfass\w*|summar\w*|dokumentation|erklär\w*|explain\w*|beschreib\w*|bewert\w*|einschätz\w*|"
     r"gutachten|bestandsaufnahme|overview)\b", re.IGNORECASE)
+# „Schau nach, ob es Logikfehler gibt“, „Gibt es Bugs?“: nachsehen und berichten, nicht ändern (gesehen 21.12.2026:
+# die App drängte das Modell nach 25 Schritten, endlich eine Datei zu ändern)
+CHECK_ONLY = re.compile(
+    r"\b(schau\w*|sieh|guck\w*|prüf\w*|überprüf\w*|kontrollier\w*|untersuch\w*|check\w*|look|find out)\b"
+    r"[^.?!\n]*\b(ob|whether|if)\b|\bgibt es\b|\bhat (das|der|die|es)\b[^.?!\n]*\?|\b(is|are) there\b", re.IGNORECASE)
 FILE_ASK = re.compile(
     r"\b(als|in eine?|in die|into a|as a)\s+(\w+[- ])?(datei|file|markdown|dokument|document|pdf)\b|"
     r"\.(md|txt|docx|pdf|html)\b|\bspeicher\w*|\bsave\b|\bskript\w*|\bscript\b|\bfunktion schreib|"
@@ -139,6 +144,8 @@ def is_report_request(text: str) -> bool:
         rest = NO_CHANGE.sub(" ", plain)
         if not (CREATE_WORDS.search(rest) or ACTION_WORDS.search(rest)):
             return True
+    if CHECK_ONLY.search(plain) and not (ACTION_WORDS.search(plain) or CREATE_WORDS.search(plain)):
+        return True
     plain = re.sub(r"[\w.$]+\s*\(", " ", plain)                 # Funktions-/Methodennamen
     plain = re.sub(r"[\w./\\-]+\.[A-Za-z]{1,5}\b", " ", plain)  # Dateinamen samt Ordner („berichte/monat.py“)
     rep = REPORT_WORDS.search(plain)
