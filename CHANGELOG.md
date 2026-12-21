@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.17.1 – 21.12.2026
+
+### Verbessert
+- **Chat mit Projekt:** Öffnest du ein Projekt, gehört es im Chat-Modus jetzt automatisch dazu. Bisher lief der Chat
+  als „Freier Chat“ ohne Zugriff auf die Dateien, obwohl das Projekt offen war. „Freier Chat“ kannst du weiterhin
+  unter dem Eingabefeld wählen.
+- Fragst du im freien Chat nach dem offenen Projekt, erscheint unter der Antwort der Knopf „Mit Projekt nochmal
+  fragen“. Das Modell nennt dafür den richtigen Link, statt Einstellungen zu erfinden.
+- Produktnamen wie „Node.js“ oder „Vue.js“ lösen keinen Hinweis „diese Datei gibt es nicht“ mehr aus.
+- Das Protokoll der App zeigt je Modell, ob Ollama die Modelldatei zusätzlich im Arbeitsspeicher hält, und warum.
+
 ## 0.17.0 – 20.12.2026
 
 „Auspacken und loslegen“. Getestet auf einem neuen PC mit AMD RX 7900 XTX und auf sauberen Windows-Rechnern.
