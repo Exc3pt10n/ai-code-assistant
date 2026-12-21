@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.17.2 – 21.12.2026
+
+### Verbessert
+- **Prüfaufträge:** „Schau nach, ob es Logikfehler gibt“, „Prüfe, ob …“ oder „Gibt es Bugs?“ gelten jetzt als
+  Frage. Das Modell liest und berichtet, statt nach einigen Schritten zum Ändern gedrängt zu werden. Schreibst du
+  „… und behebe sie“ dazu, bleibt es ein Änderungsauftrag.
+- **Suche:** Sucht das Modell nach mehreren Namen auf einmal (`a|b`) oder nach `name\(`, wird das jetzt als regulärer
+  Ausdruck gesucht. Bisher kam „keine Treffer“, obwohl die Namen im Code standen.
+
 ## 0.17.1 – 21.12.2026
 
 ### Verbessert
