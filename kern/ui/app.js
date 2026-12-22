@@ -705,7 +705,7 @@ async function folderBrowser(path = "", pick = openProject) {
 
 // ---------------- Dialoge
 function openModal(html) { $("modalCard").innerHTML = html; $("modal").hidden = false; }
-function closeModal() { $("modal").hidden = true; $("modalCard").classList.remove("wide"); }
+function closeModal() { $("modal").hidden = true; $("modalCard").classList.remove("wide", "shot"); }
 $("modal").addEventListener("mousedown", (e) => { if (e.target.id === "modal") closeModal(); });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closeModal(); closePops(); $("drawer").hidden = true; }
@@ -2838,6 +2838,29 @@ function handle(ev) {
       if (p.querySelector(".prog-more").open) out.scrollTop = out.scrollHeight;
       break;
     }
+    case "page_view": {
+      // H4: Foto der angesehenen Webseite – im Chat klein, per Klick groß
+      const t = turnCtx(ev.turn);
+      workClose(t);
+      const c = el("div", "card page-view");
+      c.innerHTML = `<div class="card-title">${ic("globe")}<span class="pv-title">${esc(ev.title || ev.url)}</span></div>
+        <button type="button" class="pv-shot" title="Groß anzeigen"><img src="${esc(attUrl(ev.attachment))}" alt="Bildschirmfoto von ${esc(ev.url)}"></button>
+        <div class="explain"><code>${esc(ev.url)}</code> · ${esc(String(ev.width))} Pixel breit · ${esc(ev.summary || "")}</div>`;
+      const b = c.querySelector(".pv-shot"), img = b.querySelector("img");
+      img.onload = () => scrollDown();
+      img.onerror = () => { b.replaceWith(el("div", "explain", "Das Foto ist nicht mehr gespeichert.")); };
+      b.onclick = () => {
+        openModal(`<h2>${esc(ev.title || ev.url)}</h2><img src="${esc(img.src)}" alt="${esc(img.alt)}">
+          <div class="modal-actions"><button class="btn primary" id="pvClose">Schließen</button></div>`);
+        $("modalCard").classList.add("shot");
+        $("pvClose").onclick = closeModal;
+        $("pvClose").focus({ preventScroll: true });
+      };
+      t.el.appendChild(c);
+      setThinking(t, true);
+      scrollDown();
+      break;
+    }
     case "permission": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
@@ -2928,6 +2951,14 @@ function handle(ev) {
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "page") {
+        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ansehen</div>
+          <div style="margin-top:6px"><code>${esc(ev.what)}</code></div>
+          <div class="explain">Die Seite öffnet sich kurz in einem unsichtbaren Browser mit leerem Profil. Ihre Skripte laufen dabei. Internet und Dateien außerhalb des Projekts sind gesperrt. ${ev.cloud
+            ? "<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>" : "Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht."}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Immer erlauben für „${esc(ev.scope)}“ (bis zum Neustart)</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "db") {
         const q = ev.what === "query";
         c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${esc(ev.database)}“</div>
@@ -2974,7 +3005,7 @@ function handle(ev) {
       if (c && c.dataset.kind === "question") { questionDone(c, ev.answer); break; }
       if (c && c.dataset.kind === "plan") { planDone(c, ev.answer); break; }
       // Internet-Rückfragen nach der Antwort ausblenden: der Schritt darüber zeigt das Ergebnis schon
-      if (c && c.dataset.kind === "web" && ev.answer !== "nein") { c.remove(); break; }
+      if (c && ["web", "page"].includes(c.dataset.kind) && ev.answer !== "nein") { c.remove(); break; }
       // Erlaubte Befehle/Dateiänderungen: Karte wird zu einer Zeile im Arbeitsblock (der Schritt zeigt das Ergebnis)
       if (c && ["command", "file", "edit", "git_commit", "git_branch"].includes(c.dataset.kind) && ev.answer !== "nein") {
         const t = turns.get(c.dataset.turn);
