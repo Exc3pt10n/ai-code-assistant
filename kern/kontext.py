@@ -45,6 +45,11 @@ def model_needs(backend, model: str) -> tuple[int, int] | None:
     return needs
 
 
+def needs_text(backend, model: str) -> str:
+    n = model_needs(backend, model)
+    return f"{n[0]} Bytes je Token, höchstens {n[1]} Token" if n else "unbekannt"
+
+
 def known_limit(backend, model: str) -> int | None:
     """Größtes Gedächtnis des Modells, falls schon abgefragt – fragt selbst nicht nach."""
     needs = backend.__dict__.get("_needs", {}).get(model)
@@ -119,6 +124,20 @@ def _save(backend) -> None:
         pass
 
 
+def _log(text: str) -> None:
+    """Jeden Schritt beim Einmessen festhalten: Ob es klappt, zeigt sich nur auf der Grafikkarte des Nutzers."""
+    from . import protokoll
+    protokoll.LOG.info("Gedächtnis: %s", text)
+
+
+def _belegt() -> str:
+    """Für das Protokoll. Der gemeinsame Speicher zählt beim Rechnen nicht mit: Er liegt im Arbeitsspeicher."""
+    from . import hardware
+    u = hardware.gpu_usage() or {}
+    return (f"belegt {u.get('mem_used_gb')} von {u.get('mem_total_gb')} GB, "
+            f"gemeinsamer Speicher {u.get('mem_shared_gb', 'unbekannt')} GB")
+
+
 def _measure(backend, model: str, before: float, after: float, ctx: int) -> None:
     """Aus dem Verbrauch vor und nach dem Laden den Bedarf je Token bestimmen. Nur aufrufen, wenn das Tempo stimmt:
     Liegt ein Teil im Arbeitsspeicher, wäre der Messwert viel zu klein.
@@ -135,6 +154,7 @@ def _tempo(backend, model: str, ctx: int) -> float | None:
     """Schreibtempo mit diesem Gedächtnis (Token/s), der bessere von zwei kurzen Versuchen; None = nicht messbar."""
     messen = getattr(backend, "tempo", None)
     werte = [t for t in (messen(model, ctx) for _ in range(2)) if t] if messen else []
+    _log(f"{model} mit {ctx}: Tempo {[round(t, 1) for t in werte] or 'nicht messbar'} Token/s, {_belegt()}")
     return max(werte) if werte else None
 
 
@@ -174,7 +194,10 @@ def before_turn(backend, model: str, current: int) -> int:
     want = estimate(backend, model)
     if want is None:
         return current
+    gerechnet = want
     want = min(want, max(estimate(backend, model, measured=False) or 0, int(_record(backend, model).get("ok") or 0)))
+    _log(f"{model} vor dem Auftrag nicht geladen: eingestellt {current}, gerechnet {gerechnet}, gesichert {want}, "
+         f"{_belegt()}, Messwerte {_record(backend, model)}")
     if want == current:
         return current
     if want > current:
@@ -223,6 +246,7 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
         if last.get(model) == have or base <= have <= ok < have + SCHWELLE:
             use = _usage()
             if (use is None or _platz(use)) and gpu_share(backend, model) == 100:
+                _log(f"{model} ist mit {have} schon passend geladen, {_belegt()}")
                 return have, 100                         # schon passend geladen
         backend.unload(model)                            # erst ohne das Modell lässt sich ehrlich rechnen
         for _ in range(20):
@@ -230,6 +254,7 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
                 break
             time.sleep(0.25)
     ctx, gpu = _fit_cold(backend, model, base)
+    _log(f"{model} eingestellt auf {ctx} (Grafikkarte {gpu} %), vorher {current}, Messwerte {_record(backend, model)}")
     last[model] = ctx
     return ctx, gpu
 
@@ -244,6 +269,9 @@ def _fit_cold(backend, model: str, base: int) -> tuple[int, int | None]:
     careful = max(base, _rechnen(backend, model, *before, False) or 0)
     ok, ref = int(rec.get("ok") or 0), rec.get("tps")
     start = min(max(careful, want), max(careful, ok if ref else 0))
+    _log(f"{model} wird eingemessen: {_belegt()}, allein {allein}, Bedarf laut Modell {needs_text(backend, model)}, "
+         f"Datei {_key(backend, model).rsplit('|', 1)[1]} Bytes, vorsichtig {careful}, gerechnet {want}, Start {start}, "
+         f"Messwerte {rec}")
     if start > careful:                                  # beruht auf früheren Messwerten: stimmen sie noch?
         backend.warmup(model, start)
         if (gpu_share(backend, model) or 100) < 100:
@@ -276,6 +304,7 @@ def _fit_cold(backend, model: str, base: int) -> tuple[int, int | None]:
         rec["probe"], probe = True, _probe(backend, model, *before, ctx)
         if probe > more and not (rec.get("zu_gross") and probe >= rec["zu_gross"]):
             more, ref = probe, None
+    _log(f"{model} mit {ctx} gemessen, möglich wären {more}")
     for _ in range(2):                                   # passt es nicht, noch einmal in der Mitte versuchen
         # Beim ersten Mal lohnt jedes Stück, danach nur noch ein deutlicher Gewinn das erneute Laden
         if more < ctx + (max(SCHWELLE, ctx // 4) if ref else SCHWELLE):
@@ -287,6 +316,8 @@ def _fit_cold(backend, model: str, base: int) -> tuple[int, int | None]:
             rec.update(ok=more, tps=max(tps, neu))
             _save(backend)
             return more, 100
+        _log(f"{model} mit {more} verworfen: Tempo {neu}, nötig {LANGSAM * tps:.1f}, "
+             f"Grafikkarte {gpu_share(backend, model)} %, {_belegt()}")
         rec.update(zu_gross=more, zeit=time.time())
         more = (ctx + more) // 2 // RASTER * RASTER
     if _loaded(backend, model) and int(_loaded(backend, model).get("context") or ctx) != ctx:

@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.26.1 – 22.12.2026
+
+**Verbessert**
+- Der Bericht enthält jetzt, wie die App die Gedächtnisgröße bestimmt hat: jeden Schritt mit Tempo und belegtem Grafikspeicher. Bleibt das Gedächtnis zu klein, lässt sich damit die Ursache finden.
+
 ## 0.26.0 – 22.12.2026
 
 **Neu**
