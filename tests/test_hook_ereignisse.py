@@ -50,6 +50,7 @@ def _run(tmp_path, proj, script, answers=(), text="Führe den Befehl aus", ag=No
         return ans.pop(0) if ans else "ja"
     ag.toolbox.ask = ask
     ag.run_turn(text)
+    assert events[0]["type"] == "turn_start"          # sonst steht die Frage in der Oberfläche unter der Antwort
     assert events[-1]["type"] == "turn_end" and events[-1]["error"] is None
     return ag, be, events, asked
 
@@ -141,6 +142,9 @@ def test_modell_kann_die_pruefung_nicht_im_auftrag_abschalten(tmp_path):
         ("run_command", {"command": ECHO + " && echo verboten"}), "Fertig."])
     assert not (proj.root / "lief.txt").exists() and "Nur mit Ticketnummer." in _tool(be)[-1]
     (proj.root / he.VOR).unlink()
+    _, _, events, _ = _run(tmp_path, proj, ["KEINE FUNDE"], text="/review a.py")
+    assert "gibt es nicht mehr" in _notizen(events)
+    hooks.trust_text(proj.root, he.VOR, "alt")
     _, _, events, _ = _run(tmp_path, proj, ["Hallo."], text="Was ist x?")
     assert "gibt es nicht mehr" in _notizen(events)
     _, _, events, _ = _run(tmp_path, proj, ["Hallo."], text="Was ist x?")

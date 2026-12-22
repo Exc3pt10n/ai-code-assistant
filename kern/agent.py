@@ -2575,7 +2575,6 @@ class Agent:
             cmd = befehle.expand(text, None if self.free_chat() else self.project.root)
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
             cmd = None
-        hook_ereignisse.beginnen(self)         # I5: eigene Befehle vor einem Befehl und bei Auftragsende
         if review.passt(cmd) and not atts and not self.free_chat():
             return review.auftrag(self, tid, shown, cmd)      # H5: feste Schritte ohne Werkzeuge
         if cmd:
@@ -2587,6 +2586,7 @@ class Agent:
                    **({"command": {"name": cmd["name"], "quelle": cmd["quelle"]}} if cmd else {}),
                    **({"attachments": [{k: a[k] for k in ("id", "name", "size", "kind")} for a in atts]}
                       if atts else {})})
+        hook_ereignisse.beginnen(self)         # I5: eigene Befehle vor einem Befehl und bei Auftragsende
         self._start_mcp()
         if getattr(self, "_show_todos_at_start", False):
             self._show_todos_at_start = False

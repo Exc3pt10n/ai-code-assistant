@@ -710,7 +710,7 @@ class Pruefung:
         t = [f"## {titel}: {u.titel}"]
         if gut:
             je = ", ".join(f"{sum(f.schwere == s for f in gut)} {s}" for s in RANG if any(f.schwere == s for f in gut))
-            t.append(f"**{len(gut)} {'Fund' if len(gut) == 1 else 'Funde'}** ({je}) – jeder in einem zweiten Durchgang am "
+            t.append(f"**{len(gut)} {'Fund' if len(gut) == 1 else 'Funde'}** ({je}) – in einem zweiten Durchgang am "
                      "Code nachgeprüft.")
         elif offen or self.roh:
             t.append("**Kein bestätigter Fund.** Unten steht, was offen blieb.")
@@ -761,6 +761,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
     t_start, calls, tools, error = time.perf_counter(), [], [], None
     agent.emit({"type": "turn_start", "turn": tid, "text": shown,
                 "command": {"name": cmd["name"], "quelle": cmd["quelle"]}})
+    hook_ereignisse.beginnen(agent)
     try:
         agent._turn_text = shown
         agent.project.refresh()
