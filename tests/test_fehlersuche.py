@@ -722,3 +722,19 @@ def test_late_mcp_answers_are_dropped_and_stop_is_no_crash(tmp_path):
     finally:
         del c.alive
         c.stop()
+
+
+def test_changes_of_a_big_file_are_compared_quickly(tmp_path):
+    """Viele Änderungen in einer großen Datei: Der Vergleich dauerte Minuten – nach jedem Schritt wieder."""
+    tb, root = kasten(tmp_path)
+    a = "".join(f"function f{i}() {{\n  return 1;\n}}\n\n" for i in range(1500))
+    b = "".join(f"function f{i}() {{\n  return {2 if i % 2 else 1};\n}}\n\n" for i in range(1500))
+    (root / "g.js").write_text(b, encoding="utf-8", newline="")
+    cs = tools.ChangeSet(originals={"g.js": a.encode()})
+    t0 = time.perf_counter()
+    f = cs.summary(tb.project)[0]
+    assert time.perf_counter() - t0 < 5 and f["added"] == f["removed"] == 750
+    h = cs.hunks(tb.project, "g.js")
+    assert len(h) == 750
+    cs.revert_hunk(tb.project, "g.js", 0, h[0])
+    assert (root / "g.js").read_text(encoding="utf-8") == b.replace("return 2", "return 1", 1)

@@ -345,6 +345,21 @@ class ToolResult:
     event: dict | None = None  # optionales Zusatz-Ereignis für die Oberfläche
 
 
+def _opcodes(a: list[str], b: list[str]) -> list[tuple]:
+    """Unterschiede zweier Dateien. Der genaue Vergleich braucht bei Tausenden Zeilen mit vielen gleichen („}“, leer)
+    Minuten; dort zählen darum nur die gleichen Zeilen an Anfang und Ende genau, dazwischen zählen häufige nicht mit."""
+    if max(len(a), len(b)) <= 500:
+        return difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    v, h, n = 0, 0, min(len(a), len(b))
+    while v < n and a[v] == b[v]:
+        v += 1
+    while h < n - v and a[-1 - h] == b[-1 - h]:
+        h += 1
+    mitte = difflib.SequenceMatcher(None, a[v:len(a) - h], b[v:len(b) - h]).get_opcodes()
+    return ([("equal", 0, v, 0, v)] if v else []) + [(t, i1 + v, i2 + v, j1 + v, j2 + v) for t, i1, i2, j1, j2 in mitte] \
+        + ([("equal", len(a) - h, len(a), len(b) - h, len(b))] if h else [])
+
+
 @dataclass
 class ChangeSet:
     """Originalinhalte aller in einer Runde geänderten Dateien (für „Rückgängig“)."""
@@ -394,7 +409,7 @@ class ChangeSet:
         sie einzeln annehmen oder ablehnen kann. Liefert [(Opcodes, Abschnittstext „@@ … @@“ + Zeilen)]."""
         sa = [x.rstrip("\r\n") for x in a]
         sb = [x.rstrip("\r\n") for x in b]
-        ops = difflib.SequenceMatcher(None, sa, sb, autojunk=False).get_opcodes()
+        ops = _opcodes(sa, sb)
         runs: list[list] = []
         for k, op in enumerate(ops):
             if op[0] == "equal":
