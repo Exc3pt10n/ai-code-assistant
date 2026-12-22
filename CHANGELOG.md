@@ -2,6 +2,18 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.18.0 – 22.12.2026
+
+### Neu
+- **Eigene Datenbank:** Unter Einstellungen → Erweiterungen kannst du SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA,
+  eine ODBC-Datenquelle oder eine SQLite-Datei eintragen. Das Modell sieht dann Tabellen und Spalten nach und probiert
+  Abfragen in der echten Datenbank aus – nur lesend und mit Rückfrage vor jedem Zugriff. SAP HANA ist noch nicht mit
+  einer echten Datenbank geprüft; SQLScript-Prozeduren laufen noch nicht.
+
+### Verbessert
+- **Schutz für laufende Programme:** Will ein Modell Programme beenden (z. B. `taskkill /IM php.exe`), fragt die App
+  immer nach, auch bei „Alles ohne Nachfrage“. Im Modellvergleich werden solche Befehle abgelehnt.
+
 ## 0.17.4 – 22.12.2026
 
 ### Behoben
