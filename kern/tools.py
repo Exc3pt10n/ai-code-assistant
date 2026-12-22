@@ -499,6 +499,15 @@ def inline_script(command: str, windows: bool | None = None) -> list[str] | None
     return [exe, flag, code]
 
 
+def _verkettet(command: str, windows: bool | None = None) -> bool:
+    """Hängt an dem Befehl noch etwas (&&, |, ;, neue Zeile …)? Zeichen in Anführungszeichen zählen nicht."""
+    windows = os.name == "nt" if windows is None else windows
+    if '\\"' not in command and "\\'" not in command:
+        frei = r'"[^"]*"' if windows else r'"[^"`$]*"|\'[^\']*\''        # cmd kennt '…' nicht, sh führt "$(…)" aus
+        command = re.sub(frei, "x", command)
+    return bool(freigaben.VERKETTET.search(command.strip()))
+
+
 _SHELL_OPS = re.compile(r"&&|\|\||[|;<>&]")
 
 
@@ -1297,6 +1306,8 @@ class Toolbox:
                 "to you.]\n")
         first = text.strip().splitlines()[0][:120] if text.strip() else ""
         return ToolResult(note + text, (first or "Antwort erhalten") if ok else "Fehler: " + first, ok=ok)
+        if _verkettet(command):
+            return command.strip()              # „Immer“ für den Anfang gälte sonst auch für alles Angehängte
 
     # ---------- Ausführen ----------
     def _remembered(self, command: str) -> bool:
