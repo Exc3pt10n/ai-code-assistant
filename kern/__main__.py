@@ -160,7 +160,11 @@ def main(argv=None):
     ap.add_argument("--browser", action="store_true", help="im Standardbrowser öffnen")
     ap.add_argument("--headless", action="store_true", help="nur Server starten (für Tests)")
     ap.add_argument("--project", help="Projektordner direkt öffnen")
+    from . import kommandozeile
+    kommandozeile.optionen(ap)              # I3: Auftrag ohne Oberfläche (-p)
     args = ap.parse_args(argv)
+    if args.prompt is not None:
+        sys.exit(kommandozeile.ausfuehren(args))
 
     from . import __version__, protokoll
     protokoll.setup()                       # Fehler aus allen Threads landen im Fehlerprotokoll (R2)

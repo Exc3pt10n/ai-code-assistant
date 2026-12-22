@@ -2591,7 +2591,7 @@ class Agent:
         cp = None
         try:
             t_cp = time.perf_counter()
-            cp = None if getattr(self, "_repo", None) else checkpoint.create(self.project.root, f"vor: {text[:80]}")
+            cp = None if getattr(self, "_repo", None) or self.settings.get("no_checkpoint") else checkpoint.create(self.project.root, f"vor: {text[:80]}")
             tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": cp is not None})
             idx = self.project.refresh()
             now_files = set(self.project.files)
@@ -2749,7 +2749,8 @@ class Agent:
             idle, idle_hinted = 0, False
             read_max = read_limit(sum(e.lines for p, e in self.project.files.items() if CODE_FILE_RE.search(p)
                                       and not p.endswith((".json", ".yml", ".yaml", ".xml"))), self._turn_text)
-            read_credit = (read_max - READ_STREAK) // 2     # Einlesen verbraucht in großen Projekten kein Schrittlimit
+            hard = bool(self.settings.get("steps_hard"))     # I3: --max-steps ist eine feste Grenze
+            read_credit = 0 if hard else (read_max - READ_STREAK) // 2     # Einlesen verbraucht in großen Projekten kein Schrittlimit
             while True:
                 _step += 1
                 self._cur_step = _step
@@ -2772,7 +2773,7 @@ class Agent:
                     budget = max(budget, _step + STEP_BONUS)
                     self._last_round = False
                 if _step >= budget:
-                    if budget and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
+                    if budget and not hard and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
                         budget += STEP_BONUS
                         bonus += STEP_BONUS
                         self.emit({"type": "notice", "turn": tid, "text":
