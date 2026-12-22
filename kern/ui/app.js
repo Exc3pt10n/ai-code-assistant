@@ -1355,7 +1355,7 @@ async function githubPicker() {
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
 const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweiterungen", "Erweiterungen"], ["erweitert", "Erweitert"]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["skills", "datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
 
@@ -1453,6 +1453,13 @@ function settingsPart(tab) {
       <div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
         Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
       <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
+  }
+  if (tab === "skills") {
+    return `<h3>Skills</h3>
+      <div class="set-help">Ein Skill ist ein Ordner mit einer Anleitung (<code>SKILL.md</code>). Das Modell sieht Name und
+        Beschreibung und lädt den Rest nur, wenn er zur Aufgabe passt. Mit <code>/name</code> rufst du ihn selbst auf.
+        Skills aus einem Projekt gelten erst, wenn du sie freigegeben hast – nach jeder Änderung erneut.</div>
+      <div id="skillBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "datenbank") {
     return `<h3>Eigene Datenbank</h3>
@@ -1670,6 +1677,50 @@ async function fillDb() {
   });
 }
 
+// H1: Skills – Übersicht mit An/Aus und Freigabe
+const skillText = (text, files) => `<pre class="mcp-args skill-text">${esc(text)}</pre>
+  ${files.length ? `<div class="set-help">Weitere Dateien: ${files.map((f) => `<code>${esc(f)}</code>`).join(", ")}</div>` : ""}`;
+async function fillSkills(data) {
+  const box = $("skillBox");
+  let d = data;
+  try { d = d || await api("/api/skills", {}); } catch (e) { d = null; }
+  if (!box || !box.isConnected) return;
+  if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  const card = (s) => {
+    const state = !s.frei ? `<span class="warn">${s.geaendert ? "geändert – neue Freigabe nötig" : "wartet auf Freigabe"}</span>`
+      : !s.an ? "ausgeschaltet" : s.verdeckt ? `verdeckt durch ${esc(s.verdeckt)}` : `<span class="ok">aktiv</span>`;
+    return `<div class="mcp-card" data-id="${esc(s.id)}">
+      <div class="mcp-head"><label class="mcp-on"><input type="checkbox" data-sk-on ${s.an ? "checked" : ""}> <b>${esc(s.name)}</b></label>
+        <span class="mcp-state">${state}</span>
+        <span class="mcp-acts"><button class="btn small" data-sk-show>${s.frei ? "Ansehen" : "Ansehen und freigeben"}</button>${s.quelle === "projekt" && s.frei ? `<button class="btn small" data-sk-untrust>Freigabe zurücknehmen</button>` : ""}</span></div>
+      <div class="set-help">${esc(s.beschreibung) || "Keine Beschreibung"}</div>
+      <div class="mcp-cmd"><code>${esc(s.id)}</code>${s.befehl ? ` · Aufruf: <code>/${esc(s.befehl)}</code>` : ""}${s.dateien ? ` · ${s.dateien} weitere Datei${s.dateien === 1 ? "" : "en"}` : ""}${s.auto ? "" : " · nur auf deinen Aufruf"}</div>
+      <div data-sk-view></div></div>`;
+  };
+  const group = (title, list, none) => `<div class="set-label">${title}</div>${list.map(card).join("") || `<div class="set-help">${none}</div>`}`;
+  box.innerHTML = (d.projektordner.length ? group("Aus diesem Projekt", d.skills.filter((s) => s.quelle === "projekt"),
+      `Keine gefunden. Gesucht wird in ${d.projektordner.map((p) => `<code>${esc(p)}</code>`).join(", ")}.`) : "")
+    + group("Für alle Projekte", d.skills.filter((s) => s.quelle === "eigene"), "Noch keine.")
+    + `<div class="card-actions"><button class="btn" id="skFolder">Ordner öffnen</button></div>
+       <div class="set-help">Je Skill ein Unterordner in <code>${esc(d.ordner)}</code></div>`;
+  const act = (what, body) => api("/api/skills/" + what, body).then((r) => { sug.cmds = null; fillSkills(r); }).catch((e) => { toast(e.message); fillSkills(); });
+  $("skFolder").onclick = () => act("folder", {});
+  box.querySelectorAll(".mcp-card").forEach((c) => {
+    const id = c.dataset.id, s = d.skills.find((x) => x.id === id), view = c.querySelector("[data-sk-view]");
+    c.querySelector("[data-sk-on]").onchange = (e) => act("switch", { id, on: e.target.checked });
+    const u = c.querySelector("[data-sk-untrust]"); if (u) u.onclick = () => act("untrust", { id });
+    c.querySelector("[data-sk-show]").onclick = async () => {
+      if (view.innerHTML) { view.innerHTML = ""; return; }
+      try {
+        const r = await api("/api/skills/show", { id });
+        view.innerHTML = skillText(r.text, r.dateien) + (s.frei ? "" : `<div class="set-help">Der Skill stammt aus dem Projektordner. Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust.</div>
+          <div class="card-actions"><button class="btn primary" data-sk-trust>Freigeben</button></div>`);
+        const t = view.querySelector("[data-sk-trust]"); if (t) t.onclick = () => act("trust", { id, digest: r.digest });
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
 let mcpPoll = null;
 async function fillMcp() {
   const box = $("mcpBox");
@@ -1800,6 +1851,7 @@ function renderSettingsTab() {
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
+  if ($("skillBox")) fillSkills();
   if ($("dbBox")) fillDb();
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
@@ -2919,6 +2971,13 @@ function handle(ev) {
           <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass nach jeder Änderung diese Befehle laufen. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
           <ul class="commit-files">${cmds}</ul>
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
+          <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
+      } else if (ev.kind === "skill_trust") {
+        c.dataset.what = ev.path;
+        c.innerHTML = `<div class="card-title">${ic("info")} Skill „${esc(ev.name)}“ freigeben?</div>
+          <div class="explain">${ev.geaendert ? "Der Skill hat sich seit deiner Freigabe geändert. " : ""}Er stammt aus dem Projektordner (<code>${esc(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
+          ${skillText(ev.text + (ev.cut ? "\n[… gekürzt]" : ""), ev.files || [])}${ev.more ? `<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "github_pr") {
         c.dataset.what = ev.title;
@@ -4582,6 +4641,7 @@ function renderEnv(force) {
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
+        <div class="env-k">Skills</div><div class="env-v"><a href="#" id="envSkills">ansehen</a></div>
       </div>` : ""}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
   }
@@ -4655,6 +4715,7 @@ function renderEnv(force) {
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));
+  const es = $("envSkills"); if (es) es.onclick = (e) => { e.preventDefault(); openSettings("skills"); };
   const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {
@@ -4748,7 +4809,7 @@ function suggestKey(e) {
   if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); suggestPick(); return true; }
   return false;
 }
-const QUELLE = { projekt: "Projekt", eigene: "eigener", eingebaut: "" };
+const QUELLE = { projekt: "Projekt", eigene: "eigener", eingebaut: "", skill: "Skill" };
 async function commandSuggest() {
   const inp = $("input");
   const m = /^\/([\wäöüÄÖÜß-]*)$/.exec(inp.value.slice(0, inp.selectionStart));

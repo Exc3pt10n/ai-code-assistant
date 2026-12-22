@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig, skills
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -1801,6 +1801,24 @@ def make_handler(app: App):
                     root = app.rules_root()
                     return self._json({"ok": True, "text": projektregeln.read(root) or projektregeln.TEMPLATE,
                                        "path": projektregeln.REL_PATH, "exists": projektregeln.path(root).exists()})
+                elif p.startswith("/api/skills"):
+                    # H1: Übersicht, Ansehen, Freigabe und An/Aus in den Einstellungen
+                    root = app.project.root if app.project and not is_free_dir(app.project.root) else None
+                    sid, what = str(b.get("id", "")), p.removeprefix("/api/skills")
+                    if what == "/show":
+                        return self._json({"ok": True, **skills.show(root, sid)})
+                    if what == "/trust":
+                        skills.trust(root, sid, str(b.get("digest", "")))
+                    elif what == "/untrust":
+                        skills.untrust(root, sid)
+                    elif what == "/switch":
+                        skills.switch(root, sid, bool(b.get("on")))
+                    elif what == "/folder":
+                        from . import diagnose
+                        diagnose.reveal(skills.create_folder())
+                    elif what:
+                        raise ValueError("Unbekannte Aktion.")
+                    return self._json({"ok": True, **skills.overview(root)})
                 elif p == "/api/project/hooks":
                     root = app.rules_root()
                     return self._json({"ok": True, "text": hooks.read(root) or hooks.TEMPLATE, "path": hooks.REL_PATH})
@@ -1875,7 +1893,7 @@ def make_handler(app: App):
                     root = app.project.root if app.project and not (app.agent and app.agent.free_chat()) else None
                     return self._json({"ok": True, "commands": [
                         {k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")}
-                        for c in befehle.all_commands(root)], "dir": befehle.PROJECT_DIR if root else ""})
+                        for c in befehle.all_commands(root) + skills.commands(root)], "dir": befehle.PROJECT_DIR if root else ""})
                 elif p == "/api/files/find":
                     # C3: Vorschläge für „@datei“ – Name zuerst, dann Pfad; Ordner mit Punkt am Anfang zuletzt
                     q = str(b.get("q", "")).lower().replace("\\", "/")
