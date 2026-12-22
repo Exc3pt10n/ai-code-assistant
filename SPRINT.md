@@ -883,6 +883,26 @@ Schritt für die Antwort, große Unterschiede in Teilen lesbar (`git_diff` mit `
 | H4 | Webseite ansehen | L | Lokale Seite im App-Fenster starten; Bildschirmfoto und Konsolenfehler gehen ans Modell (Bild nur bei Modellen, die Bilder sehen). |
 | H5 | Gründlichere Prüfung | M | `/review` mit Schweregraden und zweitem Durchgang, der jeden Fund nachprüft; dazu `/sicherheit`. |
 
+**H1 Stand:** fertig. Liste mit Längengrenze im Systemtext, Rest über `load_skill`, Freigabe per Prüfsumme je Projekt, `/name`,
+Übersicht in den Einstellungen. Offen: Probe mit echtem Modell.
+
+**H2 Stand:** fertig. Regeln kommen je Auftrag einmal mit dem Werkzeug-Ergebnis, der Systemtext bleibt gleich, höchstens 6.000
+Zeichen. Offen: Probe mit echtem Modell.
+
+**H3 Stand:** fertig (`kern/prwache.py`). Fragt GitHub sparsam nach roten Prüfungen und Kommentaren. Fremder Text geht nur als
+gekennzeichneter Anhang ans Modell. Antworten, Zusammenführen und Hochladen über git/gh fragen immer nach. Offen: Probe mit echtem
+GitHub und echtem Modell.
+
+**H4 Stand:** fertig (`kern/webansicht.py`, Werkzeug `view_page`). Installiertes Edge/Chrome ohne Fenster statt App-Fenster, ohne
+neue Pakete. Foto nur an Modelle, die Bilder sehen, sonst Text und Fehler. Nur dieser Rechner und Projektdateien. Offen: Probe mit
+echtem Bild-Modell; Klicken und Ausfüllen gehören nicht dazu.
+
+**H5 Stand:** fertig (`kern/review.py`). Feste Schritte statt freiem Ablauf, ein zweiter Durchgang prüft jeden Fund am echten Code,
+höchstens 26 Modellaufrufe, große Änderungen in Portionen. Offen: Messung mit echten kleinen Modellen.
+
+**Zugang zur App (Fund aus I1):** Die Startseite des eigenen Servers lieferte den Zugang an jedes Programm auf dem Rechner aus,
+auch an Befehle des Modells. Jetzt gibt es sie nur noch mit Zugang.
+
 ## Sprint 21 – „Sicher und unbeaufsichtigt“ mit Release 0.25.0
 
 | # | Punkt | Größe | Inhalt |
@@ -892,6 +912,12 @@ Schritt für die Antwort, große Unterschiede in Teilen lesbar (`git_diff` mit `
 | I3 | Ohne Oberfläche | M | Aufruf mit Auftrag, Ergebnis als Text oder JSON, für Skripte. |
 | I4 | MCP über HTTP | M | Server im Netz mit Schlüssel oder Anmeldung. |
 | I5 | Mehr Ereignisse für eigene Befehle | S | Vor einem Befehl (darf ablehnen), bei Auftragsende. |
+
+**I4 Stand:** fertig für Server mit Schlüssel (`kern/mcp_http.py`), schon in 0.24.0. Offen: Anmeldung über OAuth, Probe mit einem
+echten Server im Netz.
+
+**I5 Stand:** fertig (`kern/hook_ereignisse.py`), schon in 0.24.0. „Vor einem Befehl“ (darf ablehnen, eine kaputte Prüfung lässt
+nichts durch) und „bei Auftragsende“ (einmal je Auftrag, keine Schleife), Freigabe wie bisher.
 
 **Weiter offen aus früheren Sprints:** F0 Messrunde „großes Projekt“ und danach F3, Probe von F2 mit einer Datenbank des
 Nutzers, CI-Läufe weiter beschleunigen (Paket-Installation im Windows-Test, laufende Aufgabe).

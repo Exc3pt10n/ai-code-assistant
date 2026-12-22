@@ -1,0 +1,290 @@
+"""Eigene Befehle zu weiteren Ereignissen (I5): vor einem Befehl und bei Auftragsende. Nach einer Änderung: hooks.py.
+
+`.aica/vor_befehl.txt` – läuft, bevor das Modell einen Befehl ausführt, und darf ihn ablehnen:
+
+    git push*: python .aica/push_erlaubt.py
+    *: python .aica/pruefe_befehl.py
+
+  Vor dem Doppelpunkt stehen Muster für den Befehl (mehrere mit Komma, * steht für beliebigen Text), danach der
+  Prüfbefehl. Er bekommt den geplanten Befehl in der Umgebungsvariablen AICA_BEFEHL – nicht als Text in der
+  Befehlszeile, dort ließen sich sonst weitere Befehle einschmuggeln. Exit 0 = erlaubt; alles andere = der Befehl
+  läuft nicht, und das Modell bekommt die Ausgabe als Begründung. Auch ein kaputter Prüfbefehl lässt nichts durch.
+
+`.aica/auftragsende.txt` – läuft einmal, wenn ein Auftrag zu Ende ist:
+
+    geändert: python -m pytest -q
+    immer: python .aica/melden.py
+
+  „geändert“ = nur wenn Dateien geändert wurden. Das Ergebnis siehst du im Chat; schlägt der Befehl fehl, steht es
+  auch im Verlauf, damit „weiter“ genügt. Von selbst geht kein neuer Auftrag los – sonst drehte sich alles im Kreis.
+
+Beide Dateien brauchen dieselbe Freigabe wie die Befehle nach einer Änderung. Während eines Auftrags gilt der Stand
+von seinem Beginn: Das Modell kann eine Prüfung nicht mitten im Auftrag umschreiben oder löschen.
+"""
+from __future__ import annotations
+
+import fnmatch
+import re
+import uuid
+from pathlib import Path
+
+from . import hooks
+from .config import is_free_dir
+
+VOR = ".aica/vor_befehl.txt"
+ENDE = ".aica/auftragsende.txt"
+NAME = {VOR: "Prüfungen vor einem Befehl", ENDE: "Befehle bei Auftragsende"}
+
+VORLAGE = {
+    VOR: """# Läuft, bevor das Modell einen Befehl ausführt, und darf ihn ablehnen.
+# Eine Zeile pro Prüfung:  Muster für den Befehl: Prüfbefehl
+# Der geplante Befehl steht in der Umgebungsvariablen AICA_BEFEHL.
+# Exit 0 = erlaubt. Sonst läuft der Befehl nicht; die Ausgabe geht als Begründung an das Modell.
+# Beispiele (Raute am Anfang entfernen, um sie einzuschalten):
+# git push*, git reset*: python .aica/pruefe_git.py
+# *: python .aica/pruefe_befehl.py
+""",
+    ENDE: """# Läuft einmal, wenn ein Auftrag zu Ende ist.
+# Eine Zeile pro Befehl:  geändert: Befehl   (nur wenn Dateien geändert wurden)   oder   immer: Befehl
+# {dateien} sind die geänderten Dateien. In der Umgebung: AICA_STATUS (fertig, unvollständig, fehler), AICA_DATEIEN.
+# Beispiele (Raute am Anfang entfernen, um sie einzuschalten):
+# geändert: python -m pytest -q
+# geändert: ruff check {dateien}
+# immer: python .aica/melden.py
+""",
+}
+_ANLASS = {"geändert": "geändert", "geaendert": "geändert", "änderung": "geändert", "immer": "immer"}
+# Daran erkennt man, dass der Prüfbefehl selbst nicht läuft (und nicht etwa ablehnt)
+_KAPUTT = re.compile(r"not recognized as|falsch geschrieben oder|command not found|: not found\s*$|"
+                     r"no such file or directory|can't open file|Traceback \(most recent call last\)|"
+                     r"cannot find the path|Pfad nicht finden|permission denied", re.I | re.M)
+
+
+# ------------------------------------------------------------------------------------------- Dateien
+def text_von(root: Path, rel: str) -> str | None:
+    """Inhalt der Datei, "" wenn es sie nicht gibt, None wenn sie da ist, sich aber nicht lesen lässt."""
+    try:
+        return (Path(root) / rel).read_bytes().decode("utf-8-sig", "replace").replace("\r\n", "\n")
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return None
+
+
+def lesen(text: str, rel: str) -> tuple[list[tuple[list[str], str]], list[str]]:
+    """→ ([(Muster, Befehl)], unverständliche Zeilen)."""
+    regeln, unklar = [], []
+    for nr, zeile in enumerate((text or "").splitlines(), 1):
+        z = zeile.strip()
+        if not z or z.startswith("#"):
+            continue
+        # „npm run test:unit: …“: Muster dürfen einen Doppelpunkt enthalten, getrennt wird an „: “
+        links, trenner, befehl = z.partition(": ") if ": " in z else z.partition(":")
+        muster = [m.strip() for m in links.split(",") if m.strip()]
+        if rel == ENDE:
+            muster = [_ANLASS.get(m.lower(), "") for m in muster]
+        if trenner and befehl.strip() and muster and all(muster):
+            regeln.append((muster, befehl.strip()))
+        else:
+            unklar.append(f"Zeile {nr}: {z[:120]}")
+    return regeln, unklar
+
+
+def anzahl(root: Path) -> int:
+    return sum(len(lesen(text_von(root, rel) or "", rel)[0]) for rel in (VOR, ENDE))
+
+
+def fuer_oberflaeche(root: Path) -> dict:
+    return {k: {"text": text_von(root, rel) or VORLAGE[rel], "path": rel} for k, rel in (("vor", VOR), ("ende", ENDE))}
+
+
+def pruefen(text: str, rel: str) -> str:
+    """Vor dem Speichern in der App: Tippfehler gleich melden statt später Befehle zu blockieren."""
+    text = str(text or "").replace("\r\n", "\n")[:20000]
+    unklar = lesen(text, rel)[1]
+    if unklar:
+        raise ValueError(f"{NAME[rel]}: {unklar[0]} – erwartet wird "
+                         + ("„geändert: Befehl“ oder „immer: Befehl“." if rel == ENDE else "„Muster: Prüfbefehl“."))
+    return text
+
+
+def speichern(root: Path, rel: str, text: str) -> None:
+    """Vom Nutzer in der App geschrieben – damit freigegeben. Eine unbenutzte Vorlage wird nicht angelegt."""
+    p = Path(root) / rel
+    aktiv = bool(lesen(text, rel)[0])
+    if aktiv or p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8", newline="\n")
+    hooks.trust_text(root, rel, text if aktiv else None)
+
+
+# ------------------------------------------------------------------------------------------- Muster
+def _teile(befehl: str) -> list[str]:
+    """Der ganze Befehl und jeder Teil einer Kette („cd x && git push“)."""
+    b = re.sub(r"[ \t]+", " ", befehl.strip())
+    return [b] + [t for t in (x.strip(" ()") for x in re.split(r"&&|\|\||[;|&\n]", b)) if t]
+
+
+def passende(regeln: list[tuple[list[str], str]], befehl: str) -> list[str]:
+    teile = [t.lower() for t in _teile(befehl)]
+    return list(dict.fromkeys(cmd for muster, cmd in regeln
+                              if any(fnmatch.fnmatchcase(t, m.lower()) for m in muster for t in teile)))
+
+
+# ------------------------------------------------------------------------------------------- Ein Auftrag
+class Lauf:
+    """Die Ereignis-Befehle eines Auftrags, mit dem Stand der Dateien von seinem Beginn."""
+
+    def __init__(self, agent):
+        self.a = agent
+        self.root = agent.project.root
+        self.an = not agent.free_chat() and not is_free_dir(self.root)
+        self.texte = {rel: text_von(self.root, rel) if self.an else "" for rel in (VOR, ENDE)}
+        self.regeln = {rel: lesen(t or "", rel) for rel, t in self.texte.items()}
+        self.entschieden: dict[str, bool] = {}
+        if self.an and not self.texte[VOR] and self.texte[VOR] is not None and hooks.trusted_digest(self.root, VOR):
+            hooks.trust_text(self.root, VOR, None)            # nur einmal melden
+            self._melden(f"Die Datei {VOR} gibt es nicht mehr – Befehle werden nicht mehr vorher geprüft.")
+
+    def _melden(self, text: str) -> None:
+        self.a.emit({"type": "notice", "turn": self.a.turn_id, "text": text})
+
+    def _frei(self, rel: str) -> bool:
+        """Hat der Nutzer genau diesen Inhalt freigegeben? Sonst einmal fragen."""
+        if rel in self.entschieden:
+            return self.entschieden[rel]
+        text = self.texte[rel]
+        h = hooks.digest(text)
+        abgelehnt = self.a.__dict__.setdefault("_hooks_declined", set())
+        ok = hooks.trusted_digest(self.root, rel) == h
+        if not ok and h not in abgelehnt:
+            if not self.a.settings.get("unattended"):
+                regeln, unklar = self.regeln[rel]
+                ok = self.a.toolbox.ask("hook_trust", {
+                    "path": rel, "event": "vor" if rel == VOR else "ende",
+                    "commands": [f"{', '.join(m)}: {cmd}" for m, cmd in regeln] + unklar}) in ("ja", "immer")
+                if self.a._stop:
+                    return False                              # Stopp ist keine Antwort auf die Frage
+            if ok:
+                hooks.trust_text(self.root, rel, text)
+            else:
+                abgelehnt.add(h)
+        if not ok:
+            self._melden(f"{NAME[rel]} ({rel}) sind nicht freigegeben und laufen nicht.")
+        self.entschieden[rel] = ok
+        return ok
+
+    def _ausfuehren(self, label: str, cmd: str, umgebung: dict) -> tuple[int | None, str]:
+        """Befehl als Schritt zeigen und ausführen → (Exitcode oder None, Ausgabe)."""
+        sid = uuid.uuid4().hex[:8]
+        a = self.a
+        a.emit({"type": "step_start", "turn": a.turn_id, "step": sid, "tool": "hook", "label": label})
+        code, out, sec = None, "", 0.0
+        try:
+            code, out, sec = hooks.run_code(self.root, cmd, env=a.toolbox._command_env() | umgebung,
+                                            should_stop=lambda: a._stop)
+            out = a.toolbox._hide_token(out)
+        except (ValueError, OSError) as e:                    # z. B. Nullzeichen oder zu lang für die Umgebung
+            out = f"could not start: {e}"
+        a.emit({"type": "step_end", "turn": a.turn_id, "step": sid, "ok": code == 0,
+                "summary": "ok" if code == 0 else "abgebrochen" if a._stop else "nicht bestanden" if code is not None else
+                "lief nicht durch", "detail": out[:20000], "diff": "", "ms": round(sec * 1000)})
+        return code, out
+
+    # -- vor einem Befehl
+    def vor_befehl(self, befehl: str):
+        """None = darf laufen, sonst die Ablehnung als Werkzeug-Ergebnis."""
+        from .tools import ToolResult
+        if not self.an:
+            return None
+
+        def kaputt(grund: str):
+            self._melden(f"Prüfung vor einem Befehl ist kaputt ({grund[:200]}). Der Befehl wurde deshalb nicht "
+                         f"ausgeführt. Bitte {VOR} ansehen: Projektumgebung → Automatische Befehle.")
+            return ToolResult("Not run: the user's check before commands did not work, so the command was not allowed. "
+                              f"Problem: {grund[-hooks.OUTPUT_CHARS:]}\nDo not work around it with another command and do not "
+                              "change the check. Continue without this command and tell the user.",
+                              "abgelehnt – die Prüfung davor ist kaputt", ok=False)
+        if self.texte[VOR] is None:
+            return kaputt(f"{VOR} lässt sich nicht lesen")
+        regeln, unklar = self.regeln[VOR]
+        cmds = passende(regeln, befehl)
+        if not (cmds or unklar) or not self._frei(VOR):
+            return self._gestoppt()
+        if unklar:                                            # unklar, was geschützt werden sollte: nichts durchlassen
+            return kaputt("nicht verständlich, " + unklar[0])
+        for cmd in cmds:
+            code, out = self._ausfuehren("Vor dem Befehl: " + cmd, cmd,
+                                         {"AICA_EREIGNIS": "vor_befehl", "AICA_BEFEHL": befehl})
+            if self.a._stop:
+                return self._gestoppt()
+            if code == 0:
+                continue
+            if code is None or code in (126, 127, 9009) or not out or _KAPUTT.search(out):
+                return kaputt(f"„{cmd}“: " + (out or f"Exit {code} ohne Begründung"))
+            erste = out.strip().splitlines()[0][:150]
+            return ToolResult(f"Not run: the user's check before commands (`{cmd}`) refused this command. Reason:\n"
+                              f"{out[-hooks.OUTPUT_CHARS:]}\nDo not work around it with another command. Do what the reason "
+                              "asks for, or tell the user.", f"abgelehnt: {erste}", ok=False)
+        return None
+
+    def _gestoppt(self):
+        if not self.a._stop:
+            return None
+        from .tools import ToolResult
+        return ToolResult("Not run: the user stopped the task.", "abgelehnt – gestoppt", ok=False)
+
+    # -- bei Auftragsende
+    def ende(self, fehler: str | None, dateien: list[dict], tool_stats: list) -> None:
+        """Einmal je Auftrag, nie nach „Stopp“. Stört den Abschluss des Auftrags nicht, was auch immer schiefgeht."""
+        a = self.a
+        if not self.an or a._stop:
+            return
+        if self.texte[ENDE] is None:
+            return self._melden(f"{ENDE} lässt sich nicht lesen – Befehle bei Auftragsende liefen nicht.")
+        regeln, unklar = self.regeln[ENDE]
+        cmds = [cmd for muster, cmd in regeln if "immer" in muster or dateien]
+        if not (cmds or unklar) or not self._frei(ENDE):
+            return
+        if unklar:
+            self._melden(f"In {ENDE} ist etwas nicht verständlich: {unklar[0]}")
+        status = "fehler" if fehler else "unvollständig" if (getattr(a, "_hit_limit", False)
+                                                             or getattr(a, "_circle_stop", False)) else "fertig"
+        da = [f["path"] for f in dateien if not f.get("deleted")]
+        for cmd in cmds:
+            if a._stop:
+                return
+            if "{dateien}" in cmd:
+                if not da:
+                    continue
+                cmd = cmd.replace("{dateien}", " ".join(hooks.expand("{datei}", f) for f in da))
+            code, out = self._ausfuehren("Bei Auftragsende: " + cmd[:300], cmd, {
+                "AICA_EREIGNIS": "auftragsende", "AICA_STATUS": status,
+                "AICA_DATEIEN": "\n".join(f["path"] for f in dateien)[:20000]})
+            tool_stats.append({"tool": "hook", "ms": 0, "ok": code == 0})
+            if code != 0 and not a._stop:
+                self._melden(f"Befehl bei Auftragsende meldet einen Fehler: {cmd[:200]}. Schreib „weiter“, damit das "
+                             "Modell sich darum kümmert.")
+                a.history.append({"role": "user", "content":
+                                  f"[The user's end-of-task command `{cmd[:300]}` FAILED after your answer. Nothing to do now; "
+                                  "if the user says continue, fix what it reports. Output:\n"
+                                  f"{out[-hooks.OUTPUT_CHARS:]}]"})
+
+
+def beginnen(agent) -> None:
+    """Zu Beginn eines Auftrags: Dateien einlesen und die Prüfung vor Befehlen anschließen."""
+    agent._ereignisse = Lauf(agent)
+    agent.toolbox.before_command = agent._ereignisse.vor_befehl
+
+
+def beenden(agent, fehler: str | None, tool_stats: list) -> None:
+    lauf = getattr(agent, "_ereignisse", None)
+    if not lauf:
+        return
+    agent._ereignisse = None
+    try:
+        from .gitchat import is_helper
+        lauf.ende(fehler, [f for f in agent.toolbox.changes.summary(agent.project) if not is_helper(f["path"])], tool_stats)
+    except Exception as e:  # noqa: BLE001 – der Auftrag muss in jedem Fall sauber enden
+        from . import protokoll
+        protokoll.error("Befehle bei Auftragsende", e)

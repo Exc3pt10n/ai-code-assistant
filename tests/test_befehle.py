@@ -49,7 +49,7 @@ def test_project_and_own_commands_with_arguments(tmp_path, monkeypatch):
     assert f.name == "changelog.md" and "Ergänze" in f.read_text(encoding="utf-8")   # vorhandene Datei bleibt
 
 
-def test_agent_review_command_answers_only(tmp_path, monkeypatch):
+def test_agent_answer_command_answers_only(tmp_path, monkeypatch):
     monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
     root = tmp_path / "p"
     root.mkdir()
@@ -58,14 +58,14 @@ def test_agent_review_command_answers_only(tmp_path, monkeypatch):
     p.refresh()
     be = FakeBackend([("write_file", {"path": "neu.py", "content": "x = 1\n"}),
                       ("git_commit", {"message": "nebenbei"}),
-                      "Review: netto rundet nicht (rechnung.py:2, mittel)."])
+                      "netto rechnet die Steuer heraus (rechnung.py:2)."])
     events = []
     ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), events.append)
-    ag.run_turn("/review rechnung.py")
+    ag.run_turn("/erklaere rechnung.py")
     start = next(e for e in events if e["type"] == "turn_start")
-    assert start["text"] == "/review rechnung.py" and start["command"]["name"] == "review"
+    assert start["text"] == "/erklaere rechnung.py" and start["command"]["name"] == "erklaere"
     user = be.seen[0][0][-1]["content"]
-    assert "Mach ein Code-Review für rechnung.py" in user and "/review" not in user.split("\n")[0]
+    assert "Erkläre rechnung.py verständlich" in user and "/erklaere" not in user.split("\n")[0]
     assert not (root / "neu.py").exists()          # Antwortmodus: keine Datei angelegt, kein Commit
     assert sum(1 for e in events if e["type"] == "step_end" and not e["ok"]) == 2
     assert not any(e["type"] == "notice" and "Noch nichts" in e.get("text", "") for e in events)

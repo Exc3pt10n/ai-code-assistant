@@ -121,6 +121,24 @@ def trust(root: Path):
     f.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
+def trusted_digest(root: Path, rel: str) -> str:
+    """Freigegebene Prüfsumme einer der anderen Befehlsdateien (hook_ereignisse.py), "" ohne Freigabe."""
+    return str(_trusted().get(_key(root) + "|" + rel) or "")
+
+
+def trust_text(root: Path, rel: str, text: str | None):
+    """Genau diesen Inhalt freigeben; None löscht die Freigabe."""
+    d = _trusted()
+    if text is None:
+        if d.pop(_key(root) + "|" + rel, None) is None:
+            return
+    else:
+        d[_key(root) + "|" + rel] = digest(text)
+    f = _trust_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+
+
 def expand(cmd: str, rel: str) -> str:
     q = f'"{rel}"' if os.name == "nt" else shlex.quote(rel)
     return cmd.replace("{datei}", q).replace("{file}", q)
@@ -128,7 +146,13 @@ def expand(cmd: str, rel: str) -> str:
 
 def run(root: Path, cmd: str, rel: str, env: dict | None = None, timeout: int = TIMEOUT) -> tuple[bool, str, float]:
     """Befehl im Projektordner ausführen: (ok, Ausgabe, Sekunden)."""
-    full = expand(cmd, rel)
+    code, out, sec = run_code(root, expand(cmd, rel), env, timeout)
+    return code == 0, out, sec
+
+
+def run_code(root: Path, full: str, env: dict | None = None, timeout: int = TIMEOUT,
+             should_stop=lambda: False) -> tuple[int | None, str, float]:
+    """Wie run, aber mit Exitcode (None = nicht gestartet, Zeitlimit oder abgebrochen)."""
     kw = {"creationflags": NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" \
         else {"start_new_session": True}
     t0 = time.perf_counter()
@@ -136,16 +160,21 @@ def run(root: Path, cmd: str, rel: str, env: dict | None = None, timeout: int = 
         proc = subprocess.Popen(full, shell=True, cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, env=env, **kw)
     except OSError as e:
-        return False, f"could not start: {e}", 0.0
+        return None, f"could not start: {e}", 0.0
     chunks: list[bytes] = []
     reader = threading.Thread(target=lambda: chunks.append(proc.stdout.read()), daemon=True)
     reader.start()
-    try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        kill_tree(proc)
-        reader.join(2)
-        return False, f"stopped after {timeout} s (time limit)", time.perf_counter() - t0
+    while True:
+        try:
+            proc.wait(timeout=0.2)
+            break
+        except subprocess.TimeoutExpired:
+            stopped = should_stop()
+            if stopped or time.perf_counter() - t0 > timeout:
+                kill_tree(proc)
+                reader.join(2)
+                return None, "stopped by the user" if stopped else f"stopped after {timeout} s (time limit)", \
+                    time.perf_counter() - t0
     reader.join(5)
     raw = b"".join(chunks)
     try:
@@ -153,5 +182,4 @@ def run(root: Path, cmd: str, rel: str, env: dict | None = None, timeout: int = 
     except UnicodeDecodeError:            # Windows-Konsole: oft die OEM-Codepage
         import locale
         out = raw.decode(locale.getpreferredencoding(False) or "latin-1", "replace")
-    out = out.strip()
-    return proc.returncode == 0, out, time.perf_counter() - t0
+    return proc.returncode, out.strip(), time.perf_counter() - t0

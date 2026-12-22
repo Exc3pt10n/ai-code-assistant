@@ -55,6 +55,11 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **Ab hier neu:** An jeder eigenen Nachricht kannst du die Unterhaltung, den Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Was du selbst geändert hast, zeigt die App vorher.
 - **Zeilen kommentieren:** In der Änderungsansicht eine Zeile anklicken, Kommentar schreiben, mehrere sammeln und zusammen als einen Auftrag abschicken.
 - **Meldung, wenn fertig:** Windows meldet sich, wenn ein Auftrag fertig ist oder eine Rückfrage wartet. Nur, wenn das Fenster im Hintergrund ist, und abschaltbar.
+- **Skills:** Ordner mit einer Anleitung (`SKILL.md`) aus `.claude/skills`, `.agents/skills`, `.aica/skills` oder für alle Projekte. Das Modell lädt sie bei Bedarf, du rufst sie mit `/name` auf; Skills aus einem Projekt gelten erst nach deiner Freigabe.
+- **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
+- **Pull-Request im Blick:** Rote Prüfungen und neue Kommentare zum geöffneten Zweig erscheinen in der App. „Beheben“ macht daraus einen Auftrag im Chat; hochgeladen wird nur, wenn du es bestätigst.
+- **Webseite ansehen:** Das Modell öffnet lokale Seiten deines Projekts in einem unsichtbaren Browser und sieht Bildschirmfoto, Konsolenfehler und fehlgeschlagene Anfragen. Braucht Edge, Chrome, Chromium oder Brave; Internet-Adressen sind dabei gesperrt.
+- **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/sicherheit` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts.
 - **Während der Arbeit eingreifen:** Schreib einfach weiter. **Enter** („Jetzt mitgeben“) gibt dem Modell den Hinweis vor seinem nächsten Schritt, **„Danach“** macht daraus einen eigenen Auftrag im Anschluss.
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
 - **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.

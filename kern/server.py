@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig, skills, prwache
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hook_ereignisse, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig, skills, prwache
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -286,7 +286,7 @@ class App:
                 "rule_files": [] if is_free_dir(self.project.root) else
                 [{"name": f["name"], "chars": f["chars"], "cut": f["cut"]}
                  for f in projektregeln.other_files(self.project.root)],
-                "hooks": 0 if is_free_dir(self.project.root) else hooks.count(self.project.root),
+                "hooks": 0 if is_free_dir(self.project.root) else hooks.count(self.project.root) + hook_ereignisse.anzahl(self.project.root),
                 "approvals": [] if is_free_dir(self.project.root) else freigaben.load(self.project.root),
             },
             "busy": bool(self.agent and self.agent.busy),
@@ -1504,7 +1504,7 @@ def make_handler(app: App):
 
         def _auth(self, query: dict) -> bool:
             tok = self.headers.get("X-Kern-Token") or (query.get("token") or [""])[0]
-            return secrets.compare_digest(tok, app.token)
+            return secrets.compare_digest(tok.encode("utf-8", "replace"), app.token.encode())
 
         def _send(self, code: int, body: bytes, ctype: str):
             self.send_response(code)
@@ -1512,6 +1512,7 @@ def make_handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")      # die Adresse der Startseite enthält den Zugang
             self.end_headers()
             self.wfile.write(body)
 
@@ -1532,6 +1533,9 @@ def make_handler(app: App):
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path == "/":
+                if not self._auth(q):       # sonst holte sich jedes Programm auf dem Rechner hier den Zugang
+                    return self._send(403, "Bitte AI Code Assistant über das eigene Fenster öffnen.".encode("utf-8"),
+                                      "text/plain; charset=utf-8")
                 html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", app.token)
                 prefs = json.dumps(clean_prefs(app.settings.get("ui_prefs")), ensure_ascii=False)
                 html = html.replace("__UI_PREFS__", escape(prefs, quote=True))
@@ -1694,7 +1698,8 @@ def make_handler(app: App):
                     from . import datenbank
                     datenbank.remove(str(b.get("name", "")))
                 elif p == "/api/mcp/save":
-                    mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "enabled")})
+                    mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "url", "key",
+                                                       "key_remove", "enabled")})
                     app.restart_mcp()
                 elif p == "/api/mcp/remove":
                     mcp.remove(str(b.get("name", "")))
@@ -1822,12 +1827,19 @@ def make_handler(app: App):
                     return self._json({"ok": True, **skills.overview(root)})
                 elif p == "/api/project/hooks":
                     root = app.rules_root()
-                    return self._json({"ok": True, "text": hooks.read(root) or hooks.TEMPLATE, "path": hooks.REL_PATH})
+                    return self._json({"ok": True, "text": hooks.read(root) or hooks.TEMPLATE, "path": hooks.REL_PATH,
+                                       **hook_ereignisse.fuer_oberflaeche(root)})
                 elif p == "/api/project/hooks/save":
                     root = app.rules_root()
-                    hooks.write(root, str(b.get("text", ""))[:20000])
-                    hooks.trust(root)          # selbst geschrieben = freigegeben
-                    return self._json({"ok": True, "count": hooks.count(root)})
+                    neu = {rel: hook_ereignisse.pruefen(b[k], rel) for k, rel in
+                           (("vor", hook_ereignisse.VOR), ("ende", hook_ereignisse.ENDE)) if k in b}
+                    text = str(b.get("text", ""))[:20000]
+                    if "text" in b and (hooks.parse(text) or hooks.path(root).exists()):
+                        hooks.write(root, text)
+                        hooks.trust(root)          # selbst geschrieben = freigegeben
+                    for rel, t in neu.items():
+                        hook_ereignisse.speichern(root, rel, t)
+                    return self._json({"ok": True, "count": hooks.count(root) + hook_ereignisse.anzahl(root)})
                 elif p == "/api/project/rules/save":
                     projektregeln.write(app.rules_root(), str(b.get("text", "")))
                 elif p == "/api/project/rules/add":

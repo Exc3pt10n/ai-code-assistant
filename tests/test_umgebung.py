@@ -126,7 +126,7 @@ def test_ui_prefs_survive_a_restart_and_are_escaped(tmp_path, monkeypatch):
     neu = App()                                              # Neustart
     httpd = serve(neu, 0)
     try:
-        html = urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/").read().decode()
+        html = urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/?token={neu.token}").read().decode()
     finally:
         httpd.shutdown()
     assert "<script>alert" not in html

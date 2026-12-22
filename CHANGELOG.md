@@ -2,6 +2,24 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.24.0 – 22.12.2026
+
+**Neu**
+- **Skills:** Leg wiederkehrende Anleitungen als Ordner mit `SKILL.md` ab, im Projekt oder für alle Projekte. Das Modell lädt sie, wenn sie passen, oder du rufst sie mit `/name` auf. Skills aus einem Projekt gelten erst nach deiner Freigabe (Einstellungen › Erweiterungen).
+- **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` in Unterordnern werden beachtet, sobald dort gelesen oder geändert wird.
+- **Pull-Request beobachten:** Die App zeigt rote Prüfungen und neue Kommentare zum geöffneten Zweig. „Beheben“ macht daraus einen Auftrag. Hochladen und antworten bleibt bei dir.
+- **Webseite ansehen:** Das Modell kann eine lokale Seite deines Projekts öffnen und sieht Bildschirmfoto, Konsolenfehler und fehlgeschlagene Anfragen. Das Foto erscheint im Chat. Modelle ohne Bilderkennung bekommen Text und Fehler.
+- **Gründlichere Prüfung:** `/review` prüft jeden Fund ein zweites Mal am Code und verwirft, was nicht stimmt. `/sicherheit` sucht nach Sicherheitslücken, mit `/sicherheit alles` im ganzen Projekt.
+- **Eigene Befehle zu mehr Ereignissen:** vor einem Befehl des Modells (dürfen ihn ablehnen) und bei Auftragsende. Einzurichten in der Projektumgebung unter „Automatische Befehle“.
+- **MCP-Server im Netz:** über HTTP mit Schlüssel. Er geht nur an die eingetragene Adresse und wird nie angezeigt.
+
+**Sicherer**
+- Andere Programme auf dem Rechner konnten sich den Zugang zur App von deren Startseite holen. Das geht nicht mehr.
+- Befehle, die auf GitHub etwas schreiben, fragen jetzt immer nach, auch bei „Alles ohne Nachfrage“.
+
+**Behoben**
+- Die Rückfrage, ob offene Änderungen auf den neuen Zweig mitkommen sollen, zeigte Antworten ohne Text.
+
 ## 0.23.0 – 22.12.2026
 
 **Arbeiten wie mit einem Kollegen**

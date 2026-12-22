@@ -98,6 +98,8 @@ def test_open_changes_on_main_are_asked_about(pair, tmp_path, answer, want):
     assert (a / "app.py").read_text() == "x = 2\n"
     qs = [d for k, d in ag.asks if k == "question"]
     assert len(qs) == 1 and "eigenes.txt" in qs[0]["questions"][0]["question"]
+    # Form, die die Oberfläche erwartet – mit bloßen Texten standen dort leere Antworten
+    assert [o["label"] for o in qs[0]["questions"][0]["options"]] == ["Auf den neuen Zweig mitnehmen", "Auf main bleiben"]
 
 
 def test_command_that_writes_files_moves_to_branch(pair, tmp_path):

@@ -24,6 +24,8 @@ PROJECT_DIR = ".aica/befehle"
 NAME_RE = re.compile(r"^/([A-Za-zÄÖÜäöüß][\w-]{0,40})(?:\s+(.*))?$", re.S)
 MAX_CHARS = 8000
 
+# /review und /sicherheit führt in einem Projekt review.py aus (feste Schritte mit Nachprüfung); der Text hier gilt
+# ohne Projekt und mit Anhängen.
 BUILTIN: dict[str, dict] = {
     "kompakt": {
         "beschreibung": "Bisherige Unterhaltung zusammenfassen und so Gedächtnis freimachen",
@@ -32,13 +34,23 @@ BUILTIN: dict[str, dict] = {
         "text": "(wird von AI Code Assistant selbst ausgeführt)",
     },
     "review": {
-        "beschreibung": "Änderungen prüfen wie ein Reviewer – Fehler, Randfälle, Sicherheit",
-        "argumente": "[Datei oder Zweig]",
+        "beschreibung": "Änderungen prüfen wie ein Reviewer – jeder Fund wird am Code nachgeprüft",
+        "argumente": "[Datei, Ordner oder Zweig]",
         "modus": "antwort",
         "text": ("Mach ein Code-Review{ziel}. Sieh dir die Änderungen mit git_status und git_diff an (ohne Git: lies die "
                  "betroffenen Dateien). Suche nach echten Fehlern, nicht behandelten Randfällen, Sicherheitsproblemen "
                  "und Stellen, die schwer zu verstehen sind. Nenne jeden Fund mit Datei und Zeile, Schwere (hoch, "
                  "mittel, gering) und einem konkreten Vorschlag. Was gut ist, nur in einem Satz. Ändere keine Dateien."),
+    },
+    "sicherheit": {
+        "beschreibung": "Nach Sicherheitslücken suchen – jeder Fund wird am Code nachgeprüft",
+        "argumente": "[Datei, Ordner, Zweig oder „alles“]",
+        "modus": "antwort",
+        "text": ("Prüfe den Code auf Sicherheitslücken{ziel}. Sieh dir die Änderungen mit git_status und git_diff an (ohne "
+                 "Git: lies die betroffenen Dateien). Achte auf eingeschleuste Befehle (SQL, Shell, HTML, Pfade), fehlende "
+                 "Prüfung von Anmeldung und Rechten, Zugangsdaten im Code und unsichere Verschlüsselung. Nenne jeden "
+                 "Fund mit Datei und Zeile, Schwere (hoch, mittel, gering) und einem konkreten Vorschlag. Ändere keine "
+                 "Dateien."),
     },
     "test": {
         "beschreibung": "Bleibende Tests schreiben und ausführen",
@@ -153,4 +165,4 @@ def expand(text: str, root=None) -> dict | None:
         prompt = body.replace("$ARGUMENTE", args).replace("$ARGUMENTS", args)
     else:
         prompt = body + (f"\n\n{args}" if args else "")
-    return {"name": name, "prompt": prompt.strip(), "modus": cmd["modus"], "quelle": cmd["quelle"]}
+    return {"name": name, "prompt": prompt.strip(), "modus": cmd["modus"], "quelle": cmd["quelle"], "args": args}

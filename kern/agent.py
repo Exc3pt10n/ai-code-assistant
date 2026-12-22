@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig, ordnerregeln, skills, webansicht
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig, ordnerregeln, skills, webansicht, hook_ereignisse, review
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path
 from .outline import LANG
@@ -1095,7 +1095,8 @@ class Agent:
             ans = parse_answers(self._ask("question", {"questions": [{
                 "question": f"Auf {z['base']} gibt es schon {n} offene Änderung{'' if n == 1 else 'en'} "
                             f"({', '.join(sorted(z['before'])[:3])}{' …' if n > 3 else ''}). Wie soll es weitergehen?",
-                "options": [take, f"Auf {z['base']} bleiben"], "multi_select": False}]}), 1)
+                "options": [{"label": take, "description": ""},
+                            {"label": f"Auf {z['base']} bleiben", "description": ""}], "multi": False}]}), 1)
             if not ans or ans[0] != take:
                 self._zweig, self._zweig_stay = None, True
                 return
@@ -2665,6 +2666,8 @@ class Agent:
                 cmd = skills.expand(text, self._skill_root())        # H1: Skill mit „/name“
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
             cmd = None
+        if review.passt(cmd) and not atts and not self.free_chat():
+            return review.auftrag(self, tid, shown, cmd)      # H5: feste Schritte ohne Werkzeuge
         if cmd:
             text = cmd["prompt"]
             if cmd["quelle"] == "skill" and is_report_request(text):
@@ -2696,6 +2699,7 @@ class Agent:
                            "stopped": bool(self._stop)})
                 self.busy = False
                 return
+        hook_ereignisse.beginnen(self)         # I5: eigene Befehle vor einem Befehl und bei Auftragsende
         self._start_mcp()
         if getattr(self, "_show_todos_at_start", False):
             self._show_todos_at_start = False
@@ -3695,6 +3699,7 @@ class Agent:
             self._last_round = False
             self.toolbox.programs.clear()              # A2: Auftrag zu Ende – gestartete Programme beenden
             self._remove_selftests()
+            hook_ereignisse.beenden(self, error, tool_stats)
             files = self.toolbox.changes.summary(self.project)
             for rel in self.toolbox.changes.originals:
                 if rel in self.recent_files:
@@ -3704,7 +3709,7 @@ class Agent:
             if files:
                 self.turn_changes[tid] = self.toolbox.changes
                 self.emit({"type": "changes", "turn": tid, "files": files})
-            ran = any(t["tool"] in ("run_command", "start_program", "send_input") for t in tool_stats)
+            ran = any(t["tool"] in ("run_command", "start_program", "send_input", "hook") for t in tool_stats)
             if cp:                                       # ohne Änderung und Befehl ist der Stand danach derselbe
                 t_cp = time.perf_counter()
                 end = checkpoint.create(self.project.root, f"nach: {text[:80]}") if files or ran or self.toolbox.changes.originals else cp
