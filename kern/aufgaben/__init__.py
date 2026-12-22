@@ -90,7 +90,8 @@ def is_embedded(exe: str | Path) -> bool:
 
 def shim_cmd(cmd: list[str]) -> list[str]:
     """Befehl so, dass Skript- und Arbeitsordner im Suchpfad stehen – auch bei isoliertem Python."""
-    return [*cmd, "-c", PATH_SHIM]
+    # „-X utf8“, weil isoliertes Python PYTHONIOENCODING/PYTHONUTF8 ignoriert (Windows: Umlaute in der Ausgabe)
+    return [*cmd, "-X", "utf8", "-c", PATH_SHIM]
 
 
 def own_python_cmd() -> list[str]:
