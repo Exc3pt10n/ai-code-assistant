@@ -85,7 +85,7 @@ def leave(root: Path, message: str = "") -> dict:
         who = [] if git(root, "config", "user.email", check=False).strip() else [
             "-c", f"user.name={warteschlange.FALLBACK_NAME}", "-c", f"user.email={warteschlange.FALLBACK_MAIL}"]
         git(root, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
-            inp=_nul(":(literal)" + f for f in files))
+            inp=_nul(":(literal)" + f for f in gitchat.addable(root, files)))
         git(root, *who, "commit", "-q", "--no-verify", "-m", message or f"Zwischenstand von {branch}")
     if _tracked_open(root):
         raise GitError("Es gibt noch offene Änderungen, die nicht gesichert werden konnten (z. B. Dateien mit "
