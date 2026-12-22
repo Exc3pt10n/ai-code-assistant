@@ -913,6 +913,14 @@ auch an Befehle des Modells. Jetzt gibt es sie nur noch mit Zugang.
 | I4 | MCP über HTTP | M | Server im Netz mit Schlüssel oder Anmeldung. |
 | I5 | Mehr Ereignisse für eigene Befehle | S | Vor einem Befehl (darf ablehnen), bei Auftragsende. |
 
+**I1 Stand:** Machbarkeit geklärt, Bericht und Probe liegen im Zweig `teil-i1` (`docs/ABSCHOTTUNG.md`). Schreiben außerhalb des
+Projekts lässt sich ohne Adminrechte sperren, Lesen und Netz nicht; Git Bash geht damit nicht. Entscheidung offen.
+
+**I2 Stand:** fertig (`kern/geplant.py`). Kopie über `git worktree`, Freigaben des echten Projekts gelten auch dort. „Befehle nach
+Änderungen“ laufen in der Kopie nicht. Offen: Probe mit echtem Modell über Nacht.
+
+**I3 Stand:** fertig (`kern/kommandozeile.py`, `kern/lauf.py`). Offen: Probe mit echtem Modell.
+
 **I4 Stand:** fertig für Server mit Schlüssel (`kern/mcp_http.py`), schon in 0.24.0. Offen: Anmeldung über OAuth, Probe mit einem
 echten Server im Netz.
 

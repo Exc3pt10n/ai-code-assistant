@@ -65,6 +65,8 @@ def _quit(app: App | None = None):
     try:
         if app is not None and app.agent:
             app.agent.stop()                # laufende Antwort abbrechen, sonst hält sie das Modell fest
+        if getattr(app, "geplant", None):
+            app.geplant.beenden()           # I2: Änderungen des geplanten Auftrags noch auf seinem Zweig sichern
         _cleanup(app)
     finally:
         os._exit(0)
@@ -81,7 +83,8 @@ def _exit_when_window_closed(app: App):
             seen, idle_since = True, None
         elif seen:
             idle_since = idle_since or time.time()
-            if time.time() - idle_since > 20 and not (app.agent and app.agent.busy):
+            if time.time() - idle_since > 20 and not (app.agent and app.agent.busy) \
+                    and not app.geplant.cur:
                 _quit(app)
 
 
@@ -160,7 +163,11 @@ def main(argv=None):
     ap.add_argument("--browser", action="store_true", help="im Standardbrowser öffnen")
     ap.add_argument("--headless", action="store_true", help="nur Server starten (für Tests)")
     ap.add_argument("--project", help="Projektordner direkt öffnen")
+    from . import kommandozeile
+    kommandozeile.optionen(ap)              # I3: Auftrag ohne Oberfläche (-p)
     args = ap.parse_args(argv)
+    if args.prompt is not None:
+        sys.exit(kommandozeile.ausfuehren(args))
 
     from . import __version__, protokoll
     protokoll.setup()                       # Fehler aus allen Threads landen im Fehlerprotokoll (R2)
@@ -171,6 +178,7 @@ def main(argv=None):
     url = f"{base}?token={app.token}"        # ohne Zugang liefert der Server nichts aus
     if args.project:
         app.open_project(args.project)
+    app.geplant.starten()
     if not args.headless and app.settings.get("auto_update"):
         app.start_update_check()
     if app.settings.get("github_token"):
@@ -182,6 +190,7 @@ def main(argv=None):
             while True:
                 time.sleep(3600)
         except KeyboardInterrupt:
+            app.geplant.beenden()
             return
 
     if not args.browser:

@@ -1236,10 +1236,12 @@ class Agent:
     # ---------- H1: Skills, H2: Regeln je Unterordner ----------
     def _skill_root(self):
         """Projekt, dessen Skills gelten – im freien Chat (auch mit fremdem Projekt) nur die für alle Projekte."""
-        return None if self.free_chat() else self.project.root
+        if self.free_chat():
+            return None
+        return Path(self.settings.get("projekt_quelle") or self.project.root)      # I2: getrennte Kopie → echtes Projekt
 
     def _find_skills(self) -> list[dict]:
-        have = [] if self.settings.get("unattended") else skills.found(self._skill_root())
+        have = [] if self.settings.get("unattended") and not self.settings.get("lauf") else skills.found(self._skill_root())
         self._skills_waiting = skills.waiting(have)
         return skills.usable(have=have)
 
@@ -2661,8 +2663,8 @@ class Agent:
             if getattr(self, "_todos", None) and not self._todos_open():
                 self._todos = []                 # erledigte Liste gehört zum letzten Auftrag
         try:   # C2: „/review“, „/commit“ … und eigene Abläufe aus .aica/befehle
-            cmd = befehle.expand(text, None if self.free_chat() else self.project.root)
-            if cmd is None and not self.settings.get("unattended"):
+            cmd = befehle.expand(text, self._skill_root())
+            if cmd is None and (self.settings.get("lauf") or not self.settings.get("unattended")):
                 cmd = skills.expand(text, self._skill_root())        # H1: Skill mit „/name“
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
             cmd = None
@@ -2695,6 +2697,8 @@ class Agent:
                 if not error:
                     self.emit({"type": "notice", "turn": tid, "text": f"Skill „{cmd['skill']['name']}“ ist nicht "
                                "freigegeben – nichts ausgeführt."})
+                    if self.settings.get("unattended"):      # niemand sieht den Hinweis: als Fehler melden
+                        error = f"Der Skill „{cmd['skill']['name']}“ ist nicht freigegeben. Bitte einmal in der App aufrufen."
                 self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": None, "result": None,
                            "stopped": bool(self._stop)})
                 self.busy = False
@@ -2707,7 +2711,7 @@ class Agent:
         cp = None
         try:
             t_cp = time.perf_counter()
-            cp = None if getattr(self, "_repo", None) else checkpoint.create(self.project.root, f"vor: {text[:80]}")
+            cp = None if getattr(self, "_repo", None) or self.settings.get("no_checkpoint") else checkpoint.create(self.project.root, f"vor: {text[:80]}")
             tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": cp is not None})
             if cp:
                 self.emit({"type": "savepoint", "turn": tid, "start": cp})      # G4: „Ab hier neu“
@@ -2877,7 +2881,8 @@ class Agent:
             idle, idle_hinted = 0, False
             read_max = read_limit(sum(e.lines for p, e in self.project.files.items() if CODE_FILE_RE.search(p)
                                       and not p.endswith((".json", ".yml", ".yaml", ".xml"))), self._turn_text)
-            read_credit = (read_max - READ_STREAK) // 2     # Einlesen verbraucht in großen Projekten kein Schrittlimit
+            hard = bool(self.settings.get("steps_hard"))     # I3: --max-steps ist eine feste Grenze
+            read_credit = 0 if hard else (read_max - READ_STREAK) // 2     # Einlesen verbraucht in großen Projekten kein Schrittlimit
             while True:
                 _step += 1
                 self._cur_step = _step
@@ -2900,7 +2905,8 @@ class Agent:
                     budget = max(budget, _step + STEP_BONUS)
                     self._last_round = False
                 if _step >= budget:
-                    if (budget and self.settings.get("steps_auto", True) and not self.settings.get("unattended")
+                    if (budget and not hard and self.settings.get("steps_auto", True)
+                            and (self.settings.get("lauf") or not self.settings.get("unattended"))
                             and _step < AUTO_FACTOR * int(self.settings["max_steps"]) and idle < IDLE_HINT
                             and self._prog.get("stuck", 0) < STUCK_HINT and moving_on(gains)):
                         budget = min(budget + AUTO_STEPS, AUTO_FACTOR * int(self.settings["max_steps"]))
@@ -2909,7 +2915,7 @@ class Agent:
                             self.emit({"type": "notice", "turn": tid, "text":
                                        f"Schritt {_step}: Es geht voran, AI Code Assistant arbeitet weiter "
                                        f"(höchstens bis Schritt {AUTO_FACTOR * int(self.settings['max_steps'])})."})
-                    elif budget and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
+                    elif budget and not hard and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
                         budget += STEP_BONUS
                         bonus += STEP_BONUS
                         self.emit({"type": "notice", "turn": tid, "text":

@@ -139,11 +139,13 @@ class Lauf:
         self.a = agent
         self.root = agent.project.root
         self.an = not agent.free_chat() and not is_free_dir(self.root)
-        self.texte = {rel: text_von(self.root, rel) if self.an else "" for rel in (VOR, ENDE)}
+        # I2: In der getrennten Kopie eines geplanten Auftrags gelten Dateien und Freigaben des echten Projekts
+        self.quelle = Path(agent.settings.get("projekt_quelle") or self.root)
+        self.texte = {rel: text_von(self.quelle, rel) if self.an else "" for rel in (VOR, ENDE)}
         self.regeln = {rel: lesen(t or "", rel) for rel, t in self.texte.items()}
         self.entschieden: dict[str, bool] = {}
-        if self.an and not self.texte[VOR] and self.texte[VOR] is not None and hooks.trusted_digest(self.root, VOR):
-            hooks.trust_text(self.root, VOR, None)            # nur einmal melden
+        if self.an and not self.texte[VOR] and self.texte[VOR] is not None and hooks.trusted_digest(self.quelle, VOR):
+            hooks.trust_text(self.quelle, VOR, None)            # nur einmal melden
             self._melden(f"Die Datei {VOR} gibt es nicht mehr – Befehle werden nicht mehr vorher geprüft.")
 
     def _melden(self, text: str) -> None:
@@ -156,7 +158,7 @@ class Lauf:
         text = self.texte[rel]
         h = hooks.digest(text)
         abgelehnt = self.a.__dict__.setdefault("_hooks_declined", set())
-        ok = hooks.trusted_digest(self.root, rel) == h
+        ok = hooks.trusted_digest(self.quelle, rel) == h
         if not ok and h not in abgelehnt:
             if not self.a.settings.get("unattended"):
                 regeln, unklar = self.regeln[rel]
@@ -166,7 +168,7 @@ class Lauf:
                 if self.a._stop:
                     return False                              # Stopp ist keine Antwort auf die Frage
             if ok:
-                hooks.trust_text(self.root, rel, text)
+                hooks.trust_text(self.quelle, rel, text)
             else:
                 abgelehnt.add(h)
         if not ok:
@@ -238,7 +240,7 @@ class Lauf:
     def ende(self, fehler: str | None, dateien: list[dict], tool_stats: list) -> None:
         """Einmal je Auftrag, nie nach „Stopp“. Stört den Abschluss des Auftrags nicht, was auch immer schiefgeht."""
         a = self.a
-        if not self.an or a._stop:
+        if not self.an or a._stop or a.settings.get("keine_befehle"):      # Lauf darf nur lesen
             return
         if self.texte[ENDE] is None:
             return self._melden(f"{ENDE} lässt sich nicht lesen – Befehle bei Auftragsende liefen nicht.")
