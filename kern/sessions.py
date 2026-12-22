@@ -19,6 +19,7 @@ from .config import data_dir, ersetzen
 
 # Ereignisse, die nicht zum Chat gehören (global oder nur für den Augenblick)
 _SKIP = {"index", "pull", "speed", "update", "compare", "notice_global", "project", "sessions", "geplant"}
+PROGRAM_LINES = 400             # so viele Zeilen je Programm zeigt auch die Oberfläche
 MAX_UNDO_BYTES = 4_000_000      # Originale pro Sitzung höchstens so groß (sonst kein Rückgängig nach Neustart)
 
 
@@ -34,16 +35,35 @@ def title_from(text: str) -> str:
     return (cut if len(cut) > 30 else t[:60]) + " …"
 
 
+def merge_events(events: list[dict]) -> list[dict]:
+    """Text-Häppchen einer Runde und die Ausgabe eines Programms zu je einem Stück zusammenfassen."""
+    out: list[dict] = []
+    teile: list[str] = []                    # Häppchen des letzten Eintrags in out
+
+    def fertig():
+        if len(teile) > 1:
+            text = out[-1].get("type") == "text"
+            out[-1][("delta" if text else "text")] = "".join(teile) if text else \
+                "\n".join("\n".join(teile).split("\n")[-PROGRAM_LINES:])
+    for ev in events:
+        kind, last = ev.get("type"), out[-1] if out else {}
+        if kind in ("text", "program_output"):
+            if last.get("type") == kind and last.get("turn") == ev.get("turn") and last.get("id") == ev.get("id"):
+                teile.append(str(ev.get("delta" if kind == "text" else "text") or ""))
+                continue
+            fertig()
+            teile = [str(ev.get("delta" if kind == "text" else "text") or "")]
+        else:
+            fertig()
+            teile = []
+        out.append(dict(ev))
+    fertig()
+    return out
+
+
 def compact_events(events: list[dict]) -> list[dict]:
     """Chat-Ereignisse zum Speichern: Text-Häppchen einer Runde zu einem Stück zusammenfassen."""
-    out: list[dict] = []
-    for ev in events:
-        if ev.get("type") in _SKIP:
-            continue
-        if ev.get("type") == "text" and out and out[-1].get("type") == "text" and out[-1].get("turn") == ev.get("turn"):
-            out[-1] = {**out[-1], "delta": out[-1].get("delta", "") + ev.get("delta", "")}
-            continue
-        out.append(dict(ev))
+    out = merge_events([ev for ev in events if ev.get("type") not in _SKIP])
     # offene Rückfragen ohne Antwort (z. B. App während einer Rückfrage geschlossen) nicht wieder anbieten
     # Runden ohne Ende (App während der Arbeit geschlossen) als abgebrochen abschließen
     ended = {e.get("turn") for e in out if e.get("type") == "turn_end"}

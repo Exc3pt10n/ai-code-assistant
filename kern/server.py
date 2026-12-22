@@ -49,14 +49,17 @@ class EventBus:
     def __init__(self):
         self.clients: list[queue.Queue] = []
         self.log: list[dict] = []
+        self.max_log = 20000
         self.lock = threading.Lock()
 
     def publish(self, ev: dict):
         with self.lock:
             if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant"):
                 self.log.append(ev)
-                if len(self.log) > 20000:
-                    self.log = self.log[-15000:]
+                if len(self.log) > self.max_log:
+                    # Zusammenfassen statt vorn abschneiden: Aus diesem Protokoll wird die Unterhaltung gespeichert
+                    self.log = sessions.merge_events(self.log)
+                    self.max_log = max(20000, 2 * len(self.log))
             for q in self.clients:
                 q.put(ev)
 
