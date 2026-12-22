@@ -1900,6 +1900,11 @@ def unix_on_windows(command: str, output: str) -> str:
     m = _NOT_FOUND.search(output or "")
     name = (m.group(1) or m.group(2)).lower() if m else ""
     if name not in _UNIX_ONLY and not re.search(r"2>\s*/dev/null", command or ""):
+        # „npm run lint; npm run check“: cmd kennt kein „;“ (gesehen 22.12.2026: Missing script: "lint;")
+        bare = re.sub(r"\"[^\"]*\"|'[^']*'", "", command or "")
+        if re.search(r"\S;\s+\w", bare) and not re.match(r"\s*(powershell|pwsh|bash|for)\b", bare, re.I):
+            return ("[Note: this computer runs Windows; commands run in cmd.exe, where ';' does not separate commands. "
+                    "Use '&' (always run the next one) or '&&' (only after success).]")
         return ""
     alt = f" Use {_UNIX_ONLY[name]} instead of {name}." if name in _UNIX_ONLY else ""
     return ("[Note: this computer runs Windows; commands run in cmd.exe. Linux tools such as tail, head, rm, grep, "
