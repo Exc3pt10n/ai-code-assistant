@@ -359,8 +359,12 @@ class ChangeSet:
     def summary(self, project: Project) -> list[dict]:
         files = []
         for rel, orig in self.originals.items():
-            p, a, b, _ = self._lines(project, rel, orig)
-            new = p.read_bytes() if p.exists() else None
+            try:
+                p, a, b, _ = self._lines(project, rel, orig)
+                new = p.read_bytes() if p.is_file() else None
+            except OSError:                              # gerade gesperrt (Windows): nennen, ohne Unterschied
+                files.append({"path": rel, "created": orig is None, "deleted": False, "added": 0, "removed": 0, "diff": ""})
+                continue
             if new == orig:
                 continue
             secs = self._sections(a, b)
@@ -378,7 +382,7 @@ class ChangeSet:
     @staticmethod
     def _lines(project: Project, rel: str, orig):
         p = project.resolve(rel)
-        new = p.read_bytes() if p.exists() else None
+        new = p.read_bytes() if p.is_file() else None            # ein Ordner gleichen Namens: Datei ist weg
         a_text, _ = decode_text(orig or b"")
         b_text, enc = decode_text(new or b"")
         return p, a_text.splitlines(keepends=True), b_text.splitlines(keepends=True), enc
