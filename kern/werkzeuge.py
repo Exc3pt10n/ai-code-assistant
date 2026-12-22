@@ -84,8 +84,37 @@ def _which(name: str) -> str | None:
 
 def real_python() -> str | None:
     """Installiertes Python im Suchpfad; der Microsoft-Store-Platzhalter (WindowsApps) startet keins."""
-    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if "windowsapps" not in p.lower())
-    return shutil.which("python", path=path) or shutil.which("python3", path=path)
+    dirs = os.environ.get("PATH", "").split(os.pathsep)
+    path = os.pathsep.join(p for p in dirs if "windowsapps" not in p.lower())
+    found = shutil.which("python", path=path) or shutil.which("python3", path=path)
+    if found:
+        return found
+    # In WindowsApps liegt entweder nur der Platzhalter oder ein echtes Python aus dem Store: ausprobieren.
+    for d in (p for p in dirs if "windowsapps" in p.lower()):
+        for name in ("python", "python3"):
+            exe = shutil.which(name, path=d)
+            if exe and _runs(exe):
+                return exe
+    return None
+
+
+_runs_cache: dict[str, bool] = {}
+
+
+def _runs(exe: str) -> bool:
+    """Startet dieses Python wirklich? (Der Platzhalter endet mit einem Fehlercode.) Nur Erfolge merken –
+    ein später installiertes Python soll ohne Neustart gefunden werden."""
+    if _runs_cache.get(exe):
+        return True
+    try:
+        r = subprocess.run([exe, "-c", "print('laeuft')"], capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        ok = r.returncode == 0 and "laeuft" in r.stdout
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    if ok:
+        _runs_cache[exe] = True
+    return ok
 
 
 def _ours(path: str | None) -> bool:

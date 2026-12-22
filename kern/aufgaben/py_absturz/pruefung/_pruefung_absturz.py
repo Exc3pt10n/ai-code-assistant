@@ -1,6 +1,7 @@
 import sys
 
 PRUEFUNGEN = []
+PY = __import__("json").loads(__import__("os").environ.get("AICA_PYTHON") or "null") or [sys.executable]
 
 
 def pruefung(name):
@@ -44,7 +45,7 @@ def _():
 
 @pruefung("main.py läuft und gibt den Bericht aus")
 def _():
-    r = subprocess.run([sys.executable, "main.py", "januar.csv"], capture_output=True, text=True, timeout=30,
+    r = subprocess.run([*PY, "main.py", "januar.csv"], capture_output=True, text=True, timeout=30,
                        encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     assert r.returncode == 0, (r.stderr.strip().splitlines() or ["?"])[-1]
     assert "Erlöse: 1684.50" in r.stdout and "Unbekannt: -12.30" in r.stdout, r.stdout
