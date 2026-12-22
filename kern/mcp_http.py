@@ -1,0 +1,454 @@
+"""MCP-Server im Netz über „Streamable HTTP“ (I4). Gleiche Schnittstelle wie mcp.Client für lokale Server.
+
+Jede Nachricht ist ein POST an eine feste Adresse. Der Server antwortet mit JSON oder mit einem Ereignisstrom
+(text/event-stream), in dem neben der Antwort auch Zwischenmeldungen und Rückfragen stehen können.
+
+Sicherheit:
+- Der Schlüssel geht nur als Kopfzeile „Authorization“ an genau die eingetragene Adresse. Leitet der Server auf einen
+  anderen Server weiter, bricht die App ab: Dorthin gehen weder Schlüssel noch Angaben aus dem Aufruf.
+- `http://` ohne Verschlüsselung nur für den eigenen Rechner (localhost).
+- Der Schlüssel steht nie in Meldungen; schickt ihn der Server zurück, wird er durch *** ersetzt.
+"""
+from __future__ import annotations
+
+import http.client
+import ipaddress
+import json
+import re
+import socket
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.request
+from typing import Callable
+from urllib.parse import parse_qsl, urljoin, urlsplit
+
+MAX_ANTWORT = 5_000_000      # Bytes je Antwort
+MAX_WEITER = 3               # Weiterleitungen innerhalb desselben Servers (z. B. /mcp → /mcp/)
+_GEHEIM_NAME = re.compile(r"key|token|secret|passw|auth|signature|^sig$|^code$", re.I)
+_SCHEMA = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,20} \S")
+
+
+# ------------------------------------------------------------------------------------------- Adresse und Schlüssel
+def eigener_rechner(host: str | None) -> bool:
+    h = (host or "").lower().rstrip(".")
+    if h == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+def herkunft(url: str) -> tuple[str, str, int]:
+    u = urlsplit(url)
+    return u.scheme.lower(), (u.hostname or "").lower(), u.port or (443 if u.scheme.lower() == "https" else 80)
+
+
+def adresse_pruefen(url: str) -> str:
+    """Geprüfte Adresse oder ValueError mit verständlichem Grund (ohne die Adresse zu wiederholen)."""
+    url = str(url or "").strip().split("#", 1)[0]
+    try:
+        u = urlsplit(url)
+        host, _ = u.hostname, u.port
+    except ValueError:
+        raise ValueError("Die Adresse ist ungültig.") from None
+    if u.scheme.lower() not in ("http", "https") or not host or re.search(r"[\s\x00-\x1f\\]", url):
+        raise ValueError("Bitte eine Adresse angeben, die mit https:// beginnt.")
+    if u.username is not None or u.password is not None:
+        raise ValueError("Bitte Zugangsdaten nicht in die Adresse schreiben, sondern ins Feld „Schlüssel“.")
+    if any(_GEHEIM_NAME.search(k) for k, _ in parse_qsl(u.query, keep_blank_values=True)):
+        raise ValueError("In der Adresse steht offenbar ein Schlüssel. Er gehört ins Feld „Schlüssel“ – dort wird er "
+                         "geschützt gespeichert.")
+    if u.scheme.lower() == "http" and not eigener_rechner(host):
+        raise ValueError("http:// ist unverschlüsselt und nur für den eigenen Rechner (localhost) erlaubt. Bitte "
+                         "https:// verwenden.")
+    return url
+
+
+def schluessel_pruefen(key: str) -> str:
+    key = str(key or "").strip()
+    if key.lower().startswith("authorization:"):
+        key = key.split(":", 1)[1].strip()
+    if len(key) > 8000 or not re.fullmatch(r"[\x20-\x7e]*", key):
+        raise ValueError("Der Schlüssel enthält Zeichen, die nicht erlaubt sind (z. B. einen Zeilenumbruch oder Umlaute).")
+    return key
+
+
+# ------------------------------------------------------------------------------------------- Verbindung
+class _KeineWeiterleitung(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None                                           # 3xx kommt als HTTPError an und wird selbst behandelt
+
+
+class _Anfrage:
+    """Eine laufende HTTP-Anfrage in einem eigenen Faden, die sich von außen trennen lässt."""
+
+    def __init__(self):
+        self.sock = None
+        self.weg = threading.Event()
+        self.fertig = threading.Event()
+        self.ergebnis = None
+        self.fehler: BaseException | None = None
+
+    def oeffner(self, url: str):
+        a = self
+
+        def merken(conn):
+            a.sock = conn.sock
+            if a.weg.is_set():
+                a.trennen()
+
+        class Http(http.client.HTTPConnection):
+            def connect(self):
+                super().connect()
+                merken(self)
+
+        class Https(http.client.HTTPSConnection):
+            def connect(self):
+                super().connect()
+                merken(self)
+
+        class HttpH(urllib.request.HTTPHandler):
+            def http_open(self, req):
+                return self.do_open(Http, req)
+
+        class HttpsH(urllib.request.HTTPSHandler):
+            def https_open(self, req):
+                return self.do_open(Https, req, context=ssl.create_default_context())
+        # Der eigene Rechner wird nie über einen Proxy angesprochen – der Schlüssel ginge sonst offen dorthin
+        proxy = [urllib.request.ProxyHandler({})] if eigener_rechner(urlsplit(url).hostname) else []
+        return urllib.request.build_opener(HttpH, HttpsH, _KeineWeiterleitung, *proxy)
+
+    def trennen(self) -> None:
+        self.weg.set()
+        s = self.sock
+        if s is not None:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+def ereignisse(zeilen):
+    """Ereignisstrom (SSE) → Inhalt der data-Felder je Ereignis. `zeilen`: Bytes-Zeilen."""
+    daten: list[str] = []
+    for roh in zeilen:
+        z = roh.decode("utf-8", "replace").rstrip("\r\n")
+        if not z:
+            if daten:
+                yield "\n".join(daten)
+            daten = []
+        elif z.startswith("data:"):
+            daten.append(z[5:].removeprefix(" "))
+    if daten:
+        yield "\n".join(daten)
+
+
+class HttpClient:
+    """Ein MCP-Server im Netz. „Läuft“ heißt hier: Anmeldung und Werkzeugliste haben geklappt."""
+
+    def __init__(self, conf: dict, cwd=None):
+        self.conf = conf
+        self.name = conf["name"]
+        self.url = conf["url"]
+        self.tools: list[dict] = []
+        self.server_info: dict = {}
+        self.error = ""
+        self.session = ""
+        self.version = ""
+        self._an = False
+        self._next = 0
+        self._lock = threading.Lock()                          # neu anmelden
+        self._nr = threading.Lock()                            # fortlaufende Nummer
+
+    # -- Start und Ende
+    def start(self, timeout: float | None = None) -> None:
+        from . import mcp
+        timeout = timeout or mcp.START_TIMEOUT
+        if self.conf.get("key_ok") is False:
+            raise mcp.McpError(f"Der Schlüssel für „{self.name}“ lässt sich hier nicht entschlüsseln – bitte neu eingeben.")
+        try:
+            self.url = adresse_pruefen(self.url)              # auch von Hand geänderte Einträge
+        except ValueError as e:
+            raise mcp.McpError(f"Server „{self.name}“: {e}") from None
+        try:
+            self._anmelden(timeout)
+            self.tools = mcp.list_tools(self, timeout)
+            self._an = True
+        except mcp.McpError:
+            self.stop()
+            raise
+
+    def _anmelden(self, timeout: float) -> None:
+        from . import __version__, mcp
+        self.session = self.version = ""
+        info = self._frage("initialize", {"protocolVersion": mcp.PROTOCOL, "capabilities": {},
+                                          "clientInfo": {"name": "AI Code Assistant", "version": __version__}}, timeout)
+        self.server_info = info.get("serverInfo") if isinstance(info.get("serverInfo"), dict) else {}
+        v = str(info.get("protocolVersion") or mcp.PROTOCOL)
+        self.version = v if re.fullmatch(r"[\w.-]{1,40}", v) else mcp.PROTOCOL
+        try:
+            self.notify("notifications/initialized", timeout=timeout)
+        except _SitzungWeg:
+            raise self._fehler("verwirft die Sitzung sofort wieder.") from None
+
+    def alive(self) -> bool:
+        return self._an
+
+    def stop(self) -> None:
+        """Sitzung beim Server abmelden – im Hintergrund, damit niemand auf einen stummen Server wartet."""
+        self._an = False
+        sitzung, self.session = self.session, ""
+        if not sitzung:
+            return
+
+        def abmelden():
+            try:
+                req = urllib.request.Request(self.url, method="DELETE", headers=self._kopf(sitzung))
+                _Anfrage().oeffner(self.url).open(req, timeout=3).close()
+            except Exception:  # noqa: BLE001 – die Sitzung läuft beim Server sonst von selbst ab
+                pass
+        try:
+            threading.Thread(target=abmelden, daemon=True).start()
+        except RuntimeError:                                  # Programm wird gerade beendet
+            pass
+
+    # -- Nachrichten
+    def _kopf(self, sitzung: str | None = None) -> dict:
+        k = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+             "User-Agent": "AI-Code-Assistant"}
+        key = self.conf.get("key") or ""
+        if key:
+            k["Authorization"] = key if _SCHEMA.match(key) else "Bearer " + key
+        sitzung = self.session if sitzung is None else sitzung
+        if sitzung:
+            k["Mcp-Session-Id"] = sitzung
+        if self.version:
+            k["MCP-Protocol-Version"] = self.version
+        return k
+
+    def _ohne_schluessel(self, text: str) -> str:
+        key = self.conf.get("key") or ""
+        for t in sorted({key, key.split(" ", 1)[-1]}, key=len, reverse=True):
+            if len(t) >= 6:
+                text = text.replace(t, "***").replace(json.dumps(t, ensure_ascii=False)[1:-1], "***")
+        return text
+
+    def _fehler(self, text: str):
+        from . import mcp
+        return mcp.McpError(self._ohne_schluessel(f"Server „{self.name}“ {text}"))
+
+    def notify(self, method: str, params: dict | None = None, timeout: float = 10) -> None:
+        self._senden({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})}, None, timeout)
+
+    def request(self, method: str, params: dict, timeout: float | None = None,
+                should_stop: Callable[[], bool] = lambda: False) -> dict:
+        from . import mcp
+        timeout = timeout or mcp.CALL_TIMEOUT
+        alt = self.session
+        try:
+            return self._frage(method, params, timeout, should_stop)
+        except _SitzungWeg:
+            with self._lock:
+                if self.session == alt:                       # nicht schon von einem anderen Aufruf erneuert
+                    self._anmelden(min(timeout, mcp.START_TIMEOUT))
+            try:
+                return self._frage(method, params, timeout, should_stop)
+            except _SitzungWeg:
+                raise self._fehler("verwirft jede Sitzung sofort wieder.") from None
+
+    def _frage(self, method: str, params: dict, timeout: float, should_stop=lambda: False) -> dict:
+        with self._nr:
+            self._next += 1
+            rid = self._next
+        msg = self._senden({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}, rid, timeout, should_stop)
+        if msg.get("error"):
+            e = msg["error"] if isinstance(msg["error"], dict) else {"message": str(msg["error"])}
+            raise self._fehler(f"meldet einen Fehler: {str(e.get('message', e))[:1000]}")
+        r = msg.get("result")
+        return r if isinstance(r, dict) else {}
+
+    def _senden(self, msg: dict, rid: int | None, timeout: float, should_stop=lambda: False) -> dict:
+        """POST in einem eigenen Faden; hier wird auf Antwort, Zeitlimit oder „Stopp“ gewartet."""
+        a = _Anfrage()
+
+        def arbeit():
+            try:
+                a.ergebnis = self._post(a, msg, rid, timeout)
+            except BaseException as e:  # noqa: BLE001 – wird im wartenden Faden weitergegeben
+                a.fehler = e
+            finally:
+                a.fertig.set()
+        threading.Thread(target=arbeit, daemon=True).start()
+        ende, grund = time.monotonic() + timeout, ""
+        while not a.fertig.wait(0.1):
+            if should_stop():
+                grund = "– Aufruf abgebrochen."
+            elif time.monotonic() > ende:
+                grund = f"hat nicht innerhalb von {int(timeout)} s geantwortet ({msg.get('method')})."
+            if grund:
+                a.trennen()
+                if rid is not None and msg.get("method") != "initialize":
+                    self._abbruch_melden(rid)
+                raise self._fehler(grund)
+        if a.fehler is not None:
+            from . import mcp
+            if isinstance(a.fehler, (mcp.McpError, _SitzungWeg)):
+                raise a.fehler
+            raise self._fehler(self._netzfehler(a.fehler)) from None
+        return a.ergebnis or {}
+
+    def _abbruch_melden(self, rid: int) -> None:
+        """Dem Server sagen, dass niemand mehr auf die Antwort wartet – ohne selbst zu warten."""
+        def los():
+            try:
+                self._post(_Anfrage(), {"jsonrpc": "2.0", "method": "notifications/cancelled",
+                                        "params": {"requestId": rid, "reason": "cancelled by the user"}}, None, 5)
+            except BaseException:  # noqa: BLE001
+                pass
+        threading.Thread(target=los, daemon=True).start()
+
+    def _netzfehler(self, e: BaseException) -> str:
+        g = getattr(e, "reason", None) or e
+        if isinstance(g, ssl.SSLCertVerificationError):
+            return "hat kein gültiges Zertifikat – die Verbindung wurde nicht aufgebaut."
+        if isinstance(g, socket.gaierror):
+            return "ist nicht erreichbar: Der Name in der Adresse ist unbekannt (oder es gibt kein Internet)."
+        if isinstance(g, (TimeoutError, socket.timeout)):
+            return "antwortet nicht (Zeitlimit)."
+        if isinstance(g, ConnectionRefusedError):
+            return "ist nicht erreichbar: Unter der Adresse läuft gerade nichts."
+        return f"ist nicht erreichbar oder antwortet unverständlich ({type(g).__name__}: {str(g)[:200]})."
+
+    # -- HTTP
+    def _post(self, a: _Anfrage, msg: dict, rid: int | None, timeout: float) -> dict:
+        url, daten = self.url, json.dumps(msg, ensure_ascii=False).encode("utf-8")
+        for _ in range(MAX_WEITER + 1):
+            req = urllib.request.Request(url, data=daten, headers=self._kopf(), method="POST")
+            try:
+                resp = a.oeffner(url).open(req, timeout=timeout)
+            except urllib.error.HTTPError as e:
+                with e:
+                    if e.code in (301, 302, 307, 308):
+                        url = self._weiter(url, e.headers.get("Location") or "")
+                        continue
+                    raise self._http_fehler(e) from None
+            with resp:
+                return self._antwort(a, resp, msg, rid, timeout)
+        raise self._fehler("leitet immer wieder weiter.")
+
+    def _weiter(self, url: str, ziel: str) -> str:
+        neu = urljoin(url, ziel)
+        try:
+            gleich = bool(ziel) and herkunft(neu) == herkunft(url)
+        except ValueError:
+            gleich = False
+        if not gleich:
+            host = _host(neu)
+            raise self._fehler(f"leitet auf einen anderen Server weiter ({host}). Dorthin schickt AI Code Assistant weder "
+                               "Schlüssel noch Daten. Wenn du ihm vertraust, trage seine Adresse selbst ein.")
+        return neu
+
+    def _http_fehler(self, e: urllib.error.HTTPError):
+        if e.code == 404 and self.session:
+            return _SitzungWeg()
+        if e.code in (401, 403):
+            if "resource_metadata" in (e.headers.get("WWW-Authenticate") or "") and not self.conf.get("key"):
+                return self._fehler("verlangt eine Anmeldung im Browser (OAuth). Das kann AI Code Assistant noch nicht – "
+                                    "trage einen Schlüssel ein, wenn der Anbieter einen ausgibt.")
+            return self._fehler(f"lehnt den Zugang ab (HTTP {e.code}). " + (
+                "Bitte den Schlüssel prüfen." if self.conf.get("key") else "Er verlangt einen Schlüssel."))
+        try:
+            text = e.read(3000).decode("utf-8", "replace")
+        except OSError:
+            text = ""
+        try:
+            d = json.loads(text)
+            text = str((d.get("error") or {}).get("message") or text) if isinstance(d, dict) and isinstance(
+                d.get("error"), dict) else text
+        except ValueError:
+            pass
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", text)).strip()[:300]
+        return self._fehler(f"antwortet mit HTTP {e.code}" + (f": {text}" if text else "") + (
+            ". Stimmt die Adresse? Sie endet oft auf /mcp." if e.code in (404, 405) else ""))
+
+    def _antwort(self, a: _Anfrage, resp, msg: dict, rid: int | None, timeout: float) -> dict:
+        if msg.get("method") == "initialize":
+            s = resp.headers.get("Mcp-Session-Id") or ""
+            self.session = s if re.fullmatch(r"[\x21-\x7e]{1,1000}", s) else ""
+        if rid is None:
+            return {}                                         # Mitteilung: 202 ohne Inhalt
+        art = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if art == "text/event-stream":
+            for text in ereignisse(self._zeilen(a, resp)):
+                treffer = self._verarbeiten(text, rid, timeout)
+                if treffer is not None:
+                    return treffer
+            raise self._fehler("hat die Verbindung beendet, bevor die Antwort da war.")
+        if art != "application/json":
+            raise self._fehler(f"antwortet nicht wie ein MCP-Server (Inhalt: {art or 'keiner'}). Stimmt die Adresse? Sie "
+                               "endet oft auf /mcp.")
+        roh = resp.read(MAX_ANTWORT + 1)
+        if len(roh) > MAX_ANTWORT:
+            raise self._fehler("schickt eine zu große Antwort.")
+        treffer = self._verarbeiten(roh.decode("utf-8", "replace"), rid, timeout)
+        if treffer is None:
+            raise self._fehler("hat keine passende Antwort geschickt.")
+        return treffer
+
+    def _zeilen(self, a: _Anfrage, resp):
+        gesamt = 0
+        while not a.weg.is_set():
+            z = resp.readline(MAX_ANTWORT + 1)
+            if not z:
+                return
+            gesamt += len(z)
+            if gesamt > MAX_ANTWORT:
+                raise self._fehler("schickt eine zu große Antwort.")
+            yield z
+
+    def _verarbeiten(self, text: str, rid: int, timeout: float) -> dict | None:
+        """Eine Nachricht des Servers: die Antwort auf `rid` zurückgeben, Rückfragen beantworten, Rest überspringen."""
+        try:
+            d = json.loads(self._ohne_schluessel(text))
+        except ValueError:
+            return None
+        for m in d if isinstance(d, list) else [d]:
+            if not isinstance(m, dict):
+                continue
+            if "method" in m:
+                if "id" in m:
+                    self._beantworten(m)
+            elif m.get("id") == rid or str(m.get("id")) == str(rid) or (m.get("id") is None and "error" in m):
+                return m
+        return None
+
+    def _beantworten(self, m: dict) -> None:
+        from . import mcp
+
+        def los():
+            try:
+                self._post(_Anfrage(), {"jsonrpc": "2.0", "id": m["id"], **mcp.reply_to(str(m["method"]))}, None, 10)
+            except BaseException:  # noqa: BLE001
+                pass
+        threading.Thread(target=los, daemon=True).start()
+
+    # -- Werkzeuge
+    def call(self, tool: str, args: dict, timeout: float | None = None,
+             should_stop: Callable[[], bool] = lambda: False) -> tuple[str, bool]:
+        from . import mcp
+        r = self.request("tools/call", {"name": tool, "arguments": args or {}}, timeout, should_stop)
+        return mcp.result_text(r), not r.get("isError")
+
+
+class _SitzungWeg(Exception):
+    """Der Server kennt die Sitzung nicht mehr (HTTP 404) – neu anmelden."""
+
+
+def _host(url: str) -> str:
+    try:
+        return urlsplit(url).hostname or "unbekannt"
+    except ValueError:
+        return "unbekannt"

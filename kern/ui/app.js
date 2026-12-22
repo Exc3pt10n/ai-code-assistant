@@ -1463,7 +1463,7 @@ function settingsPart(tab) {
   if (tab === "mcp") {
     return `<h3>MCP-Server</h3>
       <div class="set-help">Über das Model Context Protocol bekommt das Modell Werkzeuge anderer Programme – z. B. Jira,
-        eine Datenbank oder interne Dienste. AI Code Assistant startet die Server auf diesem Rechner und fragt
+        eine Datenbank oder interne Dienste. AI Code Assistant startet sie auf diesem Rechner oder verbindet sich mit einem Server im Netz und fragt
         <b>vor jedem Aufruf</b> nach, auch bei „Alles ohne Nachfrage“. Trage nur Server ein, denen du vertraust.</div>
       <div id="mcpBox"><div class="set-help">Wird geladen …</div></div>`;
   }
@@ -1674,7 +1674,7 @@ async function fillMcp() {
   if (!box || !box.isConnected) return;
   if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
   const have = new Set(d.servers.map((s) => s.name));
-  const cmdline = (s) => [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+  const cmdline = (s) => s.url || [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
   const card = (s) => {
     const state = !s.enabled ? `<span class="muted">ausgeschaltet</span>`
       : s.running ? `<span class="ok">läuft</span> · ${s.tools.length} Werkzeug${s.tools.length === 1 ? "" : "e"}`
@@ -1685,25 +1685,36 @@ async function fillMcp() {
         <span class="mcp-acts"><button class="btn small" data-mcp-edit>Bearbeiten</button><button class="btn small danger" data-mcp-del>Entfernen</button></span></div>
       <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
       ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
+      ${s.url ? (s.key_ok === false ? `<div class="mcp-err">Der Schlüssel lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`
+        : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>`) : ""}
       ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
       ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
   };
   const fromProject = (d.project || []).filter((s) => !have.has(s.name));
   box.innerHTML = `${d.servers.length ? d.servers.map(card).join("") : `<div class="set-help">Noch kein Server eingetragen.</div>`}
     ${fromProject.length ? `<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
-      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir den Befehl vorher an.
+      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir Befehl oder Adresse vorher an.
         Platzhalter wie <code>\${TOKEN}</code> trägst du danach über „Bearbeiten“ selbst ein.</div>
       ${fromProject.map((s) => `<div class="mcp-cmd"><b>${esc(s.name)}</b> <code>${esc(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map(esc).join(", ")}</span>` : ""}</div>`).join("")}
       <div class="card-actions"><button class="btn" id="mcpImport">Übernehmen</button></div></div>` : ""}
     <details class="mcp-add" id="mcpAdd"><summary>Server hinzufügen</summary>
       <div class="mcp-form">
         <label>Name<input class="set-input" id="mcpName" placeholder="z. B. jira"></label>
+        <label>Art<select class="set-input" id="mcpKind"><option value="lokal">Programm auf diesem Rechner</option><option value="netz">Server im Netz (HTTP)</option></select></label>
+        <div id="mcpNet" class="mcp-form" hidden>
+        <label>Adresse<input class="set-input" id="mcpUrl" placeholder="https://mcp.beispiel.de/mcp"></label>
+        <label>Schlüssel <small id="mcpKeyHint">(falls der Server einen verlangt)</small><input class="set-input" id="mcpKey" type="password" autocomplete="off" spellcheck="false"></label>
+        <label class="db-check" id="mcpKeyDelRow" hidden><input type="checkbox" id="mcpKeyDel"> Gespeicherten Schlüssel löschen</label>
+        <div class="set-help">Der Schlüssel wird als Kopfzeile <code>Authorization</code> geschickt und nur an diese Adresse. Eine Anmeldung im Browser (OAuth) geht noch nicht.</div></div>
+        <div id="mcpLocal" class="mcp-form">
         <label>Befehl<input class="set-input" id="mcpCmd" placeholder="z. B. npx oder C:\\Tools\\server.exe"></label>
         <label>Argumente<input class="set-input" id="mcpArgs" placeholder='z. B. -y @modelcontextprotocol/server-filesystem "C:\\Daten"'></label>
-        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label>
+        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label></div>
         <div class="card-actions"><button class="btn primary" id="mcpSave">Speichern und starten</button></div>
       </div></details>`;
   const reload = () => fillMcp();
+  const mcpKind = (net) => { $("mcpKind").value = net ? "netz" : "lokal"; $("mcpNet").hidden = !net; $("mcpLocal").hidden = net; };
+  $("mcpKind").onchange = () => mcpKind($("mcpKind").value === "netz");
   box.querySelectorAll(".mcp-card").forEach((c) => {
     const s = d.servers.find((x) => x.name === c.dataset.name);
     c.querySelector("[data-mcp-on]").onchange = (e) => api("/api/mcp/save", { ...s, args: s.args, enabled: e.target.checked }).then(reload).catch((er) => toast(er.message));
@@ -1711,12 +1722,20 @@ async function fillMcp() {
     const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
     c.querySelector("[data-mcp-edit]").onclick = () => {
       $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command;
+      mcpKind(!!s.url); $("mcpUrl").value = s.url || ""; $("mcpKey").value = ""; $("mcpKeyDel").checked = false;
+      $("mcpKeyDelRow").hidden = !s.has_key;
+      $("mcpKeyHint").textContent = s.has_key ? "(gespeichert; leer lassen = unverändert)" : "(falls der Server einen verlangt)";
       $("mcpArgs").value = s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
       $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
     };
   });
   if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { names: fromProject.map((s) => s.name) }).then(reload).catch((e) => toast(e.message));
   $("mcpSave").onclick = () => {
+    if ($("mcpKind").value === "netz") {
+      if (!$("mcpUrl").value.trim()) return toast("Bitte eine Adresse angeben, die mit https:// beginnt.");
+      return api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", url: $("mcpUrl").value.trim(), key: $("mcpKey").value, key_remove: $("mcpKeyDel").checked, enabled: true })
+        .then(reload).catch((e) => toast(e.message));
+    }
     const env = {};
     $("mcpEnv").value.split("\n").forEach((l) => { const i = l.indexOf("="); if (i > 0) env[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
     api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, enabled: true })
@@ -2942,7 +2961,7 @@ function handle(ev) {
       } else if (ev.kind === "mcp") {
         c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${esc(ev.tool)}</code> vom MCP-Server „${esc(ev.server)}“</div>
           <div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.args)}</pre></div>
-          <div class="explain">Diese Angaben gehen an den Server. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
+          <div class="explain">Diese Angaben gehen an den Server${ev.url ? ` im Netz: <code>${esc(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;

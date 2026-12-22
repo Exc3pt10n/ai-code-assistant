@@ -1575,7 +1575,8 @@ def make_handler(app: App):
                     from . import datenbank
                     datenbank.remove(str(b.get("name", "")))
                 elif p == "/api/mcp/save":
-                    mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "enabled")})
+                    mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "url", "key",
+                                                       "key_remove", "enabled")})
                     app.restart_mcp()
                 elif p == "/api/mcp/remove":
                     mcp.remove(str(b.get("name", "")))

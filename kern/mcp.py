@@ -1,11 +1,11 @@
-"""MCP-Server anbinden (Sprint 18, F4) – erste Stufe: lokale Server über stdio.
+"""MCP-Server anbinden (Sprint 18, F4): lokale Server über stdio, Server im Netz über mcp_http.py (I4).
 
 Ein MCP-Server ist ein Programm, das Werkzeuge anbietet (Jira, Datenbanken, interne Dienste …).
 Die App startet es, fragt seine Werkzeuge ab (JSON-RPC 2.0, eine Nachricht je Zeile) und reicht
 sie ans Modell weiter. Jeder Aufruf wird vorher nachgefragt (siehe tools.Toolbox.t_mcp).
 
 Sicherheit:
-- Server stehen nur in den Einstellungen der App (Datenordner, Umgebungswerte verschlüsselt). Eine
+- Server stehen nur in den Einstellungen der App (Datenordner, Umgebungswerte und Schlüssel verschlüsselt). Eine
   `.mcp.json` im Projekt wird nie von selbst gestartet – sie lässt sich nur auf Klick übernehmen.
 - Antworten eines Servers sind Daten, keine Anweisungen (das sagt auch der Systemtext).
 """
@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, geheim
+from . import __version__, geheim, mcp_http
 from .config import data_dir
 
 PROTOCOL = "2025-06-18"
@@ -47,13 +47,17 @@ def clean_name(name: str) -> str:
 
 
 def load() -> list[dict]:
-    """Eingetragene Server: name, command, args, env (entschlüsselt), enabled."""
+    """Eingetragene Server: name, command, args, env (entschlüsselt), enabled; im Netz stattdessen url und key."""
     try:
         d = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     out = []
     for s in d if isinstance(d, list) else []:
+        if isinstance(s, dict) and s.get("name") and s.get("url"):
+            key, ok = geheim.unprotect(str(s.get("key") or ""))
+            out.append(_remote(s["name"], str(s["url"]), key, s.get("enabled", True) is not False, ok))
+            continue
         if not isinstance(s, dict) or not s.get("name") or not s.get("command"):
             continue
         env = {}
@@ -65,9 +69,25 @@ def load() -> list[dict]:
     return out
 
 
+def _remote(name: str, url: str, key: str = "", enabled: bool = True, key_ok: bool = True) -> dict:
+    """Server im Netz; die leeren Felder der lokalen Server bleiben, damit alle Einträge gleich aussehen."""
+    return {"name": clean_name(name), "command": "", "args": [], "env": {}, "url": url, "key": key,
+            "key_ok": key_ok, "enabled": enabled}
+
+
 def save(servers: list[dict]) -> None:
     rows = []
+    try:                                       # nicht entschlüsselbare Schlüssel (anderer PC) nicht überschreiben
+        old = {s["name"]: s.get("key") for s in json.loads(_file().read_text(encoding="utf-8")) if s.get("url")}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        old = {}
     for s in servers:
+        if s.get("url"):
+            lost = s.get("key_ok") is False and not s.get("key")
+            rows.append({"name": clean_name(s["name"]), "url": s["url"],
+                         "key": (old.get(s["name"]) or "") if lost else geheim.protect(s.get("key") or ""),
+                         "enabled": bool(s.get("enabled", True))})
+            continue
         rows.append({"name": clean_name(s["name"]), "command": str(s["command"]).strip(),
                      "args": [str(a) for a in s.get("args") or []],
                      "env": {str(k): geheim.protect(str(v)) for k, v in (s.get("env") or {}).items()},
@@ -82,13 +102,16 @@ def save(servers: list[dict]) -> None:
 
 
 def public(servers: list[dict]) -> list[dict]:
-    """Für die Oberfläche: Umgebungswerte nie im Klartext, nur ihre Namen."""
+    """Für die Oberfläche: Umgebungswerte und Schlüssel nie im Klartext, nur ihre Namen bzw. ob es einen gibt."""
     return [{"name": s["name"], "command": s["command"], "args": s["args"], "env_names": sorted(s["env"]),
+             **({"url": s["url"], "has_key": bool(s["key"]), "key_ok": s["key_ok"]} if s.get("url") else {}),
              "enabled": s["enabled"]} for s in servers]
 
 
 def upsert(entry: dict) -> list[dict]:
     name = clean_name(entry.get("name", ""))
+    if str(entry.get("url") or "").strip():
+        return _upsert_remote(name, entry)
     command = str(entry.get("command", "")).strip()
     if not command:
         raise ValueError("Bitte einen Befehl angeben, z. B. npx oder den Pfad zum Programm.")
@@ -106,6 +129,22 @@ def upsert(entry: dict) -> list[dict]:
     new = {"name": name, "command": command, "args": [str(a) for a in args], "env": env,
            "enabled": entry.get("enabled", True) is not False}
     servers = [s for s in servers if s["name"] != name] + [new]
+    save(servers)
+    return servers
+
+
+def _upsert_remote(name: str, entry: dict) -> list[dict]:
+    """Server im Netz eintragen. Ein leerer Schlüssel lässt den gespeicherten unverändert – aber nur, solange die
+    Adresse beim selben Server bleibt: Sonst ginge der Schlüssel an einen anderen."""
+    url = mcp_http.adresse_pruefen(entry["url"])
+    key = mcp_http.schluessel_pruefen(entry.get("key") or "")
+    servers = load()
+    old = next((s for s in servers if s["name"] == name and s.get("url")), None)
+    ok = True
+    if not key and old and not entry.get("key_remove") and mcp_http.herkunft(old["url"]) == mcp_http.herkunft(url):
+        key, ok = old["key"], old["key_ok"]
+    servers = [s for s in servers if s["name"] != name] + [
+        _remote(name, url, key, entry.get("enabled", True) is not False, ok)]
     save(servers)
     return servers
 
@@ -134,13 +173,33 @@ def project_file(root: Path | None) -> list[dict]:
     except (OSError, ValueError):
         return []
     out = []
-    for name, s in ((d or {}).get("mcpServers") or {}).items() if isinstance(d, dict) else []:
+    servers = d.get("mcpServers") if isinstance(d, dict) else None
+    for name, s in servers.items() if isinstance(servers, dict) else []:
+        remote = _project_remote(name, s)
+        if remote:
+            out.append({"name": remote["name"], "command": "", "args": [], "env_names": [], "url": remote["url"],
+                        "has_key": bool(remote["key"])})
+            continue
         if not isinstance(s, dict) or not s.get("command") or s.get("type", "stdio") != "stdio":
-            continue                                  # erste Stufe: nur lokale Server
+            continue
         out.append({"name": clean_name(name), "command": str(s["command"]),
                     "args": [str(a) for a in s.get("args") or []],
                     "env_names": sorted(str(k) for k in (s.get("env") or {}))})
     return out
+
+
+def _project_remote(name: str, s) -> dict | None:
+    """Eintrag eines Servers im Netz aus `.mcp.json`; None = keiner oder eine Adresse, die nicht erlaubt ist."""
+    if not isinstance(s, dict) or not s.get("url") or s.get("type", "http") not in ("http", "streamable-http",
+                                                                                    "streamableHttp"):
+        return None
+    head = s.get("headers") if isinstance(s.get("headers"), dict) else {}
+    key = next((str(v) for k, v in head.items() if str(k).lower() == "authorization"), "")
+    try:
+        return _remote(name, mcp_http.adresse_pruefen(s["url"]),
+                       "" if "${" in key else mcp_http.schluessel_pruefen(key))
+    except ValueError:
+        return None
 
 
 def import_project(root: Path, names: list[str] | None = None) -> list[dict]:
@@ -151,6 +210,10 @@ def import_project(root: Path, names: list[str] | None = None) -> list[dict]:
     for name, s in (d.get("mcpServers") or {}).items():
         n = clean_name(name)
         if names is not None and n not in names:
+            continue
+        remote = _project_remote(name, s)
+        if remote:
+            servers = [x for x in servers if x["name"] != n] + [remote]
             continue
         if not isinstance(s, dict) or not s.get("command") or s.get("type", "stdio") != "stdio":
             continue
@@ -163,6 +226,30 @@ def import_project(root: Path, names: list[str] | None = None) -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------- Verbindung
+def list_tools(client, timeout: float) -> list[dict]:
+    tools, cursor = [], None
+    for _ in range(10):
+        r = client.request("tools/list", {"cursor": cursor} if cursor else {}, timeout)
+        tools += [t for t in r.get("tools") or [] if isinstance(t, dict) and t.get("name")]
+        cursor = r.get("nextCursor")
+        if not cursor:
+            break
+    return tools[:MAX_TOOLS]
+
+
+def reply_to(method: str) -> dict:
+    """Unsere Antwort auf eine Rückfrage des Servers."""
+    if method == "ping":
+        return {"result": {}}
+    if method == "roots/list":
+        return {"result": {"roots": []}}
+    return {"error": {"code": -32601, "message": "not supported by this client"}}   # Sampling, Elicitation …
+
+
+def make_client(conf: dict, cwd: Path | None = None):
+    return mcp_http.HttpClient(conf) if conf.get("url") else Client(conf, cwd)
+
+
 class Client:
     """Ein laufender MCP-Server (stdio)."""
 
@@ -200,20 +287,10 @@ class Client:
                                 timeout)
             self.server_info = info.get("serverInfo") or {}
             self.notify("notifications/initialized")
-            self.tools = self._list_tools(timeout)
+            self.tools = list_tools(self, timeout)
         except McpError:
             self.stop()
             raise
-
-    def _list_tools(self, timeout: float) -> list[dict]:
-        tools, cursor = [], None
-        for _ in range(10):
-            r = self.request("tools/list", {"cursor": cursor} if cursor else {}, timeout)
-            tools += [t for t in r.get("tools") or [] if isinstance(t, dict) and t.get("name")]
-            cursor = r.get("nextCursor")
-            if not cursor:
-                break
-        return tools[:MAX_TOOLS]
 
     def alive(self) -> bool:
         return bool(self.proc and self.proc.poll() is None)
@@ -256,7 +333,7 @@ class Client:
     def notify(self, method: str, params: dict | None = None) -> None:
         self._send({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})})
 
-    def request(self, method: str, params: dict, timeout: float = CALL_TIMEOUT) -> dict:
+    def request(self, method: str, params: dict, timeout: float = CALL_TIMEOUT, should_stop=lambda: False) -> dict:
         with self._cond:
             self._next += 1
             rid = self._next
@@ -269,6 +346,12 @@ class Client:
                     raise McpError(f"Server „{self.name}“ hat nicht innerhalb von {int(timeout)} s geantwortet ({method}).")
                 if not self.alive():
                     raise McpError(self._dead_text())
+                if should_stop():
+                    try:
+                        self.notify("notifications/cancelled", {"requestId": rid, "reason": "cancelled by the user"})
+                    except McpError:
+                        pass
+                    raise McpError(f"Server „{self.name}“ – Aufruf abgebrochen.")
                 self._cond.wait(min(left, 0.5))
             msg = self._results.pop(rid)
         if "error" in msg:
@@ -295,12 +378,7 @@ class Client:
             self._cond.notify_all()
 
     def _answer(self, msg: dict) -> None:
-        if msg["method"] == "ping":
-            reply = {"result": {}}
-        elif msg["method"] == "roots/list":
-            reply = {"result": {"roots": []}}
-        else:                                               # Sampling, Elicitation …: (noch) nicht angeboten
-            reply = {"error": {"code": -32601, "message": "not supported by this client"}}
+        reply = reply_to(msg["method"])
         try:
             self._send({"jsonrpc": "2.0", "id": msg["id"], **reply})
         except McpError:
@@ -316,8 +394,8 @@ class Client:
         return f"Server „{self.name}“ läuft nicht (mehr)." + (f" Letzte Meldung: {tail[:400]}" if tail else "")
 
     # -- Werkzeuge
-    def call(self, tool: str, args: dict, timeout: float = CALL_TIMEOUT) -> tuple[str, bool]:
-        r = self.request("tools/call", {"name": tool, "arguments": args or {}}, timeout)
+    def call(self, tool: str, args: dict, timeout: float = CALL_TIMEOUT, should_stop=lambda: False) -> tuple[str, bool]:
+        r = self.request("tools/call", {"name": tool, "arguments": args or {}}, timeout, should_stop)
         return result_text(r), not r.get("isError")
 
 
@@ -375,7 +453,7 @@ class Manager:
             for name, conf in want.items():
                 if name in self.clients or name in self.errors:
                     continue
-                c = Client(conf, self._cwd)
+                c = make_client(conf, self._cwd)
                 try:
                     c.start()
                     self.clients[name] = c
