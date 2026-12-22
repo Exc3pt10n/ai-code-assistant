@@ -954,6 +954,18 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .task-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; }
 .task-row > div { flex: 1; min-width: 220px; overflow-wrap: anywhere; }
 .task-row small { display: block; color: var(--muted); }
+/* H3: Pull-Request beobachten */
+.pr-box:not(:empty) { margin: 6px 0 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.pr-head { display: flex; align-items: center; gap: 8px; }
+.pr-head .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+.pr-head + .pr-item { margin-top: 6px; }
+.pr-item > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-item small { color: var(--muted); }
+.pr-item.bad > .ic { color: var(--err); }
+.pr-text { margin-top: 3px; max-height: 130px; overflow: auto; white-space: pre-wrap; color: var(--muted); }
+.pr-acts { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.pr-acts a { color: var(--accent); }
 .queue-row .q-head { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
 .queue-row .q-paused { color: var(--warn); }
 .queue-row .q-head .btn { margin-left: auto; }
@@ -963,8 +975,8 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .q-item .q-branch { font-family: var(--mono); font-size: 11px; color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .q-item .q-st { font-size: 12px; color: var(--muted); }
 .q-item.running .q-st { color: var(--accent); font-weight: 600; }
-.q-item .q-x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; }
-.q-item .q-x:hover { color: var(--err); }
+.q-item .q-x, .task-row .q-x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; }
+.q-item .q-x:hover, .task-row .q-x:hover { color: var(--err); }
 .queue-report .qr-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .qr-item { display: flex; gap: 10px; align-items: flex-start; }
 .qr-st { flex: none; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); }
