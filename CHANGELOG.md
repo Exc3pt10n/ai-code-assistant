@@ -2,7 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.21.1 – 22.12.2026
+## 0.22.0 – 22.12.2026
+
+**Aufgeräumte Umgebung rechts**
+- Alle Bereiche lassen sich auf- und zuklappen, die App merkt sich deine Auswahl. Zugeklappt steht das Wichtigste in der Überschrift.
+- Neu: **Plan** zeigt die Schritte des Modells und hakt sie ab. **Hintergrund** zeigt laufende Programme (mit „Beenden“), wartende Aufträge und Downloads.
+- Seltener gebrauchte Projektangaben stehen unter „Dateien, Tests, Regeln, Freigaben …“. Die Systemwerte sind kürzer, Einzelheiten erscheinen beim Darüberfahren mit der Maus.
+
+**Rechte und Lesen**
 
 - Steht die App auf „Nur lesen“ und dein Auftrag verlangt Änderungen oder Tests, fragt sie vor dem Start nach den Rechten. Bisher lief der Auftrag los und konnte am Ende nichts beweisen oder ändern.
 - In großen Projekten und bei Umbauten darf das Modell länger lesen, bevor die App etwas sagt. Sie bittet zuerst nur darum, den Plan festzuhalten, und drängt erst viel später zum Schreiben. Testläufe zählen nicht mehr als Lesen, und das Einlesen verbraucht dort weniger vom Schrittlimit.

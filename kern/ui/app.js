@@ -52,6 +52,7 @@ const ICONS = {
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>',
+  play: '<path d="m7 4 13 8-13 8z"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
@@ -4147,6 +4148,21 @@ const ENV_KEY = "aca.env", SYS_KEY = "aca.sys";
 const envChanges = new Map();   // Pfad -> {added, removed, created, deleted, undone}
 let envTest = null;             // letztes Testergebnis {ok, summary}
 let sysData = null, sysTimer = 0;
+let envTodos = [];              // Plan des Modells (update_todos)
+const envProgs = new Map();     // laufende Programme im Hintergrund
+// Bereiche auf- und zuklappen; gemerkt wird nur, was vom Standard abweicht
+const SEC_KEY = "aca.envsec", SEC_DEFAULT = { plan: true, bg: true, files: true, chat: false, proj: true, more: false, model: false, sys: false };
+let envSec = {};
+try { envSec = JSON.parse(localStorage.getItem(SEC_KEY) || "{}") || {}; } catch (e) { /* Standard */ }
+if (localStorage.getItem(SYS_KEY) === "1") { envSec.sys = true; localStorage.setItem(SEC_KEY, JSON.stringify(envSec)); localStorage.removeItem(SYS_KEY); }  // bis 0.21
+const secOpen = (id) => (id in envSec ? !!envSec[id] : SEC_DEFAULT[id]);
+function setSec(id, open) {
+  envSec[id] = open;
+  localStorage.setItem(SEC_KEY, JSON.stringify(envSec));
+  renderEnv();
+  const b = $("envPanel").querySelector(`[data-sec="${id}"]`); if (b) b.focus();
+  if (id === "sys") syncSysPolling();
+}
 
 
 function envOpen() { return !$("envPanel").hidden; }
@@ -4159,9 +4175,9 @@ function setEnvPanel(show) {
   if (show) renderEnv();
   syncSysPolling();
 }
-const sysEnabled = () => localStorage.getItem(SYS_KEY) === "1";
+const sysEnabled = () => secOpen("sys");
 
-function envReset() { envChanges.clear(); envTest = null; renderEnv(); }
+function envReset() { envChanges.clear(); envTest = null; envTodos = []; envProgs.clear(); renderEnv(); }
 
 function envOnEvent(ev) {
   if (ev.type === "changes") {
@@ -4174,6 +4190,14 @@ function envOnEvent(ev) {
     for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = true; }
   } else if (ev.type === "verified") {
     envTest = { ok: ev.ok, summary: ev.summary };
+  } else if (ev.type === "todos") {
+    envTodos = ev.items || [];
+  } else if (ev.type === "program") {
+    if (ev.running) envProgs.set(ev.id, ev); else envProgs.delete(ev.id);
+  } else if (ev.type === "queue" || ev.type === "pull" || ev.type === "turn_start" || ev.type === "turn_end") {
+    if (ev.type === "turn_end") envProgs.clear();      // gestartete Programme enden mit dem Auftrag
+    // nur neu zeichnen (erst nach der Verarbeitung dieses Ereignisses)
+    return void setTimeout(renderEnv);
   } else return;
   renderEnv();
 }
@@ -4182,39 +4206,53 @@ const meter = (pct, warn = 85) => `<div class="meter"><div class="${pct >= warn 
 const de1 = (x) => (x == null ? "–" : String(Math.round(x * 10) / 10).replace(".", ","));
 
 function sysHtml() {
-  if (!sysEnabled()) return `<div class="env-help">Live-Auslastung von Prozessor, Arbeitsspeicher und Grafikkarte.</div>`;
   const d = sysData;
   if (!d) return `<div class="env-help">Messe …</div>`;
-  const rows = [];
-  const ci = d.cpu_info || {}, ol = d.ollama;
-  rows.push(`<div class="env-k">Prozessor</div><div class="env-v">${d.cpu == null ? "misst …" : de1(d.cpu) + " %"}${ci.ghz ? ` · ${de1(ci.ghz)} GHz` : ""}${d.cpu == null ? "" : meter(d.cpu)}
-    ${ci.name ? `<div class="env-help">${esc(ci.name)}${ci.threads ? ` · ${ci.threads} Threads` : ""}</div>` : ""}</div>`);
-  if (d.ram) {
-    const p = 100 * d.ram.used_gb / d.ram.total_gb;
-    rows.push(`<div class="env-k">Arbeitsspeicher</div><div class="env-v">${de1(d.ram.used_gb)} von ${de1(d.ram.total_gb)} GB${meter(p, 90)}
-      <div class="env-help">${de1(d.ram.total_gb - d.ram.used_gb)} GB frei${ol ? ` · Ollama belegt ${de1(ol.ram_gb)} GB` : ""}</div></div>`);
-  }
-  if (d.gpu) {
-    const g = d.gpu;
-    rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">${g.util == null ? "–" : de1(g.util) + " %"}${g.clock ? ` · ${fmtNum(Math.round(g.clock))} MHz` : ""}${g.util == null ? "" : meter(g.util, 101)}
-      ${g.name ? `<div class="env-help">${esc(g.name)}</div>` : ""}</div>`);
+  const rows = [], ci = d.cpu_info || {}, ol = d.ollama;
+  const row = (k, v, pct, hot, help, tip) => rows.push(`<div class="env-k"${tip ? ` title="${esc(tip)}"` : ""}>${k}</div><div class="env-v"${tip ? ` title="${esc(tip)}"` : ""}>${v}${pct == null ? "" : meter(pct, hot)}${help ? `<div class="env-help">${help}</div>` : ""}</div>`);
+  row("Prozessor", d.cpu == null ? "misst …" : `${Math.round(d.cpu)} %${ci.ghz ? ` · ${de1(ci.ghz)} GHz` : ""}`, d.cpu, 85, "",
+    `${ci.name || "Prozessor"}${ci.threads ? ` · ${ci.threads} Threads` : ""}\nDie Temperatur gibt Windows ohne Zusatzprogramm nicht zuverlässig heraus.`);
+  if (d.ram) row("Arbeitsspeicher", `${de1(d.ram.used_gb)} von ${de1(d.ram.total_gb)} GB`, 100 * d.ram.used_gb / d.ram.total_gb, 90, ol ? `davon Ollama ${de1(ol.ram_gb)} GB` : "",
+    `${de1(d.ram.total_gb - d.ram.used_gb)} GB frei`);
+  const g = d.gpu;
+  if (g) {
+    row("Grafikkarte", `${g.util == null ? "–" : Math.round(g.util) + " %"}${g.clock ? ` · ${de1(g.clock / 1000)} GHz` : ""}`, g.util, 101, "", g.name || "");
     if (g.mem_total_gb) {
       const ld = S && S.settings.model ? loadedInfo(S.settings.model) : null;
-      rows.push(`<div class="env-k">Grafikspeicher</div><div class="env-v">${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB${meter(100 * g.mem_used_gb / g.mem_total_gb, 95)}
-        <div class="env-help">${de1(Math.max(0, g.mem_total_gb - g.mem_used_gb))} GB frei</div>
-        ${ol && ol.vram_gb ? `<div class="env-help" title="Von Windows gemessen: Modell und Gedächtnis zusammen">davon Ollama: ${de1(ol.vram_gb)} GB</div>`
-          : ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>`
-          : ld && ld.size_unknown ? `<div class="env-help" title="Ollama meldet für dieses Modell eine Größe, die kleiner ist als die Modelldatei – der Wert stimmt so nicht.">davon Modell: unbekannt</div>` : ""}</div>`);
+      row("Grafikspeicher", `${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB`, 100 * g.mem_used_gb / g.mem_total_gb, 95,
+        ol && ol.vram_gb ? `davon Ollama ${de1(ol.vram_gb)} GB` : ld && ld.size_vram ? `davon Modell ${fmtGB(ld.size_vram)}` : "",
+        `${de1(Math.max(0, g.mem_total_gb - g.mem_used_gb))} GB frei`);
     }
-    rows.push(`<div class="env-k">GPU-Temperatur</div><div class="env-v ${g.temp >= 85 ? "warn" : ""}"${g.temp == null ? ' title="Für diese Grafikkarte liefert Windows ohne Zusatzprogramm keine Temperatur."' : ""}>${g.temp == null ? "–" : Math.round(g.temp) + " °C"}${g.hotspot || g.mem_temp ? `<div class="env-help">${[g.hotspot ? `heißeste Stelle ${g.hotspot} °C` : "", g.mem_temp ? `Speicher ${g.mem_temp} °C` : ""].filter(Boolean).join(" · ")}</div>` : ""}</div>`);
-    if (g.power != null) rows.push(`<div class="env-k">GPU-Leistung</div><div class="env-v">${Math.round(g.power)} W</div>`);
-    if (g.fan_rpm != null || g.fan_percent != null) rows.push(`<div class="env-k">GPU-Lüfter</div><div class="env-v">${g.fan_rpm != null ? (g.fan_rpm ? fmtNum(g.fan_rpm) + " U/min" : "steht") : Math.round(g.fan_percent) + " %"}</div>`);
-  } else {
-    rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">keine Messwerte verfügbar</div>`);
-  }
-  if (d.disk) rows.push(`<div class="env-k">Festplatte</div><div class="env-v ${d.disk.free_gb < 30 ? "warn" : ""}" title="Laufwerk, auf dem Ollama die Modelle speichert">${fmtNum(d.disk.free_gb)} GB frei<div class="env-help">${esc(d.disk.drive)} · Ablage der Modelle</div></div>`);
-  return `<div class="env-grid">${rows.join("")}</div>
-    <div class="env-help subtle" title="Windows gibt die Prozessor-Temperatur ohne Zusatzprogramm nicht zuverlässig heraus.">${ic("info")} Ohne Prozessor-Temperatur</div>`;
+    const fan = g.fan_rpm != null ? (g.fan_rpm ? `Lüfter ${fmtNum(g.fan_rpm)} U/min` : "Lüfter steht") : g.fan_percent != null ? `Lüfter ${Math.round(g.fan_percent)} %` : "";
+    const hot = [g.hotspot ? `heißeste Stelle ${g.hotspot} °C` : "", g.mem_temp ? `Speicher ${g.mem_temp} °C` : ""].filter(Boolean).join(" · ");
+    if (g.temp != null || g.power != null || fan) row("GPU-Zustand", [g.temp != null ? `<span class="${g.temp >= 85 || g.hotspot >= 105 ? "warn" : ""}">${Math.round(g.temp)} °C</span>` : "", g.power != null ? `${Math.round(g.power)} W` : ""].filter(Boolean).join(" · ") || "–",
+      null, 0, fan, hot);
+  } else row("Grafikkarte", "keine Messwerte verfügbar");
+  if (d.disk) row("Festplatte", `<span class="${d.disk.free_gb < 30 ? "warn" : ""}">${fmtNum(d.disk.free_gb)} GB frei</span>`, null, 0, "", `${d.disk.drive} – hier speichert Ollama die Modelle`);
+  return `<div class="env-grid">${rows.join("")}</div>`;
+}
+
+// Bereich mit Überschrift zum Auf- und Zuklappen; „info“ steht zugeklappt (und kurz auch offen) rechts
+function envSection(id, title, info, body, emptyTip = "") {
+  if (emptyTip) return `<section class="env-sec"><div class="env-toggle empty" title="${esc(emptyTip)}"><span class="env-title">${title}</span><span class="env-info">${info}</span></div></section>`;
+  const open = secOpen(id);
+  return `<section class="env-sec${open ? " open" : ""}"><button type="button" class="env-toggle" data-sec="${id}" aria-expanded="${open}">
+      ${ic("chevron", "env-chev")}<span class="env-title">${title}</span><span class="env-info">${info || ""}</span></button>
+    ${open ? `<div class="env-body"${id === "sys" ? ' id="sysBox"' : ""}>${body()}</div>` : ""}</section>`;
+}
+
+function planHtml() {
+  const mark = { done: ic("check"), in_progress: "▶", pending: "○" };
+  return envTodos.length ? `<ul class="todo-list">${envTodos.map((i) => `<li class="${esc(i.status)}"><span class="todo-mark">${mark[i.status] || "○"}</span>${esc(i.text)}</li>`).join("")}</ul>` : "";
+}
+
+function bgItems() {
+  const out = [...envProgs.values()].map((p) => ({ ic: "play", t: `<code>${esc(p.command || "Programm")}</code>`, sub: "Programm läuft", btn: `<button type="button" class="btn small ghost" data-prog-stop="${esc(String(p.id))}">Beenden</button>` }));
+  for (const q of queueItems) if (q.status !== "läuft") out.push({ ic: "list", t: esc(q.title), sub: queuePaused ? "Warteschlange angehalten" : "wartet in der Warteschlange" });
+  const pl = S.pulling && !S.pulling.done && !S.pulling.error ? S.pulling : null;
+  if (pl) out.push({ ic: "download", t: esc(pl.model || "Modell"), sub: pl.total ? `lädt · ${Math.round(100 * pl.completed / pl.total)} %` : "wird geladen" });
+  if (S.compare && S.compare.running) out.push({ ic: "chart", t: "Modellvergleich", sub: "läuft" });
+  return out;
 }
 
 function renderEnv() {
@@ -4232,15 +4270,18 @@ function renderEnv() {
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig wechseln">${ic("branch")} ${esc(g.branch || "?")} ${ic("chevron")}</button>${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
+      </div>${envGhActions()}
+      <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln, Freigaben …"}</button>
+      ${secOpen("more") ? `<div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig wechseln">${ic("branch")} ${esc(g.branch || "?")} ${ic("chevron")}</button>${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
-        <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
-      </div>${envGhActions()}
+      </div>` : ""}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
   }
   const tps = ctxLive ? ctxLive.tps : (S.session_stats || {}).last_tps;
@@ -4256,26 +4297,38 @@ function renderEnv() {
   const files = [...envChanges.entries()];
   const ss = S.session_stats;
   const cx = ctxState();
-  const chat = `<div class="env-k" style="margin-bottom:2px" title="${esc(MEM_TIP)}">Gedächtnis</div>
-    ${cx.used ? `<div class="env-v"><span title="${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token">${Math.round(cx.pct)} % belegt</span>${meter(cx.pct, 80)}
-      <div class="env-help">${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token</div>
+  const chat = `${cx.used ? `<div class="env-v" title="${esc(MEM_TIP)}">${meter(cx.pct, 80)}
+      <div class="env-help">${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token belegt</div>
       ${cx.pct >= 80 ? `<div class="env-help warn">Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema besser einen neuen Chat beginnen.</div>` : ""}</div>`
       : `<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
     ${ctxLive && ctxLive.calls ? `<div class="env-grid" style="margin-top:8px"><div class="env-k">${busy ? "Läuft gerade" : "Letzter Auftrag"}</div><div class="env-v">${ctxLive.calls} Schritt${ctxLive.calls === 1 ? "" : "e"}<div class="env-help">${fmtNum(ctxLive.read)} Token gelesen · ${fmtNum(ctxLive.written)} geschrieben</div></div></div>` : ""}
-    <div class="env-k" style="margin:10px 0 4px">Geänderte Dateien</div>
-    ${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
-      <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? '<span class="badge">rückgängig</span>' : ""}
-      <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
-    ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + " Tests bestanden" : ic("x") + " Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}
     ${ss && ss.turns ? `<div class="env-grid" style="margin-top:8px">
       <div class="env-k">Aufgaben</div><div class="env-v">${fmtNum(ss.turns)}</div>
       <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
       <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
-  $("envPanel").innerHTML = `<div class="env-head"><b>Umgebung</b><button class="icon-btn" id="envClose" title="Ausblenden" aria-label="Umgebung ausblenden">${ic("x")}</button></div>
-    <section class="env-sec"><h4>Projekt</h4>${proj}</section>
-    <section class="env-sec"><h4>Modell</h4>${model}</section>
-    <section class="env-sec"><h4>Dieser Chat</h4>${chat}</section>
-    <section class="env-sec"><h4>System <label class="env-switch"><input type="checkbox" id="sysToggle" ${sysEnabled() ? "checked" : ""}> anzeigen</label></h4><div id="sysBox">${sysHtml()}</div></section>`;
+  const changed = `${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
+      <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? '<span class="badge">rückgängig</span>' : ""}
+      <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
+    ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + " Tests bestanden" : ic("x") + " Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}`;
+  const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
+  const plus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.added), 0), minus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.removed), 0);
+  const panel = $("envPanel"), top = panel.scrollTop;
+  panel.innerHTML = `<div class="env-head"><b>Umgebung</b><button class="icon-btn" id="envClose" title="Ausblenden" aria-label="Umgebung ausblenden">${ic("x")}</button></div>`
+    + envSection("plan", "Plan", envTodos.length ? `${doneN} von ${envTodos.length}` : "keiner", planHtml, envTodos.length ? "" : "Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab.")
+    + envSection("bg", "Hintergrund", bg.length ? String(bg.length) : "nichts aktiv", () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
+      bg.length ? "" : "Laufende Programme, wartende Aufträge und Downloads erscheinen hier.")
+    + envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} <span class="plus">+${plus}</span> <span class="minus">−${minus}</span>` : envTest ? "" : "keine", () => changed,
+      files.length || envTest ? "" : "Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis.")
+    + envSection("chat", "Gedächtnis", cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : "leer", () => chat)
+    + envSection("proj", "Projekt", p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : "ohne", () => proj)
+    + envSection("model", "Modell", st.model ? `${esc(st.model.replace(/:latest$/, ""))}${tps ? ` · ${Math.round(tps)} Token/s` : ""}` : "keins", () => model)
+    + envSection("sys", "System", "", sysHtml);
+  panel.scrollTop = top;
+  panel.querySelectorAll("[data-sec]").forEach((b) => (b.onclick = () => setSec(b.dataset.sec, !secOpen(b.dataset.sec))));
+  panel.querySelectorAll("[data-prog-stop]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await api("/api/program/stop", { id: +b.dataset.progStop }); } catch (e) { toast(e.message); b.disabled = false; }
+  }));
   $("envClose").onclick = () => setEnvPanel(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const eb = $("envBranch"); if (eb) eb.onclick = (e) => { e.stopPropagation(); openBranchMenu(eb); };
@@ -4299,7 +4352,6 @@ function renderEnv() {
     toast(r.result.updated ? `Aktualisiert: ${r.result.count} Datei(en) geändert.` : "Schon auf dem neuesten Stand.");
   })));
   $("envPanel").querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
-  $("sysToggle").onchange = (e) => { localStorage.setItem(SYS_KEY, e.target.checked ? "1" : "0"); sysData = null; $("sysBox").innerHTML = sysHtml(); syncSysPolling(); };
 }
 
 function syncSysPolling() {
