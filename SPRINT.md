@@ -779,6 +779,12 @@ verkettete Befehle und Umleitungen, Pfade außerhalb des Projekts; dafür bleibt
 Neustart. Riskante Befehle fragen weiter jedes Mal. Messläufe benutzen keine gemerkten Freigaben. Tests:
 `tests/test_freigaben.py` (6).
 
+**Zusatz „fremde Programme schützen“:** fertig. Anlass: Im Nachtlauf vom 21.12. beendete ein Modell mit
+`taskkill /F /IM php.exe` alle PHP-Programme des PCs. Befehle, die Programme beenden (taskkill, tskill, pkill, killall,
+kill mit Prozessnummer, Stop-Process, wmic … delete, fuser -k), fragen jetzt immer nach, auch bei „Alles ohne
+Nachfrage“, und lassen sich nicht dauerhaft erlauben; in Messläufen werden sie abgelehnt. Grenze: Steht der Aufruf in
+einer Skriptdatei, die das Modell schreibt und startet, wird er nicht erkannt. Tests: `tests/test_programme_beenden.py`.
+
 **F4 Stand:** fertig (erste Stufe, nur lokale Server über stdio). Eigener MCP-Client `kern/mcp.py` (JSON-RPC 2.0,
 initialize → tools/list → tools/call; ping und roots/list beantwortet). Neue Einstellungsseite „Erweiterungen“: Server
 eintragen (Name, Befehl, Argumente, Umgebungswerte – unter Windows verschlüsselt, in der Oberfläche nur die Namen),

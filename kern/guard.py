@@ -42,6 +42,32 @@ BLOCK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(takeown|icacls)\b[^;&]*\b[a-z]:\\(windows|program files)", _I), "Systemrechte verändern"),
 ]
 
+# --- Programme beenden -----------------------------------------------------------------
+# Nur an Befehlsposition (Anfang, nach Trennzeichen/Anführungszeichen, nach do/xargs/-c …), damit „grep pkill“ geht.
+_CMD_POS = (r"(?:^|[|;&(){}\n\"'`]|\b(?:do|xargs(?:\s+-\S+)*|call|then)\s|\s(?:-c|-command|/c|/k)\s)"
+            r"\s*@?(?:[^\s\"'|;&]*[\\/])?")
+KILL_NAME = "beendet alle Programme mit diesem Namen auf dem Rechner, auch fremde"
+KILL_PID = "beendet ein laufendes Programm auf dem Rechner"
+KILL_RULES: list[tuple[re.Pattern, str]] = [
+    (re.compile(_CMD_POS + r"taskkill(?:\.exe)?\b[^|;&\n]*?[\s\"'][/-]+(?:im|fi)\b", _I), KILL_NAME),
+    (re.compile(_CMD_POS + r"(?:pkill|killall)\s+\S", _I), KILL_NAME),
+    (re.compile(_CMD_POS + r"(?:stop-process|spps|kill)\b[^|;&\n]*\s-(?:n|name|processname)\b", _I), KILL_NAME),
+    (re.compile(r"\b(?:get-process|gps)\b[^;&\n]*\|\s*(?:stop-process|spps|kill)\b", _I), KILL_NAME),
+    (re.compile(_CMD_POS + r"wmic(?:\.exe)?\s+process\b[^|;&\n]*\b(?:delete|terminate)\b", _I), KILL_NAME),
+    (re.compile(_CMD_POS + r"taskkill(?:\.exe)?\b[^|;&\n]*?[\s\"'][/-]+pid\b", _I), KILL_PID),
+    (re.compile(_CMD_POS + r"(?:tskill(?:\.exe)?|stop-process|spps)\s+\S", _I), KILL_PID),
+    (re.compile(_CMD_POS + r"fuser\s+[^|;&\n]*-\w*k", _I), KILL_PID),
+    # kill $! / %1 / $PID_VARIABLE: selbst gestarteter Hintergrundprozess derselben Shell – erlaubt
+    (re.compile(_CMD_POS + r"kill\s+(?!-l\b)(?:-\S+\s+)*(?:\d|-\d|\$\(|`)", _I), KILL_PID),
+    (re.compile(_CMD_POS + r"xargs\b[^|;&\n]*\skill\b", _I), KILL_PID),
+]
+
+
+def kills_programs(command: str) -> str | None:
+    """Beendet der Befehl laufende Programme? Dann die Begründung für die Rückfrage, sonst None."""
+    return next((why for rx, why in KILL_RULES if rx.search(command)), None)
+
+
 # --- immer nachfragen ----------------------------------------------------------------
 ASK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bgit\s+push\b[^;&|]*(\s--force\b|\s-f\b|\s--force-with-lease\b|\s\+\S)", _I),
@@ -158,6 +184,7 @@ def check(command: str, root: Path) -> tuple[str, str]:
             dest = [t for t in toks[1:] if not t.startswith("-") and not _WIN_SWITCH.match(t)]
             if dest and _outside(dest[-1], root):
                 ask = ask or "schreibt Dateien außerhalb des Projektordners"
+    ask = kills_programs(cmd) or ask
     if ask:
         return "ask", ask
     for rx, why in ASK_RULES:

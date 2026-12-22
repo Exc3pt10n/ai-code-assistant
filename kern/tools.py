@@ -1242,6 +1242,15 @@ class Toolbox:
                 f"BLOCKED by a safety rule ({why}). This command is never executed. Do not try to "
                 "work around it with another command; tell the user what you wanted to do instead.",
                 f"gesperrt: {why}", ok=False)
+        kills = level == "ask" and guard.kills_programs(command)
+        hint = (" Never end programs by name or by a process id you did not start: the user may have the same program "
+                "open. Commands you run end on their own or at the time limit"
+                + ("." if self.settings.get("unattended") else "; end programs from start_program with stop_program.")
+                ) if kills else ""
+        if kills and self.settings.get("unattended"):
+            return command, original, ToolResult(
+                f"Not run: this would end running programs on the user's computer.{hint} "
+                "Continue without this command.", f"abgelehnt: {why}", ok=False)
         if level == "ask" and self.settings.get("unattended"):
             # niemand da, der zustimmen könnte (Modellvergleich): sofort ablehnen statt bis zum Zeitlimit warten
             return command, original, ToolResult(
@@ -1251,7 +1260,7 @@ class Toolbox:
         if level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
-                return command, original, ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
+                return command, original, ToolResult("The user did not allow this command." + hint, "abgelehnt", ok=False)
         elif (self.settings["permission_mode"] != "alles" and key not in self.allowed_commands
               and command not in self.turn_allowed and not self._remembered(command)):
             remember = None if self.settings.get("unattended") else freigaben.entry(command)
