@@ -110,7 +110,7 @@ for rel, text in TESTS.items():
     f.write_text(text, encoding="utf-8", newline="")
 teile = BEFEHL.split()
 if teile and teile[0].lower() in ("python", "python3", "py"):
-    cmd, shell = [sys.executable] + teile[1:], False
+    cmd, shell = (json.loads(os.environ.get("AICA_PYTHON") or "null") or [sys.executable]) + teile[1:], False
 else:
     cmd, shell = BEFEHL, True
 env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", CI="1", NO_COLOR="1")

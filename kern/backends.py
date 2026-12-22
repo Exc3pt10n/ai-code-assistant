@@ -12,7 +12,10 @@ Internes Nachrichtenformat (unabhängig vom Backend):
 """
 from __future__ import annotations
 
+import http.client
 import json
+import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -73,11 +76,48 @@ def cloud_error(model: str | None, msg: str) -> str:
     return msg
 
 
+# Offene Verbindungen je Faden: So lässt sich eine Anfrage von außen trennen, auch wenn der Server noch gar nichts
+# geschickt hat. Ohne Trennen rechnet Ollama an der verlassenen Anfrage weiter und blockiert die nächste.
+_socks: dict[int, object] = {}
+
+
+class _Conn(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        _socks[threading.get_ident()] = self.sock
+
+
+class _ConnS(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        _socks[threading.get_ident()] = self.sock
+
+
+class _Http(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_Conn, req)
+
+
+class _Https(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_ConnS, req)
+
+
+def _hang_up(ident: int | None) -> None:
+    """Verbindung eines anderen Fadens trennen (dessen Lesen endet dann sofort)."""
+    sock = _socks.pop(ident, None)
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
 def _post_stream(url: str, payload: dict, timeout: float = 600):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     try:
-        return urllib.request.urlopen(req, timeout=timeout)
+        return urllib.request.build_opener(_Http, _Https).open(req, timeout=timeout)
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "replace")
         if "support" in body.lower() and "tool" in body.lower():
@@ -96,7 +136,6 @@ def cancellable_chat(chat: Callable, model, messages, tools, num_ctx, on_token, 
     Faden; der aufrufende Faden prüft regelmäßig und gibt sofort auf. Der verlassene Faden endet von selbst
     (er sieht den Abbruch bei der nächsten Zeile oder beim Timeout) und schreibt nichts mehr in die Anzeige.
     """
-    import threading
     gone = threading.Event()
     box: dict = {}
 
@@ -112,6 +151,8 @@ def cancellable_chat(chat: Callable, model, messages, tools, num_ctx, on_token, 
             box["r"] = chat(model, messages, tools, num_ctx, tok, stop)
         except BaseException as e:      # noqa: BLE001 – wird im aufrufenden Faden weitergegeben
             box["e"] = e
+        finally:
+            _socks.pop(threading.get_ident(), None)
 
     t = threading.Thread(target=work, daemon=True)
     t.start()
@@ -122,6 +163,7 @@ def cancellable_chat(chat: Callable, model, messages, tools, num_ctx, on_token, 
         s = should_stop()
         if s and s != "cut":
             gone.set()
+            _hang_up(t.ident)
             raise Cancelled()
     if "e" in box:
         raise box["e"]
@@ -137,6 +179,7 @@ def _get_json(url: str, timeout: float = 3):
 
 
 class OllamaBackend:
+    rx = 0                        # empfangene Zeilen (0 neue = der Server hat gar nicht geantwortet)
     # E3: Modelldatei zusätzlich im Arbeitsspeicher einblenden (mmap)? „auto“ | True (nie einblenden) | False.
     # Gemessen (RX 7900 XTX, gemma4:31b, 32k): mit mmap 18,4 GB Arbeitsspeicher für llama-server und 19 s Laden,
     # mit use_mmap=false 1,9 GB und 10 s – Antworten gleich schnell. Gilt, wenn das Modell ganz in den
@@ -362,6 +405,7 @@ class OllamaBackend:
         first_token = None
         with resp:
             for line in resp:
+                self.rx += 1
                 stop = should_stop()
                 if stop == "cut":
                     res.cut = True      # Rest der Antwort wird nicht gebraucht – Verbindung schließen
@@ -421,6 +465,7 @@ class OllamaBackend:
 
 
 class OpenAIBackend:
+    rx = 0
     name = "openai"
 
     def __init__(self, url: str, max_tokens: int = 3000):
@@ -488,6 +533,7 @@ class OpenAIBackend:
         resp = _post_stream(self.url + "/v1/chat/completions", payload)
         with resp:
             for raw in resp:
+                self.rx += 1
                 stop = should_stop()
                 if stop == "cut":
                     res.cut = True
@@ -560,7 +606,7 @@ def gpu_share(backend, model: str, tries: int = 3, pause: float = 1.0) -> int | 
     return None
 
 
-CTX_STEPS = (32768, 24576, 16384, 12288, 8192)
+CTX_STEPS = (49152, 32768, 24576, 16384, 12288, 8192)
 
 
 def fit_context(backend, model: str, num_ctx: int, min_ctx: int = 8192) -> tuple[int, int | None]:

@@ -90,7 +90,8 @@ def is_embedded(exe: str | Path) -> bool:
 
 def shim_cmd(cmd: list[str]) -> list[str]:
     """Befehl so, dass Skript- und Arbeitsordner im Suchpfad stehen – auch bei isoliertem Python."""
-    return [*cmd, "-c", PATH_SHIM]
+    # „-X utf8“, weil isoliertes Python PYTHONIOENCODING/PYTHONUTF8 ignoriert (Windows: Umlaute in der Ausgabe)
+    return [*cmd, "-X", "utf8", "-c", PATH_SHIM]
 
 
 def own_python_cmd() -> list[str]:
@@ -150,6 +151,8 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
             python_cmd = own_python_cmd()
         cmd = ([node_cmd() or "node", main] if task["pruefung"]["mit"] == "node" else [*python_cmd, main])
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")   # Windows: Umlaute in der Ausgabe
+        # Startet eine Prüfung selbst Python, braucht sie denselben Vorspann (sonst ModuleNotFoundError)
+        env["AICA_PYTHON"] = json.dumps(python_cmd)
         try:                                   # ABAP: zusätzlich ausgeführt bewerten, wenn ABAP-Unit da ist (M2)
             from .. import abapunit
             if abapunit.ready():

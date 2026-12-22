@@ -810,6 +810,12 @@ offiziellen Server `@modelcontextprotocol/server-filesystem` geprüft: Start 5,8
 verbotener Pfad als Fehler erkannt. Tests: `tests/test_mcp.py` (9, mit eigenem Test-Server). **Später:** Server über
 HTTP, Ressourcen und Prompts der Server.
 
+**Nachtrag 22.12.2026 (0.19.0, Zweig `fix-0181`):** Bericht vom 22.12. ausgewertet (RX 7900 XTX). „Sehr schwer“ mit
+qwen3.8: Alle 12 Python-Lösungen waren richtig (Änderungen aus den Protokollen nachgespielt und neu geprüft), die App
+hatte sie falsch gewertet. Behoben, dazu stummer Modell-Server, Abbruch, Helfer ohne Bericht und automatisches
+Gedächtnis nach freiem Grafikspeicher (`kern/kontext.py`). Das Gedächtnis ist nur mit nachgebildeter Grafikkarte
+geprüft, noch nicht auf dem PC. Offen: Warum Ollama am 22.12. ab 09:36 Uhr nicht mehr antwortete, ist unbekannt.
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |

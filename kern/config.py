@@ -182,6 +182,7 @@ DEFAULTS = {
     "openai_url": "http://127.0.0.1:8080",
     "model": "",
     "num_ctx": 24576,
+    "ctx_auto": True,               # Gedächtnis automatisch nach dem freien Grafikspeicher (sonst fest num_ctx)
     "tool_mode": "auto",            # "auto", "native", "text"
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"
     "max_steps": 30,

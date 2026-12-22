@@ -139,11 +139,9 @@ def project_files(basis: str) -> dict[str, str]:
 
 def python_cmd() -> list[str]:
     """Python zum Prüfen: das installierte, sonst das mitgelieferte des Programms."""
-    for name in ("python", "python3"):
-        exe = shutil.which(name)
-        if exe and "WindowsApps" not in exe:       # Microsoft-Store-Platzhalter startet kein Python
-            return [exe]
-    return aufgaben.own_python_cmd()
+    from .werkzeuge import real_python
+    exe = real_python()
+    return [exe] if exe else aufgaben.own_python_cmd()
 
 
 def write_project(dest: Path, files: dict[str, str | bytes]):
@@ -250,6 +248,8 @@ def label(entry: str) -> str:
     return model if think else f"{model} (ohne Nachdenken)"
 
 
+STUMM = "der Modell-Server hat gar nicht geantwortet"
+
 SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_tokens", "tool_mode",
                 "max_steps", "command_timeout", "lint")
 
@@ -293,6 +293,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
 
     agent = Agent(proj, backend, st, collect)
     agent.write_logs = False                     # Messdateien des Nutzers nicht vermischen
+    rx_before = getattr(backend, "rx", None)     # empfangene Zeilen des Modell-Servers
     done = threading.Event()
     timed_out = threading.Event()
 
@@ -323,6 +324,11 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
             json.dumps(log, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     except (OSError, TypeError):
         pass
+    if timed_out.is_set() and rx_before is not None and backend.rx == rx_before:
+        # Nicht eine Zeile kam an: Der Modell-Server hängt. Das sagt nichts über das Modell – nicht werten.
+        return {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
+                "skipped": True, "stumm": True, "detail": f"nicht gewertet – {STUMM} ({int(timeout)} s gewartet)",
+                "seconds": round(float(timeout), 1), "calls": 0, "out_tokens": 0, "tps": None}
     if timed_out.is_set():
         _, state, score = grade_points(task, dest, answer)          # wie weit war es bis dahin?
         ok, detail = False, f"Zeitlimit ({int(timeout)} s) überschritten – Stand bis dahin: {state}"
@@ -518,6 +524,18 @@ def verdict(local: dict, cloud: dict) -> list[dict]:
     return out
 
 
+def _reload(backend, model: str, ctx: int) -> None:
+    """Modell entladen und neu laden (hilft, wenn der Modell-Server hängt); Fehler zeigt der nächste Versuch."""
+    if is_cloud_model(model):
+        return
+    try:
+        backend.unload(model)
+        time.sleep(2)
+        backend.warmup(model, ctx)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False,
                repeats=1, tasks=None, suite="standard", progress=None, cloud_ctx=None) -> dict:
     tasks = TASKS if tasks is None else tasks
@@ -525,7 +543,10 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     t0 = time.perf_counter()
     try:
         # Jedes Modell startet beim vollen Kontext (nicht bei dem, der für ein anderes Modell verkleinert wurde)
-        ctx = max(int(base_settings.get("num_ctx") or 0), default_ctx(model))
+        # Bei automatischem Gedächtnis zählt der Standard des Modells – sonst hinge das Ergebnis am gerade freien
+        # Grafikspeicher und wäre mit früheren Läufen nicht vergleichbar.
+        ctx = (default_ctx(model) if base_settings.get("ctx_auto")
+               else max(int(base_settings.get("num_ctx") or 0), default_ctx(model)))
         if is_cloud_model(model):
             # läuft bei Ollama in der Cloud – kein Vorladen nötig; auf Wunsch mit dem Gedächtnis wie lokal
             ctx = int(cloud_ctx) if cloud_ctx else max(ctx, CLOUD_CTX)
@@ -545,10 +566,12 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     res["repeats"] = repeats
     plan = [(run, task) for run in range(1, repeats + 1) for task in tasks]
     progress = progress if progress is not None else {"done": 0, "total": len(plan)}
+    tot = False                      # Modell-Server blieb auch nach dem Neuladen stumm
     for run, task in plan:
         if should_stop():
             break
-        why = task.get("fehlt") or (aufgaben.missing_runtime(task) if task.get("sammlung") else None)
+        why = f"{STUMM}, auch nicht nach dem Neuladen. Bitte Ollama neu starten" if tot else None
+        why = why or task.get("fehlt") or (aufgaben.missing_runtime(task) if task.get("sammlung") else None)
         if why:                      # z. B. kein node: zählt weder als gelöst noch als Fehler
             tr = {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
                   "skipped": True, "detail": f"übersprungen – {why}", "seconds": 0, "calls": 0, "out_tokens": 0,
@@ -565,8 +588,16 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
             emit({"type": "compare", "phase": "schritt", "model": name, "task": _title, **info})
         dest = root / re.sub(r"[^\w.-]+", "_", name) / task["id"]
         try:
-            tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx,
-                          log_name=f"{task['id']}_{run}_verlauf.json" if repeats > 1 else None, on_step=on_step)
+            for versuch in (1, 2):
+                tr = run_task(backend, base_settings, model, task, dest, should_stop, task_timeout, ctx,
+                              log_name=f"{task['id']}_{run}_verlauf.json" if repeats > 1 else None, on_step=on_step)
+                if not tr.get("stumm") or should_stop():
+                    break
+                if versuch == 2:
+                    tot = True
+                    break
+                on_step({"label": "Modell antwortet nicht – wird neu geladen"})
+                _reload(backend, model, ctx)
         except Exception as e:  # noqa: BLE001
             tr = {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
                   "detail": f"Fehler: {e}", "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}

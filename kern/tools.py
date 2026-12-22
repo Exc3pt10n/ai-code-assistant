@@ -688,7 +688,7 @@ class Toolbox:
                 pass
         rg = shutil.which("rg")
         if rg:
-            cmd = [rg, "-n", "--no-heading", "--color", "never", "-S", "--max-count", "30",
+            cmd = [rg, "-n", "-H", "--no-heading", "--color", "never", "-S", "--max-count", "30",
                    "--max-columns", "300", "--max-columns-preview"]
             if not regex:
                 cmd.append("-F")

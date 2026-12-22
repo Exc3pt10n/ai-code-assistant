@@ -2,6 +2,25 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.19.0 – 22.12.2026
+
+**Gedächtnis automatisch passend**
+- Die App wählt die Größe des Gedächtnisses jetzt selbst: so viel, wie in den freien Grafikspeicher passt, höchstens 65.536 Token. Bisher konnte sie es nur verkleinern.
+- Belegt ein anderes Programm die Grafikkarte, fällt es kleiner aus. Vor einem Auftrag rechnet die App neu, falls das Modell nicht mehr geladen ist.
+- In der Modellverwaltung steht dafür „automatisch“. Eine feste Größe kannst du weiter wählen, sie gilt dann, bis du zurückstellst.
+- Gilt für lokale Modelle auf einer eigenen Grafikkarte. Der Modellvergleich nutzt feste Größen, damit Ergebnisse vergleichbar bleiben.
+
+**Helfer für Teilaufgaben**
+- Überlegt ein Helfer zu lange, hakt die App nach. Bisher endete er ohne Ergebnis und die Zeit war verloren.
+
+**Modellvergleich bewertet gerechter**
+- Python aus dem Microsoft Store wird jetzt erkannt. Bisher hielt die App es für den leeren Platzhalter und prüfte mit ihrem eigenen, eingeschränkten Python. Richtige Lösungen galten dadurch als falsch.
+- Startet eine Prüfung selbst ein Python-Programm, findet es jetzt die Dateien des Projekts.
+- Antwortet der Modell-Server gar nicht, lädt die App das Modell einmal neu. Hilft das nicht, werden die übrigen Aufgaben übersprungen und nicht als Fehler des Modells gezählt.
+
+**Abbrechen**
+- Beim Abbrechen trennt die App die Verbindung zum Modell-Server sofort, auch wenn er noch nichts geschickt hat. Vorher konnte er an der alten Anfrage weiterrechnen und die nächste blockieren.
+
 ## 0.18.0 – 22.12.2026
 
 ### Neu

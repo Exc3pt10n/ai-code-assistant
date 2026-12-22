@@ -1,6 +1,7 @@
 import sys
 
 PRUEFUNGEN = []
+PY = __import__("json").loads(__import__("os").environ.get("AICA_PYTHON") or "null") or [sys.executable]
 
 
 def pruefung(name):
@@ -96,7 +97,7 @@ def _():
 
 @pruefung("vorhandene Tests bestehen")
 def _():
-    r = subprocess.run([sys.executable, "-m", "unittest", "test_export"], capture_output=True, text=True, timeout=60,
+    r = subprocess.run([*PY, "-m", "unittest", "test_export"], capture_output=True, text=True, timeout=60,
                        encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     assert r.returncode == 0, (r.stderr.strip().splitlines() or ["?"])[-1]
 
