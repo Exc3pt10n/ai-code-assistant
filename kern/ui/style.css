@@ -1116,3 +1116,26 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .env-pick { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid var(--border); background: none; color: inherit; font: inherit; border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
 .env-pick:hover { background: var(--raised); }
 .env-pick .ic { flex: none; }
+
+/* Umgebung: Bereiche zum Auf- und Zuklappen */
+.envpanel .env-sec { padding: 0; }
+.env-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 8px 14px 8px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.env-toggle:hover { background: var(--raised); }
+.env-toggle:focus-visible, .env-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.env-chev { width: 14px; height: 14px; color: var(--muted); transform: rotate(-90deg); transition: transform .15s; }
+[aria-expanded="true"] > .env-chev { transform: none; }
+.env-title { font-weight: 600; flex: none; }
+.env-info { margin-left: auto; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.env-info .plus { color: var(--add); } .env-info .minus { color: var(--del); } .env-info .warn { color: var(--warn); }
+.env-body { padding: 0 16px 14px 20px; }
+.env-toggle.empty { cursor: default; padding-left: 32px; } .env-toggle.empty:hover { background: none; } .env-toggle.empty .env-title { font-weight: 400; color: var(--muted); }
+.env-body > .env-help:first-child { margin-top: 0; }
+.env-body .todo-list { margin: 0; }
+.env-more { display: flex; align-items: center; gap: 4px; margin: 10px 0 4px -4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.env-more:hover { color: var(--text); }
+.env-task { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.env-task > span { flex: 1; min-width: 0; }
+.env-task > .ic { color: var(--muted); }
+.env-tt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-task small { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .env-chev { transition: none; } }

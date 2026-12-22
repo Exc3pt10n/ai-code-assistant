@@ -5,13 +5,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern.agent import READ_STREAK, Agent  # noqa: E402
+from kern.agent import READ_STREAK, READ_STREAK_MAX, Agent, read_limit  # noqa: E402
 from kern.project import Project  # noqa: E402
 from kern.tools import normalize_questions, unix_on_windows  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
 
-def _agent(tmp_path, script):
+def _agent(tmp_path, script, **kw):
     root = tmp_path / "p"
     root.mkdir(parents=True)
     (root / "ref.js").write_text("// Referenz\n" + "".join(f"function f{i}() {{ return {i}; }}\n" for i in range(40)),
@@ -20,7 +20,7 @@ def _agent(tmp_path, script):
     p.refresh()
     be = FakeBackend(script)
     events = []
-    return Agent(p, be, settings(tmp_path, permission_mode="alles"), events.append), be, events
+    return Agent(p, be, settings(tmp_path, permission_mode="alles", **kw), events.append), be, events
 
 
 def test_continue_keeps_the_original_task(tmp_path):
@@ -34,14 +34,44 @@ def test_continue_keeps_the_original_task(tmp_path):
 
 
 def test_long_read_only_stretch_gets_one_nudge(tmp_path):
-    script = [("search", {"pattern": f"f{i}("}) for i in range(READ_STREAK + 3)] + ["Fertig."]
-    ag, be, events = _agent(tmp_path, script)
+    n = 2 * READ_STREAK
+    script = [("search", {"pattern": f"f{i}("}) for i in range(n + 3)] + ["Fertig."]
+    ag, be, events = _agent(tmp_path, script, max_steps=n + 10)
     ag.run_turn("Schreibe adapter.js nach dem Vorbild von ref.js.")
+    plan = [e["text"] for e in events if e["type"] == "notice" and "Plan festzuhalten" in e["text"]]
+    assert len(plan) == 1 and plan[0].startswith(f"{READ_STREAK} ")    # erst freundlich, dann erst drängen
     notes = [e["text"] for e in events if e["type"] == "notice" and "nur gelesen" in e["text"]]
     assert len(notes) == 1
     msgs = be.seen[-1][0]
     assert any("steps without changing any file" in (m.get("content") or "") and "delegate_task" in m["content"]
                for m in msgs)
+
+
+def test_read_limit_grows_with_project_and_task():
+    assert read_limit(50, "Behebe den Fehler") == READ_STREAK
+    assert read_limit(5000, "Behebe den Fehler") == READ_STREAK + 20
+    assert read_limit(5000, "Bitte führe ein Refactoring des Projekts durch.") == READ_STREAK + 35
+    assert read_limit(10**6, "Refactoring") == READ_STREAK_MAX
+
+
+def test_big_project_reading_is_not_interrupted_and_costs_no_steps(tmp_path):
+    n = 34
+    script = [("search", {"pattern": f"f{i}("}) for i in range(n)] + [
+        ("write_file", {"path": "neu.js", "content": "module.exports = 1;\n"}), "Fertig."]
+    ag, be, events = _agent(tmp_path, script, max_steps=30)
+    (ag.project.root / "gross.js").write_text("// Zeile\n" * 5000, encoding="utf-8")
+    ag.project.refresh()
+    ag.run_turn("Bitte führe ein Refactoring des Projekts durch.")
+    texts = [e["text"] for e in events if e["type"] == "notice"]
+    assert not any("Leseschritte" in t or "nur gelesen" in t for t in texts)
+    assert (ag.project.root / "neu.js").exists()             # trotz 34 Leseschritten bei Limit 30
+
+
+def test_running_tests_first_does_not_count_as_reading(tmp_path):
+    script = [("run_command", {"command": f"echo {i}"}) for i in range(READ_STREAK + 2)] + ["Fertig."]
+    ag, be, events = _agent(tmp_path, script)
+    ag.run_turn("Schreibe adapter.js nach dem Vorbild von ref.js.")
+    assert not any("Leseschritte" in e.get("text", "") for e in events if e["type"] == "notice")
 
 
 def test_options_as_json_text_with_a_second_question():

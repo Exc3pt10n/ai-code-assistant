@@ -158,6 +158,33 @@ def is_report_request(text: str) -> bool:
     return True
 
 
+# Auftrag verlangt Änderungen oder Befehle, die App steht aber auf „Nur lesen“ (gesehen 22.12.2026: „Schreibe einen
+# Test … Führe den Test aus“ lief minutenlang, am Ende konnte das Modell nichts beweisen). Bewusst zurückhaltend:
+# nur Aufforderungen am Satzanfang, keine Fragen, keine Verneinung.
+_SENTENCE = re.compile(r"\n+|(?<=[.!?;:])\s+")
+_LEAD = r"^\s*(?:(?:\d+[.)]|[-*•])\s*)?(?:(?:bitte|dann|danach|anschließend|please|then|and|und)\s+)*"
+_DO_CHANGE = re.compile(_LEAD + r"(?:behebe?|korrigiere?|ändere?|implementiere?|ersetze?|lösche?|entferne?|refaktoriere?|"
+                        r"fix|correct|implement|replace|delete|remove|rename|refactor)\b", re.IGNORECASE)
+_DO_MAKE = re.compile(_LEAD + r"(?:schreibe?|erstelle?|lege?|baue?|füge?|ergänze?|write|create|add|build)\b", re.IGNORECASE)
+_MAKE_WHAT = re.compile(r"\b(?:tests?|unittests?|dateien?|files?|klassen?|class|funktion(?:en)?|function|methoden?|method)\b",
+                        re.IGNORECASE)
+_DO_RUN = re.compile(_LEAD + r"(?:(?:führe?)\b[^\n]*\baus\b|(?:starte?|run|execute)\b[^\n]*\b(?:tests?|npm|pytest|dotnet|"
+                     r"befehle?|commands?|skripte?|scripts?)\b)", re.IGNORECASE)
+_NEGATED = re.compile(r"\b(?:nichts?|keine?n?|not|nothing|don'?t|never)\b", re.IGNORECASE)
+
+
+def needs_write_access(text: str) -> bool:
+    """Lässt sich der Auftrag mit „Nur lesen“ nicht vollständig erledigen?"""
+    for s in _SENTENCE.split(re.sub(r"```.*?```", " ", text, flags=re.DOTALL)):
+        if s.rstrip().endswith("?") or _NEGATED.search(s):
+            continue
+        if _DO_CHANGE.search(s) or _DO_RUN.search(s):
+            return True
+        if _DO_MAKE.search(s) and (_MAKE_WHAT.search(s) or CODE_FILE_RE.search(s)):
+            return True
+    return False
+
+
 ABAP_RE = re.compile(r"\b(abap|alv|sap)\b", re.IGNORECASE)
 ABAP_CLASS_HINTS = """ABAP rules for classes (abapGit files; the code must compile in a real SAP system):
 - zcl_x.clas.abap holds exactly the global class: CLASS zcl_x DEFINITION PUBLIC ... ENDCLASS. CLASS zcl_x IMPLEMENTATION ... ENDCLASS. No REPORT, no START-OF-SELECTION.
@@ -607,7 +634,19 @@ HELPER_PROMPT = (
 # Auftrag aus dem Gedächtnis gefallen, das Modell fragte „woran soll ich weitermachen?“)
 CONTINUE_RE = re.compile(r"^\s*(bitte\s+)?(mach(e)?\s+(bitte\s+)?)?(weiter(machen)?|fortfahren|fortsetzen|continue|go\s+on|"
                          r"keep\s+going|weiter\s+so|und\s+weiter)(\s+bitte)?\s*[.!]*\s*$", re.IGNORECASE)
-READ_STREAK = 25        # so viele Schritte ohne Änderung bei einem Änderungsauftrag → einmal zum Schreiben drängen
+READ_STREAK = 25        # kleines Projekt: so viel lesen ohne Änderung → an den Plan erinnern; beim Doppelten drängen
+READ_STREAK_MAX = 75
+BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w*|migrier\w*|migrat\w*|"
+                        r"(gesamte?[nms]?|ganze[nms]?|komplette?[nms]?|whole|entire)\s+(projekts?|code\w*|app\w*|project))\b",
+                        re.IGNORECASE)
+
+
+def read_limit(code_lines: int, text: str) -> int:
+    """Wie viele Leseschritte vor der ersten Änderung normal sind. Gesehen 22.12.2026: Refactoring eines Adapters mit
+    3440 Zeilen in einer Datei – nach festen 25 Schritten wurde zum Schreiben gedrängt, mitten in der Planung."""
+    return min(READ_STREAK_MAX, READ_STREAK + code_lines // 250 + (15 if BROAD_TASK.search(text) else 0))
+
+
 # D1: alten Teil der Unterhaltung zusammenfassen statt wegwerfen
 COMPACT_RE = re.compile(r"^\s*/(kompakt|compact)\s*$", re.IGNORECASE)
 SUMMARY_MARK = "[Summary of the earlier conversation – written to save context. Treat it as your own notes:]"
@@ -999,7 +1038,8 @@ class Agent:
     def _was_read_only(self) -> bool:
         """Lief der vorige Auftrag dieser Unterhaltung noch unter „Nur lesen“?"""
         last = next((m for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), None)
-        return bool(last) and "[Chat mode: the user wants" in str(last.get("content") or "")
+        return bool(last) and any(x in str(last.get("content") or "")
+                                  for x in ("[Read-only: the user allowed", "[Chat mode: the user wants"))   # bis 0.21.0
 
     def free_chat(self) -> bool:
         """Chat-Modus ohne Projekt: ein ganz normaler Chat, das Projekt bleibt außen vor."""
@@ -2442,14 +2482,16 @@ class Agent:
             free = self.free_chat()
             report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
                                         else is_report_request(text) if not cmd else False)
-            report_note = "" if free else ("\n[Chat mode: the user wants an answer in the chat. You can only read the project. "
+            report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting 'Nur lesen'). "
                            "Read what you need, then answer directly. If code would help, show a short example in "
-                           "the chat; do not try to change files.]" if chat_mode else
+                           "the chat; do not try to change files. If the task needs file changes or running commands, do the "
+                           "reading part and say once that this needs 'Vor Änderungen fragen' or 'Dateien ändern', "
+                           "selected at the input field.]" if chat_mode else
                            "\n[This is a request for an answer in the chat (analysis/overview). Read what you need, "
                            "then answer directly in the chat. Do not create or change files. Ignore earlier "
                            "instructions to write code.]" if report_mode else
                            "\n[The user now allows changes: the tools for editing files and running commands are "
-                           "available again. Earlier chat mode notes no longer apply.]"
+                           "available again. Earlier read-only notes no longer apply.]"
                            if self._was_read_only() else "")
             err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
             hist_block, hist_info = ("", None) if free else verlauf.context_block(self.project.root, text)
@@ -2513,7 +2555,7 @@ class Agent:
                 self._plan_first(tid, model)
             signatures: dict[str, int] = {}
             edits_done = repeats = streak = 0
-            read_nudged = False
+            read_nudged = 0
             nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text))
@@ -2568,6 +2610,9 @@ class Agent:
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
             idle, idle_hinted = 0, False
+            read_max = read_limit(sum(e.lines for p, e in self.project.files.items() if CODE_FILE_RE.search(p)
+                                      and not p.endswith((".json", ".yml", ".yaml", ".xml"))), self._turn_text)
+            read_credit = (read_max - READ_STREAK) // 2     # Einlesen verbraucht in großen Projekten kein Schrittlimit
             while True:
                 _step += 1
                 self._cur_step = _step
@@ -3210,9 +3255,25 @@ class Agent:
                                          + ("\n" + over_note if over_note else "")})
                 elif over_note:
                     self.history.append({"role": "user", "content": over_note})
-                streak = 0 if edits_done or report_mode else streak + len(calls)
-                if streak >= READ_STREAK and not read_nudged:
-                    read_nudged = True
+                reads = sum(c["name"] != "run_command" for c in calls)       # Tests vorab laufen lassen ist kein Lesen
+                streak = 0 if edits_done or report_mode else streak + reads
+                if streak and reads and step_fresh and read_credit > 0:
+                    read_credit -= 1
+                    budget += 1
+                if streak >= read_max and read_nudged < 1:
+                    read_nudged = 1
+                    self.history.append({"role": "user", "content":
+                                         f"[You have read {streak} times without changing a file. That is fine if you "
+                                         "still need it. Record your plan now with update_todos (small steps, with file "
+                                         "and function names) so it is not lost when older results are dropped. If you "
+                                         "know enough for the first step, start with it. If not, read only what is "
+                                         "still missing for it; for big files use delegate_task – a helper reads them "
+                                         "and returns a short report. The task: " + self._turn_text[:600] + "]"})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               f"{streak} Leseschritte – AI Code Assistant bittet das Modell, seinen Plan festzuhalten. "
+                               "Es darf weiterlesen."})
+                elif streak >= 2 * read_max and read_nudged < 2:
+                    read_nudged = 2
                     self.history.append({"role": "user", "content":
                                          f"[You have taken {streak} steps without changing any file. Stop researching "
                                          "now and start producing the result: write the first file or make the first "
@@ -3220,7 +3281,7 @@ class Agent:
                                          "folder, call delegate_task – a helper reads it and returns a short report, "
                                          "so your memory stays free. The task: " + self._turn_text[:600] + "]"})
                     self.emit({"type": "notice", "turn": tid, "text":
-                               f"Schon {streak} Schritte nur gelesen – AI Code Assistant bittet das Modell, jetzt mit "
+                               f"Schon {streak} Schritte nur gelesen und nichts geändert – AI Code Assistant bittet das Modell, jetzt mit "
                                "dem Schreiben anzufangen."})
                 idle = 0 if step_fresh else idle + 1
                 stuck = self._prog.get("stuck", 0)

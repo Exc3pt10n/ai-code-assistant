@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
-from .agent import Agent
+from .agent import Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from . import kontext
@@ -1113,6 +1113,11 @@ class App:
         return msg
 
     # ---------- Chat ----------
+    def write_access_missing(self, text: str) -> bool:
+        """„Nur lesen“ ist eingestellt, der Auftrag verlangt aber Änderungen oder Befehle: vorher nachfragen."""
+        return bool(self.agent and self.settings.get("work_mode") == "chat" and not self.agent.free_chat()
+                    and needs_write_access(text))
+
     def chat(self, text: str, attachment_ids: list[str] | None = None):
         if not self.agent:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
@@ -1438,6 +1443,8 @@ def make_handler(app: App):
                         text = "Sieh dir den Anhang an."
                     if not text:
                         raise ValueError("Leere Nachricht")
+                    if not b.get("read_ok") and app.write_access_missing(text):
+                        return self._json({"ok": True, "need_access": True})
                     app.chat(text, ids)
                 elif p == "/api/attach":
                     return self._json({"ok": True, "attachment": attachments.save(str(b.get("name", "")),
