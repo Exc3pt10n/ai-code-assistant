@@ -10,13 +10,12 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import threading
 import time
 import uuid
 from pathlib import Path
 
-from .config import data_dir
+from .config import data_dir, ersetzen
 
 # Ereignisse, die nicht zum Chat gehören (global oder nur für den Augenblick)
 _SKIP = {"index", "pull", "speed", "update", "compare", "notice_global", "project", "sessions", "geplant"}
@@ -87,7 +86,7 @@ class SessionStore:
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 idx[d["id"]] = {k: d.get(k) for k in ("id", "title", "project", "project_name",
-                                                       "created", "updated", "turns", "model", "mode")}
+                                                       "created", "updated", "turns", "model", "mode", "free")}
             except (OSError, ValueError, KeyError):
                 continue
         self._write_index(idx)
@@ -96,7 +95,7 @@ class SessionStore:
     def _write_index(self, idx: dict):
         tmp = self._index_path().with_suffix(".tmp")
         tmp.write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self._index_path())
+        ersetzen(tmp, self._index_path())
 
     def list(self, limit: int = 300) -> list[dict]:
         with self.lock:
@@ -115,6 +114,12 @@ class SessionStore:
             raise ValueError("Diese Unterhaltung gibt es nicht mehr.") from None
         except (OSError, ValueError) as e:
             raise ValueError(f"Unterhaltung konnte nicht gelesen werden: {e}") from None
+
+    def _write(self, sid: str, data: dict):
+        """Erst daneben schreiben: Ein Absturz mittendrin darf die Unterhaltung nicht zerstören."""
+        tmp = self.path(sid).with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        ersetzen(tmp, self.path(sid))
 
     def save(self, sid: str, *, project: str, events: list[dict], history: list[dict],
              stats: dict | None = None, model: str = "", undo: dict | None = None, title: str | None = None,
@@ -135,9 +140,7 @@ class SessionStore:
                     "free": bool(free and mode == "chat")}
             data = {**meta, "events": events, "history": history, "stats": stats or {},
                     "undo": _encode_undo(undo or {})}
-            tmp = self.path(sid).with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.path(sid))
+            self._write(sid, data)
             idx[sid] = meta
             self._write_index(idx)
             return meta
@@ -149,7 +152,7 @@ class SessionStore:
         with self.lock:
             d = self.load(sid)
             d["title"] = title
-            self.path(sid).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            self._write(sid, d)
             idx = self._read_index()
             if sid in idx:
                 idx[sid]["title"] = title
