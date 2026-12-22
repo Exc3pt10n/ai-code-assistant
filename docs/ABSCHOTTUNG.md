@@ -122,7 +122,7 @@ Pakete, die schon im Benutzerordner liegen, werden wegen der Umlenkung einmal ne
 ## Was an den Ordnern geändert wird
 
 - **Geändert:** nur die Markierung (Stufe) am Projektordner, an den geschützten Teilen und am eigenen Datenordner. Windows
-  vererbt sie an alle Dateien darin. Die übrigen Zugriffsrechte bleiben, wie sie sind.
+  vererbt sie an alle Dateien darin. Die übrigen Zugriffsrechte blieben im Test gleich (Ausnahme: Hardlinks, unten).
 - **Festgehalten:** in `<Datenordner>/abschottung/rechte.json`, immer *vor* der Änderung.
 - **Zurückgenommen:** `entfernen()` setzt alles zurück. Der Test vergleicht danach die Rechte jeder einzelnen Datei mit
   vorher: gleich. Technisch bleibt eine leere Liste ohne Wirkung; ein abgeschotteter Befehl kann danach nicht mehr
@@ -136,8 +136,9 @@ eingeschränkt. Dateien gehen dadurch nicht verloren. Getestet ist ein Abbruch d
 
 - Dateien, die während der Abschottung **aus dem Projekt verschoben** wurden, bleiben „niedrig“. Eine so verschobene
   Programmdatei liefe dauerhaft eingeschränkt.
-- **Fest verlinkte Dateien (Hardlinks)**, wie pnpm sie anlegt: Auch das Original außerhalb wird markiert und ist damit
-  beschreibbar. Nach dem Entfernen war der alte Stand dort nicht wiederhergestellt.
+- **Fest verlinkte Dateien (Hardlinks)**, wie pnpm sie anlegt: Auch das Original außerhalb wird markiert und ist
+  während der Abschottung beschreibbar. Danach ist die Markierung weg, aber die Zugriffsrechte des Originals sind nun vom
+  Projektordner geerbt. Im Test waren es inhaltlich dieselben; hatte das Original eigene Rechte, gingen sie wohl verloren.
 
 ## Grenzen
 
@@ -149,6 +150,8 @@ eingeschränkt. Dateien gehen dadurch nicht verloren. Getestet ist ein Abbruch d
   Markieren fehl. Es klappte, nachdem sich der Besitzer selbst Vollzugriff eingetragen hatte – das ist eine weitere,
   bleibende Rechte-Änderung.
 
+- Zwei gleichzeitig markierte Projekte können sich gegenseitig beschreiben.
+
 **Aus dem Code gelesen, nicht vorgeführt**
 
 - Der eigene Server der App liefert sein Zugangs-Token auf der Startseite aus (`do_GET` in `kern/server.py`, Pfad `/`). Ein
@@ -158,7 +161,6 @@ eingeschränkt. Dateien gehen dadurch nicht verloren. Getestet ist ein Abbruch d
 
 **Vermutet oder nicht geprüft**
 
-- Zwei gleichzeitig markierte Projekte können sich wohl gegenseitig beschreiben.
 - Laufwerke ohne Zugriffsrechte (FAT, exFAT) lehnt der Prototyp ab; Netzlaufwerke und OneDrive sind nicht getestet.
 - Nicht getestet: Windows 10, Virenscanner, Firmenrechner mit eigenen Regeln, Python aus dem Microsoft Store, `git push` mit
   gespeicherter Anmeldung, Java, Docker, Yarn, pnpm, uv.
@@ -177,14 +179,16 @@ eingeschränkt. Dateien gehen dadurch nicht verloren. Getestet ist ein Abbruch d
 6. **Git-Hooks:** Projekte mit eigenen Hooks erkennen und Commits dort gleich über Punkt 5 anbieten.
 7. **`.git` prüfen:** `.git/config` und `.git/hooks` vor und nach jedem Befehl vergleichen und Änderungen melden.
 8. **Hardlinks:** Vor dem Markieren nach verlinkten Dateien suchen (pnpm) und das Projekt dann ablehnen.
+9. **Mehrere Projekte zugleich:** hinnehmen und in der Hilfe sagen, oder Aufträge mit Abschottung nacheinander ausführen.
 
-Grobe Größe: M für die Punkte 1–5, S für 6–8.
+Grobe Größe: M für die Punkte 1–5, S für 6–9.
 
 ## Messung wiederholen
 
 Unter Windows im Hauptordner: `python tests/abschottung_messen.py schreiben werkzeuge zeiten`. Im Testlauf laufen die
 Messungen nur mit `KERN_ABSCHOTTUNG_MESSEN=1` oder im Zweig `teil-i1`; die übrigen Tests in `tests/test_abschottung.py`
-laufen unter Windows immer. Zahlen aus den GitHub-Läufen 51148783452 (Schreiben) und 51153297994 (alles).
+laufen unter Windows immer. Letzter vollständiger Lauf auf GitHub: 51155112807;
+die Zeiten zeigen die Spanne aus mehreren Läufen.
 
 ## Quellen
 
