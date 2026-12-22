@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, geheim, mcp_http
+from . import __version__, geheim, mcp_http, mcp_oauth
 from .config import data_dir
 
 PROTOCOL = "2025-06-18"
@@ -99,6 +99,7 @@ def save(servers: list[dict]) -> None:
     if os.name != "nt":
         os.chmod(tmp, 0o600)
     os.replace(tmp, f)
+    mcp_oauth.aufraeumen(servers)
 
 
 def public(servers: list[dict]) -> list[dict]:
@@ -138,6 +139,7 @@ def _upsert_remote(name: str, entry: dict) -> list[dict]:
     Adresse beim selben Server bleibt: Sonst ginge der Schlüssel an einen anderen."""
     url = mcp_http.adresse_pruefen(entry["url"])
     key = mcp_http.schluessel_pruefen(entry.get("key") or "")
+    mcp_oauth.client_pruefen(entry.get("client_id"), entry.get("client_secret"))
     servers = load()
     old = next((s for s in servers if s["name"] == name and s.get("url")), None)
     ok = True
@@ -146,6 +148,7 @@ def _upsert_remote(name: str, entry: dict) -> list[dict]:
     servers = [s for s in servers if s["name"] != name] + [
         _remote(name, url, key, entry.get("enabled", True) is not False, ok)]
     save(servers)
+    mcp_oauth.eintragen(name, url, entry.get("client_id"), entry.get("client_secret"))
     return servers
 
 
@@ -495,7 +498,8 @@ class Manager:
             c = self.clients.get(s["name"])
             out.append({**s, "running": bool(c and c.alive()), "tools": [t["name"] for t in c.tools] if c else [],
                         "server": (c.server_info.get("name") if c else "") or "",
-                        "error": self.errors.get(s["name"], "")})
+                        "error": self.errors.get(s["name"], ""),
+                        **(mcp_oauth.oeffentlich(s["name"], s["url"]) if s.get("url") else {})})
         return out
 
     def stop_all(self) -> None:

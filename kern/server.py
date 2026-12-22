@@ -1754,10 +1754,17 @@ def make_handler(app: App):
                     datenbank.remove(str(b.get("name", "")))
                 elif p == "/api/mcp/save":
                     mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "url", "key",
-                                                       "key_remove", "enabled")})
+                                                       "key_remove", "enabled", "client_id", "client_secret")})
                     app.restart_mcp()
                 elif p == "/api/mcp/remove":
                     mcp.remove(str(b.get("name", "")))
+                    app.restart_mcp()
+                elif p == "/api/mcp/login":
+                    mcp.mcp_oauth.starten(str(b.get("name", "")), oberflaeche=True, fertig=app.restart_mcp)
+                elif p == "/api/mcp/login/cancel":
+                    mcp.mcp_oauth.abbrechen(str(b.get("name", "")))
+                elif p == "/api/mcp/logout":
+                    mcp.mcp_oauth.abmelden(str(b.get("name", "")))
                     app.restart_mcp()
                 elif p == "/api/mcp/retry":
                     app.restart_mcp()

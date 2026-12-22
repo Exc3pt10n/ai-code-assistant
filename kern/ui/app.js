@@ -1726,13 +1726,29 @@ async function fillSkills(data) {
   });
 }
 
-let mcpPoll = null;
-async function fillMcp() {
+/* Anmeldung im Browser (OAuth) je Server im Netz; Token kommen nie hierher */
+const mcpLogin = (s) => {
+  const l = s.login_lauf || {}, acts = [];
+  if (l.stand === "laeuft") return `<div class="set-help" role="status">${l.host ? `Bitte im Browser bei <b>${esc(l.host)}</b> anmelden …` : "Anmeldung wird vorbereitet …"} <button class="btn small" data-mcp-login="login/cancel">Abbrechen</button></div>`;
+  const text = { angemeldet: `<span class="ok">Angemeldet</span>${s.login_bei ? ` bei ${esc(s.login_bei)}` : ""}`, rechte: "Dem Server fehlen Rechte für einen Aufruf.",
+    abgelaufen: "Die Anmeldung ist abgelaufen.", unlesbar: "Die Anmeldung lässt sich hier nicht entschlüsseln." }[s.login] || "";
+  if (s.login !== "angemeldet") acts.push(`<button class="btn small primary" data-mcp-login="login">${s.login ? "Neu anmelden" : "Anmelden"}</button>`);
+  if (s.login) acts.push(`<button class="btn small" data-mcp-login="logout">Abmelden</button>`);
+  return `<div class="set-help mcp-state">${text} ${acts.join(" ")}</div>${l.stand === "fehler" ? `<div class="mcp-err" role="alert">${esc(l.fehler)}</div>` : ""}`;
+};
+
+let mcpPoll = null, mcpSeen = "";
+async function fillMcp(poll) {
   const box = $("mcpBox");
   let d;
   try { d = await api("/api/mcp"); } catch (e) { d = null; }
   if (!box || !box.isConnected) return;
   if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  clearTimeout(mcpPoll);
+  if (d.starting || d.servers.some((s) => (s.login_lauf || {}).stand === "laeuft")) mcpPoll = setTimeout(() => { if ($("mcpBox")) fillMcp(true); }, 1200);
+  /* beim Nachsehen nur neu zeichnen, wenn sich etwas geändert hat und niemand gerade etwas einträgt */
+  if (poll && (($("mcpAdd") || {}).open || mcpSeen === JSON.stringify(d))) return;
+  mcpSeen = JSON.stringify(d);
   const have = new Set(d.servers.map((s) => s.name));
   const cmdline = (s) => s.url || [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
   const card = (s) => {
@@ -1746,7 +1762,7 @@ async function fillMcp() {
       <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
       ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
       ${s.url ? (s.key_ok === false ? `<div class="mcp-err">Der Schlüssel lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`
-        : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>`) : ""}
+        : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>${s.has_key ? "" : mcpLogin(s)}`) : ""}
       ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
       ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
   };
@@ -1765,7 +1781,12 @@ async function fillMcp() {
         <label>Adresse<input class="set-input" id="mcpUrl" placeholder="https://mcp.beispiel.de/mcp"></label>
         <label>Schlüssel <small id="mcpKeyHint">(falls der Server einen verlangt)</small><input class="set-input" id="mcpKey" type="password" autocomplete="off" spellcheck="false"></label>
         <label class="db-check" id="mcpKeyDelRow" hidden><input type="checkbox" id="mcpKeyDel"> Gespeicherten Schlüssel löschen</label>
-        <div class="set-help">Der Schlüssel wird als Kopfzeile <code>Authorization</code> geschickt und nur an diese Adresse. Eine Anmeldung im Browser (OAuth) geht noch nicht.</div></div>
+        <div class="set-help">Der Schlüssel wird als Kopfzeile <code>Authorization</code> geschickt und nur an diese Adresse.
+          Verlangt der Server eine Anmeldung im Browser (OAuth), lass das Feld leer, speichere und klicke dann beim Server auf „Anmelden“.</div>
+        <details id="mcpClientBox"><summary>Eigene Client-ID</summary><div class="mcp-form">
+        <div class="set-help">Nur nötig, wenn die Anmeldung eine verlangt. Als Rückruf-Adresse trägst du beim Anbieter <code>http://127.0.0.1/callback</code> ein; der Port wechselt bei jeder Anmeldung.</div>
+        <label>Client-ID<input class="set-input" id="mcpClient" autocomplete="off" spellcheck="false"></label>
+        <label>Client-Secret <small id="mcpSecretHint">(falls der Anbieter eines ausgibt)</small><input class="set-input" id="mcpSecret" type="password" autocomplete="off" spellcheck="false"></label></div></details></div>
         <div id="mcpLocal" class="mcp-form">
         <label>Befehl<input class="set-input" id="mcpCmd" placeholder="z. B. npx oder C:\\Tools\\server.exe"></label>
         <label>Argumente<input class="set-input" id="mcpArgs" placeholder='z. B. -y @modelcontextprotocol/server-filesystem "C:\\Daten"'></label>
@@ -1780,10 +1801,13 @@ async function fillMcp() {
     c.querySelector("[data-mcp-on]").onchange = (e) => api("/api/mcp/save", { ...s, args: s.args, enabled: e.target.checked }).then(reload).catch((er) => toast(er.message));
     c.querySelector("[data-mcp-del]").onclick = () => { if (confirm(`MCP-Server „${s.name}“ entfernen?`)) api("/api/mcp/remove", { name: s.name }).then(reload).catch((er) => toast(er.message)); };
     const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
+    c.querySelectorAll("[data-mcp-login]").forEach((b) => { b.onclick = () => { b.disabled = true; api("/api/mcp/" + b.dataset.mcpLogin, { name: s.name }).then(reload).catch((er) => { b.disabled = false; toast(er.message); }); }; });
     c.querySelector("[data-mcp-edit]").onclick = () => {
       $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command;
       mcpKind(!!s.url); $("mcpUrl").value = s.url || ""; $("mcpKey").value = ""; $("mcpKeyDel").checked = false;
       $("mcpKeyDelRow").hidden = !s.has_key;
+      $("mcpClient").value = s.client_id || ""; $("mcpSecret").value = ""; $("mcpClientBox").open = !!s.client_id;
+      $("mcpSecretHint").textContent = s.has_client_secret ? "(gespeichert; leer lassen = unverändert)" : "(falls der Anbieter eines ausgibt)";
       $("mcpKeyHint").textContent = s.has_key ? "(gespeichert; leer lassen = unverändert)" : "(falls der Server einen verlangt)";
       $("mcpArgs").value = s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
       $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
@@ -1793,7 +1817,7 @@ async function fillMcp() {
   $("mcpSave").onclick = () => {
     if ($("mcpKind").value === "netz") {
       if (!$("mcpUrl").value.trim()) return toast("Bitte eine Adresse angeben, die mit https:// beginnt.");
-      return api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", url: $("mcpUrl").value.trim(), key: $("mcpKey").value, key_remove: $("mcpKeyDel").checked, enabled: true })
+      return api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", url: $("mcpUrl").value.trim(), key: $("mcpKey").value, key_remove: $("mcpKeyDel").checked, client_id: $("mcpClient").value, client_secret: $("mcpSecret").value, enabled: true })
         .then(reload).catch((e) => toast(e.message));
     }
     const env = {};
@@ -1801,8 +1825,6 @@ async function fillMcp() {
     api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, enabled: true })
       .then(reload).catch((e) => toast(e.message));
   };
-  clearTimeout(mcpPoll);
-  if (d.starting) mcpPoll = setTimeout(() => { if ($("mcpBox") && !($("mcpAdd") || {}).open) fillMcp(); }, 1200);
 }
 
 async function fillLanguages() {

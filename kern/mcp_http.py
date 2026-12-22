@@ -6,6 +6,7 @@ Jede Nachricht ist ein POST an eine feste Adresse. Der Server antwortet mit JSON
 Sicherheit:
 - Der Schlüssel geht nur als Kopfzeile „Authorization“ an genau die eingetragene Adresse. Leitet der Server auf einen
   anderen Server weiter, bricht die App ab: Dorthin gehen weder Schlüssel noch Angaben aus dem Aufruf.
+- Ohne eingetragenen Schlüssel gilt die Anmeldung im Browser, falls es eine gibt (mcp_oauth.py).
 - `http://` ohne Verschlüsselung nur für den eigenen Rechner (localhost).
 - Der Schlüssel steht nie in Meldungen; schickt ihn der Server zurück, wird er durch *** ersetzt.
 """
@@ -91,6 +92,7 @@ class _Anfrage:
         self.fertig = threading.Event()
         self.ergebnis = None
         self.fehler: BaseException | None = None
+        self.verbunden: Callable | None = None                # prüft die Verbindung, bevor etwas gesendet wird
 
     def oeffner(self, url: str):
         a = self
@@ -100,13 +102,30 @@ class _Anfrage:
             if a.weg.is_set():
                 a.trennen()
 
+        def verbinden(conn):
+            """Gegenstelle prüfen, sobald die Leitung steht – noch vor TLS und Inhalt. Ein Proxy löst Namen selbst auf."""
+            echt = conn._create_connection
+
+            def neu(*x, **k):
+                s = echt(*x, **k)
+                try:
+                    if a.verbunden and not getattr(conn, "_tunnel_host", None):
+                        a.verbunden(s)
+                except BaseException:
+                    s.close()
+                    raise
+                return s
+            conn._create_connection = neu
+
         class Http(http.client.HTTPConnection):
             def connect(self):
+                verbinden(self)
                 super().connect()
                 merken(self)
 
         class Https(http.client.HTTPSConnection):
             def connect(self):
+                verbinden(self)
                 super().connect()
                 merken(self)
 
@@ -158,6 +177,7 @@ class HttpClient:
         self.error = ""
         self.session = ""
         self.version = ""
+        self._zugang = None if conf.get("key") else mcp_oauth.Zugang(self.name, self.url)
         self._an = False
         self._next = 0
         self._lock = threading.Lock()                          # neu anmelden
@@ -219,7 +239,7 @@ class HttpClient:
     def _kopf(self, sitzung: str | None = None) -> dict:
         k = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
              "User-Agent": "AI-Code-Assistant"}
-        key = self.conf.get("key") or ""
+        key = self.conf.get("key") or (self._zugang.token() if self._zugang else "")
         if key:
             k["Authorization"] = key if _SCHEMA.match(key) else "Bearer " + key
         sitzung = self.session if sitzung is None else sitzung
@@ -231,7 +251,7 @@ class HttpClient:
 
     def _ohne_schluessel(self, text: str) -> str:
         key = self.conf.get("key") or ""
-        for t in sorted({key, key.split(" ", 1)[-1]}, key=len, reverse=True):
+        for t in sorted({key, key.split(" ", 1)[-1], *(self._zugang.gesehen if self._zugang else ())}, key=len, reverse=True):
             if len(t) >= 6:
                 text = text.replace(t, "***").replace(json.dumps(t, ensure_ascii=False)[1:-1], "***")
         return text
@@ -324,8 +344,10 @@ class HttpClient:
 
     # -- HTTP
     def _post(self, a: _Anfrage, msg: dict, rid: int | None, timeout: float) -> dict:
-        url, daten = self.url, json.dumps(msg, ensure_ascii=False).encode("utf-8")
-        for _ in range(MAX_WEITER + 1):
+        url, daten, erneuert = self.url, json.dumps(msg, ensure_ascii=False).encode("utf-8"), False
+        if self._zugang:
+            self._zugang.vorbereiten()
+        for _ in range(MAX_WEITER + 2):
             req = urllib.request.Request(url, data=daten, headers=self._kopf(), method="POST")
             try:
                 resp = a.oeffner(url).open(req, timeout=timeout)
@@ -334,10 +356,39 @@ class HttpClient:
                     if e.code in (301, 302, 307, 308):
                         url = self._weiter(url, e.headers.get("Location") or "")
                         continue
+                    if e.code == 401 and self._zugang and not erneuert:      # abgelehntes Token einmal erneuern
+                        erneuert = True
+                        if self._neues_token(req.get_header("Authorization") or ""):
+                            continue
                     raise self._http_fehler(e) from None
             with resp:
                 return self._antwort(a, resp, msg, rid, timeout)
         raise self._fehler("leitet immer wieder weiter.")
+
+    def _neues_token(self, kopf: str) -> bool:
+        if not kopf:
+            return False
+        try:
+            return bool(self._zugang.erneuern(kopf.removeprefix("Bearer ")))
+        except mcp_oauth.AnmeldeFehler as e:
+            raise self._fehler(f"lehnt die Anmeldung ab, und sie lässt sich gerade nicht erneuern: {e}") from None
+
+    def _anmeldung_fehlt(self, e: urllib.error.HTTPError):
+        """Meldung, wenn eine (neue) Anmeldung im Browser hilft; sonst None."""
+        if not self._zugang:
+            return None
+        ort = "in den Einstellungen unter Erweiterungen → MCP-Server"
+        auf = mcp_oauth.bearer(e.headers) or {}
+        if e.code == 403 and auf.get("error") == "insufficient_scope" and self._zugang.token():
+            self._zugang.rechte_fehlen(auf.get("scope") or "")
+            return self._fehler(f"verlangt dafür weitere Rechte. Klicke {ort} auf „Neu anmelden“.")
+        if e.code == 401 and self._zugang.abgelaufen():
+            return self._fehler(f"– die Anmeldung ist abgelaufen. Klicke {ort} auf „Neu anmelden“.")
+        if e.code == 401 and self._zugang.token():
+            return self._fehler(f"lehnt die Anmeldung ab. Klicke {ort} auf „Abmelden“ und melde dich neu an.")
+        if e.code == 401 and "resource_metadata" in auf:
+            return self._fehler(f"verlangt eine Anmeldung im Browser (OAuth). Klicke {ort} auf „Anmelden“.")
+        return None
 
     def _weiter(self, url: str, ziel: str) -> str:
         neu = urljoin(url, ziel)
@@ -355,11 +406,11 @@ class HttpClient:
         if e.code == 404 and self.session:
             return _SitzungWeg()
         if e.code in (401, 403):
-            if "resource_metadata" in (e.headers.get("WWW-Authenticate") or "") and not self.conf.get("key"):
-                return self._fehler("verlangt eine Anmeldung im Browser (OAuth). Das kann AI Code Assistant noch nicht – "
-                                    "trage einen Schlüssel ein, wenn der Anbieter einen ausgibt.")
+            anmelden = self._anmeldung_fehlt(e)
+            if anmelden:
+                return anmelden
             return self._fehler(f"lehnt den Zugang ab (HTTP {e.code}). " + (
-                "Bitte den Schlüssel prüfen." if self.conf.get("key") else "Er verlangt einen Schlüssel."))
+                "Bitte den Schlüssel prüfen." if self.conf.get("key") else "Er verlangt einen Schlüssel oder eine Anmeldung."))
         try:
             text = e.read(3000).decode("utf-8", "replace")
         except OSError:
@@ -452,3 +503,6 @@ def _host(url: str) -> str:
         return urlsplit(url).hostname or "unbekannt"
     except ValueError:
         return "unbekannt"
+
+
+from . import mcp_oauth  # noqa: E402 – am Ende, weil mcp_oauth die Helfer von hier benutzt

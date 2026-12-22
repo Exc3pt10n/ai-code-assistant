@@ -14,6 +14,7 @@ class Server:
         self.sitzungen: set[str] = set()
         self.pause = 0.0                 # Sekunden bis zur Antwort auf tools/call
         self.kopf: dict = {}
+        self.seiten: dict = {}           # GET: Pfad → JSON-Antwort (Angaben zur Anmeldung)
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -31,6 +32,11 @@ class Server:
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+
+            def do_GET(self):
+                fake.anfragen.append({"art": "GET", "pfad": self.path, "kopf": dict(self.headers), "msg": {}})
+                d = fake.seiten.get(self.path)
+                self._raus(404) if d is None else self._raus(200, json.dumps(d).encode())
 
             def do_DELETE(self):
                 fake.anfragen.append({"art": "DELETE", "pfad": self.path, "kopf": dict(self.headers), "msg": {}})
