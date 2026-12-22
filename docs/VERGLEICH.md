@@ -13,13 +13,13 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Stufen für Erlaubnisse | ✅ 4 Stufen, Freigaben je Projekt | ✅ 6 Modi, einer davon mit automatischer Prüfung | ✅ dazu automatische Prüfung |
 | Abschottung durch das Betriebssystem | 🟡 „Schutz vor Versehen“ unter Windows (anfangs aus): Schreiben nur im Projekt | 🟡 macOS, Linux, WSL2, nicht Windows direkt | ✅ auch Windows |
 | Laufenden Auftrag lenken | ✅ Hinweis während der Arbeit oder Warteschlange | ✅ | ✅ |
-| Helfer (Unteragenten) | 🟡 einer, nur lesend, nacheinander | ✅ mehrere, eigene Rollen | ✅ parallel, eigene Rollen |
+| Helfer (Unteragenten) | 🟡 eigene Rollen, nur lesend, nacheinander | ✅ mehrere, eigene Rollen | ✅ parallel, eigene Rollen |
 | Projektregeln | ✅ `.aica`, AGENTS.md, CLAUDE.md, auch je Unterordner und Dateimuster | ✅ auch je Unterordner und Dateimuster | ✅ AGENTS.md |
-| Automatisches Gedächtnis | 🟡 schlägt Regeln vor | ✅ | ✅ (ab Werk aus) |
+| Automatisches Gedächtnis | ✅ Notizen je Projekt, dazu Regelvorschläge | ✅ | ✅ (ab Werk aus) |
 | Eigene Befehle | ✅ | ✅ | ✅ über Skills |
 | Skills (`SKILL.md`), vom Modell selbst gewählt | ✅ | ✅ | ✅ |
 | Befehle bei Ereignissen (Hooks) | ✅ nach Änderungen, vor Befehlen, bei Auftragsende | ✅ viele Ereignisse | ✅ viele Ereignisse |
-| Fremde Werkzeuge (MCP) | 🟡 nur lokale Server | ✅ | ✅ auch über HTTP mit Anmeldung |
+| Fremde Werkzeuge (MCP) | ✅ lokal und im Netz, mit Schlüssel oder Anmeldung | ✅ | ✅ auch über HTTP mit Anmeldung |
 | Plugins | ❌ | ✅ | ✅ |
 
 ## Änderungen, Git und GitHub
@@ -41,7 +41,7 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Funktion | App | Claude Code | Codex |
 |---|---|---|---|
 | Desktop-App für Windows | ✅ | ✅ | ✅ |
-| Eingebauter Browser: Webseite starten, ansehen, prüfen | ❌ | ✅ Desktop | ✅ App |
+| Eingebauter Browser: Webseite starten, ansehen, prüfen | ✅ ansehen und bedienen, nur lokale Seiten | ✅ Desktop | ✅ App |
 | Meldung, wenn ein Auftrag fertig ist | ✅ | ✅ | – |
 | Mehrere Aufträge gleichzeitig | ❌ nacheinander | ✅ | ✅ |
 | Geplante Aufträge | ✅ solange die App offen ist | ✅ | ✅ |
