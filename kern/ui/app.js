@@ -705,12 +705,52 @@ async function folderBrowser(path = "", pick = openProject) {
   $("bpChoose").onclick = () => pick(d.path);
 }
 
+// Geänderte Zeilen; eine Null sagt nichts und entfällt
+const plusMinus = (a, r) => [a || !r ? `<span class="plus">+${a}</span>` : "", r ? `<span class="minus">−${r}</span>` : ""].filter(Boolean).join(" ");
+
 // ---------------- Dialoge
-function openModal(html) { $("modalCard").innerHTML = html; $("modal").hidden = false; }
-function closeModal() { $("modal").hidden = true; $("modalCard").classList.remove("wide", "shot"); }
-$("modal").addEventListener("mousedown", (e) => { if (e.target.id === "modal") closeModal(); });
+let modalFrom = null, modalWarned = 0;
+function openModal(html) {
+  if ($("modal").hidden) modalFrom = document.activeElement;
+  const c = $("modalCard");
+  c.innerHTML = html;
+  $("modal").hidden = false;
+  const h = c.querySelector("h2");
+  c.setAttribute("aria-label", h ? h.textContent : "Dialog");
+  if (!c.contains(document.activeElement)) c.focus({ preventScroll: true });
+}
+function closeModal() {
+  if ($("modal").hidden) return;
+  $("modal").hidden = true;
+  $("modalCard").classList.remove("wide", "shot");
+  if (modalFrom && modalFrom.isConnected) modalFrom.focus({ preventScroll: true });
+  modalFrom = null;
+}
+// Esc, × und Klick daneben: geschriebenen Text nicht beim ersten Mal wegwerfen
+function dismissModal() {
+  if ($("modal").hidden) return true;
+  const dirty = [...$("modalCard").querySelectorAll("textarea")].some((t) => !t.readOnly && t.value !== t.defaultValue && t.value.trim());
+  if (dirty && Date.now() - modalWarned > 4000) {
+    modalWarned = Date.now();
+    toast("Noch nicht gespeichert. Zum Verwerfen noch einmal schließen.");
+    return false;
+  }
+  modalWarned = 0;
+  closeModal();
+  return true;
+}
+$("modal").addEventListener("mousedown", (e) => { if (!e.target.closest(".modal-box")) dismissModal(); });
+$("modalX").onclick = dismissModal;
+$("modal").addEventListener("keydown", (e) => {      // Tab bleibt im Dialog
+  if (e.key !== "Tab") return;
+  const f = [...$("modal").querySelectorAll("button, a[href], input, select, textarea, summary, [tabindex='0']")]
+    .filter((x) => !x.disabled && x.getClientRects().length);
+  if (!f.length) return;
+  const a = document.activeElement, first = f[0], last = f[f.length - 1];
+  if (e.shiftKey ? a === first || a === $("modalCard") : a === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+});
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeModal(); closePops(); $("drawer").hidden = true; }
+  if (e.key === "Escape") { if (!dismissModal()) return; closePops(); $("drawer").hidden = true; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); $("newChatBtn").click(); }
 });
 document.addEventListener("click", (e) => {
@@ -1849,7 +1889,7 @@ function openSettings(tab) {
   openModal(`<div class="settings">
     <nav class="set-nav"><h2>Einstellungen</h2>${SETTINGS_TABS.map(([k, t]) => `<button data-tab="${k}">${esc(t)}</button>`).join("")}</nav>
     <div class="set-body"><div id="setBody"></div>
-      <div class="modal-actions"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
+      <div class="modal-actions set-foot"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
   $("modalCard").classList.add("wide");
   $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { settingsTab = b.dataset.tab; renderSettingsTab(); $("modalCard").scrollTop = 0; }));
   $("sClose").onclick = closeModal;
@@ -3154,13 +3194,13 @@ function handle(ev) {
       c.id = "changes-" + ev.turn;
       c.classList.add("changes");
       c.innerHTML = `<div class="ch-head">${ic("file")}<span class="ch-title">${ev.files.length} ${ev.files.length === 1 ? "Datei" : "Dateien"} geändert</span>
-          <span class="plus">+${add}</span><span class="minus">−${rem}</span>
+          ${plusMinus(add, rem)}
           <span class="card-actions"><button class="btn ghost" data-act="show">Alle anzeigen</button>
           <button class="btn ghost danger" data-act="undo" title="Alle Änderungen dieses Auftrags zurücknehmen">${ic("undo")} Rückgängig</button></span></div>
         <div class="files">${ev.files.map((f, i) => `<button type="button" class="file-row" data-i="${i}" aria-expanded="false">${ic("chevron", "chev")}<span class="path">${esc(f.path)}</span>
           ${f.created ? '<span class="badge">neu</span>' : ""}${f.deleted ? '<span class="badge">gelöscht</span>' : ""}
           ${isTestFile(f.path) ? '<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>' : ""}
-          <span class="fr-num"><span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span></span></button>`).join("")}</div>`;
+          <span class="fr-num">${plusMinus(f.added, f.removed)}</span></button>`).join("")}</div>`;
       const showDiff = (i) => {
         const row = c.querySelector(`.file-row[data-i="${i}"]`);
         const nx = row.nextElementSibling;
@@ -3214,7 +3254,7 @@ function handle(ev) {
       if (i < 0) break;
       c._files[i] = Object.assign({}, c._files[i], ev.file);
       const row = c.querySelector(`.file-row[data-i="${i}"]`);
-      row.querySelector(".fr-num").innerHTML = `<span class="plus">+${ev.file.added}</span> <span class="minus">−${ev.file.removed}</span>`;
+      row.querySelector(".fr-num").innerHTML = `${plusMinus(ev.file.added, ev.file.removed)}`;
       if (ev.file.reverted) row.classList.add("reverted");
       const add = c._files.reduce((a, f) => a + f.added, 0), rem = c._files.reduce((a, f) => a + f.removed, 0);
       const hd = c.querySelector(".ch-head");
@@ -3706,7 +3746,7 @@ async function openHooks() {
     ${part("hooksText", "Nach jeder Änderung", "Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Meldet der Befehl einen Fehler, behebt ihn das Modell.", r)}
     ${part("hooksVor", "Vor einem Befehl", "Prüft, was das Modell ausführen will: <code>Muster: Prüfbefehl</code>, z. B. <code>git push*: python pruefe.py</code>. Endet die Prüfung nicht mit 0, läuft der Befehl nicht und das Modell bekommt die Ausgabe als Begründung.", r.vor)}
     ${part("hooksEnde", "Bei Auftragsende", "<code>geändert: Befehl</code> läuft nur, wenn Dateien geändert wurden, <code>immer: Befehl</code> nach jedem Auftrag. Nicht nach „Stopp“.", r.ende)}
-    <div class="card-actions"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
+    <div class="card-actions modal-foot"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
   $("modalCard").classList.add("wide");
   $("hooksText").focus();
   $("hooksCancel").onclick = closeModal;
@@ -4821,7 +4861,7 @@ function renderEnv(force) {
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig wechseln">${ic("branch")} ${esc(g.branch || "?")} ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln, Freigaben …"}</button>
@@ -4865,7 +4905,7 @@ function renderEnv(force) {
       <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
   const changed = `${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
       <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? '<span class="badge">rückgängig</span>' : ""}
-      <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
+      ${plusMinus(f.added, f.removed)}</div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
     ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + " Tests bestanden" : ic("x") + " Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}`;
   const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
   const plus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.added), 0), minus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.removed), 0);
@@ -4875,7 +4915,7 @@ function renderEnv(force) {
     plan: () => envSection("plan", "Plan", envTodos.length ? `${doneN} von ${envTodos.length}` : "keiner", planHtml, envTodos.length ? "" : "Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab."),
     bg: () => envSection("bg", "Hintergrund", bg.length ? String(bg.length) : "nichts aktiv", () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
       bg.length ? "" : "Laufende Programme, wartende Aufträge und Downloads erscheinen hier."),
-    files: () => envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} <span class="plus">+${plus}</span> <span class="minus">−${minus}</span>` : envTest ? "" : "keine", () => changed,
+    files: () => envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} ${plusMinus(plus, minus)}` : envTest ? "" : "keine", () => changed,
       files.length || envTest ? "" : "Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis."),
     chat: () => envSection("chat", "Gedächtnis", cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : "leer", () => chat),
     proj: () => envSection("proj", "Projekt", p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : "ohne", () => proj),
@@ -5108,7 +5148,7 @@ function envGhHtml() {
   const state = [st.toUpload ? `<span class="warn">↑ ${st.toUpload} nicht hochgeladen</span>` : "", st.behind ? `<span class="warn">↓ ${st.behind} neu</span>` : ""]
     .filter(Boolean).join(" · ") || `<span class="ok">aktuell</span>`;
   const pr = prNow();
-  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}<br>${state}${pr
+  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo).replace("/", "/<wbr>")}</a>` : esc(st.remote)}<br>${state}${pr
     ? `<div>Pull-Request #${pr.number}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? "Prüfungen laufen" : "nichts offen"))}</a></div>` : ""}`;
 }
 function envGhActions() {
