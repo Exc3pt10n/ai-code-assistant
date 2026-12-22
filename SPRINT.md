@@ -857,6 +857,12 @@ geändert hat. Auch anderweitig geänderte Dateien zeigt die App vorher, und „
 Codes zurück. Grenzen: Eine zurückgesetzte Unterhaltung lässt sich nicht wiederholen (dafür „abzweigen“), Commits bleiben
 bestehen, Chats aus älteren Versionen haben keine Sicherungspunkte. Tests: `tests/test_zurueck.py`.
 
+**G5 Stand:** fertig. Zeilen in der Änderungskarte anklicken und kommentieren, mehrere Kommentare gehen gesammelt als ein Auftrag
+ab, mit Datei, Zeile und Ausschnitt. Bei laufendem Auftrag „Jetzt mitgeben“ oder „Danach“. Offen: Gegenprobe mit echtem Modell.
+
+**G6 Stand:** gebaut. Windows nimmt die Meldung im automatischen Test an. Offen: einmal am echten Desktop ansehen (Fenster vorn =
+keine Meldung, im Hintergrund = Meldung).
+
 **Zusätzlich (Wunsch 22.12.2026):** Keine feste Obergrenze mehr fürs automatische Gedächtnis (vorher 65.536 Token). Es zählen
 nur der freie Grafikspeicher und das größte Gedächtnis des Modells; die Reserve bleibt bei großen Karten bei höchstens 3 GB.
 Von Hand sind Größen bis zur Grenze des Modells wählbar. Grenze: Bei mehreren Grafikkarten rechnet die App nur mit der größten.

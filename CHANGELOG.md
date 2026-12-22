@@ -2,6 +2,22 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.23.0 – 22.12.2026
+
+**Arbeiten wie mit einem Kollegen**
+- **Während der Arbeit eingreifen:** Schreib einfach weiter, während ein Auftrag läuft. Das Modell bekommt deinen Hinweis vor dem nächsten Schritt. „Danach“ stellt ihn wie bisher hinten an.
+- **Ab hier neu:** An jeder eigenen Nachricht kannst du Unterhaltung, Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Dateien, die auch du geändert hast, zeigt die App vorher.
+- **Zeilen kommentieren:** Klick in der Änderungsansicht eine Zeile an und schreib, was anders sein soll. Mehrere Kommentare gehen zusammen als ein Auftrag ab.
+- **Eigener Zweig für jede Aufgabe:** In Projekten mit GitHub arbeitet die App auf einem eigenen Zweig, der Hauptzweig bleibt unverändert. Nach dem Zusammenführen räumt „Aufräumen“ auf. Abschaltbar in den Einstellungen.
+- **Windows-Meldung, wenn fertig:** auch bei einer Rückfrage. Nur, wenn das Fenster im Hintergrund ist, und abschaltbar.
+
+**Große Aufträge**
+- **Schrittlimit nach Fortschritt:** Geht es voran, arbeitet die App von selbst weiter, statt nach der eingestellten Schrittzahl aufzuhören. Dreht sich das Modell im Kreis, hört sie auf.
+- **Gedächtnis:** Ist es voll, fasst die App zuerst frühere Aufträge zusammen, nicht das gerade Gelesene.
+- **Keine feste Obergrenze mehr beim Gedächtnis:** Es zählen nur der freie Grafikspeicher und das Modell.
+- **Behoben:** Ein Auftrag konnte am Schrittlimit ganz ohne Antwort enden.
+- **Behoben:** Große Änderungen konnte das Modell nur bis zu einer festen Länge lesen. Jetzt geht es in Teilen.
+
 ## 0.22.5 – 22.12.2026
 
 - **Behoben:** Lange Namen im Plan der Seitenleiste werden umgebrochen statt abgeschnitten.

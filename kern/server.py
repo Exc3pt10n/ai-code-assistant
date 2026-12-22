@@ -22,9 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import zurueck
-from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zweig
-from .agent import Agent, needs_write_access
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from . import kontext
@@ -41,7 +40,8 @@ def _ui_file(name: str) -> bytes:
     if name not in _UI_CACHE:
         _UI_CACHE[name] = (UI_DIR / name).read_bytes()
     return _UI_CACHE[name]
-STATIC = {"/app.js": "application/javascript", "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
+STATIC = {"/app.js": "application/javascript", "/kommentare.js": "application/javascript",
+          "/meldung.js": "application/javascript", "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
 class EventBus:
@@ -164,6 +164,7 @@ class App:
         self.pulling: dict | None = None
         self.indexing = False
         self.native_window = False
+        self.melder = meldung.Melder(self)      # G6
         self.speedtesting = False
         self.comparing = False
         self.compare_stop = False
@@ -255,7 +256,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit")},
+                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done")},
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
@@ -296,6 +297,7 @@ class App:
                         "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
                         "suggestions": compare.SUGGESTIONS},
             "native_window": self.native_window,
+            "notify_available": meldung.verfuegbar(),
             "session_stats": self.agent.session_stats if self.agent else None,
             "github": {"connected": bool(s.get("github_token")) and self.gh_user is not None,
                        "token_set": bool(s.get("github_token")), "user": self.gh_user, "error": self.gh_error,
@@ -324,7 +326,7 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
-            if k in ("ctx_auto", "unload_on_exit"):
+            if k in ("ctx_auto", "unload_on_exit", "notify_done"):
                 v = v is not False
             if k == "ui_prefs":                      # nur die mitgeschickten Schlüssel ändern; null löscht
                 if not isinstance(v, dict):
@@ -452,6 +454,7 @@ class App:
             threading.Thread(target=self._queue_after_turn, daemon=True).start()
         if ev.get("type") in ("turn_start", "turn_end"):
             self.save_session()     # beim Start erscheint die Unterhaltung sofort in der Seitenleiste
+        self.melder.ereignis(ev)
 
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
@@ -1292,7 +1295,7 @@ class App:
     def write_access_missing(self, text: str) -> bool:
         """„Nur lesen“ ist eingestellt, der Auftrag verlangt aber Änderungen oder Befehle: vorher nachfragen."""
         return bool(self.agent and self.settings.get("work_mode") == "chat" and not self.agent.free_chat()
-                    and needs_write_access(text))
+                    and needs_write_access(zeilenkommentar.ohne_ausschnitte(text)))
 
     def chat(self, text: str, attachment_ids: list[str] | None = None):
         if not self.agent:
@@ -1432,6 +1435,8 @@ class App:
             if err:
                 item["note"] = err
                 self.queue_paused = True           # Zweig-Problem: nicht blind weitermachen
+                if any(q["status"] == "wartet" for q in self.queue):
+                    self.melder.melden(meldung.HALT)
             if self.project:
                 self.project.refresh()
         if self.agent:
@@ -1713,6 +1718,12 @@ def make_handler(app: App):
                     return self._json({"ok": True, "files": app.rewind_undo(str(b.get("id", "")))})
                 elif p == "/api/steer":
                     return self._json({"ok": True, "id": app.steer(str(b.get("text", "")))})
+                elif p == "/api/kommentare":
+                    # G5: gesammelte Zeilenkommentare zu einem Auftragstext zusammensetzen
+                    return self._json({"ok": True, "text": zeilenkommentar.auftrag(
+                        app.agent, b.get("items"), STEER_MAX if b.get("steer") else zeilenkommentar.MAX_AUFTRAG)})
+                elif p == "/api/fenster":
+                    app.melder.fokus(str(b.get("id", ""))[:40], b.get("aktiv") is True)
                 elif p == "/api/queue/add":
                     return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", ""))).items()
                                                             if k in ("id", "title", "status", "nr")}})
@@ -1734,7 +1745,8 @@ def make_handler(app: App):
                         raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
                     f = app.agent.reject_hunk(str(b.get("turn")), str(b.get("path")), int(b.get("hunk", -1)),
                                               str(b.get("text", "")))
-                    app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f})
+                    app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f,
+                                     "hunk": str(b.get("text", "")), "rid": secrets.token_hex(4)})
                     app.save_session()
                     return self._json({"ok": True, "file": f})
                 elif p == "/api/pruefungen/xunit":
