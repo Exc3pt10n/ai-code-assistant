@@ -1109,3 +1109,10 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .sb-item:hover .sb-time { color: var(--muted); }
 .sb-rest { border: 0; background: none; color: var(--muted); font-size: 12.5px; padding: 4px 8px; }
 .sb-rest:hover { color: var(--accent); }
+
+/* Zweigauswahl und klickbarer Zweig in der Umgebung */
+.branch-menu { position: fixed; width: 340px; max-width: calc(100vw - 24px); z-index: 60; }
+.pm-note.warn { color: var(--warn); }
+.env-pick { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid var(--border); background: none; color: inherit; font: inherit; border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
+.env-pick:hover { background: var(--raised); }
+.env-pick .ic { flex: none; }

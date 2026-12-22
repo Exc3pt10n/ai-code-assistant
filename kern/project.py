@@ -537,6 +537,11 @@ def git_info(root: Path) -> dict | None:
             info = {"branch": br or None, "changed": len(lines),
                     "files": [x[3:] for x in lines[:12]], "remote": None, "github": None,
                     "ahead": None, "behind": None}
+            lg = subprocess.run(["git", "log", "-1", "--format=%h%x00%ct%x00%s"], cwd=root, capture_output=True,
+                                text=True, encoding="utf-8", errors="replace", timeout=5, creationflags=NO_WINDOW)
+            if lg.returncode == 0 and lg.stdout.count("\0") == 2:
+                h, t, subj = lg.stdout.strip().split("\0")
+                info["last"] = {"hash": h, "time": int(t), "subject": subj[:200]}
             rm = subprocess.run(["git", "remote", "get-url", "origin"], cwd=root, capture_output=True,
                                 text=True, timeout=5, creationflags=NO_WINDOW)
             if rm.returncode == 0 and rm.stdout.strip():

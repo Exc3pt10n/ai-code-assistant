@@ -966,7 +966,14 @@ class App:
     def git_switch(self, branch: str) -> dict:
         self._git_action(lambda gh, root: gh.switch(root, branch))
         self.project.refresh()
+        if self.agent and any(m.get("role") == "user" for m in self.agent.history):
+            self.agent.history.append({"role": "user", "content":
+                f"[Note: the user switched the project to the git branch {branch}. Files may differ from what you "
+                "saw earlier. Read them again before you describe or change them.]"})
         return git_info(self.project.root) or {}
+
+    def git_branches(self) -> list[dict]:
+        return self._git_action(lambda gh, root: gh.branches(root))
 
     def git_pull(self) -> dict:
         res = self._git_action(lambda gh, root: gh.pull(root))
@@ -1609,6 +1616,8 @@ def make_handler(app: App):
                 elif p == "/api/github/move":
                     return self._json({"ok": True, "result": app.github_move(
                         str(b.get("target", "")), bool(b.get("public_ok")), bool(b.get("secrets_ok")))})
+                elif p == "/api/git/branches":
+                    return self._json({"ok": True, "branches": app.git_branches()})
                 elif p == "/api/git/switch":
                     return self._json({"ok": True, "git": app.git_switch(str(b.get("branch", "")))})
                 elif p == "/api/git/pull":

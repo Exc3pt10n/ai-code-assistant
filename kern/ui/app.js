@@ -349,8 +349,9 @@ function openProjMenu() {
     <div class="pm-scroll">${list.map((p) => item(`data-open="${esc(p)}"`, "folder", pathName(p), p, p === cur)).join("")}
     ${item("data-none", "chat", "Ohne Projekt", "Einfach chatten. Die App sieht keine Dateien.", !!(S.project && !real))}</div>
     <hr>${item("data-folder", "folder", "Ordner öffnen …")}${item("data-hub", "download", "Von GitHub holen …")}${item("data-new", "plus", "Neues leeres Projekt …")}
-    ${real ? `<hr><button type="button" role="menuitem" class="pm-item" data-details>${ic("settings")}<span><b>Projektdetails und GitHub …</b></span></button>` : ""}
-    ${turns.size ? '<div class="pm-note">Ein Wechsel beginnt einen neuen Chat. Der jetzige bleibt links in der Liste.</div>' : ""}`;
+    ${real && S.project.git ? `<hr>${item("data-branch", "branch", "Zweig wechseln …", `Jetzt: ${S.project.git.branch || "?"}`)}` : ""}
+    ${real ? `${S.project.git ? "" : "<hr>"}<button type="button" role="menuitem" class="pm-item" data-details>${ic("settings")}<span><b>Projektdetails und GitHub …</b></span></button>` : ""}
+    ${turns.size ? '<div class="pm-note">Ein anderes Projekt beginnt einen neuen Chat. Der jetzige bleibt links in der Liste.</div>' : ""}`;
   const on = (sel, fn) => m.querySelectorAll(sel).forEach((b) => (b.onclick = () => { closePops(); fn(b); }));
   on("[data-open]", (b) => { if (b.dataset.open !== cur) openProject(b.dataset.open); });
   on("[data-none]", () => { if (!S.project || real) startFreeChat(); });
@@ -358,9 +359,45 @@ function openProjMenu() {
   on("[data-hub]", githubPicker);
   on("[data-new]", newProjectDialog);
   on("[data-details]", () => openProjectPanel());
+  on("[data-branch]", () => openBranchMenu($("projectBtn")));
   m.hidden = false;
   $("projectBtn").setAttribute("aria-expanded", "true");
   (m.querySelector(".pm-item.on") || m.querySelector("button")).focus();
+}
+
+// Git-Zweig wechseln: aus dem Projektmenü oder rechts in der Umgebung
+const fmtDay = (t) => (t ? new Date(t * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+async function openBranchMenu(anchor) {
+  const m = $("branchMenu"), g = S.project && S.project.git;
+  if (!g) return;
+  if (busy) return toast("Den Zweig kannst du wechseln, sobald AI Code Assistant mit dem Auftrag fertig ist.");
+  const r = anchor.getBoundingClientRect();
+  let list;
+  try { list = (await api("/api/git/branches", {})).branches; } catch (e) { return toast(e.message, 7000); }
+  closePops();
+  const dirty = g.changed > 0;
+  m.innerHTML = `<div class="pm-head">Zweig wechseln</div>
+    ${dirty ? `<div class="pm-note warn">Es gibt ${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}. Lade sie zuerst hoch oder mach sie rückgängig, dann kannst du wechseln.</div>` : ""}
+    <div class="pm-scroll">${list.map((b) => { const on = b.name === g.branch; return `<button type="button" role="menuitemradio" aria-checked="${on}" class="pm-item" data-b="${esc(b.name)}"${dirty && !on ? " disabled" : ""}>${ic("branch")}
+      <span><b>${esc(b.name)}</b><small class="pm-path">${[b.default ? "Hauptzweig" : "", b.local ? "" : "nur auf GitHub", fmtDay(b.time), esc(b.subject)].filter(Boolean).join(" · ")}</small></span>${on ? ic("check", "pm-check") : ""}</button>`; }).join("")}</div>`;
+  m.querySelectorAll("[data-b]").forEach((b) => (b.onclick = () => { closePops(); if (b.dataset.b !== g.branch) switchBranch(b.dataset.b); }));
+  m.hidden = false;
+  const z = m.offsetWidth ? m.getBoundingClientRect().width / m.offsetWidth : 1;      // Zoom der Oberfläche
+  m.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - m.getBoundingClientRect().width - 12)) / z}px`;
+  m.style.top = `${Math.max(8, Math.min(r.bottom + 4, window.innerHeight - m.getBoundingClientRect().height - 12)) / z}px`;
+  (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus();
+}
+let switching = false;
+async function switchBranch(name) {
+  if (switching) return;
+  switching = true;
+  toast(`Wechsle zu ${name} …`);
+  try {
+    await api("/api/git/switch", { branch: name });
+    await refresh();
+    toast(`Du arbeitest jetzt auf dem Zweig ${name}.`);
+  } catch (e) { toast(e.message, 8000); }
+  switching = false;
 }
 
 $("projectBtn").onclick = (e) => {
@@ -2574,7 +2611,7 @@ function handle(ev) {
       onSessionsEvent();
       break;
     case "context":
-      ctxLive = { used: ev.used, max: ev.max };
+      ctxLive = { used: ev.used, max: ev.max, tps: ev.tps, calls: ev.calls, read: ev.read, written: ev.written };
       renderCtxHint(); renderEnv();
       break;
     case "models":
@@ -3737,7 +3774,7 @@ function renderSidebar() {
 function closePops() {
   document.querySelectorAll(".sb-pop").forEach((p) => p.remove());
   document.querySelectorAll('.sb-more[aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
-  for (const [m, b] of [["modelMenu"], ["projMenu", "projectBtn"], ["accessMenu", "accessBtn"]]) {
+  for (const [m, b] of [["modelMenu"], ["projMenu", "projectBtn"], ["accessMenu", "accessBtn"], ["branchMenu"]]) {
     $(m).hidden = true;
     if (b) $(b).setAttribute("aria-expanded", "false");
   }
@@ -4123,25 +4160,33 @@ function sysHtml() {
   const d = sysData;
   if (!d) return `<div class="env-help">Messe …</div>`;
   const rows = [];
-  rows.push(`<div class="env-k">Prozessor</div><div class="env-v">${d.cpu == null ? "misst …" : de1(d.cpu) + " %"}${d.cpu == null ? "" : meter(d.cpu)}</div>`);
+  const ci = d.cpu_info || {}, ol = d.ollama;
+  rows.push(`<div class="env-k">Prozessor</div><div class="env-v">${d.cpu == null ? "misst …" : de1(d.cpu) + " %"}${ci.ghz ? ` · ${de1(ci.ghz)} GHz` : ""}${d.cpu == null ? "" : meter(d.cpu)}
+    ${ci.name ? `<div class="env-help">${esc(ci.name)}${ci.threads ? ` · ${ci.threads} Threads` : ""}</div>` : ""}</div>`);
   if (d.ram) {
     const p = 100 * d.ram.used_gb / d.ram.total_gb;
-    rows.push(`<div class="env-k">Arbeitsspeicher</div><div class="env-v">${de1(d.ram.used_gb)} von ${de1(d.ram.total_gb)} GB${meter(p, 90)}</div>`);
+    rows.push(`<div class="env-k">Arbeitsspeicher</div><div class="env-v">${de1(d.ram.used_gb)} von ${de1(d.ram.total_gb)} GB${meter(p, 90)}
+      <div class="env-help">${de1(d.ram.total_gb - d.ram.used_gb)} GB frei${ol ? ` · Ollama belegt ${de1(ol.ram_gb)} GB` : ""}</div></div>`);
   }
   if (d.gpu) {
     const g = d.gpu;
-    rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">${g.util == null ? "–" : de1(g.util) + " %"}${g.util == null ? "" : meter(g.util, 101)}</div>`);
+    rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">${g.util == null ? "–" : de1(g.util) + " %"}${g.clock ? ` · ${fmtNum(Math.round(g.clock))} MHz` : ""}${g.util == null ? "" : meter(g.util, 101)}
+      ${g.name ? `<div class="env-help">${esc(g.name)}</div>` : ""}</div>`);
     if (g.mem_total_gb) {
       const ld = S && S.settings.model ? loadedInfo(S.settings.model) : null;
       rows.push(`<div class="env-k">Grafikspeicher</div><div class="env-v">${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB${meter(100 * g.mem_used_gb / g.mem_total_gb, 95)}
-        ${ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>`
+        <div class="env-help">${de1(Math.max(0, g.mem_total_gb - g.mem_used_gb))} GB frei</div>
+        ${ol && ol.vram_gb ? `<div class="env-help" title="Von Windows gemessen: Modell und Gedächtnis zusammen">davon Ollama: ${de1(ol.vram_gb)} GB</div>`
+          : ld && ld.size_vram ? `<div class="env-help">davon Modell: ${fmtGB(ld.size_vram)}</div>`
           : ld && ld.size_unknown ? `<div class="env-help" title="Ollama meldet für dieses Modell eine Größe, die kleiner ist als die Modelldatei – der Wert stimmt so nicht.">davon Modell: unbekannt</div>` : ""}</div>`);
     }
-    rows.push(`<div class="env-k">GPU-Temperatur</div><div class="env-v ${g.temp >= 85 ? "warn" : ""}"${g.temp == null ? ' title="Für diese Grafikkarte liefert Windows ohne Zusatzprogramm keine Temperatur."' : ""}>${g.temp == null ? "–" : Math.round(g.temp) + " °C"}</div>`);
+    rows.push(`<div class="env-k">GPU-Temperatur</div><div class="env-v ${g.temp >= 85 ? "warn" : ""}"${g.temp == null ? ' title="Für diese Grafikkarte liefert Windows ohne Zusatzprogramm keine Temperatur."' : ""}>${g.temp == null ? "–" : Math.round(g.temp) + " °C"}${g.hotspot || g.mem_temp ? `<div class="env-help">${[g.hotspot ? `heißeste Stelle ${g.hotspot} °C` : "", g.mem_temp ? `Speicher ${g.mem_temp} °C` : ""].filter(Boolean).join(" · ")}</div>` : ""}</div>`);
     if (g.power != null) rows.push(`<div class="env-k">GPU-Leistung</div><div class="env-v">${Math.round(g.power)} W</div>`);
+    if (g.fan_rpm != null || g.fan_percent != null) rows.push(`<div class="env-k">GPU-Lüfter</div><div class="env-v">${g.fan_rpm != null ? (g.fan_rpm ? fmtNum(g.fan_rpm) + " U/min" : "steht") : Math.round(g.fan_percent) + " %"}</div>`);
   } else {
     rows.push(`<div class="env-k">Grafikkarte</div><div class="env-v">keine Messwerte verfügbar</div>`);
   }
+  if (d.disk) rows.push(`<div class="env-k">Festplatte</div><div class="env-v ${d.disk.free_gb < 30 ? "warn" : ""}" title="Laufwerk, auf dem Ollama die Modelle speichert">${fmtNum(d.disk.free_gb)} GB frei<div class="env-help">${esc(d.disk.drive)} · Ablage der Modelle</div></div>`);
   return `<div class="env-grid">${rows.join("")}</div>
     <div class="env-help subtle" title="Windows gibt die Prozessor-Temperatur ohne Zusatzprogramm nicht zuverlässig heraus.">${ic("info")} Ohne Prozessor-Temperatur</div>`;
 }
@@ -4163,7 +4208,8 @@ function renderEnv() {
       <div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `${ic("branch")} ${esc(g.branch || "?")}${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig wechseln">${ic("branch")} ${esc(g.branch || "?")} ${ic("chevron")}</button>${g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
@@ -4171,10 +4217,13 @@ function renderEnv() {
       </div>${envGhActions()}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
   }
+  const tps = ctxLive ? ctxLive.tps : (S.session_stats || {}).last_tps;
   const model = st.model ? `<div class="env-name">${ic("cpu")} ${esc(st.model)}</div>
     <div class="env-grid">
       <div class="env-k">Status</div><div class="env-v">${ld ? `geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent))}">${gpuWord(ld.gpu_percent)}</span>` : ""}` : "nicht geladen"}</div>
-      <div class="env-k">Gedächtnis</div><div class="env-v" title="${esc(memTitle(ld && ld.context ? ld.context : st.num_ctx))}">${memLevel(ld && ld.context ? ld.context : st.num_ctx)}</div>
+      <div class="env-k">Gedächtnis</div><div class="env-v" title="${esc(memTitle(ld && ld.context ? ld.context : st.num_ctx))}">${memLevel(ld && ld.context ? ld.context : st.num_ctx)} · ${fmtNum(ld && ld.context ? ld.context : st.num_ctx)} Token</div>
+      ${m && (m.params || m.size_gb) ? `<div class="env-k">Größe</div><div class="env-v">${[m.params, m.quant, m.size_gb ? de1(m.size_gb) + " GB" : ""].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
+      ${tps ? `<div class="env-k">Tempo</div><div class="env-v" title="Schreibtempo beim letzten Schritt">${de1(tps)} Token/s</div>` : ""}
       ${m && (m.caps || []).includes("thinking") ? `<div class="env-k">Gründlich</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
       <div class="env-k">Erlaubt</div><div class="env-v">${inProject() ? ACCESS[access()].t : "Nur Chat"}</div>
     </div>` : `<div class="env-help">Kein Modell ausgewählt.</div>`;
@@ -4183,8 +4232,10 @@ function renderEnv() {
   const cx = ctxState();
   const chat = `<div class="env-k" style="margin-bottom:2px" title="${esc(MEM_TIP)}">Gedächtnis</div>
     ${cx.used ? `<div class="env-v"><span title="${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token">${Math.round(cx.pct)} % belegt</span>${meter(cx.pct, 80)}
+      <div class="env-help">${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token</div>
       ${cx.pct >= 80 ? `<div class="env-help warn">Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema besser einen neuen Chat beginnen.</div>` : ""}</div>`
       : `<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
+    ${ctxLive && ctxLive.calls ? `<div class="env-grid" style="margin-top:8px"><div class="env-k">${busy ? "Läuft gerade" : "Letzter Auftrag"}</div><div class="env-v">${ctxLive.calls} Schritt${ctxLive.calls === 1 ? "" : "e"}<div class="env-help">${fmtNum(ctxLive.read)} Token gelesen · ${fmtNum(ctxLive.written)} geschrieben</div></div></div>` : ""}
     <div class="env-k" style="margin:10px 0 4px">Geänderte Dateien</div>
     ${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
       <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? '<span class="badge">rückgängig</span>' : ""}
@@ -4201,6 +4252,7 @@ function renderEnv() {
     <section class="env-sec"><h4>System <label class="env-switch"><input type="checkbox" id="sysToggle" ${sysEnabled() ? "checked" : ""}> anzeigen</label></h4><div id="sysBox">${sysHtml()}</div></section>`;
   $("envClose").onclick = () => setEnvPanel(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
+  const eb = $("envBranch"); if (eb) eb.onclick = (e) => { e.stopPropagation(); openBranchMenu(eb); };
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));

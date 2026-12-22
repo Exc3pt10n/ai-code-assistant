@@ -917,7 +917,7 @@ class Agent:
         self.session_stats = {"turns": 0, "prompt_tokens": 0, "completion_tokens": 0,
                               "prompt_ms": 0.0, "gen_ms": 0.0, "tool_ms": 0.0, "total_ms": 0.0,
                               "reread_chars": 0, "read_chars": 0, "prompt_chars": 0,
-                              "ctx_used": 0, "ctx_max": 0}
+                              "ctx_used": 0, "ctx_max": 0, "last_tps": 0}
 
     # ---------- Steuerung ----------
     def stop(self):
@@ -2680,8 +2680,13 @@ class Agent:
                                "Das Gedächtnis des Modells war randvoll und die Antwort wurde abgeschnitten – "
                                "AI Code Assistant kürzt ältere Teile des Verlaufs und fragt noch einmal …"})
                     continue
+                if res.gen_ms and (res.completion_tokens or 0) >= 10:      # sehr kurze Antworten: zu ungenau
+                    self.session_stats["last_tps"] = round(res.completion_tokens / (res.gen_ms / 1000), 1)
                 self.emit({"type": "context", "used": self.session_stats["ctx_used"],
-                           "max": self.session_stats["ctx_max"]})
+                           "max": self.session_stats["ctx_max"], "tps": self.session_stats["last_tps"],
+                           "calls": len(calls_stats),
+                           "read": sum(c["prompt_tokens"] or 0 for c in calls_stats),
+                           "written": sum(c["completion_tokens"] or 0 for c in calls_stats)})
                 if getattr(res, "think_cut", False) and not res.tool_calls and think_cuts < 3:
                     # Überlegung zu lang, noch keine Antwort: Ende der Überlegung als Notiz zurückgeben und
                     # direkt (ohne neues Nachdenken) handeln lassen – statt endlos weiterzudenken.
