@@ -127,6 +127,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # mit Tags, um den Stand des letzten Release zu vergleichen
 
       - uses: actions/download-artifact@v4
         with:
@@ -143,9 +145,18 @@ jobs:
           prev=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
           PYTHONIOENCODING=utf-8 python3 -m kern.changelog "${{ needs.build.outputs.version }}" "$prev" > notes.md || true
           printf '\n\n---\nInstallationsprogramm für Windows 10/11: herunterladen, doppelklicken, fertig. Keine Administratorrechte nötig.\n' >> notes.md
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if gh release view "$tag" >/dev/null 2>&1 && git diff --quiet "$tag" HEAD -- kern installer requirements.txt; then
+            echo "$tag ist schon veröffentlicht und die App unverändert – nichts zu tun"
+          elif gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/*.exe --clobber
           else
             gh release create "$tag" dist/*.exe --target "$GITHUB_SHA" --title "AI Code Assistant $tag" \
               --notes-file notes.md
           fi
+
+      - name: Alte Releases aufräumen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEHALTEN: "5"
+        run: bash .github/scripts/releases_aufraeumen.sh
