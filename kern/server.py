@@ -107,8 +107,8 @@ class App:
             protokoll.LOG.info("Werkzeuge: %s", str(msg)[:300])
 
         def work():
-            protokoll.LOG.info("Werkzeuge einrichten: %s (Ordner %s)", ", ".join(ids), werkzeuge.base())
-            try:
+            try:                        # alles im try: sonst bliebe die Anzeige bei einem Fehler auf „läuft“ stehen
+                protokoll.LOG.info("Werkzeuge einrichten: %s (Ordner %s)", ", ".join(ids), werkzeuge.base())
                 job["results"] = werkzeuge.install(ids, log=log,
                                                    progress=lambda cid, x: job.__setitem__("pct", round(x, 3)))
                 for r in job["results"]:
@@ -116,7 +116,6 @@ class App:
                         "Werkzeuge: %s %s – %s%s", r["id"], "ok" if r["ok"] else "FEHLER", r["text"][:300],
                         f" ({r['s']} s)" if r.get("s") is not None else "")
             except Exception as e:      # noqa: BLE001 – Fehler gehören in die Anzeige, nicht in einen toten Thread
-                from . import protokoll
                 protokoll.LOG.exception("Werkzeuge einrichten")
                 job["results"] = [{"id": "?", "ok": False, "text": f"{type(e).__name__}: {e}"}]
             finally:

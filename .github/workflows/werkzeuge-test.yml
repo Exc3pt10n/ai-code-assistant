@@ -4,8 +4,8 @@ name: Werkzeuge unter Windows
 
 on:
   push:
-    branches: [sprint17, fix-0173]
-    paths: ["kern/werkzeuge.py", "kern/aufgaben/__init__.py", "kern/abapunit.py", ".github/workflows/werkzeuge-test.yml"]
+    branches: [sprint17, "fix-*"]
+    paths: ["kern/werkzeuge.py", "kern/server.py", "kern/aufgaben/__init__.py", "kern/abapunit.py", ".github/workflows/werkzeuge-test.yml"]
   workflow_dispatch:
 
 permissions:
@@ -69,8 +69,30 @@ jobs:
           r = subprocess.run([shutil.which("php"), "-r", php], capture_output=True, text=True)
           assert "kein-" not in r.stdout, r.stdout
 
+      - name: Einrichten wie über den Knopf in der App
+        shell: python
+        env:
+          KERN_HOME: ${{ runner.temp }}\kernhome2
+          PYTHONIOENCODING: utf-8
+        run: |
+          import os, sys, time
+          sys.path.insert(0, os.getcwd())
+          from kern import werkzeuge
+          from kern.server import App
+          app = App()
+          assert app.start_tools_install(["python"])
+          ende, gesehen = time.time() + 180, set()
+          while app.tools_job["running"] and time.time() < ende:
+              gesehen.add((app.tools_job["step"], round(app.tools_job["pct"], 1)))
+              time.sleep(0.2)
+          print("SCHRITTE", sorted(gesehen))
+          print("KNOPF", app.tools_job)
+          assert not app.tools_job["running"] and app.tools_job["results"][0]["ok"]
+          print("PYTHON", werkzeuge.real_python())
+          assert werkzeuge.real_python().lower().startswith(str(werkzeuge.base()).lower())
+
       - name: Selbsttests mit den eigenen Werkzeugen
         shell: pwsh
         env:
           KERN_HOME: ${{ runner.temp }}\kernhome
-        run: python -m pytest -q tests/test_werkzeuge.py
+        run: python -m pytest -q tests/test_werkzeuge.py tests/test_werkzeuge_job.py

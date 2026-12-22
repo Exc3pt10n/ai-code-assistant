@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.17.4 – 22.12.2026
+
+### Behoben
+- **„Werkzeuge einrichten“ blieb bei „Startet … 0 %“ stehen** (seit 0.17.0). Die Einrichtung läuft wieder, und bei
+  einem Fehler erscheint eine Meldung, statt dass die Anzeige hängen bleibt.
+- **Sprachen:** Bei Python steht nur noch ein Haken, wenn wirklich Python installiert ist. Der Platzhalter aus dem
+  Microsoft Store zählt nicht mehr.
+
 ## 0.17.3 – 22.12.2026
 
 ### Neu

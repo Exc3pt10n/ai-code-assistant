@@ -82,6 +82,12 @@ def _which(name: str) -> str | None:
     return shutil.which(name) or (shutil.which(name + ".cmd") if WIN else None)
 
 
+def real_python() -> str | None:
+    """Installiertes Python im Suchpfad; der Microsoft-Store-Platzhalter (WindowsApps) startet keins."""
+    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if "windowsapps" not in p.lower())
+    return shutil.which("python", path=path) or shutil.which("python3", path=path)
+
+
 def _ours(path: str | None) -> bool:
     try:
         return bool(path) and Path(path).resolve().is_relative_to(base().resolve())
@@ -112,8 +118,7 @@ def _have(cid: str) -> bool:
         from . import abapunit
         return abapunit.ready()
     if cid == "python":
-        exe = _which("python")                  # Microsoft-Store-Platzhalter startet kein Python
-        return bool(exe and "WindowsApps" not in exe)
+        return bool(real_python())
     if cid == "php":
         return bool(_which("php"))
     if cid == "git":
