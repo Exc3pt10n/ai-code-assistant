@@ -139,6 +139,10 @@ class App:
             # 0.17.1: bis dahin war „Projekt einbeziehen“ im Chat aus – das führte zu „kein Projekt
             # angeschlossen“, obwohl eins offen war. Einmalig einschalten; „Freier Chat“ bleibt wählbar.
             self.settings.update(chat_project=True, chat_project_auto=True)
+        if not self.settings.get("project_mode"):
+            # Bis 0.19 gab es Code/Chat als eigenen Schalter: „Chat mit Projekt“ heißt jetzt „Nur lesen“
+            old = self.settings.get("work_mode") == "chat" and self.settings.get("chat_project")
+            self.settings.update(project_mode="chat" if old else "code")
         self.token = secrets.token_urlsafe(24)
         self.bus = EventBus()
         self.backend = make_backend(self.settings)
@@ -192,9 +196,29 @@ class App:
 
     # ---------- Zustand ----------
     def ensure_free_chat(self):
-        """Chat-Modus ohne geöffnetes Projekt: einen leeren Arbeitsordner öffnen – kein Ordner nötig."""
-        if self.project is None and self.settings.get("work_mode") == "chat" and not self.indexing:
+        """Zuletzt ohne Projekt gechattet: beim Start wieder ohne Projekt beginnen."""
+        if self.project is None and not self.indexing and self.settings.get("work_mode") == "chat" \
+                and not self.settings.get("chat_project"):
             self.open_project(str(free_dir()))
+
+    def _set_place(self, root):
+        """Es gibt genau zwei Fälle: in einem Projekt (mit dem dort gewählten Recht) oder ohne Projekt (nur Chat)."""
+        if is_free_dir(root):
+            new = {"work_mode": "chat", "chat_project": False}
+        else:
+            new = {"work_mode": self.settings.get("project_mode") or "code", "chat_project": True}
+        if any(self.settings.get(k) != v for k, v in new.items()):
+            self.settings.update(**new)
+
+    @staticmethod
+    def _place_event(root) -> dict:
+        return {"type": "project", "path": str(root), "name": root.name, "free": is_free_dir(root)}
+
+    def open_free_chat(self):
+        """„Ohne Projekt“: neuer Chat, der keine Dateien sieht."""
+        if self.project is not None and is_free_dir(self.project.root) and not self.indexing:
+            return self.new_chat()
+        self.open_project(str(free_dir()))
 
     def state(self) -> dict:
         self.ensure_free_chat()
@@ -429,7 +453,7 @@ class App:
                                       history=agent.history, stats=agent.session_stats,
                                       model=self.settings["model"], undo=undo,
                                       mode=self.settings.get("work_mode") or "code",
-                                      free=not self.settings.get("chat_project") or is_free_dir(proj.root))
+                                      free=is_free_dir(proj.root))
         except OSError:
             return
         if meta:
@@ -443,20 +467,17 @@ class App:
             raise ValueError("Der Modellvergleich läuft noch.")
         data = self.sessions.load(sid)
         path = data.get("project") or ""
-        if (data.get("mode") or "code") != self.settings.get("work_mode"):
-            self.settings.update(work_mode=data.get("mode") or "code")     # Unterhaltung gehört zu einem Modus
-        if (data.get("mode") or "code") == "chat" and bool(self.settings.get("chat_project")) == bool(data.get("free")):
-            self.settings.update(chat_project=not data.get("free"))     # … und ein freier Chat bleibt frei
-        if data.get("free") and self.project is not None:
-            path = str(self.project.root)        # freier Chat braucht kein Projekt – kein Projektwechsel
+        if data.get("free"):
+            path = str(free_dir())               # Chat ohne Projekt (ältere haben noch einen Ordner gespeichert)
         if not Path(path).is_dir():
             raise ValueError(f"Der Projektordner dieser Unterhaltung existiert nicht mehr: {path}")
         if self.project is not None and self.project.root == Path(path).resolve() and not self.indexing:
+            self._set_place(self.project.root)
             with self.lock:
                 self.session_id = sid
                 self.agent = self._make_agent(self.project, data)
             self.bus.clear()
-            self.bus.publish({"type": "project", "path": str(self.project.root), "name": self.project.root.name})
+            self.bus.publish(self._place_event(self.project.root))
             self._replay(data)
         else:
             self.open_project(path, restore=data, sid=sid)
@@ -488,13 +509,11 @@ class App:
             self.agent = None
             self.indexing = True
             self.session_id = sid or sessions.new_id()
+        self._set_place(proj.root)
         if not is_free_dir(proj.root):
             self.settings.add_recent_project(str(proj.root))
-            if not restore and not self.settings.get("chat_project"):
-                # Projekt gewählt: im Chat gehört es dazu („Freier Chat“ wählt man ausdrücklich)
-                self.settings.update(chat_project=True)
         self.bus.clear()
-        self.bus.publish({"type": "project", "path": str(proj.root), "name": proj.root.name})
+        self.bus.publish(self._place_event(proj.root))
         if restore:
             self._replay(restore)
 
@@ -559,31 +578,23 @@ class App:
         self.open_project(str(target))
         return str(target)
 
-    def set_mode(self, mode: str):
-        """Code/Chat umschalten. Jede Unterhaltung gehört zu einem Modus: Hat die aktuelle schon Nachrichten,
-        öffnet sich die letzte Unterhaltung des anderen Modus in diesem Projekt (oder ein neuer Chat)."""
-        if mode not in ("code", "chat"):
-            raise ValueError("Unbekannter Modus.")
-        if self.agent and self.agent.busy:
+    ACCESS = ("lesen", "fragen", "dateien", "alles")
+
+    def set_access(self, access: str):
+        """Was darf die App im Projekt? „lesen“ ändert nichts, die übrigen Stufen fragen unterschiedlich oft nach.
+        Die Unterhaltung bleibt dabei dieselbe: erst fragen, dann im selben Chat ändern lassen."""
+        if access not in self.ACCESS:
+            raise ValueError("Diese Auswahl gibt es nicht.")
+        write = access != "lesen"
+        if self.project is None or is_free_dir(self.project.root):
+            if not write:
+                return
+            raise ValueError("Ohne Projekt gibt es keine Dateien zu ändern. Wähle oben links ein Projekt.")
+        mode = "code" if write else "chat"
+        if mode != self.settings.get("work_mode") and self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).")
-        if mode == self.settings.get("work_mode"):
-            return
-        self.settings.update(work_mode=mode)
-        if self.project is None:
-            self.ensure_free_chat()
-            return
-        if is_free_dir(self.project.root) and mode == "code":
-            return                                  # Code-Modus braucht ein echtes Projekt: Auswahl erscheint
-        listed = self.sessions.list()
-        if not any(x.get("id") == self.session_id for x in listed):
-            self.bus.publish({"type": "sessions"})
-            return                                  # noch leerer Chat: wechselt einfach den Modus
-        root = str(self.project.root)
-        same = [x for x in listed if (x.get("mode") or "code") == mode and x.get("project") == root]
-        if same:
-            self.open_session(same[0]["id"])
-        else:
-            self.new_chat()
+        self.settings.update(work_mode=mode, project_mode=mode, chat_project=True,
+                             **({"permission_mode": access} if write else {}))
 
     def new_chat(self):
         if self.project is None:
@@ -594,7 +605,7 @@ class App:
         self.session_id = sessions.new_id()
         self.agent = self._make_agent(self.project)
         self.bus.clear()
-        self.bus.publish({"type": "project", "path": str(self.project.root), "name": self.project.root.name})
+        self.bus.publish(self._place_event(self.project.root))
         self.bus.publish({"type": "sessions"})
 
     # ---------- Modell laden ----------
@@ -1130,7 +1141,7 @@ class App:
         if not self.agent or self.project is None:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.agent.free_chat():
-            raise ValueError("Die Warteschlange gibt es nur im Code-Modus mit Projekt.")
+            raise ValueError("Die Warteschlange gibt es nur in einem Projekt.")
         if not self.settings["model"]:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
         with self.queue_lock:
@@ -1571,8 +1582,10 @@ def make_handler(app: App):
                         app.agent.rule_dismissed.update(str(r) for r in (b.get("rules") or [])[:10])
                 elif p == "/api/project/broad_ok":
                     app.broad_ok()
-                elif p == "/api/mode":
-                    app.set_mode(str(b.get("mode", "")))
+                elif p == "/api/access":
+                    app.set_access(str(b.get("access", "")))
+                elif p == "/api/project/none":
+                    app.open_free_chat()
                 elif p == "/api/github/login":
                     return self._json({"ok": True, **app.github_login_start()})
                 elif p == "/api/github/login/cancel":

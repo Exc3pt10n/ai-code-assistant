@@ -14,10 +14,7 @@
     <div class="brand"><img src="/logo.svg" alt="" width="22" height="22"><span>AI Code Assistant</span></div>
     <button id="sbClose" class="icon-btn" title="Seitenleiste ausblenden" aria-label="Seitenleiste ausblenden" data-ic="sidebar"></button>
   </div>
-  <button id="newChatBtn" class="sb-new" title="Neuer Chat im aktuellen Projekt (Strg+N)"><span data-ic="plus"></span> Neuer Chat<kbd>Strg N</kbd></button>
-  <div class="mode-switch" role="radiogroup" aria-label="Arbeitsweise">
-    <button type="button" role="radio" data-mode="code" title="Code: AI Code Assistant ändert Dateien und führt Tests aus (Strg+Umschalt+M wechselt)"><span data-ic="code"></span> Code</button><button type="button" role="radio" data-mode="chat" title="Chat: nur lesen und antworten – keine Änderungen am Projekt (Strg+Umschalt+M wechselt)"><span data-ic="chat"></span> Chat</button>
-  </div>
+  <button id="newChatBtn" class="sb-new" title="Neuer Chat (Strg+N)"><span data-ic="plus"></span> Neuer Chat<kbd>Strg N</kbd></button>
   <div class="sb-search"><input id="sbSearch" type="search" placeholder="Unterhaltungen durchsuchen" aria-label="Unterhaltungen durchsuchen"></div>
   <nav id="sbList" class="sb-list" aria-label="Unterhaltungen"></nav>
   <div class="sb-foot">
@@ -32,11 +29,14 @@
 <div class="workspace">
 <header class="topbar">
   <button id="sbOpen" class="icon-btn" title="Seitenleiste einblenden" aria-label="Seitenleiste einblenden" data-ic="sidebar" hidden></button>
-  <!-- Eine Anzeige für „wo wird gearbeitet“: Ordner auf dem PC + GitHub-Anschluss (Klick: Projekt-Fenster) -->
-  <button id="projectBtn" class="chip proj-chip" title="Projekt" hidden>
-    <span class="chip-icon" data-ic="folder"></span><span id="projectName">–</span>
-    <span id="projectGh" class="proj-gh"></span><span id="ghBadge" class="gh-badge" hidden></span>
-  </button>
+  <!-- Wo wird gearbeitet? Einzige Stelle zum Wählen des Projekts -->
+  <div class="proj-menu-wrap">
+    <button id="projectBtn" class="chip proj-chip" title="Projekt wählen" aria-haspopup="menu" aria-expanded="false" hidden>
+      <span id="projectIcon" class="chip-icon" data-ic="folder"></span><span id="projectName">–</span><span class="caret" data-ic="chevron"></span>
+    </button>
+    <button id="projectGhBtn" class="chip gh-chip" hidden><span id="projectGh" class="proj-gh"></span><span id="ghBadge" class="gh-badge" hidden></span></button>
+    <div id="projMenu" class="pop-menu proj-menu" role="menu" hidden></div>
+  </div>
   <button id="ghBtn" hidden></button>
   <div class="spacer"></div>
   <div class="model-menu-wrap">
@@ -45,16 +45,6 @@
     </button>
     <div id="modelMenu" class="model-menu" hidden></div>
   </div>
-  <label id="permChip" class="chip select-wrap" title="Was darf AI Code Assistant an deinem Projekt ändern, ohne vorher zu fragen?">
-    <span class="chip-icon" data-ic="shield"></span><span class="perm-pre">Darf ändern:</span>
-    <select id="permSelect" aria-label="Was darf AI Code Assistant ändern?">
-      <option value="fragen" title="Zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK.">nur mit Nachfrage</option>
-      <option value="dateien" title="Ändert Dateien direkt (jederzeit rückgängig), fragt vor Befehlen wie Tests oder Installationen.">Dateien ohne Nachfrage</option>
-      <option value="alles" title="Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust.">alles ohne Nachfrage</option>
-      <option value="nurlesen" hidden>nichts – nur lesen</option>
-    </select>
-    <span class="caret" data-ic="chevron"></span>
-  </label>
   <button id="envBtn" class="icon-btn" title="Umgebung ein-/ausblenden" aria-label="Umgebung ein-/ausblenden" data-ic="panel"></button>
 </header>
 <div id="updateBar" class="update-bar" hidden></div>
@@ -80,7 +70,7 @@
     <button id="queueBtn" class="queue-btn" title="In die Warteschlange stellen: Aufträge laufen nacheinander, in Git-Projekten jeder auf einem eigenen Zweig" aria-label="In die Warteschlange stellen" data-ic="list" hidden></button>
     <button id="sendBtn" class="send" title="Senden (Enter)" aria-label="Senden"></button>
   </div>
-  <div class="composer-hint"><span class="hint-left"><button type="button" id="whereTag" class="mode-tag where-tag" hidden></button><button type="button" id="modeTag" class="mode-tag"></button><button type="button" id="permTag" class="mode-tag perm-tag" hidden></button><button type="button" id="projTag" class="mode-tag proj-tag" aria-pressed="false" hidden></button><span id="statusLine"></span></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>/</kbd> Befehle · <kbd>@</kbd> Datei · <kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
+  <div class="composer-hint"><span class="hint-left"><span class="access-wrap"><button type="button" id="accessBtn" class="access-btn" aria-haspopup="menu" aria-expanded="false"></button><span id="accessMenu" class="pop-menu access-menu" role="menu" hidden></span></span><span id="statusLine"></span></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>/</kbd> Befehle · <kbd>@</kbd> Datei · <kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
 </footer>
 </div>
 <div id="envBackdrop" class="sb-backdrop env-backdrop" hidden></div>

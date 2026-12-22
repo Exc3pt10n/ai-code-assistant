@@ -3247,74 +3247,6 @@ def test_free_chat_mode_leaves_the_project_out(tmp_path):
     assert "geheim_projekt" in msgs[0]["content"] and any(t["function"]["name"] == "read_file" for t in tools)
 
 
-def test_chat_mode_needs_no_project_folder(tmp_path):
-    from kern import server
-    from kern.config import is_free_dir
-    app = server.App(settings(tmp_path, auto_update=False, work_mode="chat", chat_project=True))
-    st = app.state()                                            # Chat-Modus ohne Projekt: freier Arbeitsordner
-    assert st["project"] and st["project"]["free"]
-    for _ in range(100):
-        if app.agent is not None:
-            break
-        time.sleep(0.05)
-    assert app.agent.free_chat()                                 # auch mit „Projekt einbeziehen“: kein Projekt da
-    assert not any(is_free_dir(p) for p in app.settings.get("recent_projects") or [])
-    app.set_mode("code")                                         # Code-Modus: Auswahl eines echten Projekts
-    assert app.settings["work_mode"] == "code"
-
-
-def test_free_chat_is_saved_without_project_and_opens_in_current_project(tmp_path):
-    from kern import server
-    pa = _mkproj(tmp_path / "a", {"a.py": "x = 1\n"})
-    pb = _mkproj(tmp_path / "b", {"b.py": "y = 2\n"})
-    app = server.App(settings(tmp_path, auto_update=False, work_mode="chat"))
-    app.open_project(str(pa.root))
-    assert app.settings.get("chat_project")                 # Projekt gewählt: im Chat dabei
-    app.settings.update(chat_project=False)                  # „Freier Chat“ ausdrücklich gewählt
-    for _ in range(100):
-        if app.agent is not None:
-            break
-        time.sleep(0.05)
-    sid = app.session_id
-    app.bus.publish({"type": "turn_start", "turn": "t1", "text": "Was ist ein Monad?"})
-    app.save_session()
-    assert app.sessions.list()[0]["free"] is True
-    app.open_project(str(pb.root))
-    for _ in range(100):
-        if app.project is not None and app.project.root == pb.root.resolve() and not app.indexing:
-            break
-        time.sleep(0.05)
-    app.open_session(sid)
-    assert app.project.root == pb.root.resolve()          # kein Projektwechsel für einen freien Chat
-    assert app.session_id == sid and not app.settings.get("chat_project")
-
-
-def test_mode_belongs_to_conversation_and_switch_opens_matching_chat(tmp_path):
-    from kern import server
-    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
-    app = server.App(settings(tmp_path, auto_update=False))
-    app.open_project(str(p.root))
-    for _ in range(100):
-        if app.agent is not None:
-            break
-        time.sleep(0.05)
-    sid_code = app.session_id
-    app.bus.publish({"type": "turn_start", "turn": "t1", "text": "Baue etwas"})
-    app.save_session()
-    assert app.sessions.list()[0]["mode"] == "code"
-    app.set_mode("chat")                                   # Code-Chat hat Nachrichten → neuer Chat im Chat-Modus
-    assert app.settings["work_mode"] == "chat" and app.session_id != sid_code
-    sid_chat = app.session_id
-    app.bus.publish({"type": "turn_start", "turn": "t2", "text": "Erkläre f"})
-    app.save_session()
-    modes = {x["id"]: x["mode"] for x in app.sessions.list()}
-    assert modes == {sid_code: "code", sid_chat: "chat"}
-    app.set_mode("code")                                   # zurück: letzte Code-Unterhaltung öffnet sich
-    assert app.session_id == sid_code and app.settings["work_mode"] == "code"
-    app.open_session(sid_chat)                             # Öffnen setzt den Modus der Unterhaltung
-    assert app.settings["work_mode"] == "chat"
-
-
 # ---------------------------------------------------------------- Einstieg: zu allgemeine Projektordner
 def test_broad_folder_detects_general_folders():
     from pathlib import PurePosixPath as P, PureWindowsPath as W
@@ -3373,7 +3305,7 @@ def test_broad_hint_subfolder_and_dismiss(tmp_path, monkeypatch):
     app.broad_ok()                                               # „Trotzdem hier arbeiten“ gilt je Ordner
     assert app.state()["project"]["broad"] is None
     assert str(desk.resolve()) in app.settings["broad_ok"]
-    app.settings.update(work_mode="chat")
+    app.settings.update(work_mode="chat", chat_project=False)
     app.project = None
     app.indexing = False
     st = app.state()                                             # freier Chat-Ordner: nie ein Hinweis

@@ -1,7 +1,9 @@
-"""0.17.1: Im Chat gehört ein offenes Projekt dazu; freier Chat nur auf Wunsch – und dann ein klarer Hinweis."""
+"""Zwei Fragen in der Oberfläche: Wo (Projekt oder ohne) und was darf die App (nur lesen … alles)."""
 import sys
 import time
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -18,42 +20,121 @@ def _proj(root):
     return p
 
 
-def test_old_setting_is_switched_on_once(tmp_path):
+def _app(tmp_path, **kw):
     from kern import server
-    st = settings(tmp_path, auto_update=False, chat_project_auto=False)   # Stand vor 0.17.1
-    app = server.App(st)
-    assert app.settings.get("chat_project") and app.settings.get("chat_project_auto")
-    app.settings.update(chat_project=False)                               # danach bewusst „Freier Chat“
-    app2 = server.App(st)
-    assert not app2.settings.get("chat_project")
+    return server.App(settings(tmp_path, auto_update=False, **kw))
 
 
-def test_opening_a_project_includes_it_in_chat(tmp_path):
-    from kern import server
-    app = server.App(settings(tmp_path, auto_update=False, work_mode="chat"))
-    assert not app.settings.get("chat_project")
+def _ready(app):
+    for _ in range(200):
+        if app.agent is not None and not app.indexing:
+            return app
+        time.sleep(0.05)
+    raise AssertionError("Projekt wurde nicht eingelesen")
+
+
+def _say(app, text, turn="t1"):
+    app.bus.publish({"type": "turn_start", "turn": turn, "text": text})
+    app.save_session()
+    return app.session_id
+
+
+def test_old_chat_with_project_becomes_read_only(tmp_path):
+    app = _app(tmp_path / "a", work_mode="chat", chat_project=True)
+    assert app.settings["project_mode"] == "chat"
     app.open_project(str(_proj(tmp_path / "p").root))
-    assert app.settings.get("chat_project")
+    assert app.settings["work_mode"] == "chat"                     # bleibt „Nur lesen“, wird nicht still mehr
+    app = _app(tmp_path / "b", work_mode="chat", chat_project=False)
+    assert app.settings["project_mode"] == "code"
 
 
-def test_free_chat_with_open_project_offers_to_ask_again(tmp_path):
+def test_without_project_is_its_own_place_and_rights_come_back(tmp_path):
+    from kern.config import is_free_dir
+    app = _app(tmp_path)
     p = _proj(tmp_path / "p")
-    be = FakeBackend(["Das Projekt ist in diesem Chat nicht einbezogen."])
-    events = []
-    ag = Agent(p, be, settings(tmp_path, work_mode="chat"), events.append)
-    ag.run_turn("Erstelle mir eine Übersicht von dem Projekt")
-    system = be.seen[0][0][0]["content"]
-    assert "Projekt einbeziehen" in system and '"p"' in system and "below the input field" in system
-    sug = [e for e in events if e["type"] == "suggest_project"]
-    assert sug and sug[0]["text"] == "Erstelle mir eine Übersicht von dem Projekt" and sug[0]["name"] == "p"
+    app.open_project(str(p.root))
+    _ready(app)
+    app.set_access("alles")
+    app.open_free_chat()
+    _ready(app)
+    assert is_free_dir(app.project.root) and app.agent.free_chat()
+    with pytest.raises(ValueError):
+        app.set_access("dateien")                                  # ohne Projekt gibt es nichts zu ändern
+    assert not any(is_free_dir(x) for x in app.settings.get("recent_projects") or [])
+    app.open_project(str(p.root))
+    _ready(app)
+    assert not app.agent.free_chat()
+    assert app.settings["work_mode"] == "code" and app.settings["permission_mode"] == "alles"
 
 
-def test_no_suggestion_for_general_questions_or_without_project(tmp_path):
+def test_start_without_project_only_after_a_free_chat(tmp_path):
+    app = _app(tmp_path, work_mode="chat", chat_project=False)
+    st = app.state()
+    assert st["project"] and st["project"]["free"]
+    app = _app(tmp_path / "x", work_mode="chat", chat_project=True)
+    assert app.state()["project"] is None                          # zuletzt im Projekt: Startseite mit Auswahl
+
+
+def test_changing_rights_keeps_the_conversation(tmp_path):
+    app = _app(tmp_path)
+    app.open_project(str(_proj(tmp_path / "p").root))
+    _ready(app)
+    app.set_access("lesen")
+    sid = _say(app, "Erkläre start")
+    app.set_access("dateien")
+    assert app.session_id == sid and app.settings["work_mode"] == "code"
+    app.open_session(sid)                                          # Öffnen ändert die Rechte nicht
+    assert app.settings["work_mode"] == "code"
+    with pytest.raises(ValueError):
+        app.set_access("quatsch")
+
+
+def test_opening_conversations_switches_place(tmp_path):
+    from kern.config import is_free_dir
+    app = _app(tmp_path)
+    a, b = _proj(tmp_path / "a"), _proj(tmp_path / "b")
+    app.open_project(str(a.root))
+    _ready(app)
+    sid_a = _say(app, "Baue etwas")
+    app.open_free_chat()
+    _ready(app)
+    sid_free = _say(app, "Was ist ein Monad?", "t2")
+    assert {x["id"]: x["free"] for x in app.sessions.list()} == {sid_a: False, sid_free: True}
+    app.open_project(str(b.root))
+    _ready(app)
+    app.open_session(sid_free)
+    _ready(app)
+    assert is_free_dir(app.project.root) and app.session_id == sid_free
+    app.open_session(sid_a)
+    _ready(app)
+    assert app.project.root == a.root.resolve() and app.settings["work_mode"] == "code"
+
+
+def test_same_chat_first_read_only_then_changes(tmp_path):
     p = _proj(tmp_path / "p")
-    events = []
-    ag = Agent(p, FakeBackend(["Ein Monad ist …"]), settings(tmp_path, work_mode="chat"), events.append)
-    ag.run_turn("Was ist ein Monad?")
-    assert not [e for e in events if e["type"] == "suggest_project"]
+    be = FakeBackend(["start gibt 1 zurück.", "Erledigt.", "Erledigt.", "Erledigt.", "Erledigt.", "Erledigt."])
+    ag = Agent(p, be, settings(tmp_path, work_mode="chat", chat_project=True, permission_mode="alles"), lambda e: None)
+    ag.run_turn("Was macht start?")
+    names = {t["function"]["name"] for t in be.seen[0][1]}
+    assert "read_file" in names and "edit_file" not in names
+    ag.settings.update(work_mode="code")
+    n = len(be.seen)
+    ag.run_turn("Ändere den Rückgabewert auf 2")
+    msgs, tools = be.seen[n]
+    assert "edit_file" in {t["function"]["name"] for t in tools}
+    last = [m for m in msgs if m["role"] == "user" and "Ändere den" in m["content"]][0]["content"]
+    assert "now allows changes" in last
+    assert any("Was macht start?" in str(m["content"]) for m in msgs)      # Verlauf bleibt erhalten
+
+
+def test_chat_without_project_offers_projects(tmp_path):
+    p = _proj(tmp_path / "p")
+    for text, want in (("Erstelle mir eine Übersicht von dem Projekt", True), ("Was ist ein Monad?", False)):
+        events, be = [], FakeBackend(["…"])
+        ag = Agent(p, be, settings(tmp_path, work_mode="chat"), events.append)
+        ag.run_turn(text)
+        assert "project menu at the top left" in be.seen[0][0][0]["content"]
+        assert bool([e for e in events if e["type"] == "suggest_project"]) is want
     events = []
     ag = Agent(p, FakeBackend(["…"]), settings(tmp_path, work_mode="chat", chat_project=True), events.append)
     ag.run_turn("Erstelle mir eine Übersicht von dem Projekt")
