@@ -154,3 +154,20 @@ def test_changed_files_are_reported_while_the_task_runs(tmp_path):
     live = [[f["path"] for f in e["files"]] for e in events if e["type"] == "changes_live"]
     assert live == [["a.js"], ["a.js", "b.js"]] and kinds[-1] == "changes"
     assert all("diff" not in f for e in events if e["type"] == "changes_live" for f in e["files"])
+
+
+def test_score_reads_mocha_and_ignores_linter_zero():
+    assert Agent._test_score("  54 passing (25ms)\n\n  61 passing (322ms)\n") == (115, 0)
+    assert Agent._test_score("  52 passing (25ms)\n  2 failing\n") == (52, 2)
+    assert Agent._test_score("18 problems (0 errors, 18 warnings)") is None      # gesehen: „alle 0 Prüfungen bestanden“
+
+
+def test_result_says_why_nothing_was_checked(tmp_path):
+    script = [("write_file", {"path": f"n{i}.js", "content": f"module.exports = {i};\n"}) for i in range(8)] + ["Fertig."]
+    ag, be, events = _agent(tmp_path, script, max_steps=3)
+    (ag.project.root / "package.json").write_text('{"scripts": {"test": "mocha"}}', encoding="utf-8")
+    (ag.project.root / "a.test.js").write_text("// Test\n", encoding="utf-8")
+    ag.project.refresh()
+    ag.run_turn("Zerlege ref.js in Module.")
+    res = [e for e in events if e["type"] == "turn_end"][-1]["result"]
+    assert res["limit"] is True and res["has_tests"] is True and not res.get("check")

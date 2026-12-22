@@ -3234,7 +3234,9 @@ function resultCard(r) {
     kind = "bad"; title = "Noch nicht fertig"; sub = what.bad + ". AI Code Assistant kann weiter nachbessern.";
   } else {
     kind = "info"; title = "Geändert, aber nicht geprüft";
-    sub = "Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.";
+    sub = r.limit ? "Der Auftrag endete am Schrittlimit, bevor AI Code Assistant prüfen konnte. Mit „Weiter“ macht das Modell fertig."
+      : r.has_tests ? "Das Projekt hat Tests, sie liefen nach der letzten Änderung aber nicht."
+      : "Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.";
   }
   const c = el("div", `result-card ${kind}`);
   const lintLine = r.lint ? `<span class="rc-lint">${r.lint.ok ? "✓" : "⚠"} Linter (${esc(r.lint.tools.join(", "))}): ${r.lint.ok
@@ -3250,6 +3252,8 @@ function resultCard(r) {
   if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
   else if (r.check === "static" && (r.langs || []).includes("abap"))
     add("ABAP-Unit-Test schreiben lassen", "check", "Schreibe ABAP-Unit-Tests (lokale Testklasse FOR TESTING) für deine Änderung. Bei einer globalen Klasse zcl_x gehören sie in die Datei zcl_x.clas.testclasses.abap.");
+  else if (!what && r.limit) add("Weiter", "retry", "weiter", true);
+  else if (!what && r.has_tests) add("Tests ausführen", "check", "Führe die Tests des Projekts aus und behebe Fehler aus deiner Änderung.");
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
   if (r.keep_offer && r.turn) {
     // T2: grüner Selbsttest bleibt als Prüfung im Projekt, statt gelöscht zu werden
@@ -4171,7 +4175,7 @@ let envEdit = false;            // „Umgebung anpassen“ offen?
 let envTodos = [];              // Plan des Modells (update_todos)
 const envProgs = new Map();     // laufende Programme im Hintergrund
 // Bereiche auf- und zuklappen; gemerkt wird nur, was vom Standard abweicht
-const SEC_KEY = "aca.envsec", SEC_DEFAULT = { plan: true, bg: true, files: true, chat: false, proj: true, more: false, model: false, sys: false };
+const SEC_KEY = "aca.envsec", SEC_DEFAULT = { plan: true, bg: true, files: true, chat: true, proj: true, more: false, model: true, sys: true };
 let envSec = {};
 try { envSec = JSON.parse(prefs.get(SEC_KEY) || "{}") || {}; } catch (e) { /* Standard */ }
 if (prefs.get(SYS_KEY) === "1") { envSec.sys = true; prefs.set(SEC_KEY, JSON.stringify(envSec)); prefs.del(SYS_KEY); }  // bis 0.21
@@ -4186,19 +4190,21 @@ function setSec(id, open) {
 
 
 function envOpen() { return !$("envPanel").hidden; }
-function setEnvPanel(show) {
+function setEnvPanel(show, save = true) {
   envEdit = false;
   $("envPanel").hidden = !show;
   $("envBackdrop").hidden = !(show && window.matchMedia("(max-width: 1100px)").matches);
   document.body.classList.toggle("env-open", show);
   $("envBtn").classList.toggle("on", show);
-  prefs.set(ENV_KEY, show ? "1" : "0");
+  if (save) prefs.set(ENV_KEY, show ? "1" : "0");       // nur eine echte Wahl merken, nicht den App-Start
   if (show) { envLayout(); renderEnv(); }
   syncSysPolling();
 }
-// Zweite Stufe „Erweitert“ (Projekt, Modell, System): eigene Spalte bzw. im schmalen Fenster darunter
+// Zweite Stufe „Erweitert“ (Modell, Gedächtnis, System): eigene Spalte bzw. im schmalen Fenster darunter
 const EXT_KEY = "aca.envext";
-const extOpen = () => prefs.get(EXT_KEY) === "1";
+// Ohne eigene Wahl: beide Spalten offen, wenn neben dem Chat genug Platz ist
+const ROOMY = window.innerWidth >= 1690;
+const extOpen = () => (prefs.get(EXT_KEY) ?? (ROOMY ? "1" : "0")) === "1";
 function setExt(show) {
   prefs.set(EXT_KEY, show ? "1" : "0");
   renderEnv(); syncSysPolling();
@@ -4218,7 +4224,7 @@ window.addEventListener("resize", envLayout);
 const LAY_KEY = "aca.envlay";
 const SEC_NAMES = { plan: "Plan", bg: "Hintergrund", files: "Änderungen", chat: "Gedächtnis", proj: "Projekt", model: "Modell", sys: "System" };
 const LAY_GROUPS = { u: "Umgebung", e: "Erweitert", x: "Ausgeblendet" };
-const LAY_DEFAULT = { u: ["plan", "bg", "files", "chat"], e: ["proj", "model", "sys"], x: [] };
+const LAY_DEFAULT = { u: ["proj", "files", "plan", "bg"], e: ["model", "chat", "sys"], x: [] };
 function cleanLay(raw) {
   const out = { u: [], e: [], x: [] }, seen = new Set();
   for (const g of Object.keys(out)) for (const id of Array.isArray((raw || {})[g]) ? raw[g] : []) if (Object.hasOwn(SEC_NAMES, id) && !seen.has(id)) { seen.add(id); out[g].push(id); }
@@ -4251,7 +4257,7 @@ function renderEnvEdit() {
   const p = $("envPanel");
   const focus = (sel) => { const b = p.querySelector(sel); if (b) b.focus(); };
   $("envDone").onclick = () => { envEdit = false; renderEnv(); syncSysPolling(); if ($("envEditBtn")) $("envEditBtn").focus(); };
-  $("envLayReset").onclick = () => { envLay = cleanLay(null); prefs.del(LAY_KEY); renderEnv(true); };
+  $("envLayReset").onclick = () => { envLay = cleanLay(null); envSec = {}; prefs.del(LAY_KEY); prefs.del(SEC_KEY); renderEnv(true); syncSysPolling(); };
   p.querySelectorAll("[data-place]").forEach((x) => (x.onchange = () => { moveSec(x.dataset.place, x.value, envLay[x.value].length); focus(`[data-place="${x.dataset.place}"]`); }));
   p.querySelectorAll("[data-step]").forEach((x) => (x.onclick = () => { const [id, d] = x.dataset.step.split(":"); stepSec(id, +d); focus(p.querySelector(`[data-step="${id}:${d}"]:not(:disabled)`) ? `[data-step="${id}:${d}"]` : `[data-place="${id}"]`); }));
 }
@@ -4660,7 +4666,7 @@ $("newChatBtn").onclick = async () => {
 };
 
 setSidebar(prefs.get(SB_KEY) !== "0" && !window.matchMedia("(max-width: 800px)").matches);
-setEnvPanel(prefs.get(ENV_KEY) === "1" && !window.matchMedia("(max-width: 1100px)").matches);
+setEnvPanel((prefs.get(ENV_KEY) ?? (ROOMY ? "1" : "0")) === "1" && !window.matchMedia("(max-width: 1100px)").matches, false);
 connectEvents();
 refresh();
 setInterval(() => { if (view === "chat" && !busy) refresh(); }, 15000);

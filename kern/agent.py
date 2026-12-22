@@ -1597,10 +1597,14 @@ class Agent:
         m = re.search(r"(\d+) von (\d+) Prüfungen bestanden", out)
         if m:
             return int(m.group(1)), int(m.group(2)) - int(m.group(1))
+        ok, bad = re.findall(r"(?m)^\s*(\d+) passing\b", out), re.findall(r"(?m)^\s*(\d+) failing\b", out)    # mocha
+        if ok or bad:
+            return sum(map(int, ok)), sum(map(int, bad))
         p = re.findall(r"(\d+) passed", out)
         f = re.findall(r"(\d+) (?:failed|errors?)\b", out)
         if p or f:
-            return (int(p[-1]) if p else 0), sum(int(x) for x in f[-2:])
+            good, wrong = (int(p[-1]) if p else 0), sum(int(x) for x in f[-2:])
+            return (good, wrong) if good or wrong else None      # „0 errors“ vom Linter ist kein Testergebnis
         m = re.search(r"Ran (\d+) tests?", out)
         if m:
             k = re.search(r"FAILED \((?:failures|errors)=(\d+)(?:, (?:failures|errors)=(\d+))?", out)
@@ -2610,7 +2614,7 @@ class Agent:
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
             closing, live_at = False, 0
-            self._last_round = False
+            self._last_round = self._hit_limit = False
             self._prog = {"best": None, "at": -1, "stuck": 0}
             self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
             self._circle_stop = False
@@ -3366,6 +3370,7 @@ class Agent:
                                                              "der Auftrag wurde nicht fertig.") +
                                " Die Änderungen bleiben offen."})
             if not final and not self._stop:
+                self._hit_limit = True
                 self.emit({"type": "notice", "turn": tid,
                            "text": "Schrittlimit erreicht." + self._progress_text() +
                                    " Schreib „weiter“, damit AI Code Assistant fortfährt."})
@@ -3421,6 +3426,9 @@ class Agent:
             if not error and not self._stop and files and result.get("ok") is not False:
                 self._plan_update(tid, finished=True)       # geprüft oder ohne Fehler fertig: Plan abgehakt
             result["changed"] = len(files or [])
+            if files and not result.get("check"):       # ungeprüft: den wahren Grund nennen
+                result["limit"] = getattr(self, "_hit_limit", False)
+                result["has_tests"] = (self.project.verify_command() or ("", ""))[1] == "tests"
             if files:     # für „Test schreiben lassen“ in der nächsten Runde
                 self._prev_changed = [p for p in (f.get("path", "") if isinstance(f, dict) else str(f)
                                                   for f in files) if p and not is_selftest_name(p)]
