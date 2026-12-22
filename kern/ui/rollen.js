@@ -43,7 +43,7 @@ async function fillRollen(daten) {
       try {
         const r = await api("/api/rollen/show", { id });
         view.innerHTML = skillText(r.text, [])
-          + (r.angaben.length ? `<div class="set-help">Die Angaben ${r.angaben.map((a) => `<code>${esc(a)}</code>`).join(" und ")} gelten hier nicht: Der Helfer benutzt das geladene Modell und liest nur.</div>` : "")
+          + (r.angaben.length ? `<div class="set-help">Hier ohne Wirkung: ${r.angaben.map((a) => `<code>${esc(a)}</code>`).join(", ")}. Der Helfer benutzt das geladene Modell und liest nur.</div>` : "")
           + (s.frei ? "" : `<div class="set-help">Die Rolle stammt aus dem Projektordner. Der Helfer befolgt diesen Text – nur freigeben, wenn du ihm vertraust.</div>
           <div class="card-actions"><button class="btn primary" data-ro-trust>Freigeben</button></div>`);
         const t = view.querySelector("[data-ro-trust]"); if (t) t.onclick = () => act("trust", { id, digest: r.digest });

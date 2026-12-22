@@ -117,7 +117,7 @@ def geheimnis(text: str) -> str:
     hits = scan_text("notiz.txt", text)
     if hits:
         return hits[0]["kind"]
-    return "Zugangsdaten" if _GEHEIM.search(text) or protokoll.redact(text) != text else ""
+    return "Passwort oder Schlüssel" if _GEHEIM.search(text) or protokoll.redact(text) != text else ""
 
 
 def _pruefen(text) -> str:

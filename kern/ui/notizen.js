@@ -39,7 +39,7 @@ async function openNotizen(daten) {
   const zeile = (n) => `<div class="mcp-card" data-notiz="${n.id}">
       <div class="nz-row"><textarea class="set-input" rows="2" maxlength="${d.max_text}" aria-label="Notiz ${n.id}">${esc(n.text)}</textarea></div>
       <div class="mcp-head"><span class="set-help">${notizDatum(n.datum)} · ${n.von === "nutzer" ? "von dir" : "vom Modell"}</span>
-        ${n.wartet ? `<span class="mcp-state warn">wartet auf deine Zustimmung</span>` : ""}
+        ${n.wartet ? `<span class="mcp-state"><span class="warn">wartet auf deine Zustimmung</span></span>` : ""}
         <span class="mcp-acts">${n.wartet ? `<button class="btn small primary" data-nz="annehmen">Übernehmen</button>` : ""}<button class="btn small" data-nz="speichern" disabled>Speichern</button><button class="btn small danger" data-nz="loeschen">${n.wartet ? "Verwerfen" : "Löschen"}</button></span></div>
       ${n.wartet ? `<div class="set-help">${esc(n.wartet)}${n.ersetzt ? ` Ersetzt Notiz ${n.ersetzt}.` : ""}</div>` : ""}</div>`;
   openModal(`<h2>Notizen zum Projekt</h2>
