@@ -341,6 +341,8 @@ def test_real_own_app_is_unreachable(browser, server, app_server, tmp_path):  # 
     assert ("/sw.js" in str(server.hits)) and ("/sh.js" in str(server.hits))      # die Umwege wurden wirklich versucht
 
 
+# So lange braucht der Browser, bis er den Start meldet; Windows sucht erst das zuständige Programm
+STARTZEIT = "4 s" if sys.platform == "win32" else "1 s"
 OUTWARD = {
     "link": "<a href='mailto:a@example.org'>Los</a>",
     "skript": "<button onclick=\"location.href='mailto:a@example.org'\">Los</button>",
@@ -384,7 +386,7 @@ def launched(tmp_path, monkeypatch):
 @pytest.mark.parametrize("way", OUTWARD)
 def test_real_no_other_program_starts(browser, server, tmp_path, launched, way):  # noqa: F811
     server.pages.update({"/": OUTWARD[way], "/um": "->mailto:a@example.org"})
-    r, text = go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": "1 s"}])
+    r, text = go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": STARTZEIT}])
     assert "all 2 done" in text and not any("Launched" in x for x in launched), (launched, text)
     if way in ("link", "skript", "formular"):
         assert "go to mailto:a@example.org" in text and "which is blocked" in text and r["text"] == "Los"
@@ -397,7 +399,7 @@ def test_real_other_program_would_start_without_guard(browser, server, tmp_path,
     monkeypatch.setattr(webansicht, "PREFERENCES", {})
     monkeypatch.setattr(webansicht, "_STAY_JS", "")
     server.pages["/"] = OUTWARD["link"]
-    go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": "1 s"}])
+    go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": STARTZEIT}])
     assert any("Launched external handler for 'mailto:'" in x for x in launched), launched
 
 
@@ -405,7 +407,7 @@ def test_real_other_program_would_start_without_guard(browser, server, tmp_path,
 def test_real_profile_guard_alone_is_enough(browser, server, tmp_path, monkeypatch, launched, way):  # noqa: F811
     monkeypatch.setattr(webansicht, "_STAY_JS", "")
     server.pages["/"] = OUTWARD[way]
-    go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": "1 s"}])
+    go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": STARTZEIT}])
     assert not any("Launched" in x for x in launched), launched
 
 

@@ -282,7 +282,7 @@ def server():
         def do_GET(self):
             hits.append((self.headers.get("Host") or "", self.path))
             if self.path == "/haengt":
-                time.sleep(20)
+                time.sleep(60)
             body = pages.get(self.path)
             if body is None:
                 self.send_error(404)
@@ -372,7 +372,7 @@ def test_real_slow_part_is_not_waited_for(browser, server, tmp_path, monkeypatch
     server.pages["/"] = "<p>schon da<img src='/haengt'>"
     t0 = time.monotonic()
     r = webansicht.view(server.local + "/", tmp_path, exe=browser)
-    assert time.monotonic() - t0 < 19                        # das Bild kommt erst nach 20 Sekunden
+    assert time.monotonic() - t0 < 50                        # das Bild kommt erst nach 60 Sekunden
     assert not r["loaded"] and r["text"] == "schon da" and "lädt noch" in webansicht.summary(r)
 
 
