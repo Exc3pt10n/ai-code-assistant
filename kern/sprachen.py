@@ -25,7 +25,8 @@ TOOLS = {
 
 def _has(name: str) -> bool:
     if name == "python":
-        return bool(shutil.which("python") or shutil.which("python3") or shutil.which("py"))
+        from .werkzeuge import real_python
+        return bool(real_python() or shutil.which("py"))
     if name == "pyright":
         return bool(shutil.which("pyright-langserver") or shutil.which("basedpyright-langserver"))
     if name == "intelephense":
