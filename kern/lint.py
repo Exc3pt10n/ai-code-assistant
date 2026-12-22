@@ -463,6 +463,18 @@ _ESLINT_CONF = ("eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "e
                 ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml")
 
 
+_ZEILENENDE_RE = re.compile(r"^(?:Delete|Insert) `(?:␍|\\r)+`$")
+
+
+def _altes_zeilenende(issue: Issue, changes: dict) -> bool:
+    """Bemängelt wird nur das Zeilenende, und die Datei hatte es schon vorher (Git legt sie unter Windows oft mit
+    CRLF ab). Gesehen 22.12.2026: Das Modell stellte daraufhin alle 3.418 Zeilen einer Datei um."""
+    if issue.code != "linebreak-style" and not _ZEILENENDE_RE.match(issue.msg):
+        return False
+    old, new = changes.get(issue.path) or (None, None)
+    return bool(old and new) and ("\r\n" in old) == ("\r\n" in new)
+
+
 def lint_eslint(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     files = [r for r in changes if r.endswith(_JS_EXT + (".ts", ".tsx", ".jsx")) and changes[r][1] is not None]
     if not trust_project or not files or not any((root / c).is_file() for c in _ESLINT_CONF):
@@ -480,7 +492,7 @@ def lint_eslint(root: Path, changes: dict, lines: dict, trust_project: bool = Fa
     issues = [Issue("eslint", _rel(root, f.get("filePath") or ""), int(m.get("line") or 0), m.get("ruleId") or "",
                     " ".join(str(m.get("message") or "").split()))
               for f in data for m in f.get("messages") or [] if m.get("severity") == 2]
-    return "eslint", [i for i in issues if _in_changes(i, lines)]
+    return "eslint", [i for i in issues if _in_changes(i, lines) and not _altes_zeilenende(i, changes)]
 
 
 # ---------------------------------------------------------------- Go / Rust

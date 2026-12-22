@@ -190,6 +190,9 @@ def test_search_and_read(proj, tmp_path):
 class FakeBackend:
     name = "ollama"
 
+    def ps(self):
+        return []
+
     def __init__(self, script, native=True):
         self.script = list(script)
         self.native = native

@@ -420,6 +420,7 @@ class _Pdh:
         self.counters = {}
         for key, path in (("engine", r"\GPU Engine(*)\Utilization Percentage"),
                           ("dedicated", r"\GPU Adapter Memory(*)\Dedicated Usage"),
+                          ("shared", r"\GPU Adapter Memory(*)\Shared Usage"),
                           ("process", r"\GPU Process Memory(*)\Dedicated Usage"),
                           ("cpu_perf", r"\Processor Information(*)\% Processor Performance")):
             h = wintypes.HANDLE()
@@ -465,7 +466,8 @@ class _Pdh:
         self.samples += 1
         mem = self._array(self.counters["dedicated"]) if "dedicated" in self.counters else {}
         eng = self._array(self.counters["engine"]) if "engine" in self.counters else {}
-        return pdh_summary(eng, mem)
+        shared = self._array(self.counters["shared"]) if "shared" in self.counters else {}
+        return pdh_summary(eng, mem, shared)
 
 
 def _luid(name: str) -> str:
@@ -473,7 +475,7 @@ def _luid(name: str) -> str:
     return name[i:i + 26] if i >= 0 else ""
 
 
-def pdh_summary(engines: dict[str, float], memory: dict[str, float]) -> dict:
+def pdh_summary(engines: dict[str, float], memory: dict[str, float], shared: dict[str, float] | None = None) -> dict:
     """Wie der Task-Manager: je Grafikkarte (LUID) die Last je Engine-Art summieren und das Maximum nehmen.
     Bewertet wird die Karte mit dem meisten belegten Grafikspeicher (bei Notebooks nicht die interne Grafik)."""
     mem_by: dict[str, float] = {}
@@ -490,8 +492,11 @@ def pdh_summary(engines: dict[str, float], memory: dict[str, float]) -> dict:
         return {}
     lu = max(mem_by, key=mem_by.get) if mem_by else max(util_by, key=lambda k: max(util_by[k].values()))
     util = max(util_by.get(lu, {}).values(), default=None)
+    geteilt = [v for name, v in (shared or {}).items() if _luid(name) == lu]
     return {"util": round(min(util, 100.0), 1) if util is not None else None,
-            "mem_used_gb": round(mem_by[lu] / 2**30, 1) if lu in mem_by else None}
+            "mem_used_gb": round(mem_by[lu] / 2**30, 1) if lu in mem_by else None,
+            # „Gemeinsamer GPU-Speicher“ im Task-Manager: liegt im normalen Arbeitsspeicher
+            **({"mem_shared_gb": round(sum(geteilt) / 2**30, 1)} if geteilt else {})}
 
 
 _pdh: _Pdh | None = None

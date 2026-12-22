@@ -83,7 +83,8 @@ def test_stopp_und_zeitlimit_brechen_sofort_ab(server):
     c = client(s.url)
     c.start()
     s.pause, t0, stopp = 20, time.time(), []
-    threading.Timer(0.3, lambda: stopp.append(1)).start()
+    # erst stoppen, wenn der Aufruf beim Server ist – unter Last dauert das länger als jede feste Wartezeit
+    threading.Thread(target=lambda: s.warte("tools/call") and stopp.append(1), daemon=True).start()
     with pytest.raises(mcp.McpError, match="abgebrochen"):
         c.call("echo", {}, should_stop=lambda: bool(stopp))
     assert time.time() - t0 < 5 and s.warte("notifications/cancelled")

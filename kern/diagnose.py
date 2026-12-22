@@ -83,7 +83,7 @@ def build(dest: Path | None = None, extra: dict | None = None) -> Path:
         ("info.json", json.dumps(info, ensure_ascii=False, indent=1, default=str)),
         ("einstellungen.json", json.dumps(clean, ensure_ascii=False, indent=1)),
     ]
-    for name in ("letzter_verlauf.json", "fehler_verlauf.json"):
+    for name in ("letzter_verlauf.json", "fehler_verlauf.json", "gedaechtnis_messwerte.json"):
         p = base / name
         if p.is_file():
             files.append((name, p.read_text(encoding="utf-8", errors="replace")))

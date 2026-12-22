@@ -1,6 +1,6 @@
 # Alle Tests auf Windows für die Sprint-Zweige – ohne Installationsprogramm und ohne Release.
 # Mit .NET und PHP, damit die Selbsttests für C# und PHP echt laufen.
-# Die Testreihe ist auf vier Rechner verteilt (KERN_TEIL, siehe tests/conftest.py).
+# Die Testreihe ist auf vier Rechner verteilt (KERN_TEIL, siehe tests/conftest.py), dort laufen je vier Tests gleichzeitig.
 name: Tests unter Windows
 
 on:
@@ -42,13 +42,14 @@ jobs:
         with:
           php-version: "8.3"
 
-      - name: Pakete
+      - uses: ./.github/actions/pakete
+        with:
+          npm: "@abaplint/cli intelephense"
+          pip: -r requirements.txt pytest pytest-xdist psutil
+
+      - name: Werkzeuge zeigen
         shell: bash
         run: |
-          npm i -g --no-audit --no-fund @abaplint/cli intelephense > npm.log 2>&1 & npm=$!
-          python -m pip install -q -r requirements.txt pytest psutil
-          wait $npm || { cat npm.log; exit 1; }
-          rm npm.log
           dotnet --version
           php --version
 
@@ -56,4 +57,4 @@ jobs:
         shell: bash
         env:
           KERN_TEIL: ${{ matrix.teil }}/4
-        run: python -m pytest -q -rs --durations=12 tests
+        run: python -m pytest -q -rs -n 4 --durations=12 tests

@@ -316,3 +316,27 @@ def test_task_waits_for_a_running_measurement(tmp_path, monkeypatch):
     n = len(k.laden)
     app.warmup()                                                              # Auftrag läuft: Modell nicht anfassen
     assert len(k.laden) == n
+
+
+def test_report_shows_how_the_size_was_chosen(tmp_path, monkeypatch, caplog):
+    import json
+    import logging
+    import zipfile
+
+    from kern import diagnose
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "daten"))
+    k = Stumm(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN)
+    monkeypatch.setattr(logging.getLogger("kern"), "propagate", True)
+    with caplog.at_level(logging.INFO, logger="kern"):
+        kontext.fit(k, "m", 28672)
+    for wort in ("wird eingemessen", "Tempo", "möglich wären", "eingestellt auf"):
+        assert wort in caplog.text
+    with zipfile.ZipFile(diagnose.build(tmp_path)) as z:
+        assert any("ok" in v for v in json.loads(z.read("gedaechtnis_messwerte.json")).values())
+
+
+def test_shared_memory_of_the_same_card_is_reported():
+    a, b = "luid_0x00000000_0x0000AAAA_phys_0", "luid_0x00000000_0x0000BBBB_phys_0"
+    r = hardware.pdh_summary({}, {a: 21.5 * 2**30, b: 2**28}, {a: 2.9 * 2**30, b: 2**30})
+    assert r["mem_used_gb"] == 21.5 and r["mem_shared_gb"] == 2.9
+    assert "mem_shared_gb" not in hardware.pdh_summary({}, {a: 2**30})
