@@ -90,6 +90,9 @@ def test_linux_command_on_windows_gets_a_hint():
     assert "Windows" in hint and "tail" in hint
     assert "Windows" in unix_on_windows("dir 2>/dev/null", "")
     assert unix_on_windows("dir /b", "Datei nicht gefunden") == ""
+    assert "'&'" in unix_on_windows("npm run lint; npm run check", 'npm error Missing script: "lint;"')
+    for ok in ("npm run lint & npm run check", 'node -e "a(); b()"', "powershell -c Get-Date; Get-Item x"):
+        assert unix_on_windows(ok, "") == ""
 
 
 def test_reading_again_is_allowed_after_the_content_was_trimmed(tmp_path):

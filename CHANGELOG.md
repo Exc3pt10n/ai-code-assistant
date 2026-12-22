@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.22.5 – 22.12.2026
+
+- **Behoben:** Lange Namen im Plan der Seitenleiste werden umgebrochen statt abgeschnitten.
+- **Behoben:** Während eines Auftrags stand bei Git „sauber“, obwohl schon Dateien geändert waren.
+- Trennt das Modell Befehle mit „;“, was unter Windows nicht geht, bekommt es jetzt gleich den richtigen Hinweis.
+
 ## 0.22.4 – 22.12.2026
 
 - **Änderungen sofort sichtbar:** Die Seitenleiste zeigt geänderte Dateien schon während des Auftrags, nicht erst am Ende.
