@@ -46,6 +46,9 @@ def overview() -> dict:
     """Je Sprache: was geprüft wird (✓ vorhanden / – fehlt) und welche Werkzeuge nachinstalliert werden können."""
     have = {t: _has(t) for t in TOOLS}
     lsp_on = sprachserver.enabled()
+    from . import datenbank
+    types = {e["type"] for e in datenbank.enabled()}
+    db, hana = bool(types), "hana" in types
 
     def item(text, ok, tool=None):
         return {"text": text, "ok": bool(ok), "tool": tool}
@@ -78,10 +81,11 @@ def overview() -> dict:
             item("Dialekt erkennen (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)", True),
             item("Syntaxprüfung im erkannten Dialekt", _sqlglot()),
             item("Selbsttest für SQLite / portables SQL", True),
-            item("Andere Dialekte ausführen – nur in deiner Datenbank", False)]},
+            item("Abfragen in deiner Datenbank ausführen (Einstellungen → Erweiterungen)", db)]},
         {"name": "SQLScript (SAP HANA)", "items": [
             item("Blöcke und deklarierte Variablen prüfen", True),
-            item("Ausführen – nur im HANA-System", False)]},
+            item("SELECT-Abfragen in deiner HANA-Datenbank ausführen (Einstellungen → Erweiterungen)", hana),
+            item("Prozeduren ausführen – nur im HANA-System", False)]},
         {"name": "ABAP", "items": [
             item("Syntaxprüfung offline (abaplint)", have["abaplint"] and have["node"], "abaplint"),
             item("ABAP-Unit lokal ausführen (Transpiler, ohne SAP-System)", abapunit.ready(), "abap-unit"),

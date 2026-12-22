@@ -1314,7 +1314,7 @@ async function githubPicker() {
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
 const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweiterungen", "Erweiterungen"], ["erweitert", "Erweitert"]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["mcp"], erweitert: ["server", "erweitert", "info"] };
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
 
@@ -1417,6 +1417,14 @@ function settingsPart(tab) {
       <div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
         Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
       <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
+  }
+  if (tab === "datenbank") {
+    return `<h3>Eigene Datenbank</h3>
+      <div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
+        und du wirst <b>vor jedem Zugriff gefragt</b>, auch bei „Alles ohne Nachfrage“. Am sichersten ist ein
+        Datenbank-Benutzer, der nur lesen darf. Gelesene Zeilen stehen danach in der Unterhaltung und bei einem
+        Cloud-Modell auch beim Anbieter – nimm für den Anfang eine Testdatenbank.</div>
+      <div id="dbBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "mcp") {
     return `<h3>MCP-Server</h3>
@@ -1541,6 +1549,87 @@ function pollTools() {
       refresh();
     }
   }, 800);
+}
+
+async function fillDb() {
+  const box = $("dbBox");
+  let d;
+  try { d = await api("/api/db"); } catch (e) { d = null; }
+  if (!box || !box.isConnected) return;
+  if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  const where = (s) => s.type === "sqlite" || s.type === "odbc" ? s.database
+    : [s.server + (s.port ? ":" + s.port : ""), s.database].filter(Boolean).join(" · ") + (s.windows_login ? " · Windows-Anmeldung" : s.user ? " · " + s.user : "");
+  box.innerHTML = `${d.databases.length ? d.databases.map((s) => `<div class="mcp-card" data-name="${esc(s.name)}">
+      <div class="mcp-head"><label class="mcp-on"><input type="checkbox" data-db-on ${s.enabled ? "checked" : ""}> <b>${esc(s.name)}</b></label>
+        <span class="mcp-state">${esc(s.label)}</span>
+        <span class="mcp-acts"><button class="btn small" data-db-test>Testen</button><button class="btn small" data-db-edit>Bearbeiten</button>
+          <button class="btn small danger" data-db-del>Entfernen</button></span></div>
+      <div class="mcp-cmd"><code>${esc(where(s))}</code></div>
+      ${s.password_ok ? "" : `<div class="mcp-err">Das Passwort lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`}
+      <div class="set-help" data-db-msg></div></div>`).join("") : `<div class="set-help">Noch keine Datenbank eingetragen.</div>`}
+    <details class="mcp-add" id="dbAdd"><summary>Datenbank hinzufügen</summary>
+      <div class="mcp-form">
+        <label>Art<select class="set-input" id="dbType">${d.types.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}</select></label>
+        <div class="set-help" id="dbDriver"></div>
+        <label>Name <small>(so nennt sie das Modell)</small><input class="set-input" id="dbName" placeholder="z. B. shop_test"></label>
+        <label data-net>Server<input class="set-input" id="dbServer"></label>
+        <label data-net>Port <small>(leer = Standard)</small><input class="set-input" id="dbPort" inputmode="numeric"></label>
+        <label><span id="dbDbLabel">Datenbank</span><input class="set-input" id="dbDatabase"></label>
+        <label class="db-check" data-ms><input type="checkbox" id="dbWin"> Mit Windows-Konto anmelden</label>
+        <label data-login>Benutzer<input class="set-input" id="dbUser" autocomplete="off"></label>
+        <label data-login>Passwort<input class="set-input" id="dbPass" type="password" autocomplete="new-password"></label>
+        <label class="db-check" data-ms><input type="checkbox" id="dbCert"> Zertifikat des Servers nicht prüfen (nur für eigene Testserver)</label>
+        <label data-extra>Weitere Angaben <small>(optional, z. B. <code>encrypt=true</code>)</small><input class="set-input" id="dbExtra"></label>
+        <div class="set-help" id="dbMsg"></div>
+        <div class="card-actions"><button class="btn primary" id="dbSave">Speichern und testen</button><button class="btn" id="dbTry">Nur testen</button></div>
+      </div></details>`;
+  let oldName = "";
+  const sync = () => {
+    const id = $("dbType").value, t = d.types.find((x) => x.id === id);
+    const file = id === "sqlite", net = !file && id !== "odbc", win = id === "mssql" && $("dbWin").checked;
+    const show = (sel, on) => box.querySelectorAll(sel).forEach((e) => { e.hidden = !on; });
+    show("[data-net]", net); show("[data-ms]", id === "mssql"); show("[data-login]", !file && !win); show("[data-extra]", !file);
+    $("dbPort").placeholder = t.port || "";
+    $("dbServer").placeholder = id === "mssql" ? "z. B. localhost oder RECHNER\\SQLEXPRESS" : "z. B. localhost";
+    $("dbDbLabel").textContent = file ? "Datei" : id === "odbc" ? "Name der Datenquelle (DSN)" : "Datenbank";
+    $("dbDatabase").placeholder = file ? "C:\\Daten\\shop.db" : "";
+    $("dbDriver").innerHTML = t.driver === "" ? `<span class="mcp-err">Der ODBC-Treiber für ${esc(t.label)} fehlt noch.</span> Installieren: <code>${esc(t.install)}</code> – danach diese Seite neu öffnen.`
+      : t.driver ? `Treiber gefunden: ${esc(t.driver)}` : "";
+  };
+  $("dbType").onchange = sync; $("dbWin").onchange = sync; sync();
+  const entry = () => ({ old_name: oldName, name: $("dbName").value.trim(), type: $("dbType").value, server: $("dbServer").value.trim(),
+    port: $("dbPort").value.trim(), database: $("dbDatabase").value.trim(), user: $("dbUser").value.trim(), password: $("dbPass").value,
+    windows_login: $("dbWin").checked, trust_cert: $("dbCert").checked, extra: $("dbExtra").value.trim(), enabled: true });
+  const say = (el, r) => { if (el) { el.className = r.works ? "set-help db-ok" : "mcp-err"; el.textContent = (r.works ? "✓ " : "✗ ") + r.message; } };
+  const send = async (path, btn) => {
+    const m = $("dbMsg"); m.className = "set-help"; m.textContent = "Verbindung wird getestet …"; btn.disabled = true;
+    try {
+      const e = entry(), r = await api(path, e);
+      if (path.endsWith("save")) { await fillDb(); toast(r.works ? "Gespeichert – Verbindung klappt" : "Gespeichert, aber die Verbindung klappt noch nicht");
+        const names = [...document.querySelectorAll("#dbBox .mcp-card")]; say(names.length ? names[names.length - 1].querySelector("[data-db-msg]") : null, r); }
+      else say(m, r);
+    } catch (e) { m.className = "mcp-err"; m.textContent = e.message; }
+    btn.disabled = false;
+  };
+  $("dbSave").onclick = (e) => send("/api/db/save", e.currentTarget);
+  $("dbTry").onclick = (e) => send("/api/db/test", e.currentTarget);
+  box.querySelectorAll(".mcp-card").forEach((c) => {
+    const s = d.databases.find((x) => x.name === c.dataset.name), msg = c.querySelector("[data-db-msg]");
+    c.querySelector("[data-db-on]").onchange = (e) => api("/api/db/enable", { name: s.name, enabled: e.target.checked }).catch((er) => toast(er.message));
+    c.querySelector("[data-db-del]").onclick = () => { if (confirm(`Datenbank „${s.name}“ aus der App entfernen? Die Datenbank selbst bleibt unverändert.`)) api("/api/db/remove", { name: s.name }).then(fillDb).catch((er) => toast(er.message)); };
+    c.querySelector("[data-db-test]").onclick = async (e) => {
+      const b = e.currentTarget; b.disabled = true; msg.className = "set-help"; msg.textContent = "Verbindung wird getestet …";
+      try { say(msg, await api("/api/db/test", { saved: s.name })); } catch (er) { say(msg, { works: false, message: er.message }); }
+      b.disabled = false;
+    };
+    c.querySelector("[data-db-edit]").onclick = () => {
+      oldName = s.name; $("dbAdd").open = true; $("dbAdd").querySelector("summary").textContent = `„${s.name}“ bearbeiten`;
+      $("dbType").value = s.type; $("dbName").value = s.name; $("dbServer").value = s.server; $("dbPort").value = s.port || "";
+      $("dbDatabase").value = s.database; $("dbUser").value = s.user; $("dbExtra").value = s.extra; $("dbWin").checked = s.windows_login;
+      $("dbCert").checked = s.trust_cert; $("dbPass").value = ""; $("dbPass").placeholder = s.has_password ? "gespeichert – leer lassen = unverändert" : "";
+      sync(); $("dbName").focus();
+    };
+  });
 }
 
 let mcpPoll = null;
@@ -1674,6 +1763,7 @@ function renderSettingsTab() {
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
+  if ($("dbBox")) fillDb();
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
   if ($("sUrlSave")) {
@@ -2757,6 +2847,15 @@ function handle(ev) {
           <div class="explain">${search ? "Nur der Suchbegriff wird an die Suchmaschine geschickt – kein Code aus deinem Projekt." : "Die Seite wird abgerufen und dem Modell als Text gegeben."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "db") {
+        const q = ev.what === "query";
+        c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${esc(ev.database)}“</div>
+          ${q ? `<div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.sql)}</pre></div>` : ""}
+          <div class="explain">Nur lesend, es wird nichts geändert. ${ev.cloud ? `<b>Du nutzt ein Cloud-Modell: ${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an den Anbieter.</b>`
+            : `${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an dein Modell und stehen danach in der Unterhaltung.`}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "mcp") {
         c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${esc(ev.tool)}</code> vom MCP-Server „${esc(ev.server)}“</div>

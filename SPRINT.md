@@ -779,6 +779,25 @@ verkettete Befehle und Umleitungen, Pfade außerhalb des Projekts; dafür bleibt
 Neustart. Riskante Befehle fragen weiter jedes Mal. Messläufe benutzen keine gemerkten Freigaben. Tests:
 `tests/test_freigaben.py` (6).
 
+**F2 Stand:** Grundaufbau fertig, Probe mit einer Datenbank des Nutzers steht aus. `kern/datenbank.py` verbindet SQL Server,
+MySQL/MariaDB, PostgreSQL, SAP HANA und beliebige ODBC-Datenquellen (pyodbc) sowie SQLite-Dateien. Eintragen unter
+Einstellungen → Erweiterungen (mit „Testen“ und Hinweis auf fehlende Treiber), Passwort unter Windows verschlüsselt und nur für
+denselben Server weiterverwendet. Werkzeuge fürs Modell, nur wenn eine Datenbank eingetragen ist: `db_schema` (Tabellen,
+Spalten, Schlüssel) und `db_query` (höchstens 200 Zeilen, 30 s). Rückfrage bei jedem Zugriff, auch bei „Alles ohne
+Nachfrage“; „immer“ gilt je Datenbank bis zum Neustart; Hinweis bei Cloud-Modellen; nie in Messläufen. Schutz vor
+Änderungen: Prüfung der Anweisung, Nur-Lesen-Transaktion (nicht bei SQL Server, den gibt es dort nicht), immer
+Zurückrollen. Echt geprüft gegen PostgreSQL 16 und MariaDB; SQL Server über LocalDB in `datenbank-test.yml`.
+**Offen:** SAP HANA ist ungetestet; SQLScript-Prozeduren und `DO BEGIN`-Blöcke werden abgelehnt.
+
+**Veröffentlicht am 22.12.2026 mit 0.18.0:** F2 und der Zusatz unten (F1 und F4 kamen schon mit 0.17.0). Offen aus diesem
+Sprint: F0 (Messrunde großes Projekt), danach F3, und die Probe von F2 mit einer Datenbank des Nutzers.
+
+**Zusatz „fremde Programme schützen“:** fertig. Anlass: Im Nachtlauf vom 21.12. beendete ein Modell mit
+`taskkill /F /IM php.exe` alle PHP-Programme des PCs. Befehle, die Programme beenden (taskkill, tskill, pkill, killall,
+kill mit Prozessnummer, Stop-Process, wmic … delete, fuser -k), fragen jetzt immer nach, auch bei „Alles ohne
+Nachfrage“, und lassen sich nicht dauerhaft erlauben; in Messläufen werden sie abgelehnt. Grenze: Steht der Aufruf in
+einer Skriptdatei, die das Modell schreibt und startet, wird er nicht erkannt. Tests: `tests/test_programme_beenden.py`.
+
 **F4 Stand:** fertig (erste Stufe, nur lokale Server über stdio). Eigener MCP-Client `kern/mcp.py` (JSON-RPC 2.0,
 initialize → tools/list → tools/call; ping und roots/list beantwortet). Neue Einstellungsseite „Erweiterungen“: Server
 eintragen (Name, Befehl, Argumente, Umgebungswerte – unter Windows verschlüsselt, in der Oberfläche nur die Namen),
