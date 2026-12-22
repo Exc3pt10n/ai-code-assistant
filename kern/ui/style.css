@@ -1139,3 +1139,11 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .env-tt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .env-task small { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .env-chev { transition: none; } }
+
+/* Umgebung zweispaltig, wenn neben dem Chat genug Platz ist (Klasse setzt envLayout) */
+.envpanel.wide { width: 600px; display: flex; flex-direction: column; overflow: hidden; }
+.envpanel.wide[hidden] { display: none; }
+.envpanel.wide .env-head { flex: none; }
+.envpanel.wide .env-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.envpanel.wide .env-col { min-width: 0; overflow-y: auto; }
+.envpanel.wide .env-col + .env-col { border-left: 1px solid var(--border); }

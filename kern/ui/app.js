@@ -4175,9 +4175,19 @@ function setEnvPanel(show) {
   document.body.classList.toggle("env-open", show);
   $("envBtn").classList.toggle("on", show);
   localStorage.setItem(ENV_KEY, show ? "1" : "0");
-  if (show) renderEnv();
+  if (show) { envLayout(); renderEnv(); }
   syncSysPolling();
 }
+// Zwei Spalten, sobald der Chat daneben noch seine volle Breite (820 px) behält – hängt auch an
+// Seitenleiste links und Zoom, deshalb gemessen statt über eine feste Fensterbreite.
+function envLayout() {
+  const panel = $("envPanel"), side = document.querySelector(".sidebar");
+  if (panel.hidden) return;
+  const free = panel.parentElement.offsetWidth - (side ? side.offsetWidth : 0);
+  panel.classList.toggle("wide", free - 600 >= 820);
+}
+new ResizeObserver(envLayout).observe(document.querySelector(".sidebar"));
+window.addEventListener("resize", envLayout);
 const sysEnabled = () => secOpen("sys");
 
 function envReset() { envChanges.clear(); envTest = null; envTodos = []; envProgs.clear(); renderEnv(); }
@@ -4315,18 +4325,20 @@ function renderEnv() {
     ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + " Tests bestanden" : ic("x") + " Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}`;
   const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
   const plus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.added), 0), minus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.removed), 0);
-  const panel = $("envPanel"), top = panel.scrollTop;
-  panel.innerHTML = `<div class="env-head"><b>Umgebung</b><button class="icon-btn" id="envClose" title="Ausblenden" aria-label="Umgebung ausblenden">${ic("x")}</button></div>`
+  const panel = $("envPanel"), tops = [panel, ...panel.querySelectorAll(".env-col")].map((e) => e.scrollTop);
+  panel.innerHTML = `<div class="env-head"><b>Umgebung</b><button class="icon-btn" id="envClose" title="Ausblenden" aria-label="Umgebung ausblenden">${ic("x")}</button></div><div class="env-cols"><div class="env-col">`
     + envSection("plan", "Plan", envTodos.length ? `${doneN} von ${envTodos.length}` : "keiner", planHtml, envTodos.length ? "" : "Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab.")
     + envSection("bg", "Hintergrund", bg.length ? String(bg.length) : "nichts aktiv", () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
       bg.length ? "" : "Laufende Programme, wartende Aufträge und Downloads erscheinen hier.")
     + envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} <span class="plus">+${plus}</span> <span class="minus">−${minus}</span>` : envTest ? "" : "keine", () => changed,
       files.length || envTest ? "" : "Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis.")
     + envSection("chat", "Gedächtnis", cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : "leer", () => chat)
+    + `</div><div class="env-col">`
     + envSection("proj", "Projekt", p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : "ohne", () => proj)
     + envSection("model", "Modell", st.model ? `${esc(st.model.replace(/:latest$/, ""))}${tps ? ` · ${Math.round(tps)} Token/s` : ""}` : "keins", () => model)
-    + envSection("sys", "System", "", sysHtml);
-  panel.scrollTop = top;
+    + envSection("sys", "System", "", sysHtml) + "</div></div>";
+  envLayout();
+  [panel, ...panel.querySelectorAll(".env-col")].forEach((e, i) => { e.scrollTop = tops[i] || 0; });
   panel.querySelectorAll("[data-sec]").forEach((b) => (b.onclick = () => setSec(b.dataset.sec, !secOpen(b.dataset.sec))));
   panel.querySelectorAll("[data-prog-stop]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
