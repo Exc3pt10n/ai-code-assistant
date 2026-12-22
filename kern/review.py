@@ -15,14 +15,14 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import gitchat, hook_ereignisse
+from . import checkpoint, gitchat, hook_ereignisse
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat
 from .github import SECRET_PATTERNS, default_branch
 
 NAMEN = ("review", "sicherheit")
-MAX_SUCHE = 6            # Aufrufe für die Suche (Portionen)
+MAX_SUCHE = 12           # Aufrufe für die Suche (Portionen)
 MAX_NACHPRUEFEN = 10     # Aufrufe für den zweiten Durchgang
-MAX_AUFRUFE = 20         # Obergrenze einschließlich Wiederholungen bei leerer Antwort
+MAX_AUFRUFE = 26         # Obergrenze einschließlich Wiederholungen bei leerer Antwort
 MAX_JE_PORTION = 8       # mehr Funde je Portion sind bei kleinen Modellen fast immer geraten
 PORTION = 12000          # Zeichen Code je Aufruf (bei kleinem Gedächtnis weniger)
 UMFELD = 35              # Zeilen über und unter dem Fund beim Nachprüfen
@@ -758,12 +758,15 @@ def passt(cmd: dict | None) -> bool:
 
 def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
     """Ganzer Auftrag `/review` oder `/sicherheit`: Ablauf, Verlauf, Messung und Abschluss wie bei run_turn."""
-    t_start, calls, tools, error = time.perf_counter(), [], [], None
+    t_start, calls, tools, error, cp = time.perf_counter(), [], [], None, None
     agent.emit({"type": "turn_start", "turn": tid, "text": shown,
                 "command": {"name": cmd["name"], "quelle": cmd["quelle"]}})
     hook_ereignisse.beginnen(agent)
     try:
         agent._turn_text = shown
+        cp = checkpoint.create(agent.project.root, f"vor: {shown[:80]}")
+        if cp:
+            agent.emit({"type": "savepoint", "turn": tid, "start": cp})        # G4: „Ab hier neu“
         agent.project.refresh()
         if not agent.settings["model"]:
             raise BackendError("Kein Modell ausgewählt.")
@@ -782,6 +785,11 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
         error = f"Interner Fehler: {type(e).__name__}: {e} (Nr. {protokoll.error('Fehler in der Prüfung', e)})"
     finally:
         hook_ereignisse.beenden(agent, error, tools)
+        if cp:                                                # die Prüfung ändert nichts, Befehle bei Auftragsende vielleicht
+            ende = checkpoint.create(agent.project.root, f"nach: {shown[:80]}") if any(
+                t["tool"] == "hook" for t in tools) else cp
+            if ende:
+                agent.emit({"type": "savepoint", "turn": tid, "end": ende})
         stats = agent._record_stats(tid, t_start, calls, tools)
         agent.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "stopped": bool(agent._stop),
                     "result": {"check": None, "ok": None, "changed": 0,

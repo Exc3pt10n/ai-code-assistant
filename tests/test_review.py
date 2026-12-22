@@ -234,3 +234,26 @@ def test_grosse_datei_wird_geteilt_ohne_verlust():
     teile = review.portionen([a, review.Abschnitt("b.py", "    1 | x")], 5000)
     assert all(sum(len(s.text) for s in t) <= 5000 for t in teile) and teile[-1][-1].pfad == "b.py"
     assert "\n".join(s.text for t in teile for s in t if s.pfad == "a.py").split("\n") == a.text.split("\n")
+
+
+def test_grosse_aenderung_wird_teilweise_durchgegangen_und_behaelt_alle_funde(gitproj, tmp_path):
+    """Echter Bericht: großer Umbau, der Diff passte nicht ins Gedächtnis, am Ende keine Antwort."""
+    for n in range(8):
+        (gitproj.root / f"teil{n}.py").write_text("".join(f"a{n}_{i} = rechne({i})\n" for i in range(300)), encoding="utf-8")
+
+    def suchen(p):
+        assert len(p) < review.PORTION + 3000                  # jede Anfrage bleibt klein
+        pfad = p.split("=== ", 1)[1].split("\n")[0]
+        return f"mittel | {pfad}:3 | Eigenheit in {pfad} | x" if "    3+| " in p or "    3 | " in p else "KEINE FUNDE"
+    be = Modell(suchen, lambda p: "URTEIL: STIMMT")
+    _, events, text = lauf(gitproj, tmp_path, be, "/review")
+    assert events[-1]["error"] is None and "Nicht angesehen" not in text
+    assert all(f"`teil{n}.py`" in text or f"`teil{n}.py:3`" in text for n in (0, 7))
+
+
+def test_ab_hier_neu_geht_auch_bei_einer_pruefung(gitproj, tmp_path):
+    from kern import zurueck
+    ag, events, _ = lauf(gitproj, tmp_path, Modell("KEINE FUNDE"))
+    tid = events[0]["turn"]
+    assert zurueck.plan(gitproj.root, events, tid)["files"] == []
+    assert zurueck.keep_history(ag.history, events, tid) == []
