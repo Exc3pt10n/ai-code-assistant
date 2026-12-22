@@ -938,6 +938,9 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .queue-btn:hover { background: var(--raised); color: var(--text); }
 .composer.chat-mode .queue-btn { display: none; }
 .queue-row { max-width: 820px; margin: 0 auto 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 6px 10px; font-size: 13px; }
+.steer-row { max-width: 820px; margin: 0 auto 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.steer-row > span { flex: 1; min-width: 180px; }
+.msg-user.steer .steer-st { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .task-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; }
 .task-row > div { flex: 1; min-width: 220px; overflow-wrap: anywhere; }
 .task-row small { display: block; color: var(--muted); }

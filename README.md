@@ -52,6 +52,7 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **Gestoppt oder Fehler?** Unter dem Auftrag erscheint „↻ Fortsetzen“ bzw. „↻ Erneut senden“. Enter stoppt nie einen laufenden Auftrag, nur der ■-Knopf.
 - **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Eine Liste empfohlener Modelle zeigt, ob sie in deine Grafikkarte passen. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
 - **Chat:** einfach die Aufgabe beschreiben, z. B. „Der Login schlägt bei E-Mails mit Großbuchstaben fehl. Repariere das und schreib einen Test.“
+- **Während der Arbeit eingreifen:** Schreib einfach weiter. **Enter** („Jetzt mitgeben“) gibt dem Modell den Hinweis vor seinem nächsten Schritt, **„Danach“** macht daraus einen eigenen Auftrag im Anschluss.
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
 - **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.
 - **Projekt wählen:** Oben links. Das Menü zeigt deine letzten Projekte, „Ohne Projekt“ (einfach chatten, die App sieht keine Dateien), „Ordner öffnen“, „Von GitHub holen“ und „Neues leeres Projekt“.

@@ -51,7 +51,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost"):
                 self.log.append(ev)
                 if len(self.log) > 20000:
                     self.log = self.log[-15000:]
@@ -439,6 +439,8 @@ class App:
                 cur["turn"] = ev.get("turn")
             elif ev.get("type") == "turn_end" and ev.get("turn") == cur.get("turn"):
                 threading.Thread(target=self._queue_done, args=(cur, ev), daemon=True).start()
+        elif ev.get("type") == "turn_end" and ev.get("follow"):
+            threading.Thread(target=self._steer_follow, args=(ev["follow"],), daemon=True).start()
         elif ev.get("type") == "turn_end" and any(q["status"] == "wartet" for q in self.queue):
             threading.Thread(target=self._queue_after_turn, daemon=True).start()
         if ev.get("type") in ("turn_start", "turn_end"):
@@ -1188,6 +1190,27 @@ class App:
         threading.Thread(target=self._run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
 
+    def steer(self, text: str) -> str:
+        """G3: Hinweis für den laufenden Auftrag."""
+        if not (self.agent and self.agent.busy):
+            raise ValueError("Es läuft gerade kein Auftrag.")
+        return self.agent.steer(text)
+
+    def _steer_follow(self, text: str):
+        """Der Hinweis kam erst zur Schlussantwort: gleich als eigener Auftrag im selben Chat."""
+        agent = self.agent
+        for _ in range(300):
+            if not agent.busy:
+                break
+            time.sleep(0.1)
+        try:
+            if self.agent is not agent:
+                raise ValueError("Chat gewechselt")
+            self.chat(text)
+        except ValueError:
+            self.bus.publish({"type": "steer_lost", "text": text})
+            self._queue_next()
+
     # ---------- A3: Warteschlange ----------
     def _queue_publish(self):
         self.bus.publish({"type": "queue", "items": [{k: q.get(k) for k in ("id", "title", "status", "branch")}
@@ -1562,6 +1585,8 @@ def make_handler(app: App):
                     # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
                     if not app.project or not freigaben.remove(app.project.root, str(b.get("entry", ""))):
                         raise ValueError("Diese Freigabe gibt es nicht mehr.")
+                elif p == "/api/steer":
+                    return self._json({"ok": True, "id": app.steer(str(b.get("text", "")))})
                 elif p == "/api/queue/add":
                     return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", ""))).items()
                                                             if k in ("id", "title", "status", "nr")}})

@@ -325,8 +325,8 @@ function renderAccess() {
   b.title = real ? `${ACCESS[a].d}\nKlicken zum Ändern (Strg+Umschalt+M: Nur lesen ein/aus)` : "Ohne Projekt gibt es keine Dateien zu lesen oder zu ändern.";
   $("composer").classList.toggle("chat-mode", readOnly());
   const name = real ? S.project.name : "";
-  $("input").placeholder = !real ? "Frag mich etwas …" : a === "lesen" ? `Frag etwas zu ${name} …`
-    : busy ? "Nächsten Auftrag eingeben – Enter stellt ihn in die Warteschlange …" : `Was soll in ${name} gemacht werden?`;
+  $("input").placeholder = busy ? "Hinweis für den laufenden Auftrag …" : !real ? "Frag mich etwas …" : a === "lesen" ? `Frag etwas zu ${name} …`
+    : `Was soll in ${name} gemacht werden?`;
 }
 
 function openAccessMenu() {
@@ -2462,7 +2462,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderSteer(); }
 }
 
 function turnCtx(id) {
@@ -2633,6 +2633,32 @@ function handle(ev) {
       turns.clear(); $("messages").innerHTML = ""; setBusy(false); ctxLive = null; envReset(); renderCtxHint();
       if (S) { S.project = { ...(S.project || {}), name: ev.name, path: ev.path, free: !!ev.free }; renderTop(); }
       if (view === "chat") renderEmpty();
+      break;
+    case "steer": {
+      const id = "steer-" + ev.id;
+      let u = $(id);
+      if (ev.status === "late" || ev.status === "returned") {
+        if (u) u.remove();
+        if (ev.status === "returned" && steerMine.delete(ev.id)) {
+          steerBack(ev.text);
+          toast("Dein Hinweis kam nicht mehr an. Er steht wieder im Eingabefeld.", 7000);
+        }
+        break;
+      }
+      const t = turnCtx(ev.turn);
+      if (ev.status === "delivered") {                 // dorthin rücken, wo das Modell ihn wirklich bekommt
+        if (u) u.remove();
+        workClose(t);
+      }
+      u = el("div", "msg-user steer"); u.id = id;
+      u.appendChild(el("div", "bubble")).textContent = ev.text;
+      u.appendChild(el("div", "steer-st")).textContent = ev.status === "delivered" ? "an das Modell weitergegeben" : "wird nach dem laufenden Schritt mitgegeben …";
+      t.el.appendChild(u);
+      scrollDown(true);
+      break;
+    }
+    case "steer_lost":
+      steerBack(ev.text);
       break;
     case "task_branch": {
       const n = el("div", "notice");
@@ -3290,7 +3316,7 @@ function resultCard(r) {
     acts.appendChild(b);
   }
   if (!r.keep_offer && (r.check === "static" || r.check === "build" || r.check === "none" || !r.check)
-      && r.mode !== "chat" && S.project && !S.project.test_command) {
+      && r.mode !== "chat" && (S || {}).project && !S.project.test_command) {
     // T1: Projekt ohne Tests – bleibende Prüfungen nur auf Wunsch anlegen
     const b = el("button", "btn small", `${ic("plus")} Bleibende Prüfungen anlegen`);
     b.title = "Legt eine Prüfdatei in deinem Projekt an und lässt das Modell Prüfungen für das wichtigste Verhalten schreiben";
@@ -3666,6 +3692,41 @@ function renderQueue() {
   if (r) r.onclick = () => api("/api/queue/resume", {}).catch((e) => toast(e.message));
 }
 
+// ---------- G3: laufenden Auftrag lenken
+const steerMine = new Set();
+function renderSteer() {
+  const row = $("steerRow"), show = busy && !!$("input").value.trim();
+  if (row.hidden === !show) return;
+  row.hidden = !show;
+  if (!show) return;
+  row.innerHTML = `<span>AI Code Assistant arbeitet gerade.</span>
+    <button type="button" class="btn primary small" data-st="now" title="Das Modell bekommt den Hinweis vor seinem nächsten Schritt (Enter)">Jetzt mitgeben</button>
+    ${queueAllowed() ? `<button type="button" class="btn small" data-st="later" title="Als eigener Auftrag, sobald der laufende fertig ist">Danach</button>` : ""}`;
+  row.querySelector('[data-st="now"]').onclick = steerNow;
+  const l = row.querySelector('[data-st="later"]');
+  if (l) l.onclick = queueAdd;
+}
+
+let steering = false;
+async function steerNow() {
+  const inp = $("input"), text = inp.value.trim();
+  if (!text || steering) return;
+  if (pendingAtt.length) return toast("Anhänge kannst du erst nach dem laufenden Auftrag mitschicken.");
+  steering = true;
+  try {
+    steerMine.add((await api("/api/steer", { text })).id);
+    if (inp.value.trim() === text) { inp.value = ""; autosize(); }
+  } catch (e) { toast(e.message, 6000); }
+  steering = false;
+  renderSteer();
+}
+
+function steerBack(text) {
+  const inp = $("input");
+  inp.value = inp.value.trim() ? `${text}\n${inp.value}` : text;
+  autosize(); renderSteer();
+}
+
 async function queueAdd() {
   const inp = $("input");
   const text = inp.value.trim();
@@ -3673,15 +3734,13 @@ async function queueAdd() {
   if (pendingAtt.length) { toast("Anhänge gehen nicht mit der Warteschlange – bitte direkt senden."); return; }
   try {
     const r = await api("/api/queue/add", { text });
-    inp.value = ""; autosize();
+    inp.value = ""; autosize(); renderSteer();
     if (busy) toast(`In die Warteschlange gestellt (${r.item.title}). Er startet, sobald der laufende Auftrag fertig ist.`);
   } catch (e) { toast(e.message); }
 }
 
 async function send(fromKey) {
-  if (busy && fromKey === true && queueAllowed() && $("input").value.trim()) {
-    return queueAdd();                   // während AI Code Assistant arbeitet: Enter stellt den nächsten Auftrag an
-  }
+  if (busy && fromKey === true && $("input").value.trim()) return steerNow();    // G3: Enter gibt dem laufenden Auftrag den Hinweis mit
   if (busy) {
     // Enter stoppt nie (doppeltes Enter hat Aufträge sofort abgebrochen); der ■-Knopf erst nach
     // einer kurzen Schonfrist, damit ein Doppelklick auf „Senden“ nicht gleich wieder stoppt.
@@ -4665,6 +4724,7 @@ function fileSuggest() {
 
 // ------------------------------------------------------------------ Ereignisse der Bedienelemente
 $("input").addEventListener("input", autosize);
+$("input").addEventListener("input", renderSteer);
 $("input").addEventListener("input", () => { if (!fileSuggest()) commandSuggest(); });
 $("input").addEventListener("blur", () => setTimeout(suggestHide, 150));
 $("input").addEventListener("keydown", (e) => {

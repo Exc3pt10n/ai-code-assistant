@@ -844,6 +844,13 @@ zusammengeführt meldet. Gelöscht wird nur der lokale Zweig, und nur ohne offen
 Pull-Request waren. Der Zweig auf GitHub bleibt. Mit einem nachgestellten GitHub im Browser durchgespielt, noch nicht mit
 einem echten Pull-Request. Tests: `tests/test_zweig.py` (18).
 
+**G3 Stand:** fertig. Während der Arbeit gibt Enter den Hinweis dem laufenden Auftrag mit, „Danach“ stellt ihn wie bisher in
+die Warteschlange. Das Modell bekommt ihn vor seinem nächsten Schritt, am Ende des Verlaufs (Zwischenspeicher bleibt gültig).
+Er bleibt beim Kürzen erhalten und gilt auch für Regelprüfung, „weiter“ und das Schrittlimit. Kommt er erst zur
+Schlussantwort, läuft er als Folgeauftrag im selben Chat; nach Stopp, Fehler oder in der Warteschlange steht er wieder im
+Eingabefeld. Grenzen: Eine Antwort, die das Modell gerade schreibt, wird nicht unterbrochen; Anhänge gehen erst danach.
+Noch nicht mit einem echten Modell gemessen. Tests: `tests/test_lenken.py`.
+
 ## Sprint 20 – „Können dazulernen, Ergebnis ansehen“ mit Release 0.24.0
 
 | # | Punkt | Größe | Inhalt |

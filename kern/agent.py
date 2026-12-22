@@ -531,6 +531,13 @@ REVIEW_PROMPT = ("You are a strict code reviewer. Check the program code below a
                  "R<number>: OK\nor\nR<number>: VIOLATED – <short reason, name the function or line>\n"
                  "Mark a rule VIOLATED only if the code clearly does not do what the rule says.\n\n"
                  "Task:\n{task}\n\nRules:\n{rules}\n\nProgram code:\n{code}")
+# G3: Hinweis des Nutzers während der Arbeit
+STEER_PROMPT = ("[The user sent this while you are working:]\n{text}\n[Take it into account from now on. Where it "
+                "conflicts with the task or your plan, this newer message wins. Keep the work that still fits, do not "
+                "start over{todos}.{changes}]")
+STEER_MAX = 4000
+
+
 REVIEW_FIX_PROMPT = ("[A second reviewer read your code against the task rules and reports possible violations:\n"
                      "{found}\nCheck each one against the task text. If it is a real bug: fix the program code AND add "
                      "a check with concrete values for exactly this case to your self-test, then run the self-test "
@@ -946,6 +953,9 @@ class Agent:
         self.rule_dismissed: set[str] = set()      # abgelehnte Regel-Vorschläge (nicht noch einmal anbieten)
         self.toolbox = Toolbox(project, settings, self._ask, lambda: self._stop, require_read=True)
         self.toolbox.before_change = self._before_change
+        self._steer: list[dict] = []        # G3: Hinweise des Nutzers, die noch nicht beim Modell sind
+        self._steer_open = False
+        self._steer_lock = threading.Lock()
         self.queued = False                 # Auftrag aus der Warteschlange: die regelt ihre Zweige selbst
         self._zweig: dict | None = None     # G1: Stand dieses Auftrags {base, before, branch}
         self._zweig_note = ""               # einmaliger Hinweis fürs Modell
@@ -995,6 +1005,41 @@ class Agent:
         ans = self._pending.pop(pid)["answer"]
         self.emit({"type": "permission_done", "id": pid, "answer": ans})
         return ans
+
+    # ---------- G3: laufenden Auftrag lenken ----------
+    def steer(self, text: str) -> str:
+        """Hinweis für den laufenden Auftrag; das Modell bekommt ihn vor seinem nächsten Schritt."""
+        text = (text or "").strip()[:STEER_MAX]
+        if not text:
+            raise ValueError("Leerer Hinweis")
+        if text.startswith("/") and befehle.NAME_RE.match(text):
+            raise ValueError("Befehle mit „/“ laufen als eigener Auftrag – bitte „Danach“ wählen.")
+        with self._steer_lock:
+            if not self._steer_open or self._stop:
+                raise ValueError("Der Auftrag nimmt gerade keinen Hinweis an. Bitte gleich noch einmal senden.")
+            item = {"id": uuid.uuid4().hex[:8], "text": text}
+            self._steer.append(item)
+            self.emit({"type": "steer", "turn": self.turn_id, "status": "waiting", **item})
+        return item["id"]
+
+    def _steer_take(self, close: bool = False) -> list[dict]:
+        with self._steer_lock:
+            items, self._steer = self._steer, []
+            if close:
+                self._steer_open = False
+        return items
+
+    def _steer_deliver(self, items: list[dict], changes_now: bool) -> str:
+        """Hinweise ans Ende des Verlaufs (der Zwischenspeicher des Modells bleibt gültig) → gemeinsamer Text."""
+        text = "\n\n".join(i["text"] for i in items)
+        self.history.append({"role": "user", "_steer": True, "content": STEER_PROMPT.format(
+            text=text, todos=" and adapt your task list with update_todos" if self._todos_open() else "",
+            changes=" Changing files and running commands is allowed now." if changes_now else "")})
+        self._turn_text = f"{text[:300]} (newest instruction; original task:) {self._turn_text}"
+        self._task_text = f"{getattr(self, '_task_text', '')[:STEER_MAX]}\n\nLater the user added: {text}"
+        for i in items:
+            self.emit({"type": "steer", "turn": self.turn_id, "status": "delivered", **i})
+        return text
 
     # ---------- G1: eigener Zweig je Aufgabe ----------
     def _branch_prepare(self, text: str, read_only: bool) -> None:
@@ -1385,7 +1430,7 @@ class Agent:
             # 1c) ältere Rückmeldungen der App (Selbsttest-Ausgaben, Regel-Hinweise) und längere Zwischentexte des
             #     Modells in der laufenden Runde kürzen – die letzten zwei bleiben vollständig
             idx = [i for i, m in enumerate(self.history)
-                   if i > cur0 and ((m["role"] == "user" and not (m.get("content") or "").startswith("<tool_result"))
+                   if i > cur0 and not m.get("_steer") and ((m["role"] == "user" and not (m.get("content") or "").startswith("<tool_result"))
                                     or (m["role"] == "assistant" and not m.get("tool_calls")))]
             for i in idx[:-2]:
                 c = self.history[i].get("content") or ""
@@ -1406,6 +1451,9 @@ class Agent:
                 self.history[start] = {**self.history[start], "_cut": True, "content": note}
             start += 1
             while size() > target and len(self.history) - start > 6:
+                if self.history[start].get("_steer"):
+                    start += 1                       # Hinweis des Nutzers gehört zum Auftrag und bleibt
+                    continue
                 self.history.pop(start)
                 # kein Werkzeug-Ergebnis ohne seinen Aufruf am Anfang stehen lassen
                 while start < len(self.history) and (self.history[start]["role"] == "tool" or (
@@ -2015,7 +2063,7 @@ class Agent:
         code = "\n\n".join(parts)
         if not code or len(code) > budget:
             return []                   # zu groß für einen sauberen zweiten Blick – lieber gar nicht
-        prompt = REVIEW_PROMPT.format(task=task[:4000], rules=regeln.format_rules(rules), code=code)
+        prompt = REVIEW_PROMPT.format(task=task if len(task) <= 4000 else task[:2500] + "\n…\n" + task[-1500:], rules=regeln.format_rules(rules), code=code)
         self.emit({"type": "notice", "turn": tid, "text":
                    "Zweiter Blick: AI Code Assistant lässt den Code Regel für Regel gegen den Auftrag prüfen …"})
         try:
@@ -2530,6 +2578,8 @@ class Agent:
         if cmd:
             text = cmd["prompt"]
         self._command = cmd
+        with self._steer_lock:
+            self._steer, self._steer_open = [], True
         self.emit({"type": "turn_start", "turn": tid, "text": shown,
                    **({"command": {"name": cmd["name"], "quelle": cmd["quelle"]}} if cmd else {}),
                    **({"attachments": [{k: a[k] for k in ("id", "name", "size", "kind")} for a in atts]}
@@ -2703,6 +2753,24 @@ class Agent:
             while True:
                 _step += 1
                 self._cur_step = _step
+                hints = [] if fast_done or self._stop else self._steer_take()
+                if hints:
+                    joined = " ".join(i["text"] for i in hints)
+                    now_edit = (report_mode and not chat_mode and bool(ACTION_WORDS.search(joined))
+                                and not is_report_request(joined))
+                    if now_edit:                      # „jetzt behebe es auch“: aus der Frage wird ein Auftrag
+                        report_mode, action_nudges = False, 0
+                        self._branch_prepare(joined, False)
+                    elif self._zweig and not self._zweig["branch"] and zweig.NO_BRANCH.search(joined):
+                        self._zweig = None
+                    added = self._steer_deliver(hints, now_edit)
+                    # Regelprüfung und Selbsttest müssen den neuen Stand kennen, sonst fordern sie den alten ein
+                    text += "\n\nLater the user added (this wins over the text above): " + added
+                    rules += regeln.split_rules(added)
+                    reviewed, rule_followups = False, 0
+                    idle, idle_hinted, streak, read_nudged = 0, False, 0, 0
+                    budget = max(budget, _step + STEP_BONUS)
+                    self._last_round = False
                 if _step >= budget:
                     if budget and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
                         budget += STEP_BONUS
@@ -3570,7 +3638,14 @@ class Agent:
                     and OWN_PROJECT_REF.search(text or ""):
                 self.emit({"type": "suggest_project", "turn": tid, "text": text})
             self._branch_finish()
+            late = self._steer_take(close=True)
+            # Kam erst zur Schlussantwort: als Folgeauftrag weitermachen. Nach Stopp, Fehler oder in der
+            # Warteschlange (nächster Auftrag, anderer Zweig) geht der Text zurück ins Eingabefeld.
+            follow = bool(late) and not error and not self._stop and not self.queued
+            for i in late:
+                self.emit({"type": "steer", "turn": tid, "status": "late" if follow else "returned", **i})
             self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "result": result,
+                       **({"follow": "\n\n".join(i["text"] for i in late)} if follow else {}),
                        "stopped": bool(self._stop)})
             self.busy = False
 
