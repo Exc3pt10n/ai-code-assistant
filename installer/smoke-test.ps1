@@ -50,6 +50,7 @@ $json = & $cmd -p "Was steht in a.txt?" --project $proj --model m:latest --forma
 $code = $LASTEXITCODE
 Pop-Location
 if ($code -ne 1 -or ($json | ConvertFrom-Json).status -ne "fehler") { throw "Aufruf ohne Oberfläche: Rückgabewert $code, Ausgabe $json" }
+$global:LASTEXITCODE = 0      # die 1 war gewollt und darf nicht der Rückgabewert dieses Tests werden
 
 Write-Host "Deinstallieren"
 Start-Sleep -Seconds 2
