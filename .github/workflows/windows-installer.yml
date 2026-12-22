@@ -35,19 +35,16 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Pakete
-        shell: bash
-        run: |
-          npm i -g --no-audit --no-fund pyright typescript-language-server typescript@5 > npm.log 2>&1 & npm=$!
-          python -m pip install -q pytest psutil sqlglot
-          wait $npm || { cat npm.log; exit 1; }
-          rm npm.log
+      - uses: ./.github/actions/pakete
+        with:
+          npm: pyright typescript-language-server typescript@5
+          pip: pytest pytest-xdist psutil sqlglot
 
       - name: Tests
         shell: bash
         env:
           KERN_TEIL: ${{ matrix.teil }}/4
-        run: python -m pytest -q -rs --durations=12 tests
+        run: python -m pytest -q -rs -n 4 --durations=12 tests
 
   echte-werkzeuge:
     runs-on: windows-latest
@@ -63,13 +60,10 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Pakete
-        shell: bash
-        run: |
-          npm i -g --no-audit --no-fund pyright typescript-language-server typescript@5 > npm.log 2>&1 & npm=$!
-          python -m pip install -q pytest psutil sqlglot
-          wait $npm || { cat npm.log; exit 1; }
-          rm npm.log
+      - uses: ./.github/actions/pakete
+        with:
+          npm: pyright typescript-language-server typescript@5
+          pip: pytest pytest-xdist psutil sqlglot
 
       - name: Sprachserver-Tests gegen die echten Server
         shell: bash

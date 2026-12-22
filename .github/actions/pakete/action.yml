@@ -1,0 +1,40 @@
+# Pakete für die Testreihen. Die npm-Programme liegen in einem eigenen Ordner und werden zwischengespeichert;
+# der Schlüssel enthält die Kalenderwoche, damit jede Woche einmal die neuesten Versionen geholt werden.
+name: Pakete
+description: npm-Programme (zwischengespeichert) und Python-Pakete installieren
+inputs:
+  npm:
+    description: npm-Pakete, durch Leerzeichen getrennt
+    required: true
+  pip:
+    description: Argumente für pip install
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: ort
+      shell: bash
+      run: |
+        p="$RUNNER_TEMP/npm-programme"; mkdir -p "$p"
+        p=$(cygpath -w "$p")
+        echo "npm_config_prefix=$p" >> "$GITHUB_ENV"
+        echo "$p" >> "$GITHUB_PATH"
+        echo "pfad=$p" >> "$GITHUB_OUTPUT"
+        echo "key=npm-programme-$(node --version)-$(date +%G-%V)-$(echo '${{ inputs.npm }}' | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.ort.outputs.pfad }}
+        key: ${{ steps.ort.outputs.key }}
+    - shell: bash
+      env:
+        VORHANDEN: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        npm=""
+        if [ "$VORHANDEN" != "true" ]; then
+          (s=$SECONDS; npm i -g --no-audit --no-fund ${{ inputs.npm }}; e=$?; echo "npm: $((SECONDS - s)) s"; exit $e) > "$RUNNER_TEMP/npm.log" 2>&1 & npm=$!
+        fi
+        s=$SECONDS
+        python -m pip install -q --disable-pip-version-check ${{ inputs.pip }}
+        echo "pip: $((SECONDS - s)) s"
+        if [ -n "$npm" ]; then wait $npm || { cat "$RUNNER_TEMP/npm.log"; exit 1; }; tail -1 "$RUNNER_TEMP/npm.log"; fi
