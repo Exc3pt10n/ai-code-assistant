@@ -10,6 +10,7 @@ Sie stehen unter ihren eigenen Lizenzen; die Lizenz von AI Code Assistant (LICEN
 | pythonnet (von pywebview unter Windows genutzt) | MIT | https://github.com/pythonnet/pythonnet |
 | clr_loader, proxy_tools, bottle, typing_extensions (Abhängigkeiten von pywebview) | MIT / PSF | jeweilige Projektseiten auf PyPI |
 | sqlglot (SQL-Syntax vieler Dialekte prüfen und annähern) | MIT | https://github.com/tobymao/sqlglot |
+| pyodbc (Datenbanken über ODBC) | MIT-0 | https://github.com/mkleehammer/pyodbc |
 | Inno Setup (Installationsprogramm) | Inno Setup License | https://jrsoftware.org/isinfo.php |
 
 ## Nur auf deinen Wunsch geladen

@@ -1281,6 +1281,13 @@ def make_handler(app: App):
             if u.path == "/api/languages":
                 from . import sprachen, werkzeuge
                 return self._json({**sprachen.overview(), "tools": werkzeuge.plan(), "tools_job": app.tools_job})
+            if u.path == "/api/db":
+                from . import datenbank
+                have = datenbank.drivers()
+                return self._json({"databases": datenbank.public(datenbank.load()), "types": [
+                    {"id": k, "label": t["label"], "port": t["port"], "install": t["install"],
+                     "driver": (datenbank.pick_driver(k, have) or "") if t["drivers"] else None}
+                    for k, t in datenbank.TYPES.items()]})
             if u.path == "/api/mcp":
                 root = app.project.root if app.project and not is_free_dir(app.project.root) else None
                 return self._json({"servers": mcp.MANAGER.status(), "starting": app.mcp_starting,
@@ -1385,6 +1392,32 @@ def make_handler(app: App):
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError("Keine offene Rückfrage")
+                elif p in ("/api/db/save", "/api/db/test"):
+                    from . import datenbank
+                    try:
+                        if p == "/api/db/save":
+                            entry = datenbank.upsert(b)
+                        elif b.get("saved"):
+                            entry = next((e for e in datenbank.load() if e["name"] == str(b["saved"])), None)
+                            if not entry:
+                                raise ValueError("Diese Datenbank gibt es nicht mehr.")
+                        else:
+                            entry = datenbank.prepare(b)
+                        if app.agent:               # neue Verbindung: frühere Freigaben gelten nicht weiter
+                            tb = app.agent.toolbox
+                            tb.allowed_db = {a for a in tb.allowed_db if p.endswith("/test") or a[0] != entry["name"]}
+                        try:
+                            return self._json({"ok": True, "works": True, "message": datenbank.test(entry)})
+                        except datenbank.DbError as e:
+                            return self._json({"ok": True, "works": False, "message": str(e)})
+                    except datenbank.DbError as e:
+                        raise ValueError(str(e)) from e
+                elif p == "/api/db/enable":
+                    from . import datenbank
+                    datenbank.set_enabled(str(b.get("name", "")), bool(b.get("enabled")))
+                elif p == "/api/db/remove":
+                    from . import datenbank
+                    datenbank.remove(str(b.get("name", "")))
                 elif p == "/api/mcp/save":
                     mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "enabled")})
                     app.restart_mcp()

@@ -1034,7 +1034,8 @@ class Agent:
                 skip |= PROGRAM_TOOLS
             specs = [t for t in specs if t["function"]["name"] not in skip]
         if specs and not self.settings.get("unattended"):
-            from . import mcp
+            from . import datenbank, mcp
+            specs = specs + datenbank.specs()       # F2: nur wenn eine eigene Datenbank eingetragen ist
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
         return specs or None
 

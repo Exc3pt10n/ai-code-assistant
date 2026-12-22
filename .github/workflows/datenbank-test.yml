@@ -1,0 +1,48 @@
+# Eigene Datenbank (F2) gegen einen echten SQL Server (LocalDB) unter Windows – kein Release.
+name: Datenbank-Test
+
+on:
+  push:
+    branches: [sprint18]
+    paths: ["kern/datenbank.py", "tests/test_datenbank*.py", ".github/workflows/datenbank-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sqlserver:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q -r requirements.txt pytest psutil
+      - name: SQL Server LocalDB mit Testdaten
+        shell: python
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          import os, subprocess, sys
+          sys.path.insert(0, os.getcwd())
+          subprocess.run(["sqllocaldb", "start", "MSSQLLocalDB"], check=True)
+          import pyodbc
+          from kern import datenbank as db
+          print("TREIBER", pyodbc.drivers())
+          e = db._norm({"name": "x", "type": "mssql", "server": r"(localdb)\MSSQLLocalDB", "windows_login": True, "trust_cert": True})
+          s = db.connection_string(e, pyodbc.drivers())
+          print("VERBINDUNG", s)
+          c = pyodbc.connect(s, autocommit=True, timeout=60)
+          c.execute("CREATE DATABASE shop")
+          for q in ("USE shop", "CREATE TABLE kunden_test(id INT PRIMARY KEY, name NVARCHAR(50) NOT NULL)",
+                    "CREATE TABLE bestellung_test(id INT PRIMARY KEY, kunde_id INT NOT NULL REFERENCES kunden_test(id), betrag DECIMAL(10,2))",
+                    "INSERT INTO kunden_test VALUES (1,N'Jäger & Söhne'),(2,N'Müller'),(3,N'Groß')"):
+              c.execute(q)
+      - name: Tests
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+          AICA_DB_TEST: '[{"name":"localdb","type":"mssql","server":"(localdb)\\MSSQLLocalDB","database":"shop","windows_login":true,"trust_cert":true}]'
+        run: python -m pytest -q -s tests/test_datenbank.py tests/test_datenbank_echt.py tests/test_programme_beenden.py
