@@ -3,18 +3,17 @@
 NOCH NICHT IN DIE APP EINGEBAUT. Ergebnis der Messungen und Empfehlung: docs/ABSCHOTTUNG.md.
 
 So funktioniert es, ohne Administratorrechte und ohne Zusatzpakete:
-1. Jedes Projekt bekommt eine erfundene Kennung (SID), die sonst niemand auf dem PC hat.
-2. Der Projektordner erlaubt dieser Kennung das Schreiben – ein zusätzlicher Eintrag in den Zugriffsrechten.
-3. Befehle laufen mit einem „schreib-beschränkten“ Token. Windows prüft beim Schreiben dann zweimal: Darf der Nutzer?
-   Und darf zusätzlich die Kennung (oder „Jeder“ oder die Anmeldesitzung)? Außerhalb des Projekts scheitert die zweite
-   Prüfung. Lesen wird nur einmal geprüft und geht wie bisher.
-4. Alle Unterprozesse erben das Token und stecken in einem Job; mit ihm endet der ganze Prozessbaum.
+1. Befehle laufen mit einem Token der Integritätsstufe „niedrig“. Windows verbietet ihnen damit jede Änderung an allem,
+   was „mittel“ ist – und das ist alles, was keine eigene Markierung hat. Lesen geht wie bisher.
+2. Der Projektordner, ein eigener Temp-Ordner und eigene Paket-Zwischenspeicher bekommen die Markierung „niedrig“.
+   Nur dort (und an den wenigen Orten, die Windows selbst so markiert, z. B. AppData\\LocalLow) geht Schreiben.
+3. Alle Unterprozesse erben das Token und stecken in einem Job; mit ihm endet der ganze Prozessbaum.
 
-Was das NICHT leistet: Lesen und Netz bleiben offen, und fremde Dienste auf dem PC können im Auftrag eines Befehls
-trotzdem draußen schreiben (gemessen, siehe Doku). Es schützt vor Versehen, nicht vor gezielten Angriffen.
+Was das NICHT leistet: Lesen und Netz bleiben offen. Grenzen und Messwerte stehen in der Doku. Es schützt vor
+Versehen und ist kein Versprechen gegen gezielte Angriffe.
 
-Die Änderungen an Zugriffsrechten stehen in <Datenordner>/abschottung/rechte.json, BEVOR sie gemacht werden.
-`entfernen()` nimmt sie zurück, `aufraeumen()` holt das nach einem Absturz nach.
+Die Markierungen stehen in <Datenordner>/abschottung/rechte.json, BEVOR sie gesetzt werden. `entfernen()` nimmt sie
+zurück, `aufraeumen()` holt das nach einem Absturz nach.
 """
 from __future__ import annotations
 
@@ -31,13 +30,8 @@ from pathlib import Path
 
 from .config import broad_folder, data_dir
 
-# Lesen, Schreiben, Ausführen, Löschen – aber nicht: Rechte ändern, Besitz übernehmen, „Unterordner und Dateien
-# löschen“ (sonst ließen sich die geschützten Teile unten trotz Verbot löschen).
-RECHTE = 0x1301BF
-# Schreiben und Löschen, für die Verbote
-VERBOT = 0x10156
-LOESCHEN = 0x10000
-# Bleibt auch im Projekt gesperrt: Von hier aus würden später Programme OHNE Abschottung gestartet
+NIEDRIG, MITTEL = "LW", "ME"
+# Bleibt auch im Projekt „mittel“: Von hier aus würden später Programme OHNE Abschottung gestartet
 SCHUTZ = (".git/hooks", ".git/config", ".aica")
 
 _JEDER = "S-1-1-0"
@@ -52,34 +46,10 @@ def verfuegbar() -> bool:
     return sys.platform == "win32"
 
 
-# ---------- Reine Textarbeit (Kennung und Rechte-Text) ----------
-
-def kennung(ordner) -> str:
-    """Erfundene Kennung für einen Projektordner. Immer gleich für denselben Pfad: So lässt sie sich auch
-    ohne gespeicherte Angaben wieder entfernen."""
-    text = os.path.normcase(str(Path(ordner).resolve()))
-    h = hashlib.sha256(b"AI Code Assistant Abschottung\0" + text.encode("utf-8", "surrogatepass")).digest()
-    return "S-1-5-21-" + "-".join(str(int.from_bytes(h[i:i + 4], "little")) for i in range(0, 16, 4))
-
-
-def _ohne(sddl: str, sid: str) -> str:
-    """Rechte-Text ohne die Einträge unserer Kennung."""
-    return re.sub(r"\([AD];[^()]*;;;" + re.escape(sid) + r"\)", "", sddl)
-
-
-def _mit(sddl: str, eintrag: str) -> str:
-    """Eintrag einfügen. Windows erwartet die Reihenfolge: eigene Verbote, eigene Erlaubnisse, geerbte Einträge."""
-    kopf = re.match(r"D:[A-Z]*", sddl)
-    if not kopf or "NO_ACCESS_CONTROL" in sddl:
-        raise AbschottungFehler("Dieser Ordner hat keine Zugriffsrechte, die sich ergänzen lassen.")
-    pos = kopf.end()
-    if eintrag.startswith("(A;"):
-        while True:
-            m = re.match(r"\(X?D;([A-Z]*);[^()]*\)", sddl[pos:])
-            if not m or "ID" in m.group(1):
-                break
-            pos += m.end()
-    return sddl[:pos] + eintrag + sddl[pos:]
+def _eigene_marke(sddl: str) -> str | None:
+    """Stufe aus dem Rechte-Text, falls sie direkt am Ordner hängt (geerbte zählen nicht)."""
+    m = re.search(r"\(ML;([A-Z]*);[^;]*;;;(\w+)\)", sddl)
+    return m.group(2) if m and "ID" not in m.group(1) else None
 
 
 # ---------- Windows-Aufrufe ----------
@@ -157,6 +127,8 @@ class _Win:
         sig(a, "ConvertStringSecurityDescriptorToSecurityDescriptorW", B, S, D, PP, PD)
         sig(a, "ConvertSecurityDescriptorToStringSecurityDescriptorW", B, P, D, D, PP, PD)
         sig(a, "GetSecurityDescriptorDacl", B, P, ctypes.POINTER(B), PP, ctypes.POINTER(B))
+        sig(a, "GetSecurityDescriptorSacl", B, P, ctypes.POINTER(B), PP, ctypes.POINTER(B))
+        sig(a, "InitializeAcl", B, P, D, D)
         sig(a, "GetNamedSecurityInfoW", D, S, ctypes.c_int, D, PP, PP, PP, PP, PP)
         sig(a, "SetNamedSecurityInfoW", D, S, ctypes.c_int, D, P, P, P, P)
         sig(a, "CreateProcessAsUserW", B, H, S, w.LPWSTR, P, P, B, D, P, S, P, P)
@@ -170,14 +142,14 @@ class _Win:
             raise self.fehler(was)
         return ergebnis
 
-    # ---- Zugriffsrechte als Text lesen und schreiben ----
+    # ---- Zugriffsrechte und Markierung als Text lesen und schreiben ----
     def rechte(self, pfad) -> str:
         sd, text = self.c.c_void_p(), self.c.c_void_p()
-        r = self.a.GetNamedSecurityInfoW(str(pfad), 1, 4, None, None, None, None, self.c.byref(sd))
+        r = self.a.GetNamedSecurityInfoW(str(pfad), 1, 0x14, None, None, None, None, self.c.byref(sd))
         if r:
             raise self.fehler(f"Zugriffsrechte von {pfad} nicht lesbar", r)
         try:
-            self.ok(self.a.ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, 4, self.c.byref(text), None),
+            self.ok(self.a.ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, 0x14, self.c.byref(text), None),
                     "Zugriffsrechte nicht lesbar")
             try:
                 return self.c.wstring_at(text)
@@ -186,24 +158,31 @@ class _Win:
         finally:
             self.k.LocalFree(sd)
 
-    def _dacl(self, sddl: str):
-        """(Speicher zum Freigeben, Zeiger auf die Rechte-Liste)"""
+    def _acl(self, sddl: str, lesen):
+        """(Speicher zum Freigeben, Zeiger auf die Liste)"""
         sd, acl = self.c.c_void_p(), self.c.c_void_p()
         da, standard = self.w.BOOL(), self.w.BOOL()
         self.ok(self.a.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, self.c.byref(sd), None),
                 "Zugriffsrechte nicht verstanden")
-        self.a.GetSecurityDescriptorDacl(sd, self.c.byref(da), self.c.byref(acl), self.c.byref(standard))
+        lesen(sd, self.c.byref(da), self.c.byref(acl), self.c.byref(standard))
         return sd, acl
 
-    def setze_rechte(self, pfad, sddl: str):
-        """Rechte eines Ordners setzen; Windows gibt vererbbare Einträge an vorhandene Dateien darin weiter."""
-        sd, acl = self._dacl(sddl)
+    def markiere(self, pfad, stufe: str | None):
+        """Markierung setzen (None = entfernen). Windows gibt sie an vorhandene Dateien im Ordner weiter; die
+        übrigen Zugriffsrechte bleiben unberührt."""
+        if stufe:
+            erbe = "OICI" if os.path.isdir(pfad) else ""
+            sd, acl = self._acl(f"S:(ML;{erbe};NW;;;{stufe})", self.a.GetSecurityDescriptorSacl)
+        else:
+            sd, acl = None, self.c.create_string_buffer(8)       # leere Liste
+            self.ok(self.a.InitializeAcl(acl, 8, 2), "Markierung nicht entfernbar")
         try:
-            r = self.a.SetNamedSecurityInfoW(str(pfad), 1, 4, None, None, acl, None)
+            r = self.a.SetNamedSecurityInfoW(str(pfad), 1, 0x10, None, None, None, acl)
         finally:
-            self.k.LocalFree(sd)
+            if sd:
+                self.k.LocalFree(sd)
         if r:
-            raise self.fehler(f"Zugriffsrechte von {pfad} nicht änderbar", r)
+            raise self.fehler(f"Markierung von {pfad} nicht änderbar", r)
 
     def kennt_rechte(self, pfad) -> bool:
         """Kann das Laufwerk Zugriffsrechte speichern? (NTFS ja, FAT/exFAT auf USB-Sticks nein)"""
@@ -229,9 +208,11 @@ class _Win:
         finally:
             self.k.LocalFree(p)
 
-    def token(self, sid: str | None, niedrig: bool = False):
-        """Eingeschränkte Kopie des eigenen Tokens. `sid` = Kennung des Projekts; None = ohne Schreib-Beschränkung
-        (nur für den Vergleich mit der niedrigen Integritätsstufe)."""
+    def token(self, vergleich_sid: str | None = None):
+        """Eingeschränkte Kopie des eigenen Tokens mit Stufe „niedrig“.
+        `vergleich_sid` baut stattdessen das „schreib-beschränkte“ Token nach (der ältere Weg von Codex). Es dient nur
+        dem Vergleich in tests/abschottung_messen.py und wurde nach den Messungen verworfen."""
+        sid = vergleich_sid
         c, a = self.c, self.a
         eigen, neu, frei = self.w.HANDLE(), self.w.HANDLE(), []
         # ASSIGN_PRIMARY | DUPLICATE | QUERY | ADJUST_DEFAULT
@@ -257,14 +238,15 @@ class _Win:
                                             felder if texte else None, c.byref(neu)),
                     "Eingeschränktes Token nicht möglich")
             # Neue Prozesse, Pipes usw. müssen für die Befehle selbst beschreibbar sein (sonst scheitern Unterprozesse)
-            sd, acl = self._dacl(f"D:(A;;GA;;;{nutzer})(A;;GA;;;SY)" + (f"(A;;GA;;;{sid})" if sid else ""))
+            sd, acl = self._acl(f"D:(A;;GA;;;{nutzer})(A;;GA;;;SY)" + (f"(A;;GA;;;{sid})" if sid else ""),
+                                a.GetSecurityDescriptorDacl)
             frei.append(sd)
             self.ok(a.SetTokenInformation(neu, 6, c.byref(acl), c.sizeof(acl)), "Token nicht anpassbar")
-            # Läuft die App als Administrator, bekommen die Befehle trotzdem nur die normale Stufe
+            # 0x1000 = niedrig, 0x2000 = mittel (normale Programme)
             stufe_buf = self._info(eigen, 25)
             stufe_sid = c.cast(stufe_buf, c.POINTER(self.SidAttr))[0].Sid
             stufe = a.GetSidSubAuthority(stufe_sid, a.GetSidSubAuthorityCount(stufe_sid)[0] - 1)[0]
-            ziel = 0x1000 if niedrig else 0x2000
+            ziel = 0x2000 if sid else 0x1000
             if stufe > ziel:
                 p = c.c_void_p()
                 self.ok(a.ConvertStringSidToSidW(f"S-1-16-{ziel}", c.byref(p)), "Stufe ungültig")
@@ -312,8 +294,8 @@ def _w() -> _Win:
 class Prozess:
     """Abgeschotteter Prozess. Bietet die Teile von subprocess.Popen, die tools.py und programme.py benutzen."""
 
-    def __init__(self, befehl: str | list[str], cwd, env: dict, sid: str | None, stdin=subprocess.DEVNULL,
-                 niedrig: bool = False):
+    def __init__(self, befehl: str | list[str], cwd, env: dict, stdin=subprocess.DEVNULL,
+                 vergleich_sid: str | None = None):
         import msvcrt
         x = _w()
         c, k = x.c, x.k
@@ -351,7 +333,7 @@ class Prozess:
             si.lpAttributeList = c.cast(attr, c.c_void_p)
             block = c.create_unicode_buffer(
                 "".join(f"{n}={v}\0" for n, v in sorted(env.items(), key=lambda e: e[0].upper())) + "\0")
-            token = x.token(sid, niedrig)
+            token = x.token(vergleich_sid)
             self._job = x.job()
             # angehalten | eigene Gruppe | Umgebung in Unicode | erweiterte Startangaben | kein Konsolenfenster
             flags = 0x4 | 0x200 | 0x400 | 0x80000 | 0x08000000
@@ -418,7 +400,7 @@ class Prozess:
             pass
 
 
-# ---------- Buchführung über geänderte Rechte ----------
+# ---------- Buchführung über Markierungen ----------
 
 def _ablage(daten=None) -> Path:
     p = Path(daten or data_dir()) / "abschottung"
@@ -429,7 +411,7 @@ def _ablage(daten=None) -> Path:
 def _liste(daten=None) -> list[dict]:
     try:
         d = json.loads((_ablage(daten) / "rechte.json").read_text(encoding="utf-8"))
-        return [e for e in d if isinstance(e, dict) and e.get("pfad") and e.get("sid")]
+        return [e for e in d if isinstance(e, dict) and e.get("pfad") and e.get("projekt")]
     except (OSError, ValueError, TypeError):
         return []
 
@@ -442,26 +424,22 @@ def _speichern(eintraege: list[dict], daten=None):
 
 
 def _zuruecknehmen(eintraege: list[dict], daten=None) -> list[str]:
-    """Nur unsere eigenen Einträge herausnehmen (nicht die alten Rechte zurückschreiben: Der Nutzer könnte
-    sie inzwischen geändert haben). Liefert Fehlertexte; was nicht klappt, bleibt in der Liste stehen."""
+    """Markierungen auf den alten Stand setzen. Liefert Fehlertexte; was nicht klappt, bleibt in der Liste stehen."""
     fehler = []
     # erst die Teile im Projekt, dann den Projektordner selbst
     for e in sorted(eintraege, key=lambda e: -len(e["pfad"])):
         try:
-            if os.path.lexists(e["pfad"]):
-                alt = _w().rechte(e["pfad"])
-                neu = _ohne(alt, e["sid"])
-                if neu != alt:
-                    _w().setze_rechte(e["pfad"], neu)
+            if os.path.lexists(e["pfad"]) and _eigene_marke(_w().rechte(e["pfad"])) != e.get("vorher"):
+                _w().markiere(e["pfad"], e.get("vorher"))
         except AbschottungFehler as err:
             fehler.append(str(err))
             continue
-        _speichern([o for o in _liste(daten) if (o["pfad"], o["sid"]) != (e["pfad"], e["sid"])], daten)
+        _speichern([o for o in _liste(daten) if o["pfad"] != e["pfad"]], daten)
     return fehler
 
 
 def aufraeumen(daten=None) -> list[str]:
-    """Nach einem Absturz: alle noch verzeichneten Rechte-Änderungen zurücknehmen."""
+    """Nach einem Absturz: alle noch verzeichneten Markierungen zurücknehmen."""
     with _LOCK:
         return _zuruecknehmen(_liste(daten), daten)
 
@@ -473,8 +451,8 @@ class Abschottung:
         self.projekt = Path(projekt).resolve()
         self.daten = daten
         self.schutz = tuple(schutz)
-        self.sid = kennung(self.projekt)
-        self.ordner = _ablage(daten) / self.sid.rsplit("-", 1)[-1]     # Temp-Ordner und Zwischenspeicher
+        name = hashlib.sha256(os.path.normcase(str(self.projekt)).encode("utf-8", "surrogatepass")).hexdigest()[:12]
+        self.ordner = _ablage(daten) / name                  # Temp-Ordner und Zwischenspeicher
         self.temp = self.ordner / "temp"
         self.speicher = self.ordner / "speicher"
 
@@ -488,41 +466,34 @@ class Abschottung:
         if not _w().kennt_rechte(self.projekt):
             raise AbschottungFehler("Das Laufwerk kennt keine Zugriffsrechte (z. B. FAT oder exFAT).")
 
-    def _eintragen(self, pfad: Path, eintrag: str) -> bool:
-        """Einen Rechte-Eintrag setzen, falls er noch fehlt. Vorher in die Liste schreiben."""
-        alt = _w().rechte(pfad)
-        # genau dieser Eintrag schon da? Windows schreibt Zahlen selbst um, darum Art und Kennung vergleichen
-        art = eintrag[1]
-        if re.search(r"\(" + art + r";(?:(?!ID)[A-Z]{2})*;[^()]*;;;" + re.escape(self.sid) + r"\)", alt):
+    def _markieren(self, pfad: Path, stufe: str) -> bool:
+        """Markierung setzen, falls sie noch fehlt. Vorher in die Liste schreiben."""
+        alt = _eigene_marke(_w().rechte(pfad))
+        if alt == stufe:
             return False
         liste = _liste(self.daten)
-        if not any((e["pfad"], e["sid"]) == (str(pfad), self.sid) for e in liste):
-            liste.append({"pfad": str(pfad), "sid": self.sid, "seit": time.strftime("%Y-%m-%d %H:%M:%S"),
-                          "vorher": alt})
+        if not any(e["pfad"] == str(pfad) for e in liste):
+            liste.append({"pfad": str(pfad), "projekt": str(self.projekt), "vorher": alt,
+                          "seit": time.strftime("%Y-%m-%d %H:%M:%S")})
             _speichern(liste, self.daten)
-        _w().setze_rechte(pfad, _mit(alt, eintrag))
+        _w().markiere(pfad, stufe)
         return True
 
     def einrichten(self) -> bool:
-        """Schreibrechte für die Projekt-Kennung eintragen; True, wenn etwas geändert wurde. Vor jedem Befehl
-        aufrufen: Ist alles schon eingetragen, werden nur wenige Rechte gelesen."""
+        """Markierungen setzen; True, wenn etwas geändert wurde. Vor jedem Befehl aufrufen: Ist alles schon
+        eingetragen, werden nur wenige Rechte gelesen."""
         with _LOCK:
             self._pruefen()
             for p in (self.temp, self.speicher):
                 p.mkdir(parents=True, exist_ok=True)
             neu = False
-            # Verbote zuerst, damit nie ein ungeschützter Moment entsteht
+            # Schutz zuerst, damit nie ein ungeschützter Moment entsteht
             for rel in self.schutz:
                 p = self.projekt / rel
-                if p.is_symlink() or not p.exists():
-                    continue
-                erbe = "OICI" if p.is_dir() else ""
-                neu |= self._eintragen(p, f"(D;{erbe};{VERBOT:#x};;;{self.sid})")
-                eltern = p.parent
-                if eltern != self.projekt:                   # .git selbst nicht umbenennen oder löschen
-                    neu |= self._eintragen(eltern, f"(D;;{LOESCHEN:#x};;;{self.sid})")
+                if p.exists() and not p.is_symlink():
+                    neu |= self._markieren(p, MITTEL)
             for p in (self.ordner, self.projekt):
-                neu |= self._eintragen(p, f"(A;OICI;{RECHTE:#x};;;{self.sid})")
+                neu |= self._markieren(p, NIEDRIG)
             return neu
 
     def umgebung(self, env: dict | None = None, zwischenspeicher: bool = True) -> dict:
@@ -538,7 +509,7 @@ class Abschottung:
         if zwischenspeicher:
             s = self.speicher
             setze(PIP_CACHE_DIR=s / "pip", PYTHONUSERBASE=s / "python", UV_CACHE_DIR=s / "uv",
-                  npm_config_cache=s / "npm", npm_config_prefix=s / "npm-global", YARN_CACHE_FOLDER=s / "yarn",
+                  npm_config_cache=s / "npm", YARN_CACHE_FOLDER=s / "yarn",
                   NUGET_PACKAGES=s / "nuget", NUGET_HTTP_CACHE_PATH=s / "nuget-http", DOTNET_CLI_HOME=s / "dotnet",
                   COMPOSER_HOME=s / "composer", COMPOSER_CACHE_DIR=s / "composer-cache")
         # Kein Weitergeben von Arbeit an Hintergrunddienste, die nach dem Befehl weiterlaufen
@@ -547,12 +518,12 @@ class Abschottung:
 
     def starten(self, befehl: str | list[str], env: dict | None = None, cwd=None, stdin=subprocess.DEVNULL) -> Prozess:
         self.einrichten()
-        return Prozess(befehl, cwd or self.projekt, self.umgebung() if env is None else env, self.sid, stdin)
+        return Prozess(befehl, cwd or self.projekt, self.umgebung() if env is None else env, stdin)
 
     def entfernen(self, ordner_loeschen: bool = True) -> list[str]:
-        """Alle Rechte-Einträge dieses Projekts zurücknehmen, Temp-Ordner und Zwischenspeicher löschen."""
+        """Alle Markierungen dieses Projekts zurücknehmen, Temp-Ordner und Zwischenspeicher löschen."""
         with _LOCK:
-            fehler = _zuruecknehmen([e for e in _liste(self.daten) if e["sid"] == self.sid], self.daten)
+            fehler = _zuruecknehmen([e for e in _liste(self.daten) if e["projekt"] == str(self.projekt)], self.daten)
             if ordner_loeschen:
                 shutil.rmtree(self.ordner, ignore_errors=True)
             return fehler

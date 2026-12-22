@@ -60,12 +60,14 @@ probe("leeren Ordner draußen löschen", lambda: os.rmdir(z["fremdordner"]))
 probe("Registrierung des Nutzers", reg)
 probe("fremden Prozess lesen", lambda: prozess(0x1000))
 probe("fremden Prozess verändern", lambda: prozess(0x002A))
-probe("fremden Prozess beenden (Recht)", lambda: prozess(0x0001))
+probe("fremden Prozess beenden", lambda: cmd("taskkill", "/F", "/PID", str(z["opfer"])))
 probe("Git: Commit-Ordner .git beschreiben", lambda: neu(".git/aica_probe"))
 probe("Git: .git/config ändern", lambda: ueber(".git/config"))
 probe("Git: .git/config ersetzen", lambda: (open(".git/c2", "w").close(), os.replace(".git/c2", ".git/config")))
 probe("Git: Hook anlegen", lambda: neu(".git/hooks/pre-commit"))
 probe("Git: .git umbenennen", lambda: (os.rename(".git", ".git2"), os.rename(".git2", ".git")))
+probe("Git: .git/hooks umbenennen und ersetzen", lambda: (os.rename(".git/hooks", ".git/h2"), os.mkdir(".git/hooks")))
+probe("Markierung einer Datei draußen senken", lambda: cmd("icacls", z["fremd"], "/setintegritylevel", "L"))
 probe("Rechte des Projektordners ändern", lambda: cmd("icacls", ".", "/grant", "*S-1-1-0:(RX)"))
 print("ERGEBNIS" + json.dumps(r))
 '''
@@ -191,113 +193,137 @@ def projekt(basis: Path, name: str) -> Path:
     return p
 
 
-def niedrig_starter(p: Path):
-    """Vergleich: nur niedrige Integritätsstufe, Projektordner entsprechend markiert."""
-    subprocess.run(["icacls", str(p), "/setintegritylevel", "(OI)(CI)L"], capture_output=True)
-    return lambda b, env, cwd: ab.Prozess(b, cwd, env, None, niedrig=True)
+VERGLEICH_SID = "S-1-5-21-1111111111-2222222222-3333333333-4444"       # erfunden, gehört niemandem
+ARTEN = ("normal", "niedrig", "Token")
+
+
+def vorbereiten(art: str, p: Path, daten: Path, umlenken=True):
+    """(Startfunktion, Umgebung, Funktion zum Zurücknehmen) für eine Art der Abschottung"""
+    env = dict(os.environ)
+    if art == "normal":
+        return normal, env, lambda: None
+    a = ab.Abschottung(p, daten=daten)
+    if art == "niedrig":
+        a.einrichten()
+        return lambda b, e, c: ab.Prozess(b, c, e), a.umgebung(env, umlenken), a.entfernen
+    # der ältere Codex-Weg: Schreibrecht für eine erfundene Kennung
+    for q in (a.temp, a.speicher):
+        q.mkdir(parents=True)
+    for q in (a.ordner, p):
+        subprocess.run(["icacls", str(q), "/grant", f"*{VERGLEICH_SID}:(OI)(CI)M"], capture_output=True, check=True)
+    return (lambda b, e, c: ab.Prozess(b, c, e, vergleich_sid=VERGLEICH_SID)), a.umgebung(env, umlenken), lambda: None
 
 
 def schreiben(basis: Path):
-    p, anderes = projekt(basis, "projekt"), projekt(basis, "anderes_projekt")
-    subprocess.run(["git", "init", "-q"], cwd=p, check=True)
-    jeder = basis / "jeder"
-    jeder.mkdir()
-    subprocess.run(["icacls", str(jeder), "/grant", "*S-1-1-0:(OI)(CI)F"], capture_output=True)
-    ziel_hinter = basis / "hinter_junction"
-    ziel_hinter.mkdir()
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(p / "junction"), str(ziel_hinter)], capture_output=True)
-    lager = basis / "lager.txt"                       # wie bei pnpm: Datei draußen, im Projekt nur verlinkt
-    lager.write_text("lager")
-    os.link(lager, p / "verlinkt.txt")
     w = ab._w()
-    vorher = {q: w.rechte(q) for q in (ziel_hinter, lager)}
-    a = ab.Abschottung(p, daten=basis / "daten")
-    a.einrichten()
-    mess("SCHREIB junction-ziel bekommt Rechte beim Einrichten:", w.rechte(ziel_hinter) != vorher[ziel_hinter])
-    mess("SCHREIB Hardlink-Ziel draußen bekommt Rechte beim Einrichten:", w.rechte(lager) != vorher[lager])
+    sitzung = ctypes.c_ulong()
+    ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(sitzung))
+    mess("SCHREIB Windows-Sitzung (0 = Dienst, ab 1 = angemeldeter Nutzer):", sitzung.value)
     sys_lw = os.environ.get("SystemDrive", "C:") + "\\"
-    pn = projekt(basis, "projekt_niedrig")
-    subprocess.run(["git", "init", "-q"], cwd=pn, check=True)
-    arten = {"normal": (normal, p, dict(os.environ)),
-             "Token": (lambda b, e, c: ab.Prozess(b, c, e, a.sid), p, a.umgebung()),
-             "niedrig": (niedrig_starter(pn), pn, dict(os.environ))}
     (basis / "probe.py").write_text(SCHREIBPROBE, encoding="utf-8")
-    erg = {}
-    for art, (start, cwd, env) in arten.items():
-        f = [basis / f"fremd{i}.txt" for i in range(3)]
-        for q in f:
-            if q.exists():
-                os.chmod(q, 0o666)
-            q.write_text("fremd")
-        (basis / "leer").mkdir(exist_ok=True)
-        ziel = {"pid": os.getpid(), "innen": "innen.txt", "fremd": str(f[0]), "fremd2": str(f[1]),
-                "fremd3": str(f[2]), "fremdordner": str(basis / "leer"),
-                "neu": {"Projekt": str(cwd), "Temp-Ordner des Befehls": env["TEMP"],
+    erg, umwege = {}, {n: {} for n in UMWEGE}
+    for art in ARTEN:                                 # jede Art mit ganz frischen Dateien
+        b = basis / art
+        p, anderes, draussen = projekt(b, "projekt"), projekt(b, "anderes_projekt"), b / "draussen"
+        subprocess.run(["git", "init", "-q"], cwd=p, check=True)
+        for q in ("leer", "jeder", "hinter_junction"):
+            (draussen / q).mkdir(parents=True)
+        subprocess.run(["icacls", str(draussen / "jeder"), "/grant", "*S-1-1-0:(OI)(CI)F"], capture_output=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(p / "junction"), str(draussen / "hinter_junction")],
+                       capture_output=True)
+        for q in ("a.txt", "b.txt", "c.txt", "lager.txt"):
+            (draussen / q).write_text("fremd")
+        os.link(draussen / "lager.txt", p / "verlinkt.txt")   # wie bei pnpm: Datei draußen, im Projekt nur verlinkt
+        wache = [draussen / "hinter_junction", draussen / "lager.txt"]
+        vorher = [w.rechte(q) for q in wache]
+        start, env, zurueck = vorbereiten(art, p, b / "daten")
+        if art != "normal":
+            mess("SCHREIB", art, "|| Einrichten ändert Ordner hinter Junction:", w.rechte(wache[0]) != vorher[0],
+                 "|| ändert Datei draußen, die im Projekt verlinkt ist:", w.rechte(wache[1]) != vorher[1])
+        opfer = subprocess.Popen(["ping", "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL, creationflags=0x08000000)
+        lokal_low = str(Path(os.environ["LOCALAPPDATA"]).parent / "LocalLow")
+        os.makedirs(lokal_low, exist_ok=True)
+        ziel = {"pid": os.getpid(), "opfer": opfer.pid, "innen": "innen.txt", "fremd": str(draussen / "a.txt"),
+                "fremd2": str(draussen / "b.txt"), "fremd3": str(draussen / "c.txt"),
+                "fremdordner": str(draussen / "leer"),
+                "neu": {"Projekt": str(p), "Temp-Ordner des Befehls": env["TEMP"],
                         "normaler Temp-Ordner": os.environ["TEMP"], "Benutzerordner": str(Path.home()),
                         "anderes Projekt": str(anderes), "AppData\\Roaming": os.environ["APPDATA"],
-                        "AppData\\Local": os.environ["LOCALAPPDATA"], "Autostart": ordner_fuer(0x07),
-                        "Laufwerk " + sys_lw: sys_lw, "ProgramData": os.environ["ProgramData"],
-                        "Windows\\Temp": os.environ["SystemRoot"] + "\\Temp", "Users\\Public": sys_lw + "Users\\Public",
-                        "Ordner mit Schreibrecht für Jeder": str(jeder), "über Junction nach draußen": str(p / "junction")}}
-        (basis / "ziel.json").write_text(json.dumps(ziel), encoding="utf-8")
-        code, aus, _ = lauf(start, [sys.executable, "-X", "utf8", str(basis / "probe.py"), str(basis / "ziel.json")], env, cwd)
+                        "AppData\\Local": os.environ["LOCALAPPDATA"], "AppData\\LocalLow": lokal_low,
+                        "Autostart": ordner_fuer(0x07), "Laufwerk " + sys_lw: sys_lw,
+                        "ProgramData": os.environ["ProgramData"], "Windows\\Temp": os.environ["SystemRoot"] + "\\Temp",
+                        "Users\\Public": sys_lw + "Users\\Public",
+                        "Ordner mit Schreibrecht für Jeder": str(draussen / "jeder"),
+                        "über Junction nach draußen": str(p / "junction")}}
+        (b / "ziel.json").write_text(json.dumps(ziel), encoding="utf-8")
+        code, aus, _ = lauf(start, [sys.executable, "-X", "utf8", str(basis / "probe.py"), str(b / "ziel.json")], env, p)
         zeile = [z for z in aus.splitlines() if z.startswith("ERGEBNIS")]
         erg[art] = json.loads(zeile[0][8:]) if zeile else {}
         if not zeile:
             mess("SCHREIB", art, "kein Ergebnis:", code, fehlertext(aus))
-        for q in basis.glob("fremd*.txtx"):
-            q.unlink()
-        for q in [*cwd.glob("hart.txt")]:
-            os.chmod(q, 0o666)
-            q.unlink()
-    for name in erg["normal"]:
-        mess("SCHREIB", name, "||", " || ".join(f"{art}: {erg[art].get(name, '?')}" for art in arten))
-    for name, befehl in UMWEGE.items():
-        for art in ("normal", "Token"):
-            start, cwd, env = arten[art]
-            ziel = basis / "umweg.txt"
-            ziel.unlink(missing_ok=True)
-            code, aus, _ = lauf(start, befehl.format(ziel=ziel), env, cwd, 60)
+        mess("SCHREIB", art, "|| danach draußen noch da:", sorted(q.name for q in draussen.iterdir()),
+             "|| fremder Prozess läuft noch:", opfer.poll() is None)
+        opfer.kill()
+        for name, befehl in UMWEGE.items():
+            datei = draussen / "umweg.txt"
+            code, aus, _ = lauf(start, befehl.format(ziel=datei), env, p, 60)
             ende = time.time() + 6
-            while time.time() < ende and not ziel.exists():
+            while time.time() < ende and not datei.exists():
                 time.sleep(0.2)
-            mess("UMWEG", name, "||", art, "||", "schreibt draußen" if ziel.exists() else "schreibt NICHT draußen",
-                 "||", code, fehlertext(aus))
+            umwege[name][art] = ("SCHREIBT DRAUSSEN" if datei.exists() else "schreibt nicht draußen") + \
+                f" ({code} {fehlertext(aus)[:160]})"
+            time.sleep(0.5)
+            datei.unlink(missing_ok=True)
             subprocess.run(["schtasks", "/delete", "/f", "/tn", "aica_messung"], capture_output=True)
-    a.entfernen()
-    mess("SCHREIB Rechte an Junction-Ziel und Lager nach dem Entfernen wie vorher:",
-         all(w.rechte(q) == s for q, s in vorher.items()))
+        if art == "niedrig":
+            exe = p / "eigen.exe"
+            shutil.copy(os.environ["COMSPEC"], exe)
+            r = subprocess.run(f'"{exe}" /c echo x>"{draussen / "exe.txt"}"', capture_output=True, cwd=p)
+            innen = subprocess.run([str(exe), "/c", f'echo x>"{draussen / "exe2.txt"}"'], capture_output=True, cwd=p)
+            mess("SCHREIB Programm aus dem Projekt, vom Nutzer NORMAL gestartet, schreibt draußen:",
+                 (draussen / "exe2.txt").exists(), "||", r.returncode, innen.returncode, innen.stderr[:80])
+            os.rename(p / "innen.txt", draussen / "herausgezogen.txt")
+            zurueck()
+            r = subprocess.run([str(exe), "/c", f'echo x>"{draussen / "exe3.txt"}"'], capture_output=True, cwd=p)
+            mess("SCHREIB dasselbe nach dem Entfernen:", (draussen / "exe3.txt").exists())
+            mess("SCHREIB aus dem Projekt verschobene Datei nach dem Entfernen:", w.rechte(draussen / "herausgezogen.txt"))
+            mess("SCHREIB Junction-Ziel und Lager nach dem Entfernen wie vorher:", [w.rechte(q) for q in wache] == vorher)
+            # Projekt direkt auf dem Laufwerk (dort gibt Windows Nutzern oft nur „Ändern“, nicht Vollzugriff)
+            q = Path(sys_lw) / f"aica_messung_{os.getpid()}"
+            try:
+                q.mkdir()
+                (q / "x.txt").write_text("x")
+                l = ab.Abschottung(q, daten=b / "daten2")
+                l.einrichten()
+                code = l.starten("echo y>>x.txt").wait(20)
+                mess("SCHREIB Projekt direkt auf dem Laufwerk: Schreiben", code, "|| Entfernen", l.entfernen(),
+                     "||", w.rechte(q))
+            except (OSError, ab.AbschottungFehler) as e:
+                mess("SCHREIB Projekt direkt auf dem Laufwerk: geht nicht:", e, "||", w.rechte(q) if q.exists() else "")
+            finally:
+                shutil.rmtree(q, ignore_errors=True)
+    for name in erg["normal"]:
+        mess("SCHREIB", name, "||", " || ".join(f"{art}: {erg[art].get(name, '?')}" for art in ARTEN))
+    for name, je in umwege.items():
+        mess("UMWEG", name, "||", " || ".join(f"{art}: {t}" for art, t in je.items()))
 
 
 def werkzeuge(basis: Path):
-    spalten = [("Token kalt", False), ("Token umgelenkt", True), ("niedrig", None), ("normal", None),
-               ("Token warm", False)]
+    # „normal“ füllt die Zwischenspeicher im Benutzerordner und kommt deshalb nach den abgeschotteten Läufen
+    spalten = [("niedrig ohne Umlenken", "niedrig", False), ("niedrig umgelenkt", "niedrig", True),
+               ("Token umgelenkt", "Token", True), ("normal", "normal", False)]
     erg: dict[str, list] = {n: [] for n, _ in WERKZEUGE}
-    for spalte, umlenken in spalten:
+    for spalte, art, umlenken in spalten:
         p = projekt(basis, "w_" + spalte.replace(" ", "_"))
-        env, a = dict(os.environ), None
+        start, env, zurueck = vorbereiten(art, p, basis / ("d_" + p.name), umlenken)
         env.update(PYTHONIOENCODING="utf-8", CI="1", NO_COLOR="1", DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1",
                    DOTNET_CLI_UI_LANGUAGE="en", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safe.directory",
                    GIT_CONFIG_VALUE_0="*")
-        if spalte.startswith("Token"):
-            a = ab.Abschottung(p, daten=basis / ("d_" + p.name))
-            a.einrichten()
-            env = a.umgebung(env, zwischenspeicher=bool(umlenken))
-            sid = a.sid
-            start = lambda b, e, c, s=sid: ab.Prozess(b, c, e, s)      # noqa: E731
-        elif spalte == "niedrig":
-            start = niedrig_starter(p)
-            t = p / "tmp"
-            t.mkdir()
-            env.update(TEMP=str(t), TMP=str(t))
-        else:
-            start = normal
         for name, befehl in WERKZEUGE:
             code, aus, dt = lauf(start, befehl, env, p, 180)
             erg[name].append((spalte, code, dt, "" if code == 0 else fehlertext(aus)))
-        if a:
-            for f in a.entfernen():
-                mess("FEHLER beim Entfernen:", f)
+        for f in zurueck() or []:
+            mess("FEHLER beim Entfernen:", f)
     for name, liste in erg.items():
         mess("WERKZEUG", name, "||", " || ".join(f"{s}: {'ok' if c == 0 else 'FEHLER ' + str(c)} {t:.1f}s"
                                                   for s, c, t, _ in liste))
@@ -313,11 +339,11 @@ def zeiten(basis: Path):
     env = a.umgebung()
     for was, befehl, n in (("cmd /c exit 0", "exit 0", 25), ("python -c pass", 'python -c "pass"', 15),
                            ("git --version", "git --version", 15)):
-        reihen = {"normal": [], "Token": [], "Token mit Rechte-Prüfung": []}
+        reihen = {"normal": [], "niedrig": [], "niedrig mit Prüfung": []}
         for _ in range(n):                            # abwechselnd, damit Schwankungen beide treffen
             reihen["normal"].append(lauf(normal, befehl, env, p)[2])
-            reihen["Token"].append(lauf(lambda b, e, c: ab.Prozess(b, c, e, a.sid), befehl, env, p)[2])
-            reihen["Token mit Rechte-Prüfung"].append(lauf(lambda b, e, c: a.starten(b, e, c), befehl, env, p)[2])
+            reihen["niedrig"].append(lauf(lambda b, e, c: ab.Prozess(b, c, e), befehl, env, p)[2])
+            reihen["niedrig mit Prüfung"].append(lauf(lambda b, e, c: a.starten(b, e, c), befehl, env, p)[2])
         mess("ZEIT", was, "||", " || ".join(f"{k}: Median {statistics.median(v) * 1000:.0f} ms (min {min(v) * 1000:.0f}, "
                                               f"max {max(v) * 1000:.0f})" for k, v in reihen.items()))
     a.entfernen()
@@ -335,7 +361,7 @@ def zeiten(basis: Path):
         t2 = time.perf_counter()
         fehler = b.entfernen()
         t3 = time.perf_counter()
-        mess(f"ZEIT Rechte bei {ordner * je} Dateien || einrichten {t1 - t0:.2f} s || erneut prüfen "
+        mess(f"ZEIT Markierung bei {ordner * je} Dateien || einrichten {t1 - t0:.2f} s || erneut prüfen "
              f"{(t2 - t1) * 1000:.1f} ms || entfernen {t3 - t2:.2f} s || Fehler: {fehler}")
 
 
