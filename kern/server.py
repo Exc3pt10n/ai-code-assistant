@@ -470,6 +470,18 @@ class App:
     def _run_turn(self, text: str, attachments: list):
         """Auftrag ausführen; vorher das Gedächtnis dem gerade freien Grafikspeicher anpassen."""
         model, agent = self.settings["model"], self.agent
+    def beschaeftigt(self) -> bool:
+        """Läuft ein Auftrag? Auch zwischen zwei Aufträgen der Warteschlange: Dann wechselt sie den Zweig und
+        committet – ein neuer Chat, ein anderes Projekt oder ein zweiter Auftrag käme ihr in die Quere."""
+        return bool(self.agent and self.agent.busy) or self.queue_cur is not None
+
+    def _reservieren(self) -> None:
+        """Agent für einen neuen Auftrag belegen (unter der Sperre der geplanten Aufträge, damit nur einer gewinnt).
+        „Stopp“ gilt ab jetzt; danach setzt es niemand mehr zurück."""
+        self.agent._stop = False
+        self.agent.reserviert = True
+        self.agent.busy = True
+
         agent._stop = False
         try:
             ctx = int(self.settings["num_ctx"])
