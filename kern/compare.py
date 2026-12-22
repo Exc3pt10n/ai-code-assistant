@@ -543,7 +543,10 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     t0 = time.perf_counter()
     try:
         # Jedes Modell startet beim vollen Kontext (nicht bei dem, der für ein anderes Modell verkleinert wurde)
-        ctx = max(int(base_settings.get("num_ctx") or 0), default_ctx(model))
+        # Bei automatischem Gedächtnis zählt der Standard des Modells – sonst hinge das Ergebnis am gerade freien
+        # Grafikspeicher und wäre mit früheren Läufen nicht vergleichbar.
+        ctx = (default_ctx(model) if base_settings.get("ctx_auto")
+               else max(int(base_settings.get("num_ctx") or 0), default_ctx(model)))
         if is_cloud_model(model):
             # läuft bei Ollama in der Cloud – kein Vorladen nötig; auf Wunsch mit dem Gedächtnis wie lokal
             ctx = int(cloud_ctx) if cloud_ctx else max(ctx, CLOUD_CTX)

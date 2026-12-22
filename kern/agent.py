@@ -3584,17 +3584,21 @@ class Agent:
         msgs = [{"role": "system", "content": HELPER_PROMPT.format(root=self.project.root.name,
                                                                      os=platform.system())},
                 {"role": "user", "content": task}]
-        log, report, steps = [], "", 0
-        for rnd in range(HELPER_STEPS + 1):
+        log, report, steps, nudges = [], "", 0, 0
+        direct = False                 # nächster Aufruf ohne Nachdenken (wie im Hauptablauf)
+        think_was = getattr(self.backend, "think", None)
+        for rnd in range(HELPER_STEPS + 3):
             if self._stop:
                 raise Cancelled()
             size = sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""), default=str))
                        for m in msgs)
-            final = rnd == HELPER_STEPS or size > budget
+            final = rnd >= HELPER_STEPS or size > budget
             if final and rnd:
                 msgs.append({"role": "user", "content": "[Stop researching. Write your report now, without tools.]"})
             prompt_chars = sum(len(m.get("content") or "") for m in msgs)
             try:
+                if direct and think_was is not None:
+                    self.backend.think = False
                 res = cancellable_chat(self.backend.chat, self.settings["model"], msgs, None if final else specs,
                                        num_ctx, lambda d: None, lambda: self._stop)
             except ToolsUnsupported:
@@ -3603,6 +3607,9 @@ class Agent:
             except BackendError as e:
                 return ToolResult(f"The helper failed: {e}. Do the research yourself.", "Helfer fehlgeschlagen",
                                   ok=False, detail="\n".join(log))
+            finally:
+                if direct and think_was is not None:
+                    self.backend.think = think_was
             calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
                                 "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
                                 "load_ms": res.load_ms, "prompt_chars": prompt_chars,
@@ -3610,7 +3617,18 @@ class Agent:
             calls = [] if final else (res.tool_calls or [])
             if not calls:
                 report = clean_text(res.content).strip()
+                if not report and nudges < 2:
+                    # Zu lange überlegt oder leer geantwortet: nicht aufgeben, sondern direkt weitermachen lassen
+                    nudges += 1
+                    direct = True
+                    notes = _THINK_RE.sub("", res.thinking or "")[-2500:]
+                    msgs.append({"role": "user", "content":
+                                 ("[End of your notes so far:]\n" + notes + "\n" if notes else "")
+                                 + "[Your answer was empty. Without further thinking: "
+                                 + ("write your report now.]" if final else "call a tool or write your report now.]")})
+                    continue
                 break
+            direct = False
             msgs.append({"role": "assistant", "content": res.content or "", "tool_calls": calls})
             for c in calls:
                 name, a = c["name"], c.get("arguments") or {}

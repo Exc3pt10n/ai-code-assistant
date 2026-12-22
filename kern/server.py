@@ -25,6 +25,7 @@ from . import __version__, attachments, changelog, checkpoint, compare, freigabe
 from .agent import Agent
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
+from . import kontext
 from .config import CATALOG, MANY_FILES, PROFILES, Settings, broad_folder, data_dir, default_ctx, free_dir, is_free_dir
 from .project import Project, git_info, git_info_reset
 
@@ -144,6 +145,7 @@ class App:
         self.project: Project | None = None
         self.agent: Agent | None = None
         self.hardware: dict | None = None
+        self.hw_ready = threading.Event()
         self.pulling: dict | None = None
         self.indexing = False
         self.native_window = False
@@ -183,7 +185,10 @@ class App:
             pass
 
     def _detect_hw(self):
-        self.hardware = hardware.detect()
+        try:
+            self.hardware = hardware.detect()
+        finally:
+            self.hw_ready.set()
 
     # ---------- Zustand ----------
     def ensure_free_chat(self):
@@ -212,7 +217,7 @@ class App:
             "notices": list(getattr(s, "notices", [])),
             "whats_new": changelog.newer_than(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
-                                                "tool_mode", "permission_mode", "max_steps",
+                                                "tool_mode", "permission_mode", "max_steps", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap")},
@@ -273,6 +278,7 @@ class App:
     def update_settings(self, values: dict):
         old_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
         old_ctx, old_model = self.settings["num_ctx"], self.settings["model"]
+        old_auto = self.settings.get("ctx_auto", True)
         clean = {}
         for k, v in values.items():
             if k == "work_mode" and v not in ("code", "chat"):
@@ -282,6 +288,8 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
+            if k == "ctx_auto":
+                v = v is not False
             if k == "ollama_no_mmap" and v not in (True, False, "auto"):
                 continue
             if k in ("num_ctx", "max_steps", "command_timeout"):
@@ -323,7 +331,7 @@ class App:
             if self.agent:
                 self.agent.system = None
         if self.settings["model"] and (self.settings["model"] != old_model or old_ctx != self.settings["num_ctx"]
-                                       or new_backend != old_backend):
+                                       or (clean.get("ctx_auto") and not old_auto) or new_backend != old_backend):
             threading.Thread(target=self.warmup, daemon=True).start()
 
     def warmup(self):
@@ -332,15 +340,25 @@ class App:
             return                 # Cloud-Modell: nichts vorzuladen (jede Anfrage zählt gegen das Kontingent)
         if self.backend.name == "ollama" and self.settings.get("auto_ctx", True) and not self.comparing:
             model, ctx = self.settings["model"], int(self.settings["num_ctx"])
+            auto = self._ctx_auto()
             try:
-                fitted, gpu = fit_context(self.backend, model, ctx)
+                prev = getattr(self, "_warmed", None)
+                if auto and prev and prev != model and any(m.get("name") in (prev, prev + ":latest")
+                                                           for m in self.backend.ps()):
+                    self.backend.unload(prev)        # sonst belegt das alte Modell den Platz fürs Gedächtnis
+                    time.sleep(1)
+                self._warmed = model
+                fitted, gpu = (kontext.fit if auto else fit_context)(self.backend, model, ctx)
             except Exception:  # noqa: BLE001
                 fitted, gpu = ctx, None
             if fitted != ctx and self.settings["model"] == model:
                 self.settings.update(num_ctx=fitted)
                 if self.agent:
                     self.agent.system = None
+                self.bus.publish({"type": "models"})
                 self.bus.publish({"type": "notice_global", "text":
+                                  f"Gedächtnis für {model} automatisch auf {fitted:,} Token eingestellt – so viel passt "
+                                  "gerade in den Grafikspeicher.".replace(",", ".") if auto else
                                   f"Kontext für {model} auf {fitted:,} Token verkleinert, damit das Modell ganz in den "
                                   "Grafikspeicher passt (sonst schreibt es mehrfach langsamer).".replace(",", ".")})
         agent = self.agent
@@ -348,6 +366,30 @@ class App:
             agent.warmup()
         else:
             self.backend.warmup(self.settings["model"], int(self.settings["num_ctx"]))
+
+    def _ctx_auto(self) -> bool:
+        self.hw_ready.wait(20)          # beim Programmstart läuft die Erkennung noch
+        return (self.settings.get("ctx_auto", True) is not False and self.backend.name == "ollama"
+                and ((self.hardware or {}).get("model_mem") or {}).get("kind") == "vram")
+
+    def _run_turn(self, text: str, attachments: list):
+        """Auftrag ausführen; vorher das Gedächtnis dem gerade freien Grafikspeicher anpassen."""
+        model, reload = self.settings["model"], False
+        try:
+            if self._ctx_auto() and not is_cloud_model(model):
+                ctx = int(self.settings["num_ctx"])
+                reload = not kontext._loaded(self.backend, model)
+                new = kontext.before_turn(self.backend, model, ctx) if reload else ctx
+                if new != ctx:
+                    self.settings.update(num_ctx=new)
+                    self.agent.system = None
+        except Exception:  # noqa: BLE001 – die Anpassung darf nie einen Auftrag verhindern
+            pass
+        try:
+            self.agent.run_turn(text, attachments)
+        finally:
+            if reload:
+                self.bus.publish({"type": "models"})      # „nicht geladen“ stimmt jetzt nicht mehr
 
     # ---------- Projekt ----------
     # ---------- Sitzungen ----------
@@ -1065,7 +1107,7 @@ class App:
         if not self.settings["model"]:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
         self.agent.busy = True
-        threading.Thread(target=self.agent.run_turn, args=(text, attachment_ids or []), daemon=True).start()
+        threading.Thread(target=self._run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
 
     # ---------- A3: Warteschlange ----------
@@ -1143,7 +1185,7 @@ class App:
                 item["note"] = "ohne eigenen Zweig – " + why
             self.agent.busy = True
         self._queue_publish()                      # die Leiste über dem Eingabefeld zeigt den laufenden Auftrag
-        threading.Thread(target=self.agent.run_turn, args=(item["text"], []), daemon=True).start()
+        threading.Thread(target=self._run_turn, args=(item["text"], []), daemon=True).start()
 
     def _queue_after_turn(self):
         """Ein normaler Auftrag ist fertig, während schon etwas in der Warteschlange wartet."""

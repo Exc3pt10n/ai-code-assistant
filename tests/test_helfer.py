@@ -118,3 +118,18 @@ def test_implausible_model_size_from_ollama_is_unknown(monkeypatch):
     g, q = b.ps()
     assert g["size_unknown"] and g["size"] is None and g["gpu_percent"] == 100
     assert not q.get("size_unknown") and q["size"] == 8_000_000_000
+
+
+def test_helper_is_asked_again_when_it_only_thought(tmp_path):
+    ag, be, events = _run(tmp_path, [
+        ("delegate_task", {"task": "Finde rabatt"}),
+        "",                                                     # Helfer: zu lange überlegt, leere Antwort
+        "rabatt steht in src/rabatt.py:1.",
+        "Fertig.",
+    ])
+    assert "Without further thinking" in be.seen[2][0][-1]["content"]
+    end = [e for e in events if e["type"] == "step_end"][0]
+    assert end["ok"] and "src/rabatt.py:1" in end["detail"]
+    ag, be, events = _run(tmp_path / "b", [("delegate_task", {"task": "Finde rabatt"}), "", "", "", "Fertig."])
+    end = [e for e in events if e["type"] == "step_end"][0]
+    assert not end["ok"] and end["summary"] == "Helfer ohne Ergebnis"     # gibt nach zweimal Nachhaken auf

@@ -167,9 +167,13 @@ function hunkDiffHtml(f) {
 
 // ------------------------------------------------------------------ Zustand & Ansichten
 const shownNotices = new Set();
-async function refresh() {
+let refreshNr = 0, refreshLast = null;
+function refresh() { return (refreshLast = doRefresh(++refreshNr)); }
+async function doRefresh(nr) {
   try {
-    S = await api("/api/state");
+    const neu = await api("/api/state");
+    if (nr !== refreshNr) return refreshLast;   // eine neuere Abfrage läuft schon: auf sie warten, nichts überschreiben
+    S = neu;
   } catch (e) {
     return;
   }
@@ -567,7 +571,7 @@ async function pickProfile(model) {
 async function useModel(model) {
   const prof = S.profiles.find((p) => p.model === model || p.model + ":latest" === model);
   const upd = { model };
-  if (prof) upd.num_ctx = prof.num_ctx;
+  if (prof && S.settings.ctx_auto === false) upd.num_ctx = prof.num_ctx;
   await api("/api/settings", upd);
   await refresh();
 }
@@ -3869,6 +3873,11 @@ function pullHtml() {
     <div class="explain" id="mgPullText">${esc(p.status)}${p.total ? ` · ${fmtGB(p.completed)} von ${fmtGB(p.total)}` : ""}</div></div>`;
 }
 
+// Automatisches Gedächtnis: nur bei lokalen Modellen auf einer eigenen Grafikkarte
+function canAutoCtx() {
+  return S.backend.name === "ollama" && !isCloudModel(S.settings.model) && ((S.hardware || {}).model_mem || {}).kind === "vram";
+}
+
 function modelsHtml() {
   const st = S.settings;
   const cur = S.models.find((m) => m.name === st.model || m.name === st.model + ":latest");
@@ -3882,11 +3891,13 @@ function modelsHtml() {
         : ld ? `<span title="${esc(gpuTitle(ld.gpu_percent))}">Geladen${ld.gpu_percent != null ? " · " + gpuWord(ld.gpu_percent) : ""}</span>${ld.context ? ` · <span title="${esc(memTitle(ld.context))}">Gedächtnis ${memLevel(ld.context)}</span>` : ""}`
         : "Nicht geladen – wird beim nächsten Auftrag geladen."}</div>
       <div class="mg-controls">
-        <label title="${esc(MEM_TIP)}">Gedächtnis <select id="mgCtx">${ctxs.map((c) => `<option value="${c}" ${c === +st.num_ctx ? "selected" : ""}>${memLevel(c)} · ${fmtNum(c)} Token</option>`).join("")}</select></label>
+        <label title="${esc(MEM_TIP)}">Gedächtnis <select id="mgCtx">${canAutoCtx() ? `<option value="auto" ${st.ctx_auto !== false ? "selected" : ""}>automatisch${st.ctx_auto !== false ? ` · ${fmtNum(+st.num_ctx)} Token` : ""}</option>` : ""}${ctxs.map((c) => `<option value="${c}" ${c === +st.num_ctx && !(canAutoCtx() && st.ctx_auto !== false) ? "selected" : ""}>${memLevel(c)} · ${fmtNum(c)} Token</option>`).join("")}</select></label>
         ${cur && (cur.caps || []).includes("thinking") ? `<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> gründlich nachdenken (langsamer, oft besser)</label>` : ""}
         ${ld ? '<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>' : ""}
       </div>
-      ${isCloudModel(st.model) ? "" : '<div class="explain" style="margin-top:6px">Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.</div>'}
+      ${isCloudModel(st.model) ? "" : `<div class="explain" style="margin-top:6px">${canAutoCtx() && st.ctx_auto !== false
+        ? "Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt (höchstens 65.536 Token)."
+        : "Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch."}</div>`}
     </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
   // U1: ein empfohlenes Modell, das schon installiert ist, steht nur einmal da – unter „Installiert“ mit Hinweis
@@ -4030,7 +4041,7 @@ function bindModels() {
   if ($("mgCancel")) $("mgCancel").onclick = () => api("/api/pull/cancel", {}).catch((e) => toast(e.message));
   if ($("mgUnload")) $("mgUnload").onclick = () => unloadModel(S.settings.model);
   if ($("mgCtx")) $("mgCtx").onchange = async (e) => {
-    try { await api("/api/settings", { num_ctx: +e.target.value }); await refresh(); rerenderModels(); } catch (er) { toast(er.message); }
+    try { await api("/api/settings", e.target.value === "auto" ? { ctx_auto: true } : { num_ctx: +e.target.value, ctx_auto: false }); await refresh(); rerenderModels(); } catch (er) { toast(er.message); }
   };
   if ($("mgThink")) $("mgThink").onchange = async (e) => {
     try { await api("/api/settings", { think: e.target.checked }); await refresh(); } catch (er) { toast(er.message); }

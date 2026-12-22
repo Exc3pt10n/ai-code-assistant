@@ -606,7 +606,7 @@ def gpu_share(backend, model: str, tries: int = 3, pause: float = 1.0) -> int | 
     return None
 
 
-CTX_STEPS = (32768, 24576, 16384, 12288, 8192)
+CTX_STEPS = (49152, 32768, 24576, 16384, 12288, 8192)
 
 
 def fit_context(backend, model: str, num_ctx: int, min_ctx: int = 8192) -> tuple[int, int | None]:
