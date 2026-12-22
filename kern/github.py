@@ -476,6 +476,9 @@ class GitHub:
         """Neuesten Stand von GitHub holen (nur wenn das ohne Zusammenführen geht)."""
         root = Path(root)
         self._need_repo(root)
+        if not self._git(["branch", "--show-current"], root).strip():
+            raise GitHubError("Gerade ist kein Zweig ausgecheckt, sondern ein einzelner Commit. Bitte zuerst einen Zweig "
+                              "wählen oder anlegen – sonst gehörte der neue Stand zu keinem Zweig.")
         before = self._git(["rev-parse", "HEAD"], root).strip() if self._has_commits(root) else ""
         try:
             self._git(["pull", "--ff-only", "-q"], root, timeout=300)
