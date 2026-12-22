@@ -463,6 +463,8 @@ class App:
             if kontext._loaded(self.backend, model):
                 self.bus.publish({"type": "models"})
                 return
+            if not (self.agent and self.agent.busy):
+                return                                   # Auftrag schon vorbei
             time.sleep(2)
 
     def _run_turn(self, text: str, attachments: list):
