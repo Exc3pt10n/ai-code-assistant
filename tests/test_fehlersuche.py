@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import checkpoint, config, freigaben, gitchat, github, guard, hooks, programme, server, sessions, tools, warteschlange, zweig  # noqa: E402
+from kern import checkpoint, config, freigaben, gitchat, github, guard, hooks, kommandozeile, mcp, programme, server, sessions, tools, updater, warteschlange, zweig  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
 
@@ -617,3 +617,108 @@ def test_delete_guard_lets_normal_commands_through(cmd, tmp_path):
 
 def test_encoded_powershell_command_is_asked(tmp_path):
     assert guard.check("powershell -enc ZABpAHIA", tmp_path)[0] == "ask"
+
+
+# ---------------------------------------------------------------- Update, Kommandozeile, MCP
+def test_failed_update_keeps_the_old_version_complete(tmp_path, monkeypatch):
+    """Eine Datei war gesperrt: Das Update brach mittendrin ab und ließ halb alte, halb neue Programmdateien liegen."""
+    import io
+    import zipfile
+    root = tmp_path / "app"
+    (root / "kern").mkdir(parents=True)
+    alt = {"kern/__init__.py": '__version__ = "1.0"\n', "kern/server.py": "alt\n", "kern/z.py": "alt\n"}
+    for rel, text in alt.items():
+        (root / rel).write_text(text, encoding="utf-8")
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w") as z:
+        for rel, text in {"kern/__init__.py": '__version__ = "2.0"\n', "kern/neu.py": "neu\n", "kern/server.py": "neu\n",
+                          "kern/z.py": "neu\n"}.items():
+            z.writestr("o-kern-abc/" + rel, text)
+    monkeypatch.setattr(updater, "latest_release", lambda *a: ("v2.0", "2.0"))
+    monkeypatch.setattr(updater, "_request", lambda *a, **kw: puffer.getvalue())
+    monkeypatch.setattr(config.time, "sleep", lambda s: None)
+    echt = os.replace
+
+    def gesperrt(a, b, **kw):
+        if Path(b) == root / "kern" / "z.py":
+            raise PermissionError(13, "gesperrt")
+        return echt(a, b, **kw)
+    monkeypatch.setattr(os, "replace", gesperrt)
+    with pytest.raises((updater.UpdateError, OSError)):
+        updater.install("o/kern", "", "http://x", root=root)
+    monkeypatch.undo()
+    assert {p.relative_to(root).as_posix(): p.read_text() for p in root.rglob("*") if p.is_file()} == alt
+
+
+def test_only_one_update_at_a_time(app, monkeypatch):
+    gleichzeitig, hoechstens = [0], [0]
+
+    def install(*a):
+        gleichzeitig[0] += 1
+        hoechstens[0] = max(hoechstens[0], gleichzeitig[0])
+        time.sleep(0.2)
+        gleichzeitig[0] -= 1
+        return {"version": "2"}
+    monkeypatch.setattr(server.updater, "install", install)
+    ts = [threading.Thread(target=app.install_update) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert hoechstens[0] == 1 and app.update["status"] == "installed"
+
+
+def test_long_piped_task_is_not_cut(monkeypatch):
+    """Gelesen wurden 200001 Bytes statt Zeichen: Ein langer Text mit Umlauten kam still abgeschnitten an."""
+    import io
+    import types
+    text = "ü" * 150_000
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(text.encode()), isatty=lambda: False))
+    assert kommandozeile._auftrag(types.SimpleNamespace(prompt="-")) == text
+
+
+def test_damaged_mcp_file_is_kept():
+    f = mcp._file()
+    f.write_text('[{"name": "eins", "command": "x"}, {"name": "zw', encoding="utf-8")
+    mcp.upsert({"name": "neu", "command": "y"})
+    assert [s["name"] for s in mcp.load()] == ["neu"]
+    assert any('"eins"' in p.read_text() for p in f.parent.glob("mcp_server.json.defekt-*"))
+
+
+def test_unreadable_mcp_values_are_not_overwritten(monkeypatch):
+    """Werte vom anderen PC lassen sich hier nicht entschlüsseln – irgendein Speichern löschte sie endgültig."""
+    import json
+    geheim = mcp.geheim.PREFIX + "ZnJlbWQ="
+    f = mcp._file()
+    f.write_text(json.dumps([{"name": "eins", "command": "x", "env": {"KEY": geheim}, "enabled": True}]), encoding="utf-8")
+    mcp.upsert({"name": "zwei", "command": "y"})
+    assert next(s for s in json.loads(f.read_text()) if s["name"] == "eins")["env"]["KEY"] == geheim
+    mcp.upsert({"name": "eins", "command": "x", "env": {"KEY": "neu"}})
+    assert next(s for s in mcp.load() if s["name"] == "eins")["env"]["KEY"] == "neu"
+
+
+SPAET = """import json, sys, time
+for z in sys.stdin:
+    m = json.loads(z)
+    if m.get("method") == "langsam":
+        time.sleep(0.6)
+    if "id" in m:
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"x": "y"}}), flush=True)
+"""
+
+
+def test_late_mcp_answers_are_dropped_and_stop_is_no_crash(tmp_path):
+    (tmp_path / "s.py").write_text(SPAET, encoding="utf-8")
+    c = mcp.Client({"name": "s", "command": sys.executable, "args": [str(tmp_path / "s.py")]})
+    c.start(20)
+    try:
+        with pytest.raises(mcp.McpError):
+            c.request("langsam", {}, 0.1)
+        assert c.request("schnell", {}, 20) == {"x": "y"}
+        assert c._results == {}
+        c.alive = lambda: True                       # stop() genau zwischen Prüfung und Schreiben
+        p, c.proc = c.proc, None
+        with pytest.raises(mcp.McpError):
+            c.notify("x")
+        c.proc = p
+    finally:
+        del c.alive
+        c.stop()
