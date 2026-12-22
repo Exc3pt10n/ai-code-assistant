@@ -271,7 +271,11 @@ def tool_label(name: str, a: dict) -> str:
         return f"Lade GitHub-Projekt {a.get('url', '')}"
     if name == "delegate_task":
         t = " ".join(str(a.get("task", "")).split())
-        return "Helfer: " + (t[:80] + "…" if len(t) > 80 else t)
+        rolle = f" „{a['role']}“" if a.get("role") else ""
+        return f"Helfer{rolle}: " + (t[:80] + "…" if len(t) > 80 else t)
+    if name == "remember":
+        from . import notizen
+        return notizen.label(a)
     if name == "find_symbol":
         return f"Suche Definition „{a.get('name', '')}“"
     if name == "search":

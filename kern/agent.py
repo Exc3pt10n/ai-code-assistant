@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig, ordnerregeln, skills, webansicht, hook_ereignisse, review
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig, ordnerregeln, skills, webansicht, hook_ereignisse, review, notizen, rollen
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path
 from .outline import LANG
@@ -971,6 +971,8 @@ class Agent:
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
         self._skills: list[dict] = []       # H1: nutzbare Skills, Stand der letzten Projektübersicht
         self._skills_waiting: list[str] = []
+        self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
+        self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
         self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
         self.toolbox.sees_images = self._sees_images
         self.toolbox.programs.on_event = lambda ev: self.emit({"turn": self.turn_id, **ev})
@@ -1229,6 +1231,9 @@ class Agent:
             specs = specs + datenbank.specs()       # F2: nur wenn eine eigene Datenbank eingetragen ist
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
+            specs = specs + self._notizen.specs()
+        if specs:
+            specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
         return specs or None
 
     def _start_mcp(self):
@@ -1291,6 +1296,8 @@ class Agent:
     def _build_system(self):
         self._system_kind = self._kind()
         self._skills = self._find_skills()
+        self._rollen.laden(self._skill_root(), self.settings)
+        notiz_block = self._notizen.abschnitt(self._skill_root(), self.settings, self.history)
         skill_block = skills.prompt_block(self._skills, int(self.settings["num_ctx"]))
         if self.free_chat():
             web = self.settings.get("web_access", "fragen") != "aus"
@@ -1334,9 +1341,10 @@ class Agent:
             s = s.replace("\n\nEnvironment:", PROGRAM_RULE + "\n\nEnvironment:", 1)
         s += projektregeln.prompt_block(self.project.root)
         self._rules_sig = projektregeln.signature(self.project.root)
-        s += skill_block
+        s += skill_block + notiz_block
         if not self.native_tools:
-            s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)))
+            s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
+                                                               + self._notizen.specs()))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -1415,7 +1423,8 @@ class Agent:
         wanted = [p for p in files if p.lower() in low or p.rsplit("/", 1)[-1].lower() in low]
         small = [p for p, e in files.items() if e.size <= 8000]
         if len(small) == len(files) and 0 < sum(files[p].size for p in small) <= budget and len(files) <= 12:
-            wanted += sorted(p for p in small if not skills.in_skill_dir(p) and not ordnerregeln.is_rule_file(p))
+            wanted += sorted(p for p in small if not skills.in_skill_dir(p) and not ordnerregeln.is_rule_file(p)
+                             and not rollen.in_role_dir(p))
         out, used = [], 0
         self._inlined_now = []
         for p in dict.fromkeys(wanted):
@@ -2777,12 +2786,18 @@ class Agent:
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
                     or skills.signature(self._skills) != skills.signature(skills_now) \
+                    or self._notizen.veraltet(self._skill_root(), self.settings, self.history) \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
                         != projektregeln.signature(self.project.root)):
                 # Dateien gelöscht, Übersicht war leer oder neuer Chat → Projektübersicht neu (kostet einmal ~1 s).
                 # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
                 self._build_system()
             self._skill_hint(tid)
+            self._rollen.laden(self._skill_root(), self.settings)
+            rollen_hinweis = self._rollen.hinweis()
+            if rollen_hinweis:
+                self.emit({"type": "notice", "turn": tid, "text": rollen_hinweis})
+            self._notizen.beginnen(self.history, atts)
             noted = getattr(self, "_noted_files", set()) & set(self.project.files)
             new_files = [] if self.free_chat() else sorted(set(self.project.files) - self._map_files - noted)
             self._noted_files = noted | set(new_files)
@@ -3144,7 +3159,8 @@ class Agent:
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
                     calls = parse_bare_tool_calls(
-                        res.content, TOOL_NAMES | ({skills.TOOL} if self._skills else set()))
+                        res.content, TOOL_NAMES | ({skills.TOOL} if self._skills else set())
+                        | ({notizen.TOOL} if self._notizen.werkzeug else set()))
                     if calls:
                         visible = strip_bare_calls(visible)
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
@@ -3554,6 +3570,9 @@ class Agent:
                     elif c["name"] == skills.TOOL:
                         r = skills.run_tool(self._skill_root(), c["arguments"], int(self.settings["num_ctx"])) \
                             if self._skills else self.toolbox.run(c["name"], c["arguments"])
+                    elif c["name"] == notizen.TOOL and self._notizen.werkzeug:
+                        r = self._notizen.ausfuehren(self._skill_root(), self.settings, c["arguments"])
+                        acted = acted or bool(r.ok and notizen.WUNSCH.search(text))
                     elif c["name"] == "open_repository":
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
@@ -3607,6 +3626,7 @@ class Agent:
                                     self.emit({"type": "notice", "turn": tid, "text": note[1]})
                                     if st_brake["budget"]:
                                         rule_followups = 99      # keine weiteren Nachforderungen mehr
+                    self._notizen.gelesen(c["name"], c["arguments"])
                     touched = ordnerregeln.paths_of(c["name"], c["arguments"])
                     if touched and signatures[sig] <= 2:
                         folder_rules = self._folder_rules(tid, touched, touched[0] if c["name"] == "read_file" else "")
@@ -4089,9 +4109,13 @@ class Agent:
                               "search/read_file yourself.", "Helfer nicht verfügbar", ok=False)
         specs = [t for t in tool_specs(self.settings) if t["function"]["name"] in HELPER_TOOLS]
         num_ctx = int(self.settings["num_ctx"])
+        try:
+            rolle = self._rollen.auftrag(args.get("role"), num_ctx)
+        except ValueError as e:
+            return ToolResult(f"Error: {e}", "Rolle nicht vorhanden", ok=False)
         budget = int(num_ctx * getattr(self, "_cpt", CHARS_PER_TOKEN) * 0.7)
         msgs = [{"role": "system", "content": HELPER_PROMPT.format(root=self.project.root.name,
-                                                                     os=platform.system())},
+                                                                     os=platform.system()) + rolle},
                 {"role": "user", "content": task}]
         log, report, steps, nudges = [], "", 0, 0
         direct = False                 # nächster Aufruf ohne Nachdenken (wie im Hauptablauf)
