@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.22.4 – 22.12.2026
+
+- **Änderungen sofort sichtbar:** Die Seitenleiste zeigt geänderte Dateien schon während des Auftrags, nicht erst am Ende.
+- **Neue Standardansicht der Seitenleiste:** links Projekt, Änderungen, Plan und Hintergrund, rechts Modell, Gedächtnis und System. Ist das Fenster breit genug, sind beide Spalten offen. Eigene Anpassungen bleiben erhalten.
+- **Behoben:** Endete ein Auftrag am Schrittlimit, hieß es „Für dieses Projekt gibt es keine automatische Prüfung“, obwohl es Tests gibt. Auch „alle 0 Prüfungen bestanden“ erscheint nicht mehr; Ergebnisse von mocha werden jetzt erkannt.
+- **Behoben:** Ein fast fertiger Auftrag endete am Schrittlimit, ohne dass die letzte Korrektur noch geprüft wurde. Jetzt gibt es dafür einige Schritte extra.
+
 ## 0.22.3 – 22.12.2026
 
 **Große Aufträge laufen schneller und weiter**

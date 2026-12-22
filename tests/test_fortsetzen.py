@@ -126,3 +126,48 @@ def test_open_plan_gets_more_steps_while_it_moves_on(tmp_path):
     ag, be, events = _agent(tmp_path / "b", script[1:], max_steps=5)      # ohne Plan bleibt das Limit
     ag.run_turn("Zerlege ref.js in Module.")
     assert not (ag.project.root / "n8.js").exists()
+
+
+def test_nearly_finished_task_gets_steps_for_the_final_check(tmp_path):
+    """Gesehen 22.12.2026: Plan 3 von 3, letzte Korrektur geschrieben – Schrittlimit, keine Prüfung, keine Antwort."""
+    fertig = {"items": [{"text": "Teil 1", "status": "done"}, {"text": "Teil 2", "status": "done"}]}
+    script = [("write_file", {"path": f"n{i}.js", "content": f"module.exports = {i};\n"}) for i in range(4)] + [
+        ("update_todos", fertig), ("write_file", {"path": "n9.js", "content": "module.exports = 9;\n"}), "Alles fertig."]
+    ag, be, events = _agent(tmp_path / "a", list(script), max_steps=5)
+    ag.run_turn("Zerlege ref.js in Module.")
+    texts = [e["text"] for e in events if e["type"] == "notice"]
+    assert sum("fast fertig" in t for t in texts) == 1 and (ag.project.root / "n9.js").exists()
+    assert not any(t.startswith("Schrittlimit erreicht.") for t in texts)
+    # ohne Ende gibt es die Zugabe nur einmal
+    lang = script[:5] + [("write_file", {"path": f"m{i}.js", "content": f"module.exports = {i};\n"}) for i in range(12)]
+    ag, be, events = _agent(tmp_path / "b", lang + ["Ende."], max_steps=5)
+    ag.run_turn("Zerlege ref.js in Module.")
+    assert (ag.project.root / "m4.js").exists() and not (ag.project.root / "m6.js").exists()
+
+
+def test_changed_files_are_reported_while_the_task_runs(tmp_path):
+    script = [("write_file", {"path": "a.js", "content": "module.exports = 1;\n"}), ("read_file", {"path": "a.js"}),
+              ("write_file", {"path": "b.js", "content": "module.exports = 2;\n"}), "Fertig."]
+    ag, be, events = _agent(tmp_path, script)
+    ag.run_turn("Schreibe a.js und b.js.")
+    kinds = [e["type"] for e in events if e["type"] in ("changes_live", "changes")]
+    live = [[f["path"] for f in e["files"]] for e in events if e["type"] == "changes_live"]
+    assert live == [["a.js"], ["a.js", "b.js"]] and kinds[-1] == "changes"
+    assert all("diff" not in f for e in events if e["type"] == "changes_live" for f in e["files"])
+
+
+def test_score_reads_mocha_and_ignores_linter_zero():
+    assert Agent._test_score("  54 passing (25ms)\n\n  61 passing (322ms)\n") == (115, 0)
+    assert Agent._test_score("  52 passing (25ms)\n  2 failing\n") == (52, 2)
+    assert Agent._test_score("18 problems (0 errors, 18 warnings)") is None      # gesehen: „alle 0 Prüfungen bestanden“
+
+
+def test_result_says_why_nothing_was_checked(tmp_path):
+    script = [("write_file", {"path": f"n{i}.js", "content": f"module.exports = {i};\n"}) for i in range(8)] + ["Fertig."]
+    ag, be, events = _agent(tmp_path, script, max_steps=3)
+    (ag.project.root / "package.json").write_text('{"scripts": {"test": "mocha"}}', encoding="utf-8")
+    (ag.project.root / "a.test.js").write_text("// Test\n", encoding="utf-8")
+    ag.project.refresh()
+    ag.run_turn("Zerlege ref.js in Module.")
+    res = [e for e in events if e["type"] == "turn_end"][-1]["result"]
+    assert res["limit"] is True and res["has_tests"] is True and not res.get("check")
