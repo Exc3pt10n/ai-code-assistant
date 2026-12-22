@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zweig
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, review, selbsttest, sqldialekt, verlauf, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path
 from .outline import LANG
@@ -2575,6 +2575,8 @@ class Agent:
             cmd = befehle.expand(text, None if self.free_chat() else self.project.root)
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
             cmd = None
+        if review.passt(cmd) and not atts and not self.free_chat():
+            return review.auftrag(self, tid, shown, cmd)      # H5: feste Schritte ohne Werkzeuge
         if cmd:
             text = cmd["prompt"]
         self._command = cmd

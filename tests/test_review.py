@@ -1,0 +1,236 @@
+"""H5: /review und /sicherheit – Funde suchen und jeden am echten Code nachprüfen."""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from kern import befehle, review  # noqa: E402
+from kern.agent import Agent  # noqa: E402
+from kern.backends import BackendError, ChatResult  # noqa: E402
+from kern.project import Project  # noqa: E402
+from test_core import settings  # noqa: E402
+
+CODE = "def schnitt(werte):\n    return sum(werte) / len(werte)\n\n\ndef netto(b):\n    return b / 1.19\n"
+
+
+class Modell:
+    """Antwortet je nach Aufgabe: suchen(prompt) oder pruefen(prompt)."""
+    name = "ollama"
+
+    def __init__(self, suchen, pruefen=lambda p: "URTEIL: STIMMT"):
+        self.suchen, self.pruefen, self.seen = suchen, pruefen, []
+
+    def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+        p = messages[-1]["content"]
+        assert tools is None                      # ohne Werkzeuge kann die Prüfung nichts ändern
+        self.seen.append(p)
+        fn = self.pruefen if "Another reviewer claims" in p else self.suchen
+        t = fn(p) if callable(fn) else fn
+        if isinstance(t, Exception):
+            raise t
+        on_token(t)
+        return ChatResult(content=t, prompt_tokens=10, completion_tokens=5, prompt_ms=1, gen_ms=1, total_ms=2)
+
+    @property
+    def nachgeprueft(self):
+        return [p for p in self.seen if "Another reviewer claims" in p]
+
+
+def git(root, *a):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "core.autocrlf=false", *a],
+                   cwd=root, check=True, capture_output=True)
+
+
+@pytest.fixture
+def proj(tmp_path):
+    root = tmp_path / "p"
+    (root / "app").mkdir(parents=True)
+    (root / "app" / "rechnung.py").write_text(CODE, encoding="utf-8", newline="\n")
+    return Project(str(root))
+
+
+@pytest.fixture
+def gitproj(proj):
+    git(proj.root, "init", "-q", "-b", "main")
+    git(proj.root, "add", "-A")
+    git(proj.root, "commit", "-qm", "eins")
+    return Project(str(proj.root))
+
+
+def lauf(proj, tmp_path, be, text="/review app/rechnung.py", **kw):
+    events = []
+    ag = Agent(proj, be, settings(tmp_path, permission_mode="alles", **kw), events.append)
+    ag.run_turn(text)
+    assert events[0]["type"] == "turn_start" and events[-1]["type"] == "turn_end" and not ag.busy
+    return ag, events, "".join(e["delta"] for e in events if e["type"] == "text")
+
+
+def test_funde_werden_nachgeprueft_und_falsche_verworfen(proj, tmp_path):
+    vorher = {p: p.read_bytes() for p in proj.root.rglob("*.py")}
+
+    def pruefen(p):
+        if "Division" in p.split("Claim", 1)[1].split("\n")[0]:
+            return "URTEIL: STIMMT\nZEILE: 2\nBELEG: return sum(werte) / len(werte)\nSCHWERE: hoch\nGRUND: Leere Liste."
+        return "URTEIL: FALSCH\nGRUND: 1.19 ist der richtige Satz."
+    be = Modell("mittel | app/rechnung.py:1 | Division durch 0 bei leerer Liste | Vorher prüfen\n"
+                "hoch | rechnung.py:6 | Falscher Steuersatz | 0.19 nehmen\n"
+                "hoch | gibtsnicht.py:3 | Erfunden | weg\n"
+                "gering | app/rechnung.py:900 | Zeile erfunden | weg", pruefen)
+    ag, events, text = lauf(proj, tmp_path, be)
+    assert events[-1]["error"] is None and events[-1]["result"]["changed"] == 0
+    assert events[-1]["stats"]["model_calls"] == 3 == len(be.seen)      # erfundene Stellen kosten keinen Aufruf
+    assert "**1 Fund** (1 hoch)" in text and "**1. hoch** · `app/rechnung.py:2` – Division durch 0" in text
+    assert "return sum(werte) / len(werte)" in text and "Vorschlag: Vorher prüfen" in text
+    oben, unten = text.split("verworfen", 1)
+    assert "Steuersatz" not in oben and "Steuersatz" in unten and "1.19 ist der richtige Satz" in unten
+    assert "Nicht nachgeprüft" not in text
+    assert {p: p.read_bytes() for p in proj.root.rglob("*.py")} == vorher
+    # Der Bericht steht im Verlauf, damit „Behebe Fund 1“ danach funktioniert
+    assert [m["role"] for m in ag.history] == ["user", "assistant"] and "Division" in ag.history[1]["content"]
+    assert ag._task_text == ""
+
+
+def test_unklares_und_falsche_belege_gelten_als_nicht_nachgeprueft(proj, tmp_path):
+    antworten = iter(["Hm, schwer zu sagen.", "URTEIL: STIMMT\nBELEG: gibt_es_nicht(42)\n"])
+    be = Modell("hoch | app/rechnung.py:2 | Division durch 0 | x\nmittel | app/rechnung.py:6 | Rundung fehlt | y",
+                lambda p: next(antworten))
+    _, _, text = lauf(proj, tmp_path, be)
+    assert "Kein bestätigter Fund" in text
+    assert text.index("### Nicht nachgeprüft") < text.index("Division durch 0") < text.index("Rundung fehlt")
+    assert "Beleg steht nicht in der Datei" in text
+
+
+def test_obergrenze_an_aufrufen(tmp_path):
+    root = tmp_path / "p"
+    root.mkdir()
+    zeilen = "".join(f"wert_{i} = berechne({i})\n" for i in range(1500))
+    for n in range(12):
+        (root / f"m{n:02}.py").write_text(zeilen, encoding="utf-8")
+
+    def suchen(p):
+        pfad = p.split("=== ", 1)[1].split("\n")[0]
+        return "\n".join(f"mittel | {pfad}:{i * 50 + 1} | Problem Nummer {pfad}{i} | x" for i in range(30))
+    be = Modell(suchen)
+    _, events, text = lauf(Project(str(root)), tmp_path, be, "/review alles")
+    assert len(be.seen) - len(be.nachgeprueft) == review.MAX_SUCHE
+    assert len(be.nachgeprueft) == review.MAX_NACHPRUEFEN and len(be.seen) <= review.MAX_AUFRUFE
+    assert "### Nicht nachgeprüft" in text and "**Nicht angesehen**" in text and "`m11.py`" in text
+
+
+@pytest.mark.parametrize("antwort", [
+    '```json\n[{"severity": "high", "file": "app/rechnung.py", "line": 2, "description": "Division durch 0"}]\n```',
+    '{"findings": [{"Schwere": "hoch", "Datei": "rechnung.py:2", "Problem": "Division durch 0"}]}',
+    "| Schwere | Ort | Problem | Vorschlag |\n|---|---|---|---|\n| **hoch** | `app/rechnung.py:2` | Division durch 0 | a |",
+    "1. **Hoch** – `rechnung.py:2`: Division durch 0",
+    "- hoch | app\\rechnung.py | Zeile 2 | Division durch 0 | prüfen",
+    "hoch | 2 | Division durch 0 | prüfen",
+    "HOCH – app/rechnung.py, Zeile 2: Division durch 0",
+    "<think>hoch | x.py:1 | Quatsch | y</think>high | app/rechnung.py:2-3 | Division durch 0 | z",
+])
+def test_schlecht_geformte_antworten(antwort):
+    funde, klar = review.funde_lesen(antwort, ["app/rechnung.py"])
+    assert klar and [(f.schwere, f.pfad, f.zeile) for f in funde] == [("hoch", "app/rechnung.py", 2)]
+    assert "Division durch 0" in funde[0].problem
+
+
+def test_keine_funde_und_unlesbare_antwort(proj, tmp_path):
+    assert review.funde_lesen("KEINE FUNDE", ["a.py"]) == ([], True)
+    assert review.funde_lesen("Es gibt keine echten Probleme.", ["a.py"]) == ([], True)
+    _, _, text = lauf(proj, tmp_path, Modell("KEINE FUNDE"))
+    assert "**Keine Funde** in 1 Datei" in text
+    _, _, text = lauf(proj, tmp_path, Modell("Der Code teilt eventuell durch null."))
+    assert "### Nicht auswertbar" in text and "teilt eventuell durch null" in text and "Keine Funde" not in text
+
+
+def test_urteil_lesen():
+    u = review.urteil_lesen
+    assert u("**URTEIL:** STIMMT\nZEILE: 12\nBELEG: `a = 1`\nSCHWERE: high\nGRUND: so") == {
+        "urteil": "stimmt", "zeile": 12, "beleg": "a = 1", "schwere": "hoch", "grund": "so"}
+    assert u("URTEIL: STIMMT NICHT")["urteil"] == "falsch"
+    assert u("Falsch, das wird vorher geprüft.")["urteil"] == "falsch"
+    assert u("URTEIL: STIMMT or FALSCH or UNKLAR")["urteil"] == "unklar"
+    assert u("")["urteil"] == "unklar"
+
+
+def test_leere_antwort_wird_einmal_ohne_nachdenken_wiederholt(proj, tmp_path):
+    antworten, denken = iter(["", "KEINE FUNDE"]), []
+    be = Modell(lambda p: (denken.append(be.think), next(antworten))[1])
+    be.think = True
+    _, _, text = lauf(proj, tmp_path, be)
+    assert denken == [True, False] and be.think is True and "Keine Funde" in text
+
+
+def test_offene_aenderungen_mit_zeilen_des_neuen_standes(gitproj, tmp_path):
+    f = gitproj.root / "app" / "rechnung.py"
+    f.write_text("import math\n" + CODE.replace("1.19", "1.17"), encoding="utf-8", newline="\n")
+    (gitproj.root / "neu.py").write_text("x = eval(input())\n", encoding="utf-8", newline="\n")
+    (gitproj.root / ".env").write_text("KEY=streng-geheim\n", encoding="utf-8")
+    be = Modell("KEINE FUNDE")
+    _, _, text = lauf(gitproj, tmp_path, be, "/review achte auf Rundung")
+    p = be.seen[0]
+    assert "    1+| import math" in p and "    7+|     return b / 1.17" in p and "     -|     return b / 1.19" in p
+    assert "    2 | def schnitt(werte):" in p and "eval(input())" in p and "achte auf Rundung" in p
+    assert "streng-geheim" not in p and "`.env`" in text
+    assert "offene Änderungen" in text
+
+
+def test_zweig_und_sauberer_stand(gitproj, tmp_path):
+    root = gitproj.root
+    git(root, "checkout", "-qb", "neu")
+    (root / "b.py").write_text("def b():\n    return 1 / 0\n", encoding="utf-8", newline="\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "zwei")
+    be = Modell("KEINE FUNDE")
+    _, _, text = lauf(Project(str(root)), tmp_path, be, "/review main")
+    assert "=== b.py" in be.seen[0] and "app/rechnung.py" not in be.seen[0]
+    _, _, text = lauf(Project(str(root)), tmp_path, Modell("KEINE FUNDE"), "/review")
+    assert "keine offenen Änderungen" in text and "Keine Funde" in text
+    # Vom Hauptzweig aus den anderen Zweig prüfen: der Code kommt aus dem Zweig, nicht aus dem Ordner
+    git(root, "checkout", "-q", "main")
+    be = Modell("hoch | b.py:2 | Teilt immer durch 0 | weg damit", "URTEIL: STIMMT\nZEILE: 2\nBELEG: return 1 / 0")
+    _, _, text = lauf(Project(str(root)), tmp_path, be, "/review neu")
+    assert "Zweig neu" in text and "`b.py:2`" in text and "**1 Fund**" in text
+
+
+def test_sicherheit_prueft_ohne_aenderungen_das_projekt(gitproj, tmp_path):
+    be = Modell("KEINE FUNDE")
+    _, events, text = lauf(gitproj, tmp_path, be, "/sicherheit")
+    assert events[0]["command"]["name"] == "sicherheit"
+    assert "injection" in be.seen[0] and "=== app/rechnung.py" in be.seen[0]
+    assert "## Sicherheitsprüfung: ganzes Projekt" in text and "heißt nicht, dass der Code sicher ist" in text
+
+
+def test_modellfehler_und_stopp(proj, tmp_path):
+    _, events, _ = lauf(proj, tmp_path, Modell(BackendError("weg")))
+    assert events[-1]["error"] == "weg"
+    be = Modell("hoch | app/rechnung.py:2 | Division durch 0 | x", BackendError("Speicher voll"))
+    _, events, text = lauf(proj, tmp_path, be)                  # Ausfall beim Nachprüfen: Bericht kommt trotzdem
+    assert events[-1]["error"] is None and "### Nicht nachgeprüft" in text and "Speicher voll" in text
+    events = []
+    be = Modell(lambda p: (ag.stop(), "KEINE FUNDE")[1])
+    ag = Agent(proj, be, settings(tmp_path), events.append)
+    be.pruefen = "x"
+    be.suchen = lambda p: (ag.stop(), "hoch | app/rechnung.py:2 | Division durch 0 | x")[1]
+    ag.run_turn("/review app/rechnung.py")
+    assert events[-1]["error"] == "abgebrochen" and events[-1]["stopped"] and len(be.seen) == 1
+
+
+def test_eigene_review_datei_behaelt_vorrang(proj, tmp_path):
+    d = proj.root / ".aica" / "befehle"
+    d.mkdir(parents=True)
+    assert review.passt(befehle.expand("/review", proj.root))
+    assert review.passt(befehle.expand("/sicherheit app", proj.root))
+    (d / "review.md").write_text("Prüfe nur SQL.\n", encoding="utf-8")
+    assert not review.passt(befehle.expand("/review", proj.root))
+    assert not review.passt(None)
+
+
+def test_grosse_datei_wird_geteilt_ohne_verlust():
+    a = review.Abschnitt("a.py", review._nummeriert([f"zeile {i}" if i % 9 else "" for i in range(1, 2000)]))
+    teile = review.portionen([a, review.Abschnitt("b.py", "    1 | x")], 5000)
+    assert all(sum(len(s.text) for s in t) <= 5000 for t in teile) and teile[-1][-1].pfad == "b.py"
+    assert "\n".join(s.text for t in teile for s in t if s.pfad == "a.py").split("\n") == a.text.split("\n")
