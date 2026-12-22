@@ -50,6 +50,13 @@ def stop_everything():
 
 def kill_tree(proc: subprocess.Popen):
     """Prozess samt Kindprozessen beenden (Webserver starten oft Unterprozesse)."""
+    if hasattr(proc, "beendet_baum"):            # I1: abgeschotteter Prozess, auch wenn der Elternprozess schon weg ist
+        proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        return
     if proc.poll() is not None and os.name != "nt":
         try:                       # Elternprozess schon weg, Kinder der Gruppe evtl. nicht
             os.killpg(proc.pid, signal.SIGKILL)
@@ -172,7 +179,7 @@ class ProgramManager:
         except (TypeError, ValueError):
             return None
 
-    def start(self, command: str, argv: list[str] | None, cwd, env: dict) -> Program:
+    def start(self, command: str, argv: list[str] | None, cwd, env: dict, schutz=None) -> Program:
         with self.lock:
             if len(self.running()) >= MAX_PROGRAMS:
                 raise ValueError(f"already {MAX_PROGRAMS} programs running – stop one with stop_program first")
@@ -181,8 +188,14 @@ class ProgramManager:
                 kw["creationflags"] = NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
             else:
                 kw["start_new_session"] = True
-            proc = subprocess.Popen(argv or command, shell=argv is None, cwd=str(cwd), stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, stdin=subprocess.PIPE, env=env, **kw)
+            if schutz:                                  # I1: Schreibschutz außerhalb des Projekts
+                try:
+                    proc = schutz.starten(argv or command, env=schutz.umgebung(env), cwd=cwd, stdin=subprocess.PIPE)
+                except (RuntimeError, OSError) as e:
+                    raise ValueError(f"could not start with write protection: {e}") from None
+            else:
+                proc = subprocess.Popen(argv or command, shell=argv is None, cwd=str(cwd), stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, stdin=subprocess.PIPE, env=env, **kw)
             prog = Program(self.next_id, command, proc)
             self.next_id += 1
             self.programs[prog.id] = prog

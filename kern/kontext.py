@@ -182,6 +182,26 @@ def before_turn(backend, model: str, current: int) -> int:
     return max(want, min(current, default_ctx(model)), MIN_CTX)   # die Schätzung ist vorsichtig
 
 
+def eingemessen(backend, model: str) -> bool:
+    """Ist schon bekannt, welches Gedächtnis auf diesem Rechner mit vollem Tempo läuft (oder dass es nicht messbar ist)?"""
+    return bool(_record(backend, model).get("ok")) or model in backend.__dict__.get("_fit_last", {})
+
+
+def _probe(backend, model: str, used: float, total: float, ctx: int) -> int:
+    """Einmaliger Versuch nach der ersten Messung: Der Rechenpuffer ist fest, steckt im Messwert aber je Token.
+
+    Nach dem Messen mit kleinem Gedächtnis wirkt der Bedarf dadurch viel zu hoch. Gesehen 22.12.2026: 28.672 Token,
+    obwohl vorher 65.536 mit vollem Tempo liefen. Angenommen wird höchstens die Hälfte des Mehrverbrauchs, bis 0,6 GB –
+    ob es stimmt, entscheidet danach das gemessene Tempo."""
+    rec, needs, size = _record(backend, model), model_needs(backend, model), float(_key(backend, model).rsplit("|", 1)[1])
+    if not rec.get("need") or not needs or not size:
+        return 0
+    mehr = rec["need"] * ctx / GB
+    puffer = min(0.6, mehr / 2)
+    per_token = max((mehr - puffer) * GB / ctx, needs[0] / 16)
+    return fitting(total - used - reserve(total) - size / GB - puffer, min(per_token, needs[0]), needs[1])
+
+
 def _platz(use) -> bool:
     return bool(use) and use[0] <= use[1] - 0.3          # randvoll: der Treiber lagert sonst unbemerkt aus
 
@@ -252,6 +272,10 @@ def _fit_cold(backend, model: str, base: int) -> tuple[int, int | None]:
         _measure(backend, model, before[0], _usage()[0], ctx)
         rec.update(ok=ctx, tps=tps)
     more = _rechnen(backend, model, *before, True) or 0  # jetzt mit gemessenem Verbrauch
+    if not rec.get("probe") and ctx >= ok:               # einmal je Modell, auch mit Messwerten aus 0.25.1
+        rec["probe"], probe = True, _probe(backend, model, *before, ctx)
+        if probe > more and not (rec.get("zu_gross") and probe >= rec["zu_gross"]):
+            more, ref = probe, None
     for _ in range(2):                                   # passt es nicht, noch einmal in der Mitte versuchen
         # Beim ersten Mal lohnt jedes Stück, danach nur noch ein deutlicher Gewinn das erneute Laden
         if more < ctx + (max(SCHWELLE, ctx // 4) if ref else SCHWELLE):

@@ -597,6 +597,8 @@ class Toolbox:
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
         self.allowed_pages: set[str] = set()    # H4: „Immer erlauben“ je lokaler Adresse bis zum Neustart
         self.sees_images = lambda: False        # H4: sieht das Modell Bilder? (setzt der Agent)
+        self.schutz_nein: set[str] = set()      # I1: Befehle, die nicht ohne Schreibschutz laufen sollen (je Auftrag)
+        self.melden: Callable[[str], None] = lambda text: None      # Hinweis im Chat (setzt der Agent)
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
 
     # ---------- Dispatcher ----------
@@ -1441,7 +1443,6 @@ class Toolbox:
                               "file, or use python -c \"...\" with the code in one quoted argument.",
                               "mehrzeiliger Befehl", ok=False)
         timeout = int(timeout or self.settings["command_timeout"])
-        t0 = time.perf_counter()
         kw = {}
         if os.name == "nt":
             kw["creationflags"] = NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -1449,10 +1450,65 @@ class Toolbox:
             kw["start_new_session"] = True
         env = self._command_env()
         env["MPLBACKEND"] = "Agg"       # matplotlib: kein Fenster, das den Befehl bis zum Zeitlimit blockiert
-        proc = subprocess.Popen(argv or command, shell=argv is None, cwd=self.project.root, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, **kw)
-        out_chunks: list[bytes] = []
+        schutz, refused = self._schutz(command)
+        if refused:
+            return refused
+        code, status, raw, dt = self._ausfuehren(command, argv, timeout, env, kw, schutz)
+        extra = ""
+        if schutz and code != 0 and not status:
+            from . import abschottung
+            if abschottung.gesperrt(raw):
+                if self._ohne_schutz(command, "Er wollte offenbar außerhalb des Projektordners schreiben oder braucht ein "
+                                              "Programm, das mit dem Schreibschutz nicht läuft. Ein Teil kann schon "
+                                              "ausgeführt sein."):
+                    code, status, raw, dt = self._ausfuehren(command, argv, timeout, env, kw, None)
+                    extra = "\n[The first try was blocked by the write protection; the user allowed this run without it.]"
+                else:
+                    extra = ("\n[Access was probably blocked by the user's write protection: commands may only write inside "
+                             "the project folder and the temp folder; Git Bash and git hooks do not work. Do not try to get "
+                             "around it. Do it another way or tell the user.]")
+        return self._ergebnis(command, original, code, status, raw, dt, extra, timeout)
+
+    # ---------- I1: Schreibschutz außerhalb des Projekts (Option, nur Windows) ----------
+    def _schutz(self, command: str):
+        """(Abschottung oder None, Ablehnung oder None). Geht sie nicht, wird gefragt und nie still darauf verzichtet."""
+        from . import abschottung
+        if self.settings.get("sandbox") is not True or not abschottung.verfuegbar():
+            return None, None
+        try:
+            schutz = abschottung.fuer(self.project.root)
+            schutz.einrichten()
+            return schutz, None
+        except (abschottung.AbschottungFehler, OSError) as e:
+            if self._ohne_schutz(command, f"Der Schreibschutz geht in diesem Projekt nicht: {e}"):
+                return None, None
+            return None, ToolResult(f"Not run: the user's write protection cannot be used here ({e}), and running without it "
+                                    "was not allowed. Continue without this command and tell the user.",
+                                    f"abgelehnt: Schreibschutz geht hier nicht – {str(e)[:150]}", ok=False)
+
+    def _ohne_schutz(self, command: str, grund: str) -> bool:
+        if command in self.schutz_nein:
+            return False
+        if self.ask("sandbox", {"command": command, "reason": grund}) == "ja":
+            return True
+        self.schutz_nein.add(command)
+        return False
+
+    def _ausfuehren(self, command: str, argv, timeout: int, env: dict, kw: dict, schutz):
+        """Befehl starten und abwarten → (Exitcode, Abbruchgrund oder None, Ausgabe, Sekunden)."""
         import threading
+        t0 = time.perf_counter()
+        if schutz:
+            from . import abschottung
+            vorher = abschottung.git_stand(self.project.root)
+            try:
+                proc = schutz.starten(argv or command, env=schutz.umgebung(env), cwd=self.project.root)
+            except (abschottung.AbschottungFehler, OSError) as e:
+                return 1, None, f"Access is denied – could not start with write protection: {e}", 0.0
+        else:
+            proc = subprocess.Popen(argv or command, shell=argv is None, cwd=self.project.root, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, **kw)
+        out_chunks: list[bytes] = []
         reader = threading.Thread(target=lambda: out_chunks.append(proc.stdout.read()), daemon=True)
         reader.start()
         status = None
@@ -1471,11 +1527,16 @@ class Toolbox:
         reader.join(timeout=5)
         dt = time.perf_counter() - t0
         raw = b"".join(out_chunks).decode("utf-8", "replace")
+        if schutz and abschottung.git_stand(self.project.root) != vorher:
+            self.melden(f"Der Befehl „{command[:120]}“ hat Git-Hooks oder Einträge in .git/config geändert, über die Git später "
+                        "Programme ohne Schreibschutz startet. Bitte ansehen.")
+        return proc.returncode, status, raw, dt
+
+    def _ergebnis(self, command: str, original: str, code, status, raw: str, dt: float, extra: str, timeout: int) -> ToolResult:
         tok = self.settings.get("github_token")
         if tok:
             raw = raw.replace(tok, "***")
-        out = compact_output(raw)
-        code = proc.returncode
+        out = compact_output(raw) + extra
         head = (f"$ {command}\n" + (f"(adapted from: {original})\n" if original != command else "")
                 + f"[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n")
         summary = f"Exit {code} · {dt:.1f} s" if not status else f"{status} · {dt:.1f} s"
@@ -1519,7 +1580,10 @@ class Toolbox:
                               "write_file and start that file.", "mehrzeiliger Befehl", ok=False)
         argv = inline_script(command)
         try:
-            prog = self.programs.start(command, argv, self.project.root, self._command_env())
+            schutz, refused = self._schutz(command)
+            if refused:
+                return refused
+            prog = self.programs.start(command, argv, self.project.root, self._command_env(), schutz)
         except ValueError as e:
             return ToolResult(f"Error: {e}", "zu viele Programme", ok=False)
         self.programs.wait_output(prog, 0, programme.START_WAIT)
@@ -1820,6 +1884,8 @@ def _digest(b: bytes) -> str:
 
 
 def _kill_tree(proc: subprocess.Popen):
+    if hasattr(proc, "beendet_baum"):            # I1: abgeschotteter Prozess
+        return proc.kill()
     try:
         if os.name == "nt":
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,

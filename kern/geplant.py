@@ -21,8 +21,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import gitchat, kontext, protokoll, sessions, warteschlange, zweig
-from .backends import is_cloud_model
+from . import gitchat, protokoll, sessions, warteschlange, zweig
 from .config import broad_folder, data_dir, is_free_dir
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS
@@ -493,8 +492,7 @@ class Geplant:
     def _gedaechtnis(self, st: LaufSettings) -> None:
         """Wie vor jedem Auftrag: Ist das Modell nicht geladen, das Gedächtnis dem freien Speicher anpassen."""
         try:
-            if self.app._ctx_auto() and not is_cloud_model(st["model"]):
-                st.values["num_ctx"] = kontext.before_turn(self.app.backend, st["model"], int(st["num_ctx"]))
+            st.values["num_ctx"] = self.app.gedaechtnis(st["model"], int(st["num_ctx"]))
         except Exception:  # noqa: BLE001 – die Anpassung darf nie einen Auftrag verhindern
             pass
 

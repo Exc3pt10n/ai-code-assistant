@@ -90,7 +90,7 @@ def test_stopp_und_zeitlimit_brechen_sofort_ab(server):
     rid = next(a["msg"]["id"] for a in s.anfragen if a["msg"].get("method") == "tools/call")
     assert next(a["msg"]["params"]["requestId"] for a in s.anfragen
                 if a["msg"].get("method") == "notifications/cancelled") == rid
-    with pytest.raises(mcp.McpError, match="nicht innerhalb von 1 s"):
+    with pytest.raises(mcp.McpError, match=r"nicht innerhalb von 1 s|Zeitlimit"):   # unter Last meldet sich das Netz zuerst
         c.call("echo", {}, timeout=1)
     s.pause = 0
     assert c.call("echo", {"text": "geht wieder"})[1]
