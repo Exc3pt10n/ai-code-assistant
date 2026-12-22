@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import zurueck
 from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hook_ereignisse, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zweig
 from .agent import Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
@@ -251,7 +252,7 @@ class App:
             "notices": list(getattr(s, "notices", [])),
             "whats_new": changelog.newer_than(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
-                                                "tool_mode", "permission_mode", "max_steps", "ctx_auto",
+                                                "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit")},
@@ -935,6 +936,118 @@ class App:
         self.save_session()
         return files
 
+    # ---------- G4: „Ab hier neu“ ----------
+    def _rewind_events(self) -> list[dict]:
+        if not self.agent or self.project is None:
+            raise ValueError("Es ist keine Unterhaltung geöffnet.")
+        if self.agent.busy or self.comparing or any(q["status"] in ("wartet", "läuft") for q in self.queue):
+            raise ValueError("Bitte warten, bis alle Aufträge fertig sind (oder stoppen).")
+        with self.bus.lock:
+            return sessions.compact_events(list(self.bus.log))
+
+    def rewind_info(self, turn: str) -> dict:
+        """Vorschau: Was würde zurückgesetzt, was ginge mit verloren, was bleibt?"""
+        events = self._rewind_events()
+        turns = zurueck.order(events)
+        zurueck.start_event(events, turn)
+        out = {"later": len(turns) - turns.index(turn), "code": False, "files": [], "mixed": [], "other": [], "reason": "",
+               "git": (self.project.root / ".git").exists()}
+        if is_free_dir(self.project.root):
+            return {**out, "free": True}
+        try:
+            p = zurueck.plan(self.project.root, events, turn)
+        except checkpoint.CheckpointError as e:
+            return {**out, "reason": str(e)}
+        return {**out, "code": bool(p["files"]), **{k: p[k] for k in ("files", "mixed", "other")},
+                "reason": "" if p["files"] else "Seitdem hat kein Auftrag Dateien geändert."}
+
+    def rewind(self, turn: str, code: bool, chat: bool, fork: bool = False, seen: list | None = None) -> dict:
+        """seen: die Dateien, die der Nutzer in der Vorschau gesehen hat – stimmt die Liste nicht mehr, erst neu zeigen."""
+        events = self._rewind_events()
+        ev = zurueck.start_event(events, turn)
+        back = {"text": ev.get("text") or "", "attachments": ev.get("attachments") or [], "files": []}
+        if fork:
+            self._rewind_chat(events, turn, fork=True)
+            return back
+        if not code and not chat:
+            raise ValueError("Bitte wählen, was zurückgesetzt werden soll.")
+        note = None
+        if code:
+            root = self.project.root
+            try:
+                p = zurueck.plan(root, events, turn)
+                if sorted(seen or []) != p["files"]:
+                    raise ValueError("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen.")
+                safety = checkpoint.create(root, "vor dem Zurücksetzen")
+                if not safety:
+                    raise ValueError("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts zurückgesetzt.")
+                back["files"] = checkpoint.restore(root, p["point"], set(p["files"]))
+            except checkpoint.CheckpointError as e:
+                raise ValueError(str(e)) from None
+            git_info_reset(root)
+            self.project.refresh()
+            note = {"type": "rewound", "id": safety, "files": back["files"]}
+        if chat:
+            self._rewind_chat(events, turn)
+        elif back["files"]:
+            turns = zurueck.order(events)
+            for t in turns[turns.index(turn):]:             # „Rückgängig“ dieser Aufträge passt nicht mehr zum Stand
+                if self.agent.turn_changes.pop(t, None):
+                    self.bus.publish({"type": "undone", "turn": t, "files": []})
+            self.agent.last_task = None
+            self.agent.history.append({"role": "user", "content": "[Note: the user reset these files to an earlier state, "
+                                       "your later changes to them are gone: " + ", ".join(back["files"][:40]) + "]"})
+        if note:
+            self.bus.publish(note)
+        self.save_session()
+        return back
+
+    def _rewind_chat(self, events: list[dict], turn: str, fork: bool = False):
+        old, keep = self.agent, zurueck.keep_events(events, turn)
+        kept = set(zurueck.order(keep))
+        title = None
+        if fork:
+            self.save_session()
+            meta = next((m for m in self.sessions.list() if m["id"] == self.session_id), None) or {}
+            title = sessions.title_from(meta.get("title") or "Neuer Chat").removesuffix(" (Abzweig)") + " (Abzweig)"
+        agent = self._make_agent(self.project, {"history": zurueck.keep_history(old.history, events, turn),
+                                                "stats": old.session_stats})
+        agent.turn_changes = {t: cs for t, cs in old.turn_changes.items() if t in kept}
+        agent._task_text = next((e.get("text", "") for e in reversed(keep) if e.get("type") == "turn_start"), "")
+        with self.lock:
+            self.agent = agent
+            if fork:
+                self.session_id = sessions.new_id()
+            elif not kept:
+                self.sessions.delete(self.session_id)       # nichts mehr übrig – leere Chats werden nicht gespeichert
+        self.bus.clear()
+        self.bus.publish(self._place_event(self.project.root))
+        self._replay({"events": keep})
+        self.save_session()
+        if title and kept:
+            self.sessions.rename(self.session_id, title)
+        self.bus.publish({"type": "sessions"})
+
+    def rewind_undo(self, point: str) -> list[str]:
+        """„Doch wiederherstellen“: dieselben Dateien auf den Stand direkt vor dem Zurücksetzen."""
+        events = self._rewind_events()
+        ev = next((e for e in events if e.get("type") == "rewound" and e.get("id") == point), None)
+        if not ev or any(e.get("type") == "rewound_undone" and e.get("id") == point for e in events):
+            raise ValueError("Dieses Zurücksetzen lässt sich nicht mehr aufheben.")
+        root = self.project.root
+        try:
+            checkpoint.create(root, "vor dem Wiederherstellen")
+            files = checkpoint.restore(root, point, set(ev["files"]))
+        except checkpoint.CheckpointError as e:
+            raise ValueError(str(e)) from None
+        git_info_reset(root)
+        self.project.refresh()
+        self.agent.history.append({"role": "user", "content": "[Note: the user restored these files again: "
+                                   + ", ".join(files[:40]) + "]"})
+        self.bus.publish({"type": "rewound_undone", "id": point, "files": files})
+        self.save_session()
+        return files
+
     def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False) -> dict:
         return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok))
 
@@ -1592,6 +1705,13 @@ def make_handler(app: App):
                     # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
                     if not app.project or not freigaben.remove(app.project.root, str(b.get("entry", ""))):
                         raise ValueError("Diese Freigabe gibt es nicht mehr.")
+                elif p == "/api/rewind/info":
+                    return self._json({"ok": True, **app.rewind_info(str(b.get("turn", "")))})
+                elif p == "/api/rewind":
+                    return self._json({"ok": True, **app.rewind(str(b.get("turn", "")), bool(b.get("code")), bool(b.get("chat")),
+                                                                 bool(b.get("fork")), b.get("files") or [])})
+                elif p == "/api/rewind/undo":
+                    return self._json({"ok": True, "files": app.rewind_undo(str(b.get("id", "")))})
                 elif p == "/api/steer":
                     return self._json({"ok": True, "id": app.steer(str(b.get("text", "")))})
                 elif p == "/api/queue/add":

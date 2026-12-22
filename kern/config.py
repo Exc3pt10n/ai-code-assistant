@@ -187,6 +187,7 @@ DEFAULTS = {
     "tool_mode": "auto",            # "auto", "native", "text"
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"
     "max_steps": 30,
+    "steps_auto": True,             # am Schrittlimit von selbst weiterarbeiten, solange es vorangeht
     "compact": True,              # D1: volles Gedächtnis → ältere Unterhaltung zusammenfassen statt wegwerfen
     "ocr": True,
     "num_ctx_local": 0,             # Kontext des letzten lokalen Modells (beim Wechsel von einem Cloud-Modell zurück)

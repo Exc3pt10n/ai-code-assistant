@@ -1485,7 +1485,9 @@ function settingsPart(tab) {
             Laden 10 statt 19 Sekunden, Antworten gleich schnell. Gilt ab dem nächsten Laden des Modells.</div></div>` : ""}
         <label for="sSteps">Max. Schritte pro Aufgabe</label>
         <div><input id="sSteps" class="set-input" type="number" min="1" max="200" value="${st.max_steps}">
-          <div class="set-help">Danach hört AI Code Assistant auf und fragt, ob es weitermachen soll.</div></div>
+          <label class="check" style="margin-top:6px"><input type="checkbox" id="sStepsAuto" ${st.steps_auto !== false ? "checked" : ""}> Bei Fortschritt von selbst weiterarbeiten</label>
+          <div class="set-help">Solange jeder Abschnitt etwas Neues bringt, macht AI Code Assistant weiter, höchstens bis zum Achtfachen.
+            Dreht sich das Modell im Kreis, hört es auf und fragt dich.</div></div>
         <label for="sTimeout">Zeitlimit für Befehle</label>
         <div><input id="sTimeout" class="set-input" type="number" min="5" max="3600" value="${st.command_timeout}"> Sekunden
           <div class="set-help">z. B. für Tests; länger laufende Befehle werden abgebrochen.</div></div>
@@ -1856,6 +1858,7 @@ function renderSettingsTab() {
     $("sMmap").value = m === true ? "aus" : m === false ? "an" : "auto";
     $("sMmap").onchange = (e) => saveSetting({ ollama_no_mmap: { auto: "auto", aus: true, an: false }[e.target.value] });
   }
+  if ($("sStepsAuto")) $("sStepsAuto").onchange = (e) => saveSetting({ steps_auto: e.target.checked });
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
   if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });
   if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast("Pfad kopiert."), () => toast(S.data_dir));
@@ -2676,6 +2679,24 @@ function handle(ev) {
       scrollDown(true);
       break;
     }
+    case "rewound": {
+      const c = el("div", "explain rewound"); c.id = "rw-" + ev.id;
+      c.innerHTML = `<span>${ic("undo")} ${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt.</span> <button type="button" class="btn ghost small">Doch wiederherstellen</button>`;
+      c.title = ev.files.slice(0, 30).join("\n");
+      c.querySelector("button").onclick = async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { const r = await api("/api/rewind/undo", { id: ev.id }); toast(`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
+        catch (err) { b.disabled = false; toast(err.message, 7000); }
+      };
+      $("messages").appendChild(c);
+      scrollDown(true);
+      break;
+    }
+    case "rewound_undone": {
+      const c = $("rw-" + ev.id);
+      if (c) c.innerHTML = `<span>${ic("undo")} Zurücksetzen aufgehoben, die Dateien sind wieder da.</span>`;
+      break;
+    }
     case "steer_lost":
       steerBack(ev.text);
       break;
@@ -2729,6 +2750,10 @@ function handle(ev) {
         u.appendChild(r);
       }
       u.appendChild(el("div", "bubble")).textContent = ev.text;
+      const rw = u.appendChild(el("button", "btn ghost small msg-rewind", `${ic("undo")} Ab hier neu`));
+      rw.type = "button";
+      rw.title = "Unterhaltung oder Code auf den Stand vor dieser Nachricht zurücksetzen, oder hier abzweigen";
+      rw.onclick = () => rewindDialog(ev.turn);
       $("messages").appendChild(u);
       const t = turnCtx(ev.turn);
       t.userText = ev.text;
@@ -3715,6 +3740,49 @@ function renderQueue() {
   row.querySelectorAll("[data-qx]").forEach((b) => (b.onclick = () => api("/api/queue/remove", { id: b.dataset.qx }).catch((e) => toast(e.message))));
   const r = row.querySelector('[data-q="resume"]');
   if (r) r.onclick = () => api("/api/queue/resume", {}).catch((e) => toast(e.message));
+}
+
+// ---------- G4: „Ab hier neu“
+function fileList(title, files, cls) {
+  if (!files.length) return "";
+  return `<details class="env-details ${cls || ""}" ${files.length <= 6 ? "open" : ""}><summary>${title} (${files.length})</summary>${files.slice(0, 60).map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${files.length > 60 ? `<div class="env-file">… und ${files.length - 60} weitere</div>` : ""}</details>`;
+}
+
+async function rewindDialog(turn) {
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
+  let d;
+  try { d = await api("/api/rewind/info", { turn }); } catch (e) { return toast(e.message, 6000); }
+  const n = d.later === 1 ? "Diese Nachricht und die Antwort werden" : `Diese und ${d.later - 1} spätere Nachricht${d.later === 2 ? "" : "en"} samt Antworten werden`;
+  const opt = (id, title, text, on = true) => `<button type="button" class="rw-opt" data-rw="${id}" ${on ? "" : "disabled"}><b>${title}</b><span>${text}</span></button>`;
+  openModal(`<h2>Ab hier neu</h2>
+    <div class="explain">Der Text der Nachricht steht danach wieder im Eingabefeld.</div>
+    <div class="rw-opts">
+      ${d.free ? "" : opt("both", "Unterhaltung und Code", `${n} entfernt, ${d.files.length} Datei${d.files.length === 1 ? "" : "en"} zurückgesetzt.`, d.code)}
+      ${opt("chat", "Nur Unterhaltung", `${n} entfernt.${d.free ? "" : " Deine Dateien bleiben, wie sie sind."}`)}
+      ${d.free ? "" : opt("code", "Nur Code", d.code ? "Die Dateien werden zurückgesetzt, die Unterhaltung bleibt." : esc(d.reason), d.code)}
+      ${opt("fork", "Als neuen Chat abzweigen", "Neuer Chat mit allem vor dieser Nachricht. Dieser Chat und deine Dateien bleiben unverändert.")}
+    </div>
+    ${d.mixed.length ? `<div class="error rw-warn">Achtung: Diese Dateien wurden auch außerhalb der Aufträge geändert, zum Beispiel von dir. Beim Zurücksetzen des Codes gehen diese Änderungen mit verloren.${fileList("Auch anderweitig geändert", d.mixed)}</div>` : ""}
+    ${fileList("Wird beim Code zurückgesetzt", d.files)}
+    ${fileList("Bleibt unverändert (nicht von Aufträgen geändert)", d.other)}
+    ${d.code && d.git ? '<div class="explain">Commits und schon Hochgeladenes bleiben bestehen. Zurückgesetzt werden nur die Dateien im Ordner.</div>' : ""}
+    <div class="modal-actions"><button class="btn" id="rwCancel">Abbrechen</button></div>`);
+  $("rwCancel").onclick = closeModal;
+  $("modalCard").querySelectorAll("[data-rw]").forEach((b) => (b.onclick = async () => {
+    const k = b.dataset.rw;
+    $("modalCard").querySelectorAll("[data-rw]").forEach((x) => (x.disabled = true));
+    try {
+      const r = await api("/api/rewind", { turn, code: k === "both" || k === "code", chat: k === "both" || k === "chat", fork: k === "fork", files: d.files });
+      closeModal();
+      await refresh();
+      if (k !== "code") {
+        if (r.attachments.length) { pendingAtt = r.attachments.map((a) => ({ ...a })); renderAtt(); }
+        steerBack(r.text);
+        $("input").focus();
+      }
+      toast(k === "fork" ? "Neuer Chat abgezweigt." : k === "chat" ? "Unterhaltung zurückgesetzt." : `${r.files.length} Datei(en) zurückgesetzt.`);
+    } catch (e) { closeModal(); toast(e.message, 7000); }
+  }));
 }
 
 // ---------- G3: laufenden Auftrag lenken

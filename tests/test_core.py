@@ -45,6 +45,7 @@ def settings(tmp_path, **kw):
     s = Settings(d / "settings.json")
     # Linter nur in Tests, die ihn ausdrücklich wollen – sonst hängt das Ergebnis davon ab, ob ruff installiert ist
     s.update(**{"model": "test-model", "lint": False, "plan_mode": "nie", "selftest_frame": False,
+                 "steps_auto": False,       # Schrittlimit gilt fest, außer der Test will es anders
                  "compact": False,          # D1: Zusammenfassen nur in Tests, die es wollen
                  "chat_project": False, "chat_project_auto": True,   # Chat-Tests: freier Chat, wenn nicht anders gesagt
                  **kw})
