@@ -5,6 +5,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 ## 0.21.1 – 22.12.2026
 
 - Steht die App auf „Nur lesen“ und dein Auftrag verlangt Änderungen oder Tests, fragt sie vor dem Start nach den Rechten. Bisher lief der Auftrag los und konnte am Ende nichts beweisen oder ändern.
+- In großen Projekten und bei Umbauten darf das Modell länger lesen, bevor die App etwas sagt. Sie bittet zuerst nur darum, den Plan festzuhalten, und drängt erst viel später zum Schreiben. Testläufe zählen nicht mehr als Lesen, und das Einlesen verbraucht dort weniger vom Schrittlimit.
 - Das Modell spricht nicht mehr vom „Chat-Modus“, den es in der Oberfläche nicht mehr gibt.
 
 ## 0.21.0 – 22.12.2026

@@ -634,7 +634,19 @@ HELPER_PROMPT = (
 # Auftrag aus dem Gedächtnis gefallen, das Modell fragte „woran soll ich weitermachen?“)
 CONTINUE_RE = re.compile(r"^\s*(bitte\s+)?(mach(e)?\s+(bitte\s+)?)?(weiter(machen)?|fortfahren|fortsetzen|continue|go\s+on|"
                          r"keep\s+going|weiter\s+so|und\s+weiter)(\s+bitte)?\s*[.!]*\s*$", re.IGNORECASE)
-READ_STREAK = 25        # so viele Schritte ohne Änderung bei einem Änderungsauftrag → einmal zum Schreiben drängen
+READ_STREAK = 25        # kleines Projekt: so viel lesen ohne Änderung → an den Plan erinnern; beim Doppelten drängen
+READ_STREAK_MAX = 75
+BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w*|migrier\w*|migrat\w*|"
+                        r"(gesamte?[nms]?|ganze[nms]?|komplette?[nms]?|whole|entire)\s+(projekts?|code\w*|app\w*|project))\b",
+                        re.IGNORECASE)
+
+
+def read_limit(code_lines: int, text: str) -> int:
+    """Wie viele Leseschritte vor der ersten Änderung normal sind. Gesehen 22.12.2026: Refactoring eines Adapters mit
+    3440 Zeilen in einer Datei – nach festen 25 Schritten wurde zum Schreiben gedrängt, mitten in der Planung."""
+    return min(READ_STREAK_MAX, READ_STREAK + code_lines // 250 + (15 if BROAD_TASK.search(text) else 0))
+
+
 # D1: alten Teil der Unterhaltung zusammenfassen statt wegwerfen
 COMPACT_RE = re.compile(r"^\s*/(kompakt|compact)\s*$", re.IGNORECASE)
 SUMMARY_MARK = "[Summary of the earlier conversation – written to save context. Treat it as your own notes:]"
@@ -2543,7 +2555,7 @@ class Agent:
                 self._plan_first(tid, model)
             signatures: dict[str, int] = {}
             edits_done = repeats = streak = 0
-            read_nudged = False
+            read_nudged = 0
             nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text))
@@ -2598,6 +2610,9 @@ class Agent:
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
             idle, idle_hinted = 0, False
+            read_max = read_limit(sum(e.lines for p, e in self.project.files.items() if CODE_FILE_RE.search(p)
+                                      and not p.endswith((".json", ".yml", ".yaml", ".xml"))), self._turn_text)
+            read_credit = (read_max - READ_STREAK) // 2     # Einlesen verbraucht in großen Projekten kein Schrittlimit
             while True:
                 _step += 1
                 self._cur_step = _step
@@ -3240,9 +3255,25 @@ class Agent:
                                          + ("\n" + over_note if over_note else "")})
                 elif over_note:
                     self.history.append({"role": "user", "content": over_note})
-                streak = 0 if edits_done or report_mode else streak + len(calls)
-                if streak >= READ_STREAK and not read_nudged:
-                    read_nudged = True
+                reads = sum(c["name"] != "run_command" for c in calls)       # Tests vorab laufen lassen ist kein Lesen
+                streak = 0 if edits_done or report_mode else streak + reads
+                if streak and reads and step_fresh and read_credit > 0:
+                    read_credit -= 1
+                    budget += 1
+                if streak >= read_max and read_nudged < 1:
+                    read_nudged = 1
+                    self.history.append({"role": "user", "content":
+                                         f"[You have read {streak} times without changing a file. That is fine if you "
+                                         "still need it. Record your plan now with update_todos (small steps, with file "
+                                         "and function names) so it is not lost when older results are dropped. If you "
+                                         "know enough for the first step, start with it. If not, read only what is "
+                                         "still missing for it; for big files use delegate_task – a helper reads them "
+                                         "and returns a short report. The task: " + self._turn_text[:600] + "]"})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               f"{streak} Leseschritte – AI Code Assistant bittet das Modell, seinen Plan festzuhalten. "
+                               "Es darf weiterlesen."})
+                elif streak >= 2 * read_max and read_nudged < 2:
+                    read_nudged = 2
                     self.history.append({"role": "user", "content":
                                          f"[You have taken {streak} steps without changing any file. Stop researching "
                                          "now and start producing the result: write the first file or make the first "
@@ -3250,7 +3281,7 @@ class Agent:
                                          "folder, call delegate_task – a helper reads it and returns a short report, "
                                          "so your memory stays free. The task: " + self._turn_text[:600] + "]"})
                     self.emit({"type": "notice", "turn": tid, "text":
-                               f"Schon {streak} Schritte nur gelesen – AI Code Assistant bittet das Modell, jetzt mit "
+                               f"Schon {streak} Schritte nur gelesen und nichts geändert – AI Code Assistant bittet das Modell, jetzt mit "
                                "dem Schreiben anzufangen."})
                 idle = 0 if step_fresh else idle + 1
                 stuck = self._prog.get("stuck", 0)
