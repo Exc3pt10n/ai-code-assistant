@@ -332,10 +332,12 @@ class GitHub:
     def _stage_all(self, root: Path) -> list[str]:
         """Alles vormerken – außer Dateien, die nach Zugangsdaten aussehen."""
         self._git(["add", "-A"], root)
-        staged = self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0")
+        # Gelöschtes (d) darf mit: Es verrät nichts, und oft soll die Datei gerade deshalb aus dem Repository
+        staged = self._git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d", "-z"], root).split("\0")
         skipped = [f for f in staged if f and SECRET_PATTERNS.search(f)]
-        if skipped:
-            self._git(["rm", "--cached", "-q", "--", *skipped], root)
+        if skipped:      # nur nicht vormerken – „rm --cached“ löschte eine schon bekannte Datei aus dem Repository
+            how = ["reset", "-q"] if self._has_commits(root) else ["rm", "--cached", "-q"]
+            self._git([*how, "--", *(":(literal)" + f for f in skipped)], root)
         return skipped
 
     def _need_repo(self, root: Path) -> str:
