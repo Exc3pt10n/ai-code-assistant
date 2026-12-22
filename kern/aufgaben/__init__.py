@@ -64,12 +64,41 @@ def node_cmd() -> str | None:
     return shutil.which("node")
 
 
+# Das eingebettete Python des Installers hat eine „._pth“-Datei: Dann fehlen Skriptordner und Arbeitsordner im
+# Suchpfad, und eine Prüfung findet die Module des Projekts nicht (ModuleNotFoundError). Dieser Vorspann holt beides
+# nach und startet danach das Skript bzw. „-m modul“ wie ein normales Python.
+PATH_SHIM = (
+    "import os,sys,runpy\n"
+    "sys.path.insert(0,os.getcwd())\n"
+    "a=sys.argv[1:]\n"
+    "if a[:1]==['-m']:\n"
+    "    sys.argv=a[1:]\n"
+    "    runpy.run_module(a[1],run_name='__main__',alter_sys=True)\n"
+    "else:\n"
+    "    sys.argv=a\n"
+    "    sys.path.insert(0,os.path.dirname(os.path.abspath(a[0])))\n"
+    "    runpy.run_path(a[0],run_name='__main__')\n")
+
+
+def is_embedded(exe: str | Path) -> bool:
+    """Eingebettetes Python (python.org-„embed“-Paket): erkennbar an einer *._pth-Datei daneben."""
+    try:
+        return any(Path(exe).parent.glob("*._pth"))
+    except OSError:
+        return False
+
+
+def shim_cmd(cmd: list[str]) -> list[str]:
+    """Befehl so, dass Skript- und Arbeitsordner im Suchpfad stehen – auch bei isoliertem Python."""
+    return [*cmd, "-c", PATH_SHIM]
+
+
 def own_python_cmd() -> list[str]:
     """Das Python, in dem die App selbst läuft (python.exe statt pythonw.exe, damit Ausgaben ankommen)."""
     exe = Path(sys.executable)          # Installer: „AI Code Assistant.exe“ ist eine Kopie von pythonw.exe
     if exe.name.lower() != "python.exe" and exe.with_name("python.exe").exists():
         exe = exe.with_name("python.exe")
-    return [str(exe)]
+    return shim_cmd([str(exe)]) if is_embedded(exe) else [str(exe)]
 
 
 def missing_runtime(task: dict) -> str | None:

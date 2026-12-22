@@ -449,6 +449,13 @@ AskFn = Callable[[str, dict], str]   # (art, details) -> "ja" | "nein" | "immer"
 _INLINE_RE = re.compile(r'^(python3?|py|node)(?:\.exe)?\s+(-c|-e)\s+(["\'])(.*)\3\s*$', re.DOTALL | re.IGNORECASE)
 
 
+# Befehle, die einen Server starten, der nie von selbst endet (auch mitten in einer Befehlskette)
+SERVER_START = re.compile(
+    r"(?:^|[\s&|;(\\/])(?:php(?:\.exe)?\s+(?:\S+\s+)*?-S\s*\S*:\d+|python[\d.]*(?:\.exe)?\s+-m\s+http\.server\b|"
+    r"(?:php\s+)?artisan\s+serve\b|manage\.py\s+runserver\b|flask\s+run\b|uvicorn\s|"
+    r"symfony\s+serve\b)", re.IGNORECASE)
+
+
 def inline_script(command: str, windows: bool | None = None) -> list[str] | None:
     """`python -c "…mehrzeilig…"` / `node -e "…"` direkt als Argumentliste starten. Die Windows-Shell führt
     sonst nur die erste Zeile aus – und meldet trotzdem Erfolg. Unter Windows auch einzeilig, wenn der Code
@@ -1277,6 +1284,13 @@ class Toolbox:
 
     def t_run_command(self, command: str, timeout: int | None = None) -> ToolResult:
         self.unrun.clear()
+        if SERVER_START.search(str(command)):
+            # „php -S … & curl …“: In cmd läuft „&“ nacheinander – der Server endet nie, alles hängt bis zum Zeitlimit
+            return ToolResult("Not run: this starts a server that never ends, so run_command would block until the "
+                              "time limit and the following commands never run. Test without a server instead: "
+                              "include/require the file in a short script with $_SERVER['REQUEST_METHOD'] and $_POST "
+                              "(PHP) or call the handler functions directly, and print the results."
+                              + self._program_hint(), "Server blockiert", ok=False)
         if re.search(r"(?<![&|])&\s*$", str(command)) or re.match(r"\s*(start|nohup)\s", str(command), re.I):
             return ToolResult("Not run: run_command always waits until the command has finished – a trailing `&`, "
                               "`start` or `nohup` does not run it in the background here; it would only block until "

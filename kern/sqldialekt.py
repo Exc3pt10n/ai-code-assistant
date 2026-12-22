@@ -279,6 +279,10 @@ def _kompat(conn):
         ("split_part", 3): lambda s, d, i: (str(s).split(str(d)) + [""] * int(i))[int(i) - 1] if int(i) > 0 else "",
         ("lpad", 3): lambda s, n, p: (str(p) * int(n) + str(s))[-int(n):] if len(str(s)) < int(n) else str(s)[:int(n)],
         ("rpad", 3): lambda s, n, p: (str(s) + str(p) * int(n))[:int(n)],
+        # Datumsteile (T-SQL/MySQL YEAR(d) usw.); Datum als Text „JJJJ-MM-TT…“ wie in SQLite üblich
+        ("year", 1): lambda d: int(str(d)[:4]),
+        ("month", 1): lambda d: int(str(d)[5:7]),
+        ("day", 1): lambda d: int(str(d)[8:10]),
     }
     for (name, n), f in fns.items():
         try:

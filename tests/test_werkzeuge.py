@@ -99,3 +99,27 @@ def test_mmap_off_only_when_model_fits_on_own_gpu(monkeypatch):
     monkeypatch.setattr(hw, "gpu_info", lambda: {"vram_gb": 16, "vendor": "intel", "integrated": True})
     set_mmap(be, "auto")
     assert be.vram_bytes == 0 and be.load_opts("klein:7b") == {}   # gemeinsamer Speicher: nichts ändern
+
+
+def test_python_version_picks_newest_stable():
+    from kern.werkzeuge import python_version
+    assert python_version(["3.9.9", "3.14.11", "3.15.3", "3.16.0-a3", "2.7.18"]) == "3.15.3"
+
+
+def test_download_checks_nuget_sha512(tmp_path, monkeypatch):
+    import base64, hashlib, io
+    from kern import werkzeuge
+    data = b"paket"
+    good = base64.b64encode(hashlib.sha512(data).digest()).decode()
+
+    class R(io.BytesIO):
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(werkzeuge.urllib.request, "urlopen", lambda *a, **k: R(data))
+    f = werkzeuge.download("https://x/p.nupkg", None, sha512_b64=good)
+    assert f.read_bytes() == data
+    f.unlink()
+    import pytest
+    with pytest.raises(werkzeuge.ToolError):
+        werkzeuge.download("https://x/p.nupkg", None, sha512_b64=base64.b64encode(b"x" * 64).decode())

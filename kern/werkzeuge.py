@@ -8,6 +8,7 @@ Vorhandene Installationen des Systems haben Vorrang: Was schon gefunden wird, wi
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -33,6 +34,8 @@ PHP_INDEX = "https://windows.php.net/downloads/releases/releases.json"
 PHP_BASE = "https://windows.php.net/downloads/releases/"
 GIT_RELEASE = "https://api.github.com/repos/git-for-windows/git/releases/latest"
 DOTNET_SCRIPT = "https://dot.net/v1/dotnet-install." + ("ps1" if WIN else "sh")
+PYTHON_INDEX = "https://api.nuget.org/v3-flatcontainer/python/index.json"
+PYTHON_REG = "https://api.nuget.org/v3/registration5-semver1/python/{v}.json"
 CSHARP_LS_INDEX = "https://api.nuget.org/v3-flatcontainer/csharp-ls/index.json"
 VCREDIST = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 TIMEOUT = 60
@@ -52,6 +55,8 @@ def _dirs(b: Path | None = None) -> dict[str, Path]:
     return {"node": b / "node" if WIN else b / "node" / "bin",
             "npm": b / "npm" if WIN else b / "npm" / "bin",
             "php": b / "php",
+            "python": b / "python" / "tools",
+            "python-scripts": b / "python" / "tools" / "Scripts",
             "git": b / "git" / "cmd",
             "dotnet": b / "dotnet",
             "dotnet-tools": b / "dotnet-tools"}
@@ -90,6 +95,7 @@ COMPONENTS = [
     ("node", "Node.js", 35, False),
     ("sprachserver", "Sprachserver (TypeScript, PHP, Python) und abaplint", 70, False),
     ("abapunit", "ABAP-Unit (Transpiler und open-abap-core)", 20, False),
+    ("python", "Python", 60, True),
     ("php", "PHP", 32, True),
     ("git", "Git (MinGit)", 40, True),
     ("dotnet", ".NET SDK", 250, False),
@@ -105,6 +111,9 @@ def _have(cid: str) -> bool:
     if cid == "abapunit":
         from . import abapunit
         return abapunit.ready()
+    if cid == "python":
+        exe = _which("python")                  # Microsoft-Store-Platzhalter startet kein Python
+        return bool(exe and "WindowsApps" not in exe)
     if cid == "php":
         return bool(_which("php"))
     if cid == "git":
@@ -123,7 +132,7 @@ def plan() -> list[dict]:
         if win_only and not WIN:
             continue
         have = _have(cid)
-        path = {"node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
+        path = {"python": "python", "node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
                 "dotnet": "dotnet", "csharp-ls": "csharp-ls"}.get(cid)
         out.append({"id": cid, "label": label, "mb": mb, "have": have,
                     # ABAP-Unit liegt immer im Datenordner der App
@@ -139,10 +148,11 @@ def _get(url: str, timeout: int = TIMEOUT) -> bytes:
         return r.read()
 
 
-def download(url: str, sha256: str | None, progress=None) -> Path:
-    """In eine temporäre Datei laden; mit Prüfsumme vergleichen (falsch → Datei weg, Fehler)."""
+def download(url: str, sha256: str | None, progress=None, sha512_b64: str | None = None) -> Path:
+    """In eine temporäre Datei laden; mit Prüfsumme vergleichen (falsch → Datei weg, Fehler).
+    sha512_b64: Prüfsumme in der Form von NuGet (SHA-512, Base64)."""
     req = urllib.request.Request(url, headers=UA)
-    h = hashlib.sha256()
+    h = hashlib.sha512() if sha512_b64 else hashlib.sha256()
     fd, tmp = tempfile.mkstemp(prefix="aica-", suffix="-" + url.rsplit("/", 1)[-1][:60])
     try:
         with os.fdopen(fd, "wb") as f, urllib.request.urlopen(req, timeout=TIMEOUT) as r:
@@ -160,7 +170,9 @@ def download(url: str, sha256: str | None, progress=None) -> Path:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
-    if sha256 and h.hexdigest().lower() != sha256.lower():
+    bad = (sha512_b64 and base64.b64encode(h.digest()).decode() != sha512_b64.strip()) or \
+        (not sha512_b64 and sha256 and h.hexdigest().lower() != sha256.lower())
+    if bad:
         Path(tmp).unlink(missing_ok=True)
         raise ToolError(f"Prüfsumme stimmt nicht für {url.rsplit('/', 1)[-1]} – Download verworfen.")
     return Path(tmp)
@@ -178,7 +190,7 @@ def extract(archive: Path, dest: Path, strip: int = 0) -> None:
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     name = archive.name.lower()
-    if name.endswith(".zip"):
+    if name.endswith((".zip", ".nupkg")):
         with zipfile.ZipFile(archive) as z:
             for info in z.infolist():
                 parts = Path(info.filename.replace("\\", "/")).parts[strip:]
@@ -323,6 +335,36 @@ def install_php(log, progress) -> str:
     return f"PHP {ver}"
 
 
+def python_version(versions: list[str]) -> str:
+    """Neueste stabile 3.x-Version aus dem NuGet-Verzeichnis."""
+    stable = [v for v in versions if re.fullmatch(r"3\.\d+\.\d+", v)]
+    if not stable:
+        raise ToolError("Keine stabile Python-Version auf nuget.org gefunden.")
+    return max(stable, key=lambda v: tuple(int(x) for x in v.split(".")))
+
+
+def install_python(log, progress) -> str:
+    ver = python_version(json.loads(_get(PYTHON_INDEX)).get("versions") or [])
+    reg = json.loads(_get(PYTHON_REG.format(v=ver)))
+    entry = json.loads(_get(reg["catalogEntry"]))
+    sha = entry.get("packageHash") if (entry.get("packageHashAlgorithm") or "").upper() == "SHA512" else None
+    if not sha:
+        raise ToolError("nuget.org nennt keine Prüfsumme für Python – abgebrochen.")
+    log(f"Lade Python {ver} …")
+    f = download(reg["packageContent"], None, progress, sha512_b64=sha)
+    dest = base() / "python"
+    try:
+        extract(f, dest)                        # .nupkg ist ein Zip-Archiv
+    finally:
+        f.unlink(missing_ok=True)
+    exe = dest / "tools" / "python.exe"
+    r = _run([str(exe), "-c", "import sys; print(sys.version.split()[0])"], timeout=60)
+    if r.returncode != 0:
+        raise ToolError("Python ist geladen, startet aber nicht: " + (r.stderr or r.stdout).strip()[-300:])
+    _run([str(exe), "-m", "ensurepip", "--default-pip"], timeout=300)    # pip dazu; Fehler hier sind nicht schlimm
+    return f"Python {ver}"
+
+
 def git_source(release: dict) -> tuple[str, str, str]:
     """(Version, URL, sha256) von MinGit 64 bit (ohne busybox)."""
     for a in release.get("assets") or []:
@@ -398,7 +440,7 @@ def install_csharp_ls(log, progress) -> str:
     raise ToolError("csharp-ls ließ sich nicht installieren: " + last)
 
 
-INSTALLERS = {"node": install_node, "sprachserver": install_npm, "abapunit": install_abapunit, "php": install_php,
+INSTALLERS = {"node": install_node, "sprachserver": install_npm, "abapunit": install_abapunit, "php": install_php, "python": install_python,
               "git": install_git, "dotnet": install_dotnet, "csharp-ls": install_csharp_ls}
 ORDER = [c[0] for c in COMPONENTS]
 NEEDS = {"sprachserver": "node", "abapunit": "node", "csharp-ls": "dotnet"}

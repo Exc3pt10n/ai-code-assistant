@@ -143,11 +143,7 @@ def python_cmd() -> list[str]:
         exe = shutil.which(name)
         if exe and "WindowsApps" not in exe:       # Microsoft-Store-Platzhalter startet kein Python
             return [exe]
-    own = Path(sys.executable)
-    for cand in (own.with_name("python.exe"), own.with_name("python")):
-        if cand.exists():
-            return [str(cand)]
-    return [sys.executable]
+    return aufgaben.own_python_cmd()
 
 
 def write_project(dest: Path, files: dict[str, str | bytes]):
