@@ -1142,7 +1142,8 @@ class Toolbox:
 
     def t_view_page(self, page: str, width=None, full_page: bool = False) -> ToolResult:
         """H4: lokale Seite ansehen. Ändert nichts im Projekt, führt aber ihre Skripte im Browser aus – darum mit
-        Rückfrage, außer bei „Alles ohne Nachfrage“. Im Modus „Nur lesen“ wird immer gefragt."""
+        Rückfrage, außer bei „Alles ohne Nachfrage“ oder nach „Immer erlauben“ für diese Adresse. „Alles ohne
+        Nachfrage“ gilt nicht im Modus „Nur lesen“."""
         from . import attachments, webansicht
         from .backends import is_cloud_model
         if self.settings.get("unattended"):

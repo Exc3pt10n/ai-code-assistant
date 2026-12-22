@@ -2534,8 +2534,9 @@ function workClose(t) {
   if (w.read.size) parts.push(`${w.read.size} Datei${w.read.size === 1 ? "" : "en"} angesehen`);
   if (w.changed.size) parts.push(`${w.changed.size} geändert`);
   if (w.cmds) parts.push(`${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}`);
+  if (w.page) parts.push("Webseite ansehen");
   // Nach der Antwort ohne gelesene/geänderte Dateien: das ist die eigene Prüfung der App
-  const check = w.afterText && !w.read.size && !w.changed.size;
+  const check = w.afterText && !w.read.size && !w.changed.size && !w.page;
   w.status.textContent = check ? "Prüfung durch AI Code Assistant" + (w.cmds ? ` · ${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}` : "")
     : parts.length ? parts.join(" · ") : (w.steps ? "Arbeitsschritte" : "Hinweise");
   const ms = Date.now() - w.t0;
@@ -2747,6 +2748,7 @@ function handle(ev) {
       w.steps += 1;
       w.tools = w.tools || {};
       w.tools[ev.step] = ev.tool || "";
+      if (ev.tool === "view_page") w.page = true;
       workStatus(w, ev.label + " …");
       const s = el("div", "step");
       // Erster Testlauf der App vor der Arbeit: ein Fehlschlag ist hier die Ausgangslage, kein Fehler
