@@ -71,9 +71,11 @@ def changed_files(root: Path) -> list[tuple[str, str]]:
         if len(p) < 4:
             continue
         code, path = p[:2], p[3:]
-        if code[0] in "RC":           # umbenannt: danach folgt der alte Name
-            i += 1
         items.append((code, path))
+        if "R" in code or "C" in code:           # danach folgt der alte Name
+            if "R" in code and i < len(parts):   # umbenannt heißt auch: den alten gibt es nicht mehr
+                items.append(("D ", parts[i]))
+            i += 1
     return items
 
 
@@ -152,10 +154,14 @@ def log(root: Path, count: int = 10, path: str = "") -> str:
 
 def commit_plan(root: Path, files: list[str] | None, secret_re) -> tuple[list[str], list[str]]:
     """Welche Dateien kämen in den Commit? → (Dateien, ausgelassen mit Grund)."""
-    changed = [p for _c, p in changed_files(root)]
+    items = changed_files(root)
+    changed = [p for _c, p in items]
     if files:
         want = {f.replace("\\", "/").strip().removeprefix("./") for f in files if str(f).strip()}
         chosen = [p for p in changed if p in want or any(p.startswith(w.rstrip("/") + "/") for w in want)]
+        for (c, neu), (_c, alt) in zip(items, items[1:]):      # umbenannt: beide Namen gehören zusammen
+            if "R" in c and neu in chosen and alt not in chosen:
+                chosen.append(alt)
     else:
         chosen = changed
     skipped = []
@@ -173,12 +179,20 @@ def commit_plan(root: Path, files: list[str] | None, secret_re) -> tuple[list[st
     return keep, skipped
 
 
+def addable(root: Path, files: list[str]) -> list[str]:
+    """Ohne schon vorgemerkte Löschungen: Die kennt „git add“ nicht mehr und bricht mit einem Fehler ab."""
+    known = set(git(root, "ls-files", "-z").split("\0"))
+    return [f for f in files if f in known or (Path(root) / f).exists()]
+
+
 def commit(root: Path, message: str, files: list[str]) -> str:
     """Genau diese Dateien committen (andere vorgemerkte Änderungen bleiben unberührt). → kurzer Hash."""
     if not files:
         raise GitError("Nichts zu committen.")
-    git(root, "add", "-A", "--", *files)
-    git(root, "commit", "-q", "-F", "-", "--", *files, inp=message.encode("utf-8"))
+    add = addable(root, files)
+    if add:
+        git(root, "add", "-A", "--", *(":(literal)" + f for f in add))
+    git(root, "commit", "-q", "-F", "-", "--", *(":(literal)" + f for f in files), inp=message.encode("utf-8"))
     return git(root, "rev-parse", "--short", "HEAD").strip()
 
 

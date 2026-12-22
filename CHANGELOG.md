@@ -15,6 +15,19 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Mehr Gedächtnis:** Die App misst jetzt, wie viel Grafikspeicher ein größeres Gedächtnis wirklich kostet, und wächst weiter, solange das Tempo hält und nichts in den Arbeitsspeicher rutscht. Das erste Laden eines Modells dauert dadurch einmal länger.
 - **Fenster:** Das × zum Schließen ist immer sichtbar, Tab bleibt im Fenster. Geschriebener Text in „Projektregeln“ und „Automatische Befehle“ geht durch Esc oder einen Klick daneben nicht mehr sofort verloren.
 - **Seitenleiste:** Lange Zweignamen brauchen nur noch eine Zeile.
+- **Große Änderungen:** Die Änderungskarte vergleicht auch Dateien mit Tausenden Zeilen in unter einer Sekunde.
+
+**Behoben**
+- **Hochladen:** Dateien wie `.env.example`, die schon im Repository lagen, wurden beim Hochladen dort gelöscht. Umbenannte Dateien kommen jetzt vollständig in den Commit.
+- **Rückgängig:** Dateien, die beim Sichern gesperrt waren, werden beim Zurücksetzen nicht mehr gelöscht.
+- **„Immer erlauben“** galt auch für Befehle, die mit `&&` oder `;` angehängt waren. Die Sperrregeln erkennen jetzt auch Löschbefehle hinter `cd`, `if` oder in einer weiteren Shell.
+- **Zeichen und Zeilenenden:** Dateien mit alten DOS-Umlauten oder gemischten Zeilenenden bleiben beim Ändern erhalten.
+- **Lange Unterhaltungen** verloren beim Speichern ihren Anfang.
+- **„Stopp“** direkt nach dem Absenden ging verloren. Zwei Aufträge können nicht mehr gleichzeitig starten, auch nicht in der Warteschlange.
+- **Warteschlange:** Ein Zweig mit eigenen Commits des Modells wird nicht mehr gelöscht.
+- **GitHub-Schlüssel** wird auch in umgewandelter Form und in Programm-Ausgaben verborgen.
+- **Update:** Schlägt es fehl, bleibt die alte Version vollständig erhalten.
+- **Klonen:** Ein abgebrochener Klon gilt nicht mehr als fertig, gleichnamige Repositorys werden unterschieden.
 
 ## 0.26.1 – 22.12.2026
 

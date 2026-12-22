@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 from . import protokoll
-from .config import data_dir
+from .config import data_dir, ersetzen
 from .github import scan_text
 
 TOOL = "remember"
@@ -88,7 +88,7 @@ def _schreiben(root, d: dict) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".neu")
     tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, f)
+    ersetzen(tmp, f)
 
 
 def alle(root) -> list[dict]:

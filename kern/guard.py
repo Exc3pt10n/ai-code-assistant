@@ -116,8 +116,8 @@ def _tokens(segment: str) -> list[str]:
 _CODE_DELETE = re.compile(r"(rmtree|os\.remove|os\.unlink|os\.rmdir|unlinkSync|rmSync|rmdirSync|(?:File|Directory)(?:\.|\]::)Delete)\(\s*r?['\"]([^'\"]+)['\"]", _I)
 
 
-def _outside(token: str, root: Path) -> bool:
-    """Zeigt das Argument eines Lösch-Befehls aus dem Projektordner heraus?"""
+def _outside(token: str, root: Path, cwd: Path | None = None) -> bool:
+    """Zeigt das Argument eines Lösch-Befehls aus dem Projektordner heraus? cwd: Ordner nach einem „cd“ davor."""
     t = token.strip("\"'")
     if not t or t.startswith("-") or _WIN_SWITCH.match(t):
         return False
@@ -131,7 +131,7 @@ def _outside(token: str, root: Path) -> bool:
             return True                   # Windows-Pfad auf Linux: sicher nicht das Projekt
         base = p
     else:
-        base = root / t
+        base = (cwd or root) / t
     try:
         full = Path(os.path.normpath(str(base.resolve() if base.exists() else os.path.abspath(base))))
     except (OSError, ValueError):
@@ -153,42 +153,102 @@ def _deletes_whole_project(tokens: list[str], root: Path) -> bool:
     return False
 
 
-def check(command: str, root: Path) -> tuple[str, str]:
+def _inner(name: str, toks: list[str]) -> str | None:
+    """Befehl, den eine Shell ausführen soll („cmd /s /c …“, „powershell -NoProfile -Command …“, „bash -lc …“).
+    None: keiner zu sehen; „?“: verschlüsselt angegeben."""
+    i = 1
+    while i < len(toks):
+        t = toks[i].lower()
+        if name == "cmd":
+            if m := re.match(r"/[ck](.*)", t, re.S):
+                return " ".join(x for x in (toks[i][2:] if m.group(1) else "", *toks[i + 1:]) if x)
+        elif name in ("bash", "sh"):
+            if re.fullmatch(r"-[a-z]*c", t):
+                return " ".join(toks[i + 1:])
+        elif t[:1] in "-/" and len(t) > 1:
+            opt = t[1:]
+            if "command".startswith(opt):
+                return " ".join(toks[i + 1:])
+            if opt == "ec" or "encodedcommand".startswith(opt):
+                return "?"
+            if "file".startswith(opt):
+                return None
+            if opt not in ("noprofile", "nop", "nologo", "noninteractive", "noni", "noexit", "noe", "sta", "mta"):
+                i += 1                                    # -ExecutionPolicy Bypass, -WindowStyle Hidden …
+        else:
+            return " ".join(toks[i:])                     # powershell Remove-Item …
+        i += 1
+    return None
+
+
+def _cd(toks: list[str], root: Path, cwd: Path) -> Path:
+    """Ordner nach „cd …“; nicht zu bestimmen oder außerhalb: der Ordner über dem Projekt."""
+    ziel = " ".join(t for t in toks[1:] if t.lower() not in ("/d", "-path", "-literalpath", "--")).strip("\"' ")
+    if os.name == "nt":
+        ziel = re.sub(r"^/([a-z])(?=/|$)", r"\1:", ziel, flags=_I)
+    if not ziel or ziel == "-" or ziel.startswith("+"):
+        return cwd
+    if _outside(ziel, root, cwd):
+        return root.parent
+    return Path(os.path.normpath(cwd / ziel))
+
+
+# danach folgt der eigentliche Befehl: „if exist x rd /s /q y“, „for … do del …“, „call del …“
+_DAVOR = {"if", "for", "else", "call", "do", "then", "time", "env", "xargs", "nohup"}
+
+
+def check(command: str, root: Path, _ort: dict | None = None) -> tuple[str, str]:
     """Liefert ("block" | "ask" | "ok", Begründung)."""
     cmd = command.strip()
+    ort = _ort if _ort is not None else {"cwd": root}
     for rx, why in BLOCK_RULES:
         if rx.search(cmd):
             return "block", why
     ask = None
-    for seg in _SPLIT.split(cmd):
-        toks = _tokens(seg)
+    zeilen = [cmd] if re.match(r"\s*(python[\d.]*|py|node)(\.exe)?\s", cmd, _I) else cmd.split("\n")
+    for seg in (s for z in zeilen for s in _SPLIT.split(z)):
+        toks = [t for t in ([x.lstrip("(@") if i == 0 else x for i, x in enumerate(_tokens(seg.strip(" \t({@")))]) if t]
         if not toks:
             continue
-        name = Path(toks[0].strip("\"'")).name.lower()
-        name = re.sub(r"\.(exe|cmd|bat)$", "", name)
-        if name in ("cmd", "powershell", "pwsh", "bash", "sh") and len(toks) > 2:
-            inner = " ".join(toks[2:]) if toks[1].lower() in ("/c", "/k", "-c", "-command", "-noprofile") else ""
-            if inner:
-                lvl, why = check(inner, root)
+
+        def kurz(t: str) -> str:
+            return re.sub(r"\.(exe|cmd|bat)$", "", Path(t.strip("\"'(@")).name.lower())
+        name = kurz(toks[0])
+        if name in _DAVOR:
+            ab = next((i for i, t in enumerate(toks) if kurz(t) in _DELETE_CMDS), None)
+            if ab is not None:
+                toks = toks[ab:]
+                name = kurz(toks[0])
+        if name in _DELETE_CMDS and "(" not in toks[-1]:
+            toks[-1] = toks[-1].rstrip(")") or "."
+        if name in ("cd", "chdir", "pushd", "set-location", "sl"):
+            ort["cwd"] = _cd([t.rstrip(")") for t in toks], root, ort["cwd"])
+            continue
+        if name in ("cmd", "powershell", "pwsh", "bash", "sh") and len(toks) > 1:
+            inner = _inner(name, toks)
+            if inner == "?":
+                ask = ask or "führt einen verschlüsselt angegebenen Befehl aus"
+            elif inner:
+                lvl, why = check(inner, root, ort)
                 if lvl == "block":
                     return lvl, why
                 if lvl == "ask":
                     ask = ask or why
             continue
         for m in _CODE_DELETE.finditer(seg):      # python -c "shutil.rmtree('…')", node -e "fs.rmSync('…')"
-            if _outside(m.group(2), root):
+            if _outside(m.group(2), root, ort["cwd"]):
                 return "block", "löscht Dateien außerhalb des Projektordners"
             ask = ask or "löscht Dateien per Skript"
         if name in _DELETE_CMDS:
-            if any(_outside(t, root) for t in toks[1:]):
+            if any(_outside(t, root, ort["cwd"]) for t in toks[1:]):
                 return "block", "löscht Dateien außerhalb des Projektordners"
-            if _deletes_whole_project(toks, root):
+            if _deletes_whole_project(toks, ort["cwd"]):
                 ask = ask or "löscht den ganzen Projektinhalt"
             elif _RECURSIVE.search(seg):
                 ask = ask or "löscht ganze Ordner"
         if name in ("move", "mv", "move-item", "copy", "cp", "copy-item", "robocopy", "xcopy") and len(toks) > 2:
             dest = [t for t in toks[1:] if not t.startswith("-") and not _WIN_SWITCH.match(t)]
-            if dest and _outside(dest[-1], root):
+            if dest and _outside(dest[-1], root, ort["cwd"]):
                 ask = ask or "schreibt Dateien außerhalb des Projektordners"
     ask = kills_programs(cmd) or ask
     if ask:

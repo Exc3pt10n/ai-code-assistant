@@ -236,6 +236,17 @@ OLD_UPDATE_REPOS = {"Exc3pt10n/kern"}
 SECRET_KEYS = ("github_token", "web_ollama_key")
 
 
+def ersetzen(neu, ziel) -> None:
+    """Fertig geschriebene Datei an ihren Platz setzen. Windows lehnt das ab, solange jemand die alte liest (ein
+    anderer Thread, Virenscanner, Dateisuche) – das dauert nur kurz, also noch einmal versuchen."""
+    for warten in (0.02, 0.05, 0.1, 0.2, 0.4, 0.8):
+        try:
+            return os.replace(neu, ziel)
+        except PermissionError:
+            time.sleep(warten)
+    os.replace(neu, ziel)
+
+
 class Settings:
     def __init__(self, path: Path | None = None):
         self.path = path or (data_dir() / "settings.json")
@@ -327,4 +338,4 @@ class Settings:
                 os.chmod(tmp, 0o600)             # nur für dich lesbar
             except OSError:
                 pass
-        tmp.replace(self.path)
+        ersetzen(tmp, self.path)

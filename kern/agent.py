@@ -995,7 +995,7 @@ class Agent:
     def stop(self):
         self._stop = True
         self.toolbox.programs.stop_all("user")       # A2: auch Programme im Hintergrund beenden
-        for p in self._pending.values():
+        for p in list(self._pending.values()):
             p["answer"] = "nein"
             p["event"].set()
 
@@ -1016,6 +1016,8 @@ class Agent:
         pid = uuid.uuid4().hex[:10]
         ev = threading.Event()
         self._pending[pid] = {"event": ev, "answer": "nein"}
+        if self._stop:                       # „Stopp“ genau dazwischen hat diese Frage noch nicht gesehen
+            ev.set()
         self.emit({"type": "permission", "id": pid, "turn": self.turn_id, "kind": kind, **detail})
         ev.wait()
         ans = self._pending.pop(pid)["answer"]
@@ -2676,7 +2678,9 @@ class Agent:
 
     def run_turn(self, text: str, attachment_ids: list[str] | None = None):
         self.busy = True
-        self._stop = self.__dict__.pop("stop_vorab", False)      # „Stopp“, während noch das Modell eingemessen wurde
+        vorab = self.__dict__.pop("stop_vorab", False)           # „Stopp“, während noch das Modell eingemessen wurde
+        if not self.__dict__.pop("reserviert", False):           # sonst gilt „Stopp“ schon seit dem Absenden
+            self._stop = vorab
         self.turn_id = uuid.uuid4().hex[:8]
         tid = self.turn_id
         self._plan, self._plan_last = None, None       # Plan gilt nur für diesen Auftrag
@@ -4236,6 +4240,7 @@ class Agent:
             self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": "hook",
                        "label": "Nach Änderung: " + hooks.expand(cmd, rel)})
             ok, out, sec = hooks.run(root, cmd, rel, env=self.toolbox._command_env())
+            out = self.toolbox._hide_token(out)
             self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": ok,
                        "summary": "ok" if ok else "meldet Fehler", "detail": out[:20000], "diff": "",
                        "ms": round(sec * 1000)})

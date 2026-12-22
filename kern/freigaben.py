@@ -12,7 +12,7 @@ import re
 import shlex
 from pathlib import Path
 
-from .config import data_dir
+from .config import data_dir, ersetzen
 
 MAX_PER_PROJECT = 50
 
@@ -36,7 +36,7 @@ _NEVER_SUB = re.compile(
 _INLINE = {"-c", "-e", "-r", "--eval", "-p", "--print", "-command", "-encodedcommand", "/c", "/k"}
 # zweites Wort startet beliebige Unterbefehle: das dritte Wort gehört dazu
 _DISPATCH = {"run", "run-script", "artisan", "manage.py", "bin/console", "console", "exec"}
-_OPS = re.compile(r"&&|\|\||[;|&<>`]|\$\(")
+VERKETTET = re.compile(r"&&|\|\||[;|&<>`\n]|\$\(")
 
 
 def _file() -> Path:
@@ -60,7 +60,7 @@ def _save(d: dict) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".neu")
     tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, f)
+    ersetzen(tmp, f)
 
 
 def _words(command: str) -> list[str]:
@@ -74,7 +74,7 @@ def entry(command: str) -> str | None:
     """Was sich dauerhaft merken ließe: die ersten zwei Wörter (z. B. „dotnet test“,
     „php vendor/bin/phpunit“, „python -m pytest“), oder None, wenn der Befehl nie dauerhaft gelten darf."""
     command = str(command).strip()
-    if not command or _OPS.search(command):
+    if not command or VERKETTET.search(command):
         return None                                 # verkettete Befehle, Umleitungen: nur einzeln erlauben
     w = _words(command)
     if not w:

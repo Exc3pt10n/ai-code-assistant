@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from . import geheim
-from .config import data_dir
+from .config import data_dir, ersetzen
 
 LOGIN_TIMEOUT = 10
 QUERY_TIMEOUT = 30
@@ -106,7 +106,7 @@ def save(entries: list[dict]) -> None:
     if os.name != "nt":
         os.chmod(tmp, 0o600)
     tmp.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, f)
+    ersetzen(tmp, f)
 
 
 def public(entries: list[dict]) -> list[dict]:

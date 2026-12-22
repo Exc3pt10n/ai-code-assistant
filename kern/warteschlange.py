@@ -90,6 +90,12 @@ def finish(root: Path, base: str, branch: str, text: str) -> tuple[str | None, s
         if code:
             return None, "Commit fehlgeschlagen: " + out[-300:]
         commit = _git(root, "rev-parse", "--short", "HEAD")[1] or None
+    else:                                           # nichts mehr offen: hat das Modell selbst committet?
+        code, n = _git(root, "rev-list", "--count", f"{base}..{branch}")
+        if code:
+            return None, "Der Zweig ließ sich nicht prüfen: " + n[-300:]
+        if n != "0":
+            commit = _git(root, "rev-parse", "--short", branch)[1] or None
     code, out = _git(root, "switch", base)
     if code:
         return commit, f"Zurück auf {base} fehlgeschlagen: " + out[-300:]

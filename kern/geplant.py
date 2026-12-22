@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import gitchat, protokoll, sessions, warteschlange, zweig
-from .config import broad_folder, data_dir, is_free_dir
+from .config import broad_folder, data_dir, ersetzen, is_free_dir
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS
 from .lauf import Lauf, LaufSettings, projekt
@@ -275,7 +275,7 @@ class Geplant:
         f = self._datei()
         tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps({"jobs": jobs}, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(f)
+        ersetzen(tmp, f)
 
     def _setzen(self, jid: str, **kw) -> None:
         with self.lock:

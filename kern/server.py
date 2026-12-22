@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, mcp, hardware, hook_ereignisse, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig, skills, prwache, notizen, rollen
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -50,14 +50,17 @@ class EventBus:
     def __init__(self):
         self.clients: list[queue.Queue] = []
         self.log: list[dict] = []
+        self.max_log = 20000
         self.lock = threading.Lock()
 
     def publish(self, ev: dict):
         with self.lock:
             if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant"):
                 self.log.append(ev)
-                if len(self.log) > 20000:
-                    self.log = self.log[-15000:]
+                if len(self.log) > self.max_log:
+                    # Zusammenfassen statt vorn abschneiden: Aus diesem Protokoll wird die Unterhaltung gespeichert
+                    self.log = sessions.merge_events(self.log)
+                    self.max_log = max(20000, 2 * len(self.log))
             for q in self.clients:
                 q.put(ev)
 
@@ -185,6 +188,7 @@ class App:
             self.compare_last = None
         self.compare_progress: dict = {}         # Stand des laufenden Vergleichs (für neu geöffnete Fenster)
         self.update = {"status": "idle", "current": __version__}
+        self.update_lock = threading.Lock()
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
         self.pr_wache = prwache.PrWache()     # H3: Pull-Request zum geöffneten Zweig
         self.gh_error: str | None = None
@@ -469,10 +473,21 @@ class App:
                 return                                   # Auftrag schon vorbei
             time.sleep(2)
 
+    def beschaeftigt(self) -> bool:
+        """Läuft ein Auftrag? Auch zwischen zwei Aufträgen der Warteschlange: Dann wechselt sie den Zweig und
+        committet – ein neuer Chat, ein anderes Projekt oder ein zweiter Auftrag käme ihr in die Quere."""
+        return bool(self.agent and self.agent.busy) or self.queue_cur is not None
+
+    def _reservieren(self) -> None:
+        """Agent für einen neuen Auftrag belegen (unter der Sperre der geplanten Aufträge, damit nur einer gewinnt).
+        „Stopp“ gilt ab jetzt; danach setzt es niemand mehr zurück."""
+        self.agent._stop = False
+        self.agent.reserviert = True
+        self.agent.busy = True
+
     def _run_turn(self, text: str, attachments: list):
         """Auftrag ausführen; vorher das Gedächtnis dem gerade freien Grafikspeicher anpassen."""
         model, agent = self.settings["model"], self.agent
-        agent._stop = False
         try:
             ctx = int(self.settings["num_ctx"])
             new = self.gedaechtnis(model, ctx)
@@ -486,7 +501,13 @@ class App:
             agent.stop_vorab = True
         if self.backend.name == "ollama" and not is_cloud_model(model):
             threading.Thread(target=self._melde_geladen, args=(model,), daemon=True).start()
-        agent.run_turn(text, attachments)
+        try:
+            agent.run_turn(text, attachments)
+        except Exception as e:  # noqa: BLE001 – sonst bliebe die App für immer „beschäftigt“
+            nr = protokoll.error("Auftrag abgebrochen", e)
+            agent.busy = False
+            self._emit({"type": "turn_end", "turn": agent.turn_id, "stats": None, "result": None,
+                        "stopped": bool(agent._stop), "error": f"Interner Fehler: {type(e).__name__}: {e} (Nr. {nr})"})
 
     # ---------- Projekt ----------
     # ---------- Sitzungen ----------
@@ -536,10 +557,9 @@ class App:
             self.bus.publish({"type": "sessions"})
 
     def open_session(self, sid: str):
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist (oder stoppen).")
         self.geplant.chat_frei(sid)
-        self._queue_drop()
         if self.comparing:
             raise ValueError("Der Modellvergleich läuft noch.")
         data = self.sessions.load(sid)
@@ -549,6 +569,7 @@ class App:
         if not Path(path).is_dir():
             raise ValueError(f"Der Projektordner dieser Unterhaltung existiert nicht mehr: {path}")
         if self.project is not None and self.project.root == Path(path).resolve() and not self.indexing:
+            self._queue_drop()
             self._set_place(self.project.root)
             with self.lock:
                 self.session_id = sid
@@ -569,7 +590,7 @@ class App:
         self.bus.publish({"type": "sessions"})
 
     def delete_session(self, sid: str):
-        if sid == self.session_id and self.agent and self.agent.busy:
+        if sid == self.session_id and self.beschaeftigt():
             raise ValueError("Diese Unterhaltung arbeitet gerade. Bitte zuerst stoppen.")
         self.geplant.chat_frei(sid)
         self.sessions.delete(sid)
@@ -578,10 +599,10 @@ class App:
         self.bus.publish({"type": "sessions"})
 
     def open_project(self, path: str, restore: dict | None = None, sid: str | None = None):
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        proj = Project(path)                 # gibt es den Ordner nicht, bleibt alles, wie es ist
         self._queue_drop()
-        proj = Project(path)
         with self.lock:
             self.project = proj
             self.agent = None
@@ -598,10 +619,16 @@ class App:
         def work():
             t0 = time.perf_counter()
             self.bus.publish({"type": "index", "status": "running"})
-            info = proj.refresh()
+            try:
+                info = proj.refresh()
+            except Exception as e:  # noqa: BLE001 – sonst bliebe das Projekt für immer „wird eingelesen“
+                info = {"files": len(proj.files)}
+                self.bus.publish({"type": "notice_global", "text": "Das Projekt ließ sich nicht ganz einlesen "
+                                  f"(Nr. {protokoll.error('Projekt einlesen', e)}, Details im Fehlerprotokoll)."})
             with self.lock:
                 if self.project is proj:
-                    self.agent = self._make_agent(proj, restore)
+                    if self.agent is None:           # sonst hat der Nutzer schon einen neuen Chat begonnen
+                        self.agent = self._make_agent(proj, restore)
                     self.indexing = False
             self.bus.publish({"type": "index", "status": "done", **info,
                               "ms": round((time.perf_counter() - t0) * 1000)})
@@ -669,7 +696,7 @@ class App:
                 return
             raise ValueError("Ohne Projekt gibt es keine Dateien zu ändern. Wähle oben links ein Projekt.")
         mode = "code" if write else "chat"
-        if mode != self.settings.get("work_mode") and self.agent and self.agent.busy:
+        if mode != self.settings.get("work_mode") and self.beschaeftigt():
             raise ValueError("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).")
         self.settings.update(work_mode=mode, project_mode=mode, chat_project=True,
                              **({"permission_mode": access} if write else {}))
@@ -677,11 +704,12 @@ class App:
     def new_chat(self):
         if self.project is None:
             return
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte zuerst die laufende Aufgabe stoppen.")
         self._queue_drop()
-        self.session_id = sessions.new_id()
-        self.agent = self._make_agent(self.project)
+        with self.lock:
+            self.session_id = sessions.new_id()
+            self.agent = self._make_agent(self.project)
         self.bus.clear()
         self.bus.publish(self._place_event(self.project.root))
         self.bus.publish({"type": "sessions"})
@@ -729,7 +757,7 @@ class App:
     def delete_model(self, model: str):
         if self.comparing:
             raise ValueError("Der Modellvergleich läuft noch.")
-        if model == self.settings["model"] and self.agent and self.agent.busy:
+        if model == self.settings["model"] and self.beschaeftigt():
             raise ValueError("Das Modell arbeitet gerade. Bitte zuerst stoppen.")
         try:
             self.backend.delete(model)
@@ -785,15 +813,19 @@ class App:
 
     def install_update(self, latest: str | None = None):
         s = self.settings
+        if not self.update_lock.acquire(blocking=False):
+            return                              # läuft schon (automatische Suche und Knopf zugleich)
         self._set_update(status="installing", latest=latest)
         try:
             res = updater.install(s["update_repo"], s.get("github_token") or "", s["update_api"])
         except (updater.UpdateError, OSError, subprocess.SubprocessError) as e:
             return self._set_update(status="error", latest=latest, message=f"Update fehlgeschlagen: {e}")
+        finally:
+            self.update_lock.release()
         self._set_update(status="installed", latest=res["version"])
 
     def restart(self):
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         self.geplant.frei_oder_fehler()
         updater.restart(str(self.project.root) if self.project else None)
@@ -934,7 +966,7 @@ class App:
             raise ValueError(f"Ordner konnte nicht geöffnet werden: {e}") from None
 
     def github_open(self, full_name: str) -> str:
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         client = self._gh()
         try:
@@ -950,7 +982,7 @@ class App:
     def github_publish(self, name: str, private: bool, description: str = "", secrets_ok: bool = False) -> dict:
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
             repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok)
@@ -966,7 +998,7 @@ class App:
     def _git_action(self, fn):
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
             return fn(self._gh(), self.project.root)
@@ -980,7 +1012,7 @@ class App:
     def checkpoint_restore(self, cp: str, turn: str = "") -> list[str]:
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
             files = checkpoint.restore(self.project.root, cp)
@@ -996,7 +1028,7 @@ class App:
     def _rewind_events(self) -> list[dict]:
         if not self.agent or self.project is None:
             raise ValueError("Es ist keine Unterhaltung geöffnet.")
-        if self.agent.busy or self.comparing or any(q["status"] in ("wartet", "läuft") for q in self.queue):
+        if self.beschaeftigt() or self.comparing or any(q["status"] in ("wartet", "läuft") for q in self.queue):
             raise ValueError("Bitte warten, bis alle Aufträge fertig sind (oder stoppen).")
         with self.bus.lock:
             return sessions.compact_events(list(self.bus.log))
@@ -1136,7 +1168,7 @@ class App:
     def github_license(self, kind: str, name: str, year: str, overwrite: bool = False) -> dict:
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
             res = github.add_license(self.project.root, kind, name, year, overwrite=overwrite)
@@ -1231,7 +1263,7 @@ class App:
     def speedtest(self) -> dict:
         if not self.settings["model"]:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         if self.speedtesting or self.comparing:
             raise ValueError("Es läuft bereits ein Test.")
@@ -1279,7 +1311,7 @@ class App:
         models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
         if not models:
             raise ValueError("Bitte mindestens ein Modell auswählen.")
-        if self.agent and self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         if self.speedtesting or self.comparing:
             raise ValueError("Es läuft bereits ein Test.")
@@ -1326,7 +1358,7 @@ class App:
 
     # ---------- Speichersparmodus für Ollama ----------
     def enable_ollama_tuning(self) -> str:
-        if (self.agent and self.agent.busy) or self.comparing or self.speedtesting:
+        if self.beschaeftigt() or self.comparing or self.speedtesting:
             raise ValueError("Bitte warten, bis die laufende Aufgabe bzw. der Test fertig ist.")
         msg = ollama_tuning.enable()
 
@@ -1355,7 +1387,7 @@ class App:
     def chat(self, text: str, attachment_ids: list[str] | None = None):
         if not self.agent:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
-        if self.agent.busy:
+        if self.beschaeftigt():
             raise ValueError("AI Code Assistant arbeitet noch. Bitte warten oder stoppen.")
         if self.speedtesting:
             raise ValueError("Der Geschwindigkeitstest läuft noch (ca. 30 Sekunden).")
@@ -1363,8 +1395,11 @@ class App:
             raise ValueError("Der Modellvergleich läuft noch. Bitte warten oder ihn abbrechen.")
         if not self.settings["model"]:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
-        self.geplant.frei_oder_fehler()
-        self.agent.busy = True
+        with self.geplant.lock:                    # Prüfen und Belegen in einem: sonst starten zwei gleichzeitig
+            self.geplant.frei_oder_fehler()
+            if self.beschaeftigt():
+                raise ValueError("AI Code Assistant arbeitet noch. Bitte warten oder stoppen.")
+            self._reservieren()
         threading.Thread(target=self._run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
 
@@ -1436,15 +1471,19 @@ class App:
         with self.queue_lock:
             if self.queue_cur is not None or self.queue_paused or not self.agent:
                 return
-            if self.agent.busy or self.comparing or self.speedtesting or self.geplant.cur:
-                return
             item = next((q for q in self.queue if q["status"] == "wartet"), None)
+            with self.geplant.lock:
+                if self.agent.busy or self.comparing or self.speedtesting or self.geplant.cur:
+                    return
+                if item is not None:
+                    self.queue_cur = item
+                    self._reservieren()
             if item is None:
                 self._queue_report()
                 return
             item["status"] = "läuft"
-            self.queue_cur = item
             root = self.project.root
+            item["root"] = str(root)
             base, why = (warteschlange.branch_ready(root) if self.settings.get("queue_branches", True)
                          else (None, "eigene Zweige sind ausgeschaltet"))
             if base:
@@ -1462,7 +1501,6 @@ class App:
                     item["note"] = "ohne eigenen Zweig – " + err
             else:
                 item["note"] = "ohne eigenen Zweig – " + why
-            self.agent.busy = True
             self.agent.queued = True
         self._queue_publish()                      # die Leiste über dem Eingabefeld zeigt den laufenden Auftrag
         threading.Thread(target=self._run_turn, args=(item["text"], []), daemon=True).start()
@@ -1484,7 +1522,7 @@ class App:
         item["status"] = "gestoppt" if ev.get("stopped") else "fehler" if ev.get("error") else "fertig"
         item.update(error=ev.get("error"), check=res.get("check"), ok=res.get("ok"), changed=res.get("changed", 0))
         if item.get("branch"):
-            commit, err = warteschlange.finish(self.project.root, item["base"], item["branch"], item["text"])
+            commit, err = warteschlange.finish(Path(item["root"]), item["base"], item["branch"], item["text"])
             item["commit"] = commit
             if not commit and not err:
                 item["branch"] = None                  # ohne Änderungen: Zweig wieder gelöscht
@@ -1497,11 +1535,11 @@ class App:
                 self.project.refresh()
         if self.agent:
             self.agent.queued = False
+        self.save_session()                        # solange noch niemand den Chat wechseln kann
         with self.queue_lock:
             self.queue_cur = None
             if item["status"] == "gestoppt":
                 self.queue_paused = True
-        self.save_session()
         self._queue_publish()
         self._queue_next()
 
@@ -1812,6 +1850,8 @@ def make_handler(app: App):
                 elif p == "/api/queue/resume":
                     app.queue_resume()
                 elif p == "/api/undo":
+                    if app.beschaeftigt():
+                        raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
                     files = app.agent.undo(str(b.get("turn"))) if app.agent else []
                     if not files:
                         raise ValueError("Für diese Änderung sind keine Originaldateien mehr gespeichert.")
@@ -1821,7 +1861,7 @@ def make_handler(app: App):
                 elif p == "/api/reject_hunk":
                     if not app.agent:
                         raise ValueError("Keine Sitzung offen")
-                    if app.agent.busy:
+                    if app.beschaeftigt():
                         raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
                     f = app.agent.reject_hunk(str(b.get("turn")), str(b.get("path")), int(b.get("hunk", -1)),
                                               str(b.get("text", "")))
@@ -1834,7 +1874,7 @@ def make_handler(app: App):
                     from . import pruefungen
                     if not app.project:
                         raise ValueError("Kein Projekt geöffnet")
-                    if app.agent and app.agent.busy:
+                    if app.beschaeftigt():
                         raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
                     files = pruefungen.to_xunit(app.project.root)
                     app.project.refresh()
@@ -1843,7 +1883,7 @@ def make_handler(app: App):
                     # T1/T2: bleibende Prüfungen – nur auf Knopfdruck, nie ungefragt
                     if not app.agent:
                         raise ValueError("Kein Projekt geöffnet")
-                    if app.agent.busy:
+                    if app.beschaeftigt():
                         raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
                     if p.endswith("keep"):
                         files = app.agent.keep_selftest(str(b.get("turn", "")))
@@ -1856,7 +1896,7 @@ def make_handler(app: App):
                     from . import eigene_aufgaben
                     if not app.agent:
                         raise ValueError("Kein Projekt geöffnet")
-                    if app.agent.busy:
+                    if app.beschaeftigt():
                         raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
                     task = eigene_aufgaben.from_agent(app.agent, str(b.get("turn", "")), b.get("titel") or None)
                     app._suites_cache = None                  # Umfang „Eigene Aufgaben“ neu zählen

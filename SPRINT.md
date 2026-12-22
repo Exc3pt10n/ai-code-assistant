@@ -944,6 +944,7 @@ reihum von vorn, 94 % des Gelesenen war doppelt.
 | J5 | Webseite bedienen | fertig (`kern/webbedienung.py`). Offen: Probe mit echtem Modell |
 | J6 | MCP mit Anmeldung (OAuth) | fertig (`kern/mcp_oauth.py`), gegen einen nachgestellten Anbieter geprüft. Offen: ein echter Anbieter |
 | J7 | Oberfläche durchgesehen | fertig, 16 Ansichten hell und dunkel, dazu schmal |
+| J8 | Fehlersuche im Kern | fertig, 23 Korrekturen (Hochladen, Sicherungspunkte, Sperrregeln, Gleichzeitigkeit, Kodierung, Update). Tests: `tests/test_fehlersuche.py` |
 
 ## Später (nach Messung)
 

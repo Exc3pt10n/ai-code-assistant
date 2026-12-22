@@ -13,10 +13,12 @@ werden nicht gesichert und beim Wiederherstellen auch nicht angefasst.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from .config import data_dir
@@ -44,6 +46,8 @@ obj/
 .vs/
 *.log
 """
+FEHLT = "nicht gesichert: "   # letzte Zeile im Sicherungspunkt: Dateien, die sich damals nicht lesen ließen
+LOCK_ALT = 300                # so viele Sekunden alt ist eine Sperrdatei von git nur noch ein Rest
 _LOCK = threading.Lock()
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
@@ -89,9 +93,40 @@ def _ensure(root: Path) -> None:
         exclude.write_text(EXCLUDE, encoding="utf-8")
 
 
-def _snapshot_tree(root: Path) -> str:
-    _git(root, "add", "-A", "--ignore-errors", ".", check=False)
-    return _git(root, "write-tree").strip()
+def _snapshot(root: Path) -> list[str]:
+    """Jetzigen Stand vormerken. → Dateien und Ordner („teil/“), die sich nicht erfassen ließen (gesperrt …)."""
+    lock = _store(root) / "index.lock"
+    try:
+        if time.time() - lock.stat().st_mtime > LOCK_ALT:     # Rest eines Absturzes – sonst ginge es nie wieder
+            lock.unlink()
+    except OSError:
+        pass
+    add = ["add", "-A", "--ignore-errors", "--", "."]
+    try:
+        _git(root, *add)
+        return []
+    except CheckpointError:
+        pass
+    # Ein Unterordner mit leerem Git-Projekt bricht „add“ ganz ab: ohne ihn noch einmal
+    leer = [f for f in _git(root, "ls-files", "-o", "--exclude-standard", "-z").split("\0") if f.endswith("/")]
+    if leer:
+        _git(root, *add, *(":(exclude,literal)" + f for f in leer), check=False)
+    return sorted({f for f in _git(root, "ls-files", "-o", "-m", "--exclude-standard", "-z").split("\0") if f})
+
+
+def _unsaved(root: Path, cp: str) -> set[str]:
+    """Was dieser Sicherungspunkt nicht enthält, obwohl es da war – darf beim Wiederherstellen nicht verschwinden."""
+    last = _git(root, "log", "-1", "--format=%B", cp).strip().rsplit("\n", 1)[-1]
+    out = set()
+    if last.startswith(FEHLT):
+        try:
+            out = {str(f) for f in json.loads(last[len(FEHLT):])}
+        except (ValueError, TypeError):
+            pass
+    for line in _git(root, "ls-tree", "-r", "-z", cp).split("\0"):
+        if line.startswith("160000 "):               # eigenes Git-Projekt im Unterordner: Inhalt nicht gesichert
+            out.add(line.split("\t", 1)[1] + "/")
+    return out
 
 
 def create(root: Path, label: str = "") -> str | None:
@@ -105,8 +140,12 @@ def create(root: Path, label: str = "") -> str | None:
                 count = len(_git(root, "ls-files", "-o", "--exclude-standard", "-z", timeout=60).split("\0"))
                 if count > MAX_FILES:
                     return None
-            tree = _snapshot_tree(root)
-            commit = _git(root, "commit-tree", tree, "-m", label or "Sicherungspunkt").strip()
+            fehlt = _snapshot(root)
+            if len(fehlt) > 200:
+                return None
+            tree = _git(root, "write-tree").strip()
+            commit = _git(root, "commit-tree", tree, "-m", (label or "Sicherungspunkt")
+                          + ("\n\n" + FEHLT + json.dumps(fehlt) if fehlt else "")).strip()
             _git(root, "update-ref", f"refs/kern/{commit}", commit)
             _prune(root)
             return commit
@@ -127,7 +166,7 @@ def changed(root: Path, cp: str) -> list[str]:
     root = Path(root)
     with _LOCK:
         try:
-            _snapshot_tree(root)
+            _snapshot(root)
             out = _git(root, "diff", "--cached", "--name-only", "--no-renames", "-z", cp)
         except CheckpointError:
             return []
@@ -147,7 +186,7 @@ def diff(root: Path, a: str, b: str | None) -> set[str]:
             except CheckpointError:
                 raise CheckpointError("Dieser Sicherungspunkt ist nicht mehr vorhanden.") from None
         if b is None:
-            _snapshot_tree(root)
+            _snapshot(root)
         out = _git(root, "diff", *(["--cached"] if b is None else []), "--name-only", "--no-renames", "-z", a, *([b] if b else []))
     return {f for f in out.split("\0") if f}
 
@@ -162,9 +201,11 @@ def restore(root: Path, cp: str, only: set[str] | None = None) -> list[str]:
             _git(root, "cat-file", "-e", cp + "^{commit}")
         except CheckpointError:
             raise CheckpointError("Dieser Sicherungspunkt ist nicht mehr vorhanden.") from None
-        _snapshot_tree(root)
+        _snapshot(root)
         files = [f for f in _git(root, "diff", "--cached", "--name-only", "--no-renames", "-z", cp).split("\0")
                  if f and (only is None or f in only)]
+        fehlt = _unsaved(root, cp)
+        files = [f for f in files if f not in fehlt and not any(f.startswith(d) or f + "/" == d for d in fehlt if d.endswith("/"))]
         if not files:
             return []
         in_cp = set(f for f in _git(root, "ls-tree", "-r", "--name-only", "-z", cp).split("\0") if f)

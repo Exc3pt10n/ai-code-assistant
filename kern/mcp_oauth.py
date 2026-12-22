@@ -38,7 +38,7 @@ from typing import Callable
 from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 from . import geheim, mcp_http, protokoll
-from .config import data_dir
+from .config import data_dir, ersetzen
 
 ZEITLIMIT = 300              # Sekunden für die Anmeldung im Browser
 NETZ_ZEIT = 20               # Sekunden je Anfrage an den Anmeldeserver
@@ -79,7 +79,7 @@ def _schreiben(d: dict) -> None:
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # von Anfang an nur für diesen Nutzer lesbar
     with os.fdopen(fd, "w", encoding="utf-8") as h:
         json.dump(d, h, indent=1)
-    os.replace(tmp, f)
+    ersetzen(tmp, f)
 
 
 def _oeffnen(blob: str) -> dict | None:

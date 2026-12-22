@@ -26,6 +26,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from . import __version__
+from .config import ersetzen
 
 INSTALL_DIR = Path(__file__).resolve().parent.parent
 # Diese Pfade gehören dem Nutzer bzw. der lokalen Installation und werden nie angefasst.
@@ -134,16 +135,16 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
             tmp.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_bytes(content)
             changed.append(rel)
-        for rel in changed:
-            dest = root / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            (stage / rel).replace(dest)
+        _austauschen(root, stage, changed)
         # Veraltete Programmdateien im Paket entfernen (z. B. umbenannte Module)
         for p in (root / "kern").rglob("*"):
             if p.is_file() and "__pycache__" not in p.parts:
                 rel = p.relative_to(root).as_posix()
                 if rel not in files:
-                    p.unlink()
+                    try:
+                        p.unlink()
+                    except OSError:                       # gerade gesperrt: stört nicht, nächstes Update räumt auf
+                        continue
                     changed.append(rel + " (entfernt)")
     finally:
         shutil.rmtree(stage, ignore_errors=True)
@@ -160,6 +161,29 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
         subprocess.run([str(py), "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
                         str(root / "requirements.txt")], cwd=root, capture_output=True, timeout=600)
     return {"version": new_version.group(1) if new_version else "?", "changed": changed}
+
+
+def _austauschen(root: Path, stage: Path, rels: list[str]) -> None:
+    """Neue Dateien an ihren Platz setzen. Klappt eine nicht (gesperrt, kein Platz), kommen alle alten zurück –
+    halb alt, halb neu startet das Programm womöglich nicht mehr."""
+    alt = stage / ".alt"
+    for rel in rels:
+        if (root / rel).exists():
+            (alt / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / rel, alt / rel)
+    fertig = []
+    try:
+        for rel in rels:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            ersetzen(stage / rel, root / rel)
+            fertig.append(rel)
+    except OSError as e:
+        for rel in fertig:
+            if (alt / rel).exists():
+                ersetzen(alt / rel, root / rel)
+            else:
+                (root / rel).unlink(missing_ok=True)
+        raise UpdateError(f"{rels[len(fertig)]} ließ sich nicht austauschen ({e}). Die bisherige Version bleibt.") from None
 
 
 # Paketname in requirements.txt → Modulname (sonst: Name mit _ statt -)

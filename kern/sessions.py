@@ -10,16 +10,16 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import threading
 import time
 import uuid
 from pathlib import Path
 
-from .config import data_dir
+from .config import data_dir, ersetzen
 
 # Ereignisse, die nicht zum Chat gehören (global oder nur für den Augenblick)
 _SKIP = {"index", "pull", "speed", "update", "compare", "notice_global", "project", "sessions", "geplant"}
+PROGRAM_LINES = 400             # so viele Zeilen je Programm zeigt auch die Oberfläche
 MAX_UNDO_BYTES = 4_000_000      # Originale pro Sitzung höchstens so groß (sonst kein Rückgängig nach Neustart)
 
 
@@ -35,16 +35,35 @@ def title_from(text: str) -> str:
     return (cut if len(cut) > 30 else t[:60]) + " …"
 
 
+def merge_events(events: list[dict]) -> list[dict]:
+    """Text-Häppchen einer Runde und die Ausgabe eines Programms zu je einem Stück zusammenfassen."""
+    out: list[dict] = []
+    teile: list[str] = []                    # Häppchen des letzten Eintrags in out
+
+    def fertig():
+        if len(teile) > 1:
+            text = out[-1].get("type") == "text"
+            out[-1][("delta" if text else "text")] = "".join(teile) if text else \
+                "\n".join("\n".join(teile).split("\n")[-PROGRAM_LINES:])
+    for ev in events:
+        kind, last = ev.get("type"), out[-1] if out else {}
+        if kind in ("text", "program_output"):
+            if last.get("type") == kind and last.get("turn") == ev.get("turn") and last.get("id") == ev.get("id"):
+                teile.append(str(ev.get("delta" if kind == "text" else "text") or ""))
+                continue
+            fertig()
+            teile = [str(ev.get("delta" if kind == "text" else "text") or "")]
+        else:
+            fertig()
+            teile = []
+        out.append(dict(ev))
+    fertig()
+    return out
+
+
 def compact_events(events: list[dict]) -> list[dict]:
     """Chat-Ereignisse zum Speichern: Text-Häppchen einer Runde zu einem Stück zusammenfassen."""
-    out: list[dict] = []
-    for ev in events:
-        if ev.get("type") in _SKIP:
-            continue
-        if ev.get("type") == "text" and out and out[-1].get("type") == "text" and out[-1].get("turn") == ev.get("turn"):
-            out[-1] = {**out[-1], "delta": out[-1].get("delta", "") + ev.get("delta", "")}
-            continue
-        out.append(dict(ev))
+    out = merge_events([ev for ev in events if ev.get("type") not in _SKIP])
     # offene Rückfragen ohne Antwort (z. B. App während einer Rückfrage geschlossen) nicht wieder anbieten
     # Runden ohne Ende (App während der Arbeit geschlossen) als abgebrochen abschließen
     ended = {e.get("turn") for e in out if e.get("type") == "turn_end"}
@@ -87,7 +106,7 @@ class SessionStore:
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 idx[d["id"]] = {k: d.get(k) for k in ("id", "title", "project", "project_name",
-                                                       "created", "updated", "turns", "model", "mode")}
+                                                       "created", "updated", "turns", "model", "mode", "free")}
             except (OSError, ValueError, KeyError):
                 continue
         self._write_index(idx)
@@ -96,7 +115,7 @@ class SessionStore:
     def _write_index(self, idx: dict):
         tmp = self._index_path().with_suffix(".tmp")
         tmp.write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self._index_path())
+        ersetzen(tmp, self._index_path())
 
     def list(self, limit: int = 300) -> list[dict]:
         with self.lock:
@@ -115,6 +134,12 @@ class SessionStore:
             raise ValueError("Diese Unterhaltung gibt es nicht mehr.") from None
         except (OSError, ValueError) as e:
             raise ValueError(f"Unterhaltung konnte nicht gelesen werden: {e}") from None
+
+    def _write(self, sid: str, data: dict):
+        """Erst daneben schreiben: Ein Absturz mittendrin darf die Unterhaltung nicht zerstören."""
+        tmp = self.path(sid).with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        ersetzen(tmp, self.path(sid))
 
     def save(self, sid: str, *, project: str, events: list[dict], history: list[dict],
              stats: dict | None = None, model: str = "", undo: dict | None = None, title: str | None = None,
@@ -135,9 +160,7 @@ class SessionStore:
                     "free": bool(free and mode == "chat")}
             data = {**meta, "events": events, "history": history, "stats": stats or {},
                     "undo": _encode_undo(undo or {})}
-            tmp = self.path(sid).with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.path(sid))
+            self._write(sid, data)
             idx[sid] = meta
             self._write_index(idx)
             return meta
@@ -149,7 +172,7 @@ class SessionStore:
         with self.lock:
             d = self.load(sid)
             d["title"] = title
-            self.path(sid).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            self._write(sid, d)
             idx = self._read_index()
             if sid in idx:
                 idx[sid]["title"] = title
