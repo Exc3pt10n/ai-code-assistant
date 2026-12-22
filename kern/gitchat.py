@@ -24,7 +24,7 @@ class GitError(Exception):
     pass
 
 
-def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: str | None = None) -> str:
+def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: bytes | None = None) -> str:
     try:
         r = subprocess.run([*_BASE, *args], cwd=str(root), capture_output=True, input=inp, timeout=timeout,
                            creationflags=NO_WINDOW)

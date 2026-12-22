@@ -832,6 +832,18 @@ Aufgabe stören. Größe: S klein, M mittel, L groß.
 
 **Reihenfolge:** G1 → G2 → G3 → G4 → G5 → G6 → Gegenprobe mit einem echten Auftrag → 0.23.0.
 
+**G1 Stand:** fertig (`kern/zweig.py`). Der Zweig entsteht erst direkt vor dem ersten Schreiben und nach der Freigabe durch
+den Nutzer, auch wenn ein Befehl Dateien ändert. Abgelehnte Änderungen und Fragen erzeugen keinen, ein ungenutzter Zweig
+verschwindet am Ende des Auftrags. „Direkt auf main“ oder „ohne eigenen Zweig“ im Auftrag schaltet es für diesen Auftrag ab.
+Neuer Chat auf einem offenen Zweig: „Hier weitermachen“ oder „Neu von main“; dabei werden offene Änderungen auf dem alten
+Zweig als Commit gesichert (nur lokal, ohne Dateien mit Zugangsdaten). **Abweichung vom Plan:** nur in Projekten mit GitHub,
+weil es sonst keinen Pull-Request und damit keinen Weg zurück auf den Hauptzweig gibt.
+
+**G2 Stand:** fertig. „Aufräumen“ erscheint im neuen Chat und im GitHub-Fenster, sobald GitHub den Pull-Request als
+zusammengeführt meldet. Gelöscht wird nur der lokale Zweig, und nur ohne offene Änderungen und ohne Commits, die nicht im
+Pull-Request waren. Der Zweig auf GitHub bleibt. Mit einem nachgestellten GitHub im Browser durchgespielt, noch nicht mit
+einem echten Pull-Request. Tests: `tests/test_zweig.py` (18).
+
 ## Sprint 20 – „Können dazulernen, Ergebnis ansehen“ mit Release 0.24.0
 
 | # | Punkt | Größe | Inhalt |

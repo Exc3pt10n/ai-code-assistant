@@ -200,6 +200,7 @@ async function doRefresh(nr) {
   }
   queueItems = S.queue || []; queuePaused = !!S.queue_paused;
   renderQueue();
+  renderTaskRow();
   renderTop();
   renderUpdate();
   renderSidebar();
@@ -907,6 +908,9 @@ function ghProjectHtml(st, checking) {
   const branchBox = st.onFeature ? `<div class="gh-branch">${ic("branch")} <div>Du arbeitest auf dem Zweig <b>${esc(st.branch)}</b>, nicht auf ${esc(st.base)}.
       ${hubPr ? `<div><a href="#" data-url="${esc(hubPr.html_url)}">Pull-Request #${hubPr.number} ansehen</a> – dort prüfen und zusammenführen.</div>` : ""}</div>
       <button class="btn small" id="hubSwitch">Zurück zu ${esc(st.base)}</button></div>` : "";
+  const merged = st.onFeature && hubMerged && hubMerged.key === taskKey() ? hubMerged.pr : null;
+  const mergedBox = merged ? `<div class="gh-branch">${ic("check")} <div>Pull-Request #${merged.number} ist zusammengeführt.</div>
+      <button class="btn small primary" id="hubCleanup">Aufräumen</button></div>` : "";
   const target = st.onFeature
     ? `<div class="form-help">Wird auf den Zweig <b>${esc(st.branch)}</b> hochgeladen.</div>
        ${hubPr ? "" : `<label class="check"><input type="checkbox" id="hubAsPr" checked> Pull-Request erstellen</label>`}`
@@ -915,7 +919,7 @@ function ghProjectHtml(st, checking) {
         <label><input type="radio" name="hubMode" value="direct" ${prChoice ? "" : "checked"}> <span><span><b>Direkt auf ${esc(st.base)}</b></span><small>schnell, ohne Prüfschritt</small></span></label></div>`;
   return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
       <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
-    ${branchBox}
+    ${mergedBox || branchBox}
     ${lines.join("")}
     ${st.changed ? `<details class="env-details"><summary>Welche Dateien?</summary>${S.project.git.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${st.changed > S.project.git.files.length ? `<div class="form-help">… und ${st.changed - S.project.git.files.length} weitere</div>` : ""}</details>` : ""}
     <div id="hubCommit" class="gh-commit" hidden>
@@ -931,7 +935,7 @@ function ghProjectHtml(st, checking) {
     </div>`;
 }
 
-let hubChecking = false, hubPr = null;
+let hubChecking = false, hubPr = null, hubMerged = null;
 const PR_KEY = "aca.gh.pr";
 function ghOtherHtml(st) {
   // „Anderes Repo öffnen“ steht im Abschnitt „Ort“ des Projekt-Fensters; hier bleibt nur der Umzug
@@ -974,6 +978,7 @@ function renderGithubHub() {
   on("hubPush", () => { $("hubCommit").hidden = false; $("hubActions").hidden = true; $("hubMsg").focus(); });
   on("hubPushCancel", () => { $("hubCommit").hidden = true; $("hubActions").hidden = false; });
   if ($("hubMsg")) $("hubMsg").onkeydown = (e) => { if (e.key === "Enter") $("hubPushNow").click(); };
+  on("hubCleanup", () => ghRun($("hubCleanup"), "Räume auf …", cleanupBranch));
   on("hubSwitch", () => ghRun($("hubSwitch"), "Wechsle …", async () => {
     await api("/api/git/switch", { branch: ghStatus().base });
     hubPr = null;
@@ -1198,7 +1203,7 @@ async function openProjectPanel(action) {
   loadGhOverview();
   if (action === "push" && $("hubPush") && !$("hubPush").disabled) $("hubPush").click();
   if (hubChecking) {
-    try { const r = await api("/api/git/fetch", {}); hubPr = r.git.pr || null; } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
+    try { const r = await api("/api/git/fetch", {}); hubPr = r.git.pr || null; hubMerged = r.git.merged ? { key: taskKey(), pr: r.git.merged } : null; } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
     hubChecking = false;
     await refresh();
     if ($("hubBox") && !$("hubBox").querySelector(".gh-ask") && !ghFormOpen()) renderGithubHub();
@@ -1383,6 +1388,8 @@ function settingsPart(tab) {
       <div class="set-help" style="margin-bottom:8px">Vor größeren Aufträgen schlägt das Modell einen nummerierten Plan vor. Du kannst „Los“ sagen, ihn ändern oder ohne Plan weitermachen.</div>
       <label class="set-toggle"><input type="checkbox" id="sLint" ${st.lint !== false ? "checked" : ""}>
         <span><b>Linter und Typprüfer nach jeder Änderung</b><small>Nutzt, was im Projekt oder auf deinem PC schon vorhanden ist (z. B. ruff, mypy, tsc, eslint, go vet, cargo check). Nur neue Fehler gehen ans Modell zurück, alte Warnungen im Projekt bleiben unberührt.</small></span></label>
+      <label class="set-toggle"><input type="checkbox" id="sTaskBranch" ${st.task_branch !== false ? "checked" : ""}>
+        <span><b>Eigener Zweig für jede Aufgabe</b><small>In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst. Aus: Änderungen landen direkt auf dem geöffneten Zweig.</small></span></label>
       <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
         <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
       <div class="set-label">Screenshots</div>
@@ -1812,6 +1819,7 @@ function renderSettingsTab() {
   }
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
+  if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
@@ -2454,7 +2462,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); }
 }
 
 function turnCtx(id) {
@@ -2626,6 +2634,16 @@ function handle(ev) {
       if (S) { S.project = { ...(S.project || {}), name: ev.name, path: ev.path, free: !!ev.free }; renderTop(); }
       if (view === "chat") renderEmpty();
       break;
+    case "task_branch": {
+      const n = el("div", "notice");
+      n.innerHTML = ev.dropped ? `${ic("branch")} <span>Keine Änderungen – zurück auf <b>${esc(ev.base)}</b>, der leere Zweig ist entfernt.</span>`
+        : `${ic("branch")} <span>Neuer Zweig <b>${esc(ev.branch)}</b> für diese Aufgabe. <b>${esc(ev.base)}</b> bleibt unverändert.</span>`;
+      const t = turnCtx(ev.turn);
+      workClose(t); t.el.appendChild(n);
+      clearTimeout(taskRefresh);                       // beim Wiederaufbau des Verlaufs nur einmal nachladen
+      taskRefresh = setTimeout(refresh, 300);
+      break;
+    }
     case "sessions":
       onSessionsEvent();
       break;
@@ -3567,6 +3585,65 @@ function friendlyError(e) {
 }
 
 // ---------------------------------------------------------------- A3: Aufgaben-Warteschlange
+// ---------- G1/G2: Zweig der Aufgabe – im neuen Chat weitermachen oder neu beginnen, nach dem Zusammenführen aufräumen
+let taskMerged = null, taskCheck = { key: "", at: 0 }, taskKeep = "", taskRefresh = 0;
+const chatEmpty = () => !$("messages").querySelector(".msg-user");
+const taskKey = () => `${S.project.path}|${S.project.git.branch}`;
+const onTaskBranch = () => !!(S && S.project && !S.project.free && S.project.git && /^ai\//.test(S.project.git.branch || ""));
+
+function renderTaskRow() {
+  const row = $("taskRow");
+  if (!onTaskBranch() || busy) { row.hidden = true; return; }
+  if (chatEmpty()) checkMerged();
+  const g = S.project.git, key = taskKey(), base = g.default_branch || "main";
+  const pr = taskMerged && taskMerged.key === key ? taskMerged.pr : null;
+  if (!pr && (!chatEmpty() || taskKeep === key)) { row.hidden = true; return; }
+  row.innerHTML = pr
+    ? `${ic("check")}<div>Pull-Request #${pr.number} ist zusammengeführt.<small>Aufräumen holt ${esc(base)} auf den neuesten Stand und löscht den Zweig ${esc(g.branch)} auf diesem PC.</small></div>
+       <button type="button" class="btn primary small" data-task="cleanup">Aufräumen</button>`
+    : `${ic("branch")}<div>Du bist noch auf dem Zweig <b>${esc(g.branch)}</b>.<small>${g.changed ? "Beim Neubeginn werden offene Änderungen dort als Commit gesichert, nur auf diesem PC." : "Beim Neubeginn bleibt sein Stand erhalten."}</small></div>
+       <button type="button" class="btn small" data-task="keep">Hier weitermachen</button>
+       <button type="button" class="btn small" data-task="new">Neu von ${esc(base)}</button>`;
+  row.hidden = false;
+  row.querySelectorAll("[data-task]").forEach((b) => (b.onclick = () => taskAction(b)));
+}
+
+async function taskAction(b) {
+  const what = b.dataset.task;
+  if (what === "keep") { taskKeep = taskKey(); renderTaskRow(); $("input").focus(); return; }
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  $("taskRow").querySelectorAll("button").forEach((x) => (x.disabled = true));
+  try {
+    if (what === "cleanup") await cleanupBranch();
+    else {
+      const r = (await api("/api/git/task_new", {})).result;
+      toast(`Du bist auf ${r.base}.` + (r.deleted ? "" : ` Der Zweig ${r.branch} bleibt erhalten${r.saved ? `, ${r.saved} Datei${r.saved === 1 ? "" : "en"} gesichert` : ""}.`), 7000);
+    }
+  } catch (e) { toast(e.message, 9000); }
+  await refresh();
+  renderTaskRow();
+}
+
+async function cleanupBranch() {
+  const r = (await api("/api/git/cleanup", {})).result;
+  taskMerged = null; hubPr = null; hubMerged = null;
+  toast(`Aufgeräumt: Du bist auf ${r.base} mit dem neuesten Stand, der Zweig ${r.branch} ist gelöscht.`, 7000);
+}
+
+// Ist der Pull-Request inzwischen zusammengeführt? Höchstens alle 2 Minuten bei GitHub nachsehen
+async function checkMerged() {
+  if (!onTaskBranch() || busy || !(S.github || {}).connected) return;
+  const key = taskKey();
+  if (taskCheck.key === key && Date.now() - taskCheck.at < 120000) return;
+  taskCheck = { key, at: Date.now() };
+  try {
+    const r = await api("/api/git/fetch", {});
+    taskMerged = r.git.merged ? { key, pr: r.git.merged } : null;
+    renderTaskRow();
+  } catch (e) { /* offline: beim nächsten Mal */ }
+}
+window.addEventListener("focus", checkMerged);
+
 let queueItems = [], queuePaused = false;
 const queueAllowed = () => !!S && !readOnly();
 

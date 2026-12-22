@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zweig
 from .agent import Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -253,7 +253,7 @@ class App:
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
-                                                "ocr", "selftest", "lint", "rule_review", "plan_mode", "web_access", "web_searxng_url", "web_engine",
+                                                "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit")},
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
@@ -986,6 +986,46 @@ class App:
                 "saw earlier. Read them again before you describe or change them.]"})
         return git_info(self.project.root) or {}
 
+    def _zweig_action(self, fn) -> dict:
+        def run(gh, root):
+            try:
+                return fn(gh, root)
+            except zweig.GitError as e:
+                raise github.GitHubError(str(e)) from None
+        try:
+            return self._git_action(run)
+        finally:
+            if self.project:
+                self.project.refresh()
+
+    def _branch_note(self, branch: str) -> None:
+        if self.agent:
+            self.agent.system = None              # Projektübersicht gehört zum neuen Stand
+            if any(m.get("role") == "user" for m in self.agent.history):
+                self.agent.history.append({"role": "user", "content":
+                    f"[Note: the project is now on the git branch {branch}. Files may differ from what you saw "
+                    "earlier. Read them again before you describe or change them.]"})
+
+    def git_task_new(self) -> dict:
+        """G1: neue Aufgabe vom Hauptzweig aus; der bisherige Zweig wird lokal gesichert."""
+        res = self._zweig_action(lambda gh, root: zweig.leave(root))
+        self._branch_note(res["base"])
+        return res
+
+    def git_cleanup(self) -> dict:
+        """G2: zusammengeführten Zweig aufräumen (GitHub wird dabei noch einmal gefragt)."""
+        def run(gh, root):
+            branch = (git_info(root) or {}).get("branch") or ""
+            full = gh.repo_name(root)
+            gh.fetch(root)
+            pr = gh.merged_pr(full, branch) if full and gh.token and branch else None
+            if not pr or gh.find_pr(full, branch):
+                raise github.GitHubError("Der Pull-Request dieses Zweigs ist auf GitHub noch nicht zusammengeführt.")
+            return zweig.cleanup(root, branch, pr, lambda: gh.pull(root))
+        res = self._zweig_action(run)
+        self._branch_note(res["base"])
+        return res
+
     def git_branches(self) -> list[dict]:
         return self._git_action(lambda gh, root: gh.branches(root))
 
@@ -1004,8 +1044,9 @@ class App:
             if full and br and br != (info.get("default_branch") or "main") and gh.token:
                 try:
                     info["pr"] = gh.find_pr(full, br)
+                    info["merged"] = None if info["pr"] else gh.merged_pr(full, br)
                 except github.GitHubError:
-                    info["pr"] = None
+                    info["pr"] = info["merged"] = None
             return info
         return self._git_action(run)
 
@@ -1221,6 +1262,7 @@ class App:
             else:
                 item["note"] = "ohne eigenen Zweig – " + why
             self.agent.busy = True
+            self.agent.queued = True
         self._queue_publish()                      # die Leiste über dem Eingabefeld zeigt den laufenden Auftrag
         threading.Thread(target=self._run_turn, args=(item["text"], []), daemon=True).start()
 
@@ -1250,6 +1292,8 @@ class App:
                 self.queue_paused = True           # Zweig-Problem: nicht blind weitermachen
             if self.project:
                 self.project.refresh()
+        if self.agent:
+            self.agent.queued = False
         with self.queue_lock:
             self.queue_cur = None
             if item["status"] == "gestoppt":
@@ -1643,6 +1687,10 @@ def make_handler(app: App):
                     return self._json({"ok": True, "branches": app.git_branches()})
                 elif p == "/api/git/switch":
                     return self._json({"ok": True, "git": app.git_switch(str(b.get("branch", "")))})
+                elif p == "/api/git/task_new":
+                    return self._json({"ok": True, "result": app.git_task_new()})
+                elif p == "/api/git/cleanup":
+                    return self._json({"ok": True, "result": app.git_cleanup()})
                 elif p == "/api/git/pull":
                     return self._json({"ok": True, "result": app.git_pull()})
                 elif p == "/api/git/fetch":

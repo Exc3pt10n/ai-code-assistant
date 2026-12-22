@@ -581,6 +581,13 @@ class Toolbox:
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
 
     # ---------- Dispatcher ----------
+    before_change = None      # G1: wird vor jedem Schreiben gerufen (nach der Freigabe durch den Nutzer)
+
+    def _remember(self, rel: str) -> None:
+        if self.before_change:
+            self.before_change(rel)
+        self.changes.remember(self.project, rel)
+
     def run(self, name: str, args: dict) -> ToolResult:
         if str(name).startswith("mcp__"):
             return self.t_mcp(name, args if isinstance(args, dict) else {})
@@ -870,7 +877,7 @@ class Toolbox:
         diff = _diff(text, updated, rel)
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected this edit. Ask what they want instead.", "abgelehnt", ok=False)
-        self.changes.remember(self.project, rel)
+        self._remember(rel)
         out = updated.replace("\n", "\r\n") if crlf else updated
         try:
             p.write_bytes(out.encode(enc))
@@ -909,7 +916,7 @@ class Toolbox:
         if not self._permit_edit(f"{len(plan.files)} Dateien", diff):
             return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
         for f in plan.files:
-            self.changes.remember(self.project, f.path)
+            self._remember(f.path)
             enc, crlf = encs.get(f.path, ("utf-8", False))
             out = f.after.replace("\n", "\r\n") if crlf else f.after
             p = self.project.resolve(f.path)
@@ -942,7 +949,7 @@ class Toolbox:
         if not self._permit_edit(f"{len(plan.files)} Dateien", diff):
             return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
         for f in plan.files:
-            self.changes.remember(self.project, f.path)
+            self._remember(f.path)
             enc, crlf = encs.get(f.path, ("utf-8", False))
             out = f.after.replace("\n", "\r\n") if crlf else f.after
             p = self.project.resolve(f.path)
@@ -1019,7 +1026,7 @@ class Toolbox:
             except UnicodeEncodeError:
                 p.write_bytes(out.encode("utf-8"))
         for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
-            self.changes.remember(self.project, rel)
+            self._remember(rel)
         write(plan.dst, plan.content, enc0)
         for f in plan.files:
             write(f.path, f.after, encs.get(f.path, ("utf-8", False)))
@@ -1144,7 +1151,7 @@ class Toolbox:
         if self.require_read and old and rel not in self.seen_files:
             return ToolResult(f"Error: {rel} exists. Read it with read_file first (or use edit_file).",
                               "erst lesen", ok=False)
-        self.changes.remember(self.project, rel)
+        self._remember(rel)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)

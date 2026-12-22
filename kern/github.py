@@ -347,6 +347,17 @@ class GitHub:
             return {"number": p["number"], "html_url": p["html_url"], "title": p.get("title", "")}
         return None
 
+    def merged_pr(self, full_name: str, branch: str) -> dict | None:
+        """Zuletzt zusammengeführter Pull-Request dieses Zweigs (auch „Squash“), mit Stand und Ziel."""
+        owner = full_name.split("/")[0]
+        data, _ = self._req("GET", f"/repos/{full_name}/pulls?state=closed&head={urllib.parse.quote(owner + ':' + branch)}")
+        done = sorted((p for p in data or [] if p.get("merged_at")), key=lambda p: p["merged_at"])
+        if not done:
+            return None
+        p = done[-1]
+        return {"number": p["number"], "html_url": p["html_url"], "title": p.get("title", ""),
+                "sha": (p.get("head") or {}).get("sha", ""), "base": (p.get("base") or {}).get("ref", "")}
+
     def create_pr(self, full_name: str, head: str, base: str, title: str, body: str = "") -> dict:
         p, _ = self._req("POST", f"/repos/{full_name}/pulls", {"title": title, "head": head, "base": base, "body": body})
         return {"number": p["number"], "html_url": p["html_url"], "title": p.get("title", "")}

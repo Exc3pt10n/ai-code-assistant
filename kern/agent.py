@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zweig
 from .config import data_dir, is_free_dir
-from .project import Project, failing_tests, is_test_path
+from .project import Project, failing_tests, git_info_reset, is_test_path
 from .outline import LANG
-from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, tool_label, tool_specs
+from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
 
 CHARS_PER_TOKEN = 3.2
 CUT_AFTER_CHARS = 160   # so viel Erklärtext nach dem Code genügt; danach wird das Schreiben beendet
@@ -945,6 +945,11 @@ class Agent:
         self._pending: dict[str, dict] = {}
         self.rule_dismissed: set[str] = set()      # abgelehnte Regel-Vorschläge (nicht noch einmal anbieten)
         self.toolbox = Toolbox(project, settings, self._ask, lambda: self._stop, require_read=True)
+        self.toolbox.before_change = self._before_change
+        self.queued = False                 # Auftrag aus der Warteschlange: die regelt ihre Zweige selbst
+        self._zweig: dict | None = None     # G1: Stand dieses Auftrags {base, before, branch}
+        self._zweig_note = ""               # einmaliger Hinweis fürs Modell
+        self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
         self.toolbox.programs.on_event = lambda ev: self.emit({"turn": self.turn_id, **ev})
         self.turn_changes: dict[str, object] = {}
         self.last_task: dict | None = None      # letzter gelöster Auftrag – „Als Prüfaufgabe speichern“ (V3)
@@ -990,6 +995,74 @@ class Agent:
         ans = self._pending.pop(pid)["answer"]
         self.emit({"type": "permission_done", "id": pid, "answer": ans})
         return ans
+
+    # ---------- G1: eigener Zweig je Aufgabe ----------
+    def _branch_prepare(self, text: str, read_only: bool) -> None:
+        """Zu Beginn eines Auftrags merken, was auf dem Hauptzweig schon offen war."""
+        self._zweig = None
+        if (read_only or self.queued or self._zweig_stay or self.free_chat() or getattr(self, "_repo", None)
+                or self.settings.get("unattended") or not self.settings.get("task_branch", True)
+                or zweig.NO_BRANCH.search(text or "")):
+            return
+        base = zweig.base_if_on_main(self.project.root)
+        if base:
+            try:
+                self._zweig = {"base": base, "before": zweig.changed(self.project.root), "branch": None}
+            except zweig.GitError:
+                pass
+
+    def _before_change(self, rel: str) -> None:
+        if self._zweig and not self._zweig["branch"] and zweig._real([rel]):
+            self._branch_start()
+
+    def _branch_after_command(self) -> None:
+        """Ein Befehl hat Dateien geändert (Generator, Formatierer …): auch das gehört auf den eigenen Zweig."""
+        z = self._zweig
+        if not z or z["branch"]:
+            return
+        try:
+            if zweig.changed(self.project.root) - z["before"]:
+                self._branch_start()
+        except zweig.GitError:
+            self._zweig = None
+
+    def _branch_start(self) -> None:
+        z, root = self._zweig, self.project.root
+        if zweig.base_if_on_main(root) != z["base"]:      # inzwischen woanders (git_branch, git switch)
+            self._zweig = None
+            return
+        if z["before"]:
+            n = len(z["before"])
+            take = "Auf den neuen Zweig mitnehmen"
+            ans = parse_answers(self._ask("question", {"questions": [{
+                "question": f"Auf {z['base']} gibt es schon {n} offene Änderung{'' if n == 1 else 'en'} "
+                            f"({', '.join(sorted(z['before'])[:3])}{' …' if n > 3 else ''}). Wie soll es weitergehen?",
+                "options": [take, f"Auf {z['base']} bleiben"], "multi_select": False}]}), 1)
+            if not ans or ans[0] != take:
+                self._zweig, self._zweig_stay = None, True
+                return
+        try:
+            z["branch"] = zweig.start(root, getattr(self, "_task_text", "") or self._turn_text)
+        except zweig.GitError as e:
+            self._zweig = None
+            self.emit({"type": "notice", "turn": self.turn_id, "text": f"Ohne eigenen Zweig – {e}"})
+            return
+        git_info_reset(root)
+        self._zweig_note = (f"\n[AI Code Assistant put this task on the new git branch {z['branch']}; {z['base']} stays "
+                            "unchanged. Do not create another branch unless the user asks for one.]")
+        self.emit({"type": "task_branch", "turn": self.turn_id, "branch": z["branch"], "base": z["base"]})
+
+    def _branch_finish(self) -> None:
+        z, self._zweig = self._zweig, None
+        if not z or not z["branch"]:
+            return
+        try:
+            if zweig.drop_if_unused(self.project.root, z["base"], z["branch"], z["before"]):
+                self.emit({"type": "task_branch", "turn": self.turn_id, "branch": z["branch"], "base": z["base"],
+                           "dropped": True})
+        except zweig.GitError:
+            pass
+        git_info_reset(self.project.root)
 
     def undo(self, turn_id: str) -> list[str]:
         cs = self.turn_changes.get(turn_id)
@@ -2493,6 +2566,7 @@ class Agent:
             free = self.free_chat()
             report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
                                         else is_report_request(text) if not cmd else False)
+            self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting 'Nur lesen'). "
                            "Read what you need, then answer directly. If code would help, show a short example in "
                            "the chat; do not try to change files. If the task needs file changes or running commands, do the "
@@ -3223,6 +3297,7 @@ class Agent:
                             r = self.toolbox.run(c["name"], c["arguments"])
                         if c["name"] == "run_command":
                             self._note_ok_run(c["arguments"], r)
+                            self._branch_after_command()
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
                                                   "create_pull_request"):
                             acted = True
@@ -3260,6 +3335,9 @@ class Agent:
                                     self.emit({"type": "notice", "turn": tid, "text": note[1]})
                                     if st_brake["budget"]:
                                         rule_followups = 99      # keine weiteren Nachforderungen mehr
+                    if self._zweig_note:
+                        r = ToolResult(r.text + self._zweig_note, r.summary, r.ok, r.detail, r.diff, r.event)
+                        self._zweig_note = ""
                     k1 = self._k1_note(c, r)
                     if k1:
                         r = ToolResult(r.text + "\n" + k1, r.summary, r.ok, r.detail, r.diff, r.event)
@@ -3491,6 +3569,7 @@ class Agent:
             if not error and not self._stop and self.free_chat() and not getattr(self, "_repo", None) \
                     and OWN_PROJECT_REF.search(text or ""):
                 self.emit({"type": "suggest_project", "turn": tid, "text": text})
+            self._branch_finish()
             self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "result": result,
                        "stopped": bool(self._stop)})
             self.busy = False

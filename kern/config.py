@@ -201,6 +201,7 @@ DEFAULTS = {
     "deps_hint": True,              # beim Lesen einer Datei die direkt abhängigen Stellen mitgeben („Used by“)
     "lint": True,                   # nach Änderungen vorhandene Linter/Typprüfer laufen lassen (ruff, tsc, go vet …)
     "plan_mode": "gross",           # Plan zuerst: „gross“ (größere Aufträge), „immer“ oder „nie“
+    "task_branch": True,            # G1: vor der ersten Änderung auf dem Hauptzweig einen Zweig ai/… anlegen
     "rule_review": True,            # zweiter Blick: frischer Modellaufruf prüft den Code Regel für Regel
     "selftest": True,               # ohne Tests im Projekt: Modell prüft Änderungen mit kurzem Prüfskript
     "selftest_frame": True,         # Gerüst des Prüfskripts schreibt die App selbst (Laden, Prüfhilfe)
