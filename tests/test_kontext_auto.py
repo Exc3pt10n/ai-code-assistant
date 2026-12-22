@@ -36,6 +36,12 @@ class Karte:
         self.ctx = num_ctx
         self.laden.append(num_ctx)
 
+    def unload(self, model):
+        self.ctx = None
+
+    def tempo(self, model, num_ctx):
+        return 60.0 if self.bedarf() <= self.total else 10.0
+
     def ps(self):
         return [{"name": "m", "context": self.ctx,
                  "gpu_percent": 100 if self.bedarf() <= self.total else 80}] if self.ctx else []
@@ -153,14 +159,67 @@ def test_measured_need_beats_the_stated_upper_bound(tmp_path, monkeypatch):
 def test_wrong_measurement_is_corrected_and_not_taken_with_other_models(tmp_path, monkeypatch):
     monkeypatch.setenv("KERN_HOME", str(tmp_path))
     k = Karte(monkeypatch, andere=2.2, datei=17.9)
-    k._measured_needs = {f"m|{int(17.9 * 2**30)}": 1000.0}                     # viel zu kleiner alter Messwert
+    k._records = {f"m|{int(17.9 * 2**30)}": {"need": 1000.0, "ok": 200000, "tps": 60.0}}     # viel zu kleiner Messwert
     ctx, gpu = kontext.fit(k, "m", 24576)
     assert gpu == 100 and k.bedarf() < k.total
     k2 = Karte(monkeypatch, andere=1.5)
-    k2._measured_needs = {}
-    k2.ctx = 4096                                                             # es ist schon ein Modell geladen
+    k2._records = {}
+    k2.ps = lambda: [{"name": "anderes", "context": 4096, "gpu_percent": 100}] + (
+        [{"name": "m", "context": k2.ctx, "gpu_percent": 100}] if k2.ctx else [])
     kontext.fit(k2, "m", 24576)
-    assert k2._measured_needs == {}
+    assert not any(v.get("need") for v in k2._records.values())
+
+
+class Stumm(Karte):
+    """Wie auf der RX 7900 XTX: Was nicht passt, landet im Arbeitsspeicher – gemeldet werden trotzdem 100 %, und die
+    Karte wird nie voll. Nur das Tempo verrät es."""
+    voll = 22.6
+
+    def __init__(self, monkeypatch, **kw):
+        super().__init__(monkeypatch, **kw)
+        monkeypatch.setattr(hardware, "gpu_usage", lambda: {"mem_used_gb": round(min(self.voll, self.bedarf()), 1),
+                                                            "mem_total_gb": self.total})
+
+    def tempo(self, model, num_ctx):
+        return 65.0 if self.bedarf() <= self.voll else 10.0
+
+    def ps(self):
+        return [{"name": "m", "context": self.ctx, "gpu_percent": 100}] if self.ctx else []
+
+
+@pytest.mark.parametrize("teil", [2, 4, 8])
+def test_memory_does_not_creep_into_ram(tmp_path, monkeypatch, teil):
+    """Gesehen 22.12.2026: 397.312 Token bei 10 Token/s, weil es mit jedem Laden weiter wuchs."""
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    kw = {"andere": 1.6, "datei": 17.9, "echt": PRO_TOKEN // teil, "info": {**INFO, "x.context_length": 2 ** 20}}
+    k = Stumm(monkeypatch, **kw)
+    ctx = 24576
+    groessen = []
+    for _ in range(5):                                                        # Projekt öffnen, Modell wählen …
+        ctx, _gpu = kontext.fit(k, "m", ctx)
+        groessen.append(ctx)
+        assert k.tempo("m", ctx) == 65.0 and k.ctx == ctx
+    assert len(set(groessen)) == 1 and ctx >= 28672
+    neu = Stumm(monkeypatch, **kw)                                            # Neustart
+    assert kontext.fit(neu, "m", 397312)[0] >= ctx and neu.tempo("m", 0) == 65.0 and len(set(neu.laden)) <= 2
+
+
+def test_old_oversized_setting_is_repaired(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    kw = {"andere": 1.6, "datei": 17.9, "echt": PRO_TOKEN // 4, "info": {**INFO, "x.context_length": 2 ** 20}}
+    k = Stumm(monkeypatch, **kw)
+    assert kontext.before_turn(k, "m", 397312) < 65536                        # noch nicht geladen
+    k.warmup("m", 397312)                                                     # so geladen, wie 0.25.0 es hinterließ
+    ctx, _ = kontext.fit(k, "m", 397312)
+    assert ctx < 200000 and k.tempo("m", ctx) == 65.0
+
+
+def test_without_speed_numbers_only_the_safe_size(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Karte(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN // 8)
+    k.tempo = lambda model, ctx: None
+    ctx, _ = kontext.fit(k, "m", 24576)
+    assert ctx < 40000 and len(k.laden) == 1
 
 
 def test_usage_comes_from_the_biggest_nvidia_card(monkeypatch):

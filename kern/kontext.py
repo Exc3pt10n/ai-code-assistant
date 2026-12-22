@@ -2,12 +2,14 @@
 
 Vor dem Laden wird gerechnet: freier Grafikspeicher minus Modelldatei minus Reserve, geteilt durch den Bedarf je
 Token (aus den Angaben des Modells). Eine feste Obergrenze gibt es nicht: Es zählen der freie Speicher und das
-größte Gedächtnis, das das Modell kann. Nach dem Laden wird gemessen und höchstens einmal nachgebessert. Ohne eigene
+größte Gedächtnis, das das Modell kann. Nach dem Laden werden Verbrauch und Tempo gemessen; mehr gibt es nur ohne
+Tempoverlust. Ohne eigene
 Grafikkarte oder ohne Messwerte bleibt alles wie bisher (Standardgröße, bei Bedarf verkleinert).
 """
 from __future__ import annotations
 
 import json
+import time
 
 from .backends import BackendError, _post_stream, fit_context, gpu_share, is_cloud_model
 from .config import default_ctx
@@ -16,6 +18,8 @@ GB = 2**30
 RASTER = 4096
 MIN_CTX = 8192
 SCHWELLE = 8192         # ein geladenes Modell nur für mindestens so viel mehr Gedächtnis neu laden
+LANGSAM = 0.75          # unter diesem Anteil des Tempos liegt ein Teil nicht auf der Grafikkarte
+NEU_VERSUCHEN = 7 * 86400     # so lange gilt „zu groß“, danach darf es noch einmal probiert werden
 
 
 def reserve(total: float) -> float:
@@ -89,40 +93,49 @@ def _key(backend, model: str) -> str:
 
 def _store():
     from .config import data_dir
-    return data_dir() / "gedaechtnis_bedarf.json"
+    return data_dir() / "gedaechtnis_messwerte.json"      # neuer Name: die Werte bis 0.25.0 waren oft falsch
 
 
-def _measured(backend, model: str) -> float | None:
-    """Gemessener Bedarf je Token (Bytes) vom letzten Laden; None = noch nie gemessen."""
-    cache = backend.__dict__.get("_measured_needs")
+def _record(backend, model: str) -> dict:
+    """Was über das Modell auf diesem Rechner gemessen ist: need = Bytes je Token, ok = größtes Gedächtnis mit vollem
+    Tempo, tps = dieses Tempo, zu_gross = ab hier wurde es langsam (mit Zeitpunkt)."""
+    cache = backend.__dict__.get("_records")
     if cache is None:
         try:
             raw = json.loads(_store().read_text(encoding="utf-8"))
-            cache = {k: float(v) for k, v in raw.items() if float(v) > 0}
+            cache = {k: dict(v) for k, v in raw.items() if isinstance(v, dict)}
         except (OSError, ValueError, TypeError, AttributeError):
             cache = {}
-        backend._measured_needs = cache
-    return cache.get(_key(backend, model))
+        backend._records = cache
+    return cache.setdefault(_key(backend, model), {})
+
+
+def _save(backend) -> None:
+    try:
+        path = _store()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(backend._records), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _measure(backend, model: str, before: float, after: float, ctx: int) -> None:
-    """Aus dem Verbrauch vor und nach dem Laden den Bedarf je Token bestimmen und merken.
+    """Aus dem Verbrauch vor und nach dem Laden den Bedarf je Token bestimmen. Nur aufrufen, wenn das Tempo stimmt:
+    Liegt ein Teil im Arbeitsspeicher, wäre der Messwert viel zu klein.
 
     Die Angaben des Modells sind nur eine Obergrenze. Gesehen 22.12.2026: muse-glimmer-1.5 bekam 40.960 Token, weil
     die Rechnung mehr verlangte, obwohl am selben Tag 65.536 in denselben Grafikspeicher passten. Der Rechenpuffer
     steckt mit im Messwert – er ist also eher zu hoch als zu niedrig."""
     needs, size = model_needs(backend, model), float(_key(backend, model).rsplit("|", 1)[1])
-    if not needs or not size or ctx < MIN_CTX:
-        return
-    real = max(((after - before) * GB - size) / ctx, needs[0] / 16)
-    _measured(backend, model)                            # Zwischenspeicher anlegen
-    backend._measured_needs[_key(backend, model)] = real
-    try:
-        path = _store()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(backend._measured_needs), encoding="utf-8")
-    except OSError:
-        pass
+    if needs and size and ctx >= MIN_CTX:
+        _record(backend, model)["need"] = max(((after - before) * GB - size) / ctx, needs[0] / 16)
+
+
+def _tempo(backend, model: str, ctx: int) -> float | None:
+    """Schreibtempo mit diesem Gedächtnis (Token/s), der bessere von zwei kurzen Versuchen; None = nicht messbar."""
+    messen = getattr(backend, "tempo", None)
+    werte = [t for t in (messen(model, ctx) for _ in range(2)) if t] if messen else []
+    return max(werte) if werte else None
 
 
 def _loaded(backend, model: str) -> dict | None:
@@ -130,83 +143,129 @@ def _loaded(backend, model: str) -> dict | None:
     return next((m for m in backend.ps() if m.get("name") in names), None)
 
 
-def estimate(backend, model: str, measured: bool = True) -> int | None:
-    """Was gerade passt, ohne das Modell zu laden; None = nicht berechenbar."""
-    needs, use = model_needs(backend, model), _usage()
-    if not needs or not use:
+def _rechnen(backend, model: str, used: float, total: float, measured: bool) -> int | None:
+    """Was passt, wenn `used` GB ohne dieses Modell belegt sind; None = nicht berechenbar."""
+    needs, sizes = model_needs(backend, model), backend._file_sizes()
+    size = sizes.get(model) or sizes.get(model + ":latest")
+    if not needs or not size:
         return None
     per_token, limit = needs
-    real = _measured(backend, model) if measured else None
-    per_token = min(per_token, real or per_token)
-    used, total = use
-    ld = _loaded(backend, model)
-    if ld and ld.get("context"):             # belegt enthält Modell und jetziges Gedächtnis
-        free = total - used - reserve(total) + per_token * int(ld["context"]) / GB
-    else:
-        sizes = backend._file_sizes()
-        size = sizes.get(model) or sizes.get(model + ":latest")
-        if not size:
-            return None
-        free = total - used - reserve(total) - size * (1.0 if real else 1.03) / GB        # im Messwert steckt der Puffer schon
-    return fitting(free, per_token, limit)
+    rec = _record(backend, model) if measured else {}
+    real = rec.get("need")
+    free = total - used - reserve(total) - size * (1.0 if real else 1.03) / GB        # im Messwert steckt der Puffer schon
+    ctx = fitting(free, min(per_token, real or per_token), limit)
+    if rec.get("zu_gross") and time.time() - rec.get("zeit", 0) < NEU_VERSUCHEN and ctx >= rec["zu_gross"]:
+        ctx = max(int(rec.get("ok") or 0), MIN_CTX)
+    return ctx
+
+
+def estimate(backend, model: str, measured: bool = True) -> int | None:
+    """Was gerade passt, ohne das Modell zu laden. Nur, solange es nicht geladen ist: Sonst lässt sich nicht sagen,
+    wie viel vom belegten Speicher sein Gedächtnis ist (bis 0.25.0 geraten – es wuchs dadurch immer weiter)."""
+    use = _usage()
+    return _rechnen(backend, model, *use, measured) if use and not _loaded(backend, model) else None
 
 
 def before_turn(backend, model: str, current: int) -> int:
     """Kurz vor einem Auftrag: Ist das Modell nicht (mehr) geladen, passend zum jetzt freien Speicher wählen.
-    Rechnet nur, lädt nicht."""
+    Rechnet nur, lädt nicht – und nimmt deshalb nie mehr, als schon mit vollem Tempo gelaufen ist."""
     if is_cloud_model(model) or _loaded(backend, model):
         return current
     want = estimate(backend, model)
-    if want is None or want == current:
+    if want is None:
+        return current
+    want = min(want, max(estimate(backend, model, measured=False) or 0, int(_record(backend, model).get("ok") or 0)))
+    if want == current:
         return current
     if want > current:
         return want if want - current >= SCHWELLE else current
     return max(want, min(current, default_ctx(model)), MIN_CTX)   # die Schätzung ist vorsichtig
 
 
+def _platz(use) -> bool:
+    return bool(use) and use[0] <= use[1] - 0.3          # randvoll: der Treiber lagert sonst unbemerkt aus
+
+
 def fit(backend, model: str, current: int) -> tuple[int, int | None]:
-    """Modell mit dem größten passenden Gedächtnis laden → (Gedächtnis, Anteil im Grafikspeicher)."""
+    """Modell mit dem größten Gedächtnis laden, das mit vollem Tempo läuft → (Gedächtnis, Anteil im Grafikspeicher).
+
+    Ollamas Angabe „100 % Grafikkarte“ reicht nicht: Manche Rechenkerne legen Teile in den Arbeitsspeicher und melden
+    trotzdem 100 %. Gesehen 22.12.2026 (RX 7900 XTX, muse-glimmer-1.5): 397.312 Token mit 10 statt rund 65 Token/s.
+    Mehr als sicher gerechnet bleibt deshalb nur, wenn das gemessene Tempo hält."""
     base = default_ctx(model)
     needs = model_needs(backend, model)
     if needs:
         base = min(base, needs[1])
+    last = backend.__dict__.setdefault("_fit_last", {})
     ld = _loaded(backend, model)
-    want = estimate(backend, model)
-    start = max(base, want or 0)
     if ld and ld.get("context"):
-        have = int(ld["context"])
-        # schon passend geladen: nicht für wenig Unterschied neu laden
-        if have >= base and have - RASTER <= start < have + SCHWELLE:
-            start = have
-    before = _usage() if not backend.ps() else None       # nur messen, wenn vorher gar kein Modell geladen war
-    careful = max(base, estimate(backend, model, measured=False) or 0)
-    if start > careful:                                  # beruht auf einem Messwert: stimmt er noch?
+        have, ok = int(ld["context"]), int(_record(backend, model).get("ok") or 0)
+        if last.get(model) == have or base <= have <= ok < have + SCHWELLE:
+            use = _usage()
+            if (use is None or _platz(use)) and gpu_share(backend, model) == 100:
+                return have, 100                         # schon passend geladen
+        backend.unload(model)                            # erst ohne das Modell lässt sich ehrlich rechnen
+        for _ in range(20):
+            if not _loaded(backend, model):
+                break
+            time.sleep(0.25)
+    ctx, gpu = _fit_cold(backend, model, base)
+    last[model] = ctx
+    return ctx, gpu
+
+
+def _fit_cold(backend, model: str, base: int) -> tuple[int, int | None]:
+    before = _usage()
+    allein = not backend.ps()                            # nur messen, wenn vorher gar kein Modell geladen war
+    want = _rechnen(backend, model, *before, True) if before else None
+    if want is None:
+        return fit_context(backend, model, base)
+    rec = _record(backend, model)
+    careful = max(base, _rechnen(backend, model, *before, False) or 0)
+    ok, ref = int(rec.get("ok") or 0), rec.get("tps")
+    start = min(max(careful, want), max(careful, ok if ref else 0))
+    if start > careful:                                  # beruht auf früheren Messwerten: stimmen sie noch?
         backend.warmup(model, start)
-        if (gpu_share(backend, model) or 100) < 100:     # nein – verwerfen und mit den Angaben des Modells rechnen
-            backend._measured_needs.pop(_key(backend, model), None)
-            start = careful
+        if (gpu_share(backend, model) or 100) < 100:
+            rec.clear()
+            start, ref, ok = careful, None, 0
     ctx, gpu = fit_context(backend, model, start)
-    if want is None or gpu != 100:
+    if gpu != 100:
         return ctx, gpu
-    use = _usage()
-    if before and use and use[0] <= use[1] - 0.3:        # randvoll wäre der Messwert zu klein
-        _measure(backend, model, before[0], use[0], ctx)
-    if use and use[0] > use[1] - 0.3 and ctx > base:     # randvoll: Treiber lagert sonst unbemerkt aus
+    if not _platz(_usage()) and _usage() and ctx > base:
         for part in (0.85, 0.7):                         # erst ein Stück kleiner, nicht gleich auf die Standardgröße
             less = int(ctx * part) // RASTER * RASTER
             if less > base:
                 backend.warmup(model, less)
-                use = _usage()
-                if gpu_share(backend, model) == 100 and use and use[0] <= use[1] - 0.3:
+                if gpu_share(backend, model) == 100 and _platz(_usage()):
                     return less, 100
         return fit_context(backend, model, base)
-    more = estimate(backend, model) or 0                 # jetzt mit gemessenem Verbrauch
-    if more >= ctx + SCHWELLE:
+    tps = _tempo(backend, model, ctx)
+    if ctx > careful and tps and tps < LANGSAM * ref:    # stimmt nicht mehr: sicher gerechneten Wert nehmen
+        rec.clear()
+        ref, ok = None, 0
+        ctx, gpu = fit_context(backend, model, careful)
+        tps = _tempo(backend, model, ctx)
+    if gpu != 100 or not tps or not allein or not _platz(_usage()):
+        return ctx, gpu
+    if not (ref and ok > ctx):
+        _measure(backend, model, before[0], _usage()[0], ctx)
+        rec.update(ok=ctx, tps=tps)
+    more = _rechnen(backend, model, *before, True) or 0  # jetzt mit gemessenem Verbrauch
+    for _ in range(2):                                   # passt es nicht, noch einmal in der Mitte versuchen
+        # Beim ersten Mal lohnt jedes Stück, danach nur noch ein deutlicher Gewinn das erneute Laden
+        if more < ctx + (max(SCHWELLE, ctx // 4) if ref else SCHWELLE):
+            break
         backend.warmup(model, more)
-        gpu2, use = gpu_share(backend, model), _usage()
-        if gpu2 == 100 and use and use[0] <= use[1] - 0.3:
-            if before:
-                _measure(backend, model, before[0], use[0], more)
-            return more, gpu2
+        neu = _tempo(backend, model, more) if gpu_share(backend, model) == 100 and _platz(_usage()) else None
+        if neu and neu >= LANGSAM * tps:
+            _measure(backend, model, before[0], _usage()[0], more)
+            rec.update(ok=more, tps=max(tps, neu))
+            _save(backend)
+            return more, 100
+        rec.update(zu_gross=more, zeit=time.time())
+        more = (ctx + more) // 2 // RASTER * RASTER
+    if _loaded(backend, model) and int(_loaded(backend, model).get("context") or ctx) != ctx:
         backend.warmup(model, ctx)
+    _save(backend)
     return ctx, gpu
