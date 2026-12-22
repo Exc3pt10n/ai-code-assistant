@@ -855,6 +855,12 @@ Noch nicht mit einem echten Modell gemessen. Tests: `tests/test_lenken.py`.
 nur der freie Grafikspeicher und das größte Gedächtnis des Modells; die Reserve bleibt bei großen Karten bei höchstens 3 GB.
 Von Hand sind Größen bis zur Grenze des Modells wählbar. Grenze: Bei mehreren Grafikkarten rechnet die App nur mit der größten.
 
+**Schrittlimit (Bericht vom 22.12.2026):** Ein Code-Review endete am Limit ohne Antwort. Das Limit war nur das Symptom: Die zwei
+erledigten Aufträge davor blieben fast ganz im Gedächtnis, gekürzt wurde das frisch Gelesene, 90 % wurde neu gelesen. Jetzt
+werden erst frühere Aufträge zusammengefasst. Am echten Verlauf nachgestellt: 10–28 statt 4–7 ganze Ergebnisse im Blick, 7 statt
+13 Mal neu eingelesen. Dazu: bei Fortschritt von selbst weiter (höchstens das Achtfache, abschaltbar), am Limit immer ein
+Schritt für die Antwort, große Unterschiede in Teilen lesbar (`git_diff` mit `part`). Tests: `tests/test_schritte.py`.
+
 ## Sprint 20 – „Können dazulernen, Ergebnis ansehen“ mit Release 0.24.0
 
 | # | Punkt | Größe | Inhalt |

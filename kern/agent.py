@@ -626,6 +626,8 @@ _PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
 
 STEP_BONUS = 5          # Q2: Verlängerung je Fortschritt
 STEP_BONUS_MAX = 15     # höchstens so viele Zusatzschritte
+AUTO_STEPS = 10         # solange es vorangeht, am Schrittlimit jeweils so viele Schritte mehr …
+AUTO_FACTOR = 8         # … höchstens bis zum Achtfachen des eingestellten Limits
 PLAN_BONUS_MAX = 60        # höchstens so viele weitere Schritte, solange der Plan offen ist und es vorangeht
 # C4: Helfer mit frischem Gedächtnis
 HELPER_STEPS = 12          # Werkzeugrunden, danach muss der Helfer berichten
@@ -648,6 +650,12 @@ READ_STREAK_MAX = 75
 BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w*|migrier\w*|migrat\w*|"
                         r"(gesamte?[nms]?|ganze[nms]?|komplette?[nms]?|whole|entire)\s+(projekts?|code\w*|app\w*|project))\b",
                         re.IGNORECASE)
+
+
+def moving_on(gains: list[bool]) -> bool:
+    """Geht es voran? Mindestens die Hälfte der letzten acht Schritte brachte Neues (gelesen, geändert, ausgeführt)."""
+    last = gains[-8:]
+    return bool(last) and 2 * sum(last) >= len(last)
 
 
 def read_limit(code_lines: int, text: str) -> int:
@@ -1401,12 +1409,30 @@ class Agent:
             # 1) alte Werkzeug-Ergebnisse kürzen (dauerhaft, damit der Präfix danach stabil bleibt)
             tool_idx = [i for i, m in enumerate(self.history)
                         if m["role"] == "tool" or (m["role"] == "user" and m["content"].startswith("<tool_result"))]
-            for i in tool_idx[:-3]:
-                c = self.history[i]["content"]
-                if len(c) > 400:
-                    self.history[i] = {**self.history[i], "_cut": True, "content": c[:300] + "\n[… shortened to save context]"}
-                if size() <= target:
-                    break
+            keep_from = self._turn_start_index()
+
+            def shorten(idx):
+                for i in idx:
+                    c = self.history[i]["content"]
+                    if len(c) > 400:
+                        self.history[i] = {**self.history[i], "_cut": True,
+                                           "content": c[:300] + "\n[… shortened to save context]"}
+                    if size() <= target:
+                        return
+            shorten([i for i in tool_idx[:-3] if i < keep_from])
+            # Erst die früheren Aufträge verdichten, dann den laufenden. Gesehen 22.12.2026: Zwei erledigte Aufträge
+            # blieben fast ganz stehen, gekürzt wurde, was das Modell gerade gelesen hatte – 90 % wurde neu gelesen.
+            older = sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", "")))
+                        for m in self.history[:keep_from])
+            if (size() > target and older > 0.15 * budget and not (keep_from == 1 and self.history[0].get("_summary"))
+                    and not getattr(self, "_compact_failed", False) and self.settings.get("compact", True)):
+                if not self._compact(keep_from):
+                    self._compact_failed = True
+            if size() > target:
+                keep_from = self._turn_start_index()
+                shorten([i for i, m in enumerate(self.history)
+                         if i > keep_from and (m["role"] == "tool" or (
+                             m["role"] == "user" and m["content"].startswith("<tool_result")))][:-3])
         if size() > budget:
             # 1b) alte Werkzeug-Aufrufe mit ganzen Dateien (write_file, edit_file) kürzen – der Inhalt steht in der
             #     Datei und lässt sich mit read_file wieder holen. Die letzten zwei bleiben vollständig.
@@ -2737,6 +2763,9 @@ class Agent:
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
+            gains: list[bool] = []            # je Schritt: brachte er etwas Neues?
+            read_lines: dict[str, set] = {}   # Datei → schon gelesene Zeilen (Umwege über andere Ausschnitte zählen nicht)
+            auto_noted = False
             closing, live_at = False, 0
             self._last_round = self._hit_limit = False
             self._prog = {"best": None, "at": -1, "stuck": 0}
@@ -2772,7 +2801,16 @@ class Agent:
                     budget = max(budget, _step + STEP_BONUS)
                     self._last_round = False
                 if _step >= budget:
-                    if budget and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
+                    if (budget and self.settings.get("steps_auto", True) and not self.settings.get("unattended")
+                            and _step < AUTO_FACTOR * int(self.settings["max_steps"]) and idle < IDLE_HINT
+                            and self._prog.get("stuck", 0) < STUCK_HINT and moving_on(gains)):
+                        budget = min(budget + AUTO_STEPS, AUTO_FACTOR * int(self.settings["max_steps"]))
+                        if not auto_noted:
+                            auto_noted = True
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       f"Schritt {_step}: Es geht voran, AI Code Assistant arbeitet weiter "
+                                       f"(höchstens bis Schritt {AUTO_FACTOR * int(self.settings['max_steps'])})."})
+                    elif budget and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
                         budget += STEP_BONUS
                         bonus += STEP_BONUS
                         self.emit({"type": "notice", "turn": tid, "text":
@@ -2909,6 +2947,7 @@ class Agent:
                     # direkt (ohne neues Nachdenken) handeln lassen – statt endlos weiterzudenken.
                     think_cuts += 1
                     no_think_next = True
+                    budget = max(budget, _step + 2)      # sonst fehlt am Limit genau der Schritt für die Antwort
                     notes = _THINK_RE.sub("", res.thinking or "")[-2500:]
                     self.emit({"type": "notice", "turn": tid, "text":
                                "Das Modell denkt sehr lange nach – AI Code Assistant bittet es jetzt um eine direkte Antwort …"})
@@ -2916,7 +2955,8 @@ class Agent:
                                          "[You have thought long enough. End of your notes so far:]\n" + notes +
                                          "\n[Now act immediately without further thinking: "
                                          + ("fix the bugs with edit_file (old_text copied exactly)."
-                                            if tests_fail else "call a tool or give the answer.") + "]"})
+                                            if tests_fail else "write the complete answer for the user."
+                                            if self._last_round else "call a tool or give the answer.") + "]"})
                     continue
                 calls = res.tool_calls or parse_text_tool_calls(res.content)
                 visible = clean_text(res.content)
@@ -3310,7 +3350,7 @@ class Agent:
                                              "content": (visible + "\n" if visible else "") + f"<tool_call>\n{call_txt}\n</tool_call>"})
                 self.emit({"type": "text_end", "turn": tid})
                 text_results = []
-                step_fresh = False
+                step_fresh = step_gain = False
                 for c in calls:
                     if self._stop:
                         raise Cancelled()
@@ -3417,6 +3457,16 @@ class Agent:
                     if key not in seen_results:
                         seen_results.add(key)
                         step_fresh = True
+                        if c["name"] == "read_file" and r.ok:
+                            rel = str(c["arguments"].get("path") or "")
+                            nums = set(re.findall(r"^ *(\d+)\|", r.text, re.M))
+                            old = read_lines.setdefault(rel, set())
+                            step_gain = step_gain or not nums or 3 * len(nums - old) >= len(nums)
+                            old |= nums
+                        else:
+                            step_gain = True
+                            if r.diff and c["name"] not in ("git_diff", "git_status", "git_log"):
+                                read_lines.clear()            # Dateien geändert: neu lesen ist sinnvoll
                     ms = (time.perf_counter() - t0) * 1000
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
@@ -3467,6 +3517,7 @@ class Agent:
                                f"Schon {streak} Schritte nur gelesen und nichts geändert – AI Code Assistant bittet das Modell, jetzt mit "
                                "dem Schreiben anzufangen."})
                 idle = 0 if step_fresh else idle + 1
+                gains.append(step_gain)
                 stuck = self._prog.get("stuck", 0)
                 if (idle == IDLE_HINT or (stuck >= STUCK_HINT and edits_done)) and not idle_hinted:
                     # Erst umlenken: Stand gegenüber dem Original zeigen, kleinste Änderung verlangen

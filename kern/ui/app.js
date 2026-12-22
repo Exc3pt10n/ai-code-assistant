@@ -1485,7 +1485,9 @@ function settingsPart(tab) {
             Laden 10 statt 19 Sekunden, Antworten gleich schnell. Gilt ab dem nächsten Laden des Modells.</div></div>` : ""}
         <label for="sSteps">Max. Schritte pro Aufgabe</label>
         <div><input id="sSteps" class="set-input" type="number" min="1" max="200" value="${st.max_steps}">
-          <div class="set-help">Danach hört AI Code Assistant auf und fragt, ob es weitermachen soll.</div></div>
+          <label class="check" style="margin-top:6px"><input type="checkbox" id="sStepsAuto" ${st.steps_auto !== false ? "checked" : ""}> Bei Fortschritt von selbst weiterarbeiten</label>
+          <div class="set-help">Solange jeder Abschnitt etwas Neues bringt, macht AI Code Assistant weiter, höchstens bis zum Achtfachen.
+            Dreht sich das Modell im Kreis, hört es auf und fragt dich.</div></div>
         <label for="sTimeout">Zeitlimit für Befehle</label>
         <div><input id="sTimeout" class="set-input" type="number" min="5" max="3600" value="${st.command_timeout}"> Sekunden
           <div class="set-help">z. B. für Tests; länger laufende Befehle werden abgebrochen.</div></div>
@@ -1837,6 +1839,7 @@ function renderSettingsTab() {
     $("sMmap").value = m === true ? "aus" : m === false ? "an" : "auto";
     $("sMmap").onchange = (e) => saveSetting({ ollama_no_mmap: { auto: "auto", aus: true, an: false }[e.target.value] });
   }
+  if ($("sStepsAuto")) $("sStepsAuto").onchange = (e) => saveSetting({ steps_auto: e.target.checked });
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
   if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });
   if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast("Pfad kopiert."), () => toast(S.data_dir));
