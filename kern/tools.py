@@ -248,6 +248,9 @@ def tool_label(name: str, a: dict) -> str:
     if name == "db_query":
         q = " ".join(str(a.get("sql", "")).split())
         return "Datenbank abfragen: " + (q[:80] + "…" if len(q) > 80 else q)
+    if name == "load_skill":
+        return "Skills ansehen" if not a.get("name") else f"Lade Skill „{a['name']}“" + (
+            f": {a['file']}" if a.get("file") else "")
     if name == "project_overview":
         return "Projektüberblick" + (f" zu „{a.get('focus')}“" if a.get("focus") else "")
     if name == "update_todos":
