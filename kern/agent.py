@@ -4176,6 +4176,7 @@ class Agent:
             self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": "hook",
                        "label": "Nach Änderung: " + hooks.expand(cmd, rel)})
             ok, out, sec = hooks.run(root, cmd, rel, env=self.toolbox._command_env())
+            out = self.toolbox._hide_token(out)
             self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": ok,
                        "summary": "ok" if ok else "meldet Fehler", "detail": out[:20000], "diff": "",
                        "ms": round(sec * 1000)})

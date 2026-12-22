@@ -613,6 +613,7 @@ class Toolbox:
         if self.before_change:
             self.before_change(rel)
         self.changes.remember(self.project, rel)
+        self.programs.verbergen = self._hide_token
 
     def run(self, name: str, args: dict) -> ToolResult:
         if str(name).startswith("mcp__"):
@@ -1537,9 +1538,7 @@ class Toolbox:
         return proc.returncode, status, raw, dt
 
     def _ergebnis(self, command: str, original: str, code, status, raw: str, dt: float, extra: str, timeout: int) -> ToolResult:
-        tok = self.settings.get("github_token")
-        if tok:
-            raw = raw.replace(tok, "***")
+        raw = self._hide_token(raw)
         out = compact_output(raw) + extra
         head = (f"$ {command}\n" + (f"(adapted from: {original})\n" if original != command else "")
                 + f"[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n")
@@ -1561,8 +1560,7 @@ class Toolbox:
 
     # ---------- Programme im Hintergrund (A2) ----------
     def _hide_token(self, text: str) -> str:
-        tok = self.settings.get("github_token")
-        return text.replace(tok, "***") if tok else text
+        return gh.verbergen(text, self.settings.get("github_token"))
 
     def _program(self, id) -> "programme.Program":   # noqa: A002 – Name kommt vom Modell
         prog = self.programs.get(id)

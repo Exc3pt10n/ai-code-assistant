@@ -48,6 +48,14 @@ Thumbs.db
 """
 
 
+def verbergen(text: str, token: str | None) -> str:
+    """Zugangsschlüssel unkenntlich machen – auch in der Form, in der git ihn über die Umgebung bekommt (git_env)."""
+    if not token:
+        return text
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return text.replace(token, "***").replace(basic, "***")
+
+
 def _form_post(url: str, fields: dict, timeout: int = 20) -> dict:
     req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode("ascii"), method="POST", headers={
         "Accept": "application/json", "User-Agent": "AI-Code-Assistant"})
@@ -285,7 +293,7 @@ class GitHub:
         except subprocess.TimeoutExpired:
             raise GitHubError(f"git {args[0]} hat zu lange gedauert (über {timeout // 60} Minuten).") from None
         if r.returncode:
-            err = (r.stderr or r.stdout).strip().replace(self.token, "***") if self.token else (r.stderr or r.stdout).strip()
+            err = verbergen((r.stderr or r.stdout).strip(), self.token)
             raise GitHubError(f"git {args[0]} fehlgeschlagen: {err[-600:]}")
         return r.stdout
 

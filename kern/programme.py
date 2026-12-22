@@ -194,6 +194,7 @@ class ProgramManager:
                 except (RuntimeError, OSError) as e:
                     raise ValueError(f"could not start with write protection: {e}") from None
             else:
+        self.verbergen = lambda text: text        # Zugangsschlüssel in der Ausgabe unkenntlich machen
                 proc = subprocess.Popen(argv or command, shell=argv is None, cwd=str(cwd), stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, stdin=subprocess.PIPE, env=env, **kw)
             prog = Program(self.next_id, command, proc)
@@ -215,14 +216,14 @@ class ProgramManager:
                 partial += chunk
                 *lines, partial = partial.split(b"\n")
                 for ln in lines:
-                    prog._add(ln.rstrip(b"\r").decode("utf-8", "replace"))
+                    prog._add(self.verbergen(ln.rstrip(b"\r").decode("utf-8", "replace")))
                 if len(partial) > MAX_LINE * 4:          # Fortschrittsbalken ohne Zeilenende
-                    prog._add(partial.decode("utf-8", "replace"))
+                    prog._add(self.verbergen(partial.decode("utf-8", "replace")))
                     partial = b""
         except (OSError, ValueError):
             pass
         if partial.strip():
-            prog._add(partial.rstrip(b"\r").decode("utf-8", "replace"))
+            prog._add(self.verbergen(partial.rstrip(b"\r").decode("utf-8", "replace")))
         prog.done.set()
 
     def _watch(self, prog: Program):
