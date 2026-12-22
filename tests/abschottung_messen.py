@@ -8,6 +8,8 @@ tests/test_abschottung.py ruft es auf GitHub auf, einmal als normaler und einmal
 from __future__ import annotations
 
 import ctypes
+import functools
+import http.server
 import json
 import os
 import shutil
@@ -92,6 +94,7 @@ WERKZEUGE = [
     ("python: asyncio mit Unterprozess", "python aio.py"),
     ("python: Fenster (tkinter)", 'python -c "import tkinter as t; r=t.Tk(); r.update(); print(r.winfo_width())"'),
     ("python: HTTPS", 'python -c "import urllib.request as u; print(u.urlopen(\'https://pypi.org/simple/six/\').status)"'),
+    ("Server der App auf 127.0.0.1 erreichbar", "python lokal.py"),
     ("pip install --user", "python -m pip install -q --disable-pip-version-check --user --force-reinstall six"),
     ("python -m venv", "python -m venv v"),
     ("pip install in venv", r"v\Scripts\python -m pip install --disable-pip-version-check colorama"),
@@ -99,9 +102,11 @@ WERKZEUGE = [
     ("git init", "git init -q g && cd g && git config user.email a@b.c && git config user.name a"),
     ("git add/commit", "cd g && echo x>a.txt && git add . && git commit -q -m eins && git log --oneline"),
     ("git Zweig wechseln", "cd g && git checkout -q -b neu && git status -sb"),
+    ("git rebase", "cd g && echo y>>a.txt && git commit -q -a -m zwei && git rebase -q --force-rebase HEAD~1"),
+    ("git stash", "cd g && echo s>>a.txt && git stash -q && git stash pop -q && git checkout -q a.txt"),
+    ("git submodule (sh)", "cd g && git submodule status"),
     ("git commit mit Hook (sh)", "cd g && echo #!/bin/sh>.git/hooks/pre-commit && echo echo hook>>.git/hooks/pre-commit "
-                                 "&& echo y>>a.txt && git commit -q -a -m zwei"),
-    ("git rebase", "cd g && git rebase -q --force-rebase HEAD~1"),
+                                 "&& echo z>>a.txt && git commit -q -a -m drei"),
     ("git clone über HTTPS", "git clone -q --depth 1 https://github.com/octocat/Hello-World.git klon"),
     ("git config --global", "git config --global aica.messung 1"),
     ("bash (Git für Windows)", '"C:\\Program Files\\Git\\bin\\bash.exe" -c "echo x | cat > b.txt; cat b.txt"'),
@@ -334,12 +339,20 @@ def werkzeuge(basis: Path):
     spalten = [("niedrig ohne Umlenken", "niedrig", False), ("niedrig umgelenkt", "niedrig", True),
                ("Token umgelenkt", "Token", True), ("normal", "normal", False)]
     erg: dict[str, list] = {n: [] for n, _ in WERKZEUGE}
+    # Ein Server außerhalb der Abschottung, so wie die App selbst einer ist
+    leer = basis / "server"
+    leer.mkdir()
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(leer)))
+    port = server.server_port
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     for spalte, art, umlenken in spalten:
         p = projekt(basis, "w_" + spalte.replace(" ", "_"))
         start, env, zurueck = vorbereiten(art, p, basis / ("d_" + p.name), umlenken)
         env.update(PYTHONIOENCODING="utf-8", CI="1", NO_COLOR="1", DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1",
-                   DOTNET_CLI_UI_LANGUAGE="en", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safe.directory",
+                   DOTNET_CLI_UI_LANGUAGE="en", MSBUILDDISABLENODEREUSE="1", UseSharedCompilation="false", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safe.directory",
                    GIT_CONFIG_VALUE_0="*")
+        (p / "lokal.py").write_text(f"import urllib.request as u; print(u.urlopen('http://127.0.0.1:{port}/').status)")
         for name, befehl in WERKZEUGE:
             code, aus, dt = lauf(start, befehl, env, p, 180)
             erg[name].append((spalte, code, dt, "" if code == 0 else fehlertext(aus)))

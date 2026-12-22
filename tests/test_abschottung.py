@@ -202,16 +202,19 @@ def test_messung_als_normaler_benutzer(capsys, teil):
         ps = (f"$c=New-Object pscredential('{name}',(ConvertTo-SecureString $env:AICA_WORT -AsPlainText -Force));"
               f"$env:AICA_WORT='';"
               f"$p=Start-Process -FilePath '{sys.executable}' -ArgumentList '-X','utf8','tests\\abschottung_messen.py',"
-              f"'{teil}' -Credential $c -LoadUserProfile -WorkingDirectory '{ort}' -PassThru -Wait "
+              f"'{teil}' -Credential $c -LoadUserProfile -WorkingDirectory '{ort}' -PassThru "
               f"-RedirectStandardOutput '{ort}\\aus.txt' -RedirectStandardError '{ort}\\fehler.txt';"
-              "exit $p.ExitCode")
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=900,
+              # nicht -Wait: Das wartet auch auf übrig gebliebene Hintergrunddienste (.NET), also ewig
+              "$null=$p.Handle; if(-not $p.WaitForExit(780000)){'Zeitlimit'; $p.Kill()}; exit $p.ExitCode")
+        with open(ort / "ps.txt", "wb") as log:           # Datei statt Pipe: übrige Dienste halten eine Pipe offen
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps], stdout=log, stderr=log, timeout=840,
                            env={**os.environ, "AICA_WORT": wort})
         aus = (ort / "aus.txt").read_text(encoding="utf-8", errors="replace") if (ort / "aus.txt").exists() else ""
         _zeigen(capsys, "Neuer Benutzer ohne Administratorrechte: " + teil, aus)
         fehler = (ort / "fehler.txt").read_text(errors="replace") if (ort / "fehler.txt").exists() else ""
-        assert "MESS TEIL" in aus and "ABBRUCH" not in aus, (r.stderr.decode("cp850", "replace") + fehler)[-2500:]
+        assert "MESS TEIL" in aus and "ABBRUCH" not in aus, ((ort / "ps.txt").read_text(errors="replace") + fehler)[-2500:]
         assert "Administrator: False" in aus
     finally:
+        subprocess.run(["taskkill", "/F", "/FI", f"USERNAME eq {name}"], capture_output=True)
         subprocess.run(["net", "user", name, "/delete"], capture_output=True)
         shutil.rmtree(ort, ignore_errors=True)
