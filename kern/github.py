@@ -360,15 +360,32 @@ class GitHub:
             name, i = f"{base}-{i}", i + 1
         return name
 
+    def branches(self, root: Path) -> list[dict]:
+        """Zweige, zuletzt benutzte zuerst; auch solche, die es bisher nur auf GitHub gibt (ohne Netzwerk)."""
+        root = Path(root)
+        out: dict[str, dict] = {}
+        for local, ref in ((True, "refs/heads"), (False, "refs/remotes/origin")):
+            for line in self._git(["for-each-ref", "--sort=-committerdate",
+                                   "--format=%(refname)%00%(committerdate:unix)%00%(subject)", ref], root).splitlines():
+                name, when, subject = (line.split("\0") + ["", ""])[:3]
+                name = name[len(ref) + 1:]
+                if name and name != "HEAD":
+                    out.setdefault(name, {"name": name, "local": local, "time": int(when or 0), "subject": subject[:120]})
+        main = default_branch(root)
+        for b in out.values():
+            b["default"] = b["name"] == main
+        return sorted(out.values(), key=lambda b: (not b["default"], -b["time"]))
+
     def switch(self, root: Path, branch: str) -> None:
         """Zu einem anderen Zweig wechseln (z. B. zurück zu main) und dessen neuesten Stand holen."""
         root = Path(root)
-        self._need_repo(root)
-        if not re.fullmatch(r"[\w./-]+", branch or "") or branch.startswith("-"):
-            raise GitHubError("Ungültiger Zweigname.")
+        if not (root / ".git").exists():
+            raise GitHubError("Dieses Projekt hat noch keine Zweige (kein Git).")
+        if branch.startswith("-") or branch not in {b["name"] for b in self.branches(root)}:
+            raise GitHubError("Diesen Zweig gibt es nicht.")
         if self._git(["status", "--porcelain"], root).strip():
-            raise GitHubError("Es gibt noch nicht hochgeladene Änderungen. Bitte zuerst hochladen "
-                              "oder die Änderungen rückgängig machen, dann den Zweig wechseln.")
+            raise GitHubError("Es gibt offene Änderungen, die noch in keinem Commit stehen. Bitte zuerst hochladen "
+                              "oder rückgängig machen, dann den Zweig wechseln.")
         self._git(["switch", "-q", branch], root)
         try:
             self._git(["pull", "--ff-only", "-q"], root, timeout=300)

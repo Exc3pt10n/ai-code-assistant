@@ -6,6 +6,7 @@ import platform
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from .config import PROFILES
@@ -345,7 +346,8 @@ def ram_usage() -> dict | None:
 def _nvidia_usage() -> dict | None:
     if not shutil.which("nvidia-smi"):
         return None
-    out = _run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+    out = _run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,"
+                "clocks.gr,fan.speed,name",
                 "--format=csv,noheader,nounits"])
     line = out.strip().splitlines()[0] if out.strip() else ""
     vals = [x.strip() for x in line.split(",")]
@@ -358,8 +360,10 @@ def _nvidia_usage() -> dict | None:
         except ValueError:
             return None        # z. B. "[N/A]" bei Laptops ohne Leistungsmessung
     util, used, total, temp, power = (num(v) for v in vals[:5])
-    return {"util": util, "mem_used_gb": round(used / 1024, 1) if used is not None else None,
-            "mem_total_gb": round(total / 1024, 1) if total is not None else None, "temp": temp, "power": power}
+    out = {"util": util, "mem_used_gb": round(used / 1024, 1) if used is not None else None,
+           "mem_total_gb": round(total / 1024, 1) if total is not None else None, "temp": temp, "power": power}
+    extra = {"clock": num(vals[5]), "fan_percent": num(vals[6]), "name": vals[7]} if len(vals) >= 8 else {}
+    return {**out, **{k: v for k, v in extra.items() if v is not None}}
 
 
 def _linux_amd_usage() -> dict | None:
@@ -368,6 +372,7 @@ def _linux_amd_usage() -> dict | None:
         return None
     used, total = _read_int(dev / "mem_info_vram_used"), _read_int(dev / "mem_info_vram_total")
     temp = power = None
+    extra = {}
     for hw in sorted((dev / "hwmon").glob("hwmon*")):
         t = _read_int(hw / "temp1_input")
         if t is not None:
@@ -377,9 +382,14 @@ def _linux_amd_usage() -> dict | None:
             pw = _read_int(hw / "power1_input")
         if pw is not None:
             power = pw / 1e6
+        for key, name, div in (("hotspot", "temp2_input", 1000), ("fan_rpm", "fan1_input", 1),
+                               ("clock", "freq1_input", 1e6)):
+            v = _read_int(hw / name)
+            if v is not None:
+                extra[key] = round(v / div)
     return {"util": _read_int(dev / "gpu_busy_percent"),
             "mem_used_gb": round(used / 2**30, 1) if used is not None else None,
-            "mem_total_gb": round(total / 2**30, 1) if total else None, "temp": temp, "power": power}
+            "mem_total_gb": round(total / 2**30, 1) if total else None, "temp": temp, "power": power, **extra}
 
 
 class _Pdh:
@@ -404,14 +414,20 @@ class _Pdh:
             raise OSError("PdhOpenQuery")
         self.counters = {}
         for key, path in (("engine", r"\GPU Engine(*)\Utilization Percentage"),
-                          ("dedicated", r"\GPU Adapter Memory(*)\Dedicated Usage")):
+                          ("dedicated", r"\GPU Adapter Memory(*)\Dedicated Usage"),
+                          ("process", r"\GPU Process Memory(*)\Dedicated Usage"),
+                          ("cpu_perf", r"\Processor Information(*)\% Processor Performance")):
             h = wintypes.HANDLE()
             if self.pdh.PdhAddEnglishCounterW(self.query, path, None, ctypes.byref(h)) == 0:
                 self.counters[key] = h
         if not self.counters:
             raise OSError("keine GPU-Leistungsindikatoren")
-        self.pdh.PdhCollectQueryData(self.query)
+        self.collect()
         self.samples = 1
+
+    def collect(self):
+        self.pdh.PdhCollectQueryData(self.query)
+        self.at = time.monotonic()
 
     def _array(self, h) -> dict[str, float]:
         ct = self.ct
@@ -426,8 +442,21 @@ class _Pdh:
         return {items[i].szName: items[i].FmtValue.doubleValue for i in range(count.value)
                 if items[i].FmtValue.CStatus in (0, 1)}
 
+    def extras(self) -> dict:
+        """Grafikspeicher je Prozess (Bytes) und Prozessor-Leistung in Prozent des Grundtakts."""
+        if time.monotonic() - self.at > 1:       # sonst gelten die Werte der Messung von eben
+            self.collect()
+            self.samples += 1
+        by_pid: dict[int, float] = {}
+        for name, v in (self._array(self.counters["process"]) if "process" in self.counters else {}).items():
+            m = re.match(r"pid_(\d+)_", name)
+            if m:
+                by_pid[int(m.group(1))] = by_pid.get(int(m.group(1)), 0) + v
+        perf = self._array(self.counters["cpu_perf"]) if "cpu_perf" in self.counters else {}
+        return {"vram": by_pid, "cpu_perf": perf.get("_Total") or None}
+
     def sample(self) -> dict:
-        self.pdh.PdhCollectQueryData(self.query)
+        self.collect()
         self.samples += 1
         mem = self._array(self.counters["dedicated"]) if "dedicated" in self.counters else {}
         eng = self._array(self.counters["engine"]) if "engine" in self.counters else {}
@@ -465,14 +494,107 @@ _pdh_failed = False
 _gpu_static: dict | None = None
 
 
+def _get_pdh() -> _Pdh:
+    global _pdh
+    if _pdh is None:
+        _pdh = _Pdh()
+    return _pdh
+
+
+class _Adl:
+    """Messwerte des AMD-Treibers unter Windows (atiadlxx.dll, kommt mit jedem Radeon-Treiber)."""
+    # Nummern der Messwerte laut AMDs adl_defines.h (ADLSensorType)
+    SENSORS = {"clock": 1, "temp": 8, "mem_temp": 9, "fan_rpm": 14, "asic_power": 23, "hotspot": 27, "board_power": 73}
+    MAX = {"clock": 6000, "fan_rpm": 20000, "asic_power": 1500, "board_power": 1500}     # sonst: 150 °C
+
+    def __init__(self, want: str = ""):
+        import ctypes
+        self.ct = ct = ctypes
+        self.dll = ct.WinDLL("atiadlxx.dll", winmode=0x800)            # nur aus System32 laden
+        crt = ct.CDLL("msvcrt.dll")
+        crt.malloc.restype, crt.malloc.argtypes = ct.c_void_p, [ct.c_size_t]
+        self.alloc = ct.WINFUNCTYPE(ct.c_void_p, ct.c_int)(lambda n: crt.malloc(n))   # muss erhalten bleiben
+
+        class Info(ct.Structure):
+            _fields_ = [("size", ct.c_int), ("index", ct.c_int), ("udid", ct.c_char * 256), ("bus", ct.c_int),
+                        ("device", ct.c_int), ("function", ct.c_int), ("vendor", ct.c_int), ("name", ct.c_char * 256),
+                        ("display", ct.c_char * 256), ("present", ct.c_int), ("exist", ct.c_int),
+                        ("driver", ct.c_char * 256), ("driver_ext", ct.c_char * 256), ("pnp", ct.c_char * 256),
+                        ("os_display", ct.c_int)]
+
+        class Data(ct.Structure):
+            _fields_ = [("size", ct.c_int), ("sensors", (ct.c_int * 2) * 256)]      # je (vorhanden, Wert)
+        self.Data = Data
+        self.ctx = ct.c_void_p()
+        d = self.dll
+        d.ADL2_Main_Control_Create.argtypes = [ct.c_void_p, ct.c_int, ct.POINTER(ct.c_void_p)]
+        d.ADL2_Adapter_NumberOfAdapters_Get.argtypes = [ct.c_void_p, ct.POINTER(ct.c_int)]
+        d.ADL2_Adapter_AdapterInfo_Get.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_int]
+        d.ADL2_New_QueryPMLogData_Get.argtypes = [ct.c_void_p, ct.c_int, ct.POINTER(Data)]
+        if d.ADL2_Main_Control_Create(ct.cast(self.alloc, ct.c_void_p), 1, ct.byref(self.ctx)) != 0:
+            raise OSError("ADL2_Main_Control_Create")
+        n = ct.c_int(0)
+        if d.ADL2_Adapter_NumberOfAdapters_Get(self.ctx, ct.byref(n)) != 0 or not 0 < n.value < 500:
+            raise OSError("keine AMD-Karte")
+        infos = (Info * n.value)()
+        if d.ADL2_Adapter_AdapterInfo_Get(self.ctx, infos, ct.sizeof(infos)) != 0:
+            raise OSError("ADL2_Adapter_AdapterInfo_Get")
+        cards = [(i.index, i.bus, i.name.decode("mbcs", "replace").strip()) for i in infos]
+        self.index = next((i for i in pick_adapters(cards, want) if self.read(i)), None)
+        if self.index is None:
+            raise OSError("AMD-Treiber liefert keine Messwerte")
+
+    def read(self, index: int) -> dict:
+        data = self.Data()
+        if self.dll.ADL2_New_QueryPMLogData_Get(self.ctx, index, self.ct.byref(data)) != 0:
+            return {}
+        return adl_values({k: tuple(data.sensors[nr]) for k, nr in self.SENSORS.items()})
+
+
+def pick_adapters(cards: list[tuple[int, int, str]], want: str) -> list[int]:
+    """Anschlüsse der gesuchten Karte. Ohne passenden Namen nur, wenn es bloß eine AMD-Karte gibt –
+    sonst könnten Werte der Grafik im Prozessor angezeigt werden."""
+    named = [i for i, _bus, name in cards if want and name.lower() == want.lower()]
+    if named:
+        return named
+    return [i for i, _bus, _name in cards] if len({bus for _i, bus, _n in cards}) == 1 else []
+
+
+def adl_values(raw: dict[str, tuple[int, int]]) -> dict:
+    """Nur vorhandene und glaubhafte Werte. Neuere Karten melden den Verbrauch der ganzen Karte."""
+    ok = {k: v for k, (has, v) in raw.items() if has and 0 <= v <= _Adl.MAX.get(k, 150)
+          and (v > 0 or k == "fan_rpm")}               # 0 U/min ist echt (Lüfter steht im Leerlauf)
+    board, asic = ok.pop("board_power", None), ok.pop("asic_power", None)
+    if board or asic:
+        ok["power"] = board or asic
+    return ok
+
+
+_adl: _Adl | None = None
+_adl_failed = False
+
+
+def _amd_sensors(name: str) -> dict:
+    global _adl, _adl_failed
+    if _adl_failed:
+        return {}
+    try:
+        if _adl is None:
+            _adl = _Adl(name)
+        return _adl.read(_adl.index)
+    except Exception as e:  # noqa: BLE001  – ohne Treiberwerte bleibt die Anzeige wie bisher
+        _adl_failed = True
+        from . import protokoll
+        protokoll.LOG.info("AMD-Messwerte nicht verfügbar: %s", e)
+        return {}
+
+
 def _windows_usage() -> dict | None:
-    global _pdh, _pdh_failed, _gpu_static
+    global _pdh_failed, _gpu_static
     if _pdh_failed:
         return None
     try:
-        if _pdh is None:
-            _pdh = _Pdh()
-        data = _pdh.sample()
+        data = _get_pdh().sample()
     except Exception:  # noqa: BLE001  – fehlende Indikatoren (ältere Treiber) sind kein Fehler
         _pdh_failed = True
         return None
@@ -482,8 +604,9 @@ def _windows_usage() -> dict | None:
         _gpu_static = gpu_info() or {}
     if _pdh.samples < 3:
         data["util"] = None            # erster Messpunkt hat noch keinen Vergleichswert
+    sensors = _amd_sensors(_gpu_static.get("name") or "") if _gpu_static.get("vendor") == "amd" else {}
     return {**data, "mem_total_gb": _gpu_static.get("vram_gb") or None, "temp": None, "power": None,
-            "name": _gpu_static.get("name")}
+            "name": _gpu_static.get("name"), **sensors}
 
 
 def gpu_usage() -> dict | None:
@@ -495,5 +618,128 @@ def gpu_usage() -> dict | None:
     return _linux_amd_usage()
 
 
+# ---------- Prozessor-Name, Takt, Speicher von Ollama, Festplatte ----------
+_cpu_static: dict | None = None
+
+
+def cpu_static() -> dict:
+    """Name und Grundtakt (MHz) des Prozessors; platform.processor() nennt unter Windows nur Familie und Stufe."""
+    global _cpu_static
+    if _cpu_static is None:
+        name, mhz = "", None
+        try:
+            if os.name == "nt":
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+                    name = str(winreg.QueryValueEx(k, "ProcessorNameString")[0])
+                    mhz = int(winreg.QueryValueEx(k, "~MHz")[0])
+            elif platform.system() == "Darwin":
+                name = _run(["sysctl", "-n", "machdep.cpu.brand_string"])
+            else:
+                m = re.search(r"^model name\s*:\s*(.+)$", Path("/proc/cpuinfo").read_text(), re.M)
+                name = m.group(1) if m else ""
+        except (OSError, ValueError):
+            pass
+        name = re.sub(r"\s+", " ", re.sub(r"\((?:R|TM)\)|\bCPU\b|@.*$", " ", name)).strip()
+        _cpu_static = {"name": name or platform.processor() or platform.machine(), "threads": os.cpu_count(), "mhz": mhz}
+    return _cpu_static
+
+
+def is_ollama_process(name: str) -> bool:
+    """Ollama und seine Rechenkerne (llama-server, früher ollama_llama_server/runner)."""
+    n = name.lower().removesuffix(".exe")
+    return n.startswith("ollama") or n == "llama-server"
+
+
+def _windows_processes() -> dict[int, tuple[str, int]]:
+    """Ollama-Prozesse: PID → (Name, belegter Arbeitsspeicher in Bytes)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("prio", ctypes.c_long), ("flags", wintypes.DWORD),
+                    ("name", ctypes.c_wchar * 260)]
+
+    class Mem(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [
+            (n, ctypes.c_size_t) for n in ("peak_ws", "ws", "a", "b", "c", "d", "pagefile", "peak_pagefile")]
+    k = ctypes.WinDLL("kernel32")
+    k.CreateToolhelp32Snapshot.restype = k.OpenProcess.restype = wintypes.HANDLE
+    k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    for f in (k.Process32FirstW, k.Process32NextW):
+        f.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Mem), wintypes.DWORD]
+    snap = k.CreateToolhelp32Snapshot(2, 0)
+    if not snap or snap == ctypes.c_void_p(-1).value:
+        return {}
+    out = {}
+    try:
+        e = Entry()
+        e.dwSize = ctypes.sizeof(Entry)
+        more = k.Process32FirstW(snap, ctypes.byref(e))
+        while more:
+            if is_ollama_process(e.name):
+                h, mem = k.OpenProcess(0x1000, False, e.pid), Mem()      # nur Eckdaten lesen
+                if h:
+                    k.K32GetProcessMemoryInfo(h, ctypes.byref(mem), ctypes.sizeof(Mem))
+                    k.CloseHandle(h)
+                out[int(e.pid)] = (e.name, int(mem.ws))
+            more = k.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        k.CloseHandle(snap)
+    return out
+
+
+def _linux_processes() -> dict[int, tuple[str, int]]:
+    out = {}
+    for p in Path("/proc").glob("[0-9]*"):
+        try:
+            name = (p / "comm").read_text().strip()
+            if is_ollama_process(name):
+                out[int(p.name)] = (name, int((p / "statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE"))
+        except (OSError, ValueError, IndexError):
+            continue
+    return out
+
+
+def ollama_usage(vram: dict[int, float] | None = None) -> dict | None:
+    """Speicher aller Ollama-Prozesse zusammen (GB). None = Ollama läuft hier nicht."""
+    try:
+        procs = _windows_processes() if IS_WINDOWS else _linux_processes()
+    except Exception:  # noqa: BLE001
+        return None
+    if not procs:
+        return None
+    v = sum((vram or {}).get(pid, 0) for pid in procs)
+    return {"ram_gb": round(sum(m for _n, m in procs.values()) / 2**30, 1),
+            "vram_gb": round(v / 2**30, 1) if v > 2**28 else None}
+
+
+def disk_usage() -> dict | None:
+    """Freier Platz auf dem Laufwerk, auf dem Ollama die Modelle ablegt."""
+    p = Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama")
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    try:
+        d = shutil.disk_usage(p)
+        return {"free_gb": round(d.free / 2**30), "total_gb": round(d.total / 2**30), "drive": p.anchor}
+    except OSError:
+        return None
+
+
 def live() -> dict:
-    return {"cpu": cpu_percent(), "ram": ram_usage(), "gpu": gpu_usage()}
+    out = {"cpu": cpu_percent(), "ram": ram_usage(), "gpu": gpu_usage()}
+    extra = {}
+    if IS_WINDOWS:
+        try:
+            extra = _get_pdh().extras()
+        except Exception:  # noqa: BLE001
+            pass
+    cpu = dict(cpu_static())
+    if cpu["mhz"] and extra.get("cpu_perf"):
+        cpu["ghz"] = round(cpu["mhz"] * extra["cpu_perf"] / 100000, 1)
+    return {**out, "cpu_info": cpu, "ollama": ollama_usage(extra.get("vram")), "disk": disk_usage()}

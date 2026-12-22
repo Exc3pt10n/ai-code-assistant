@@ -2,6 +2,20 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.21.0 – 22.12.2026
+
+**Git-Zweig per Klick wechseln**
+- Rechts in der Umgebung ist der Zweig bei „Git“ jetzt anklickbar. Dasselbe geht oben links im Projektmenü mit „Zweig wechseln …“.
+- Die Liste zeigt den Hauptzweig zuerst, dazu Datum und letzten Commit, auch bei Zweigen, die es bisher nur auf GitHub gibt.
+- Bei offenen Änderungen wechselt die App nicht, damit nichts verloren geht.
+
+**Mehr Daten in der Umgebung**
+- Projekt: letzter Commit und ein Hinweis, wenn du nicht auf dem Hauptzweig bist.
+- Modell: Größe, Gedächtnis in Token und Schreibtempo.
+- Dieser Chat: belegte Token, Schritte und Token des laufenden Auftrags.
+- System: Name und Takt des Prozessors, freier Speicher, Speicherverbrauch von Ollama und freier Platz für Modelle.
+- AMD-Grafikkarten unter Windows: Temperatur, Leistung, Lüfter und Takt, sofern der Treiber sie liefert. Bei NVIDIA kommen Lüfter und Takt dazu.
+
 ## 0.20.0 – 22.12.2026
 
 **Projekt und Rechte einfacher**
