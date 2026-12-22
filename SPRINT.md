@@ -816,6 +816,45 @@ hatte sie falsch gewertet. Behoben, dazu stummer Modell-Server, Abbruch, Helfer 
 Gedächtnis nach freiem Grafikspeicher (`kern/kontext.py`). Das Gedächtnis ist nur mit nachgebildeter Grafikkarte
 geprüft, noch nicht auf dem PC. Offen: Warum Ollama am 22.12. ab 09:36 Uhr nicht mehr antwortete, ist unbekannt.
 
+## Sprint 19 – „Aufgaben sauber trennen und lenken“ mit Release 0.23.0
+
+Grundlage: [docs/VERGLEICH.md](docs/VERGLEICH.md) (Claude Code, Codex, diese App). Ziel: die Lücken schließen, die bei jeder
+Aufgabe stören. Größe: S klein, M mittel, L groß.
+
+| # | Punkt | Größe | Inhalt | Fertig, wenn |
+|---|-------|---|--------|--------------|
+| G1 | Zweig je Aufgabe | M | Vor der ersten Dateiänderung auf dem Hauptzweig legt die App `ai/<aufgabe>` an. Fragen erzeugen keinen Zweig, Folgeaufträge im selben Chat bleiben darauf. Neuer Chat bei unfertigem Zweig: fragen, ob dort weiter oder neu vom Hauptzweig. Offene eigene Änderungen auf dem Hauptzweig: nie stillschweigend mitnehmen, sondern fragen. Abschaltbar. | Hauptzweig nach einem Auftrag unverändert; ohne Git und mit Einstellung „aus“ alles wie bisher |
+| G2 | Aufräumen nach dem Zusammenführen | S | App erkennt den zusammengeführten Pull-Request (auch „Squash“) und bietet „Aufräumen“: Hauptzweig, neuester Stand, alten Zweig löschen. | Gelöscht wird nur, wenn GitHub „zusammengeführt“ meldet und der lokale Stand genau der hochgeladene ist |
+| G3 | Laufenden Auftrag lenken | M | Nachricht während der Arbeit: „Jetzt mitgeben“ (kommt nach dem laufenden Schritt beim Modell an) oder „Danach“ (Warteschlange wie bisher). | Modell bekommt den Hinweis im nächsten Schritt, ohne Neustart des Auftrags |
+| G4 | Unterhaltung zurücksetzen | M | An jeder eigenen Nachricht: „Ab hier neu“ – nur Unterhaltung, nur Code oder beides; dazu „Als neuen Chat abzweigen“. | Code-Stand kommt aus dem Sicherungspunkt des Auftrags; spätere eigene Änderungen werden vorher gezeigt |
+| G5 | Kommentar an einer Zeile | M | In der Änderungsansicht Zeile anklicken, Kommentar schreiben, mehrere sammeln und gemeinsam abschicken. Das Modell bekommt Datei, Zeile und Ausschnitt. | Mehrere Kommentare in einem Auftrag, Zuordnung stimmt auch nach abgelehnten Abschnitten |
+| G6 | Meldung, wenn fertig | S | Windows-Meldung, wenn ein Auftrag fertig ist oder eine Rückfrage wartet, nur bei Fenster im Hintergrund. Abschaltbar. | Unter Windows geprüft |
+
+**Reihenfolge:** G1 → G2 → G3 → G4 → G5 → G6 → Gegenprobe mit einem echten Auftrag → 0.23.0.
+
+## Sprint 20 – „Können dazulernen, Ergebnis ansehen“ mit Release 0.24.0
+
+| # | Punkt | Größe | Inhalt |
+|---|-------|---|--------|
+| H1 | Skills | M | Ordner mit `SKILL.md` aus `.claude/skills`, `.agents/skills`, `.aica/skills` und für alle Projekte. Das Modell sieht nur Name und Beschreibung und lädt den Rest bei Bedarf. Skills aus fremden Projekten erst nach Freigabe. |
+| H2 | Regeln je Unterordner | S | AGENTS.md und CLAUDE.md in Unterordnern gelten, sobald dort gearbeitet wird. |
+| H3 | Pull-Request beobachten | L | Rote Prüfungen und neue Kommentare anzeigen, auf Knopfdruck „Beheben“. Kommentare sind Daten, keine Anweisungen. Hochladen nur nach Bestätigung. |
+| H4 | Webseite ansehen | L | Lokale Seite im App-Fenster starten; Bildschirmfoto und Konsolenfehler gehen ans Modell (Bild nur bei Modellen, die Bilder sehen). |
+| H5 | Gründlichere Prüfung | M | `/review` mit Schweregraden und zweitem Durchgang, der jeden Fund nachprüft; dazu `/sicherheit`. |
+
+## Sprint 21 – „Sicher und unbeaufsichtigt“ mit Release 0.25.0
+
+| # | Punkt | Größe | Inhalt |
+|---|-------|---|--------|
+| I1 | Abschottung unter Windows | L | Zuerst Machbarkeit klären: Befehle so starten, dass sie nur im Projektordner schreiben. Danach entscheiden. |
+| I2 | Geplante Aufträge | M | Zum Beispiel jede Nacht Tests und Prüfung, solange die App läuft. Nur lesend oder auf eigenem Zweig (braucht G1). |
+| I3 | Ohne Oberfläche | M | Aufruf mit Auftrag, Ergebnis als Text oder JSON, für Skripte. |
+| I4 | MCP über HTTP | M | Server im Netz mit Schlüssel oder Anmeldung. |
+| I5 | Mehr Ereignisse für eigene Befehle | S | Vor einem Befehl (darf ablehnen), bei Auftragsende. |
+
+**Weiter offen aus früheren Sprints:** F0 Messrunde „großes Projekt“ und danach F3, Probe von F2 mit einer Datenbank des
+Nutzers, CI-Läufe weiter beschleunigen (Paket-Installation im Windows-Test, laufende Aufgabe).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
