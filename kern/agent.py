@@ -158,6 +158,33 @@ def is_report_request(text: str) -> bool:
     return True
 
 
+# Auftrag verlangt Änderungen oder Befehle, die App steht aber auf „Nur lesen“ (gesehen 22.12.2026: „Schreibe einen
+# Test … Führe den Test aus“ lief minutenlang, am Ende konnte das Modell nichts beweisen). Bewusst zurückhaltend:
+# nur Aufforderungen am Satzanfang, keine Fragen, keine Verneinung.
+_SENTENCE = re.compile(r"\n+|(?<=[.!?;:])\s+")
+_LEAD = r"^\s*(?:(?:\d+[.)]|[-*•])\s*)?(?:(?:bitte|dann|danach|anschließend|please|then|and|und)\s+)*"
+_DO_CHANGE = re.compile(_LEAD + r"(?:behebe?|korrigiere?|ändere?|implementiere?|ersetze?|lösche?|entferne?|refaktoriere?|"
+                        r"fix|correct|implement|replace|delete|remove|rename|refactor)\b", re.IGNORECASE)
+_DO_MAKE = re.compile(_LEAD + r"(?:schreibe?|erstelle?|lege?|baue?|füge?|ergänze?|write|create|add|build)\b", re.IGNORECASE)
+_MAKE_WHAT = re.compile(r"\b(?:tests?|unittests?|dateien?|files?|klassen?|class|funktion(?:en)?|function|methoden?|method)\b",
+                        re.IGNORECASE)
+_DO_RUN = re.compile(_LEAD + r"(?:(?:führe?)\b[^\n]*\baus\b|(?:starte?|run|execute)\b[^\n]*\b(?:tests?|npm|pytest|dotnet|"
+                     r"befehle?|commands?|skripte?|scripts?)\b)", re.IGNORECASE)
+_NEGATED = re.compile(r"\b(?:nichts?|keine?n?|not|nothing|don'?t|never)\b", re.IGNORECASE)
+
+
+def needs_write_access(text: str) -> bool:
+    """Lässt sich der Auftrag mit „Nur lesen“ nicht vollständig erledigen?"""
+    for s in _SENTENCE.split(re.sub(r"```.*?```", " ", text, flags=re.DOTALL)):
+        if s.rstrip().endswith("?") or _NEGATED.search(s):
+            continue
+        if _DO_CHANGE.search(s) or _DO_RUN.search(s):
+            return True
+        if _DO_MAKE.search(s) and (_MAKE_WHAT.search(s) or CODE_FILE_RE.search(s)):
+            return True
+    return False
+
+
 ABAP_RE = re.compile(r"\b(abap|alv|sap)\b", re.IGNORECASE)
 ABAP_CLASS_HINTS = """ABAP rules for classes (abapGit files; the code must compile in a real SAP system):
 - zcl_x.clas.abap holds exactly the global class: CLASS zcl_x DEFINITION PUBLIC ... ENDCLASS. CLASS zcl_x IMPLEMENTATION ... ENDCLASS. No REPORT, no START-OF-SELECTION.
@@ -999,7 +1026,8 @@ class Agent:
     def _was_read_only(self) -> bool:
         """Lief der vorige Auftrag dieser Unterhaltung noch unter „Nur lesen“?"""
         last = next((m for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), None)
-        return bool(last) and "[Chat mode: the user wants" in str(last.get("content") or "")
+        return bool(last) and any(x in str(last.get("content") or "")
+                                  for x in ("[Read-only: the user allowed", "[Chat mode: the user wants"))   # bis 0.21.0
 
     def free_chat(self) -> bool:
         """Chat-Modus ohne Projekt: ein ganz normaler Chat, das Projekt bleibt außen vor."""
@@ -2442,14 +2470,16 @@ class Agent:
             free = self.free_chat()
             report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
                                         else is_report_request(text) if not cmd else False)
-            report_note = "" if free else ("\n[Chat mode: the user wants an answer in the chat. You can only read the project. "
+            report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting 'Nur lesen'). "
                            "Read what you need, then answer directly. If code would help, show a short example in "
-                           "the chat; do not try to change files.]" if chat_mode else
+                           "the chat; do not try to change files. If the task needs file changes or running commands, do the "
+                           "reading part and say once that this needs 'Vor Änderungen fragen' or 'Dateien ändern', "
+                           "selected at the input field.]" if chat_mode else
                            "\n[This is a request for an answer in the chat (analysis/overview). Read what you need, "
                            "then answer directly in the chat. Do not create or change files. Ignore earlier "
                            "instructions to write code.]" if report_mode else
                            "\n[The user now allows changes: the tools for editing files and running commands are "
-                           "available again. Earlier chat mode notes no longer apply.]"
+                           "available again. Earlier read-only notes no longer apply.]"
                            if self._was_read_only() else "")
             err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
             hist_block, hist_info = ("", None) if free else verlauf.context_block(self.project.root, text)

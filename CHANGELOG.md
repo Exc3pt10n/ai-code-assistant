@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.21.1 – 22.12.2026
+
+- Steht die App auf „Nur lesen“ und dein Auftrag verlangt Änderungen oder Tests, fragt sie vor dem Start nach den Rechten. Bisher lief der Auftrag los und konnte am Ende nichts beweisen oder ändern.
+- Das Modell spricht nicht mehr vom „Chat-Modus“, den es in der Oberfläche nicht mehr gibt.
+
 ## 0.21.0 – 22.12.2026
 
 **Git-Zweig per Klick wechseln**

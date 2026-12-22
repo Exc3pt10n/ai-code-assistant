@@ -3618,8 +3618,34 @@ function projSuggestCard(s) {
 
 async function sendText(text, attachments) {
   if (busy) { toast("Bitte warten, bis die aktuelle Aufgabe fertig ist."); return false; }
-  try { await api("/api/chat", { text, attachments: attachments || [] }); return true; }
-  catch (e) { toast(e.message); return false; }
+  const body = { text, attachments: attachments || [] };
+  try {
+    const r = await api("/api/chat", body);
+    if (!r.need_access) return true;
+    const pick = await askAccess();
+    if (!pick) return false;
+    if (pick !== "lesen") {
+      await setAccess(pick);
+      if (access() !== pick) return false;
+    }
+    await api("/api/chat", { ...body, read_ok: true });
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+
+// „Nur lesen“ ist eingestellt, der Auftrag verlangt aber Änderungen oder Tests: vor dem Start fragen
+function askAccess() {
+  return new Promise((done) => {
+    openModal(`<h2>Dieser Auftrag braucht mehr Rechte</h2>
+      <p class="explain">Eingestellt ist „Nur lesen“. Damit kann die App keine Dateien ändern, keine Tests schreiben und nichts ausführen.</p>
+      <div class="card-actions"><button class="btn primary" data-a="fragen">${ACCESS.fragen.t}</button>
+        <button class="btn" data-a="dateien">${ACCESS.dateien.t}</button><button class="btn ghost" data-a="lesen">Trotzdem nur lesen</button></div>`);
+    const modal = $("modal"), end = (v) => { watch.disconnect(); done(v); };
+    const watch = new MutationObserver(() => { if (modal.hidden) end(null); });      // Esc oder Klick daneben
+    watch.observe(modal, { attributes: true, attributeFilter: ["hidden"] });
+    $("modalCard").querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => { end(b.dataset.a); closeModal(); }));
+    $("modalCard").querySelector("[data-a]").focus();
+  });
 }
 
 // ---------------------------------------------------------------- Anhänge (Screenshots und Dateien)
