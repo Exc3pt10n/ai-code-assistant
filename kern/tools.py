@@ -741,8 +741,9 @@ class Toolbox:
                                      creationflags=NO_WINDOW)
                 raw = out.stdout.decode("utf-8", "replace").splitlines()
                 root = str(self.project.root) + os.sep
-                lines = [ln.replace(root, "", 1).replace("\\", "/") if ln.startswith(root) else ln
-                         for ln in raw]
+                for ln in raw:                    # nur im Pfad „\\“ ersetzen – im Code gehört es zum Inhalt
+                    path, sep, rest = ln.removeprefix(root).partition(":")
+                    lines.append((path.replace(os.sep, "/") + sep + rest) if ln.startswith(root) else ln)
             except (OSError, subprocess.SubprocessError):
                 rg = None
         if not rg:
