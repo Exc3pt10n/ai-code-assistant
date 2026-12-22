@@ -187,6 +187,7 @@ class App:
             self.compare_last = None
         self.compare_progress: dict = {}         # Stand des laufenden Vergleichs (für neu geöffnete Fenster)
         self.update = {"status": "idle", "current": __version__}
+        self.update_lock = threading.Lock()
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
         self.pr_wache = prwache.PrWache()     # H3: Pull-Request zum geöffneten Zweig
         self.gh_error: str | None = None
@@ -810,11 +811,15 @@ class App:
 
     def install_update(self, latest: str | None = None):
         s = self.settings
+        if not self.update_lock.acquire(blocking=False):
+            return                              # läuft schon (automatische Suche und Knopf zugleich)
         self._set_update(status="installing", latest=latest)
         try:
             res = updater.install(s["update_repo"], s.get("github_token") or "", s["update_api"])
         except (updater.UpdateError, OSError, subprocess.SubprocessError) as e:
             return self._set_update(status="error", latest=latest, message=f"Update fehlgeschlagen: {e}")
+        finally:
+            self.update_lock.release()
         self._set_update(status="installed", latest=res["version"])
 
     def restart(self):
