@@ -84,3 +84,22 @@ def test_summary_survives_when_context_is_tight(tmp_path):
     out = ag._fit_history()
     assert out[0].get("_summary") and "Kunde Meier: 7 %" in out[0]["content"]
     assert out[-1]["content"] == "Neue Frage" and not any(m["content"].startswith("alt ") for m in out)
+
+
+def test_trimming_leaves_room_so_the_prefix_stays_stable(tmp_path):
+    """Jede Kürzung am Anfang lässt Ollama alles neu lesen – deshalb auf Vorrat kürzen statt bei jedem Schritt."""
+    import json
+    p = _mkproj(tmp_path / "p", {"a.py": "x = 1\n"})
+    ag = Agent(p, FakeBackend([]), settings(tmp_path, num_ctx=65536), lambda e: None)
+    ag._build_system()
+    ag.history = [{"role": "user", "content": "Umbau", "_turn": ag.turn_id}]
+    ag._turn_text, last, breaks = "Umbau", [], 0
+    for i in range(60):
+        ag.history.append({"role": "assistant", "content": "", "tool_calls": [
+            {"id": str(i), "name": "read_file", "arguments": {"path": "a.py", "start_line": i}}]})
+        ag.history.append({"role": "tool", "tool_call_id": str(i), "name": "read_file", "content": f"{i} " + "z" * 9000})
+        now = [json.dumps(m, sort_keys=True) for m in ag._fit_history()]
+        breaks += now[:len(last)] != last
+        last = now
+    assert 1 <= breaks <= 12                       # vorher: ab Schritt 17 bei jedem Schritt
+    assert ag.history[-1]["content"].endswith("z" * 9000) and ag.history[0]["content"] == "Umbau"

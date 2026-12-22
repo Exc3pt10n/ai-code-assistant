@@ -17,6 +17,7 @@ import string
 import subprocess
 import threading
 import time
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -74,6 +75,15 @@ class EventBus:
     def clear(self):
         with self.lock:
             self.log = []
+
+
+def clean_prefs(v) -> dict[str, str]:
+    """Anzeige-Einstellungen der Oberfläche (aufgeklappte Bereiche, Aufteilung …): kurze Texte, begrenzt viele."""
+    if not isinstance(v, dict):
+        return {}
+    ok = {k: x for k, x in v.items() if isinstance(k, str) and re.fullmatch(r"(aca|aica)\.[\w.]{1,40}", k)
+          and isinstance(x, str) and len(x) <= 4000}
+    return dict(list(ok.items())[:60])
 
 
 class App:
@@ -314,6 +324,10 @@ class App:
                     continue
             if k in ("ctx_auto", "unload_on_exit"):
                 v = v is not False
+            if k == "ui_prefs":                      # nur die mitgeschickten Schlüssel ändern; null löscht
+                if not isinstance(v, dict):
+                    continue
+                v = clean_prefs({**(self.settings.get("ui_prefs") or {}), **v})
             if k == "ollama_no_mmap" and v not in (True, False, "auto"):
                 continue
             if k in ("num_ctx", "max_steps", "command_timeout"):
@@ -1327,6 +1341,8 @@ def make_handler(app: App):
             q = parse_qs(u.query)
             if u.path == "/":
                 html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", app.token)
+                prefs = json.dumps(clean_prefs(app.settings.get("ui_prefs")), ensure_ascii=False)
+                html = html.replace("__UI_PREFS__", escape(prefs, quote=True))
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if u.path in STATIC:
                 return self._send(200, _ui_file(u.path[1:]), STATIC[u.path] + "; charset=utf-8")

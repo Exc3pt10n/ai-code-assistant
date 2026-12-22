@@ -90,3 +90,39 @@ def test_linux_command_on_windows_gets_a_hint():
     assert "Windows" in hint and "tail" in hint
     assert "Windows" in unix_on_windows("dir 2>/dev/null", "")
     assert unix_on_windows("dir /b", "Datei nicht gefunden") == ""
+
+
+def test_reading_again_is_allowed_after_the_content_was_trimmed(tmp_path):
+    """Gesehen 22.12.2026: „You already read exactly this file … Use what you read“ – der Inhalt war längst gekürzt."""
+    def lauf(name, gekuerzt):
+        script = [("read_file", {"path": "ref.js"})] * 4 + ["Fertig."]
+        ag, be, events = _agent(tmp_path / name, script)
+        if gekuerzt:
+            echt = ag._fit_history
+
+            def fit(scale=1.0):
+                h = echt(scale)
+                for i, m in enumerate(h[:-1]):
+                    if m["role"] == "tool":
+                        h[i] = {**m, "content": "[… shortened to save context]"}
+                if h and h[-1]["role"] == "tool":
+                    h[-1] = {**h[-1], "content": "[… shortened to save context]"}
+                return h
+            ag._fit_history = fit
+        ag.run_turn("Schreibe adapter.js nach dem Vorbild von ref.js.")
+        return [e["summary"] for e in events if e["type"] == "step_end"]
+    assert "Wiederholung übersprungen" in lauf("a", False)
+    assert "Wiederholung übersprungen" not in lauf("b", True)
+
+
+def test_open_plan_gets_more_steps_while_it_moves_on(tmp_path):
+    todos = {"items": [{"text": "Teil 1", "status": "in_progress"}, {"text": "Teil 2", "status": "pending"}]}
+    script = [("update_todos", todos)] + [("write_file", {"path": f"n{i}.js", "content": f"module.exports = {i};\n"})
+                                          for i in range(9)] + ["Fertig."]
+    ag, be, events = _agent(tmp_path / "a", list(script), max_steps=5)
+    ag.run_turn("Zerlege ref.js in Module.")
+    texts = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("Plan ist noch nicht fertig" in t for t in texts) and (ag.project.root / "n8.js").exists()
+    ag, be, events = _agent(tmp_path / "b", script[1:], max_steps=5)      # ohne Plan bleibt das Limit
+    ag.run_turn("Zerlege ref.js in Module.")
+    assert not (ag.project.root / "n8.js").exists()
