@@ -613,6 +613,7 @@ class Toolbox:
         self.schutz_nein: set[str] = set()      # I1: Befehle, die nicht ohne Schreibschutz laufen sollen (je Auftrag)
         self.melden: Callable[[str], None] = lambda text: None      # Hinweis im Chat (setzt der Agent)
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
+        self.programs.verbergen = self._hide_token
 
     # ---------- Dispatcher ----------
     before_change = None      # G1: wird vor jedem Schreiben gerufen (nach der Freigabe durch den Nutzer)
@@ -622,7 +623,6 @@ class Toolbox:
         if self.before_change:
             self.before_change(rel)
         self.changes.remember(self.project, rel)
-        self.programs.verbergen = self._hide_token
 
     def run(self, name: str, args: dict) -> ToolResult:
         if str(name).startswith("mcp__"):
@@ -862,7 +862,6 @@ class Toolbox:
             raise ValueError(f"Datei nicht gefunden: {path} (für neue Dateien write_file benutzen)")
         rel = self.project.rel(p)
         raw, enc = decode_text(p.read_bytes())
-        crlf = "\r\n" in raw
         text = raw.replace("\r\n", "\n")
         old = _strip_artifacts(str(old_text).replace("\r\n", "\n"))
         new = _strip_artifacts(str(new_text).replace("\r\n", "\n"))
@@ -915,11 +914,7 @@ class Toolbox:
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected this edit. Ask what they want instead.", "abgelehnt", ok=False)
         self._remember(rel)
-        out = updated.replace("\n", "\r\n") if crlf else updated
-        try:
-            p.write_bytes(out.encode(enc))
-        except UnicodeEncodeError:
-            p.write_bytes(out.encode("utf-8"))   # neue Zeichen passen nicht in die alte Kodierung
+        p.write_bytes(encode_text(raw, updated, enc))
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
         return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff) + self._blind_note(rel),
@@ -933,11 +928,11 @@ class Toolbox:
             raise ValueError(err)
         if path:
             self.project.resolve(path)          # wirft bei Pfaden außerhalb des Projekts
-        encs: dict[str, tuple[str, bool]] = {}
+        encs: dict[str, tuple[str, str]] = {}
 
         def read(p):
             raw, enc = decode_text(p.read_bytes())
-            encs[self.project.rel(p)] = (enc, "\r\n" in raw)
+            encs[self.project.rel(p)] = (enc, raw)
             return raw.replace("\r\n", "\n")
         plan = codemod.plan_rename(self.project.root, list(self.project.files), old, new, path, read)
         if not plan.files:
@@ -954,13 +949,8 @@ class Toolbox:
             return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
         for f in plan.files:
             self._remember(f.path)
-            enc, crlf = encs.get(f.path, ("utf-8", False))
-            out = f.after.replace("\n", "\r\n") if crlf else f.after
-            p = self.project.resolve(f.path)
-            try:
-                p.write_bytes(out.encode(enc))
-            except UnicodeEncodeError:
-                p.write_bytes(out.encode("utf-8"))
+            enc, raw = encs.get(f.path, ("utf-8", ""))
+            self.project.resolve(f.path).write_bytes(encode_text(raw, f.after, enc))
         listing = "\n".join(f"  {f.path}: {f.count}× (Zeile {', '.join(map(str, f.lines[:8]))}"
                             f"{' …' if len(f.lines) > 8 else ''})" for f in plan.files)
         return ToolResult(f"OK, renamed '{old}' to '{new}': {plan.total} places in {len(plan.files)} files.\n"
@@ -969,11 +959,11 @@ class Toolbox:
 
     def t_rename_parameter(self, function: str, old_name: str, new_name: str, path: str = "") -> ToolResult:
         from . import codemod
-        encs: dict[str, tuple[str, bool]] = {}
+        encs: dict[str, tuple[str, str]] = {}
 
         def read(rel):
             raw, enc = decode_text(self.project.resolve(rel).read_bytes())
-            encs[rel] = (enc, "\r\n" in raw)
+            encs[rel] = (enc, raw)
             return raw.replace("\r\n", "\n")
         if path:
             path = self.project.rel(self.project.resolve(path))
@@ -987,13 +977,8 @@ class Toolbox:
             return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
         for f in plan.files:
             self._remember(f.path)
-            enc, crlf = encs.get(f.path, ("utf-8", False))
-            out = f.after.replace("\n", "\r\n") if crlf else f.after
-            p = self.project.resolve(f.path)
-            try:
-                p.write_bytes(out.encode(enc))
-            except UnicodeEncodeError:
-                p.write_bytes(out.encode("utf-8"))
+            enc, raw = encs.get(f.path, ("utf-8", ""))
+            self.project.resolve(f.path).write_bytes(encode_text(raw, f.after, enc))
         listing = "\n".join(f"  {f.path}: {f.count}× (Zeile {', '.join(map(str, f.lines[:8]))})" for f in plan.files)
         return ToolResult(f"OK, renamed parameter '{plan.old}' of {plan.function} ({plan.def_path}) to '{plan.new}': "
                           f"{plan.total} places in {len(plan.files)} files.\n{listing}\n{diff[-3000:]}",
@@ -1031,11 +1016,11 @@ class Toolbox:
 
     def t_move_file(self, source: str, target: str) -> ToolResult:
         from . import codemod
-        encs: dict[str, tuple[str, bool]] = {}
+        encs: dict[str, tuple[str, str]] = {}
 
         def read(rel):
             raw, enc = decode_text(self.project.resolve(rel).read_bytes())
-            encs[rel] = (enc, "\r\n" in raw)
+            encs[rel] = (enc, raw)
             return raw.replace("\r\n", "\n")
         src = self.project.rel(self.project.resolve(source))
         self.project.resolve(target)                    # wirft bei Pfaden außerhalb des Projekts
@@ -1043,7 +1028,7 @@ class Toolbox:
             plan = codemod.plan_move(list(self.project.files), src, str(target), read)
         except ValueError as e:
             return ToolResult(f"Not moved: {e}.", str(e), ok=False)
-        enc0 = encs.get(plan.src, ("utf-8", False))
+        enc0 = encs.get(plan.src, ("utf-8", ""))
         diffs = [f"--- {plan.src}\n+++ {plan.dst}\n(verschoben)"]
         if plan.content != read(plan.src):
             diffs.append(_diff(read(plan.src), plan.content, plan.dst))
@@ -1053,22 +1038,18 @@ class Toolbox:
         if not self._permit_edit(f"{plan.src} → {plan.dst}", diff):
             return ToolResult("The user rejected moving the file. Ask what they want instead.", "abgelehnt", ok=False)
 
-        def write(rel, text, enc_crlf):
-            enc, crlf = enc_crlf
-            out = text.replace("\n", "\r\n") if crlf else text
+        def write(rel, text, enc_raw):
+            enc, raw = enc_raw
             p = self.project.resolve(rel)
             p.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                p.write_bytes(out.encode(enc))
-            except UnicodeEncodeError:
-                p.write_bytes(out.encode("utf-8"))
+            p.write_bytes(encode_text(raw, text, enc))
         for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
             self._remember(rel)
         write(plan.dst, plan.content, enc0)
         for f in plan.files:
-            write(f.path, f.after, encs.get(f.path, ("utf-8", False)))
+            write(f.path, f.after, encs.get(f.path, ("utf-8", "")))
         for c in plan.created:
-            write(c, "", ("utf-8", False))
+            write(c, "", ("utf-8", ""))
         self.project.resolve(plan.src).unlink()
         self.project.refresh()
         listing = "\n".join(f"  {f.path}: {f.count} Import(e) angepasst" for f in plan.files)
@@ -1202,7 +1183,7 @@ class Toolbox:
     def t_write_file(self, path: str, content: str) -> ToolResult:
         p = self.project.resolve(path)
         rel = self.project.rel(p)
-        old = decode_text(p.read_bytes())[0] if p.exists() else ""
+        old, enc = decode_text(p.read_bytes()) if p.exists() else ("", "utf-8")
         if old:
             content = _keep_file_end(old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
         if (gone := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
@@ -1226,7 +1207,10 @@ class Toolbox:
                               "erst lesen", ok=False)
         self._remember(rel)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(str(content), encoding="utf-8", newline="")
+        if old:                                   # Kodierung und Zeilenenden der Datei beibehalten
+            p.write_bytes(encode_text(old, str(content).replace("\r\n", "\n"), enc))
+        else:
+            p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)
         n = str(content).count("\n") + 1
         return ToolResult(f"OK, wrote {rel} ({n} lines)." + frame_note + self._blind_note(rel),
@@ -1307,8 +1291,6 @@ class Toolbox:
                 "to you.]\n")
         first = text.strip().splitlines()[0][:120] if text.strip() else ""
         return ToolResult(note + text, (first or "Antwort erhalten") if ok else "Fehler: " + first, ok=ok)
-        if _verkettet(command):
-            return command.strip()              # „Immer“ für den Anfang gälte sonst auch für alles Angehängte
 
     # ---------- Ausführen ----------
     def _remembered(self, command: str) -> bool:
@@ -1324,6 +1306,8 @@ class Toolbox:
         parts = command.strip().split()
         if not parts:
             return ""
+        if _verkettet(command):
+            return command.strip()              # „Immer“ für den Anfang gälte sonst auch für alles Angehängte
         key = parts[0]
         if key in ("python", "python3", "py", "npm", "npx", "cargo", "go", "dotnet", "git", "mvn", "yarn", "pnpm") and len(parts) > 1:
             key += " " + (parts[1] if parts[1] != "-m" or len(parts) < 3 else "-m " + parts[2])
@@ -1884,7 +1868,40 @@ def decode_text(data: bytes) -> tuple[str, str]:
     try:
         return data.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
-        return data.decode("cp1252", errors="replace"), "cp1252"
+        try:
+            return data.decode("cp1252"), "cp1252"
+        except UnicodeDecodeError:             # Bytes, die es dort nicht gibt: alte DOS-Datei (ü = 0x81)
+            return data.decode("cp850"), "cp850"    # kennt alle 256 Zeichen, geht also unverändert zurück
+
+
+def encode_text(raw: str, text: str, enc: str) -> bytes:
+    """Neuen Inhalt (Zeilenenden \\n) so schreiben, wie die Datei vorher war (raw): gleiche Kodierung, und jede
+    unveränderte Zeile behält ihr Zeilenende – auch in Dateien, die \\n und \\r\\n mischen."""
+    n = raw.count("\r\n")
+    if n and n == raw.count("\n"):
+        text = text.replace("\n", "\r\n")
+    elif n:
+        alt, neu = raw.split("\n"), text.split("\n")
+        a = [x.removesuffix("\r") for x in alt]
+        meist = "\r" if 2 * n > raw.count("\n") else ""
+        ende = [meist] * len(neu)
+        v = 0                                  # gleicher Anfang und gleiches Ende: nur die Mitte vergleichen
+        while v < min(len(a), len(neu)) and a[v] == neu[v]:
+            v += 1
+        h = 0
+        while h < min(len(a), len(neu)) - v and a[-1 - h] == neu[-1 - h]:
+            h += 1
+        paare = [(0, 0, v), (len(a) - h, len(neu) - h, h)] + [
+            (v + i, v + j, k) for i, j, k in difflib.SequenceMatcher(
+                None, a[v:len(a) - h], neu[v:len(neu) - h]).get_matching_blocks()]
+        for i, j, k in paare:
+            for x in range(k):
+                ende[j + x] = "\r" if alt[i + x].endswith("\r") else ""
+        text = "\n".join(z + e for z, e in zip(neu[:-1], ende)) + "\n" + neu[-1] if len(neu) > 1 else text
+    try:
+        return text.encode(enc)
+    except UnicodeEncodeError:
+        return text.encode("utf-8")            # neue Zeichen passen nicht in die alte Kodierung
 
 
 

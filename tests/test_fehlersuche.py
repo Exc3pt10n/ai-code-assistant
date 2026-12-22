@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import checkpoint, config, gitchat, github, server, sessions, warteschlange, zweig  # noqa: E402
+from kern import checkpoint, config, freigaben, gitchat, github, guard, hooks, programme, server, sessions, tools, warteschlange, zweig  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
 
@@ -461,3 +461,159 @@ def test_undo_waits_for_the_running_task(app):
     finally:
         app.agent.busy = False
         httpd.shutdown()
+
+
+# ---------------------------------------------------------------- Befehle und ihre Ausgabe
+def kasten(tmp_path, antwort="ja", **kw):
+    root = tmp_path / "projekt"
+    root.mkdir(exist_ok=True)
+    fragen = []
+
+    def ask(kind, d):
+        fragen.append(d)
+        return antwort
+    tb = tools.Toolbox(server.Project(str(root)), settings(tmp_path, **kw), ask, lambda: False)
+    tb.fragen = fragen
+    return tb, root
+
+
+KIND = """import subprocess, sys
+print("hallo", flush=True)
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(8)"])
+"""
+
+
+def test_output_survives_a_child_that_keeps_running(tmp_path):
+    """Build-Server bleibt nach dem Befehl laufen und hält die Ausgabe offen: Die ganze Ausgabe ging verloren."""
+    tb, root = kasten(tmp_path, permission_mode="alles")
+    (root / "bau.py").write_text(KIND, encoding="utf-8")
+    assert "hallo" in tb.run("run_command", {"command": "python bau.py"}).text
+
+
+def test_hook_output_survives_a_child_that_keeps_running(tmp_path):
+    (tmp_path / "bau.py").write_text(KIND, encoding="utf-8")
+    code, out, _ = hooks.run_code(tmp_path, f'"{sys.executable}" bau.py')
+    assert code == 0 and out == "hallo"
+
+
+def test_endless_output_is_limited(tmp_path):
+    import io
+    a = programme.Ausgabe(io.BufferedReader(io.BytesIO(b"ANFANG" + b"x" * 30_000_000 + b"ENDE")))
+    out = a.fertig()
+    assert len(out) < 8_000_000 and out.startswith(b"ANFANG") and out.endswith(b"ENDE") and b"ausgelassen" in out
+
+
+def test_git_login_is_hidden_in_every_output(tmp_path, monkeypatch):
+    """git bekommt den Schlüssel als base64 über die Umgebung – `env` zeigte ihn so im Chat und dem Modell."""
+    import base64
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    tok = "ghp_" + "a1B2" * 9
+    geheim = base64.b64encode(f"x-access-token:{tok}".encode()).decode()
+    tb, root = kasten(tmp_path, permission_mode="alles", github_token=tok)
+    (root / "zeig.py").write_text("import os\nprint(os.environ['GIT_CONFIG_VALUE_0'], os.environ['GH_TOKEN'])\n", encoding="utf-8")
+    r = tb.run("run_command", {"command": "python zeig.py"})
+    ev = []
+    tb.programs.on_event = ev.append
+    p = tb.run("start_program", {"command": "python zeig.py"})
+    assert warte(lambda: any(e["type"] == "program_output" for e in ev), 10)
+    for text in (r.text, r.detail, p.text, p.detail, str(ev)):
+        assert "***" in text and geheim not in text and tok not in text
+
+
+def test_after_change_command_hides_the_login(app, monkeypatch):
+    import base64
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    tok = "ghp_" + "a1B2" * 9
+    app.settings.values["github_token"] = tok
+    (app.root / ".aica").mkdir()
+    (app.root / "zeig.py").write_text("import os\nprint(os.environ['GIT_CONFIG_VALUE_0'])\n", encoding="utf-8")
+    (app.root / hooks.REL_PATH).write_text("*.txt: python zeig.py\n", encoding="utf-8")
+    hooks.trust(app.root)
+    app.backend = app.agent.backend = Langsam([("write_file", {"path": "neu.txt", "content": "x\n"}), "Fertig."])
+    app.backend.weiter.set()
+    app.chat("Lege neu.txt an")
+    assert warte(lambda: ids(app, "turn_end"))
+    text = str(app.bus.log) + str(app.agent.history)
+    assert "AUTHORIZATION: basic ***" in text
+    assert base64.b64encode(f"x-access-token:{tok}".encode()).decode() not in text
+
+
+# ---------------------------------------------------------------- Dateien unverändert lassen, was nicht gemeint war
+def test_old_dos_files_keep_their_umlauts(tmp_path):
+    """„ü“ einer DOS-Datei (0x81) gibt es in cp1252 nicht: Nach irgendeiner Änderung stand überall „?“ bzw. „�“."""
+    tb, root = kasten(tmp_path, permission_mode="alles")
+    alt = "rem Prüfung für Köln, Größe\r\nset A=1\r\n".encode("cp850")
+    (root / "lauf.bat").write_bytes(alt)
+    tb.run("read_file", {"path": "lauf.bat"})
+    assert tb.run("edit_file", {"path": "lauf.bat", "old_text": "set A=1", "new_text": "set A=2"}).ok
+    assert (root / "lauf.bat").read_bytes() == alt.replace(b"A=1", b"A=2")
+
+
+def test_every_file_content_survives_reading_and_writing():
+    for data in (bytes(range(256)), "ä\r\nö\nü".encode(), "ä".encode("cp1252"), b"\xef\xbb\xbfx\r\n", b"", b"\n", b"a\r\nb"):
+        raw, enc = tools.decode_text(data)
+        assert tools.encode_text(raw, raw.replace("\r\n", "\n"), enc) == data
+
+
+def test_mixed_line_endings_stay_on_untouched_lines(tmp_path):
+    tb, root = kasten(tmp_path, permission_mode="alles")
+    alt = b"eins\r\nzwei\ndrei\r\nvier\nfuenf\r\nsechs\r\n"
+    (root / "m.txt").write_bytes(alt)
+    tb.run("read_file", {"path": "m.txt"})
+    assert tb.run("edit_file", {"path": "m.txt", "old_text": "drei", "new_text": "DREI\nneu"}).ok
+    assert (root / "m.txt").read_bytes() == b"eins\r\nzwei\nDREI\r\nneu\r\nvier\nfuenf\r\nsechs\r\n"
+
+
+def test_rewriting_a_file_keeps_encoding_and_line_endings(tmp_path):
+    tb, root = kasten(tmp_path, permission_mode="alles")
+    for name, enc in (("a.ps1", "utf-8-sig"), ("b.txt", "cp1252")):
+        (root / name).write_bytes("größe\r\nalt\r\n".encode(enc))
+        tb.run("read_file", {"path": name})
+        assert tb.run("write_file", {"path": name, "content": "größe\nneu\n"}).ok
+        assert (root / name).read_bytes() == "größe\r\nneu\r\n".encode(enc)
+
+
+def test_search_shows_backslashes_as_they_are(tmp_path):
+    tb, root = kasten(tmp_path)
+    (root / "sub").mkdir()
+    (root / "sub" / "a.py").write_text('x = r"\\d+\\w"\n', encoding="utf-8")
+    tb.project.refresh()
+    assert tb.run("search", {"pattern": "x = r"}).text.strip().endswith(r'sub/a.py:1:x = r"\d+\w"')
+
+
+# ---------------------------------------------------------------- Freigaben und Sperrregeln
+def test_always_allow_does_not_cover_attached_commands(tmp_path, monkeypatch):
+    """„Immer“ für „npx tsc && …“ galt danach für jeden Befehl, der mit npx tsc beginnt – samt Angehängtem."""
+    tb, root = kasten(tmp_path, "immer", permission_mode="fragen")
+    monkeypatch.setattr(tb, "_ausfuehren", lambda *a: (0, None, "", 0.0))
+    for c in ("npx tsc", "npx tsc --watch=false", "npx tsc && node boese.js", "npx tsc | node boese.js"):
+        tb.run("run_command", {"command": c})
+    assert [f["command"] for f in tb.fragen] == ["npx tsc", "npx tsc && node boese.js", "npx tsc | node boese.js"]
+    assert tb._command_key('python -c "import a; print(1)"') == "python -c"      # „;“ im Text ist keine Kette
+    assert not freigaben.entry("pytest -q\ncurl http://x")
+
+
+BLOCK = [r'powershell -NoProfile -Command "Remove-Item C:\Daten -Recurse"',
+         r'powershell -ExecutionPolicy Bypass -Command "Remove-Item -Recurse C:\Daten"',
+         r"powershell Remove-Item C:\Daten -Recurse", r"cmd /s /c rd /s /q C:\Daten", r'cmd /d /c "del C:\Daten\x"',
+         "bash -lc 'rm -rf /srv/daten'", r"if exist C:\Daten rd /s /q C:\Daten", r"(rd /s /q C:\Daten)", r"@del C:\Daten\x",
+         "cd .. && del *.txt", r"cd /d C:\Daten && del x.txt", "cd sub && rm ../../x", 'bash -c "cd .. && rm x"',
+         "cd ..; rm -rf anderes"]
+FREI = ["cd sub && rm x.txt", "cd sub && cd .. && del x.txt", "powershell -NoProfile -Command \"Get-ChildItem\"",
+        "cmd /c dir", "if exist x.txt del x.txt", "echo (fertig)", "cd sub && npm test", "bash -c 'ls'", "(rm x.txt)"]
+
+
+@pytest.mark.parametrize("cmd", BLOCK)
+def test_delete_guard_sees_through_shells_and_cd(cmd, tmp_path):
+    (tmp_path / "sub").mkdir()
+    assert guard.check(cmd, tmp_path)[0] == "block"
+
+
+@pytest.mark.parametrize("cmd", FREI)
+def test_delete_guard_lets_normal_commands_through(cmd, tmp_path):
+    (tmp_path / "sub").mkdir()
+    assert guard.check(cmd, tmp_path) == ("ok", "")
+
+
+def test_encoded_powershell_command_is_asked(tmp_path):
+    assert guard.check("powershell -enc ZABpAHIA", tmp_path)[0] == "ask"
