@@ -1397,6 +1397,8 @@ function settingsPart(tab) {
       <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
         <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
       ${meldung.html(st)}
+      ${S.sandbox_possible ? `<label class="set-toggle"><input type="checkbox" id="sSandbox" ${st.sandbox ? "checked" : ""}>
+        <span><b>Schutz vor Versehen: Befehle nur im Projekt schreiben lassen (Versuch)</b><small>Befehle des Modells können dann außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen. Git-Hooks, <code>git submodule</code> und Git Bash laufen damit nicht; in solchen Fällen fragt die App, ob der Befehl einmal ohne Schutz laufen darf. Bei großen Projekten dauert der erste Befehl je Auftrag einige Sekunden länger.</small></span></label>` : ""}
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
         <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
@@ -1899,6 +1901,7 @@ function renderSettingsTab() {
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
+  if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
@@ -3091,6 +3094,14 @@ function handle(ev) {
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "sandbox") {
+        c.classList.add("risky");
+        c.dataset.what = ev.command;
+        c.innerHTML = `<div class="card-title">${ic("shield")} Einmal ohne Schreibschutz ausführen?</div>
+          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
+          <div class="explain">${esc(ev.reason)}</div>
+          <div class="card-actions"><button class="btn" data-a="ja">Einmal ohne Schutz</button>
+          <button class="btn primary" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "command" && ev.reason) {
         c.classList.add("risky");
         c.innerHTML = `<div class="card-title">${ic("shield")} Riskanter Befehl – bitte prüfen</div>

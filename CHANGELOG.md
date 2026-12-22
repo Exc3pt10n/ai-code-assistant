@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.26.0 – 22.12.2026
+
+**Neu**
+- **Schutz vor Versehen (Versuch, anfangs aus):** Befehle des Modells können auf Wunsch nur noch im Projektordner schreiben, nicht im Rest des Rechners. Einzuschalten in den Einstellungen unter „Allgemein“, nur unter Windows. Lesen und Internet bleiben offen. Git-Hooks, `git submodule` und Git Bash laufen damit nicht; dann fragt die App, ob der Befehl einmal ohne Schutz laufen darf.
+
 ## 0.25.1 – 22.12.2026
 
 **Behoben**

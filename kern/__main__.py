@@ -45,6 +45,18 @@ def _find_app_browser() -> str | None:
 _QUIT = threading.Lock()
 
 
+def _schutz_aufraeumen():
+    """I1: Reste des Schreibschutzes zurücknehmen (Auftrag beim Schließen abgebrochen, App abgestürzt)."""
+    from . import abschottung, protokoll
+    if not abschottung.verfuegbar():
+        return
+    try:
+        for f in abschottung.aufraeumen():
+            protokoll.LOG.warning("Schreibschutz nicht ganz zurückgenommen: %s", f)
+    except Exception as e:  # noqa: BLE001 – Start und Ende der App dürfen daran nicht scheitern
+        protokoll.error("Schreibschutz aufräumen", e)
+
+
 def _cleanup(app: App | None):
     """Vor dem Beenden: Programme beenden, die das Modell gestartet hat (A2), und das Modell entladen."""
     from . import backends, programme, protokoll
@@ -52,6 +64,7 @@ def _cleanup(app: App | None):
         programme.stop_everything()
     except Exception:  # noqa: BLE001 – das Entladen soll trotzdem laufen
         pass
+    _schutz_aufraeumen()
     if app is None or app.settings.get("unload_on_exit", True) is not False:
         gone = backends.unload_used()
         if gone:
@@ -178,6 +191,7 @@ def main(argv=None):
     url = f"{base}?token={app.token}"        # ohne Zugang liefert der Server nichts aus
     if args.project:
         app.open_project(args.project)
+    threading.Thread(target=_schutz_aufraeumen, daemon=True).start()
     app.geplant.starten()
     if not args.headless and app.settings.get("auto_update"):
         app.start_update_check()

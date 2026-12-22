@@ -184,6 +184,7 @@ DEFAULTS = {
     "num_ctx": 24576,
     "ctx_auto": True,               # Gedächtnis automatisch nach dem freien Grafikspeicher (sonst fest num_ctx)
     "unload_on_exit": True,         # beim Schließen das benutzte Modell aus dem Speicher nehmen (Ollama)
+    "sandbox": False,               # I1: Befehle des Modells dürfen nur im Projekt schreiben (nur Windows)
     "notify_done": True,            # G6: Windows-Meldung, wenn ein Auftrag fertig ist oder eine Rückfrage wartet
     "tool_mode": "auto",            # "auto", "native", "text"
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"

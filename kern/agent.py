@@ -973,6 +973,7 @@ class Agent:
         self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
         self.toolbox.sees_images = self._sees_images
         self.toolbox.programs.on_event = lambda ev: self.emit({"turn": self.turn_id, **ev})
+        self.toolbox.melden = lambda text: self.emit({"type": "notice", "turn": self.turn_id, "text": text})
         self.turn_changes: dict[str, object] = {}
         self.last_task: dict | None = None      # letzter gelöster Auftrag – „Als Prüfaufgabe speichern“ (V3)
         self.seen_reads: dict[tuple, int] = {}
@@ -1017,6 +1018,19 @@ class Agent:
         ans = self._pending.pop(pid)["answer"]
         self.emit({"type": "permission_done", "id": pid, "answer": ans})
         return ans
+
+    def _schutz_ende(self) -> None:
+        """I1: Markierungen des Schreibschutzes wieder entfernen – sie gelten nur während des Auftrags."""
+        from . import abschottung
+        self.toolbox.schutz_nein.clear()
+        try:
+            fehler = abschottung.freigeben(self.project.root)
+        except (abschottung.AbschottungFehler, OSError) as e:
+            fehler = [str(e)]
+        if fehler:
+            self.emit({"type": "notice", "turn": self.turn_id, "text":
+                       "Der Schreibschutz ließ sich nicht ganz zurücknehmen; die App versucht es beim nächsten Start wieder. "
+                       + fehler[0][:200]})
 
     # ---------- G3: laufenden Auftrag lenken ----------
     def steer(self, text: str) -> str:
@@ -3706,6 +3720,7 @@ class Agent:
             self.toolbox.programs.clear()              # A2: Auftrag zu Ende – gestartete Programme beenden
             self._remove_selftests()
             hook_ereignisse.beenden(self, error, tool_stats)
+            self._schutz_ende()
             files = self.toolbox.changes.summary(self.project)
             for rel in self.toolbox.changes.originals:
                 if rel in self.recent_files:
