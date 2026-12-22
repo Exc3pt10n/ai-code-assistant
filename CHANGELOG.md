@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.20.0 – 22.12.2026
+
+**Projekt und Rechte einfacher**
+- Oben links wählst du, **woran** du arbeitest: ein Menü mit deinen letzten Projekten, „Ohne Projekt“, Ordner öffnen, von GitHub holen und neues Projekt.
+- Direkt am Eingabefeld wählst du, **was die App darf**: „Nur lesen“, „Vor Änderungen fragen“, „Dateien ändern“ oder „Alles ohne Nachfrage“. Strg+Umschalt+M schaltet „Nur lesen“ ein und aus.
+- Der Schalter „Code/Chat“, „Projekt einbeziehen“ und die zweite Rechte-Auswahl oben und in den Einstellungen sind weggefallen. „Chat mit Projekt“ heißt jetzt „Nur lesen“.
+- Du kannst im selben Chat erst fragen und dann ändern lassen. Bisher sprang die App beim Umschalten in eine andere Unterhaltung.
+- Links stehen immer alle Unterhaltungen, geordnet nach Projekt. Mit „+“ am Projekt beginnst du dort einen neuen Chat.
+- Fragst du ohne Projekt nach deinem Projekt, bietet die App deine letzten Projekte an und übernimmt die Frage.
+
 ## 0.19.0 – 22.12.2026
 
 **Gedächtnis automatisch passend**

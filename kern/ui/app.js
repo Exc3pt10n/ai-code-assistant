@@ -191,9 +191,9 @@ async function doRefresh(nr) {
   renderCtxHint();
   const st = S.settings;
   const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
-  const needSetup = !S.backend.running || !modelOk || !S.project
-    || (S.project.free && (st.work_mode || "code") !== "chat");      // Code-Modus braucht ein echtes Projekt
+  const needSetup = !S.backend.running || !modelOk || !S.project;
   if (needSetup) showSetup(); else showChat();
+  syncEmpty();
   renderBroadHint();
   if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
 }
@@ -272,129 +272,125 @@ function gpuTitle(p) {
   return p == null ? "Wie viel des Modells im Grafikspeicher liegt, ist unbekannt."
     : `${p} % des Modells liegen im Grafikspeicher (GPU)` + (p < 100 ? " – der Rest läuft über den Prozessor und ist deutlich langsamer." : ".");
 }
-const PERM_LABEL = { fragen: "nur mit Nachfrage", dateien: "Dateien ohne Nachfrage", alles: "alles ohne Nachfrage" };
+// ---- Zwei Fragen, je genau eine Stelle: „Wo?“ = Projekt-Menü oben links, „Was darf sie?“ = Auswahl am Eingabefeld
+const ACCESS = {
+  lesen: { ic: "search", t: "Nur lesen", d: "Beantwortet Fragen zum Projekt und ändert nichts." },
+  fragen: { ic: "shield", t: "Vor Änderungen fragen", d: "Zeigt jede Änderung und jeden Befehl und wartet auf dein OK." },
+  dateien: { ic: "code", t: "Dateien ändern", d: "Ändert Dateien direkt (lässt sich rückgängig machen). Fragt vor Befehlen." },
+  alles: { ic: "alert", t: "Alles ohne Nachfrage", d: "Auch Befehle laufen sofort. Nur für Projekte, denen du vertraust." },
+};
+const inProject = () => !!(S && S.project && !S.project.free);
+const readOnly = () => !inProject() || S.settings.work_mode === "chat";
+const access = () => (readOnly() ? "lesen" : S.settings.permission_mode || "fragen");
+const pathName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || String(p);
 
 function renderTop() {
   const st = S.settings;
   $("modelName").textContent = st.model ? st.model : "kein Modell";
   $("modelDot").className = "dot " + (busy ? "busy" : S.backend.running ? (st.model ? "ok" : "") : "err");
-  $("permSelect").value = st.permission_mode;
-  const real = !!(S.project && !S.project.free);
-  const chatFree = (st.work_mode === "chat") && !projIncluded();
-  $("projectBtn").hidden = false;
-  $("projectBtn").classList.toggle("no-proj", !real || chatFree);
-  if (!real) {
-    $("projectName").textContent = "Kein Projekt geöffnet";
-    $("projectBtn").title = "Ordner auf diesem PC öffnen oder ein Projekt von GitHub holen";
-  } else {
-    $("projectName").textContent = S.project.name;
-    $("projectBtn").title = S.project.path + " – klicken für Ort, GitHub und Arbeitsweise";
-  }
+  const real = inProject();
+  const pb = $("projectBtn");
+  pb.hidden = false;
+  pb.classList.toggle("no-proj", !real);
+  $("projectIcon").innerHTML = ic(real || !S.project ? "folder" : "chat");
+  $("projectName").textContent = real ? S.project.name : S.project ? "Ohne Projekt" : "Projekt wählen";
+  pb.title = real ? S.project.path + "\nKlicken, um das Projekt zu wechseln" : "Klicken, um ein Projekt zu wählen";
   renderGhChip();
   updateStatusLine();
 }
 
-// ---- Umschalter Code/Chat: Im Chat-Modus liest das Modell nur und antwortet, es ändert nichts.
-function renderModeSwitch() {
-  const m = (S && S.settings && S.settings.work_mode) || "code";
-  document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => {
-    const on = b.dataset.mode === m;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-checked", on ? "true" : "false");
-  });
-  $("composer").classList.toggle("chat-mode", m === "chat");
-  const withProj = projIncluded();
-  const pname = S && S.project ? S.project.name : "";
-  $("input").placeholder = m !== "chat" ? (busy && S && S.project ? "Nächsten Auftrag eingeben – Enter stellt ihn in die Warteschlange …" : "Beschreibe, was AI Code Assistant tun soll …")
-    : withProj ? `Frag etwas zu ${pname || "deinem Projekt"} – es wird nichts geändert …` : "Frag mich etwas …";
-  // Im Chat-Modus: Projekt einbeziehen (nur lesen) oder freier Chat ohne Projekt
-  const pt = $("projTag");
-  pt.hidden = m !== "chat";
-  pt.classList.toggle("on", withProj);
-  pt.setAttribute("aria-pressed", withProj ? "true" : "false");
-  pt.innerHTML = withProj ? `${ic("folder")} Mit Projekt ${esc(pname)} (nur lesen)` : `${ic("folder")} Freier Chat · <span class="proj-act">Projekt einbeziehen</span>`;
-  pt.title = withProj
-    ? "AI Code Assistant liest dein Projekt, um Fragen dazu zu beantworten – es ändert nichts. Klicken für einen freien Chat ohne Projekt."
-    : "Freier Chat: AI Code Assistant schaut nicht in dein Projekt. Klicken, um das Projekt einzubeziehen (nur lesen).";
-  // Statuszeile: wo (Ordner) · wie (Code/Chat) · was ohne Rückfrage – jedes Teil öffnet die passende Stelle
-  const real = !!(S && S.project && !S.project.free);
-  const wt = $("whereTag");
-  wt.hidden = m === "chat" || !real;
-  if (real) {
-    wt.innerHTML = `${ic("folder")} Arbeitet in: <b>${esc(pname)}</b>`;
-    wt.title = S.project.path + " – klicken für Ort, GitHub und Arbeitsweise";
-  }
-  const pmode = (S && S.settings && S.settings.permission_mode) || "fragen";
-  const PERM_TXT = { fragen: "Änderungen nach Rückfrage", dateien: "Dateien frei, Befehle nach Rückfrage", alles: "alles ohne Rückfrage" };
-  const ptg = $("permTag");
-  ptg.hidden = true;   // steht schon oben in der Leiste („Darf ändern“) – unten nur noch Ort und Arbeitsweise
-  ptg.innerHTML = `${ic("shield")} ${PERM_TXT[pmode] || PERM_TXT.fragen}`;
-  ptg.classList.toggle("risky", pmode === "alles");
-  ptg.title = "Was darf AI Code Assistant ohne Rückfrage tun? Klicken zum Ändern.";
-  const tag = $("modeTag");
-  tag.innerHTML = m === "chat" ? `${ic("chat")} Chat – nur Fragen, ändert nichts` : `${ic("code")} Code – darf Dateien ändern`;
-  tag.classList.toggle("chat", m === "chat");
-  tag.title = m === "chat"
-    ? "Chat-Modus: AI Code Assistant liest nur und antwortet. Klicken, um in den Code-Modus zu wechseln (Strg+Umschalt+M)."
-    : "Code-Modus: AI Code Assistant ändert Dateien und führt Tests aus. Klicken, um in den Chat-Modus zu wechseln (Strg+Umschalt+M).";
-  // Im Chat-Modus ändert AI Code Assistant nichts – die Rechte-Auswahl zeigt das, statt eine Stufe vorzutäuschen.
-  const sel = $("permSelect");
-  if (m === "chat") {
-    sel.value = "nurlesen";
-    sel.disabled = true;
-    $("permChip").title = "Im Chat-Modus ändert AI Code Assistant nichts. Wechsle in den Code-Modus, um Änderungen zu erlauben.";
-  } else {
-    sel.disabled = false;
-    if (S && S.settings) sel.value = S.settings.permission_mode;
-    $("permChip").title = "Was darf AI Code Assistant an deinem Projekt ändern, ohne vorher zu fragen?";
-  }
-  $("permChip").classList.toggle("readonly", m === "chat");
-}
-
-async function setWorkMode(m) {
-  if (!S || S.settings.work_mode === m) return;
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-  try { await api("/api/mode", { mode: m }); }
-  catch (e) { return toast(e.message); }
-  S.settings.work_mode = m;
-  renderModeSwitch();
-  if (!turns.size && $("messages").querySelector(".empty")) renderEmpty();
-  renderSidebar();
-  await refresh();
-}
-
-document.querySelectorAll(".mode-switch [data-mode]").forEach((b) => (b.onclick = () => setWorkMode(b.dataset.mode)));
-// Im Chat-Modus zählt das Projekt nur, wenn es eingeschaltet UND ein echter Projektordner offen ist.
-const projIncluded = () => !!(S && S.settings && S.settings.chat_project && S.project && !S.project.free);
-
-$("projTag").onclick = async () => {
+function renderAccess() {
   if (!S) return;
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-  const on = !projIncluded();
-  if (on && (!S.project || S.project.free)) {
-    // noch kein Projekt offen: einschalten und den Ordner wählen lassen
-    try { await api("/api/settings", { chat_project: true }); S.settings.chat_project = true; } catch (e) { return toast(e.message); }
-    return $("projectBtn").onclick();
-  }
-  try { await api("/api/settings", { chat_project: on }); }
-  catch (e) { return toast(e.message); }
-  S.settings.chat_project = on;
-  renderModeSwitch();
-  if (!turns.size && $("messages").querySelector(".empty")) renderEmpty();
+  const real = inProject(), a = access(), b = $("accessBtn");
+  b.className = "access-btn a-" + (real ? a : "frei");
+  b.innerHTML = real ? `${ic(ACCESS[a].ic)}<span>${ACCESS[a].t}</span>${ic("chevron", "caret")}`
+    : `${ic("chat")}<span>Nur Chat</span>${ic("chevron", "caret")}`;
+  b.title = real ? `${ACCESS[a].d}\nKlicken zum Ändern (Strg+Umschalt+M: Nur lesen ein/aus)` : "Ohne Projekt gibt es keine Dateien zu lesen oder zu ändern.";
+  $("composer").classList.toggle("chat-mode", readOnly());
+  const name = real ? S.project.name : "";
+  $("input").placeholder = !real ? "Frag mich etwas …" : a === "lesen" ? `Frag etwas zu ${name} …`
+    : busy ? "Nächsten Auftrag eingeben – Enter stellt ihn in die Warteschlange …" : `Was soll in ${name} gemacht werden?`;
+}
+
+function openAccessMenu() {
+  const m = $("accessMenu"), real = inProject();
+  m.innerHTML = real ? `<span class="pm-head">Was darf die App in ${esc(S.project.name)}?</span>` + Object.entries(ACCESS).map(([k, x]) =>
+      `<button type="button" role="menuitemradio" aria-checked="${k === access()}" class="pm-item" data-access="${k}">${ic(x.ic)}
+        <span><b>${x.t}</b><small>${x.d}</small></span>${k === access() ? ic("check", "pm-check") : ""}</button>`).join("")
+    : `<span class="pm-head">Nur Chat</span><span class="pm-note">Ohne Projekt sieht die App keine Dateien. Wähle ein Projekt, um Fragen zum Code zu stellen oder ihn ändern zu lassen.</span>
+      <button type="button" class="pm-item" data-pick>${ic("folder")}<span><b>Projekt wählen …</b></span></button>`;
+  m.querySelectorAll("[data-access]").forEach((b) => (b.onclick = () => { closePops(); setAccess(b.dataset.access); }));
+  const p = m.querySelector("[data-pick]"); if (p) p.onclick = (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
+  m.hidden = false;
+  $("accessBtn").setAttribute("aria-expanded", "true");
+  (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus();
+}
+
+async function setAccess(a) {
+  if (!S || !inProject() || a === access()) return;
+  try { await api("/api/access", { access: a }); } catch (e) { return toast(e.message); }
+  S.settings.work_mode = a === "lesen" ? "chat" : "code";
+  if (a !== "lesen") S.settings.permission_mode = a;
+  renderAccess();
+  syncEmpty();
+  $("input").focus();
   await refresh();
+}
+
+function openProjMenu() {
+  if (!S) return;
+  const m = $("projMenu"), real = inProject(), cur = real ? S.project.path : "";
+  const recent = (S.settings.recent_projects || []).filter((x) => x !== cur).slice(0, 7);
+  const list = real ? [cur, ...recent] : recent;
+  const off = busy ? ' disabled title="Geht, sobald AI Code Assistant mit dem Auftrag fertig ist."' : "";
+  const item = (attr, icon, title, sub, on) => `<button type="button" role="menuitem" class="pm-item${on ? " on" : ""}" ${attr}${on ? "" : off}>${ic(icon)}
+    <span><b>${esc(title)}</b>${sub ? `<small class="pm-path">${esc(sub)}</small>` : ""}</span>${on ? ic("check", "pm-check") : ""}</button>`;
+  m.innerHTML = `<div class="pm-head">Woran möchtest du arbeiten?</div>
+    <div class="pm-scroll">${list.map((p) => item(`data-open="${esc(p)}"`, "folder", pathName(p), p, p === cur)).join("")}
+    ${item("data-none", "chat", "Ohne Projekt", "Einfach chatten. Die App sieht keine Dateien.", !!(S.project && !real))}</div>
+    <hr>${item("data-folder", "folder", "Ordner öffnen …")}${item("data-hub", "download", "Von GitHub holen …")}${item("data-new", "plus", "Neues leeres Projekt …")}
+    ${real ? `<hr><button type="button" role="menuitem" class="pm-item" data-details>${ic("settings")}<span><b>Projektdetails und GitHub …</b></span></button>` : ""}
+    ${turns.size ? '<div class="pm-note">Ein Wechsel beginnt einen neuen Chat. Der jetzige bleibt links in der Liste.</div>' : ""}`;
+  const on = (sel, fn) => m.querySelectorAll(sel).forEach((b) => (b.onclick = () => { closePops(); fn(b); }));
+  on("[data-open]", (b) => { if (b.dataset.open !== cur) openProject(b.dataset.open); });
+  on("[data-none]", () => { if (!S.project || real) startFreeChat(); });
+  on("[data-folder]", chooseFolder);
+  on("[data-hub]", githubPicker);
+  on("[data-new]", newProjectDialog);
+  on("[data-details]", () => openProjectPanel());
+  m.hidden = false;
+  $("projectBtn").setAttribute("aria-expanded", "true");
+  (m.querySelector(".pm-item.on") || m.querySelector("button")).focus();
+}
+
+$("projectBtn").onclick = (e) => {
+  e.stopPropagation();
+  const open = $("projMenu").hidden;
+  closePops();
+  if (open) openProjMenu();
 };
-$("whereTag").onclick = () => $("projectBtn").onclick();
-$("permTag").onclick = () => $("projectBtn").onclick();
-$("modeTag").onclick = () => setWorkMode(((S && S.settings.work_mode) || "code") === "chat" ? "code" : "chat");
+$("projectGhBtn").onclick = () => refresh().then(() => openProjectPanel());
+$("accessBtn").onclick = (e) => {
+  e.stopPropagation();
+  const open = $("accessMenu").hidden;
+  closePops();
+  if (open) openAccessMenu();
+};
+// Pfeiltasten in den Menüs
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "M" || e.key === "m")) {
+  const m = e.target.closest && e.target.closest(".pop-menu");
+  if (m && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
     e.preventDefault();
-    setWorkMode(((S && S.settings.work_mode) || "code") === "chat" ? "code" : "chat");
+    const all = [...m.querySelectorAll("button:not([disabled])")], i = all.indexOf(e.target.closest("button"));
+    all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length].focus();
+  } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "M" || e.key === "m")) {
+    e.preventDefault();
+    if (inProject()) setAccess(readOnly() ? S.settings.permission_mode || "fragen" : "lesen");
   }
 });
 
 function updateStatusLine() {
-  renderModeSwitch();
+  renderAccess();
   if (!S || !S.project) return;
   const p = S.project;
   const parts = [];
@@ -448,16 +444,18 @@ function showSetup() {
       ${S.pulling && S.pulling.error ? `<div class="error">Download fehlgeschlagen: ${esc(S.pulling.error)}</div>` : ""}
       ${installed.length ? `<div class="recent"><b>Bereits installiert</b>${installed.map((m) => `<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}`;
   } else {
-    // Drei Wege, ein Ergebnis: Am Ende arbeitet AI Code Assistant immer in einem Ordner auf diesem PC
+    // Drei Wege zu einem Projekt (immer ein Ordner auf diesem PC) – oder ohne Projekt chatten
     body = `<div class="start-ways">
         <button class="start-way primary" id="chooseFolder">${ic("folder")}<b>Ordner auf diesem PC öffnen</b>
           <small>Du hast schon ein Programm in einem Ordner.</small></button>
         <button class="start-way" id="fromGithub">${ic("download")}<b>Projekt von GitHub holen</b>
           <small>Wird als Ordner auf diesen PC geladen.</small></button>
         <button class="start-way" id="newProject">${ic("plus")}<b>Neues leeres Projekt</b>
-          <small>Legt einen neuen Ordner an.</small></button></div>
+          <small>Legt einen neuen Ordner an.</small></button>
+        <button class="start-way" id="freeChat">${ic("chat")}<b>Ohne Projekt chatten</b>
+          <small>Fragen stellen. Die App sieht keine Dateien.</small></button></div>
       <p class="cl-more">Ein Projekt ist immer ein Ordner auf diesem PC. GitHub ist nur ein optionaler Anschluss zum
-        Sichern und Teilen. · <button class="link-btn" id="freeChat" title="Fragen stellen, ohne ein Projekt zu öffnen – es wird nichts geändert">Ohne Projekt chatten</button></p>
+        Sichern und Teilen.</p>
       ${st.recent_projects.length ? `<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
   }
   const items = [
@@ -490,7 +488,7 @@ function showSetup() {
     // Alles eingerichtet: keine Checkliste mehr, zuletzt benutzte Projekte zuerst – das ist der häufigste Weg
     const recent = st.recent_projects.slice(0, 6);
     $("setup").innerHTML = `<div class="setup-inner">
-      <h1>Projekt öffnen</h1>
+      <h1>Woran möchtest du arbeiten?</h1>
       <p class="lead ready">${ic("check")} ${ollama ? "Ollama läuft" : "Modell-Server erreichbar"} · Modell <b>${esc(st.model || "")}</b>
         · <button class="link-btn" id="setupModels">ändern</button></p>
       <div class="recent recent-top"><b>Zuletzt verwendet</b>${recent.map((p) => `<button data-open="${esc(p)}">${ic("folder")}<span>${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></span></button>`).join("")}</div>
@@ -515,7 +513,7 @@ let broadKey = "";
 function renderBroadHint() {
   const box = $("broadHint");
   const p = S && S.project;
-  const show = view === "chat" && p && p.broad && !((S.settings.work_mode || "code") === "chat" && !projIncluded());
+  const show = view === "chat" && p && p.broad;
   if (!show) { box.hidden = true; broadKey = ""; return; }
   const key = `${p.path}|${p.broad.kind}`;
   if (key === broadKey && !box.hidden) return;          // nicht neu zeichnen – sonst geht eine angefangene Eingabe verloren
@@ -552,10 +550,11 @@ function renderBroadHint() {
   };
 }
 
-// „Ohne Projekt chatten“: Chat-Modus – der Server öffnet dafür einen leeren Arbeitsordner
+// „Ohne Projekt“: der Server öffnet dafür einen leeren Arbeitsordner
 async function startFreeChat() {
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
   try {
-    if ((S.settings.work_mode || "code") !== "chat") await api("/api/mode", { mode: "chat" });
+    await api("/api/project/none", {});
     resetChat();
     await refresh();
     $("input").focus();
@@ -659,7 +658,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); $("newChatBtn").click(); }
 });
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".sb-pop, .sb-more, #modelMenu, #modelBtn")) closePops();
+  if (!e.target.closest(".sb-pop, .sb-more, .pop-menu, #modelMenu, #modelBtn")) closePops();
 });
 
 // ---------------- Updates
@@ -821,6 +820,7 @@ function renderGhChip() {
   const st = ghStatus();
   const seg = $("projectGh"), real = !!(S.project && !S.project.free);
   const badge = $("ghBadge"), parts = [];
+  $("projectGhBtn").hidden = !real;
   if (!real) { seg.textContent = ""; badge.hidden = true; return; }
   // Zweiter Teil der Projekt-Anzeige: liegt der Ordner auch auf GitHub?
   seg.innerHTML = st.remote ? `${ic("repo")}<span>${esc(st.repo || "GitHub")}</span>` : `<span class="muted">nicht auf GitHub</span>`;
@@ -828,7 +828,7 @@ function renderGhChip() {
   if (st.remote && st.toUpload) parts.push(`↑${st.toUpload}`);
   if (st.remote && st.behind) parts.push(`↓${st.behind}`);
   badge.hidden = !parts.length; badge.textContent = parts.join(" ");
-  if (st.remote) $("projectBtn").title = `${S.project.path}\nGitHub: ${st.repo || st.remote} · ${st.toUpload ? st.toUpload + " Änderung(en) noch nicht hochgeladen" : "alles hochgeladen"}${st.behind ? ` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}\nKlicken für Ort, GitHub und Arbeitsweise`;
+  $("projectGhBtn").title = !st.remote ? "Dieses Projekt liegt nur auf diesem PC. Klicken für Details und GitHub." : `GitHub: ${st.repo || st.remote} · ${st.toUpload ? st.toUpload + " Änderung(en) noch nicht hochgeladen" : "alles hochgeladen"}${st.behind ? ` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}\nKlicken für Details`;
 }
 
 function ghProjectHtml(st, checking) {
@@ -1088,7 +1088,7 @@ async function ghRun(btn, label, fn) {
   if ($("hubBox")) renderGithubHub(); else if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
 }
 
-// ---------------- Projekt-Fenster: Ort (Ordner auf dem PC) · GitHub (optionaler Anschluss) · Arbeitsweise
+// ---------------- Projekt-Fenster: Ort (Ordner auf dem PC) · GitHub (optionaler Anschluss)
 function projOrtHtml() {
   const p = S.project, real = !!(p && !p.free);
   const recent = (S.settings.recent_projects || []).filter((x) => !real || x !== p.path).slice(0, 6);
@@ -1106,19 +1106,6 @@ function projOrtHtml() {
       `<button data-open="${esc(x)}">${esc(x.split(/[\\/]/).filter(Boolean).pop() || x)}<small>${esc(x)}</small></button>`).join("")}</div></details>` : ""}`;
 }
 
-function projWorkHtml() {
-  const m = S.settings.work_mode || "code";
-  return `<div class="seg" role="radiogroup">
-      <button class="seg-btn ${m === "code" ? "on" : ""}" data-pmode="code">${ic("code")} Code – darf Dateien ändern</button>
-      <button class="seg-btn ${m === "chat" ? "on" : ""}" data-pmode="chat">${ic("chat")} Chat – nur Fragen, ändert nichts</button></div>
-    ${m === "code" ? `<label class="proj-perm">Ohne Nachfrage erlaubt:
-      <select id="pjPerm">
-        <option value="fragen">nichts – jede Änderung erst zeigen</option>
-        <option value="dateien">Dateien ändern (Befehle mit Nachfrage)</option>
-        <option value="alles">Dateien und Befehle</option></select></label>`
-      : `<div class="form-help">Im Chat-Modus liest AI Code Assistant höchstens und ändert nichts.</div>`}`;
-}
-
 function bindProjectPanel() {
   const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
   on("pjReveal", () => api("/api/project/reveal", {}).catch((e) => toast(e.message)));
@@ -1134,14 +1121,6 @@ function bindProjectPanel() {
     if (o && !o.querySelector(".busy-note")) o.appendChild(el("div", "form-help busy-note",
       "Während AI Code Assistant arbeitet, bleibt der Ordner gleich. Wechseln geht danach."));
   }
-  $("modalCard").querySelectorAll("[data-pmode]").forEach((b) => (b.onclick = async () => {
-    await setWorkMode(b.dataset.pmode);
-    if ($("pjWork")) { $("pjWork").innerHTML = projWorkHtml(); bindProjectPanel(); }
-  }));
-  if ($("pjPerm")) {
-    $("pjPerm").value = S.settings.permission_mode === "nurlesen" ? "fragen" : S.settings.permission_mode;
-    $("pjPerm").onchange = (e) => api("/api/settings", { permission_mode: e.target.value }).then(refresh).catch((er) => toast(er.message));
-  }
 }
 
 async function openGithub(action) { return openProjectPanel(action); }
@@ -1152,8 +1131,7 @@ async function openProjectPanel(action) {
   openModal(`<h2>Projekt</h2>
     <div class="proj-panel">
       <section><h3>${ic("folder")} Ort</h3><div id="pjOrt">${projOrtHtml()}</div></section>
-      ${real ? `<section><h3>${ic("repo")} GitHub <small>optional</small></h3><div id="hubBox" class="gh-hub"></div></section>
-      <section><h3>${ic("code")} Arbeitsweise</h3><div id="pjWork">${projWorkHtml()}</div></section>` : ""}
+      ${real ? `<section><h3>${ic("repo")} GitHub <small>optional</small></h3><div id="hubBox" class="gh-hub"></div></section>` : ""}
     </div>
     <div class="modal-actions"><button class="btn" id="hubClose">Schließen</button></div>`);
   $("modalCard").classList.add("wide");
@@ -1322,11 +1300,6 @@ const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen
 let settingsJump = "";
 let settingsTab = "allgemein";
 
-const PERM_TEXT = {
-  fragen: ["Nur mit Nachfrage", "AI Code Assistant zeigt jede Datei-Änderung und jeden Befehl und wartet auf dein OK."],
-  dateien: ["Dateien ohne Nachfrage", "Empfohlen. Änderungen an Dateien passieren direkt (jederzeit rückgängig), Befehle wie Tests oder Installationen erst nach Rückfrage."],
-  alles: ["Alles ohne Nachfrage", "Am schnellsten. Auch Befehle laufen ohne Nachfrage – nur für Projekte, denen du vertraust. Neue GitHub-Repos werden trotzdem immer erst nachgefragt."],
-};
 
 function settingsSection(group) {
   return (SETTINGS_PARTS[group] || [group]).map((p) => `<section class="set-part" id="setp-${p}">${settingsPart(p)}</section>`).join("");
@@ -1336,11 +1309,6 @@ function settingsPart(tab) {
   const st = S.settings;
   if (tab === "allgemein") {
     return `<h3>Allgemein</h3>
-      <div class="set-label">Was darf AI Code Assistant ändern, ohne zu fragen?</div>
-      <div class="set-help">Gilt im Code-Modus. Im Chat-Modus ändert AI Code Assistant nie etwas.</div>
-      <div class="set-options">${Object.entries(PERM_TEXT).map(([k, [t, d]]) => `
-        <label class="set-option${st.permission_mode === k ? " on" : ""}"><input type="radio" name="sPerm" value="${k}" ${st.permission_mode === k ? "checked" : ""}>
-          <span><b>${esc(t)}</b><small>${esc(d)}</small></span></label>`).join("")}</div>
       <div class="set-label">Modell</div>
       <div class="set-line"><span><b>${esc(st.model || "keins ausgewählt")}</b> · <span title="${esc(memTitle(st.num_ctx))}">Gedächtnis ${memLevel(st.num_ctx)} <small class="muted-num">(${fmtNum(st.num_ctx)} Token)</small></span>${st.think === false ? " · schnell statt gründlich" : ""}</span>
         <button class="btn" id="sModels">Modelle verwalten …</button></div>
@@ -1763,7 +1731,6 @@ function renderSettingsTab() {
   $("modalCard").querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === settingsTab));
   body.innerHTML = settingsSection(settingsTab);
   if (settingsJump) { const t = $("setp-" + settingsJump); settingsJump = ""; if (t) requestAnimationFrame(() => t.scrollIntoView({ block: "start" })); }
-  body.querySelectorAll('input[name="sPerm"]').forEach((r) => (r.onchange = () => saveSetting({ permission_mode: r.value }, true)));
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
@@ -2376,17 +2343,26 @@ const SUGGEST_FREE = ["Erkläre mir einen Begriff", "Hilf mir beim Formulieren e
 const SUGGEST_CODE = ["Führe die Tests aus und repariere Fehler", "Schreibe fehlende Tests für das wichtigste Modul",
   "Räume die unübersichtlichste Funktion auf", "Erkläre mir den Aufbau dieses Projekts"];
 
-function renderEmpty(projectName) {
-  const name = projectName || (S && S.project ? S.project.name : "");
-  const chat = ((S && S.settings && S.settings.work_mode) || "code") === "chat";
-  const free = chat && !projIncluded();
+// Leerer Chat: Text passt zu Projekt und Rechten. Nach jedem neuen Stand prüfen, ob er noch stimmt.
+let emptyKey = "";
+const emptyNow = () => `${S && S.project ? S.project.path : ""}|${S ? access() : ""}|${inProject()}`;
+function syncEmpty() {
+  if (!turns.size && $("messages").querySelector(".empty") && emptyKey !== emptyNow()) renderEmpty();
+}
+
+function renderEmpty() {
+  const free = !inProject(), read = !free && readOnly();
+  const name = free ? "" : S.project.name;
+  emptyKey = emptyNow();
   $("messages").innerHTML = `<div class="empty"><div class="empty-logo"><img src="/logo.svg" alt="" width="40" height="40"></div>
-    <h2>${free ? "Worüber möchtest du sprechen?" : `Woran arbeiten wir in ${esc(name)}?`}</h2>
+    <h2>${free ? "Worüber möchtest du sprechen?" : read ? `Was möchtest du über ${esc(name)} wissen?` : `Woran arbeiten wir in ${esc(name)}?`}</h2>
     <div class="empty-lead">${free
-      ? "Freier Chat: AI Code Assistant antwortet, ohne in dein Projekt zu schauen. Für Fragen zu deinem Projekt unten „Projekt einbeziehen“ anklicken."
-      : chat ? "Im Chat-Modus liest AI Code Assistant dein Projekt und beantwortet Fragen – geändert wird nichts."
-      : "AI Code Assistant kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen."}</div>
-    <div class="suggestions">${(free ? SUGGEST_FREE : chat ? SUGGEST_CHAT : SUGGEST_CODE).map((t) => `<button class="suggestion">${esc(t)}</button>`).join("")}</div></div>`;
+      ? 'Dieser Chat hat kein Projekt, die App sieht also keine Dateien. <button type="button" class="link-btn" data-pick>Projekt wählen</button>'
+      : read ? "Die App liest dein Projekt und antwortet. Geändert wird nichts, bis du unten am Eingabefeld etwas anderes auswählst."
+      : "Die App kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen."}</div>
+    <div class="suggestions">${(free ? SUGGEST_FREE : read ? SUGGEST_CHAT : SUGGEST_CODE).map((t) => `<button class="suggestion">${esc(t)}</button>`).join("")}</div></div>`;
+  const pick = $("messages").querySelector("[data-pick]");
+  if (pick) pick.onclick = (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
   $("messages").querySelectorAll(".suggestion").forEach((b) => (b.onclick = () => { $("input").value = b.textContent; send(); }));
 }
 
@@ -2422,7 +2398,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderModeSwitch(); renderQueue(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); }
 }
 
 function turnCtx(id) {
@@ -2591,8 +2567,8 @@ function handle(ev) {
     }
     case "project":
       turns.clear(); $("messages").innerHTML = ""; setBusy(false); ctxLive = null; envReset(); renderCtxHint();
-      if (S) { S.project = { ...(S.project || {}), name: ev.name, path: ev.path }; renderTop(); }
-      if (view === "chat") renderEmpty(ev.name);
+      if (S) { S.project = { ...(S.project || {}), name: ev.name, path: ev.path, free: !!ev.free }; renderTop(); }
+      if (view === "chat") renderEmpty();
       break;
     case "sessions":
       onSessionsEvent();
@@ -3105,7 +3081,7 @@ function handle(ev) {
       break;
     }
     case "suggest_project": {
-      turnCtx(ev.turn).projSug = { name: ev.name, text: ev.text };
+      turnCtx(ev.turn).projSug = { text: ev.text };
       break;
     }
     case "choices": {
@@ -3532,7 +3508,7 @@ function friendlyError(e) {
 
 // ---------------------------------------------------------------- A3: Aufgaben-Warteschlange
 let queueItems = [], queuePaused = false;
-const queueAllowed = () => S && S.project && (S.settings.work_mode || "code") !== "chat";
+const queueAllowed = () => !!S && !readOnly();
 
 function renderQueue() {
   const row = $("queueRow");
@@ -3584,21 +3560,22 @@ async function send(fromKey) {
   if (await sendText(text, ids)) { inp.value = ""; autosize(); pendingAtt = []; renderAtt(); }
 }
 
-// Freier Chat, obwohl ein Projekt offen ist, und die Frage klingt nach dem Projekt: mit einem Klick nachholen
+// Chat ohne Projekt, aber die Frage klingt nach einem: gleich die passenden Projekte anbieten
 function projSuggestCard(s) {
-  const c = el("div", "card proj-suggest");
-  c.innerHTML = `<div class="card-title">${ic("folder")} Das Projekt „${esc(s.name)}“ war in diesem Chat nicht einbezogen</div>
-    <div class="explain">Im freien Chat sieht das Modell keine Dateien. Mit Projekt liest es den Code – ändern kann es im Chat-Modus trotzdem nichts.</div>
-    <div class="card-actions"><button class="btn primary" data-go>Mit Projekt nochmal fragen</button></div>`;
-  c.querySelector("[data-go]").onclick = async () => {
+  const c = el("div", "card proj-suggest"), recent = (S.settings.recent_projects || []).slice(0, 3);
+  c.innerHTML = `<div class="card-title">${ic("folder")} Geht es um ein Projekt?</div>
+    <div class="explain">Dieser Chat hat kein Projekt, das Modell sieht keine Dateien. Wähle eins, dann steht deine Frage dort schon im Eingabefeld.</div>
+    <div class="card-actions">${recent.map((p) => `<button class="btn" data-go="${esc(p)}" title="${esc(p)}">${ic("folder")} ${esc(pathName(p))}</button>`).join("")}
+      <button class="btn ghost" data-more>${recent.length ? "Anderes …" : "Projekt wählen …"}</button></div>`;
+  c.querySelectorAll("[data-go]").forEach((b) => (b.onclick = async () => {
     if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-    try { await api("/api/settings", { chat_project: true }); } catch (e) { return toast(e.message); }
-    S.settings.chat_project = true;
-    renderModeSwitch();
-    c.remove();
-    await refresh();
-    sendText(s.text, []);
-  };
+    await openProject(b.dataset.go);
+    if (!inProject()) return;
+    $("input").value = s.text;
+    $("input").dispatchEvent(new Event("input"));
+    $("input").focus();
+  }));
+  c.querySelector("[data-more]").onclick = (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
   return c;
 }
 
@@ -3672,61 +3649,84 @@ function setSidebar(show) {
   if (!narrow) localStorage.setItem(SB_KEY, show ? "1" : "0");
 }
 
-function dayGroup(ts) {
-  const d = new Date(ts * 1000), now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const t = d.getTime();
-  if (t >= start) return "Heute";
-  if (t >= start - 864e5) return "Gestern";
-  if (t >= start - 7 * 864e5) return "Letzte 7 Tage";
-  if (t >= start - 30 * 864e5) return "Letzte 30 Tage";
-  return d.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
-}
-
 function timeLabel(ts) {
   const d = new Date(ts * 1000), now = new Date();
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
 }
 
+const SB_FOLD_KEY = "aca.sidebar.zu";
+const SB_SHOW = 5;                       // so viele Unterhaltungen je Projekt ohne „mehr anzeigen“
+let sbFold = new Set();
+try { sbFold = new Set(JSON.parse(localStorage.getItem(SB_FOLD_KEY) || "[]")); } catch (e) { /* unlesbar: alles offen */ }
+const sbMore = new Set();
+const samePath = (a, b) => String(a).replace(/[\\/]+$/, "").toLowerCase() === String(b).replace(/[\\/]+$/, "").toLowerCase();
+
+// Alle Unterhaltungen, geordnet nach Projekt; das zuletzt benutzte zuerst
+function sbGroups(q) {
+  const groups = new Map();
+  const add = (free, path, name) => {
+    const key = free ? "" : String(path).replace(/[\\/]+$/, "").toLowerCase();
+    if (!groups.has(key)) groups.set(key, { key, free, path, name: free ? "Ohne Projekt" : name || pathName(path), items: [] });
+    return groups.get(key);
+  };
+  const saved = S.sessions || [];
+  if (S.project && !q && !saved.some((x) => x.id === S.session_id)) add(S.project.free, S.project.path, S.project.name).fresh = true;
+  for (const x of saved) {
+    if (q && !`${x.title} ${x.free ? "Ohne Projekt" : x.project_name}`.toLowerCase().includes(q)) continue;
+    add(!!x.free, x.project, x.project_name).items.push(x);
+  }
+  return [...groups.values()];
+}
+
 function renderSidebar() {
   if (!S) return;
   $("sbVersion").textContent = `Version ${S.version}`;
   const q = sbFilter.trim().toLowerCase();
-  const mode = S.settings.work_mode || "code";
-  renderModeSwitch();
-  const items = (S.sessions || []).filter((x) => (x.mode || "code") === mode)
-    .filter((x) => !q || `${x.title} ${x.project_name}`.toLowerCase().includes(q));
-  const list = $("sbList");
-  // Neuer, noch leerer Chat im geöffneten Projekt: schon oben anzeigen (gespeichert wird er mit der ersten Nachricht)
-  const fresh = S.project && !(S.sessions || []).some((x) => x.id === S.session_id) && !q;
-  const freeNow = mode === "chat" && !projIncluded();
-  if (!items.length && !fresh) {
-    const act = q ? ["sbClear", "Suche löschen"] : S.project && !(S.project.free && mode === "code")
-      ? ["sbNew", "Neuer Chat"] : ["sbOpenProj", "Projekt öffnen …"];
-    list.innerHTML = `<div class="sb-empty">${q ? `Nichts gefunden für „${esc(sbFilter.trim())}“.` : mode === "chat"
-      ? "Noch keine Unterhaltungen im Chat-Modus. Hier fragst du einfach drauflos – auf Wunsch auch zu deinem Projekt (nur lesen)."
-      : "Noch keine Unterhaltungen. Öffne ein Projekt und schreib eine Aufgabe – der Chat erscheint dann hier und bleibt auch nach einem Neustart erhalten."}
-      <button class="btn small sb-empty-act" id="${act[0]}">${esc(act[1])}</button></div>`;
-    const b = $(act[0]);
-    b.onclick = act[0] === "sbClear" ? () => { sbFilter = ""; $("sbSearch").value = ""; renderSidebar(); $("sbSearch").focus(); }
-      : act[0] === "sbNew" ? () => $("newChatBtn").click() : chooseFolder;
+  const list = $("sbList"), groups = sbGroups(q);
+  if (!groups.length) {
+    list.innerHTML = `<div class="sb-empty">${q ? `Nichts gefunden für „${esc(sbFilter.trim())}“.` : "Noch keine Unterhaltungen. Wähle ein Projekt und schreib eine Aufgabe. Der Chat erscheint dann hier unter dem Projekt."}
+      <button class="btn small sb-empty-act">${q ? "Suche löschen" : "Projekt wählen …"}</button></div>`;
+    list.querySelector("button").onclick = q ? () => { sbFilter = ""; $("sbSearch").value = ""; renderSidebar(); $("sbSearch").focus(); }
+      : (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
     return;
   }
-  let html = fresh ? `<div class="sb-group">Aktuell</div><div class="sb-item active"><button class="sb-open" title="Noch leer – wird mit der ersten Nachricht gespeichert">
-      <span class="sb-title">Neuer Chat</span><span class="sb-meta">${freeNow ? "Freier Chat" : esc(S.project.name)} · noch keine Nachricht</span></button></div>` : "";
-  let group = "";
-  for (const x of items) {
-    const g = dayGroup(x.updated);
-    if (g !== group) { html += `<div class="sb-group">${esc(g)}</div>`; group = g; }
-    const active = x.id === S.session_id;
-    html += `<div class="sb-item${active ? " active" : ""}" data-id="${esc(x.id)}">
-      <button class="sb-open" title="${esc(x.title)}${x.free ? " – freier Chat ohne Projekt" : ` – ${esc(x.project)}`}">
-        <span class="sb-title">${active && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>
-        <span class="sb-meta">${x.free ? "Freier Chat" : esc(x.project_name)} · ${esc(timeLabel(x.updated))}</span></button>
-      <button class="sb-more" title="Mehr: umbenennen, löschen …" aria-label="Weitere Aktionen für „${esc(x.title)}“" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
-  }
-  list.innerHTML = html;
+  const names = groups.map((g) => g.name.toLowerCase());
+  const here = (g) => !!S.project && (g.free ? !!S.project.free : !S.project.free && samePath(g.path, S.project.path));
+  list.innerHTML = groups.map((g, n) => {
+    const cur = here(g), fold = !q && sbFold.has(g.key);
+    const twin = !g.free && names.filter((x) => x === g.name.toLowerCase()).length > 1;      // gleicher Name: Elternordner dazu
+    let show = q || sbMore.has(g.key) ? g.items : g.items.slice(0, SB_SHOW);
+    const act = g.items.find((x) => x.id === S.session_id);
+    if (act && !show.includes(act)) show = [...show, act];
+    const rest = g.items.length - show.length;
+    const rows = (g.fresh ? `<div class="sb-item active"><button class="sb-open" title="Noch leer. Wird mit der ersten Nachricht gespeichert."><span class="sb-title">Neuer Chat</span></button></div>` : "")
+      + show.map((x) => {
+        const on = x.id === S.session_id;
+        return `<div class="sb-item${on ? " active" : ""}" data-id="${esc(x.id)}">
+          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span><span class="sb-time">${esc(timeLabel(x.updated))}</span></button>
+          <button class="sb-more" title="Mehr: umbenennen, löschen …" aria-label="Weitere Aktionen für „${esc(x.title)}“" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
+      }).join("")
+      + (rest > 0 ? `<button class="sb-rest" data-more="${n}">${rest} weitere anzeigen</button>` : "");
+    return `<section class="sb-proj${cur ? " cur" : ""}"><div class="sb-proj-head">
+        <button class="sb-fold" data-fold="${n}" aria-expanded="${!fold}" title="${g.free ? "Chats ohne Projekt" : esc(g.path)}">${ic("chevron", "chev")}${ic(g.free ? "chat" : "folder")}
+          <span class="sb-proj-name">${esc(g.name)}${twin ? ` <small>${esc(pathName(String(g.path).replace(/[\\/][^\\/]*[\\/]*$/, "")))}</small>` : ""}</span></button>
+        <button class="sb-add" data-add="${n}" title="${g.free ? "Neuer Chat ohne Projekt" : `Neuer Chat in ${esc(g.name)}`}" aria-label="${g.free ? "Neuer Chat ohne Projekt" : `Neuer Chat in ${esc(g.name)}`}">${ic("plus")}</button></div>
+      <div class="sb-proj-items"${fold ? " hidden" : ""}>${rows}</div></section>`;
+  }).join("");
+  list.querySelectorAll("[data-fold]").forEach((b) => (b.onclick = () => {
+    const k = groups[b.dataset.fold].key;
+    if (!sbFold.delete(k)) sbFold.add(k);
+    localStorage.setItem(SB_FOLD_KEY, JSON.stringify([...sbFold]));
+    renderSidebar();
+  }));
+  list.querySelectorAll("[data-more]").forEach((b) => (b.onclick = () => { sbMore.add(groups[b.dataset.more].key); renderSidebar(); }));
+  list.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => {
+    const g = groups[b.dataset.add];
+    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
+    if (here(g)) return $("newChatBtn").click();
+    return g.free ? startFreeChat() : openProject(g.path);
+  }));
   list.querySelectorAll(".sb-item[data-id]").forEach((it) => {
     const id = it.dataset.id;
     it.querySelector(".sb-open").onclick = () => openSession(id);
@@ -3737,7 +3737,10 @@ function renderSidebar() {
 function closePops() {
   document.querySelectorAll(".sb-pop").forEach((p) => p.remove());
   document.querySelectorAll('.sb-more[aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
-  $("modelMenu").hidden = true;
+  for (const [m, b] of [["modelMenu"], ["projMenu", "projectBtn"], ["accessMenu", "accessBtn"]]) {
+    $(m).hidden = true;
+    if (b) $(b).setAttribute("aria-expanded", "false");
+  }
 }
 
 function sessionMenu(item, id) {
@@ -4081,7 +4084,7 @@ const ENV_KEY = "aca.env", SYS_KEY = "aca.sys";
 const envChanges = new Map();   // Pfad -> {added, removed, created, deleted, undone}
 let envTest = null;             // letztes Testergebnis {ok, summary}
 let sysData = null, sysTimer = 0;
-const PERM_SHORT = { fragen: "nur mit Nachfrage", dateien: "Dateien ohne Nachfrage, Befehle mit Nachfrage", alles: "alles ohne Nachfrage" };
+
 
 function envOpen() { return !$("envPanel").hidden; }
 function setEnvPanel(show) {
@@ -4151,7 +4154,7 @@ function renderEnv() {
   let proj = `<div class="env-help">Kein Projekt geöffnet. Öffne den Ordner deines Programms, damit AI Code Assistant darin arbeiten kann.</div>
     <div class="card-actions"><button class="btn small" id="envOpenProj">${ic("folder")} Projekt öffnen …</button></div>`;
   if (p && p.free) {
-    proj = `<div class="env-help">Freier Chat – kein Projekt einbezogen. Für Fragen zu deinem Code oder um Dateien zu ändern, öffne ein Projekt.</div>
+    proj = `<div class="env-help">Chat ohne Projekt. Für Fragen zu deinem Code oder um Dateien zu ändern, wähle ein Projekt.</div>
       <div class="card-actions"><button class="btn small" id="envOpenProj">${ic("folder")} Projekt öffnen …</button></div>`;
   } else if (p) {
     const g = p.git;
@@ -4173,7 +4176,7 @@ function renderEnv() {
       <div class="env-k">Status</div><div class="env-v">${ld ? `geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent))}">${gpuWord(ld.gpu_percent)}</span>` : ""}` : "nicht geladen"}</div>
       <div class="env-k">Gedächtnis</div><div class="env-v" title="${esc(memTitle(ld && ld.context ? ld.context : st.num_ctx))}">${memLevel(ld && ld.context ? ld.context : st.num_ctx)}</div>
       ${m && (m.caps || []).includes("thinking") ? `<div class="env-k">Gründlich</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
-      <div class="env-k">Darf ändern</div><div class="env-v">${(st.work_mode || "code") === "chat" ? "nichts (Chat-Modus)" : esc(PERM_SHORT[st.permission_mode] || st.permission_mode)}</div>
+      <div class="env-k">Erlaubt</div><div class="env-v">${inProject() ? ACCESS[access()].t : "Nur Chat"}</div>
     </div>` : `<div class="env-help">Kein Modell ausgewählt.</div>`;
   const files = [...envChanges.entries()];
   const ss = S.session_stats;
@@ -4415,16 +4418,12 @@ $("sbOpen").onclick = () => setSidebar(true);
 $("sbBackdrop").onclick = () => setSidebar(false);
 $("sbSearch").oninput = (e) => { sbFilter = e.target.value; renderSidebar(); };
 $("statsBtn").onclick = () => refresh().then(openStats);
-$("projectBtn").onclick = () => {
-  // Auch während der Arbeit ansehen; nur Ordner wechseln geht erst danach (siehe bindProjectPanel)
-  refresh().then(() => openProjectPanel());
-};
 $("newChatBtn").onclick = async () => {
   if (busy) return toast("Bitte zuerst stoppen.");
-  if (!S || !S.project) { if (view === "chat") $("projectBtn").click(); return; }
+  if (!S) return;
+  if (!S.project) return openProjMenu();
   try { await api("/api/new_chat", {}); resetChat(); await refresh(); $("input").focus(); } catch (e) { toast(e.message); }
 };
-$("permSelect").onchange = (e) => api("/api/settings", { permission_mode: e.target.value }).then(refresh);
 
 setSidebar(localStorage.getItem(SB_KEY) !== "0" && !window.matchMedia("(max-width: 800px)").matches);
 setEnvPanel(localStorage.getItem(ENV_KEY) === "1" && !window.matchMedia("(max-width: 1100px)").matches);

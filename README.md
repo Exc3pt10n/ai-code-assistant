@@ -45,7 +45,7 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 
 ## Bedienung
 
-- **Unterhaltungen (links):** Jeder Chat wird automatisch gespeichert und erscheint in der Seitenleiste, sortiert nach Heute, Gestern, Letzte 7 Tage usw. Ein Klick öffnet ihn wieder, samt Projekt und Verlauf, und du kannst einfach weiterschreiben. Über „⋯“ lässt sich ein Chat umbenennen oder löschen (deine Projektdateien bleiben dabei unverändert). „＋ Neuer Chat“ (Strg+N) beginnt eine neue Unterhaltung im aktuellen Projekt. Auch „Rückgängig“ funktioniert nach einem Neustart noch.
+- **Unterhaltungen (links):** Jeder Chat wird automatisch gespeichert und erscheint in der Seitenleiste unter seinem Projekt (oder unter „Ohne Projekt“), das zuletzt benutzte Projekt oben. Mit „+“ am Projekt beginnst du dort einen neuen Chat. Ein Klick öffnet ihn wieder, samt Projekt und Verlauf, und du kannst einfach weiterschreiben. Über „⋯“ lässt sich ein Chat umbenennen oder löschen (deine Projektdateien bleiben dabei unverändert). „＋ Neuer Chat“ (Strg+N) beginnt eine neue Unterhaltung dort, wo du gerade bist. Auch „Rückgängig“ funktioniert nach einem Neustart noch.
 - **Modell wechseln:** oben rechts auf den Modellnamen klicken.
 - **Umgebung (rechts, Knopf ◫ oben):** zeigt das Projekt mit Git-Zweig und offenen Änderungen, das aktive Modell, was in diesem Chat geändert und getestet wurde, und wie voll der Kontext ist. Optional zeigt der Bereich „System“ alle 2,5 Sekunden Prozessor- und Arbeitsspeicher-Auslastung sowie bei NVIDIA-Karten Grafikkarten-Auslastung, Grafikspeicher, Temperatur und Stromverbrauch.
 - **Kontextanzeige:** Unter dem Eingabefeld steht, wie viel vom Kontext belegt ist (z. B. „Kontext 34 %“).
@@ -54,10 +54,12 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **Chat:** einfach die Aufgabe beschreiben, z. B. „Der Login schlägt bei E-Mails mit Großbuchstaben fehl. Repariere das und schreib einen Test.“
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
 - **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.
-- **Rückfragen:** Oben rechts stellst du ein, was AI Code Assistant ohne Nachfrage darf:
-  - *Immer fragen*: jede Datei-Änderung und jeder Befehl wartet auf dein OK
-  - *Dateien automatisch* (Standard): Dateien werden direkt geändert, Befehle erst nach Rückfrage
-  - *Alles automatisch*: auch Befehle laufen ohne Rückfrage
+- **Projekt wählen:** Oben links. Das Menü zeigt deine letzten Projekte, „Ohne Projekt“ (einfach chatten, die App sieht keine Dateien), „Ordner öffnen“, „Von GitHub holen“ und „Neues leeres Projekt“.
+- **Was darf die App?** Das wählst du direkt am Eingabefeld, auch mitten in einer Unterhaltung:
+  - *Nur lesen*: beantwortet Fragen zum Projekt und ändert nichts (Strg+Umschalt+M schaltet um)
+  - *Vor Änderungen fragen*: zeigt jede Änderung und jeden Befehl und wartet auf dein OK
+  - *Dateien ändern*: ändert Dateien direkt und fragt vor Befehlen
+  - *Alles ohne Nachfrage*: auch Befehle laufen sofort
 - **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt). Außerdem bittet er das Modell, seine Änderung mit einem kurzen **Selbsttest-Skript** (`_selbsttest…`) auszuprobieren; das Skript wird danach automatisch gelöscht. Dafür zerlegt die App den Auftrag selbst (ohne Modell) in nummerierte Regeln; das Prüfskript muss jede Regel mit einem Kommentar wie `# R3` abdecken, sonst fordert die App die fehlenden Regeln gezielt nach. Abschaltbar unter Einstellungen → Allgemein → Prüfen.
 
   | Sprache | Tests | Ohne Tests: Übersetzen |
@@ -146,7 +148,7 @@ Außerdem kann AI Code Assistant:
 
 - **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
 - **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“.
-- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles automatisch“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
+- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles ohne Nachfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
 - **`git push` / `git pull`** über Befehle ausführen. Die Anmeldung kommt automatisch mit, der Schlüssel landet aber nie in `.git/config` oder einer anderen Projektdatei.
 
 Für Herunterladen und Hochladen muss **Git** installiert sein: https://git-scm.com/download/win
@@ -203,7 +205,7 @@ und du entscheidest, wem du ihn schickst.
 - Updates kommen nur aus veröffentlichten Releases. Ein Release entsteht erst, wenn alle Tests unter Windows bestanden sind.
 - Der AI Code Assistant-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
 - Befehle laufen im Projektordner. Ohne deine Erlaubnis (Standard) wird kein Befehl ausgeführt.
-- **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles automatisch“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“.
+- **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles ohne Nachfrage“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“.
 - **Riskante Befehle** werden immer nachgefragt und lassen sich nicht dauerhaft erlauben: z. B. ganze Ordner löschen, `git push` (vor allem `--force`), `git reset --hard`, `git clean`, Pakete veröffentlichen, globale Installationen.
 - **Sicherungspunkt vor jeder Aufgabe:** AI Code Assistant hält vor jeder Aufgabe den Stand aller Projektdateien fest (in einem eigenen Speicher im Datenordner, das Projekt selbst wird nicht angefasst). Haben Befehle Dateien verändert, erscheint im Chat **„Stand vor dieser Aufgabe“** – ein Klick setzt alles zurück. Per `.gitignore` ausgeschlossene Dateien und Bau-/Paketordner (`node_modules`, `build`, …) werden nicht gesichert.
 - Die Regeln sind eine Schutzschicht gegen typische Fehlgriffe eines Modells, keine vollständige Abschottung. Bei fremden, unbekannten Projekten bleib bei „Immer fragen“.
