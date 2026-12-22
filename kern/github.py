@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 import urllib.error
@@ -18,6 +19,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .config import ersetzen
 from .project import NO_WINDOW
 
 # Anmelden mit dem GitHub-Konto („Device Flow“): Die App zeigt einen kurzen Code, du bestätigst ihn im Browser
@@ -153,6 +155,18 @@ def default_branch(root: Path) -> str | None:
     return None
 
 
+def _entfernen(ordner: Path) -> None:
+    """Ordner löschen, auch schreibgeschützte Dateien darin (Git-Objekte unter Windows)."""
+    def nochmal(fn, path, _exc):
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            fn(path)
+        except OSError:
+            pass
+    if Path(ordner).exists():
+        shutil.rmtree(ordner, onerror=nochmal)
+
+
 def git_available() -> bool:
     return shutil.which("git") is not None
 
@@ -182,7 +196,8 @@ class GitHub:
                 err = json.loads(e.read().decode("utf-8", "replace"))
                 msg = err.get("message", "")
                 if err.get("errors"):
-                    msg += ": " + "; ".join(x.get("message", "") or x.get("code", "") for x in err["errors"])
+                    msg += ": " + "; ".join((x.get("message") or x.get("code") or "") if isinstance(x, dict) else str(x)
+                                            for x in err["errors"])
             except ValueError:
                 pass
             if e.code in (403, 429) and (wait := _limit_wait(e.headers)):
@@ -264,8 +279,11 @@ class GitHub:
     def _git(self, args: list[str], cwd: Path, timeout: int = 600) -> str:
         if not git_available():
             raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
-        r = subprocess.run(["git", *args], cwd=str(cwd), env=self.git_env(), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
+        try:
+            r = subprocess.run(["git", *args], cwd=str(cwd), env=self.git_env(), capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise GitHubError(f"git {args[0]} hat zu lange gedauert (über {timeout // 60} Minuten).") from None
         if r.returncode:
             err = (r.stderr or r.stdout).strip().replace(self.token, "***") if self.token else (r.stderr or r.stdout).strip()
             raise GitHubError(f"git {args[0]} fehlgeschlagen: {err[-600:]}")
@@ -276,7 +294,11 @@ class GitHub:
         dest_root = Path(dest_root or projects_dir())
         dest_root.mkdir(parents=True, exist_ok=True)
         dest = dest_root / repo["name"]
+        if (dest / ".git").exists() and not self._same_repo(dest, repo["clone_url"]):
+            dest = dest_root / repo.get("full_name", repo["name"]).replace("/", "-")    # gleicher Name, anderer Besitzer
         if (dest / ".git").exists():
+            if not self._same_repo(dest, repo["clone_url"]):
+                raise GitHubError(f"Der Ordner {dest} gehört schon zu einem anderen Repository.")
             try:
                 self._git(["pull", "--ff-only", "-q"], dest, timeout=300)
             except GitHubError:
@@ -284,8 +306,29 @@ class GitHub:
             return dest
         if dest.exists() and any(dest.iterdir()):
             raise GitHubError(f"Der Ordner {dest} existiert bereits und ist kein Klon dieses Repositorys.")
-        self._git(["clone", "-q", repo["clone_url"], str(dest)], dest_root)
+        # Erst nebenan: Ein abgebrochener Klon (Zeitlimit, App beendet) gälte sonst beim nächsten Mal als fertig
+        teil = dest.with_name(f".{dest.name}.teil")
+        _entfernen(teil)
+        try:
+            self._git(["clone", "-q", repo["clone_url"], str(teil)], dest_root)
+            if dest.exists():
+                dest.rmdir()                           # leer, siehe oben
+            ersetzen(teil, dest)
+        except OSError as e:
+            raise GitHubError(f"Der Ordner {dest} ließ sich nicht anlegen: {e}") from None
+        finally:
+            _entfernen(teil)
         return dest
+
+    def _same_repo(self, folder: Path, url: str) -> bool:
+        """Gehört dieser Klon zu diesem Repository? Ohne „origin“ lässt sich nichts anderes sagen: ja."""
+        def kern(u: str) -> str:
+            u = re.sub(r"^(https?://([^/@]+@)?|ssh://git@|git@)", "", u.strip()).replace("\\", "/")
+            return re.sub(r"(\.git)?/*$", "", u).replace(":", "/").lower()
+        try:
+            return kern(self._git(["remote", "get-url", "origin"], folder)) == kern(url)
+        except GitHubError:
+            return True
 
     def publish(self, root: Path, name: str, private: bool = True, description: str = "",
                 secrets_ok: bool = False) -> dict:
@@ -433,6 +476,9 @@ class GitHub:
         Ist das Repository öffentlich, wird das Neue vorher nach Zugangsdaten durchsucht (secrets_ok: trotzdem)."""
         root = Path(root)
         branch = self._need_repo(root)
+        if not self._git(["branch", "--show-current"], root).strip():
+            raise GitHubError("Gerade ist kein Zweig ausgecheckt, sondern ein einzelner Commit. Bitte zuerst einen Zweig "
+                              "wählen oder anlegen – sonst gehörte der neue Stand zu keinem Zweig.")
         base = self.default_branch(root)
         if not secrets_ok and self.is_public(root):
             self._check_secrets(root, scan_secrets(root, files=self._pending_files(root),
@@ -476,9 +522,6 @@ class GitHub:
         """Neuesten Stand von GitHub holen (nur wenn das ohne Zusammenführen geht)."""
         root = Path(root)
         self._need_repo(root)
-        if not self._git(["branch", "--show-current"], root).strip():
-            raise GitHubError("Gerade ist kein Zweig ausgecheckt, sondern ein einzelner Commit. Bitte zuerst einen Zweig "
-                              "wählen oder anlegen – sonst gehörte der neue Stand zu keinem Zweig.")
         before = self._git(["rev-parse", "HEAD"], root).strip() if self._has_commits(root) else ""
         try:
             self._git(["pull", "--ff-only", "-q"], root, timeout=300)
