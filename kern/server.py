@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, mcp, hardware, hook_ereignisse, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig, skills, prwache
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, mcp, hardware, hook_ereignisse, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig, skills, prwache, protokoll
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -552,7 +552,6 @@ class App:
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist (oder stoppen).")
         self.geplant.chat_frei(sid)
-        self._queue_drop()
         if self.comparing:
             raise ValueError("Der Modellvergleich läuft noch.")
         data = self.sessions.load(sid)
@@ -567,6 +566,7 @@ class App:
                 self.session_id = sid
                 self.agent = self._make_agent(self.project, data)
             self.bus.clear()
+            self._queue_drop()
             self.bus.publish(self._place_event(self.project.root))
             self._replay(data)
         else:
@@ -611,10 +611,16 @@ class App:
         def work():
             t0 = time.perf_counter()
             self.bus.publish({"type": "index", "status": "running"})
-            info = proj.refresh()
+            try:
+                info = proj.refresh()
+            except Exception as e:  # noqa: BLE001 – sonst bliebe das Projekt für immer „wird eingelesen“
+                info = {"files": len(proj.files)}
+                self.bus.publish({"type": "notice_global", "text": "Das Projekt ließ sich nicht ganz einlesen "
+                                  f"(Nr. {protokoll.error('Projekt einlesen', e)}, Details im Fehlerprotokoll)."})
             with self.lock:
                 if self.project is proj:
-                    self.agent = self._make_agent(proj, restore)
+                    if self.agent is None:           # sonst hat der Nutzer schon einen neuen Chat begonnen
+                        self.agent = self._make_agent(proj, restore)
                     self.indexing = False
             self.bus.publish({"type": "index", "status": "done", **info,
                               "ms": round((time.perf_counter() - t0) * 1000)})
@@ -693,8 +699,9 @@ class App:
         if self.agent and self.agent.busy:
             raise ValueError("Bitte zuerst die laufende Aufgabe stoppen.")
         self._queue_drop()
-        self.session_id = sessions.new_id()
-        self.agent = self._make_agent(self.project)
+        with self.lock:
+            self.session_id = sessions.new_id()
+            self.agent = self._make_agent(self.project)
         self.bus.clear()
         self.bus.publish(self._place_event(self.project.root))
         self.bus.publish({"type": "sessions"})
