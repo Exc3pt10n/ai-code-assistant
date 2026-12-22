@@ -97,6 +97,24 @@ class GitHubError(Exception):
         self.status = status
 
 
+class RateLimited(GitHubError):
+    """GitHub nimmt gerade keine Abfragen mehr an; wait = Sekunden bis zum nächsten Versuch."""
+
+    def __init__(self, msg: str, status: int, wait: float):
+        super().__init__(msg, status)
+        self.wait = wait
+
+
+def _limit_wait(headers) -> float:
+    """Sekunden Pause, wenn die Antwort vom Abfrage-Limit kommt – sonst 0 (dann fehlt eine Berechtigung)."""
+    after, reset = headers.get("Retry-After") or "", headers.get("X-RateLimit-Reset") or ""
+    if after.isdigit():
+        return min(3600, max(60, int(after)))
+    if headers.get("X-RateLimit-Remaining") == "0":
+        return min(3600, max(60, int(reset) - time.time())) if reset.isdigit() else 900
+    return 0
+
+
 class NeedsConfirm(GitHubError):
     """Vor dem Weitermachen muss der Nutzer etwas bestätigen.
 
@@ -167,6 +185,8 @@ class GitHub:
                     msg += ": " + "; ".join(x.get("message", "") or x.get("code", "") for x in err["errors"])
             except ValueError:
                 pass
+            if e.code in (403, 429) and (wait := _limit_wait(e.headers)):
+                raise RateLimited("GitHub nimmt gerade keine weiteren Abfragen an (Limit erreicht).", e.code, wait) from None
             if e.code == 401:
                 raise GitHubError("Der GitHub-Schlüssel ist ungültig oder abgelaufen.", 401) from None
             if e.code == 403:

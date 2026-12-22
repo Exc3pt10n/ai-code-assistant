@@ -201,6 +201,7 @@ async function doRefresh(nr) {
   queueItems = S.queue || []; queuePaused = !!S.queue_paused;
   renderQueue();
   renderTaskRow();
+  prTick();
   renderTop();
   renderUpdate();
   renderSidebar();
@@ -920,6 +921,7 @@ function ghProjectHtml(st, checking) {
   return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
       <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
     ${mergedBox || branchBox}
+    <div id="hubPr" class="pr-box">${prHtml()}</div>
     ${lines.join("")}
     ${st.changed ? `<details class="env-details"><summary>Welche Dateien?</summary>${S.project.git.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${st.changed > S.project.git.files.length ? `<div class="form-help">… und ${st.changed - S.project.git.files.length} weitere</div>` : ""}</details>` : ""}
     <div id="hubCommit" class="gh-commit" hidden>
@@ -978,6 +980,7 @@ function renderGithubHub() {
   on("hubPush", () => { $("hubCommit").hidden = false; $("hubActions").hidden = true; $("hubMsg").focus(); });
   on("hubPushCancel", () => { $("hubCommit").hidden = true; $("hubActions").hidden = false; });
   if ($("hubMsg")) $("hubMsg").onkeydown = (e) => { if (e.key === "Enter") $("hubPushNow").click(); };
+  bindPr();
   on("hubCleanup", () => ghRun($("hubCleanup"), "Räume auf …", cleanupBranch));
   on("hubSwitch", () => ghRun($("hubSwitch"), "Wechsle …", async () => {
     await api("/api/git/switch", { branch: ghStatus().base });
@@ -2462,7 +2465,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderSteer(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPrRow(); renderSteer(); }
 }
 
 function turnCtx(id) {
@@ -3670,6 +3673,122 @@ async function checkMerged() {
 }
 window.addEventListener("focus", checkMerged);
 
+// ---------- H3: Pull-Request beobachten – rote Prüfungen und neue Kommentare. Wie oft GitHub gefragt wird, entscheidet der Server
+let prInfo = null, prBusy = false, prAt = 0, prPrep = false;
+const prNow = () => (prInfo && S && S.project && !S.project.free && S.project.git && prInfo.key === taskKey() ? prInfo.pr : null);
+const prCount = (n, one, many) => (n ? `${n} ${n === 1 ? one : many}` : "");
+const prSum = (pr) => [prCount(pr.checks.length, "rote Prüfung", "rote Prüfungen"),
+  prCount(pr.new_comments, "neuer Kommentar", "neue Kommentare")].filter(Boolean).join(" · ");
+const prOpen = (pr) => [...pr.checks, ...pr.comments].filter((i) => i.new && i.state !== "APPROVED");
+
+async function prTick(force) {
+  const g = S && S.project && !S.project.free && S.project.git;
+  if (!g || !g.remote || !(S.github || {}).token_set) { if (prInfo) { prInfo = null; prDraw(); } return; }
+  const key = taskKey();
+  if (prBusy || document.hidden || (!force && prInfo && prInfo.key === key && Date.now() - prAt < 14000)) return;
+  prBusy = true; prAt = Date.now();
+  try {
+    const r = await api("/api/pr", { force: !!force });
+    prInfo = { key, pr: r.pr };
+    if (force && r.offline) toast("GitHub ist gerade nicht erreichbar. Angezeigt wird der letzte bekannte Stand.");
+  } catch (e) { /* still: beim nächsten Mal */ }
+  prBusy = false;
+  prDraw();
+}
+
+function prDraw() {
+  renderPrRow();
+  renderEnv();
+  const box = $("hubPr"), html = prHtml();
+  if (box && box._html !== html) { box.innerHTML = html; bindPr(); }
+}
+
+// Leiste über dem Eingabefeld: nur, wenn etwas Neues ansteht
+function renderPrRow() {
+  const row = $("prRow"), pr = prNow(), items = pr && !busy ? prOpen(pr) : [];
+  const fresh = pr ? [...pr.checks, ...pr.comments].filter((i) => i.new) : [];
+  row.hidden = busy || !fresh.length;
+  if (row.hidden) return;
+  const red = fresh.filter((i) => i.kind === "check"), sum = [prCount(red.length, "rote Prüfung", "rote Prüfungen"),
+    prCount(pr.new_comments, "neuer Kommentar", "neue Kommentare")].filter(Boolean).join(" · ");
+  const html = `${ic(red.length ? "alert" : "info")}<div>Pull-Request #${pr.number}: <b>${esc(sum)}</b><small>${esc(fresh.slice(0, 3).map(prName).join(", "))}${fresh.length > 3 ? " …" : ""}</small></div>
+    <button type="button" class="btn small" data-pr="show">Ansehen</button>
+    ${items.length ? '<button type="button" class="btn primary small" data-pr="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>' : ""}
+    <button type="button" class="q-x" data-pr="seen" title="Gesehen: nicht mehr anzeigen" aria-label="Als gesehen ablegen">×</button>`;
+  if (row._html === html) return;
+  row._html = html; row.innerHTML = html;
+  const on = (k, fn) => { const b = row.querySelector(`[data-pr="${k}"]`); if (b) b.onclick = () => fn(b); };
+  on("show", () => openGithub());
+  on("fix", (b) => prFix(prOpen(prNow()).map((i) => i.id), b));
+  on("seen", () => prSeen(fresh.map((i) => i.id), true));
+}
+
+const prName = (i) => i.kind === "check" ? i.title : i.kind === "zeile" ? `@${i.author} zu ${i.path}${i.line ? `:${i.line}` : ""}` : `@${i.author}`;
+
+function prItemHtml(i) {
+  const check = i.kind === "check";
+  const note = check ? (i.new ? "" : "schon beauftragt oder abgelegt")
+    : [{ review: "Review", zeile: i.outdated ? "Zeile inzwischen geändert" : "", kommentar: "" }[i.kind],
+       { CHANGES_REQUESTED: "verlangt Änderungen", APPROVED: "stimmt zu" }[i.state], i.bot ? "Programm" : i.outsider ? "gehört nicht zum Projekt" : "", ghWhen(i.time)].filter(Boolean).join(" · ");
+  return `<div class="pr-item${check ? " bad" : ""}">${ic(check ? "x" : "info")}<div><b>${esc(prName(i))}</b>${note ? ` <small>${esc(note)}</small>` : ""}
+      ${i.text ? `<div class="pr-text">${esc(i.text)}</div>` : ""}</div>
+    <span class="pr-acts">${i.url ? `<a href="#" data-url="${esc(i.url)}">GitHub</a>` : ""}<button type="button" class="btn small" data-prfix="${esc(i.id)}">Beheben</button></span></div>`;
+}
+
+function prHtml() {
+  const pr = prNow();
+  if (!pr) return "";
+  const fresh = pr.comments.filter((c) => c.new), old = pr.comments.filter((c) => !c.new), open = prOpen(pr);
+  return `<div class="pr-head"><b>Pull-Request #${pr.number}</b> <span class="muted">${esc(pr.title)}</span>
+      <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button></div>
+    ${pr.checks.length ? "" : `<div class="gh-state ${pr.running ? "" : "ok"}">${ic(pr.running ? "info" : "check")} ${pr.running ? "Prüfungen laufen noch" : "Keine rote Prüfung"} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
+    ${pr.checks.map(prItemHtml).join("")}
+    ${fresh.map(prItemHtml).join("")}${pr.new_comments > fresh.length ? `<div class="form-help">… und ${pr.new_comments - fresh.length} weitere auf GitHub</div>` : ""}
+    ${open.length || fresh.length ? `<div class="card-actions">${open.length > 1 ? `<button type="button" class="btn primary small" data-pr="all">Alles beheben (${open.length})</button>` : ""}
+      ${fresh.length ? '<button type="button" class="btn ghost small" data-pr="read">Kommentare gesehen</button>' : ""}</div>
+      <div class="form-help">„Beheben“ macht daraus einen Auftrag im Chat. Hochladen und antworten musst du selbst.</div>` : ""}
+    ${old.length ? `<details class="env-details"><summary>Schon gesehene Kommentare (${old.length})</summary>${old.map(prItemHtml).join("")}</details>` : ""}`;
+}
+
+function bindPr() {
+  const box = $("hubPr");
+  if (!box) return;
+  box._html = prHtml();
+  box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
+  box.querySelectorAll("[data-prfix]").forEach((b) => (b.onclick = () => prFix([b.dataset.prfix], b)));
+  const on = (k, fn) => { const b = box.querySelector(`[data-pr="${k}"]`); if (b) b.onclick = () => fn(b); };
+  on("again", (b) => { b.disabled = true; prTick(true).then(() => { b.disabled = false; }); });
+  on("all", (b) => prFix(prOpen(prNow()).map((i) => i.id), b));
+  on("read", () => prSeen([], true));
+}
+
+async function prSeen(ids, all) {
+  const pr = prNow(), key = taskKey();
+  if (!pr) return;
+  try { prInfo = { key, pr: (await api("/api/pr/gesehen", { number: pr.number, ids, all: !!all })).pr }; } catch (e) { toast(e.message); }
+  prDraw();
+}
+
+// Der Server stellt den Auftrag zusammen: Text von uns, alles Fremde als Anhang. Gestartet wird er wie jeder andere.
+async function prFix(ids, btn) {
+  const pr = prNow();
+  if (!pr || prPrep) return;
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  prPrep = true;
+  const old = btn.innerHTML;
+  btn.disabled = true; btn.textContent = "Hole Protokoll …";
+  try {
+    const r = await api("/api/pr/auftrag", { number: pr.number, ids });
+    closeModal();
+    if (await sendText(r.text, [r.attachment.id])) {
+      await prSeen(r.ids);
+      if (r.rest) toast(`${r.ids.length} Punkte sind beauftragt, ${r.rest} weitere bleiben für danach stehen.`, 7000);
+    }
+  } catch (e) { toast(e.message, 7000); }
+  prPrep = false;
+  if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
+}
+
 let queueItems = [], queuePaused = false;
 const queueAllowed = () => !!S && !readOnly();
 
@@ -4593,7 +4712,7 @@ function renderEnv(force) {
       refresh();
     } catch (err) { toast(err.message, 6000); }
   };
-  $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = () => openGithub(b.dataset.gh)));
+  $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); openGithub(b.dataset.gh); }));
   $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
     const r = await api("/api/git/pull", {});
     toast(r.result.updated ? `Aktualisiert: ${r.result.count} Datei(en) geändert.` : "Schon auf dem neuesten Stand.");
@@ -4782,7 +4901,9 @@ function envGhHtml() {
   if (!st.remote) return `nicht veröffentlicht<div><button class="btn small" data-gh>${ic("upload")} Veröffentlichen …</button></div>`;
   const state = [st.toUpload ? `<span class="warn">↑ ${st.toUpload} nicht hochgeladen</span>` : "", st.behind ? `<span class="warn">↓ ${st.behind} neu</span>` : ""]
     .filter(Boolean).join(" · ") || `<span class="ok">aktuell</span>`;
-  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}<br>${state}`;
+  const pr = prNow();
+  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}<br>${state}${pr
+    ? `<div>Pull-Request #${pr.number}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? "Prüfungen laufen" : "nichts offen"))}</a></div>` : ""}`;
 }
 function envGhActions() {
   const st = ghStatus();

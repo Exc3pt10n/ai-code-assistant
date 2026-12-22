@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zweig
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, prwache, sessions, speed, updater, warteschlange, web, zweig
 from .agent import Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -182,6 +182,7 @@ class App:
         self.compare_progress: dict = {}         # Stand des laufenden Vergleichs (für neu geöffnete Fenster)
         self.update = {"status": "idle", "current": __version__}
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
+        self.pr_wache = prwache.PrWache()     # H3: Pull-Request zum geöffneten Zweig
         self.gh_error: str | None = None
         self.gh_login: dict = {}              # laufende Anmeldung mit dem GitHub-Konto (Code im Browser bestätigen)
         self.sessions = sessions.SessionStore()
@@ -1720,6 +1721,8 @@ def make_handler(app: App):
                     return self._json({"ok": True, "git": app.git_switch(str(b.get("branch", "")))})
                 elif p == "/api/git/task_new":
                     return self._json({"ok": True, "result": app.git_task_new()})
+                elif p == "/api/pr" or p.startswith("/api/pr/"):
+                    return self._json({"ok": True, **app.pr_wache.api(app, p, b)})
                 elif p == "/api/git/cleanup":
                     return self._json({"ok": True, "result": app.git_cleanup()})
                 elif p == "/api/git/pull":
