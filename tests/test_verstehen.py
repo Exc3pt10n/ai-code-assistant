@@ -574,3 +574,21 @@ def test_linter_aus_projektordner_nur_bei_alles(tmp_path, monkeypatch):
     if os.name != "nt":                                                       # .exe lässt sich hier nicht fälschen
         lint_mod.check(root, changes, trust_project=True)
         assert (root / "RUFF_GELAUFEN").exists() and (root / "ESLINT_GELAUFEN").exists()
+
+
+def test_eslint_meldet_vorhandene_zeilenenden_nicht_als_neu(tmp_path, monkeypatch):
+    """Gesehen 22.12.2026: 8 geänderte Zeilen in einer CRLF-Datei → Modell stellte die ganze Datei auf LF um."""
+    from kern import lint as lint_mod
+    root = tmp_path / "p"
+    _write(root, {"b.js": "", "eslint.config.js": ""})
+    _fake_tool(root / "node_modules" / ".bin" / "eslint", root / "X")
+    meld = [{"line": 2, "ruleId": "prettier/prettier", "message": "Delete `␍`", "severity": 2},
+            {"line": 2, "ruleId": "linebreak-style", "message": "Expected linebreaks to be 'LF'", "severity": 2},
+            {"line": 2, "ruleId": "no-undef", "message": "'x' is not defined.", "severity": 2}]
+    monkeypatch.setattr(lint_mod, "_run", lambda *a, **k: json.dumps([{"filePath": "b.js", "messages": meld}]))
+
+    def codes(old, new):
+        c = {"b.js": (old, new)}
+        return [i.code for i in lint_mod.lint_eslint(root, c, {"b.js": lint_mod.changed_lines(old, new)}, True)[1]]
+    assert codes("a\r\nb\r\n", "a\r\nx\r\n") == ["no-undef"]
+    assert codes("a\nb\n", "a\r\nx\r\n") == ["prettier/prettier", "linebreak-style", "no-undef"]   # wirklich neu

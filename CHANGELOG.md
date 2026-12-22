@@ -7,6 +7,9 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Verbessert**
 - Der Bericht enthält jetzt, wie die App die Gedächtnisgröße bestimmt hat: jeden Schritt mit Tempo und belegtem Grafikspeicher. Bleibt das Gedächtnis zu klein, lässt sich damit die Ursache finden.
 
+**Behoben**
+- Unter Windows meldete die App dem Modell die Zeilenenden einer Datei als neue Fehler, obwohl sie schon vorher so waren. Das Modell stellte dann unnötig die ganze Datei um.
+
 ## 0.26.0 – 22.12.2026
 
 **Neu**
