@@ -341,48 +341,62 @@ def test_real_own_app_is_unreachable(browser, server, app_server, tmp_path):  # 
     assert ("/sw.js" in str(server.hits)) and ("/sh.js" in str(server.hits))      # die Umwege wurden wirklich versucht
 
 
+OUTWARD = {
+    "link": "<a href='mailto:a@example.org'>Los</a>",
+    "skript": "<button onclick=\"location.href='mailto:a@example.org'\">Los</button>",
+    "fenster": "<a target=_blank href='mailto:a@example.org'>Los</a>",
+    "formular": "<form action='mailto:a@example.org' method=post><button>Los</button></form>",
+    "umleitung": "<a href='/um'>Los</a>",
+    "rahmen": "<button onclick=\"document.body.insertAdjacentHTML('beforeend', '<iframe src=mailto:a@example.org></iframe>')\">Los</button>",
+    "stoerer": "<script>navigation.addEventListener('navigate', (e) => e.stopImmediatePropagation(), true)</script>"
+               "<a href='mailto:a@example.org'>Los</a>",
+    "laden": "<button>Los</button><script>location.href = 'mailto:a@example.org'</script>"}
+
+
 @pytest.fixture
-def started(tmp_path, monkeypatch):
-    """Nachgestelltes Mailprogramm; liefert die Datei, in der seine Aufrufe stehen."""
-    log = tmp_path / "gestartet.txt"
+def launched(tmp_path, monkeypatch):
+    """Meldungen des Browsers, dass er ein anderes Programm gestartet hat. Unter Linux steht dort ein Platzhalter."""
     if sys.platform == "linux":
         d = tmp_path / "bin"
         d.mkdir()
         for n in ("xdg-open", "xdg-email", "gio"):
-            (d / n).write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
+            (d / n).write_text("#!/bin/sh\n")
             (d / n).chmod(0o755)
         monkeypatch.setenv("PATH", f"{d}{os.pathsep}{os.environ['PATH']}")
-        yield log
-        return
-    if sys.platform != "win32" or not os.environ.get("GITHUB_ACTIONS"):
-        pytest.skip("trägt ein Mailprogramm ein – unter Windows nur auf den Testrechnern")
-    import winreg
-    base = r"Software\Classes\mailto"
-    cmd = f'"{sys.executable}" -c "import sys; open(sys.argv[1], \'a\').write(sys.argv[2])" "{log}" "%1"'
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base) as k:
-        winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\shell\open\command") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, cmd)
-    yield log
-    for sub in (r"\shell\open\command", r"\shell\open", r"\shell", ""):
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, base + sub)
+    out, orig = [], webansicht._Watch.on_Log_entryAdded
+
+    def entry(self, session, p):
+        if "external handler" in p["entry"].get("text", ""):
+            out.append(p["entry"]["text"])
+        orig(self, session, p)
+    monkeypatch.setattr(webansicht._Watch, "on_Log_entryAdded", entry)
+    return out
 
 
-@pytest.mark.parametrize("guard", [True, False])
-def test_real_no_other_program_starts(browser, server, tmp_path, monkeypatch, started, guard):  # noqa: F811
-    if not guard:                                            # Gegenprobe: ohne die Sperre startet das Programm wirklich
-        monkeypatch.setattr(webansicht, "PREFERENCES", {})
-    server.pages["/"] = ("<a href='mailto:a@example.org'>Mail</a> <a href='ms-settings:privacy'>Einstellungen</a>"
-                         "<button onclick=\"location.href='mailto:b@example.org'\">Skript</button>"
-                         "<button onclick=\"location.href='tel:123'\">Anruf</button>")
-    r, text = go(browser, server, tmp_path, [
-        "click Mail", "click Einstellungen", "click Skript", "click Anruf", {"do": "wait", "target": "2 s"}])
-    assert "all 5 done" in text
-    if guard:
-        assert not started.exists(), started.read_text()
-        assert "go to mailto:a@example.org, which is blocked" in text
-    elif not started.exists():
-        pytest.skip("der Browser startet hier auch ohne Sperre kein anderes Programm")
+@pytest.mark.parametrize("way", OUTWARD)
+def test_real_no_other_program_starts(browser, server, tmp_path, launched, way):  # noqa: F811
+    server.pages.update({"/": OUTWARD[way], "/um": "->mailto:a@example.org"})
+    r, text = go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": "1 s"}])
+    assert "all 2 done" in text and not any("Launched" in x for x in launched), (launched, text)
+    if way in ("link", "skript", "formular"):
+        assert "go to mailto:a@example.org" in text and "which is blocked" in text and r["text"] == "Los"
+
+
+def test_real_other_program_would_start_without_guard(browser, server, tmp_path, monkeypatch, launched):  # noqa: F811
+    """Gegenprobe: Ohne die Sperren meldet der Browser den Start wirklich – sonst bewiese der Test oben nichts."""
+    monkeypatch.setattr(webansicht, "PREFERENCES", {})
+    monkeypatch.setattr(webansicht, "_STAY_JS", "")
+    server.pages["/"] = OUTWARD["link"]
+    go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": "1 s"}])
+    assert any("Launched external handler for 'mailto:'" in x for x in launched), launched
+
+
+@pytest.mark.parametrize("way", ["link", "rahmen"])
+def test_real_profile_guard_alone_is_enough(browser, server, tmp_path, monkeypatch, launched, way):  # noqa: F811
+    monkeypatch.setattr(webansicht, "_STAY_JS", "")
+    server.pages["/"] = OUTWARD[way]
+    go(browser, server, tmp_path, ["click Los", {"do": "wait", "target": "1 s"}])
+    assert not any("Launched" in x for x in launched), launched
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Zwischenablage von Windows")
