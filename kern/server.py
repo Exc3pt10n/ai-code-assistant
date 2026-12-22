@@ -191,6 +191,7 @@ class App:
         self.sessions = sessions.SessionStore()
         self.session_id = sessions.new_id()
         self.pull_cancel = False
+        self.fit_lock = threading.RLock()     # Modell einmessen und Auftrag starten nicht gleichzeitig
         self.lock = threading.Lock()
         self.geplant = geplant.Geplant(self)      # I2: die Uhr startet erst in __main__
         threading.Thread(target=self._detect_hw, daemon=True).start()
@@ -386,9 +387,26 @@ class App:
         """Modell mit der eingestellten Kontextgröße laden (sonst lädt Ollama beim ersten Auftrag neu)."""
         if not self.settings["model"] or is_cloud_model(self.settings["model"]):
             return                 # Cloud-Modell: nichts vorzuladen (jede Anfrage zählt gegen das Kontingent)
+        with self.fit_lock:                # ein Auftrag, der gerade startet, wartet das Einmessen ab
+            self._fit_model()
+        agent = self.agent
+        if agent is not None:
+            agent.warmup()
+        else:
+            self.backend.warmup(self.settings["model"], int(self.settings["num_ctx"]))
+
+    def _ctx_auto(self) -> bool:
+        self.hw_ready.wait(20)          # beim Programmstart läuft die Erkennung noch
+        return (self.settings.get("ctx_auto", True) is not False and self.backend.name == "ollama"
+                and ((self.hardware or {}).get("model_mem") or {}).get("kind") == "vram")
+
+    def _fit_model(self):
+        """Gedächtnis passend zum Grafikspeicher einstellen und das Modell damit laden."""
         if self.backend.name == "ollama" and self.settings.get("auto_ctx", True) and not self.comparing:
             model, ctx = self.settings["model"], int(self.settings["num_ctx"])
             auto = self._ctx_auto()
+            if auto and self.agent and self.agent.busy and kontext._loaded(self.backend, model):
+                return                     # dem laufenden Auftrag nicht das Modell wegnehmen
             try:
                 if not auto and kontext.model_needs(self.backend, model):   # auto fragt selbst nach
                     limit = kontext.known_limit(self.backend, model) or ctx
@@ -414,35 +432,57 @@ class App:
                                   "gerade in den Grafikspeicher.".replace(",", ".") if auto else
                                   f"Kontext für {model} auf {fitted:,} Token verkleinert, damit das Modell ganz in den "
                                   "Grafikspeicher passt (sonst schreibt es mehrfach langsamer).".replace(",", ".")})
-        agent = self.agent
-        if agent is not None:
-            agent.warmup()
-        else:
-            self.backend.warmup(self.settings["model"], int(self.settings["num_ctx"]))
 
-    def _ctx_auto(self) -> bool:
-        self.hw_ready.wait(20)          # beim Programmstart läuft die Erkennung noch
-        return (self.settings.get("ctx_auto", True) is not False and self.backend.name == "ollama"
-                and ((self.hardware or {}).get("model_mem") or {}).get("kind") == "vram")
+    def gedaechtnis(self, model: str, ctx: int) -> int:
+        """Vor einem Auftrag: Gedächtnis dem gerade freien Grafikspeicher anpassen, solange das Modell nicht geladen ist.
+
+        Wird es gerade eingemessen, wird darauf gewartet; ist es noch nie eingemessen, geschieht das jetzt. Sonst liefe
+        der ganze Auftrag mit dem kleinen, vorsichtig gerechneten Wert (gesehen 22.12.2026, direkt nach dem Update)."""
+        if is_cloud_model(model) or not self._ctx_auto():
+            return ctx
+        text = {"type": "notice_global", "text": "Das Modell wird eingemessen, damit es genug Gedächtnis bekommt. "
+                                                 "Der Auftrag startet gleich danach."}
+        if not self.fit_lock.acquire(blocking=False):
+            self.bus.publish(text)
+            self.fit_lock.acquire()
+            if model == self.settings["model"]:
+                ctx = int(self.settings["num_ctx"])          # Ergebnis des Einmessens
+        try:
+            if kontext._loaded(self.backend, model):
+                return ctx
+            if kontext.eingemessen(self.backend, model) or not kontext._usage():
+                return kontext.before_turn(self.backend, model, ctx)
+            self.bus.publish(text)
+            return kontext.fit(self.backend, model, ctx)[0]
+        finally:
+            self.fit_lock.release()
+
+    def _melde_geladen(self, model: str):
+        """Sobald das Modell geladen ist, die Anzeige auffrischen – nicht erst am Ende des Auftrags."""
+        for _ in range(90):
+            if kontext._loaded(self.backend, model):
+                self.bus.publish({"type": "models"})
+                return
+            time.sleep(2)
 
     def _run_turn(self, text: str, attachments: list):
         """Auftrag ausführen; vorher das Gedächtnis dem gerade freien Grafikspeicher anpassen."""
-        model, reload = self.settings["model"], False
+        model, agent = self.settings["model"], self.agent
+        agent._stop = False
         try:
-            if self._ctx_auto() and not is_cloud_model(model):
-                ctx = int(self.settings["num_ctx"])
-                reload = not kontext._loaded(self.backend, model)
-                new = kontext.before_turn(self.backend, model, ctx) if reload else ctx
-                if new != ctx:
-                    self.settings.update(num_ctx=new)
-                    self.agent.system = None
+            ctx = int(self.settings["num_ctx"])
+            new = self.gedaechtnis(model, ctx)
+            if new != int(self.settings["num_ctx"]) and self.settings["model"] == model:
+                self.settings.update(num_ctx=new)
+            if new != ctx:
+                agent.system = None
         except Exception:  # noqa: BLE001 – die Anpassung darf nie einen Auftrag verhindern
             pass
-        try:
-            self.agent.run_turn(text, attachments)
-        finally:
-            if reload:
-                self.bus.publish({"type": "models"})      # „nicht geladen“ stimmt jetzt nicht mehr
+        if agent._stop:
+            agent.stop_vorab = True
+        if self.backend.name == "ollama" and not is_cloud_model(model):
+            threading.Thread(target=self._melde_geladen, args=(model,), daemon=True).start()
+        agent.run_turn(text, attachments)
 
     # ---------- Projekt ----------
     # ---------- Sitzungen ----------

@@ -2628,7 +2628,7 @@ class Agent:
 
     def run_turn(self, text: str, attachment_ids: list[str] | None = None):
         self.busy = True
-        self._stop = False
+        self._stop = self.__dict__.pop("stop_vorab", False)      # „Stopp“, während noch das Modell eingemessen wurde
         self.turn_id = uuid.uuid4().hex[:8]
         tid = self.turn_id
         self._plan, self._plan_last = None, None       # Plan gilt nur für diesen Auftrag

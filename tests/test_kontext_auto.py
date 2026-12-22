@@ -239,3 +239,80 @@ def test_fixed_choice_is_limited_to_what_the_model_can(tmp_path, monkeypatch):
     app.warmup()
     assert app.settings["num_ctx"] == 40960 and max(app.backend.laden) == 40960
     assert kontext.known_limit(app.backend, "m") == 40960
+
+
+@pytest.mark.parametrize("andere", [1.6, 2.2, 2.9])
+def test_fixed_buffer_does_not_keep_the_memory_small(tmp_path, monkeypatch, andere):
+    """Gesehen 22.12.2026: 28.672 Token, obwohl deutlich mehr in den Grafikspeicher passte."""
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    kw = {"andere": andere, "datei": 17.9, "echt": 23000, "info": {**INFO, "x.context_length": 2 ** 20}}
+    k = Stumm(monkeypatch, **kw)
+    ctx, _ = kontext.fit(k, "m", 28672)
+    assert ctx >= 40960 and k.tempo("m", ctx) == 65.0 and len(k.laden) <= 4
+    neu = Stumm(monkeypatch, **kw)                                            # Neustart: bleibt und lädt nicht herum
+    assert kontext.fit(neu, "m", ctx)[0] >= 0.85 * ctx and neu.tempo("m", 0) == 65.0 and len(set(neu.laden)) <= 2
+
+
+def test_values_from_0251_get_one_more_try(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Stumm(monkeypatch, andere=2.2, datei=17.9, echt=23000)
+    k._records = {f"m|{int(17.9 * 2**30)}": {"need": 0.6 * 2**30 / 28672 + 23000, "ok": 28672, "tps": 65.0}}
+    assert kontext.fit(k, "m", 28672)[0] >= 40960 and k.tempo("m", 0) == 65.0
+
+
+def _app(tmp_path, monkeypatch, k):
+    import threading
+    from types import SimpleNamespace
+
+    from kern.server import App
+    from test_core import settings
+    app = App.__new__(App)
+    app.settings, app.backend, app.fit_lock = settings(tmp_path, model="m", num_ctx=28672), k, threading.RLock()
+    app.ereignisse = []
+    app.bus = SimpleNamespace(publish=app.ereignisse.append)
+    app.comparing = None
+    monkeypatch.setattr(App, "_ctx_auto", lambda self: True)
+    app.agent = SimpleNamespace(busy=True, _stop=False, system="x", warmup=lambda: None)
+    app.agent.run_turn = lambda t, a: app.ereignisse.append(("lauf", app.settings["num_ctx"], k.ctx))
+    return app
+
+
+def test_first_task_measures_before_it_starts(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Stumm(monkeypatch, andere=2.2, datei=17.9, echt=23000)
+    app = _app(tmp_path, monkeypatch, k)
+    app._run_turn("x", [])
+    lauf = next(e for e in app.ereignisse if isinstance(e, tuple))
+    assert lauf[1] == lauf[2] >= 40960 and app.agent.system is None
+
+
+def test_task_waits_for_a_running_measurement(tmp_path, monkeypatch):
+    import threading
+    import time
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Stumm(monkeypatch, andere=2.2, datei=17.9, echt=23000)
+    app = _app(tmp_path, monkeypatch, k)
+    drin, weiter = threading.Event(), threading.Event()
+    echt = kontext.fit
+
+    def langsam(*a):
+        drin.set()
+        weiter.wait(5)
+        return echt(*a)
+    monkeypatch.setattr(kontext, "fit", langsam)
+    w = threading.Thread(target=app.warmup)
+    w.start()
+    assert drin.wait(5)
+    t = threading.Thread(target=app._run_turn, args=("x", []))
+    t.start()
+    time.sleep(0.3)
+    assert not any(isinstance(e, tuple) for e in app.ereignisse)              # wartet noch
+    app.agent._stop = True                                                    # „Stopp“ beim Warten geht nicht verloren
+    weiter.set()
+    w.join(10)
+    t.join(10)
+    lauf = next(e for e in app.ereignisse if isinstance(e, tuple))
+    assert lauf[1] == lauf[2] >= 40960 and app.agent.stop_vorab
+    n = len(k.laden)
+    app.warmup()                                                              # Auftrag läuft: Modell nicht anfassen
+    assert len(k.laden) == n
