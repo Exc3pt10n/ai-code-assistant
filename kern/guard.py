@@ -73,6 +73,12 @@ ASK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bgit\s+push\b[^;&|]*(\s--force\b|\s-f\b|\s--force-with-lease\b|\s\+\S)", _I),
      "überschreibt den Stand auf GitHub (git push --force)"),
     (re.compile(r"\bgit\s+push\b", _I), "lädt Änderungen auf GitHub hoch"),
+    # H3: auch mit Optionen davor (git -C . push, git -c x=y push) und jede Antwort auf GitHub
+    (re.compile(r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)+push\b", _I), "lädt Änderungen auf GitHub hoch"),
+    (re.compile(r"\bgh(?:\.exe)?\s+(?:pr|issue)\s+(?:comment|review|merge|close|reopen|create|edit|ready|lock|unlock|delete)\b", _I),
+     "schreibt etwas auf GitHub"),
+    (re.compile(r"\bgh(?:\.exe)?\s+api\b[^;&|]*\s(?:-X|--method|-f|-F|--field|--raw-field|--input)", _I), "verändert etwas auf GitHub"),
+    (re.compile(r"\bgh(?:\.exe)?\s+auth\s+token\b|\bGH_TOKEN\b|\bGIT_CONFIG_VALUE_\d", _I), "benutzt den GitHub-Schlüssel"),
     (re.compile(r"\bgit\s+reset\s+[^;&|]*--hard\b", _I), "verwirft alle nicht gespeicherten Änderungen (git reset --hard)"),
     (re.compile(r"\bgit\s+clean\b[^;&|]*\s-\w*f", _I), "löscht alle nicht versionierten Dateien (git clean)"),
     (re.compile(r"\bgit\s+(checkout|restore)\s+[^;&|]*(\s--\s+\.|\s\.$|\s\.\s)", _I), "verwirft Änderungen an allen Dateien"),

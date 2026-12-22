@@ -72,7 +72,7 @@ def test_project_file_is_shown_but_never_started(tmp_path, manager):
         "jira": {"command": "npx", "args": ["-y", "jira-mcp"], "env": {"TOKEN": "${JIRA_TOKEN}", "URL": "https://j"}},
         "web": {"type": "http", "url": "https://x"}}}), encoding="utf-8")
     shown = mcp.project_file(tmp_path)
-    assert [s["name"] for s in shown] == ["jira"] and shown[0]["env_names"] == ["TOKEN", "URL"]
+    assert [s["name"] for s in shown] == ["jira", "web"] and shown[0]["env_names"] == ["TOKEN", "URL"]
     manager.set_cwd(tmp_path)
     manager.ensure()
     assert manager.clients == {} and mcp.load() == []    # nichts aus dem Projekt gestartet

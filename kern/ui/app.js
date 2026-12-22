@@ -202,6 +202,7 @@ async function doRefresh(nr) {
   renderQueue();
   kommentare.render();
   renderTaskRow();
+  prTick();
   renderTop();
   renderUpdate();
   renderSidebar();
@@ -706,7 +707,7 @@ async function folderBrowser(path = "", pick = openProject) {
 
 // ---------------- Dialoge
 function openModal(html) { $("modalCard").innerHTML = html; $("modal").hidden = false; }
-function closeModal() { $("modal").hidden = true; $("modalCard").classList.remove("wide"); }
+function closeModal() { $("modal").hidden = true; $("modalCard").classList.remove("wide", "shot"); }
 $("modal").addEventListener("mousedown", (e) => { if (e.target.id === "modal") closeModal(); });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closeModal(); closePops(); $("drawer").hidden = true; }
@@ -921,6 +922,7 @@ function ghProjectHtml(st, checking) {
   return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
       <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
     ${mergedBox || branchBox}
+    <div id="hubPr" class="pr-box">${prHtml()}</div>
     ${lines.join("")}
     ${st.changed ? `<details class="env-details"><summary>Welche Dateien?</summary>${S.project.git.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${st.changed > S.project.git.files.length ? `<div class="form-help">… und ${st.changed - S.project.git.files.length} weitere</div>` : ""}</details>` : ""}
     <div id="hubCommit" class="gh-commit" hidden>
@@ -979,6 +981,7 @@ function renderGithubHub() {
   on("hubPush", () => { $("hubCommit").hidden = false; $("hubActions").hidden = true; $("hubMsg").focus(); });
   on("hubPushCancel", () => { $("hubCommit").hidden = true; $("hubActions").hidden = false; });
   if ($("hubMsg")) $("hubMsg").onkeydown = (e) => { if (e.key === "Enter") $("hubPushNow").click(); };
+  bindPr();
   on("hubCleanup", () => ghRun($("hubCleanup"), "Räume auf …", cleanupBranch));
   on("hubSwitch", () => ghRun($("hubSwitch"), "Wechsle …", async () => {
     await api("/api/git/switch", { branch: ghStatus().base });
@@ -1355,7 +1358,7 @@ async function githubPicker() {
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
 const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweiterungen", "Erweiterungen"], ["erweitert", "Erweitert"]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["skills", "datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
 
@@ -1454,6 +1457,13 @@ function settingsPart(tab) {
         Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
       <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
   }
+  if (tab === "skills") {
+    return `<h3>Skills</h3>
+      <div class="set-help">Ein Skill ist ein Ordner mit einer Anleitung (<code>SKILL.md</code>). Das Modell sieht Name und
+        Beschreibung und lädt den Rest nur, wenn er zur Aufgabe passt. Mit <code>/name</code> rufst du ihn selbst auf.
+        Skills aus einem Projekt gelten erst, wenn du sie freigegeben hast – nach jeder Änderung erneut.</div>
+      <div id="skillBox"><div class="set-help">Wird geladen …</div></div>`;
+  }
   if (tab === "datenbank") {
     return `<h3>Eigene Datenbank</h3>
       <div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
@@ -1465,7 +1475,7 @@ function settingsPart(tab) {
   if (tab === "mcp") {
     return `<h3>MCP-Server</h3>
       <div class="set-help">Über das Model Context Protocol bekommt das Modell Werkzeuge anderer Programme – z. B. Jira,
-        eine Datenbank oder interne Dienste. AI Code Assistant startet die Server auf diesem Rechner und fragt
+        eine Datenbank oder interne Dienste. AI Code Assistant startet sie auf diesem Rechner oder verbindet sich mit einem Server im Netz und fragt
         <b>vor jedem Aufruf</b> nach, auch bei „Alles ohne Nachfrage“. Trage nur Server ein, denen du vertraust.</div>
       <div id="mcpBox"><div class="set-help">Wird geladen …</div></div>`;
   }
@@ -1670,6 +1680,50 @@ async function fillDb() {
   });
 }
 
+// H1: Skills – Übersicht mit An/Aus und Freigabe
+const skillText = (text, files) => `<pre class="mcp-args skill-text">${esc(text)}</pre>
+  ${files.length ? `<div class="set-help">Weitere Dateien: ${files.map((f) => `<code>${esc(f)}</code>`).join(", ")}</div>` : ""}`;
+async function fillSkills(data) {
+  const box = $("skillBox");
+  let d = data;
+  try { d = d || await api("/api/skills", {}); } catch (e) { d = null; }
+  if (!box || !box.isConnected) return;
+  if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  const card = (s) => {
+    const state = !s.frei ? `<span class="warn">${s.geaendert ? "geändert – neue Freigabe nötig" : "wartet auf Freigabe"}</span>`
+      : !s.an ? "ausgeschaltet" : s.verdeckt ? `verdeckt durch ${esc(s.verdeckt)}` : `<span class="ok">aktiv</span>`;
+    return `<div class="mcp-card" data-id="${esc(s.id)}">
+      <div class="mcp-head"><label class="mcp-on"><input type="checkbox" data-sk-on ${s.an ? "checked" : ""}> <b>${esc(s.name)}</b></label>
+        <span class="mcp-state">${state}</span>
+        <span class="mcp-acts"><button class="btn small" data-sk-show>${s.frei ? "Ansehen" : "Ansehen und freigeben"}</button>${s.quelle === "projekt" && s.frei ? `<button class="btn small" data-sk-untrust>Freigabe zurücknehmen</button>` : ""}</span></div>
+      <div class="set-help">${esc(s.beschreibung) || "Keine Beschreibung"}</div>
+      <div class="mcp-cmd"><code>${esc(s.id)}</code>${s.befehl ? ` · Aufruf: <code>/${esc(s.befehl)}</code>` : ""}${s.dateien ? ` · ${s.dateien} weitere Datei${s.dateien === 1 ? "" : "en"}` : ""}${s.auto ? "" : " · nur auf deinen Aufruf"}</div>
+      <div data-sk-view></div></div>`;
+  };
+  const group = (title, list, none) => `<div class="set-label">${title}</div>${list.map(card).join("") || `<div class="set-help">${none}</div>`}`;
+  box.innerHTML = (d.projektordner.length ? group("Aus diesem Projekt", d.skills.filter((s) => s.quelle === "projekt"),
+      `Keine gefunden. Gesucht wird in ${d.projektordner.map((p) => `<code>${esc(p)}</code>`).join(", ")}.`) : "")
+    + group("Für alle Projekte", d.skills.filter((s) => s.quelle === "eigene"), "Noch keine.")
+    + `<div class="card-actions"><button class="btn" id="skFolder">Ordner öffnen</button></div>
+       <div class="set-help">Je Skill ein Unterordner in <code>${esc(d.ordner)}</code></div>`;
+  const act = (what, body) => api("/api/skills/" + what, body).then((r) => { sug.cmds = null; fillSkills(r); }).catch((e) => { toast(e.message); fillSkills(); });
+  $("skFolder").onclick = () => act("folder", {});
+  box.querySelectorAll(".mcp-card").forEach((c) => {
+    const id = c.dataset.id, s = d.skills.find((x) => x.id === id), view = c.querySelector("[data-sk-view]");
+    c.querySelector("[data-sk-on]").onchange = (e) => act("switch", { id, on: e.target.checked });
+    const u = c.querySelector("[data-sk-untrust]"); if (u) u.onclick = () => act("untrust", { id });
+    c.querySelector("[data-sk-show]").onclick = async () => {
+      if (view.innerHTML) { view.innerHTML = ""; return; }
+      try {
+        const r = await api("/api/skills/show", { id });
+        view.innerHTML = skillText(r.text, r.dateien) + (s.frei ? "" : `<div class="set-help">Der Skill stammt aus dem Projektordner. Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust.</div>
+          <div class="card-actions"><button class="btn primary" data-sk-trust>Freigeben</button></div>`);
+        const t = view.querySelector("[data-sk-trust]"); if (t) t.onclick = () => act("trust", { id, digest: r.digest });
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
 let mcpPoll = null;
 async function fillMcp() {
   const box = $("mcpBox");
@@ -1678,7 +1732,7 @@ async function fillMcp() {
   if (!box || !box.isConnected) return;
   if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
   const have = new Set(d.servers.map((s) => s.name));
-  const cmdline = (s) => [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+  const cmdline = (s) => s.url || [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
   const card = (s) => {
     const state = !s.enabled ? `<span class="muted">ausgeschaltet</span>`
       : s.running ? `<span class="ok">läuft</span> · ${s.tools.length} Werkzeug${s.tools.length === 1 ? "" : "e"}`
@@ -1689,25 +1743,36 @@ async function fillMcp() {
         <span class="mcp-acts"><button class="btn small" data-mcp-edit>Bearbeiten</button><button class="btn small danger" data-mcp-del>Entfernen</button></span></div>
       <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
       ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
+      ${s.url ? (s.key_ok === false ? `<div class="mcp-err">Der Schlüssel lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`
+        : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>`) : ""}
       ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
       ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
   };
   const fromProject = (d.project || []).filter((s) => !have.has(s.name));
   box.innerHTML = `${d.servers.length ? d.servers.map(card).join("") : `<div class="set-help">Noch kein Server eingetragen.</div>`}
     ${fromProject.length ? `<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
-      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir den Befehl vorher an.
+      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir Befehl oder Adresse vorher an.
         Platzhalter wie <code>\${TOKEN}</code> trägst du danach über „Bearbeiten“ selbst ein.</div>
       ${fromProject.map((s) => `<div class="mcp-cmd"><b>${esc(s.name)}</b> <code>${esc(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map(esc).join(", ")}</span>` : ""}</div>`).join("")}
       <div class="card-actions"><button class="btn" id="mcpImport">Übernehmen</button></div></div>` : ""}
     <details class="mcp-add" id="mcpAdd"><summary>Server hinzufügen</summary>
       <div class="mcp-form">
         <label>Name<input class="set-input" id="mcpName" placeholder="z. B. jira"></label>
+        <label>Art<select class="set-input" id="mcpKind"><option value="lokal">Programm auf diesem Rechner</option><option value="netz">Server im Netz (HTTP)</option></select></label>
+        <div id="mcpNet" class="mcp-form" hidden>
+        <label>Adresse<input class="set-input" id="mcpUrl" placeholder="https://mcp.beispiel.de/mcp"></label>
+        <label>Schlüssel <small id="mcpKeyHint">(falls der Server einen verlangt)</small><input class="set-input" id="mcpKey" type="password" autocomplete="off" spellcheck="false"></label>
+        <label class="db-check" id="mcpKeyDelRow" hidden><input type="checkbox" id="mcpKeyDel"> Gespeicherten Schlüssel löschen</label>
+        <div class="set-help">Der Schlüssel wird als Kopfzeile <code>Authorization</code> geschickt und nur an diese Adresse. Eine Anmeldung im Browser (OAuth) geht noch nicht.</div></div>
+        <div id="mcpLocal" class="mcp-form">
         <label>Befehl<input class="set-input" id="mcpCmd" placeholder="z. B. npx oder C:\\Tools\\server.exe"></label>
         <label>Argumente<input class="set-input" id="mcpArgs" placeholder='z. B. -y @modelcontextprotocol/server-filesystem "C:\\Daten"'></label>
-        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label>
+        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label></div>
         <div class="card-actions"><button class="btn primary" id="mcpSave">Speichern und starten</button></div>
       </div></details>`;
   const reload = () => fillMcp();
+  const mcpKind = (net) => { $("mcpKind").value = net ? "netz" : "lokal"; $("mcpNet").hidden = !net; $("mcpLocal").hidden = net; };
+  $("mcpKind").onchange = () => mcpKind($("mcpKind").value === "netz");
   box.querySelectorAll(".mcp-card").forEach((c) => {
     const s = d.servers.find((x) => x.name === c.dataset.name);
     c.querySelector("[data-mcp-on]").onchange = (e) => api("/api/mcp/save", { ...s, args: s.args, enabled: e.target.checked }).then(reload).catch((er) => toast(er.message));
@@ -1715,12 +1780,20 @@ async function fillMcp() {
     const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
     c.querySelector("[data-mcp-edit]").onclick = () => {
       $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command;
+      mcpKind(!!s.url); $("mcpUrl").value = s.url || ""; $("mcpKey").value = ""; $("mcpKeyDel").checked = false;
+      $("mcpKeyDelRow").hidden = !s.has_key;
+      $("mcpKeyHint").textContent = s.has_key ? "(gespeichert; leer lassen = unverändert)" : "(falls der Server einen verlangt)";
       $("mcpArgs").value = s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
       $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
     };
   });
   if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { names: fromProject.map((s) => s.name) }).then(reload).catch((e) => toast(e.message));
   $("mcpSave").onclick = () => {
+    if ($("mcpKind").value === "netz") {
+      if (!$("mcpUrl").value.trim()) return toast("Bitte eine Adresse angeben, die mit https:// beginnt.");
+      return api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", url: $("mcpUrl").value.trim(), key: $("mcpKey").value, key_remove: $("mcpKeyDel").checked, enabled: true })
+        .then(reload).catch((e) => toast(e.message));
+    }
     const env = {};
     $("mcpEnv").value.split("\n").forEach((l) => { const i = l.indexOf("="); if (i > 0) env[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
     api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, enabled: true })
@@ -1800,6 +1873,7 @@ function renderSettingsTab() {
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
+  if ($("skillBox")) fillSkills();
   if ($("dbBox")) fillDb();
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
@@ -2468,7 +2542,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderSteer(); kommentare.render(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPrRow(); renderSteer(); kommentare.render(); }
 }
 
 function turnCtx(id) {
@@ -2540,8 +2614,9 @@ function workClose(t) {
   if (w.read.size) parts.push(`${w.read.size} Datei${w.read.size === 1 ? "" : "en"} angesehen`);
   if (w.changed.size) parts.push(`${w.changed.size} geändert`);
   if (w.cmds) parts.push(`${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}`);
+  if (w.page) parts.push("Webseite ansehen");
   // Nach der Antwort ohne gelesene/geänderte Dateien: das ist die eigene Prüfung der App
-  const check = w.afterText && !w.read.size && !w.changed.size;
+  const check = w.afterText && !w.read.size && !w.changed.size && !w.page;
   w.status.textContent = check ? "Prüfung durch AI Code Assistant" + (w.cmds ? ` · ${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}` : "")
     : parts.length ? parts.join(" · ") : (w.steps ? "Arbeitsschritte" : "Hinweise");
   const ms = Date.now() - w.t0;
@@ -2775,6 +2850,7 @@ function handle(ev) {
       w.steps += 1;
       w.tools = w.tools || {};
       w.tools[ev.step] = ev.tool || "";
+      if (ev.tool === "view_page") w.page = true;
       workStatus(w, ev.label + " …");
       const s = el("div", "step");
       // Erster Testlauf der App vor der Arbeit: ein Fehlschlag ist hier die Ausgangslage, kein Fehler
@@ -2866,6 +2942,29 @@ function handle(ev) {
       if (p.querySelector(".prog-more").open) out.scrollTop = out.scrollHeight;
       break;
     }
+    case "page_view": {
+      // H4: Foto der angesehenen Webseite – im Chat klein, per Klick groß
+      const t = turnCtx(ev.turn);
+      workClose(t);
+      const c = el("div", "card page-view");
+      c.innerHTML = `<div class="card-title">${ic("globe")}<span class="pv-title">${esc(ev.title || ev.url)}</span></div>
+        <button type="button" class="pv-shot" title="Groß anzeigen"><img src="${esc(attUrl(ev.attachment))}" alt="Bildschirmfoto von ${esc(ev.url)}"></button>
+        <div class="explain"><code>${esc(ev.url)}</code> · ${esc(String(ev.width))} Pixel breit · ${esc(ev.summary || "")}</div>`;
+      const b = c.querySelector(".pv-shot"), img = b.querySelector("img");
+      img.onload = () => scrollDown();
+      img.onerror = () => { b.replaceWith(el("div", "explain", "Das Foto ist nicht mehr gespeichert.")); };
+      b.onclick = () => {
+        openModal(`<h2>${esc(ev.title || ev.url)}</h2><img src="${esc(img.src)}" alt="${esc(img.alt)}">
+          <div class="modal-actions"><button class="btn primary" id="pvClose">Schließen</button></div>`);
+        $("modalCard").classList.add("shot");
+        $("pvClose").onclick = closeModal;
+        $("pvClose").focus({ preventScroll: true });
+      };
+      t.el.appendChild(c);
+      setThinking(t, true);
+      scrollDown();
+      break;
+    }
     case "permission": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
@@ -2915,10 +3014,19 @@ function handle(ev) {
       } else if (ev.kind === "hook_trust") {
         c.dataset.what = ev.path;
         const cmds = (ev.commands || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
-        c.innerHTML = `<div class="card-title">${ic("info")} Befehle nach Änderungen freigeben?</div>
-          <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass nach jeder Änderung diese Befehle laufen. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
+        const wann = { vor: ["Prüfungen vor Befehlen", "vor bestimmten Befehlen des Modells diese Prüfungen laufen. Sie können Befehle ablehnen"],
+          ende: ["Befehle bei Auftragsende", "am Ende eines Auftrags diese Befehle laufen"] }[ev.event] || ["Befehle nach Änderungen", "nach jeder Änderung diese Befehle laufen"];
+        c.innerHTML = `<div class="card-title">${ic("info")} ${wann[0]} freigeben?</div>
+          <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
           <ul class="commit-files">${cmds}</ul>
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
+          <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
+      } else if (ev.kind === "skill_trust") {
+        c.dataset.what = ev.path;
+        c.innerHTML = `<div class="card-title">${ic("info")} Skill „${esc(ev.name)}“ freigeben?</div>
+          <div class="explain">${ev.geaendert ? "Der Skill hat sich seit deiner Freigabe geändert. " : ""}Er stammt aus dem Projektordner (<code>${esc(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
+          ${skillText(ev.text + (ev.cut ? "\n[… gekürzt]" : ""), ev.files || [])}${ev.more ? `<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "github_pr") {
         c.dataset.what = ev.title;
@@ -2956,6 +3064,14 @@ function handle(ev) {
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "page") {
+        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ansehen</div>
+          <div style="margin-top:6px"><code>${esc(ev.what)}</code></div>
+          <div class="explain">Die Seite öffnet sich kurz in einem unsichtbaren Browser mit leerem Profil. Ihre Skripte laufen dabei. Internet und Dateien außerhalb des Projekts sind gesperrt. ${ev.cloud
+            ? "<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>" : "Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht."}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Immer erlauben für „${esc(ev.scope)}“ (bis zum Neustart)</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "db") {
         const q = ev.what === "query";
         c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${esc(ev.database)}“</div>
@@ -2968,7 +3084,7 @@ function handle(ev) {
       } else if (ev.kind === "mcp") {
         c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${esc(ev.tool)}</code> vom MCP-Server „${esc(ev.server)}“</div>
           <div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.args)}</pre></div>
-          <div class="explain">Diese Angaben gehen an den Server. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
+          <div class="explain">Diese Angaben gehen an den Server${ev.url ? ` im Netz: <code>${esc(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
@@ -3002,7 +3118,7 @@ function handle(ev) {
       if (c && c.dataset.kind === "question") { questionDone(c, ev.answer); break; }
       if (c && c.dataset.kind === "plan") { planDone(c, ev.answer); break; }
       // Internet-Rückfragen nach der Antwort ausblenden: der Schritt darüber zeigt das Ergebnis schon
-      if (c && c.dataset.kind === "web" && ev.answer !== "nein") { c.remove(); break; }
+      if (c && ["web", "page"].includes(c.dataset.kind) && ev.answer !== "nein") { c.remove(); break; }
       // Erlaubte Befehle/Dateiänderungen: Karte wird zu einer Zeile im Arbeitsblock (der Schritt zeigt das Ergebnis)
       if (c && ["command", "file", "edit", "git_commit", "git_branch"].includes(c.dataset.kind) && ev.answer !== "nein") {
         const t = turns.get(c.dataset.turn);
@@ -3566,21 +3682,25 @@ async function openRules() {
 }
 
 async function openHooks() {
-  // C5: Befehle nach jeder Änderung (Formatierer, Linter)
+  // C5/I5: eigene Befehle nach jeder Änderung, vor einem Befehl und bei Auftragsende
   let r;
   try { r = await api("/api/project/hooks", {}); } catch (e) { return toast(e.message); }
-  openModal(`<h2>Nach jeder Änderung ausführen</h2>
-    <div class="set-help" style="margin-bottom:8px">Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Das Ergebnis geht an das Modell zurück – meldet der Befehl einen Fehler, behebt es ihn. Gespeichert in <code>${esc(r.path)}</code> im Projekt.</div>
-    <textarea id="hooksText" class="rules-edit" rows="12" spellcheck="false" aria-label="Befehle nach Änderungen">${esc(r.text)}</textarea>
+  const part = (id, title, help, d) => `<div class="set-label" style="margin-top:12px">${title}</div>
+    <div class="set-help" style="margin-bottom:6px">${help} Gespeichert in <code>${esc(d.path)}</code>.</div>
+    <textarea id="${id}" class="rules-edit" rows="7" spellcheck="false" aria-label="${title}">${esc(d.text)}</textarea>`;
+  openModal(`<h2>Automatische Befehle</h2>
+    ${part("hooksText", "Nach jeder Änderung", "Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Meldet der Befehl einen Fehler, behebt ihn das Modell.", r)}
+    ${part("hooksVor", "Vor einem Befehl", "Prüft, was das Modell ausführen will: <code>Muster: Prüfbefehl</code>, z. B. <code>git push*: python pruefe.py</code>. Endet die Prüfung nicht mit 0, läuft der Befehl nicht und das Modell bekommt die Ausgabe als Begründung.", r.vor)}
+    ${part("hooksEnde", "Bei Auftragsende", "<code>geändert: Befehl</code> läuft nur, wenn Dateien geändert wurden, <code>immer: Befehl</code> nach jedem Auftrag. Nicht nach „Stopp“.", r.ende)}
     <div class="card-actions"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
   $("modalCard").classList.add("wide");
   $("hooksText").focus();
   $("hooksCancel").onclick = closeModal;
   $("hooksSave").onclick = async () => {
     try {
-      const s = await api("/api/project/hooks/save", { text: $("hooksText").value });
+      const s = await api("/api/project/hooks/save", { text: $("hooksText").value, vor: $("hooksVor").value, ende: $("hooksEnde").value });
       closeModal();
-      toast(s.count ? `${s.count} Befehl${s.count === 1 ? "" : "e"} gespeichert – laufen ab der nächsten Änderung.` : "Gespeichert – keine aktiven Befehle.");
+      toast(s.count ? `${s.count} Befehl${s.count === 1 ? "" : "e"} gespeichert – gelten ab dem nächsten Auftrag.` : "Gespeichert – keine aktiven Befehle.");
       refresh();
     } catch (e) { toast(e.message); }
   };
@@ -3699,6 +3819,122 @@ async function checkMerged() {
   } catch (e) { /* offline: beim nächsten Mal */ }
 }
 window.addEventListener("focus", checkMerged);
+
+// ---------- H3: Pull-Request beobachten – rote Prüfungen und neue Kommentare. Wie oft GitHub gefragt wird, entscheidet der Server
+let prInfo = null, prBusy = false, prAt = 0, prPrep = false;
+const prNow = () => (prInfo && S && S.project && !S.project.free && S.project.git && prInfo.key === taskKey() ? prInfo.pr : null);
+const prCount = (n, one, many) => (n ? `${n} ${n === 1 ? one : many}` : "");
+const prSum = (pr) => [prCount(pr.checks.length, "rote Prüfung", "rote Prüfungen"),
+  prCount(pr.new_comments, "neuer Kommentar", "neue Kommentare")].filter(Boolean).join(" · ");
+const prOpen = (pr) => [...pr.checks, ...pr.comments].filter((i) => i.new && i.state !== "APPROVED");
+
+async function prTick(force) {
+  const g = S && S.project && !S.project.free && S.project.git;
+  if (!g || !g.remote || !(S.github || {}).token_set) { if (prInfo) { prInfo = null; prDraw(); } return; }
+  const key = taskKey();
+  if (prBusy || document.hidden || (!force && prInfo && prInfo.key === key && Date.now() - prAt < 14000)) return;
+  prBusy = true; prAt = Date.now();
+  try {
+    const r = await api("/api/pr", { force: !!force });
+    prInfo = { key, pr: r.pr };
+    if (force && r.offline) toast("GitHub ist gerade nicht erreichbar. Angezeigt wird der letzte bekannte Stand.");
+  } catch (e) { /* still: beim nächsten Mal */ }
+  prBusy = false;
+  prDraw();
+}
+
+function prDraw() {
+  renderPrRow();
+  renderEnv();
+  const box = $("hubPr"), html = prHtml();
+  if (box && box._html !== html) { box.innerHTML = html; bindPr(); }
+}
+
+// Leiste über dem Eingabefeld: nur, wenn etwas Neues ansteht
+function renderPrRow() {
+  const row = $("prRow"), pr = prNow(), items = pr && !busy ? prOpen(pr) : [];
+  const fresh = pr ? [...pr.checks, ...pr.comments].filter((i) => i.new) : [];
+  row.hidden = busy || !fresh.length;
+  if (row.hidden) return;
+  const red = fresh.filter((i) => i.kind === "check"), sum = [prCount(red.length, "rote Prüfung", "rote Prüfungen"),
+    prCount(pr.new_comments, "neuer Kommentar", "neue Kommentare")].filter(Boolean).join(" · ");
+  const html = `${ic(red.length ? "alert" : "info")}<div>Pull-Request #${pr.number}: <b>${esc(sum)}</b><small>${esc(fresh.slice(0, 3).map(prName).join(", "))}${fresh.length > 3 ? " …" : ""}</small></div>
+    <button type="button" class="btn small" data-pr="show">Ansehen</button>
+    ${items.length ? '<button type="button" class="btn primary small" data-pr="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>' : ""}
+    <button type="button" class="q-x" data-pr="seen" title="Gesehen: nicht mehr anzeigen" aria-label="Als gesehen ablegen">×</button>`;
+  if (row._html === html) return;
+  row._html = html; row.innerHTML = html;
+  const on = (k, fn) => { const b = row.querySelector(`[data-pr="${k}"]`); if (b) b.onclick = () => fn(b); };
+  on("show", () => openGithub());
+  on("fix", (b) => prFix(prOpen(prNow()).map((i) => i.id), b));
+  on("seen", () => prSeen(fresh.map((i) => i.id), true));
+}
+
+const prName = (i) => i.kind === "check" ? i.title : i.kind === "zeile" ? `@${i.author} zu ${i.path}${i.line ? `:${i.line}` : ""}` : `@${i.author}`;
+
+function prItemHtml(i) {
+  const check = i.kind === "check";
+  const note = check ? (i.new ? "" : "schon beauftragt oder abgelegt")
+    : [{ review: "Review", zeile: i.outdated ? "Zeile inzwischen geändert" : "", kommentar: "" }[i.kind],
+       { CHANGES_REQUESTED: "verlangt Änderungen", APPROVED: "stimmt zu" }[i.state], i.bot ? "Programm" : i.outsider ? "gehört nicht zum Projekt" : "", ghWhen(i.time)].filter(Boolean).join(" · ");
+  return `<div class="pr-item${check ? " bad" : ""}">${ic(check ? "x" : "info")}<div><b>${esc(prName(i))}</b>${note ? ` <small>${esc(note)}</small>` : ""}
+      ${i.text ? `<div class="pr-text">${esc(i.text)}</div>` : ""}</div>
+    <span class="pr-acts">${i.url ? `<a href="#" data-url="${esc(i.url)}">GitHub</a>` : ""}<button type="button" class="btn small" data-prfix="${esc(i.id)}">Beheben</button></span></div>`;
+}
+
+function prHtml() {
+  const pr = prNow();
+  if (!pr) return "";
+  const fresh = pr.comments.filter((c) => c.new), old = pr.comments.filter((c) => !c.new), open = prOpen(pr);
+  return `<div class="pr-head"><b>Pull-Request #${pr.number}</b> <span class="muted">${esc(pr.title)}</span>
+      <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button></div>
+    ${pr.checks.length ? "" : `<div class="gh-state ${pr.running ? "" : "ok"}">${ic(pr.running ? "info" : "check")} ${pr.running ? "Prüfungen laufen noch" : "Keine rote Prüfung"} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
+    ${pr.checks.map(prItemHtml).join("")}
+    ${fresh.map(prItemHtml).join("")}${pr.new_comments > fresh.length ? `<div class="form-help">… und ${pr.new_comments - fresh.length} weitere auf GitHub</div>` : ""}
+    ${open.length || fresh.length ? `<div class="card-actions">${open.length > 1 ? `<button type="button" class="btn primary small" data-pr="all">Alles beheben (${open.length})</button>` : ""}
+      ${fresh.length ? '<button type="button" class="btn ghost small" data-pr="read">Kommentare gesehen</button>' : ""}</div>
+      <div class="form-help">„Beheben“ macht daraus einen Auftrag im Chat. Hochladen und antworten musst du selbst.</div>` : ""}
+    ${old.length ? `<details class="env-details"><summary>Schon gesehene Kommentare (${old.length})</summary>${old.map(prItemHtml).join("")}</details>` : ""}`;
+}
+
+function bindPr() {
+  const box = $("hubPr");
+  if (!box) return;
+  box._html = prHtml();
+  box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
+  box.querySelectorAll("[data-prfix]").forEach((b) => (b.onclick = () => prFix([b.dataset.prfix], b)));
+  const on = (k, fn) => { const b = box.querySelector(`[data-pr="${k}"]`); if (b) b.onclick = () => fn(b); };
+  on("again", (b) => { b.disabled = true; prTick(true).then(() => { b.disabled = false; }); });
+  on("all", (b) => prFix(prOpen(prNow()).map((i) => i.id), b));
+  on("read", () => prSeen([], true));
+}
+
+async function prSeen(ids, all) {
+  const pr = prNow(), key = taskKey();
+  if (!pr) return;
+  try { prInfo = { key, pr: (await api("/api/pr/gesehen", { number: pr.number, ids, all: !!all })).pr }; } catch (e) { toast(e.message); }
+  prDraw();
+}
+
+// Der Server stellt den Auftrag zusammen: Text von uns, alles Fremde als Anhang. Gestartet wird er wie jeder andere.
+async function prFix(ids, btn) {
+  const pr = prNow();
+  if (!pr || prPrep) return;
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  prPrep = true;
+  const old = btn.innerHTML;
+  btn.disabled = true; btn.textContent = "Hole Protokoll …";
+  try {
+    const r = await api("/api/pr/auftrag", { number: pr.number, ids });
+    closeModal();
+    if (await sendText(r.text, [r.attachment.id])) {
+      await prSeen(r.ids);
+      if (r.rest) toast(`${r.ids.length} Punkte sind beauftragt, ${r.rest} weitere bleiben für danach stehen.`, 7000);
+    }
+  } catch (e) { toast(e.message, 7000); }
+  prPrep = false;
+  if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
+}
 
 let queueItems = [], queuePaused = false;
 const queueAllowed = () => !!S && !readOnly();
@@ -4581,7 +4817,8 @@ function renderEnv(force) {
         ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
-        ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
+        ${p.free ? "" : `<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
+        <div class="env-k">Skills</div><div class="env-v"><a href="#" id="envSkills">ansehen</a></div>
       </div>` : ""}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
   }
@@ -4655,6 +4892,7 @@ function renderEnv(force) {
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));
+  const es = $("envSkills"); if (es) es.onclick = (e) => { e.preventDefault(); openSettings("skills"); };
   const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {
@@ -4666,7 +4904,7 @@ function renderEnv(force) {
       refresh();
     } catch (err) { toast(err.message, 6000); }
   };
-  $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = () => openGithub(b.dataset.gh)));
+  $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); openGithub(b.dataset.gh); }));
   $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
     const r = await api("/api/git/pull", {});
     toast(r.result.updated ? `Aktualisiert: ${r.result.count} Datei(en) geändert.` : "Schon auf dem neuesten Stand.");
@@ -4748,7 +4986,7 @@ function suggestKey(e) {
   if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); suggestPick(); return true; }
   return false;
 }
-const QUELLE = { projekt: "Projekt", eigene: "eigener", eingebaut: "" };
+const QUELLE = { projekt: "Projekt", eigene: "eigener", eingebaut: "", skill: "Skill" };
 async function commandSuggest() {
   const inp = $("input");
   const m = /^\/([\wäöüÄÖÜß-]*)$/.exec(inp.value.slice(0, inp.selectionStart));
@@ -4855,7 +5093,9 @@ function envGhHtml() {
   if (!st.remote) return `nicht veröffentlicht<div><button class="btn small" data-gh>${ic("upload")} Veröffentlichen …</button></div>`;
   const state = [st.toUpload ? `<span class="warn">↑ ${st.toUpload} nicht hochgeladen</span>` : "", st.behind ? `<span class="warn">↓ ${st.behind} neu</span>` : ""]
     .filter(Boolean).join(" · ") || `<span class="ok">aktuell</span>`;
-  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}<br>${state}`;
+  const pr = prNow();
+  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}<br>${state}${pr
+    ? `<div>Pull-Request #${pr.number}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? "Prüfungen laufen" : "nichts offen"))}</a></div>` : ""}`;
 }
 function envGhActions() {
   const st = ghStatus();

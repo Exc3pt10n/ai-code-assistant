@@ -167,7 +167,8 @@ def main(argv=None):
     protokoll.LOG.info("Start AI Code Assistant %s", __version__)
     app = App()
     httpd = serve(app, args.port)
-    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    base = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    url = f"{base}?token={app.token}"        # ohne Zugang liefert der Server nichts aus
     if args.project:
         app.open_project(args.project)
     if not args.headless and app.settings.get("auto_update"):
@@ -176,7 +177,7 @@ def main(argv=None):
         threading.Thread(target=app.github_refresh_user, daemon=True).start()
 
     if args.headless:
-        print(f"AI Code Assistant läuft: {url}?token={app.token}", flush=True)
+        print(f"AI Code Assistant läuft: {url}", flush=True)
         try:
             while True:
                 time.sleep(3600)
@@ -243,7 +244,7 @@ def main(argv=None):
         webbrowser.open(url)
         threading.Thread(target=_exit_when_window_closed, args=(app,), daemon=True).start()
 
-    print(f"AI Code Assistant läuft unter {url}", flush=True)
+    print(f"AI Code Assistant läuft unter {base}", flush=True)
     try:
         while True:
             time.sleep(3600)

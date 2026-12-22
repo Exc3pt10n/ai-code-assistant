@@ -283,8 +283,12 @@ def test_server_requires_token(tmp_path):
     httpd = serve(app, 0)
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
-        html = urllib.request.urlopen(base + "/").read().decode()
-        assert app.token in html
+        for path in ("/", "/?token=falsch", "/?token=%C3%A4"):          # kein Programm holt sich hier den Zugang
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(base + path)
+            assert e.value.code == 403 and app.token not in e.value.read().decode()
+        page = urllib.request.urlopen(f"{base}/?token={app.token}")
+        assert app.token in page.read().decode() and page.headers["Referrer-Policy"] == "no-referrer"
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(base + "/api/state")
         assert e.value.code == 401

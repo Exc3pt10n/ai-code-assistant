@@ -25,12 +25,14 @@ if ($LASTEXITCODE) { Write-Warning "pythonnet nicht ladbar – Programm nutzt da
 Write-Host "Server starten und abfragen"
 $env:KERN_HOME = $data
 $srv = Start-Process -FilePath $exe -ArgumentList "-m", "kern", "--headless", "--port", "8799" -WorkingDirectory $dir -PassThru
+if (-not (Test-Path (Join-Path $dir "kern\ui\index.html"))) { throw "Oberfläche fehlt" }
+# Die Startseite selbst gibt es nur mit Zugang, den nur das eigene Fenster kennt
 $ok = $false
 for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
   Start-Sleep -Milliseconds 500
   try {
-    $r = Invoke-WebRequest "http://127.0.0.1:8799/" -UseBasicParsing -TimeoutSec 3
-    $ok = ($r.StatusCode -eq 200 -and $r.Content -match "AI Code Assistant")
+    $r = Invoke-WebRequest "http://127.0.0.1:8799/app.js" -UseBasicParsing -TimeoutSec 3
+    $ok = ($r.StatusCode -eq 200 -and $r.Content -match "kern-token")
   } catch { }
 }
 Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
