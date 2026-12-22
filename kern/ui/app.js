@@ -200,6 +200,8 @@ async function doRefresh(nr) {
   }
   queueItems = S.queue || []; queuePaused = !!S.queue_paused;
   renderQueue();
+  kommentare.render();
+  renderTaskRow();
   renderTop();
   renderUpdate();
   renderSidebar();
@@ -324,8 +326,8 @@ function renderAccess() {
   b.title = real ? `${ACCESS[a].d}\nKlicken zum Ändern (Strg+Umschalt+M: Nur lesen ein/aus)` : "Ohne Projekt gibt es keine Dateien zu lesen oder zu ändern.";
   $("composer").classList.toggle("chat-mode", readOnly());
   const name = real ? S.project.name : "";
-  $("input").placeholder = !real ? "Frag mich etwas …" : a === "lesen" ? `Frag etwas zu ${name} …`
-    : busy ? "Nächsten Auftrag eingeben – Enter stellt ihn in die Warteschlange …" : `Was soll in ${name} gemacht werden?`;
+  $("input").placeholder = busy ? "Hinweis für den laufenden Auftrag …" : !real ? "Frag mich etwas …" : a === "lesen" ? `Frag etwas zu ${name} …`
+    : `Was soll in ${name} gemacht werden?`;
 }
 
 function openAccessMenu() {
@@ -907,6 +909,9 @@ function ghProjectHtml(st, checking) {
   const branchBox = st.onFeature ? `<div class="gh-branch">${ic("branch")} <div>Du arbeitest auf dem Zweig <b>${esc(st.branch)}</b>, nicht auf ${esc(st.base)}.
       ${hubPr ? `<div><a href="#" data-url="${esc(hubPr.html_url)}">Pull-Request #${hubPr.number} ansehen</a> – dort prüfen und zusammenführen.</div>` : ""}</div>
       <button class="btn small" id="hubSwitch">Zurück zu ${esc(st.base)}</button></div>` : "";
+  const merged = st.onFeature && hubMerged && hubMerged.key === taskKey() ? hubMerged.pr : null;
+  const mergedBox = merged ? `<div class="gh-branch">${ic("check")} <div>Pull-Request #${merged.number} ist zusammengeführt.</div>
+      <button class="btn small primary" id="hubCleanup">Aufräumen</button></div>` : "";
   const target = st.onFeature
     ? `<div class="form-help">Wird auf den Zweig <b>${esc(st.branch)}</b> hochgeladen.</div>
        ${hubPr ? "" : `<label class="check"><input type="checkbox" id="hubAsPr" checked> Pull-Request erstellen</label>`}`
@@ -915,7 +920,7 @@ function ghProjectHtml(st, checking) {
         <label><input type="radio" name="hubMode" value="direct" ${prChoice ? "" : "checked"}> <span><span><b>Direkt auf ${esc(st.base)}</b></span><small>schnell, ohne Prüfschritt</small></span></label></div>`;
   return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
       <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
-    ${branchBox}
+    ${mergedBox || branchBox}
     ${lines.join("")}
     ${st.changed ? `<details class="env-details"><summary>Welche Dateien?</summary>${S.project.git.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${st.changed > S.project.git.files.length ? `<div class="form-help">… und ${st.changed - S.project.git.files.length} weitere</div>` : ""}</details>` : ""}
     <div id="hubCommit" class="gh-commit" hidden>
@@ -931,7 +936,7 @@ function ghProjectHtml(st, checking) {
     </div>`;
 }
 
-let hubChecking = false, hubPr = null;
+let hubChecking = false, hubPr = null, hubMerged = null;
 const PR_KEY = "aca.gh.pr";
 function ghOtherHtml(st) {
   // „Anderes Repo öffnen“ steht im Abschnitt „Ort“ des Projekt-Fensters; hier bleibt nur der Umzug
@@ -974,6 +979,7 @@ function renderGithubHub() {
   on("hubPush", () => { $("hubCommit").hidden = false; $("hubActions").hidden = true; $("hubMsg").focus(); });
   on("hubPushCancel", () => { $("hubCommit").hidden = true; $("hubActions").hidden = false; });
   if ($("hubMsg")) $("hubMsg").onkeydown = (e) => { if (e.key === "Enter") $("hubPushNow").click(); };
+  on("hubCleanup", () => ghRun($("hubCleanup"), "Räume auf …", cleanupBranch));
   on("hubSwitch", () => ghRun($("hubSwitch"), "Wechsle …", async () => {
     await api("/api/git/switch", { branch: ghStatus().base });
     hubPr = null;
@@ -1198,7 +1204,7 @@ async function openProjectPanel(action) {
   loadGhOverview();
   if (action === "push" && $("hubPush") && !$("hubPush").disabled) $("hubPush").click();
   if (hubChecking) {
-    try { const r = await api("/api/git/fetch", {}); hubPr = r.git.pr || null; } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
+    try { const r = await api("/api/git/fetch", {}); hubPr = r.git.pr || null; hubMerged = r.git.merged ? { key: taskKey(), pr: r.git.merged } : null; } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
     hubChecking = false;
     await refresh();
     if ($("hubBox") && !$("hubBox").querySelector(".gh-ask") && !ghFormOpen()) renderGithubHub();
@@ -1383,8 +1389,11 @@ function settingsPart(tab) {
       <div class="set-help" style="margin-bottom:8px">Vor größeren Aufträgen schlägt das Modell einen nummerierten Plan vor. Du kannst „Los“ sagen, ihn ändern oder ohne Plan weitermachen.</div>
       <label class="set-toggle"><input type="checkbox" id="sLint" ${st.lint !== false ? "checked" : ""}>
         <span><b>Linter und Typprüfer nach jeder Änderung</b><small>Nutzt, was im Projekt oder auf deinem PC schon vorhanden ist (z. B. ruff, mypy, tsc, eslint, go vet, cargo check). Nur neue Fehler gehen ans Modell zurück, alte Warnungen im Projekt bleiben unberührt.</small></span></label>
+      <label class="set-toggle"><input type="checkbox" id="sTaskBranch" ${st.task_branch !== false ? "checked" : ""}>
+        <span><b>Eigener Zweig für jede Aufgabe</b><small>In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst. Aus: Änderungen landen direkt auf dem geöffneten Zweig.</small></span></label>
       <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
         <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
+      ${meldung.html(st)}
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
         <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
@@ -1478,7 +1487,9 @@ function settingsPart(tab) {
             Laden 10 statt 19 Sekunden, Antworten gleich schnell. Gilt ab dem nächsten Laden des Modells.</div></div>` : ""}
         <label for="sSteps">Max. Schritte pro Aufgabe</label>
         <div><input id="sSteps" class="set-input" type="number" min="1" max="200" value="${st.max_steps}">
-          <div class="set-help">Danach hört AI Code Assistant auf und fragt, ob es weitermachen soll.</div></div>
+          <label class="check" style="margin-top:6px"><input type="checkbox" id="sStepsAuto" ${st.steps_auto !== false ? "checked" : ""}> Bei Fortschritt von selbst weiterarbeiten</label>
+          <div class="set-help">Solange jeder Abschnitt etwas Neues bringt, macht AI Code Assistant weiter, höchstens bis zum Achtfachen.
+            Dreht sich das Modell im Kreis, hört es auf und fragt dich.</div></div>
         <label for="sTimeout">Zeitlimit für Befehle</label>
         <div><input id="sTimeout" class="set-input" type="number" min="5" max="3600" value="${st.command_timeout}"> Sekunden
           <div class="set-help">z. B. für Tests; länger laufende Befehle werden abgebrochen.</div></div>
@@ -1812,6 +1823,8 @@ function renderSettingsTab() {
   }
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
+  if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
+  if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
@@ -1829,6 +1842,7 @@ function renderSettingsTab() {
     $("sMmap").value = m === true ? "aus" : m === false ? "an" : "auto";
     $("sMmap").onchange = (e) => saveSetting({ ollama_no_mmap: { auto: "auto", aus: true, an: false }[e.target.value] });
   }
+  if ($("sStepsAuto")) $("sStepsAuto").onchange = (e) => saveSetting({ steps_auto: e.target.checked });
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
   if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });
   if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast("Pfad kopiert."), () => toast(S.data_dir));
@@ -2454,7 +2468,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderSteer(); kommentare.render(); }
 }
 
 function turnCtx(id) {
@@ -2626,6 +2640,60 @@ function handle(ev) {
       if (S) { S.project = { ...(S.project || {}), name: ev.name, path: ev.path, free: !!ev.free }; renderTop(); }
       if (view === "chat") renderEmpty();
       break;
+    case "steer": {
+      const id = "steer-" + ev.id;
+      let u = $(id);
+      if (ev.status === "late" || ev.status === "returned") {
+        if (u) u.remove();
+        if (ev.status === "returned" && steerMine.delete(ev.id)) {
+          steerBack(ev.text);
+          toast("Dein Hinweis kam nicht mehr an. Er steht wieder im Eingabefeld.", 7000);
+        }
+        break;
+      }
+      const t = turnCtx(ev.turn);
+      if (ev.status === "delivered") {                 // dorthin rücken, wo das Modell ihn wirklich bekommt
+        if (u) u.remove();
+        workClose(t);
+      }
+      u = el("div", "msg-user steer"); u.id = id;
+      u.appendChild(el("div", "bubble")).textContent = ev.text;
+      u.appendChild(el("div", "steer-st")).textContent = ev.status === "delivered" ? "an das Modell weitergegeben" : "wird nach dem laufenden Schritt mitgegeben …";
+      t.el.appendChild(u);
+      scrollDown(true);
+      break;
+    }
+    case "rewound": {
+      const c = el("div", "explain rewound"); c.id = "rw-" + ev.id;
+      c.innerHTML = `<span>${ic("undo")} ${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt.</span> <button type="button" class="btn ghost small">Doch wiederherstellen</button>`;
+      c.title = ev.files.slice(0, 30).join("\n");
+      c.querySelector("button").onclick = async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { const r = await api("/api/rewind/undo", { id: ev.id }); toast(`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
+        catch (err) { b.disabled = false; toast(err.message, 7000); }
+      };
+      $("messages").appendChild(c);
+      scrollDown(true);
+      break;
+    }
+    case "rewound_undone": {
+      const c = $("rw-" + ev.id);
+      if (c) c.innerHTML = `<span>${ic("undo")} Zurücksetzen aufgehoben, die Dateien sind wieder da.</span>`;
+      break;
+    }
+    case "steer_lost":
+      steerBack(ev.text);
+      break;
+    case "task_branch": {
+      const n = el("div", "notice");
+      n.innerHTML = ev.dropped ? `${ic("branch")} <span>Keine Änderungen – zurück auf <b>${esc(ev.base)}</b>, der leere Zweig ist entfernt.</span>`
+        : `${ic("branch")} <span>Neuer Zweig <b>${esc(ev.branch)}</b> für diese Aufgabe. <b>${esc(ev.base)}</b> bleibt unverändert.</span>`;
+      const t = turnCtx(ev.turn);
+      workClose(t); t.el.appendChild(n);
+      clearTimeout(taskRefresh);                       // beim Wiederaufbau des Verlaufs nur einmal nachladen
+      taskRefresh = setTimeout(refresh, 300);
+      break;
+    }
     case "sessions":
       onSessionsEvent();
       break;
@@ -2666,6 +2734,10 @@ function handle(ev) {
         u.appendChild(r);
       }
       u.appendChild(el("div", "bubble")).textContent = ev.text;
+      const rw = u.appendChild(el("button", "btn ghost small msg-rewind", `${ic("undo")} Ab hier neu`));
+      rw.type = "button";
+      rw.title = "Unterhaltung oder Code auf den Stand vor dieser Nachricht zurücksetzen, oder hier abzweigen";
+      rw.onclick = () => rewindDialog(ev.turn);
       $("messages").appendChild(u);
       const t = turnCtx(ev.turn);
       t.userText = ev.text;
@@ -2984,6 +3056,7 @@ function handle(ev) {
             } catch (err) { e.currentTarget.disabled = false; toast(err.message); }
           });
         });
+        if (!c.classList.contains("undone")) kommentare.binden(box, ev.turn, ev.files[i]);   // G5
         row.insertAdjacentElement("afterend", box);
       };
       c._files = ev.files;
@@ -3004,6 +3077,7 @@ function handle(ev) {
       break;
     }
     case "hunk_rejected": {
+      kommentare.abgelehnt(ev);
       const c = document.getElementById("changes-" + ev.turn);
       if (!c || !c._files) break;
       const i = c._files.findIndex((f) => f.path === ev.path);
@@ -3272,7 +3346,7 @@ function resultCard(r) {
     acts.appendChild(b);
   }
   if (!r.keep_offer && (r.check === "static" || r.check === "build" || r.check === "none" || !r.check)
-      && r.mode !== "chat" && S.project && !S.project.test_command) {
+      && r.mode !== "chat" && (S || {}).project && !S.project.test_command) {
     // T1: Projekt ohne Tests – bleibende Prüfungen nur auf Wunsch anlegen
     const b = el("button", "btn small", `${ic("plus")} Bleibende Prüfungen anlegen`);
     b.title = "Legt eine Prüfdatei in deinem Projekt an und lässt das Modell Prüfungen für das wichtigste Verhalten schreiben";
@@ -3567,6 +3641,65 @@ function friendlyError(e) {
 }
 
 // ---------------------------------------------------------------- A3: Aufgaben-Warteschlange
+// ---------- G1/G2: Zweig der Aufgabe – im neuen Chat weitermachen oder neu beginnen, nach dem Zusammenführen aufräumen
+let taskMerged = null, taskCheck = { key: "", at: 0 }, taskKeep = "", taskRefresh = 0;
+const chatEmpty = () => !$("messages").querySelector(".msg-user");
+const taskKey = () => `${S.project.path}|${S.project.git.branch}`;
+const onTaskBranch = () => !!(S && S.project && !S.project.free && S.project.git && /^ai\//.test(S.project.git.branch || ""));
+
+function renderTaskRow() {
+  const row = $("taskRow");
+  if (!onTaskBranch() || busy) { row.hidden = true; return; }
+  if (chatEmpty()) checkMerged();
+  const g = S.project.git, key = taskKey(), base = g.default_branch || "main";
+  const pr = taskMerged && taskMerged.key === key ? taskMerged.pr : null;
+  if (!pr && (!chatEmpty() || taskKeep === key)) { row.hidden = true; return; }
+  row.innerHTML = pr
+    ? `${ic("check")}<div>Pull-Request #${pr.number} ist zusammengeführt.<small>Aufräumen holt ${esc(base)} auf den neuesten Stand und löscht den Zweig ${esc(g.branch)} auf diesem PC.</small></div>
+       <button type="button" class="btn primary small" data-task="cleanup">Aufräumen</button>`
+    : `${ic("branch")}<div>Du bist noch auf dem Zweig <b>${esc(g.branch)}</b>.<small>${g.changed ? "Beim Neubeginn werden offene Änderungen dort als Commit gesichert, nur auf diesem PC." : "Beim Neubeginn bleibt sein Stand erhalten."}</small></div>
+       <button type="button" class="btn small" data-task="keep">Hier weitermachen</button>
+       <button type="button" class="btn small" data-task="new">Neu von ${esc(base)}</button>`;
+  row.hidden = false;
+  row.querySelectorAll("[data-task]").forEach((b) => (b.onclick = () => taskAction(b)));
+}
+
+async function taskAction(b) {
+  const what = b.dataset.task;
+  if (what === "keep") { taskKeep = taskKey(); renderTaskRow(); $("input").focus(); return; }
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  $("taskRow").querySelectorAll("button").forEach((x) => (x.disabled = true));
+  try {
+    if (what === "cleanup") await cleanupBranch();
+    else {
+      const r = (await api("/api/git/task_new", {})).result;
+      toast(`Du bist auf ${r.base}.` + (r.deleted ? "" : ` Der Zweig ${r.branch} bleibt erhalten${r.saved ? `, ${r.saved} Datei${r.saved === 1 ? "" : "en"} gesichert` : ""}.`), 7000);
+    }
+  } catch (e) { toast(e.message, 9000); }
+  await refresh();
+  renderTaskRow();
+}
+
+async function cleanupBranch() {
+  const r = (await api("/api/git/cleanup", {})).result;
+  taskMerged = null; hubPr = null; hubMerged = null;
+  toast(`Aufgeräumt: Du bist auf ${r.base} mit dem neuesten Stand, der Zweig ${r.branch} ist gelöscht.`, 7000);
+}
+
+// Ist der Pull-Request inzwischen zusammengeführt? Höchstens alle 2 Minuten bei GitHub nachsehen
+async function checkMerged() {
+  if (!onTaskBranch() || busy || !(S.github || {}).connected) return;
+  const key = taskKey();
+  if (taskCheck.key === key && Date.now() - taskCheck.at < 120000) return;
+  taskCheck = { key, at: Date.now() };
+  try {
+    const r = await api("/api/git/fetch", {});
+    taskMerged = r.git.merged ? { key, pr: r.git.merged } : null;
+    renderTaskRow();
+  } catch (e) { /* offline: beim nächsten Mal */ }
+}
+window.addEventListener("focus", checkMerged);
+
 let queueItems = [], queuePaused = false;
 const queueAllowed = () => !!S && !readOnly();
 
@@ -3589,6 +3722,84 @@ function renderQueue() {
   if (r) r.onclick = () => api("/api/queue/resume", {}).catch((e) => toast(e.message));
 }
 
+// ---------- G4: „Ab hier neu“
+function fileList(title, files, cls) {
+  if (!files.length) return "";
+  return `<details class="env-details ${cls || ""}" ${files.length <= 6 ? "open" : ""}><summary>${title} (${files.length})</summary>${files.slice(0, 60).map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${files.length > 60 ? `<div class="env-file">… und ${files.length - 60} weitere</div>` : ""}</details>`;
+}
+
+async function rewindDialog(turn) {
+  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
+  let d;
+  try { d = await api("/api/rewind/info", { turn }); } catch (e) { return toast(e.message, 6000); }
+  const n = d.later === 1 ? "Diese Nachricht und die Antwort werden" : `Diese und ${d.later - 1} spätere Nachricht${d.later === 2 ? "" : "en"} samt Antworten werden`;
+  const opt = (id, title, text, on = true) => `<button type="button" class="rw-opt" data-rw="${id}" ${on ? "" : "disabled"}><b>${title}</b><span>${text}</span></button>`;
+  openModal(`<h2>Ab hier neu</h2>
+    <div class="explain">Der Text der Nachricht steht danach wieder im Eingabefeld.</div>
+    <div class="rw-opts">
+      ${d.free ? "" : opt("both", "Unterhaltung und Code", `${n} entfernt, ${d.files.length} Datei${d.files.length === 1 ? "" : "en"} zurückgesetzt.`, d.code)}
+      ${opt("chat", "Nur Unterhaltung", `${n} entfernt.${d.free ? "" : " Deine Dateien bleiben, wie sie sind."}`)}
+      ${d.free ? "" : opt("code", "Nur Code", d.code ? "Die Dateien werden zurückgesetzt, die Unterhaltung bleibt." : esc(d.reason), d.code)}
+      ${opt("fork", "Als neuen Chat abzweigen", "Neuer Chat mit allem vor dieser Nachricht. Dieser Chat und deine Dateien bleiben unverändert.")}
+    </div>
+    ${d.mixed.length ? `<div class="error rw-warn">Achtung: Diese Dateien wurden auch außerhalb der Aufträge geändert, zum Beispiel von dir. Beim Zurücksetzen des Codes gehen diese Änderungen mit verloren.${fileList("Auch anderweitig geändert", d.mixed)}</div>` : ""}
+    ${fileList("Wird beim Code zurückgesetzt", d.files)}
+    ${fileList("Bleibt unverändert (nicht von Aufträgen geändert)", d.other)}
+    ${d.code && d.git ? '<div class="explain">Commits und schon Hochgeladenes bleiben bestehen. Zurückgesetzt werden nur die Dateien im Ordner.</div>' : ""}
+    <div class="modal-actions"><button class="btn" id="rwCancel">Abbrechen</button></div>`);
+  $("rwCancel").onclick = closeModal;
+  $("modalCard").querySelectorAll("[data-rw]").forEach((b) => (b.onclick = async () => {
+    const k = b.dataset.rw;
+    $("modalCard").querySelectorAll("[data-rw]").forEach((x) => (x.disabled = true));
+    try {
+      const r = await api("/api/rewind", { turn, code: k === "both" || k === "code", chat: k === "both" || k === "chat", fork: k === "fork", files: d.files });
+      closeModal();
+      await refresh();
+      if (k !== "code") {
+        if (r.attachments.length) { pendingAtt = r.attachments.map((a) => ({ ...a })); renderAtt(); }
+        steerBack(r.text);
+        $("input").focus();
+      }
+      toast(k === "fork" ? "Neuer Chat abgezweigt." : k === "chat" ? "Unterhaltung zurückgesetzt." : `${r.files.length} Datei(en) zurückgesetzt.`);
+    } catch (e) { closeModal(); toast(e.message, 7000); }
+  }));
+}
+
+// ---------- G3: laufenden Auftrag lenken
+const steerMine = new Set();
+function renderSteer() {
+  const row = $("steerRow"), show = busy && !!$("input").value.trim();
+  if (row.hidden === !show) return;
+  row.hidden = !show;
+  if (!show) return;
+  row.innerHTML = `<span>AI Code Assistant arbeitet gerade.</span>
+    <button type="button" class="btn primary small" data-st="now" title="Das Modell bekommt den Hinweis vor seinem nächsten Schritt (Enter)">Jetzt mitgeben</button>
+    ${queueAllowed() ? `<button type="button" class="btn small" data-st="later" title="Als eigener Auftrag, sobald der laufende fertig ist">Danach</button>` : ""}`;
+  row.querySelector('[data-st="now"]').onclick = steerNow;
+  const l = row.querySelector('[data-st="later"]');
+  if (l) l.onclick = queueAdd;
+}
+
+let steering = false;
+async function steerNow() {
+  const inp = $("input"), text = inp.value.trim();
+  if (!text || steering) return;
+  if (pendingAtt.length) return toast("Anhänge kannst du erst nach dem laufenden Auftrag mitschicken.");
+  steering = true;
+  try {
+    steerMine.add((await api("/api/steer", { text })).id);
+    if (inp.value.trim() === text) { inp.value = ""; autosize(); }
+  } catch (e) { toast(e.message, 6000); }
+  steering = false;
+  renderSteer();
+}
+
+function steerBack(text) {
+  const inp = $("input");
+  inp.value = inp.value.trim() ? `${text}\n${inp.value}` : text;
+  autosize(); renderSteer();
+}
+
 async function queueAdd() {
   const inp = $("input");
   const text = inp.value.trim();
@@ -3596,15 +3807,13 @@ async function queueAdd() {
   if (pendingAtt.length) { toast("Anhänge gehen nicht mit der Warteschlange – bitte direkt senden."); return; }
   try {
     const r = await api("/api/queue/add", { text });
-    inp.value = ""; autosize();
+    inp.value = ""; autosize(); renderSteer();
     if (busy) toast(`In die Warteschlange gestellt (${r.item.title}). Er startet, sobald der laufende Auftrag fertig ist.`);
   } catch (e) { toast(e.message); }
 }
 
 async function send(fromKey) {
-  if (busy && fromKey === true && queueAllowed() && $("input").value.trim()) {
-    return queueAdd();                   // während AI Code Assistant arbeitet: Enter stellt den nächsten Auftrag an
-  }
+  if (busy && fromKey === true && $("input").value.trim()) return steerNow();    // G3: Enter gibt dem laufenden Auftrag den Hinweis mit
   if (busy) {
     // Enter stoppt nie (doppeltes Enter hat Aufträge sofort abgebrochen); der ■-Knopf erst nach
     // einer kurzen Schonfrist, damit ein Doppelklick auf „Senden“ nicht gleich wieder stoppt.
@@ -3617,7 +3826,7 @@ async function send(fromKey) {
   if (pendingAtt.some((a) => a.uploading)) { toast("Der Anhang wird noch hochgeladen …"); return; }
   const ids = pendingAtt.filter((a) => a.id).map((a) => a.id);
   if (!text && !ids.length) return;
-  if (await sendText(text, ids)) { inp.value = ""; autosize(); pendingAtt = []; renderAtt(); }
+  if (await sendText(text, ids)) { inp.value = ""; autosize(); renderSteer(); pendingAtt = []; renderAtt(); }
 }
 
 // Chat ohne Projekt, aber die Frage klingt nach einem: gleich die passenden Projekte anbieten
@@ -3926,7 +4135,7 @@ async function switchModel(name) {
 }
 
 // ------------------------------------------------------------------ Modellverwaltung
-const CTX_CHOICES = [8192, 12288, 16384, 24576, 32768, 49152, 65536];
+const CTX_CHOICES = [8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608, 262144, 524288, 1048576];
 
 // Speicher für Modelle: eigene Grafikkarte, gemeinsamer Speicher (Apple) oder nur Prozessor/Arbeitsspeicher
 function modelMem() {
@@ -3971,7 +4180,8 @@ function modelsHtml() {
   const st = S.settings;
   const cur = S.models.find((m) => m.name === st.model || m.name === st.model + ":latest");
   const ld = st.model ? loadedInfo(st.model) : null;
-  const ctxs = [...new Set([...CTX_CHOICES, +st.num_ctx])].sort((a, b) => a - b);
+  const ctxMax = S.model_ctx_max || 65536;       // so viel kann das Modell selbst
+  const ctxs = [...new Set([...CTX_CHOICES.filter((c) => c <= ctxMax), ctxMax, +st.num_ctx])].sort((a, b) => a - b);
   const pulling = S.pulling && !S.pulling.done;
   const active = st.model ? `<div class="mg-active">
       <div class="explain">Aktives Modell</div>
@@ -3985,7 +4195,7 @@ function modelsHtml() {
         ${ld ? '<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>' : ""}
       </div>
       ${isCloudModel(st.model) ? "" : `<div class="explain" style="margin-top:6px">${canAutoCtx() && st.ctx_auto !== false
-        ? "Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt (höchstens 65.536 Token)."
+        ? "Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt" + (S.model_ctx_max ? ` (dieses Modell kann höchstens ${fmtNum(S.model_ctx_max)} Token).` : ".")
         : "Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch."}</div>`}
     </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
@@ -4588,6 +4798,7 @@ function fileSuggest() {
 
 // ------------------------------------------------------------------ Ereignisse der Bedienelemente
 $("input").addEventListener("input", autosize);
+$("input").addEventListener("input", renderSteer);
 $("input").addEventListener("input", () => { if (!fileSuggest()) commandSuggest(); });
 $("input").addEventListener("blur", () => setTimeout(suggestHide, 150));
 $("input").addEventListener("keydown", (e) => {

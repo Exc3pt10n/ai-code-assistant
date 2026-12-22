@@ -184,9 +184,11 @@ DEFAULTS = {
     "num_ctx": 24576,
     "ctx_auto": True,               # Gedächtnis automatisch nach dem freien Grafikspeicher (sonst fest num_ctx)
     "unload_on_exit": True,         # beim Schließen das benutzte Modell aus dem Speicher nehmen (Ollama)
+    "notify_done": True,            # G6: Windows-Meldung, wenn ein Auftrag fertig ist oder eine Rückfrage wartet
     "tool_mode": "auto",            # "auto", "native", "text"
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"
     "max_steps": 30,
+    "steps_auto": True,             # am Schrittlimit von selbst weiterarbeiten, solange es vorangeht
     "compact": True,              # D1: volles Gedächtnis → ältere Unterhaltung zusammenfassen statt wegwerfen
     "ocr": True,
     "num_ctx_local": 0,             # Kontext des letzten lokalen Modells (beim Wechsel von einem Cloud-Modell zurück)
@@ -201,6 +203,7 @@ DEFAULTS = {
     "deps_hint": True,              # beim Lesen einer Datei die direkt abhängigen Stellen mitgeben („Used by“)
     "lint": True,                   # nach Änderungen vorhandene Linter/Typprüfer laufen lassen (ruff, tsc, go vet …)
     "plan_mode": "gross",           # Plan zuerst: „gross“ (größere Aufträge), „immer“ oder „nie“
+    "task_branch": True,            # G1: vor der ersten Änderung auf dem Hauptzweig einen Zweig ai/… anlegen
     "rule_review": True,            # zweiter Blick: frischer Modellaufruf prüft den Code Regel für Regel
     "selftest": True,               # ohne Tests im Projekt: Modell prüft Änderungen mit kurzem Prüfskript
     "selftest_frame": True,         # Gerüst des Prüfskripts schreibt die App selbst (Laden, Prüfhilfe)

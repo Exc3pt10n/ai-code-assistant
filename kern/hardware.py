@@ -349,8 +349,13 @@ def _nvidia_usage() -> dict | None:
     out = _run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,"
                 "clocks.gr,fan.speed,name",
                 "--format=csv,noheader,nounits"])
-    line = out.strip().splitlines()[0] if out.strip() else ""
-    vals = [x.strip() for x in line.split(",")]
+    def mem(row):
+        try:
+            return float(row[2])
+        except (IndexError, ValueError):
+            return 0.0
+    rows = [[x.strip() for x in line.split(",")] for line in out.strip().splitlines()]
+    vals = max(rows, key=mem) if rows else []      # mehrere Karten: dieselbe wie in _nvidia_info
     if len(vals) < 5:
         return None
 

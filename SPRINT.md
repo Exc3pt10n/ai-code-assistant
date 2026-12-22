@@ -816,6 +816,86 @@ hatte sie falsch gewertet. Behoben, dazu stummer Modell-Server, Abbruch, Helfer 
 Gedächtnis nach freiem Grafikspeicher (`kern/kontext.py`). Das Gedächtnis ist nur mit nachgebildeter Grafikkarte
 geprüft, noch nicht auf dem PC. Offen: Warum Ollama am 22.12. ab 09:36 Uhr nicht mehr antwortete, ist unbekannt.
 
+## Sprint 19 – „Aufgaben sauber trennen und lenken“ mit Release 0.23.0
+
+Grundlage: [docs/VERGLEICH.md](docs/VERGLEICH.md) (Claude Code, Codex, diese App). Ziel: die Lücken schließen, die bei jeder
+Aufgabe stören. Größe: S klein, M mittel, L groß.
+
+| # | Punkt | Größe | Inhalt | Fertig, wenn |
+|---|-------|---|--------|--------------|
+| G1 | Zweig je Aufgabe | M | Vor der ersten Dateiänderung auf dem Hauptzweig legt die App `ai/<aufgabe>` an. Fragen erzeugen keinen Zweig, Folgeaufträge im selben Chat bleiben darauf. Neuer Chat bei unfertigem Zweig: fragen, ob dort weiter oder neu vom Hauptzweig. Offene eigene Änderungen auf dem Hauptzweig: nie stillschweigend mitnehmen, sondern fragen. Abschaltbar. | Hauptzweig nach einem Auftrag unverändert; ohne Git und mit Einstellung „aus“ alles wie bisher |
+| G2 | Aufräumen nach dem Zusammenführen | S | App erkennt den zusammengeführten Pull-Request (auch „Squash“) und bietet „Aufräumen“: Hauptzweig, neuester Stand, alten Zweig löschen. | Gelöscht wird nur, wenn GitHub „zusammengeführt“ meldet und der lokale Stand genau der hochgeladene ist |
+| G3 | Laufenden Auftrag lenken | M | Nachricht während der Arbeit: „Jetzt mitgeben“ (kommt nach dem laufenden Schritt beim Modell an) oder „Danach“ (Warteschlange wie bisher). | Modell bekommt den Hinweis im nächsten Schritt, ohne Neustart des Auftrags |
+| G4 | Unterhaltung zurücksetzen | M | An jeder eigenen Nachricht: „Ab hier neu“ – nur Unterhaltung, nur Code oder beides; dazu „Als neuen Chat abzweigen“. | Code-Stand kommt aus dem Sicherungspunkt des Auftrags; spätere eigene Änderungen werden vorher gezeigt |
+| G5 | Kommentar an einer Zeile | M | In der Änderungsansicht Zeile anklicken, Kommentar schreiben, mehrere sammeln und gemeinsam abschicken. Das Modell bekommt Datei, Zeile und Ausschnitt. | Mehrere Kommentare in einem Auftrag, Zuordnung stimmt auch nach abgelehnten Abschnitten |
+| G6 | Meldung, wenn fertig | S | Windows-Meldung, wenn ein Auftrag fertig ist oder eine Rückfrage wartet, nur bei Fenster im Hintergrund. Abschaltbar. | Unter Windows geprüft |
+
+**Reihenfolge:** G1 → G2 → G3 → G4 → G5 → G6 → Gegenprobe mit einem echten Auftrag → 0.23.0.
+
+**G1 Stand:** fertig (`kern/zweig.py`). Der Zweig entsteht erst direkt vor dem ersten Schreiben und nach der Freigabe durch
+den Nutzer, auch wenn ein Befehl Dateien ändert. Abgelehnte Änderungen und Fragen erzeugen keinen, ein ungenutzter Zweig
+verschwindet am Ende des Auftrags. „Direkt auf main“ oder „ohne eigenen Zweig“ im Auftrag schaltet es für diesen Auftrag ab.
+Neuer Chat auf einem offenen Zweig: „Hier weitermachen“ oder „Neu von main“; dabei werden offene Änderungen auf dem alten
+Zweig als Commit gesichert (nur lokal, ohne Dateien mit Zugangsdaten). **Abweichung vom Plan:** nur in Projekten mit GitHub,
+weil es sonst keinen Pull-Request und damit keinen Weg zurück auf den Hauptzweig gibt.
+
+**G2 Stand:** fertig. „Aufräumen“ erscheint im neuen Chat und im GitHub-Fenster, sobald GitHub den Pull-Request als
+zusammengeführt meldet. Gelöscht wird nur der lokale Zweig, und nur ohne offene Änderungen und ohne Commits, die nicht im
+Pull-Request waren. Der Zweig auf GitHub bleibt. Mit einem nachgestellten GitHub im Browser durchgespielt, noch nicht mit
+einem echten Pull-Request. Tests: `tests/test_zweig.py` (18).
+
+**G3 Stand:** fertig. Während der Arbeit gibt Enter den Hinweis dem laufenden Auftrag mit, „Danach“ stellt ihn wie bisher in
+die Warteschlange. Das Modell bekommt ihn vor seinem nächsten Schritt, am Ende des Verlaufs (Zwischenspeicher bleibt gültig).
+Er bleibt beim Kürzen erhalten und gilt auch für Regelprüfung, „weiter“ und das Schrittlimit. Kommt er erst zur
+Schlussantwort, läuft er als Folgeauftrag im selben Chat; nach Stopp, Fehler oder in der Warteschlange steht er wieder im
+Eingabefeld. Grenzen: Eine Antwort, die das Modell gerade schreibt, wird nicht unterbrochen; Anhänge gehen erst danach.
+Noch nicht mit einem echten Modell gemessen. Tests: `tests/test_lenken.py`.
+
+**G4 Stand:** fertig. An jeder eigenen Nachricht „Ab hier neu“: Unterhaltung und Code, nur Unterhaltung, nur Code oder als neuen
+Chat abzweigen. Je Auftrag gibt es einen Sicherungspunkt davor und danach; zurückgesetzt werden nur Dateien, die ein Auftrag
+geändert hat. Auch anderweitig geänderte Dateien zeigt die App vorher, und „Doch wiederherstellen“ nimmt das Zurücksetzen des
+Codes zurück. Grenzen: Eine zurückgesetzte Unterhaltung lässt sich nicht wiederholen (dafür „abzweigen“), Commits bleiben
+bestehen, Chats aus älteren Versionen haben keine Sicherungspunkte. Tests: `tests/test_zurueck.py`.
+
+**G5 Stand:** fertig. Zeilen in der Änderungskarte anklicken und kommentieren, mehrere Kommentare gehen gesammelt als ein Auftrag
+ab, mit Datei, Zeile und Ausschnitt. Bei laufendem Auftrag „Jetzt mitgeben“ oder „Danach“. Offen: Gegenprobe mit echtem Modell.
+
+**G6 Stand:** gebaut. Windows nimmt die Meldung im automatischen Test an. Offen: einmal am echten Desktop ansehen (Fenster vorn =
+keine Meldung, im Hintergrund = Meldung).
+
+**Zusätzlich (Wunsch 22.12.2026):** Keine feste Obergrenze mehr fürs automatische Gedächtnis (vorher 65.536 Token). Es zählen
+nur der freie Grafikspeicher und das größte Gedächtnis des Modells; die Reserve bleibt bei großen Karten bei höchstens 3 GB.
+Von Hand sind Größen bis zur Grenze des Modells wählbar. Grenze: Bei mehreren Grafikkarten rechnet die App nur mit der größten.
+
+**Schrittlimit (Bericht vom 22.12.2026):** Ein Code-Review endete am Limit ohne Antwort. Das Limit war nur das Symptom: Die zwei
+erledigten Aufträge davor blieben fast ganz im Gedächtnis, gekürzt wurde das frisch Gelesene, 90 % wurde neu gelesen. Jetzt
+werden erst frühere Aufträge zusammengefasst. Am echten Verlauf nachgestellt: 10–28 statt 4–7 ganze Ergebnisse im Blick, 7 statt
+13 Mal neu eingelesen. Dazu: bei Fortschritt von selbst weiter (höchstens das Achtfache, abschaltbar), am Limit immer ein
+Schritt für die Antwort, große Unterschiede in Teilen lesbar (`git_diff` mit `part`). Tests: `tests/test_schritte.py`.
+
+## Sprint 20 – „Können dazulernen, Ergebnis ansehen“ mit Release 0.24.0
+
+| # | Punkt | Größe | Inhalt |
+|---|-------|---|--------|
+| H1 | Skills | M | Ordner mit `SKILL.md` aus `.claude/skills`, `.agents/skills`, `.aica/skills` und für alle Projekte. Das Modell sieht nur Name und Beschreibung und lädt den Rest bei Bedarf. Skills aus fremden Projekten erst nach Freigabe. |
+| H2 | Regeln je Unterordner | S | AGENTS.md und CLAUDE.md in Unterordnern gelten, sobald dort gearbeitet wird. |
+| H3 | Pull-Request beobachten | L | Rote Prüfungen und neue Kommentare anzeigen, auf Knopfdruck „Beheben“. Kommentare sind Daten, keine Anweisungen. Hochladen nur nach Bestätigung. |
+| H4 | Webseite ansehen | L | Lokale Seite im App-Fenster starten; Bildschirmfoto und Konsolenfehler gehen ans Modell (Bild nur bei Modellen, die Bilder sehen). |
+| H5 | Gründlichere Prüfung | M | `/review` mit Schweregraden und zweitem Durchgang, der jeden Fund nachprüft; dazu `/sicherheit`. |
+
+## Sprint 21 – „Sicher und unbeaufsichtigt“ mit Release 0.25.0
+
+| # | Punkt | Größe | Inhalt |
+|---|-------|---|--------|
+| I1 | Abschottung unter Windows | L | Zuerst Machbarkeit klären: Befehle so starten, dass sie nur im Projektordner schreiben. Danach entscheiden. |
+| I2 | Geplante Aufträge | M | Zum Beispiel jede Nacht Tests und Prüfung, solange die App läuft. Nur lesend oder auf eigenem Zweig (braucht G1). |
+| I3 | Ohne Oberfläche | M | Aufruf mit Auftrag, Ergebnis als Text oder JSON, für Skripte. |
+| I4 | MCP über HTTP | M | Server im Netz mit Schlüssel oder Anmeldung. |
+| I5 | Mehr Ereignisse für eigene Befehle | S | Vor einem Befehl (darf ablehnen), bei Auftragsende. |
+
+**Weiter offen aus früheren Sprints:** F0 Messrunde „großes Projekt“ und danach F3, Probe von F2 mit einer Datenbank des
+Nutzers, CI-Läufe weiter beschleunigen (Paket-Installation im Windows-Test, laufende Aufgabe).
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |

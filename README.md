@@ -1,6 +1,6 @@
 # AI Code Assistant – lokaler Programmier-Assistent
 
-Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Was geplant ist: [ROADMAP.md](ROADMAP.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md)
+Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Was geplant ist: [ROADMAP.md](ROADMAP.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md) · Vergleich: [docs/VERGLEICH.md](docs/VERGLEICH.md)
 
 AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
 
@@ -52,6 +52,10 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **Gestoppt oder Fehler?** Unter dem Auftrag erscheint „↻ Fortsetzen“ bzw. „↻ Erneut senden“. Enter stoppt nie einen laufenden Auftrag, nur der ■-Knopf.
 - **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Eine Liste empfohlener Modelle zeigt, ob sie in deine Grafikkarte passen. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
 - **Chat:** einfach die Aufgabe beschreiben, z. B. „Der Login schlägt bei E-Mails mit Großbuchstaben fehl. Repariere das und schreib einen Test.“
+- **Ab hier neu:** An jeder eigenen Nachricht kannst du die Unterhaltung, den Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Was du selbst geändert hast, zeigt die App vorher.
+- **Zeilen kommentieren:** In der Änderungsansicht eine Zeile anklicken, Kommentar schreiben, mehrere sammeln und zusammen als einen Auftrag abschicken.
+- **Meldung, wenn fertig:** Windows meldet sich, wenn ein Auftrag fertig ist oder eine Rückfrage wartet. Nur, wenn das Fenster im Hintergrund ist, und abschaltbar.
+- **Während der Arbeit eingreifen:** Schreib einfach weiter. **Enter** („Jetzt mitgeben“) gibt dem Modell den Hinweis vor seinem nächsten Schritt, **„Danach“** macht daraus einen eigenen Auftrag im Anschluss.
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
 - **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.
 - **Projekt wählen:** Oben links. Das Menü zeigt deine letzten Projekte, „Ohne Projekt“ (einfach chatten, die App sieht keine Dateien), „Ordner öffnen“, „Von GitHub holen“ und „Neues leeres Projekt“.
@@ -127,6 +131,7 @@ Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem
 
 - **Hochladen:** kurze Beschreibung eingeben, AI Code Assistant speichert die Änderungen (Commit) und lädt sie hoch. Die Zahl am Knopf (z. B. ↑2) zeigt, was noch nicht hochgeladen ist, ↓1 einen neueren Stand auf GitHub.
 - **Als Pull-Request oder direkt:** Beim Hochladen wählst du, ob die Änderung direkt auf den Hauptzweig (`main`) geht oder als **Pull-Request** auf einem eigenen Zweig (z. B. `ai/fehler-bei-faelligkeit`). Beim Pull-Request bleibt `main` unverändert, bis du ihn auf GitHub prüfst und zusammenführst. Das Fenster zeigt dann den Zweig, einen Link zum Pull-Request und **„Zurück zu main“**. Die Wahl wird gemerkt.
+- **Eigener Zweig je Aufgabe:** In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig `ai/…` an, `main` bleibt unverändert. Ist der Pull-Request zusammengeführt, holt **„Aufräumen“** den neuesten Stand und löscht den erledigten Zweig auf deinem PC. Abschaltbar in den Einstellungen.
 - **Neuesten Stand holen** und **Auf GitHub ansehen**.
 - **Auf GitHub veröffentlichen**, wenn das Projekt noch kein Repository hat.
 - **Sicherheitsprüfung vor öffentlichen Uploads:** Bevor ein Projekt öffentlich wird (Veröffentlichen als öffentliches

@@ -131,10 +131,11 @@ TOOL_SPECS = [
         "instead of run_command for git status.", {}, []),
     _fn("git_diff",
         "Git: show the changes as a unified diff – all uncommitted changes (default), one path, the staged "
-        "changes, or the difference to a ref (branch, tag or commit).",
+        "changes, or the difference to a ref (branch, tag or commit). Large diffs come in parts; read them all with part.",
         {"path": {"type": "string", "description": "Optional file or folder"},
          "staged": {"type": "boolean", "description": "Only changes already staged"},
-         "ref": {"type": "string", "description": "Optional: compare with this branch/commit, e.g. main"}}, []),
+         "ref": {"type": "string", "description": "Optional: compare with this branch/commit, e.g. main"},
+         "part": {"type": "integer", "description": "Which part of a large diff (default 1)"}}, []),
     _fn("update_todos",
         "Keep a short task list for a job with 3 or more steps; the user sees it live. Send the whole list each "
         "time: one item in_progress, finished items done. Skip it for small jobs.",
@@ -298,7 +299,8 @@ def tool_label(name: str, a: dict) -> str:
     if name == "git_status":
         return "Git: Status"
     if name == "git_diff":
-        return "Git: Unterschiede" + (f" in {a['path']}" if a.get("path") else "") + (f" zu {a['ref']}" if a.get("ref") else "")
+        return "Git: Unterschiede" + (f" in {a['path']}" if a.get("path") else "") + (f" zu {a['ref']}" if a.get("ref") else "") \
+            + (f", Teil {a['part']}" if str(a.get("part") or 1) != "1" else "")
     if name == "git_log":
         return "Git: letzte Commits" + (f" zu {a['path']}" if a.get("path") else "")
     if name == "git_commit":
@@ -581,6 +583,13 @@ class Toolbox:
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
 
     # ---------- Dispatcher ----------
+    before_change = None      # G1: wird vor jedem Schreiben gerufen (nach der Freigabe durch den Nutzer)
+
+    def _remember(self, rel: str) -> None:
+        if self.before_change:
+            self.before_change(rel)
+        self.changes.remember(self.project, rel)
+
     def run(self, name: str, args: dict) -> ToolResult:
         if str(name).startswith("mcp__"):
             return self.t_mcp(name, args if isinstance(args, dict) else {})
@@ -870,7 +879,7 @@ class Toolbox:
         diff = _diff(text, updated, rel)
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected this edit. Ask what they want instead.", "abgelehnt", ok=False)
-        self.changes.remember(self.project, rel)
+        self._remember(rel)
         out = updated.replace("\n", "\r\n") if crlf else updated
         try:
             p.write_bytes(out.encode(enc))
@@ -909,7 +918,7 @@ class Toolbox:
         if not self._permit_edit(f"{len(plan.files)} Dateien", diff):
             return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
         for f in plan.files:
-            self.changes.remember(self.project, f.path)
+            self._remember(f.path)
             enc, crlf = encs.get(f.path, ("utf-8", False))
             out = f.after.replace("\n", "\r\n") if crlf else f.after
             p = self.project.resolve(f.path)
@@ -942,7 +951,7 @@ class Toolbox:
         if not self._permit_edit(f"{len(plan.files)} Dateien", diff):
             return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
         for f in plan.files:
-            self.changes.remember(self.project, f.path)
+            self._remember(f.path)
             enc, crlf = encs.get(f.path, ("utf-8", False))
             out = f.after.replace("\n", "\r\n") if crlf else f.after
             p = self.project.resolve(f.path)
@@ -1019,7 +1028,7 @@ class Toolbox:
             except UnicodeEncodeError:
                 p.write_bytes(out.encode("utf-8"))
         for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
-            self.changes.remember(self.project, rel)
+            self._remember(rel)
         write(plan.dst, plan.content, enc0)
         for f in plan.files:
             write(f.path, f.after, encs.get(f.path, ("utf-8", False)))
@@ -1144,7 +1153,7 @@ class Toolbox:
         if self.require_read and old and rel not in self.seen_files:
             return ToolResult(f"Error: {rel} exists. Read it with read_file first (or use edit_file).",
                               "erst lesen", ok=False)
-        self.changes.remember(self.project, rel)
+        self._remember(rel)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)
@@ -1561,13 +1570,13 @@ class Toolbox:
         n = sum(1 for l in text.splitlines() if l.startswith("  "))
         return ToolResult(text, f"{text.splitlines()[0]} · {n} geänderte Datei{'' if n == 1 else 'en'}", detail=text)
 
-    def t_git_diff(self, path: str = "", staged: bool = False, ref: str = "") -> ToolResult:
+    def t_git_diff(self, path: str = "", staged: bool = False, ref: str = "", part: int = 1) -> ToolResult:
         root, err = self._git_root()
         if err:
             return err
         try:
-            text = gitchat.diff(root, str(path or ""), bool(staged), str(ref or ""))
-        except gitchat.GitError as e:
+            text = gitchat.diff(root, str(path or ""), bool(staged), str(ref or ""), part=part)
+        except (gitchat.GitError, TypeError, ValueError) as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         files = len(re.findall(r"^diff --git ", text, re.M))
         return ToolResult(text, "keine Unterschiede" if files == 0 else f"{files} Datei{'' if files == 1 else 'en'}",

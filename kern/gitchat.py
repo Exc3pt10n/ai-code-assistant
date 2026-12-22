@@ -24,7 +24,7 @@ class GitError(Exception):
     pass
 
 
-def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: str | None = None) -> str:
+def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: bytes | None = None) -> str:
     try:
         r = subprocess.run([*_BASE, *args], cwd=str(root), capture_output=True, input=inp, timeout=timeout,
                            creationflags=NO_WINDOW)
@@ -101,7 +101,10 @@ def status(root: Path) -> str:
     return "\n".join(out)
 
 
-def diff(root: Path, path: str = "", staged: bool = False, ref: str = "", limit: int = 12000) -> str:
+def diff(root: Path, path: str = "", staged: bool = False, ref: str = "", limit: int = 12000,
+         part: int = 1) -> str:
+    """Unterschiede, in Teilen zu höchstens `limit` Zeichen (an Zeilengrenzen), damit auch ein großer Umbau ganz
+    lesbar ist. Gesehen 22.12.2026: Beim Review war der Rest von main.js nicht abrufbar."""
     args = ["diff", "--no-ext-diff", "-U3"]
     if ref:
         if not re.fullmatch(r"[\w./~^@{}-]+", ref) or ref.startswith("-"):
@@ -121,9 +124,20 @@ def diff(root: Path, path: str = "", staged: bool = False, ref: str = "", limit:
             out += git(root, "diff", "--no-index", "--no-ext-diff", "--", "/dev/null", p, check=False)
     if not out.strip():
         return "No differences."
-    if len(out) > limit:
-        out = out[:limit] + f"\n… (cut, {len(out) - limit} more characters – ask for one path to see the rest)"
-    return out
+    if len(out) <= limit:
+        return out
+    parts, cur, size = [], [], 0
+    for line in out.splitlines(keepends=True):
+        line = line if len(line) <= limit else line[:limit - 20] + " … (line cut)\n"
+        if size + len(line) > limit:
+            parts.append("".join(cur))
+            cur, size = [], 0
+        cur.append(line)
+        size += len(line)
+    parts.append("".join(cur))
+    part = max(1, min(int(part or 1), len(parts)))
+    more = f"call git_diff with part={part + 1} for the next one" if part < len(parts) else "this is the last part"
+    return parts[part - 1] + f"\n(part {part} of {len(parts)} – {more})"
 
 
 def log(root: Path, count: int = 10, path: str = "") -> str:

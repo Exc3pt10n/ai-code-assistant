@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
-from .project import Project, failing_tests, is_test_path
+from .project import Project, failing_tests, git_info_reset, is_test_path
 from .outline import LANG
-from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, tool_label, tool_specs
+from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
 
 CHARS_PER_TOKEN = 3.2
 CUT_AFTER_CHARS = 160   # so viel Erklärtext nach dem Code genügt; danach wird das Schreiben beendet
@@ -531,6 +531,13 @@ REVIEW_PROMPT = ("You are a strict code reviewer. Check the program code below a
                  "R<number>: OK\nor\nR<number>: VIOLATED – <short reason, name the function or line>\n"
                  "Mark a rule VIOLATED only if the code clearly does not do what the rule says.\n\n"
                  "Task:\n{task}\n\nRules:\n{rules}\n\nProgram code:\n{code}")
+# G3: Hinweis des Nutzers während der Arbeit
+STEER_PROMPT = ("[The user sent this while you are working:]\n{text}\n[Take it into account from now on. Where it "
+                "conflicts with the task or your plan, this newer message wins. Keep the work that still fits, do not "
+                "start over{todos}.{changes}]")
+STEER_MAX = 4000
+
+
 REVIEW_FIX_PROMPT = ("[A second reviewer read your code against the task rules and reports possible violations:\n"
                      "{found}\nCheck each one against the task text. If it is a real bug: fix the program code AND add "
                      "a check with concrete values for exactly this case to your self-test, then run the self-test "
@@ -619,6 +626,8 @@ _PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
 
 STEP_BONUS = 5          # Q2: Verlängerung je Fortschritt
 STEP_BONUS_MAX = 15     # höchstens so viele Zusatzschritte
+AUTO_STEPS = 10         # solange es vorangeht, am Schrittlimit jeweils so viele Schritte mehr …
+AUTO_FACTOR = 8         # … höchstens bis zum Achtfachen des eingestellten Limits
 PLAN_BONUS_MAX = 60        # höchstens so viele weitere Schritte, solange der Plan offen ist und es vorangeht
 # C4: Helfer mit frischem Gedächtnis
 HELPER_STEPS = 12          # Werkzeugrunden, danach muss der Helfer berichten
@@ -641,6 +650,12 @@ READ_STREAK_MAX = 75
 BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w*|migrier\w*|migrat\w*|"
                         r"(gesamte?[nms]?|ganze[nms]?|komplette?[nms]?|whole|entire)\s+(projekts?|code\w*|app\w*|project))\b",
                         re.IGNORECASE)
+
+
+def moving_on(gains: list[bool]) -> bool:
+    """Geht es voran? Mindestens die Hälfte der letzten acht Schritte brachte Neues (gelesen, geändert, ausgeführt)."""
+    last = gains[-8:]
+    return bool(last) and 2 * sum(last) >= len(last)
 
 
 def read_limit(code_lines: int, text: str) -> int:
@@ -945,6 +960,14 @@ class Agent:
         self._pending: dict[str, dict] = {}
         self.rule_dismissed: set[str] = set()      # abgelehnte Regel-Vorschläge (nicht noch einmal anbieten)
         self.toolbox = Toolbox(project, settings, self._ask, lambda: self._stop, require_read=True)
+        self.toolbox.before_change = self._before_change
+        self._steer: list[dict] = []        # G3: Hinweise des Nutzers, die noch nicht beim Modell sind
+        self._steer_open = False
+        self._steer_lock = threading.Lock()
+        self.queued = False                 # Auftrag aus der Warteschlange: die regelt ihre Zweige selbst
+        self._zweig: dict | None = None     # G1: Stand dieses Auftrags {base, before, branch}
+        self._zweig_note = ""               # einmaliger Hinweis fürs Modell
+        self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
         self.toolbox.programs.on_event = lambda ev: self.emit({"turn": self.turn_id, **ev})
         self.turn_changes: dict[str, object] = {}
         self.last_task: dict | None = None      # letzter gelöster Auftrag – „Als Prüfaufgabe speichern“ (V3)
@@ -990,6 +1013,110 @@ class Agent:
         ans = self._pending.pop(pid)["answer"]
         self.emit({"type": "permission_done", "id": pid, "answer": ans})
         return ans
+
+    # ---------- G3: laufenden Auftrag lenken ----------
+    def steer(self, text: str) -> str:
+        """Hinweis für den laufenden Auftrag; das Modell bekommt ihn vor seinem nächsten Schritt."""
+        text = (text or "").strip()[:STEER_MAX]
+        if not text:
+            raise ValueError("Leerer Hinweis")
+        if text.startswith("/") and befehle.NAME_RE.match(text):
+            raise ValueError("Befehle mit „/“ laufen als eigener Auftrag – bitte „Danach“ wählen.")
+        with self._steer_lock:
+            if not self._steer_open or self._stop:
+                raise ValueError("Der Auftrag nimmt gerade keinen Hinweis an. Bitte gleich noch einmal senden.")
+            item = {"id": uuid.uuid4().hex[:8], "text": text}
+            self._steer.append(item)
+            self.emit({"type": "steer", "turn": self.turn_id, "status": "waiting", **item})
+        return item["id"]
+
+    def _steer_take(self, close: bool = False) -> list[dict]:
+        with self._steer_lock:
+            items, self._steer = self._steer, []
+            if close:
+                self._steer_open = False
+        return items
+
+    def _steer_deliver(self, items: list[dict], changes_now: bool) -> str:
+        """Hinweise ans Ende des Verlaufs (der Zwischenspeicher des Modells bleibt gültig) → gemeinsamer Text."""
+        text = "\n\n".join(i["text"] for i in items)
+        self.history.append({"role": "user", "_steer": True, "content": STEER_PROMPT.format(
+            text=text + (zeilenkommentar.HINWEIS if zeilenkommentar.ohne_ausschnitte(text) != text else ""),
+            todos=" and adapt your task list with update_todos" if self._todos_open() else "",
+            changes=" Changing files and running commands is allowed now." if changes_now else "")})
+        self._turn_text = f"{text[:300]} (newest instruction; original task:) {self._turn_text}"
+        self._task_text = f"{getattr(self, '_task_text', '')[:STEER_MAX]}\n\nLater the user added: {text}"
+        for i in items:
+            self.emit({"type": "steer", "turn": self.turn_id, "status": "delivered", **i})
+        return text
+
+    # ---------- G1: eigener Zweig je Aufgabe ----------
+    def _branch_prepare(self, text: str, read_only: bool) -> None:
+        """Zu Beginn eines Auftrags merken, was auf dem Hauptzweig schon offen war."""
+        self._zweig = None
+        if (read_only or self.queued or self._zweig_stay or self.free_chat() or getattr(self, "_repo", None)
+                or self.settings.get("unattended") or not self.settings.get("task_branch", True)
+                or zweig.NO_BRANCH.search(text or "")):
+            return
+        base = zweig.base_if_on_main(self.project.root)
+        if base:
+            try:
+                self._zweig = {"base": base, "before": zweig.changed(self.project.root), "branch": None}
+            except zweig.GitError:
+                pass
+
+    def _before_change(self, rel: str) -> None:
+        if self._zweig and not self._zweig["branch"] and zweig._real([rel]):
+            self._branch_start()
+
+    def _branch_after_command(self) -> None:
+        """Ein Befehl hat Dateien geändert (Generator, Formatierer …): auch das gehört auf den eigenen Zweig."""
+        z = self._zweig
+        if not z or z["branch"]:
+            return
+        try:
+            if zweig.changed(self.project.root) - z["before"]:
+                self._branch_start()
+        except zweig.GitError:
+            self._zweig = None
+
+    def _branch_start(self) -> None:
+        z, root = self._zweig, self.project.root
+        if zweig.base_if_on_main(root) != z["base"]:      # inzwischen woanders (git_branch, git switch)
+            self._zweig = None
+            return
+        if z["before"]:
+            n = len(z["before"])
+            take = "Auf den neuen Zweig mitnehmen"
+            ans = parse_answers(self._ask("question", {"questions": [{
+                "question": f"Auf {z['base']} gibt es schon {n} offene Änderung{'' if n == 1 else 'en'} "
+                            f"({', '.join(sorted(z['before'])[:3])}{' …' if n > 3 else ''}). Wie soll es weitergehen?",
+                "options": [take, f"Auf {z['base']} bleiben"], "multi_select": False}]}), 1)
+            if not ans or ans[0] != take:
+                self._zweig, self._zweig_stay = None, True
+                return
+        try:
+            z["branch"] = zweig.start(root, getattr(self, "_task_text", "") or self._turn_text)
+        except zweig.GitError as e:
+            self._zweig = None
+            self.emit({"type": "notice", "turn": self.turn_id, "text": f"Ohne eigenen Zweig – {e}"})
+            return
+        git_info_reset(root)
+        self._zweig_note = (f"\n[AI Code Assistant put this task on the new git branch {z['branch']}; {z['base']} stays "
+                            "unchanged. Do not create another branch unless the user asks for one.]")
+        self.emit({"type": "task_branch", "turn": self.turn_id, "branch": z["branch"], "base": z["base"]})
+
+    def _branch_finish(self) -> None:
+        z, self._zweig = self._zweig, None
+        if not z or not z["branch"]:
+            return
+        try:
+            if zweig.drop_if_unused(self.project.root, z["base"], z["branch"], z["before"]):
+                self.emit({"type": "task_branch", "turn": self.turn_id, "branch": z["branch"], "base": z["base"],
+                           "dropped": True})
+        except zweig.GitError:
+            pass
+        git_info_reset(self.project.root)
 
     def undo(self, turn_id: str) -> list[str]:
         cs = self.turn_changes.get(turn_id)
@@ -1283,12 +1410,30 @@ class Agent:
             # 1) alte Werkzeug-Ergebnisse kürzen (dauerhaft, damit der Präfix danach stabil bleibt)
             tool_idx = [i for i, m in enumerate(self.history)
                         if m["role"] == "tool" or (m["role"] == "user" and m["content"].startswith("<tool_result"))]
-            for i in tool_idx[:-3]:
-                c = self.history[i]["content"]
-                if len(c) > 400:
-                    self.history[i] = {**self.history[i], "_cut": True, "content": c[:300] + "\n[… shortened to save context]"}
-                if size() <= target:
-                    break
+            keep_from = self._turn_start_index()
+
+            def shorten(idx):
+                for i in idx:
+                    c = self.history[i]["content"]
+                    if len(c) > 400:
+                        self.history[i] = {**self.history[i], "_cut": True,
+                                           "content": c[:300] + "\n[… shortened to save context]"}
+                    if size() <= target:
+                        return
+            shorten([i for i in tool_idx[:-3] if i < keep_from])
+            # Erst die früheren Aufträge verdichten, dann den laufenden. Gesehen 22.12.2026: Zwei erledigte Aufträge
+            # blieben fast ganz stehen, gekürzt wurde, was das Modell gerade gelesen hatte – 90 % wurde neu gelesen.
+            older = sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", "")))
+                        for m in self.history[:keep_from])
+            if (size() > target and older > 0.15 * budget and not (keep_from == 1 and self.history[0].get("_summary"))
+                    and not getattr(self, "_compact_failed", False) and self.settings.get("compact", True)):
+                if not self._compact(keep_from):
+                    self._compact_failed = True
+            if size() > target:
+                keep_from = self._turn_start_index()
+                shorten([i for i, m in enumerate(self.history)
+                         if i > keep_from and (m["role"] == "tool" or (
+                             m["role"] == "user" and m["content"].startswith("<tool_result")))][:-3])
         if size() > budget:
             # 1b) alte Werkzeug-Aufrufe mit ganzen Dateien (write_file, edit_file) kürzen – der Inhalt steht in der
             #     Datei und lässt sich mit read_file wieder holen. Die letzten zwei bleiben vollständig.
@@ -1312,7 +1457,7 @@ class Agent:
             # 1c) ältere Rückmeldungen der App (Selbsttest-Ausgaben, Regel-Hinweise) und längere Zwischentexte des
             #     Modells in der laufenden Runde kürzen – die letzten zwei bleiben vollständig
             idx = [i for i, m in enumerate(self.history)
-                   if i > cur0 and ((m["role"] == "user" and not (m.get("content") or "").startswith("<tool_result"))
+                   if i > cur0 and not m.get("_steer") and ((m["role"] == "user" and not (m.get("content") or "").startswith("<tool_result"))
                                     or (m["role"] == "assistant" and not m.get("tool_calls")))]
             for i in idx[:-2]:
                 c = self.history[i].get("content") or ""
@@ -1333,6 +1478,9 @@ class Agent:
                 self.history[start] = {**self.history[start], "_cut": True, "content": note}
             start += 1
             while size() > target and len(self.history) - start > 6:
+                if self.history[start].get("_steer"):
+                    start += 1                       # Hinweis des Nutzers gehört zum Auftrag und bleibt
+                    continue
                 self.history.pop(start)
                 # kein Werkzeug-Ergebnis ohne seinen Aufruf am Anfang stehen lassen
                 while start < len(self.history) and (self.history[start]["role"] == "tool" or (
@@ -1942,7 +2090,7 @@ class Agent:
         code = "\n\n".join(parts)
         if not code or len(code) > budget:
             return []                   # zu groß für einen sauberen zweiten Blick – lieber gar nicht
-        prompt = REVIEW_PROMPT.format(task=task[:4000], rules=regeln.format_rules(rules), code=code)
+        prompt = REVIEW_PROMPT.format(task=task if len(task) <= 4000 else task[:2500] + "\n…\n" + task[-1500:], rules=regeln.format_rules(rules), code=code)
         self.emit({"type": "notice", "turn": tid, "text":
                    "Zweiter Blick: AI Code Assistant lässt den Code Regel für Regel gegen den Auftrag prüfen …"})
         try:
@@ -2456,7 +2604,11 @@ class Agent:
             cmd = None
         if cmd:
             text = cmd["prompt"]
+        voll, text = text, zeilenkommentar.ohne_ausschnitte(text)   # G5: Code in Ausschnitten ist kein Auftragstext
+        kommentare = zeilenkommentar.HINWEIS if voll != text else ""
         self._command = cmd
+        with self._steer_lock:
+            self._steer, self._steer_open = [], True
         self.emit({"type": "turn_start", "turn": tid, "text": shown,
                    **({"command": {"name": cmd["name"], "quelle": cmd["quelle"]}} if cmd else {}),
                    **({"attachments": [{k: a[k] for k in ("id", "name", "size", "kind")} for a in atts]}
@@ -2470,6 +2622,8 @@ class Agent:
             t_cp = time.perf_counter()
             cp = None if getattr(self, "_repo", None) else checkpoint.create(self.project.root, f"vor: {text[:80]}")
             tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": cp is not None})
+            if cp:
+                self.emit({"type": "savepoint", "turn": tid, "start": cp})      # G4: „Ab hier neu“
             idx = self.project.refresh()
             now_files = set(self.project.files)
             map_files = getattr(self, "_map_files", set())
@@ -2492,7 +2646,8 @@ class Agent:
             chat_mode = self.settings.get("work_mode") == "chat"
             free = self.free_chat()
             report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
-                                        else is_report_request(text) if not cmd else False)
+                                        else is_report_request(text) if not (cmd or kommentare) else False)
+            self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting 'Nur lesen'). "
                            "Read what you need, then answer directly. If code would help, show a short example in "
                            "the chat; do not try to change files. If the task needs file changes or running commands, do the "
@@ -2523,7 +2678,7 @@ class Agent:
             if err_items:
                 # Fehlermeldung eingefügt: Stelle im Projekt ohne Modell gefunden – Code gleich mitgeben
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
-            self.history.append({"role": "user", "content": text + att_text + at_block + err_block + hist_block
+            self.history.append({"role": "user", "content": voll + kommentare + att_text + at_block + err_block + hist_block
                                  + ("" if free else self._context_hint(text))
                                  + files_note + report_note,
                                  "_turn": tid,
@@ -2546,9 +2701,10 @@ class Agent:
             if pre:
                 self.history[-1]["content"] += pre
             fast_done = False
-            pr = codemod.parse_param_request(text)
-            rn = None if pr else codemod.parse_rename_request(text)
-            mv = None if (pr or rn) else codemod.parse_move_request(text)
+            # Zeilenkommentare gehen immer ans Modell: Der Kurzweg würde nur einen davon erledigen
+            pr = None if kommentare else codemod.parse_param_request(text)
+            rn = None if (pr or kommentare) else codemod.parse_rename_request(text)
+            mv = None if (pr or rn or kommentare) else codemod.parse_move_request(text)
             if pr or rn or mv:
                 fast_done, fast_test = (
                     self._fast_rename(tid, rn, test_cmd, by_tests, tool_stats) if rn else
@@ -2562,6 +2718,7 @@ class Agent:
             if not model:
                 raise BackendError("Kein Modell ausgewählt.")
             if not fast_done and not report_mode and not self.settings.get("unattended") \
+                    and not (kommentare and self.settings.get("plan_mode") != "immer") \
                     and wants_plan(text, self.settings.get("plan_mode") or "gross"):
                 self._plan_first(tid, model)
             signatures: dict[str, int] = {}
@@ -2613,6 +2770,9 @@ class Agent:
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
+            gains: list[bool] = []            # je Schritt: brachte er etwas Neues?
+            read_lines: dict[str, set] = {}   # Datei → schon gelesene Zeilen (Umwege über andere Ausschnitte zählen nicht)
+            auto_noted = False
             closing, live_at = False, 0
             self._last_round = self._hit_limit = False
             self._prog = {"best": None, "at": -1, "stuck": 0}
@@ -2629,8 +2789,35 @@ class Agent:
             while True:
                 _step += 1
                 self._cur_step = _step
+                hints = [] if fast_done or self._stop else self._steer_take()
+                if hints:
+                    joined = " ".join(zeilenkommentar.ohne_ausschnitte(i["text"]) for i in hints)
+                    now_edit = (report_mode and not chat_mode and bool(ACTION_WORDS.search(joined))
+                                and not is_report_request(joined))
+                    if now_edit:                      # „jetzt behebe es auch“: aus der Frage wird ein Auftrag
+                        report_mode, action_nudges = False, 0
+                        self._branch_prepare(joined, False)
+                    elif self._zweig and not self._zweig["branch"] and zweig.NO_BRANCH.search(joined):
+                        self._zweig = None
+                    added = zeilenkommentar.ohne_ausschnitte(self._steer_deliver(hints, now_edit))
+                    # Regelprüfung und Selbsttest müssen den neuen Stand kennen, sonst fordern sie den alten ein
+                    text += "\n\nLater the user added (this wins over the text above): " + added
+                    rules += regeln.split_rules(added)
+                    reviewed, rule_followups = False, 0
+                    idle, idle_hinted, streak, read_nudged = 0, False, 0, 0
+                    budget = max(budget, _step + STEP_BONUS)
+                    self._last_round = False
                 if _step >= budget:
-                    if budget and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
+                    if (budget and self.settings.get("steps_auto", True) and not self.settings.get("unattended")
+                            and _step < AUTO_FACTOR * int(self.settings["max_steps"]) and idle < IDLE_HINT
+                            and self._prog.get("stuck", 0) < STUCK_HINT and moving_on(gains)):
+                        budget = min(budget + AUTO_STEPS, AUTO_FACTOR * int(self.settings["max_steps"]))
+                        if not auto_noted:
+                            auto_noted = True
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       f"Schritt {_step}: Es geht voran, AI Code Assistant arbeitet weiter "
+                                       f"(höchstens bis Schritt {AUTO_FACTOR * int(self.settings['max_steps'])})."})
+                    elif budget and bonus < STEP_BONUS_MAX and self._prog["at"] >= max(0, budget - STEP_BONUS):
                         budget += STEP_BONUS
                         bonus += STEP_BONUS
                         self.emit({"type": "notice", "turn": tid, "text":
@@ -2767,6 +2954,7 @@ class Agent:
                     # direkt (ohne neues Nachdenken) handeln lassen – statt endlos weiterzudenken.
                     think_cuts += 1
                     no_think_next = True
+                    budget = max(budget, _step + 2)      # sonst fehlt am Limit genau der Schritt für die Antwort
                     notes = _THINK_RE.sub("", res.thinking or "")[-2500:]
                     self.emit({"type": "notice", "turn": tid, "text":
                                "Das Modell denkt sehr lange nach – AI Code Assistant bittet es jetzt um eine direkte Antwort …"})
@@ -2774,7 +2962,8 @@ class Agent:
                                          "[You have thought long enough. End of your notes so far:]\n" + notes +
                                          "\n[Now act immediately without further thinking: "
                                          + ("fix the bugs with edit_file (old_text copied exactly)."
-                                            if tests_fail else "call a tool or give the answer.") + "]"})
+                                            if tests_fail else "write the complete answer for the user."
+                                            if self._last_round else "call a tool or give the answer.") + "]"})
                     continue
                 calls = res.tool_calls or parse_text_tool_calls(res.content)
                 visible = clean_text(res.content)
@@ -3168,7 +3357,7 @@ class Agent:
                                              "content": (visible + "\n" if visible else "") + f"<tool_call>\n{call_txt}\n</tool_call>"})
                 self.emit({"type": "text_end", "turn": tid})
                 text_results = []
-                step_fresh = False
+                step_fresh = step_gain = False
                 for c in calls:
                     if self._stop:
                         raise Cancelled()
@@ -3223,6 +3412,7 @@ class Agent:
                             r = self.toolbox.run(c["name"], c["arguments"])
                         if c["name"] == "run_command":
                             self._note_ok_run(c["arguments"], r)
+                            self._branch_after_command()
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
                                                   "create_pull_request"):
                             acted = True
@@ -3260,6 +3450,9 @@ class Agent:
                                     self.emit({"type": "notice", "turn": tid, "text": note[1]})
                                     if st_brake["budget"]:
                                         rule_followups = 99      # keine weiteren Nachforderungen mehr
+                    if self._zweig_note:
+                        r = ToolResult(r.text + self._zweig_note, r.summary, r.ok, r.detail, r.diff, r.event)
+                        self._zweig_note = ""
                     k1 = self._k1_note(c, r)
                     if k1:
                         r = ToolResult(r.text + "\n" + k1, r.summary, r.ok, r.detail, r.diff, r.event)
@@ -3271,6 +3464,16 @@ class Agent:
                     if key not in seen_results:
                         seen_results.add(key)
                         step_fresh = True
+                        if c["name"] == "read_file" and r.ok:
+                            rel = str(c["arguments"].get("path") or "")
+                            nums = set(re.findall(r"^ *(\d+)\|", r.text, re.M))
+                            old = read_lines.setdefault(rel, set())
+                            step_gain = step_gain or not nums or 3 * len(nums - old) >= len(nums)
+                            old |= nums
+                        else:
+                            step_gain = True
+                            if r.diff and c["name"] not in ("git_diff", "git_status", "git_log"):
+                                read_lines.clear()            # Dateien geändert: neu lesen ist sinnvoll
                     ms = (time.perf_counter() - t0) * 1000
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
@@ -3321,6 +3524,7 @@ class Agent:
                                f"Schon {streak} Schritte nur gelesen und nichts geändert – AI Code Assistant bittet das Modell, jetzt mit "
                                "dem Schreiben anzufangen."})
                 idle = 0 if step_fresh else idle + 1
+                gains.append(step_gain)
                 stuck = self._prog.get("stuck", 0)
                 if (idle == IDLE_HINT or (stuck >= STUCK_HINT and edits_done)) and not idle_hinted:
                     # Erst umlenken: Stand gegenüber dem Original zeigen, kleinste Änderung verlangen
@@ -3395,7 +3599,14 @@ class Agent:
             if files:
                 self.turn_changes[tid] = self.toolbox.changes
                 self.emit({"type": "changes", "turn": tid, "files": files})
-            if cp and any(t["tool"] in ("run_command", "start_program", "send_input") for t in tool_stats):
+            ran = any(t["tool"] in ("run_command", "start_program", "send_input") for t in tool_stats)
+            if cp:                                       # ohne Änderung und Befehl ist der Stand danach derselbe
+                t_cp = time.perf_counter()
+                end = checkpoint.create(self.project.root, f"nach: {text[:80]}") if files or ran or self.toolbox.changes.originals else cp
+                tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": end is not None})
+                if end:
+                    self.emit({"type": "savepoint", "turn": tid, "end": end})
+            if cp and ran:
                 # Befehle können Dateien verändert haben, die „Rückgängig“ nicht kennt
                 touched = checkpoint.changed(self.project.root, cp)
                 extra = [f for f in touched if f not in self.toolbox.changes.originals]
@@ -3491,7 +3702,15 @@ class Agent:
             if not error and not self._stop and self.free_chat() and not getattr(self, "_repo", None) \
                     and OWN_PROJECT_REF.search(text or ""):
                 self.emit({"type": "suggest_project", "turn": tid, "text": text})
+            self._branch_finish()
+            late = self._steer_take(close=True)
+            # Kam erst zur Schlussantwort: als Folgeauftrag weitermachen. Nach Stopp, Fehler oder in der
+            # Warteschlange (nächster Auftrag, anderer Zweig) geht der Text zurück ins Eingabefeld.
+            follow = bool(late) and not error and not self._stop and not self.queued
+            for i in late:
+                self.emit({"type": "steer", "turn": tid, "status": "late" if follow else "returned", **i})
             self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "result": result,
+                       **({"follow": "\n\n".join(i["text"] for i in late)} if follow else {}),
                        "stopped": bool(self._stop)})
             self.busy = False
 

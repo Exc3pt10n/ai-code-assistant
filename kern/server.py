@@ -22,8 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web
-from .agent import Agent, needs_write_access
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from . import kontext
@@ -40,7 +40,8 @@ def _ui_file(name: str) -> bytes:
     if name not in _UI_CACHE:
         _UI_CACHE[name] = (UI_DIR / name).read_bytes()
     return _UI_CACHE[name]
-STATIC = {"/app.js": "application/javascript", "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
+STATIC = {"/app.js": "application/javascript", "/kommentare.js": "application/javascript",
+          "/meldung.js": "application/javascript", "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
 class EventBus:
@@ -51,7 +52,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost"):
                 self.log.append(ev)
                 if len(self.log) > 20000:
                     self.log = self.log[-15000:]
@@ -163,6 +164,7 @@ class App:
         self.pulling: dict | None = None
         self.indexing = False
         self.native_window = False
+        self.melder = meldung.Melder(self)      # G6
         self.speedtesting = False
         self.comparing = False
         self.compare_stop = False
@@ -251,10 +253,10 @@ class App:
             "notices": list(getattr(s, "notices", [])),
             "whats_new": changelog.newer_than(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
-                                                "tool_mode", "permission_mode", "max_steps", "ctx_auto",
+                                                "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
-                                                "ocr", "selftest", "lint", "rule_review", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit")},
+                                                "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
+                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done")},
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
             "profiles": PROFILES,
@@ -262,6 +264,7 @@ class App:
             "backend": {"name": self.backend.name, **st},
             "models": models,
             "loaded": loaded,
+            "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
             "catalog": CATALOG,
             "measured": compare.measured(),
             "queue": [{k: q.get(k) for k in ("id", "title", "status", "branch")} for q in self.queue
@@ -294,6 +297,7 @@ class App:
                         "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
                         "suggestions": compare.SUGGESTIONS},
             "native_window": self.native_window,
+            "notify_available": meldung.verfuegbar(),
             "session_stats": self.agent.session_stats if self.agent else None,
             "github": {"connected": bool(s.get("github_token")) and self.gh_user is not None,
                        "token_set": bool(s.get("github_token")), "user": self.gh_user, "error": self.gh_error,
@@ -322,7 +326,7 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
-            if k in ("ctx_auto", "unload_on_exit"):
+            if k in ("ctx_auto", "unload_on_exit", "notify_done"):
                 v = v is not False
             if k == "ui_prefs":                      # nur die mitgeschickten Schlüssel ändern; null löscht
                 if not isinstance(v, dict):
@@ -380,6 +384,11 @@ class App:
             model, ctx = self.settings["model"], int(self.settings["num_ctx"])
             auto = self._ctx_auto()
             try:
+                if not auto and kontext.model_needs(self.backend, model):   # auto fragt selbst nach
+                    limit = kontext.known_limit(self.backend, model) or ctx
+                    if limit < ctx and self.settings["model"] == model:     # mehr kann das Modell selbst nicht
+                        ctx = limit
+                        self.settings.update(num_ctx=ctx)
                 prev = getattr(self, "_warmed", None)
                 if auto and prev and prev != model and any(m.get("name") in (prev, prev + ":latest")
                                                            for m in self.backend.ps()):
@@ -439,10 +448,13 @@ class App:
                 cur["turn"] = ev.get("turn")
             elif ev.get("type") == "turn_end" and ev.get("turn") == cur.get("turn"):
                 threading.Thread(target=self._queue_done, args=(cur, ev), daemon=True).start()
+        elif ev.get("type") == "turn_end" and ev.get("follow"):
+            threading.Thread(target=self._steer_follow, args=(ev["follow"],), daemon=True).start()
         elif ev.get("type") == "turn_end" and any(q["status"] == "wartet" for q in self.queue):
             threading.Thread(target=self._queue_after_turn, daemon=True).start()
         if ev.get("type") in ("turn_start", "turn_end"):
             self.save_session()     # beim Start erscheint die Unterhaltung sofort in der Seitenleiste
+        self.melder.ereignis(ev)
 
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
@@ -927,6 +939,118 @@ class App:
         self.save_session()
         return files
 
+    # ---------- G4: „Ab hier neu“ ----------
+    def _rewind_events(self) -> list[dict]:
+        if not self.agent or self.project is None:
+            raise ValueError("Es ist keine Unterhaltung geöffnet.")
+        if self.agent.busy or self.comparing or any(q["status"] in ("wartet", "läuft") for q in self.queue):
+            raise ValueError("Bitte warten, bis alle Aufträge fertig sind (oder stoppen).")
+        with self.bus.lock:
+            return sessions.compact_events(list(self.bus.log))
+
+    def rewind_info(self, turn: str) -> dict:
+        """Vorschau: Was würde zurückgesetzt, was ginge mit verloren, was bleibt?"""
+        events = self._rewind_events()
+        turns = zurueck.order(events)
+        zurueck.start_event(events, turn)
+        out = {"later": len(turns) - turns.index(turn), "code": False, "files": [], "mixed": [], "other": [], "reason": "",
+               "git": (self.project.root / ".git").exists()}
+        if is_free_dir(self.project.root):
+            return {**out, "free": True}
+        try:
+            p = zurueck.plan(self.project.root, events, turn)
+        except checkpoint.CheckpointError as e:
+            return {**out, "reason": str(e)}
+        return {**out, "code": bool(p["files"]), **{k: p[k] for k in ("files", "mixed", "other")},
+                "reason": "" if p["files"] else "Seitdem hat kein Auftrag Dateien geändert."}
+
+    def rewind(self, turn: str, code: bool, chat: bool, fork: bool = False, seen: list | None = None) -> dict:
+        """seen: die Dateien, die der Nutzer in der Vorschau gesehen hat – stimmt die Liste nicht mehr, erst neu zeigen."""
+        events = self._rewind_events()
+        ev = zurueck.start_event(events, turn)
+        back = {"text": ev.get("text") or "", "attachments": ev.get("attachments") or [], "files": []}
+        if fork:
+            self._rewind_chat(events, turn, fork=True)
+            return back
+        if not code and not chat:
+            raise ValueError("Bitte wählen, was zurückgesetzt werden soll.")
+        note = None
+        if code:
+            root = self.project.root
+            try:
+                p = zurueck.plan(root, events, turn)
+                if sorted(seen or []) != p["files"]:
+                    raise ValueError("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen.")
+                safety = checkpoint.create(root, "vor dem Zurücksetzen")
+                if not safety:
+                    raise ValueError("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts zurückgesetzt.")
+                back["files"] = checkpoint.restore(root, p["point"], set(p["files"]))
+            except checkpoint.CheckpointError as e:
+                raise ValueError(str(e)) from None
+            git_info_reset(root)
+            self.project.refresh()
+            note = {"type": "rewound", "id": safety, "files": back["files"]}
+        if chat:
+            self._rewind_chat(events, turn)
+        elif back["files"]:
+            turns = zurueck.order(events)
+            for t in turns[turns.index(turn):]:             # „Rückgängig“ dieser Aufträge passt nicht mehr zum Stand
+                if self.agent.turn_changes.pop(t, None):
+                    self.bus.publish({"type": "undone", "turn": t, "files": []})
+            self.agent.last_task = None
+            self.agent.history.append({"role": "user", "content": "[Note: the user reset these files to an earlier state, "
+                                       "your later changes to them are gone: " + ", ".join(back["files"][:40]) + "]"})
+        if note:
+            self.bus.publish(note)
+        self.save_session()
+        return back
+
+    def _rewind_chat(self, events: list[dict], turn: str, fork: bool = False):
+        old, keep = self.agent, zurueck.keep_events(events, turn)
+        kept = set(zurueck.order(keep))
+        title = None
+        if fork:
+            self.save_session()
+            meta = next((m for m in self.sessions.list() if m["id"] == self.session_id), None) or {}
+            title = sessions.title_from(meta.get("title") or "Neuer Chat").removesuffix(" (Abzweig)") + " (Abzweig)"
+        agent = self._make_agent(self.project, {"history": zurueck.keep_history(old.history, events, turn),
+                                                "stats": old.session_stats})
+        agent.turn_changes = {t: cs for t, cs in old.turn_changes.items() if t in kept}
+        agent._task_text = next((e.get("text", "") for e in reversed(keep) if e.get("type") == "turn_start"), "")
+        with self.lock:
+            self.agent = agent
+            if fork:
+                self.session_id = sessions.new_id()
+            elif not kept:
+                self.sessions.delete(self.session_id)       # nichts mehr übrig – leere Chats werden nicht gespeichert
+        self.bus.clear()
+        self.bus.publish(self._place_event(self.project.root))
+        self._replay({"events": keep})
+        self.save_session()
+        if title and kept:
+            self.sessions.rename(self.session_id, title)
+        self.bus.publish({"type": "sessions"})
+
+    def rewind_undo(self, point: str) -> list[str]:
+        """„Doch wiederherstellen“: dieselben Dateien auf den Stand direkt vor dem Zurücksetzen."""
+        events = self._rewind_events()
+        ev = next((e for e in events if e.get("type") == "rewound" and e.get("id") == point), None)
+        if not ev or any(e.get("type") == "rewound_undone" and e.get("id") == point for e in events):
+            raise ValueError("Dieses Zurücksetzen lässt sich nicht mehr aufheben.")
+        root = self.project.root
+        try:
+            checkpoint.create(root, "vor dem Wiederherstellen")
+            files = checkpoint.restore(root, point, set(ev["files"]))
+        except checkpoint.CheckpointError as e:
+            raise ValueError(str(e)) from None
+        git_info_reset(root)
+        self.project.refresh()
+        self.agent.history.append({"role": "user", "content": "[Note: the user restored these files again: "
+                                   + ", ".join(files[:40]) + "]"})
+        self.bus.publish({"type": "rewound_undone", "id": point, "files": files})
+        self.save_session()
+        return files
+
     def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False) -> dict:
         return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok))
 
@@ -986,6 +1110,46 @@ class App:
                 "saw earlier. Read them again before you describe or change them.]"})
         return git_info(self.project.root) or {}
 
+    def _zweig_action(self, fn) -> dict:
+        def run(gh, root):
+            try:
+                return fn(gh, root)
+            except zweig.GitError as e:
+                raise github.GitHubError(str(e)) from None
+        try:
+            return self._git_action(run)
+        finally:
+            if self.project:
+                self.project.refresh()
+
+    def _branch_note(self, branch: str) -> None:
+        if self.agent:
+            self.agent.system = None              # Projektübersicht gehört zum neuen Stand
+            if any(m.get("role") == "user" for m in self.agent.history):
+                self.agent.history.append({"role": "user", "content":
+                    f"[Note: the project is now on the git branch {branch}. Files may differ from what you saw "
+                    "earlier. Read them again before you describe or change them.]"})
+
+    def git_task_new(self) -> dict:
+        """G1: neue Aufgabe vom Hauptzweig aus; der bisherige Zweig wird lokal gesichert."""
+        res = self._zweig_action(lambda gh, root: zweig.leave(root))
+        self._branch_note(res["base"])
+        return res
+
+    def git_cleanup(self) -> dict:
+        """G2: zusammengeführten Zweig aufräumen (GitHub wird dabei noch einmal gefragt)."""
+        def run(gh, root):
+            branch = (git_info(root) or {}).get("branch") or ""
+            full = gh.repo_name(root)
+            gh.fetch(root)
+            pr = gh.merged_pr(full, branch) if full and gh.token and branch else None
+            if not pr or gh.find_pr(full, branch):
+                raise github.GitHubError("Der Pull-Request dieses Zweigs ist auf GitHub noch nicht zusammengeführt.")
+            return zweig.cleanup(root, branch, pr, lambda: gh.pull(root))
+        res = self._zweig_action(run)
+        self._branch_note(res["base"])
+        return res
+
     def git_branches(self) -> list[dict]:
         return self._git_action(lambda gh, root: gh.branches(root))
 
@@ -1004,8 +1168,9 @@ class App:
             if full and br and br != (info.get("default_branch") or "main") and gh.token:
                 try:
                     info["pr"] = gh.find_pr(full, br)
+                    info["merged"] = None if info["pr"] else gh.merged_pr(full, br)
                 except github.GitHubError:
-                    info["pr"] = None
+                    info["pr"] = info["merged"] = None
             return info
         return self._git_action(run)
 
@@ -1130,7 +1295,7 @@ class App:
     def write_access_missing(self, text: str) -> bool:
         """„Nur lesen“ ist eingestellt, der Auftrag verlangt aber Änderungen oder Befehle: vorher nachfragen."""
         return bool(self.agent and self.settings.get("work_mode") == "chat" and not self.agent.free_chat()
-                    and needs_write_access(text))
+                    and needs_write_access(zeilenkommentar.ohne_ausschnitte(text)))
 
     def chat(self, text: str, attachment_ids: list[str] | None = None):
         if not self.agent:
@@ -1146,6 +1311,27 @@ class App:
         self.agent.busy = True
         threading.Thread(target=self._run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
+
+    def steer(self, text: str) -> str:
+        """G3: Hinweis für den laufenden Auftrag."""
+        if not (self.agent and self.agent.busy):
+            raise ValueError("Es läuft gerade kein Auftrag.")
+        return self.agent.steer(text)
+
+    def _steer_follow(self, text: str):
+        """Der Hinweis kam erst zur Schlussantwort: gleich als eigener Auftrag im selben Chat."""
+        agent = self.agent
+        for _ in range(300):
+            if not agent.busy:
+                break
+            time.sleep(0.1)
+        try:
+            if self.agent is not agent:
+                raise ValueError("Chat gewechselt")
+            self.chat(text)
+        except ValueError:
+            self.bus.publish({"type": "steer_lost", "text": text})
+            self._queue_next()
 
     # ---------- A3: Warteschlange ----------
     def _queue_publish(self):
@@ -1221,6 +1407,7 @@ class App:
             else:
                 item["note"] = "ohne eigenen Zweig – " + why
             self.agent.busy = True
+            self.agent.queued = True
         self._queue_publish()                      # die Leiste über dem Eingabefeld zeigt den laufenden Auftrag
         threading.Thread(target=self._run_turn, args=(item["text"], []), daemon=True).start()
 
@@ -1248,8 +1435,12 @@ class App:
             if err:
                 item["note"] = err
                 self.queue_paused = True           # Zweig-Problem: nicht blind weitermachen
+                if any(q["status"] == "wartet" for q in self.queue):
+                    self.melder.melden(meldung.HALT)
             if self.project:
                 self.project.refresh()
+        if self.agent:
+            self.agent.queued = False
         with self.queue_lock:
             self.queue_cur = None
             if item["status"] == "gestoppt":
@@ -1518,6 +1709,21 @@ def make_handler(app: App):
                     # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
                     if not app.project or not freigaben.remove(app.project.root, str(b.get("entry", ""))):
                         raise ValueError("Diese Freigabe gibt es nicht mehr.")
+                elif p == "/api/rewind/info":
+                    return self._json({"ok": True, **app.rewind_info(str(b.get("turn", "")))})
+                elif p == "/api/rewind":
+                    return self._json({"ok": True, **app.rewind(str(b.get("turn", "")), bool(b.get("code")), bool(b.get("chat")),
+                                                                 bool(b.get("fork")), b.get("files") or [])})
+                elif p == "/api/rewind/undo":
+                    return self._json({"ok": True, "files": app.rewind_undo(str(b.get("id", "")))})
+                elif p == "/api/steer":
+                    return self._json({"ok": True, "id": app.steer(str(b.get("text", "")))})
+                elif p == "/api/kommentare":
+                    # G5: gesammelte Zeilenkommentare zu einem Auftragstext zusammensetzen
+                    return self._json({"ok": True, "text": zeilenkommentar.auftrag(
+                        app.agent, b.get("items"), STEER_MAX if b.get("steer") else zeilenkommentar.MAX_AUFTRAG)})
+                elif p == "/api/fenster":
+                    app.melder.fokus(str(b.get("id", ""))[:40], b.get("aktiv") is True)
                 elif p == "/api/queue/add":
                     return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", ""))).items()
                                                             if k in ("id", "title", "status", "nr")}})
@@ -1539,7 +1745,8 @@ def make_handler(app: App):
                         raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
                     f = app.agent.reject_hunk(str(b.get("turn")), str(b.get("path")), int(b.get("hunk", -1)),
                                               str(b.get("text", "")))
-                    app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f})
+                    app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f,
+                                     "hunk": str(b.get("text", "")), "rid": secrets.token_hex(4)})
                     app.save_session()
                     return self._json({"ok": True, "file": f})
                 elif p == "/api/pruefungen/xunit":
@@ -1643,6 +1850,10 @@ def make_handler(app: App):
                     return self._json({"ok": True, "branches": app.git_branches()})
                 elif p == "/api/git/switch":
                     return self._json({"ok": True, "git": app.git_switch(str(b.get("branch", "")))})
+                elif p == "/api/git/task_new":
+                    return self._json({"ok": True, "result": app.git_task_new()})
+                elif p == "/api/git/cleanup":
+                    return self._json({"ok": True, "result": app.git_cleanup()})
                 elif p == "/api/git/pull":
                     return self._json({"ok": True, "result": app.git_pull()})
                 elif p == "/api/git/fetch":
