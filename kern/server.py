@@ -2089,6 +2089,8 @@ def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
             if not port or attempt == 19:
                 raise
             time.sleep(0.5)
+    from . import webansicht
+    webansicht.OWN_SERVERS.add(httpd)       # view_page darf die App selbst nicht öffnen
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd

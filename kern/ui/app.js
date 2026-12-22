@@ -3071,12 +3071,14 @@ function handle(ev) {
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "page") {
-        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ansehen</div>
+        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ${ev.steps ? "bedienen" : "ansehen"}</div>
           <div style="margin-top:6px"><code>${esc(ev.what)}</code></div>
+          ${ev.steps ? `<ol>${ev.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+          <div class="explain"><b>Klicks und Eingaben können in deiner Anwendung Daten ändern.</b></div>` : ""}
           <div class="explain">Die Seite öffnet sich kurz in einem unsichtbaren Browser mit leerem Profil. Ihre Skripte laufen dabei. Internet und Dateien außerhalb des Projekts sind gesperrt. ${ev.cloud
             ? "<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>" : "Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">Immer erlauben für „${esc(ev.scope)}“ (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${ev.steps ? "Bedienen immer" : "Immer"} erlauben für „${esc(ev.scope)}“ (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "db") {
         const q = ev.what === "query";

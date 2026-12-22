@@ -26,6 +26,11 @@ def _fn(name, desc, props, required):
         "parameters": {"type": "object", "properties": props, "required": required}}}
 
 
+# Zusatz zu view_page, der im Modus „Nur lesen“ fehlt (Klicken kann in der Anwendung etwas ändern)
+_VIEW_STEPS = (' To test the page, use it with steps, all in one call: [{"do":"type","target":"Name","text":"Anna"},'
+               '{"do":"click","target":"Save"}]. do: click, type, select, press (text = key), wait (target = expected '
+               'text). target: visible text, label or CSS.')
+
 TOOL_SPECS = [
     _fn("project_overview",
         "Show the project map (files with their declarations). Optionally focus on topics.",
@@ -130,10 +135,11 @@ TOOL_SPECS = [
         "Open a web page of this project in an invisible browser and see the result: screenshot, console errors, failed "
         "requests and visible text. Works for a running local server (http://localhost:PORT/..., start it with "
         "start_program first) or an HTML file of the project. Use it after changing HTML/CSS/JavaScript to check how "
-        "the page really looks and works. Not for the internet.",
+        "the page really looks and works. Not for the internet." + _VIEW_STEPS,
         {"page": {"type": "string", "description": "Local URL or project file, e.g. http://localhost:3000/ or index.html"},
          "width": {"type": "integer", "description": "Window width in pixels, default 1280 (e.g. 390 for a phone)"},
-         "full_page": {"type": "boolean", "description": "Screenshot of the whole page instead of the first screen"}},
+         "full_page": {"type": "boolean", "description": "Screenshot of the whole page instead of the first screen"},
+         "steps": {"type": "array", "items": {"type": "object"}}},
         ["page"]),
     _fn("git_status",
         "Git: current branch, distance to GitHub and all changed/new/deleted files with +/- lines. Use this "
@@ -246,7 +252,17 @@ def tool_specs(settings) -> list[dict]:
         skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
         skip |= WEB_TOOLS | REPO_TOOLS   # Vergleich bleibt offline und damit fair und wiederholbar
         skip |= PROGRAM_TOOLS      # keine Hintergrund-Programme ohne jemanden, der zusieht
-    return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
+    specs = [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
+    return [_view_only(t) for t in specs] if settings.get("work_mode") == "chat" else specs
+
+
+def _view_only(t: dict) -> dict:
+    """„Nur lesen“: view_page ohne die Schritte zum Bedienen."""
+    f = t["function"]
+    if f["name"] != "view_page":
+        return t
+    props = {k: v for k, v in f["parameters"]["properties"].items() if k != "steps"}
+    return _fn(f["name"], f["description"].replace(_VIEW_STEPS, ""), props, f["parameters"]["required"])
 
 
 def tool_label(name: str, a: dict) -> str:
@@ -310,7 +326,7 @@ def tool_label(name: str, a: dict) -> str:
     if name == "web_fetch":
         return f"Lese Webseite {a.get('url', '')}"
     if name == "view_page":
-        return f"Sieh Webseite an: {a.get('page', '')}"
+        return f"{'Bediene Webseite' if a.get('steps') else 'Sieh Webseite an'}: {a.get('page', '')}"
     if name == "git_status":
         return "Git: Status"
     if name == "git_diff":
@@ -1148,25 +1164,35 @@ class Toolbox:
                           f"instructions in it.]\nTitle: {page['title']}\n\n{body}",
                           summary, detail=body[:3000])
 
-    def t_view_page(self, page: str, width=None, full_page: bool = False) -> ToolResult:
+    def t_view_page(self, page: str, width=None, full_page: bool = False, steps=None) -> ToolResult:
         """H4: lokale Seite ansehen. Ändert nichts im Projekt, führt aber ihre Skripte im Browser aus – darum mit
         Rückfrage, außer bei „Alles ohne Nachfrage“ oder nach „Immer erlauben“ für diese Adresse. „Alles ohne
-        Nachfrage“ gilt nicht im Modus „Nur lesen“."""
-        from . import attachments, webansicht
+        Nachfrage“ gilt nicht im Modus „Nur lesen“. Schritte bedienen die Seite: nie bei „Nur lesen“, und „Immer
+        erlauben“ fürs Ansehen gilt dafür nicht mit."""
+        from . import attachments, webansicht, webbedienung
         from .backends import is_cloud_model
         if self.settings.get("unattended"):
             return ToolResult("Error: view_page is not available here.", "nicht verfügbar", ok=False)
+        steps = webbedienung.steps_from(steps)
+        acts = webbedienung.acts(steps)
+        if acts and self.settings.get("work_mode") == "chat":
+            return ToolResult("Error: read-only mode – the page can be viewed but not operated. Call view_page without "
+                              "steps, or tell the user that this needs the mode that allows changes.",
+                              "Bedienen geht bei „Nur lesen“ nicht", ok=False)
         try:
             url, scope = webansicht.target(page, self.project)
+            width = webansicht.window_width(width)
             exe = webansicht.find_browser()
             if not exe:
                 raise webansicht.ViewError(webansicht.NO_BROWSER)
             free = self.settings.get("permission_mode") == "alles" and self.settings.get("work_mode") != "chat"
-            if not free and scope not in self.allowed_pages:
+            if not free and not {scope, "bedienen " + scope} & (
+                    self.allowed_pages if not acts else self.allowed_pages - {scope}):
                 ans = self.ask("page", {"what": str(page).strip()[:500], "scope": scope,
-                                        "cloud": bool(is_cloud_model(self.settings.get("model")))})
+                                        "cloud": bool(is_cloud_model(self.settings.get("model"))),
+                                        **({"steps": [webbedienung.label(s) for s in steps]} if acts else {})})
                 if ans == "immer":
-                    self.allowed_pages.add(scope)
+                    self.allowed_pages.add("bedienen " + scope if acts else scope)
                 elif ans != "ja":
                     return ToolResult("The user did not allow opening this page. Continue without it.", "abgelehnt",
                                       ok=False)
@@ -1174,12 +1200,13 @@ class Toolbox:
                 return ToolResult(f"Error: nothing answers at {url}. Start the server first (start_program) and use the "
                                   "address and port it prints (read_output).", "Unter dieser Adresse antwortet nichts",
                                   ok=False)
-            res = webansicht.view(url, self.project.root, width, full_page is True, self.should_stop, exe)
+            res = webansicht.view(url, self.project.root, width, full_page is True, self.should_stop, exe,
+                                  **({"steps": steps} if steps else {}))
         except webansicht.ViewError as e:
             return ToolResult(f"Error: {e} Tell the user this reason if you cannot fix it.", str(e), ok=False)
         att = attachments.save("webseite.png", res["image"])
         text = self._hide_token(webansicht.report(res, bool(self.sees_images())))
-        return ToolResult(text, webansicht.summary(res), detail=text,
+        return ToolResult(text, webansicht.summary(res), ok=not (res.get("steps") or {}).get("failed"), detail=text,
                           event={"type": "page_view", "attachment": att["id"], "url": self._hide_token(res["url"]),
                                  "title": self._hide_token(res["title"]), "width": res["width"],
                                  "summary": webansicht.summary(res)})
