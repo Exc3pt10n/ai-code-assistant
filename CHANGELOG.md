@@ -2,6 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.17.3 – 22.12.2026
+
+### Neu
+- **Python in „Werkzeuge einrichten“:** Fehlt Python auf dem PC, lädt die App es auf Wunsch mit (samt pip, mit
+  geprüfter Prüfsumme). Danach können auch die Modelle `python` aufrufen.
+
+### Behoben
+- **Modellvergleich ohne installiertes Python:** Die Prüfung fand die Dateien des Projekts nicht
+  („ModuleNotFoundError“) und wertete richtige Lösungen als falsch.
+- **Server in Befehlen:** Startet ein Modell mitten in einem Befehl einen Server (z. B. `php -S … & curl …`), lehnt
+  die App das sofort ab. Bisher hing der Befehl bis zum Zeitlimit.
+- **SQL-Selbsttest:** `YEAR()`, `MONTH()` und `DAY()` werden jetzt verstanden.
+
 ## 0.17.2 – 21.12.2026
 
 ### Verbessert
