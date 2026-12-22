@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, review, selbsttest, sqldialekt, verlauf, zweig
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, hook_ereignisse, lint, ocr, programme, projektregeln, pycheck, regeln, review, selbsttest, sqldialekt, verlauf, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path
 from .outline import LANG
@@ -2575,6 +2575,7 @@ class Agent:
             cmd = befehle.expand(text, None if self.free_chat() else self.project.root)
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
             cmd = None
+        hook_ereignisse.beginnen(self)         # I5: eigene Befehle vor einem Befehl und bei Auftragsende
         if review.passt(cmd) and not atts and not self.free_chat():
             return review.auftrag(self, tid, shown, cmd)      # H5: feste Schritte ohne Werkzeuge
         if cmd:
@@ -3534,6 +3535,7 @@ class Agent:
             self._last_round = False
             self.toolbox.programs.clear()              # A2: Auftrag zu Ende – gestartete Programme beenden
             self._remove_selftests()
+            hook_ereignisse.beenden(self, error, tool_stats)
             files = self.toolbox.changes.summary(self.project)
             for rel in self.toolbox.changes.originals:
                 if rel in self.recent_files:
@@ -3543,7 +3545,7 @@ class Agent:
             if files:
                 self.turn_changes[tid] = self.toolbox.changes
                 self.emit({"type": "changes", "turn": tid, "files": files})
-            if cp and any(t["tool"] in ("run_command", "start_program", "send_input") for t in tool_stats):
+            if cp and any(t["tool"] in ("run_command", "start_program", "send_input", "hook") for t in tool_stats):
                 # Befehle können Dateien verändert haben, die „Rückgängig“ nicht kennt
                 touched = checkpoint.changed(self.project.root, cp)
                 extra = [f for f in touched if f not in self.toolbox.changes.originals]

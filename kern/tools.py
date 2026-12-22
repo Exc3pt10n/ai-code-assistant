@@ -582,6 +582,7 @@ class Toolbox:
 
     # ---------- Dispatcher ----------
     before_change = None      # G1: wird vor jedem Schreiben gerufen (nach der Freigabe durch den Nutzer)
+    before_command = None     # I5: eigene Prüfung vor jedem Befehl; liefert eine Ablehnung oder None
 
     def _remember(self, rel: str) -> None:
         if self.before_change:
@@ -1316,6 +1317,9 @@ class Toolbox:
                 f"Not run: this command needs the user's approval ({why}), and no user is available. "
                 "Do the check another way that does not delete or move files.",
                 f"abgelehnt (niemand da): {why}", ok=False)
+        refused = self.before_command(command) if self.before_command else None
+        if refused:
+            return command, original, refused
         if level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
@@ -1490,6 +1494,9 @@ class Toolbox:
 
     def t_send_input(self, id: int, text: str) -> ToolResult:  # noqa: A002
         prog = self._program(id)
+        refused = self.before_command(str(text)) if self.before_command and str(text).strip() else None
+        if refused:                                 # I5: auch Eingaben in eine offene Konsole sind Befehle
+            return refused
         self.programs.send(prog, str(text))
         return ToolResult(f"Sent to program {prog.id}: {text}\nUse read_output to see the reaction.", "gesendet")
 

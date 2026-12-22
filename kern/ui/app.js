@@ -2887,8 +2887,10 @@ function handle(ev) {
       } else if (ev.kind === "hook_trust") {
         c.dataset.what = ev.path;
         const cmds = (ev.commands || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
-        c.innerHTML = `<div class="card-title">${ic("info")} Befehle nach Änderungen freigeben?</div>
-          <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass nach jeder Änderung diese Befehle laufen. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
+        const wann = { vor: ["Prüfungen vor Befehlen", "vor bestimmten Befehlen des Modells diese Prüfungen laufen. Sie können Befehle ablehnen"],
+          ende: ["Befehle bei Auftragsende", "am Ende eines Auftrags diese Befehle laufen"] }[ev.event] || ["Befehle nach Änderungen", "nach jeder Änderung diese Befehle laufen"];
+        c.innerHTML = `<div class="card-title">${ic("info")} ${wann[0]} freigeben?</div>
+          <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
           <ul class="commit-files">${cmds}</ul>
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
@@ -3536,21 +3538,25 @@ async function openRules() {
 }
 
 async function openHooks() {
-  // C5: Befehle nach jeder Änderung (Formatierer, Linter)
+  // C5/I5: eigene Befehle nach jeder Änderung, vor einem Befehl und bei Auftragsende
   let r;
   try { r = await api("/api/project/hooks", {}); } catch (e) { return toast(e.message); }
-  openModal(`<h2>Nach jeder Änderung ausführen</h2>
-    <div class="set-help" style="margin-bottom:8px">Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Das Ergebnis geht an das Modell zurück – meldet der Befehl einen Fehler, behebt es ihn. Gespeichert in <code>${esc(r.path)}</code> im Projekt.</div>
-    <textarea id="hooksText" class="rules-edit" rows="12" spellcheck="false" aria-label="Befehle nach Änderungen">${esc(r.text)}</textarea>
+  const part = (id, title, help, d) => `<div class="set-label" style="margin-top:12px">${title}</div>
+    <div class="set-help" style="margin-bottom:6px">${help} Gespeichert in <code>${esc(d.path)}</code>.</div>
+    <textarea id="${id}" class="rules-edit" rows="7" spellcheck="false" aria-label="${title}">${esc(d.text)}</textarea>`;
+  openModal(`<h2>Automatische Befehle</h2>
+    ${part("hooksText", "Nach jeder Änderung", "Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Meldet der Befehl einen Fehler, behebt ihn das Modell.", r)}
+    ${part("hooksVor", "Vor einem Befehl", "Prüft, was das Modell ausführen will: <code>Muster: Prüfbefehl</code>, z. B. <code>git push*: python pruefe.py</code>. Endet die Prüfung nicht mit 0, läuft der Befehl nicht und das Modell bekommt die Ausgabe als Begründung.", r.vor)}
+    ${part("hooksEnde", "Bei Auftragsende", "<code>geändert: Befehl</code> läuft nur, wenn Dateien geändert wurden, <code>immer: Befehl</code> nach jedem Auftrag. Nicht nach „Stopp“.", r.ende)}
     <div class="card-actions"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
   $("modalCard").classList.add("wide");
   $("hooksText").focus();
   $("hooksCancel").onclick = closeModal;
   $("hooksSave").onclick = async () => {
     try {
-      const s = await api("/api/project/hooks/save", { text: $("hooksText").value });
+      const s = await api("/api/project/hooks/save", { text: $("hooksText").value, vor: $("hooksVor").value, ende: $("hooksEnde").value });
       closeModal();
-      toast(s.count ? `${s.count} Befehl${s.count === 1 ? "" : "e"} gespeichert – laufen ab der nächsten Änderung.` : "Gespeichert – keine aktiven Befehle.");
+      toast(s.count ? `${s.count} Befehl${s.count === 1 ? "" : "e"} gespeichert – gelten ab dem nächsten Auftrag.` : "Gespeichert – keine aktiven Befehle.");
       refresh();
     } catch (e) { toast(e.message); }
   };
@@ -4508,7 +4514,7 @@ function renderEnv(force) {
         ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
-        ${p.free ? "" : `<div class="env-k">Nach Änderung</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
+        ${p.free ? "" : `<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
       </div>` : ""}
       ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
   }

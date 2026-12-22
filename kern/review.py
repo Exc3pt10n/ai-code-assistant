@@ -15,7 +15,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import gitchat
+from . import gitchat, hook_ereignisse
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat
 from .github import SECRET_PATTERNS, default_branch
 
@@ -780,6 +780,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
         from . import protokoll
         error = f"Interner Fehler: {type(e).__name__}: {e} (Nr. {protokoll.error('Fehler in der Prüfung', e)})"
     finally:
+        hook_ereignisse.beenden(agent, error, tools)
         stats = agent._record_stats(tid, t_start, calls, tools)
         agent.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "stopped": bool(agent._stop),
                     "result": {"check": None, "ok": None, "changed": 0,
