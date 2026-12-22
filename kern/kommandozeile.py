@@ -12,10 +12,8 @@ import json
 import locale
 import logging
 import os
-import shutil
 import signal
 import sys
-import tempfile
 import threading
 from pathlib import Path
 
@@ -133,12 +131,32 @@ def _einrichten() -> None:
         protokoll.LOG.propagate = False
 
 
+def _warten(lauf, text: str, zeitgrenze: float | None, abbruch: dict) -> dict:
+    """Auftrag in einem eigenen Thread ausführen, damit Strg+C jederzeit ankommt."""
+    box = {}
+
+    def arbeit():
+        try:
+            box["res"] = lauf.ausfuehren(text, zeitgrenze)
+        except Exception as e:  # noqa: BLE001 – als Ergebnis melden statt mit Traceback enden
+            box["res"] = {**abbruch, "status": "fehler", "fehler": protokoll.redact(f"{type(e).__name__}: {e}")}
+    th = threading.Thread(target=arbeit, daemon=True, name="lauf")
+    th.start()
+    try:
+        while th.is_alive():                          # kurze Wartezeiten: unter Windows unterbricht nur das den Aufruf
+            th.join(0.2)
+    except KeyboardInterrupt:
+        _fehlertext("Abgebrochen – laufende Befehle werden beendet …")
+        lauf.stoppen()
+        th.join(15)
+    return box.get("res") or abbruch
+
+
 def ausfuehren(args, backend=None) -> int:
     """Auftrag ausführen und Ergebnis ausgeben → Rückgabewert."""
-    from . import sprachserver, werkzeuge
+    from . import werkzeuge
     from .backends import make_backend
-    from .lauf import Lauf, LaufSettings
-    from .project import Project
+    from .lauf import Lauf, LaufSettings, projekt
     _einrichten()
     try:
         if args.timeout is not None and not args.timeout > 0:
@@ -159,47 +177,23 @@ def ausfuehren(args, backend=None) -> int:
     if args.max_steps:
         st.values.update(max_steps=args.max_steps, steps_hard=True)
     werkzeuge.activate()
-    cache = tempfile.mkdtemp(prefix="aica-lauf-")
-    lauf, box = None, {}
     alt = {}
+    for name in ("SIGTERM", "SIGBREAK"):              # wie Strg+C behandeln: Befehle beenden, Ergebnis ausgeben
+        if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
+            alt[name] = signal.signal(getattr(signal, name), signal.default_int_handler)
+    if not args.quiet:
+        recht = " und ".join(["Dateien ändern"] * args.write + ["Befehle ausführen"] * args.commands) or "nur lesen"
+        _fehlertext(f"AI Code Assistant {__version__} · {root} · {st['model']} · {recht}")
+    res = {"status": "abgebrochen", "ok": False, "antwort": "", "fehler": "abgebrochen"}
     try:
-        for name in ("SIGTERM", "SIGBREAK"):          # wie Strg+C behandeln: Befehle beenden, Ergebnis ausgeben
-            if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
-                alt[name] = signal.signal(getattr(signal, name), signal.default_int_handler)
-        try:
-            proj = Project(str(root))
-            proj.cache_dir = Path(cache)              # Zwischenspeicher der offenen App nicht überschreiben
-            proj.refresh()
-            if not args.quiet:
-                recht = " und ".join(["Dateien ändern"] * args.write + ["Befehle ausführen"] * args.commands) or "nur lesen"
-                _fehlertext(f"AI Code Assistant {__version__} · {root} · {st['model']} · {recht}")
-            lauf = Lauf(proj, backend or make_backend(st), st, None if args.quiet else _fortschritt,
-                        schreiben=args.write, befehle=args.commands)
-
-            def arbeit():
-                try:
-                    box["res"] = lauf.ausfuehren(text, args.timeout)
-                except Exception as e:  # noqa: BLE001 – als Ergebnis melden statt mit Traceback enden
-                    box["res"] = {**lauf.ergebnis(), "status": "fehler", "ok": False,
-                                  "fehler": protokoll.redact(f"{type(e).__name__}: {e}")}
-            th = threading.Thread(target=arbeit, daemon=True, name="lauf")
-            th.start()
-            while th.is_alive():                      # kurze Wartezeiten, damit Strg+C auch unter Windows ankommt
-                th.join(0.2)
-        except KeyboardInterrupt:
-            _fehlertext("Abgebrochen – laufende Befehle werden beendet …")
-            if lauf is not None:
-                lauf.stoppen()
-                th.join(15)
-        res = box.get("res") or ({**lauf.ergebnis(), "status": "abgebrochen", "ok": False} if lauf else
-                                 {"status": "abgebrochen", "ok": False, "antwort": "", "fehler": "abgebrochen"})
-    except KeyboardInterrupt:                         # zweites Strg+C: sofort Schluss
-        res = {"status": "abgebrochen", "ok": False, "antwort": "", "fehler": "abgebrochen"}
+        with projekt(root) as proj:
+            res = _warten(Lauf(proj, backend or make_backend(st), st, None if args.quiet else _fortschritt,
+                               schreiben=args.write, befehle=args.commands), text, args.timeout, res)
+    except KeyboardInterrupt:                         # beim Einlesen oder ein zweites Mal Strg+C: sofort Schluss
+        pass
     except (OSError, ValueError) as e:
         res = {"status": "fehler", "ok": False, "antwort": "", "fehler": protokoll.redact(str(e))}
     finally:
-        sprachserver.close_root(root)
-        shutil.rmtree(cache, ignore_errors=True)
         for name, h in alt.items():
             signal.signal(getattr(signal, name), h)
     res = {**res, "projekt": str(root), "rechte": {"schreiben": args.write, "befehle": args.commands}}

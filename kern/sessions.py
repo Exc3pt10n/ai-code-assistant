@@ -19,7 +19,7 @@ from pathlib import Path
 from .config import data_dir
 
 # Ereignisse, die nicht zum Chat gehören (global oder nur für den Augenblick)
-_SKIP = {"index", "pull", "speed", "update", "compare", "notice_global", "project", "sessions"}
+_SKIP = {"index", "pull", "speed", "update", "compare", "notice_global", "project", "sessions", "geplant"}
 MAX_UNDO_BYTES = 4_000_000      # Originale pro Sitzung höchstens so groß (sonst kein Rückgängig nach Neustart)
 
 

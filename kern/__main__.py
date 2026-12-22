@@ -65,6 +65,8 @@ def _quit(app: App | None = None):
     try:
         if app is not None and app.agent:
             app.agent.stop()                # laufende Antwort abbrechen, sonst hält sie das Modell fest
+        if getattr(app, "geplant", None):
+            app.geplant.beenden()           # I2: Änderungen des geplanten Auftrags noch auf seinem Zweig sichern
         _cleanup(app)
     finally:
         os._exit(0)
@@ -81,7 +83,8 @@ def _exit_when_window_closed(app: App):
             seen, idle_since = True, None
         elif seen:
             idle_since = idle_since or time.time()
-            if time.time() - idle_since > 20 and not (app.agent and app.agent.busy):
+            if time.time() - idle_since > 20 and not (app.agent and app.agent.busy) \
+                    and not app.geplant.cur:
                 _quit(app)
 
 
@@ -174,6 +177,7 @@ def main(argv=None):
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     if args.project:
         app.open_project(args.project)
+    app.geplant.starten()
     if not args.headless and app.settings.get("auto_update"):
         app.start_update_check()
     if app.settings.get("github_token"):
@@ -185,6 +189,7 @@ def main(argv=None):
             while True:
                 time.sleep(3600)
         except KeyboardInterrupt:
+            app.geplant.beenden()
             return
 
     if not args.browser:

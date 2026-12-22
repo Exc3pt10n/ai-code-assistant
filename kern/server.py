@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, attachments, changelog, checkpoint, compare, freigaben, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zweig
+from . import __version__, attachments, changelog, checkpoint, compare, freigaben, geplant, github, mcp, hardware, hooks, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zweig
 from .agent import Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -40,7 +40,8 @@ def _ui_file(name: str) -> bytes:
     if name not in _UI_CACHE:
         _UI_CACHE[name] = (UI_DIR / name).read_bytes()
     return _UI_CACHE[name]
-STATIC = {"/app.js": "application/javascript", "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
+STATIC = {"/app.js": "application/javascript", "/style.css": "text/css", "/logo.svg": "image/svg+xml",
+          "/geplant.js": "application/javascript"}
 
 
 class EventBus:
@@ -51,7 +52,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant"):
                 self.log.append(ev)
                 if len(self.log) > 20000:
                     self.log = self.log[-15000:]
@@ -188,6 +189,7 @@ class App:
         self.session_id = sessions.new_id()
         self.pull_cancel = False
         self.lock = threading.Lock()
+        self.geplant = geplant.Geplant(self)      # I2: die Uhr startet erst in __main__
         threading.Thread(target=self._detect_hw, daemon=True).start()
         threading.Thread(target=self._ensure_packages, daemon=True).start()
 
@@ -484,6 +486,7 @@ class App:
     def open_session(self, sid: str):
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist (oder stoppen).")
+        self.geplant.chat_frei(sid)
         self._queue_drop()
         if self.comparing:
             raise ValueError("Der Modellvergleich läuft noch.")
@@ -516,6 +519,7 @@ class App:
     def delete_session(self, sid: str):
         if sid == self.session_id and self.agent and self.agent.busy:
             raise ValueError("Diese Unterhaltung arbeitet gerade. Bitte zuerst stoppen.")
+        self.geplant.chat_frei(sid)
         self.sessions.delete(sid)
         if sid == self.session_id and self.project is not None:
             self.new_chat()
@@ -739,6 +743,7 @@ class App:
     def restart(self):
         if self.agent and self.agent.busy:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+        self.geplant.frei_oder_fehler()
         updater.restart(str(self.project.root) if self.project else None)
         programme.stop_everything()
         threading.Timer(1.0, lambda: os._exit(0)).start()
@@ -1066,6 +1071,7 @@ class App:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         if self.speedtesting or self.comparing:
             raise ValueError("Es läuft bereits ein Test.")
+        self.geplant.frei_oder_fehler()
         self.speedtesting = True
         try:
             system, tools = (None, tool_specs(self.settings))
@@ -1113,6 +1119,7 @@ class App:
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         if self.speedtesting or self.comparing:
             raise ValueError("Es läuft bereits ein Test.")
+        self.geplant.frei_oder_fehler()
         installed = {m["name"] for m in self.backend.list_models()}
         missing = [m for m in models if compare.split_variant(m)[0] not in installed]
         if missing:
@@ -1192,6 +1199,7 @@ class App:
             raise ValueError("Der Modellvergleich läuft noch. Bitte warten oder ihn abbrechen.")
         if not self.settings["model"]:
             raise ValueError("Bitte zuerst ein Modell auswählen.")
+        self.geplant.frei_oder_fehler()
         self.agent.busy = True
         threading.Thread(target=self._run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
@@ -1264,7 +1272,7 @@ class App:
         with self.queue_lock:
             if self.queue_cur is not None or self.queue_paused or not self.agent:
                 return
-            if self.agent.busy or self.comparing or self.speedtesting:
+            if self.agent.busy or self.comparing or self.speedtesting or self.geplant.cur:
                 return
             item = next((q for q in self.queue if q["status"] == "wartet"), None)
             if item is None:
@@ -1446,6 +1454,8 @@ def make_handler(app: App):
                 root = app.project.root if app.project and not is_free_dir(app.project.root) else None
                 return self._json({"servers": mcp.MANAGER.status(), "starting": app.mcp_starting,
                                    "project": mcp.project_file(root)})
+            if u.path == "/api/geplant":
+                return self._json(app.geplant.ansicht())
             if u.path == "/api/tools/job":
                 return self._json(app.tools_job)
             if u.path == "/api/attachment":
@@ -1591,6 +1601,16 @@ def make_handler(app: App):
                     # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
                     if not app.project or not freigaben.remove(app.project.root, str(b.get("entry", ""))):
                         raise ValueError("Diese Freigabe gibt es nicht mehr.")
+                elif p == "/api/geplant/save":          # I2: geplante Aufträge
+                    return self._json({"ok": True, "id": app.geplant.sichern(b)})
+                elif p == "/api/geplant/enable":
+                    app.geplant.schalten(str(b.get("id", "")), bool(b.get("enabled")))
+                elif p == "/api/geplant/delete":
+                    app.geplant.loeschen(str(b.get("id", "")))
+                elif p == "/api/geplant/run":
+                    app.geplant.jetzt(str(b.get("id", "")))
+                elif p == "/api/geplant/stop":
+                    app.geplant.stoppen()
                 elif p == "/api/steer":
                     return self._json({"ok": True, "id": app.steer(str(b.get("text", "")))})
                 elif p == "/api/queue/add":

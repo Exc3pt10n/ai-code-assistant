@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import copy
 import re
+import shutil
+import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
@@ -65,6 +68,21 @@ def einstellen(st: LaufSettings, schreiben: bool, befehle: bool) -> LaufSettings
     if not befehle:                       # Prüfskripte, Linter und Sprachserver starten Programme
         st.values.update(selftest=False, lint=False, language_server=False)
     return st
+
+
+@contextmanager
+def projekt(root: Path):
+    """Projekt mit eigenem Zwischenspeicher öffnen – der einer offenen App bleibt unberührt."""
+    cache = tempfile.mkdtemp(prefix="aica-lauf-")
+    try:
+        proj = Project(str(root))
+        proj.cache_dir = Path(cache)
+        proj.refresh()
+        yield proj
+    finally:
+        from . import sprachserver
+        sprachserver.close_root(root)
+        shutil.rmtree(cache, ignore_errors=True)
 
 
 class Lauf:
