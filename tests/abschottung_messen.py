@@ -197,6 +197,11 @@ VERGLEICH_SID = "S-1-5-21-1111111111-2222222222-3333333333-4444"       # erfunde
 ARTEN = ("normal", "niedrig", "Token")
 
 
+def ohne_rest(sddl: str) -> str:
+    """Nach dem Entfernen bleibt eine leere Liste ohne Wirkung; Windows zeigt sie als NO_ACCESS_CONTROL."""
+    return sddl.replace("D:AI", "D:").replace("S:AI", "S:").replace("S:NO_ACCESS_CONTROL", "")
+
+
 def vorbereiten(art: str, p: Path, daten: Path, umlenken=True):
     """(Startfunktion, Umgebung, Funktion zum Zurücknehmen) für eine Art der Abschottung"""
     env = dict(os.environ)
@@ -210,7 +215,14 @@ def vorbereiten(art: str, p: Path, daten: Path, umlenken=True):
     for q in (a.temp, a.speicher):
         q.mkdir(parents=True)
     for q in (a.ordner, p):
-        subprocess.run(["icacls", str(q), "/grant", f"*{VERGLEICH_SID}:(OI)(CI)M"], capture_output=True, check=True)
+        w = ab._w()                                   # icacls lehnt erfundene Kennungen ab
+        alt = w.rechte(q).split("S:")[0]
+        kopf = alt[:alt.index("(")]
+        sd, acl = w._acl(f"{kopf}(A;OICI;0x1301bf;;;{VERGLEICH_SID}){alt[len(kopf):]}", w.a.GetSecurityDescriptorDacl)
+        fehler = w.a.SetNamedSecurityInfoW(str(q), 1, 4, None, None, acl, None)
+        w.k.LocalFree(sd)
+        if fehler:
+            raise OSError(f"Rechte für {q}: Fehler {fehler}")
     return (lambda b, e, c: ab.Prozess(b, c, e, vergleich_sid=VERGLEICH_SID)), a.umgebung(env, umlenken), lambda: None
 
 
@@ -278,23 +290,32 @@ def schreiben(basis: Path):
         if art == "niedrig":
             exe = p / "eigen.exe"
             shutil.copy(os.environ["COMSPEC"], exe)
-            r = subprocess.run(f'"{exe}" /c echo x>"{draussen / "exe.txt"}"', capture_output=True, cwd=p)
-            innen = subprocess.run([str(exe), "/c", f'echo x>"{draussen / "exe2.txt"}"'], capture_output=True, cwd=p)
+            r = subprocess.run(f"{exe} /c echo x>{draussen}\\exe2.txt", capture_output=True, cwd=p)
             mess("SCHREIB Programm aus dem Projekt, vom Nutzer NORMAL gestartet, schreibt draußen:",
-                 (draussen / "exe2.txt").exists(), "||", r.returncode, innen.returncode, innen.stderr[:80])
+                 (draussen / "exe2.txt").exists(), "||", r.returncode, r.stderr[:80])
             os.rename(p / "innen.txt", draussen / "herausgezogen.txt")
             zurueck()
-            r = subprocess.run([str(exe), "/c", f'echo x>"{draussen / "exe3.txt"}"'], capture_output=True, cwd=p)
+            r = subprocess.run(f"{exe} /c echo x>{draussen}\\exe3.txt", capture_output=True, cwd=p)
             mess("SCHREIB dasselbe nach dem Entfernen:", (draussen / "exe3.txt").exists())
             mess("SCHREIB aus dem Projekt verschobene Datei nach dem Entfernen:", w.rechte(draussen / "herausgezogen.txt"))
-            mess("SCHREIB Junction-Ziel und Lager nach dem Entfernen wie vorher:", [w.rechte(q) for q in wache] == vorher)
+            mess("SCHREIB Junction-Ziel und Lager nach dem Entfernen wie vorher:", [ohne_rest(w.rechte(q)) for q in wache] == [ohne_rest(q) for q in vorher])
+            code = ab.Prozess(f"echo y>>{p}\\unterordner_neu.txt", b, env).wait(20)
+            mess("SCHREIB abgeschotteter Befehl im Projekt NACH dem Entfernen, Exit (1 = gesperrt):", code)
             # Projekt direkt auf dem Laufwerk (dort gibt Windows Nutzern oft nur „Ändern“, nicht Vollzugriff)
             q = Path(sys_lw) / f"aica_messung_{os.getpid()}"
             try:
                 q.mkdir()
                 (q / "x.txt").write_text("x")
                 l = ab.Abschottung(q, daten=b / "daten2")
-                l.einrichten()
+                try:
+                    l.einrichten()
+                except ab.AbschottungFehler as e:
+                    mess("SCHREIB Projekt direkt auf dem Laufwerk: erster Versuch:", e)
+                    # Der Besitzer darf sich selbst Vollzugriff geben – hilft das?
+                    wer = subprocess.run(["whoami"], capture_output=True, text=True).stdout.strip()
+                    e = subprocess.run(["icacls", str(q), "/grant", f"{wer}:(OI)(CI)F"], capture_output=True)
+                    mess("SCHREIB Projekt direkt auf dem Laufwerk: Vollzugriff für sich selbst eintragen:", e.returncode)
+                    l.einrichten()
                 code = l.starten("echo y>>x.txt").wait(20)
                 mess("SCHREIB Projekt direkt auf dem Laufwerk: Schreiben", code, "|| Entfernen", l.entfernen(),
                      "||", w.rechte(q))

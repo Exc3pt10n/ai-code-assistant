@@ -51,8 +51,10 @@ def _aus(a, befehl, **kw):
 
 
 def _rechte(ordner: Path) -> dict:
-    # „AI“ ist nur ein Vermerk von Windows, dass Vererbung schon verarbeitet wurde – kein Recht
-    return {str(p): ab._w().rechte(p).replace("D:AI", "D:").replace("S:AI", "S:") for p in [ordner, *ordner.rglob("*")]}
+    # „AI“ ist nur ein Vermerk von Windows, dass Vererbung schon verarbeitet wurde – kein Recht. Und nach dem
+    # Entfernen bleibt eine leere Liste ohne Wirkung zurück, die Windows als NO_ACCESS_CONTROL zeigt.
+    return {str(p): ab._w().rechte(p).replace("D:AI", "D:").replace("S:AI", "S:").replace("S:NO_ACCESS_CONTROL", "")
+            for p in [ordner, *ordner.rglob("*")]}
 
 
 def _py(code: str) -> list[str]:
@@ -106,9 +108,13 @@ def test_rechte_werden_vollstaendig_zurueckgenommen(a):
     assert code == 0, text
     assert a.entfernen() == []
     nachher = _rechte(a.projekt)
-    print("MESS neue Datei nach dem Entfernen:", nachher.pop(str(a.projekt / "vom_befehl.txt")))
+    a.temp.mkdir(parents=True)
+    assert ab.Prozess("echo x>unter\\danach.txt", a.projekt, a.umgebung()).wait(20) != 0     # wieder gesperrt
+    neu = nachher.pop(str(a.projekt / "vom_befehl.txt"))
     assert nachher == vorher
-    assert ab._liste(a.daten) == [] and not a.ordner.exists()
+    # Was ein Befehl neu anlegt, trägt die Markierung selbst; auch die darf nicht übrig bleiben
+    assert ";;;LW)" not in neu, neu
+    assert ab._liste(a.daten) == []
 
 
 def test_absturz_hinterlaesst_liste_und_aufraeumen_hilft(a):
@@ -119,7 +125,8 @@ def test_absturz_hinterlaesst_liste_und_aufraeumen_hilft(a):
     assert ab._eigene_marke(ab._w().rechte(a.projekt)) == "LW"   # das bleibt nach einem Absturz zurück
     assert any(e["pfad"] == str(a.projekt) for e in ab._liste(a.daten))
     assert ab.aufraeumen(a.daten) == []
-    assert _rechte(a.projekt) == vorher and ab._liste(a.daten) == []
+    assert _rechte(a.projekt) == vorher, "Rest"
+    assert ab._liste(a.daten) == []
 
 
 def test_beenden_trifft_den_ganzen_baum(a):
