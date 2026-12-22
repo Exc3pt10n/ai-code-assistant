@@ -200,6 +200,7 @@ async function doRefresh(nr) {
   }
   queueItems = S.queue || []; queuePaused = !!S.queue_paused;
   renderQueue();
+  kommentare.render();
   renderTaskRow();
   renderTop();
   renderUpdate();
@@ -1392,6 +1393,7 @@ function settingsPart(tab) {
         <span><b>Eigener Zweig für jede Aufgabe</b><small>In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst. Aus: Änderungen landen direkt auf dem geöffneten Zweig.</small></span></label>
       <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
         <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
+      ${meldung.html(st)}
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
         <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
@@ -1820,6 +1822,7 @@ function renderSettingsTab() {
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
+  if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
@@ -2462,7 +2465,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? "Stoppen" : "Senden (Enter)";
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderSteer(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderSteer(); kommentare.render(); }
 }
 
 function turnCtx(id) {
@@ -3028,6 +3031,7 @@ function handle(ev) {
             } catch (err) { e.currentTarget.disabled = false; toast(err.message); }
           });
         });
+        if (!c.classList.contains("undone")) kommentare.binden(box, ev.turn, ev.files[i]);   // G5
         row.insertAdjacentElement("afterend", box);
       };
       c._files = ev.files;
@@ -3048,6 +3052,7 @@ function handle(ev) {
       break;
     }
     case "hunk_rejected": {
+      kommentare.abgelehnt(ev);
       const c = document.getElementById("changes-" + ev.turn);
       if (!c || !c._files) break;
       const i = c._files.findIndex((f) => f.path === ev.path);
@@ -3753,7 +3758,7 @@ async function send(fromKey) {
   if (pendingAtt.some((a) => a.uploading)) { toast("Der Anhang wird noch hochgeladen …"); return; }
   const ids = pendingAtt.filter((a) => a.id).map((a) => a.id);
   if (!text && !ids.length) return;
-  if (await sendText(text, ids)) { inp.value = ""; autosize(); pendingAtt = []; renderAtt(); }
+  if (await sendText(text, ids)) { inp.value = ""; autosize(); renderSteer(); pendingAtt = []; renderAtt(); }
 }
 
 // Chat ohne Projekt, aber die Frage klingt nach einem: gleich die passenden Projekte anbieten

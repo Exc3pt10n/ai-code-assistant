@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zweig
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path
 from .outline import LANG
@@ -1033,7 +1033,8 @@ class Agent:
         """Hinweise ans Ende des Verlaufs (der Zwischenspeicher des Modells bleibt gültig) → gemeinsamer Text."""
         text = "\n\n".join(i["text"] for i in items)
         self.history.append({"role": "user", "_steer": True, "content": STEER_PROMPT.format(
-            text=text, todos=" and adapt your task list with update_todos" if self._todos_open() else "",
+            text=text + (zeilenkommentar.HINWEIS if zeilenkommentar.ohne_ausschnitte(text) != text else ""),
+            todos=" and adapt your task list with update_todos" if self._todos_open() else "",
             changes=" Changing files and running commands is allowed now." if changes_now else "")})
         self._turn_text = f"{text[:300]} (newest instruction; original task:) {self._turn_text}"
         self._task_text = f"{getattr(self, '_task_text', '')[:STEER_MAX]}\n\nLater the user added: {text}"
@@ -2577,6 +2578,8 @@ class Agent:
             cmd = None
         if cmd:
             text = cmd["prompt"]
+        voll, text = text, zeilenkommentar.ohne_ausschnitte(text)   # G5: Code in Ausschnitten ist kein Auftragstext
+        kommentare = zeilenkommentar.HINWEIS if voll != text else ""
         self._command = cmd
         with self._steer_lock:
             self._steer, self._steer_open = [], True
@@ -2615,7 +2618,7 @@ class Agent:
             chat_mode = self.settings.get("work_mode") == "chat"
             free = self.free_chat()
             report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
-                                        else is_report_request(text) if not cmd else False)
+                                        else is_report_request(text) if not (cmd or kommentare) else False)
             self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting 'Nur lesen'). "
                            "Read what you need, then answer directly. If code would help, show a short example in "
@@ -2647,7 +2650,7 @@ class Agent:
             if err_items:
                 # Fehlermeldung eingefügt: Stelle im Projekt ohne Modell gefunden – Code gleich mitgeben
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
-            self.history.append({"role": "user", "content": text + att_text + at_block + err_block + hist_block
+            self.history.append({"role": "user", "content": voll + kommentare + att_text + at_block + err_block + hist_block
                                  + ("" if free else self._context_hint(text))
                                  + files_note + report_note,
                                  "_turn": tid,
@@ -2670,9 +2673,10 @@ class Agent:
             if pre:
                 self.history[-1]["content"] += pre
             fast_done = False
-            pr = codemod.parse_param_request(text)
-            rn = None if pr else codemod.parse_rename_request(text)
-            mv = None if (pr or rn) else codemod.parse_move_request(text)
+            # Zeilenkommentare gehen immer ans Modell: Der Kurzweg würde nur einen davon erledigen
+            pr = None if kommentare else codemod.parse_param_request(text)
+            rn = None if (pr or kommentare) else codemod.parse_rename_request(text)
+            mv = None if (pr or rn or kommentare) else codemod.parse_move_request(text)
             if pr or rn or mv:
                 fast_done, fast_test = (
                     self._fast_rename(tid, rn, test_cmd, by_tests, tool_stats) if rn else
@@ -2686,6 +2690,7 @@ class Agent:
             if not model:
                 raise BackendError("Kein Modell ausgewählt.")
             if not fast_done and not report_mode and not self.settings.get("unattended") \
+                    and not (kommentare and self.settings.get("plan_mode") != "immer") \
                     and wants_plan(text, self.settings.get("plan_mode") or "gross"):
                 self._plan_first(tid, model)
             signatures: dict[str, int] = {}
@@ -2755,7 +2760,7 @@ class Agent:
                 self._cur_step = _step
                 hints = [] if fast_done or self._stop else self._steer_take()
                 if hints:
-                    joined = " ".join(i["text"] for i in hints)
+                    joined = " ".join(zeilenkommentar.ohne_ausschnitte(i["text"]) for i in hints)
                     now_edit = (report_mode and not chat_mode and bool(ACTION_WORDS.search(joined))
                                 and not is_report_request(joined))
                     if now_edit:                      # „jetzt behebe es auch“: aus der Frage wird ein Auftrag
@@ -2763,7 +2768,7 @@ class Agent:
                         self._branch_prepare(joined, False)
                     elif self._zweig and not self._zweig["branch"] and zweig.NO_BRANCH.search(joined):
                         self._zweig = None
-                    added = self._steer_deliver(hints, now_edit)
+                    added = zeilenkommentar.ohne_ausschnitte(self._steer_deliver(hints, now_edit))
                     # Regelprüfung und Selbsttest müssen den neuen Stand kennen, sonst fordern sie den alten ein
                     text += "\n\nLater the user added (this wins over the text above): " + added
                     rules += regeln.split_rules(added)
