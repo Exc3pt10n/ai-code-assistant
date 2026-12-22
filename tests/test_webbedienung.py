@@ -355,7 +355,8 @@ OUTWARD = {
 
 @pytest.fixture
 def launched(tmp_path, monkeypatch):
-    """Meldungen des Browsers, dass er ein anderes Programm gestartet hat. Unter Linux steht dort ein Platzhalter."""
+    """Meldungen des Browsers, dass er ein anderes Programm gestartet hat. Als Mailprogramm steht ein Platzhalter bereit –
+    unter Windows nur auf den Testrechnern (bleibt dort stehen: mehrere Tests laufen gleichzeitig)."""
     if sys.platform == "linux":
         d = tmp_path / "bin"
         d.mkdir()
@@ -363,6 +364,13 @@ def launched(tmp_path, monkeypatch):
             (d / n).write_text("#!/bin/sh\n")
             (d / n).chmod(0o755)
         monkeypatch.setenv("PATH", f"{d}{os.pathsep}{os.environ['PATH']}")
+    elif sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS"):
+        import winreg
+        base = r"Software\Classes\mailto"
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base) as k:
+            winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\shell\open\command") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, r'"C:\Windows\System32\whoami.exe" "%1"')
     out, orig = [], webansicht._Watch.on_Log_entryAdded
 
     def entry(self, session, p):
@@ -384,6 +392,8 @@ def test_real_no_other_program_starts(browser, server, tmp_path, launched, way):
 
 def test_real_other_program_would_start_without_guard(browser, server, tmp_path, monkeypatch, launched):  # noqa: F811
     """Gegenprobe: Ohne die Sperren meldet der Browser den Start wirklich – sonst bewiese der Test oben nichts."""
+    if sys.platform != "linux" and not os.environ.get("GITHUB_ACTIONS"):
+        pytest.skip("würde das echte Mailprogramm öffnen")
     monkeypatch.setattr(webansicht, "PREFERENCES", {})
     monkeypatch.setattr(webansicht, "_STAY_JS", "")
     server.pages["/"] = OUTWARD["link"]
