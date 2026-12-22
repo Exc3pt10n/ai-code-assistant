@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.22.3 – 22.12.2026
+
+**Große Aufträge laufen schneller und weiter**
+- **Mehr Gedächtnis:** Die App misst jetzt, wie viel Grafikspeicher das Gedächtnis eines Modells wirklich braucht, statt mit der Obergrenze zu rechnen. Passt mehr hinein, nutzt sie es.
+- **Weniger Warten:** Ist das Gedächtnis voll, kürzt die App den Verlauf auf Vorrat statt bei jedem Schritt. Vorher musste Ollama danach jedes Mal alles neu lesen.
+- **Behoben:** Die App verweigerte das erneute Lesen einer Datei, obwohl ihr Inhalt vorher aus dem Gedächtnis gekürzt worden war.
+- **Schrittlimit:** Ist der Plan noch offen und das Modell kommt voran, gibt es weitere Schritte, statt mitten im Umbau aufzuhören.
+- Berichte des Helfers dürfen länger sein und werden seltener abgeschnitten.
+
 ## 0.22.2 – 22.12.2026
 
 - **Umgebung in zwei Stufen:** Rechts stehen zuerst nur Plan, Hintergrund, Änderungen und Gedächtnis. Der Knopf „Erweitert“ blendet Projekt, Modell und System dazu ein: als zweite Spalte, wenn neben dem Chat genug Platz ist, sonst darunter. Die App merkt sich deine Auswahl.

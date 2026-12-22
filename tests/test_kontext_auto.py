@@ -107,3 +107,26 @@ def test_settings_switch_between_auto_and_fixed(tmp_path, monkeypatch):
     assert app._ctx_auto()
     app.hardware = {"model_mem": {"kind": "ram"}}                # ohne eigene Grafikkarte nie automatisch
     assert not app._ctx_auto()
+
+
+def test_measured_need_beats_the_stated_upper_bound(tmp_path, monkeypatch):
+    """Gesehen 22.12.2026: 40.960 Token, obwohl 65.536 passten – der angegebene Bedarf war nur eine Obergrenze."""
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Karte(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN // 8)
+    ctx, gpu = kontext.fit(k, "m", 24576)
+    assert (ctx, gpu) == (kontext.MAX_AUTO, 100) and k.bedarf() < k.total and len(k.laden) == 2
+    neu = Karte(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN // 8)      # Neustart: gleich richtig laden
+    assert kontext.fit(neu, "m", 24576)[0] == kontext.MAX_AUTO and len(neu.laden) == 1
+
+
+def test_wrong_measurement_is_corrected_and_not_taken_with_other_models(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Karte(monkeypatch, andere=2.2, datei=17.9)
+    k._measured_needs = {f"m|{int(17.9 * 2**30)}": 1000.0}                     # viel zu kleiner alter Messwert
+    ctx, gpu = kontext.fit(k, "m", 24576)
+    assert gpu == 100 and k.bedarf() < k.total
+    k2 = Karte(monkeypatch, andere=1.5)
+    k2._measured_needs = {}
+    k2.ctx = 4096                                                             # es ist schon ein Modell geladen
+    kontext.fit(k2, "m", 24576)
+    assert k2._measured_needs == {}

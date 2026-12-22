@@ -6,6 +6,8 @@ Grafikkarte oder ohne Messwerte bleibt alles wie bisher (Standardgröße, bei Be
 """
 from __future__ import annotations
 
+import json
+
 from .backends import BackendError, _post_stream, fit_context, gpu_share, is_cloud_model
 from .config import default_ctx
 
@@ -28,7 +30,6 @@ def model_needs(backend, model: str) -> tuple[int, int] | None:
     cache = backend.__dict__.setdefault("_needs", {})
     if model in cache:
         return cache[model]
-    import json
     try:
         resp = _post_stream(backend.url + "/api/show", {"model": model}, timeout=30)
         with resp:
@@ -75,6 +76,49 @@ def _usage() -> tuple[float, float] | None:
     return (float(used), float(total)) if used is not None and total else None
 
 
+def _key(backend, model: str) -> str:
+    sizes = backend._file_sizes()
+    return f"{model}|{sizes.get(model) or sizes.get(model + ':latest') or 0}"
+
+
+def _store():
+    from .config import data_dir
+    return data_dir() / "gedaechtnis_bedarf.json"
+
+
+def _measured(backend, model: str) -> float | None:
+    """Gemessener Bedarf je Token (Bytes) vom letzten Laden; None = noch nie gemessen."""
+    cache = backend.__dict__.get("_measured_needs")
+    if cache is None:
+        try:
+            raw = json.loads(_store().read_text(encoding="utf-8"))
+            cache = {k: float(v) for k, v in raw.items() if float(v) > 0}
+        except (OSError, ValueError, TypeError, AttributeError):
+            cache = {}
+        backend._measured_needs = cache
+    return cache.get(_key(backend, model))
+
+
+def _measure(backend, model: str, before: float, after: float, ctx: int) -> None:
+    """Aus dem Verbrauch vor und nach dem Laden den Bedarf je Token bestimmen und merken.
+
+    Die Angaben des Modells sind nur eine Obergrenze. Gesehen 22.12.2026: muse-glimmer-1.5 bekam 40.960 Token, weil
+    die Rechnung mehr verlangte, obwohl am selben Tag 65.536 in denselben Grafikspeicher passten. Der Rechenpuffer
+    steckt mit im Messwert – er ist also eher zu hoch als zu niedrig."""
+    needs, size = model_needs(backend, model), float(_key(backend, model).rsplit("|", 1)[1])
+    if not needs or not size or ctx < MIN_CTX:
+        return
+    real = max(((after - before) * GB - size) / ctx, needs[0] / 16)
+    _measured(backend, model)                            # Zwischenspeicher anlegen
+    backend._measured_needs[_key(backend, model)] = real
+    try:
+        path = _store()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(backend._measured_needs), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _loaded(backend, model: str) -> dict | None:
     names = {model, model + ":latest"}
     return next((m for m in backend.ps() if m.get("name") in names), None)
@@ -86,6 +130,8 @@ def estimate(backend, model: str) -> int | None:
     if not needs or not use:
         return None
     per_token, limit = needs
+    real = _measured(backend, model)
+    per_token = min(per_token, real or per_token)
     used, total = use
     ld = _loaded(backend, model)
     if ld and ld.get("context"):             # belegt enthält Modell und jetziges Gedächtnis
@@ -95,7 +141,7 @@ def estimate(backend, model: str) -> int | None:
         size = sizes.get(model) or sizes.get(model + ":latest")
         if not size:
             return None
-        free = total - used - reserve(total) - size * 1.03 / GB
+        free = total - used - reserve(total) - size * (1.0 if real else 1.03) / GB        # im Messwert steckt der Puffer schon
     return fitting(free, per_token, limit)
 
 
@@ -126,10 +172,13 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
         # schon passend geladen: nicht für wenig Unterschied neu laden
         if have >= base and have - RASTER <= start < have + SCHWELLE:
             start = have
+    before = _usage() if not backend.ps() else None       # nur messen, wenn vorher gar kein Modell geladen war
     ctx, gpu = fit_context(backend, model, start)
     if want is None or gpu != 100:
         return ctx, gpu
     use = _usage()
+    if before and use and use[0] <= use[1] - 0.3:        # randvoll wäre der Messwert zu klein
+        _measure(backend, model, before[0], use[0], ctx)
     if use and use[0] > use[1] - 0.3 and ctx > base:     # randvoll: Treiber lagert sonst unbemerkt aus
         return fit_context(backend, model, base)
     more = estimate(backend, model) or 0                 # jetzt mit gemessenem Verbrauch
@@ -137,6 +186,8 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
         backend.warmup(model, more)
         gpu2, use = gpu_share(backend, model), _usage()
         if gpu2 == 100 and use and use[0] <= use[1] - 0.3:
+            if before:
+                _measure(backend, model, before[0], use[0], more)
             return more, gpu2
         backend.warmup(model, ctx)
     return ctx, gpu

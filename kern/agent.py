@@ -619,9 +619,11 @@ _PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
 
 STEP_BONUS = 5          # Q2: Verlängerung je Fortschritt
 STEP_BONUS_MAX = 15     # höchstens so viele Zusatzschritte
+PLAN_BONUS_MAX = 60        # höchstens so viele weitere Schritte, solange der Plan offen ist und es vorangeht
 # C4: Helfer mit frischem Gedächtnis
 HELPER_STEPS = 12          # Werkzeugrunden, danach muss der Helfer berichten
-HELPER_REPORT = 3000       # so viel Bericht geht an das Hauptmodell zurück
+HELPER_REPORT = 9000       # so viel Bericht geht höchstens an das Hauptmodell zurück (kleines Gedächtnis: weniger)
+TRIM_TARGET = 0.7          # beim Kürzen des Verlaufs bis auf diesen Anteil heruntergehen
 HELPER_RESULT = 12000      # so viel einer Werkzeugausgabe sieht der Helfer
 HELPER_PROMPT = (
     "You are a helper of a coding assistant, working in the project '{root}' ({os}). You get ONE research "
@@ -1269,6 +1271,11 @@ class Agent:
         tools_chars = len(json.dumps(self._tools() or []))
         budget = int(((num_ctx * 0.92 - reserve) * cpt) * scale) - len(self.system or "") - tools_chars - 1500
 
+        # Auf Vorrat kürzen: Jede Kürzung am Anfang macht Ollamas Zwischenspeicher ungültig, dann wird ALLES neu
+        # gelesen. Gemessen 22.12.2026 (RX 7900 XTX, 40k): ab dem 9. Schritt je Schritt gut 30 s, zusammen 18 von 30
+        # Minuten. Mit Luft kommen mehrere Schritte ohne Kürzung aus. Kleine Gedächtnisse brauchen jeden Platz.
+        target = int(budget * TRIM_TARGET) if num_ctx >= 24576 else budget
+
         def size():
             return sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""))) for m in self.history)
 
@@ -1280,7 +1287,7 @@ class Agent:
                 c = self.history[i]["content"]
                 if len(c) > 400:
                     self.history[i] = {**self.history[i], "_cut": True, "content": c[:300] + "\n[… shortened to save context]"}
-                if size() <= budget:
+                if size() <= target:
                     break
         if size() > budget:
             # 1b) alte Werkzeug-Aufrufe mit ganzen Dateien (write_file, edit_file) kürzen – der Inhalt steht in der
@@ -1298,7 +1305,7 @@ class Agent:
                         c = {**c, "function": {**fn, "arguments": args}} if "function" in c else {**c, "arguments": args}
                     calls.append(c)
                 self.history[i] = {**m, "_cut": True, "tool_calls": calls}
-                if size() <= budget:
+                if size() <= target:
                     break
         cur0 = self._turn_start_index()
         if size() > budget:
@@ -1311,7 +1318,7 @@ class Agent:
                 c = self.history[i].get("content") or ""
                 if len(c) > 500 and not c.endswith(SHORT_NOTE):
                     self.history[i] = {**self.history[i], "_cut": True, "content": c[:350] + SHORT_NOTE}
-                if size() <= budget:
+                if size() <= target:
                     break
         if size() > budget and len(self.history) - cur0 > 8:
             # 1d) immer noch zu groß: die ältesten Schritte der laufenden Runde weglassen (Auftrag und die letzten
@@ -1325,7 +1332,7 @@ class Agent:
             else:
                 self.history[start] = {**self.history[start], "_cut": True, "content": note}
             start += 1
-            while size() > budget and len(self.history) - start > 6:
+            while size() > target and len(self.history) - start > 6:
                 self.history.pop(start)
                 # kein Werkzeug-Ergebnis ohne seinen Aufruf am Anfang stehen lassen
                 while start < len(self.history) and (self.history[start]["role"] == "tool" or (
@@ -2601,7 +2608,7 @@ class Agent:
             ctx_retries = parse_retries = 0
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
-            bonus, _step = 0, -1
+            bonus, plan_bonus, _step = 0, 0, -1
             self._last_round = False
             self._prog = {"best": None, "at": -1, "stuck": 0}
             self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
@@ -2609,6 +2616,7 @@ class Agent:
             self._pending_commit = None       # C1: Commit erst nach der Prüfung
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
+            read_msgs: dict[str, dict] = {}   # Lese-Aufruf → Nachricht mit dem Inhalt (weg = gekürzt)
             idle, idle_hinted = 0, False
             read_max = read_limit(sum(e.lines for p, e in self.project.files.items() if CODE_FILE_RE.search(p)
                                       and not p.endswith((".json", ".yml", ".yaml", ".xml"))), self._turn_text)
@@ -2623,6 +2631,14 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    f"Schrittlimit erreicht, aber die Prüfungen werden gerade besser – AI Code Assistant "
                                    f"gibt {STEP_BONUS} weitere Schritte."})
+                    elif (budget and edits_done and idle < IDLE_HINT and plan_bonus < PLAN_BONUS_MAX and self._todos_open()
+                          and not self.settings.get("unattended")):
+                        # Mitten im Plan, und es geht voran: nicht mit halb umgebautem Projekt aufhören
+                        budget += STEP_BONUS
+                        plan_bonus += STEP_BONUS
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   f"Schrittlimit erreicht, aber der Plan ist noch nicht fertig ({len(self._todos_open())} "
+                                   f"offen) – AI Code Assistant gibt {STEP_BONUS} weitere Schritte."})
                     elif report_mode and budget and not self._last_round:
                         # Frage/Analyse: am Schrittlimit nicht stumm aufhören, sondern mit dem Gefundenen antworten
                         self._last_round = True
@@ -3146,6 +3162,8 @@ class Agent:
                     if c["name"] in PROGRAM_TOOLS:     # Programm-Ausgabe ändert sich: kein „Wiederholung“
                         state += "@" + ",".join(f"{p.id}:{p.seq}:{p.code}" for p in self.toolbox.programs.programs.values())
                     sig = c["name"] + json.dumps(c["arguments"], sort_keys=True) + state
+                    if c["name"] == "read_file" and sig in read_msgs and not any(m is read_msgs[sig] for m in self.history):
+                        signatures[sig] = 0        # Inhalt wurde zum Platzsparen gekürzt: neu lesen ist berechtigt
                     signatures[sig] = signatures.get(sig, 0) + 1
                     sid = uuid.uuid4().hex[:8]
                     self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": c["name"],
@@ -3248,6 +3266,8 @@ class Agent:
                     if self.native_tools:
                         self.history.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"],
                                              "content": r.text})
+                        if c["name"] == "read_file" and signatures[sig] <= 2:
+                            read_msgs[sig] = self.history[-1]
                     else:
                         text_results.append(f"<tool_result name=\"{c['name']}\">\n{r.text}\n</tool_result>")
                 if text_results:
@@ -3717,8 +3737,9 @@ class Agent:
         if not report:
             return ToolResult("The helper found no answer. Do the research yourself.", "Helfer ohne Ergebnis",
                               ok=False, detail="\n".join(log))
-        if len(report) > HELPER_REPORT:
-            report = report[:HELPER_REPORT] + "\n[… report cut]"
+        room = min(HELPER_REPORT, max(3000, int(num_ctx * CHARS_PER_TOKEN * 0.07)))
+        if len(report) > room:
+            report = report[:room] + "\n[… report cut]"
         detail = "Schritte des Helfers:\n" + ("\n".join(log) or "(keine)") + "\n\nBericht:\n" + report
         return ToolResult("Helper report (fresh memory, read-only, " + str(steps) + " tool steps):\n" + report,
                           f"Bericht nach {steps} Schritten", detail=detail)
