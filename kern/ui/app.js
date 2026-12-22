@@ -2696,6 +2696,9 @@ function handle(ev) {
     case "queue":
       queueItems = ev.items || []; queuePaused = !!ev.paused; renderQueue();
       break;
+    case "geplant": case "geplant_bericht":      // I2: geplant.js
+      onPlannedEvent(ev);
+      break;
     case "queue_report": {
       const c = el("div", "card queue-report");
       const lbl = { fertig: "fertig", fehler: "Fehler", gestoppt: "gestoppt" };

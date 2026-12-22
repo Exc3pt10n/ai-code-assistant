@@ -38,6 +38,22 @@ for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
 Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
 if (-not $ok) { throw "Das installierte Programm antwortet nicht" }
 
+Write-Host "Aufruf ohne Oberfläche (aus einem fremden Ordner)"
+$proj = Join-Path $env:RUNNER_TEMP "aica-projekt"
+New-Item -ItemType Directory -Force $proj | Out-Null
+Set-Content (Join-Path $proj "a.txt") "Hallo"
+Push-Location $env:RUNNER_TEMP
+$cmd = Join-Path $dir "aica.cmd"
+& $cmd -p "Was steht in a.txt?" --project (Join-Path $proj "fehlt")
+$code = $LASTEXITCODE
+if ($code -ne 2) { throw "Falscher Aufruf: Rückgabewert $code statt 2" }
+# Hier läuft kein Modell-Server: erwartet wird ein lesbares Ergebnis mit Rückgabewert 1
+$json = & $cmd -p "Was steht in a.txt?" --project $proj --model m:latest --format json | Out-String
+$code = $LASTEXITCODE
+Pop-Location
+if ($code -ne 1 -or ($json | ConvertFrom-Json).status -ne "fehler") { throw "Aufruf ohne Oberfläche: Rückgabewert $code, Ausgabe $json" }
+$global:LASTEXITCODE = 0      # die 1 war gewollt und darf nicht der Rückgabewert dieses Tests werden
+
 Write-Host "Deinstallieren"
 Start-Sleep -Seconds 2
 $un = Join-Path $dir "unins000.exe"

@@ -764,7 +764,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
     hook_ereignisse.beginnen(agent)
     try:
         agent._turn_text = shown
-        cp = checkpoint.create(agent.project.root, f"vor: {shown[:80]}")
+        cp = None if agent.settings.get("no_checkpoint") else checkpoint.create(agent.project.root, f"vor: {shown[:80]}")
         if cp:
             agent.emit({"type": "savepoint", "turn": tid, "start": cp})        # G4: „Ab hier neu“
         agent.project.refresh()

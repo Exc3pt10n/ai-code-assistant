@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.25.0 – 22.12.2026
+
+**Neu**
+- **Geplante Aufträge:** Lass die App täglich, an bestimmten Wochentagen oder alle paar Stunden etwas erledigen, solange sie läuft (links unter „Geplante Aufträge“). „Nur lesen“ ändert nichts. „Auf eigenem Zweig“ arbeitet in einer getrennten Kopie, dein Projektordner und der Hauptzweig bleiben unberührt. Hochgeladen wird nie etwas. Verpasste Zeiten werden einmal nachgeholt, das Ergebnis steht als Chat in der Seitenleiste.
+- **Ohne Oberfläche:** Aufträge aus Skripten starten, zum Beispiel `aica.cmd -p "Prüfe die Fehlerbehandlung" --project C:\Pfad --format json`. Ohne `--write` und `--commands` wird nur gelesen. `aica.cmd` liegt im Installationsordner.
+
 ## 0.24.0 – 22.12.2026
 
 **Neu**

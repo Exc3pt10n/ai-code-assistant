@@ -1210,3 +1210,16 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .page-view .explain code { word-break: break-all; }
 .modal-card.shot { width: fit-content; max-width: 100%; max-height: calc(94 * var(--vh)); }
 .modal-card.shot img { display: block; max-width: 100%; border: 1px solid var(--border); background: #fff; }
+/* I2: geplante Aufträge */
+.gp-dot { margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.gp-dot[hidden], .gp-when [hidden], .gp-days[hidden] { display: none; }
+.gp-card .gp-dot { margin-left: 0; }
+.gp-card .set-help .ic { width: 13px; height: 13px; vertical-align: -2px; }
+.gp-last { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
+.gp-empty { color: var(--muted); padding: 18px 0 4px; }
+.gp-form > label { display: block; font-size: 14px; margin-top: 10px; }
+.gp-form > label .set-input { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
+.gp-when { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.gp-when input[type="number"] { width: 80px; }
+.gp-days { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; }
+.gp-fern .hunk-bar { display: none; }
