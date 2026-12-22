@@ -303,7 +303,16 @@ def schreiben(basis: Path):
             r = subprocess.run(f"{exe} /c echo x>{draussen}\\exe3.txt", capture_output=True, cwd=p)
             mess("SCHREIB dasselbe nach dem Entfernen:", (draussen / "exe3.txt").exists())
             mess("SCHREIB aus dem Projekt verschobene Datei nach dem Entfernen:", w.rechte(draussen / "herausgezogen.txt"))
-            mess("SCHREIB Junction-Ziel und Lager nach dem Entfernen wie vorher:", [ohne_rest(w.rechte(q)) for q in wache] == [ohne_rest(q) for q in vorher])
+            for q, alt in zip(wache, vorher):
+                mess("SCHREIB nach dem Entfernen wie vorher:", q.name, ohne_rest(w.rechte(q)) == ohne_rest(alt),
+                     "|| vorher", alt, "|| nachher", w.rechte(q))
+            # Zwei Projekte gleichzeitig markiert: Kommt ein Befehl des einen an das andere heran?
+            eins, zwei = ab.Abschottung(p, daten=b / "d3"), ab.Abschottung(anderes, daten=b / "d3")
+            eins.einrichten()
+            zwei.einrichten()
+            code = eins.starten(f"echo y>{anderes}\\fremdes_projekt.txt").wait(20)
+            mess("SCHREIB zwei Projekte gleichzeitig markiert, eins schreibt ins andere:", code == 0)
+            mess("SCHREIB Fehler beim Entfernen:", eins.entfernen() + zwei.entfernen())
             code = ab.Prozess(f"echo y>>{p}\\unterordner_neu.txt", b, env).wait(20)
             mess("SCHREIB abgeschotteter Befehl im Projekt NACH dem Entfernen, Exit (1 = gesperrt):", code)
             # Projekt direkt auf dem Laufwerk (dort gibt Windows Nutzern oft nur „Ändern“, nicht Vollzugriff)
