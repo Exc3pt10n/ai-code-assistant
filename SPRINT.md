@@ -851,6 +851,12 @@ Schlussantwort, läuft er als Folgeauftrag im selben Chat; nach Stopp, Fehler od
 Eingabefeld. Grenzen: Eine Antwort, die das Modell gerade schreibt, wird nicht unterbrochen; Anhänge gehen erst danach.
 Noch nicht mit einem echten Modell gemessen. Tests: `tests/test_lenken.py`.
 
+**G4 Stand:** fertig. An jeder eigenen Nachricht „Ab hier neu“: Unterhaltung und Code, nur Unterhaltung, nur Code oder als neuen
+Chat abzweigen. Je Auftrag gibt es einen Sicherungspunkt davor und danach; zurückgesetzt werden nur Dateien, die ein Auftrag
+geändert hat. Auch anderweitig geänderte Dateien zeigt die App vorher, und „Doch wiederherstellen“ nimmt das Zurücksetzen des
+Codes zurück. Grenzen: Eine zurückgesetzte Unterhaltung lässt sich nicht wiederholen (dafür „abzweigen“), Commits bleiben
+bestehen, Chats aus älteren Versionen haben keine Sicherungspunkte. Tests: `tests/test_zurueck.py`.
+
 **Zusätzlich (Wunsch 22.12.2026):** Keine feste Obergrenze mehr fürs automatische Gedächtnis (vorher 65.536 Token). Es zählen
 nur der freie Grafikspeicher und das größte Gedächtnis des Modells; die Reserve bleibt bei großen Karten bei höchstens 3 GB.
 Von Hand sind Größen bis zur Grenze des Modells wählbar. Grenze: Bei mehreren Grafikkarten rechnet die App nur mit der größten.

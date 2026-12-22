@@ -2619,6 +2619,8 @@ class Agent:
             t_cp = time.perf_counter()
             cp = None if getattr(self, "_repo", None) else checkpoint.create(self.project.root, f"vor: {text[:80]}")
             tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": cp is not None})
+            if cp:
+                self.emit({"type": "savepoint", "turn": tid, "start": cp})      # G4: „Ab hier neu“
             idx = self.project.refresh()
             now_files = set(self.project.files)
             map_files = getattr(self, "_map_files", set())
@@ -3592,7 +3594,14 @@ class Agent:
             if files:
                 self.turn_changes[tid] = self.toolbox.changes
                 self.emit({"type": "changes", "turn": tid, "files": files})
-            if cp and any(t["tool"] in ("run_command", "start_program", "send_input") for t in tool_stats):
+            ran = any(t["tool"] in ("run_command", "start_program", "send_input") for t in tool_stats)
+            if cp:                                       # ohne Änderung und Befehl ist der Stand danach derselbe
+                t_cp = time.perf_counter()
+                end = checkpoint.create(self.project.root, f"nach: {text[:80]}") if files or ran or self.toolbox.changes.originals else cp
+                tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": end is not None})
+                if end:
+                    self.emit({"type": "savepoint", "turn": tid, "end": end})
+            if cp and ran:
                 # Befehle können Dateien verändert haben, die „Rückgängig“ nicht kennt
                 touched = checkpoint.changed(self.project.root, cp)
                 extra = [f for f in touched if f not in self.toolbox.changes.originals]

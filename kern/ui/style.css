@@ -940,6 +940,16 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .queue-row { max-width: 820px; margin: 0 auto 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 6px 10px; font-size: 13px; }
 .steer-row { max-width: 820px; margin: 0 auto 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .steer-row > span { flex: 1; min-width: 180px; }
+.msg-rewind { opacity: 0; margin-top: 2px; padding: 2px 8px; }
+.msg-user:hover .msg-rewind, .msg-rewind:focus-visible { opacity: 1; }
+@media (hover: none) { .msg-rewind { opacity: 1; } }
+.rewound { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.rw-opts { display: grid; gap: 8px; margin: 14px 0; }
+.rw-opt { display: grid; gap: 2px; text-align: left; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: none; color: var(--text); cursor: pointer; font: inherit; }
+.rw-opt span { font-size: 13px; color: var(--muted); }
+.rw-opt:hover:not(:disabled), .rw-opt:focus-visible { border-color: var(--accent); }
+.rw-opt:disabled { opacity: .55; cursor: default; }
+.error.rw-warn { display: block; margin-bottom: 10px; }
 .msg-user.steer .steer-st { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .task-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; }
 .task-row > div { flex: 1; min-width: 220px; overflow-wrap: anywhere; }

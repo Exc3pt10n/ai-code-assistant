@@ -22,7 +22,7 @@ from pathlib import Path
 from .config import data_dir
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-KEEP = 60                     # so viele Sicherungspunkte je Projekt behalten
+KEEP = 120                    # (zwei je Auftrag: davor und danach) so viele Sicherungspunkte je Projekt behalten
 MAX_FILES = 20000             # größere Projekte: kein Sicherungspunkt (würde zu lange dauern)
 EXCLUDE = """.git/
 node_modules/
@@ -134,8 +134,26 @@ def changed(root: Path, cp: str) -> list[str]:
     return [f for f in out.split("\0") if f]
 
 
-def restore(root: Path, cp: str) -> list[str]:
-    """Projektdateien auf den Stand des Sicherungspunkts zurücksetzen. Liefert die betroffenen Dateien."""
+def diff(root: Path, a: str, b: str | None) -> set[str]:
+    """Dateien, die sich zwischen zwei Sicherungspunkten unterscheiden; b=None: der jetzige Stand."""
+    if not _SHA.match(a or "") or (b is not None and not _SHA.match(b)):
+        raise CheckpointError("Ungültiger Sicherungspunkt.")
+    root = Path(root)
+    with _LOCK:
+        for cp in (a, b):
+            try:
+                if cp:
+                    _git(root, "cat-file", "-e", cp + "^{commit}")
+            except CheckpointError:
+                raise CheckpointError("Dieser Sicherungspunkt ist nicht mehr vorhanden.") from None
+        if b is None:
+            _snapshot_tree(root)
+        out = _git(root, "diff", *(["--cached"] if b is None else []), "--name-only", "--no-renames", "-z", a, *([b] if b else []))
+    return {f for f in out.split("\0") if f}
+
+
+def restore(root: Path, cp: str, only: set[str] | None = None) -> list[str]:
+    """Projektdateien auf den Stand des Sicherungspunkts zurücksetzen (only: nur diese). Liefert die betroffenen Dateien."""
     if not _SHA.match(cp or ""):
         raise CheckpointError("Ungültiger Sicherungspunkt.")
     root = Path(root)
@@ -145,7 +163,8 @@ def restore(root: Path, cp: str) -> list[str]:
         except CheckpointError:
             raise CheckpointError("Dieser Sicherungspunkt ist nicht mehr vorhanden.") from None
         _snapshot_tree(root)
-        files = [f for f in _git(root, "diff", "--cached", "--name-only", "--no-renames", "-z", cp).split("\0") if f]
+        files = [f for f in _git(root, "diff", "--cached", "--name-only", "--no-renames", "-z", cp).split("\0")
+                 if f and (only is None or f in only)]
         if not files:
             return []
         in_cp = set(f for f in _git(root, "ls-tree", "-r", "--name-only", "-z", cp).split("\0") if f)
