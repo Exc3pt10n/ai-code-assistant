@@ -1,5 +1,6 @@
 # Baut bei jeder Änderung auf main das Windows-Installationsprogramm, testet es auf einem
 # echten Windows-Rechner (installieren, starten, deinstallieren) und stellt es als Release bereit.
+# Tests und Bau laufen gleichzeitig; veröffentlicht wird nur auf main und nur, wenn ALLES bestanden ist.
 name: Windows-Installer
 
 on:
@@ -9,15 +10,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: windows-installer
+  group: windows-installer-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  tests:
     runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -25,26 +31,45 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Version lesen
-        id: v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Pakete
         shell: bash
         run: |
-          v=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)', open('kern/__init__.py').read()).group(1))")
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+          npm i -g --no-audit --no-fund pyright typescript-language-server typescript@5 > npm.log 2>&1 & npm=$!
+          python -m pip install -q pytest psutil sqlglot
+          wait $npm || { cat npm.log; exit 1; }
+          rm npm.log
+
+      - name: Tests
+        shell: bash
+        env:
+          KERN_TEIL: ${{ matrix.teil }}/4
+        run: python -m pytest -q -rs --durations=12 tests
+
+  echte-werkzeuge:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Sprachserver installieren
-        shell: bash
-        run: npm i -g pyright typescript-language-server typescript@5
-
-      - name: Tests
+      - name: Pakete
         shell: bash
         run: |
+          npm i -g --no-audit --no-fund pyright typescript-language-server typescript@5 > npm.log 2>&1 & npm=$!
           python -m pip install -q pytest psutil sqlglot
-          python -m pytest -q -rs tests
+          wait $npm || { cat npm.log; exit 1; }
+          rm npm.log
 
       - name: Sprachserver-Tests gegen die echten Server
         shell: bash
@@ -61,6 +86,25 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           ABAPUNIT_TOOLS="$RUNNER_TEMP/abapunit" python -m pytest -q -rs tests/test_core.py -k abapunit_real_run
 
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Version lesen
+        id: v
+        shell: bash
+        run: |
+          v=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)', open('kern/__init__.py').read()).group(1))")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
       - name: Installer bauen
         shell: pwsh
         run: ./installer/build.ps1 -Version ${{ steps.v.outputs.version }}
@@ -74,15 +118,30 @@ jobs:
           name: AI-Code-Assistant-Setup-${{ steps.v.outputs.version }}
           path: dist/*.exe
 
+  release:
+    needs: [tests, echte-werkzeuge, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: AI-Code-Assistant-Setup-${{ needs.build.outputs.version }}
+          path: dist
+
       - name: Als Release bereitstellen
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v${{ steps.v.outputs.version }}"
+          tag="v${{ needs.build.outputs.version }}"
           # Release-Notizen aus CHANGELOG.md (Abschnitt dieser Version), darunter der Installationshinweis
           prev=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
-          PYTHONIOENCODING=utf-8 python -m kern.changelog "${{ steps.v.outputs.version }}" "$prev" > notes.md || true
+          PYTHONIOENCODING=utf-8 python3 -m kern.changelog "${{ needs.build.outputs.version }}" "$prev" > notes.md || true
           printf '\n\n---\nInstallationsprogramm für Windows 10/11: herunterladen, doppelklicken, fertig. Keine Administratorrechte nötig.\n' >> notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/*.exe --clobber
