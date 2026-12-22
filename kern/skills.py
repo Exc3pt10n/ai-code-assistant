@@ -28,7 +28,7 @@ import re
 import threading
 from pathlib import Path
 
-from .config import data_dir
+from .config import data_dir, ersetzen
 from .github import SECRET_PATTERNS
 
 TOOL = "load_skill"
@@ -161,7 +161,7 @@ def _save(d: dict) -> None:
     f = _state_file()
     tmp = f.with_suffix(".neu")
     tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, f)
+    ersetzen(tmp, f)
 
 
 def _key(root) -> str:

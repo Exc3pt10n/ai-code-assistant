@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from . import __version__, geheim, mcp_http
-from .config import data_dir
+from .config import data_dir, ersetzen
 
 PROTOCOL = "2025-06-18"
 START_TIMEOUT = 30           # Sekunden bis zur Antwort auf initialize (npx lädt beim ersten Mal nach)
@@ -98,7 +98,7 @@ def save(servers: list[dict]) -> None:
     tmp.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
     if os.name != "nt":
         os.chmod(tmp, 0o600)
-    os.replace(tmp, f)
+    ersetzen(tmp, f)
 
 
 def public(servers: list[dict]) -> list[dict]:
