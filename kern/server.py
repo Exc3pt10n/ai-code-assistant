@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, mcp, hardware, hook_ereignisse, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig, skills, prwache
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, mcp, hardware, hook_ereignisse, hooks, meldung, ollama_tuning, programme, projektregeln, sessions, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig, skills, prwache, notizen, rollen
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -42,6 +42,7 @@ def _ui_file(name: str) -> bytes:
     return _UI_CACHE[name]
 STATIC = {"/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript",
+          "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
@@ -260,7 +261,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox")},
+                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen")},
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
@@ -287,6 +288,7 @@ class App:
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
                 "git": git_info(self.project.root) if self.project.indexed else None,
                 "rules": 0 if is_free_dir(self.project.root) else projektregeln.count(self.project.root),
+                "notes": len(notizen.alle(None if is_free_dir(self.project.root) else self.project.root)),
                 "rule_files": [] if is_free_dir(self.project.root) else
                 [{"name": f["name"], "chars": f["chars"], "cut": f["cut"]}
                  for f in projektregeln.other_files(self.project.root)],
@@ -331,7 +333,7 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
-            if k in ("ctx_auto", "unload_on_exit", "notify_done"):
+            if k in ("ctx_auto", "unload_on_exit", "notify_done", "notizen"):
                 v = v is not False
             if k == "sandbox":
                 v = v is True
@@ -1890,6 +1892,10 @@ def make_handler(app: App):
                     elif what:
                         raise ValueError("Unbekannte Aktion.")
                     return self._json({"ok": True, **skills.overview(root)})
+                elif p.startswith(("/api/notizen", "/api/rollen")):
+                    root = app.project.root if app.project and not is_free_dir(app.project.root) else None
+                    teil = notizen if p.startswith("/api/notizen") else rollen
+                    return self._json({"ok": True, **teil.anfrage(root, re.sub(r"^/api/[a-z]+", "", p), b)})
                 elif p == "/api/project/hooks":
                     root = app.rules_root()
                     return self._json({"ok": True, "text": hooks.read(root) or hooks.TEMPLATE, "path": hooks.REL_PATH,

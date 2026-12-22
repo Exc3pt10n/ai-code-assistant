@@ -1358,7 +1358,7 @@ async function githubPicker() {
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
 const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweiterungen", "Erweiterungen"], ["erweitert", "Erweitert"]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["skills", "datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["skills", "rollen", "datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
 
@@ -1396,6 +1396,7 @@ function settingsPart(tab) {
         <span><b>Eigener Zweig für jede Aufgabe</b><small>In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst. Aus: Änderungen landen direkt auf dem geöffneten Zweig.</small></span></label>
       <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
         <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
+      ${notizSchalter(st)}
       ${S.sandbox_possible ? `<label class="set-toggle"><input type="checkbox" id="sSandbox" ${st.sandbox ? "checked" : ""}>
         <span><b>Schutz vor Versehen: Befehle nur im Projekt schreiben lassen (Versuch)</b><small>Befehle des Modells können dann außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen. Git-Hooks, <code>git submodule</code> und Git Bash laufen damit nicht; in solchen Fällen fragt die App, ob der Befehl einmal ohne Schutz laufen darf. Bei großen Projekten dauert der erste Befehl je Auftrag einige Sekunden länger.</small></span></label>` : ""}
       ${meldung.html(st)}
@@ -1466,6 +1467,7 @@ function settingsPart(tab) {
         Skills aus einem Projekt gelten erst, wenn du sie freigegeben hast – nach jeder Änderung erneut.</div>
       <div id="skillBox"><div class="set-help">Wird geladen …</div></div>`;
   }
+  if (tab === "rollen") return rollenTeil();        // rollen.js
   if (tab === "datenbank") {
     return `<h3>Eigene Datenbank</h3>
       <div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
@@ -1876,6 +1878,7 @@ function renderSettingsTab() {
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
   if ($("skillBox")) fillSkills();
+  if ($("rollenBox")) fillRollen();
   if ($("dbBox")) fillDb();
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
@@ -1901,6 +1904,7 @@ function renderSettingsTab() {
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
+  if ($("sNotizen")) $("sNotizen").onchange = (e) => saveSetting({ notizen: e.target.checked });
   if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
@@ -3336,6 +3340,9 @@ function handle(ev) {
       scrollDown();
       break;
     }
+    case "notiz":                                    // notizen.js
+      notizZeigen(ev);
+      break;
     case "rule_suggest": {
       turnCtx(ev.turn).ruleSug = ev.rules || [];
       break;
@@ -4824,12 +4831,13 @@ function renderEnv(force) {
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig wechseln">${ic("branch")} ${esc(g.branch || "?")} ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
-      <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln, Freigaben …"}</button>
+      <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln, Notizen, Freigaben …"}</button>
       ${secOpen("more") ? `<div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
+        ${p.free ? "" : `<div class="env-k">Notizen</div><div class="env-v">${st.notizen === false ? "ausgeschaltet" : p.notes ? fmtNum(p.notes) : "keine"} · <a href="#" id="envNotizen">ansehen</a></div>`}
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : `<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
         <div class="env-k">Skills</div><div class="env-v"><a href="#" id="envSkills">ansehen</a></div>
@@ -4906,6 +4914,7 @@ function renderEnv(force) {
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));
+  const en = $("envNotizen"); if (en) en.onclick = (e) => { e.preventDefault(); openNotizen(); };
   const es = $("envSkills"); if (es) es.onclick = (e) => { e.preventDefault(); openSettings("skills"); };
   const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };

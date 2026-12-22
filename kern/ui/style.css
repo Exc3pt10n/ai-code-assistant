@@ -1223,3 +1223,7 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .gp-when input[type="number"] { width: 80px; }
 .gp-days { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; }
 .gp-fern .hunk-bar { display: none; }
+
+/* ---------- Notizen zum Projekt ---------- */
+.nz-row textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 13.5px; }
+#nzList .mcp-head { margin-top: 6px; }
