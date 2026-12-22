@@ -2609,6 +2609,7 @@ class Agent:
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
+            closing, live_at = False, 0
             self._last_round = False
             self._prog = {"best": None, "at": -1, "stuck": 0}
             self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
@@ -2639,6 +2640,15 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    f"Schrittlimit erreicht, aber der Plan ist noch nicht fertig ({len(self._todos_open())} "
                                    f"offen) – AI Code Assistant gibt {STEP_BONUS} weitere Schritte."})
+                    elif (budget and edits_done and idle < IDLE_HINT and not closing and not self.settings.get("unattended")
+                          and (lint_rounds or (getattr(self, "_todos", None) and not self._todos_open()))):
+                        # Fast fertig: Plan abgehakt oder schon beim Nachbessern. Gesehen 22.12.2026: Refactoring fertig,
+                        # die letzte Korrektur brachte einen neuen Typfehler – und niemand prüfte mehr nach.
+                        closing = True
+                        budget += STEP_BONUS
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   f"Schrittlimit erreicht, aber der Auftrag ist fast fertig – AI Code Assistant gibt "
+                                   f"{STEP_BONUS} Schritte für die Abschlussprüfung."})
                     elif report_mode and budget and not self._last_round:
                         # Frage/Analyse: am Schrittlimit nicht stumm aufhören, sondern mit dem Gefundenen antworten
                         self._last_round = True
@@ -3275,6 +3285,9 @@ class Agent:
                                          + ("\n" + over_note if over_note else "")})
                 elif over_note:
                     self.history.append({"role": "user", "content": over_note})
+                if edits_done != live_at:
+                    live_at = edits_done
+                    self._emit_live_changes(tid)
                 reads = sum(c["name"] != "run_command" for c in calls)       # Tests vorab laufen lassen ist kein Lesen
                 streak = 0 if edits_done or report_mode else streak + reads
                 if streak and reads and step_fresh and read_credit > 0:
@@ -3577,6 +3590,15 @@ class Agent:
     def _todo_text(self) -> str:
         mark = {"done": "[x]", "in_progress": "[>]", "pending": "[ ]"}
         return "\n".join(f"{mark[i['status']]} {i['text']}" for i in getattr(self, "_todos", None) or [])
+
+    def _emit_live_changes(self, tid: str) -> None:
+        """Zwischenstand der geänderten Dateien für die Seitenleiste (ohne Diff; die Karte kommt am Ende)."""
+        try:
+            files = [{k: f[k] for k in ("path", "created", "deleted", "added", "removed")}
+                     for f in self.toolbox.changes.summary(self.project) if not is_selftest_name(f["path"])]
+        except (OSError, ValueError):
+            return
+        self.emit({"type": "changes_live", "turn": tid, "files": files})
 
     def _todos_open(self) -> list[dict]:
         return [i for i in getattr(self, "_todos", None) or [] if i["status"] != "done"]

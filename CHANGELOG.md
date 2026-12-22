@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.22.4 – 22.12.2026
+
+- **Änderungen sofort sichtbar:** Die Seitenleiste zeigt geänderte Dateien schon während des Auftrags, nicht erst am Ende.
+- **Behoben:** Ein fast fertiger Auftrag endete am Schrittlimit, ohne dass die letzte Korrektur noch geprüft wurde. Jetzt gibt es dafür einige Schritte extra.
+
 ## 0.22.3 – 22.12.2026
 
 **Große Aufträge laufen schneller und weiter**

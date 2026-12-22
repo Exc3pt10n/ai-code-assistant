@@ -4163,6 +4163,7 @@ function onPullForModels(ev) {
 
 // ------------------------------------------------------------------ Umgebung (rechte Leiste)
 const ENV_KEY = "aca.env", SYS_KEY = "aca.sys";
+let envLive = [];               // geänderte Dateien des laufenden Auftrags
 const envChanges = new Map();   // Pfad -> {added, removed, created, deleted, undone}
 let envTest = null;             // letztes Testergebnis {ok, summary}
 let sysData = null, sysTimer = 0;
@@ -4256,10 +4257,13 @@ function renderEnvEdit() {
 }
 const sysEnabled = () => !envEdit && secOpen("sys") && (envLay.u.includes("sys") || (extOpen() && envLay.e.includes("sys")));
 
-function envReset() { envChanges.clear(); envTest = null; envTodos = []; envProgs.clear(); renderEnv(); }
+function envReset() { envChanges.clear(); envLive = []; envTest = null; envTodos = []; envProgs.clear(); renderEnv(); }
 
 function envOnEvent(ev) {
-  if (ev.type === "changes") {
+  if (ev.type === "changes_live") {
+    envLive = ev.files || [];           // Zwischenstand des laufenden Auftrags; „changes“ am Ende ersetzt ihn
+  } else if (ev.type === "changes") {
+    envLive = [];
     for (const f of ev.files) {
       const o = envChanges.get(f.path) || { added: 0, removed: 0, created: false, deleted: false };
       envChanges.set(f.path, { added: o.added + f.added, removed: o.removed + f.removed,
@@ -4274,7 +4278,7 @@ function envOnEvent(ev) {
   } else if (ev.type === "program") {
     if (ev.running) envProgs.set(ev.id, ev); else envProgs.delete(ev.id);
   } else if (ev.type === "queue" || ev.type === "pull" || ev.type === "turn_start" || ev.type === "turn_end") {
-    if (ev.type === "turn_end") envProgs.clear();      // gestartete Programme enden mit dem Auftrag
+    if (ev.type === "turn_end") { envProgs.clear(); envLive = []; }      // gestartete Programme enden mit dem Auftrag
     // nur neu zeichnen (erst nach der Verarbeitung dieses Ereignisses)
     return void setTimeout(renderEnv);
   } else return;
@@ -4375,7 +4379,12 @@ function renderEnv(force) {
       ${m && (m.caps || []).includes("thinking") ? `<div class="env-k">Gründlich</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
       <div class="env-k">Erlaubt</div><div class="env-v">${inProject() ? ACCESS[access()].t : "Nur Chat"}</div>
     </div>` : `<div class="env-help">Kein Modell ausgewählt.</div>`;
-  const files = [...envChanges.entries()];
+  const shown = new Map(envChanges);
+  for (const f of envLive) {
+    const o = shown.get(f.path) || { added: 0, removed: 0, created: false };
+    shown.set(f.path, { added: o.added + f.added, removed: o.removed + f.removed, created: o.created || f.created, deleted: f.deleted, undone: false });
+  }
+  const files = [...shown.entries()];
   const ss = S.session_stats;
   const cx = ctxState();
   const chat = `${cx.used ? `<div class="env-v" title="${esc(MEM_TIP)}">${meter(cx.pct, 80)}
