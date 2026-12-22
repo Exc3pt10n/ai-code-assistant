@@ -1476,7 +1476,7 @@ function settingsPart(tab) {
           <span><b>Anderer lokaler Server</b><small>OpenAI-kompatibel, z. B. llama-server aus llama.cpp oder LM Studio.</small></span></label>
       </div>
       <div class="set-label">Adresse</div>
-      <div class="set-line"><input id="sUrl" class="set-input" value="${esc(st.backend === "ollama" ? st.ollama_url : st.openai_url)}">
+      <div class="set-line"><input id="sUrl" class="set-input" aria-label="Adresse des Modell-Servers" value="${esc(st.backend === "ollama" ? st.ollama_url : st.openai_url)}">
         <button class="btn" id="sUrlSave">Übernehmen</button></div>
       ${st.backend === "ollama" ? `<div class="set-help">Standard: http://127.0.0.1:11434</div>
         <label class="set-toggle"><input type="checkbox" id="sUnload" ${st.unload_on_exit !== false ? "checked" : ""}>
@@ -4805,7 +4805,7 @@ function sysHtml() {
     `${de1(d.ram.total_gb - d.ram.used_gb)} GB frei`);
   const g = d.gpu;
   if (g) {
-    row("Grafikkarte", `${g.util == null ? "–" : Math.round(g.util) + " %"}${g.clock ? ` · ${de1(g.clock / 1000)} GHz` : ""}`, g.util, 101, "", g.name || "");
+    row("Grafikkarte", `${g.util == null ? "–" : Math.round(g.util) + " %"}${g.clock ? ` · ${g.clock < 1000 ? `${Math.round(g.clock)} MHz` : `${de1(g.clock / 1000)} GHz`}` : ""}`, g.util, 101, "", g.name || "");
     if (g.mem_total_gb) {
       const ld = S && S.settings.model ? loadedInfo(S.settings.model) : null;
       row("Grafikspeicher", `${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB`, 100 * g.mem_used_gb / g.mem_total_gb, 95,
@@ -4899,7 +4899,7 @@ function renderEnv(force) {
       ${cx.pct >= 80 ? `<div class="env-help warn">Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema besser einen neuen Chat beginnen.</div>` : ""}</div>`
       : `<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
     ${ctxLive && ctxLive.calls ? `<div class="env-grid" style="margin-top:8px"><div class="env-k">${busy ? "Läuft gerade" : "Letzter Auftrag"}</div><div class="env-v">${ctxLive.calls} Schritt${ctxLive.calls === 1 ? "" : "e"}<div class="env-help">${fmtNum(ctxLive.read)} Token gelesen · ${fmtNum(ctxLive.written)} geschrieben</div></div></div>` : ""}
-    ${ss && ss.turns ? `<div class="env-grid" style="margin-top:8px">
+    ${ss && (ss.turns > 1 || (ss.turns && !(ctxLive && ctxLive.calls))) ? `<div class="env-grid" style="margin-top:8px">
       <div class="env-k">Aufgaben</div><div class="env-v">${fmtNum(ss.turns)}</div>
       <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
       <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
