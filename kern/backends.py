@@ -178,6 +178,30 @@ def _get_json(url: str, timeout: float = 3):
         raise BackendError(str(e)) from None
 
 
+# Lokale Modelle, die DIESE App geladen hat: (Adresse, Modell) – werden beim Schließen entladen
+USED: set = set()
+
+
+def unload_used(timeout: float = 4) -> list[str]:
+    """Beim Beenden: von der App benutzte Modelle entladen, damit Grafik- und Arbeitsspeicher sofort frei werden.
+    Höchstens „timeout“ Sekunden für alle zusammen; Fehler (z. B. Ollama schon beendet) halten das Beenden nicht auf."""
+    done: list[str] = []
+
+    def one(url, model):
+        try:
+            OllamaBackend(url).unload(model, timeout=timeout)
+            done.append(model)
+        except Exception:  # noqa: BLE001
+            pass
+    threads = [threading.Thread(target=one, args=u, daemon=True) for u in list(USED)]
+    for t in threads:
+        t.start()
+    end = time.monotonic() + timeout
+    for t in threads:
+        t.join(max(0.0, end - time.monotonic()))
+    return done
+
+
 class OllamaBackend:
     rx = 0                        # empfangene Zeilen (0 neue = der Server hat gar nicht geantwortet)
     # E3: Modelldatei zusätzlich im Arbeitsspeicher einblenden (mmap)? „auto“ | True (nie einblenden) | False.
@@ -249,11 +273,17 @@ class OllamaBackend:
             raise BackendError(f"Modell-Server nicht erreichbar: {e}") from None
         self.__dict__.get("_caps", {}).pop(model, None)
 
-    def unload(self, model: str):
+    def _mark_used(self, model: str):
+        if model and not is_cloud_model(model):
+            USED.add((self.url, model))
+
+    def unload(self, model: str, timeout: float = 60):
         """Modell aus dem Grafikspeicher nehmen (bleibt installiert)."""
-        resp = _post_stream(self.url + "/api/generate", {"model": model, "keep_alive": 0, "stream": False}, timeout=60)
+        resp = _post_stream(self.url + "/api/generate", {"model": model, "keep_alive": 0, "stream": False},
+                            timeout=timeout)
         resp.read()
         resp.close()
+        USED.discard((self.url, model))
 
     def pull(self, model: str, on_progress: Callable[[dict], None]):
         resp = _post_stream(self.url + "/api/pull", {"model": model, "stream": True}, timeout=3600)
@@ -275,6 +305,7 @@ class OllamaBackend:
         der feste Anfang jeder Anfrage (Anweisungen + Werkzeugliste) schon einmal gelesen und
         bleibt im Zwischenspeicher – der erste Auftrag muss ihn dann nicht mehr lesen.
         """
+        self._mark_used(model)
         opts = {"num_predict": 1, **self.load_opts(model)}
         if num_ctx:
             opts["num_ctx"] = int(num_ctx)
@@ -401,6 +432,7 @@ class OllamaBackend:
         res = ChatResult()
         parts = []
         think_parts: list[str] = []
+        self._mark_used(model)
         resp = _post_stream(self.url + "/api/chat", payload)
         first_token = None
         with resp:

@@ -1410,6 +1410,8 @@ function settingsPart(tab) {
       <div class="set-line"><input id="sUrl" class="set-input" value="${esc(st.backend === "ollama" ? st.ollama_url : st.openai_url)}">
         <button class="btn" id="sUrlSave">Übernehmen</button></div>
       ${st.backend === "ollama" ? `<div class="set-help">Standard: http://127.0.0.1:11434</div>
+        <label class="set-toggle"><input type="checkbox" id="sUnload" ${st.unload_on_exit !== false ? "checked" : ""}>
+        <span><b>Modell beim Schließen entladen</b><small>Gibt Grafik- und Arbeitsspeicher sofort frei. Aus: Ollama behält das Modell noch 30 Minuten, der nächste Start geht dann schneller.</small></span></label>
         <div class="set-label">Speichersparmodus</div><div id="sTune">${tuningHtml() || '<div class="set-help">Nur unter Windows verfügbar.</div>'}</div>` : ""}`;
   }
   if (tab === "github") return `<h3>GitHub</h3><div id="ghBox">${githubSettingsHtml()}</div>`;
@@ -1786,6 +1788,7 @@ function renderSettingsTab() {
     if (b) { const orig = b.onclick; b.onclick = async () => { await orig(); renderSettingsTab(); }; }
   }
   if ($("ghBox")) bindGithubSettings();
+  if ($("sUnload")) $("sUnload").onchange = (e) => saveSetting({ unload_on_exit: e.target.checked });
   if ($("sAuto")) $("sAuto").onchange = (e) => saveSetting({ auto_update: e.target.checked });
   if ($("sZoomIn")) {
     $("sZoomIn").onclick = () => zoomStep(1);

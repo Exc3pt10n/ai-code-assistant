@@ -2,6 +2,10 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.22.1 – 22.12.2026
+
+- **Speicher sofort frei:** Beim Schließen entlädt AI Code Assistant das Modell aus Ollama. Es betrifft nur Modelle, die die App selbst benutzt hat. Abschaltbar in den Einstellungen („Modell beim Schließen entladen“).
+
 ## 0.22.0 – 22.12.2026
 
 **Aufgeräumte Umgebung rechts**
