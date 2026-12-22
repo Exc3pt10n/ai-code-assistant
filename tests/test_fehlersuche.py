@@ -11,7 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import checkpoint, config, gitchat, github, sessions, warteschlange, zweig  # noqa: E402
+from kern import checkpoint, config, gitchat, github, server, sessions, warteschlange, zweig  # noqa: E402
+from test_core import FakeBackend, settings  # noqa: E402
 
 
 def git(root, *args):
@@ -251,3 +252,212 @@ def test_github_errors_may_be_plain_texts(monkeypatch):
     monkeypatch.setattr(github.urllib.request, "urlopen", nein)
     with pytest.raises(github.GitHubError, match="zu lang"):
         github.GitHub("t")._req("GET", "/x")
+
+
+def test_long_chats_keep_their_beginning(tmp_path):
+    """Ab 20000 Ereignissen (Antworten kommen in Wort-Häppchen) fiel der Anfang weg – auch in der gespeicherten Datei."""
+    bus = server.EventBus()
+    for n in range(3):
+        bus.publish({"type": "turn_start", "turn": f"t{n}", "text": f"Frage {n}"})
+        for i in range(15000):
+            bus.publish({"type": "text", "turn": f"t{n}", "delta": f"{i} "})
+        bus.publish({"type": "turn_end", "turn": f"t{n}"})
+    assert len(bus.log) <= 40000
+    ev = sessions.compact_events(bus.log)
+    assert [e["text"] for e in ev if e["type"] == "turn_start"] == ["Frage 0", "Frage 1", "Frage 2"]
+    assert [e["delta"] for e in ev if e["type"] == "text"] == ["".join(f"{i} " for i in range(15000))] * 3
+
+
+# ---------------------------------------------------------------- Wettläufe
+class Langsam(FakeBackend):
+    """Antwortet erst, wenn `weiter` gesetzt ist – oder der Auftrag gestoppt wird."""
+    def __init__(self, script=()):
+        super().__init__(script)
+        self.weiter, self.drin = threading.Event(), threading.Event()
+
+    def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+        self.drin.set()
+        while not self.weiter.wait(0.02):
+            if should_stop and should_stop():
+                raise server.Cancelled()
+        return super().chat(model, messages, tools, num_ctx, on_token, should_stop)
+
+
+def warte(bis, sek=20):
+    ende = time.time() + sek
+    while time.time() < ende:
+        if bis():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+@pytest.fixture
+def app(tmp_path):
+    a = server.App(settings(tmp_path, permission_mode="alles", selftest=False, rule_review=False, model="m",
+                            auto_update=False, chat_project=True))
+    a._ctx_auto = lambda: False
+    a.root = repo(tmp_path / "p")
+    a.project = server.Project(str(a.root))
+    a.project.refresh()
+    a.backend = Langsam()
+    a.agent = a._make_agent(a.project)
+    yield a
+    a.backend.weiter.set()
+    if a.agent:
+        a.agent.stop()
+
+
+def ids(app, kind):
+    return [e for e in app.bus.log if e.get("type") == kind]
+
+
+def test_two_messages_at_once_start_only_one_task(app, monkeypatch):
+    """Doppelklick oder zwei Fenster: beide sahen „frei“, zwei Aufträge liefen auf demselben Verlauf."""
+    app.backend.script = ["A", "B"]
+    echt = app.geplant.frei_oder_fehler
+    monkeypatch.setattr(app.geplant, "frei_oder_fehler", lambda: (time.sleep(0.2), echt())[1])
+    ok, nein = [], []
+
+    def los(text):
+        try:
+            app.chat(text)
+            ok.append(text)
+        except ValueError:
+            nein.append(text)
+    ts = [threading.Thread(target=los, args=(f"Frage {i}?",)) for i in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(ok) == 1 and len(nein) == 1
+
+
+def test_stop_right_after_sending_is_not_lost(app, monkeypatch):
+    """„Stopp“, bevor der Arbeits-Thread losläuft: wurde beim Start wieder zurückgesetzt."""
+    app.backend.script = ["Antwort"]
+    echt = app._run_turn
+
+    def spaeter(*a):
+        time.sleep(0.2)
+        echt(*a)
+    monkeypatch.setattr(app, "_run_turn", spaeter)
+    app.chat("Was macht das Programm?")
+    app.agent.stop()
+    app.backend.weiter.set()
+    assert warte(lambda: ids(app, "turn_end")) and ids(app, "turn_end")[0]["stopped"] is True
+
+
+def test_stop_while_a_question_appears_does_not_hang(app):
+    """„Stopp“ zwischen Prüfung und Anmeldung der Rückfrage: der Auftrag wartete ewig auf eine Antwort."""
+    a = app.agent
+
+    class Offen(dict):
+        def __setitem__(self, k, v):
+            a._stop = True                           # stop() lief gerade durch und hat die Frage noch nicht gesehen
+            super().__setitem__(k, v)
+    a._pending = Offen()
+    erg = []
+    t = threading.Thread(target=lambda: erg.append(a._ask("command", {})), daemon=True)
+    t.start()
+    t.join(3)
+    fertig = list(erg)
+    [p["event"].set() for p in list(a._pending.values())]
+    assert fertig == ["nein"]
+
+
+def test_nothing_else_starts_while_the_queue_commits(app, tmp_path, monkeypatch):
+    """Zwischen Auftragsende und Commit galt die App als frei: Projektwechsel dort ließ die Warteschlange im
+    falschen Projekt committen."""
+    anderes = repo(tmp_path / "anderes")
+    (anderes / "offen.txt").write_text("offene Arbeit", encoding="utf-8")
+    app.backend = Langsam([("write_file", {"path": "neu.txt", "content": "x\n"}), "Fertig."])
+    app.agent.backend = app.backend
+    app.backend.weiter.set()
+    drin, weiter, echt, wo = threading.Event(), threading.Event(), warteschlange.finish, []
+
+    def langsam(root, *a):
+        drin.set()
+        weiter.wait(10)
+        wo.append(Path(root))
+        return echt(root, *a)
+    monkeypatch.setattr(warteschlange, "finish", langsam)
+    app.queue_add("Lege neu.txt an")
+    assert drin.wait(20)
+    for fn in (lambda: app.open_project(str(anderes)), app.new_chat, lambda: app.chat("Und?"), app.restart):
+        with pytest.raises(ValueError):
+            fn()
+    weiter.set()
+    assert warte(lambda: ids(app, "queue_report"))
+    assert wo == [app.root] and ids(app, "queue_report")[0]["items"][0]["commit"]
+    assert git(anderes, "status", "--porcelain") == "?? offen.txt"
+
+
+def test_new_chat_during_indexing_stays_empty(app, monkeypatch):
+    """Alte Unterhaltung geöffnet, noch beim Einlesen „Neuer Chat“: der neue Chat bekam den alten Verlauf."""
+    app.sessions.save("alt", project=str(app.root), events=chat_events(), history=[{"role": "user", "content": "alt"}])
+    app.project, app.agent = None, None
+    weiter, echt = threading.Event(), server.Project.refresh
+
+    def langsam(self):
+        weiter.wait(10)
+        return echt(self)
+    monkeypatch.setattr(server.Project, "refresh", langsam)
+    app.open_session("alt")
+    app.new_chat()
+    neu = app.agent
+    weiter.set()
+    assert warte(lambda: not app.indexing)
+    assert app.agent is neu and app.agent.history == []
+
+
+def test_failed_indexing_does_not_block_the_app(app, monkeypatch):
+    monkeypatch.setattr(server.Project, "refresh", lambda self: 1 / 0)
+    app.open_project(str(app.root))
+    assert warte(lambda: not app.indexing, 5) and app.agent
+
+
+def test_opening_a_missing_project_keeps_the_queue(app, tmp_path):
+    """Öffnen scheitert (Ordner weg, Unterhaltung gelöscht) – die wartenden Aufträge waren trotzdem verworfen."""
+    app.queue_paused = True
+    app.queue_add("Später")
+    with pytest.raises(ValueError):
+        app.open_project(str(tmp_path / "gibt-es-nicht"))
+    with pytest.raises(ValueError):
+        app.open_session("gibt-es-nicht")
+    assert [q["text"] for q in app.queue] == ["Später"]
+
+
+def test_task_ends_when_a_changed_file_became_a_folder(app):
+    """Fehler beim Zusammenfassen der Änderungen: Der Auftrag endete nie, die App blieb für immer „beschäftigt“."""
+    (app.root / "tausch.py").write_text("import os\nos.remove('neu')\nos.mkdir('neu')\n", encoding="utf-8")
+    app.backend = app.agent.backend = Langsam([("write_file", {"path": "neu", "content": "x\n"}),
+                                               ("run_command", {"command": "python tausch.py"}), "Fertig."])
+    app.backend.weiter.set()
+    app.chat("Lege neu an")
+    assert warte(lambda: ids(app, "turn_end") and not app.agent.busy, 30)
+
+
+def test_unexpected_error_still_ends_the_task(app, monkeypatch):
+    monkeypatch.setattr(app.agent, "_record_stats", lambda *a: 1 / 0)
+    app.backend.script = ["Antwort"]
+    app.backend.weiter.set()
+    app.chat("Was ist das?")
+    assert warte(lambda: ids(app, "turn_end") and not app.agent.busy)
+    assert "ZeroDivisionError" in ids(app, "turn_end")[0]["error"]
+
+
+def test_undo_waits_for_the_running_task(app):
+    """„Rückgängig“ für einen früheren Auftrag während eines laufenden: änderte Dateien und Verlauf mittendrin."""
+    import json
+    import urllib.error
+    import urllib.request
+    httpd = server.serve(app)
+    try:
+        app.agent.busy = True
+        r = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/api/undo", data=b'{"turn": "x"}',
+                                   headers={"X-Kern-Token": app.token, "Content-Type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(r, timeout=10)
+        assert "warten" in json.loads(e.value.read())["error"]
+    finally:
+        app.agent.busy = False
+        httpd.shutdown()

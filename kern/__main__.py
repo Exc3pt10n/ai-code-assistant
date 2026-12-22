@@ -96,7 +96,7 @@ def _exit_when_window_closed(app: App):
             seen, idle_since = True, None
         elif seen:
             idle_since = idle_since or time.time()
-            if time.time() - idle_since > 20 and not (app.agent and app.agent.busy) \
+            if time.time() - idle_since > 20 and not app.beschaeftigt() \
                     and not app.geplant.cur:
                 _quit(app)
 
