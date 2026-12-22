@@ -522,6 +522,7 @@ PROGRAM_HINT = re.compile(r"fenster|\bgui\b|tkinter|\bqt\b|pyqt|pyside|pygame|se
 PROGRAM_RULE = ("\n- For programs that keep running (window/GUI programs, web servers) or errors that only appear while "
                 "the program is used, start it with start_program, then check read_output (and stop_program when "
                 "done). Use run_command for everything that finishes on its own (tests, scripts, builds).")
+READ_NOTE = "[Already read: "       # Rest eines gekürzten Leseergebnisses
 SHORT_NOTE = "\n[… shortened to save context]"
 
 # Zweiter Blick: ein frischer Modellaufruf (ohne langen Verlauf) prüft den fertigen Code Regel für Regel
@@ -1456,6 +1457,27 @@ class Agent:
             return log[start:]
         return list(log)
 
+    def _short_read(self, i: int) -> str:
+        """Was von einem gekürzten Leseergebnis bleibt: welche Zeilen es waren und welche Funktionen dort stehen.
+        Die ersten 300 Zeichen sagten nichts (oft nur der Lizenzkopf), das Modell las deshalb alles neu."""
+        m = self.history[i]
+        if m.get("name") != "read_file":
+            return ""
+        nums = re.findall(r"^ *(\d+)\| ", m["content"], re.M)
+        call = next((c for h in reversed(self.history[:i]) for c in h.get("tool_calls") or []
+                     if c.get("id") == m.get("tool_call_id")), None)
+        args = ((call or {}).get("function") or call or {}).get("arguments")
+        if not nums or not isinstance(args, dict) or not args.get("path"):
+            return ""
+        try:
+            rel = self.project.rel(self.project.resolve(str(args["path"])))
+        except (OSError, ValueError):
+            return ""
+        a, b = int(nums[0]), int(nums[-1])
+        outline = self.project.outline_range(rel, a, b, 900)
+        return (f"{READ_NOTE}{rel} lines {a}-{b} were read here and dropped to save context. Read again only the lines you "
+                f"need. Functions in this part:]\n{outline}{SHORT_NOTE}") if outline else ""
+
     def _fit_history(self, scale: float = 1.0) -> list[dict]:
         self._sync_log()
         num_ctx = int(self.settings["num_ctx"])
@@ -1481,13 +1503,18 @@ class Agent:
             keep_from = self._turn_start_index()
 
             def shorten(idx):
-                for i in idx:
-                    c = self.history[i]["content"]
-                    if len(c) > 400:
-                        self.history[i] = {**self.history[i], "_cut": True,
-                                           "content": c[:300] + "\n[… shortened to save context]"}
-                    if size() <= target:
-                        return
+                rest = size()
+                for knapp in (False, True):          # reicht es mit Gliederungen nicht, bleiben nur die Kopfzeilen
+                    for i in idx:
+                        if rest <= target:
+                            return
+                        c = self.history[i]["content"]
+                        if len(c) <= 400 or (not knapp and c.startswith(READ_NOTE)):
+                            continue
+                        neu = (not knapp and self._short_read(i)) or c[:300] + SHORT_NOTE
+                        if len(neu) < len(c):
+                            self.history[i] = {**self.history[i], "_cut": True, "content": neu}
+                            rest -= len(c) - len(neu)
             shorten([i for i in tool_idx[:-3] if i < keep_from])
             # Erst die früheren Aufträge verdichten, dann den laufenden. Gesehen 22.12.2026: Zwei erledigte Aufträge
             # blieben fast ganz stehen, gekürzt wurde, was das Modell gerade gelesen hatte – 90 % wurde neu gelesen.
@@ -1502,6 +1529,11 @@ class Agent:
                 shorten([i for i, m in enumerate(self.history)
                          if i > keep_from and (m["role"] == "tool" or (
                              m["role"] == "user" and m["content"].startswith("<tool_result")))][:-3])
+            if size() > budget:
+                # Schon drei große Leseergebnisse sprengen ein kleines Gedächtnis: dann bleibt nur das letzte ganz.
+                # Sonst fielen unten ganze Schritte samt Gliederung weg.
+                shorten([i for i, m in enumerate(self.history) if i > self._turn_start_index()
+                         and m["role"] == "tool" and m.get("name") == "read_file"][:-1])
         if size() > budget:
             # 1b) alte Werkzeug-Aufrufe mit ganzen Dateien (write_file, edit_file) kürzen – der Inhalt steht in der
             #     Datei und lässt sich mit read_file wieder holen. Die letzten zwei bleiben vollständig.
@@ -2639,6 +2671,7 @@ class Agent:
         hist_start = len(self.history)
         error = None
         self.toolbox.changes = type(self.toolbox.changes)()
+        self.toolbox.read_ranges = {}
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.read_log = []
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]

@@ -594,6 +594,7 @@ class Toolbox:
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.web_always = False             # „Immer erlauben“ für die Internet-Recherche (bis zum Neustart)
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
+        self.read_ranges: dict[tuple, list[tuple[int, int]]] = {}   # (Datei, Stand) → gelesene Bereiche je Auftrag
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
         self.allowed_pages: set[str] = set()    # H4: „Immer erlauben“ je lokaler Adresse bis zum Neustart
         self.sees_images = lambda: False        # H4: sieht das Modell Bilder? (setzt der Agent)
@@ -781,6 +782,9 @@ class Toolbox:
         e = min(n, int(end_line or n))
         if e - s + 1 > MAX_READ_LINES:
             e = s + MAX_READ_LINES - 1
+        im_kreis = self._reads_in_circles(rel, data, len(text), s, e, n)
+        if im_kreis:
+            return im_kreis
         body = "\n".join(f"{i:>5}| {all_lines[i - 1]}" for i in range(s, e + 1))
         if e < n:
             body += f"\n[file continues, {n} lines total]"
@@ -788,6 +792,27 @@ class Toolbox:
         self.read_log.append((rel, _digest(data), len(body)))
         self.seen_files.add(rel)
         return ToolResult(body, f"Zeilen {s}–{e} von {n}")
+
+    def _reads_in_circles(self, rel: str, data: bytes, chars: int, s: int, e: int, n: int) -> ToolResult | None:
+        """Dieselbe große Stelle zum dritten Mal, ohne dass sich die Datei geändert hat: Gliederung statt Inhalt.
+
+        Gesehen 22.12.2026: main.js (3.440 Zeilen) passte nicht ins Gedächtnis. Das Modell las sie siebenmal reihum
+        von vorn, Teil 1 war jeweils schon wieder gekürzt, wenn Teil 5 kam – 94 % des Gelesenen war doppelt."""
+        seen = self.read_ranges.setdefault((rel, _digest(data)), [])
+        size = e - s + 1
+        before = sum(min(e, b) - max(s, a) + 1 >= 0.8 * size for a, b in seen)
+        seen.append((s, e))
+        if before < 2 or size <= 120 or chars < int(self.settings.get("num_ctx") or 0) * 3 * 0.4:
+            return None
+        outline = self.project.outline_range(rel, s, e, 4000)
+        if not outline:
+            return None
+        return ToolResult(
+            f"[You already read lines {s}-{e} of {rel} {before} times and the file has not changed. {rel} has {n} lines "
+            "and does not fit into your memory as a whole, so reading it from front to back again will not help. "
+            "Work piece by piece instead: pick ONE function from this outline, read only its lines (up to 120 lines "
+            "are always shown), make the change, then take the next one. Keep what you find out with update_todos.]\n"
+            f"Outline of lines {s}-{e}:\n{outline}", f"Zeilen {s}–{e} schon {before}-mal gelesen – Gliederung gezeigt")
 
     def _used_by_note(self, rel: str) -> str:
         """Direkt abhängige Stellen (V1) – einmal je Datei und Auftrag, gedeckelt auf wenige Zeilen."""
