@@ -42,11 +42,32 @@ def _find_app_browser() -> str | None:
     return None
 
 
-def _quit():
-    """App beenden – vorher die Programme beenden, die das Modell gestartet hat (A2)."""
-    from . import programme
-    programme.stop_everything()
-    os._exit(0)
+_QUIT = threading.Lock()
+
+
+def _cleanup(app: App | None):
+    """Vor dem Beenden: Programme beenden, die das Modell gestartet hat (A2), und das Modell entladen."""
+    from . import backends, programme, protokoll
+    try:
+        programme.stop_everything()
+    except Exception:  # noqa: BLE001 – das Entladen soll trotzdem laufen
+        pass
+    if app is None or app.settings.get("unload_on_exit", True) is not False:
+        gone = backends.unload_used()
+        if gone:
+            protokoll.LOG.info("Beim Schließen entladen: %s", ", ".join(gone))
+
+
+def _quit(app: App | None = None):
+    """App beenden. Nur einmal: Fenster-Ende und Sicherheits-Timer können sich überschneiden."""
+    if not _QUIT.acquire(blocking=False):
+        time.sleep(30)                      # der andere Thread räumt schon auf und beendet dann alles
+    try:
+        if app is not None and app.agent:
+            app.agent.stop()                # laufende Antwort abbrechen, sonst hält sie das Modell fest
+        _cleanup(app)
+    finally:
+        os._exit(0)
 
 
 def _exit_when_window_closed(app: App):
@@ -61,7 +82,7 @@ def _exit_when_window_closed(app: App):
         elif seen:
             idle_since = idle_since or time.time()
             if time.time() - idle_since > 20 and not (app.agent and app.agent.busy):
-                _quit()
+                _quit(app)
 
 
 def _screens(webview) -> list[tuple[int, int, int, int]]:
@@ -189,7 +210,7 @@ def main(argv=None):
 
                 def main_closed():
                     fenster.close()                         # sonst hielte das Suchfenster das Programm offen
-                    threading.Timer(5, lambda: _quit()).start()
+                    threading.Timer(5, lambda: _quit(app)).start()
                 win.events.closed += main_closed
                 web.BROWSER = browsersuche.BrowserSearch(
                     fenster, notify=lambda text: app.bus.publish({"type": "notice_global", "text": text}))
@@ -202,9 +223,7 @@ def main(argv=None):
                 webview.start(private_mode=False, storage_path=str(storage))
             else:
                 webview.start()
-            if app.agent:
-                app.agent.stop()
-            _quit()
+            _quit(app)
         except Exception as e:  # noqa: BLE001 – fehlende Fensterkomponente → nächste Variante
             app.native_window = False
             print(f"Natives Fenster nicht verfügbar ({e}); nutze App-Modus des Browsers.", flush=True)
@@ -229,7 +248,7 @@ def main(argv=None):
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
-        return
+        _quit(app)
 
 
 if __name__ == "__main__":
