@@ -4,7 +4,9 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 ## 0.22.2 – 22.12.2026
 
-- **Umgebung in zwei Spalten:** Ist neben dem Chat genug Platz, stehen Plan, Hintergrund, Änderungen und Gedächtnis links, Projekt, Modell und System rechts daneben. In schmaleren Fenstern bleibt es bei einer Spalte.
+- **Umgebung in zwei Stufen:** Rechts stehen zuerst nur Plan, Hintergrund, Änderungen und Gedächtnis. Der Knopf „Erweitert“ blendet Projekt, Modell und System dazu ein: als zweite Spalte, wenn neben dem Chat genug Platz ist, sonst darunter. Die App merkt sich deine Auswahl.
+- **Umgebung anpassen:** Über das Zahnrad legst du jeden Bereich nach „Umgebung“ oder „Erweitert“, änderst die Reihenfolge oder blendest ihn aus.
+- **Behoben:** Auf- und zugeklappte Bereiche, eingeblendete Seitenleisten und ähnliche Angaben gingen bei jedem Neustart der App verloren. Sie werden jetzt dauerhaft gespeichert.
 
 ## 0.22.1 – 22.12.2026
 

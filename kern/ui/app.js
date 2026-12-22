@@ -24,6 +24,20 @@ async function api(path, body) {
   return data;
 }
 
+// Anzeige-Einstellungen (was offen ist, Reihenfolge …). Sie liegen beim Server in settings.json: Die App bekommt bei
+// jedem Start einen anderen Port, und localStorage gilt nur je Adresse – dort wäre nach dem Neustart alles weg.
+const prefs = {
+  v: (() => { try { return JSON.parse(document.querySelector('meta[name="ui-prefs"]').content) || {}; } catch (e) { return {}; } })(),
+  wait: {}, timer: 0,
+  get(k) { return Object.hasOwn(this.v, k) ? this.v[k] : null; },
+  set(k, val) { this.v[k] = this.wait[k] = String(val); this.save(); },
+  del(k) { if (Object.hasOwn(this.v, k)) { delete this.v[k]; this.wait[k] = null; this.save(); } },
+  save() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { const w = this.wait; this.wait = {}; api("/api/settings", { ui_prefs: w }).catch(() => { this.wait = { ...w, ...this.wait }; }); }, 150);
+  },
+};
+
 function toast(msg, ms = 3200) {
   const t = $("toast");
   t.textContent = msg;
@@ -61,6 +75,7 @@ const ICONS = {
   plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0V8ZM12 18v4"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
   retry: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
@@ -888,7 +903,7 @@ function ghProjectHtml(st, checking) {
   lines.push(st.behind ? `<div class="gh-state warn">${ic("download")} ${st.behind} neue${st.behind === 1 ? "r Stand" : " Stände"} auf GitHub</div>` : "");
   if (!st.toUpload && !st.behind) lines.push(`<div class="gh-state ok">${ic("check")} Alles auf dem neuesten Stand${checking ? " … (prüfe GitHub)" : ""}</div>`);
   else if (checking) lines.push(`<div class="form-help">prüfe GitHub …</div>`);
-  const prChoice = localStorage.getItem(PR_KEY) !== "0";
+  const prChoice = prefs.get(PR_KEY) !== "0";
   const branchBox = st.onFeature ? `<div class="gh-branch">${ic("branch")} <div>Du arbeitest auf dem Zweig <b>${esc(st.branch)}</b>, nicht auf ${esc(st.base)}.
       ${hubPr ? `<div><a href="#" data-url="${esc(hubPr.html_url)}">Pull-Request #${hubPr.number} ansehen</a> – dort prüfen und zusammenführen.</div>` : ""}</div>
       <button class="btn small" id="hubSwitch">Zurück zu ${esc(st.base)}</button></div>` : "";
@@ -967,7 +982,7 @@ function renderGithubHub() {
   on("hubPushNow", () => ghRun($("hubPushNow"), "Lade hoch …", async () => {
     const mode = document.querySelector('input[name="hubMode"]:checked');
     const asPr = mode ? mode.value === "pr" : !!($("hubAsPr") && $("hubAsPr").checked);
-    if (mode) localStorage.setItem(PR_KEY, asPr ? "1" : "0");
+    if (mode) prefs.set(PR_KEY, asPr ? "1" : "0");
     const message = $("hubMsg").value;
     const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/git/push", { message, as_pr: asPr, ...f }));
     if (!r) return toast("Nicht hochgeladen. Deine Änderungen sind unverändert da.");
@@ -1861,7 +1876,7 @@ function bindDiagnose() {
 
 // Messwerte & Vergleich: Seitenleiste mit drei Reitern
 const STATS_TABS = [["vergleich", "Modellvergleich"], ["tempo", "Tempo"], ["bericht", "Fehlerbericht"]];
-let statsTab = localStorage.getItem("aica.statsTab") || "vergleich";
+let statsTab = prefs.get("aica.statsTab") || "vergleich";
 
 function sessionStatsHtml() {
   const s = S && S.session_stats;
@@ -1892,7 +1907,7 @@ function sessionStatsHtml() {
 function openStats(tab) {
   if (tab) statsTab = tab;
   if (!STATS_TABS.some(([k]) => k === statsTab)) statsTab = "vergleich";
-  localStorage.setItem("aica.statsTab", statsTab);
+  prefs.set("aica.statsTab", statsTab);
   const d = $("drawer");
   let body;
   if (statsTab === "tempo") {
@@ -3713,7 +3728,7 @@ function setSidebar(show) {
   document.body.classList.toggle("sb-hidden", !show);
   $("sbOpen").hidden = show;
   $("sbBackdrop").hidden = !(show && narrow);
-  if (!narrow) localStorage.setItem(SB_KEY, show ? "1" : "0");
+  if (!narrow) prefs.set(SB_KEY, show ? "1" : "0");
 }
 
 function timeLabel(ts) {
@@ -3725,7 +3740,7 @@ function timeLabel(ts) {
 const SB_FOLD_KEY = "aca.sidebar.zu";
 const SB_SHOW = 5;                       // so viele Unterhaltungen je Projekt ohne „mehr anzeigen“
 let sbFold = new Set();
-try { sbFold = new Set(JSON.parse(localStorage.getItem(SB_FOLD_KEY) || "[]")); } catch (e) { /* unlesbar: alles offen */ }
+try { sbFold = new Set(JSON.parse(prefs.get(SB_FOLD_KEY) || "[]")); } catch (e) { /* unlesbar: alles offen */ }
 const sbMore = new Set();
 const samePath = (a, b) => String(a).replace(/[\\/]+$/, "").toLowerCase() === String(b).replace(/[\\/]+$/, "").toLowerCase();
 
@@ -3784,7 +3799,7 @@ function renderSidebar() {
   list.querySelectorAll("[data-fold]").forEach((b) => (b.onclick = () => {
     const k = groups[b.dataset.fold].key;
     if (!sbFold.delete(k)) sbFold.add(k);
-    localStorage.setItem(SB_FOLD_KEY, JSON.stringify([...sbFold]));
+    prefs.set(SB_FOLD_KEY, JSON.stringify([...sbFold]));
     renderSidebar();
   }));
   list.querySelectorAll("[data-more]").forEach((b) => (b.onclick = () => { sbMore.add(groups[b.dataset.more].key); renderSidebar(); }));
@@ -3863,11 +3878,11 @@ function isCloudModel(name) {
 }
 const CLOUD_OK_KEY = "aca.cloud.ok";
 function confirmCloud(name) {
-  if (!isCloudModel(name) || localStorage.getItem(CLOUD_OK_KEY)) return true;
+  if (!isCloudModel(name) || prefs.get(CLOUD_OK_KEY)) return true;
   const ok = confirm(`${name} ist ein Cloud-Modell von Ollama.\n\nDeine Aufträge und alle Projektdateien, die das Modell liest, ` +
     "werden dann an die Server von Ollama (ollama.com) geschickt und dort verarbeitet – sie bleiben nicht nur auf deinem Rechner.\n\n" +
     "Voraussetzung: In Ollama angemeldet sein (Ollama-Programm oder `ollama signin`). Je nach Konto gibt es Nutzungsgrenzen.\n\nFortfahren?");
-  if (ok) localStorage.setItem(CLOUD_OK_KEY, "1");
+  if (ok) prefs.set(CLOUD_OK_KEY, "1");
   return ok;
 }
 
@@ -4151,17 +4166,18 @@ const ENV_KEY = "aca.env", SYS_KEY = "aca.sys";
 const envChanges = new Map();   // Pfad -> {added, removed, created, deleted, undone}
 let envTest = null;             // letztes Testergebnis {ok, summary}
 let sysData = null, sysTimer = 0;
+let envEdit = false;            // „Umgebung anpassen“ offen?
 let envTodos = [];              // Plan des Modells (update_todos)
 const envProgs = new Map();     // laufende Programme im Hintergrund
 // Bereiche auf- und zuklappen; gemerkt wird nur, was vom Standard abweicht
 const SEC_KEY = "aca.envsec", SEC_DEFAULT = { plan: true, bg: true, files: true, chat: false, proj: true, more: false, model: false, sys: false };
 let envSec = {};
-try { envSec = JSON.parse(localStorage.getItem(SEC_KEY) || "{}") || {}; } catch (e) { /* Standard */ }
-if (localStorage.getItem(SYS_KEY) === "1") { envSec.sys = true; localStorage.setItem(SEC_KEY, JSON.stringify(envSec)); localStorage.removeItem(SYS_KEY); }  // bis 0.21
+try { envSec = JSON.parse(prefs.get(SEC_KEY) || "{}") || {}; } catch (e) { /* Standard */ }
+if (prefs.get(SYS_KEY) === "1") { envSec.sys = true; prefs.set(SEC_KEY, JSON.stringify(envSec)); prefs.del(SYS_KEY); }  // bis 0.21
 const secOpen = (id) => (id in envSec ? !!envSec[id] : SEC_DEFAULT[id]);
 function setSec(id, open) {
   envSec[id] = open;
-  localStorage.setItem(SEC_KEY, JSON.stringify(envSec));
+  prefs.set(SEC_KEY, JSON.stringify(envSec));
   renderEnv();
   const b = $("envPanel").querySelector(`[data-sec="${id}"]`); if (b) b.focus();
   if (id === "sys") syncSysPolling();
@@ -4170,13 +4186,22 @@ function setSec(id, open) {
 
 function envOpen() { return !$("envPanel").hidden; }
 function setEnvPanel(show) {
+  envEdit = false;
   $("envPanel").hidden = !show;
   $("envBackdrop").hidden = !(show && window.matchMedia("(max-width: 1100px)").matches);
   document.body.classList.toggle("env-open", show);
   $("envBtn").classList.toggle("on", show);
-  localStorage.setItem(ENV_KEY, show ? "1" : "0");
+  prefs.set(ENV_KEY, show ? "1" : "0");
   if (show) { envLayout(); renderEnv(); }
   syncSysPolling();
+}
+// Zweite Stufe „Erweitert“ (Projekt, Modell, System): eigene Spalte bzw. im schmalen Fenster darunter
+const EXT_KEY = "aca.envext";
+const extOpen = () => prefs.get(EXT_KEY) === "1";
+function setExt(show) {
+  prefs.set(EXT_KEY, show ? "1" : "0");
+  renderEnv(); syncSysPolling();
+  const b = $("envExt"); if (b) b.focus();
 }
 // Zwei Spalten, sobald der Chat daneben noch seine volle Breite (820 px) behält – hängt auch an
 // Seitenleiste links und Zoom, deshalb gemessen statt über eine feste Fensterbreite.
@@ -4184,11 +4209,52 @@ function envLayout() {
   const panel = $("envPanel"), side = document.querySelector(".sidebar");
   if (panel.hidden) return;
   const free = panel.parentElement.offsetWidth - (side ? side.offsetWidth : 0);
-  panel.classList.toggle("wide", free - 600 >= 820);
+  panel.classList.toggle("wide", !envEdit && extOpen() && envLay.e.length > 0 && free - 600 >= 820);
 }
 new ResizeObserver(envLayout).observe(document.querySelector(".sidebar"));
 window.addEventListener("resize", envLayout);
-const sysEnabled = () => secOpen("sys");
+// Aufteilung der Bereiche: u = Umgebung, e = Erweitert, x = ausgeblendet; Reihenfolge wie in der Liste
+const LAY_KEY = "aca.envlay";
+const SEC_NAMES = { plan: "Plan", bg: "Hintergrund", files: "Änderungen", chat: "Gedächtnis", proj: "Projekt", model: "Modell", sys: "System" };
+const LAY_GROUPS = { u: "Umgebung", e: "Erweitert", x: "Ausgeblendet" };
+const LAY_DEFAULT = { u: ["plan", "bg", "files", "chat"], e: ["proj", "model", "sys"], x: [] };
+function cleanLay(raw) {
+  const out = { u: [], e: [], x: [] }, seen = new Set();
+  for (const g of Object.keys(out)) for (const id of Array.isArray((raw || {})[g]) ? raw[g] : []) if (Object.hasOwn(SEC_NAMES, id) && !seen.has(id)) { seen.add(id); out[g].push(id); }
+  // Bereiche, die es beim Speichern noch nicht gab, an ihren Standardplatz
+  for (const g of Object.keys(out)) for (const id of LAY_DEFAULT[g]) if (!seen.has(id)) out[g].push(id);
+  return out;
+}
+let envLay = cleanLay(null);
+try { envLay = cleanLay(JSON.parse(prefs.get(LAY_KEY) || "null")); } catch (e) { /* Standard */ }
+function moveSec(id, group, index) {
+  for (const g of Object.keys(envLay)) envLay[g] = envLay[g].filter((x) => x !== id);
+  envLay[group].splice(index, 0, id);
+  prefs.set(LAY_KEY, JSON.stringify(envLay));
+  renderEnv(true); syncSysPolling();
+}
+function stepSec(id, dir) {                 // über die Grenze hinweg: in die nächste Gruppe
+  const gs = Object.keys(envLay), g = gs.find((x) => envLay[x].includes(id)), i = envLay[g].indexOf(id), j = i + dir;
+  if (j >= 0 && j < envLay[g].length) return moveSec(id, g, j);
+  const to = gs[gs.indexOf(g) + dir];
+  if (to) moveSec(id, to, dir > 0 ? 0 : envLay[to].length);
+}
+function renderEnvEdit() {
+  $("envPanel").innerHTML = `<div class="env-head"><b>Umgebung anpassen</b><button type="button" class="btn small primary" id="envDone">Fertig</button></div>
+    <div class="env-edit">${Object.entries(LAY_GROUPS).map(([g, name]) => `<div class="env-egroup">${name}</div>${envLay[g].map((id) => `<div class="env-erow">
+      <span>${SEC_NAMES[id]}</span>
+      <select data-place="${id}" aria-label="${SEC_NAMES[id]}: Platz">${Object.entries(LAY_GROUPS).map(([k, n]) => `<option value="${k}"${k === g ? " selected" : ""}>${n}</option>`).join("")}</select>
+      <button type="button" class="icon-btn" data-step="${id}:-1" aria-label="${SEC_NAMES[id]} nach oben" title="Nach oben"${id === envLay.u[0] ? " disabled" : ""}>${ic("up")}</button>
+      <button type="button" class="icon-btn" data-step="${id}:1" aria-label="${SEC_NAMES[id]} nach unten" title="Nach unten"${id === envLay.x[envLay.x.length - 1] ? " disabled" : ""}>${ic("down")}</button></div>`).join("") || '<div class="env-help">leer</div>'}`).join("")}
+    <button type="button" class="btn small ghost" id="envLayReset">Standard wiederherstellen</button></div>`;
+  const p = $("envPanel");
+  const focus = (sel) => { const b = p.querySelector(sel); if (b) b.focus(); };
+  $("envDone").onclick = () => { envEdit = false; renderEnv(); syncSysPolling(); if ($("envEditBtn")) $("envEditBtn").focus(); };
+  $("envLayReset").onclick = () => { envLay = cleanLay(null); prefs.del(LAY_KEY); renderEnv(true); };
+  p.querySelectorAll("[data-place]").forEach((x) => (x.onchange = () => { moveSec(x.dataset.place, x.value, envLay[x.value].length); focus(`[data-place="${x.dataset.place}"]`); }));
+  p.querySelectorAll("[data-step]").forEach((x) => (x.onclick = () => { const [id, d] = x.dataset.step.split(":"); stepSec(id, +d); focus(p.querySelector(`[data-step="${id}:${d}"]:not(:disabled)`) ? `[data-step="${id}:${d}"]` : `[data-place="${id}"]`); }));
+}
+const sysEnabled = () => !envEdit && secOpen("sys") && (envLay.u.includes("sys") || (extOpen() && envLay.e.includes("sys")));
 
 function envReset() { envChanges.clear(); envTest = null; envTodos = []; envProgs.clear(); renderEnv(); }
 
@@ -4268,8 +4334,10 @@ function bgItems() {
   return out;
 }
 
-function renderEnv() {
+function renderEnv(force) {
   if (!envOpen() || !S) return;
+  // Beim Anpassen nicht bei jedem Ereignis neu zeichnen – sonst klappt die Auswahl mittendrin zu
+  if (envEdit) { if (force || !$("envDone")) { envLayout(); renderEnvEdit(); } return; }
   const st = S.settings, p = S.project;
   const ld = st.model ? loadedInfo(st.model) : null;
   const m = S.models.find((x) => x.name === st.model);
@@ -4326,17 +4394,26 @@ function renderEnv() {
   const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
   const plus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.added), 0), minus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.removed), 0);
   const panel = $("envPanel"), tops = [panel, ...panel.querySelectorAll(".env-col")].map((e) => e.scrollTop);
-  panel.innerHTML = `<div class="env-head"><b>Umgebung</b><button class="icon-btn" id="envClose" title="Ausblenden" aria-label="Umgebung ausblenden">${ic("x")}</button></div><div class="env-cols"><div class="env-col">`
-    + envSection("plan", "Plan", envTodos.length ? `${doneN} von ${envTodos.length}` : "keiner", planHtml, envTodos.length ? "" : "Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab.")
-    + envSection("bg", "Hintergrund", bg.length ? String(bg.length) : "nichts aktiv", () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
-      bg.length ? "" : "Laufende Programme, wartende Aufträge und Downloads erscheinen hier.")
-    + envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} <span class="plus">+${plus}</span> <span class="minus">−${minus}</span>` : envTest ? "" : "keine", () => changed,
-      files.length || envTest ? "" : "Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis.")
-    + envSection("chat", "Gedächtnis", cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : "leer", () => chat)
-    + `</div><div class="env-col">`
-    + envSection("proj", "Projekt", p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : "ohne", () => proj)
-    + envSection("model", "Modell", st.model ? `${esc(st.model.replace(/:latest$/, ""))}${tps ? ` · ${Math.round(tps)} Token/s` : ""}` : "keins", () => model)
-    + envSection("sys", "System", "", sysHtml) + "</div></div>";
+  const ext = extOpen() && envLay.e.length > 0;
+  const build = {
+    plan: () => envSection("plan", "Plan", envTodos.length ? `${doneN} von ${envTodos.length}` : "keiner", planHtml, envTodos.length ? "" : "Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab."),
+    bg: () => envSection("bg", "Hintergrund", bg.length ? String(bg.length) : "nichts aktiv", () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
+      bg.length ? "" : "Laufende Programme, wartende Aufträge und Downloads erscheinen hier."),
+    files: () => envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} <span class="plus">+${plus}</span> <span class="minus">−${minus}</span>` : envTest ? "" : "keine", () => changed,
+      files.length || envTest ? "" : "Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis."),
+    chat: () => envSection("chat", "Gedächtnis", cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : "leer", () => chat),
+    proj: () => envSection("proj", "Projekt", p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : "ohne", () => proj),
+    model: () => envSection("model", "Modell", st.model ? `${esc(st.model.replace(/:latest$/, ""))}${tps ? ` · ${Math.round(tps)} Token/s` : ""}` : "keins", () => model),
+    sys: () => envSection("sys", "System", "", sysHtml),
+  };
+  const names = envLay.e.map((id) => SEC_NAMES[id]).join(", ");
+  panel.innerHTML = `<div class="env-cols"><div class="env-col"><div class="env-head"><b>Umgebung</b>
+      ${envLay.e.length ? `<button type="button" class="env-ext${ext ? " on" : ""}" id="envExt" aria-expanded="${ext}" title="${names} ${ext ? "ausblenden" : "einblenden"}">Erweitert ${ic("chevron", "env-chev")}</button>` : ""}
+      <button type="button" class="icon-btn" id="envEditBtn" title="Anpassen: Bereiche verschieben oder ausblenden" aria-label="Umgebung anpassen">${ic("settings")}</button>
+      <button type="button" class="icon-btn" id="envClose" title="Umgebung ausblenden" aria-label="Umgebung ausblenden">${ic("x")}</button></div>`
+    + (envLay.u.map((id) => build[id]()).join("") || '<div class="env-body env-help">Hier ist nichts eingeblendet. Über das Zahnrad holst du Bereiche zurück.</div>') + "</div>"
+    + (!ext ? "" : `<div class="env-col"><div class="env-head"><b>Erweitert</b><button type="button" class="icon-btn" id="extClose" title="Erweitert ausblenden" aria-label="Erweitert ausblenden">${ic("x")}</button></div>${envLay.e.map((id) => build[id]()).join("")}</div>`)
+    + "</div>";
   envLayout();
   [panel, ...panel.querySelectorAll(".env-col")].forEach((e, i) => { e.scrollTop = tops[i] || 0; });
   panel.querySelectorAll("[data-sec]").forEach((b) => (b.onclick = () => setSec(b.dataset.sec, !secOpen(b.dataset.sec))));
@@ -4345,6 +4422,9 @@ function renderEnv() {
     try { await api("/api/program/stop", { id: +b.dataset.progStop }); } catch (e) { toast(e.message); b.disabled = false; }
   }));
   $("envClose").onclick = () => setEnvPanel(false);
+  if ($("envExt")) $("envExt").onclick = () => setExt(!extOpen());
+  $("envEditBtn").onclick = () => { envEdit = true; envLayout(); renderEnv(true); syncSysPolling(); $("envDone").focus(); };
+  if ($("extClose")) $("extClose").onclick = () => setExt(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const eb = $("envBranch"); if (eb) eb.onclick = (e) => { e.stopPropagation(); openBranchMenu(eb); };
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
@@ -4570,8 +4650,8 @@ $("newChatBtn").onclick = async () => {
   try { await api("/api/new_chat", {}); resetChat(); await refresh(); $("input").focus(); } catch (e) { toast(e.message); }
 };
 
-setSidebar(localStorage.getItem(SB_KEY) !== "0" && !window.matchMedia("(max-width: 800px)").matches);
-setEnvPanel(localStorage.getItem(ENV_KEY) === "1" && !window.matchMedia("(max-width: 1100px)").matches);
+setSidebar(prefs.get(SB_KEY) !== "0" && !window.matchMedia("(max-width: 800px)").matches);
+setEnvPanel(prefs.get(ENV_KEY) === "1" && !window.matchMedia("(max-width: 1100px)").matches);
 connectEvents();
 refresh();
 setInterval(() => { if (view === "chat" && !busy) refresh(); }, 15000);

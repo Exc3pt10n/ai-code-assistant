@@ -1143,7 +1143,19 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 /* Umgebung zweispaltig, wenn neben dem Chat genug Platz ist (Klasse setzt envLayout) */
 .envpanel.wide { width: 600px; display: flex; flex-direction: column; overflow: hidden; }
 .envpanel.wide[hidden] { display: none; }
-.envpanel.wide .env-head { flex: none; }
 .envpanel.wide .env-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
 .envpanel.wide .env-col { min-width: 0; overflow-y: auto; }
 .envpanel.wide .env-col + .env-col { border-left: 1px solid var(--border); }
+.env-head b { flex: 1; }
+.env-ext { display: flex; align-items: center; gap: 4px; margin-right: 4px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.env-ext:hover, .env-ext.on { color: var(--text); background: var(--raised); }
+.env-ext:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.envpanel:not(.wide) .env-col + .env-col .env-head { position: static; }
+
+.env-edit { padding: 4px 12px 16px 16px; }
+.env-egroup { margin: 14px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.env-erow { display: flex; align-items: center; gap: 2px; min-height: 36px; }
+.env-erow > span { flex: 1; min-width: 0; }
+.env-erow select { width: 112px; padding: 4px 6px; font-size: 12px; }
+.env-erow .icon-btn:disabled { opacity: .3; cursor: default; }
+.env-edit #envLayReset { margin-top: 16px; }

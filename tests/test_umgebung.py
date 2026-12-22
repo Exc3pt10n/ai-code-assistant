@@ -111,3 +111,26 @@ def test_windows_process_list_reads_memory(monkeypatch):
     procs = h._windows_processes()
     assert procs[os.getpid()][1] > 5 * 2**20
     assert h._amd_sensors("AMD Radeon RX 7900 XTX") == {}      # kein AMD-Treiber auf dem Testrechner: kein Absturz
+
+
+def test_ui_prefs_survive_a_restart_and_are_escaped(tmp_path, monkeypatch):
+    """Die App hat bei jedem Start einen anderen Port; Anzeige-Einstellungen müssen deshalb beim Server liegen."""
+    import json
+    import urllib.request
+    from html import unescape
+    from kern.server import App, clean_prefs, serve
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "h"))
+    app = App()
+    app.update_settings({"ui_prefs": {"aca.envext": "1", "aca.x": '"><script>alert(1)</script>', "fremd": "nein"}})
+    app.update_settings({"ui_prefs": {"aca.env": "1", "aca.envext": None}})
+    neu = App()                                              # Neustart
+    httpd = serve(neu, 0)
+    try:
+        html = urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/").read().decode()
+    finally:
+        httpd.shutdown()
+    assert "<script>alert" not in html
+    raw = html.split('name="ui-prefs" content="')[1].split('">')[0]
+    assert json.loads(unescape(raw)) == {"aca.x": '"><script>alert(1)</script>', "aca.env": "1"}
+    assert clean_prefs("quatsch") == {} and len(clean_prefs({f"aca.k{i}": "1" for i in range(200)})) == 60
+    assert clean_prefs({"aca.lang": "x" * 5000}) == {}
