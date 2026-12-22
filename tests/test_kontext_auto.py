@@ -58,9 +58,37 @@ def test_uses_free_memory(monkeypatch):
     assert set(k.laden[vorher:]) <= {ctx}
 
 
-def test_big_free_memory_is_capped_and_respects_model_limit(monkeypatch):
-    k = Karte(monkeypatch, datei=5.0)
-    assert kontext.fit(k, "m", 24576)[0] == kontext.MAX_AUTO
+@pytest.mark.parametrize("total", [24.0, 48.0, 96.0])
+def test_no_fixed_cap_only_memory_and_model_limit(monkeypatch, tmp_path, total):
+    """22.12.2026: Bis dahin galt für alle höchstens 65.536 – zu wenig für Karten wie die RTX 6000."""
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Karte(monkeypatch, total=total, datei=5.0)
+    ctx, gpu = kontext.fit(k, "m", 24576)
+    assert gpu == 100 and k.bedarf() < total and ctx > 65536
+    assert ctx == 262144 or total - k.bedarf() < 3.5              # Modellgrenze erreicht oder Speicher genutzt
+    assert total < 96 or ctx == 262144
+
+
+def test_reserve_does_not_grow_forever():
+    assert kontext.reserve(8) == 1.2 and kontext.reserve(24) == pytest.approx(1.44) and kontext.reserve(96) == 3.0
+
+
+def test_overfull_card_steps_down_gently(monkeypatch, tmp_path):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Karte(monkeypatch, total=96.0, datei=40.0, echt=int(PRO_TOKEN * 1.06), info={**INFO, "x.context_length": 2 ** 20})
+    ctx, gpu = kontext.fit(k, "m", 24576)
+    assert gpu == 100 and k.bedarf() < 95.8 and ctx > 300000 and len(k.laden) <= 4
+
+
+def test_far_too_big_fixed_choice_needs_few_loads(monkeypatch):
+    from kern.backends import fit_context
+    k = Karte(monkeypatch)
+    k.ps = lambda: [{"name": "m", "context": k.ctx, "gpu_percent": min(100, int(100 * k.total / k.bedarf()))}]
+    ctx, gpu = fit_context(k, "m", 1048576)
+    assert gpu == 100 and len(k.laden) <= 6 and ctx >= 32768
+
+
+def test_model_limit_wins(monkeypatch):
     k = Karte(monkeypatch, datei=5.0, info={**INFO, "x.context_length": 16384})
     assert kontext.fit(k, "m", 24576)[0] == 16384
 
@@ -114,9 +142,12 @@ def test_measured_need_beats_the_stated_upper_bound(tmp_path, monkeypatch):
     monkeypatch.setenv("KERN_HOME", str(tmp_path))
     k = Karte(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN // 8)
     ctx, gpu = kontext.fit(k, "m", 24576)
-    assert (ctx, gpu) == (kontext.MAX_AUTO, 100) and k.bedarf() < k.total and len(k.laden) == 2
+    assert gpu == 100 and ctx >= 65536 and k.bedarf() < k.total and len(k.laden) == 2
     neu = Karte(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN // 8)      # Neustart: gleich richtig laden
-    assert kontext.fit(neu, "m", 24576)[0] == kontext.MAX_AUTO and len(neu.laden) == 1
+    zweiter = kontext.fit(neu, "m", 24576)[0]
+    assert zweiter >= ctx and len(set(neu.laden)) <= 2 and neu.bedarf() < neu.total
+    drei = Karte(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN // 8)     # danach bleibt es stabil
+    assert kontext.fit(drei, "m", 24576)[0] >= zweiter and len(set(drei.laden)) == 1 and drei.bedarf() < drei.total
 
 
 def test_wrong_measurement_is_corrected_and_not_taken_with_other_models(tmp_path, monkeypatch):
@@ -130,3 +161,22 @@ def test_wrong_measurement_is_corrected_and_not_taken_with_other_models(tmp_path
     k2.ctx = 4096                                                             # es ist schon ein Modell geladen
     kontext.fit(k2, "m", 24576)
     assert k2._measured_needs == {}
+
+
+def test_usage_comes_from_the_biggest_nvidia_card(monkeypatch):
+    monkeypatch.setattr(hardware.shutil, "which", lambda n: n)
+    monkeypatch.setattr(hardware, "_run", lambda *a, **k: "5, 1024, 8192, 40, 20, 300, 0, Klein\n9, 2048, 98304, 50, 90, 900, 30, RTX 6000\n")
+    u = hardware._nvidia_usage()
+    assert (u["mem_total_gb"], u["mem_used_gb"], u["name"]) == (96.0, 2.0, "RTX 6000")
+
+
+def test_fixed_choice_is_limited_to_what_the_model_can(tmp_path, monkeypatch):
+    import kern.server as server
+    from kern.config import Settings
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    app = server.App(Settings(tmp_path / "s.json"))
+    app.backend = Karte(monkeypatch, datei=2.0, info={**INFO, "x.context_length": 40960})
+    app.settings.update(model="m", num_ctx=131072, ctx_auto=False)
+    app.warmup()
+    assert app.settings["num_ctx"] == 40960 and max(app.backend.laden) == 40960
+    assert kontext.known_limit(app.backend, "m") == 40960

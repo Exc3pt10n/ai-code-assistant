@@ -851,6 +851,10 @@ Schlussantwort, läuft er als Folgeauftrag im selben Chat; nach Stopp, Fehler od
 Eingabefeld. Grenzen: Eine Antwort, die das Modell gerade schreibt, wird nicht unterbrochen; Anhänge gehen erst danach.
 Noch nicht mit einem echten Modell gemessen. Tests: `tests/test_lenken.py`.
 
+**Zusätzlich (Wunsch 22.12.2026):** Keine feste Obergrenze mehr fürs automatische Gedächtnis (vorher 65.536 Token). Es zählen
+nur der freie Grafikspeicher und das größte Gedächtnis des Modells; die Reserve bleibt bei großen Karten bei höchstens 3 GB.
+Von Hand sind Größen bis zur Grenze des Modells wählbar. Grenze: Bei mehreren Grafikkarten rechnet die App nur mit der größten.
+
 ## Sprint 20 – „Können dazulernen, Ergebnis ansehen“ mit Release 0.24.0
 
 | # | Punkt | Größe | Inhalt |

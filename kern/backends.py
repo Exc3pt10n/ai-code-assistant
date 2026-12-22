@@ -650,7 +650,9 @@ def fit_context(backend, model: str, num_ctx: int, min_ctx: int = 8192) -> tuple
     """
     if is_cloud_model(model):
         return num_ctx, None                 # läuft nicht auf diesem Rechner – nichts anzupassen
-    candidates = [num_ctx] + [c for c in CTX_STEPS if min_ctx <= c < num_ctx]
+    # über der größten festen Stufe anteilig verkleinern – wenige Schritte, denn jeder lädt das Modell neu
+    big = [c for c in (int(num_ctx * f) // 4096 * 4096 for f in (0.8, 0.6, 0.4, 0.2)) if c > CTX_STEPS[0]]
+    candidates = [num_ctx] + big + [c for c in CTX_STEPS if min_ctx <= c < num_ctx]
     gpu = None
     tried: list[tuple[int, int]] = []
     for ctx in candidates:

@@ -1,7 +1,8 @@
 """Gedächtnis (Kontextgröße) automatisch nach dem freien Grafikspeicher wählen.
 
 Vor dem Laden wird gerechnet: freier Grafikspeicher minus Modelldatei minus Reserve, geteilt durch den Bedarf je
-Token (aus den Angaben des Modells). Nach dem Laden wird gemessen und höchstens einmal nachgebessert. Ohne eigene
+Token (aus den Angaben des Modells). Eine feste Obergrenze gibt es nicht: Es zählen der freie Speicher und das
+größte Gedächtnis, das das Modell kann. Nach dem Laden wird gemessen und höchstens einmal nachgebessert. Ohne eigene
 Grafikkarte oder ohne Messwerte bleibt alles wie bisher (Standardgröße, bei Bedarf verkleinert).
 """
 from __future__ import annotations
@@ -12,7 +13,6 @@ from .backends import BackendError, _post_stream, fit_context, gpu_share, is_clo
 from .config import default_ctx
 
 GB = 2**30
-MAX_AUTO = 65536        # mehr bringt beim Programmieren wenig und macht das Lesen langsam
 RASTER = 4096
 MIN_CTX = 8192
 SCHWELLE = 8192         # ein geladenes Modell nur für mindestens so viel mehr Gedächtnis neu laden
@@ -20,7 +20,7 @@ SCHWELLE = 8192         # ein geladenes Modell nur für mindestens so viel mehr 
 
 def reserve(total: float) -> float:
     """Frei zu lassender Grafikspeicher (GB): Rechenpuffer von Ollama und Luft für Windows und Browser."""
-    return max(1.2, total * 0.06)
+    return min(3.0, max(1.2, total * 0.06))      # bei sehr großen Karten nicht weiter mitwachsen
 
 
 def model_needs(backend, model: str) -> tuple[int, int] | None:
@@ -39,6 +39,12 @@ def model_needs(backend, model: str) -> tuple[int, int] | None:
         return None
     cache[model] = needs
     return needs
+
+
+def known_limit(backend, model: str) -> int | None:
+    """Größtes Gedächtnis des Modells, falls schon abgefragt – fragt selbst nicht nach."""
+    needs = backend.__dict__.get("_needs", {}).get(model)
+    return needs[1] if needs else None
 
 
 def needs_from_info(info: dict) -> tuple[int, int] | None:
@@ -65,7 +71,7 @@ def needs_from_info(info: dict) -> tuple[int, int] | None:
 def fitting(free_gb: float, per_token: int, limit: int) -> int:
     """Größtes Gedächtnis (im Raster), das in free_gb passt; 0 = gar keins."""
     ctx = int(free_gb * GB / per_token) // RASTER * RASTER if free_gb > 0 else 0
-    return max(0, min(ctx, limit, MAX_AUTO))
+    return max(0, min(ctx, limit))
 
 
 def _usage() -> tuple[float, float] | None:
@@ -124,13 +130,13 @@ def _loaded(backend, model: str) -> dict | None:
     return next((m for m in backend.ps() if m.get("name") in names), None)
 
 
-def estimate(backend, model: str) -> int | None:
+def estimate(backend, model: str, measured: bool = True) -> int | None:
     """Was gerade passt, ohne das Modell zu laden; None = nicht berechenbar."""
     needs, use = model_needs(backend, model), _usage()
     if not needs or not use:
         return None
     per_token, limit = needs
-    real = _measured(backend, model)
+    real = _measured(backend, model) if measured else None
     per_token = min(per_token, real or per_token)
     used, total = use
     ld = _loaded(backend, model)
@@ -173,6 +179,12 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
         if have >= base and have - RASTER <= start < have + SCHWELLE:
             start = have
     before = _usage() if not backend.ps() else None       # nur messen, wenn vorher gar kein Modell geladen war
+    careful = max(base, estimate(backend, model, measured=False) or 0)
+    if start > careful:                                  # beruht auf einem Messwert: stimmt er noch?
+        backend.warmup(model, start)
+        if (gpu_share(backend, model) or 100) < 100:     # nein – verwerfen und mit den Angaben des Modells rechnen
+            backend._measured_needs.pop(_key(backend, model), None)
+            start = careful
     ctx, gpu = fit_context(backend, model, start)
     if want is None or gpu != 100:
         return ctx, gpu
@@ -180,6 +192,13 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
     if before and use and use[0] <= use[1] - 0.3:        # randvoll wäre der Messwert zu klein
         _measure(backend, model, before[0], use[0], ctx)
     if use and use[0] > use[1] - 0.3 and ctx > base:     # randvoll: Treiber lagert sonst unbemerkt aus
+        for part in (0.85, 0.7):                         # erst ein Stück kleiner, nicht gleich auf die Standardgröße
+            less = int(ctx * part) // RASTER * RASTER
+            if less > base:
+                backend.warmup(model, less)
+                use = _usage()
+                if gpu_share(backend, model) == 100 and use and use[0] <= use[1] - 0.3:
+                    return less, 100
         return fit_context(backend, model, base)
     more = estimate(backend, model) or 0                 # jetzt mit gemessenem Verbrauch
     if more >= ctx + SCHWELLE:

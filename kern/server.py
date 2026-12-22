@@ -262,6 +262,7 @@ class App:
             "backend": {"name": self.backend.name, **st},
             "models": models,
             "loaded": loaded,
+            "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
             "catalog": CATALOG,
             "measured": compare.measured(),
             "queue": [{k: q.get(k) for k in ("id", "title", "status", "branch")} for q in self.queue
@@ -380,6 +381,11 @@ class App:
             model, ctx = self.settings["model"], int(self.settings["num_ctx"])
             auto = self._ctx_auto()
             try:
+                if not auto and kontext.model_needs(self.backend, model):   # auto fragt selbst nach
+                    limit = kontext.known_limit(self.backend, model) or ctx
+                    if limit < ctx and self.settings["model"] == model:     # mehr kann das Modell selbst nicht
+                        ctx = limit
+                        self.settings.update(num_ctx=ctx)
                 prev = getattr(self, "_warmed", None)
                 if auto and prev and prev != model and any(m.get("name") in (prev, prev + ":latest")
                                                            for m in self.backend.ps()):

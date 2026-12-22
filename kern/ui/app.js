@@ -4062,7 +4062,7 @@ async function switchModel(name) {
 }
 
 // ------------------------------------------------------------------ Modellverwaltung
-const CTX_CHOICES = [8192, 12288, 16384, 24576, 32768, 49152, 65536];
+const CTX_CHOICES = [8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608, 262144, 524288, 1048576];
 
 // Speicher für Modelle: eigene Grafikkarte, gemeinsamer Speicher (Apple) oder nur Prozessor/Arbeitsspeicher
 function modelMem() {
@@ -4107,7 +4107,8 @@ function modelsHtml() {
   const st = S.settings;
   const cur = S.models.find((m) => m.name === st.model || m.name === st.model + ":latest");
   const ld = st.model ? loadedInfo(st.model) : null;
-  const ctxs = [...new Set([...CTX_CHOICES, +st.num_ctx])].sort((a, b) => a - b);
+  const ctxMax = S.model_ctx_max || 65536;       // so viel kann das Modell selbst
+  const ctxs = [...new Set([...CTX_CHOICES.filter((c) => c <= ctxMax), ctxMax, +st.num_ctx])].sort((a, b) => a - b);
   const pulling = S.pulling && !S.pulling.done;
   const active = st.model ? `<div class="mg-active">
       <div class="explain">Aktives Modell</div>
@@ -4121,7 +4122,7 @@ function modelsHtml() {
         ${ld ? '<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>' : ""}
       </div>
       ${isCloudModel(st.model) ? "" : `<div class="explain" style="margin-top:6px">${canAutoCtx() && st.ctx_auto !== false
-        ? "Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt (höchstens 65.536 Token)."
+        ? "Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt" + (S.model_ctx_max ? ` (dieses Modell kann höchstens ${fmtNum(S.model_ctx_max)} Token).` : ".")
         : "Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch."}</div>`}
     </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
