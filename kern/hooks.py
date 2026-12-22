@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 from .config import data_dir
-from .programme import NO_WINDOW, kill_tree
+from .programme import NO_WINDOW, Ausgabe, kill_tree
 
 REL_PATH = ".aica/nach_aenderung.txt"
 TIMEOUT = 60            # Sekunden je Befehl
@@ -161,9 +161,7 @@ def run_code(root: Path, full: str, env: dict | None = None, timeout: int = TIME
                                 stdin=subprocess.DEVNULL, env=env, **kw)
     except OSError as e:
         return None, f"could not start: {e}", 0.0
-    chunks: list[bytes] = []
-    reader = threading.Thread(target=lambda: chunks.append(proc.stdout.read()), daemon=True)
-    reader.start()
+    ausgabe = Ausgabe(proc.stdout)
     while True:
         try:
             proc.wait(timeout=0.2)
@@ -172,11 +170,10 @@ def run_code(root: Path, full: str, env: dict | None = None, timeout: int = TIME
             stopped = should_stop()
             if stopped or time.perf_counter() - t0 > timeout:
                 kill_tree(proc)
-                reader.join(2)
+                ausgabe.fertig(2)
                 return None, "stopped by the user" if stopped else f"stopped after {timeout} s (time limit)", \
                     time.perf_counter() - t0
-    reader.join(5)
-    raw = b"".join(chunks)
+    raw = ausgabe.fertig()
     try:
         out = raw.decode("utf-8")
     except UnicodeDecodeError:            # Windows-Konsole: oft die OEM-Codepage

@@ -1501,7 +1501,6 @@ class Toolbox:
 
     def _ausfuehren(self, command: str, argv, timeout: int, env: dict, kw: dict, schutz):
         """Befehl starten und abwarten → (Exitcode, Abbruchgrund oder None, Ausgabe, Sekunden)."""
-        import threading
         t0 = time.perf_counter()
         if schutz:
             from . import abschottung
@@ -1513,9 +1512,7 @@ class Toolbox:
         else:
             proc = subprocess.Popen(argv or command, shell=argv is None, cwd=self.project.root, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, **kw)
-        out_chunks: list[bytes] = []
-        reader = threading.Thread(target=lambda: out_chunks.append(proc.stdout.read()), daemon=True)
-        reader.start()
+        ausgabe = programme.Ausgabe(proc.stdout)
         status = None
         while True:
             try:
@@ -1529,9 +1526,8 @@ class Toolbox:
                 if status:
                     _kill_tree(proc)
                     break
-        reader.join(timeout=5)
+        raw = ausgabe.fertig().decode("utf-8", "replace")
         dt = time.perf_counter() - t0
-        raw = b"".join(out_chunks).decode("utf-8", "replace")
         if schutz and abschottung.git_stand(self.project.root) != vorher:
             self.melden(f"Der Befehl „{command[:120]}“ hat Git-Hooks oder Einträge in .git/config geändert, über die Git später "
                         "Programme ohne Schreibschutz startet. Bitte ansehen.")

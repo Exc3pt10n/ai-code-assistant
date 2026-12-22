@@ -48,6 +48,39 @@ def stop_everything():
             pass
 
 
+class Ausgabe:
+    """Ausgabe eines Befehls laufend mitlesen. Als ein Stück gelesen ging alles verloren, wenn ein Kindprozess
+    weiterlief (Build-Server) – und eine endlose Ausgabe füllte den Speicher. Anfang und Ende bleiben erhalten."""
+    ANFANG, ENDE = 1_000_000, 3_000_000
+
+    def __init__(self, stream):
+        self.stream, self.kopf, self.rest, self.weg = stream, bytearray(), bytearray(), 0
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self._lesen, daemon=True)
+        self.thread.start()
+
+    def _lesen(self):
+        try:
+            while teil := self.stream.read1(65536):
+                with self.lock:
+                    platz = self.ANFANG - len(self.kopf)
+                    if platz > 0:
+                        self.kopf += teil[:platz]
+                        teil = teil[platz:]
+                    self.rest += teil
+                    if len(self.rest) > 2 * self.ENDE:
+                        self.weg += len(self.rest) - self.ENDE
+                        del self.rest[:-self.ENDE]
+        except (OSError, ValueError):
+            pass
+
+    def fertig(self, warten: float = 5) -> bytes:
+        self.thread.join(warten)
+        with self.lock:
+            mitte = f"\n[… {self.weg} Bytes ausgelassen …]\n".encode() if self.weg else b""
+            return bytes(self.kopf) + mitte + bytes(self.rest)
+
+
 def kill_tree(proc: subprocess.Popen):
     """Prozess samt Kindprozessen beenden (Webserver starten oft Unterprozesse)."""
     if hasattr(proc, "beendet_baum"):            # I1: abgeschotteter Prozess, auch wenn der Elternprozess schon weg ist
@@ -161,6 +194,7 @@ class ProgramManager:
         self.programs: dict[int, Program] = {}
         self.next_id = 1
         self.on_event = on_event or (lambda ev: None)
+        self.verbergen = lambda text: text        # Zugangsschlüssel in der Ausgabe unkenntlich machen
         self.lock = threading.Lock()
         _ALL.add(self)
 
@@ -194,7 +228,6 @@ class ProgramManager:
                 except (RuntimeError, OSError) as e:
                     raise ValueError(f"could not start with write protection: {e}") from None
             else:
-        self.verbergen = lambda text: text        # Zugangsschlüssel in der Ausgabe unkenntlich machen
                 proc = subprocess.Popen(argv or command, shell=argv is None, cwd=str(cwd), stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, stdin=subprocess.PIPE, env=env, **kw)
             prog = Program(self.next_id, command, proc)
