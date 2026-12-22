@@ -1493,8 +1493,15 @@ class Agent:
         # Minuten. Mit Luft kommen mehrere Schritte ohne Kürzung aus. Kleine Gedächtnisse brauchen jeden Platz.
         target = int(budget * TRIM_TARGET) if num_ctx >= 24576 else budget
 
+        gemessen: dict[int, tuple[dict, int]] = {}     # Nachricht → Länge; geänderte Nachrichten sind neue Objekte
+
+        def laenge(m):
+            if id(m) not in gemessen:
+                gemessen[id(m)] = (m, len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""))))
+            return gemessen[id(m)][1]
+
         def size():
-            return sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""))) for m in self.history)
+            return sum(map(laenge, self.history))
 
         if size() > budget:
             # 1) alte Werkzeug-Ergebnisse kürzen (dauerhaft, damit der Präfix danach stabil bleibt)
