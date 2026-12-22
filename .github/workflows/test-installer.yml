@@ -4,7 +4,7 @@ name: Test-Installer
 
 on:
   push:
-    branches: [sprint17]
+    branches: [sprint18]
     paths: ["kern/**", "installer/**", "requirements.txt", ".github/workflows/test-installer.yml"]
   workflow_dispatch:
 

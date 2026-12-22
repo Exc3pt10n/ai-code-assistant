@@ -30,6 +30,9 @@ Set-Content $pth.FullName -Value $lines -Encoding ascii
 Write-Host "2/5 Abhängigkeiten (pywebview)"
 python -m pip install --disable-pip-version-check --no-compile --target "$py\Lib\site-packages" -r "$root\requirements.txt"
 if ($LASTEXITCODE) { throw "pip install fehlgeschlagen" }
+# Im eingebetteten Python müssen die Pakete wirklich starten (fehlende DLL fällt sonst erst beim Nutzer auf)
+& "$py\python.exe" -c "import pyodbc, sqlglot, sqlite3; print('pyodbc', pyodbc.version, pyodbc.__file__, pyodbc.drivers())"
+if ($LASTEXITCODE) { throw "Pakete starten im eingebetteten Python nicht" }
 
 Write-Host "3/5 Programmcode"
 Copy-Item "$root\kern" "$app\kern" -Recurse
