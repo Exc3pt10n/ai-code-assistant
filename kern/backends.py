@@ -325,6 +325,20 @@ class OllamaBackend:
         except BackendError:
             pass
 
+    def tempo(self, model: str, num_ctx: int) -> float | None:
+        """Kurze Probe: Wie viele Token je Sekunde schreibt das Modell mit dieser Kontextgröße? None = unbekannt."""
+        try:
+            resp = _post_stream(self.url + "/api/generate", {
+                "model": model, "prompt": "Count from 1 to 200, separated by commas: 1, 2, 3,", "raw": True, "stream": False,
+                "keep_alive": "30m", "options": {**self.load_opts(model), "num_predict": 40, "temperature": 0,
+                                                 "num_ctx": int(num_ctx)}}, timeout=120)
+            with resp:
+                d = json.loads(resp.read().decode("utf-8"))
+            n, ns = int(d.get("eval_count") or 0), int(d.get("eval_duration") or 0)
+            return n / ns * 1e9 if n >= 8 and ns else None
+        except (BackendError, OSError, ValueError, AttributeError):
+            return None
+
     def capabilities(self, model: str) -> list[str]:
         """Fähigkeiten eines Modells laut Ollama (z. B. "tools", "thinking"); zwischengespeichert."""
         cache = self.__dict__.setdefault("_caps", {})

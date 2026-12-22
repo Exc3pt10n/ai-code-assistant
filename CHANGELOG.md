@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.25.1 – 22.12.2026
+
+**Behoben**
+- **Deutlich langsamer seit 0.23.0:** Das automatische Gedächtnis konnte mit jedem Laden weiter wachsen, bis ein Teil im Arbeitsspeicher lag, zum Beispiel 397.312 Token mit 10 statt rund 65 Token/s. Jetzt misst die App nach dem Laden kurz das Tempo und behält ein größeres Gedächtnis nur, wenn es voll schnell bleibt. Zu große Werte werden beim nächsten Start von selbst korrigiert.
+
 ## 0.25.0 – 22.12.2026
 
 **Neu**
