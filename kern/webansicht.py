@@ -53,11 +53,17 @@ MAX_ITEMS = 15                 # höchstens so viele Fehler je Art
 MAX_LINE = 400
 MAX_MESSAGE = 64 * 1024 * 1024
 PREFIX = "aica-seite-"
-# Links wie mailto: startet Chromium ohne Rückfrage im Mailprogramm. Im leeren Profil ist dafür eine Internet-Adresse
-# eingetragen; so bleibt der Aufruf im Browser und scheitert dort an der Sperre.
-OUTSIDE = "https://anderes-programm.invalid/"
-PREFERENCES = {"custom_handlers": {"enabled": True, "registered_protocol_handlers": [
-    {"default": True, "protocol": p, "title": "", "url": OUTSIDE + "%s"} for p in ("mailto", "news", "snews", "nntp", "tel")]}}
+# Links wie mailto: startet Chromium sonst ohne Rückfrage im Mailprogramm des Nutzers. Zwei Sperren dagegen: Das leere
+# Profil erlaubt nur diese Adressarten, und in der Seite wird der Wechsel schon vorher abgebrochen (sie bleibt so stehen).
+PREFERENCES = {"policy": {"url_blocklist": ["*"], "url_allowlist": [
+    "http://*", "https://*", "file://*", "about:*", "data:*", "blob:*", "devtools://*"]}}
+_STAY_MARK = "aica-gesperrt "
+_STAY_JS = """if (self.navigation) navigation.addEventListener("navigate", (e) => {
+  const kind = (/^[a-z][a-z0-9+.-]*:/i.exec(e.destination.url || "") || [""])[0].toLowerCase();
+  if (!kind || ["http:", "https:", "file:", "about:", "data:", "blob:", "javascript:"].includes(kind)) return;
+  e.preventDefault();
+  console.debug("%s" + e.destination.url);
+}, true)""" % _STAY_MARK
 
 # Bei kleinem Gedächtnis bekommt das Modell das Werkzeug nur, wenn der Auftrag danach klingt
 HINT = re.compile(r"seite|website|webs|html|\bcss\b|layout|aussehen|aussieht|sieht\b.*\baus\b|design|oberfläche|browser|"
@@ -553,8 +559,6 @@ def _short_url(url: str, root: Path | None = None) -> str:
     """Adresse für Bericht und Oberfläche; Dateien im Projekt mit ihrem Pfad im Projekt."""
     if url.startswith("data:"):
         return url.split(",", 1)[0] + ",…"
-    if url.startswith(OUTSIDE):
-        return _clip(urllib.parse.unquote(url[len(OUTSIDE):]), 200)
     if root is not None and url.startswith("file:"):
         p = file_from_url(url, root)
         if p is not None:
@@ -591,7 +595,9 @@ class _Watch:
     def prepare(self, session: str):
         """Meldungen einschalten und jede Anfrage anhalten – für die Seite, ihre Rahmen und Hintergrund-Skripte."""
         for method, params in (("Fetch.enable", {"patterns": [{"urlPattern": "*", "requestStage": "Request"}]}),
-                               ("Network.enable", {}), ("Runtime.enable", {}), ("Log.enable", {}),
+                               ("Network.enable", {}), ("Runtime.enable", {}), ("Log.enable", {}), ("Page.enable", {}),
+                               ("Page.addScriptToEvaluateOnNewDocument", {"source": _STAY_JS, "worldName": "aica",
+                                                                          "runImmediately": True}),
                                ("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
                                                          "flatten": True})):
             self.br.send(method, params, session)
@@ -701,6 +707,10 @@ class _Watch:
 
     def on_Runtime_consoleAPICalled(self, session, p):
         kind = p.get("type")
+        first = str(((p.get("args") or [{}])[0]).get("value") or "")
+        if kind == "debug" and first.startswith(_STAY_MARK):
+            self.left_page = _short_url(first[len(_STAY_MARK):])
+            return self._add(self.blocked, self.left_page)
         if kind not in ("error", "warning", "assert"):
             return
         text = " ".join(str(a.get("value") if "value" in a else a.get("description") or a.get("type", ""))
