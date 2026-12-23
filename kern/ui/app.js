@@ -3151,10 +3151,10 @@ function handle(ev) {
         const q = ev.what === "query";
         c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${esc(ev.database)}“</div>
           ${q ? `<div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.sql)}</pre></div>` : ""}
-          <div class="explain">Nur lesend, es wird nichts geändert. ${ev.cloud ? `<b>Du nutzt ein Cloud-Modell: ${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an den Anbieter.</b>`
+          <div class="explain">${ev.immer === false ? `<b>${esc(ev.hinweis)}</b>` : esc(ev.hinweis || "Nur lesend, es wird nichts geändert.")} ${ev.cloud ? `<b>Du nutzt ein Cloud-Modell: ${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an den Anbieter.</b>`
             : `${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an dein Modell und stehen danach in der Unterhaltung.`}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>
+          ${ev.immer === false ? "" : `<button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>`}
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "mcp") {
         c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${esc(ev.tool)}</code> vom MCP-Server „${esc(ev.server)}“</div>

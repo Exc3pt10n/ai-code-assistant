@@ -4,10 +4,10 @@ SQL Server, MySQL/MariaDB, PostgreSQL und SAP HANA über ODBC (pyodbc; den ODBC-
 Nutzer), SQLite-Dateien direkt. Zugangsdaten liegen im Datenordner, das Passwort unter Windows verschlüsselt.
 
 Drei Schichten gegen Änderungen an den Daten:
-1. `check_read_only`: genau eine Anweisung, die mit SELECT/WITH (bzw. SHOW/DESCRIBE/EXPLAIN) beginnt und kein
-   änderndes Schlüsselwort enthält.
-2. Nur-Lesen-Transaktion der Datenbank (PostgreSQL, MySQL, HANA; SQLite-Datei nur lesend geöffnet). SQL Server
-   kennt so etwas nicht.
+1. `check_read_only` (kern/nurlesen.py): genau eine Anweisung, die mit SELECT/WITH (bzw. SHOW/DESCRIBE/EXPLAIN)
+   beginnt und kein änderndes Schlüsselwort enthält.
+2. Was der Server selbst erzwingt: Nur-Lesen-Transaktion (PostgreSQL, MySQL, HANA; SQLite-Datei nur lesend geöffnet).
+   SQL Server und unbekannte ODBC-Datenquellen kennen so etwas nicht – das sagt dann die Rückfragekarte.
 3. Nach jeder Abfrage wird zurückgerollt, nie bestätigt; jede Abfrage bekommt eine eigene Verbindung.
 Am sichersten bleibt ein Datenbank-Benutzer, der nur lesen darf – das empfiehlt auch die Oberfläche.
 """
@@ -20,8 +20,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import geheim
+from . import geheim, nurlesen
 from .config import data_dir, ersetzen
+from .nurlesen import DbError
 
 LOGIN_TIMEOUT = 10
 QUERY_TIMEOUT = 30
@@ -46,10 +47,6 @@ TYPES: dict[str, dict] = {
     "odbc": {"label": "Andere (ODBC-Datenquelle)", "dialect": "SQL", "port": 0, "drivers": [], "install": ""},
 }
 FIELDS = ("name", "type", "server", "port", "database", "user", "windows_login", "trust_cert", "extra", "enabled")
-
-
-class DbError(Exception):
-    pass
 
 
 # ------------------------------------------------------------------------------------------- Einstellungen
@@ -170,82 +167,79 @@ def find(name: str = "") -> dict:
 
 
 # ------------------------------------------------------------------------------------------- Nur lesen
-_WORDS = ("insert update delete merge drop create alter truncate exec execute call grant revoke into rename "
-          "upsert commit rollback").split()
-_WORDS_TSQL = ("begin declare kill shutdown backup restore dbcc waitfor reconfigure deny bulk revert set "
-               "writetext updatetext save").split()
-_FUNCS = re.compile(
-    r"(?<![\w@#$])(?:xp_\w+|sp_\w+|openrowset|openquery|opendatasource|pg_read_\w+|pg_ls_\w+|pg_terminate_backend|"
-    r"pg_cancel_backend|pg_sleep\w*|pg_reload_conf|pg_advisory\w*|lo_\w+|dblink\w*|setval|nextval|set_config|"
-    r"query_to_xml\w*|load_file|sleep|benchmark|get_lock|load_extension|writefile)\s*\(|\.\s*nextval\b|"
-    r"\bnext\s+value\s+for\b|\b(?:enable|disable)\s+trigger\b", re.IGNORECASE)
+_ARTEN: dict[tuple, str] = {}               # ODBC-Datenquelle → Art laut Server (nach der ersten Verbindung)
+_DARF_SCHREIBEN: dict[tuple, bool] = {}     # SQL Server: Darf der eingetragene Benutzer Daten ändern?
 
 
-def strip_sql(sql: str, typ: str) -> str:
-    """Kommentare, Texte und Namen in Anführungszeichen durch Leerraum/Platzhalter ersetzen. Alles, was sich nicht
-    eindeutig zerlegen lässt, ist ein Fehler – sonst ließe sich darin etwas verstecken."""
-    out, i, n = [], 0, len(sql)
-    if "\0" in sql:
-        raise DbError("invalid character in the statement")
-    while i < n:
-        c, two = sql[i], sql[i:i + 2]
-        if two == "/*":
-            e = sql.find("*/", i + 2)
-            body = sql[i + 2:e]
-            if e < 0 or "/*" in body or body[:1] in ("!", "M") and typ in ("mysql", "odbc"):
-                raise DbError("this comment is not allowed here; send the query without comments")
-            out.append(" ")
-            i = e + 2
-        elif two == "--" and (typ != "mysql" or i + 2 >= n or sql[i + 2].isspace()) or (c == "#" and typ == "mysql"):
-            e = sql.find("\n", i)
-            i = n if e < 0 else e
-        elif c in "'\"`" or (c == "[" and typ in ("mssql", "sqlite")):
-            close = "]" if c == "[" else c
-            escapes = c != "`" and (typ in ("mysql", "odbc")
-                                    or typ == "postgres" and re.search(r"(?<![\w$])[eE]$", sql[max(0, i - 2):i]))
-            j = i + 1
-            while True:
-                if j >= n:
-                    raise DbError("unclosed quote in the statement")
-                if escapes and sql[j] == "\\":
-                    j += 2
-                elif sql[j] == close:
-                    if sql[j + 1:j + 2] == close:
-                        j += 2
-                    else:
-                        break
-                else:
-                    j += 1
-            out.append(" '' " if c == "'" else " _q_ ")
-            i = j + 1
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
+def _schluessel(e: dict) -> tuple:
+    return tuple(e[k] for k in ("type", "server", "port", "database", "user", "windows_login", "extra"))
+
+
+def _art_aus_name(name: str) -> str:
+    """Art der Datenbank aus dem Namen von Server oder Treiber; „odbc“ = unbekannt, dann gelten die strengsten Regeln."""
+    n = name.lower()
+    for typ, teile in (("postgres", ("postgresql", "psqlodbc")), ("mysql", ("mysql", "mariadb")),
+                       ("mssql", ("sql server", "sqlncli", "msodbcsql")), ("hana", ("hdb",))):
+        if any(x in n for x in teile):
+            return typ
+    return "odbc"
+
+
+def art(e: dict) -> str:
+    """Nach welchen Regeln wird geprüft? Bei einer ODBC-Datenquelle sagt es der Server, vorher der Name des Treibers."""
+    if e["type"] != "odbc":
+        return e["type"]
+    if (known := _ARTEN.get(_schluessel(e))) is not None:
+        return known
+    try:
+        quellen = {k.lower(): v for k, v in _pyodbc().dataSources().items()}
+    except Exception:                       # noqa: BLE001 – dann eben streng
+        return "odbc"
+    return _art_aus_name(quellen.get(e["database"].lower(), ""))
 
 
 def check_read_only(sql: str, typ: str) -> str:
-    """Gibt die Abfrage (ohne Semikolon am Ende) zurück oder wirft DbError mit einer Erklärung fürs Modell."""
-    sql = str(sql or "").strip()
-    bare = strip_sql(sql, typ)
-    if typ == "postgres" and re.search(r"\$\w*\$", bare):
-        raise DbError("dollar-quoted text is not allowed here; use normal quotes")
-    if ";" in bare.rstrip().rstrip(";"):
-        raise DbError("only one statement per call")
-    first = re.match(r"[\s(]*([a-z]+)", bare, re.IGNORECASE)
-    starts = {"select", "with"} | ({"show", "describe", "desc", "explain"} if typ == "mysql" else
-                                   {"show", "explain"} if typ == "postgres" else {"explain"} if typ == "sqlite" else set())
-    readonly = "the connection is read-only: only one SELECT (or WITH … SELECT) is allowed"
-    if not first or first.group(1).lower() not in starts:
-        raise DbError(readonly + ". Put changing statements into a .sql file for the user to run")
-    words = set(re.findall(r"(?<![\w@#$])[a-z_]+(?![\w$])", bare.lower()))
-    bad = [w for w in _WORDS + (_WORDS_TSQL if typ in ("mssql", "odbc") else []) if w in words]
-    m = _FUNCS.search(bare)
-    if bad or m:
-        raise DbError(f"{readonly}, but found '{bad[0].upper() if bad else m.group(0).strip()}'"
-                      + (". If it is a column name, put it in quotes" if bad else ""))
-    # Kommentar am Ende könnte das Semikolon verdecken – dann stört es auch nicht
-    return re.sub(r"[;\s]+$", "", sql)
+    """Gibt die Abfrage zurück, wie sie an den Server geht, oder wirft DbError mit einer Erklärung fürs Modell."""
+    return nurlesen.pruefen(sql, typ)
+
+
+def schutz(e: dict) -> tuple[bool, str]:
+    """(Ist gesichert, dass eine Abfrage nichts ändert?, ehrlicher Text für die Rückfragekarte)"""
+    typ = art(e)
+    if typ == "sqlite":
+        return True, "Nur lesend: Die Datei ist schreibgeschützt geöffnet."
+    if typ in ("postgres", "mysql", "hana"):
+        return True, "Nur lesend: Die App prüft die Abfrage, und die Datenbank lehnt Änderungen an den Daten ab."
+    schreibt = _DARF_SCHREIBEN.get(_schluessel(e)) if typ == "mssql" else None
+    if schreibt is False:
+        return True, "Nur lesend: Die App prüft die Abfrage, und dein Benutzer darf in dieser Datenbank nichts ändern."
+    return False, ("Die App prüft, dass die Abfrage nur liest. Der Server selbst verhindert Änderungen nicht"
+                   + (", denn dein Datenbank-Benutzer darf auch schreiben" if schreibt else "")
+                   + ". Sicher ist ein Benutzer, der nur lesen darf.")
+
+
+_RECHTE_SQL = """SELECT CASE WHEN
+ IS_SRVROLEMEMBER('sysadmin') = 1 OR IS_ROLEMEMBER('db_owner') = 1
+ OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'INSERT') = 1 OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'UPDATE') = 1
+ OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'DELETE') = 1 OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'ALTER') = 1
+ OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'EXECUTE') = 1
+ OR EXISTS (SELECT 1 FROM sys.objects o WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0 AND (
+   HAS_PERMS_BY_NAME(QUOTENAME(SCHEMA_NAME(o.schema_id)) + '.' + QUOTENAME(o.name), 'OBJECT', 'INSERT') = 1
+   OR HAS_PERMS_BY_NAME(QUOTENAME(SCHEMA_NAME(o.schema_id)) + '.' + QUOTENAME(o.name), 'OBJECT', 'UPDATE') = 1
+   OR HAS_PERMS_BY_NAME(QUOTENAME(SCHEMA_NAME(o.schema_id)) + '.' + QUOTENAME(o.name), 'OBJECT', 'DELETE') = 1
+   OR HAS_PERMS_BY_NAME(QUOTENAME(SCHEMA_NAME(o.schema_id)) + '.' + QUOTENAME(o.name), 'OBJECT', 'ALTER') = 1))
+ THEN 1 ELSE 0 END"""
+
+
+def _rechte_pruefen(cur, e: dict) -> None:
+    """SQL Server kennt keine Nur-Lesen-Transaktion: einmal nachsehen, was der Benutzer darf. Unklar = darf schreiben."""
+    if art(e) != "mssql" or _schluessel(e) in _DARF_SCHREIBEN:
+        return
+    try:
+        darf = cur.execute(_RECHTE_SQL).fetchone()[0] != 0
+    except Exception:                       # noqa: BLE001 – ohne Antwort lieber vorsichtig
+        darf = True
+    _DARF_SCHREIBEN[_schluessel(e)] = darf
 
 
 # ------------------------------------------------------------------------------------------- Verbindung
@@ -307,7 +301,19 @@ def connection_string(e: dict, have: list[str]) -> str:
         parts.append(("TrustServerCertificate", "yes"))
     raw = ("DRIVER", "SERVER", "SERVERNODE")
     s = ";".join(f"{k}={v if k in raw and ';' not in str(v) else _val(v)}" for k, v in parts)
-    return s + (";" + e["extra"].strip(";") if e["extra"] else "")
+    extra = _nur_eine_anweisung(e["extra"].strip(";")) if typ in ("mysql", "odbc") else e["extra"].strip(";")
+    return s + (";" + extra if extra else "")
+
+
+MULTI_STATEMENTS = 1 << 26
+
+
+def _nur_eine_anweisung(extra: str) -> str:
+    """MySQL/MariaDB: die Erlaubnis für mehrere Anweisungen je Aufruf aus den weiteren Angaben nehmen. Die App schickt
+    immer nur eine; ohne die Erlaubnis weist auch der Treiber alles andere ab."""
+    extra = re.sub(r"(?i)(?:^|;)\s*MULTI_STATEMENTS\s*=[^;]*", "", extra)
+    return re.sub(r"(?i)(?<![\w])(OPTION\s*=\s*\{?\s*)(\d+)", lambda m: m[1] + str(int(m[2]) & ~MULTI_STATEMENTS),
+                  extra).strip(";")
 
 
 def _mask(text, e: dict) -> str:
@@ -335,11 +341,9 @@ def _open(e: dict):
     conn = odbc.connect(connection_string(e, odbc.drivers()), timeout=LOGIN_TIMEOUT, autocommit=False)
     try:
         cur = conn.cursor()
-        if e["type"] == "mysql":
-            cur.execute("SET SESSION TRANSACTION READ ONLY")
-            conn.commit()                   # gilt ab der nächsten Transaktion
-        elif e["type"] in ("postgres", "hana"):
-            cur.execute("SET TRANSACTION READ ONLY")
+        if e["type"] == "odbc":
+            _ARTEN[_schluessel(e)] = _art_aus_name(str(conn.getinfo(odbc.SQL_DBMS_NAME) or ""))
+        nurlesen.vorbereiten(cur, art(e))
         cur.close()
         try:
             conn.timeout = QUERY_TIMEOUT
@@ -407,11 +411,15 @@ def _cell(v) -> str:
 
 def query(e: dict, sql: str, max_rows: int = 50, stop=None) -> tuple[list[str], list[tuple], bool]:
     """(Spalten, Zeilen, gekürzt?)"""
-    sql = check_read_only(sql, e["type"])
+    typ = art(e)
+    sql = check_read_only(sql, typ)
     n = max(1, min(MAX_ROWS, int(max_rows or 50)))
 
     def work(conn, cur):
-        cur.execute(sql)
+        if art(e) != typ and check_read_only(sql, art(e)) != sql:   # erst der Server hat gesagt, was er wirklich ist
+            raise DbError(f"this data source is a {TYPES[art(e)]['dialect']} database; send the query again")
+        _rechte_pruefen(cur, e)
+        nurlesen.ausfuehren(conn, cur, art(e), sql, n + 1)
         if cur.description is None:
             raise DbError("the statement returned no result set")
         rows = [tuple(r) for r in cur.fetchmany(n + 1)]
@@ -513,8 +521,16 @@ def schema_text(e: dict, table: str = "", stop=None) -> tuple[str, str]:
 
 def test(entry: dict) -> str:
     """Verbindung prüfen; Text für die Oberfläche."""
-    n = _run(entry, lambda conn, cur: len(_tables(cur, entry)), limit=20)
-    return f"Verbindung klappt – {n} Tabellen und Sichten gefunden."
+    def work(conn, cur):
+        _DARF_SCHREIBEN.pop(_schluessel(entry), None)       # Rechte können sich geändert haben
+        _rechte_pruefen(cur, entry)
+        return len(_tables(cur, entry))
+    text = f"Verbindung klappt – {_run(entry, work, limit=20)} Tabellen und Sichten gefunden."
+    if schutz(entry)[0]:
+        return text
+    return text + (" Hinweis: Dieser Server verhindert Änderungen nicht selbst"
+                   + (", und der Benutzer darf auch schreiben" if art(entry) == "mssql" else "")
+                   + ". Trag am besten einen Benutzer ein, der nur lesen darf. Bis dahin wird vor jeder Abfrage gefragt.")
 
 
 # ------------------------------------------------------------------------------------------- Werkzeuge
