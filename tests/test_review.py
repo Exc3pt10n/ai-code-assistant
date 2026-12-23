@@ -341,21 +341,22 @@ def test_ergebnis_steht_im_verlauf_fuer_den_bericht(proj, tmp_path, monkeypatch)
 
 
 # ---------------------------------------------------------------- Testbericht 0.28.9: Ausschnitt begann mitten in der Funktion
-def _lange_funktion(gitproj, zeilen=30):
+def _lange_funktion(gitproj, zeilen=30, ende="\n"):
     """Eine Funktion, deren Anfang mehr als 12 Zeilen über der geänderten Stelle liegt."""
     mitte = "".join(f"    # Schritt {i}\n    wert = pruefe(wert, {i})\n" for i in range(zeilen // 2))
     alt = ("def vorher():\n    return 1\n\n\ndef leistung(wert):\n    if wert < 0:\n        return FRUEHER\n" + mitte
            + "    return wert\n\n\ndef nachher():\n    return 2\n")
     d = gitproj.root / "app" / "lang.py"
-    d.write_text(alt, encoding="utf-8")
+    d.write_text(alt, encoding="utf-8", newline=ende)
     git(gitproj.root, "add", "-A")
     git(gitproj.root, "commit", "-qm", "lang")
-    d.write_text(alt.replace("    return wert\n", "    return 0\n"), encoding="utf-8")
+    d.write_text(alt.replace("    return wert\n", "    return 0\n"), encoding="utf-8", newline=ende)
     return Project(str(gitproj.root)), d.read_text(encoding="utf-8").splitlines()
 
 
-def test_angeschnittene_funktion_wird_ganz_gezeigt(gitproj, tmp_path):
-    p, datei = _lange_funktion(gitproj)
+@pytest.mark.parametrize("ende", ["\n", "\r\n"])
+def test_angeschnittene_funktion_wird_ganz_gezeigt(gitproj, tmp_path, ende):
+    p, datei = _lange_funktion(gitproj, ende=ende)
     be = Modell("KEINE FUNDE")
     lauf(p, tmp_path, be, "/review")
     code = be.seen[0]

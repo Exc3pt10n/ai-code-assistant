@@ -184,6 +184,7 @@ def abschnitte_aus_diff(text: str) -> list[Abschnitt]:
             continue                                  # gelöscht, nur umbenannt oder binär
         zeilen, nr, n = [], 0, 0
         for ln in ("@@" + rest).split("\n"):
+            ln = ln.removesuffix("\r")                 # Windows-Zeilenende gehört nicht zum Code
             h = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", ln)
             if h:
                 nr = int(h.group(1))
