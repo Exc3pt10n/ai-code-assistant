@@ -4030,8 +4030,10 @@ class Agent:
                     if not hard:                      # sonst endet der Auftrag, bevor das Modell den Hinweis gelesen hat
                         budget = max(budget, _step + 1 + STEP_BONUS)
                     self.emit({"type": "notice", "turn": tid, "text":
-                               "Das Modell dreht sich im Kreis – AI Code Assistant zeigt ihm, was es bisher geändert "
-                               "hat, und verlangt die kleinste mögliche Änderung …"})
+                               ("Das Modell dreht sich im Kreis – AI Code Assistant zeigt ihm, was es bisher geändert hat, und verlangt "
+                                "die kleinste mögliche Änderung …") if self.toolbox.changes.originals else
+                               "Das Modell wiederholt sich – AI Code Assistant bittet es, nicht weiter im Kreis zu lesen und "
+                               "den ersten kleinen Schritt zu machen …"})
                 elif idle >= IDLE_STOP or repeats >= REPEAT_STOP:
                     self.emit({"type": "notice", "turn": tid, "text":
                                f"AI Code Assistant hat angehalten: In den letzten {idle} Schritten kam nichts Neues "

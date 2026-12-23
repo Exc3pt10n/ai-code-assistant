@@ -4276,7 +4276,7 @@ def test_going_in_circles_gets_a_hint_then_stops(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     tools = [str(m.get("content")) for m in ag.history if m["role"] in ("tool", "user")]
     assert any("already contains exactly this" in t for t in tools)
-    assert any("im Kreis" in n for n in notes) and any("going in circles" in t for t in tools)
+    assert any("im Kreis" in n for n in notes) and any("no file has been changed yet" in t for t in tools)
     assert any("nichts Neues" in n for n in notes), notes
     assert len(be.script) > 0            # vor dem Schrittlimit beendet
 
