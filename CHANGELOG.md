@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.27.2 – 23.12.2026
+
+**Verbessert**
+- **Große Dateien schneller lesen:** Ein Lesezugriff liefert bei großem Gedächtnis mehr als 400 Zeilen. Wird doch gekürzt, erfährt das Modell genau, ab welcher Zeile es weitergeht.
+- **Lange Überlegungen:** Bricht die App eine zu lange Überlegung ab, behält das Modell bei großem Gedächtnis fast den ganzen Plan statt nur das Ende.
+
+**Behoben**
+- **Testbefehle unter Windows:** `| tail` und `| more` am Ende eines Befehls entfallen. `tail` gibt es dort nicht, und mit `more` sahen fehlgeschlagene Tests wie bestanden aus.
+
 ## 0.27.1 – 23.12.2026
 
 **Behoben**
