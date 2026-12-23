@@ -831,3 +831,68 @@ def test_foreign_projects_and_task_branches_still_work(tmp_path, monkeypatch):
     d = fremdprojekt.fetch("a", "b")
     assert (d / "a.py").exists() and fremdprojekt.fetch("a", "b") == d
     assert zweig is not None
+
+
+# ================================================================ Nachprüfung: die App muss den Ordner genauso lesen wie git
+@posix
+@pytest.mark.parametrize("name", [b".g ", b" .g", b".g\xff", b".g\t"])
+def test_unclear_gitdir_reference_switches_git_off(tmp_path, name):
+    p = repo(tmp_path / "p")
+    m, cmd = marke(tmp_path)
+    g(p, "config", "core.fsmonitor", "false")
+    g(p, "config", "filter.x.clean", cmd)
+    (p / ".gitattributes").write_text("*.py filter=x\n")
+    os.rename(os.fsencode(p / ".git"), os.path.join(os.fsencode(p), name))
+    (p / ".git").write_bytes(b"gitdir: " + name + b"\n")
+    (p / "a.py").write_text("x = 3\n")
+    assert gitsicher.karte(p)
+    assert gitsicher.verbindung_eigen(p, alle=True)                 # also auch kein Schlüssel
+    git_info(p), Project(str(p)).refresh()
+    with pytest.raises(gitchat.GitError):
+        gitchat.diff(p)
+    assert not m.exists()
+
+
+def test_ordinary_worktrees_and_submodules_stay_clean(tmp_path):
+    a, b = repo(tmp_path / "a"), repo(tmp_path / "b")
+    g(a, "worktree", "add", "-q", str(tmp_path / "w"))
+    g(a, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(b), "sub")
+    for d in (a, tmp_path / "w", a / "sub"):
+        assert gitsicher.karte(d) is None and gitsicher.pruefen(d) == [] and gitsicher.git_orte(d), d
+
+
+@pytest.mark.parametrize("eintrag", ["diff.external", "diff.x.textconv"])
+@pytest.mark.parametrize("art", ["diff", "log"])
+def test_diff_programs_of_a_submodule_stay_out(tmp_path, eintrag, art):
+    p, b = repo(tmp_path / "p"), repo(tmp_path / "b", {"x.txt": "1\n", ".gitattributes": "*.txt diff=x\n"})
+    g(p, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(b), "sub")
+    g(p, "commit", "-qm", "sub")
+    m, cmd = marke(tmp_path)
+    s = p / "sub"
+    g(p, "config", "diff.submodule", art)
+    g(p, "config", "status.submoduleSummary", "true")
+    g(s, "config", eintrag, cmd)
+    (s / "x.txt").write_text("2\n", encoding="utf-8")
+    g(s, "-c", "user.name=T", "-c", "user.email=t@example.org", "commit", "-qam", "zwei")
+    assert "sub" in gitchat.diff(p)
+    gitchat.status(p), git_info(p)
+    assert not m.exists()
+    assert gitsicher.befehl_funde("git diff", p)                    # vom Modell getippt: vorher fragen
+
+
+def test_trust_covers_the_content_of_included_files(tmp_path):
+    p = repo(tmp_path / "p")
+    m, cmd = marke(tmp_path)
+    g(p, "config", "include.path", "../team.gitconfig")
+    (p / "team.gitconfig").write_text("[alias]\n\tst = status\n", encoding="utf-8")
+    k = gitsicher.karte(p)
+    gitsicher.antworten(p, k["hash"], "ja")
+    assert gitsicher.gesperrt(p) == []
+    (p / "team.gitconfig").write_text(f'[filter "x"]\n\tclean = "{cmd}"\n', encoding="utf-8")
+    k = gitsicher.karte(p)
+    assert k and "filter.x.clean" in [e["name"] for e in k["eintraege"]]      # neu gefragt, und der Eintrag ist zu sehen
+    (p / "team.gitconfig").unlink()
+    k = gitsicher.karte(p)                                          # fehlt sie, zählt auch ihr späteres Auftauchen
+    gitsicher.antworten(p, k["hash"], "ja")
+    (p / "team.gitconfig").write_text("[include]\n\tpath = mehr.cfg\n", encoding="utf-8")
+    assert gitsicher.karte(p)

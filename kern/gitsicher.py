@@ -34,7 +34,9 @@ _LOCK = threading.RLock()
 # A: gilt bei jedem Aufruf
 _FEST = {"core.fsmonitor": "false", "core.askPass": "", "core.alternateRefsCommand": "", "log.showSignature": "false",
          "safe.bareRepository": "explicit", "submodule.recurse": "false", "fetch.recurseSubmodules": "false",
-         "push.recurseSubmodules": "no"}
+         "push.recurseSubmodules": "no",
+         # sonst startet git für Unterprojekte ein zweites git, für das --no-ext-diff nicht gilt
+         "diff.submodule": "short", "status.submoduleSummary": "false"}
 _NETZ = {"fetch", "push", "clone", "ls-remote", "lfs", "pull"}
 _LESEN = {"status", "diff", "log", "show", "ls-files", "rev-parse", "rev-list", "for-each-ref", "cat-file", "merge-base",
           "symbolic-ref", "check-ignore"}
@@ -57,6 +59,7 @@ _LFS_FILTER = re.compile(r"git[- ]lfs (?:clean|smudge(?: --skip)?|filter-process
 # nur für Befehle, die das Modell selbst eintippt: Die App schaltet das mit --no-ext-diff und --no-textconv ab
 _STARTET_BEFEHL = re.compile(r"^(?:diff\.external|diff\..*\.(?:command|textconv)|merge\..*\.driver)$", re.S)
 _UNC = re.compile(r"[\\/]{2}")
+_EINBINDEN = re.compile(r"include(?:if\..*)?\.path", re.S)
 
 GESPERRT = ("Git ist für diesen Ordner ausgeschaltet, weil seine Git-Einstellungen Programme starten oder Verbindungen "
             "umlenken können ({namen}). Im Hinweis über dem Chat kannst du dem Ordner vertrauen.")
@@ -104,8 +107,21 @@ def _eintraege(datei: Path) -> tuple[tuple[str, str], ...]:
     return _zerlegen(daten)
 
 
+def _verweis(daten: bytes) -> str | None:
+    """Ziel aus einer Verweisdatei (.git, commondir), genau wie git es liest: nur Zeilenenden am Schluss fallen weg.
+    None: Netzwerkpfad oder ungewöhnliche Zeichen. Dort könnte git einen anderen Ordner meinen als die App."""
+    daten = daten.rstrip(b"\r\n")
+    try:
+        t = daten.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not t or len(daten) > 8000 or t != t.strip() or not t.isprintable() or _UNC.match(t.removeprefix("\\\\?\\")):
+        return None
+    return None if os.name == "nt" and any(x != x.rstrip(". ") for x in re.split(r"[\\/]", t) if x not in (".", "..")) else t
+
+
 def _git_dateien(ordner: Path) -> Path | None | str:
-    """Git-Ordner zu `ordner/.git` (Ordner oder Verweisdatei); None = keiner, "netz" = Verweis auf einen Netzwerkpfad."""
+    """Git-Ordner zu `ordner/.git` (Ordner oder Verweisdatei); None = keiner, "netz" = Netzwerkpfad oder unklarer Verweis."""
     g = ordner / ".git"
     try:
         if g.is_symlink() and _UNC.match(os.readlink(g).removeprefix("\\\\?\\")):
@@ -115,10 +131,11 @@ def _git_dateien(ordner: Path) -> Path | None | str:
         if not g.is_file():
             return None
         with open(g, "rb") as f:
-            m = re.match(r"gitdir:\s*([^\r\n]+)", f.read(8192).decode("utf-8", "replace"))
-        if not m:
-            return None
-        return "netz" if _UNC.match(m[1]) else (ordner / m[1].strip()).resolve()
+            daten = f.read(8300)
+        if not daten.startswith(b"gitdir:"):
+            return None                                    # git bricht hier ab
+        t = _verweis(daten[8:]) if daten.startswith(b"gitdir: ") else None
+        return "netz" if t is None else (ordner / t).resolve()
     except OSError:
         return None
 
@@ -126,10 +143,12 @@ def _git_dateien(ordner: Path) -> Path | None | str:
 def _gemeinsam(g: Path) -> Path | None:
     """Bei weiteren Arbeitsordnern (git worktree) liegen die Einstellungen im Hauptordner; None = Netzwerkpfad."""
     try:
-        t = (g / "commondir").read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
+        t = _verweis((g / "commondir").read_bytes())
+    except FileNotFoundError:
         return g
-    return None if _UNC.match(t) else (g / t).resolve()
+    except OSError:
+        return None
+    return None if t is None else (g / t).resolve()
 
 
 def _gueltig(g: Path) -> bool:
@@ -164,19 +183,44 @@ def _bedenklich(k: str, v: str, d: Path, g: Path) -> bool:
     return bool(_STARTET.match(k)) or (k.startswith("http.") and not _HTTP_OK.search(k))
 
 
+def _eingebunden(datei: Path, v: str, stand: list, tiefe: int = 0) -> list[tuple[str, str]]:
+    """Einträge einer mit include eingebundenen Datei (auch verschachtelt). stand: ihr Inhalt zählt zur Prüfsumme, denn sie
+    kann im Projekt liegen und sich ändern, ohne dass sich .git/config ändert."""
+    if _UNC.match(v) or v.startswith("%(") or not v:
+        return []
+    ziel = Path(os.path.expanduser(v)) if v.startswith("~") else datei.parent / v
+    try:
+        with open(ziel, "rb") as f:
+            daten = f.read(MAX_CONFIG + 1)
+    except OSError:
+        stand.append([str(ziel), ""])                      # entsteht sie später, wird neu gefragt
+        return []
+    stand.append([str(ziel), hashlib.sha256(daten).hexdigest()])
+    if tiefe > 10 or len(stand) > 50 or len(daten) > MAX_CONFIG:
+        raise ValueError("zu viele oder zu große eingebundene Dateien")
+    out = []
+    for k, w in _zerlegen(daten):
+        out.append((k, w))
+        if _EINBINDEN.match(k):
+            out += _eingebunden(ziel, w, stand, tiefe + 1)
+    return out
+
+
 def _ansehen(d: Path, g: Path | str, gemeinsam: Path | None) -> dict | None:
     """Ein Git-Ordner → {ordner, eintraege, befehl, hash} oder None, wenn nichts auffällt."""
     funde: list[tuple[str, str]] = []
     befehl: list[tuple[str, str]] = []
+    stand: list = []
     if g == "netz" or gemeinsam is None:
-        funde.append(("gitdir", "Netzwerkpfad"))
+        funde.append(("gitdir", "Netzwerkpfad oder unklarer Verweis"))
         gemeinsam = d
     else:
         for f in dict.fromkeys((gemeinsam / "config", gemeinsam / "config.worktree", g / "config.worktree")):
             if not f.is_file():
                 continue
             try:
-                alle = _eintraege(f)
+                alle = list(_eintraege(f))
+                alle += [e for k, v in alle if _EINBINDEN.fullmatch(k) for e in _eingebunden(f, v, stand)]
             except (OSError, ValueError, subprocess.SubprocessError):
                 funde.append((f.name, "nicht lesbar"))
                 continue
@@ -193,7 +237,8 @@ def _ansehen(d: Path, g: Path | str, gemeinsam: Path | None) -> dict | None:
             funde += [("objects/info/" + n, z) for z in text.splitlines() if _UNC.match(z.strip('" '))]
     if not funde and not befehl:
         return None
-    h = hashlib.sha256(json.dumps([os.path.normcase(str(gemeinsam)), sorted(funde), sorted(befehl)]).encode()).hexdigest()
+    h = hashlib.sha256(json.dumps([os.path.normcase(str(gemeinsam)), sorted(funde), sorted(befehl),
+                                   *([stand] if stand else [])]).encode()).hexdigest()
     return {"ordner": d, "eintraege": funde, "befehl": befehl, "hash": h}
 
 
@@ -402,7 +447,7 @@ def run(args: list[str], cwd, *, timeout: float = 60, input=None, text: bool = F
 
 
 def schlechte_unterprojekte(root: Path, speicher: Path | None = None, tiefe: int = 0,
-                            umgebung: dict | None = None) -> list[tuple[str, list[dict]]]:
+                            umgebung: dict | None = None, befehl: bool = False) -> list[tuple[str, list[dict]]]:
     """Vorgemerkte Unterordner mit eigenem Git-Projekt, in denen „git add“ Programme starten würde → (Pfad, Funde)."""
     if speicher is None and gesperrt(root):
         return []
@@ -418,9 +463,9 @@ def schlechte_unterprojekte(root: Path, speicher: Path | None = None, tiefe: int
         g = _git_dateien(d)
         if g is None:
             continue
-        funde = gesperrt(d)
+        funde = gesperrt(d, befehl)
         if not funde and tiefe < 8:
-            funde = [e for _r, liste in schlechte_unterprojekte(d, tiefe=tiefe + 1) for e in liste]
+            funde = [e for _r, liste in schlechte_unterprojekte(d, tiefe=tiefe + 1, befehl=befehl) for e in liste]
         if funde:
             out.append((rel, funde))
     return out
@@ -692,7 +737,7 @@ def befehl_funde(command: str, root: Path) -> list[dict]:
     for p in befehl_orte(command, root):
         funde = gesperrt(p, befehl=True)
         if not funde and git_orte(p):
-            funde = [e for _rel, liste in schlechte_unterprojekte(p) for e in liste]
+            funde = [e for _rel, liste in schlechte_unterprojekte(p, befehl=True) for e in liste]
         out.update({e["hash"]: e for e in funde})
     return list(out.values())
 
@@ -796,7 +841,7 @@ def _editor_im_projekt(root: Path) -> bool:
 def befehl_umgebung(env: dict, root: Path, hooks_aus: bool = False) -> dict:
     """Schutz für alle Befehle: git darf darin kein Programm aus der Einstellung „fsmonitor“ starten und keinen Editor,
     den das Projekt vorgibt."""
-    paare = [("core.fsmonitor", "false")]
+    paare = [("core.fsmonitor", "false"), ("diff.submodule", "short"), ("status.submoduleSummary", "false")]
     if "GIT_EDITOR" not in env and verfuegbar() and _editor_im_projekt(root):
         env.update(GIT_EDITOR=":", GIT_SEQUENCE_EDITOR=":")
     if hooks_aus:
