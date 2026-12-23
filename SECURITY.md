@@ -21,18 +21,39 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   `Host`-Kopfes. Webseiten im Browser können die App nicht fernsteuern.
 - **Befehle:** laufen nur im Projektordner. Eine Sperrliste verhindert gefährliche Befehle immer; riskante Befehle
   (z. B. `git push`, ganze Ordner löschen) werden immer nachgefragt. Programme aus dem Projekt selbst laufen ohne
-  Rückfrage nur im Modus „Alles ohne Nachfrage“.
+  Rückfrage nur im Modus „Alles ohne Nachfrage“. Programme sucht die App nur im Suchpfad, nie im Projektordner.
+  Eingaben in eine offene Konsole gelten als Befehle.
+- **Dateien:** Netz- und Gerätepfade außerhalb des Projekts lehnt die App allein am Text ab, ohne darauf zuzugreifen.
 - **Schlüssel:** GitHub-Zugang und Websuche-Schlüssel werden unter Windows mit der Windows-Datenschutz-API (DPAPI)
-  verschlüsselt gespeichert und erscheinen nie in Protokollen, Fehlerberichten oder der Oberfläche.
+  verschlüsselt gespeichert, ebenso Datenbank-Passwörter und MCP-Schlüssel. Schlüssel und Passwörter, die die App
+  kennt, werden aus Protokoll und Fehlerbericht entfernt; Werte unter 8 Zeichen lassen sich nicht sicher erkennen.
+- **GitHub-Schlüssel:** geht nur an einzelne Git- und `gh`-Netzbefehle zu GitHub, nie an Hooks, Tests oder Aufträge
+  ohne Zuschauer.
+- **Git:** Nennt ein Ordner in seinen Git-Einstellungen Programme, bleibt Git dort aus, bis der Nutzer zustimmt. Hooks
+  laufen erst nach Zustimmung. Zustimmungen liegen als Prüfsumme im Datenordner; ändern sich die Einträge, fragt die
+  App neu.
+- **Prüfer und Sprachserver**, die Projektcode ausführen, starten nur mit „Alles ohne Nachfrage“ oder nach
+  ausdrücklicher Freigabe, nie in „Nur lesen“.
 - **GitHub-Anmeldung:** über den Geräte-Code-Ablauf von GitHub; die App kennt kein Passwort und kein Client-Secret.
 - **Updates:** nur aus veröffentlichten GitHub-Releases. Ein Release entsteht erst, wenn alle Tests unter Windows
   bestanden sind; die Version im heruntergeladenen Archiv muss zum Release passen, sonst wird abgebrochen.
+  Jedem Release liegt `SHA256SUMS.txt` bei; der Updater prüft damit jede Programmdatei und spielt nie eine ältere
+  Version ein.
 - **Inhalte aus dem Internet** (Suchergebnisse, Webseiten) gelten als nicht vertrauenswürdig und werden dem Modell
-  als Daten, nicht als Anweisung übergeben.
+  als Daten, nicht als Anweisung übergeben. Dasselbe gilt für Dateien und Werkzeug-Ergebnisse. Das erschwert
+  untergeschobene Anweisungen, schließt sie aber nicht aus.
+- **Oberfläche:** Im Browser verhindert eine Inhaltsrichtlinie fremde Skripte. Im eigenen Fenster gilt nur der Schutz
+  vor dem Einbetten.
 
 ## Bekannte Grenzen
 
 - Das Installationsprogramm ist **nicht digital signiert**. Windows SmartScreen warnt deshalb beim ersten Start.
 - Die Befehlsregeln schützen vor typischen Fehlgriffen eines Sprachmodells, sie sind **keine Sandbox**. Bei
-  fremden Projekten den Modus „Nur mit Nachfrage“ verwenden.
+  fremden Projekten den Modus „Nur mit Nachfrage“ verwenden. Befehle, die du erlaubst, laufen mit deinen Rechten; ein
+  Programm kann dabei selbst git starten.
+- Lokale MCP-Server starten in einem eigenen Ordner. Schaltest du „Im Ordner dieses Projekts starten“ ein oder
+  übernimmst du einen Server aus `.mcp.json`, können Programme aus diesem Projekt dabei ohne Rückfrage laufen.
+- Nicht überwacht werden Skripte, die `auftragsende.txt` und die Befehle nach Änderungen aufrufen.
+- Mit eingestelltem Proxy löst dieser die Namen auf; dann kann die App das lokale Netz nicht sicher sperren.
+- Prüfsummen schützen nicht vor jemandem, der Releases erstellen darf. Dagegen hülfe nur eine Signatur.
 - Mit einem Cloud-Modell verlassen Auftrag, gelesene Dateiausschnitte und Befehlsausgaben den Rechner.

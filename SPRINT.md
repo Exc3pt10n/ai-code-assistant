@@ -947,6 +947,21 @@ reihum von vorn, 94 % des Gelesenen war doppelt.
 | J9 | Lesen nach Gedächtnisgröße (0.27.2) | fertig. Am echten `main.js` (3.439 Zeilen, 114.688 Token): 3 statt 10 Zugriffe. Offen: ganzer Refactoring-Lauf beim Nutzer |
 | J8 | Fehlersuche im Kern | fertig, 23 Korrekturen (Hochladen, Sicherungspunkte, Sperrregeln, Gleichzeitigkeit, Kodierung, Update). Tests: `tests/test_fehlersuche.py` |
 
+## Sprint 23 – Sicherheitsprüfung mit Release 0.28.0
+
+Sieben unabhängige Prüfer, fünf Gegenprüfungen, sieben Korrektur-Pakete, danach eine Nachprüfung der zusammengeführten Fassung.
+
+| # | Paket | Stand |
+|---|-------|-------|
+| K1 | Git und GitHub-Schlüssel | fertig (`kern/gitsicher.py`), Tests: `tests/test_sicher_git.py` |
+| K2 | Befehle und Aufträge ohne Zuschauer | fertig (`kern/programmpfad.py`), Tests: `tests/test_sicher_befehle.py` |
+| K3 | Prüfer, Sprachserver, Projekttexte | fertig (`kern/projekttexte.py`), Tests: `tests/test_sicher_pruefer.py` |
+| K4 | Dateien, Sicherungspunkte, Rückgängig | fertig, Tests: `tests/test_sicher_dateien.py` |
+| K5 | Datenbank, Geheimnisse, Updates | fertig (`kern/nurlesen.py`, `SHA256SUMS.txt`), Tests: `tests/test_sicher_geheim.py` |
+| K6 | Netz, MCP-Server, lokaler Server | fertig, Tests: `tests/test_sicher_netz.py` |
+| K7 | Rückfragen, Anzeige, Hänger | fertig (`kern/fremdtext.py`, `kern/suchlauf.py`), Tests: `tests/test_sicher_anzeige.py` |
+| K8 | Offen | Fernsteuerung des unsichtbaren Browsers ohne offenen Port, Inhaltsrichtlinie auch im eigenen Fenster, Signatur (bewusst zurückgestellt) |
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |
