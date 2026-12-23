@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.3 – 23.12.2026
+
+**Schneller bei langen Aufträgen**
+- **Weniger Neulesen:** Wird der Verlauf zu lang, kürzt die App ihn seltener und dafür gründlicher. Jede Kürzung lässt das Modell fast die ganze Unterhaltung neu lesen. Mit sechs echten Verläufen nachgespielt, halbiert das bei großem Gedächtnis diese Wartezeit.
+- **Behoben:** Manche Kürzungen brachten fast keinen Platz und wiederholten sich deshalb kurz darauf.
+- **Doppelt Gelesenes zuerst:** Beim Kürzen fällt zuerst weg, was weiter hinten noch einmal steht.
+- **Nachdenken bleibt an:** Denkt das Modell in einer langen Unterhaltung zu lange nach, hält die App es kurz, statt das Nachdenken aus- und wieder einzuschalten. Im gemeldeten Lauf hätte das rund 80 Sekunden gespart.
+
 ## 0.28.2 – 23.12.2026
 
 **Behoben**

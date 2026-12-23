@@ -635,7 +635,9 @@ PLAN_BONUS_MAX = 60        # höchstens so viele weitere Schritte, solange der P
 # C4: Helfer mit frischem Gedächtnis
 HELPER_STEPS = 12          # Werkzeugrunden, danach muss der Helfer berichten
 HELPER_REPORT = 9000       # so viel Bericht geht höchstens an das Hauptmodell zurück (kleines Gedächtnis: weniger)
-TRIM_TARGET = 0.7          # beim Kürzen des Verlaufs bis auf diesen Anteil heruntergehen
+TRIM_TARGET = 0.6          # beim Kürzen des Verlaufs bis auf diesen Anteil heruntergehen
+TRIM_TARGET_BIG = 0.5      # großes Gedächtnis (ab 65.536): Die Hälfte sind dort immer noch über 30.000 Token
+TRIM_ENOUGH = 0.8          # so weit muss es mindestens herunter, sonst fallen auch alte Schritte weg
 HELPER_RESULT = 12000      # so viel einer Werkzeugausgabe sieht der Helfer
 HELPER_PROMPT = (
     "You are a helper of a coding assistant, working in the project '{root}' ({os}). You get ONE research "
@@ -668,6 +670,10 @@ def think_limit(num_ctx: int, used: int, big: bool) -> int:
     brach die feste Grenze jeden Plan ab, obwohl 36.000 Token frei waren. Bei großen Aufgaben deshalb ein Drittel des
     freien Platzes (ein Token sind etwa 3,5 Zeichen); wer sich im Kreis dreht, wird trotzdem früher unterbrochen."""
     return max(THINK_LIMIT, int((num_ctx - used) / 3 * 3.5)) if big else THINK_LIMIT
+
+
+THINK_SHORT = 4000         # „jetzt handeln“ bei langer Unterhaltung: nur noch so viele Zeichen Überlegung
+THINK_SWITCH_MAX = 16000   # bis zu so vielen Token darf das Nachdenken dafür ganz abgeschaltet werden
 
 
 def think_notes(num_ctx: int, big: bool = False) -> int:
@@ -1611,23 +1617,42 @@ class Agent:
             return log[start:]
         return list(log)
 
-    def _short_read(self, i: int) -> str:
-        """Was von einem gekürzten Leseergebnis bleibt: welche Zeilen es waren und welche Funktionen dort stehen.
-        Die ersten 300 Zeichen sagten nichts (oft nur der Lizenzkopf), das Modell las deshalb alles neu."""
+    def _read_span(self, i: int) -> tuple[str, int, int] | None:
+        """Datei und Zeilen, die das Leseergebnis an Stelle i zeigt."""
         m = self.history[i]
         if m.get("name") != "read_file":
-            return ""
+            return None
         nums = re.findall(r"^ *(\d+)\| ", m["content"], re.M)
         call = next((c for h in reversed(self.history[:i]) for c in h.get("tool_calls") or []
                      if c.get("id") == m.get("tool_call_id")), None)
         args = ((call or {}).get("function") or call or {}).get("arguments")
         if not nums or not isinstance(args, dict) or not args.get("path"):
-            return ""
+            return None
         try:
-            rel = self.project.rel(self.project.resolve(str(args["path"])))
+            return self.project.rel(self.project.resolve(str(args["path"]))), int(nums[0]), int(nums[-1])
         except (OSError, ValueError):
+            return None
+
+    def _doppelt_gelesen(self) -> set[int]:
+        """Leseergebnisse, deren Zeilen weiter hinten noch einmal vollständig stehen: Sie zu kürzen kostet nichts."""
+        spaeter: dict[str, list[tuple[int, int]]] = {}
+        out = set()
+        for i in range(len(self.history) - 1, -1, -1):
+            sp = None if self.history[i].get("_cut") else self._read_span(i)
+            if sp:
+                rel, a, b = sp
+                if any(x <= a and b <= y for x, y in spaeter.get(rel, [])):
+                    out.add(i)
+                spaeter.setdefault(rel, []).append((a, b))
+        return out
+
+    def _short_read(self, i: int) -> str:
+        """Was von einem gekürzten Leseergebnis bleibt: welche Zeilen es waren und welche Funktionen dort stehen.
+        Die ersten 300 Zeichen sagten nichts (oft nur der Lizenzkopf), das Modell las deshalb alles neu."""
+        span = self._read_span(i)
+        if not span:
             return ""
-        a, b = int(nums[0]), int(nums[-1])
+        rel, a, b = span
         outline = self.project.outline_range(rel, a, b, 900)
         return (f"{READ_NOTE}{rel} lines {a}-{b} were read here and dropped to save context. Read again only the lines you "
                 f"need. Functions in this part:]\n{outline}{SHORT_NOTE}") if outline else ""
@@ -1645,7 +1670,8 @@ class Agent:
         # Auf Vorrat kürzen: Jede Kürzung am Anfang macht Ollamas Zwischenspeicher ungültig, dann wird ALLES neu
         # gelesen. Gemessen 22.12.2026 (RX 7900 XTX, 40k): ab dem 9. Schritt je Schritt gut 30 s, zusammen 18 von 30
         # Minuten. Mit Luft kommen mehrere Schritte ohne Kürzung aus. Kleine Gedächtnisse brauchen jeden Platz.
-        target = int(budget * TRIM_TARGET) if num_ctx >= 24576 else budget
+        # Nachgespielt 23.12.2026 mit sechs echten Verläufen (102.400): 0,7 → 0,5 halbiert das Neulesen.
+        target = int(budget * (TRIM_TARGET_BIG if num_ctx >= 65536 else TRIM_TARGET)) if num_ctx >= 24576 else budget
 
         gemessen: dict[int, tuple[dict, int]] = {}     # Nachricht → Länge; geänderte Nachrichten sind neue Objekte
 
@@ -1657,7 +1683,12 @@ class Agent:
         def size():
             return sum(map(laenge, self.history))
 
-        if size() > budget:
+        # Wird überhaupt gekürzt, dann auch genug: Eine Kürzung kostet immer das volle Neulesen, egal wie viel Platz sie
+        # bringt. Gesehen 23.12.2026: 78.000 → 78.000 Token, und einen Schritt später das Nächste.
+        kuerzen = size() > budget
+        luft = max(target, int(budget * TRIM_ENOUGH)) if target < budget else budget
+        if kuerzen:
+            doppelt = self._doppelt_gelesen()
             # 1) alte Werkzeug-Ergebnisse kürzen (dauerhaft, damit der Präfix danach stabil bleibt)
             tool_idx = [i for i, m in enumerate(self.history)
                         if m["role"] == "tool" or (m["role"] == "user" and m["content"].startswith("<tool_result"))]
@@ -1666,7 +1697,7 @@ class Agent:
             def shorten(idx):
                 rest = size()
                 for knapp in (False, True):          # reicht es mit Gliederungen nicht, bleiben nur die Kopfzeilen
-                    for i in idx:
+                    for i in sorted(idx, key=lambda i: i not in doppelt):
                         if rest <= target:
                             return
                         c = self.history[i]["content"]
@@ -1695,7 +1726,7 @@ class Agent:
                 # Sonst fielen unten ganze Schritte samt Gliederung weg.
                 shorten([i for i, m in enumerate(self.history) if i > self._turn_start_index()
                          and m["role"] == "tool" and m.get("name") == "read_file"][:-1])
-        if size() > budget:
+        if kuerzen and size() > target:
             # 1b) alte Werkzeug-Aufrufe mit ganzen Dateien (write_file, edit_file) kürzen – der Inhalt steht in der
             #     Datei und lässt sich mit read_file wieder holen. Die letzten zwei bleiben vollständig.
             call_idx = [i for i, m in enumerate(self.history) if m["role"] == "assistant" and m.get("tool_calls")]
@@ -1714,7 +1745,7 @@ class Agent:
                 if size() <= target:
                     break
         cur0 = self._turn_start_index()
-        if size() > budget:
+        if kuerzen and size() > luft:
             # 1c) ältere Rückmeldungen der App (Selbsttest-Ausgaben, Regel-Hinweise) und längere Zwischentexte des
             #     Modells in der laufenden Runde kürzen – die letzten zwei bleiben vollständig
             idx = [i for i, m in enumerate(self.history)
@@ -1726,7 +1757,7 @@ class Agent:
                     self.history[i] = {**self.history[i], "_cut": True, "content": c[:350] + SHORT_NOTE}
                 if size() <= target:
                     break
-        if size() > budget and len(self.history) - cur0 > 8:
+        if kuerzen and size() > luft and len(self.history) - cur0 > 8:
             # 1d) immer noch zu groß: die ältesten Schritte der laufenden Runde weglassen (Auftrag und die letzten
             #     Schritte bleiben). Werkzeug-Aufruf und -Ergebnis werden nur gemeinsam entfernt.
             changed = sorted(self.toolbox.changes.originals)
@@ -3132,6 +3163,7 @@ class Agent:
             self._selftest_src = {}            # letzter Stand der Prüfskripte (falls das Modell sie selbst löscht)
             self._selftest_extra = {}
             final = fast_done
+            kurz_gedacht = False       # der letzte Aufruf durfte nur kurz nachdenken
             no_think_next = False      # nächsten Aufruf ohne Nachdenken (nach zu langer Überlegung)
             think_cuts = 0
             repeat_nudges = 0
@@ -3247,11 +3279,17 @@ class Agent:
                     _c(d)
                     _f(d)
                 think_before = getattr(self.backend, "think", None)
-                if no_think_next and think_before is not None:
+                # Abschalten ändert den Anfang der Anfrage: Der Server liest dann alles neu, beim Wiedereinschalten noch
+                # einmal (gemessen 23.12.2026: 76 + 80 Sekunden). Bei langer Unterhaltung deshalb nur kurz halten.
+                kurz = (no_think_next and not kurz_gedacht and hasattr(self.backend, "think_budget")
+                        and prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN) > THINK_SWITCH_MAX)
+                if no_think_next and not kurz and think_before is not None:
                     self.backend.think = False
                 if hasattr(self.backend, "think_budget"):
                     self.backend.think_budget = think_limit(int(self.settings["num_ctx"]), int(
                         prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)), big)
+                    if kurz:
+                        self.backend.think_budget = THINK_SHORT
                 try:
                     try:
                         res = cancellable_chat(self.backend.chat, model, self._with_images(msgs), self._tools(),
@@ -3285,7 +3323,9 @@ class Agent:
                 finally:
                     if think_before is not None:
                         self.backend.think = think_before
-                no_think_next = False
+                    if kurz:                       # gilt nur für diesen Aufruf, nicht für Helfer danach
+                        self.backend.think_budget = THINK_LIMIT
+                no_think_next, kurz_gedacht = False, kurz
                 filt.flush()
                 if not res.completion_tokens and (res.content or res.tool_calls):
                     # Server liefert keine Zählung → grob schätzen
