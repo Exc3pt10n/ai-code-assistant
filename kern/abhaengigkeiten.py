@@ -269,7 +269,7 @@ def _java(text: str) -> dict:
     code = _strip_comments(text)
     ns = re.search(r"^[ \t]*package\s+([\w.]+)", code, re.M)
     imp, import_lines, line_of = [], set(), _zeilen(code)
-    for m in re.finditer(r"^[ \t]*import\s+(?:static\s+)?([\w.]+?)(\.\*)?[ \t]*;?[ \t]*$", code, re.M):
+    for m in re.finditer(r"^[ \t]*import\s+(?:static\s+)?([\w.]+?)(\.\*)?[ \t]*;?[ \t\r]*$", code, re.M):
         ln = line_of(m.start())
         spec = m.group(1)
         import_lines.add(ln)

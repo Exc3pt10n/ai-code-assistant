@@ -205,16 +205,17 @@ def test_waits_for_other_work_and_keeps_the_open_chat(app):
 def test_stop_keeps_finished_work_on_the_branch(app):
     jid = plan(app, [EDIT, "Nie."])
     b = app.backend
-    orig = b.chat
+    orig, zweite = b.chat, []
 
     def chat(*a):
         if len(b.seen) == 1:
             b.dran.clear()
             b.weiter.clear()
+            zweite.append(1)
         return orig(*a)
     b.chat = chat
     app.geplant.jetzt(jid, NACHTS)
-    while len(b.seen) < 1 or not b.dran.is_set():
+    while not zweite or not b.dran.is_set():             # erst in der zweiten Antwort stoppen
         time.sleep(0.02)
     app.geplant.beenden(30)
     last = fertig(app)

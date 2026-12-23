@@ -786,7 +786,7 @@ def lint_calls(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
 # ---------------------------------------------------------------- Einstieg
 # ---------------------------------------------------------------- Schnittstelle (eingebaut)
 _CJS_OBJ_RE = re.compile(r"^[ \t]*module\.exports\s*=\s*\{((?:(?!\n[ \t]*module\.exports)[^}])*)\}", re.M)
-_CJS_ONE_RE = re.compile(r"^[ \t]*module\.exports\s*=\s*(?!\{)([A-Za-z_$][\w$]*)[ \t]*;?[ \t]*$", re.M)
+_CJS_ONE_RE = re.compile(r"^[ \t]*module\.exports\s*=\s*(?!\{)([A-Za-z_$][\w$]*)[ \t]*;?[ \t\r]*$", re.M)
 _CJS_PROP_RE = re.compile(r"^[ \t]*(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=", re.M)
 _ESM_DECL_RE = re.compile(r"^[ \t]*export\s+(default\s+)?(?:async\s+)?(?:class|function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)", re.M)
 _ESM_LIST_RE = re.compile(r"^[ \t]*export\s*\{((?:(?!\n[ \t]*export\b)[^}])*)\}", re.M)

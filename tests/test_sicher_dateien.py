@@ -286,8 +286,13 @@ def test_liegengebliebene_sperrdatei(root):
 def test_geloeschte_sicherungspunkte_verschwinden_wirklich(root, monkeypatch):
     monkeypatch.setattr(checkpoint, "KEEP", 3)
     starts = []
-    monkeypatch.setattr(checkpoint.threading, "Thread", lambda target, args, daemon: type("T", (), {
-        "start": lambda self: starts.append((target, args))})())
+    echt = checkpoint.threading.Thread
+
+    def faden(*a, target=None, args=(), **kw):          # unter Windows startet auch subprocess Threads
+        if getattr(target, "__module__", "") != checkpoint.__name__:
+            return echt(*a, target=target, args=args, **kw)
+        return type("T", (), {"start": lambda self: starts.append((target, args))})()
+    monkeypatch.setattr(checkpoint.threading, "Thread", faden)
     schreib(root, a_txt="a\n", geheim_txt="erfundenes-geheimnis\n")
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
     alt = alter_punkt(root)

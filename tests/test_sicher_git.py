@@ -190,7 +190,7 @@ def test_opening_a_project_never_starts_programs(tmp_path, name):
     p = repo(tmp_path / "p")
     m, cmd = marke(tmp_path)
     g(p, "config", name, cmd)
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     proj = Project(str(p))
     proj.refresh()
     info = git_info(p)
@@ -217,7 +217,7 @@ def test_textconv_and_signature_programs_stay_out(tmp_path):
     m, cmd = marke(tmp_path)
     g(p, "config", "diff.x.textconv", cmd)
     g(p, "config", "log.showSignature", "true")
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     assert "x = 2" in gitchat.diff(p)
     gitchat.log(p)
     assert not m.exists()
@@ -267,7 +267,7 @@ def test_clean_filter_runs_only_after_consent(tmp_path):
     p = repo(tmp_path / "p", {"a.py": "x = 1\n", ".gitattributes": "*.py filter=x\n"})
     m, cmd = marke(tmp_path)
     g(p, "config", "filter.x.clean", cmd)
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     git_info(p)
     checkpoint.create(p)
     assert not m.exists()
@@ -350,7 +350,7 @@ def test_global_settings_of_the_user_stay_allowed(tmp_path):
     g(p, "config", "--global", "filter.x.clean", cmd)
     g(p, "config", "--global", "credential.helper", "store")
     assert gitsicher.karte(p) is None
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     assert git_info(p)["changed"] == 1 and m.exists()
 
 
@@ -385,7 +385,7 @@ def test_nested_project_with_filter_is_left_out(tmp_path):
     g(p, "commit", "-q", "-m", "sub")
     g(sub, "config", "filter.x.clean", cmd)
     (sub / "b.py").write_text("2222\n", encoding="utf-8", newline="")
-    (p / "a.py").write_text("x = 5\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 5\n", encoding="utf-8", newline="\n")
     assert git_info(p)["changed"] == 1
     gitchat.status(p), gitchat.diff(p)
     assert checkpoint.create(p)
@@ -404,7 +404,7 @@ def test_scheduled_worktree_leaves_the_nested_project_out(tmp_path):
     g(p, "commit", "-q", "-m", "sub")
     g(sub, "config", "filter.x.clean", cmd)
     (sub / "b.py").write_text("2222\n", encoding="utf-8", newline="")
-    (p / "a.py").write_text("x = 5\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 5\n", encoding="utf-8", newline="\n")
     geplant._g(p, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", inp=b"a.py\0sub")
     assert g(p, "-c", "core.fsmonitor=false", "diff", "--cached", "--name-only") == "a.py" and not m.exists()
 
@@ -423,13 +423,13 @@ def test_commit_hooks_run_after_one_consent(tmp_path):
     hook(p, "pre-commit", f'env >> "{m}"')
     tb = kasten(p, tmp_path, github_token=TOK)
     for i in (2, 3):
-        (p / "a.py").write_text(f"x = {i}\n", encoding="utf-8")
+        (p / "a.py").write_text(f"x = {i}\n", encoding="utf-8", newline="\n")
         assert tb.run("git_commit", {"message": f"Stand {i}"}).ok
     assert [d["event"] for k, d in tb.fragen if k == "hook_trust"] == ["githooks"]
     text = m.read_text()
     assert text and TOK not in text and BASIC not in text
     hook(p, "pre-commit", "exit 1  # neu")                              # geändert: neu fragen, dann hält er den Commit auf
-    (p / "a.py").write_text("x = 4\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 4\n", encoding="utf-8", newline="\n")
     assert not tb.run("git_commit", {"message": "Stand 4"}).ok
     assert len([1 for k, _ in tb.fragen if k == "hook_trust"]) == 2
 
@@ -441,7 +441,7 @@ def test_declined_hooks_do_not_block_the_commit(tmp_path):
     hook(p, "pre-commit", cmd)
     tb = kasten(p, tmp_path, lambda k, d: "nein" if k == "hook_trust" else "ja")
     for i in (2, 3):
-        (p / "a.py").write_text(f"x = {i}\n", encoding="utf-8")
+        (p / "a.py").write_text(f"x = {i}\n", encoding="utf-8", newline="\n")
         assert tb.run("git_commit", {"message": f"Stand {i}"}).ok
     assert not m.exists() and len(tb.fragen) == 1
 
@@ -459,7 +459,7 @@ def test_husky_hooks_are_found_and_shown(tmp_path):
     h = gitsicher.haken(p)
     assert h["zeilen"][0] == f"pre-commit: echo husky >> '{m}'" and [z.split(":")[0] for z in h["zeilen"]] == ["pre-commit", "h"]
     gitsicher.haken_antwort(h, True)
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     gitchat.commit(p, "mit husky", ["a.py"], hooks=True)
     assert m.exists()
     (p / ".husky" / "pre-commit").write_text("anders\n")
@@ -482,7 +482,7 @@ def test_key_goes_only_to_network_commands(tmp_path, netz):
     m = tmp_path / "ENV"
     for h in ("pre-commit", "pre-push", "reference-transaction", "post-merge", "post-checkout"):
         hook(p, h, f'echo "== {h}" >> "{m}"; env >> "{m}"')
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     with pytest.raises(github.NeedsConfirm) as e:
         c.push_changes(p, "neu")
     assert e.value.need == "hooks" and any("pre-push" in b for b in e.value.info["befehle"])
@@ -504,7 +504,7 @@ def test_pre_push_can_stop_the_upload_and_sees_the_refs(tmp_path, netz):
     p, bare, c = verbunden(tmp_path, netz)
     m = tmp_path / "EIN"
     hook(p, "pre-push", f'echo "$1 $2" > "{m}"; cat >> "{m}"; echo "Tests sind rot"; exit 3')
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     alt = g(p, "rev-parse", "HEAD")
     with pytest.raises(github.GitHubError, match="Tests sind rot"):
         c.push_changes(p, "neu", hooks="ja")
@@ -518,7 +518,7 @@ def test_key_never_leaves_for_another_address(tmp_path, netz):
     andere = Netz(tmp_path / "netz")
     try:
         g(p, "remote", "set-url", "--push", "origin", f"{andere.web}/proj.git")
-        (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+        (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
         with pytest.raises(github.GitHubError):
             c.push_changes(p, "neu")
         assert andere.gesehen and not any(an for _, an in andere.gesehen)
@@ -618,7 +618,7 @@ def test_model_push_runs_hook_and_upload(tmp_path, netz, monkeypatch):
     monkeypatch.setattr(tools.Toolbox, "_github", lambda self: c)
     m = tmp_path / "ENV"
     hook(p, "pre-push", f'env >> "{m}"')
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     g(p, "commit", "-qam", "vom Modell")
     tb = kasten(p, tmp_path, github_token=TOK)
     r = tb.run("run_command", {"command": "git push"})
@@ -637,7 +637,7 @@ def test_model_git_commands_are_checked_first(tmp_path):
     tb = kasten(p, tmp_path, "nein")
     assert tb.run("run_command", {"command": "git status"}).ok and not m.exists() and not tb.fragen
     g(p, "config", "filter.x.clean", cmd)
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     r = tb.run("run_command", {"command": "git status"})
     assert not r.ok and "filter.x.clean" in r.text and cmd not in r.text and not m.exists()
     assert tb.fragen[0][0] == "hook_trust" and tb.fragen[0][1]["event"] == "git"
@@ -653,12 +653,12 @@ def test_model_commit_asks_once_for_hooks(tmp_path):
     m, cmd = marke(tmp_path)
     hook(p, "pre-commit", cmd)
     nein = kasten(p, tmp_path, "nein")
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     assert nein.run("run_command", {"command": "git commit -am zwei"}).ok and not m.exists()
     assert len(nein.fragen) == 1
     gitsicher._haken_nein.clear()
     ja = kasten(p, tmp_path)
-    (p / "a.py").write_text("x = 3\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 3\n", encoding="utf-8", newline="\n")
     assert ja.run("run_command", {"command": "git commit -am drei"}).ok and m.exists()
 
 
@@ -737,7 +737,7 @@ def test_pull_request_card_names_the_target(tmp_path, monkeypatch):
     g(p, "remote", "set-url", "--push", "origin", "https://firma.example/x.git")
     g(p, "update-ref", "refs/remotes/origin/main", "HEAD")
     g(p, "switch", "-qc", "neu")
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     g(p, "commit", "-qam", "neu")
     tb = kasten(p, tmp_path, "nein", github_token=TOK)
     assert not tb.run("create_pull_request", {"title": "Neu"}).ok
@@ -752,7 +752,7 @@ def test_target_inside_the_project_is_refused(tmp_path):
     m, cmd = marke(tmp_path)
     hook(p, "pre-receive", cmd, p / "ablage" / "hooks")
     g(p, "remote", "add", "origin", "./ablage")
-    (p / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (p / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
     with pytest.raises(github.GitHubError, match="im Projekt selbst"):
         github.GitHub("").push_changes(p, "neu")
     assert not m.exists()

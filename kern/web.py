@@ -114,6 +114,29 @@ class _Leitung:
                 except (OSError, AttributeError):
                     pass
 
+    def warten(self, arbeit):
+        """`arbeit` nebenher ausführen und höchstens so lange warten, wie der Abruf laufen darf. Windows bemerkt das Trennen
+        nicht, solange ein Server beim Verschlüsseln nur schweigt; der Rest endet dort erst nach TIMEOUT."""
+        aus: list = []
+
+        def lauf():
+            try:
+                aus.append((arbeit(), None))
+            except BaseException as e:                  # noqa: BLE001 – kommt unten beim Aufrufer an
+                aus.append((None, e))
+        t = threading.Thread(target=lauf, daemon=True)
+        t.start()
+        while t.is_alive():
+            t.join(0.1)
+            if self.grund:
+                t.join(0.5)
+                break
+        if not aus:
+            raise WebError(self.grund)
+        if aus[0][1]:
+            raise aus[0][1]
+        return aus[0][0]
+
     def pruefen(self):
         if self.grund:
             raise WebError(self.grund)
@@ -278,11 +301,11 @@ def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dic
                                                "Accept-Language": "de,en;q=0.8"})
     try:
         with _Leitung(should_stop) as leitung:
-            try:
+            def holen():
                 with _open(req, leitung) as resp:
-                    ctype = resp.headers.get("Content-Type", "")
-                    raw = _read(resp)
-                    final = resp.geturl()
+                    return resp.headers.get("Content-Type", ""), _read(resp), resp.geturl()
+            try:
+                ctype, raw, final = leitung.warten(holen)
             except (OSError, http.client.HTTPException):
                 leitung.pruefen()                       # selbst getrennt: den wahren Grund nennen
                 raise

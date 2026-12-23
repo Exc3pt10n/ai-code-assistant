@@ -3270,7 +3270,7 @@ class Agent:
                     think_cuts += 1
                     # Große Aufgabe: erst einmal weiter mit Nachdenken. Umschalten hieße, dass der Server die ganze
                     # Unterhaltung neu liest (bei 66.000 Token rund 100 Sekunden ohne sichtbare Regung).
-                    weiter = big and think_cuts == 1
+                    weiter = big and think_cuts == 1 and not self._last_round
                     no_think_next = not weiter
                     budget = max(budget, _step + 2)      # sonst fehlt am Limit genau der Schritt für die Antwort
                     notes = _THINK_RE.sub("", res.thinking or "")[-think_notes(int(self.settings["num_ctx"]), big):]

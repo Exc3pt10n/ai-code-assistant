@@ -592,3 +592,15 @@ def test_eslint_meldet_vorhandene_zeilenenden_nicht_als_neu(tmp_path, monkeypatc
         return [i.code for i in lint_mod.lint_eslint(root, c, {"b.js": lint_mod.changed_lines(old, new)}, True)[1]]
     assert codes("a\r\nb\r\n", "a\r\nx\r\n") == ["no-undef"]
     assert codes("a\nb\n", "a\r\nx\r\n") == ["prettier/prettier", "linebreak-style", "no-undef"]   # wirklich neu
+
+
+@pytest.mark.parametrize("ende", ["\n", "\r\n"])
+def test_used_by_with_windows_line_endings(tmp_path, ende):
+    for n, t in {"a/Repo.java": "package a;\npublic class Repo {}\n", "b/Use.java": "package b;\nimport a.Repo;\npublic class Use {}\n",
+                 "lib.js": "class Lib {}\nmodule.exports = Lib;\n", "app.js": "const Lib = require('./lib');\nnew Lib();\n"}.items():
+        (tmp_path / n).parent.mkdir(exist_ok=True)
+        (tmp_path / n).write_bytes(t.replace("\n", ende).encode())
+    p = Project(str(tmp_path))
+    p.refresh()
+    assert [(f, t) for f, _, t in p.used_by("a/Repo.java")] == [("b/Use.java", "imports Repo")]
+    assert [f for f, _, t in p.used_by("lib.js")] == ["app.js"]
