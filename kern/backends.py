@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -213,7 +214,12 @@ def unload_used(timeout: float = 4) -> list[str]:
 
 def dreht_sich(text: str) -> bool:
     """Wiederholt eine lange Überlegung ihr Ende wörtlich? Dann bringt weiteres Nachdenken nichts."""
-    return any(text.count(text[len(text) - 200 - v:len(text) - v]) >= 3 for v in (0, 97, 211))
+    if any(text.count(text[len(text) - 200 - v:len(text) - v]) >= 3 for v in (0, 97, 211)):
+        return True
+    # Dieselbe Liste immer wieder, mit kleinen Abweichungen dazwischen (gesehen 23.12.2026)
+    lines = [x.strip() for x in text.split("\n") if len(x.strip()) > 10][:-1]
+    oft = Counter(lines)
+    return len(lines) >= 90 and sum(oft[x] >= 3 for x in lines[-40:]) >= 30
 
 
 class OllamaBackend:
