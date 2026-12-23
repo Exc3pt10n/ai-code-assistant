@@ -11,11 +11,12 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
-from . import freigaben, fremdtext, gitchat, gitsicher, guard, programme, programmpfad
+from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, programme, programmpfad
 from .compact import compact_output
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -792,12 +793,13 @@ class Toolbox:
         self.allowed_mcp: set[str] = set()      # F4: „Immer erlauben“ je MCP-Werkzeug bis zum Neustart
         self.turn_allowed: set[str] = set()
         self.frames: dict[str, tuple[str, str, str]] = {}   # Selbsttest-Gerüste: Datei → (Inhalt, Markierung, Sprache)     # „Erlauben“ gilt für genau diesen Befehl bis zum Ende des Auftrags
-        self.read_log: list[tuple[str, str, int]] = []   # (pfad, digest, zeichen) für die Messung
+        self.read_log: list[tuple[str, str, int, int]] = []   # (pfad, digest, zeichen, davon schon gelesen) für die Messung
+        self.neu_gelesen: bool | None = None                  # brachte der letzte Aufruf neue Zeilen? None: hat nichts gelesen
         self.require_read = require_read
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.web_always: set[str] = set()   # „Immer erlauben“ (bis zum Neustart): Rechnernamen, "" = Suche
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
-        self.read_ranges: dict[tuple, list[tuple[int, int]]] = {}   # (Datei, Stand) → gelesene Bereiche je Auftrag
+        self.read_ranges: dict[tuple, Counter] = {}   # (Datei, Stand) → Zeile: wie oft gezeigt, je Auftrag
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
         self.allowed_pages: set[str] = set()    # H4: „Immer erlauben“ je lokaler Adresse bis zum Neustart
         self.sees_images = lambda: False        # H4: sieht das Modell Bilder? (setzt der Agent)
@@ -1036,7 +1038,7 @@ class Toolbox:
             head = "\n".join(f"{i + 1:>5}| {all_lines[i]}" for i in range(min(150, n)))
             msg = (f"{rel} has {n} lines. Outline:\n{ol or '(no outline)'}\n\nFirst 150 lines:\n{head}\n"
                    f"[Read more with start_line/end_line]") + self._used_by_note(rel)
-            self.read_log.append((rel, _digest(data), len(msg)))
+            self._gelesen(rel, data, 1, min(150, n), len(msg))
             self.seen_files.add(rel)
             return ToolResult(msg, f"{n} Zeilen – Übersicht + Anfang")
         s = max(1, int(start_line or 1))
@@ -1052,8 +1054,8 @@ class Toolbox:
                      f"{e + 1}-{want} are NOT shown yet. Continue with start_line={e + 1}. {n} lines total]")
         elif e < n:
             body += f"\n[file continues, {n} lines total]"
+        self._gelesen(rel, data, s, e, len(body))
         body += self._used_by_note(rel) + self._merk_dir(rel, data, len(text), n)
-        self.read_log.append((rel, _digest(data), len(body)))
         self.seen_files.add(rel)
         return ToolResult(body, f"Zeilen {s}–{e} von {n}")
 
@@ -1071,40 +1073,115 @@ class Toolbox:
             count += 1
         return max(MAX_READ_LINES, count)
 
+    # ---------- Lesebuch: welche Zeile wie oft ----------
+    def _passt_nicht(self, chars: int) -> bool:
+        """Die Datei füllt das Gedächtnis so weit, dass sie nicht ganz darin stehen bleibt."""
+        return chars >= int(self.settings.get("num_ctx") or 0) * 3 * 0.4
+
+    def _gelesen(self, rel: str, data: bytes, s: int, e: int, chars: int) -> None:
+        """Gezeigte Zeilen eintragen. Für die Messung zählt nur als doppelt, was wirklich schon einmal da war – vorher galt
+        jeder zweite Zugriff auf dieselbe Datei als doppelt, auch auf ganz andere Zeilen (Messung 23.12.2026)."""
+        buch = self.read_ranges.setdefault((rel, _digest(data)), Counter())
+        zeilen = range(s, e + 1)
+        alt = sum(z in buch for z in zeilen)
+        self.neu_gelesen = 3 * (len(zeilen) - alt) >= len(zeilen)
+        self.read_log.append((rel, _digest(data), chars, chars * alt // max(1, len(zeilen))))
+        buch.update(zeilen)
+
+    def gross_gelesen(self) -> tuple[str, float, float] | None:
+        """(Datei, gelesener Anteil, wiederholter Anteil) der großen Datei, die am meisten wiederholt wurde."""
+        best = None
+        for (rel, stand), buch in self.read_ranges.items():
+            if stand == "gemerkt":
+                continue
+            try:
+                data = self.project.resolve(rel).read_bytes()
+            except (OSError, ValueError):
+                continue
+            if _digest(data) != stand or not self._passt_nicht(len(data)):
+                continue
+            n = max(1, data.count(b"\n"))
+            wert = (rel, len(buch) / n, sum(c - 1 for c in buch.values()) / n)
+            if best is None or wert[1:] > best[1:]:
+                best = wert
+        return best
+
+    def ansatz(self, rel: str) -> str:
+        """Ansatzpunkte mit Zeilennummern, von der App ermittelt."""
+        try:
+            text = decode_text(self.project.resolve(rel).read_bytes())[0]
+            e = self.project.files.get(rel)
+            return ansatz.ansatzpunkte(text, e.outline if e else None)
+        except Exception:  # noqa: BLE001 – nur ein Hinweis, darf keinen Auftrag abbrechen
+            return ""
+
     def _reads_in_circles(self, rel: str, data: bytes, chars: int, s: int, e: int, n: int) -> ToolResult | None:
-        """Dieselbe große Stelle zum dritten Mal, ohne dass sich die Datei geändert hat: Gliederung statt Inhalt.
+        """Dieselbe große Stelle noch einmal, ohne dass sich die Datei geändert hat: Gliederung statt Inhalt.
 
         Gesehen 22.12.2026: main.js (3.440 Zeilen) passte nicht ins Gedächtnis. Das Modell las sie siebenmal reihum
-        von vorn, Teil 1 war jeweils schon wieder gekürzt, wenn Teil 5 kam – 94 % des Gelesenen war doppelt."""
-        seen = self.read_ranges.setdefault((rel, _digest(data)), [])
+        von vorn, Teil 1 war jeweils schon wieder gekürzt, wenn Teil 5 kam."""
         size = e - s + 1
-        before = sum(min(e, b) - max(s, a) + 1 >= 0.8 * size for a, b in seen)
-        seen.append((s, e))
+        if size <= 120 or not self._passt_nicht(chars):
+            return None
+        buch = self.read_ranges.get((rel, _digest(data)), {})
         # Große Stücke (über 250 Zeilen) schon beim zweiten Mal: Gesehen 23.12.2026, 73.728 Token – nach dem ersten
         # Kürzen las das Modell fast die ganze Datei noch einmal, das kostete zwei weitere Kürzungen.
-        if before < (1 if size > 250 else 2) or size <= 120 or chars < int(self.settings.get("num_ctx") or 0) * 3 * 0.4:
+        oft = 1 if size > 250 else 2
+        if sum(buch.get(z, 0) >= oft for z in range(s, e + 1)) < 0.8 * size:
             return None
         outline = self.project.outline_range(rel, s, e, 4000)
         if not outline:
             return None
+        self.neu_gelesen = False
         return ToolResult(
-            f"[You already read lines {s}-{e} of {rel} {'once' if before == 1 else f'{before} times'} and the file has not changed. {rel} has {n} lines "
+            f"[You already read lines {s}-{e} of {rel} {'once' if oft == 1 else 'twice'} and the file has not changed. {rel} has {n} lines "
             "and does not fit into your memory as a whole, so reading it from front to back again will not help. "
             "Work piece by piece instead: pick ONE function from this outline, read only its lines (up to 120 lines "
             "are always shown), make the change, then take the next one. Keep what you find out with update_todos.]\n"
-            f"Outline of lines {s}-{e}:\n{outline}", f"Zeilen {s}–{e} schon {before}-mal gelesen – Gliederung gezeigt")
+            f"Outline of lines {s}-{e}:\n{outline}", f"Zeilen {s}–{e} schon gelesen – Gliederung gezeigt")
+
+    def _im_befehl_gelesen(self, command: str, raw: str) -> ToolResult | None:
+        """„Get-Content main.js“, „type“, „sed -n“: Auch das ist Lesen. Erkannt wird es an der Ausgabe, nicht an der
+        Schreibweise. Gesehen 23.12.2026: 41 solche Befehle in einem Lauf, an der Lesegrenze vorbei."""
+        aus = [z for z in (re.sub(r"^\s*\d+\s*[:|]\s?", "", x).strip() for x in raw.splitlines()) if len(z) > 3]
+        if len(aus) < 20:
+            return None
+        for rel in {w.strip("\"'()[],;").replace("\\", "/").removeprefix("./") for w in re.split(r"[\s|=(),]+", command)}:
+            if rel not in self.project.files:
+                continue
+            try:
+                data = self.project.resolve(rel).read_bytes()
+            except (OSError, ValueError):
+                continue
+            if not self._passt_nicht(len(data)):
+                continue
+            zeilen = decode_text(data)[0].splitlines()
+            nummern: dict[str, list[int]] = {}
+            for i, z in enumerate(zeilen, 1):
+                nummern.setdefault(z.strip(), []).append(i)
+            if sum(z in nummern for z in aus) < 0.7 * len(aus):
+                continue
+            klar = [nummern[z][0] for z in aus if len(nummern.get(z, ())) == 1]
+            if not klar:
+                continue
+            s, e = min(klar), max(klar)
+            if e - s + 1 > 3 * len(aus):             # Suchtreffer quer durch die Datei sind kein Lesen am Stück
+                continue
+            stopp = self._reads_in_circles(rel, data, len(data), s, e, len(zeilen))
+            if stopp:
+                return stopp
+            self._gelesen(rel, data, s, e, len(raw))
+            return None
+        return None
 
     def _merk_dir(self, rel: str, data: bytes, chars: int, n: int) -> str:
         """Datei passt nicht ganz ins Gedächtnis, und die Hälfte ist gelesen: einmal bitten, das Wichtige festzuhalten,
         bevor der Anfang wieder herausfällt."""
-        if chars < int(self.settings.get("num_ctx") or 0) * 3 * 0.4 or (rel, "gemerkt") in self.read_ranges:
+        if not self._passt_nicht(chars) or (rel, "gemerkt") in self.read_ranges:
             return ""
-        gelesen = set()
-        for a, b in self.read_ranges.get((rel, _digest(data)), []):
-            gelesen.update(range(a, b + 1))
-        if 2 * len(gelesen) < n:
+        if 2 * len(self.read_ranges.get((rel, _digest(data)), ())) < n:
             return ""
-        self.read_ranges[(rel, "gemerkt")] = []
+        self.read_ranges[(rel, "gemerkt")] = Counter()
         return (f"\n[Memory: {rel} is too big to stay in your memory as a whole. The parts you read first will be dropped soon, "
                 "and big parts are not shown twice. Before you read on, save with update_todos what you want to change: function "
                 "name, line numbers and what to do. Then work on one function at a time.]")
@@ -2012,6 +2089,9 @@ class Toolbox:
 
     def _ergebnis(self, command: str, original: str, code, status, raw: str, dt: float, extra: str, timeout: int) -> ToolResult:
         raw = self._hide_token(raw)
+        stopp = self._im_befehl_gelesen(command, raw) if code == 0 and not status else None
+        if stopp:
+            return stopp
         out = compact_output(raw) + extra
         head = (f"$ {command}\n" + (f"(adapted from: {original})\n" if original != command else "")
                 + f"[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n")

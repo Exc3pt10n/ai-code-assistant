@@ -2,6 +2,20 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.6 – 23.12.2026
+
+**Große Dateien**
+- **Aus dem Lesekreis heraus:** Liest das Modell eine große Datei wiederholt, ohne etwas zu ändern, sagt ihm die App, wie viel es schon kennt, und verlangt Arbeit an einer Stelle nach der anderen. Bei Refactorings nennt sie dazu Ansatzpunkte mit Zeilennummern: gleich gebaute Blöcke und die längsten Funktionen. Wer noch Neues liest, wird nicht gedrängt.
+- **Lesen über Befehle zählt mit:** Zeigt ein Befehl wie `Get-Content` große Teile einer Datei, gilt dieselbe Grenze wie beim normalen Lesen.
+
+**Meldungen und Messwerte**
+- **Ehrlicher Fortschritt:** Bereits Gelesenes gilt nicht mehr als Fortschritt, das Schrittlimit wird dafür nicht verlängert. Wurde nichts geändert, steht das jetzt in der Meldung statt „alle Prüfungen bestanden“.
+- **Doppelt gelesen:** Der Messwert zählt nur noch Zeilen, die wirklich schon einmal gezeigt wurden. Bisher zählte jeder weitere Zugriff auf dieselbe Datei; ältere Werte sind deshalb zu hoch.
+
+**Ohne Oberfläche**
+- **Gedächtnis automatisch:** `aica.cmd -p` nutzt das Gedächtnis des geladenen Modells oder passt es dem freien Grafikspeicher an, wie die App.
+- **`--log-dir`:** legt Messwerte und Verlauf des Laufs in einem eigenen Ordner ab.
+
 ## 0.28.5 – 23.12.2026
 
 **Große Dateien**

@@ -239,3 +239,33 @@ def test_settings_copy_never_saves(tmp_path):
 def test_stdin_encodings():
     for enc in ("utf-8", "utf-8-sig", "utf-16"):
         assert kommandozeile._entziffern("Prüfe".encode(enc)) == "Prüfe"
+
+
+def test_memory_follows_the_loaded_model(monkeypatch):
+    from kern import kontext
+
+    class B:
+        name = "ollama"
+
+        def __init__(self, ps):
+            self._ps = ps
+
+        def ps(self):
+            return self._ps
+    st = lauf.LaufSettings({"model": "m", "num_ctx": 24576, "ctx_auto": True})
+    kommandozeile._gedaechtnis(B([{"name": "m:latest", "context": 81920}]), st)
+    assert st["num_ctx"] == 81920                                   # sonst lüde Ollama das Modell neu
+    monkeypatch.setattr(kontext, "before_turn", lambda b, m, c: 65536)
+    kommandozeile._gedaechtnis(B([]), st)
+    assert st["num_ctx"] == 65536
+    st.values.update(ctx_auto=False, num_ctx=30000)
+    kommandozeile._gedaechtnis(B([]), st)
+    assert st["num_ctx"] == 30000
+
+
+def test_log_dir_keeps_the_measurements_of_this_run(welt, tmp_path):
+    ziel = tmp_path / "protokoll"
+    code, *_ = welt(["Hallo."], "-p", "Sag Hallo", "--log-dir", str(ziel))
+    assert code == 0
+    assert json.loads((ziel / "messungen.jsonl").read_text(encoding="utf-8"))["model_calls"] == 1
+    assert "Hallo." in (ziel / "letzter_verlauf.json").read_text(encoding="utf-8")

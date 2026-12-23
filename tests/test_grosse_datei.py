@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kern.agent import READ_NOTE, Agent  # noqa: E402
+from kern.ansatz import ansatzpunkte  # noqa: E402
 from kern.project import Project  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
@@ -34,7 +35,7 @@ def test_repeated_read_of_the_same_part_shows_the_outline(ag):
     assert r.ok and "a = a + 1" not in r.text and "rechne3" in r.text and "already read" in r.text and "once" in r.text
     assert "a = a + 1" in lies("gross.js", 801, 1000).text
     assert "a = a + 1" in lies("gross.js", 801, 1000).text         # gekürzt und noch gebraucht: berechtigt
-    assert "2 times" in lies("gross.js", 801, 1000).text
+    assert "twice" in lies("gross.js", 801, 1000).text
     assert "a = a + 1" in lies("gross.js", 60, 100).text           # einzelne Funktion geht immer
     assert "a = a + 1" in lies("gross.js", 401, 800).text          # neuer Bereich auch
     for _ in range(4):
@@ -202,3 +203,104 @@ def test_type_check_covers_javascript_if_the_project_does(tmp_path, monkeypatch,
         assert r is None
     else:
         assert [i.line for i in r[1]] == [2] and f"-p {projekt} " in (tmp_path / "aufruf.txt").read_text() + " "
+
+
+# ---------- PC-Test vom 23.12.2026: zwei Läufe mit 46 und 59 Aufrufen, main.js immer wieder von vorn ----------
+def _lauf(tmp_path, schritte, text, **mehr):
+    """Auftrag mit einem Modell nach Drehbuch → (Ereignisse, Agent)."""
+    root = tmp_path / "p"
+    root.mkdir(exist_ok=True)
+    code = "".join(f"function rechne{i}(a) {{\n" + "".join(
+        f"    a = wert{k}(a) + {i * 100 + k}; // Zeile {i}-{k} mit etwas Text darin, damit sie lang ist\n" for k in range(38)) + "}\n"
+        for i in range(50))
+    (root / "gross.js").write_text(code, encoding="utf-8")
+    p = Project(str(root))
+    p.refresh()
+    ev = []
+    werte = {"permission_mode": "alles", "num_ctx": 28672, "selftest": False, "lint": False, **mehr}
+    a = Agent(p, FakeBackend(schritte), settings(tmp_path, **werte), ev.append)
+    a.run_turn(text)
+    return ev, a
+
+
+def _lies(a, b):
+    return ("read_file", {"path": "gross.js", "start_line": a, "end_line": b})
+
+
+def test_commands_that_show_the_file_count_as_reading(ag):
+    tb = ag.toolbox
+    alle = (ag.project.root / "gross.js").read_text(encoding="utf-8").splitlines()
+    # lauter gleiche Zeilen lassen sich keiner Stelle zuordnen: hier eindeutige
+    neu = [f"{z} // {i}" for i, z in enumerate(alle)]
+    (ag.project.root / "gross.js").write_text("\n".join(neu) + "\n", encoding="utf-8")
+    ag.project.refresh()
+    teil = "\n".join(neu[:400])
+    befehl = 'powershell -Command "Get-Content .\\gross.js | Select-Object -First 400"'
+    assert tb._im_befehl_gelesen(befehl, teil) is None and tb.neu_gelesen
+    r = tb._im_befehl_gelesen(befehl, teil)
+    assert r and "already read" in r.text and "rechne3" in r.text and tb.neu_gelesen is False
+    assert "already read" in tb.t_read_file("gross.js", 1, 400).text                 # dieselbe Grenze für beide Wege
+    assert tb._im_befehl_gelesen("grep -n rechne gross.js", "\n".join(z for z in neu if "rechne" in z)) is None
+    assert tb._im_befehl_gelesen("npm test", teil) is None                           # nennt die Datei nicht
+    assert tb._im_befehl_gelesen("node gross.js", "\n".join(f"Test {i} ok" for i in range(60))) is None
+
+
+def test_reread_counts_only_lines_seen_before(ag):
+    lies = ag.toolbox.t_read_file
+    lies("gross.js", 1, 100)
+    lies("gross.js", 101, 200)
+    assert [r[3] for r in ag.toolbox.read_log] == [0, 0]            # andere Zeilen derselben Datei sind nicht doppelt
+    lies("gross.js", 151, 250)
+    _p, _d, chars, alt = ag.toolbox.read_log[-1]
+    assert 0.4 * chars < alt < 0.6 * chars
+
+
+def test_starting_points_name_repeated_blocks_and_long_functions():
+    def block(n):
+        return [f"        name: '{n}',", "        type: 'number',", f"        value: {n}0,", "        read: true,",
+                "        write: false,", "        role: 'state',", f"        def: {n},"]
+    z = ["function lang() {"] + block(1) + ["    tuEtwas();"] * 60 + block(2) + ["}", "function kurz() {", "    x();", "}"]
+    text = ansatzpunkte("\n".join(z), [[1, "function lang()"], [len(z) - 2, "function kurz()"]])
+    assert "lines 2-8 in lang and lines 69-75 in lang" in text
+    assert "long function: function lang() (lines 1-" in text and "kurz" not in text
+    assert ansatzpunkte("a = 1\nb = 2\n", []) == ""
+
+
+def test_reading_loop_gets_starting_points_once_it_repeats(tmp_path):
+    runde = [_lies(i, i + 99) for i in range(1, 1000, 100)]
+    nochmal = [_lies(i, i + 98) for i in range(1, 800, 100)]         # leicht verschoben, wie im echten Lauf
+    ev, a = _lauf(tmp_path, [*runde, *nochmal] + ["Fertig."] * 9, "Mach ein Refactoring von gross.js")
+    n = [e["text"] for e in ev if e.get("type") == "notice" and "wiederholt" in e["text"]]
+    assert len(n) == 1 and "Ansatzpunkte" in n[0]
+    hinweis = next(m["content"] for m in a.history if m.get("_ansatz"))
+    assert "same structure: lines" in hinweis and "update_todos" in hinweis
+
+
+def test_exact_repeats_get_the_starting_points_too(tmp_path):
+    runde = [_lies(i, i + 99) for i in range(1, 1000, 100)]
+    _ev, a = _lauf(tmp_path, [*runde, *runde[:4]] + ["Fertig."] * 9, "Mach ein Refactoring von gross.js")
+    assert any("last steps only repeated" in m["content"] and "same structure: lines" in m["content"]
+               for m in a.history if m["role"] == "user")
+
+
+def test_reading_something_new_is_not_pushed(tmp_path):
+    ev, a = _lauf(tmp_path, [_lies(i, i + 99) for i in range(1, 1900, 100)] + ["Fertig."] * 9,
+                  "Mach ein Refactoring von gross.js")
+    assert not any(m.get("_ansatz") for m in a.history)
+
+
+def test_rereading_does_not_extend_the_limit_and_the_message_is_honest(tmp_path):
+    stellen = [_lies(i, i + 99) for i in range(1, 500, 100)]
+    kreis = [_lies(1 + v, 100 + v) for v in range(1, 40)]            # immer dieselbe Gegend, leicht verschoben
+    ev, a = _lauf(tmp_path, [*stellen, *kreis] + ["Fertig."] * 9, "Mach ein Refactoring von gross.js", max_steps=8, steps_auto=True)
+    texte = " ".join(e["text"] for e in ev if e.get("type") == "notice")
+    assert "Es geht voran" not in texte and "noch keine Datei geändert" in texte and "Prüfungen bestanden" not in texte
+
+
+def test_changes_made_by_a_command_are_not_denied(ag, monkeypatch):
+    from kern import checkpoint
+    ag._prog, ag._cp = {"best": (4, 0)}, "x"
+    monkeypatch.setattr(checkpoint, "changed", lambda root, cp: ["gross.js"])
+    assert ag._progress_text() == " Bester Stand: alle 4 Prüfungen bestanden."
+    monkeypatch.setattr(checkpoint, "changed", lambda root, cp: [])
+    assert ag._progress_text() == " Es wurde noch keine Datei geändert."
