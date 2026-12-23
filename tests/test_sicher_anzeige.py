@@ -153,7 +153,7 @@ def test_sql_and_mcp_arguments_are_complete(root, monkeypatch):
     from kern import mcp, tools
     tb, asked = frage(root)
     sql = "SELECT 1 " + " " * 7000 + "/* ENDE */"
-    tb._permit_db({"name": "db"}, "query", sql)
+    tb._permit_db({"name": "db", "type": "postgres"}, "query", sql)
     assert asked[-1][1]["sql"] == sql and not asked[-1][1].get("fehlt")
     client = type("C", (), {"name": "srv", "conf": {}, "call": lambda *a, **k: ("ok", True)})()
     monkeypatch.setattr(mcp.MANAGER, "resolve", lambda n: (client, "werkzeug"))
@@ -161,7 +161,7 @@ def test_sql_and_mcp_arguments_are_complete(root, monkeypatch):
     assert "ENDE" in asked[-1][1]["args"]
     # Übergroß: sagen, wie viel fehlt, und „immer“ gilt nur für dieses eine Mal
     tb.ask = lambda k, d: asked.append((k, d)) or "immer"
-    assert tb._permit_db({"name": "db"}, "query", "x" * (tools.ASK_MAX + 7)) is None
+    assert tb._permit_db({"name": "db", "type": "postgres"}, "query", "x" * (tools.ASK_MAX + 7)) is None
     assert asked[-1][1]["fehlt"] == 7 and not tb.allowed_db
     tb.t_mcp("mcp__srv__werkzeug", {"a": "x" * tools.ASK_MAX})
     assert asked[-1][1]["fehlt"] > 0 and not tb.allowed_mcp
