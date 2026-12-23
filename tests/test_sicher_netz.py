@@ -216,7 +216,9 @@ def test_name_that_changes_after_the_check(monkeypatch, ohne_proxy):
     da = []
     h = _server(lambda s: (da.append(1), s.send_response(200), s.end_headers()))
     ips = ["93.184.216.34", "127.0.0.1"]
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", (ips.pop(0), h.server_port))])
+    echt = socket.getaddrinfo                       # andere Threads fragen nebenher auch nach Namen
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", (ips.pop(0), h.server_port))]
+                        if host == "boese.example" else echt(host, *a, **k))
     with pytest.raises(web.WebError, match="gesperrt"):
         web.fetch(f"http://boese.example:{h.server_port}/")
     assert not da

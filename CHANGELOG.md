@@ -2,6 +2,20 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.1 – 23.12.2026
+
+Kleinere offene Punkte aus der Sicherheitsprüfung.
+
+**Verbessert**
+- **Webseiten ansehen:** Der unsichtbare Browser wird nicht mehr über einen offenen Anschluss auf deinem PC gesteuert. Andere Programme können dort nicht mehr mitlesen. Ein stark veralteter Browser muss dafür einmal aktualisiert werden.
+- **App-Fenster:** Auch im eigenen Fenster startet eingeschleustes HTML jetzt keine Skripte mehr.
+- **Start aus dem Quellcode:** `start.sh` und „AI Code Assistant starten.bat“ installieren feste Fassungen mit Prüfsummen.
+
+**Behoben**
+- **Excel und Access über ODBC:** Namen in eckigen Klammern wie `[Tabelle1$]` gehen wieder. Zugriffe auf andere Dateien und Netzpfade bleiben gesperrt.
+- **„Rückgängig“** klappt auch, wenn aus einer Datei ein Ordner geworden ist oder umgekehrt.
+- **Linux und macOS:** Ausführbare Dateien bleiben nach „Rückgängig“ und nach dem Verschieben ausführbar.
+
 ## 0.28.0 – 23.12.2026
 
 Große Sicherheitsprüfung: Mehrere unabhängige Prüfer haben die ganze App untersucht, die bestätigten Lücken sind geschlossen. Bitte bald aktualisieren.

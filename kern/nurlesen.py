@@ -46,6 +46,11 @@ _FUNKTIONEN = re.compile(
     r"load_file|sleep|benchmark|get_lock|release_\w*lock\w*|sys_exec|sys_eval|master_pos_wait|wait_for_\w+|"
     # SQLite
     r"load_extension|writefile|edit|fts3_tokenizer", re.IGNORECASE)
+# Excel und Access: Namen in […] nur, wenn sie zu Tabellen, Bereichen und Spalten gehören können. In Klammern (und hinter IN)
+# ließen sich sonst andere Dateien, Netzpfade und fremde Datenbanken öffnen: [Excel 8.0;Database=…], [C:/x.csv]
+_KLAMMER = re.compile(r"\[[\w .$#()\-&%+,'?!]*(?:\$[A-Za-z]{0,3}[0-9]{0,7}:[A-Za-z]{0,3}[0-9]{0,7})?'?\]")
+_ACCESS_FUNKTIONEN = re.compile(r"shell|environ|curdir|dir|eval|createobject|getobject|filecopy|mkdir|loadpicture|"
+                                r"d(?:lookup|count|sum|avg|min|max|first|last)", re.IGNORECASE)
 _ANFANG = {"mysql": {"show", "describe", "desc", "explain"}, "postgres": {"show", "explain"}, "sqlite": {"explain"}}
 _ZAHL = re.compile(r"0[xX][0-9a-fA-F]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 # Woraus ein Name besteht. Bei PostgreSQL ist @ ein Rechenzeichen: „@e'…'“ ist dort ein E-Text und kein Name „@e“.
@@ -59,12 +64,22 @@ _NUR_LESEN = "the connection is read-only: only one SELECT (or WITH … SELECT) 
 def _zerlegen(sql: str, typ: str) -> list[tuple[str, str]]:
     """Stücke (Art, Text): name, zahl, text, qname (Name in Anführungszeichen), z (Zeichen), ws, rest (leer)."""
     t: list[tuple[str, str]] = []
+    access, typ = typ == "access", "odbc" if typ == "access" else typ
     i, n = 0, len(sql)
     name = _NAME.get(typ, _NAME_SONST)
     if "\0" in sql:
         raise DbError("invalid character in the statement")
     while i < n:
         c, two = sql[i], sql[i:i + 2]
+        if access and c == '"':
+            raise DbError("use single quotes for text and [name] for names in this data source")
+        if access and c == "[":
+            m = _KLAMMER.match(sql, i)
+            if not m:
+                raise DbError("in [...] only the name of a sheet, range, table or column of this data source is allowed")
+            t.append(("qname", m.group()))
+            i = m.end()
+            continue
         if two == "/*":
             e = sql.find("*/", i + 2)
             body = sql[i + 2:e]
@@ -159,6 +174,7 @@ def pruefen(sql: str, typ: str) -> str:
     if len(sql) > MAX_SQL:
         raise DbError(f"the statement is too long ({len(sql)} characters, at most {MAX_SQL}); send a shorter one")
     t = _zerlegen(sql, typ)
+    access, typ = typ == "access", "odbc" if typ == "access" else typ
     while t and (t[-1][0] == "ws" or t[-1][1] == ";"):
         t.pop()
     if ("z", ";") in t:
@@ -174,6 +190,8 @@ def pruefen(sql: str, typ: str) -> str:
     for k, (art, x) in enumerate(w):
         vor = w[k - 1][1].lower() if k else ""
         nach = w[k + 1][1].lower() if k + 1 < len(w) else ""
+        if access and (art == "text" and vor == "in" or vor == "(" and _ACCESS_FUNKTIONEN.fullmatch(w[k - 2][1].strip("[]"))):
+            raise DbError(f"{_NUR_LESEN} on the tables of this data source itself")
         if art == "name":
             wort = unicodedata.normalize("NFKC", x).lower()
             wort = re.split(r"[@#]", wort)[0] or wort

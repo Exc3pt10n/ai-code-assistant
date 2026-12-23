@@ -961,7 +961,8 @@ Sieben unabhängige Prüfer, fünf Gegenprüfungen, sieben Korrektur-Pakete, dan
 | K6 | Netz, MCP-Server, lokaler Server | fertig, Tests: `tests/test_sicher_netz.py` |
 | K7 | Rückfragen, Anzeige, Hänger | fertig (`kern/fremdtext.py`, `kern/suchlauf.py`), Tests: `tests/test_sicher_anzeige.py` |
 | K9 | Nachdenken bei großen Aufgaben (Bericht vom 23.12.2026) | fertig (`think_limit`, `dreht_sich`), Tests: `tests/test_grosse_datei.py`; Messung mit echtem Modell offen |
-| K8 | Offen | Fernsteuerung des unsichtbaren Browsers ohne offenen Port, Inhaltsrichtlinie auch im eigenen Fenster, Signatur (bewusst zurückgestellt) |
+| K10 | Kleinere Restpunkte (0.28.1) | fertig: Browser über Leitungen statt Port, Inhaltsrichtlinie im eigenen Fenster (`tests/test_fenster_windows.py`), Excel/Access-Namen, „Rückgängig“ bei Datei↔Ordner, Ausführungsrecht, feste Pakete beim Start aus dem Quellcode. Excel/Access nicht mit echtem Treiber geprüft |
+| K8 | Offen | Signatur (bewusst zurückgestellt); mit Proxy keine sichere Sperre des lokalen Netzes; Sicherungspunkte bis 0.27.2 mit Sonderfällen |
 
 ## Später (nach Messung)
 

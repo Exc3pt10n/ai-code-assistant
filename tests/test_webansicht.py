@@ -383,6 +383,20 @@ def test_real_stop_everything_ends_browser(browser, tmp_path):
     assert other.proc.poll() is not None and not other.profile.exists()
 
 
+def test_real_browser_opens_no_port(browser, tmp_path):
+    """Gesteuert wird über Leitungen: Kein anderes Programm kann den Browser fernsteuern oder mitlesen."""
+    b = webansicht.Browser(browser)
+    try:
+        assert not any(b.profile.rglob("DevToolsActivePort"))
+        assert b"DevTools listening" not in (b.profile / "ausgabe.txt").read_bytes()
+        assert b.call("Browser.getVersion")["product"]
+        b.send("Runtime.gibtsNicht")                         # große und viele Nachrichten hintereinander
+        for n in (1, 200_000):
+            assert b.call("Target.createTarget", {"url": "data:text/plain," + "x" * n})["targetId"]
+    finally:
+        b.close()
+
+
 def test_real_user_stop(browser, server, tmp_path):
     server.pages["/"] = "<p>x"
     with pytest.raises(webansicht.ViewError, match="abgebrochen"):

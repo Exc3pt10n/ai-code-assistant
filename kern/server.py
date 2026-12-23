@@ -558,7 +558,8 @@ class App:
             for turn, files in sessions.decode_undo(restore.get("undo") or {}).items():
                 mehr = (restore.get("undo_mehr") or {}).get(turn) or {}
                 agent.turn_changes[turn] = ChangeSet(originals=files, nachher=mehr.get("nachher"),
-                                                     danach=mehr.get("danach") or {}, verworfen=verworfen.get(turn) or {})
+                                                     danach=mehr.get("danach") or {}, rechte=mehr.get("rechte") or {},
+                                                     verworfen=verworfen.get(turn) or {})
         return agent
 
     def save_session(self):
@@ -572,7 +573,7 @@ class App:
             meta = self.sessions.save(self.session_id, project=str(proj.root), events=events,
                                       history=agent.history, stats=agent.session_stats,
                                       model=self.settings["model"], undo=undo,
-                                      undo_mehr={t: {"nachher": cs.nachher, "danach": cs.danach}
+                                      undo_mehr={t: {"nachher": cs.nachher, "danach": cs.danach, "rechte": cs.rechte}
                                                  for t, cs in agent.turn_changes.items() if isinstance(cs, ChangeSet)},
                                       undo_verworfen={t: cs.verworfen for t, cs in agent.turn_changes.items()
                                                       if getattr(cs, "verworfen", None)},
@@ -1724,9 +1725,9 @@ class ConfirmNeeded(ValueError):
 # draußen schicken. Stile stehen vielfach direkt im HTML (style="…"), Skripte nie.
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avatars.githubusercontent.com; "
        "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-# Im eigenen Fenster ruft pywebview Python über eval() und new Function auf (Ordner-Dialog). Eine Skript-Regel könnte
-# das brechen und lässt sich nur unter Windows prüfen – dort deshalb nur der Schutz vor dem Einbetten.
-CSP_FENSTER = "frame-ancestors 'none'"
+# Im eigenen Fenster ruft pywebview Python über eval() und new Function auf (Ordner-Dialog). Das bleibt erlaubt; Skripte
+# in eingeschleustem HTML startet der Browser trotzdem nicht. Geprüft unter Windows: tests/test_fenster_windows.py
+CSP_FENSTER = CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'")
 
 
 def make_handler(app: App):
