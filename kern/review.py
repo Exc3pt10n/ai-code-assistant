@@ -20,9 +20,11 @@ from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_cha
 from .github import SECRET_PATTERNS, default_branch
 
 NAMEN = ("review", "sicherheit")
+NOTIZEN = 6000           # so viele Zeichen einer abgebrochenen Überlegung bekommt der zweite Versuch
 MAX_SUCHE = 12           # Aufrufe für die Suche (Portionen)
 MAX_NACHPRUEFEN = 10     # Aufrufe für den zweiten Durchgang
-MAX_AUFRUFE = 26         # Obergrenze einschließlich Wiederholungen bei leerer Antwort
+MAX_AUFRUFE = 2 * (MAX_SUCHE + MAX_NACHPRUEFEN)     # jeder Aufruf darf einmal wiederholt werden, ohne dass am Ende das
+                         # Nachprüfen ausfällt (gesehen 23.12.2026: zwei echte Fehler blieben ungeprüft)
 MAX_JE_PORTION = 8       # mehr Funde je Portion sind bei kleinen Modellen fast immer geraten
 PORTION = 12000          # Zeichen Code je Aufruf (bei kleinem Gedächtnis weniger)
 UMFELD = 35              # Zeilen über und unter dem Fund beim Nachprüfen
@@ -604,6 +606,7 @@ class Pruefung:
         """Ein Aufruf ohne Werkzeuge; bei leerer Antwort (zu lange überlegt) einmal ohne Nachdenken."""
         a = self.a
         denken = getattr(a.backend, "think", None)
+        notizen = ""
         for versuch in range(2):
             if a._stop:
                 raise Cancelled()
@@ -617,7 +620,7 @@ class Pruefung:
             try:
                 if versuch and denken is not None:
                     a.backend.think = False
-                res = cancellable_chat(a.backend.chat, a.settings["model"], [{"role": "user", "content": prompt}], None,
+                res = cancellable_chat(a.backend.chat, a.settings["model"], [{"role": "user", "content": prompt + notizen}], None,
                                        int(a.settings["num_ctx"]), zaehlen,
                                        lambda: True if a._stop else "cut" if laenge[0] > ANTWORT_MAX else False)
             finally:
@@ -630,6 +633,11 @@ class Pruefung:
             text = re.sub(r"<think>.*?(</think>|$)", "", res.content or "", flags=re.S).strip()
             if text:
                 return text
+            # Zu lange überlegt: Das Ergebnis der Überlegung mitgeben, statt den zweiten Versuch bei null zu beginnen
+            gedacht = re.sub(r"</?think(?:ing)?>", "", res.thinking or "").strip()[-NOTIZEN:]
+            if gedacht:
+                notizen = ("\n\n[You already thought about this and were interrupted. The end of your notes:]\n" + gedacht
+                           + "\n[Do not start over. Give the answer now, in exactly the requested format.]")
         return ""
 
     def _schritt(self, label: str, fn):

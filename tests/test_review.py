@@ -164,6 +164,22 @@ def test_leere_antwort_wird_einmal_ohne_nachdenken_wiederholt(proj, tmp_path):
     assert denken == [True, False] and be.think is True and "Keine Funde" in text
 
 
+def test_abgebrochene_ueberlegung_geht_nicht_verloren(proj, tmp_path):
+    class Denker(Modell):
+        def chat(self, *a):
+            res = super().chat(*a)
+            if not res.content:
+                res.thinking, res.think_cut = "Anfang " + "x" * 9000 + " Zeile 7 teilt durch null", True
+            return res
+    antworten = iter(["", "KEINE FUNDE"])
+    be = Denker(lambda p: next(antworten))
+    be.think = True
+    lauf(proj, tmp_path, be)
+    erster, zweiter = be.seen
+    assert zweiter.startswith(erster) and "Zeile 7 teilt durch null" in zweiter and "Anfang" not in zweiter
+    assert "Do not start over" in zweiter
+
+
 def test_offene_aenderungen_mit_zeilen_des_neuen_standes(gitproj, tmp_path):
     f = gitproj.root / "app" / "rechnung.py"
     f.write_text("import math\n" + CODE.replace("1.19", "1.17"), encoding="utf-8", newline="\n")

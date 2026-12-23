@@ -109,7 +109,9 @@ def test_pagers_do_not_hide_failed_tests(tmp_path):
     assert a("npm run lint 2>&1 | tail -n 40 && npm run check 2>&1 | tail -n 40") == "npm run lint 2>&1 && npm run check 2>&1"
     assert a("npm run lint | more +1 & npm test") == "npm run lint & npm test"
     assert a('echo "x | more && y" && dir') == 'echo "x | more && y" && dir'
-    assert a("npm test | tail -n 5", da=True) == "npm test | tail -n 5"          # vorhanden (Git für Windows): bleibt
+    # vorhanden (Start aus Git Bash): bleibt, außer es verdeckt eine Prüfung (PC-Test 0.28.8)
+    assert a("npm test 2>&1 | tail -n 5", da=True) == "npm test 2>&1" and a("dir | tail -n 5", da=True) == "dir | tail -n 5"
+    assert a("npm test && dir | tail -n 5", da=True) == "npm test && dir | tail -n 5"
     for c in ("a || more", 'findstr "x | more"', "npm test | findstr more", "dir | sort"):
         assert a(c) == c
     assert a("npm test | tail -n 5", windows=False) == "npm test | tail -n 5"
@@ -304,3 +306,31 @@ def test_changes_made_by_a_command_are_not_denied(ag, monkeypatch):
     assert ag._progress_text() == " Bester Stand: alle 4 Prüfungen bestanden."
     monkeypatch.setattr(checkpoint, "changed", lambda root, cp: [])
     assert ag._progress_text() == " Es wurde noch keine Datei geändert."
+
+
+# ---------- PC-Test 0.28.8 vom 23.12.2026: 43 Schritte, main.js unverändert ----------
+def test_a_helper_script_does_not_switch_off_the_reading_hint(tmp_path):
+    runde = [_lies(i, i + 99) for i in range(1, 1000, 100)]
+    nochmal = [_lies(i, i + 98) for i in range(1, 800, 100)]
+    skript = ("write_file", {"path": "analyse.txt", "content": "Notiz\n"})
+    ev, a = _lauf(tmp_path, [skript, *runde, *nochmal] + ["Fertig."] * 9, "Mach ein Refactoring von gross.js")
+    assert any("liest gross.js wiederholt" in e["text"] for e in ev if e.get("type") == "notice")
+    assert "file itself has not been changed yet" in next(m["content"] for m in a.history if m.get("_ansatz"))
+
+
+@pytest.mark.parametrize("gelesen, weiter", [(17, True), (19, True), (22, False)])
+def test_the_limit_does_not_hit_right_after_the_first_change(tmp_path, gelesen, weiter):
+    # 17/19: die ersten Änderungen kurz vor dem Limit; 22: bis zum Limit nur im Kreis gelesen
+    kreis = [_lies(1 + v, 100 + v) for v in range(gelesen)]
+    neu = [("write_file", {"path": f"teil{i}.txt", "content": f"{i}\n"}) for i in range(4)]
+    ev, a = _lauf(tmp_path, [*kreis, *neu] + ["Fertig."] * 9, "Mach ein Refactoring von gross.js", max_steps=9, steps_auto=True)
+    assert (tmp_path / "p" / "teil3.txt").exists() == weiter
+
+
+def test_linter_errors_are_not_test_results():
+    sc = Agent._test_score
+    assert sc("✖ 3439 problems (3439 errors, 0 warnings)\n  3439 errors and 0 warnings potentially fixable") is None
+    assert sc("Found 2 errors in the same file, starting at: main.js:4") is None
+    assert sc("10 passed in 1.2s\n✖ 5 problems (5 errors, 0 warnings)") == (10, 0)
+    assert sc("===== 1 error in 0.12s =====") == (0, 1) and sc("2 failed, 3 passed, 1 error in 0.5s") == (3, 3)
+    assert sc("  39 passing (2s)\n  1 failing") == (39, 1)

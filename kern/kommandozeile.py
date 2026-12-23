@@ -175,13 +175,23 @@ def _warten(lauf, text: str, zeitgrenze: float | None, abbruch: dict) -> dict:
 
 def _gedaechtnis(backend, st) -> None:
     """Gedächtnis wie in der App: das des geladenen Modells, sonst passend zum freien Grafikspeicher. Nur für diesen Lauf.
-    Gesehen 23.12.2026: Ohne Oberfläche galten immer die eingestellten 24.576 Token, auch wenn das Dreifache frei war."""
+    Gesehen 23.12.2026: Ohne Oberfläche galten immer die eingestellten 24.576 Token, auch wenn das Dreifache frei war;
+    später am selben Tag 32.768 statt über 81.920, weil ohne Messwerte nur die vorsichtige Schätzung blieb."""
     if st.get("ctx_auto", True) is False or getattr(backend, "name", "") != "ollama":
         return
-    from . import kontext
+    from . import hardware, kontext
+    from .backends import is_cloud_model
     try:
-        geladen = kontext._loaded(backend, st["model"])
-        ctx = int((geladen or {}).get("context") or 0) or kontext.before_turn(backend, st["model"], int(st["num_ctx"]))
+        model, ctx = st["model"], int(st["num_ctx"])
+        geladen = kontext._loaded(backend, model)
+        if geladen and geladen.get("context"):
+            ctx = int(geladen["context"])
+        elif is_cloud_model(model) or kontext.eingemessen(backend, model) or not kontext._usage() \
+                or (hardware.detect().get("model_mem") or {}).get("kind") != "vram":
+            ctx = kontext.before_turn(backend, model, ctx)
+        else:                                          # wie in der App: einmal messen, danach gilt der gespeicherte Wert
+            _fehlertext("Das Modell wird einmalig eingemessen, damit es genug Gedächtnis bekommt …")
+            ctx = kontext.fit(backend, model, ctx)[0]
         st.values["num_ctx"] = ctx
     except Exception:  # noqa: BLE001 – dann bleibt der eingestellte Wert
         pass

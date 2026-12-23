@@ -256,8 +256,18 @@ def test_memory_follows_the_loaded_model(monkeypatch):
     kommandozeile._gedaechtnis(B([{"name": "m:latest", "context": 81920}]), st)
     assert st["num_ctx"] == 81920                                   # sonst lüde Ollama das Modell neu
     monkeypatch.setattr(kontext, "before_turn", lambda b, m, c: 65536)
+    monkeypatch.setattr(kontext, "eingemessen", lambda b, m: True)
     kommandozeile._gedaechtnis(B([]), st)
     assert st["num_ctx"] == 65536
+    # noch nie eingemessen: messen statt vorsichtig schätzen (PC-Test 0.28.8: 32.768 statt 81.920)
+    from kern import hardware
+    monkeypatch.setattr(kontext, "eingemessen", lambda b, m: False)
+    monkeypatch.setattr(kontext, "_usage", lambda: (2.3, 24.0))
+    monkeypatch.setattr(kontext, "fit", lambda b, m, c: (98304, 100))
+    for art, erwartet in (("vram", 98304), ("ram", 65536)):
+        monkeypatch.setattr(hardware, "detect", lambda art=art: {"model_mem": {"kind": art}})
+        kommandozeile._gedaechtnis(B([]), st)
+        assert st["num_ctx"] == erwartet
     st.values.update(ctx_auto=False, num_ctx=30000)
     kommandozeile._gedaechtnis(B([]), st)
     assert st["num_ctx"] == 30000
