@@ -420,7 +420,7 @@ class HttpClient:
             d = json.loads(text)
             text = str((d.get("error") or {}).get("message") or text) if isinstance(d, dict) and isinstance(
                 d.get("error"), dict) else text
-        except ValueError:
+        except (ValueError, RecursionError):
             pass
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", text)).strip()[:300]
         return self._fehler(f"antwortet mit HTTP {e.code}" + (f": {text}" if text else "") + (
@@ -465,7 +465,7 @@ class HttpClient:
         """Eine Nachricht des Servers: die Antwort auf `rid` zurückgeben, Rückfragen beantworten, Rest überspringen."""
         try:
             d = json.loads(self._ohne_schluessel(text))
-        except ValueError:
+        except (ValueError, RecursionError):
             return None
         for m in d if isinstance(d, list) else [d]:
             if not isinstance(m, dict):

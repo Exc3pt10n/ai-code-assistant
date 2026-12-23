@@ -466,3 +466,39 @@ def test_browser_window_with_code_and_reload(app, browser, monkeypatch):
         assert warte("document.body.textContent.includes('neu starten')")
     finally:
         b.close()
+
+
+def test_deeply_nested_json_stays_harmless():
+    from kern import web
+    assert web._json_lesbar("[" * 200_000) == "[" * 200_000
+    tief = "[" * 400 + "1" + "]" * 400
+    viele = "[" + ",".join([tief] * 200) + "]"
+    assert len(web._json_lesbar(viele)) <= 4 * len(viele) + 2000
+    assert web._json_lesbar('{"a":[1,2]}') == '{\n "a": [\n  1,\n  2\n ]\n}'
+    assert web._ZEICHENSATZ.fullmatch("iso-8859-1") and web._ZEICHENSATZ.fullmatch("windows-1252")
+    assert not web._ZEICHENSATZ.fullmatch("punycode") and not web._ZEICHENSATZ.fullmatch("idna")
+
+
+def test_web_permission_counts_per_host(tmp_path):
+    from kern.project import Project
+    from kern.tools import Toolbox
+    from test_core import settings
+    fragen = []
+    st = settings(tmp_path, permission_mode="alles", web_access="fragen")
+    tb = Toolbox(Project(str(tmp_path)), st, lambda k, d: fragen.append(d) or "immer", lambda: False)
+    for u in ("https://docs.example/a", "https://docs.example/b", "https://docs.example/?x=" + "a" * 500, "https://anders.example/"):
+        assert tb._permit_web("fetch", u) is None
+    assert [d["host"] for d in fragen] == ["docs.example", "docs.example", "anders.example"]
+    tb._permit_web("search", "eins"), tb._permit_web("search", "zwei")
+    assert len(fragen) == 4
+
+
+def test_masked_key_after_masked_key_can_be_saved():
+    from kern import geheim
+    alt = ["--api-key=" + "k" * 24, "ghp_" + "a1B2" * 9]
+    assert geheim.aufdecken(geheim.verdecken_liste(alt)[0], alt) == alt
+
+
+def test_tool_descriptions_of_one_server_are_limited_together():
+    from kern import mcp
+    assert mcp.MAX_ALLE < mcp.MAX_TOOLS * mcp.MAX_SCHEMA

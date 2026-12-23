@@ -93,12 +93,30 @@ def kern(text: str) -> str:
     return re.sub(r"[\s\\]+", "", re.sub(r"(?m)^ *(?:\d+\||[|>]) ?", "", text))
 
 
-def steht_in(ruf: dict, daten: str) -> bool:
-    """Kommt dieser Aufruf (Name und alle Angaben) in `daten` (Vergleichsform) vor? Dann hat ihn das Modell abgeschrieben."""
+_MASKIERT = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(.))", re.S)
+
+
+def formen(text: str) -> tuple[str, str]:
+    """Vergleichsformen eines fremden Textes: wie er dasteht und mit aufgelösten JSON-Zeichen (\\n, \\t, \\u00e4 …)."""
+    def auf(m: re.Match) -> str:
+        return chr(int(m[1], 16)) if m[1] else " " if m[2] in "nrtbf" else m[2]
+    offen = _MASKIERT.sub(auf, text)
+    if "\\u" in text:                                      # 😀 steht dort als zwei Hälften
+        offen = offen.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return kern(text), kern(offen)
+
+
+def _blaetter(wert) -> list[str]:
+    if isinstance(wert, (list, dict)):
+        return [b for w in (wert.values() if isinstance(wert, dict) else wert) for b in _blaetter(w)]
+    return [] if wert is None or isinstance(wert, bool) else [kern(str(wert))]
+
+
+def steht_in(ruf: dict, daten: tuple[str, str]) -> bool:
+    """Kommt dieser Aufruf (Name und alle Angaben) in `daten` (siehe formen) vor? Dann hat ihn das Modell abgeschrieben."""
     if ruf.get("_sr"):
-        return kern(ruf["_roh"]) in daten
-    if not any(f'"{k}":"{ruf["name"]}"' in daten for k in ("name", "tool")):
+        return kern(ruf["_roh"]) in daten[0]
+    name = kern(str(ruf["name"]))
+    if not any(f'"{k}":"{name}"' in d for k in ("name", "tool") for d in daten):
         return False
-    werte = [kern(v if isinstance(v, str) else str(v)) for v in ruf["arguments"].values()] \
-        if isinstance(ruf["arguments"], dict) else []
-    return all(w in daten or w in ("True", "False", "None") for w in werte)
+    return all(any(w in d for d in daten) for w in _blaetter(ruf["arguments"]))

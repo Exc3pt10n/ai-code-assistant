@@ -111,6 +111,7 @@ pre.klartext, .step-detail.voll { white-space: pre-wrap; overflow-wrap: anywhere
 pre.klartext { margin: 8px 0 4px; max-height: 320px; overflow: auto; padding: 8px 10px; background: var(--code-bg); border-radius: 6px; font: 13px/1.45 var(--mono); }
 .card.permission code, .card.permission pre.klartext, .step-detail.voll .diff > span { unicode-bidi: bidi-override; }
 .uz { color: var(--err); background: var(--del-bg); border-radius: 3px; font: 11px var(--mono); padding: 0 2px; }
+.card .explain.warn { color: var(--err); }
 .klar-warn { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; font-size: 13.5px; color: var(--err); }
 .klar-warn .ic { flex: none; margin-top: 2px; }
 .klar-lang { margin-top: 4px; }
@@ -1032,6 +1033,7 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .card .commit-msg { margin: 8px 0 4px; padding: 8px 10px; background: var(--code-bg); border-radius: 6px; font: 13px var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto; }
 .card .commit-files { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; font-size: 13px; }
 .card .commit-files li { margin: 2px 0; }
+.commit-files code { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Vorschlagsliste über dem Eingabefeld („/“-Befehle, C2) */
 .composer-box { position: relative; }

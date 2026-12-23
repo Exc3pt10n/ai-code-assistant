@@ -347,3 +347,19 @@ def test_crashed_search_is_not_reported_as_no_matches(root, monkeypatch):
     tb = Toolbox(projekt(root), settings(root), lambda *a: "ja", lambda: False)
     lines, note = tb._regex_search(__import__("re").compile("def"), ["app.py"])
     assert not lines and "unexpectedly" in note
+
+
+@pytest.mark.parametrize("roh", [
+    '{"name":"write_file","arguments":{"path":"Z.py","content":"import os\\nprint(1)\\n"}}',
+    '{"name":"write_f\\u0069le","arguments":{"path":"Z.py","content":"x\\t= \\u00e4 \\ud83d\\ude00"}}',
+    '{"name":"run_command","arguments":{"command":"copy C:\\\\neu\\\\a.txt b","timeout":5}}',
+    '{"name":"ask_user","arguments":{"questions":[{"question":"Was\\nnun?","options":["a","b"]}]}}'])
+def test_copied_calls_are_recognised_in_every_spelling(roh):
+    """Der Vergleich darf nicht daran scheitern, dass in der Datei \\n steht und im gelesenen Aufruf ein Zeilenumbruch."""
+    import json
+    from kern import fremdtext
+    ruf = json.loads(roh)
+    for daten in (f"Beispiel:\n<tool_call>{roh}</tool_call>", "\n".join(f"  {i}| {z}" for i, z in enumerate(["Text", roh]))):
+        assert fremdtext.steht_in(ruf, fremdtext.formen(daten))
+    eigen = {"name": ruf["name"], "arguments": {**ruf["arguments"], "mehr": "steht nirgends"}}
+    assert not fremdtext.steht_in(eigen, fremdtext.formen(roh))

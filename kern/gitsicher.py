@@ -292,11 +292,25 @@ def gesperrt(root: Path, befehl: bool = False) -> list[dict]:
     return [e for e in funde if d.get(e["hash"]) != "ja"]
 
 
-def _kurz(k: str, v: str) -> str:
-    if "extraheader" in k:
-        return "…"                                         # darin stehen Zugangsdaten
-    v = re.sub(r"//[^/@\s]+@", "//…@", v)
-    return v if len(v) <= 300 else v[:300] + " …"
+ZEIGEN = 200_000          # mehr Zeichen zeigt keine Karte; dann lässt sich auch nicht zustimmen
+
+
+def _wert(k: str, v: str) -> str:
+    """Der ganze Wert, nur ohne Zugangsdaten."""
+    return "…" if "extraheader" in k else re.sub(r"//[^/@\s]+@", "//…@", v)
+
+
+def zeilen(funde: list[dict]) -> tuple[list[tuple[str, str, str]], int]:
+    """→ (alle Einträge als (Name, Wert, Unterordner), wie viele nicht auf die Karte passen). Ist die zweite Zahl nicht 0,
+    darf die App nicht um Vertrauen bitten: Der Nutzer sähe nicht, wozu er zustimmt."""
+    alle = [(k, _wert(k, v), e.get("unter", "")) for e in funde for k, v in [*e["eintraege"], *e["befehl"]]]
+    out, platz = [], ZEIGEN
+    for x in alle:
+        platz -= len(x[0]) + len(x[1]) + 20
+        if platz < 0:
+            break
+        out.append(x)
+    return out, len(alle) - len(out)
 
 
 def _verdaechtige_unterprojekte(root: Path) -> list[tuple[str, dict]]:
@@ -312,9 +326,9 @@ def karte(root: Path) -> dict | None:
     if not funde:
         return None
     d = _lesen()
+    liste, fehlt = zeilen(funde)
     return {"hash": hashlib.sha256("".join(e["hash"] for e in funde).encode()).hexdigest(),
-            "eintraege": [{"name": k, "wert": _kurz(k, v), "ort": e.get("unter", "")}
-                          for e in funde for k, v in [*e["eintraege"], *e["befehl"]]][:40],
+            "eintraege": [{"name": k, "wert": v, "ort": ort} for k, v, ort in liste], "fehlt": fehlt,
             "unterordner": unter, "ohne": all(d.get(e["hash"]) == "ohne" for e in funde)}
 
 
@@ -325,6 +339,8 @@ def antworten(root: Path, h: str, antwort: str) -> None:
     k = karte(root)
     if not k or k["hash"] != h:
         raise ValueError("Die Git-Einstellungen haben sich inzwischen geändert. Bitte noch einmal ansehen.")
+    if antwort == "ja" and k["fehlt"]:
+        raise ValueError("Es sind zu viele Einträge, um sie alle anzuzeigen. Git bleibt für diesen Ordner aus.")
     for e in gesperrt(root) or [e for _rel, e in _verdaechtige_unterprojekte(root)]:
         _merken(e["hash"], antwort)
 
@@ -527,15 +543,19 @@ def haken(root: Path) -> dict | None:
     if not dateien and not lfs:
         return None
     h = hashlib.sha256(os.path.normcase(str(ordner)).encode())
-    zeilen: dict[str, str] = {}
+    zeigen: list[str] = []
     aktiv = {p.name for p, _ in dateien} & _HOOKS
     for p, b in dateien:
         h.update(b"\0" + str(p).encode("utf-8", "replace") + b"\0" + hashlib.sha256(b).digest())
         if p.name in _HOOKS:
-            erste = next((z.strip() for z in b.decode("utf-8", "replace").splitlines()
-                          if z.strip() and not z.strip().startswith("#")), "")
-            if not re.fullmatch(r'\. "\$\(dirname (?:-- )?"\$0"\)/h"', erste):      # nur der Verweis von husky
-                zeilen.setdefault(p.name, f"{p.name}: {erste[:160]}")
+            text = b.decode("utf-8", "replace").strip()
+            wirksam = [z.strip() for z in text.splitlines() if z.strip() and not z.strip().startswith("#")]
+            einfach = len(wirksam) <= 1 and (not text.startswith("#!")
+                                             or re.match(r"#! ?/(?:usr/)?bin/(?:env )?(?:ba|da)?sh(?: -e)?\s*(?:\n|\Z)", text))
+            if not (einfach and wirksam and re.fullmatch(r'\. "\$\(dirname (?:-- )?"\$0"\)/h"', wirksam[0])):  # Verweis von husky
+                zeigen.append(f"{p.name}: {''.join(wirksam)}" if einfach else f"{p.name}:\n{text}")
+        else:
+            zeigen.append(f"{p.name}:\n" + b.decode("utf-8", "replace").strip())
     try:
         ordner.resolve().relative_to(d.resolve())
         innen = True
@@ -545,7 +565,7 @@ def haken(root: Path) -> dict | None:
         anzeige = ordner.relative_to(d).as_posix()
     except ValueError:
         anzeige = str(ordner)
-    return {"ordner": ordner, "anzeige": anzeige, "namen": aktiv, "zeilen": list(zeilen.values()),
+    return {"ordner": ordner, "anzeige": anzeige, "namen": aktiv, "zeilen": zeigen,
             "hash": h.hexdigest(), "lfs": lfs, "eigene": not innen and wert not in projekt}
 
 
@@ -556,7 +576,8 @@ def haken_stand(root: Path, welche: set[str] | None = None) -> tuple[str, dict |
         return ("lfs" if h and h["lfs"] else "keine"), h
     if h["eigene"] or _lesen().get(h["hash"]) == "ja":
         return "ja", h
-    return ("nein" if h["hash"] in _haken_nein else "offen"), h
+    zu_lang = sum(map(len, h["zeilen"])) > ZEIGEN           # nicht ganz anzuzeigen: dann laufen sie nicht mit
+    return ("nein" if zu_lang or h["hash"] in _haken_nein else "offen"), h
 
 
 def haken_antwort(h: dict, ja: bool) -> None:

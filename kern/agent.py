@@ -1466,7 +1466,7 @@ class Agent:
     def _eigene_rufe(self, calls: list[dict]) -> list[dict]:
         """Aufrufe aus dem Text der Antwort ohne die, die wörtlich in einer Datei oder einem Werkzeug-Ergebnis stehen:
         Die hat das Modell nur wiedergegeben, nicht gewollt."""
-        daten = [fremdtext.kern(fremdtext.echt(str(m.get("content") or ""))) for m in self.full_log()
+        daten = [fremdtext.formen(fremdtext.echt(str(m.get("content") or ""))) for m in self.full_log()
                  if m.get("role") in ("tool", "user") and not m.get("_summary")] if calls else []
         eigene = [c for c in calls if not any(fremdtext.steht_in(c, d) for d in daten)]
         for c in eigene:

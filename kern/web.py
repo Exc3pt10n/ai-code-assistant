@@ -246,6 +246,32 @@ def html_to_text(doc: str) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------- Seite lesen
+_ZEICHENSATZ = re.compile(r"utf[-_]?(?:8|16|32)(?:[-_]?[lb]e)?|(?:us-)?ascii|iso[-_]?8859[-_]?\d+|latin[-_]?\d+|(?:windows|cp|ibm)[-_]?\d+|"
+                          r"koi8[-_]?[rut]|gb(?:k|2312|18030)|big5(?:[-_]?hkscs)?|euc[-_]?(?:jp|kr)|shift[-_]?jis|"
+                          r"iso-2022-(?:jp|kr)|macintosh|tis-620", re.I)
+
+
+def _json_antwort(roh: bytes):
+    try:
+        return json.loads(roh.decode("utf-8", errors="replace"))
+    except RecursionError:
+        raise WebError("Die Antwort ist zu tief verschachtelt") from None
+
+
+def _json_lesbar(text: str) -> str:
+    """JSON mit Zeilenumbrüchen. Sehr tief verschachteltes bleibt, wie es ist: Es würde sonst hundertfach größer."""
+    teile, platz = [], 4 * len(text) + 2000
+    try:
+        for t in json.JSONEncoder(ensure_ascii=False, indent=1).iterencode(json.loads(text)):
+            platz -= len(t)
+            if platz < 0:
+                return text
+            teile.append(t)
+    except (ValueError, RecursionError):
+        return text
+    return "".join(teile)
+
+
 def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dict:
     url = check_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain,application/json,*/*;q=0.5",
@@ -267,10 +293,11 @@ def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dic
         raise WebError(f"Die Seite antwortet mit Fehler {e.code}") from None
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         raise WebError(f"Seite nicht erreichbar: {getattr(e, 'reason', e)}") from None
-    charset = re.search(r"charset=([\w-]+)", ctype)
+    charset = re.search(r"charset=[\"']?([\w-]+)", ctype)
     try:
-        text = raw.decode(charset.group(1) if charset else "utf-8", errors="replace")
-    except (LookupError, ValueError):                   # unbekannter oder kein Text-Zeichensatz (z. B. „idna“)
+        # nur Zeichensätze echter Webseiten: „punycode“ u. Ä. rechnen bei großen Seiten minutenlang
+        text = raw.decode(charset[1] if charset and _ZEICHENSATZ.fullmatch(charset[1]) else "utf-8", errors="replace")
+    except (LookupError, ValueError):
         text = raw.decode("utf-8", errors="replace")
     if "pdf" in ctype:
         raise WebError("PDF-Dateien kann AI Code Assistant nicht lesen")
@@ -278,10 +305,7 @@ def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dic
     if "html" in ctype or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
         title, text = html_to_text(text)
     elif "json" in ctype:
-        try:
-            text = json.dumps(json.loads(text), ensure_ascii=False, indent=1)
-        except ValueError:
-            pass
+        text = _json_lesbar(text)
     short = len(text) > max_chars
     return {"url": final, "title": title, "text": text[:max_chars], "shortened": short}
 
@@ -342,7 +366,7 @@ def _error_text(e: urllib.error.HTTPError) -> str:
     try:
         d = json.loads(raw)
         raw = str(d.get("error") or d.get("message") or d.get("detail") or "") if isinstance(d, dict) else ""
-    except ValueError:
+    except (ValueError, RecursionError):
         if "<" in raw:          # HTML-Fehlerseite: nicht anzeigen
             return ""
     return re.sub(r"\s+", " ", raw).strip()[:200]
@@ -382,7 +406,7 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
             req = urllib.request.Request(f"{base}/search?" + urllib.parse.urlencode({"q": query, "format": "json"}),
                                          headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:      # eigener Server, auch lokal erlaubt
-                data = json.loads(_read(resp).decode("utf-8", errors="replace"))
+                data = _json_antwort(_read(resp))
             res = [{"title": r.get("title", ""), "url": r.get("url", ""), "snippet": r.get("content", "")}
                    for r in data.get("results", [])]
             who = "SearXNG"
@@ -392,7 +416,7 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
                                          headers={"Content-Type": "application/json", "User-Agent": UA})
             req.add_unredirected_header("Authorization", f"Bearer {ollama_key}")     # nie an eine Weiterleitung
             with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-                data = json.loads(_read(resp).decode("utf-8", errors="replace"))
+                data = _json_antwort(_read(resp))
             res = [{"title": r.get("title", ""), "url": r.get("url", ""),
                     "snippet": re.sub(r"\s+", " ", r.get("content", ""))[:400]} for r in data.get("results", [])]
             who = "Ollama-Websuche"

@@ -457,7 +457,7 @@ def test_husky_hooks_are_found_and_shown(tmp_path):
     (p / ".husky" / "pre-commit").write_text(f"echo husky >> '{m}'\n")
     g(p, "config", "core.hooksPath", ".husky/_")
     h = gitsicher.haken(p)
-    assert h["zeilen"] == [f"pre-commit: echo husky >> '{m}'"]
+    assert h["zeilen"][0] == f"pre-commit: echo husky >> '{m}'" and [z.split(":")[0] for z in h["zeilen"]] == ["pre-commit", "h"]
     gitsicher.haken_antwort(h, True)
     (p / "a.py").write_text("x = 2\n", encoding="utf-8")
     gitchat.commit(p, "mit husky", ["a.py"], hooks=True)
@@ -896,3 +896,35 @@ def test_trust_covers_the_content_of_included_files(tmp_path):
     gitsicher.antworten(p, k["hash"], "ja")
     (p / "team.gitconfig").write_text("[include]\n\tpath = mehr.cfg\n", encoding="utf-8")
     assert gitsicher.karte(p)
+
+
+def test_git_card_shows_every_entry_in_full(tmp_path, monkeypatch):
+    p = repo(tmp_path / "p")
+    with open(p / ".git" / "config", "a", encoding="utf-8") as f:
+        f.write("".join(f'[protocol "p{i}"]\n\tallow = always\n' for i in range(45)))
+        f.write('[filter "x"]\n\tclean = "' + "true;" * 100 + 'ENDE"\n')
+    k = gitsicher.karte(p)
+    assert k["fehlt"] == 0 and len(k["eintraege"]) == 46
+    assert [e["wert"] for e in k["eintraege"] if e["name"] == "filter.x.clean"][0].endswith("ENDE")
+    monkeypatch.setattr(gitsicher, "ZEIGEN", 500)                   # passt nicht alles hin: kein Vertrauen möglich
+    k = gitsicher.karte(p)
+    assert k["fehlt"] > 0
+    with pytest.raises(ValueError):
+        gitsicher.antworten(p, k["hash"], "ja")
+    tb = kasten(p, tmp_path)
+    assert not tb.run("run_command", {"command": "git status"}).ok and not tb.fragen
+    gitsicher.antworten(p, k["hash"], "ohne")
+    assert gitsicher.gesperrt(p)
+
+
+@posix
+def test_hook_question_shows_the_whole_script(tmp_path):
+    p = repo(tmp_path / "p")
+    hook(p, "pre-commit", "set -e\nnpx lint-staged\necho letzte Zeile")
+    hook(p, "pre-push", "npm test")
+    (p / ".git" / "hooks" / "commit-msg").write_text("#!/opt/anderes programm\nx\n")
+    (p / ".git" / "hooks" / "commit-msg").chmod(0o755)
+    z = {x.split(":")[0]: x for x in gitsicher.haken(p)["zeilen"]}
+    assert z["pre-push"] == "pre-push: npm test"
+    assert "set -e\nnpx lint-staged\necho letzte Zeile" in z["pre-commit"]
+    assert "#!/opt/anderes programm" in z["commit-msg"]

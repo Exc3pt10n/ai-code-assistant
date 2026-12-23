@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -22,6 +23,13 @@ MAX_READ_LINES = 400
 SEARCH_TIMEOUT = 20             # Sekunden für eine Suche mit regulärem Ausdruck (ohne ripgrep)
 ASK_MAX = 200_000               # so viele Zeichen zeigt eine Rückfrage höchstens; was fehlt, wird genannt
 MAX_READ_LINES_BIG = 2000       # Obergrenze bei großem Gedächtnis
+
+
+def _host(url: str) -> str:
+    try:
+        return (urllib.parse.urlsplit(url if "://" in url else "https://" + url).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 def ask_text(feld: str, text: str) -> dict:
@@ -756,7 +764,7 @@ class Toolbox:
         self.read_log: list[tuple[str, str, int]] = []   # (pfad, digest, zeichen) für die Messung
         self.require_read = require_read
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
-        self.web_always = False             # „Immer erlauben“ für die Internet-Recherche (bis zum Neustart)
+        self.web_always: set[str] = set()   # „Immer erlauben“ (bis zum Neustart): Rechnernamen, "" = Suche
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
         self.read_ranges: dict[tuple, list[tuple[int, int]]] = {}   # (Datei, Stand) → gelesene Bereiche je Auftrag
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
@@ -1340,13 +1348,15 @@ class Toolbox:
         mode = self.settings.get("web_access") or "fragen"
         if mode == "aus":
             return "Internet access is turned off by the user. Answer from your own knowledge and say so."
-        if mode == "erlaubt" or self.web_always:
+        host = "" if action == "search" else (_host(what) or what)
+        # sehr lange Angaben können Text aus dem Projekt mitnehmen: die zeigt die App jedes Mal
+        if mode == "erlaubt" or host in self.web_always and len(what) <= 400:
             return None
         if self.settings.get("unattended"):
             return "No user is available to allow internet access in this run. Continue without it."
-        ans = self.ask("web", {"action": action, "what": what})
+        ans = self.ask("web", {"action": action, "what": what, "host": host})
         if ans == "immer":
-            self.web_always = True
+            self.web_always.add(host)
         return None if ans in ("ja", "immer") else "The user did not allow this internet access. Continue without it."
 
     def t_ask_user(self, question: str = "", options=None, multi_select: bool = False,
@@ -1707,10 +1717,10 @@ class Toolbox:
             funde = gitsicher.befehl_funde(command, root)
             if funde:
                 schon = any(e["hash"] in self._git_nein for e in funde)
-                if niemand or schon or self.ask("hook_trust", {
+                liste, fehlt = gitsicher.zeilen(funde)
+                if niemand or schon or fehlt or self.ask("hook_trust", {
                         "path": ".git/config", "event": "git",
-                        "commands": [f"{k} = {gitsicher._kurz(k, v)}" for e in funde
-                                     for k, v in [*e["eintraege"], *e["befehl"]]][:40]}) not in ("ja", "immer"):
+                        "commands": [f"{k} = {v}" for k, v, _ort in liste]}) not in ("ja", "immer"):
                     self._git_nein.update(e["hash"] for e in funde)
                     return ToolResult(
                         "Not run: the git settings of this folder start programs or redirect connections "

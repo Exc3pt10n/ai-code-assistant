@@ -1,6 +1,7 @@
 """Einstellungen und Ablageorte."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import threading
@@ -328,6 +329,8 @@ class Settings:
         from . import protokoll                  # Schlüssel nie im Klartext ins Fehlerprotokoll (R2)
         for k in SECRET_KEYS:
             protokoll.add_secret(str(self.values.get(k) or ""))
+        if t := str(self.values.get("github_token") or ""):          # so steht er in der Anmeldung für git
+            protokoll.add_secret(base64.b64encode(f"x-access-token:{t}".encode()).decode())
 
     def get(self, key, default=None):
         return self.values.get(key, default)

@@ -1709,7 +1709,7 @@ class ConfirmNeeded(ValueError):
 
 # Was die Seite laden darf: nur eigene Dateien. Eingeschleustes HTML könnte so weder Skripte starten noch etwas nach
 # draußen schicken. Stile stehen vielfach direkt im HTML (style="…"), Skripte nie.
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avatars.githubusercontent.com; "
        "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 # Im eigenen Fenster ruft pywebview Python über eval() und new Function auf (Ordner-Dialog). Eine Skript-Regel könnte
 # das brechen und lässt sich nur unter Windows prüfen – dort deshalb nur der Schutz vor dem Einbetten.

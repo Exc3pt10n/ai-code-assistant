@@ -679,9 +679,10 @@ function renderGitHint() {
       <div class="bh-text"><b>${k.unterordner ? "Ein Unterordner bleibt bei Git außen vor." : "Git ist für diesen Ordner ausgeschaltet."}</b>
         Seine Git-Einstellungen können Programme starten oder Verbindungen umlenken. Das ist bei heruntergeladenen Ordnern ein Risiko. Alles andere funktioniert wie gewohnt.</div>
       <ul class="commit-files git-hint-list">${rows}</ul>
-      <div class="bh-text">Nur vertrauen, wenn du diese Einträge kennst. Ändern sie sich, fragt AI Code Assistant wieder.</div>
+      <div class="bh-text">${k.fehlt ? `<b>${fmtNum(k.fehlt)} weitere Einträge passen nicht in die Anzeige.</b> Deshalb kannst du diesem Ordner hier nicht vertrauen.`
+        : `${k.eintraege.length > 5 ? `Es sind ${fmtNum(k.eintraege.length)} Einträge, zum Lesen im Feld nach unten scrollen. ` : ""}Nur vertrauen, wenn du sie kennst. Ändern sie sich, fragt AI Code Assistant wieder.`}</div>
       <div class="bh-actions"><button class="btn small primary" id="ghOhne">Ohne Git arbeiten</button>
-        <button class="btn small ghost" id="ghVertrauen">Diesem Ordner vertrauen</button></div></div>`;
+        ${k.fehlt ? "" : '<button class="btn small ghost" id="ghVertrauen">Diesem Ordner vertrauen</button>'}</div></div>`;
   box.hidden = false;
   const send = async (answer) => {
     try { await api("/api/project/git_trust", { hash: k.hash, answer }); gitHintShow = false; } catch (e) { toast(e.message); }
@@ -689,7 +690,7 @@ function renderGitHint() {
     await refresh();
   };
   $("ghOhne").onclick = () => send("ohne");
-  $("ghVertrauen").onclick = () => send("ja");
+  if ($("ghVertrauen")) $("ghVertrauen").onclick = () => send("ja");
 }
 
 // „Ohne Projekt“: der Server öffnet dafür einen leeren Arbeitsordner
@@ -973,7 +974,7 @@ async function ghConfirmed(box, call) {
         const h = d.info || {};
         const ja = await ghAsk(box, { title: "Dieses Projekt hat eigene Git-Hooks",
           text: `Beim Speichern und Hochladen starten sie diese Programme aus <code>${esc(h.ordner || "")}</code>:
-            <ul class="commit-files">${(h.befehle || []).map((b) => `<li><code>${esc(b)}</code></li>`).join("")}</ul>
+            <ul class="commit-files">${(h.befehle || []).map((b) => `<li><code>${klar(b)}</code></li>`).join("")}</ul>
             Kennst du das Projekt, lass sie mitlaufen. Ändern sie sich, wird wieder gefragt. Deinen GitHub-Schlüssel bekommen sie nie.`,
           yes: "Mitlaufen lassen", no: "Ohne Hooks weiter" });
         flags.hooks = ja ? "ja" : "nein";
@@ -3250,9 +3251,9 @@ function handle(ev) {
         const search = ev.action === "search";
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>
           <div style="margin-top:6px">${search ? `„${klar(ev.what)}“` : `<code>${klar(ev.what)}</code>`}</div>
-          <div class="explain">${search ? "Nur der Suchbegriff wird an die Suchmaschine geschickt – kein Code aus deinem Projekt." : "Die Seite wird abgerufen und dem Modell als Text gegeben."}</div>
+          <div class="explain">${search ? "Nur dieser Suchbegriff geht an die Suchmaschine. Das Modell hat ihn formuliert: Steht etwas aus deinem Projekt darin, das nicht hinaus soll, lehne ab." : "Die Seite wird abgerufen und dem Modell als Text gegeben. Der Server sieht dabei die ganze Adresse."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${search ? "Suchen" : `<code>${klar(ev.host)}</code>`} immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "page") {
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ${ev.steps ? "bedienen" : "ansehen"}</div>

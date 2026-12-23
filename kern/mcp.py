@@ -32,6 +32,7 @@ START_TIMEOUT = 30           # Sekunden bis zur Antwort auf initialize (npx läd
 CALL_TIMEOUT = 120
 MAX_RESULT = 20000           # Zeichen, die vom Ergebnis ans Modell gehen
 MAX_SCHEMA = 20000           # Zeichen je Werkzeug für die Beschreibung der Angaben
+MAX_ALLE = 60000            # Zeichen für alle Beschreibungen eines Servers zusammen
 MAX_TOOLS = 40               # je Server – mehr Beschreibungen fressen das Gedächtnis des Modells
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 _NAME = re.compile(r"[^A-Za-z0-9_-]")
@@ -491,7 +492,7 @@ class Client:
         for raw in iter(p.stdout.readline, b""):
             try:
                 msg = json.loads(raw.decode("utf-8", "replace"))
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue                                    # Ausgaben, die kein JSON sind, überspringen
             if not isinstance(msg, dict):
                 continue
@@ -607,13 +608,20 @@ class Manager:
             self.errors[name] = str(e) + (" Der Server startet in einem eigenen Ordner der App. " + HAKEN
                                           if eigener and (relativ or c.gestartet) else "")
             return
-        weg = [t["name"] for t in c.tools if _schema(t) is None]
+        weg, platz = [], MAX_ALLE
+        for t in c.tools:
+            s = _schema(t)
+            groesse = MAX_ALLE if s is None else len(json.dumps(s)) + len(str(t.get("description") or "")[:900]) + 100
+            if s is None or groesse > platz:
+                weg.append(t["name"])
+            else:
+                platz -= groesse
         c.tools = [t for t in c.tools if t["name"] not in weg]
         self.clients[name] = c
         self.hinweise[name] = " ".join(x for x in (
             "Seine Angaben enthalten einen Pfad wie „.“; der meint jetzt einen eigenen Ordner der App, nicht das Projekt. "
             + HAKEN if relativ else "",
-            "Weggelassen, weil die Beschreibung zu groß ist: " + ", ".join(weg)[:300] + "." if weg else "") if x)
+            "Weggelassen, weil die Beschreibungen zu groß sind: " + ", ".join(weg)[:300] + "." if weg else "") if x)
 
     def retry(self, name: str | None = None) -> None:
         with self._lock:

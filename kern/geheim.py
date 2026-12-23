@@ -137,7 +137,7 @@ def aufdecken(neu: list[str], alt: list[str]) -> list[str]:
         if MASKE in a:
             # sonst muss die ganze Angabe passen, bei „--token ********“ auch der Schalter davor
             j = next((j for j, v in enumerate(verdeckt) if v == a and j not in benutzt
-                      and (a != MASKE or i == j == 0 or i and j and neu[i - 1] == alt[j - 1])), None)
+                      and (a != MASKE or i == j == 0 or i and j and neu[i - 1] in (alt[j - 1], verdeckt[j - 1]))), None)
             if j is None:
                 raise ValueError("Bitte den verdeckten Wert (********) neu eintragen.")
             benutzt.add(j)
