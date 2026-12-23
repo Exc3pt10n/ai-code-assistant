@@ -1584,20 +1584,22 @@ def test_push_as_pull_request_on_new_branch(tmp_path, monkeypatch):
     monkeypatch.setattr(github.GitHub, "_req", fake_req)
     gh = github.GitHub("tok")
     (a / "app.py").write_text("x = 99\n", encoding="utf-8")
+    from kern import zweigname
+    monkeypatch.setattr(zweigname.random, "shuffle", lambda x: None)
     res = gh.push_changes(a, "Fälligkeit über Feiertage", as_pr=True)
-    assert res["new_branch"] == "ai/falligkeit-uber-feiertage" and res["branch"] == res["new_branch"]
+    assert res["new_branch"] == "ai/samt-fuge" and res["branch"] == res["new_branch"]
     assert res["pr"]["number"] == 7 and res["base"] == "main"
     post = [c for c in calls if c[0] == "POST"][0]
     assert post[1] == "/repos/demo/proj/pulls" and post[2]["head"] == res["branch"] and post[2]["base"] == "main"
     # Hauptzweig auf GitHub unverändert, neuer Zweig dort angekommen
     import subprocess
     remote_branches = subprocess.run(["git", "branch", "--list"], cwd=bare, capture_output=True, text=True).stdout
-    assert "ai/falligkeit-uber-feiertage" in remote_branches
+    assert "ai/samt-fuge" in remote_branches
     main_file = subprocess.run(["git", "show", "main:app.py"], cwd=bare, capture_output=True, text=True).stdout
     assert main_file == "x = 1\n"
     git_info_reset(a)
     info = git_info(a)
-    assert info["branch"] == "ai/falligkeit-uber-feiertage" and info["default_branch"] == "main"
+    assert info["branch"] == "ai/samt-fuge" and info["default_branch"] == "main"
     # zurück zum Hauptzweig – geht nur ohne offene Änderungen
     (a / "app.py").write_text("x = 100\n", encoding="utf-8")
     try:
@@ -4276,7 +4278,7 @@ def test_going_in_circles_gets_a_hint_then_stops(tmp_path):
     notes = [e["text"] for e in events if e["type"] == "notice"]
     tools = [str(m.get("content")) for m in ag.history if m["role"] in ("tool", "user")]
     assert any("already contains exactly this" in t for t in tools)
-    assert any("im Kreis" in n for n in notes) and any("going in circles" in t for t in tools)
+    assert any("im Kreis" in n for n in notes) and any("no file has been changed yet" in t for t in tools)
     assert any("nichts Neues" in n for n in notes), notes
     assert len(be.script) > 0            # vor dem Schrittlimit beendet
 

@@ -1,6 +1,6 @@
 """Sprint 19, G1 + G2: ein eigener Git-Zweig je Aufgabe und Aufräumen nach dem Zusammenführen.
 
-G1: Kurz vor der ersten Dateiänderung auf dem Hauptzweig entsteht `ai/<aufgabe>`. Der Hauptzweig bleibt unverändert.
+G1: Kurz vor der ersten Dateiänderung auf dem Hauptzweig entsteht `ai/<name>` (siehe zweigname.py). Der Hauptzweig bleibt unverändert.
 Nur in Projekten mit Hauptzweig auf GitHub (origin) – ohne Pull-Request gäbe es keinen Weg zurück auf den Hauptzweig.
 G2: Gelöscht wird ein Zweig nur, wenn GitHub den Pull-Request als zusammengeführt meldet und lokal nichts liegt,
 was nicht Teil davon war. Hochgeladen wird hier nie etwas."""
@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import gitchat, warteschlange
+from . import gitchat, warteschlange, zweigname
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS, default_branch
 
@@ -48,10 +48,8 @@ def base_if_on_main(root: Path) -> str | None:
 
 def start(root: Path, text: str) -> str:
     """Zweig `ai/…` vom jetzigen Stand anlegen; offene Änderungen kommen mit. Dateien ändern sich dabei nicht."""
-    first = PREFIX + (warteschlange.slug(text) or "aufgabe")
-    name, k = first, 2
-    while _exists(root, f"refs/heads/{name}") or _exists(root, f"refs/remotes/origin/{name}"):
-        name, k = f"{first}-{k}", k + 1
+    name = PREFIX + zweigname.neu(text, lambda n: _exists(root, f"refs/heads/{PREFIX}{n}")
+                                  or _exists(root, f"refs/remotes/origin/{PREFIX}{n}"))
     git(root, "switch", "-q", "-c", name)
     return name
 

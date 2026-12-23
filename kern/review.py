@@ -15,7 +15,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import checkpoint, gitchat, hook_ereignisse
+from . import checkpoint, gitchat, hook_ereignisse, lint
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat
 from .github import SECRET_PATTERNS, default_branch
 
@@ -90,6 +90,7 @@ class Abschnitt:
     pfad: str
     text: str
     zeilen: int = 0
+    neu: bool = False                                # neue Datei, die Git noch nicht kennt
 
 
 @dataclass
@@ -98,6 +99,7 @@ class Umfang:
     abschnitte: list[Abschnitt] = field(default_factory=list)
     diff: bool = False
     ref: str = ""                                    # Stand eines anderen Zweigs statt des Arbeitsordners
+    basis: str = ""                                  # womit der Arbeitsordner verglichen wird (HEAD, Commit)
     hinweise: list[str] = field(default_factory=list)
     ausgelassen: list[str] = field(default_factory=list)
 
@@ -131,6 +133,15 @@ def _lesen(project, rel: str, ref: str = "") -> list[str] | None:
     except (OSError, ValueError):
         return None
     return None if b"\0" in data[:4000] else decode_text(data)[0].splitlines()
+
+
+def _roh(project, rel: str) -> str | None:
+    """Inhalt mit echten Zeilenenden, für die Prüfprogramme."""
+    from .tools import decode_text
+    try:
+        return decode_text(project.resolve(rel).read_bytes())[0]
+    except (OSError, ValueError):
+        return None
 
 
 def _nummeriert(zeilen: list[str], von: int = 1) -> str:
@@ -202,13 +213,17 @@ def _offene(project) -> Umfang:
     root = project.root
     u = Umfang("offene Änderungen", diff=True)
     if gitchat.has_commits(root):
+        u.basis = "HEAD"
         _diff(project, u, "HEAD")
         neu = ["-o"]
     else:
         neu = ["-c", "-o"]
     for rel in gitchat.git(root, "ls-files", *neu, "--exclude-standard", "-z").split("\0"):
         if rel in project.files:
+            n = len(u.abschnitte)
             _ganze_datei(project, rel, u)
+            for a in u.abschnitte[n:]:
+                a.neu = True
     return u
 
 
@@ -223,7 +238,7 @@ def _gegen(project, ref: str, titel: str) -> Umfang:
         u = Umfang(f"Zweig {titel}", diff=True, ref=ziel)
         _diff(project, u, basis, ziel)
         return u
-    u = Umfang(f"Änderungen gegenüber {titel}", diff=True)
+    u = Umfang(f"Änderungen gegenüber {titel}", diff=True, basis=basis)
     _diff(project, u, basis)
     return u
 
@@ -302,6 +317,83 @@ def umfang(project, args: str, sicherheit: bool) -> tuple[Umfang, str]:
                                   f"{titel}.")
                 return v, args
     return u, args
+
+
+_ZEILE = re.compile(r"^\s*(\d*)([ +-])\| ?(.*)$")
+_NUR_FORM = {"prettier/prettier", "linebreak-style", "indent", "eol-last", "no-trailing-spaces", "no-multiple-empty-lines"}
+VERSCHOBEN_AB = 6        # so viele Zeilen am Stück müssen gleich sein, damit es als verschoben gilt
+UMFELD_NEU = 12          # Zeilen, die um eine wirklich neue Stelle herum stehen bleiben
+
+
+def verschobenes_weglassen(u: Umfang) -> int:
+    """Code, der nur an einen anderen Ort gewandert ist (große Datei zerlegt, Block verschoben, Einrückung geändert),
+    nicht noch einmal zeigen. Gesehen 23.12.2026: Nach dem Zerlegen einer Datei mit 3.300 Zeilen las `/review` zehn
+    Minuten lang nur bekannten Code. Liefert die Zahl der weggelassenen Zeilen."""
+    def kern(t: str) -> str:
+        t = t.strip().rstrip(",;").rstrip()
+        # „}“ und Leerzeilen sagen nichts aus; Kommentare unterbrechen einen verschobenen Block nicht
+        return "" if len(re.findall(r"\w", t)) < 3 or re.match(r"\*|/[*/]", t) else t
+    zerlegt = [[(ln, _ZEILE.match(ln)) for ln in a.text.split("\n")] for a in u.abschnitte]
+    weg: dict[str, int] = {}
+    for zeilen in zerlegt:
+        for _ln, m in zeilen:
+            if m and m[2] == "-" and kern(m[3]):
+                weg[kern(m[3])] = weg.get(kern(m[3]), 0) + 1
+    if sum(weg.values()) < VERSCHOBEN_AB:
+        return 0
+    gesamt, bekannt = 0, {}                             # bekannt: Zeilen, die an anderer Stelle wieder stehen
+    marken: list[list[bool]] = []
+    for a, zeilen in zip(u.abschnitte, zerlegt):
+        gleich, lauf = [False] * len(zeilen), []
+        for i, (_ln, m) in enumerate([*zeilen, ("", None)]):
+            k = kern(m[3]) if m else ""
+            dazu = bool(m) and (m[2] == "+" or (a.neu and m[2] == " "))
+            if dazu and k and weg.get(k, 0) > 0:
+                weg[k] -= 1
+                lauf.append((i, k))
+            elif m and (m[2] == "-" or not k):
+                continue                                # entfernte und leere Zeilen unterbrechen nichts
+            else:
+                if len(lauf) >= VERSCHOBEN_AB:
+                    for j, kk in lauf:
+                        gleich[j] = True
+                        bekannt[kk] = bekannt.get(kk, 0) + 1
+                    gesamt += len(lauf)
+                else:
+                    for _j, kk in lauf:
+                        weg[kk] += 1
+                lauf = []
+        marken.append(gleich)
+    if not gesamt:
+        return 0
+    neu: list[Abschnitt] = []
+    for a, zeilen, gleich in zip(u.abschnitte, zerlegt, marken):
+        wichtig = []
+        for i, (_ln, m) in enumerate(zeilen):
+            if not m or gleich[i] or not kern(m[3]):
+                continue
+            if m[2] == "-" and bekannt.get(kern(m[3]), 0) > 0:
+                bekannt[kern(m[3])] -= 1
+                gleich[i] = True                        # steht jetzt woanders
+            elif m[2] in "+-" or a.neu:
+                wichtig.append(i)
+        if not any(gleich):
+            neu.append(a)
+            continue
+        zeigen = {j for i in wichtig for j in range(max(0, i - UMFELD_NEU), min(len(zeilen), i + UMFELD_NEU + 1))}
+        text, letzte = [], -1
+        for i in sorted(zeigen):
+            m = zeilen[i][1]
+            if m and m[2] == "-" and (gleich[i] or not kern(m[3])):
+                continue
+            if letzte >= 0 and i > letzte + 1 and text[-1].strip() != "…":
+                text.append("      …")
+            text.append(zeilen[i][0])
+            letzte = i
+        if text:
+            neu.append(Abschnitt(a.pfad, "\n".join(text), len(wichtig), a.neu))
+    u.abschnitte = neu
+    return gesamt
 
 
 def portionen(abschnitte: list[Abschnitt], groesse: int) -> list[list[Abschnitt]]:
@@ -481,6 +573,31 @@ class Pruefung:
         self.aufrufe = 0
         self.roh: list[str] = []                              # Antworten, die sich nicht auswerten ließen
         self.fehler: list[str] = []
+        self.gemeldet: list[lint.Issue] = []                  # von Prüfprogrammen, ohne Modell
+        self.dateien = self.format = 0
+
+    # -- Prüfprogramme (Linter, Typprüfung) auf dieselben Änderungen
+    def _pruefer(self, u: Umfang):
+        a, aend = self.a, {}
+        for rel in dict.fromkeys(x.pfad for x in u.abschnitte):
+            neu = _roh(a.project, rel)
+            if neu is None:
+                continue
+            try:
+                alt = gitchat.git(a.project.root, "show", f"{u.basis}:./{rel}")
+            except gitchat.GitError:
+                alt = None
+            if alt is not None and "\r\n" in neu and "\r\n" not in alt:
+                alt = alt.replace("\n", "\r\n")              # Git legt Dateien unter Windows oft so ab
+            aend[rel] = (alt, neu)
+        namen, funde = lint.check(a.project.root, aend, lsp=bool(a.settings.get("language_server", True)),
+                                  trust_project=a.toolbox._trust_project(), erlaubt=a.toolbox._erlaubte_pruefer(),
+                                  hoechstens=5000)
+        self.format = len([f for f in funde if f.code in _NUR_FORM])
+        funde = [f for f in funde if f.code not in _NUR_FORM]
+        n = len(funde)
+        return funde, (f"{n} neue{'s' if n == 1 else ''} Problem{'' if n == 1 else 'e'}" if n else "keine neuen Probleme"
+                       ) + f" ({', '.join(namen) or 'kein passendes Programm'})", "\n".join(f.text() for f in funde)
 
     # -- Modellaufruf und Anzeige
     def _fragen(self, prompt: str) -> str:
@@ -628,6 +745,14 @@ class Pruefung:
             return (f"## {titel}\n\nEs gibt nichts zu prüfen: keine offenen Änderungen und keine passenden Dateien.\n\n"
                     f"Nenne eine Datei, einen Ordner oder einen Zweig, z. B. `/{'sicherheit' if self.sicherheit else 'review'} "
                     "alles` für das ganze Projekt." + self._ausgelassen(u, []))
+        self.dateien = len({a.pfad for a in u.abschnitte})
+        if u.diff and u.basis:
+            if not self.sicherheit:
+                self.gemeldet = self._schritt("Prüfprogramme", lambda: self._pruefer(u))
+            n = verschobenes_weglassen(u)
+            if n:
+                u.hinweise.append(f"{n} Zeilen wurden nur verschoben und sonst nicht geändert. Das Modell hat sie nicht noch "
+                                  "einmal gelesen.")
         groesse = max(2500, min(PORTION, int(int(self.a.settings["num_ctx"]) * 3.2 * 0.45)))
         teile = portionen(u.abschnitte, groesse)
         if len(teile) > MAX_SUCHE:
@@ -706,7 +831,7 @@ class Pruefung:
         gut = sorted((f for f in funde if f.stand == "bestaetigt"), key=lambda f: (RANG[f.schwere], f.pfad, f.zeile or 0))
         offen = sorted((f for f in funde if f.stand == "offen"), key=lambda f: (RANG[f.schwere], f.pfad, f.zeile or 0))
         weg = [f for f in funde if f.stand == "verworfen"]
-        n = len(dict.fromkeys(a.pfad for a in gesehen))
+        n = max(len(dict.fromkeys(a.pfad for a in gesehen)), 0 if rest else self.dateien)
         t = [f"## {titel}: {u.titel}"]
         if gut:
             je = ", ".join(f"{sum(f.schwere == s for f in gut)} {s}" for s in RANG if any(f.schwere == s for f in gut))
@@ -714,8 +839,23 @@ class Pruefung:
                      "Code nachgeprüft.")
         elif offen or self.roh:
             t.append("**Kein bestätigter Fund.** Unten steht, was offen blieb.")
+        elif self.gemeldet:
+            t.append("**Das Modell hat nichts gefunden**, die Prüfprogramme aber schon.")
         else:
             t.append(f"**Keine Funde** in {n} {'Datei' if n == 1 else 'Dateien'}.")
+        if self.gemeldet:
+            m = self.gemeldet
+            je: dict[str, int] = {}
+            for i in m:
+                je[f"{i.tool} {i.code}".strip()] = je.get(f"{i.tool} {i.code}".strip(), 0) + 1
+            t.append("### Von Prüfprogrammen gemeldet")
+            t.append(f"**{len(m)} {'neues Problem' if len(m) == 1 else 'neue Probleme'}**, die es vor den Änderungen nicht gab: "
+                     + ", ".join(f"{z}× {k}" for k, z in sorted(je.items(), key=lambda x: -x[1])[:6]))
+            t.append("\n".join(f"- `{i.path}:{i.line}` – {i.code + ' ' if i.code else ''}{_glatt(i.msg, 200)}" for i in m[:10])
+                     + (f"\n- … und {len(m) - 10} weitere" if len(m) > 10 else ""))
+        if self.format:
+            t.append(f"Dazu {'kommt 1 Stelle' if self.format == 1 else f'kommen {self.format} Stellen'}, an denen nur die "
+                     "Formatierung abweicht.")
         nr = 0
         for f in gut + offen:
             nr += 1
@@ -747,7 +887,8 @@ class Pruefung:
             t.append(fuss)
         t.append(f"Angesehen: {n} {'Datei' if n == 1 else 'Dateien'}, {self.aufrufe} Modellaufrufe. Es wurde nichts geändert. "
                  + ("Ein Modell übersieht Lücken – „keine Funde“ heißt nicht, dass der Code sicher ist."
-                    if self.sicherheit else "Zum Beheben z. B. schreiben: „Behebe Fund 1“." if gut or offen else ""))
+                    if self.sicherheit else "Zum Beheben z. B. schreiben: „Behebe Fund 1“." if gut or offen else
+                    "Zum Beheben z. B. schreiben: „Behebe die Meldungen der Prüfprogramme“." if self.gemeldet else ""))
         return "\n\n".join(x.strip() for x in t if x.strip())
 
 
@@ -792,6 +933,10 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
             if ende:
                 agent.emit({"type": "savepoint", "turn": tid, "end": ende})
         stats = agent._record_stats(tid, t_start, calls, tools)
+        try:
+            agent.verlauf_schreiben()
+        except (OSError, TypeError):
+            pass
         agent.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "stopped": bool(agent._stop),
                     "result": {"check": None, "ok": None, "changed": 0,
                                "mode": "chat" if agent.settings.get("work_mode") == "chat" else "code"}})

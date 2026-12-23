@@ -259,3 +259,66 @@ def test_ab_hier_neu_geht_auch_bei_einer_pruefung(gitproj, tmp_path):
     tid = events[0]["turn"]
     assert zurueck.plan(gitproj.root, events, tid)["files"] == []
     assert zurueck.keep_history(ag.history, events, tid) == []
+
+
+# ---------------------------------------------------------------- Bericht vom 23.12.2026, 13:00 Uhr: main.js zerlegt
+def zerlegen(gitproj, kaputt=False):
+    """Zwölf Funktionen aus einer Datei in eine neue verschieben, eine davon dabei ändern."""
+    f = [f"def rechne{i}(wert):\n    summe = wert + {i}\n    print('Schritt {i}', summe)\n    return summe * {i}\n" for i in range(12)]
+    app = gitproj.root / "app"
+    (app / "gross.py").write_text("import os\n\n\n" + "\n\n".join(f) + "\n\nSTART = os.getcwd()\n", encoding="utf-8")
+    git(gitproj.root, "add", "-A")
+    git(gitproj.root, "commit", "-qm", "gross")
+    (app / "gross.py").write_text("import os\n\nSTART = os.getcwd()\n" + ("print(gibtsnicht)\n" if kaputt else ""), encoding="utf-8")
+    neu = [x.replace("summe * 7", "summe / 7") for x in f]
+    (app / "teil.py").write_text("class Teil:\n" + "\n".join("    " + z if z else z for z in "\n".join(neu).split("\n")) + "\n", encoding="utf-8")
+    return Project(str(gitproj.root))
+
+
+def test_verschobener_code_wird_nicht_noch_einmal_gelesen(gitproj, tmp_path):
+    be = Modell("KEINE FUNDE")
+    _, _, text = lauf(zerlegen(gitproj), tmp_path, be, "/review")
+    assert len(be.seen) == 1
+    assert "summe / 7" in be.seen[0] and "class Teil" in be.seen[0]           # das wirklich Neue
+    assert "return summe * 7" in be.seen[0]                                   # und was dort vorher stand
+    assert "Schritt 2'" not in be.seen[0] and "-|     summe = wert + 2" not in be.seen[0]
+    assert "nur verschoben" in text and "2 Dateien" in text
+
+
+def test_kleine_aenderungen_bleiben_vollstaendig(gitproj):
+    datei = gitproj.root / "app" / "rechnung.py"
+    zeilen = CODE.splitlines()
+    datei.write_text("\n".join(zeilen[4:] + [""] + zeilen[:2]) + "\n", encoding="utf-8")
+    u, _ = review.umfang(gitproj, "", False)
+    vorher = [a.text for a in u.abschnitte]
+    assert review.verschobenes_weglassen(u) == 0 and [a.text for a in u.abschnitte] == vorher
+
+
+def test_pruefprogramme_stehen_im_bericht(gitproj, tmp_path, monkeypatch):
+    from kern import lint
+    gesehen = {}
+
+    def check(root, changes, **kw):
+        gesehen.update(changes)
+        return ["tsc"], [lint.Issue("tsc", "app/gross.py", 4, "TS2339", "Property 'x' does not exist"),
+                         lint.Issue("eslint", "app/teil.py", 1, "prettier/prettier", "Replace ...")]
+    monkeypatch.setattr(review.lint, "check", check)
+    p = zerlegen(gitproj, kaputt=True)
+    _, _, text = lauf(p, tmp_path, Modell("KEINE FUNDE"), "/review")
+    assert "**Keine Funde**" not in text and "1 neues Problem" in text and "`app/gross.py:4` – TS2339" in text
+    assert "1 Stelle" in text and "prettier" not in text and "Behebe die Meldungen" in text
+    assert gesehen["app/teil.py"][0] is None and "rechne3" in gesehen["app/gross.py"][0]
+    gesehen.clear()
+    lauf(p, tmp_path, Modell("KEINE FUNDE"), "/sicherheit")
+    lauf(p, tmp_path, Modell("KEINE FUNDE"), "/review app/gross.py")          # ganze Datei: kein Vergleich möglich
+    assert not gesehen
+
+
+def test_ergebnis_steht_im_verlauf_fuer_den_bericht(proj, tmp_path, monkeypatch):
+    import json
+
+    from kern import agent as agentmodul
+    monkeypatch.setattr(agentmodul, "data_dir", lambda: tmp_path)
+    lauf(proj, tmp_path, Modell("KEINE FUNDE"))
+    h = json.loads((tmp_path / "letzter_verlauf.json").read_text(encoding="utf-8"))
+    assert "Code-Review" in h[-1]["content"]

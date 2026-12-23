@@ -2,6 +2,27 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.5 – 23.12.2026
+
+**Große Dateien**
+- **Weniger doppelt lesen:** Passt eine Datei nicht ganz ins Gedächtnis, bekommt das Modell große Abschnitte (über 250 Zeilen) nur einmal ganz. Beim zweiten Mal zeigt die App die Gliederung, einzelne Funktionen kann es weiter lesen.
+- **Erkenntnisse festhalten:** Ist die Hälfte so einer Datei gelesen, bittet die App das Modell, sein Vorhaben im Plan zu notieren, bevor der Anfang aus dem Gedächtnis fällt.
+
+**Code-Review**
+- **`/review` prüft gezielter:** Nur verschobener Code wird nicht noch einmal gelesen. Beim Nachstellen einer zerlegten 3.300-Zeilen-Datei blieben 4 statt 35 Abschnitte übrig.
+- **Typprüfung und Linter zuerst:** `/review` lässt die Prüfprogramme des Projekts über die offenen Änderungen laufen und nennt neue Fehler. Bisher konnte „Keine Funde“ dort stehen, obwohl die Typprüfung Fehler meldete.
+- **Bericht:** Das Ergebnis von `/review` ist jetzt im Diagnosebericht enthalten.
+
+**Branches**
+- **Neue Namen:** Branches, die die App selbst anlegt, heißen jetzt zum Beispiel `ai/samt-toccata-refactoring` statt `ai/bitte-fuehre-ein-code-refactorin`. Das Thema der Aufgabe steht hinten, sofern die App es erkennt.
+
+**Behoben**
+- **Typprüfung für JavaScript:** Prüft ein Projekt sein JavaScript mit `tsc` (npm-Skript oder `checkJs`), macht die App das nach Änderungen jetzt auch und lässt neue Fehler nachbessern. Bisher galt das nur für TypeScript.
+- **Änderungen nicht mehr still verwerfen:** Will das Modell eine Datei mit `git checkout` oder `git restore` zurücksetzen, obwohl darin nicht gesicherte Änderungen stecken, hält die App den Befehl an und nennt den sicheren Weg. Erst wenn das Modell ihn genau so wiederholt, läuft er.
+- **Doppelte Zeilenenden:** Verdoppelt ein Skript die Zeilenenden einer Datei, meldet die App das dem Modell zum Nachbessern.
+- **Hinweis beim Wiederholen:** Hat das Modell noch nichts geändert, spricht die App nicht mehr von Fehlersuche und Zurücknehmen.
+- **Befehlsketten unter Windows:** `| tail` und `| head` werden auch mitten in einer Kette entfernt, wenn es sie auf dem Rechner nicht gibt.
+
 ## 0.28.4 – 23.12.2026
 
 **Behoben**

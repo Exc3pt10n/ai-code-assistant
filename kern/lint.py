@@ -340,6 +340,16 @@ def _php_check(exe: str, text: str, rel: str) -> list[Issue] | None:
     return found
 
 
+def lint_zeilenenden(changes: dict) -> tuple[str, list[Issue]] | None:
+    """Skripte, die „\\r\\n“ im Textmodus noch einmal umwandeln, hinterlassen „\\r\\r\\n“: Editoren zeigen dann nach jeder
+    Zeile eine leere. Tests merken das nicht (gesehen 23.12.2026: main.js mit 1.057 solchen Zeilen)."""
+    neu = [Issue("Zeilenenden", rel, new[:new.index("\r\r\n")].count("\n") + 1, "",
+                 f"{new.count(chr(13) * 2 + chr(10))} lines end with \\r\\r\\n (a script converted the line endings twice). "
+                 "Repair the file in binary mode: replace b'\\r\\r\\n' with b'\\r\\n'.")
+           for rel, (old, new) in changes.items() if new and "\r\r\n" in new and "\r\r\n" not in (old or "")]
+    return ("Zeilenenden", neu) if neu else None
+
+
 def lint_php(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     """Syntaxprüfung jeder geänderten PHP-Datei mit `php -l` (Sprint 9, C3)."""
     files = [r for r in changes if r.lower().endswith(".php") and changes[r][1] is not None]
@@ -545,16 +555,44 @@ def lint_abap(root: Path, changes: dict, trust_project: bool = False) -> tuple[s
 _TSC_RE = re.compile(r"^(.+?)\((\d+),\d+\): error (TS\d+): (.*)$")
 
 
-def lint_tsc(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
-    if not any(r.endswith((".ts", ".tsx", ".mts", ".cts")) for r in changes) or not (root / "tsconfig.json").is_file():
+_TSC_JS = (".js", ".mjs", ".cjs", ".jsx")
+
+
+def _tsc_projekt(root: Path, changes: dict) -> str | None:
+    """Einstellungsdatei, mit der tsc die geänderten Dateien prüft. JavaScript nur, wenn das Projekt es selbst so prüft:
+    mit einem npm-Skript („tsc --noEmit -p tsconfig.check.json“) oder „checkJs“. Gesehen 23.12.2026: Ein Umbau brachte
+    einen neuen Typfehler in main.js, und niemand bemerkte ihn."""
+    if any(r.endswith((".ts", ".tsx", ".mts", ".cts")) for r in changes) and (root / "tsconfig.json").is_file():
+        return "."
+    if not any(r.endswith(_TSC_JS) for r in changes):
         return None
-    exe = _exe(root, "tsc", trust_project)
+
+    def lies(name: str) -> str:
+        try:
+            return (root / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+    try:
+        skripte = json.loads(lies("package.json") or "{}").get("scripts") or {}
+        befehle = [str(v) for v in skripte.values()] if isinstance(skripte, dict) else []
+    except (ValueError, AttributeError):
+        befehle = []
+    for b in befehle:
+        m = re.search(r"(?:^|[\s&|;/\\])tsc\b[^&|;]*?\s(?:-p|--project)[\s=]+[\"']?([\w.-]+(?:/[\w.-]+)*\.json)\b", b)
+        if m and ".." not in m.group(1).split("/") and (root / m.group(1)).is_file():
+            return m.group(1)
+    return "." if re.search(r'"checkJs"\s*:\s*true', lies("tsconfig.json")) else None
+
+
+def lint_tsc(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
+    projekt = _tsc_projekt(root, changes)
+    exe = _exe(root, "tsc", trust_project) if projekt else None
     if not exe:
         return None
     # Trotz --noEmit schreibt tsc Zwischenstand und Messdaten dorthin, wo tsconfig.json es will – auch außerhalb
     nur_lesen = [] if trust_project else ["--incremental", "false", "--composite", "false", "--tsBuildInfoFile", "null",
                                           "--generateTrace", "null"]
-    out = _run([exe, "--noEmit", "--pretty", "false", "-p", ".", *nur_lesen], root, timeout=TIMEOUT * 2)
+    out = _run([exe, "--noEmit", "--pretty", "false", "-p", projekt, *nur_lesen], root, timeout=TIMEOUT * 2)
     if out is None:
         return None
     issues = [Issue("tsc", _rel(root, m.group(1)), int(m.group(2)), m.group(3), m.group(4))
@@ -979,7 +1017,7 @@ def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False
 
 def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
           lsp: bool = False, trust_project: bool = False, erlaubt: frozenset[str] | set[str] = frozenset(),
-          hinweise: list[str] | None = None) -> tuple[list[str], list[Issue]]:
+          hinweise: list[str] | None = None, hoechstens: int = MAX_ISSUES) -> tuple[list[str], list[Issue]]:
     """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
     lsp: zusätzlich einen installierten Sprachserver nach Typfehlern fragen.
     trust_project: Werkzeuge aus dem Projektordner (.venv, node_modules/.bin) dürfen laufen – nur im Modus
@@ -993,7 +1031,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     lines = {rel: changed_lines(old, new) for rel, (old, new) in changes.items() if new is not None}
     used, issues = [], []
     t = trust_project
-    for res in (lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
+    for res in (lint_zeilenenden(changes), lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
                 lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),
@@ -1014,4 +1052,4 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
         if k not in seen:
             seen.add(k)
             uniq.append(i)
-    return used, uniq[:MAX_ISSUES]
+    return used, uniq[:hoechstens]

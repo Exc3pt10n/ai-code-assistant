@@ -529,13 +529,9 @@ class GitHub:
         return {"number": p["number"], "html_url": p["html_url"], "title": p.get("title", "")}
 
     def _new_branch_name(self, root: Path, message: str) -> str:
-        slug = re.sub(r"[^a-z0-9]+", "-", (message or "").lower().translate(str.maketrans("äöüß", "aous"))).strip("-")[:40].strip("-")
-        base = "ai/" + (slug or time.strftime("aenderung-%Y%m%d-%H%M"))
-        existing = set(self._git(["branch", "--list", "--format=%(refname:short)"], root).split())
-        name, i = base, 2
-        while name in existing:
-            name, i = f"{base}-{i}", i + 1
-        return name
+        from . import zweigname
+        da = set(self._git(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"], root).split())
+        return "ai/" + zweigname.neu(message, lambda n: bool({f"refs/heads/ai/{n}", f"refs/remotes/origin/ai/{n}"} & da))
 
     def branches(self, root: Path) -> list[dict]:
         """Zweige, zuletzt benutzte zuerst; auch solche, die es bisher nur auf GitHub gibt (ohne Netzwerk)."""

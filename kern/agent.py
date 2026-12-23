@@ -2200,6 +2200,11 @@ class Agent:
                                              f"a/{rel}", f"b/{rel}", n=2))
             if d:
                 parts.append(d[:2500])
+        if not parts:
+            # Noch nichts geändert: „nimm Änderungen zurück, such die falsche Zeile“ passt dann nicht (gesehen 23.12.2026)
+            return ("[AI Code Assistant: your last steps only repeated what you already did, and no file has been changed yet. "
+                    "Do not read the same parts again. If the task asks for a change, pick the first small one now: read only "
+                    "that function, change it with edit_file, then take the next. If the task is a question, give the answer.]")
         shown = ("\nAll your changes so far compared with the ORIGINAL code:\n" + "\n".join(parts)) if parts else ""
         return ("[AI Code Assistant: your last steps produced nothing new – you are going in circles." + shown +
                 "\nStop rewriting larger blocks. Bugs are usually ONE wrong expression. If your changes made things "
@@ -2493,6 +2498,13 @@ class Agent:
         if (done, current) != getattr(self, "_plan_last", None):
             self._plan_last = (done, current)
             self.emit({"type": "plan_progress", "turn": tid, "done": done, "current": current})
+
+    def verlauf_schreiben(self) -> None:
+        """Letzter Verlauf für den Bericht – auch nach `/review`, das nicht über run_turn läuft."""
+        if not self.write_logs:
+            return
+        with open(data_dir() / "letzter_verlauf.json", "w", encoding="utf-8") as f:
+            json.dump([{"role": "system", "content": self.system}] + self.full_log(), f, ensure_ascii=False, indent=1)
 
     def _run_lint(self, tid):
         """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken."""
@@ -4025,8 +4037,10 @@ class Agent:
                     if not hard:                      # sonst endet der Auftrag, bevor das Modell den Hinweis gelesen hat
                         budget = max(budget, _step + 1 + STEP_BONUS)
                     self.emit({"type": "notice", "turn": tid, "text":
-                               "Das Modell dreht sich im Kreis – AI Code Assistant zeigt ihm, was es bisher geändert "
-                               "hat, und verlangt die kleinste mögliche Änderung …"})
+                               ("Das Modell dreht sich im Kreis – AI Code Assistant zeigt ihm, was es bisher geändert hat, und verlangt "
+                                "die kleinste mögliche Änderung …") if self.toolbox.changes.originals else
+                               "Das Modell wiederholt sich – AI Code Assistant bittet es, nicht weiter im Kreis zu lesen und "
+                               "den ersten kleinen Schritt zu machen …"})
                 elif idle >= IDLE_STOP or repeats >= REPEAT_STOP:
                     self.emit({"type": "notice", "turn": tid, "text":
                                f"AI Code Assistant hat angehalten: In den letzten {idle} Schritten kam nichts Neues "
@@ -4115,11 +4129,7 @@ class Agent:
                                "count": len(touched), "extra": extra[:60]})
             stats = self._record_stats(tid, t_start, calls_stats, tool_stats)
             try:  # letzter Verlauf zur Fehlersuche (bleibt lokal)
-                if not self.write_logs:
-                    raise OSError("kein Protokoll")
-                with open(data_dir() / "letzter_verlauf.json", "w", encoding="utf-8") as f:
-                    json.dump([{"role": "system", "content": self.system}] + self.full_log(), f,
-                              ensure_ascii=False, indent=1)
+                self.verlauf_schreiben()
             except (OSError, TypeError):
                 pass
             if selftest_asked and st_brake.get("last_ok") is False and self._last_check is None:

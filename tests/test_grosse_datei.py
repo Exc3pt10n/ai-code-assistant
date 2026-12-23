@@ -27,12 +27,14 @@ def ag(tmp_path):
     return a
 
 
-def test_third_read_of_the_same_part_shows_the_outline(ag):
+def test_repeated_read_of_the_same_part_shows_the_outline(ag):
     lies = ag.toolbox.t_read_file
     assert "a = a + 1" in lies("gross.js", 1, 400).text
-    assert "a = a + 1" in lies("gross.js", 1, 400).text            # gekürzt und noch gebraucht: berechtigt
-    r = lies("gross.js", 20, 400)
-    assert r.ok and "a = a + 1" not in r.text and "rechne3" in r.text and "already read" in r.text
+    r = lies("gross.js", 20, 400)                                  # großes Stück: schon beim zweiten Mal
+    assert r.ok and "a = a + 1" not in r.text and "rechne3" in r.text and "already read" in r.text and "once" in r.text
+    assert "a = a + 1" in lies("gross.js", 801, 1000).text
+    assert "a = a + 1" in lies("gross.js", 801, 1000).text         # gekürzt und noch gebraucht: berechtigt
+    assert "2 times" in lies("gross.js", 801, 1000).text
     assert "a = a + 1" in lies("gross.js", 60, 100).text           # einzelne Funktion geht immer
     assert "a = a + 1" in lies("gross.js", 401, 800).text          # neuer Bereich auch
     for _ in range(4):
@@ -102,6 +104,10 @@ def test_pagers_do_not_hide_failed_tests(tmp_path):
     def a(c, da=False, windows=True):
         return adapt_command(c, tmp_path, windows, lambda n: "x" if da else None)
     assert a("npm test 2>&1 | tail -n 60") == a("npm test 2>&1 | more +1") == a("npm test 2>&1 | tail -60") == "npm test 2>&1"
+    # Kette aus dem Bericht vom 23.12.2026: Am ersten tail brach alles ab, die Typprüfung lief nie
+    assert a("npm run lint 2>&1 | tail -n 40 && npm run check 2>&1 | tail -n 40") == "npm run lint 2>&1 && npm run check 2>&1"
+    assert a("npm run lint | more +1 & npm test") == "npm run lint & npm test"
+    assert a('echo "x | more && y" && dir') == 'echo "x | more && y" && dir'
     assert a("npm test | tail -n 5", da=True) == "npm test | tail -n 5"          # vorhanden (Git für Windows): bleibt
     for c in ("a || more", 'findstr "x | more"', "npm test | findstr more", "dir | sort"):
         assert a(c) == c
@@ -150,3 +156,49 @@ def test_long_plan_in_a_big_project_goes_on_thinking(tmp_path, zeilen, denkt):
     assert [g[0] for g in be.gesehen[:len(denkt)]] == denkt and be.think is True
     assert "PLAN-ENDE" in be.gesehen[1][2]
     assert ("Continue from these notes" in be.gesehen[1][2]) == (len(denkt) == 3)
+
+
+# ---------------------------------------------------------------- Bericht vom 23.12.2026, 12:23 Uhr
+def test_findings_are_saved_before_the_file_drops_out(ag):
+    lies = ag.toolbox.t_read_file
+    texte = [lies("gross.js", a, a + 399).text for a in (1, 401, 801, 1201, 1601)]
+    assert [("save with update_todos" in t) for t in texte] == [False, False, True, False, False]      # einmal, ab der Hälfte
+    assert all("a = a + 1" in t for t in texte)
+    assert "update_todos" not in lies("klein.js", 1, 200).text
+
+
+def test_circle_hint_fits_when_nothing_was_changed(ag):
+    text = ag._circle_note()
+    assert "no file has been changed yet" in text and "restore_file" not in text and "Bugs" not in text
+    ag.toolbox.t_write_file("neu.js", "const a = 1;\n")
+    assert "compared with the ORIGINAL" in ag._circle_note()
+
+
+TSC = """import sys, pathlib
+pathlib.Path("aufruf.txt").write_text(" ".join(sys.argv[1:]))
+print("main.js(2,5): error TS2769: No overload matches this call.")
+print("main.js(9,5): error TS2339: schon vorher da")
+"""
+
+
+@pytest.mark.parametrize("dateien, projekt", [
+    ({"package.json": '{"scripts": {"check": "tsc --noEmit -p tsconfig.check.json"}}', "tsconfig.check.json": "{}"}, "tsconfig.check.json"),
+    ({"package.json": '{"scripts": {"check": "npm run x && ./node_modules/.bin/tsc --project ./cfg/t.json"}}', "cfg/t.json": "{}"}, "./cfg/t.json"),
+    ({"tsconfig.json": '{"compilerOptions": {"checkJs": true}}'}, "."),
+    ({"tsconfig.json": "{}"}, None),                                                             # prüft nur TypeScript
+    ({"package.json": '{"scripts": {"check": "tsc -p ../fremd.json"}}'}, None),
+    ({"package.json": "[1, kaputt"}, None)])
+def test_type_check_covers_javascript_if_the_project_does(tmp_path, monkeypatch, dateien, projekt):
+    from kern import lint
+    for name, text in dateien.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    (tmp_path / "tsc.py").write_text(TSC, encoding="utf-8")
+    monkeypatch.setattr(lint, "_exe", lambda root, name, trust=False: "TSC")
+    echt = lint._run
+    monkeypatch.setattr(lint, "_run", lambda cmd, *a, **k: echt([sys.executable, str(tmp_path / "tsc.py"), *cmd[1:]], *a, **k))
+    r = lint.lint_tsc(tmp_path, {"main.js": ("a\n", "a\nb\n")}, {"main.js": {2}})
+    if projekt is None:
+        assert r is None
+    else:
+        assert [i.line for i in r[1]] == [2] and f"-p {projekt} " in (tmp_path / "aufruf.txt").read_text() + " "

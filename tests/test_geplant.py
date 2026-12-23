@@ -1,4 +1,5 @@
 """Sprint 21, I2: geplante Aufträge – Zeitplan (nachgestellt) und Läufe mit Schein-Modell."""
+import re
 import json
 import os
 import subprocess
@@ -143,7 +144,7 @@ def test_branch_run_leaves_the_folder_alone(app):
                ("run_command", {"command": "git push origin main"}), "Erledigt."])
     assert app.geplant.tick(NACHTS)
     last = fertig(app)
-    assert last["status"] == "fertig" and last["branch"].startswith("ai/geplant-setze-x-auf-2-")
+    assert last["status"] == "fertig" and re.fullmatch(r"ai/geplant-[a-z]+-[a-z]+(-[a-z]+)?-\d{8}-\d{4}(-\d+)?", last["branch"])
     assert git(app.root, "branch", "--show-current").strip() == "main" and git(app.root, "status", "--porcelain") == before
     assert (app.root / "app.py").read_text(encoding="utf-8") == "x = 1\nmeins = True\n"
     assert git(app.root, "show", f"{last['branch']}:app.py") == "x = 2\n"
