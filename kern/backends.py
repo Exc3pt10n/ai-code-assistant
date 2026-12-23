@@ -211,6 +211,11 @@ def unload_used(timeout: float = 4) -> list[str]:
     return done
 
 
+def dreht_sich(text: str) -> bool:
+    """Wiederholt eine lange Überlegung ihr Ende wörtlich? Dann bringt weiteres Nachdenken nichts."""
+    return any(text.count(text[len(text) - 200 - v:len(text) - v]) >= 3 for v in (0, 97, 211))
+
+
 class OllamaBackend:
     rx = 0                        # empfangene Zeilen (0 neue = der Server hat gar nicht geantwortet)
     # E3: Modelldatei zusätzlich im Arbeitsspeicher einblenden (mmap)? „auto“ | True (nie einblenden) | False.
@@ -446,6 +451,8 @@ class OllamaBackend:
         # mit zur Obergrenze. Ohne mehr Spielraum würde die Antwort selbst abgeschnitten.
         thinks = "thinking" in self.capabilities(model)
         limit = self.max_tokens * 3 if thinks and self.think else self.max_tokens
+        if thinks and self.think and self.think_budget > 12000:     # großes Budget: Platz für Überlegung und Antwort
+            limit += (self.think_budget - 12000) // 3
         payload = {
             "model": model,
             "messages": self._convert(messages),
@@ -461,6 +468,7 @@ class OllamaBackend:
         res = ChatResult()
         parts = []
         think_parts: list[str] = []
+        geprueft = 0
         self._mark_used(model)
         resp = _post_stream(self.url + "/api/chat", payload)
         first_token = None
@@ -487,6 +495,11 @@ class OllamaBackend:
                         first_token = time.perf_counter()
                     res.thinking_chars += len(m["thinking"])
                     think_parts.append(m["thinking"])
+                    if res.thinking_chars > 12000 and res.thinking_chars // 1000 > geprueft and not parts:
+                        geprueft = res.thinking_chars // 1000
+                        if dreht_sich("".join(think_parts)[-12000:]):
+                            res.cut = res.think_cut = True
+                            break
                     if self.think_budget and res.thinking_chars > self.think_budget and not parts:
                         res.cut = res.think_cut = True
                         break

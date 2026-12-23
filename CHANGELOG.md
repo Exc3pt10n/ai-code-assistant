@@ -27,6 +27,7 @@ Große Sicherheitsprüfung: Mehrere unabhängige Prüfer haben die ganze App unt
 - **Webseiten lesen** dauert höchstens 60 Sekunden, und „Stopp“ wirkt auch bei langsamen Seiten.
 
 **Behoben**
+- **Große Projekte:** Die App unterbricht das Modell nicht mehr nach einer festen Länge beim Nachdenken und drängt es zum Handeln. Die Grenze richtet sich jetzt nach dem freien Gedächtnis. Wird ein sehr langer Plan doch unterbrochen, arbeitet das Modell mit ihm weiter, statt sofort etwas ändern zu müssen.
 - **Dateien:** Sicherungspunkte bewahren Dateien Byte für Byte und löschen nie Dateien, die per `.gitignore` ausgeschlossen waren. Verschieben überschreibt keine vorhandene Datei mehr, Umbenennen nur in Groß- und Kleinschreibung behält die Datei.
 - **Projektgrenze:** Fremde Netzpfade und Verknüpfungen, die aus dem Projekt hinausführen, werden nicht mehr gelesen. Die Dateiwerkzeuge ändern nichts mehr im Ordner `.git`.
 - **Programme** im Projektordner werden unter Windows nicht mehr mit echten Programmen verwechselt. `gradlew test` und `build.bat` laufen weiter.

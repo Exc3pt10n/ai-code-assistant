@@ -654,10 +654,25 @@ BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w
                         re.IGNORECASE)
 
 
-def think_notes(num_ctx: int) -> int:
+THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
+BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
+
+
+def is_big(code_lines: int, text: str) -> bool:
+    return code_lines >= BIG_CODE or bool(BROAD_TASK.search(text))
+
+
+def think_limit(num_ctx: int, used: int, big: bool) -> int:
+    """So viele Zeichen darf das Modell vor einer Antwort nachdenken. Gesehen 23.12.2026: Beim Refactoring von 3440 Zeilen
+    brach die feste Grenze jeden Plan ab, obwohl 36.000 Token frei waren. Bei großen Aufgaben deshalb ein Drittel des
+    freien Platzes (ein Token sind etwa 3,5 Zeichen); wer sich im Kreis dreht, wird trotzdem früher unterbrochen."""
+    return max(THINK_LIMIT, int((num_ctx - used) / 3 * 3.5)) if big else THINK_LIMIT
+
+
+def think_notes(num_ctx: int, big: bool = False) -> int:
     """So viele Zeichen einer abgebrochenen Überlegung bekommt das Modell zurück. Gesehen 23.12.2026: Der Plan für ein
     Refactoring (12.000 Zeichen) wurde auf die letzten 2.500 gekürzt, obwohl 114.688 Token Platz waren."""
-    return min(12000, max(2500, num_ctx // 10))
+    return max(THINK_LIMIT, num_ctx // 3) if big and num_ctx >= 32768 else min(THINK_LIMIT, max(2500, num_ctx // 10))
 
 
 def moving_on(gains: list[bool]) -> bool:
@@ -3077,8 +3092,9 @@ class Agent:
             seen_results: set[str] = set()
             read_msgs: dict[str, dict] = {}   # Lese-Aufruf → Nachricht mit dem Inhalt (weg = gekürzt)
             idle, idle_hinted = 0, False
-            read_max = read_limit(sum(e.lines for p, e in self.project.files.items() if CODE_FILE_RE.search(p)
-                                      and not p.endswith((".json", ".yml", ".yaml", ".xml"))), self._turn_text)
+            code_lines = sum(e.lines for p, e in self.project.files.items() if CODE_FILE_RE.search(p)
+                             and not p.endswith((".json", ".yml", ".yaml", ".xml")))
+            read_max, big = read_limit(code_lines, self._turn_text), is_big(code_lines, self._turn_text)
             hard = bool(self.settings.get("steps_hard"))     # I3: --max-steps ist eine feste Grenze
             read_credit = 0 if hard else (read_max - READ_STREAK) // 2     # Einlesen verbraucht in großen Projekten kein Schrittlimit
             while True:
@@ -3167,6 +3183,9 @@ class Agent:
                 think_before = getattr(self.backend, "think", None)
                 if no_think_next and think_before is not None:
                     self.backend.think = False
+                if hasattr(self.backend, "think_budget"):
+                    self.backend.think_budget = think_limit(int(self.settings["num_ctx"]), int(
+                        prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)), big)
                 try:
                     try:
                         res = cancellable_chat(self.backend.chat, model, self._with_images(msgs), self._tools(),
@@ -3249,9 +3268,21 @@ class Agent:
                     # Überlegung zu lang, noch keine Antwort: Ende der Überlegung als Notiz zurückgeben und
                     # direkt (ohne neues Nachdenken) handeln lassen – statt endlos weiterzudenken.
                     think_cuts += 1
-                    no_think_next = True
+                    # Große Aufgabe: erst einmal weiter mit Nachdenken. Umschalten hieße, dass der Server die ganze
+                    # Unterhaltung neu liest (bei 66.000 Token rund 100 Sekunden ohne sichtbare Regung).
+                    weiter = big and think_cuts == 1
+                    no_think_next = not weiter
                     budget = max(budget, _step + 2)      # sonst fehlt am Limit genau der Schritt für die Antwort
-                    notes = _THINK_RE.sub("", res.thinking or "")[-think_notes(int(self.settings["num_ctx"])):]
+                    notes = _THINK_RE.sub("", res.thinking or "")[-think_notes(int(self.settings["num_ctx"]), big):]
+                    if weiter:
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "Das Modell plant sehr lange – AI Code Assistant sichert den Plan und lässt es damit weiterarbeiten …"})
+                        self.history.append({"role": "user", "content":
+                                             "[Your planning was interrupted here because it got very long. Your notes so far:]\n" + notes +
+                                             "\n[Continue from these notes, do not start over. Go step by step: read what is still "
+                                             "missing, or make the first small part of the change. You can keep planning between "
+                                             "the steps.]"})
+                        continue
                     self.emit({"type": "notice", "turn": tid, "text":
                                "Das Modell denkt sehr lange nach – AI Code Assistant bittet es jetzt um eine direkte Antwort …"})
                     self.history.append({"role": "user", "content":

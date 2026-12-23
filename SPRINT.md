@@ -960,6 +960,7 @@ Sieben unabhängige Prüfer, fünf Gegenprüfungen, sieben Korrektur-Pakete, dan
 | K5 | Datenbank, Geheimnisse, Updates | fertig (`kern/nurlesen.py`, `SHA256SUMS.txt`), Tests: `tests/test_sicher_geheim.py` |
 | K6 | Netz, MCP-Server, lokaler Server | fertig, Tests: `tests/test_sicher_netz.py` |
 | K7 | Rückfragen, Anzeige, Hänger | fertig (`kern/fremdtext.py`, `kern/suchlauf.py`), Tests: `tests/test_sicher_anzeige.py` |
+| K9 | Nachdenken bei großen Aufgaben (Bericht vom 23.12.2026) | fertig (`think_limit`, `dreht_sich`), Tests: `tests/test_grosse_datei.py`; Messung mit echtem Modell offen |
 | K8 | Offen | Fernsteuerung des unsichtbaren Browsers ohne offenen Port, Inhaltsrichtlinie auch im eigenen Fenster, Signatur (bewusst zurückgestellt) |
 
 ## Später (nach Messung)
