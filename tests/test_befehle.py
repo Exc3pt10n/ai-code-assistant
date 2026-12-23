@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import befehle  # noqa: E402
+from kern import befehle, projekttexte  # noqa: E402
 from kern.agent import Agent  # noqa: E402
 from kern.project import Project  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
@@ -33,6 +33,8 @@ def test_project_and_own_commands_with_arguments(tmp_path, monkeypatch):
     (d / "changelog.md").write_text("beschreibung: Changelog schreiben\nmodus: aendern\n---\n"
                                     "Ergänze CHANGELOG.md um: $ARGUMENTE\n", encoding="utf-8")
     (d / "review.md").write_text("Prüfe nur die SQL-Dateien.\n", encoding="utf-8")   # überschreibt eingebautes
+    assert befehle.expand("/review", root)["quelle"] == "eingebaut"                  # erst nach der Freigabe
+    projekttexte.freigeben(root, ".aica/befehle/review.md", "Prüfe nur die SQL-Dateien.\n")
     own = tmp_path / "home" / "befehle"
     own.mkdir(parents=True)
     (own / "doku.md").write_text("beschreibung: Doku\nmodus: antwort\n---\nBeschreibe die API.", encoding="utf-8")

@@ -19,16 +19,22 @@
   auch im Verlauf, damit „weiter“ genügt. Von selbst geht kein neuer Auftrag los – sonst drehte sich alles im Kreis.
 
 Beide Dateien brauchen dieselbe Freigabe wie die Befehle nach einer Änderung. Während eines Auftrags gilt der Stand
-von seinem Beginn: Das Modell kann eine Prüfung nicht mitten im Auftrag umschreiben oder löschen.
+von seinem Beginn: Das Modell kann eine Prüfung nicht mitten im Auftrag umschreiben oder löschen. Das gilt auch für die
+Skripte, die `vor_befehl.txt` aufruft: Ändern sie sich im Auftrag, läuft bis zu dessen Ende kein geprüfter Befehl mehr;
+beim nächsten Auftrag fragt die App, ob das geänderte Skript gelten soll.
 """
 from __future__ import annotations
 
 import fnmatch
+import hashlib
+import json
+import os
 import re
+import sys
 import uuid
 from pathlib import Path
 
-from . import hooks
+from . import hooks, projekttexte
 from .config import is_free_dir
 
 VOR = ".aica/vor_befehl.txt"
@@ -116,6 +122,8 @@ def speichern(root: Path, rel: str, text: str) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8", newline="\n")
     hooks.trust_text(root, rel, text if aktiv else None)
+    if rel == VOR and aktiv:
+        hooks.merke(root, VOR + "|skripte", json.dumps(skriptstand(root, [cmd for _m, cmd in lesen(text, rel)[0]])))
 
 
 # ------------------------------------------------------------------------------------------- Muster
@@ -131,6 +139,69 @@ def passende(regeln: list[tuple[list[str], str]], befehl: str) -> list[str]:
                               if any(fnmatch.fnmatchcase(t, m.lower()) for m in muster for t in teile)))
 
 
+# ------------------------------------------------------------------------------------------- Skripte der Prüfungen
+_SKRIPT = (".py", ".pyw", ".js", ".mjs", ".cjs", ".ps1", ".psm1", ".bat", ".cmd", ".sh", ".php", ".rb", ".pl", ".exe")
+_LADT = re.compile(r"^\s*(?:from\s+\.*([\w.]+)\s+import|import\s+([\w., ]+))|(?:require|import)\s*\(?\s*['\"](\./[^'\"]+)['\"]", re.M)
+
+
+def _nachbarn(p: Path) -> list[Path]:
+    """Dateien im selben Ordner, die das Skript lädt – auch solche, die einem Standardmodul zuvorkämen (json.py)."""
+    try:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        da = set(os.listdir(p.parent))
+    except OSError:
+        return []
+    namen: set[str] = set(sys.stdlib_module_names) if p.suffix.lower() in (".py", ".pyw") else set()
+    for von, imp, js in _LADT.findall(text):
+        namen |= {x.split(" as ")[0].strip().split(".")[0] for x in (von or imp).split(",")} | ({js[2:]} if js else set())
+    out = []
+    for n in namen - {""}:
+        if not {n.split("/")[0], n + ".py", n + ".js"} & da:
+            continue
+        for f in (p.parent / n, p.parent / (n + ".py"), p.parent / (n + ".js"), p.parent / n / "__init__.py",
+                  p.parent / n / "index.js"):
+            if f.is_file():
+                out.append(f)
+    return out
+
+
+def skriptstand(root: Path, befehle: list[str]) -> dict[str, str]:
+    """Prüfsummen der Dateien, die diese Prüfbefehle ausführen: im Befehl genannte, was sie aus ihrem Ordner laden, und
+    alle Skripte unter .aica/, wenn eine davon dort liegt."""
+    root = Path(root)
+    offen: list[Path] = []
+    for cmd in befehle:
+        woerter = [w.strip("\"'") for w in re.findall(r"\"[^\"]*\"|'[^']*'|[^\s;&|<>()]+", cmd)]
+        for i, w in enumerate(woerter):
+            kandidaten = [w]
+            if i and woerter[i - 1] == "-m":
+                kandidaten += [w.replace(".", "/") + ".py", w.replace(".", "/") + "/__main__.py"]
+            for k in kandidaten:
+                try:
+                    f = root / k.replace("\\", "/")
+                    if k and f.is_file() and projekttexte.drinnen(root, f):      # nicht der Interpreter selbst
+                        offen.append(f)
+                except (OSError, ValueError):
+                    continue
+    aica = root / ".aica"
+    if any(aica in f.parents for f in offen):
+        for ordner, dirs, files in os.walk(aica):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", "node_modules")]
+            offen += [Path(ordner) / f for f in files if f.lower().endswith(_SKRIPT)]
+    out: dict[str, str] = {}
+    while offen and len(out) < 500:
+        f = offen.pop()
+        name = Path(os.path.relpath(f, root)).as_posix()
+        if name in out:
+            continue
+        try:
+            out[name] = hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        except OSError:
+            out[name] = "?"
+        offen += _nachbarn(f)
+    return dict(sorted(out.items()))
+
+
 # ------------------------------------------------------------------------------------------- Ein Auftrag
 class Lauf:
     """Die Ereignis-Befehle eines Auftrags, mit dem Stand der Dateien von seinem Beginn."""
@@ -143,6 +214,8 @@ class Lauf:
         self.quelle = Path(agent.settings.get("projekt_quelle") or self.root)
         self.texte = {rel: text_von(self.quelle, rel) if self.an else "" for rel in (VOR, ENDE)}
         self.regeln = {rel: lesen(t or "", rel) for rel, t in self.texte.items()}
+        self._pruefbefehle = [cmd for _m, cmd in self.regeln[VOR][0]]
+        self.skripte = skriptstand(self.root, self._pruefbefehle) if self._pruefbefehle else {}
         self.entschieden: dict[str, bool] = {}
         if self.an and not self.texte[VOR] and self.texte[VOR] is not None and hooks.trusted_digest(self.quelle, VOR):
             hooks.trust_text(self.quelle, VOR, None)            # nur einmal melden
@@ -169,6 +242,8 @@ class Lauf:
                     return False                              # Stopp ist keine Antwort auf die Frage
             if ok:
                 hooks.trust_text(self.quelle, rel, text)
+                if rel == VOR:                               # neue Prüfung: ihre Skripte gelten mit
+                    hooks.merke(self.quelle, VOR + "|skripte", json.dumps(skriptstand(self.quelle, self._pruefbefehle)))
             else:
                 abgelehnt.add(h)
         if not ok:
@@ -213,6 +288,9 @@ class Lauf:
         cmds = passende(regeln, befehl)
         if not (cmds or unklar) or not self._frei(VOR):
             return self._gestoppt()
+        nein = self._skripte_geaendert()
+        if nein:
+            return nein
         if unklar:                                            # unklar, was geschützt werden sollte: nichts durchlassen
             return kaputt("nicht verständlich, " + unklar[0])
         for cmd in cmds:
@@ -228,6 +306,49 @@ class Lauf:
             return ToolResult(f"Not run: the user's check before commands (`{cmd}`) refused this command. Reason:\n"
                               f"{out[-hooks.OUTPUT_CHARS:]}\nDo not work around it with another command. Do what the reason "
                               "asks for, or tell the user.", f"abgelehnt: {erste}", ok=False)
+        return None
+
+    def _skripte_geaendert(self):
+        """None = die Skripte der Prüfung sind noch die, die der Nutzer kennt; sonst die Ablehnung."""
+        from .tools import ToolResult
+        if not self._pruefbefehle:
+            return None
+        jetzt = skriptstand(self.root, self._pruefbefehle)
+        if jetzt != self.skripte:
+            namen = ", ".join(sorted(n for n in jetzt.keys() | self.skripte.keys() if jetzt.get(n) != self.skripte.get(n))[:3])
+            if not self.entschieden.get("gemeldet"):
+                self.entschieden["gemeldet"] = True
+                self._melden(f"Das Skript der Prüfung vor Befehlen wurde in diesem Auftrag geändert ({namen}). Geprüfte Befehle "
+                             "laufen darum erst im nächsten Auftrag wieder; dann fragt die App, ob das neue Skript gelten soll.")
+            return ToolResult(f"Not run: the script of the user's check before commands was changed during this task ({namen}). "
+                              "Checked commands stay blocked until the next task. Do not work around it; finish without "
+                              "commands and tell the user.", "abgelehnt – Prüfskript im Auftrag geändert", ok=False)
+        if "skripte" not in self.entschieden:
+            stand = skriptstand(self.quelle, self._pruefbefehle) if self.quelle != self.root else jetzt
+            neu, name = json.dumps(stand), VOR + "|skripte"
+            alt = hooks.trusted_digest(self.quelle, name)
+            ok = not alt or alt == neu
+            if not ok and not self.a.settings.get("unattended"):
+                try:
+                    vorher = json.loads(alt)
+                except ValueError:
+                    vorher = {}
+                ok = self.a.toolbox.ask("hook_trust", {
+                    "path": VOR, "event": "vor", "commands": self._pruefbefehle,
+                    "skripte": [n for n in sorted(stand.keys() | vorher.keys()) if stand.get(n) != vorher.get(n)][:8],
+                    }) in ("ja", "immer")
+                if self.a._stop:
+                    return self._gestoppt()
+            if ok and alt != neu:
+                hooks.merke(self.quelle, name, neu)
+            self.entschieden["skripte"] = ok
+            if not ok:
+                self._melden("Das Skript der Prüfung vor Befehlen hat sich seit deiner Freigabe geändert und ist nicht "
+                             "freigegeben. Geprüfte Befehle laufen in diesem Auftrag nicht.")
+        if not self.entschieden["skripte"]:
+            return ToolResult("Not run: the script of the user's check before commands has changed and the user has not approved "
+                              "it. Do not work around it; continue without this command and tell the user.",
+                              "abgelehnt – geändertes Prüfskript nicht freigegeben", ok=False)
         return None
 
     def _gestoppt(self):

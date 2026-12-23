@@ -81,10 +81,11 @@ def count(root: Path) -> int:
     return len(parse(read(root)))
 
 
-def matching(root: Path, rel: str) -> list[str]:
+def matching(root: Path, rel: str, text: str | None = None) -> list[str]:
+    """Befehle für diese Datei; text: schon gelesener Inhalt von nach_aenderung.txt."""
     rel = rel.replace("\\", "/").removeprefix("./")
     name = rel.rsplit("/", 1)[-1]
-    return [cmd for pats, cmd in parse(read(root))
+    return [cmd for pats, cmd in parse(read(root) if text is None else text)
             if any(fnmatch.fnmatch(name, p) or fnmatch.fnmatch(rel, p) for p in pats)]
 
 
@@ -108,14 +109,15 @@ def _key(root: Path) -> str:
     return os.path.normcase(str(Path(root).resolve()))
 
 
-def is_trusted(root: Path) -> bool:
-    text = read(root)
+def is_trusted(root: Path, text: str | None = None) -> bool:
+    text = read(root) if text is None else text
     return bool(text) and _trusted().get(_key(root)) == digest(text)
 
 
-def trust(root: Path):
+def trust(root: Path, text: str | None = None):
+    """Genau den Inhalt freigeben, den der Nutzer gesehen oder geschrieben hat – die Datei kann sich inzwischen geändert haben."""
     d = _trusted()
-    d[_key(root)] = digest(read(root))
+    d[_key(root)] = digest(read(root) if text is None else text)
     f = _trust_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(d, indent=1), encoding="utf-8")
@@ -134,6 +136,15 @@ def trust_text(root: Path, rel: str, text: str | None):
             return
     else:
         d[_key(root) + "|" + rel] = digest(text)
+    f = _trust_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+
+
+def merke(root: Path, name: str, wert: str) -> None:
+    """Zusatz zu einer Freigabe merken (Stand der Prüfskripte, hook_ereignisse.py); lesen mit trusted_digest."""
+    d = _trusted()
+    d[_key(root) + "|" + name] = wert
     f = _trust_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(d, indent=1), encoding="utf-8")

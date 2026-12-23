@@ -292,6 +292,7 @@ class App:
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
                 "git": git_info(self.project.root) if self.project.indexed else None,
                 "rules": 0 if is_free_dir(self.project.root) else projektregeln.count(self.project.root),
+                "rules_frei": is_free_dir(self.project.root) or projektregeln.ist_frei(self.project.root),
                 "notes": len(notizen.alle(None if is_free_dir(self.project.root) else self.project.root)),
                 "rule_files": [] if is_free_dir(self.project.root) else
                 [{"name": f["name"], "chars": f["chars"], "cut": f["cut"]}
@@ -1922,7 +1923,8 @@ def make_handler(app: App):
                 elif p == "/api/project/rules":
                     root = app.rules_root()
                     return self._json({"ok": True, "text": projektregeln.read(root) or projektregeln.TEMPLATE,
-                                       "path": projektregeln.REL_PATH, "exists": projektregeln.path(root).exists()})
+                                       "path": projektregeln.REL_PATH, "exists": projektregeln.path(root).exists(),
+                                       "wartet": projektregeln.count(root) > 0 and not projektregeln.ist_frei(root)})
                 elif p.startswith("/api/skills"):
                     # H1: Übersicht, Ansehen, Freigabe und An/Aus in den Einstellungen
                     root = app.project.root if app.project and not is_free_dir(app.project.root) else None
@@ -1941,9 +1943,10 @@ def make_handler(app: App):
                     elif what:
                         raise ValueError("Unbekannte Aktion.")
                     return self._json({"ok": True, **skills.overview(root)})
-                elif p.startswith(("/api/notizen", "/api/rollen")):
+                elif p.startswith(("/api/notizen", "/api/rollen", "/api/projekttexte")):
+                    from . import projekttexte
                     root = app.project.root if app.project and not is_free_dir(app.project.root) else None
-                    teil = notizen if p.startswith("/api/notizen") else rollen
+                    teil = notizen if p.startswith("/api/notizen") else rollen if p.startswith("/api/rollen") else projekttexte
                     return self._json({"ok": True, **teil.anfrage(root, re.sub(r"^/api/[a-z]+", "", p), b)})
                 elif p == "/api/project/hooks":
                     root = app.rules_root()
@@ -1955,8 +1958,9 @@ def make_handler(app: App):
                            (("vor", hook_ereignisse.VOR), ("ende", hook_ereignisse.ENDE)) if k in b}
                     text = str(b.get("text", ""))[:20000]
                     if "text" in b and (hooks.parse(text) or hooks.path(root).exists()):
+                        text = text.replace("\r\n", "\n")
                         hooks.write(root, text)
-                        hooks.trust(root)          # selbst geschrieben = freigegeben
+                        hooks.trust(root, text)    # selbst geschrieben = freigegeben
                     for rel, t in neu.items():
                         hook_ereignisse.speichern(root, rel, t)
                     return self._json({"ok": True, "count": hooks.count(root) + hook_ereignisse.anzahl(root)})
@@ -2027,7 +2031,9 @@ def make_handler(app: App):
                     from . import befehle
                     root = app.project.root if app.project and not (app.agent and app.agent.free_chat()) else None
                     return self._json({"ok": True, "commands": [
-                        {k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")}
+                        {**{k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")},
+                         **({"beschreibung": (c["beschreibung"] + " · braucht deine Freigabe").strip(" ·")}
+                            if c.get("frei") is False else {})}
                         for c in befehle.all_commands(root) + skills.commands(root)], "dir": befehle.PROJECT_DIR if root else ""})
                 elif p == "/api/files/find":
                     # C3: Vorschläge für „@datei“ – Name zuerst, dann Pfad; Ordner mit Punkt am Anfang zuletzt

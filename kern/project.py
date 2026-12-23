@@ -142,8 +142,10 @@ class Project:
             for rel in paths:
                 full = self.root / rel
                 try:
+                    if full.is_symlink() and not full.resolve().is_relative_to(self.root):
+                        continue                     # Verknüpfung nach draußen: gehört nicht zum Projekt
                     st = full.stat()
-                except OSError:
+                except (OSError, RuntimeError):
                     continue
                 if st.st_size > MAX_FILE_BYTES or not full.is_file():
                     continue

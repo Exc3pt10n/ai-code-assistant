@@ -728,8 +728,28 @@ class Toolbox:
 
     def _trust_project(self) -> bool:
         """Programme aus dem Projektordner (node_modules/.bin, .venv) nur im Modus „Alles automatisch“ – sonst
-        würde ein fremdes Projekt Programme ohne die Rückfrage starten, die run_command stellt."""
-        return self.settings.get("permission_mode") == "alles"
+        würde ein fremdes Projekt Programme ohne die Rückfrage starten, die run_command stellt. Nie bei „Nur lesen“."""
+        return self.settings.get("permission_mode") == "alles" and self.settings.get("work_mode") != "chat"
+
+    def _erlaubte_pruefer(self) -> set[str]:
+        """Prüfer, die Code des Projekts ausführen und die der Nutzer hier dauerhaft freigegeben hat („Immer erlauben“
+        für denselben Befehl). Sichtbar und löschbar in der Projektumgebung unter „Freigaben“."""
+        if self.settings.get("work_mode") == "chat" or self.settings.get("unattended"):
+            return set()
+        try:
+            da = freigaben.load(self.project.root)
+        except OSError:
+            return set()
+        muster = {"cargo": r"cargo (check|build|test|clippy)$", "dotnet": r"dotnet (build|test)$",
+                  "mypy": r"((python|python3|py) -m )?mypy( |$)"}
+        return {name for name, m in muster.items() if any(re.match(m, e) for e in da)}
+
+    def _trust_lang(self, lang: str | None) -> bool:
+        """Darf der Sprachserver dieser Sprache Code des Projekts ausführen?"""
+        if self._trust_project():
+            return True
+        pruefer = {"rs": "cargo", "cs": "dotnet"}.get(lang or "")
+        return bool(pruefer) and pruefer in self._erlaubte_pruefer()
 
     def _line(self, rel: str, ln: int) -> str:
         try:
@@ -745,7 +765,7 @@ class Toolbox:
         from . import sprachserver
         try:
             return sprachserver.references(self.project.root, rel, name, line=ln,
-                                           trust_project=self._trust_project()) or []
+                                           trust_project=self._trust_lang(sprachserver.lang_of(rel))) or []
         except Exception:  # noqa: BLE001 – Zusatzinformation, darf das Werkzeug nie stören
             return []
 
@@ -755,8 +775,8 @@ class Toolbox:
         langs = Counter(sprachserver.lang_of(p) for p in self.project.files)
         langs.pop(None, None)
         try:
-            return sprachserver.workspace_symbols(self.project.root, [lang for lang, _ in langs.most_common(2)],
-                                                  name, trust_project=self._trust_project())[:30]
+            return [s for lang, _ in langs.most_common(2) for s in sprachserver.workspace_symbols(
+                self.project.root, [lang], name, trust_project=self._trust_lang(lang))][:30]
         except Exception:  # noqa: BLE001
             return []
 
@@ -920,7 +940,7 @@ class Toolbox:
                 text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
                 for n in sorted(names)[:3]:
                     for f, ln in sprachserver.references(self.project.root, rel, n, text=text,
-                                                         trust_project=self._trust_project()) or []:
+                                                         trust_project=self._trust_lang(sprachserver.lang_of(rel))) or []:
                         if f != rel and (f, ln) not in known and not any(f == g for g, _l, _t in items):
                             items.append((f, ln, f"uses {n}"))
                             known.add((f, ln))

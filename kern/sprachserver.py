@@ -9,6 +9,9 @@ Grundsätze:
 * Nichts wird installiert. Ohne Sprachserver (oder mit KERN_LSP=aus) verhält sich die App wie bisher.
 * Server aus dem Projektordner (node_modules/.bin) nur mit trust_project (Modus „Alles automatisch“) – ein
   fremdes Projekt könnte dort ein falsches Programm mitbringen. Sonst nur Server aus dem Suchpfad.
+* Manche Server führen Code aus dem Projekt aus, obwohl sie selbst von außerhalb kommen. C#, Rust und phpactor starten
+  darum nur mit Vertrauen; der TypeScript-Server bekommt ohne Vertrauen das TypeScript, das neben ihm installiert ist
+  (sonst nähme er das aus node_modules des Projekts). Gibt es dort keins, startet er nicht.
 * Jeder Aufruf hat ein Zeitlimit; ein Server, der nicht startet oder hängt, wird für diese Sitzung gemieden.
 * Server laufen ohne Konsolenfenster (Windows) und werden beim Beenden, beim Projektwechsel und bei zu vielen
   gleichzeitig laufenden Servern sauber beendet (shutdown/exit, notfalls hart).
@@ -28,6 +31,8 @@ import urllib.parse
 from collections import Counter
 import urllib.request
 from pathlib import Path
+
+from .config import data_dir
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -52,6 +57,8 @@ MARKERS = {"go": ("go.mod",), "rs": ("Cargo.toml",)}
 START_TIMEOUT = 20.0     # initialize
 QUERY_TIMEOUT = 12.0     # Definition / Verwendungen (der erste Aufruf wartet auf die Analyse)
 DIAG_TIMEOUT = 8.0       # Typfehler nach einer Änderung
+# Server, die beim Einlesen Code des Projekts ausführen (MSBuild-Schritte, build.rs und Makros, vendor/autoload.php)
+NUR_MIT_VERTRAUEN = {"csharp-ls", "omnisharp", "rust-analyzer", "phpactor"}
 MAX_SERVERS = 3          # gleichzeitig laufende Server, ältester wird beendet
 # Meldungen, die von der Umgebung abhängen (Paket nicht installiert) und nichts über den Code sagen
 IGNORE_CODES = re.compile(r"reportMissingImports|reportMissingModuleSource|^2307$|^2792$|UnresolvedImport", re.I)
@@ -97,6 +104,39 @@ def find_server(lang: str, root: Path | None = None, trust_project: bool = False
     return None
 
 
+def _eigenes_tsserver(exe: str, root: Path | None) -> str | None:
+    """tsserver.js aus der Installation des Sprachservers, nie aus dem Projekt."""
+    p = Path(exe)
+    if not p.is_absolute():
+        p = Path(shutil.which(exe) or exe).absolute()
+    ordner = [p.parent, p.parent.parent / "lib"]                       # Windows: neben der .cmd; sonst bin/ und lib/
+    try:
+        echt = p.resolve()                                             # …/node_modules/typescript-language-server/lib/cli.mjs
+        ordner += [q.parent for q in echt.parents if q.name == "node_modules"]
+    except (OSError, RuntimeError):
+        pass
+    for d in ordner:
+        f = d / "node_modules" / "typescript" / "lib" / "tsserver.js"
+        try:
+            if f.is_file() and not (root and f.resolve().is_relative_to(Path(root).resolve())):
+                return str(f)
+        except (OSError, RuntimeError):
+            continue
+    return None
+
+
+def startoptionen(lang: str, cmd: list[str], root: Path | None, trust_project: bool = False) -> dict | None:
+    """initializationOptions, mit denen der Server keinen Code des Projekts ausführt. None = so nicht möglich."""
+    if trust_project:
+        return {}
+    if Path(cmd[0]).stem.lower() in NUR_MIT_VERTRAUEN or lang in ("cs", "rs"):
+        return None
+    if lang == "ts":
+        ts = _eigenes_tsserver(cmd[0], root)
+        return {"tsserver": {"path": ts}, "disableAutomaticTypingAcquisition": True} if ts else None
+    return {}
+
+
 def available(root: Path, trust_project: bool = False) -> dict[str, list[str]]:
     """Sprache → Befehl, für alle installierten Server (für Anzeige und Diagnose)."""
     if not enabled():
@@ -130,8 +170,11 @@ def utf16_col(line: str, col: int) -> int:
 class LspClient:
     """Ein laufender Sprachserver für einen Projektordner (JSON-RPC über stdin/stdout)."""
 
-    def __init__(self, cmd: list[str], root: Path, lang: str):
+    def __init__(self, cmd: list[str], root: Path, lang: str, optionen: dict | None = None, trust_project: bool = False):
         self.cmd, self.root, self.lang = cmd, Path(root).resolve(), lang
+        self.vertraut = trust_project
+        # Ohne Vertrauen nicht im Projektordner starten: Programme und Module dort sollen nicht zufällig mitlaufen
+        cwd = self.root if trust_project else data_dir()
         self._next = 0
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
@@ -153,7 +196,7 @@ class LspClient:
         else:
             kw["start_new_session"] = True
         try:
-            self.proc = subprocess.Popen(cmd, cwd=str(self.root), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self.proc = subprocess.Popen(cmd, cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL, **kw)
         except (OSError, ValueError) as e:
             raise LspError(f"Sprachserver startet nicht: {e}") from e
@@ -164,6 +207,7 @@ class LspClient:
                 "processId": os.getpid(), "rootUri": path_to_uri(self.root), "rootPath": str(self.root),
                 "workspaceFolders": [{"uri": path_to_uri(self.root), "name": self.root.name}],
                 "clientInfo": {"name": "AI Code Assistant"},
+                **({"initializationOptions": optionen} if optionen else {}),
                 "capabilities": {
                     "textDocument": {"synchronization": {"didSave": False},
                                      "definition": {}, "references": {},
@@ -446,7 +490,24 @@ def _kill_tree(proc: subprocess.Popen):
 # ---------------------------------------------------------------- Verwaltung
 _clients: dict[tuple[str, str], LspClient] = {}
 _broken: set[tuple[str, str]] = set()          # startete nicht/hing – in dieser Sitzung nicht noch einmal
+_ausgelassen: dict[tuple[str, str], str] = {}  # Server, die ohne Vertrauen nicht starten – "" = Hinweis schon gegeben
 _reg_lock = threading.Lock()
+_ERLAUBEN = {"cs": "dotnet build", "rs": "cargo check"}
+
+
+def hinweise(root) -> list[str]:
+    """Einmal je Projekt und Sitzung: Welcher installierte Sprachserver blieb aus, und wie erlaubt man ihn?"""
+    r, out = str(Path(root).resolve()), []
+    with _reg_lock:
+        for (pfad, lang), name in _ausgelassen.items():
+            if pfad != r or not name:
+                continue
+            _ausgelassen[(pfad, lang)] = ""
+            wie = (f"den Befehl „{_ERLAUBEN[lang]}“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“"
+                   if lang in _ERLAUBEN else "„Alles ohne Nachfrage“ wählen")
+            out.append(f"Der Sprachserver {name} bleibt für dieses Projekt aus, weil er Code aus dem Projekt ausführen würde. "
+                       f"Verwendungen sucht die App deshalb nur im Text. Erlauben: {wie}.")
+    return out
 
 
 def get(root, lang: str, trust_project: bool = False) -> LspClient | None:
@@ -457,10 +518,16 @@ def get(root, lang: str, trust_project: bool = False) -> LspClient | None:
     root = Path(root).resolve()
     key = (str(root), lang)
     cmd = find_server(lang, root, trust_project)
+    optionen = startoptionen(lang, cmd, root, trust_project) if cmd else None
+    if cmd and optionen is None:
+        with _reg_lock:
+            if lang not in MARKERS or any((root / m).exists() for m in MARKERS[lang]):
+                _ausgelassen.setdefault(key, Path(cmd[0]).stem)
+        cmd = None
     old = None
     with _reg_lock:
         c = _clients.get(key)
-        if c and c.alive and c.cmd == cmd:
+        if c and c.alive and c.cmd == cmd and c.vertraut == trust_project:
             c.last_used = time.monotonic()
             return c
         if c:
@@ -478,7 +545,7 @@ def get(root, lang: str, trust_project: bool = False) -> LspClient | None:
             old_key = min(_clients, key=lambda k: _clients[k].last_used)
             threading.Thread(target=_clients.pop(old_key).close, daemon=True).start()
     try:
-        c = LspClient(cmd, root, lang)
+        c = LspClient(cmd, root, lang, optionen, trust_project)
     except LspError:
         with _reg_lock:
             _broken.add(key)
@@ -599,8 +666,9 @@ def workspace_symbols(root, langs: list[str], name: str, timeout: float = QUERY_
 
 
 def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT,
-                trust_project: bool = False) -> tuple[list[str], list[tuple]]:
-    """Typfehler in den geänderten Zeilen. changes: Pfad → (alt, neu). Liefert (benutzte Server,
+                trust_project: bool = False, vertraut: tuple[str, ...] = ()) -> tuple[list[str], list[tuple]]:
+    """Typfehler in den geänderten Zeilen. changes: Pfad → (alt, neu). vertraut: Sprachen, deren Server hier auch ohne
+    trust_project Code des Projekts ausführen dürfen. Liefert (benutzte Server,
     [(Pfad, Zeile, Code, Meldung)]). Nur Fehler (keine Warnungen), ohne „Paket nicht installiert“."""
     used: list[str] = []
     out: list[tuple] = []
@@ -608,7 +676,7 @@ def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT,
         lang = lang_of(rel)
         if new is None or not lang or lang == "rs":            # rust-analyzer prüft erst beim Speichern (cargo)
             continue
-        c = get(root, lang, trust_project)
+        c = get(root, lang, trust_project or lang in vertraut)
         if c is None:
             continue
         try:
