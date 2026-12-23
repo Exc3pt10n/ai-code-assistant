@@ -17,10 +17,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
-from . import guard, programmpfad, protokoll, tools
+from . import gitsicher, guard, protokoll, tools
 from .agent import Agent, clean_text
 from .config import DEFAULTS, Settings, data_dir
-from .project import NO_WINDOW, Project
+from .project import Project
 from .tools import ToolResult
 
 # Diese git-Befehle lesen nur; alle anderen (commit, switch, push, stash …) sind ohne Nutzer nicht erlaubt.
@@ -61,11 +61,12 @@ def _keine_uploads() -> Path:
 def _push_adressen(root: Path) -> list[tuple[str, str]]:
     """Eigene Push-Adressen in den git-Einstellungen: An ihnen ginge die Sperre `pushInsteadOf` vorbei."""
     try:
-        r = subprocess.run([programmpfad.programm("git", root), "config", "-z", "--get-regexp",
-                            r"^(remote\..*\.pushurl|url\..*\.pushinsteadof)$"], cwd=str(root), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=10, creationflags=NO_WINDOW)
+        r = gitsicher.run(["config", "-z", "--get-regexp", r"^(remote\..*\.pushurl|url\..*\.pushinsteadof)$"], root, text=True,
+                          timeout=10)
     except (OSError, subprocess.SubprocessError):
         return []
+    if r.gesperrt and r.stderr != gitsicher.KEIN_PROJEKT:       # Einstellungen nicht vertraut: vorsichtshalber ohne Anmeldung
+        return [("gesperrt", "")]
     return [(k, v) for k, _, v in (e.partition("\n") for e in r.stdout.split("\0")) if v]
 
 
@@ -180,22 +181,22 @@ class Lauf:
                               f"abgelehnt (niemand da): schreibt außerhalb des Projektordners ({ziel[:120]})", ok=False)
         return None
 
-    def _umgebung(self) -> dict:
-        """Zweites Netz gegen Hochladen aus Skripten heraus: git push ins Netz läuft ins Leere, gh ist nicht angemeldet."""
-        env = self._env()
+    def _umgebung(self, command: str = "", anmelden: bool = False) -> dict:
+        """Zweites Netz gegen Hochladen aus Skripten heraus: git push ins Netz läuft ins Leere, gh ist nicht angemeldet.
+        Den Schlüssel der App bekommt hier kein Befehl."""
+        env = self._env(command)
         for k in ("GH_TOKEN", "GITHUB_TOKEN"):
             env.pop(k, None)
         n = int(env.get("GIT_CONFIG_COUNT") or 0)
-        for p in _NETZ:
-            env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = "url.gesperrt://.pushInsteadOf", p
-            n += 1
-        mehr = [("core.hooksPath", _keine_uploads().as_posix())]
+        paare = [("url.gesperrt://.pushInsteadOf", p) for p in _NETZ]
+        paare += [("core.hooksPath", _keine_uploads().as_posix())]
         eigene = _push_adressen(self.project.root)
         if eigene:                                         # nur dann: Sonst fehlte der Zugang zu privaten Paketen
-            mehr += [("url.gesperrt://.insteadOf", v) for k, v in eigene if k.lower().endswith(".pushurl")]
-            mehr += [("credential.helper", ""), ("core.askPass", "")]
+            # Eine eigene Adresse zum Hochladen (pushurl) übergeht pushInsteadOf: genau diese auch sperren
+            paare += [("url.gesperrt://.insteadOf", v) for k, v in eigene if k.lower().endswith(".pushurl")]
+            paare += [("credential.helper", ""), ("core.askPass", "")]
             env.update(GIT_ASKPASS="", SSH_ASKPASS="")
-        for k, v in mehr:
+        for k, v in paare:
             env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = k, v
             n += 1
         env.update(GIT_CONFIG_COUNT=str(n), GIT_TERMINAL_PROMPT="0")

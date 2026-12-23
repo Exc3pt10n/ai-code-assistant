@@ -5,26 +5,21 @@ Ausgangszweig, so beginnt jeder Auftrag vom selben Stand und lässt sich einzeln
 """
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import time
 from pathlib import Path
 
-from .project import NO_WINDOW
+from . import gitsicher
 
 FALLBACK_NAME = "AI Code Assistant"
 FALLBACK_MAIL = "ai-code-assistant@localhost"
 
 
 def _git(root: Path, *args: str, timeout: int = 60) -> tuple[int, str]:
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C.UTF-8")
-    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-        env.pop(k, None)
     try:
-        r = subprocess.run(["git", "-c", "core.quotepath=false",
-                            "-c", f"safe.directory={Path(root).resolve().as_posix()}", "--no-pager", *args],
-                           cwd=str(root), env=env, capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+        r = gitsicher.run(["-c", "core.quotepath=false", "--no-pager", *args], root, timeout=timeout,
+                          umgebung={"GIT_PAGER": "cat", "LC_ALL": "C.UTF-8"})
     except (OSError, subprocess.SubprocessError) as e:
         return 1, str(e)
     return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace").strip()

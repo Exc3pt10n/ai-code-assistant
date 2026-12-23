@@ -784,6 +784,8 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .bh-body { flex: 1; min-width: 0; }
 .bh-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .bh-form { margin-top: 10px; }
+.git-hint-list, .gh-ask .commit-files { margin: 8px 0; padding-left: 18px; max-height: 160px; overflow: auto; font-size: 13px; }
+.git-hint-list code { word-break: break-all; }
 .bh-form label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .bh-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .bh-row input { flex: 1; min-width: 160px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }

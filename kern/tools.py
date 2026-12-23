@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
-from . import freigaben, gitchat, guard, programme, programmpfad
+from . import freigaben, gitchat, gitsicher, guard, programme, programmpfad
 from .compact import compact_output
-from .project import NO_WINDOW, Project, is_test_path, netzpfad
+from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
 MAX_READ_LINES = 400
 MAX_READ_LINES_BIG = 2000       # Obergrenze bei großem Gedächtnis
@@ -395,7 +395,7 @@ class ChangeSet:
     def remember(self, project: Project, rel: str):
         if rel in self.originals:
             return
-        p = project.resolve(rel)
+        p = project.resolve_schreiben(rel)
         self.originals[rel] = p.read_bytes() if p.exists() else None
 
     def summary(self, project: Project) -> list[dict]:
@@ -475,6 +475,7 @@ class ChangeSet:
         Oberfläche gezeigt hat – stimmt er nicht mehr, hat sich die Datei inzwischen geändert."""
         if rel not in self.originals:
             raise ValueError("Für diese Datei sind keine Originaldaten mehr gespeichert.")
+        project.resolve_schreiben(rel)
         current = self.hunks(project, rel)
         if not (0 <= index < len(current) and current[index] == text):
             if text not in current:
@@ -540,7 +541,7 @@ class ChangeSet:
         """Eine Datei schreiben oder löschen. Ein Fehler wird notiert und hält die anderen Dateien nicht auf."""
         jetzt = None
         try:
-            jetzt, p = self._lesen(project, rel), project.resolve(rel)
+            jetzt, p = self._lesen(project, rel), project.resolve_schreiben(rel)
             if inhalt is None:
                 p.unlink(missing_ok=True)
             elif jetzt != inhalt:
@@ -735,6 +736,10 @@ class Toolbox:
         self.changes = ChangeSet()
         self.unrun: dict[str, int] = {}   # Änderungen je Datei seit dem letzten ausgeführten Befehl
         self.allowed_commands: set[str] = set()
+        self._gefragt: set[str] = set()          # Befehle, denen der Nutzer ausdrücklich zugestimmt hat
+        self._ohne_haken: set[str] = set()       # Befehle, bei denen die Hooks des Projekts nicht laufen
+        self._git_nein: set[str] = set()         # abgelehnte Git-Einträge und Hooks: in diesem Chat nicht noch einmal fragen
+        self._schluessel = ""                    # letzter Befehl: „“ ohne, „ja“ mit GitHub-Schlüssel, sonst der Grund dagegen
         self.allowed_db: set[tuple[str, str]] = set()   # F2: (Datenbank, "schema"|"query") bis zum Neustart
         self.allowed_mcp: set[str] = set()      # F4: „Immer erlauben“ je MCP-Werkzeug bis zum Neustart
         self.turn_allowed: set[str] = set()
@@ -1058,7 +1063,7 @@ class Toolbox:
         return [n for n in old if n not in new]
 
     def t_edit_file(self, path: str, old_text: str, new_text: str) -> ToolResult:
-        p = self.project.resolve(path)
+        p = self.project.resolve_schreiben(path)
         if not p.is_file():
             raise ValueError(f"Datei nicht gefunden: {path} (für neue Dateien write_file benutzen)")
         rel = self.project.rel(p)
@@ -1128,7 +1133,7 @@ class Toolbox:
         if err:
             raise ValueError(err)
         if path:
-            self.project.resolve(path)          # wirft bei Pfaden außerhalb des Projekts
+            self.project.resolve_schreiben(path)          # wirft bei Pfaden außerhalb des Projekts
         encs: dict[str, tuple[str, str]] = {}
 
         def read(p):
@@ -1151,7 +1156,7 @@ class Toolbox:
         for f in plan.files:
             self._remember(f.path)
             enc, raw = encs.get(f.path, ("utf-8", ""))
-            self.project.resolve(f.path).write_bytes(encode_text(raw, f.after, enc))
+            self.project.resolve_schreiben(f.path).write_bytes(encode_text(raw, f.after, enc))
         listing = "\n".join(f"  {f.path}: {f.count}× (Zeile {', '.join(map(str, f.lines[:8]))}"
                             f"{' …' if len(f.lines) > 8 else ''})" for f in plan.files)
         return ToolResult(f"OK, renamed '{old}' to '{new}': {plan.total} places in {len(plan.files)} files.\n"
@@ -1163,11 +1168,11 @@ class Toolbox:
         encs: dict[str, tuple[str, str]] = {}
 
         def read(rel):
-            raw, enc = decode_text(self.project.resolve(rel).read_bytes())
+            raw, enc = decode_text(self.project.resolve_schreiben(rel).read_bytes())
             encs[rel] = (enc, raw)
             return raw.replace("\r\n", "\n")
         if path:
-            path = self.project.rel(self.project.resolve(path))
+            path = self.project.rel(self.project.resolve_schreiben(path))
         try:
             plan = codemod.plan_rename_param(list(self.project.files), str(function).strip(), str(old_name).strip(),
                                              str(new_name).strip(), read, path)
@@ -1179,7 +1184,7 @@ class Toolbox:
         for f in plan.files:
             self._remember(f.path)
             enc, raw = encs.get(f.path, ("utf-8", ""))
-            self.project.resolve(f.path).write_bytes(encode_text(raw, f.after, enc))
+            self.project.resolve_schreiben(f.path).write_bytes(encode_text(raw, f.after, enc))
         listing = "\n".join(f"  {f.path}: {f.count}× (Zeile {', '.join(map(str, f.lines[:8]))})" for f in plan.files)
         return ToolResult(f"OK, renamed parameter '{plan.old}' of {plan.function} ({plan.def_path}) to '{plan.new}': "
                           f"{plan.total} places in {len(plan.files)} files.\n{listing}\n{diff[-3000:]}",
@@ -1188,7 +1193,7 @@ class Toolbox:
 
     def t_restore_file(self, path: str) -> ToolResult:
         """Datei auf den Stand vor diesem Auftrag zurücksetzen (aus der Änderungsliste)."""
-        p = self.project.resolve(path)
+        p = self.project.resolve_schreiben(path)
         rel = self.project.rel(p)
         if rel not in self.changes.originals:
             return ToolResult(f"{rel} was not changed in this task – it is already the original.",
@@ -1225,11 +1230,11 @@ class Toolbox:
         encs: dict[str, tuple[str, str]] = {}
 
         def read(rel):
-            raw, enc = decode_text(self.project.resolve(rel).read_bytes())
+            raw, enc = decode_text(self.project.resolve_schreiben(rel).read_bytes())
             encs[rel] = (enc, raw)
             return raw.replace("\r\n", "\n")
-        src = self.project.rel(self.project.resolve(source))
-        self.project.resolve(target)                    # wirft bei Pfaden außerhalb des Projekts
+        src = self.project.rel(self.project.resolve_schreiben(source))
+        self.project.resolve_schreiben(target)                    # wirft bei Pfaden außerhalb des Projekts
         try:
             plan = codemod.plan_move(list(self.project.files), src, str(target), read)
         except ValueError as e:
@@ -1260,7 +1265,7 @@ class Toolbox:
 
         def write(rel, text, enc_raw):
             enc, raw = enc_raw
-            p = self.project.resolve(rel)
+            p = self.project.resolve_schreiben(rel)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(encode_text(raw, text, enc))
         if nur_schreibweise:
@@ -1268,6 +1273,7 @@ class Toolbox:
         for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
             self._remember(rel)
         if nur_schreibweise:                            # Windows: „Util.py“ und „util.py“ sind dieselbe Datei
+            self.project.resolve_schreiben(plan.src), self.project.resolve_schreiben(plan.dst)      # nie in .git
             os.replace(self.project.root / plan.src, self.project.root / plan.dst)
         write(plan.dst, plan.content, enc0)
         for f in plan.files:
@@ -1275,7 +1281,7 @@ class Toolbox:
         for c in plan.created:
             write(c, "", ("utf-8", ""))
         if not nur_schreibweise:
-            self.project.resolve(plan.src).unlink()
+            self.project.resolve_schreiben(plan.src).unlink()
         self.project.refresh()
         listing = "\n".join(f"  {f.path}: {f.count} Import(e) angepasst" for f in plan.files)
         notes = "".join(f"\nNote: {n}" for n in plan.notes)
@@ -1421,7 +1427,7 @@ class Toolbox:
                                  "summary": webansicht.summary(res)})
 
     def t_write_file(self, path: str, content: str) -> ToolResult:
-        p = self.project.resolve(path)
+        p = self.project.resolve_schreiben(path)
         rel = self.project.rel(p)
         old, enc = decode_text(p.read_bytes()) if p.exists() else ("", "utf-8")
         if old:
@@ -1627,6 +1633,7 @@ class Toolbox:
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
                 return command, original, ToolResult("The user did not allow this command." + hint, "abgelehnt", ok=False)
+            self._gefragt.add(command)
         elif (self.settings["permission_mode"] != "alles" and key not in self.allowed_commands
               and command not in self.turn_allowed and not self._remembered(command) and not self._remembered(original)):
             remember = None if self.settings.get("unattended") else freigaben.entry(command)
@@ -1640,16 +1647,104 @@ class Toolbox:
                 self.turn_allowed.add(command)  # z. B. die Prüfung am Ende fragt nicht ein zweites Mal
             else:
                 return command, original, ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
-        return command, original, None
+        return command, original, self._git_pruefen(command)
 
-    def _command_env(self) -> dict:
+    # ---------- git-Befehle des Modells: siehe gitsicher ----------
+    def _git_pruefen(self, command: str) -> ToolResult | None:
+        """Startet git hier Programme, die im Projekt stehen? Dann erst fragen. None = der Befehl darf laufen."""
+        self._ohne_haken.discard(command)
+        if not gitsicher.ist_git_befehl(command) or not gitsicher.verfuegbar():
+            return None
+        root, niemand = self.project.root, self.settings.get("unattended")
+        try:
+            funde = gitsicher.befehl_funde(command, root)
+            if funde:
+                schon = any(e["hash"] in self._git_nein for e in funde)
+                if niemand or schon or self.ask("hook_trust", {
+                        "path": ".git/config", "event": "git",
+                        "commands": [f"{k} = {gitsicher._kurz(k, v)}" for e in funde
+                                     for k, v in [*e["eintraege"], *e["befehl"]]][:40]}) not in ("ja", "immer"):
+                    self._git_nein.update(e["hash"] for e in funde)
+                    return ToolResult(
+                        "Not run: the git settings of this folder start programs or redirect connections "
+                        f"({gitsicher.namen(funde)}), and the user has not approved them. Do not change .git/config and do "
+                        "not work around it. Continue without git and tell the user.",
+                        "abgelehnt: Git-Einstellungen des Projekts sind nicht freigegeben", ok=False)
+                gitsicher.vertrauen(funde)
+                git_info_reset(root)
+            for ort in gitsicher.befehl_orte(command, root):
+                if not self._haken_frei(ort, gitsicher.befehl_hooks(command)):
+                    self._ohne_haken.add(command)
+        except (OSError, subprocess.SubprocessError) as e:
+            return ToolResult(f"Not run: the git settings of this folder could not be checked ({e}).",
+                              "Git-Einstellungen nicht prüfbar", ok=False)
+        return None
+
+    def _haken_frei(self, root, welche: set[str]) -> bool:
+        """Dürfen die Hooks des Projekts laufen? Fragt einmal; die Antwort gilt, bis sich eine der Dateien ändert."""
+        stand, h = gitsicher.haken_stand(root, welche)
+        if stand == "offen":
+            if self.settings.get("unattended"):
+                self.melden(f"Die Git-Hooks des Projekts ({h['anzeige']}) sind noch nicht freigegeben und laufen nicht mit.")
+                return False
+            ja = self.ask("hook_trust", {"path": h["anzeige"], "event": "githooks", "commands": h["zeilen"]}) in ("ja", "immer")
+            if not self.should_stop():                 # Stopp ist keine Antwort auf die Frage
+                gitsicher.haken_antwort(h, ja)
+            return ja
+        return stand != "nein"
+
+    def _schluessel_fuer(self, command: str) -> tuple[dict | None, str]:
+        """Bekommt dieser Befehl den GitHub-Schlüssel? → (Befehl aus gitsicher.netzbefehl oder None, Grund dagegen).
+        Nur ein einzelner Netzbefehl von git oder gh zu GitHub; Hochladen nur, wenn der Nutzer gerade zugestimmt hat."""
+        if self.settings.get("unattended"):
+            return None, "there is no GitHub login in unattended runs"
+        n = gitsicher.netzbefehl(command)
+        if not n:
+            return None, ("only a single git or gh network command gets it. Run e.g. `git pull`, `git push` or `gh pr list` alone "
+                          "with run_command: not chained, not inside a script and without -c options")
+        root = self.project.root
+        if n["art"] == "schreiben" and command not in self._gefragt:
+            return None, "the user did not confirm this upload"
+        if gitsicher.im_ordner(root):
+            return None, "the project folder contains its own program named git or gh"
+        g = self._github()
+        ort, remote, urls = (root, "", []) if n["programm"] == "gh" else gitsicher.befehl_ziel(n, root)
+        if n["programm"] == "git" and not (urls and all(gitsicher.bei_github(u, g.web) for u in urls)):
+            return None, "the remote is not an https address on GitHub"
+        if eigen := gitsicher.verbindung_eigen(ort, alle=True):
+            return None, f"the project has its own git settings that could see the key ({gitsicher.namen(eigen)})"
+        return {**n, "ort": ort, "remote": remote, "urls": urls}, ""
+
+    def _vor_hochladen(self, command: str, n: dict) -> ToolResult | None:
+        """„git push“ mit Schlüssel läuft ohne Hooks. Was sie erledigt hätten, kommt vorher und getrennt."""
+        w = n["worte"]
+        if w[0] != "push" or {"-n", "--dry-run", "-d", "--delete"} & set(w):
+            return None
+        rest = [x for x in w[1:] if not x.startswith("-")]
+        if len(rest) > 1:
+            refs = [r.lstrip("+").split(":")[0] for r in rest[1:]]
+        else:
+            refs = [gitchat.branch(n["ort"])]
+        refs = [r for r in refs if r]
+        ok, text = gitsicher.vor_push(n["ort"], n["remote"], n["urls"][0], refs, gitsicher.anmelden(self._github().token,
+                                      self._github().web), "--no-verify" not in w and command not in self._ohne_haken,
+                                      alles=bool({"--all", "--mirror", "--tags"} & set(w)))
+        return None if ok else ToolResult(f"Not uploaded: {self._hide_token(text)}", "Hochladen gestoppt", ok=False)
+
+    def _command_env(self, command: str = "", anmelden: bool = False) -> dict:
         env = dict(os.environ)
         # Kein veralteter Python-Bytecode nach schnellen Änderungen; keine Farbcodes/Interaktion
         env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
                    NO_COLOR="1", CI="1", GIT_PAGER="cat", PAGER="cat")
+        self._schluessel, self._netz = "", None
         if self.settings.get("github_token"):
-            env = self._github().git_env(env)   # git push/pull mit GitHub-Anmeldung, nichts gespeichert
-        return env
+            if anmelden:
+                self._netz, self._schluessel = self._schluessel_fuer(command)
+                if self._netz:                      # git push/pull mit GitHub-Anmeldung, nichts gespeichert
+                    self._schluessel = "ja"
+                    env = self._github().git_env(env, gh=self._netz["programm"] == "gh")
+                    env["GIT_ALLOW_PROTOCOL"] = self._github().web.split(":")[0]
+        return gitsicher.befehl_umgebung(env, self.project.root, hooks_aus=bool(self._netz) or command in self._ohne_haken)
 
     def _program_hint(self) -> str:
         if self.settings.get("unattended") or self.settings.get("work_mode") == "chat":
@@ -1693,8 +1788,10 @@ class Toolbox:
             kw["creationflags"] = NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
         else:
             kw["start_new_session"] = True
-        env = self._command_env()
+        env = self._command_env(command, anmelden=True)
         env["MPLBACKEND"] = "Agg"       # matplotlib: kein Fenster, das den Befehl bis zum Zeitlimit blockiert
+        if self._netz and (refused := self._vor_hochladen(command, self._netz)):
+            return refused
         schutz, refused = self._schutz(command)
         if refused:
             return refused
@@ -1789,6 +1886,8 @@ class Toolbox:
         unix = (projektdatei_hinweis(command, raw, self.project) or unix_on_windows(command, raw)) if os.name == "nt" else ""
         if unix:
             out += "\n" + unix
+        if self._schluessel not in ("", "ja") and code != 0 and gitsicher.anmelde_hinweis(raw):
+            out += f"\n[This command ran without the user's GitHub login: {self._schluessel}.]"
         return ToolResult(head + out, summary, ok=(code == 0 and not status), detail=out)
 
 
@@ -1821,7 +1920,7 @@ class Toolbox:
             schutz, refused = self._schutz(command)
             if refused:
                 return refused
-            prog = self.programs.start(command, argv, self.project.root, self._command_env(), schutz)
+            prog = self.programs.start(command, argv, self.project.root, self._command_env(command), schutz)
         except ValueError as e:
             return ToolResult(f"Error: {e}", "zu viele Programme", ok=False)
         self.programs.wait_output(prog, 0, programme.START_WAIT)
@@ -2009,7 +2108,8 @@ class Toolbox:
                     self._github()._ensure_identity(root)
                 except Exception:
                     pass
-            h = gitchat.commit(root, message, chosen)
+            haken = self._haken_frei(root, gitsicher.COMMIT_HOOKS) and gitsicher.haken_stand(root, gitsicher.COMMIT_HOOKS)[0] == "ja"
+            h = gitchat.commit(root, message, chosen, hooks=haken)
         except gitchat.GitError as e:
             t = str(e)
             if "user.email" in t or "Please tell me who you are" in t:
@@ -2062,7 +2162,9 @@ class Toolbox:
             if not full or not g.token:
                 return ToolResult("Error: GitHub is not connected (Settings → GitHub). Tell the user.",
                                   "GitHub nicht verbunden", ok=False)
-            if not self._git_confirm("github_pr", {"title": title, "body": str(body or ""), "branch": br, "base": base,
+            ziel = gitsicher.push_anzeige(root, br, "origin")
+            if not self._git_confirm("github_pr", {"ziele": ziel["ziele"], "abruf": ziel["abruf"], "anders": ziel["anders"],
+                                                   "title": title, "body": str(body or ""), "branch": br, "base": base,
                                                    "repo": full, "commits": commits[:30], "count": len(commits),
                                                    "uncommitted": open_files[:20]},
                                      always=True):
@@ -2075,7 +2177,8 @@ class Toolbox:
                     if ans not in ("ja", "immer"):
                         return ToolResult("The user stopped the upload because possible secrets were found. "
                                           "Nothing was uploaded.", "abgebrochen (mögliche Zugangsdaten)", ok=False)
-            g._git(["push", "-q", "-u", "origin", br], root, timeout=300)
+            haken = self._haken_frei(root, gitsicher.PUSH_HOOKS)
+            g._hochladen(root, ["push", "-q", "-u", "origin", br], "origin", [br], haken, 300)
             pr = g.find_pr(full, br) or g.create_pr(full, br, base, title, str(body or "").strip() or
                                                     "Von AI Code Assistant angelegt. Bitte prüfen, bevor du zusammenführst.")
         except gh.GitHubError as e:
@@ -2084,7 +2187,6 @@ class Toolbox:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         finally:
             try:
-                from .project import git_info_reset
                 git_info_reset(root)
             except Exception:
                 pass
@@ -2102,8 +2204,10 @@ class Toolbox:
         if ans not in ("ja", "immer"):
             return ToolResult("The user did not allow creating the repository.", "abgelehnt", ok=False)
         try:
+            if self.project.root.joinpath(".git").exists():
+                self._haken_frei(self.project.root, gitsicher.COMMIT_HOOKS | gitsicher.PUSH_HOOKS)
             try:
-                repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""))
+                repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""), hooks="nein")
             except gh.NeedsConfirm as e:
                 if e.need != "secrets":
                     raise
@@ -2114,7 +2218,7 @@ class Toolbox:
                     return ToolResult("The user stopped the upload because possible secrets were found. "
                                       "Nothing was uploaded.", "abgebrochen (mögliche Zugangsdaten)", ok=False)
                 repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""),
-                                              secrets_ok=True)
+                                              secrets_ok=True, hooks="nein")
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         note = ""

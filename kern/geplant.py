@@ -121,9 +121,8 @@ def pruefe(b: dict, broad_ok=()) -> dict:
 
 # ---------------------------------------------------------------- getrennte Kopie auf eigenem Zweig
 def _g(root: Path, *args: str, timeout: int = 60, **kw) -> str:
-    # Hooks des Projekts (husky …) nicht starten: Sie könnten etwas hochladen oder auf Eingaben warten
-    return git(root, "-c", "core.longpaths=true", "-c", f"core.hooksPath={(data_dir() / 'keine-hooks').as_posix()}",
-               *args, timeout=timeout, **kw)
+    # Hooks des Projekts (husky …) startet gitsicher nicht: Sie könnten etwas hochladen oder auf Eingaben warten
+    return git(root, "-c", "core.longpaths=true", *args, timeout=timeout, **kw)
 
 
 def _weg(ordner: Path) -> None:

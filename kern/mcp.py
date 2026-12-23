@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, geheim, mcp_http, mcp_oauth
+from . import __version__, geheim, mcp_http, mcp_oauth, programmpfad
 from .config import data_dir, ersetzen
 
 PROTOCOL = "2025-06-18"
@@ -403,7 +403,7 @@ class Client:
             p.wait(2)
         except subprocess.TimeoutExpired:
             if os.name == "nt":
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True,
+                subprocess.run([programmpfad.programm("taskkill"), "/T", "/F", "/PID", str(p.pid)], capture_output=True,
                                creationflags=NO_WINDOW)
             else:
                 p.kill()

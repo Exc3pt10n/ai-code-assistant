@@ -5,13 +5,13 @@ festen Argumentliste auf (keine Shell), damit Nachrichten und Dateinamen nichts 
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
-from .project import NO_WINDOW, netzpfad
+from . import gitsicher
+from .project import netzpfad
 
-_BASE = ["git", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.pager=cat"]
+_BASE = ["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.pager=cat"]
 _SELFTEST = re.compile(r"(^|/)(\.selbsttest(_sql)?(/|$)|[^/]*(selbsttest|selftest)[^/]*$)", re.I)
 # Erzeugtes, das ohne .gitignore sonst mit in den Commit rutscht (gesehen 18.12.2026: __pycache__/*.pyc)
 _ARTIFACT = re.compile(r"(^|/)(__pycache__|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.aicode|"
@@ -24,15 +24,17 @@ class GitError(Exception):
     pass
 
 
-def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: bytes | None = None) -> str:
+def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: bytes | None = None,
+        hooks: bool = False) -> str:
     try:
-        r = subprocess.run([*_BASE, *args], cwd=str(root), capture_output=True, input=inp, timeout=timeout,
-                           creationflags=NO_WINDOW)
+        r = gitsicher.run([*_BASE, *args], root, input=inp, timeout=timeout, hooks=hooks)
     except FileNotFoundError:
         raise GitError("Git ist nicht installiert.") from None
     except subprocess.TimeoutExpired:
         raise GitError(f"git {args[0]} hat zu lange gedauert.") from None
     out = r.stdout.decode("utf-8", errors="replace")
+    if check and r.gesperrt:
+        raise GitError(r.stderr.decode("utf-8"))
     if check and r.returncode != 0:
         err = (r.stderr.decode("utf-8", errors="replace") or out).strip()
         raise GitError(f"git {args[0]}: {err[-600:]}")
@@ -40,7 +42,7 @@ def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: byte
 
 
 def is_repo(root: Path) -> bool:
-    if not shutil.which("git"):
+    if not gitsicher.verfuegbar():
         return False
     try:
         return git(root, "rev-parse", "--is-inside-work-tree", timeout=10).strip() == "true"
@@ -189,14 +191,16 @@ def addable(root: Path, files: list[str]) -> list[str]:
     return [f for f in files if f in known or (Path(root) / f).exists()]
 
 
-def commit(root: Path, message: str, files: list[str]) -> str:
-    """Genau diese Dateien committen (andere vorgemerkte Änderungen bleiben unberührt). → kurzer Hash."""
+def commit(root: Path, message: str, files: list[str], hooks: bool = False) -> str:
+    """Genau diese Dateien committen (andere vorgemerkte Änderungen bleiben unberührt). → kurzer Hash.
+    hooks: Die Hooks des Projekts laufen mit (der Nutzer hat ihnen zugestimmt, siehe gitsicher.haken_stand)."""
     if not files:
         raise GitError("Nichts zu committen.")
     add = addable(root, files)
     if add:
         git(root, "add", "-A", "--", *(":(literal)" + f for f in add))
-    git(root, "commit", "-q", "-F", "-", "--", *(":(literal)" + f for f in files), inp=message.encode("utf-8"))
+    git(root, "commit", "-q", "-F", "-", "--", *(":(literal)" + f for f in files), inp=message.encode("utf-8"),
+        hooks=hooks, timeout=1800 if hooks else 60)
     return git(root, "rev-parse", "--short", "HEAD").strip()
 
 

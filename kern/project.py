@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import gitsicher
 from .config import data_dir
 from .outline import outline, render_outline
 
@@ -128,9 +129,7 @@ class Project:
     def _list_paths(self) -> list[str]:
         if self.is_git:
             try:
-                out = subprocess.run(
-                    ["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=self.root,
-                    capture_output=True, timeout=30, creationflags=NO_WINDOW)
+                out = gitsicher.run(["ls-files", "-co", "--exclude-standard", "-z"], self.root, timeout=30)
                 if out.returncode == 0:
                     paths = [p for p in out.stdout.decode("utf-8", "replace").split("\0") if p]
                     return [p for p in paths if not any(part in IGNORE_DIRS for part in p.split("/")[:-1])]
@@ -275,6 +274,15 @@ class Project:
             return self._innen(rel.replace(os.sep, "/"), bekannt, tiefe + 1)
         p = Path(voll).resolve()                                 # anders geschriebener Weg ins Projekt?
         return p == self.root or self.root in p.parents
+
+    def resolve_schreiben(self, rel: str) -> Path:
+        """Wie resolve, für alles, was Dateien anlegt, ändert, verschiebt oder löscht: nie im Ordner .git (auch nicht in
+        einem Unterprojekt). Dort legte ein Eintrag fest, welche Programme git startet."""
+        p = self.resolve(rel)
+        if gitsicher.im_git_ordner(rel) or gitsicher.im_git_ordner(p.relative_to(self.root)):
+            raise ValueError("Der Ordner .git ist gesperrt: Dateien darin ändert nur git selbst. (.git is off limits for the file "
+                             "tools. If the user wants a git setting changed, use run_command with git config.)")
+        return p
 
     def rel(self, p: Path) -> str:
         return p.resolve().relative_to(self.root).as_posix()
@@ -609,28 +617,29 @@ def git_info(root: Path) -> dict | None:
     info = None
     if (Path(root) / ".git").exists():
         try:
-            br = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root, capture_output=True,
-                                text=True, timeout=5, creationflags=NO_WINDOW).stdout.strip()
-            st = subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True,
-                                text=True, timeout=10, creationflags=NO_WINDOW).stdout
+            br = gitsicher.run(["rev-parse", "--abbrev-ref", "HEAD"], root, text=True, timeout=5)
+            if br.gesperrt:                      # dem Ordner noch nicht vertraut: wie ein Projekt ohne Git
+                _GIT_CACHE[key] = (_t.time(), None)
+                return None
+            br = br.stdout.strip()
+            st = gitsicher.run(["status", "--porcelain"], root, text=True, timeout=10).stdout
             lines = [x for x in st.splitlines() if x.strip()]
             info = {"branch": br or None, "changed": len(lines),
                     "files": [x[3:] for x in lines[:12]], "remote": None, "github": None,
                     "ahead": None, "behind": None}
-            lg = subprocess.run(["git", "log", "-1", "--format=%h%x00%ct%x00%s"], cwd=root, capture_output=True,
-                                text=True, encoding="utf-8", errors="replace", timeout=5, creationflags=NO_WINDOW)
+            lg = gitsicher.run(["log", "-1", "--format=%h%x00%ct%x00%s"], root, text=True, timeout=5)
             if lg.returncode == 0 and lg.stdout.count("\0") == 2:
                 h, t, subj = lg.stdout.strip().split("\0")
                 info["last"] = {"hash": h, "time": int(t), "subject": subj[:200]}
-            rm = subprocess.run(["git", "remote", "get-url", "origin"], cwd=root, capture_output=True,
-                                text=True, timeout=5, creationflags=NO_WINDOW)
+            rm = gitsicher.run(["remote", "get-url", "origin"], root, text=True, timeout=5)
             if rm.returncode == 0 and rm.stdout.strip():
                 url = rm.stdout.strip()
                 info["remote"] = _strip_credentials(url)
                 m = re.search(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
                 info["github"] = m.group(1) if m else None
-                ab = subprocess.run(["git", "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], cwd=root,
-                                    capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW)
+                push = gitsicher.push_anzeige(Path(root), br)      # lädt es woandershin hoch, als es abruft?
+                info["push"] = push["ziele"] if push["anders"] else []
+                ab = gitsicher.run(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], root, text=True, timeout=5)
                 if ab.returncode == 0 and len(ab.stdout.split()) == 2:
                     info["ahead"], info["behind"] = (int(x) for x in ab.stdout.split())
                 from .github import default_branch     # spät importiert (github importiert project)
@@ -641,8 +650,26 @@ def git_info(root: Path) -> dict | None:
     return info
 
 
+_KARTE_CACHE: dict[str, tuple[float, dict | None]] = {}
+
+
+def git_karte(root: Path) -> dict | None:
+    """Einträge in den Git-Einstellungen des Projekts, denen der Nutzer erst zustimmen muss (höchstens alle 5 s neu)."""
+    key = str(root)
+    hit = _KARTE_CACHE.get(key)
+    if hit and time.time() - hit[0] < 5:
+        return hit[1]
+    try:
+        k = gitsicher.karte(root)
+    except (OSError, subprocess.SubprocessError):
+        k = None
+    _KARTE_CACHE[key] = (time.time(), k)
+    return k
+
+
 def git_info_reset(root: Path) -> None:
     _GIT_CACHE.pop(str(root), None)
+    _KARTE_CACHE.pop(str(root), None)
 
 
 def _strip_credentials(url: str) -> str:

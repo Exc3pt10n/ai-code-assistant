@@ -249,7 +249,7 @@ def test_github_errors_may_be_plain_texts(monkeypatch):
 
     def nein(req, timeout=0):
         raise urllib.error.HTTPError(req.full_url, 422, "", {}, io.BytesIO(b'{"message": "Nein", "errors": ["zu lang"]}'))
-    monkeypatch.setattr(github.urllib.request, "urlopen", nein)
+    monkeypatch.setattr(github, "_oeffnen", nein)
     with pytest.raises(github.GitHubError, match="zu lang"):
         github.GitHub("t")._req("GET", "/x")
 
@@ -504,20 +504,23 @@ def test_endless_output_is_limited(tmp_path):
 
 
 def test_git_login_is_hidden_in_every_output(tmp_path, monkeypatch):
-    """git bekommt den Schlüssel als base64 über die Umgebung – `env` zeigte ihn so im Chat und dem Modell."""
+    """git bekommt den Schlüssel als base64 über die Umgebung – `env` zeigte ihn so im Chat und dem Modell. Gewöhnliche Befehle
+    bekommen ihn gar nicht mehr; taucht er trotzdem in einer Ausgabe auf, bleibt er verborgen."""
     import base64
     monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
     tok = "ghp_" + "a1B2" * 9
     geheim = base64.b64encode(f"x-access-token:{tok}".encode()).decode()
     tb, root = kasten(tmp_path, permission_mode="alles", github_token=tok)
-    (root / "zeig.py").write_text("import os\nprint(os.environ['GIT_CONFIG_VALUE_0'], os.environ['GH_TOKEN'])\n", encoding="utf-8")
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    (root / "zeig.py").write_text("import os\nprint(sorted(v for k, v in os.environ.items() if k.startswith(('GIT_CONFIG_V', 'GH_T'))))\n"
+                                  f"print('AUTHORIZATION: basic {geheim} {tok}')\n", encoding="utf-8")
     r = tb.run("run_command", {"command": "python zeig.py"})
     ev = []
     tb.programs.on_event = ev.append
     p = tb.run("start_program", {"command": "python zeig.py"})
     assert warte(lambda: any(e["type"] == "program_output" for e in ev), 10)
     for text in (r.text, r.detail, p.text, p.detail, str(ev)):
-        assert "***" in text and geheim not in text and tok not in text
+        assert text.count("***") == 2 and geheim not in text and tok not in text
 
 
 def test_after_change_command_hides_the_login(app, monkeypatch):
@@ -526,7 +529,9 @@ def test_after_change_command_hides_the_login(app, monkeypatch):
     tok = "ghp_" + "a1B2" * 9
     app.settings.values["github_token"] = tok
     (app.root / ".aica").mkdir()
-    (app.root / "zeig.py").write_text("import os\nprint(os.environ['GIT_CONFIG_VALUE_0'])\n", encoding="utf-8")
+    geheim = base64.b64encode(f"x-access-token:{tok}".encode()).decode()
+    (app.root / "zeig.py").write_text("import os\nprint('Umgebung:', any('basic' in v for v in os.environ.values()))\n"
+                                      f"print('AUTHORIZATION: basic {geheim[:20]}' + '{geheim[20:]}')\n", encoding="utf-8")
     (app.root / hooks.REL_PATH).write_text("*.txt: python zeig.py\n", encoding="utf-8")
     hooks.trust(app.root)
     app.backend = app.agent.backend = Langsam([("write_file", {"path": "neu.txt", "content": "x\n"}), "Fertig."])
@@ -534,8 +539,8 @@ def test_after_change_command_hides_the_login(app, monkeypatch):
     app.chat("Lege neu.txt an")
     assert warte(lambda: ids(app, "turn_end"))
     text = str(app.bus.log) + str(app.agent.history)
-    assert "AUTHORIZATION: basic ***" in text
-    assert base64.b64encode(f"x-access-token:{tok}".encode()).decode() not in text
+    assert "Umgebung: False" in text and "AUTHORIZATION: basic ***" in text
+    assert geheim not in text
 
 
 # ---------------------------------------------------------------- Dateien unverändert lassen, was nicht gemeint war

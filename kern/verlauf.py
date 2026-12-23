@@ -7,12 +7,11 @@ Zeile in einem großen Projekt findet es ohne diesen Hinweis kaum.
 """
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 from pathlib import Path
 
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+from . import gitsicher
 
 _WANTS = re.compile(
     r"seit\s+(dem|der|den)\s+(letzten|neuen|jüngsten|vorigen|letzte[nm]?)?\s*"
@@ -34,13 +33,9 @@ def wants_history(text: str) -> bool:
 
 
 def _git(root: Path, *args: str, timeout: int = 30) -> str | None:
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C.UTF-8")
-    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-        env.pop(k, None)
     try:
-        r = subprocess.run(["git", "-c", "core.quotepath=false", "-c", f"safe.directory={Path(root).resolve().as_posix()}",
-                            "--no-pager", *args], cwd=str(root), env=env, capture_output=True,
-                           timeout=timeout, creationflags=NO_WINDOW)
+        r = gitsicher.run(["-c", "core.quotepath=false", "--no-pager", *args], root, timeout=timeout,
+                          umgebung={"GIT_PAGER": "cat", "LC_ALL": "C.UTF-8"})
     except (OSError, subprocess.SubprocessError):
         return None
     if r.returncode:

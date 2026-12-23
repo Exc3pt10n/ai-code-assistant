@@ -32,6 +32,7 @@ from collections import Counter
 import urllib.request
 from pathlib import Path
 
+from . import programmpfad
 from .config import data_dir
 from .project import netzpfad
 
@@ -476,7 +477,7 @@ class LspClient:
 def _kill_tree(proc: subprocess.Popen):
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+            subprocess.run([programmpfad.programm("taskkill"), "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
                            creationflags=NO_WINDOW, timeout=10)
         else:
             os.killpg(proc.pid, signal.SIGKILL)

@@ -1374,7 +1374,8 @@ class Agent:
                    f"No tests found. Build check: `{check}`." if check else "No test command detected.")
                   + self._language_note(),
             github=("GitHub: connected. Use the github_* tools for the user's repositories; git push/pull "
-                    "via run_command is authenticated automatically." if self.settings.get("github_token")
+                    "via run_command is authenticated automatically when it is the only command (not chained, not inside a "
+                    "script)." if self.settings.get("github_token")
                     else "GitHub: not connected (the user can connect it in the settings).")
                    + ("\nGit: use git_status, git_diff and git_log to look at changes; git_commit, git_branch and "
                       "create_pull_request only when the user asks for a commit, branch or pull request (the user "
@@ -2112,7 +2113,7 @@ class Agent:
         if not cmd:
             return None
         try:
-            path = self.project.resolve(rel)
+            path = self.project.resolve_schreiben(rel)
             if not path.exists():                 # vom Modell gelöscht – letzten Stand wiederherstellen
                 path.write_text(self._selftest_src[rel], encoding="utf-8")
                 self.toolbox.changes.originals.setdefault(rel, None)
@@ -2176,7 +2177,7 @@ class Agent:
         name, content, note = sc
         if lang == "abap":
             try:
-                path = self.project.resolve(name)
+                path = self.project.resolve_schreiben(name)
                 if path.exists():
                     return None
                 path.write_text(content, encoding="utf-8")
@@ -2189,11 +2190,11 @@ class Agent:
             return selbsttest.PROMPT_ABAP.format(name=name, cls=note,
                                                  cmd=abapunit.command(abapunit.tools_dir()))
         try:
-            path = self.project.resolve(name)
+            path = self.project.resolve_schreiben(name)
             if path.exists():
                 return None
             for rel, extra in selbsttest.extra_files(lang, self.project.root, changed).items():
-                xp = self.project.resolve(rel)
+                xp = self.project.resolve_schreiben(rel)
                 xp.parent.mkdir(parents=True, exist_ok=True)
                 xp.write_text(extra, encoding="utf-8")
                 self.toolbox.changes.originals.setdefault(rel, None)
@@ -2236,7 +2237,7 @@ class Agent:
             if orig is None and (is_selftest_name(rel) or (rel in self.toolbox.frames
                                                            and self.toolbox.frames[rel][2] == "abap")):
                 try:
-                    self.project.resolve(rel).unlink(missing_ok=True)
+                    self.project.resolve_schreiben(rel).unlink(missing_ok=True)
                 except (OSError, ValueError):
                     continue
                 del self.toolbox.changes.originals[rel]
