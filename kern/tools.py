@@ -721,8 +721,9 @@ def _rot_merken(command: str, original: str, windows: bool | None = None) -> str
     teile.append(command[start:].strip())
     if len(teile) < 2 or not any(PRUEFT.search(t) for t in teile[:-1]):
         return command
-    neu = [t + ' || set "AICA_ROT=1"' if PRUEFT.search(t) else t for t in teile[:-1]]
-    return " & ".join([*neu, teile[-1], "if defined AICA_ROT exit 1"])
+    # Der letzte zählt immer: „if defined“ setzt den Rückgabewert sonst auf 0 (gemessen unter Windows)
+    neu = [t + ' || set "AICA_ROT=1"' if PRUEFT.search(t) or i == len(teile) - 1 else t for i, t in enumerate(teile)]
+    return " & ".join([*neu, "if defined AICA_ROT exit 1"])
 
 
 def adapt_command(command: str, root: Path, windows: bool | None = None,

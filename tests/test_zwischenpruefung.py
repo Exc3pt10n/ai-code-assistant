@@ -134,11 +134,11 @@ def test_red_check_in_a_chain_stays_red():
     def m(c, original, windows=True):
         return _rot_merken(c, original, windows)
     assert m("npm test 2>&1 & node x.js", "npm test 2>&1; node x.js") == \
-        'npm test 2>&1 || set "AICA_ROT=1" & node x.js & if defined AICA_ROT exit 1'
+        'npm test 2>&1 || set "AICA_ROT=1" & node x.js || set "AICA_ROT=1" & if defined AICA_ROT exit 1'
     assert m("dir & npm test", "dir; npm test") == "dir & npm test"                      # letzter Befehl zählt ohnehin
     assert m("npm test & dir", "npm test & dir") == "npm test & dir"                     # so vom Modell gewollt
     assert m("npm test & dir", "npm test; dir", windows=False) == "npm test & dir"
-    assert m('npm test & echo "a & b"', 'npm test; echo "a & b"').endswith('& echo "a & b" & if defined AICA_ROT exit 1')
+    assert m('npm test & echo "a & b"', 'npm test; echo "a & b"').endswith('& echo "a & b" || set "AICA_ROT=1" & if defined AICA_ROT exit 1')
 
 
 @pytest.mark.skipif(os.name != "nt", reason="nur Windows")
