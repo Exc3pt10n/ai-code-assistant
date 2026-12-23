@@ -9,6 +9,8 @@ Sicherheit:
   nach Weiterleitungen. Als zweite Sperre löst der Browser keine anderen Namen und Adressen auf (gilt auch für
   WebSockets und Hintergrund-Skripte, die die erste Prüfung nicht sieht).
 - Eigenes, leeres Profil in einem Temp-Ordner, der danach gelöscht wird: keine Anmeldungen, keine Cookies.
+- Die laufende App selbst (Oberfläche und Schnittstelle) ist gesperrt, auch für Skripte der Seite.
+- Bedienen (Schritte, siehe webbedienung.py) läuft unter denselben Sperren.
 - Feste Zeitgrenze. Beendet wird nur der selbst gestartete Browser samt seinen Kindprozessen.
 - Der Inhalt der Seite sind Daten, keine Anweisungen – so wird er dem Modell auch übergeben.
 """
@@ -29,9 +31,10 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import weakref
 from pathlib import Path
 
-from . import programme
+from . import programme, webbedienung
 from .project import NO_WINDOW
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -45,14 +48,26 @@ QUIET_LIMIT = 4.0
 WIDTH, HEIGHT = 1280, 800
 MAX_HEIGHT = 3000              # Foto der ganzen Seite höchstens so hoch
 MAX_TEXT = 4000
+MAX_TEXT_STEPS = 1500          # nach Schritten kürzer: das Neue steht extra
 MAX_ITEMS = 15                 # höchstens so viele Fehler je Art
 MAX_LINE = 400
 MAX_MESSAGE = 64 * 1024 * 1024
 PREFIX = "aica-seite-"
+# Links wie mailto: startet Chromium sonst ohne Rückfrage im Mailprogramm des Nutzers. Zwei Sperren dagegen: Das leere
+# Profil erlaubt nur diese Adressarten, und in der Seite wird der Wechsel schon vorher abgebrochen (sie bleibt so stehen).
+PREFERENCES = {"policy": {"url_blocklist": ["*"], "url_allowlist": [
+    "http://*", "https://*", "file://*", "about:*", "data:*", "blob:*", "devtools://*"]}}
+_STAY_MARK = "aica-gesperrt "
+_STAY_JS = """if (self.navigation) navigation.addEventListener("navigate", (e) => {
+  const kind = (/^[a-z][a-z0-9+.-]*:/i.exec(e.destination.url || "") || [""])[0].toLowerCase();
+  if (!kind || ["http:", "https:", "file:", "about:", "data:", "blob:", "javascript:"].includes(kind)) return;
+  e.preventDefault();
+  console.debug("%s" + e.destination.url);
+}, true)""" % _STAY_MARK
 
 # Bei kleinem Gedächtnis bekommt das Modell das Werkzeug nur, wenn der Auftrag danach klingt
 HINT = re.compile(r"seite|website|webs|html|\bcss\b|layout|aussehen|aussieht|sieht\b.*\baus\b|design|oberfläche|browser|"
-                  r"screenshot|bildschirmfoto|frontend|localhost|\bpage\b|react|\bvue\b|svelte", re.I | re.S)
+                  r"screenshot|bildschirmfoto|klick|formular|button|frontend|localhost|\bpage\b|react|\bvue\b|svelte", re.I | re.S)
 
 
 class ViewError(Exception):
@@ -105,6 +120,13 @@ def find_browser() -> str | None:
 
 
 # ---------------------------------------------------------------- Was darf geöffnet werden?
+OWN_SERVERS: weakref.WeakSet = weakref.WeakSet()       # Server dieser App (server.serve trägt sie ein)
+
+
+def own_ports() -> set[int]:
+    return {s.server_port for s in list(OWN_SERVERS) if s.socket.fileno() >= 0}
+
+
 def file_from_url(url: str, root: Path) -> Path | None:
     """Datei hinter einer file-Adresse – nur, wenn sie im Projekt liegt. Netzpfade werden abgelehnt, BEVOR sie
     jemand anfasst: Schon das Nachsehen würde unter Windows die Anmeldung an den fremden Rechner schicken."""
@@ -134,13 +156,13 @@ def allowed(url: str, root: Path | None) -> bool:
     """Darf die Seite diese Adresse laden? Gilt für die Seite selbst und für alles, was sie nachlädt."""
     try:
         u = urllib.parse.urlsplit(url)
-        host, _ = u.hostname, u.port
+        host, port = u.hostname, u.port
     except ValueError:
         return False
     if u.scheme in ("data", "blob", "about"):
         return True
     if u.scheme in ("http", "https", "ws", "wss"):
-        return (host or "") in LOCAL_HOSTS
+        return (host or "") in LOCAL_HOSTS and (port or 80) not in own_ports()
     if u.scheme == "file" and root is not None:
         return file_from_url(url, root) is not None
     return False
@@ -161,6 +183,8 @@ def target(page: str, project) -> tuple[str, str]:
             host, port = u.hostname, u.port
         except ValueError:
             raise ViewError(f"Die Adresse ist ungültig: {page}") from None
+        if host in LOCAL_HOSTS and port in own_ports():
+            raise ViewError("Das ist AI Code Assistant selbst – die eigene Oberfläche ist hier gesperrt.")
         if "\\" in page or u.username is not None or not allowed(page, None):
             raise ViewError("Nur Seiten auf diesem Rechner (localhost, 127.0.0.1) und HTML-Dateien im Projekt sind "
                             "erlaubt.")
@@ -184,6 +208,14 @@ def target(page: str, project) -> tuple[str, str]:
     if not p.is_file():
         raise ViewError(f"Datei nicht gefunden: {project.rel(p)}")
     return p.as_uri(), "Dateien im Projekt"
+
+
+def window_width(width) -> int:
+    """Fensterbreite aus der Angabe des Modells: Pixel oder „phone“, „tablet“, „desktop“."""
+    named = {"phone": 390, "mobile": 390, "handy": 390, "tablet": 820, "desktop": WIDTH}
+    text = str(width or "").strip().lower()
+    m = re.match(r"\d+", text)
+    return min(1920, max(320, named.get(text) or (int(m.group()[:6]) if m else 0) or WIDTH))
 
 
 def server_answers(url: str, wait: float = SERVER_WAIT, should_stop=lambda: False) -> bool:
@@ -382,10 +414,12 @@ class Browser:
             raise
 
     def _start(self, exe: str):
+        # Der erste Treffer gilt: eigener Port zu, dieser Rechner auf, alles andere zu
+        rules = [f"MAP *:{p} ~NOTFOUND" for p in sorted(own_ports())] + \
+                [f"MAP {h} {h}" for h in ("localhost", "127.0.0.1", "[::1]")] + ["MAP * ~NOTFOUND"]
         args = [exe, "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
                 f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
-                "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1 , EXCLUDE ::1 , "
-                "EXCLUDE [::1]",
+                "--host-resolver-rules=" + " , ".join(rules),
                 "--no-proxy-server", "--disable-background-networking", "--disable-component-update", "--disable-sync",
                 "--disable-default-apps", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter",
                 "--no-pings", "--block-new-web-contents", "--mute-audio", "--hide-scrollbars", "--disable-gpu",
@@ -393,6 +427,8 @@ class Browser:
                 "--edge-skip-compat-layer-relaunch",          # Edge startet sich sonst neu und entgleitet uns
                 "--password-store=basic", "--use-mock-keychain", "--lang=de", "about:blank"]
         kw: dict = {"creationflags": NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+        (self.profile / "Default").mkdir()
+        (self.profile / "Default" / "Preferences").write_text(json.dumps(PREFERENCES), encoding="utf-8")
         log = self.profile / "ausgabe.txt"
         try:
             with log.open("wb") as out:
@@ -515,6 +551,10 @@ def _clip(text, n: int = MAX_LINE) -> str:
     return s if len(s) <= n else s[:n] + " …"
 
 
+def _clip_text(text: str, n: int) -> str:
+    return text if len(text) <= n else text[:n] + " …"
+
+
 def _short_url(url: str, root: Path | None = None) -> str:
     """Adresse für Bericht und Oberfläche; Dateien im Projekt mit ihrem Pfad im Projekt."""
     if url.startswith("data:"):
@@ -531,10 +571,14 @@ class _Watch:
 
     def __init__(self, br: Browser, root: Path | None, session: str, frame: str):
         self.br, self.root, self.session, self.frame = br, root, session, frame
+        self.known: set[str] = set()           # Fenster, die es schon vor der Seite gab
         self.console: list[str] = []
         self.failed: list[str] = []
         self.blocked: list[str] = []
         self.dialogs: list[str] = []
+        self.windows: list[str] = []           # Adressen neuer Fenster (gesperrt)
+        self.accept = False                    # Rückfrage der Seite bestätigen (nur für einen Schritt)
+        self.loading = False                   # Seitenwechsel läuft
         self.left_page = ""                    # Seite wollte woanders hin (gesperrt)
         self.urls: dict[str, str] = {}
         self.open: set[str] = set()
@@ -551,7 +595,9 @@ class _Watch:
     def prepare(self, session: str):
         """Meldungen einschalten und jede Anfrage anhalten – für die Seite, ihre Rahmen und Hintergrund-Skripte."""
         for method, params in (("Fetch.enable", {"patterns": [{"urlPattern": "*", "requestStage": "Request"}]}),
-                               ("Network.enable", {}), ("Runtime.enable", {}), ("Log.enable", {}),
+                               ("Network.enable", {}), ("Runtime.enable", {}), ("Log.enable", {}), ("Page.enable", {}),
+                               ("Page.addScriptToEvaluateOnNewDocument", {"source": _STAY_JS, "worldName": "aica",
+                                                                          "runImmediately": True}),
                                ("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
                                                          "flatten": True})):
             self.br.send(method, params, session)
@@ -625,9 +671,27 @@ class _Watch:
         if session == self.session:
             self.loaded = True
 
+    def on_Page_frameStartedLoading(self, session, p):
+        self.loading = self.loading or p.get("frameId") == self.frame
+
+    def on_Page_frameStoppedLoading(self, session, p):
+        if p.get("frameId") == self.frame:
+            self.loading = False
+            self.quiet_since = time.monotonic()
+
+    def on_Page_windowOpen(self, session, p):
+        self._add(self.windows, _short_url(p.get("url") or "about:blank", self.root))
+
+    def on_Target_targetCreated(self, session, p):
+        """Neue Fenster verhindert schon --block-new-web-contents; käme doch eins, wird es sofort geschlossen."""
+        t = p.get("targetInfo") or {}
+        if t.get("type") == "page" and t.get("targetId") not in self.known:
+            self.br.send("Target.closeTarget", {"targetId": t.get("targetId")})
+
     def on_Page_javascriptDialogOpening(self, session, p):
         self._add(self.dialogs, f"{p.get('type', 'alert')}: {_clip(p.get('message', ''))}")
-        self.br.send("Page.handleJavaScriptDialog", {"accept": False}, session)
+        self.br.send("Page.handleJavaScriptDialog", {"accept": self.accept and p.get("type") in ("confirm", "beforeunload")},
+                     session)
 
     def on_Inspector_targetCrashed(self, session, p):
         self.crashed = self.crashed or session == self.session
@@ -643,6 +707,10 @@ class _Watch:
 
     def on_Runtime_consoleAPICalled(self, session, p):
         kind = p.get("type")
+        first = str(((p.get("args") or [{}])[0]).get("value") or "")
+        if kind == "debug" and first.startswith(_STAY_MARK):
+            self.left_page = _short_url(first[len(_STAY_MARK):])
+            return self._add(self.blocked, self.left_page)
         if kind not in ("error", "warning", "assert"):
             return
         text = " ".join(str(a.get("value") if "value" in a else a.get("description") or a.get("type", ""))
@@ -662,17 +730,17 @@ class _Watch:
 
 
 def view(url: str, root: Path, width: int = WIDTH, full_page: bool = False, should_stop=lambda: False,
-         exe: str | None = None) -> dict:
-    """Seite öffnen und berichten. `url` kommt aus target(); geprüft wird trotzdem jede Anfrage noch einmal."""
+         exe: str | None = None, steps: list | None = None) -> dict:
+    """Seite öffnen, auf Wunsch bedienen und berichten. `url` kommt aus target(); geprüft wird trotzdem jede Anfrage noch einmal."""
     if not allowed(url, root):
         raise ViewError("Diese Adresse ist nicht erlaubt.")
     exe = exe or find_browser()
     if not exe:
         raise ViewError(NO_BROWSER)
-    width = min(1920, max(320, int(width or WIDTH)))
+    width = window_width(width)
     br = Browser(exe, should_stop)
     try:
-        return _view(br, url, root, width, full_page)
+        return _view(br, url, root, width, full_page, steps or [])
     except (OSError, ValueError, KeyError) as e:          # auch TimeoutError: Browser oder Seite reagiert nicht
         raise ViewError("Die Seite oder der Browser reagiert nicht mehr" + (
             " (vielleicht eine Endlosschleife im Skript der Seite)." if isinstance(e, TimeoutError) else ".")) from e
@@ -680,12 +748,25 @@ def view(url: str, root: Path, width: int = WIDTH, full_page: bool = False, shou
         br.close()
 
 
-def _view(br: Browser, url: str, root: Path, width: int, full_page: bool) -> dict:
+def _facts(br: Browser, session: str) -> dict:
+    raw = br.call("Runtime.evaluate", {"expression": _FACTS_JS, "returnByValue": True}, session, SHOT_LIMIT)
+    return json.loads((raw.get("result") or {}).get("value") or "{}")
+
+
+def _new_lines(before: str, after: str) -> str:
+    """Zeilen, die erst durch die Schritte dazukamen."""
+    old = {ln.strip() for ln in before.split("\n")}
+    return "\n".join(ln for ln in after.split("\n") if ln.strip() and ln.strip() not in old)
+
+
+def _view(br: Browser, url: str, root: Path, width: int, full_page: bool, steps: list) -> dict:
     tid = br.call("Target.createTarget", {"url": "about:blank"}, timeout=10)["targetId"]
     session = br.call("Target.attachToTarget", {"targetId": tid, "flatten": True})["sessionId"]
     frame = br.call("Page.getFrameTree", {}, session)["frameTree"]["frame"]["id"]
     w = _Watch(br, root, session, frame)
+    w.known = {t["targetId"] for t in br.call("Target.getTargets")["targetInfos"]}
     br.on_event = w
+    br.send("Target.setDiscoverTargets", {"discover": True})
     br.send("Browser.setDownloadBehavior", {"behavior": "deny"})
     w.prepare(session)
     br.send("Security.setIgnoreCertificateErrors", {"ignore": True}, session)   # selbst ausgestellte, nur dieser PC
@@ -708,9 +789,12 @@ def _view(br: Browser, url: str, root: Path, width: int, full_page: bool) -> dic
     br.pump(lambda: w.is_quiet() or w.crashed, time.monotonic() + QUIET_LIMIT)
     if w.crashed:
         raise ViewError("Die Seite ist im Browser abgestürzt.")
+    before, done = "", None
+    if steps:
+        before = str(_facts(br, session).get("text") or "")
+        done = webbedienung.run(br, w, session, url, steps)
     stop = time.monotonic() + SHOT_LIMIT
-    raw = br.call("Runtime.evaluate", {"expression": _FACTS_JS, "returnByValue": True}, session, SHOT_LIMIT)
-    facts = json.loads((raw.get("result") or {}).get("value") or "{}")
+    facts = _facts(br, session)
     height = int(facts.get("height") or 0)
     if full_page and height > HEIGHT:
         br.call("Emulation.setDeviceMetricsOverride", {**size, "height": min(MAX_HEIGHT, height)}, session)
@@ -718,13 +802,16 @@ def _view(br: Browser, url: str, root: Path, width: int, full_page: bool) -> dic
     shot = br.call("Page.captureScreenshot", {"format": "png"}, session, max(1.0, stop - time.monotonic()))
     final = str(facts.get("url") or url)
     text = re.sub(r"\n{3,}", "\n\n", str(facts.get("text") or "")).strip()
+    room = MAX_TEXT_STEPS if steps else MAX_TEXT
+    new = _new_lines(before, text) if steps and len(text) > 300 else ""       # kurze Seiten zeigt der Text schon ganz
     return {"url": _short_url(final, root), "title": _clip(facts.get("title") or "", 200), "status": w.status,
             "loaded": loaded, "width": width, "height": height, "image": shot["data"],
             "shown": min(MAX_HEIGHT, max(HEIGHT, height)) if full_page else HEIGHT,
             "too_wide": int(facts.get("wide") or 0) if int(facts.get("wide") or 0) > int(facts.get("inner") or width) + 1
             else 0,
-            "text": text[:MAX_TEXT], "text_cut": len(text) > MAX_TEXT, "console": w.console, "failed": w.failed,
-            "blocked": w.blocked, "dialogs": w.dialogs, "left_page": w.left_page}
+            "text": text[:room], "text_cut": len(text) > room, "console": w.console, "failed": w.failed,
+            "blocked": w.blocked, "dialogs": w.dialogs, "left_page": w.left_page,
+            **({"steps": done, "new_text": _clip_text(new, room)} if steps else {})}
 
 
 # ---------------------------------------------------------------- Bericht
@@ -744,12 +831,17 @@ def report(r: dict, sees_images: bool) -> str:
                f"{r['shown']} px."
              + (f"\nThe content is {r['too_wide']} px wide, so the page scrolls sideways." if r["too_wide"] else "")
              + ("" if r["loaded"] else f"\nThe page was still loading after {LOAD_LIMIT:.0f} seconds.")]
+    b = r.get("steps")
+    if b:
+        parts.insert(1, webbedienung.report(b))
+        if r["new_text"]:
+            parts.insert(2, "New text after the steps:\n" + r["new_text"])
     parts.append(_list("Console errors and warnings", r["console"]) or "Console: no errors.")
     parts.append(_list("Failed requests", r["failed"]) or "Failed requests: none.")
     parts.append(_list("Blocked by AI Code Assistant (this view only loads from this computer; in a normal browser these "
                        "may work, so do not treat them as errors of the page)", r["blocked"]))
     parts.append(_list("Dialogs the page opened (closed automatically)", r["dialogs"]))
-    if r["left_page"]:
+    if r["left_page"] and not b:
         parts.append(f"The page tried to go to {r['left_page']}; that was blocked.")
     parts.append("Visible text:\n" + (r["text"] or "(no text – the page looks empty or only shows graphics)")
                  + ("\n[… text shortened]" if r["text_cut"] else ""))
@@ -763,7 +855,7 @@ def summary(r: dict) -> str:
     """Kurzfassung für die Oberfläche."""
     n = min(MAX_ITEMS, len(r["console"]))
     f = min(MAX_ITEMS, len(r["failed"]))
-    out = ([f"Fehler {r['status']}"] if r["status"] >= 400 else []) + \
+    out = ([webbedienung.summary(r["steps"])] if r.get("steps") else []) + ([f"Fehler {r['status']}"] if r["status"] >= 400 else []) + \
           ([f"{n} Konsolenmeldung{'' if n == 1 else 'en'}"] if n else []) + \
           ([f"{f} Anfrage{'' if f == 1 else 'n'} fehlgeschlagen"] if f else []) + \
           ([] if r["loaded"] else ["lädt noch"])

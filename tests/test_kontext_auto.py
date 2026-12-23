@@ -148,7 +148,7 @@ def test_measured_need_beats_the_stated_upper_bound(tmp_path, monkeypatch):
     monkeypatch.setenv("KERN_HOME", str(tmp_path))
     k = Karte(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN // 8)
     ctx, gpu = kontext.fit(k, "m", 24576)
-    assert gpu == 100 and ctx >= 65536 and k.bedarf() < k.total and len(k.laden) == 2
+    assert gpu == 100 and ctx >= 65536 and k.bedarf() < k.total and len(k.laden) <= 4
     neu = Karte(monkeypatch, andere=2.2, datei=17.9, echt=PRO_TOKEN // 8)      # Neustart: gleich richtig laden
     zweiter = kontext.fit(neu, "m", 24576)[0]
     assert zweiter >= ctx and len(set(neu.laden)) <= 2 and neu.bedarf() < neu.total
@@ -340,3 +340,35 @@ def test_shared_memory_of_the_same_card_is_reported():
     r = hardware.pdh_summary({}, {a: 21.5 * 2**30, b: 2**28}, {a: 2.9 * 2**30, b: 2**30})
     assert r["mem_used_gb"] == 21.5 and r["mem_shared_gb"] == 2.9
     assert "mem_shared_gb" not in hardware.pdh_summary({}, {a: 2**30})
+
+
+def test_two_measurements_show_the_real_need(tmp_path, monkeypatch):
+    """Gesehen 22.12.2026: 16.000 Token mehr kosteten 0,1 GB – dann geht noch deutlich mehr."""
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    kw = {"andere": 2.1, "datei": 17.9, "echt": 9000, "info": {**INFO, "x.context_length": 2 ** 20}}
+    k = Stumm(monkeypatch, **kw)
+    ctx, _ = kontext.fit(k, "m", 28672)
+    assert ctx >= 90000 and k.tempo("m", ctx) == 65.0 and k.bedarf() <= 24 - 1.2 and len(k.laden) <= 6
+    neu = Stumm(monkeypatch, **kw)
+    assert kontext.fit(neu, "m", ctx)[0] >= 0.85 * ctx and len(set(neu.laden)) <= 2
+
+
+def test_growing_stops_when_it_spills_into_shared_memory(tmp_path, monkeypatch):
+    """Rutscht es in den Arbeitsspeicher, merkt es die kurze Tempoprobe mit leerem Gedächtnis nicht immer."""
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Karte(monkeypatch, andere=2.1, datei=17.9, echt=9000, info={**INFO, "x.context_length": 2 ** 20})
+    monkeypatch.setattr(hardware, "gpu_usage", lambda: {
+        "mem_used_gb": round(min(21.3, k.bedarf()), 1), "mem_total_gb": 24.0,
+        "mem_shared_gb": round(1 + max(0, k.bedarf() - 21.3), 1)})
+    k.tempo = lambda model, ctx: 60.0
+    kontext.fit(k, "m", 28672)
+    assert k.bedarf() <= 21.7
+
+
+def test_old_failed_attempt_no_longer_blocks(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    k = Stumm(monkeypatch, andere=2.2, datei=17.9, echt=23000)
+    import time
+    k._records = {f"m|{int(17.9 * 2**30)}": {"need": 0.6 * 2**30 / 28672 + 23000, "ok": 28672, "tps": 65.0, "probe": True,
+                                              "zu_gross": 36864, "zeit": time.time()}}
+    assert kontext.fit(k, "m", 28672)[0] >= 40960 and k.tempo("m", 0) == 65.0

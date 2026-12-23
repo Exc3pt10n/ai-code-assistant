@@ -72,6 +72,8 @@ def build(dest: Path | None = None, extra: dict | None = None) -> Path:
     except (OSError, ValueError):
         settings = {}
     clean, secrets = _clean_settings(settings if isinstance(settings, dict) else {})
+    from . import mcp_oauth
+    secrets += mcp_oauth.geheimnisse()                         # Token der MCP-Anmeldungen, falls sie doch wo auftauchen
     info = {"version": __version__, "zeit": time.strftime("%Y-%m-%d %H:%M:%S"),
             "system": platform.platform(), "python": sys.version.split()[0], **(extra or {})}
     try:

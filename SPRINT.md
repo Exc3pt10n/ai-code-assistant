@@ -930,6 +930,22 @@ nichts durch) und „bei Auftragsende“ (einmal je Auftrag, keine Schleife), Fr
 **Weiter offen aus früheren Sprints:** F0 Messrunde „großes Projekt“ und danach F3, Probe von F2 mit einer Datenbank des
 Nutzers, CI-Läufe weiter beschleunigen (Paket-Installation im Windows-Test, laufende Aufgabe).
 
+## Sprint 22 – „Weniger Leerlauf, mehr Können“ mit Release 0.27.0
+
+Anlass: Bericht vom 22.12.2026, 22:38. Das Modell hatte nur 28.672 Token Gedächtnis und las `main.js` (3.440 Zeilen) siebenmal
+reihum von vorn, 94 % des Gelesenen war doppelt.
+
+| # | Punkt | Stand |
+|---|-------|-------|
+| J1 | Große Dateien nicht im Kreis lesen | fertig. Von gekürzten Leseergebnissen bleibt die Gliederung mit Zeilennummern, der dritte gleiche Lesezugriff liefert nur noch sie. Am echten Verlauf nachgestellt (dieselben Aufrufe): 433.000 statt 731.000 Zeichen. Offen: wie das echte Modell reagiert. Tests: `tests/test_grosse_datei.py` |
+| J2 | Gedächtnis nach echtem Bedarf | fertig. Zwei Messungen zeigen den Bedarf je Token, der feste Puffer fällt beim Abziehen weg. Wächst schrittweise, höchstens fünf Versuche, bricht bei Tempoverlust oder mehr gemeinsamem Grafikspeicher ab. Offen: Probe auf dem Rechner des Nutzers |
+| J3 | Notizen zum Projekt | fertig (`kern/notizen.py`). Offen: Probe mit echtem Modell |
+| J4 | Eigene Helfer-Rollen | fertig (`kern/rollen.py`). Helfer lesen nur und laufen nacheinander |
+| J5 | Webseite bedienen | fertig (`kern/webbedienung.py`). Offen: Probe mit echtem Modell |
+| J6 | MCP mit Anmeldung (OAuth) | fertig (`kern/mcp_oauth.py`), gegen einen nachgestellten Anbieter geprüft. Offen: ein echter Anbieter |
+| J7 | Oberfläche durchgesehen | fertig, 16 Ansichten hell und dunkel, dazu schmal |
+| J8 | Fehlersuche im Kern | fertig, 23 Korrekturen (Hochladen, Sicherungspunkte, Sperrregeln, Gleichzeitigkeit, Kodierung, Update). Tests: `tests/test_fehlersuche.py` |
+
 ## Später (nach Messung)
 
 | # | Thema | Warum später |

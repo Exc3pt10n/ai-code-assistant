@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig, ordnerregeln, skills, webansicht, hook_ereignisse, review
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig, ordnerregeln, skills, webansicht, hook_ereignisse, review, notizen, rollen
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path
 from .outline import LANG
@@ -522,6 +522,7 @@ PROGRAM_HINT = re.compile(r"fenster|\bgui\b|tkinter|\bqt\b|pyqt|pyside|pygame|se
 PROGRAM_RULE = ("\n- For programs that keep running (window/GUI programs, web servers) or errors that only appear while "
                 "the program is used, start it with start_program, then check read_output (and stop_program when "
                 "done). Use run_command for everything that finishes on its own (tests, scripts, builds).")
+READ_NOTE = "[Already read: "       # Rest eines gekürzten Leseergebnisses
 SHORT_NOTE = "\n[… shortened to save context]"
 
 # Zweiter Blick: ein frischer Modellaufruf (ohne langen Verlauf) prüft den fertigen Code Regel für Regel
@@ -970,6 +971,8 @@ class Agent:
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
         self._skills: list[dict] = []       # H1: nutzbare Skills, Stand der letzten Projektübersicht
         self._skills_waiting: list[str] = []
+        self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
+        self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
         self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
         self.toolbox.sees_images = self._sees_images
         self.toolbox.programs.on_event = lambda ev: self.emit({"turn": self.turn_id, **ev})
@@ -992,7 +995,7 @@ class Agent:
     def stop(self):
         self._stop = True
         self.toolbox.programs.stop_all("user")       # A2: auch Programme im Hintergrund beenden
-        for p in self._pending.values():
+        for p in list(self._pending.values()):
             p["answer"] = "nein"
             p["event"].set()
 
@@ -1013,6 +1016,8 @@ class Agent:
         pid = uuid.uuid4().hex[:10]
         ev = threading.Event()
         self._pending[pid] = {"event": ev, "answer": "nein"}
+        if self._stop:                       # „Stopp“ genau dazwischen hat diese Frage noch nicht gesehen
+            ev.set()
         self.emit({"type": "permission", "id": pid, "turn": self.turn_id, "kind": kind, **detail})
         ev.wait()
         ans = self._pending.pop(pid)["answer"]
@@ -1228,6 +1233,9 @@ class Agent:
             specs = specs + datenbank.specs()       # F2: nur wenn eine eigene Datenbank eingetragen ist
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
+            specs = specs + self._notizen.specs()
+        if specs:
+            specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
         return specs or None
 
     def _start_mcp(self):
@@ -1290,6 +1298,8 @@ class Agent:
     def _build_system(self):
         self._system_kind = self._kind()
         self._skills = self._find_skills()
+        self._rollen.laden(self._skill_root(), self.settings)
+        notiz_block = self._notizen.abschnitt(self._skill_root(), self.settings, self.history)
         skill_block = skills.prompt_block(self._skills, int(self.settings["num_ctx"]))
         if self.free_chat():
             web = self.settings.get("web_access", "fragen") != "aus"
@@ -1333,9 +1343,10 @@ class Agent:
             s = s.replace("\n\nEnvironment:", PROGRAM_RULE + "\n\nEnvironment:", 1)
         s += projektregeln.prompt_block(self.project.root)
         self._rules_sig = projektregeln.signature(self.project.root)
-        s += skill_block
+        s += skill_block + notiz_block
         if not self.native_tools:
-            s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)))
+            s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
+                                                               + self._notizen.specs()))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -1414,7 +1425,8 @@ class Agent:
         wanted = [p for p in files if p.lower() in low or p.rsplit("/", 1)[-1].lower() in low]
         small = [p for p, e in files.items() if e.size <= 8000]
         if len(small) == len(files) and 0 < sum(files[p].size for p in small) <= budget and len(files) <= 12:
-            wanted += sorted(p for p in small if not skills.in_skill_dir(p) and not ordnerregeln.is_rule_file(p))
+            wanted += sorted(p for p in small if not skills.in_skill_dir(p) and not ordnerregeln.is_rule_file(p)
+                             and not rollen.in_role_dir(p))
         out, used = [], 0
         self._inlined_now = []
         for p in dict.fromkeys(wanted):
@@ -1456,6 +1468,27 @@ class Agent:
             return log[start:]
         return list(log)
 
+    def _short_read(self, i: int) -> str:
+        """Was von einem gekürzten Leseergebnis bleibt: welche Zeilen es waren und welche Funktionen dort stehen.
+        Die ersten 300 Zeichen sagten nichts (oft nur der Lizenzkopf), das Modell las deshalb alles neu."""
+        m = self.history[i]
+        if m.get("name") != "read_file":
+            return ""
+        nums = re.findall(r"^ *(\d+)\| ", m["content"], re.M)
+        call = next((c for h in reversed(self.history[:i]) for c in h.get("tool_calls") or []
+                     if c.get("id") == m.get("tool_call_id")), None)
+        args = ((call or {}).get("function") or call or {}).get("arguments")
+        if not nums or not isinstance(args, dict) or not args.get("path"):
+            return ""
+        try:
+            rel = self.project.rel(self.project.resolve(str(args["path"])))
+        except (OSError, ValueError):
+            return ""
+        a, b = int(nums[0]), int(nums[-1])
+        outline = self.project.outline_range(rel, a, b, 900)
+        return (f"{READ_NOTE}{rel} lines {a}-{b} were read here and dropped to save context. Read again only the lines you "
+                f"need. Functions in this part:]\n{outline}{SHORT_NOTE}") if outline else ""
+
     def _fit_history(self, scale: float = 1.0) -> list[dict]:
         self._sync_log()
         num_ctx = int(self.settings["num_ctx"])
@@ -1471,8 +1504,15 @@ class Agent:
         # Minuten. Mit Luft kommen mehrere Schritte ohne Kürzung aus. Kleine Gedächtnisse brauchen jeden Platz.
         target = int(budget * TRIM_TARGET) if num_ctx >= 24576 else budget
 
+        gemessen: dict[int, tuple[dict, int]] = {}     # Nachricht → Länge; geänderte Nachrichten sind neue Objekte
+
+        def laenge(m):
+            if id(m) not in gemessen:
+                gemessen[id(m)] = (m, len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""))))
+            return gemessen[id(m)][1]
+
         def size():
-            return sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""))) for m in self.history)
+            return sum(map(laenge, self.history))
 
         if size() > budget:
             # 1) alte Werkzeug-Ergebnisse kürzen (dauerhaft, damit der Präfix danach stabil bleibt)
@@ -1481,13 +1521,18 @@ class Agent:
             keep_from = self._turn_start_index()
 
             def shorten(idx):
-                for i in idx:
-                    c = self.history[i]["content"]
-                    if len(c) > 400:
-                        self.history[i] = {**self.history[i], "_cut": True,
-                                           "content": c[:300] + "\n[… shortened to save context]"}
-                    if size() <= target:
-                        return
+                rest = size()
+                for knapp in (False, True):          # reicht es mit Gliederungen nicht, bleiben nur die Kopfzeilen
+                    for i in idx:
+                        if rest <= target:
+                            return
+                        c = self.history[i]["content"]
+                        if len(c) <= 400 or (not knapp and c.startswith(READ_NOTE)):
+                            continue
+                        neu = (not knapp and self._short_read(i)) or c[:300] + SHORT_NOTE
+                        if len(neu) < len(c):
+                            self.history[i] = {**self.history[i], "_cut": True, "content": neu}
+                            rest -= len(c) - len(neu)
             shorten([i for i in tool_idx[:-3] if i < keep_from])
             # Erst die früheren Aufträge verdichten, dann den laufenden. Gesehen 22.12.2026: Zwei erledigte Aufträge
             # blieben fast ganz stehen, gekürzt wurde, was das Modell gerade gelesen hatte – 90 % wurde neu gelesen.
@@ -1502,6 +1547,11 @@ class Agent:
                 shorten([i for i, m in enumerate(self.history)
                          if i > keep_from and (m["role"] == "tool" or (
                              m["role"] == "user" and m["content"].startswith("<tool_result")))][:-3])
+            if size() > budget:
+                # Schon drei große Leseergebnisse sprengen ein kleines Gedächtnis: dann bleibt nur das letzte ganz.
+                # Sonst fielen unten ganze Schritte samt Gliederung weg.
+                shorten([i for i, m in enumerate(self.history) if i > self._turn_start_index()
+                         and m["role"] == "tool" and m.get("name") == "read_file"][:-1])
         if size() > budget:
             # 1b) alte Werkzeug-Aufrufe mit ganzen Dateien (write_file, edit_file) kürzen – der Inhalt steht in der
             #     Datei und lässt sich mit read_file wieder holen. Die letzten zwei bleiben vollständig.
@@ -2628,7 +2678,9 @@ class Agent:
 
     def run_turn(self, text: str, attachment_ids: list[str] | None = None):
         self.busy = True
-        self._stop = self.__dict__.pop("stop_vorab", False)      # „Stopp“, während noch das Modell eingemessen wurde
+        vorab = self.__dict__.pop("stop_vorab", False)           # „Stopp“, während noch das Modell eingemessen wurde
+        if not self.__dict__.pop("reserviert", False):           # sonst gilt „Stopp“ schon seit dem Absenden
+            self._stop = vorab
         self.turn_id = uuid.uuid4().hex[:8]
         tid = self.turn_id
         self._plan, self._plan_last = None, None       # Plan gilt nur für diesen Auftrag
@@ -2639,6 +2691,7 @@ class Agent:
         hist_start = len(self.history)
         error = None
         self.toolbox.changes = type(self.toolbox.changes)()
+        self.toolbox.read_ranges = {}
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.read_log = []
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
@@ -2737,12 +2790,18 @@ class Agent:
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
                     or skills.signature(self._skills) != skills.signature(skills_now) \
+                    or self._notizen.veraltet(self._skill_root(), self.settings, self.history) \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
                         != projektregeln.signature(self.project.root)):
                 # Dateien gelöscht, Übersicht war leer oder neuer Chat → Projektübersicht neu (kostet einmal ~1 s).
                 # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
                 self._build_system()
             self._skill_hint(tid)
+            self._rollen.laden(self._skill_root(), self.settings)
+            rollen_hinweis = self._rollen.hinweis()
+            if rollen_hinweis:
+                self.emit({"type": "notice", "turn": tid, "text": rollen_hinweis})
+            self._notizen.beginnen(self.history, atts)
             noted = getattr(self, "_noted_files", set()) & set(self.project.files)
             new_files = [] if self.free_chat() else sorted(set(self.project.files) - self._map_files - noted)
             self._noted_files = noted | set(new_files)
@@ -3104,7 +3163,8 @@ class Agent:
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
                     calls = parse_bare_tool_calls(
-                        res.content, TOOL_NAMES | ({skills.TOOL} if self._skills else set()))
+                        res.content, TOOL_NAMES | ({skills.TOOL} if self._skills else set())
+                        | ({notizen.TOOL} if self._notizen.werkzeug else set()))
                     if calls:
                         visible = strip_bare_calls(visible)
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
@@ -3514,6 +3574,9 @@ class Agent:
                     elif c["name"] == skills.TOOL:
                         r = skills.run_tool(self._skill_root(), c["arguments"], int(self.settings["num_ctx"])) \
                             if self._skills else self.toolbox.run(c["name"], c["arguments"])
+                    elif c["name"] == notizen.TOOL and self._notizen.werkzeug:
+                        r = self._notizen.ausfuehren(self._skill_root(), self.settings, c["arguments"])
+                        acted = acted or bool(r.ok and notizen.WUNSCH.search(text))
                     elif c["name"] == "open_repository":
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
@@ -3567,6 +3630,7 @@ class Agent:
                                     self.emit({"type": "notice", "turn": tid, "text": note[1]})
                                     if st_brake["budget"]:
                                         rule_followups = 99      # keine weiteren Nachforderungen mehr
+                    self._notizen.gelesen(c["name"], c["arguments"])
                     touched = ordnerregeln.paths_of(c["name"], c["arguments"])
                     if touched and signatures[sig] <= 2:
                         folder_rules = self._folder_rules(tid, touched, touched[0] if c["name"] == "read_file" else "")
@@ -4049,9 +4113,13 @@ class Agent:
                               "search/read_file yourself.", "Helfer nicht verfügbar", ok=False)
         specs = [t for t in tool_specs(self.settings) if t["function"]["name"] in HELPER_TOOLS]
         num_ctx = int(self.settings["num_ctx"])
+        try:
+            rolle = self._rollen.auftrag(args.get("role"), num_ctx)
+        except ValueError as e:
+            return ToolResult(f"Error: {e}", "Rolle nicht vorhanden", ok=False)
         budget = int(num_ctx * getattr(self, "_cpt", CHARS_PER_TOKEN) * 0.7)
         msgs = [{"role": "system", "content": HELPER_PROMPT.format(root=self.project.root.name,
-                                                                     os=platform.system())},
+                                                                     os=platform.system()) + rolle},
                 {"role": "user", "content": task}]
         log, report, steps, nudges = [], "", 0, 0
         direct = False                 # nächster Aufruf ohne Nachdenken (wie im Hauptablauf)
@@ -4172,6 +4240,7 @@ class Agent:
             self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": "hook",
                        "label": "Nach Änderung: " + hooks.expand(cmd, rel)})
             ok, out, sec = hooks.run(root, cmd, rel, env=self.toolbox._command_env())
+            out = self.toolbox._hide_token(out)
             self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": ok,
                        "summary": "ok" if ok else "meldet Fehler", "detail": out[:20000], "diff": "",
                        "ms": round(sec * 1000)})

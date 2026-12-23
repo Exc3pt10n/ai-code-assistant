@@ -705,12 +705,52 @@ async function folderBrowser(path = "", pick = openProject) {
   $("bpChoose").onclick = () => pick(d.path);
 }
 
+// Geänderte Zeilen; eine Null sagt nichts und entfällt
+const plusMinus = (a, r) => [a || !r ? `<span class="plus">+${a}</span>` : "", r ? `<span class="minus">−${r}</span>` : ""].filter(Boolean).join(" ");
+
 // ---------------- Dialoge
-function openModal(html) { $("modalCard").innerHTML = html; $("modal").hidden = false; }
-function closeModal() { $("modal").hidden = true; $("modalCard").classList.remove("wide", "shot"); }
-$("modal").addEventListener("mousedown", (e) => { if (e.target.id === "modal") closeModal(); });
+let modalFrom = null, modalWarned = 0;
+function openModal(html) {
+  if ($("modal").hidden) modalFrom = document.activeElement;
+  const c = $("modalCard");
+  c.innerHTML = html;
+  $("modal").hidden = false;
+  const h = c.querySelector("h2");
+  c.setAttribute("aria-label", h ? h.textContent : "Dialog");
+  if (!c.contains(document.activeElement)) c.focus({ preventScroll: true });
+}
+function closeModal() {
+  if ($("modal").hidden) return;
+  $("modal").hidden = true;
+  $("modalCard").classList.remove("wide", "shot");
+  if (modalFrom && modalFrom.isConnected) modalFrom.focus({ preventScroll: true });
+  modalFrom = null;
+}
+// Esc, × und Klick daneben: geschriebenen Text nicht beim ersten Mal wegwerfen
+function dismissModal() {
+  if ($("modal").hidden) return true;
+  const dirty = [...$("modalCard").querySelectorAll("textarea")].some((t) => !t.readOnly && t.value !== t.defaultValue && t.value.trim());
+  if (dirty && Date.now() - modalWarned > 4000) {
+    modalWarned = Date.now();
+    toast("Noch nicht gespeichert. Zum Verwerfen noch einmal schließen.");
+    return false;
+  }
+  modalWarned = 0;
+  closeModal();
+  return true;
+}
+$("modal").addEventListener("mousedown", (e) => { if (!e.target.closest(".modal-box")) dismissModal(); });
+$("modalX").onclick = dismissModal;
+$("modal").addEventListener("keydown", (e) => {      // Tab bleibt im Dialog
+  if (e.key !== "Tab") return;
+  const f = [...$("modal").querySelectorAll("button, a[href], input, select, textarea, summary, [tabindex='0']")]
+    .filter((x) => !x.disabled && x.getClientRects().length);
+  if (!f.length) return;
+  const a = document.activeElement, first = f[0], last = f[f.length - 1];
+  if (e.shiftKey ? a === first || a === $("modalCard") : a === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+});
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeModal(); closePops(); $("drawer").hidden = true; }
+  if (e.key === "Escape") { if (!dismissModal()) return; closePops(); $("drawer").hidden = true; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); $("newChatBtn").click(); }
 });
 document.addEventListener("click", (e) => {
@@ -1358,7 +1398,7 @@ async function githubPicker() {
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
 const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweiterungen", "Erweiterungen"], ["erweitert", "Erweitert"]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["skills", "datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
+const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["skills", "rollen", "datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
 
@@ -1396,6 +1436,7 @@ function settingsPart(tab) {
         <span><b>Eigener Zweig für jede Aufgabe</b><small>In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst. Aus: Änderungen landen direkt auf dem geöffneten Zweig.</small></span></label>
       <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
         <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
+      ${notizSchalter(st)}
       ${S.sandbox_possible ? `<label class="set-toggle"><input type="checkbox" id="sSandbox" ${st.sandbox ? "checked" : ""}>
         <span><b>Schutz vor Versehen: Befehle nur im Projekt schreiben lassen (Versuch)</b><small>Befehle des Modells können dann außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen. Git-Hooks, <code>git submodule</code> und Git Bash laufen damit nicht; in solchen Fällen fragt die App, ob der Befehl einmal ohne Schutz laufen darf. Bei großen Projekten dauert der erste Befehl je Auftrag einige Sekunden länger.</small></span></label>` : ""}
       ${meldung.html(st)}
@@ -1436,7 +1477,7 @@ function settingsPart(tab) {
           <span><b>Anderer lokaler Server</b><small>OpenAI-kompatibel, z. B. llama-server aus llama.cpp oder LM Studio.</small></span></label>
       </div>
       <div class="set-label">Adresse</div>
-      <div class="set-line"><input id="sUrl" class="set-input" value="${esc(st.backend === "ollama" ? st.ollama_url : st.openai_url)}">
+      <div class="set-line"><input id="sUrl" class="set-input" aria-label="Adresse des Modell-Servers" value="${esc(st.backend === "ollama" ? st.ollama_url : st.openai_url)}">
         <button class="btn" id="sUrlSave">Übernehmen</button></div>
       ${st.backend === "ollama" ? `<div class="set-help">Standard: http://127.0.0.1:11434</div>
         <label class="set-toggle"><input type="checkbox" id="sUnload" ${st.unload_on_exit !== false ? "checked" : ""}>
@@ -1466,6 +1507,7 @@ function settingsPart(tab) {
         Skills aus einem Projekt gelten erst, wenn du sie freigegeben hast – nach jeder Änderung erneut.</div>
       <div id="skillBox"><div class="set-help">Wird geladen …</div></div>`;
   }
+  if (tab === "rollen") return rollenTeil();        // rollen.js
   if (tab === "datenbank") {
     return `<h3>Eigene Datenbank</h3>
       <div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
@@ -1726,13 +1768,29 @@ async function fillSkills(data) {
   });
 }
 
-let mcpPoll = null;
-async function fillMcp() {
+/* Anmeldung im Browser (OAuth) je Server im Netz; Token kommen nie hierher */
+const mcpLogin = (s) => {
+  const l = s.login_lauf || {}, acts = [];
+  if (l.stand === "laeuft") return `<div class="set-help" role="status">${l.host ? `Bitte im Browser bei <b>${esc(l.host)}</b> anmelden …` : "Anmeldung wird vorbereitet …"} <button class="btn small" data-mcp-login="login/cancel">Abbrechen</button></div>`;
+  const text = { angemeldet: `<span class="ok">Angemeldet</span>${s.login_bei ? ` bei ${esc(s.login_bei)}` : ""}`, rechte: "Dem Server fehlen Rechte für einen Aufruf.",
+    abgelaufen: "Die Anmeldung ist abgelaufen.", unlesbar: "Die Anmeldung lässt sich hier nicht entschlüsseln." }[s.login] || "";
+  if (s.login !== "angemeldet") acts.push(`<button class="btn small primary" data-mcp-login="login">${s.login ? "Neu anmelden" : "Anmelden"}</button>`);
+  if (s.login) acts.push(`<button class="btn small" data-mcp-login="logout">Abmelden</button>`);
+  return `<div class="set-help mcp-state">${text} ${acts.join(" ")}</div>${l.stand === "fehler" ? `<div class="mcp-err" role="alert">${esc(l.fehler)}</div>` : ""}`;
+};
+
+let mcpPoll = null, mcpSeen = "";
+async function fillMcp(poll) {
   const box = $("mcpBox");
   let d;
   try { d = await api("/api/mcp"); } catch (e) { d = null; }
   if (!box || !box.isConnected) return;
   if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  clearTimeout(mcpPoll);
+  if (d.starting || d.servers.some((s) => (s.login_lauf || {}).stand === "laeuft")) mcpPoll = setTimeout(() => { if ($("mcpBox")) fillMcp(true); }, 1200);
+  /* beim Nachsehen nur neu zeichnen, wenn sich etwas geändert hat und niemand gerade etwas einträgt */
+  if (poll && (($("mcpAdd") || {}).open || mcpSeen === JSON.stringify(d))) return;
+  mcpSeen = JSON.stringify(d);
   const have = new Set(d.servers.map((s) => s.name));
   const cmdline = (s) => s.url || [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
   const card = (s) => {
@@ -1746,7 +1804,7 @@ async function fillMcp() {
       <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
       ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
       ${s.url ? (s.key_ok === false ? `<div class="mcp-err">Der Schlüssel lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`
-        : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>`) : ""}
+        : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>${s.has_key ? "" : mcpLogin(s)}`) : ""}
       ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
       ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
   };
@@ -1765,7 +1823,12 @@ async function fillMcp() {
         <label>Adresse<input class="set-input" id="mcpUrl" placeholder="https://mcp.beispiel.de/mcp"></label>
         <label>Schlüssel <small id="mcpKeyHint">(falls der Server einen verlangt)</small><input class="set-input" id="mcpKey" type="password" autocomplete="off" spellcheck="false"></label>
         <label class="db-check" id="mcpKeyDelRow" hidden><input type="checkbox" id="mcpKeyDel"> Gespeicherten Schlüssel löschen</label>
-        <div class="set-help">Der Schlüssel wird als Kopfzeile <code>Authorization</code> geschickt und nur an diese Adresse. Eine Anmeldung im Browser (OAuth) geht noch nicht.</div></div>
+        <div class="set-help">Der Schlüssel wird als Kopfzeile <code>Authorization</code> geschickt und nur an diese Adresse.
+          Verlangt der Server eine Anmeldung im Browser (OAuth), lass das Feld leer, speichere und klicke dann beim Server auf „Anmelden“.</div>
+        <details id="mcpClientBox"><summary>Eigene Client-ID</summary><div class="mcp-form">
+        <div class="set-help">Nur nötig, wenn die Anmeldung eine verlangt. Als Rückruf-Adresse trägst du beim Anbieter <code>http://127.0.0.1/callback</code> ein; der Port wechselt bei jeder Anmeldung.</div>
+        <label>Client-ID<input class="set-input" id="mcpClient" autocomplete="off" spellcheck="false"></label>
+        <label>Client-Secret <small id="mcpSecretHint">(falls der Anbieter eines ausgibt)</small><input class="set-input" id="mcpSecret" type="password" autocomplete="off" spellcheck="false"></label></div></details></div>
         <div id="mcpLocal" class="mcp-form">
         <label>Befehl<input class="set-input" id="mcpCmd" placeholder="z. B. npx oder C:\\Tools\\server.exe"></label>
         <label>Argumente<input class="set-input" id="mcpArgs" placeholder='z. B. -y @modelcontextprotocol/server-filesystem "C:\\Daten"'></label>
@@ -1780,10 +1843,13 @@ async function fillMcp() {
     c.querySelector("[data-mcp-on]").onchange = (e) => api("/api/mcp/save", { ...s, args: s.args, enabled: e.target.checked }).then(reload).catch((er) => toast(er.message));
     c.querySelector("[data-mcp-del]").onclick = () => { if (confirm(`MCP-Server „${s.name}“ entfernen?`)) api("/api/mcp/remove", { name: s.name }).then(reload).catch((er) => toast(er.message)); };
     const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
+    c.querySelectorAll("[data-mcp-login]").forEach((b) => { b.onclick = () => { b.disabled = true; api("/api/mcp/" + b.dataset.mcpLogin, { name: s.name }).then(reload).catch((er) => { b.disabled = false; toast(er.message); }); }; });
     c.querySelector("[data-mcp-edit]").onclick = () => {
       $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command;
       mcpKind(!!s.url); $("mcpUrl").value = s.url || ""; $("mcpKey").value = ""; $("mcpKeyDel").checked = false;
       $("mcpKeyDelRow").hidden = !s.has_key;
+      $("mcpClient").value = s.client_id || ""; $("mcpSecret").value = ""; $("mcpClientBox").open = !!s.client_id;
+      $("mcpSecretHint").textContent = s.has_client_secret ? "(gespeichert; leer lassen = unverändert)" : "(falls der Anbieter eines ausgibt)";
       $("mcpKeyHint").textContent = s.has_key ? "(gespeichert; leer lassen = unverändert)" : "(falls der Server einen verlangt)";
       $("mcpArgs").value = s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
       $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
@@ -1793,7 +1859,7 @@ async function fillMcp() {
   $("mcpSave").onclick = () => {
     if ($("mcpKind").value === "netz") {
       if (!$("mcpUrl").value.trim()) return toast("Bitte eine Adresse angeben, die mit https:// beginnt.");
-      return api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", url: $("mcpUrl").value.trim(), key: $("mcpKey").value, key_remove: $("mcpKeyDel").checked, enabled: true })
+      return api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", url: $("mcpUrl").value.trim(), key: $("mcpKey").value, key_remove: $("mcpKeyDel").checked, client_id: $("mcpClient").value, client_secret: $("mcpSecret").value, enabled: true })
         .then(reload).catch((e) => toast(e.message));
     }
     const env = {};
@@ -1801,8 +1867,6 @@ async function fillMcp() {
     api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, enabled: true })
       .then(reload).catch((e) => toast(e.message));
   };
-  clearTimeout(mcpPoll);
-  if (d.starting) mcpPoll = setTimeout(() => { if ($("mcpBox") && !($("mcpAdd") || {}).open) fillMcp(); }, 1200);
 }
 
 async function fillLanguages() {
@@ -1849,7 +1913,7 @@ function openSettings(tab) {
   openModal(`<div class="settings">
     <nav class="set-nav"><h2>Einstellungen</h2>${SETTINGS_TABS.map(([k, t]) => `<button data-tab="${k}">${esc(t)}</button>`).join("")}</nav>
     <div class="set-body"><div id="setBody"></div>
-      <div class="modal-actions"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
+      <div class="modal-actions set-foot"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
   $("modalCard").classList.add("wide");
   $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { settingsTab = b.dataset.tab; renderSettingsTab(); $("modalCard").scrollTop = 0; }));
   $("sClose").onclick = closeModal;
@@ -1876,6 +1940,7 @@ function renderSettingsTab() {
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
   if ($("skillBox")) fillSkills();
+  if ($("rollenBox")) fillRollen();
   if ($("dbBox")) fillDb();
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
@@ -1901,6 +1966,7 @@ function renderSettingsTab() {
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
+  if ($("sNotizen")) $("sNotizen").onchange = (e) => saveSetting({ notizen: e.target.checked });
   if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
@@ -3071,12 +3137,14 @@ function handle(ev) {
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "page") {
-        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ansehen</div>
+        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ${ev.steps ? "bedienen" : "ansehen"}</div>
           <div style="margin-top:6px"><code>${esc(ev.what)}</code></div>
+          ${ev.steps ? `<ol>${ev.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+          <div class="explain"><b>Klicks und Eingaben können in deiner Anwendung Daten ändern.</b></div>` : ""}
           <div class="explain">Die Seite öffnet sich kurz in einem unsichtbaren Browser mit leerem Profil. Ihre Skripte laufen dabei. Internet und Dateien außerhalb des Projekts sind gesperrt. ${ev.cloud
             ? "<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>" : "Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">Immer erlauben für „${esc(ev.scope)}“ (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${ev.steps ? "Bedienen immer" : "Immer"} erlauben für „${esc(ev.scope)}“ (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "db") {
         const q = ev.what === "query";
@@ -3154,13 +3222,13 @@ function handle(ev) {
       c.id = "changes-" + ev.turn;
       c.classList.add("changes");
       c.innerHTML = `<div class="ch-head">${ic("file")}<span class="ch-title">${ev.files.length} ${ev.files.length === 1 ? "Datei" : "Dateien"} geändert</span>
-          <span class="plus">+${add}</span><span class="minus">−${rem}</span>
+          ${plusMinus(add, rem)}
           <span class="card-actions"><button class="btn ghost" data-act="show">Alle anzeigen</button>
           <button class="btn ghost danger" data-act="undo" title="Alle Änderungen dieses Auftrags zurücknehmen">${ic("undo")} Rückgängig</button></span></div>
         <div class="files">${ev.files.map((f, i) => `<button type="button" class="file-row" data-i="${i}" aria-expanded="false">${ic("chevron", "chev")}<span class="path">${esc(f.path)}</span>
           ${f.created ? '<span class="badge">neu</span>' : ""}${f.deleted ? '<span class="badge">gelöscht</span>' : ""}
           ${isTestFile(f.path) ? '<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>' : ""}
-          <span class="fr-num"><span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span></span></button>`).join("")}</div>`;
+          <span class="fr-num">${plusMinus(f.added, f.removed)}</span></button>`).join("")}</div>`;
       const showDiff = (i) => {
         const row = c.querySelector(`.file-row[data-i="${i}"]`);
         const nx = row.nextElementSibling;
@@ -3214,7 +3282,7 @@ function handle(ev) {
       if (i < 0) break;
       c._files[i] = Object.assign({}, c._files[i], ev.file);
       const row = c.querySelector(`.file-row[data-i="${i}"]`);
-      row.querySelector(".fr-num").innerHTML = `<span class="plus">+${ev.file.added}</span> <span class="minus">−${ev.file.removed}</span>`;
+      row.querySelector(".fr-num").innerHTML = `${plusMinus(ev.file.added, ev.file.removed)}`;
       if (ev.file.reverted) row.classList.add("reverted");
       const add = c._files.reduce((a, f) => a + f.added, 0), rem = c._files.reduce((a, f) => a + f.removed, 0);
       const hd = c.querySelector(".ch-head");
@@ -3336,6 +3404,9 @@ function handle(ev) {
       scrollDown();
       break;
     }
+    case "notiz":                                    // notizen.js
+      notizZeigen(ev);
+      break;
     case "rule_suggest": {
       turnCtx(ev.turn).ruleSug = ev.rules || [];
       break;
@@ -3706,7 +3777,7 @@ async function openHooks() {
     ${part("hooksText", "Nach jeder Änderung", "Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Meldet der Befehl einen Fehler, behebt ihn das Modell.", r)}
     ${part("hooksVor", "Vor einem Befehl", "Prüft, was das Modell ausführen will: <code>Muster: Prüfbefehl</code>, z. B. <code>git push*: python pruefe.py</code>. Endet die Prüfung nicht mit 0, läuft der Befehl nicht und das Modell bekommt die Ausgabe als Begründung.", r.vor)}
     ${part("hooksEnde", "Bei Auftragsende", "<code>geändert: Befehl</code> läuft nur, wenn Dateien geändert wurden, <code>immer: Befehl</code> nach jedem Auftrag. Nicht nach „Stopp“.", r.ende)}
-    <div class="card-actions"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
+    <div class="card-actions modal-foot"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
   $("modalCard").classList.add("wide");
   $("hooksText").focus();
   $("hooksCancel").onclick = closeModal;
@@ -4765,7 +4836,7 @@ function sysHtml() {
     `${de1(d.ram.total_gb - d.ram.used_gb)} GB frei`);
   const g = d.gpu;
   if (g) {
-    row("Grafikkarte", `${g.util == null ? "–" : Math.round(g.util) + " %"}${g.clock ? ` · ${de1(g.clock / 1000)} GHz` : ""}`, g.util, 101, "", g.name || "");
+    row("Grafikkarte", `${g.util == null ? "–" : Math.round(g.util) + " %"}${g.clock ? ` · ${g.clock < 1000 ? `${Math.round(g.clock)} MHz` : `${de1(g.clock / 1000)} GHz`}` : ""}`, g.util, 101, "", g.name || "");
     if (g.mem_total_gb) {
       const ld = S && S.settings.model ? loadedInfo(S.settings.model) : null;
       row("Grafikspeicher", `${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB`, 100 * g.mem_used_gb / g.mem_total_gb, 95,
@@ -4821,15 +4892,16 @@ function renderEnv(force) {
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig wechseln">${ic("branch")} ${esc(g.branch || "?")} ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
-      <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln, Freigaben …"}</button>
+      <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln …"}</button>
       ${secOpen("more") ? `<div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
         <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
+        ${p.free ? "" : `<div class="env-k">Notizen</div><div class="env-v">${st.notizen === false ? "ausgeschaltet" : p.notes ? fmtNum(p.notes) : "keine"} · <a href="#" id="envNotizen">ansehen</a></div>`}
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : `<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
         <div class="env-k">Skills</div><div class="env-v"><a href="#" id="envSkills">ansehen</a></div>
@@ -4859,13 +4931,13 @@ function renderEnv(force) {
       ${cx.pct >= 80 ? `<div class="env-help warn">Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema besser einen neuen Chat beginnen.</div>` : ""}</div>`
       : `<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
     ${ctxLive && ctxLive.calls ? `<div class="env-grid" style="margin-top:8px"><div class="env-k">${busy ? "Läuft gerade" : "Letzter Auftrag"}</div><div class="env-v">${ctxLive.calls} Schritt${ctxLive.calls === 1 ? "" : "e"}<div class="env-help">${fmtNum(ctxLive.read)} Token gelesen · ${fmtNum(ctxLive.written)} geschrieben</div></div></div>` : ""}
-    ${ss && ss.turns ? `<div class="env-grid" style="margin-top:8px">
+    ${ss && (ss.turns > 1 || (ss.turns && !(ctxLive && ctxLive.calls))) ? `<div class="env-grid" style="margin-top:8px">
       <div class="env-k">Aufgaben</div><div class="env-v">${fmtNum(ss.turns)}</div>
       <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
       <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
   const changed = `${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
       <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? '<span class="badge">rückgängig</span>' : ""}
-      <span class="plus">+${f.added}</span><span class="minus">−${f.removed}</span></div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
+      ${plusMinus(f.added, f.removed)}</div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
     ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + " Tests bestanden" : ic("x") + " Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}`;
   const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
   const plus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.added), 0), minus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.removed), 0);
@@ -4875,7 +4947,7 @@ function renderEnv(force) {
     plan: () => envSection("plan", "Plan", envTodos.length ? `${doneN} von ${envTodos.length}` : "keiner", planHtml, envTodos.length ? "" : "Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab."),
     bg: () => envSection("bg", "Hintergrund", bg.length ? String(bg.length) : "nichts aktiv", () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
       bg.length ? "" : "Laufende Programme, wartende Aufträge und Downloads erscheinen hier."),
-    files: () => envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} <span class="plus">+${plus}</span> <span class="minus">−${minus}</span>` : envTest ? "" : "keine", () => changed,
+    files: () => envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} ${plusMinus(plus, minus)}` : envTest ? "" : "keine", () => changed,
       files.length || envTest ? "" : "Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis."),
     chat: () => envSection("chat", "Gedächtnis", cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : "leer", () => chat),
     proj: () => envSection("proj", "Projekt", p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : "ohne", () => proj),
@@ -4906,6 +4978,7 @@ function renderEnv(force) {
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));
+  const en = $("envNotizen"); if (en) en.onclick = (e) => { e.preventDefault(); openNotizen(); };
   const es = $("envSkills"); if (es) es.onclick = (e) => { e.preventDefault(); openSettings("skills"); };
   const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
@@ -5108,7 +5181,7 @@ function envGhHtml() {
   const state = [st.toUpload ? `<span class="warn">↑ ${st.toUpload} nicht hochgeladen</span>` : "", st.behind ? `<span class="warn">↓ ${st.behind} neu</span>` : ""]
     .filter(Boolean).join(" · ") || `<span class="ok">aktuell</span>`;
   const pr = prNow();
-  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}<br>${state}${pr
+  return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo).replace("/", "/<wbr>")}</a>` : esc(st.remote)}<br>${state}${pr
     ? `<div>Pull-Request #${pr.number}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? "Prüfungen laufen" : "nichts offen"))}</a></div>` : ""}`;
 }
 function envGhActions() {

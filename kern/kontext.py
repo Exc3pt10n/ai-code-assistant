@@ -19,6 +19,8 @@ RASTER = 4096
 MIN_CTX = 8192
 SCHWELLE = 8192         # ein geladenes Modell nur für mindestens so viel mehr Gedächtnis neu laden
 LANGSAM = 0.75          # unter diesem Anteil des Tempos liegt ein Teil nicht auf der Grafikkarte
+AUSGELAGERT = 0.3       # so viele GB mehr im gemeinsamen Speicher sind noch Messrauschen
+PROBE = 2               # Stand des Einmessens; ältere Messwerte werden einmal neu ausprobiert
 NEU_VERSUCHEN = 7 * 86400     # so lange gilt „zu groß“, danach darf es noch einmal probiert werden
 
 
@@ -300,27 +302,55 @@ def _fit_cold(backend, model: str, base: int) -> tuple[int, int | None]:
         _measure(backend, model, before[0], _usage()[0], ctx)
         rec.update(ok=ctx, tps=tps)
     more = _rechnen(backend, model, *before, True) or 0  # jetzt mit gemessenem Verbrauch
-    if not rec.get("probe") and ctx >= ok:               # einmal je Modell, auch mit Messwerten aus 0.25.1
-        rec["probe"], probe = True, _probe(backend, model, *before, ctx)
-        if probe > more and not (rec.get("zu_gross") and probe >= rec["zu_gross"]):
-            more, ref = probe, None
+    if rec.get("probe") != PROBE and ctx >= ok:          # einmal je Modell, auch mit älteren Messwerten
+        rec["probe"], ref = PROBE, None
+        rec.pop("zu_gross", None)                        # bis 0.26.1 hielt ein alter Fehlversuch das Gedächtnis klein
+        more = max(more, _probe(backend, model, *before, ctx))
     _log(f"{model} mit {ctx} gemessen, möglich wären {more}")
-    for _ in range(2):                                   # passt es nicht, noch einmal in der Mitte versuchen
+    return _wachsen(backend, model, before[0], ctx, more, tps, bool(ref)), gpu
+
+
+def _gesamt() -> tuple[float, float]:
+    """(Verbrauch auf der Karte samt gemeinsamem Speicher, davon gemeinsamer Speicher) in GB."""
+    from . import hardware
+    u = hardware.gpu_usage() or {}
+    geteilt = float(u.get("mem_shared_gb") or 0)
+    return float(u.get("mem_used_gb") or 0) + geteilt, geteilt
+
+
+def _wachsen(backend, model: str, leer: float, ctx: int, more: int, tps: float, bekannt: bool) -> int:
+    """Von ctx aus größere Werte ausprobieren, solange das Tempo hält und nichts in den Arbeitsspeicher rutscht.
+
+    Zwei Messungen zeigen den echten Bedarf je Token (der feste Puffer fällt beim Abziehen weg). Gesehen 22.12.2026:
+    von 28.672 auf 45.056 Token nur 0,1 GB mehr – gerechnet war ein Vielfaches."""
+    rec, needs, best, fehler = _record(backend, model), model_needs(backend, model), ctx, 0
+    verbrauch, geteilt = _gesamt()
+    zu_gross = None
+    for _ in range(5):
         # Beim ersten Mal lohnt jedes Stück, danach nur noch ein deutlicher Gewinn das erneute Laden
-        if more < ctx + (max(SCHWELLE, ctx // 4) if ref else SCHWELLE):
+        if more < best + (max(SCHWELLE, best // 4) if bekannt else SCHWELLE) or fehler >= 2:
             break
         backend.warmup(model, more)
-        neu = _tempo(backend, model, more) if gpu_share(backend, model) == 100 and _platz(_usage()) else None
-        if neu and neu >= LANGSAM * tps:
-            _measure(backend, model, before[0], _usage()[0], more)
-            rec.update(ok=more, tps=max(tps, neu))
-            _save(backend)
-            return more, 100
-        _log(f"{model} mit {more} verworfen: Tempo {neu}, nötig {LANGSAM * tps:.1f}, "
-             f"Grafikkarte {gpu_share(backend, model)} %, {_belegt()}")
-        rec.update(zu_gross=more, zeit=time.time())
-        more = (ctx + more) // 2 // RASTER * RASTER
-    if _loaded(backend, model) and int(_loaded(backend, model).get("context") or ctx) != ctx:
-        backend.warmup(model, ctx)
+        jetzt, jetzt_geteilt = _gesamt()
+        passt = gpu_share(backend, model) == 100 and _platz(_usage()) and jetzt_geteilt - geteilt <= AUSGELAGERT
+        neu = _tempo(backend, model, more) if passt else None
+        if not neu or neu < LANGSAM * tps:
+            _log(f"{model} mit {more} verworfen: Tempo {neu}, nötig {LANGSAM * tps:.1f}, "
+                 f"Grafikkarte {gpu_share(backend, model)} %, {_belegt()}")
+            rec.update(zu_gross=more, zeit=time.time())
+            zu_gross, fehler = more, fehler + 1
+            more = (best + more) // 2 // RASTER * RASTER
+            continue
+        used, total = _usage()
+        _measure(backend, model, leer, used, more)
+        rec.update(ok=more, tps=max(tps, neu))
+        je_token = max((jetzt - verbrauch + 0.1) * GB / (more - best), needs[0] / 16)      # 0,1 GB Messgenauigkeit
+        weiter = more + fitting(total - used - reserve(total), je_token, needs[1])
+        best, verbrauch, bekannt = more, jetzt, True
+        more = min(weiter // RASTER * RASTER, best * 2, needs[1], (zu_gross or 2 ** 40) - RASTER)
+        _log(f"{model} läuft mit {best}, Bedarf {je_token:.0f} Bytes je Token, als Nächstes möglich {more}")
+    ld = _loaded(backend, model)
+    if ld and int(ld.get("context") or best) != best:
+        backend.warmup(model, best)
     _save(backend)
-    return ctx, gpu
+    return best

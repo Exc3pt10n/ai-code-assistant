@@ -1,6 +1,6 @@
 # Vergleich: AI Code Assistant, Claude Code, OpenAI Codex
 
-Stand: 22.12.2026, App-Version 0.22.5. Die Spalte „App“ ist im Code geprüft. Die anderen beiden stammen aus der offiziellen
+Stand: 22.12.2026, App-Version 0.27.0. Die Spalte „App“ ist im Code geprüft. Die anderen beiden stammen aus der offiziellen
 Dokumentation und wurden nicht selbst ausprobiert. Zeichen: ✅ vorhanden · 🟡 teilweise · ❌ fehlt · – dort nicht beschrieben
 gefunden (heißt nicht sicher „gibt es nicht“).
 
@@ -11,15 +11,15 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Lesen, suchen, ändern, Befehle, Tests | ✅ | ✅ | ✅ |
 | Plan zuerst, Aufgabenliste | ✅ | ✅ | ✅ |
 | Stufen für Erlaubnisse | ✅ 4 Stufen, Freigaben je Projekt | ✅ 6 Modi, einer davon mit automatischer Prüfung | ✅ dazu automatische Prüfung |
-| Abschottung durch das Betriebssystem | ❌ nur Sperrliste | 🟡 macOS, Linux, WSL2, nicht Windows direkt | ✅ auch Windows |
-| Laufenden Auftrag lenken | ❌ nur Warteschlange danach | ✅ | ✅ |
-| Helfer (Unteragenten) | 🟡 einer, nur lesend, nacheinander | ✅ mehrere, eigene Rollen | ✅ parallel, eigene Rollen |
-| Projektregeln | 🟡 `.aica`, AGENTS.md, CLAUDE.md, nur im Hauptordner | ✅ auch je Unterordner und Dateimuster | ✅ AGENTS.md |
-| Automatisches Gedächtnis | 🟡 schlägt Regeln vor | ✅ | ✅ (ab Werk aus) |
+| Abschottung durch das Betriebssystem | 🟡 „Schutz vor Versehen“ unter Windows (anfangs aus): Schreiben nur im Projekt | 🟡 macOS, Linux, WSL2, nicht Windows direkt | ✅ auch Windows |
+| Laufenden Auftrag lenken | ✅ Hinweis während der Arbeit oder Warteschlange | ✅ | ✅ |
+| Helfer (Unteragenten) | 🟡 eigene Rollen, nur lesend, nacheinander | ✅ mehrere, eigene Rollen | ✅ parallel, eigene Rollen |
+| Projektregeln | ✅ `.aica`, AGENTS.md, CLAUDE.md, auch je Unterordner und Dateimuster | ✅ auch je Unterordner und Dateimuster | ✅ AGENTS.md |
+| Automatisches Gedächtnis | ✅ Notizen je Projekt, dazu Regelvorschläge | ✅ | ✅ (ab Werk aus) |
 | Eigene Befehle | ✅ | ✅ | ✅ über Skills |
-| Skills (`SKILL.md`), vom Modell selbst gewählt | ❌ | ✅ | ✅ |
-| Befehle bei Ereignissen (Hooks) | 🟡 nur nach einer Änderung | ✅ viele Ereignisse | ✅ viele Ereignisse |
-| Fremde Werkzeuge (MCP) | 🟡 nur lokale Server | ✅ | ✅ auch über HTTP mit Anmeldung |
+| Skills (`SKILL.md`), vom Modell selbst gewählt | ✅ | ✅ | ✅ |
+| Befehle bei Ereignissen (Hooks) | ✅ nach Änderungen, vor Befehlen, bei Auftragsende | ✅ viele Ereignisse | ✅ viele Ereignisse |
+| Fremde Werkzeuge (MCP) | ✅ lokal und im Netz, mit Schlüssel oder Anmeldung | ✅ | ✅ auch über HTTP mit Anmeldung |
 | Plugins | ❌ | ✅ | ✅ |
 
 ## Änderungen, Git und GitHub
@@ -27,25 +27,25 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Funktion | App | Claude Code | Codex |
 |---|---|---|---|
 | Änderungen ansehen, abschnittsweise ablehnen | ✅ | ✅ | ✅ |
-| Kommentar an eine Zeile, Modell bessert nach | ❌ | ✅ Desktop | ✅ App |
+| Kommentar an eine Zeile, Modell bessert nach | ✅ | ✅ Desktop | ✅ App |
 | Code zurücksetzen | ✅ auch Änderungen durch Befehle | ✅ nur Änderungen der Dateiwerkzeuge | ✅ Abschnitt, Datei, alles |
-| Unterhaltung zurücksetzen oder abzweigen | ❌ | ✅ | 🟡 abzweigen |
-| Eigener Zweig je Aufgabe | 🟡 Warteschlange und Pull-Request | ✅ über Worktrees | ✅ über Worktrees |
-| Aufräumen nach dem Zusammenführen | ❌ | 🟡 Worktree beim Beenden, Archivieren nach dem Pull-Request | ✅ alte Worktrees |
+| Unterhaltung zurücksetzen oder abzweigen | ✅ | ✅ | 🟡 abzweigen |
+| Eigener Zweig je Aufgabe | ✅ Zweig je Aufgabe, geplante Aufträge in eigener Kopie | ✅ über Worktrees | ✅ über Worktrees |
+| Aufräumen nach dem Zusammenführen | ✅ | 🟡 Worktree beim Beenden, Archivieren nach dem Pull-Request | ✅ alte Worktrees |
 | Pull-Request anlegen | ✅ | ✅ | 🟡 Cloud; in der App auf GitHub |
-| Pull-Request beobachten: rote Prüfungen und Kommentare beheben | ❌ zeigt nur den Bau-Status | ✅ | – |
-| Code-Prüfung (`/review`) | ✅ einfach | ✅ mit Schweregraden, Sicherheitsprüfung, Kommentare auf GitHub | ✅ |
+| Pull-Request beobachten: rote Prüfungen und Kommentare beheben | ✅ solange die App offen ist | ✅ | – |
+| Code-Prüfung (`/review`) | ✅ mit Schweregraden und Sicherheitsprüfung | ✅ mit Schweregraden, Sicherheitsprüfung, Kommentare auf GitHub | ✅ |
 
 ## Oberfläche und Automatik
 
 | Funktion | App | Claude Code | Codex |
 |---|---|---|---|
 | Desktop-App für Windows | ✅ | ✅ | ✅ |
-| Eingebauter Browser: Webseite starten, ansehen, prüfen | ❌ | ✅ Desktop | ✅ App |
-| Meldung, wenn ein Auftrag fertig ist | ❌ | ✅ | – |
+| Eingebauter Browser: Webseite starten, ansehen, prüfen | ✅ ansehen und bedienen, nur lokale Seiten | ✅ Desktop | ✅ App |
+| Meldung, wenn ein Auftrag fertig ist | ✅ | ✅ | – |
 | Mehrere Aufträge gleichzeitig | ❌ nacheinander | ✅ | ✅ |
-| Geplante Aufträge | ❌ | ✅ | ✅ |
-| Ohne Oberfläche für Skripte und CI | ❌ | ✅ | ✅ |
+| Geplante Aufträge | ✅ solange die App offen ist | ✅ | ✅ |
+| Ohne Oberfläche für Skripte und CI | ✅ | ✅ | ✅ |
 | Vom Handy steuern, Cloud-Sitzungen | ❌ | ✅ | ✅ |
 | VS-Code-Erweiterung | ❌ | ✅ | ✅ |
 

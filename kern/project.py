@@ -213,6 +213,14 @@ class Project:
             return ""
         return render_outline([tuple(x) for x in e.outline])
 
+    def outline_range(self, rel: str, start: int, end: int, limit: int = 0) -> str:
+        """Gliederung nur für einen Zeilenbereich, auf Wunsch gekappt (ganze Zeilen)."""
+        e = self.files.get(rel)
+        text = render_outline([tuple(x) for x in (e.outline if e else None) or [] if start <= x[0] <= end])
+        if limit and len(text) > limit:
+            text = text[:limit].rsplit("\n", 1)[0] + "\n  …"
+        return text
+
     def _csproj_text(self, rel: str) -> str:
         try:
             return (self.root / rel).read_text(encoding="utf-8-sig", errors="replace")[:20000]

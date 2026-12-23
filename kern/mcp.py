@@ -20,8 +20,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, geheim, mcp_http
-from .config import data_dir
+from . import __version__, geheim, mcp_http, mcp_oauth
+from .config import data_dir, ersetzen
 
 PROTOCOL = "2025-06-18"
 START_TIMEOUT = 30           # Sekunden bis zur Antwort auf initialize (npx lädt beim ersten Mal nach)
@@ -75,12 +75,29 @@ def _remote(name: str, url: str, key: str = "", enabled: bool = True, key_ok: bo
             "key_ok": key_ok, "enabled": enabled}
 
 
+def _keep_broken() -> None:
+    """Eine beschädigte Datei nicht einfach überschreiben: Darin stehen vielleicht noch alle anderen Server."""
+    f = _file()
+    try:
+        ersetzen(f, f.with_name(f"{f.name}.defekt-{time.strftime('%Y%m%d-%H%M%S')}"))
+    except OSError:
+        pass
+
+
 def save(servers: list[dict]) -> None:
     rows = []
-    try:                                       # nicht entschlüsselbare Schlüssel (anderer PC) nicht überschreiben
-        old = {s["name"]: s.get("key") for s in json.loads(_file().read_text(encoding="utf-8")) if s.get("url")}
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        old = {}
+    old, old_env = {}, {}                      # nicht entschlüsselbare Schlüssel (anderer PC) nicht überschreiben
+    try:
+        d = json.loads(_file().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        d = []
+    except ValueError:
+        _keep_broken()
+        d = []
+    for s in d if isinstance(d, list) else []:
+        if isinstance(s, dict) and s.get("name"):
+            old[s["name"]] = s.get("key") if s.get("url") else None
+            old_env[s["name"]] = {k: v for k, v in (s.get("env") or {}).items() if not geheim.unprotect(str(v))[1]}
     for s in servers:
         if s.get("url"):
             lost = s.get("key_ok") is False and not s.get("key")
@@ -90,7 +107,8 @@ def save(servers: list[dict]) -> None:
             continue
         rows.append({"name": clean_name(s["name"]), "command": str(s["command"]).strip(),
                      "args": [str(a) for a in s.get("args") or []],
-                     "env": {str(k): geheim.protect(str(v)) for k, v in (s.get("env") or {}).items()},
+                     "env": {str(k): old_env.get(s["name"], {}).get(k, "") if not v else geheim.protect(str(v))
+                             for k, v in (s.get("env") or {}).items()},
                      "enabled": bool(s.get("enabled", True))})
     f = _file()
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -98,7 +116,8 @@ def save(servers: list[dict]) -> None:
     tmp.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
     if os.name != "nt":
         os.chmod(tmp, 0o600)
-    os.replace(tmp, f)
+    ersetzen(tmp, f)
+    mcp_oauth.aufraeumen(servers)
 
 
 def public(servers: list[dict]) -> list[dict]:
@@ -138,6 +157,7 @@ def _upsert_remote(name: str, entry: dict) -> list[dict]:
     Adresse beim selben Server bleibt: Sonst ginge der Schlüssel an einen anderen."""
     url = mcp_http.adresse_pruefen(entry["url"])
     key = mcp_http.schluessel_pruefen(entry.get("key") or "")
+    mcp_oauth.client_pruefen(entry.get("client_id"), entry.get("client_secret"))
     servers = load()
     old = next((s for s in servers if s["name"] == name and s.get("url")), None)
     ok = True
@@ -146,6 +166,7 @@ def _upsert_remote(name: str, entry: dict) -> list[dict]:
     servers = [s for s in servers if s["name"] != name] + [
         _remote(name, url, key, entry.get("enabled", True) is not False, ok)]
     save(servers)
+    mcp_oauth.eintragen(name, url, entry.get("client_id"), entry.get("client_secret"))
     return servers
 
 
@@ -266,6 +287,7 @@ class Client:
         self._lock = threading.Lock()
         self._cond = threading.Condition()
         self._results: dict[int, dict] = {}
+        self._offen: set[int] = set()            # Anfragen, auf deren Antwort noch jemand wartet
 
     # -- Prozess
     def start(self, timeout: float = START_TIMEOUT) -> None:
@@ -320,13 +342,14 @@ class Client:
 
     # -- JSON-RPC
     def _send(self, msg: dict) -> None:
-        if not self.alive():
+        p = self.proc                            # stop() in einem anderen Thread setzt das Feld auf None
+        if not p or p.poll() is not None:
             raise McpError(self._dead_text())
         data = (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
         with self._lock:
             try:
-                self.proc.stdin.write(data)
-                self.proc.stdin.flush()
+                p.stdin.write(data)
+                p.stdin.flush()
             except (OSError, ValueError) as e:
                 raise McpError(f"Verbindung zum Server „{self.name}“ abgebrochen: {e}") from e
 
@@ -337,6 +360,15 @@ class Client:
         with self._cond:
             self._next += 1
             rid = self._next
+            self._offen.add(rid)
+        try:
+            return self._antwort(rid, method, params, timeout, should_stop)
+        finally:
+            with self._cond:                     # Antworten, auf die niemand mehr wartet, nicht aufheben
+                self._offen.discard(rid)
+                self._results.pop(rid, None)
+
+    def _antwort(self, rid: int, method: str, params: dict, timeout: float, should_stop) -> dict:
         self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
         end = time.time() + timeout
         with self._cond:
@@ -372,7 +404,8 @@ class Client:
                 self._answer(msg)
             elif "id" in msg:
                 with self._cond:
-                    self._results[msg["id"]] = msg
+                    if isinstance(msg["id"], int) and msg["id"] in self._offen:
+                        self._results[msg["id"]] = msg
                     self._cond.notify_all()
         with self._cond:
             self._cond.notify_all()
@@ -495,7 +528,8 @@ class Manager:
             c = self.clients.get(s["name"])
             out.append({**s, "running": bool(c and c.alive()), "tools": [t["name"] for t in c.tools] if c else [],
                         "server": (c.server_info.get("name") if c else "") or "",
-                        "error": self.errors.get(s["name"], "")})
+                        "error": self.errors.get(s["name"], ""),
+                        **(mcp_oauth.oeffentlich(s["name"], s["url"]) if s.get("url") else {})})
         return out
 
     def stop_all(self) -> None:

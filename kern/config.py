@@ -206,6 +206,7 @@ DEFAULTS = {
     "plan_mode": "gross",           # Plan zuerst: „gross“ (größere Aufträge), „immer“ oder „nie“
     "task_branch": True,            # G1: vor der ersten Änderung auf dem Hauptzweig einen Zweig ai/… anlegen
     "rule_review": True,            # zweiter Blick: frischer Modellaufruf prüft den Code Regel für Regel
+    "notizen": True,                # das Modell merkt sich je Projekt kurze Erkenntnisse (kern/notizen.py)
     "selftest": True,               # ohne Tests im Projekt: Modell prüft Änderungen mit kurzem Prüfskript
     "selftest_frame": True,         # Gerüst des Prüfskripts schreibt die App selbst (Laden, Prüfhilfe)
     "web_access": "fragen",         # Internet-Recherche: aus | fragen | erlaubt
@@ -233,6 +234,17 @@ OLD_UPDATE_REPOS = {"Exc3pt10n/kern"}
 
 
 SECRET_KEYS = ("github_token", "web_ollama_key")
+
+
+def ersetzen(neu, ziel) -> None:
+    """Fertig geschriebene Datei an ihren Platz setzen. Windows lehnt das ab, solange jemand die alte liest (ein
+    anderer Thread, Virenscanner, Dateisuche) – das dauert nur kurz, also noch einmal versuchen."""
+    for warten in (0.02, 0.05, 0.1, 0.2, 0.4, 0.8):
+        try:
+            return os.replace(neu, ziel)
+        except PermissionError:
+            time.sleep(warten)
+    os.replace(neu, ziel)
 
 
 class Settings:
@@ -326,4 +338,4 @@ class Settings:
                 os.chmod(tmp, 0o600)             # nur für dich lesbar
             except OSError:
                 pass
-        tmp.replace(self.path)
+        ersetzen(tmp, self.path)

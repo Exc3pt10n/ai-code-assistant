@@ -58,7 +58,7 @@ def _auftrag(args) -> str:
     if text == "-":
         if sys.stdin is None or sys.stdin.isatty():
             raise Falsch("Kein Auftrag: Text hinter -p angeben oder über die Standardeingabe schicken.")
-        text = _entziffern(sys.stdin.buffer.read(MAX_TEXT + 1))
+        text = _entziffern(sys.stdin.buffer.read(4 * MAX_TEXT + 4))
     text = text.strip()
     if not text:
         raise Falsch("Der Auftrag ist leer.")

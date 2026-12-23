@@ -29,7 +29,7 @@ def add_secret(value: str):
 
 def redact(text: str) -> str:
     text = _TOKEN.sub("***", text)
-    for s in _secrets:
+    for s in list(_secrets):
         text = text.replace(s, "***")
     return text
 

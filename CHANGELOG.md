@@ -2,6 +2,33 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.27.0 – 23.12.2026
+
+**Neu**
+- **Notizen zum Projekt:** Das Modell merkt sich kurze, dauerhafte Erkenntnisse für den nächsten Chat, zum Beispiel den richtigen Testbefehl. Du siehst, änderst und löschst sie rechts unter „Umgebung“. Zugangsdaten werden nicht gespeichert, und Notizen aus Chats mit fremdem Text gelten erst nach deiner Zustimmung. Abschaltbar in den Einstellungen.
+- **Helfer-Rollen:** Eigene Aufträge für den Helfer als Textdatei, zum Beispiel „auf Sicherheitslücken prüfen“. Auch vorhandene Rollen aus `.claude/agents` werden erkannt. Rollen aus einem Projekt gelten erst nach deiner Freigabe.
+- **Webseite bedienen:** Das Modell kann auf einer lokalen Seite klicken, Felder ausfüllen und Tasten drücken und sieht danach das Ergebnis. Du bestätigst die Schritte vorher, außer bei „Alles ohne Nachfrage“. Bei „Nur lesen“ geht es nicht.
+- **MCP-Server mit Anmeldung:** Server im Netz, die eine Anmeldung im Browser verlangen, lassen sich jetzt verbinden („Anmelden“ unter Einstellungen, Erweiterungen).
+
+**Verbessert**
+- **Weniger doppeltes Lesen:** Passt eine große Datei nicht ins Gedächtnis, las das Modell sie immer wieder von vorn. Jetzt bleibt von gelesenen Teilen eine Übersicht der Funktionen stehen, und beim dritten Mal bekommt das Modell statt des ganzen Abschnitts diese Übersicht.
+- **Mehr Gedächtnis:** Die App misst jetzt, wie viel Grafikspeicher ein größeres Gedächtnis wirklich kostet, und wächst weiter, solange das Tempo hält und nichts in den Arbeitsspeicher rutscht. Das erste Laden eines Modells dauert dadurch einmal länger.
+- **Fenster:** Das × zum Schließen ist immer sichtbar, Tab bleibt im Fenster. Geschriebener Text in „Projektregeln“ und „Automatische Befehle“ geht durch Esc oder einen Klick daneben nicht mehr sofort verloren.
+- **Seitenleiste:** Lange Zweignamen brauchen nur noch eine Zeile.
+- **Große Änderungen:** Die Änderungskarte vergleicht auch Dateien mit Tausenden Zeilen in unter einer Sekunde.
+
+**Behoben**
+- **Hochladen:** Dateien wie `.env.example`, die schon im Repository lagen, wurden beim Hochladen dort gelöscht. Umbenannte Dateien kommen jetzt vollständig in den Commit.
+- **Rückgängig:** Dateien, die beim Sichern gesperrt waren, werden beim Zurücksetzen nicht mehr gelöscht.
+- **„Immer erlauben“** galt auch für Befehle, die mit `&&` oder `;` angehängt waren. Die Sperrregeln erkennen jetzt auch Löschbefehle hinter `cd`, `if` oder in einer weiteren Shell.
+- **Zeichen und Zeilenenden:** Dateien mit alten DOS-Umlauten oder gemischten Zeilenenden bleiben beim Ändern erhalten.
+- **Lange Unterhaltungen** verloren beim Speichern ihren Anfang.
+- **„Stopp“** direkt nach dem Absenden ging verloren. Zwei Aufträge können nicht mehr gleichzeitig starten, auch nicht in der Warteschlange.
+- **Warteschlange:** Ein Zweig mit eigenen Commits des Modells wird nicht mehr gelöscht.
+- **GitHub-Schlüssel** wird auch in umgewandelter Form und in Programm-Ausgaben verborgen.
+- **Update:** Schlägt es fehl, bleibt die alte Version vollständig erhalten.
+- **Klonen:** Ein abgebrochener Klon gilt nicht mehr als fertig, gleichnamige Repositorys werden unterschieden.
+
 ## 0.26.1 – 22.12.2026
 
 **Verbessert**

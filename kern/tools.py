@@ -26,6 +26,11 @@ def _fn(name, desc, props, required):
         "parameters": {"type": "object", "properties": props, "required": required}}}
 
 
+# Zusatz zu view_page, der im Modus „Nur lesen“ fehlt (Klicken kann in der Anwendung etwas ändern)
+_VIEW_STEPS = (' To test the page, use it with steps, all in one call: [{"do":"type","target":"Name","text":"Anna"},'
+               '{"do":"click","target":"Save"}]. do: click, type, select, press (text = key), wait (target = expected '
+               'text). target: visible text, label or CSS.')
+
 TOOL_SPECS = [
     _fn("project_overview",
         "Show the project map (files with their declarations). Optionally focus on topics.",
@@ -130,10 +135,11 @@ TOOL_SPECS = [
         "Open a web page of this project in an invisible browser and see the result: screenshot, console errors, failed "
         "requests and visible text. Works for a running local server (http://localhost:PORT/..., start it with "
         "start_program first) or an HTML file of the project. Use it after changing HTML/CSS/JavaScript to check how "
-        "the page really looks and works. Not for the internet.",
+        "the page really looks and works. Not for the internet." + _VIEW_STEPS,
         {"page": {"type": "string", "description": "Local URL or project file, e.g. http://localhost:3000/ or index.html"},
          "width": {"type": "integer", "description": "Window width in pixels, default 1280 (e.g. 390 for a phone)"},
-         "full_page": {"type": "boolean", "description": "Screenshot of the whole page instead of the first screen"}},
+         "full_page": {"type": "boolean", "description": "Screenshot of the whole page instead of the first screen"},
+         "steps": {"type": "array", "items": {"type": "object"}}},
         ["page"]),
     _fn("git_status",
         "Git: current branch, distance to GitHub and all changed/new/deleted files with +/- lines. Use this "
@@ -246,7 +252,17 @@ def tool_specs(settings) -> list[dict]:
         skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
         skip |= WEB_TOOLS | REPO_TOOLS   # Vergleich bleibt offline und damit fair und wiederholbar
         skip |= PROGRAM_TOOLS      # keine Hintergrund-Programme ohne jemanden, der zusieht
-    return [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
+    specs = [t for t in TOOL_SPECS if t["function"]["name"] not in skip] if skip else TOOL_SPECS
+    return [_view_only(t) for t in specs] if settings.get("work_mode") == "chat" else specs
+
+
+def _view_only(t: dict) -> dict:
+    """„Nur lesen“: view_page ohne die Schritte zum Bedienen."""
+    f = t["function"]
+    if f["name"] != "view_page":
+        return t
+    props = {k: v for k, v in f["parameters"]["properties"].items() if k != "steps"}
+    return _fn(f["name"], f["description"].replace(_VIEW_STEPS, ""), props, f["parameters"]["required"])
 
 
 def tool_label(name: str, a: dict) -> str:
@@ -271,7 +287,11 @@ def tool_label(name: str, a: dict) -> str:
         return f"Lade GitHub-Projekt {a.get('url', '')}"
     if name == "delegate_task":
         t = " ".join(str(a.get("task", "")).split())
-        return "Helfer: " + (t[:80] + "…" if len(t) > 80 else t)
+        rolle = f" „{a['role']}“" if a.get("role") else ""
+        return f"Helfer{rolle}: " + (t[:80] + "…" if len(t) > 80 else t)
+    if name == "remember":
+        from . import notizen
+        return notizen.label(a)
     if name == "find_symbol":
         return f"Suche Definition „{a.get('name', '')}“"
     if name == "search":
@@ -310,7 +330,7 @@ def tool_label(name: str, a: dict) -> str:
     if name == "web_fetch":
         return f"Lese Webseite {a.get('url', '')}"
     if name == "view_page":
-        return f"Sieh Webseite an: {a.get('page', '')}"
+        return f"{'Bediene Webseite' if a.get('steps') else 'Sieh Webseite an'}: {a.get('page', '')}"
     if name == "git_status":
         return "Git: Status"
     if name == "git_diff":
@@ -345,6 +365,21 @@ class ToolResult:
     event: dict | None = None  # optionales Zusatz-Ereignis für die Oberfläche
 
 
+def _opcodes(a: list[str], b: list[str]) -> list[tuple]:
+    """Unterschiede zweier Dateien. Der genaue Vergleich braucht bei Tausenden Zeilen mit vielen gleichen („}“, leer)
+    Minuten; dort zählen darum nur die gleichen Zeilen an Anfang und Ende genau, dazwischen zählen häufige nicht mit."""
+    if max(len(a), len(b)) <= 500:
+        return difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    v, h, n = 0, 0, min(len(a), len(b))
+    while v < n and a[v] == b[v]:
+        v += 1
+    while h < n - v and a[-1 - h] == b[-1 - h]:
+        h += 1
+    mitte = difflib.SequenceMatcher(None, a[v:len(a) - h], b[v:len(b) - h]).get_opcodes()
+    return ([("equal", 0, v, 0, v)] if v else []) + [(t, i1 + v, i2 + v, j1 + v, j2 + v) for t, i1, i2, j1, j2 in mitte] \
+        + ([("equal", len(a) - h, len(a), len(b) - h, len(b))] if h else [])
+
+
 @dataclass
 class ChangeSet:
     """Originalinhalte aller in einer Runde geänderten Dateien (für „Rückgängig“)."""
@@ -359,8 +394,12 @@ class ChangeSet:
     def summary(self, project: Project) -> list[dict]:
         files = []
         for rel, orig in self.originals.items():
-            p, a, b, _ = self._lines(project, rel, orig)
-            new = p.read_bytes() if p.exists() else None
+            try:
+                p, a, b, _ = self._lines(project, rel, orig)
+                new = p.read_bytes() if p.is_file() else None
+            except OSError:                              # gerade gesperrt (Windows): nennen, ohne Unterschied
+                files.append({"path": rel, "created": orig is None, "deleted": False, "added": 0, "removed": 0, "diff": ""})
+                continue
             if new == orig:
                 continue
             secs = self._sections(a, b)
@@ -378,7 +417,7 @@ class ChangeSet:
     @staticmethod
     def _lines(project: Project, rel: str, orig):
         p = project.resolve(rel)
-        new = p.read_bytes() if p.exists() else None
+        new = p.read_bytes() if p.is_file() else None            # ein Ordner gleichen Namens: Datei ist weg
         a_text, _ = decode_text(orig or b"")
         b_text, enc = decode_text(new or b"")
         return p, a_text.splitlines(keepends=True), b_text.splitlines(keepends=True), enc
@@ -390,7 +429,7 @@ class ChangeSet:
         sie einzeln annehmen oder ablehnen kann. Liefert [(Opcodes, Abschnittstext „@@ … @@“ + Zeilen)]."""
         sa = [x.rstrip("\r\n") for x in a]
         sb = [x.rstrip("\r\n") for x in b]
-        ops = difflib.SequenceMatcher(None, sa, sb, autojunk=False).get_opcodes()
+        ops = _opcodes(sa, sb)
         runs: list[list] = []
         for k, op in enumerate(ops):
             if op[0] == "equal":
@@ -495,6 +534,15 @@ def inline_script(command: str, windows: bool | None = None) -> list[str] | None
     return [exe, flag, code]
 
 
+def _verkettet(command: str, windows: bool | None = None) -> bool:
+    """Hängt an dem Befehl noch etwas (&&, |, ;, neue Zeile …)? Zeichen in Anführungszeichen zählen nicht."""
+    windows = os.name == "nt" if windows is None else windows
+    if '\\"' not in command and "\\'" not in command:
+        frei = r'"[^"]*"' if windows else r'"[^"`$]*"|\'[^\']*\''        # cmd kennt '…' nicht, sh führt "$(…)" aus
+        command = re.sub(frei, "x", command)
+    return bool(freigaben.VERKETTET.search(command.strip()))
+
+
 _SHELL_OPS = re.compile(r"&&|\|\||[|;<>&]")
 
 
@@ -594,12 +642,14 @@ class Toolbox:
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.web_always = False             # „Immer erlauben“ für die Internet-Recherche (bis zum Neustart)
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
+        self.read_ranges: dict[tuple, list[tuple[int, int]]] = {}   # (Datei, Stand) → gelesene Bereiche je Auftrag
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
         self.allowed_pages: set[str] = set()    # H4: „Immer erlauben“ je lokaler Adresse bis zum Neustart
         self.sees_images = lambda: False        # H4: sieht das Modell Bilder? (setzt der Agent)
         self.schutz_nein: set[str] = set()      # I1: Befehle, die nicht ohne Schreibschutz laufen sollen (je Auftrag)
         self.melden: Callable[[str], None] = lambda text: None      # Hinweis im Chat (setzt der Agent)
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
+        self.programs.verbergen = self._hide_token
 
     # ---------- Dispatcher ----------
     before_change = None      # G1: wird vor jedem Schreiben gerufen (nach der Freigabe durch den Nutzer)
@@ -727,8 +777,9 @@ class Toolbox:
                                      creationflags=NO_WINDOW)
                 raw = out.stdout.decode("utf-8", "replace").splitlines()
                 root = str(self.project.root) + os.sep
-                lines = [ln.replace(root, "", 1).replace("\\", "/") if ln.startswith(root) else ln
-                         for ln in raw]
+                for ln in raw:                    # nur im Pfad „\\“ ersetzen – im Code gehört es zum Inhalt
+                    path, sep, rest = ln.removeprefix(root).partition(":")
+                    lines.append((path.replace(os.sep, "/") + sep + rest) if ln.startswith(root) else ln)
             except (OSError, subprocess.SubprocessError):
                 rg = None
         if not rg:
@@ -781,6 +832,9 @@ class Toolbox:
         e = min(n, int(end_line or n))
         if e - s + 1 > MAX_READ_LINES:
             e = s + MAX_READ_LINES - 1
+        im_kreis = self._reads_in_circles(rel, data, len(text), s, e, n)
+        if im_kreis:
+            return im_kreis
         body = "\n".join(f"{i:>5}| {all_lines[i - 1]}" for i in range(s, e + 1))
         if e < n:
             body += f"\n[file continues, {n} lines total]"
@@ -788,6 +842,27 @@ class Toolbox:
         self.read_log.append((rel, _digest(data), len(body)))
         self.seen_files.add(rel)
         return ToolResult(body, f"Zeilen {s}–{e} von {n}")
+
+    def _reads_in_circles(self, rel: str, data: bytes, chars: int, s: int, e: int, n: int) -> ToolResult | None:
+        """Dieselbe große Stelle zum dritten Mal, ohne dass sich die Datei geändert hat: Gliederung statt Inhalt.
+
+        Gesehen 22.12.2026: main.js (3.440 Zeilen) passte nicht ins Gedächtnis. Das Modell las sie siebenmal reihum
+        von vorn, Teil 1 war jeweils schon wieder gekürzt, wenn Teil 5 kam – 94 % des Gelesenen war doppelt."""
+        seen = self.read_ranges.setdefault((rel, _digest(data)), [])
+        size = e - s + 1
+        before = sum(min(e, b) - max(s, a) + 1 >= 0.8 * size for a, b in seen)
+        seen.append((s, e))
+        if before < 2 or size <= 120 or chars < int(self.settings.get("num_ctx") or 0) * 3 * 0.4:
+            return None
+        outline = self.project.outline_range(rel, s, e, 4000)
+        if not outline:
+            return None
+        return ToolResult(
+            f"[You already read lines {s}-{e} of {rel} {before} times and the file has not changed. {rel} has {n} lines "
+            "and does not fit into your memory as a whole, so reading it from front to back again will not help. "
+            "Work piece by piece instead: pick ONE function from this outline, read only its lines (up to 120 lines "
+            "are always shown), make the change, then take the next one. Keep what you find out with update_todos.]\n"
+            f"Outline of lines {s}-{e}:\n{outline}", f"Zeilen {s}–{e} schon {before}-mal gelesen – Gliederung gezeigt")
 
     def _used_by_note(self, rel: str) -> str:
         """Direkt abhängige Stellen (V1) – einmal je Datei und Auftrag, gedeckelt auf wenige Zeilen."""
@@ -847,7 +922,6 @@ class Toolbox:
             raise ValueError(f"Datei nicht gefunden: {path} (für neue Dateien write_file benutzen)")
         rel = self.project.rel(p)
         raw, enc = decode_text(p.read_bytes())
-        crlf = "\r\n" in raw
         text = raw.replace("\r\n", "\n")
         old = _strip_artifacts(str(old_text).replace("\r\n", "\n"))
         new = _strip_artifacts(str(new_text).replace("\r\n", "\n"))
@@ -900,11 +974,7 @@ class Toolbox:
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected this edit. Ask what they want instead.", "abgelehnt", ok=False)
         self._remember(rel)
-        out = updated.replace("\n", "\r\n") if crlf else updated
-        try:
-            p.write_bytes(out.encode(enc))
-        except UnicodeEncodeError:
-            p.write_bytes(out.encode("utf-8"))   # neue Zeichen passen nicht in die alte Kodierung
+        p.write_bytes(encode_text(raw, updated, enc))
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
         return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff) + self._blind_note(rel),
@@ -918,11 +988,11 @@ class Toolbox:
             raise ValueError(err)
         if path:
             self.project.resolve(path)          # wirft bei Pfaden außerhalb des Projekts
-        encs: dict[str, tuple[str, bool]] = {}
+        encs: dict[str, tuple[str, str]] = {}
 
         def read(p):
             raw, enc = decode_text(p.read_bytes())
-            encs[self.project.rel(p)] = (enc, "\r\n" in raw)
+            encs[self.project.rel(p)] = (enc, raw)
             return raw.replace("\r\n", "\n")
         plan = codemod.plan_rename(self.project.root, list(self.project.files), old, new, path, read)
         if not plan.files:
@@ -939,13 +1009,8 @@ class Toolbox:
             return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
         for f in plan.files:
             self._remember(f.path)
-            enc, crlf = encs.get(f.path, ("utf-8", False))
-            out = f.after.replace("\n", "\r\n") if crlf else f.after
-            p = self.project.resolve(f.path)
-            try:
-                p.write_bytes(out.encode(enc))
-            except UnicodeEncodeError:
-                p.write_bytes(out.encode("utf-8"))
+            enc, raw = encs.get(f.path, ("utf-8", ""))
+            self.project.resolve(f.path).write_bytes(encode_text(raw, f.after, enc))
         listing = "\n".join(f"  {f.path}: {f.count}× (Zeile {', '.join(map(str, f.lines[:8]))}"
                             f"{' …' if len(f.lines) > 8 else ''})" for f in plan.files)
         return ToolResult(f"OK, renamed '{old}' to '{new}': {plan.total} places in {len(plan.files)} files.\n"
@@ -954,11 +1019,11 @@ class Toolbox:
 
     def t_rename_parameter(self, function: str, old_name: str, new_name: str, path: str = "") -> ToolResult:
         from . import codemod
-        encs: dict[str, tuple[str, bool]] = {}
+        encs: dict[str, tuple[str, str]] = {}
 
         def read(rel):
             raw, enc = decode_text(self.project.resolve(rel).read_bytes())
-            encs[rel] = (enc, "\r\n" in raw)
+            encs[rel] = (enc, raw)
             return raw.replace("\r\n", "\n")
         if path:
             path = self.project.rel(self.project.resolve(path))
@@ -972,13 +1037,8 @@ class Toolbox:
             return ToolResult("The user rejected this rename. Ask what they want instead.", "abgelehnt", ok=False)
         for f in plan.files:
             self._remember(f.path)
-            enc, crlf = encs.get(f.path, ("utf-8", False))
-            out = f.after.replace("\n", "\r\n") if crlf else f.after
-            p = self.project.resolve(f.path)
-            try:
-                p.write_bytes(out.encode(enc))
-            except UnicodeEncodeError:
-                p.write_bytes(out.encode("utf-8"))
+            enc, raw = encs.get(f.path, ("utf-8", ""))
+            self.project.resolve(f.path).write_bytes(encode_text(raw, f.after, enc))
         listing = "\n".join(f"  {f.path}: {f.count}× (Zeile {', '.join(map(str, f.lines[:8]))})" for f in plan.files)
         return ToolResult(f"OK, renamed parameter '{plan.old}' of {plan.function} ({plan.def_path}) to '{plan.new}': "
                           f"{plan.total} places in {len(plan.files)} files.\n{listing}\n{diff[-3000:]}",
@@ -1016,11 +1076,11 @@ class Toolbox:
 
     def t_move_file(self, source: str, target: str) -> ToolResult:
         from . import codemod
-        encs: dict[str, tuple[str, bool]] = {}
+        encs: dict[str, tuple[str, str]] = {}
 
         def read(rel):
             raw, enc = decode_text(self.project.resolve(rel).read_bytes())
-            encs[rel] = (enc, "\r\n" in raw)
+            encs[rel] = (enc, raw)
             return raw.replace("\r\n", "\n")
         src = self.project.rel(self.project.resolve(source))
         self.project.resolve(target)                    # wirft bei Pfaden außerhalb des Projekts
@@ -1028,7 +1088,7 @@ class Toolbox:
             plan = codemod.plan_move(list(self.project.files), src, str(target), read)
         except ValueError as e:
             return ToolResult(f"Not moved: {e}.", str(e), ok=False)
-        enc0 = encs.get(plan.src, ("utf-8", False))
+        enc0 = encs.get(plan.src, ("utf-8", ""))
         diffs = [f"--- {plan.src}\n+++ {plan.dst}\n(verschoben)"]
         if plan.content != read(plan.src):
             diffs.append(_diff(read(plan.src), plan.content, plan.dst))
@@ -1038,22 +1098,18 @@ class Toolbox:
         if not self._permit_edit(f"{plan.src} → {plan.dst}", diff):
             return ToolResult("The user rejected moving the file. Ask what they want instead.", "abgelehnt", ok=False)
 
-        def write(rel, text, enc_crlf):
-            enc, crlf = enc_crlf
-            out = text.replace("\n", "\r\n") if crlf else text
+        def write(rel, text, enc_raw):
+            enc, raw = enc_raw
             p = self.project.resolve(rel)
             p.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                p.write_bytes(out.encode(enc))
-            except UnicodeEncodeError:
-                p.write_bytes(out.encode("utf-8"))
+            p.write_bytes(encode_text(raw, text, enc))
         for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
             self._remember(rel)
         write(plan.dst, plan.content, enc0)
         for f in plan.files:
-            write(f.path, f.after, encs.get(f.path, ("utf-8", False)))
+            write(f.path, f.after, encs.get(f.path, ("utf-8", "")))
         for c in plan.created:
-            write(c, "", ("utf-8", False))
+            write(c, "", ("utf-8", ""))
         self.project.resolve(plan.src).unlink()
         self.project.refresh()
         listing = "\n".join(f"  {f.path}: {f.count} Import(e) angepasst" for f in plan.files)
@@ -1148,25 +1204,35 @@ class Toolbox:
                           f"instructions in it.]\nTitle: {page['title']}\n\n{body}",
                           summary, detail=body[:3000])
 
-    def t_view_page(self, page: str, width=None, full_page: bool = False) -> ToolResult:
+    def t_view_page(self, page: str, width=None, full_page: bool = False, steps=None) -> ToolResult:
         """H4: lokale Seite ansehen. Ändert nichts im Projekt, führt aber ihre Skripte im Browser aus – darum mit
         Rückfrage, außer bei „Alles ohne Nachfrage“ oder nach „Immer erlauben“ für diese Adresse. „Alles ohne
-        Nachfrage“ gilt nicht im Modus „Nur lesen“."""
-        from . import attachments, webansicht
+        Nachfrage“ gilt nicht im Modus „Nur lesen“. Schritte bedienen die Seite: nie bei „Nur lesen“, und „Immer
+        erlauben“ fürs Ansehen gilt dafür nicht mit."""
+        from . import attachments, webansicht, webbedienung
         from .backends import is_cloud_model
         if self.settings.get("unattended"):
             return ToolResult("Error: view_page is not available here.", "nicht verfügbar", ok=False)
+        steps = webbedienung.steps_from(steps)
+        acts = webbedienung.acts(steps)
+        if acts and self.settings.get("work_mode") == "chat":
+            return ToolResult("Error: read-only mode – the page can be viewed but not operated. Call view_page without "
+                              "steps, or tell the user that this needs the mode that allows changes.",
+                              "Bedienen geht bei „Nur lesen“ nicht", ok=False)
         try:
             url, scope = webansicht.target(page, self.project)
+            width = webansicht.window_width(width)
             exe = webansicht.find_browser()
             if not exe:
                 raise webansicht.ViewError(webansicht.NO_BROWSER)
             free = self.settings.get("permission_mode") == "alles" and self.settings.get("work_mode") != "chat"
-            if not free and scope not in self.allowed_pages:
+            if not free and not {scope, "bedienen " + scope} & (
+                    self.allowed_pages if not acts else self.allowed_pages - {scope}):
                 ans = self.ask("page", {"what": str(page).strip()[:500], "scope": scope,
-                                        "cloud": bool(is_cloud_model(self.settings.get("model")))})
+                                        "cloud": bool(is_cloud_model(self.settings.get("model"))),
+                                        **({"steps": [webbedienung.label(s) for s in steps]} if acts else {})})
                 if ans == "immer":
-                    self.allowed_pages.add(scope)
+                    self.allowed_pages.add("bedienen " + scope if acts else scope)
                 elif ans != "ja":
                     return ToolResult("The user did not allow opening this page. Continue without it.", "abgelehnt",
                                       ok=False)
@@ -1174,12 +1240,13 @@ class Toolbox:
                 return ToolResult(f"Error: nothing answers at {url}. Start the server first (start_program) and use the "
                                   "address and port it prints (read_output).", "Unter dieser Adresse antwortet nichts",
                                   ok=False)
-            res = webansicht.view(url, self.project.root, width, full_page is True, self.should_stop, exe)
+            res = webansicht.view(url, self.project.root, width, full_page is True, self.should_stop, exe,
+                                  **({"steps": steps} if steps else {}))
         except webansicht.ViewError as e:
             return ToolResult(f"Error: {e} Tell the user this reason if you cannot fix it.", str(e), ok=False)
         att = attachments.save("webseite.png", res["image"])
         text = self._hide_token(webansicht.report(res, bool(self.sees_images())))
-        return ToolResult(text, webansicht.summary(res), detail=text,
+        return ToolResult(text, webansicht.summary(res), ok=not (res.get("steps") or {}).get("failed"), detail=text,
                           event={"type": "page_view", "attachment": att["id"], "url": self._hide_token(res["url"]),
                                  "title": self._hide_token(res["title"]), "width": res["width"],
                                  "summary": webansicht.summary(res)})
@@ -1187,7 +1254,7 @@ class Toolbox:
     def t_write_file(self, path: str, content: str) -> ToolResult:
         p = self.project.resolve(path)
         rel = self.project.rel(p)
-        old = decode_text(p.read_bytes())[0] if p.exists() else ""
+        old, enc = decode_text(p.read_bytes()) if p.exists() else ("", "utf-8")
         if old:
             content = _keep_file_end(old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
         if (gone := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
@@ -1211,7 +1278,10 @@ class Toolbox:
                               "erst lesen", ok=False)
         self._remember(rel)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(str(content), encoding="utf-8", newline="")
+        if old:                                   # Kodierung und Zeilenenden der Datei beibehalten
+            p.write_bytes(encode_text(old, str(content).replace("\r\n", "\n"), enc))
+        else:
+            p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)
         n = str(content).count("\n") + 1
         return ToolResult(f"OK, wrote {rel} ({n} lines)." + frame_note + self._blind_note(rel),
@@ -1307,6 +1377,8 @@ class Toolbox:
         parts = command.strip().split()
         if not parts:
             return ""
+        if _verkettet(command):
+            return command.strip()              # „Immer“ für den Anfang gälte sonst auch für alles Angehängte
         key = parts[0]
         if key in ("python", "python3", "py", "npm", "npx", "cargo", "go", "dotnet", "git", "mvn", "yarn", "pnpm") and len(parts) > 1:
             key += " " + (parts[1] if parts[1] != "-m" or len(parts) < 3 else "-m " + parts[2])
@@ -1496,7 +1568,6 @@ class Toolbox:
 
     def _ausfuehren(self, command: str, argv, timeout: int, env: dict, kw: dict, schutz):
         """Befehl starten und abwarten → (Exitcode, Abbruchgrund oder None, Ausgabe, Sekunden)."""
-        import threading
         t0 = time.perf_counter()
         if schutz:
             from . import abschottung
@@ -1508,9 +1579,7 @@ class Toolbox:
         else:
             proc = subprocess.Popen(argv or command, shell=argv is None, cwd=self.project.root, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, **kw)
-        out_chunks: list[bytes] = []
-        reader = threading.Thread(target=lambda: out_chunks.append(proc.stdout.read()), daemon=True)
-        reader.start()
+        ausgabe = programme.Ausgabe(proc.stdout)
         status = None
         while True:
             try:
@@ -1524,18 +1593,15 @@ class Toolbox:
                 if status:
                     _kill_tree(proc)
                     break
-        reader.join(timeout=5)
+        raw = ausgabe.fertig().decode("utf-8", "replace")
         dt = time.perf_counter() - t0
-        raw = b"".join(out_chunks).decode("utf-8", "replace")
         if schutz and abschottung.git_stand(self.project.root) != vorher:
             self.melden(f"Der Befehl „{command[:120]}“ hat Git-Hooks oder Einträge in .git/config geändert, über die Git später "
                         "Programme ohne Schreibschutz startet. Bitte ansehen.")
         return proc.returncode, status, raw, dt
 
     def _ergebnis(self, command: str, original: str, code, status, raw: str, dt: float, extra: str, timeout: int) -> ToolResult:
-        tok = self.settings.get("github_token")
-        if tok:
-            raw = raw.replace(tok, "***")
+        raw = self._hide_token(raw)
         out = compact_output(raw) + extra
         head = (f"$ {command}\n" + (f"(adapted from: {original})\n" if original != command else "")
                 + f"[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n")
@@ -1557,8 +1623,7 @@ class Toolbox:
 
     # ---------- Programme im Hintergrund (A2) ----------
     def _hide_token(self, text: str) -> str:
-        tok = self.settings.get("github_token")
-        return text.replace(tok, "***") if tok else text
+        return gh.verbergen(text, self.settings.get("github_token"))
 
     def _program(self, id) -> "programme.Program":   # noqa: A002 – Name kommt vom Modell
         prog = self.programs.get(id)
@@ -1874,7 +1939,40 @@ def decode_text(data: bytes) -> tuple[str, str]:
     try:
         return data.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
-        return data.decode("cp1252", errors="replace"), "cp1252"
+        try:
+            return data.decode("cp1252"), "cp1252"
+        except UnicodeDecodeError:             # Bytes, die es dort nicht gibt: alte DOS-Datei (ü = 0x81)
+            return data.decode("cp850"), "cp850"    # kennt alle 256 Zeichen, geht also unverändert zurück
+
+
+def encode_text(raw: str, text: str, enc: str) -> bytes:
+    """Neuen Inhalt (Zeilenenden \\n) so schreiben, wie die Datei vorher war (raw): gleiche Kodierung, und jede
+    unveränderte Zeile behält ihr Zeilenende – auch in Dateien, die \\n und \\r\\n mischen."""
+    n = raw.count("\r\n")
+    if n and n == raw.count("\n"):
+        text = text.replace("\n", "\r\n")
+    elif n:
+        alt, neu = raw.split("\n"), text.split("\n")
+        a = [x.removesuffix("\r") for x in alt]
+        meist = "\r" if 2 * n > raw.count("\n") else ""
+        ende = [meist] * len(neu)
+        v = 0                                  # gleicher Anfang und gleiches Ende: nur die Mitte vergleichen
+        while v < min(len(a), len(neu)) and a[v] == neu[v]:
+            v += 1
+        h = 0
+        while h < min(len(a), len(neu)) - v and a[-1 - h] == neu[-1 - h]:
+            h += 1
+        paare = [(0, 0, v), (len(a) - h, len(neu) - h, h)] + [
+            (v + i, v + j, k) for i, j, k in difflib.SequenceMatcher(
+                None, a[v:len(a) - h], neu[v:len(neu) - h]).get_matching_blocks()]
+        for i, j, k in paare:
+            for x in range(k):
+                ende[j + x] = "\r" if alt[i + x].endswith("\r") else ""
+        text = "\n".join(z + e for z, e in zip(neu[:-1], ende)) + "\n" + neu[-1] if len(neu) > 1 else text
+    try:
+        return text.encode(enc)
+    except UnicodeEncodeError:
+        return text.encode("utf-8")            # neue Zeichen passen nicht in die alte Kodierung
 
 
 

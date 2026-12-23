@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 
 from . import attachments, github
-from .config import data_dir, is_free_dir
+from .config import data_dir, ersetzen, is_free_dir
 from .project import git_info
 
 EVERY = 120                    # Sekunden zwischen zwei Abfragen
@@ -278,7 +278,7 @@ def mark(full: str, number: int, ids) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(d), encoding="utf-8")
-    tmp.replace(p)
+    ersetzen(tmp, p)
 
 
 # ---------------------------------------------------------------- Auftrag
