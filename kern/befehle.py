@@ -11,13 +11,16 @@ Aufbau einer Datei (Kopfzeilen sind freiwillig):
     Schreibe einen Eintrag für CHANGELOG.md zu: $ARGUMENTE
 
 `$ARGUMENTE` wird durch den Text nach dem Befehl ersetzt; fehlt der Platzhalter, wird der Text angehängt.
-Projektbefehle haben Vorrang vor globalen, beide vor den eingebauten mit gleichem Namen.
+Projektbefehle haben Vorrang vor globalen, beide vor den eingebauten mit gleichem Namen – aber erst, wenn der Nutzer
+genau diesen Inhalt freigegeben hat (projekttexte.py). Vorher behält der globale oder eingebaute Befehl seinen Namen;
+gibt es keinen, fragt die App beim ersten Aufruf nach der Freigabe.
 """
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
+from . import projekttexte
 from .config import data_dir
 
 PROJECT_DIR = ".aica/befehle"
@@ -95,32 +98,44 @@ def _parse(text: str) -> dict:
             "text": body.strip()[:MAX_CHARS]}
 
 
-def _dirs(root) -> list[tuple[str, Path]]:
-    out = []
-    if root:
-        out.append(("projekt", Path(root) / PROJECT_DIR))
-    out.append(("eigene", data_dir() / "befehle"))
-    return out
+def _dateien(d: Path) -> list[tuple[str, Path]]:
+    try:
+        return [(f.stem.lower(), f) for f in sorted(d.glob("*.md")) if re.fullmatch(r"[\w-]{1,40}", f.stem.lower())]
+    except OSError:
+        return []
+
+
+def projektbefehle(root) -> list[dict]:
+    """Befehle aus dem Projekt mit Zustand der Freigabe. ersetzt: welcher andere Befehl denselben Namen hat."""
+    if not root:
+        return []
+    eigene, out = {n for n, _ in _dateien(data_dir() / "befehle")}, {}
+    for name, f in _dateien(Path(root) / PROJECT_DIR):
+        rel = f"{PROJECT_DIR}/{f.name}"
+        roh = projekttexte.lesen(root, rel)
+        c = _parse(roh)
+        if name in out or not c["text"]:
+            continue
+        out[name] = {"name": name, "quelle": "projekt", "pfad": str(f), "rel": rel, "roh": roh,
+                     "frei": projekttexte.ist_frei(root, rel, roh),
+                     "ersetzt": "eigene Befehl für alle Projekte" if name in eigene else
+                     "eingebaute Befehl" if name in BUILTIN else "", **c}
+    return list(out.values())
 
 
 def all_commands(root=None) -> list[dict]:
-    """Alle Befehle für die Vorschlagsliste: Projekt vor eigenen vor eingebauten, je Name einmal."""
-    seen: dict[str, dict] = {}
-    for quelle, d in _dirs(root):
+    """Alle Befehle für die Vorschlagsliste: Projekt vor eigenen vor eingebauten, je Name einmal. Ein Befehl des
+    Projekts verdrängt einen anderen erst nach der Freigabe."""
+    seen = {c["name"]: c for c in projektbefehle(root) if c["frei"] or not c["ersetzt"]}
+    for name, f in _dateien(data_dir() / "befehle"):
+        if name in seen:
+            continue
         try:
-            files = sorted(d.glob("*.md"))
+            c = _parse(f.read_text(encoding="utf-8", errors="replace"))
         except OSError:
             continue
-        for f in files:
-            name = f.stem.lower()
-            if name in seen or not re.fullmatch(r"[\w-]{1,40}", name):
-                continue
-            try:
-                c = _parse(f.read_text(encoding="utf-8", errors="replace"))
-            except OSError:
-                continue
-            if c["text"]:
-                seen[name] = {"name": name, "quelle": quelle, "pfad": str(f), **c}
+        if c["text"]:
+            seen[name] = {"name": name, "quelle": "eigene", "pfad": str(f), **c}
     for name, c in BUILTIN.items():
         seen.setdefault(name, {"name": name, "quelle": "eingebaut", **c})
     return sorted(seen.values(), key=lambda c: (c["quelle"] == "eingebaut", c["name"]))
@@ -141,6 +156,7 @@ def create_example(root) -> Path:
     f = d / "changelog.md"
     if not f.exists():
         f.write_text(EXAMPLE, encoding="utf-8")
+        projekttexte.freigeben(root, f"{PROJECT_DIR}/{f.name}", EXAMPLE)     # vom Nutzer in der App angelegt
     return f
 
 
@@ -165,4 +181,5 @@ def expand(text: str, root=None) -> dict | None:
         prompt = body.replace("$ARGUMENTE", args).replace("$ARGUMENTS", args)
     else:
         prompt = body + (f"\n\n{args}" if args else "")
-    return {"name": name, "prompt": prompt.strip(), "modus": cmd["modus"], "quelle": cmd["quelle"], "args": args}
+    return {"name": name, "prompt": prompt.strip(), "modus": cmd["modus"], "quelle": cmd["quelle"], "args": args,
+            **({"frei": cmd["frei"], "rel": cmd["rel"], "roh": cmd["roh"]} if cmd["quelle"] == "projekt" else {})}

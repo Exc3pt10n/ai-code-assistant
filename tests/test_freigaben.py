@@ -83,9 +83,11 @@ def test_dangerous_commands_stay_session_only(tmp_path):
     tb.run("run_command", {"command": f"{Path(sys.executable).name} -c \"print(1)\""})
     assert asked[0]["remember"] is False
     assert freigaben.load(tmp_path) == []
-    # in der Sitzung gilt es trotzdem weiter (wie bisher)
-    tb.run("run_command", {"command": f"{Path(sys.executable).name} -c \"print(2)\""})
+    # in der Sitzung gilt es weiter, aber nur für genau diesen Code
+    tb.run("run_command", {"command": f"{Path(sys.executable).name} -c \"print(1)\""})
     assert len(asked) == 1
+    tb.run("run_command", {"command": f"{Path(sys.executable).name} -c \"print(2)\""})
+    assert len(asked) == 2
 
 
 def test_measurement_runs_ignore_remembered_approvals(tmp_path):

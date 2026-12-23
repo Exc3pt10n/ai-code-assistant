@@ -164,8 +164,10 @@ def test_permissions(proj, tmp_path):
     assert not r.ok and "rejected" in r.text
     r = tb.run("run_command", {"command": "python -c \"print('hallo')\""})
     assert r.ok and "hallo" in r.text
-    r = tb.run("run_command", {"command": "python -c \"print(2)\""})   # "immer" gilt weiter
+    r = tb.run("run_command", {"command": "python -c \"print('hallo')\""})   # "immer" gilt weiter
     assert asked == ["edit", "command"]
+    r = tb.run("run_command", {"command": "python -c \"print(2)\""})   # anderer Code ist ein anderer Befehl
+    assert asked == ["edit", "command", "command"]
 
 
 def test_command_timeout(proj, tmp_path):

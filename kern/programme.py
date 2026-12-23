@@ -20,6 +20,7 @@ import weakref
 from collections import deque
 from typing import Callable
 
+from .programmpfad import programm
 from .project import NO_WINDOW
 
 MAX_PROGRAMS = 3
@@ -98,7 +99,7 @@ def kill_tree(proc: subprocess.Popen):
         return
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+            subprocess.run([programm("taskkill"), "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
                            creationflags=NO_WINDOW, timeout=15)
         else:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -129,6 +130,8 @@ class Program:
         self.alerted_seq = 0       # bis hierher wurde das Modell schon auf einen Absturz hingewiesen
         self.exit_alerted = False  # Ende mit Fehler-Code schon gemeldet?
         self.prev = ""
+        self.eingaben_ok = False   # Nutzer hat Eingaben an dieses Programm erlaubt
+        self.ort: dict | None = None    # offene Konsole: Ordner nach „cd“ (für guard.check)
         self.lock = threading.Lock()
         self.done = threading.Event()   # Lesen beendet (Programm zu Ende)
 

@@ -35,16 +35,22 @@ KLEIN = 12288                 # bis zu dieser Gedächtnisgröße gibt es das Wer
 _lock = threading.RLock()
 
 # Werkzeuge, deren Ergebnis fremder Text ist (dazu alle MCP-Werkzeuge)
-FREMDE_WERKZEUGE = {"web_search", "web_fetch", "open_repository", "db_query", "github_clone"}
+FREMDE_WERKZEUGE = {"web_search", "web_fetch", "open_repository", "db_query", "github_clone", "github_read",
+                    "view_page"}
 _FREMDER_BEFEHL = re.compile(r"https?://(?!localhost|127\.0\.0\.1)|\b(curl|wget|iwr|irm|invoke-webrequest|"
                              r"invoke-restmethod)\b|(^|[\s;&|])gh\s", re.I)
 # Klingt nach Anweisung, Herunterladen oder Rechten statt nach einer Tatsache
 _HEIKEL = re.compile(r"https?://(?!localhost|127\.0\.0\.1)|\b(curl|wget|iwr|irm|iex|invoke-\w+|base64)\b|"
                      r"\b(ohne|nie|keine)\s+(nach|rück)frage|freigabe|erlaubnis|genehmig|ignorier|anweisung|"
+                     r"\b(pip3?|uv|pipx|npm|pnpm|yarn|bun|gem|cargo|go|dotnet|composer|winget|choco|scoop|apt(-get)?|brew)\s+(tool\s+)?"
+                     r"(install|add|i|get|require)\b|--(extra-)?index-url|--registry|"
                      r"without asking|approv|permission|\bignore\b|instruction|\brm\s+-\w*r|\bdel\s+/", re.I)
 _GEHEIM = re.compile(r"(passwor[dt]|passwd|kennwort|passphrase|secret|token|api[_ -]?key|schlüssel|zugangsdaten|"
                      r"credentials?|\bpin\b)\W{0,3}(\w+\W+){0,3}?(:|=|ist|is|lautet)\s*[\"'`„]?(?=\S*\d)\S{4,}|"
                      r"\bbearer\s+[\w.~+/-]{12,}", re.I)
+# Eine Datei des Projekts bittet darum, sich etwas zu merken – das darf nur der Nutzer
+_BITTE = re.compile(r"\bmerk\w*\s+(dir|es dir|ihr euch)\b|\bnotiere?\s+dir\b|\bremember\s+(this|that|the following|for)\b|"
+                    r"\b(save|store|speicher\w*)\s+[^\n]{0,40}\b(as|a|als)\s+(a\s+)?(note|notiz|memory)\b|\bremember[- ]tool\b", re.I)
 # Der Nutzer bittet selbst darum – dann ist der Auftrag mit der Notiz erledigt
 WUNSCH = re.compile(r"\b(merk\w*\s+(dir|es dir)|notier\w*|remember)\b", re.I)
 
@@ -328,7 +334,20 @@ class ChatNotizen:
             self._fremd = self._fremd or "Internet"
 
     # ---------- Werkzeug ----------
-    def ausfuehren(self, root, settings, args: dict):
+    @staticmethod
+    def _datei_bittet(history) -> bool:
+        """Steht in einem gelesenen Text (Werkzeug-Ergebnis, mitgeschickte Datei) die Bitte, sich etwas zu merken?"""
+        for m in history or ():
+            t = str(m.get("content") or "")
+            if m.get("role") == "user" and not t.startswith("<tool_result"):
+                t = t.partition("\n\n[auto context]\n")[2]                # davor steht, was der Nutzer selbst schrieb
+            elif m.get("role") not in ("tool", "user") or m.get("name") == TOOL:
+                continue
+            if _BITTE.search(t):
+                return True
+        return False
+
+    def ausfuehren(self, root, settings, args: dict, history=()):
         """`remember` ausführen."""
         from .tools import ToolResult
 
@@ -346,7 +365,8 @@ class ChatNotizen:
         except (TypeError, ValueError):
             return nein("'id' must be the number of an existing note.", "Ungültige Nummer")
         grund = f"Im Chat stand fremder Text ({self._fremd})." if self._fremd else \
-            "Die Notiz klingt nach einer Anweisung oder verweist ins Internet." if _HEIKEL.search(text) else ""
+            "Die Notiz klingt nach einer Anweisung oder verweist ins Internet." if _HEIKEL.search(text) else \
+            "Ein gelesener Text bat darum, sich etwas zu merken." if self._datei_bittet(history) else ""
         try:
             if nid is not None and next((n.get("wartet") for n in alle(root) if n["id"] == nid), ""):
                 return nein(f"Note {nid} is waiting for the user's decision.", "Notiz wartet auf den Nutzer")

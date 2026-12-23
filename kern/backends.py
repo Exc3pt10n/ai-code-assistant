@@ -18,6 +18,7 @@ import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
@@ -113,11 +114,19 @@ def _hang_up(ident: int | None) -> None:
             pass
 
 
+def _oeffnen(req, timeout: float):
+    """Ein Modell auf diesem Rechner wird nie über einen Proxy angesprochen – sonst ginge der Code dorthin."""
+    from .mcp_http import eigener_rechner
+    host = urllib.parse.urlsplit(req if isinstance(req, str) else req.full_url).hostname
+    proxy = [urllib.request.ProxyHandler({})] if eigener_rechner(host) else []
+    return urllib.request.build_opener(_Http, _Https, *proxy).open(req, timeout=timeout)
+
+
 def _post_stream(url: str, payload: dict, timeout: float = 600):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     try:
-        return urllib.request.build_opener(_Http, _Https).open(req, timeout=timeout)
+        return _oeffnen(req, timeout)
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "replace")
         if "support" in body.lower() and "tool" in body.lower():
@@ -172,7 +181,7 @@ def cancellable_chat(chat: Callable, model, messages, tools, num_ctx, on_token, 
 
 def _get_json(url: str, timeout: float = 3):
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r:
+        with _oeffnen(url, timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise BackendError(str(e)) from None
@@ -265,7 +274,7 @@ class OllamaBackend:
         req = urllib.request.Request(self.url + "/api/delete", data=json.dumps({"model": model}).encode("utf-8"),
                                      headers={"Content-Type": "application/json"}, method="DELETE")
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with _oeffnen(req, 60) as r:
                 r.read()
         except urllib.error.HTTPError as e:
             raise BackendError(f"Löschen fehlgeschlagen (HTTP {e.code}): {e.read().decode('utf-8', 'replace')[:300]}") from None

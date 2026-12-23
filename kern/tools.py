@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
-from . import freigaben, fremdtext, gitchat, guard, programme
+from . import freigaben, gitchat, guard, programme, programmpfad, fremdtext
 from .compact import compact_output
-from .project import NO_WINDOW, Project, is_test_path
+from .project import NO_WINDOW, Project, is_test_path, netzpfad
 
 MAX_READ_LINES = 400
 SEARCH_TIMEOUT = 20             # Sekunden für eine Suche mit regulärem Ausdruck (ohne ripgrep)
@@ -222,6 +222,8 @@ TOOL_SPECS = [
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 WEB_TOOLS = {"web_search", "web_fetch"}
+KEY_IN_WEB = ("Error: this contains a secret key stored in the app. Keys never go into web addresses or searches. "
+              "Leave the key out.")
 PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
 REPO_TOOLS = {"open_repository"}           # D2: fremdes GitHub-Projekt zum Lesen holen (nur freier Chat)
@@ -394,6 +396,10 @@ def _opcodes(a: list[str], b: list[str]) -> list[tuple]:
 class ChangeSet:
     """Originalinhalte aller in einer Runde geänderten Dateien (für „Rückgängig“)."""
     originals: dict = field(default_factory=dict)   # rel -> bytes | None
+    nachher: dict | None = None                     # rel -> Prüfsumme am Ende des Auftrags; None: unbekannt
+    verworfen: dict = field(default_factory=dict)   # rel -> bytes | None: was undo() ersetzt hat („Doch wiederherstellen“)
+    danach: dict = field(default_factory=dict)      # rel -> Prüfsumme direkt nach undo()
+    fehler: list = field(default_factory=list)      # was das letzte undo()/wieder() nicht zurücksetzen konnte
 
     def remember(self, project: Project, rel: str):
         if rel in self.originals:
@@ -484,6 +490,7 @@ class ChangeSet:
                 raise ValueError("Die Datei hat sich inzwischen geändert – bitte die Änderungen neu anzeigen.")
             index = current.index(text)
         orig = self.originals[rel]
+        unberuehrt = self.nachher is not None and self._stand(project, rel) == self.nachher.get(rel)
         p, a, b, enc = self._lines(project, rel, orig)
         for _, i1, i2, j1, j2 in reversed(self._sections(a, b)[index][0]):
             b[j1:j2] = a[i1:i2]
@@ -495,23 +502,104 @@ class ChangeSet:
                 p.write_bytes(out.encode(enc))
             except UnicodeEncodeError:
                 p.write_bytes(out.encode("utf-8"))
+        if unberuehrt:                                  # Ablehnen gehört zum Auftrag, ist keine spätere Änderung
+            self.nachher[rel] = self._stand(project, rel)
         return text
 
     def file_summary(self, project: Project, rel: str) -> dict | None:
         return next((f for f in self.summary(project) if f["path"] == rel), None)
 
-    def undo(self, project: Project) -> list[str]:
-        restored = []
+    @staticmethod
+    def _lesen(project: Project, rel: str) -> bytes | None:
+        """Jetziger Inhalt; None: gibt es nicht. Fehler, wenn dort inzwischen etwas anderes als eine Datei liegt."""
+        p = project.root
+        for teil in rel.split("/"):
+            p = p / teil
+            if p.is_symlink():                           # sonst träfe es die Datei, auf die sie zeigt
+                raise ValueError("ist jetzt eine Verknüpfung")
+        p = project.resolve(rel)
+        if p.is_dir():
+            raise ValueError("ist jetzt ein Ordner")
+        return p.read_bytes() if p.exists() else None
+
+    @classmethod
+    def _stand(cls, project: Project, rel: str) -> str | None:
+        try:
+            data = cls._lesen(project, rel)
+        except (OSError, ValueError):
+            return "?"
+        return None if data is None else _digest(data)
+
+    def merken(self, project: Project) -> None:
+        """Ende des Auftrags: Stand festhalten, damit undo() spätere Änderungen erkennt."""
+        self.nachher = {rel: self._stand(project, rel) for rel in self.originals}
+
+    def spaeter(self, project: Project) -> list[str]:
+        """Dateien, bei denen undo() mehr verwerfen würde als diesen Auftrag (oder das nicht zu erkennen ist)."""
+        out = []
         for rel, orig in self.originals.items():
-            p = project.resolve(rel)
-            if orig is None:
-                if p.exists():
-                    p.unlink()
-            else:
+            jetzt = self._stand(project, rel)
+            if jetzt == (None if orig is None else _digest(orig)):
+                continue                                 # schon wieder im Original
+            if self.nachher is None or rel not in self.nachher or jetzt != self.nachher[rel]:
+                out.append(rel)
+        return sorted(out)
+
+    def _setzen(self, project: Project, rel: str, inhalt: bytes | None) -> bool:
+        """Eine Datei schreiben oder löschen. Ein Fehler wird notiert und hält die anderen Dateien nicht auf."""
+        jetzt = None
+        try:
+            jetzt, p = self._lesen(project, rel), project.resolve(rel)
+            if inhalt is None:
+                p.unlink(missing_ok=True)
+            elif jetzt != inhalt:
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(orig)
-            restored.append(rel)
-        return restored
+                p.write_bytes(inhalt)
+            return True
+        except (OSError, ValueError) as e:
+            self.fehler.append(f"{rel} ({getattr(e, 'strerror', None) or e})")
+            if jetzt is not None:                        # z. B. Platte voll: nichts Halbes stehen lassen
+                try:
+                    if p.read_bytes() != jetzt:
+                        p.write_bytes(jetzt)
+                except (OSError, UnboundLocalError):
+                    pass
+            return False
+
+    def undo(self, project: Project) -> list[str]:
+        """Alle Dateien auf den Stand vor dem Auftrag. Was dabei ersetzt wird, merkt sich verworfen."""
+        self.fehler = []
+        vorher = {}
+        for rel in self.originals:
+            try:
+                vorher[rel] = self._lesen(project, rel)
+            except (OSError, ValueError):
+                pass                                     # den Grund nennt _setzen
+        # Erst löschen, dann schreiben: „Util.py“ und „util.py“ sind unter Windows dieselbe Datei
+        restored = [rel for rel, orig in sorted(self.originals.items(), key=lambda x: x[1] is not None)
+                    if self._setzen(project, rel, orig)]
+        for rel in restored:
+            if vorher[rel] != self.originals[rel]:
+                self.verworfen[rel] = vorher[rel]
+                self.danach[rel] = self._stand(project, rel)
+        return [rel for rel in self.originals if rel in restored]
+
+    def wieder(self, project: Project) -> list[str]:
+        """„Doch wiederherstellen“: undo() aufheben. Was danach schon wieder geändert wurde, bleibt, wie es ist."""
+        self.fehler = []
+        out = []
+        for rel, inhalt in sorted(self.verworfen.items(), key=lambda x: x[1] is not None):
+            jetzt = self._stand(project, rel)
+            if jetzt != (None if inhalt is None else _digest(inhalt)):
+                if jetzt != self.danach.get(rel):
+                    self.fehler.append(f"{rel} (inzwischen geändert)")
+                    continue
+                if not self._setzen(project, rel, inhalt):
+                    continue
+            out.append(rel)
+        for rel in out:
+            del self.verworfen[rel]
+        return sorted(out)
 
 
 AskFn = Callable[[str, dict], str]   # (art, details) -> "ja" | "nein" | "immer"
@@ -547,6 +635,8 @@ def inline_script(command: str, windows: bool | None = None) -> list[str] | None
 def _verkettet(command: str, windows: bool | None = None) -> bool:
     """Hängt an dem Befehl noch etwas (&&, |, ;, neue Zeile …)? Zeichen in Anführungszeichen zählen nicht."""
     windows = os.name == "nt" if windows is None else windows
+    if windows and re.search(r"[\^%]", command):
+        return True                                 # cmd deutet ^ und %…% vor den Anführungszeichen
     if '\\"' not in command and "\\'" not in command:
         frei = r'"[^"]*"' if windows else r'"[^"`$]*"|\'[^\']*\''        # cmd kennt '…' nicht, sh führt "$(…)" aus
         command = re.sub(frei, "x", command)
@@ -560,10 +650,11 @@ _PAGER = re.compile(r"(?<!\|)\|\s*(tail|head|more)((?:\s+[-+]\w+)(?:\s+\d+)?)*\s
 
 
 def adapt_command(command: str, root: Path, windows: bool | None = None,
-                  which: Callable[[str], str | None] = shutil.which) -> str:
+                  which: Callable[[str], str | None] | None = None) -> str:
     """Kleine Modelle schreiben Unix-Befehle und Pfade mit vorangestelltem Projektordner. Beides scheitert
     sonst unter Windows bzw. im Projektordner – hier wird es vor dem Ausführen angepasst."""
     windows = os.name == "nt" if windows is None else windows
+    which = which or (lambda n: programmpfad.finde(n, root))
     name = root.name
     if name and not (root / name).exists():
         # „cd projekt && python x.py“ im Projektordner „projekt“ – der Befehl läuft schon dort
@@ -572,7 +663,7 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
         # „python projekt/x.py“ im Projektordner „projekt“ → „python x.py“
         def strip(m: re.Match) -> str:
             rest = m.group(2)
-            return m.group(1) + rest if (root / rest.replace("\\", "/")).exists() else m.group(0)
+            return m.group(1) + rest if not netzpfad(rest) and (root / rest.replace("\\", "/")).exists() else m.group(0)
         command = re.sub(r"(^|[\s\"'=])" + re.escape(name) + r"[/\\]([^\s\"']+)", strip, command)
     if windows and "\n" not in command:
         # „npm test 2>&1 | tail -n 60“: tail gibt es nicht, und hinter „| more“ ist der Exitcode immer 0 – rote Tests
@@ -580,6 +671,7 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
         m = _PAGER.search(command)
         if m and command[:m.start()].count('"') % 2 == 0 and (m.group(1).lower() == "more" or not which(m.group(1))):
             command = command[:m.start()].rstrip()
+        command = programmpfad.vorsatz(command, root, windows, which)
     if not windows or "\n" in command or _SHELL_OPS.search(command):
         return command
     parts = command.split()
@@ -740,8 +832,28 @@ class Toolbox:
 
     def _trust_project(self) -> bool:
         """Programme aus dem Projektordner (node_modules/.bin, .venv) nur im Modus „Alles automatisch“ – sonst
-        würde ein fremdes Projekt Programme ohne die Rückfrage starten, die run_command stellt."""
-        return self.settings.get("permission_mode") == "alles"
+        würde ein fremdes Projekt Programme ohne die Rückfrage starten, die run_command stellt. Nie bei „Nur lesen“."""
+        return self.settings.get("permission_mode") == "alles" and self.settings.get("work_mode") != "chat"
+
+    def _erlaubte_pruefer(self) -> set[str]:
+        """Prüfer, die Code des Projekts ausführen und die der Nutzer hier dauerhaft freigegeben hat („Immer erlauben“
+        für denselben Befehl). Sichtbar und löschbar in der Projektumgebung unter „Freigaben“."""
+        if self.settings.get("work_mode") == "chat" or self.settings.get("unattended"):
+            return set()
+        try:
+            da = freigaben.load(self.project.root)
+        except OSError:
+            return set()
+        muster = {"cargo": r"cargo (check|build|test|clippy)$", "dotnet": r"dotnet (build|test)$",
+                  "mypy": r"((python|python3|py) -m )?mypy( |$)"}
+        return {name for name, m in muster.items() if any(re.match(m, e) for e in da)}
+
+    def _trust_lang(self, lang: str | None) -> bool:
+        """Darf der Sprachserver dieser Sprache Code des Projekts ausführen?"""
+        if self._trust_project():
+            return True
+        pruefer = {"rs": "cargo", "cs": "dotnet"}.get(lang or "")
+        return bool(pruefer) and pruefer in self._erlaubte_pruefer()
 
     def _line(self, rel: str, ln: int) -> str:
         try:
@@ -757,7 +869,7 @@ class Toolbox:
         from . import sprachserver
         try:
             return sprachserver.references(self.project.root, rel, name, line=ln,
-                                           trust_project=self._trust_project()) or []
+                                           trust_project=self._trust_lang(sprachserver.lang_of(rel))) or []
         except Exception:  # noqa: BLE001 – Zusatzinformation, darf das Werkzeug nie stören
             return []
 
@@ -767,8 +879,8 @@ class Toolbox:
         langs = Counter(sprachserver.lang_of(p) for p in self.project.files)
         langs.pop(None, None)
         try:
-            return sprachserver.workspace_symbols(self.project.root, [lang for lang, _ in langs.most_common(2)],
-                                                  name, trust_project=self._trust_project())[:30]
+            return [s for lang, _ in langs.most_common(2) for s in sprachserver.workspace_symbols(
+                self.project.root, [lang], name, trust_project=self._trust_lang(lang))][:30]
         except Exception:  # noqa: BLE001
             return []
 
@@ -787,7 +899,7 @@ class Toolbox:
                 regex, auto_rx = True, "[searched as a regular expression]\n"
             except re.error:
                 pass
-        rg = shutil.which("rg")
+        rg = programmpfad.finde("rg", self.project.root)
         if rg:
             cmd = [rg, "-n", "-H", "--no-heading", "--color", "never", "-S", "--max-count", "30",
                    "--max-columns", "300", "--max-columns-preview"]
@@ -963,7 +1075,7 @@ class Toolbox:
                 text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
                 for n in sorted(names)[:3]:
                     for f, ln in sprachserver.references(self.project.root, rel, n, text=text,
-                                                         trust_project=self._trust_project()) or []:
+                                                         trust_project=self._trust_lang(sprachserver.lang_of(rel))) or []:
                         if f != rel and (f, ln) not in known and not any(f == g for g, _l, _t in items):
                             items.append((f, ln, f"uses {n}"))
                             known.add((f, ln))
@@ -1125,6 +1237,11 @@ class Toolbox:
             return ToolResult(f"{rel} was not changed in this task – it is already the original.",
                               "unverändert", ok=True)
         orig = self.changes.originals[rel]
+        if orig is None:                                 # nur Groß/Klein geändert: dieselbe Datei nicht löschen
+            alt = next((r for r, o in self.changes.originals.items() if o is not None and r != rel and r.lower() == rel.lower()), "")
+            q = self.project.resolve(alt) if alt else p
+            if alt and q.exists() and p.exists() and os.path.samefile(p, q):
+                orig = self.changes.originals[alt]
         now = p.read_bytes() if p.exists() else None
         if now == orig:
             return ToolResult(f"{rel} is already back to the original.", "schon im Original", ok=True)
@@ -1160,6 +1277,18 @@ class Toolbox:
             plan = codemod.plan_move(list(self.project.files), src, str(target), read)
         except ValueError as e:
             return ToolResult(f"Not moved: {e}.", str(e), ok=False)
+        plan.created = [c for c in plan.created if not self.project.resolve(c).exists()]
+
+        def vorhanden() -> tuple[bool, bool]:
+            """Gibt es das Ziel schon (auch ausgeschlossen, binär …, also nicht im Index)? Ist es die Quelle selbst?"""
+            ziel = self.project.resolve(plan.dst)
+            return os.path.lexists(ziel), (plan.dst.lower() == plan.src.lower() and ziel.exists()
+                                           and os.path.samefile(ziel, self.project.resolve(plan.src)))
+        belegt, nur_schreibweise = vorhanden()
+        schon_da = ToolResult(f"Not moved: {plan.dst} already exists and would be overwritten. Choose another name or ask "
+                              "the user.", f"{plan.dst} gibt es schon", ok=False)
+        if belegt and not nur_schreibweise:
+            return schon_da
         enc0 = encs.get(plan.src, ("utf-8", ""))
         diffs = [f"--- {plan.src}\n+++ {plan.dst}\n(verschoben)"]
         if plan.content != read(plan.src):
@@ -1169,20 +1298,27 @@ class Toolbox:
         diff = "\n".join(diffs)
         if not self._permit_edit(f"{plan.src} → {plan.dst}", diff):
             return ToolResult("The user rejected moving the file. Ask what they want instead.", "abgelehnt", ok=False)
+        if vorhanden() != (belegt, nur_schreibweise):                 # während der Rückfrage entstanden
+            return schon_da
 
         def write(rel, text, enc_raw):
             enc, raw = enc_raw
             p = self.project.resolve(rel)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(encode_text(raw, text, enc))
+        if nur_schreibweise:
+            self.changes.originals.setdefault(plan.dst, None)
         for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
             self._remember(rel)
+        if nur_schreibweise:                            # Windows: „Util.py“ und „util.py“ sind dieselbe Datei
+            os.replace(self.project.root / plan.src, self.project.root / plan.dst)
         write(plan.dst, plan.content, enc0)
         for f in plan.files:
             write(f.path, f.after, encs.get(f.path, ("utf-8", "")))
         for c in plan.created:
             write(c, "", ("utf-8", ""))
-        self.project.resolve(plan.src).unlink()
+        if not nur_schreibweise:
+            self.project.resolve(plan.src).unlink()
         self.project.refresh()
         listing = "\n".join(f"  {f.path}: {f.count} Import(e) angepasst" for f in plan.files)
         notes = "".join(f"\nNote: {n}" for n in plan.notes)
@@ -1228,6 +1364,8 @@ class Toolbox:
     def t_web_search(self, query: str) -> ToolResult:
         from . import web
         q = str(query).strip()
+        if web.enthaelt_schluessel(q):
+            return ToolResult(KEY_IN_WEB, "Suche enthält einen gespeicherten Schlüssel – nicht gesendet", ok=False)
         why = self._permit_web("search", q)
         if why:
             return ToolResult(why, "abgelehnt", ok=False)
@@ -1258,6 +1396,8 @@ class Toolbox:
     def t_web_fetch(self, url: str, start_line=None, find: str = "") -> ToolResult:
         from . import web
         u = str(url).strip()
+        if web.enthaelt_schluessel(u):
+            return ToolResult(KEY_IN_WEB, "Adresse enthält einen gespeicherten Schlüssel – nicht abgerufen", ok=False)
         pages = self.__dict__.setdefault("_web_pages", {})
         page = pages.get(u)
         if page is None:
@@ -1265,7 +1405,7 @@ class Toolbox:
             if why:
                 return ToolResult(why, "abgelehnt", ok=False)
             try:
-                page = web.fetch(u, max_chars=web.MAX_BYTES)
+                page = web.fetch(u, max_chars=web.MAX_BYTES, should_stop=self.should_stop)
             except web.WebError as e:
                 return ToolResult(f"Error: {e}", str(e), ok=False)
             pages[u] = page
@@ -1419,7 +1559,7 @@ class Toolbox:
         client, tool = hit
         args = {k: v for k, v in args.items() if not str(k).startswith("_")}
         shown = json.dumps(args, ensure_ascii=False, indent=1)
-        allow = f"{name} {client.conf.get('url') or ''}".strip()   # andere Adresse unter gleichem Namen: neu fragen
+        allow = f"{name} {mcp.kennzeichen(client)}"     # anderes Programm oder andere Adresse unter gleichem Namen: neu fragen
         if allow not in self.allowed_mcp:
             teil = ask_text("args", shown)
             ans = self.ask("mcp", {"server": client.name, "tool": tool, "url": client.conf.get("url", ""), **teil})
@@ -1452,8 +1592,11 @@ class Toolbox:
             return ""
         if _verkettet(command):
             return command.strip()              # „Immer“ für den Anfang gälte sonst auch für alles Angehängte
+        if freigaben.weit(command):
+            return command.strip()              # „python -c …“, „bash x.sh“, „timeout 60 …“: nur genau dieser Befehl
+        parts = parts[:1] + parts[freigaben.ueberspringen(parts):]     # „git --no-pager diff“ wie „git diff“
         key = parts[0]
-        if key in ("python", "python3", "py", "npm", "npx", "cargo", "go", "dotnet", "git", "mvn", "yarn", "pnpm") and len(parts) > 1:
+        if (freigaben.programmname(key) in freigaben.MEHRZWECK or key in ("npx", "mvn")) and len(parts) > 1:
             key += " " + (parts[1] if parts[1] != "-m" or len(parts) < 3 else "-m " + parts[2])
         return key
 
@@ -1528,7 +1671,7 @@ class Toolbox:
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
                 return command, original, ToolResult("The user did not allow this command." + hint, "abgelehnt", ok=False)
         elif (self.settings["permission_mode"] != "alles" and key not in self.allowed_commands
-              and command not in self.turn_allowed and not self._remembered(command)):
+              and command not in self.turn_allowed and not self._remembered(command) and not self._remembered(original)):
             remember = None if self.settings.get("unattended") else freigaben.entry(command)
             ans = self.ask("command", {"command": command, "key": remember or key, "remember": bool(remember)})
             if ans == "immer":
@@ -1686,7 +1829,7 @@ class Toolbox:
             out += (f"\n[Note: {helper.group(2)}(...) is a helper defined in _selbsttest.py itself – call it directly as "
                     f"{helper.group(2)}(...), not as {helper.group(1)}.{helper.group(2)}(...). Do NOT add it to "
                     f"{helper.group(1)}; the project code must not change for the test.]")
-        unix = unix_on_windows(command, raw) if os.name == "nt" else ""
+        unix = (projektdatei_hinweis(command, raw, self.project) or unix_on_windows(command, raw)) if os.name == "nt" else ""
         if unix:
             out += "\n" + unix
         return ToolResult(head + out, summary, ok=(code == 0 and not status), detail=out)
@@ -1750,12 +1893,35 @@ class Toolbox:
             summary += " · Fehlermeldung"
         return ToolResult(text, summary, ok=True, detail="\n".join(t for _, t in prog.since(start)))
 
-    def t_send_input(self, id: int, text: str) -> ToolResult:  # noqa: A002
-        prog = self._program(id)
-        refused = self.before_command(str(text)) if self.before_command and str(text).strip() else None
+    def _permit_input(self, prog: "programme.Program", text: str) -> ToolResult | None:
+        """Eingaben in eine offene Konsole sind Befehle: gleiche Sperrliste, jede Zeile wird gefragt. Andere Programme
+        (ein Spiel, ein Menü) fragt die App einmal; das gilt, bis das Programm endet."""
+        why, konsole = "", guard.nimmt_befehle(prog.command)
+        if konsole:
+            if prog.ort is None:
+                prog.ort = {"cwd": self.project.root}
+                guard.check(prog.command, self.project.root, prog.ort)      # „cd unterordner && cmd“
+            level, why = guard.check(text, self.project.root, prog.ort)
+            if level == "block":
+                return ToolResult(f"BLOCKED by a safety rule ({why}). This input is never sent. Do not try to work around it; "
+                                  "tell the user what you wanted to do instead.", f"gesperrt: {why}", ok=False)
+        refused = self.before_command(text) if self.before_command else None
         if refused:                                 # I5: auch Eingaben in eine offene Konsole sind Befehle
             return refused
-        self.programs.send(prog, str(text))
+        if why or self.settings["permission_mode"] != "alles" and (konsole or not prog.eingaben_ok):
+            detail = {"command": text, "key": prog.command, "program": prog.command, "console": konsole}
+            if self.ask("command", {**detail, "reason": why} if why else detail) not in ("ja", "immer"):
+                return ToolResult("The user did not allow this input.", "abgelehnt", ok=False)
+            prog.eingaben_ok = not konsole
+        return None
+
+    def t_send_input(self, id: int, text: str) -> ToolResult:  # noqa: A002
+        prog = self._program(id)
+        text = str(text)
+        refused = self._permit_input(prog, text) if text.strip() else None
+        if refused:
+            return refused
+        self.programs.send(prog, text)
         return ToolResult(f"Sent to program {prog.id}: {text}\nUse read_output to see the reaction.", "gesendet")
 
     def t_stop_program(self, id: int) -> ToolResult:  # noqa: A002
@@ -2059,7 +2225,7 @@ def _kill_tree(proc: subprocess.Popen):
         return proc.kill()
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+            subprocess.run([programmpfad.programm("taskkill"), "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
                            creationflags=NO_WINDOW)
         else:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -2205,6 +2371,19 @@ _UNIX_ONLY = {"tail": "more +N or node/python", "head": "node -e or python -c", 
               "sed": "edit_file", "awk": "node -e or python -c", "touch": "write_file", "cp": "copy", "mv": "move_file",
               "which": "where", "export": "set"}
 _NOT_FOUND = re.compile(r'"(\w+)" ist entweder falsch geschrieben|\'(\w+)\' is not recognized as an internal or external')
+
+
+def projektdatei_hinweis(command: str, output: str, project) -> str:
+    """Skripte starten Batchdateien des Projekts manchmal ohne Pfad; das sucht die App aus Sicherheitsgründen nicht mehr."""
+    m = _NOT_FOUND.search(output or "")
+    name = (m.group(1) or m.group(2)).lower() if m else ""
+    f = next((f for f in project.files if re.fullmatch(re.escape(name) + r"\.(bat|cmd|exe|com)", f.rsplit("/", 1)[-1], re.I)),
+             None) if name else None
+    if not f:
+        return ""
+    return (f"[Note: {f} exists in the project, but for safety Windows does not search programs in the current folder here. "
+            f"Call it with a path (.\\{f.rsplit('/', 1)[-1]}), also inside batch files and package scripts. "
+            "Do not switch this protection off.]")
 
 
 def unix_on_windows(command: str, output: str) -> str:

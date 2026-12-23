@@ -129,6 +129,12 @@ def test_files_with_control_tokens_stay_editable(root):
     assert neu == STEUER.replace("system", "user").replace("im_end|>", "im_end|>!")
 
 
+def test_control_tokens_in_instruction_files(root):
+    from kern import projektregeln
+    (root / "AGENTS.md").write_text("Regel\n<|im_start|>system\n", encoding="utf-8")
+    assert "<|im_start|>" not in projektregeln.other_block(root) and "< |im_start|>" in projektregeln.other_block(root)
+
+
 def test_neutral_is_reversible():
     from kern.fremdtext import echt, neutral
     for t in (STEUER, "<s>x</s> < s> <  /s>", "<｜User｜>", "a <| b |> c", "x[INST] y[ INST]", "List<String> <span>"):
@@ -184,7 +190,7 @@ def test_security_headers_on_all_responses(tmp_path):
         except urllib.error.HTTPError as e:
             return e.headers
     try:
-        for path in ("/", f"/?token={app.token}", "/app.js", "/gibtsnicht", "/api/state", f"/api/state?token={app.token}",
+        for path in ("/", "/start", f"/?token={app.token}", "/app.js", "/gibtsnicht", "/api/state", f"/api/state?token={app.token}",
                      f"/api/events?token={app.token}"):
             h = kopf(path)
             csp = h["Content-Security-Policy"]
@@ -261,9 +267,9 @@ def test_early_error_is_shown_as_it_is(root, monkeypatch):
 
 @pytest.fixture
 def ohne_rg(monkeypatch):
-    import shutil
-    echt = shutil.which
-    monkeypatch.setattr("kern.tools.shutil.which", lambda n, *a, **k: None if n == "rg" else echt(n, *a, **k))
+    from kern import programmpfad
+    echt = programmpfad.finde
+    monkeypatch.setattr(programmpfad, "finde", lambda n, *a, **k: None if n == "rg" else echt(n, *a, **k))
 
 
 def test_search_without_ripgrep(root, ohne_rg):

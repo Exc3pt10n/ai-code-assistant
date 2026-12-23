@@ -7,10 +7,14 @@ Datenschutz: Nur die Suchanfrage bzw. die Adresse verlässt den Rechner, nie Pro
 from __future__ import annotations
 
 import html
+import http.client
 import ipaddress
 import json
 import re
 import socket
+import ssl
+import threading
+import time
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -18,7 +22,9 @@ from html.parser import HTMLParser
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Code-Assistant"
 MAX_BYTES = 3 * 1024 * 1024
 MAX_TEXT = 20000
-TIMEOUT = 20
+TIMEOUT = 20                   # je Netzschritt
+GESAMT = 60                    # für den ganzen Abruf – auch gegen Server, die tröpfchenweise antworten
+LESEZEIT = 10                  # so lange darf das Umwandeln einer Seite in Text dauern
 
 
 class WebError(Exception):
@@ -38,11 +44,24 @@ def _blocked_host(host: str) -> str | None:
     except OSError:
         raise WebError(f"Adresse nicht gefunden: {host}") from None
     for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast \
-                or ip.is_unspecified:
+        if _lokal(info[4][0]):
             return "Adressen im lokalen Netz sind gesperrt"
     return None
+
+
+def enthaelt_schluessel(text: str) -> bool:
+    """Steckt ein bekannter Schlüssel der App in einer Adresse oder Suche? Kurze Werte, die auch ein gewöhnliches Wort
+    sein können (Kennwort „postgres“), zählen nicht – sonst wären harmlose Seiten gesperrt."""
+    from . import protokoll
+    bekannt = [s for s in list(protokoll._secrets) if len(s) >= 20 or re.search(r"\d", s) and re.search(r"[^\W\d]", s)]
+    formen = {text, urllib.parse.unquote(text), urllib.parse.unquote(urllib.parse.unquote_plus(text))}
+    return any(protokoll._TOKEN.search(t) or any(s in t for s in bekannt) for t in formen)
+
+
+def _lokal(adresse: str) -> bool:
+    ip = ipaddress.ip_address(adresse.split("%")[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return not ip.is_global or ip.is_reserved or ip.is_multicast
 
 
 def check_url(url: str) -> str:
@@ -61,8 +80,92 @@ class _NoLocalRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _open(req: urllib.request.Request):
-    return urllib.request.build_opener(_NoLocalRedirect()).open(req, timeout=TIMEOUT)
+class _Leitung:
+    """Ein laufender Abruf: verbindet nur mit geprüften Adressen und lässt sich von außen trennen."""
+
+    def __init__(self, should_stop=lambda: False):
+        self.sock, self.grund, self._aktiv = None, "", False
+        self._stop, self._fertig = should_stop, threading.Event()
+
+    def __enter__(self):
+        self._aktiv = True
+        threading.Thread(target=self._wache, daemon=True).start()
+        return self
+
+    def __exit__(self, *a):
+        self._fertig.set()
+        self.merken(None)
+
+    def merken(self, sock):
+        """Zweiter Griff auf die Leitung: Er bleibt gültig, auch wenn TLS oder urllib den ersten übernehmen."""
+        alt, self.sock = self.sock, sock.dup() if sock and self._aktiv else None
+        if alt:
+            alt.close()
+
+    def _wache(self):
+        ende = time.monotonic() + GESAMT
+        while not self._fertig.wait(0.2):
+            if not self.grund:
+                self.grund = "abgebrochen" if self._stop() else \
+                    "Die Seite antwortet zu langsam" if time.monotonic() > ende else ""
+            if self.grund:                              # wiederholt: eine Weiterleitung öffnet eine neue Verbindung
+                try:
+                    self.sock.shutdown(socket.SHUT_RDWR)
+                except (OSError, AttributeError):
+                    pass
+
+    def pruefen(self):
+        if self.grund:
+            raise WebError(self.grund)
+
+    def oeffner(self):
+        leitung = self
+
+        def aufbau(conn, proxy: bool):
+            leitung.pruefen()
+            echt = conn._create_connection
+
+            def neu(ziel, *a, **k):
+                """Einmal auflösen, prüfen und genau damit verbinden. Sonst könnte der Name bei der Prüfung ins Internet
+                und beim Verbinden auf diesen Rechner zeigen (DNS-Rebinding). Ein Proxy löst Namen selbst auf."""
+                def verbinden(z):
+                    s = echt(z, *a, **k)
+                    leitung.merken(s)
+                    return s
+                if proxy or getattr(conn, "_tunnel_host", None):
+                    return verbinden(ziel)
+                infos = socket.getaddrinfo(ziel[0], ziel[1], 0, socket.SOCK_STREAM)
+                if any(_lokal(i[4][0]) for i in infos):
+                    raise WebError("Adressen im lokalen Netz sind gesperrt")
+                fehler: OSError = OSError("keine Adresse")
+                for i in infos:
+                    try:
+                        return verbinden((i[4][0], ziel[1]))
+                    except OSError as e:
+                        fehler = e
+                raise fehler
+            conn._create_connection = neu
+
+        class HttpH(urllib.request.HTTPHandler):
+            def http_open(self, req):
+                class C(http.client.HTTPConnection):
+                    def connect(c):
+                        aufbau(c, req.has_proxy())
+                        super().connect()
+                return self.do_open(C, req)
+
+        class HttpsH(urllib.request.HTTPSHandler):
+            def https_open(self, req):
+                class C(http.client.HTTPSConnection):
+                    def connect(c):
+                        aufbau(c, False)
+                        super().connect()
+                return self.do_open(C, req, context=ssl.create_default_context())
+        return urllib.request.build_opener(HttpH, HttpsH, _NoLocalRedirect)
+
+
+def _open(req: urllib.request.Request, leitung: _Leitung | None = None):
+    return (leitung or _Leitung()).oeffner().open(req, timeout=TIMEOUT)
 
 
 def _read(resp) -> bytes:
@@ -121,7 +224,7 @@ class _TextParser(HTMLParser):
 
     def text(self) -> str:
         t = "".join(self.out)
-        t = re.sub(r"[ \t]+\n", "\n", t)
+        t = "\n".join(z.rstrip(" \t") for z in t.split("\n"))    # kein Suchmuster: das bräuchte quadratisch Zeit
         t = re.sub(r"\n{3,}", "\n\n", t)
         return t.strip()
 
@@ -129,31 +232,46 @@ class _TextParser(HTMLParser):
 def html_to_text(doc: str) -> tuple[str, str]:
     p = _TextParser()
     try:
-        p.feed(doc)
-        p.close()
+        ende = time.monotonic() + LESEZEIT
+        for i in range(0, len(doc), 65536):            # stückweise: kaputtes HTML kann den Parser sehr lange beschäftigen
+            p.feed(doc[i:i + 65536])
+            if time.monotonic() > ende:
+                break
+        else:
+            if len(p.rawdata) < 65536:
+                p.close()
     except Exception:  # noqa: BLE001 – kaputtes HTML: was bis dahin gelesen wurde, reicht
         pass
     return p.title.strip(), p.text()
 
 
 # ---------------------------------------------------------------- Seite lesen
-def fetch(url: str, max_chars: int = MAX_TEXT) -> dict:
+def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dict:
     url = check_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain,application/json,*/*;q=0.5",
                                                "Accept-Language": "de,en;q=0.8"})
     try:
-        with _open(req) as resp:
-            ctype = resp.headers.get("Content-Type", "")
-            raw = _read(resp)
-            final = resp.geturl()
+        with _Leitung(should_stop) as leitung:
+            try:
+                with _open(req, leitung) as resp:
+                    ctype = resp.headers.get("Content-Type", "")
+                    raw = _read(resp)
+                    final = resp.geturl()
+            except (OSError, http.client.HTTPException):
+                leitung.pruefen()                       # selbst getrennt: den wahren Grund nennen
+                raise
+            leitung.pruefen()
     except WebError:
         raise
     except urllib.error.HTTPError as e:
         raise WebError(f"Die Seite antwortet mit Fehler {e.code}") from None
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         raise WebError(f"Seite nicht erreichbar: {getattr(e, 'reason', e)}") from None
     charset = re.search(r"charset=([\w-]+)", ctype)
-    text = raw.decode(charset.group(1) if charset else "utf-8", errors="replace")
+    try:
+        text = raw.decode(charset.group(1) if charset else "utf-8", errors="replace")
+    except (LookupError, ValueError):                   # unbekannter oder kein Text-Zeichensatz (z. B. „idna“)
+        text = raw.decode("utf-8", errors="replace")
     if "pdf" in ctype:
         raise WebError("PDF-Dateien kann AI Code Assistant nicht lesen")
     title = ""

@@ -419,11 +419,21 @@ _SQL_TOUCHED = re.compile(r"\b(?:alter\s+table|update|delete\s+from|create\s+vie
                           r"(?:[\"\[`]?\w+[\"\]`]?\.)?[\"\[`]?(\w+)")   # „dbo.Kunden“, „[dbo].[Kunden]“ → Kunden
 
 
+def _drinnen(root: Path, p: Path) -> bool:
+    """Liegt die Datei wirklich im Projekt? Eine Verknüpfung nach draußen zählt nicht."""
+    try:
+        return p.resolve().is_relative_to(Path(root).resolve())
+    except (OSError, RuntimeError):
+        return False
+
+
 def _sql_classify(root: Path, changed: list[str]):
     """SQL-Dateien im Projektordner sortieren: (Schema, Daten, Änderungsskripte, Abfragen, Texte klein)."""
     schema, data, scripts, queries = [], [], [], []
     texts = {}
     for p in sorted(root.glob("*.sql")):
+        if not _drinnen(root, p):
+            continue
         try:
             t = p.read_text(encoding="utf-8", errors="replace").lower()
         except OSError:
@@ -440,6 +450,32 @@ def _sql_classify(root: Path, changed: list[str]):
     changed_names = [Path(c).name for c in changed if c.endswith(".sql")]
     scripts.sort(key=lambda n: (n in changed_names, n))      # geänderte Skripte zuletzt
     return schema, data, scripts, queries, texts, changed_names
+
+
+# Nur die Testdatenbank im Speicher: SQL-Dateien dürfen keine anderen Dateien öffnen oder anlegen (ATTACH, VACUUM INTO),
+# keine Erweiterungen laden und nichts für das ganze Programm umstellen. Steht wörtlich auch im Selbsttest-Gerüst.
+SPERRE_PY = '''
+def _nur_speicher(conn):
+    """SQL bleibt in der Testdatenbank: kein ATTACH, kein VACUUM INTO, keine Erweiterungen."""
+    pragmas = set("""foreign_keys defer_foreign_keys foreign_key_check foreign_key_list table_info table_xinfo table_list
+        index_list index_info index_xinfo integrity_check quick_check encoding user_version application_id journal_mode
+        synchronous cache_size page_size page_count auto_vacuum temp_store case_sensitive_like recursive_triggers
+        ignore_check_constraints database_list collation_list function_list compile_options data_version optimize
+        automatic_index busy_timeout locking_mode secure_delete legacy_alter_table""".split())
+
+    def darf(aktion, a, b, _db, _trigger):
+        if aktion == 24 and a != "" or aktion == 25:                     # ATTACH ("" = plain VACUUM), DETACH
+            return 1
+        if aktion == 31 and str(b).lower() in ("load_extension", "fts3_tokenizer"):
+            return 1
+        if aktion == 19 and str(a).lower() not in pragmas:                # andere PRAGMAs bleiben ohne Wirkung
+            return 2
+        return 0
+    conn.set_authorizer(darf)
+'''
+_sperre_ns: dict = {}
+exec(SPERRE_PY, _sperre_ns)                          # noqa: S102 – fester Text aus diesem Modul
+nur_speicher = _sperre_ns["_nur_speicher"]
 
 
 def _exec_sql(db, text: str, dialect: str | None, skipped: list[str]):
@@ -470,6 +506,7 @@ def sql_probe(root: Path, rel: str, budget_s: float = 3.0, dialect: str | None =
     out: list[str] = []
     skipped: list[str] = []
     db = sqlite3.connect(":memory:")
+    nur_speicher(db)
     if dialect and dialect != "sqlite":
         from . import sqldialekt
         sqldialekt.register_compat(db)
@@ -480,7 +517,7 @@ def sql_probe(root: Path, rel: str, budget_s: float = 3.0, dialect: str | None =
             try:
                 _exec_sql(db, (root / name).read_text(encoding="utf-8", errors="replace"), dialect, skipped)
             except sqlite3.Error as e:
-                return f"{name} (unchanged base file) fails: {e}"
+                return f"{name} (unchanged base file) fails: {e}{_sqlite_hint(str(e))}"
         touched = []
         for name in scripts:
             try:
@@ -544,6 +581,9 @@ _NO_FUNC = re.compile(r"no such function: (\w+)", re.I)
 
 
 def _sqlite_hint(msg: str) -> str:
+    if re.search(r"not authorized|authorization denied", msg):
+        return ("\n  Hint: this check runs in a database in memory only. ATTACH, DETACH, VACUUM INTO and extensions are blocked "
+                "here – not necessarily an error in your SQL. Do not try to work around it.")
     m = _NO_FUNC.search(msg)
     alt = _SQLITE_ALT.get(m.group(1).lower()) if m else None
     return f"\n  Hint: {alt}" if alt else ""
@@ -566,8 +606,12 @@ def sql_translate_copies(root: Path) -> str | None:
     if d in (None, "sqlite") or not sqldialekt.runnable(d):
         return None
     out = root / SQL_COPY
+    if not _drinnen(root, out):
+        return None
     out.mkdir(exist_ok=True)
     for f in root.glob("*.sql"):
+        if not _drinnen(root, f) or not _drinnen(root, out / f.name):
+            continue
         stmts, skipped = sqldialekt.to_sqlite(f.read_text(encoding="utf-8", errors="replace"), d)
         head = "".join(f"-- hier nicht ausführbar: {x}\n" for x in skipped)
         (out / f.name).write_text(head + "".join(st + ";\n" for st in stmts), encoding="utf-8")
@@ -590,7 +634,7 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
     if not q and not scripts:
         return None
     load = ", ".join(repr(n) for n in schema + data)
-    body = "import sqlite3\n\n"
+    body = "import sqlite3\n\n" + SPERRE_PY + "\n"
     if approx:
         body += (f"# {sqldialekt.NAMES.get(dialect, dialect)}: AI Code Assistant übersetzt die SQL-Dateien vor jedem Lauf "
                  f"nach SQLite ({SQL_COPY}/) – angenähert,\n# Datentypen, Rundung und Datumsrechnung können "
@@ -603,7 +647,7 @@ def _sql(root: Path, changed: list[str]) -> tuple[str, str] | None:
             "    zusätzliche INSERTs für ungewöhnliche Fälle), dann die Änderungsskripte. Gibt die Verbindung zurück.\n"
             "    Achtung: Die Zeilen aus den Daten-Dateien sind immer mit dabei – Erwartungen für extra_sql müssen sie\n"
             "    einrechnen (oder nur die eigenen Zeilen herausfiltern).\"\"\"\n"
-            "    global _anzahl, _fehler\n    neu = sqlite3.connect(':memory:')\n"
+            "    global _anzahl, _fehler\n    neu = sqlite3.connect(':memory:')\n    _nur_speicher(neu)\n"
             + ("    _kompat(neu)\n" if approx else "") +
             f"    for datei in [{load}]:\n"
             "        neu.executescript((QUELLE / datei).read_text(encoding='utf-8'))\n"

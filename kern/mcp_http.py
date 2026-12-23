@@ -182,6 +182,7 @@ class HttpClient:
         self._next = 0
         self._lock = threading.Lock()                          # neu anmelden
         self._nr = threading.Lock()                            # fortlaufende Nummer
+        self._rueckfragen = threading.BoundedSemaphore(20)     # so viele Antworten an den Server gleichzeitig
 
     # -- Start und Ende
     def start(self, timeout: float | None = None) -> None:
@@ -478,12 +479,16 @@ class HttpClient:
 
     def _beantworten(self, m: dict) -> None:
         from . import mcp
+        if not self._rueckfragen.acquire(blocking=False):
+            return                                            # Flut von Rückfragen: nicht für jede einen Faden öffnen
 
         def los():
             try:
                 self._post(_Anfrage(), {"jsonrpc": "2.0", "id": m["id"], **mcp.reply_to(str(m["method"]))}, None, 10)
             except BaseException:  # noqa: BLE001
                 pass
+            finally:
+                self._rueckfragen.release()
         threading.Thread(target=los, daemon=True).start()
 
     # -- Werkzeuge

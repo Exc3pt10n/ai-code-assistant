@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, fremdtext, zeilenkommentar, zweig, ordnerregeln, skills, webansicht, hook_ereignisse, review, notizen, rollen
+from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig, ordnerregeln, skills, webansicht, hook_ereignisse, review, notizen, rollen, projekttexte, fremdtext
 from .config import data_dir, is_free_dir
-from .project import Project, failing_tests, git_info_reset, is_test_path
+from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
 from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
 
@@ -1175,11 +1175,23 @@ class Agent:
         if not cs:
             return []
         files = cs.undo(self.project)
+        if not files:
+            return []
         if self.last_task and self.last_task.get("turn") == turn_id:
             self.last_task = None                        # rückgängig gemacht: nicht mehr „gelöst“
         self.project.refresh()
         self.history.append({"role": "user", "content":
                              f"[Note: the user undid your changes to: {', '.join(files)}]"})
+        return files
+
+    def undo_zurueck(self, turn_id: str) -> list[str]:
+        """„Doch wiederherstellen“ nach „Rückgängig“."""
+        cs = self.turn_changes.get(turn_id)
+        files = cs.wieder(self.project) if cs else []
+        if files:
+            self.project.refresh()
+            self.history.append({"role": "user", "content":
+                                 f"[Note: the user restored these files again: {', '.join(files[:40])}]"})
         return files
 
     def keep_selftest(self, turn_id: str) -> list[str]:
@@ -1272,12 +1284,20 @@ class Agent:
         if self.settings.get("unattended") or not any(s["enabled"] for s in mcp.load()):
             return
         mcp.MANAGER.set_cwd(None if self.free_chat() else self.project.root)
-        before = dict(mcp.MANAGER.errors)
+        alt = mcp.umstellung()
+        if alt:
+            self.emit({"type": "notice", "turn": self.turn_id,
+                       "text": "MCP-Server starten jetzt in einem eigenen Ordner statt im Projekt, damit fremde Projekte "
+                               "darüber nichts ausführen können. Betroffen: " + ", ".join(alt) + ". " + mcp.HAKEN})
+        before, gesagt = dict(mcp.MANAGER.errors), dict(mcp.MANAGER.hinweise)
         mcp.MANAGER.ensure()
         for name, err in mcp.MANAGER.errors.items():
             if before.get(name) != err:
                 self.emit({"type": "notice", "turn": self.turn_id,
                            "text": f"MCP-Server „{name}“ ist nicht verfügbar: {err}"})
+        for name, text in mcp.MANAGER.hinweise.items():
+            if text and gesagt.get(name) != text:
+                self.emit({"type": "notice", "turn": self.turn_id, "text": f"MCP-Server „{name}“: {text}"})
 
     def _kind(self) -> str:
         """Wovon der feste Anfang abhängt: ohne Projekt, Projekt nur lesen oder Projekt mit Änderungen."""
@@ -1306,6 +1326,30 @@ class Agent:
                        + (f" und {len(new) - 8} weitere" if len(new) > 8 else "")
                        + ". Ansehen und freigeben: Einstellungen › Erweiterungen › Skills."})
 
+    def _text_hint(self, tid: str) -> None:
+        """Einmal je Inhalt: Projektregeln oder Befehle aus dem Projekt warten auf die Freigabe des Nutzers."""
+        root = self._skill_root()
+        if root is None or self.settings.get("unattended"):
+            return
+        try:
+            text = projekttexte.hinweis(root)
+        except OSError:
+            return
+        if text:
+            self.emit({"type": "notice", "turn": tid, "text": text, "act": "projekttexte"})
+
+    def _befehl_frei(self, cmd: dict) -> bool:
+        """Befehl aus dem Projekt aufgerufen: gilt erst, wenn der Nutzer genau diesen Text freigegeben hat."""
+        if cmd.get("frei") is not False:
+            return True
+        root = self._skill_root()
+        if self.toolbox.ask("befehl_trust", {"name": cmd["name"], "path": cmd["rel"], "text": cmd["roh"],
+                                             "geaendert": bool(projekttexte.freigegeben(root, cmd["rel"]))}) \
+                not in ("ja", "immer"):
+            return False
+        projekttexte.freigeben(root, cmd["rel"], cmd["roh"])
+        return True
+
     def _skill_start(self, s: dict) -> str | None:
         """Skill mit „/name“ aufgerufen: bei Bedarf um Freigabe bitten → Anleitung oder None (abgelehnt)."""
         if not s["frei"]:
@@ -1318,6 +1362,7 @@ class Agent:
         if not paths or self.free_chat():
             return ""
         text, names = self._ordner.note(self.project, paths, self.history, int(self.settings["num_ctx"]), own)
+        text = fremdtext.neutral(text)
         if names:
             self.emit({"type": "notice", "turn": tid, "text": "Regeln für diesen Ordner mitgegeben: "
                        + ", ".join(names)})
@@ -1369,8 +1414,8 @@ class Agent:
             map=self.project.repo_map(budget))
         if any(t["function"]["name"] == "start_program" for t in tool_specs(self.settings)):
             s = s.replace("\n\nEnvironment:", PROGRAM_RULE + "\n\nEnvironment:", 1)
-        s += projektregeln.prompt_block(self.project.root)
-        self._rules_sig = projektregeln.signature(self.project.root)
+        s += projektregeln.prompt_block(self.project.root, self._skill_root())
+        self._rules_sig = projektregeln.signature(self.project.root, self._skill_root())
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
@@ -1490,8 +1535,8 @@ class Agent:
             if self._inlined.get(p) == e.digest or e.size > 8000 or used + e.size > budget:
                 continue
             try:
-                content, _enc = decode_text((self.project.root / p).read_bytes())
-            except OSError:
+                content, _enc = decode_text(self.project.resolve(p).read_bytes())
+            except (OSError, ValueError):
                 continue
             if "\x00" in content:
                 continue   # Binärdatei
@@ -1784,7 +1829,8 @@ class Agent:
             if n in _PRODUCT_NAMES or (n.endswith(".js") and name[:1].isupper() and "/" not in n
                                        and f"`{name}`" not in answer):
                 continue                     # „Node.js“, „Vue.js“: Produkte, keine Dateien
-            if n not in known and n.rsplit("/", 1)[-1] not in known and not (self.project.root / name).exists():
+            if n not in known and n.rsplit("/", 1)[-1] not in known and not netzpfad(name) \
+                    and not (self.project.root / name).exists():
                 out.append(name)
         return out[:3]
 
@@ -2155,7 +2201,10 @@ class Agent:
         started = []
         for cmd in cmds[-programme.MAX_PROGRAMS:]:
             try:
-                prog = progs.start(cmd, inline_script(cmd), self.project.root, self.toolbox._command_env())
+                schutz, nein = self.toolbox._schutz(cmd)          # wie beim ersten Start, nie still ohne Schreibschutz
+                if nein:
+                    continue
+                prog = progs.start(cmd, inline_script(cmd), self.project.root, self.toolbox._command_env(), schutz)
             except (OSError, ValueError):
                 continue
             progs.wait_output(prog, 0, programme.START_WAIT)
@@ -2341,8 +2390,11 @@ class Agent:
         if not changes:
             return [], []
         t0 = time.perf_counter()
+        hinweise: list[str] = []
         used, issues = lint.check(self.project.root, changes, lsp=bool(self.settings.get("language_server", True)),
-                                  trust_project=self.toolbox._trust_project())
+                                  trust_project=self.toolbox._trust_project(),
+                                  erlaubt=self.toolbox._erlaubte_pruefer(), hinweise=hinweise)
+        self._pruefer_hinweise(tid, hinweise)
         if not used:
             return [], []
         self._lint = {"tools": used, "ok": not issues, "count": len(issues)}
@@ -2354,6 +2406,14 @@ class Agent:
                        f" – z. B. {issues[0].text()[:120]}. Das Modell bessert nach …")
                    + (f" ({secs:.0f} s)" if secs >= 2 else "")})
         return used, issues
+
+    def _pruefer_hinweise(self, tid, hinweise: list[str]) -> None:
+        """Prüfer, die ohne Freigabe ausgelassen wurden – jeden Hinweis einmal je Chat."""
+        gesagt = self.__dict__.setdefault("_pruefer_gesagt", set())
+        for h in hinweise:
+            if h not in gesagt:
+                gesagt.add(h)
+                self.emit({"type": "notice", "turn": tid, "text": h})
 
     def _undefined_names(self) -> list[str]:
         """Neu undefinierte Namen in den geänderten Python-Dateien, z. B. „bestellung.py:9 BestandFehler“."""
@@ -2812,20 +2872,22 @@ class Agent:
                       if atts else {})})
         self._ordner.reset()
         skill_block = ""
-        if cmd and cmd["quelle"] == "skill":
+        if cmd and cmd["quelle"] in ("skill", "projekt"):
             error = None
+            wer = f"Skill „{cmd['skill']['name']}“" if cmd["quelle"] == "skill" else f"Befehl „/{cmd['name']}“ aus dem Projekt"
             try:
-                skill_block = self._skill_start(cmd["skill"])
+                skill_block = self._skill_start(cmd["skill"]) if cmd["quelle"] == "skill" else \
+                    "" if self._befehl_frei(cmd) else None
             except (ValueError, OSError) as e:
                 skill_block, error = None, str(e)
             if skill_block is None:             # abgelehnt oder gerade geändert: nichts ans Modell
                 for i in self._steer_take(close=True):
                     self.emit({"type": "steer", "turn": tid, "status": "returned", **i})
                 if not error:
-                    self.emit({"type": "notice", "turn": tid, "text": f"Skill „{cmd['skill']['name']}“ ist nicht "
+                    self.emit({"type": "notice", "turn": tid, "text": f"{wer} ist nicht "
                                "freigegeben – nichts ausgeführt."})
                     if self.settings.get("unattended"):      # niemand sieht den Hinweis: als Fehler melden
-                        error = f"Der Skill „{cmd['skill']['name']}“ ist nicht freigegeben. Bitte einmal in der App aufrufen."
+                        error = f"Der {wer} ist nicht freigegeben. Bitte einmal in der App aufrufen."
                 self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": None, "result": None,
                            "stopped": bool(self._stop)})
                 self.busy = False
@@ -2853,11 +2915,12 @@ class Agent:
                     or skills.signature(self._skills) != skills.signature(skills_now) \
                     or self._notizen.veraltet(self._skill_root(), self.settings, self.history) \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
-                        != projektregeln.signature(self.project.root)):
+                        != projektregeln.signature(self.project.root, self._skill_root())):
                 # Dateien gelöscht, Übersicht war leer oder neuer Chat → Projektübersicht neu (kostet einmal ~1 s).
                 # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
                 self._build_system()
             self._skill_hint(tid)
+            self._text_hint(tid)
             self._rollen.laden(self._skill_root(), self.settings)
             rollen_hinweis = self._rollen.hinweis()
             if rollen_hinweis:
@@ -3652,7 +3715,7 @@ class Agent:
                         r = skills.run_tool(self._skill_root(), c["arguments"], int(self.settings["num_ctx"])) \
                             if self._skills else self.toolbox.run(c["name"], c["arguments"])
                     elif c["name"] == notizen.TOOL and self._notizen.werkzeug:
-                        r = self._notizen.ausfuehren(self._skill_root(), self.settings, c["arguments"])
+                        r = self._notizen.ausfuehren(self._skill_root(), self.settings, c["arguments"], self.history)
                         acted = acted or bool(r.ok and notizen.WUNSCH.search(text))
                     elif c["name"] == "open_repository":
                         r = self._open_repository(c["arguments"])
@@ -3869,6 +3932,7 @@ class Agent:
                 self.recent_files.insert(0, rel)
             del self.recent_files[5:]
             if files:
+                self.toolbox.changes.merken(self.project)
                 self.turn_changes[tid] = self.toolbox.changes
                 self.emit({"type": "changes", "turn": tid, "files": files})
             ran = any(t["tool"] in ("run_command", "start_program", "send_input", "hook") for t in tool_stats)
@@ -3974,6 +4038,9 @@ class Agent:
             if not error and not self._stop and self.free_chat() and not getattr(self, "_repo", None) \
                     and OWN_PROJECT_REF.search(text or ""):
                 self.emit({"type": "suggest_project", "turn": tid, "text": text})
+            if not self.free_chat():
+                from . import sprachserver
+                self._pruefer_hinweise(tid, sprachserver.hinweise(self.project.root))
             self._branch_finish()
             late = self._steer_take(close=True)
             # Kam erst zur Schlussantwort: als Folgeauftrag weitermachen. Nach Stopp, Fehler oder in der
@@ -4283,11 +4350,12 @@ class Agent:
             return r
         if rel.startswith("..") or rel.startswith(".aica/") or is_selftest_name(rel) or self._is_frame_file(rel):
             return r
-        cmds = hooks.matching(root, rel)
+        regeln = hooks.read(root)              # einmal lesen: gezeigt, freigegeben und ausgeführt wird derselbe Text
+        cmds = hooks.matching(root, rel, regeln)
         if not cmds:
             return r
-        if not hooks.is_trusted(root):
-            h = hooks.digest(hooks.read(root))
+        if not hooks.is_trusted(root, regeln):
+            h = hooks.digest(regeln)
             declined = self.__dict__.setdefault("_hooks_declined", set())
             if h in declined:
                 return r
@@ -4297,11 +4365,11 @@ class Agent:
                            "noch nicht freigegeben – übersprungen."})
                 return r
             ans = self.toolbox.ask("hook_trust", {"path": hooks.REL_PATH,
-                                                  "commands": [cmd for _, cmd in hooks.parse(hooks.read(root))]})
+                                                  "commands": [cmd for _, cmd in hooks.parse(regeln)]})
             if ans not in ("ja", "immer"):
                 declined.add(h)
                 return r
-            hooks.trust(root)
+            hooks.trust(root, regeln)
         target = root / rel
 
         def _sig():

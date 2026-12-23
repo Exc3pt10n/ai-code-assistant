@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .project import NO_WINDOW
+from .project import NO_WINDOW, netzpfad
 
 _BASE = ["git", "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.pager=cat"]
 _SELFTEST = re.compile(r"(^|/)(\.selbsttest(_sql)?(/|$)|[^/]*(selbsttest|selftest)[^/]*$)", re.I)
@@ -50,6 +50,12 @@ def is_repo(root: Path) -> bool:
 
 def has_commits(root: Path) -> bool:
     return bool(git(root, "rev-parse", "--verify", "-q", "HEAD", check=False).strip())
+
+
+def _pfad(root: Path, path: str) -> list[str]:
+    if path and netzpfad(path, root):                # git sähe sonst dort nach, bevor es ablehnt
+        raise GitError("Der Pfad liegt außerhalb des Projekts.")
+    return ["--", path] if path else []
 
 
 def branch(root: Path) -> str:
@@ -109,15 +115,14 @@ def diff(root: Path, path: str = "", staged: bool = False, ref: str = "", limit:
     lesbar ist. Gesehen 22.12.2026: Beim Review war der Rest von main.js nicht abrufbar."""
     args = ["diff", "--no-ext-diff", "-U3"]
     if ref:
-        if not re.fullmatch(r"[\w./~^@{}-]+", ref) or ref.startswith("-"):
+        if not re.fullmatch(r"[\w./~^@{}-]+", ref) or ref.startswith(("-", "/")):
             raise GitError("Ungültige Angabe für ref.")
         args.append(ref)
     elif staged:
         args.append("--cached")
     elif has_commits(root):
         args.append("HEAD")
-    if path:
-        args += ["--", path]
+    args += _pfad(root, path)
     out = git(root, *args)
     if not ref and not staged:
         # neue, noch nicht vorgemerkte Dateien zeigt git diff nicht – kurz anhängen
@@ -147,8 +152,7 @@ def log(root: Path, count: int = 10, path: str = "") -> str:
         return "No commits yet."
     count = max(1, min(int(count or 10), 50))
     args = ["log", f"-{count}", "--date=short", "--format=%h %ad %an: %s"]
-    if path:
-        args += ["--", path]
+    args += _pfad(root, path)
     return git(root, *args).strip() or "No commits for this path."
 
 

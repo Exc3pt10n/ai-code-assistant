@@ -17,7 +17,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import __version__, protokoll
+from . import __version__, programmpfad, protokoll
 from .config import broad_folder
 
 CODES = {"fertig": 0, "fehler": 1, "unvollstaendig": 3, "pruefung_rot": 4, "zeitgrenze": 124, "abgebrochen": 130}
@@ -33,10 +33,28 @@ def optionen(ap) -> None:
     g.add_argument("--format", choices=("text", "json"), default="text", help="Form des Ergebnisses (Standard: text)")
     g.add_argument("--write", action="store_true", help="Dateien im Projekt ändern erlauben (Standard: nur lesen)")
     g.add_argument("--commands", action="store_true", help="Befehle ausführen erlauben, z. B. Tests")
+    g.add_argument("--no-protection", action="store_true", help="Windows: Befehle ohne Schreibschutz ausführen "
+                   "(Standard mit --commands: sie dürfen nur im Projekt und im Temp-Ordner schreiben)")
     g.add_argument("--model", help="anderes Modell als in der App eingestellt")
     g.add_argument("--timeout", type=float, metavar="SEKUNDEN", help="nach dieser Zeit abbrechen")
     g.add_argument("--max-steps", type=int, metavar="N", help="höchstens so viele Schritte des Modells")
     g.add_argument("--quiet", action="store_true", help="keinen Fortschritt auf stderr zeigen")
+
+
+def aufrufordner(args, windows: bool | None = None) -> None:
+    """Windows: Projekt aus dem Ordner des Aufrufers bestimmen und diesen Ordner dann verlassen. Bliebe er der aktuelle
+    Ordner, suchte Windows dort nach git.exe, node.exe & Co., noch vor dem Suchpfad."""
+    if not (os.name == "nt" if windows is None else windows):
+        return
+    if args.project or args.prompt is not None:
+        voll = os.path.abspath(Path(args.project or os.getcwd()).expanduser())
+        # auch für den Neustart nach einem Update, der die Angaben von hier übernimmt
+        sys.argv[1:] = [voll if a == args.project and davor == "--project" else f"--project={voll}" if a == f"--project={args.project}"
+                        else a for davor, a in zip(sys.argv, sys.argv[1:])]
+        args.project = voll
+    if os.environ.get("KERN_HOME"):
+        os.environ["KERN_HOME"] = os.path.abspath(os.environ["KERN_HOME"])
+    programmpfad.ordner_verlassen(Path(__file__).resolve().parent.parent, True)
 
 
 class Falsch(ValueError):
@@ -159,6 +177,7 @@ def ausfuehren(args, backend=None) -> int:
     from . import werkzeuge
     from .backends import make_backend
     from .lauf import Lauf, LaufSettings, projekt
+    programmpfad.schuetzen()
     _einrichten()
     try:
         if args.timeout is not None and not args.timeout > 0:
@@ -190,7 +209,8 @@ def ausfuehren(args, backend=None) -> int:
     try:
         with projekt(root) as proj:
             res = _warten(Lauf(proj, backend or make_backend(st), st, None if args.quiet else _fortschritt,
-                               schreiben=args.write, befehle=args.commands), text, args.timeout, res)
+                               schreiben=args.write, befehle=args.commands,
+                               schutz=not getattr(args, "no_protection", False)), text, args.timeout, res)
     except KeyboardInterrupt:                         # beim Einlesen oder ein zweites Mal Strg+C: sofort Schluss
         pass
     except (OSError, ValueError) as e:
@@ -203,6 +223,8 @@ def ausfuehren(args, backend=None) -> int:
     texte = {"zeitgrenze": "Zeitgrenze erreicht – nicht fertig.", "abgebrochen": "Abgebrochen.",
              "unvollstaendig": "Nicht fertig geworden (Schrittgrenze erreicht oder das Modell kam nicht weiter).",
              "pruefung_rot": "Fertig, aber die Prüfung ist nicht bestanden."}
+    if any("Schreibschutz" in a["grund"] for a in res.get("abgelehnt") or []):
+        _fehlertext("Hinweis: Der Schreibschutz hat etwas verhindert. Mit --no-protection laufen Befehle ohne ihn.")
     if res["status"] != "fertig":
         _fehlertext(texte.get(res["status"]) or f"Fehler: {res.get('fehler')}")
     return CODES.get(res["status"], 1)
