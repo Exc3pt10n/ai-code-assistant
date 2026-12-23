@@ -8,12 +8,12 @@ Die Kopie liegt im Datenordner unter `fremde-projekte/<besitzer>__<name>` und wi
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
+from . import gitsicher
 from .config import data_dir
 
 URL_RE = re.compile(r"(?:https?://)?(?:www\.)?github\.com[/:]([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)"
@@ -53,16 +53,13 @@ def info(owner: str, name: str) -> dict:
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
-    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
-    return subprocess.run(["git", *args], cwd=str(cwd), env=env, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=TIMEOUT, **kw)
+    return gitsicher.run(args, cwd, umgebung={"GCM_INTERACTIVE": "never"}, text=True, timeout=TIMEOUT)
 
 
 def fetch_into(owner: str, name: str, dest: Path) -> int:
     """E2: flach in einen (leeren) Projektordner klonen. Vorhandenes bleibt, nichts wird überschrieben.
     Liefert die Zahl der Einträge, die neu im Ordner liegen."""
-    if not shutil.which("git"):
+    if not gitsicher.verfuegbar():
         raise RepoError("Git ist nicht installiert – Einstellungen › Sprachen › Werkzeuge einrichten.")
     dest = Path(dest)
     tmp = dest.parent / f".aica-klon-{name}"
@@ -92,7 +89,7 @@ def fetch_into(owner: str, name: str, dest: Path) -> int:
 
 def fetch(owner: str, name: str) -> Path:
     """Flach klonen oder eine vorhandene Kopie auf den neuesten Stand bringen."""
-    if not shutil.which("git"):
+    if not gitsicher.verfuegbar():
         raise RepoError("Git ist nicht installiert (https://git-scm.com/download/win).")
     dest = target(owner, name)
     dest.parent.mkdir(parents=True, exist_ok=True)

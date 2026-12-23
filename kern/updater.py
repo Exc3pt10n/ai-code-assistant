@@ -25,7 +25,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import __version__
+from . import __version__, gitsicher
 from .config import ersetzen
 
 INSTALL_DIR = Path(__file__).resolve().parent.parent
@@ -91,8 +91,8 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
     if not (root / "kern" / "__init__.py").exists():
         raise UpdateError(f"Programmordner nicht erkannt: {root}")
     if is_git_checkout(root):
-        r = subprocess.run(["git", "pull", "--ff-only", "-q"], cwd=root, capture_output=True, text=True,
-                           timeout=120)
+        # vertraut: der Programmordner selbst, dessen Code läuft ohnehin gerade
+        r = gitsicher.run(["pull", "--ff-only", "-q"], root, text=True, timeout=120, vertraut=True)
         if r.returncode:
             raise UpdateError("git pull fehlgeschlagen: " + (r.stderr or r.stdout).strip()[:300])
         return {"version": _local_version(root), "changed": None}

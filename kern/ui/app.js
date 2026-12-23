@@ -213,6 +213,7 @@ async function doRefresh(nr) {
   const needSetup = !S.backend.running || !modelOk || !S.project;
   if (needSetup) showSetup(); else showChat();
   syncEmpty();
+  renderGitHint();
   renderBroadHint();
   if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
 }
@@ -606,6 +607,32 @@ function renderBroadHint() {
   };
 }
 
+// ---- Hinweis, wenn die Git-Einstellungen des Ordners Programme starten könnten: Git bleibt aus, bis der Nutzer zustimmt
+let gitHintKey = "", gitHintShow = false;
+function renderGitHint() {
+  const box = $("gitHint"), k = S && S.project && S.project.git_karte;
+  const show = view === "chat" && k && (!k.ohne || gitHintShow);
+  if (!show) { box.hidden = true; gitHintKey = ""; if (!k) gitHintShow = false; return; }
+  if (gitHintKey === k.hash && !box.hidden) return;      // nicht neu zeichnen – sonst klappt die Liste wieder zu
+  gitHintKey = k.hash;
+  const rows = k.eintraege.map((e) => `<li><code>${esc(e.name)} = ${esc(e.wert)}</code>${e.ort ? ` <span class="muted">in ${esc(e.ort)}</span>` : ""}</li>`).join("");
+  box.innerHTML = `<div class="bh-icon">${ic("shield")}</div><div class="bh-body">
+      <div class="bh-text"><b>${k.unterordner ? "Ein Unterordner bleibt bei Git außen vor." : "Git ist für diesen Ordner ausgeschaltet."}</b>
+        Seine Git-Einstellungen können Programme starten oder Verbindungen umlenken. Das ist bei heruntergeladenen Ordnern ein Risiko. Alles andere funktioniert wie gewohnt.</div>
+      <ul class="commit-files git-hint-list">${rows}</ul>
+      <div class="bh-text">Nur vertrauen, wenn du diese Einträge kennst. Ändern sie sich, fragt AI Code Assistant wieder.</div>
+      <div class="bh-actions"><button class="btn small primary" id="ghOhne">Ohne Git arbeiten</button>
+        <button class="btn small ghost" id="ghVertrauen">Diesem Ordner vertrauen</button></div></div>`;
+  box.hidden = false;
+  const send = async (answer) => {
+    try { await api("/api/project/git_trust", { hash: k.hash, answer }); gitHintShow = false; } catch (e) { toast(e.message); }
+    gitHintKey = "";
+    await refresh();
+  };
+  $("ghOhne").onclick = () => send("ohne");
+  $("ghVertrauen").onclick = () => send("ja");
+}
+
 // „Ohne Projekt“: der Server öffnet dafür einen leeren Arbeitsordner
 async function startFreeChat() {
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
@@ -864,7 +891,7 @@ const GH_SECRETS_TEXT = `Schlüssel und Passwörter in einem öffentlichen Repos
 // Liefert das Ergebnis oder null, wenn der Nutzer abgebrochen hat.
 async function ghConfirmed(box, call) {
   const flags = {};
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     try { return await call(flags); }
     catch (e) {
       const d = e.data || {};
@@ -883,6 +910,15 @@ async function ghConfirmed(box, call) {
       } else if (d.need === "overwrite" && !flags.overwrite) {
         ok = await ghAsk(box, { title: "Es gibt schon eine Lizenz", text: esc(e.message), yes: "Ersetzen" });
         flags.overwrite = true;
+      } else if (d.need === "hooks" && !flags.hooks) {
+        const h = d.info || {};
+        const ja = await ghAsk(box, { title: "Dieses Projekt hat eigene Git-Hooks",
+          text: `Beim Speichern und Hochladen starten sie diese Programme aus <code>${esc(h.ordner || "")}</code>:
+            <ul class="commit-files">${(h.befehle || []).map((b) => `<li><code>${esc(b)}</code></li>`).join("")}</ul>
+            Kennst du das Projekt, lass sie mitlaufen. Ändern sie sich, wird wieder gefragt. Deinen GitHub-Schlüssel bekommen sie nie.`,
+          yes: "Mitlaufen lassen", no: "Ohne Hooks weiter" });
+        flags.hooks = ja ? "ja" : "nein";
+        ok = true;
       } else throw e;
       if (!ok) return null;
     }
@@ -959,8 +995,10 @@ function ghProjectHtml(st, checking) {
     : `<div class="gh-choice">
         <label><input type="radio" name="hubMode" value="pr" ${prChoice ? "checked" : ""}> <span><span><b>Als Pull-Request</b> (empfohlen)</span><small>eigener Zweig, ${esc(st.base)} bleibt unverändert, bis du auf GitHub zusammenführst</small></span></label>
         <label><input type="radio" name="hubMode" value="direct" ${prChoice ? "" : "checked"}> <span><span><b>Direkt auf ${esc(st.base)}</b></span><small>schnell, ohne Prüfschritt</small></span></label></div>`;
+  const push = (S.project.git && S.project.git.push) || [];
   return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
       <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
+    ${push.length ? `<div class="gh-state warn">${ic("alert")} <div>Hochgeladen wird an eine andere Adresse als beim Abrufen: ${push.map((u) => `<b>${esc(u)}</b>`).join(", ")}</div></div>` : ""}
     ${mergedBox || branchBox}
     <div id="hubPr" class="pr-box">${prHtml()}</div>
     ${lines.join("")}
@@ -3087,8 +3125,10 @@ function handle(ev) {
       } else if (ev.kind === "hook_trust") {
         c.dataset.what = ev.path;
         const cmds = (ev.commands || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        const git = { git: ["Git-Einstellungen dieses Ordners", "git diese Programme startet oder Verbindungen umlenkt"],
+          githooks: ["Git-Hooks", "git dabei diese Befehle startet (deinen GitHub-Schlüssel bekommen sie nicht)"] }[ev.event];
         const wann = { vor: ["Prüfungen vor Befehlen", "vor bestimmten Befehlen des Modells diese Prüfungen laufen. Sie können Befehle ablehnen"],
-          ende: ["Befehle bei Auftragsende", "am Ende eines Auftrags diese Befehle laufen"] }[ev.event] || ["Befehle nach Änderungen", "nach jeder Änderung diese Befehle laufen"];
+          ende: ["Befehle bei Auftragsende", "am Ende eines Auftrags diese Befehle laufen"] }[ev.event] || git || ["Befehle nach Änderungen", "nach jeder Änderung diese Befehle laufen"];
         c.innerHTML = `<div class="card-title">${ic("info")} ${wann[0]} freigeben?</div>
           <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
           <ul class="commit-files">${cmds}</ul>
@@ -3107,6 +3147,8 @@ function handle(ev) {
         c.innerHTML = `<div class="card-title">${ic("upload")} Hochladen und Pull-Request öffnen?</div>
           <div style="margin-top:6px"><b>${esc(ev.title)}</b></div>
           <div class="explain">Zweig <code>${esc(ev.branch)}</code> → <code>${esc(ev.base)}</code> in <b>${esc(ev.repo)}</b> · ${ev.count} Commit${ev.count === 1 ? "" : "s"}. Danach ist der Stand auf GitHub sichtbar.</div>
+          ${(ev.ziele || []).length ? `<div class="explain">Hochgeladen wird nach ${ev.ziele.map((u) => `<code>${esc(u)}</code>`).join(", ")}</div>` : ""}
+          ${ev.anders ? `<div class="explain warn">${ic("alert")} <b>Achtung:</b> Das ist eine andere Adresse als beim Abrufen (<code>${esc(ev.abruf)}</code>).</div>` : ""}
           <ul class="commit-files">${commits}</ul>
           ${(ev.uncommitted || []).length ? `<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(esc).join(", ")}</div>` : ""}
           ${ev.body ? `<details><summary>Beschreibung</summary><pre class="commit-msg">${esc(ev.body)}</pre></details>` : ""}
@@ -4893,7 +4935,7 @@ function renderEnv(force) {
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? `ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln …"}</button>
@@ -4976,6 +5018,7 @@ function renderEnv(force) {
   if ($("extClose")) $("extClose").onclick = () => setExt(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const eb = $("envBranch"); if (eb) eb.onclick = (e) => { e.stopPropagation(); openBranchMenu(eb); };
+  const gi = $("envGitHint"); if (gi) gi.onclick = (e) => { e.preventDefault(); gitHintShow = true; showChat(); renderGitHint(); };
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));

@@ -22,13 +22,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from . import kontext
 from .config import CATALOG, MANY_FILES, PROFILES, Settings, broad_folder, data_dir, default_ctx, free_dir, is_free_dir
-from .project import Project, git_info, git_info_reset
+from .project import Project, git_info, git_info_reset, git_karte
 
 UI_DIR = Path(__file__).parent / "ui"
 _UI_CACHE: dict[str, bytes] = {}
@@ -291,6 +291,7 @@ class App:
                 "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
                 "git": git_info(self.project.root) if self.project.indexed else None,
+                "git_karte": None if is_free_dir(self.project.root) else git_karte(self.project.root),
                 "rules": 0 if is_free_dir(self.project.root) else projektregeln.count(self.project.root),
                 "notes": len(notizen.alle(None if is_free_dir(self.project.root) else self.project.root)),
                 "rule_files": [] if is_free_dir(self.project.root) else
@@ -330,6 +331,8 @@ class App:
         old_auto = self.settings.get("ctx_auto", True)
         clean = {}
         for k, v in values.items():
+            if k not in EINSTELLBAR:                 # z. B. die Adresse für Updates: nur in der Datei änderbar
+                continue
             if k == "work_mode" and v not in ("code", "chat"):
                 continue
             if k == "ui_zoom":
@@ -659,6 +662,16 @@ class App:
         ok = [p for p in (self.settings.get("broad_ok") or []) if p != root]
         self.settings.update(broad_ok=[root] + ok[:49])
 
+    def git_vertrauen(self, h: str, antwort: str):
+        """Antwort auf die Karte „Git ist hier ausgeschaltet“: „ja“ (vertrauen) oder „ohne“ (ohne Git arbeiten)."""
+        if self.project is None:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        root = self.project.root
+        gitsicher.antworten(root, h, antwort)
+        git_info_reset(root)
+        if antwort == "ja" and not self.beschaeftigt():
+            self.project.refresh()                   # die Dateiliste kommt jetzt wieder von git
+
     def rules_root(self):
         """Projektordner für die Projektregeln – nicht im freien Chat."""
         if self.project is None or is_free_dir(self.project.root):
@@ -981,13 +994,14 @@ class App:
         self.open_project(str(dest))
         return str(dest)
 
-    def github_publish(self, name: str, private: bool, description: str = "", secrets_ok: bool = False) -> dict:
+    def github_publish(self, name: str, private: bool, description: str = "", secrets_ok: bool = False,
+                       hooks: str = "") -> dict:
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
-            repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok)
+            repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok, hooks=hooks)
         except github.NeedsConfirm as e:
             raise ConfirmNeeded(e) from None
         except github.GitHubError as e:
@@ -1138,8 +1152,8 @@ class App:
         self.save_session()
         return files
 
-    def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False) -> dict:
-        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok))
+    def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
+        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks))
 
     def github_scan(self) -> dict:
         """Sicherheitsprüfung des ganzen Projekts: Dateien und komplette Geschichte."""
@@ -1182,8 +1196,8 @@ class App:
         self.project.refresh()
         return res
 
-    def github_move(self, target: str, public_ok: bool = False, secrets_ok: bool = False) -> dict:
-        res = self._git_action(lambda gh, root: gh.move(root, target, public_ok=public_ok, secrets_ok=secrets_ok))
+    def github_move(self, target: str, public_ok: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
+        res = self._git_action(lambda gh, root: gh.move(root, target, public_ok=public_ok, secrets_ok=secrets_ok, hooks=hooks))
         if self.agent:
             self.agent.system = None          # Anweisungen nennen das verbundene Repository
         return res
@@ -1575,6 +1589,15 @@ def browse(path: str) -> dict:
         pass
     parent = str(p.parent) if p.parent != p else ("" if os.name == "nt" else None)
     return {"path": str(p), "parent": parent, "dirs": dirs[:500], "git": (p / ".git").exists()}
+
+
+# Was die Oberfläche über /api/settings ändern darf. Alles andere hat eigene Wege (Konto, Freigaben, zuletzt geöffnet)
+# oder steht nur in der Einstellungsdatei (update_api, update_repo, github_web …): Damit ließe sich sonst umleiten, woher die
+# App ihre Updates holt und wohin sie den GitHub-Schlüssel schickt.
+EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "tool_mode", "max_steps", "steps_auto",
+               "command_timeout", "auto_update", "think", "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode",
+               "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
+               "permission_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
 
 
 class ConfirmNeeded(ValueError):
@@ -1970,6 +1993,8 @@ def make_handler(app: App):
                         app.agent.rule_dismissed.update(str(r) for r in (b.get("rules") or [])[:10])
                 elif p == "/api/project/broad_ok":
                     app.broad_ok()
+                elif p == "/api/project/git_trust":
+                    app.git_vertrauen(str(b.get("hash", "")), str(b.get("answer", "")))
                 elif p == "/api/access":
                     app.set_access(str(b.get("access", "")))
                 elif p == "/api/project/none":
@@ -1986,7 +2011,7 @@ def make_handler(app: App):
                     return self._json({"ok": True, "files": app.checkpoint_restore(str(b.get("id", "")), str(b.get("turn", "")))})
                 elif p == "/api/git/push":
                     return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")), bool(b.get("as_pr")),
-                                                                          bool(b.get("secrets_ok")))})
+                                                                          bool(b.get("secrets_ok")), str(b.get("hooks", "")))})
                 elif p == "/api/github/scan":
                     return self._json({"ok": True, "result": app.github_scan()})
                 elif p == "/api/github/overview":
@@ -1996,7 +2021,7 @@ def make_handler(app: App):
                         str(b.get("kind", "")), str(b.get("name", "")), str(b.get("year", "")), bool(b.get("overwrite")))})
                 elif p == "/api/github/move":
                     return self._json({"ok": True, "result": app.github_move(
-                        str(b.get("target", "")), bool(b.get("public_ok")), bool(b.get("secrets_ok")))})
+                        str(b.get("target", "")), bool(b.get("public_ok")), bool(b.get("secrets_ok")), str(b.get("hooks", "")))})
                 elif p == "/api/git/branches":
                     return self._json({"ok": True, "branches": app.git_branches()})
                 elif p == "/api/git/switch":
@@ -2014,7 +2039,7 @@ def make_handler(app: App):
                 elif p == "/api/github/publish":
                     return self._json({"ok": True, "repo": app.github_publish(
                         str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")),
-                        bool(b.get("secrets_ok")))})
+                        bool(b.get("secrets_ok")), str(b.get("hooks", "")))})
                 elif p == "/api/whats_new/seen":
                     app.settings.update(last_seen_version=__version__)
                 elif p == "/api/diagnose":

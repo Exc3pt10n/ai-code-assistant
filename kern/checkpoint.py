@@ -21,9 +21,9 @@ import threading
 import time
 from pathlib import Path
 
+from . import gitsicher
 from .config import data_dir
 
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 KEEP = 120                    # (zwei je Auftrag: davor und danach) so viele Sicherungspunkte je Projekt behalten
 MAX_FILES = 20000             # größere Projekte: kein Sicherungspunkt (würde zu lange dauern)
 EXCLUDE = """.git/
@@ -63,15 +63,12 @@ def _store(root: Path) -> Path:
 
 def _git(root: Path, *args: str, timeout: int = 120, check: bool = True) -> str:
     store = _store(root)
-    env = dict(os.environ, GIT_DIR=str(store), GIT_WORK_TREE=str(Path(root).resolve()),
-               GIT_TERMINAL_PROMPT="0", GIT_AUTHOR_NAME="AI Code Assistant", GIT_AUTHOR_EMAIL="kern@localhost",
-               GIT_COMMITTER_NAME="AI Code Assistant", GIT_COMMITTER_EMAIL="kern@localhost")
-    for k in ("GIT_INDEX_FILE", "GIT_CONFIG_COUNT"):
-        env.pop(k, None)
+    env = dict(GIT_AUTHOR_NAME="AI Code Assistant", GIT_AUTHOR_EMAIL="kern@localhost",
+               GIT_COMMITTER_NAME="AI Code Assistant", GIT_COMMITTER_EMAIL="kern@localhost", GIT_CONFIG_COUNT="0")
     try:
-        r = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.quotepath=false",
-                            "-c", "core.longpaths=true", *args], cwd=str(root), env=env,
-                           capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+        # „add“ lässt Unterordner mit eigenem Git-Projekt aus, wenn dort Programme starten würden (gitsicher)
+        r = gitsicher.run(["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.quotepath=false",
+                           "-c", "core.longpaths=true", *args], root, speicher=store, umgebung=env, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         raise CheckpointError(str(e)) from None
     if check and r.returncode:
@@ -83,8 +80,7 @@ def _ensure(root: Path) -> None:
     store = _store(root)
     if not (store / "HEAD").exists():
         store.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", "-q", "--bare", str(store)], capture_output=True, timeout=30,
-                       creationflags=NO_WINDOW, check=True)
+        gitsicher.run(["init", "-q", "--bare", str(store)], store, timeout=30).check_returncode()
         _git(root, "config", "core.bare", "false")
         _git(root, "config", "gc.auto", "256")
     exclude = store / "info" / "exclude"

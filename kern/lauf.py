@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
-from . import protokoll
+from . import gitsicher, protokoll
 from .agent import Agent, clean_text
 from .config import DEFAULTS, Settings
 from .project import Project
@@ -124,17 +124,26 @@ class Lauf:
                 f"abgelehnt (niemand da): {was} verändert den Git-Stand", ok=False)
         return self._permit(command)
 
-    def _umgebung(self) -> dict:
-        """Zweites Netz gegen Hochladen aus Skripten heraus: git push ins Netz läuft ins Leere, gh ist nicht angemeldet."""
-        env = self._env()
+    def _umgebung(self, command: str = "", anmelden: bool = False) -> dict:
+        """Zweites Netz gegen Hochladen aus Skripten heraus: git push ins Netz läuft ins Leere, gh ist nicht angemeldet.
+        Den Schlüssel der App bekommt hier kein Befehl."""
+        env = self._env(command)
         for k in ("GH_TOKEN", "GITHUB_TOKEN"):
             env.pop(k, None)
         n = int(env.get("GIT_CONFIG_COUNT") or 0)
-        for p in _NETZ:
-            env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = "url.gesperrt://.pushInsteadOf", p
+        paare = [("url.gesperrt://.pushInsteadOf", p) for p in _NETZ]
+        # Eine eigene Adresse zum Hochladen (pushurl) übergeht pushInsteadOf: genau diese auch sperren
+        paare += [("url.gesperrt://.insteadOf", u) for u in self._pushurls()]
+        for k, v in paare:
+            env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = k, v
             n += 1
         env.update(GIT_CONFIG_COUNT=str(n), GIT_TERMINAL_PROMPT="0")
         return env
+
+    def _pushurls(self) -> list[str]:
+        r = gitsicher.run(["config", "--get-regexp", r"^remote\..*\.pushurl$"], self.project.root, text=True) \
+            if gitsicher.verfuegbar() else None
+        return [z.split(" ", 1)[1] for z in r.stdout.splitlines() if " " in z] if r and r.returncode == 0 else []
 
     # ---------- Ablauf ----------
     def _emit(self, ev: dict):

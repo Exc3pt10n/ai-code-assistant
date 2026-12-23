@@ -57,6 +57,14 @@ def _npm() -> str | None:
     return shutil.which("npm") or shutil.which("npm.cmd")
 
 
+def _git_da() -> bool:
+    try:
+        from .gitsicher import verfuegbar
+    except ImportError:                      # als eigenes Programm gestartet (siehe command): wird dort nicht gebraucht
+        return False
+    return verfuegbar()
+
+
 def _cli(tools: Path) -> Path:
     return tools / "node_modules" / "@abaplint" / "transpiler-cli" / "abap_transpile"
 
@@ -69,7 +77,7 @@ def status(tools: Path) -> dict:
     tools = Path(tools)
     return {"node": bool(_node()), "npm": bool(_npm()),
             "installed": _cli(tools).exists() and (tools / "node_modules" / "@abaplint" / "runtime").exists(),
-            "library": (_lib(tools) / "src").is_dir() or bool(shutil.which("git"))}
+            "library": (_lib(tools) / "src").is_dir() or _git_da()}
 
 
 def has_tests(root: Path) -> bool:
@@ -116,7 +124,7 @@ def install(tools: Path, log=print) -> tuple[bool, str]:
                 data = resp.read()
             _extract(data, _lib(tools))
         except (OSError, zipfile.BadZipFile, ValueError) as e:
-            if not shutil.which("git"):
+            if not _git_da():
                 return False, f"open-abap-core ließ sich nicht laden ({e})."
             log("Download nicht möglich – der Transpiler holt die Bibliothek beim ersten Lauf mit git.")
     return True, "ABAP-Unit ist eingerichtet."
