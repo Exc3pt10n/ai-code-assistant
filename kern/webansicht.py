@@ -356,7 +356,7 @@ def _job_for(proc: subprocess.Popen):
         return None
 
 
-def _remove(folder: Path, tries: int = 25):
+def _remove(folder: Path, tries: int = 50):
     """Profil löschen; Windows gibt die Dateien eines beendeten Programms erst nach einem Moment frei."""
     for _ in range(tries):
         shutil.rmtree(folder, ignore_errors=True)
@@ -722,9 +722,10 @@ def _new_lines(before: str, after: str) -> str:
 
 
 def _view(br: Browser, url: str, root: Path, width: int, full_page: bool, steps: list) -> dict:
-    tid = br.call("Target.createTarget", {"url": "about:blank"}, timeout=10)["targetId"]
+    tid = br.call("Target.createTarget", {"url": "about:blank"}, timeout=START_LIMIT)["targetId"]
     session = br.call("Target.attachToTarget", {"targetId": tid, "flatten": True})["sessionId"]
-    frame = br.call("Page.getFrameTree", {}, session)["frameTree"]["frame"]["id"]
+    # Der Browser antwortet schon, bevor die erste Seite steht; das dauert auf ausgelasteten Rechnern
+    frame = br.call("Page.getFrameTree", {}, session, START_LIMIT)["frameTree"]["frame"]["id"]
     w = _Watch(br, root, session, frame)
     w.known = {t["targetId"] for t in br.call("Target.getTargets")["targetInfos"]}
     br.on_event = w
