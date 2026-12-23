@@ -39,7 +39,8 @@ def test_uncommitted_work_is_not_thrown_away_silently(tb):
     r = tb.t_run_command(cmd)
     assert not r.ok and "Not run" in r.text and "app.py" in r.text and "davor" in datei.read_text(encoding="utf-8")
     assert "restore_file" not in r.text                            # in diesem Auftrag noch nicht geändert
-    tb.t_write_file("app.py", "x = 'zweiter Versuch'\n")
+    tb.t_read_file("app.py")
+    assert tb.t_write_file("app.py", "x = 'zweiter Versuch'\n").ok
     r = tb.t_run_command(cmd)                                      # neuer Stand: neue Warnung, jetzt mit Ausweg
     assert not r.ok and "restore_file for app.py" in r.text
     assert tb.t_restore_file("app.py").ok and "davor" in datei.read_text(encoding="utf-8")
