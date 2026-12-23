@@ -761,6 +761,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
     t_start, calls, tools, error, cp = time.perf_counter(), [], [], None, None
     agent.emit({"type": "turn_start", "turn": tid, "text": shown,
                 "command": {"name": cmd["name"], "quelle": cmd["quelle"]}})
+    agent._text_hint(tid)                 # z. B. eine eigene review.md, die noch auf Freigabe wartet
     hook_ereignisse.beginnen(agent)
     try:
         agent._turn_text = shown

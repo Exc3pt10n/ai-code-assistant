@@ -3092,7 +3092,15 @@ function handle(ev) {
         c.innerHTML = `<div class="card-title">${ic("info")} ${wann[0]} freigeben?</div>
           <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
           <ul class="commit-files">${cmds}</ul>
+          ${(ev.skripte || []).length ? `<div class="explain">Seit deiner Freigabe geändert: ${ev.skripte.map((s) => `<code>${esc(s)}</code>`).join(", ")}. Bitte ansehen, ob die Prüfung noch tut, was sie soll. Ohne Freigabe laufen geprüfte Befehle in diesem Auftrag nicht.</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
+          <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
+      } else if (ev.kind === "befehl_trust") {
+        c.dataset.what = ev.path;
+        c.innerHTML = `<div class="card-title">${ic("info")} Befehl „/${esc(ev.name)}“ aus dem Projekt freigeben?</div>
+          <div class="explain">${ev.geaendert ? "Der Befehl hat sich seit deiner Freigabe geändert. " : ""}Der Text stammt aus dem Projektordner (<code>${esc(ev.path)}</code>) und wird zu deinem Auftrag – nur freigeben, wenn du ihm vertraust. Ändert er sich, fragt AI Code Assistant wieder.</div>
+          ${skillText(ev.text, [])}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "skill_trust") {
         c.dataset.what = ev.path;
@@ -3357,7 +3365,14 @@ function handle(ev) {
     case "notice": {
       // Fortschritts-Hinweise gehören in den Arbeitsblock, Warnungen bleiben sichtbar im Verlauf.
       const t = turnCtx(ev.turn), n = noticeEl(ev.text);
-      if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
+      if (ev.act === "projekttexte") {      // bleibt sichtbar im Verlauf, mit Weg zur Freigabe
+        const b = el("button", "btn small", "Ansehen und freigeben");
+        b.style.cssText = "flex:none;white-space:nowrap";
+        b.onclick = openProjekttexte;
+        n.appendChild(b);
+        workClose(t); t.el.appendChild(n);
+      }
+      else if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
       else if (t.lastText && t.work && t.work.done && !t.text) t.work.body.appendChild(n);   // nach der Antwort: in den letzten Block
       else {
         const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …");
@@ -3757,13 +3772,38 @@ function ruleSuggestCard(rules) {
   return c;
 }
 
+async function openProjekttexte(data) {
+  // Regeln und Befehle aus dem Projektordner: ansehen und genau diesen Inhalt freigeben
+  let r = data && data.texte ? data : null;
+  try { r = r || await api("/api/projekttexte", {}); } catch (e) { return toast(e.message); }
+  openModal(`<h2>Texte aus diesem Projekt</h2>
+    <div class="set-help" style="margin-bottom:8px">Projektregeln und eigene Befehle liegen im Projektordner und können auch aus einem fremden Projekt stammen. Als deine Worte gelten sie erst nach deiner Freigabe. Was du in der App selbst schreibst, ist sofort freigegeben. Ändert sich eine Datei, wird eine neue Freigabe nötig.</div>
+    ${r.texte.map((t, i) => `<div class="mcp-card"><div class="mcp-head"><b>${esc(t.name)}</b>
+      <span class="mcp-state">${t.frei ? `<span class="ok">freigegeben</span>` : `<span class="warn">${t.geaendert ? "geändert – neue Freigabe nötig" : "wartet auf Freigabe"}</span>`}</span></div>
+      <div class="mcp-cmd"><code>${esc(t.id)}</code>${!t.frei && t.ersetzt ? ` · bis zur Freigabe läuft der ${esc(t.ersetzt)}` : ""}</div>
+      <details${t.frei ? "" : " open"}><summary>Inhalt</summary>${skillText(t.text, [])}</details>
+      <div class="card-actions">${t.frei ? `<button class="btn small" data-pt="untrust" data-i="${i}">Freigabe zurücknehmen</button>` : `<button class="btn small primary" data-pt="trust" data-i="${i}">Freigeben</button>`}</div></div>`).join("")
+      || `<div class="set-help">Dieses Projekt hat keine eigenen Regeln oder Befehle.</div>`}
+    <div class="card-actions modal-foot"><button class="btn ghost" id="ptClose">Schließen</button></div>`);
+  $("modalCard").classList.add("wide");
+  $("ptClose").onclick = closeModal;
+  $("modalCard").querySelectorAll("[data-pt]").forEach((b) => {
+    b.onclick = async () => {
+      const t = r.texte[+b.dataset.i];
+      try { const n = await api("/api/projekttexte/" + b.dataset.pt, { id: t.id, digest: t.digest }); sug.cmds = null; openProjekttexte(n); refresh(); }
+      catch (e) { toast(e.message); openProjekttexte(); }
+    };
+  });
+}
+
 async function openRules() {
   let r;
   try { r = await api("/api/project/rules", {}); } catch (e) { return toast(e.message); }
   openModal(`<h2>Projektregeln</h2>
     <div class="set-help" style="margin-bottom:8px">Gelten bei jedem Auftrag in <b>${esc(S.project ? S.project.name : "")}</b>. Kurz halten, eine Regel pro Zeile mit „- “ davor – z. B. Befehle, Namenskonventionen oder Verbote. Gespeichert in <code>${esc(r.path)}</code> im Projekt (kann mit ins Git).</div>
+    ${r.wartet ? `<div class="set-help" style="margin-bottom:8px"><span class="warn">Wartet auf deine Freigabe.</span> Diese Regeln stehen im Projektordner, du hast sie hier aber noch nicht bestätigt. Bis dahin liest das Modell sie nur als Hinweise ohne Vorrang. Lies sie durch; mit „Speichern und freigeben“ gelten sie als deine.</div>` : ""}
     <textarea id="rulesText" class="rules-edit" rows="14" spellcheck="false" aria-label="Projektregeln">${esc(r.text)}</textarea>
-    <div class="card-actions"><button class="btn primary" id="rulesSave">Speichern</button><button class="btn ghost" id="rulesCancel">Abbrechen</button></div>`);
+    <div class="card-actions"><button class="btn primary" id="rulesSave">${r.wartet ? "Speichern und freigeben" : "Speichern"}</button><button class="btn ghost" id="rulesCancel">Abbrechen</button></div>`);
   $("modalCard").classList.add("wide");
   const ta = $("rulesText");
   ta.focus();
@@ -4908,7 +4948,7 @@ function renderEnv(force) {
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
-        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
+        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${p.rules && p.rules_frei === false ? `<div class="env-help"><span class="warn">Wartet auf deine Freigabe</span> · <a href="#" id="envTexte">ansehen</a></div>` : ""}${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : `<div class="env-k">Notizen</div><div class="env-v">${st.notizen === false ? "ausgeschaltet" : p.notes ? fmtNum(p.notes) : "keine"} · <a href="#" id="envNotizen">ansehen</a></div>`}
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : `<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
@@ -4988,6 +5028,7 @@ function renderEnv(force) {
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));
   const en = $("envNotizen"); if (en) en.onclick = (e) => { e.preventDefault(); openNotizen(); };
   const es = $("envSkills"); if (es) es.onclick = (e) => { e.preventDefault(); openSettings("skills"); };
+  const et = $("envTexte"); if (et) et.onclick = (e) => { e.preventDefault(); openProjekttexte(); };
   const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {

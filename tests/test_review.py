@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import befehle, review  # noqa: E402
+from kern import befehle, projekttexte, review  # noqa: E402
 from kern.agent import Agent  # noqa: E402
 from kern.backends import BackendError, ChatResult  # noqa: E402
 from kern.project import Project  # noqa: E402
@@ -225,6 +225,8 @@ def test_eigene_review_datei_behaelt_vorrang(proj, tmp_path):
     assert review.passt(befehle.expand("/review", proj.root))
     assert review.passt(befehle.expand("/sicherheit app", proj.root))
     (d / "review.md").write_text("Prüfe nur SQL.\n", encoding="utf-8")
+    assert review.passt(befehle.expand("/review", proj.root))              # erst nach der Freigabe
+    projekttexte.freigeben(proj.root, ".aica/befehle/review.md", "Prüfe nur SQL.\n")
     assert not review.passt(befehle.expand("/review", proj.root))
     assert not review.passt(None)
 
