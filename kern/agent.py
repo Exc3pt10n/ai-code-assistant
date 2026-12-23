@@ -2104,7 +2104,10 @@ class Agent:
         started = []
         for cmd in cmds[-programme.MAX_PROGRAMS:]:
             try:
-                prog = progs.start(cmd, inline_script(cmd), self.project.root, self.toolbox._command_env())
+                schutz, nein = self.toolbox._schutz(cmd)          # wie beim ersten Start, nie still ohne Schreibschutz
+                if nein:
+                    continue
+                prog = progs.start(cmd, inline_script(cmd), self.project.root, self.toolbox._command_env(), schutz)
             except (OSError, ValueError):
                 continue
             progs.wait_output(prog, 0, programme.START_WAIT)

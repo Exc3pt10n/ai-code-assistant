@@ -589,7 +589,8 @@ def test_always_allow_does_not_cover_attached_commands(tmp_path, monkeypatch):
     for c in ("npx tsc", "npx tsc --watch=false", "npx tsc && node boese.js", "npx tsc | node boese.js"):
         tb.run("run_command", {"command": c})
     assert [f["command"] for f in tb.fragen] == ["npx tsc", "npx tsc && node boese.js", "npx tsc | node boese.js"]
-    assert tb._command_key('python -c "import a; print(1)"') == "python -c"      # „;“ im Text ist keine Kette
+    assert tb._command_key('npm install "a;b"') == "npm install"                 # „;“ im Text ist keine Kette
+    assert tb._command_key('python -c "import a"') == 'python -c "import a"'     # Code direkt im Befehl: nur wörtlich
     assert not freigaben.entry("pytest -q\ncurl http://x")
 
 

@@ -3171,6 +3171,13 @@ function handle(ev) {
           <div class="explain">${esc(ev.reason)}</div>
           <div class="card-actions"><button class="btn" data-a="ja">Einmal ohne Schutz</button>
           <button class="btn primary" data-a="nein">Nicht ausführen</button></div>`;
+      } else if (ev.kind === "command" && ev.program && !ev.reason) {
+        c.innerHTML = `<div class="card-title">${ic("alert")} Eingabe an das laufende Programm <code>${esc(ev.program)}</code></div>
+          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
+          <div class="explain">${ev.console ? "Diese Eingabe wird dort als Befehl ausgeführt. Jede Zeile wird einzeln gefragt."
+            : "Gilt für alle weiteren Eingaben an dieses Programm, bis es endet."}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command" && ev.reason) {
         c.classList.add("risky");
         c.innerHTML = `<div class="card-title">${ic("shield")} Riskanter Befehl – bitte prüfen</div>
