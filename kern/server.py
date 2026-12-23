@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geheim, geplant, github, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -259,7 +259,7 @@ class App:
         seen = s.get("last_seen_version") or __version__
         return {
             "version": __version__,
-            "notices": list(getattr(s, "notices", [])),
+            "notices": list(getattr(s, "notices", [])) + geheim.hinweise(),
             "whats_new": changelog.newer_than(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
@@ -2022,7 +2022,7 @@ def make_handler(app: App):
                     path = diagnose.build(extra={"modell": app.settings.get("model"),
                                                  "server": app.settings.get("backend")})
                     diagnose.reveal(path)
-                    return self._json({"ok": True, "path": str(path)})
+                    return self._json({"ok": True, "path": str(path), "hinweis": diagnose.hinweis()})
                 elif p == "/api/commands":
                     from . import befehle
                     root = app.project.root if app.project and not (app.agent and app.agent.free_chat()) else None

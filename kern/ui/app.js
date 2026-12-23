@@ -1564,7 +1564,7 @@ function settingsPart(tab) {
     </div>
     <div class="set-help" style="margin-top:10px">Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>),
       Messwerte (<code>messungen.jsonl</code>), der Modellvergleich und das Fehlerprotokoll (<code>logs</code>).
-      Alles bleibt auf deinem Rechner. Schlüssel (GitHub, Websuche) liegen unter Windows verschlüsselt darin.</div>
+      Alles bleibt auf deinem Rechner. Schlüssel und Passwörter liegen unter Windows verschlüsselt darin.</div>
     <div class="set-label">Lizenz</div>
     <div class="set-help">© Sebastian Jansen. Proprietäre Lizenz, alle Rechte vorbehalten – Einzelheiten in der Lizenzdatei.
       Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.</div>
@@ -1997,7 +1997,7 @@ let lastSpeed = null;   // letztes Testergebnis
 // ---- Diagnosepaket: alle Verläufe und Messwerte als eine ZIP-Datei (ohne Schlüssel)
 function diagnoseHtml() {
   return `<p class="explain">Alle Verläufe, Messwerte und Vergleichsprotokolle in einer ZIP-Datei – zum Weitergeben, wenn
-      etwas nicht klappt. Schlüssel (GitHub, Websuche) werden entfernt; enthalten sind aber Dateipfade und Code aus deinen
+      etwas nicht klappt. Schlüssel und Passwörter, die die App kennt, werden entfernt; enthalten sind aber Dateipfade und Code aus deinen
       Aufgaben. Die Datei landet im Ordner „Downloads“. Das Fehlerprotokoll der App ist enthalten.</p>
     <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button>
       <button class="btn ghost diag-log" title="Zeigt die Datei app.log im Explorer – technische Fehlermeldungen mit Ablauf, ohne Schlüssel">Fehlerprotokoll zeigen</button>
@@ -2023,7 +2023,7 @@ function bindDiagnose() {
       try {
         const r = await api("/api/diagnose", {});
         const out = b.parentElement.querySelector(".diag-out");
-        if (out) out.innerHTML = `Gespeichert: <code class="set-path">${esc(r.path)}</code>`;
+        if (out) out.innerHTML = `Gespeichert: <code class="set-path">${esc(r.path)}</code>${r.hinweis ? `<div>${esc(r.hinweis)}</div>` : ""}`;
         toast("Fehlerbericht gespeichert: " + r.path, 8000);
       } catch (e) { toast(e.message, 6000); }
       b.disabled = false;

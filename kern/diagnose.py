@@ -1,8 +1,8 @@
 """Diagnosepaket: alle Verläufe und Messwerte in einer ZIP-Datei – ohne Schlüssel.
 
 Statt einzelne Dateien aus dem Datenordner herauszusuchen, legt ein Knopf ein Paket an, das man weitergeben
-kann. Schlüssel (GitHub, Websuche) werden aus den Einstellungen entfernt und in allen Dateien unkenntlich
-gemacht. Dateipfade und Code aus den eigenen Projekten bleiben enthalten – darauf weist die Oberfläche hin.
+kann. Schlüssel und Passwörter, die die App kennt (GitHub, Websuche, Datenbanken, MCP-Server), werden in allen
+Dateien unkenntlich gemacht. Sehr kurze lassen sich nicht zuverlässig ersetzen – dann steht ein Hinweis im Bericht. Dateipfade und Code aus den eigenen Projekten bleiben enthalten – darauf weist die Oberfläche hin.
 """
 from __future__ import annotations
 
@@ -16,13 +16,12 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import __version__
+from . import __version__, geheim, protokoll
 from .config import data_dir
 
 SECRET_KEY = re.compile(r"token|key|secret|password|passwort", re.I)
 MAX_CMP_FILES = 80
 MAX_BYTES = 25 * 1024 * 1024
-_TOKEN_LIKE = re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 
 
 def _tail(path: Path, lines: int) -> str:
@@ -38,7 +37,7 @@ def _clean_settings(values: dict) -> tuple[dict, list[str]]:
     for k, v in values.items():
         if SECRET_KEY.search(k) and isinstance(v, str):
             if v:
-                secrets.append(v)
+                secrets.append(geheim.unprotect(v)[0])      # unter Windows steht hier nur die verschlüsselte Form
             out[k] = "***" if v else ""
         else:
             out[k] = v
@@ -49,7 +48,7 @@ def _redact(text: str, secrets: list[str]) -> str:
     for s in secrets:
         if len(s) >= 6:
             text = text.replace(s, "***")
-    return _TOKEN_LIKE.sub("***", text)
+    return protokoll.redact(text)
 
 
 def target_dir() -> Path:
@@ -59,6 +58,13 @@ def target_dir() -> Path:
     d = data_dir() / "berichte"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def hinweis() -> str:
+    """Was der Bericht nicht leisten kann (nach `build`)."""
+    n = protokoll.kurze()
+    return "" if not n else (f"{n} gespeicherte Passwörter sind" if n > 1 else "Ein gespeichertes Passwort ist") + \
+        f" kürzer als {protokoll.MIN_LEN} Zeichen und wird im Bericht nicht ersetzt. Bitte vor dem Weitergeben nachsehen."
 
 
 def build(dest: Path | None = None, extra: dict | None = None) -> Path:
@@ -72,10 +78,19 @@ def build(dest: Path | None = None, extra: dict | None = None) -> Path:
     except (OSError, ValueError):
         settings = {}
     clean, secrets = _clean_settings(settings if isinstance(settings, dict) else {})
-    from . import mcp_oauth
+    from . import datenbank, mcp, mcp_oauth
     secrets += mcp_oauth.geheimnisse()                         # Token der MCP-Anmeldungen, falls sie doch wo auftauchen
+    for laden in (datenbank.load, mcp.load):                   # meldet ihre Passwörter und Schlüssel beim Protokoll an
+        try:
+            laden()
+        except Exception as e:  # noqa: BLE001 – Bericht soll trotzdem entstehen
+            protokoll.error("Fehlerbericht: Zugangsdaten lesen", e)
+    for s in secrets:
+        protokoll.add_secret(s)
     info = {"version": __version__, "zeit": time.strftime("%Y-%m-%d %H:%M:%S"),
             "system": platform.platform(), "python": sys.version.split()[0], **(extra or {})}
+    if hinweis():
+        info["hinweis"] = hinweis()
     try:
         from . import hardware
         info["hardware"] = hardware.detect()
@@ -94,7 +109,6 @@ def build(dest: Path | None = None, extra: dict | None = None) -> Path:
         if p.is_file():
             files.append((name, _tail(p, lines)))
     try:
-        from . import protokoll
         log = protokoll.tail(2000)
         if log:
             files.append(("fehlerprotokoll.log", log))

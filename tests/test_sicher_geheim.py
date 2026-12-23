@@ -438,3 +438,129 @@ def test_karte_zeigt_die_ganze_abfrage(tmp_path):
     assert "versteckt" in gefragt[0][1]["sql"]
     r = tb.run("db_query", {"sql": "SELECT 1" + " " * 30000 + "AS versteckt"})
     assert not r.ok and "too long" in r.text and len(gefragt) == 1
+
+
+# ------------------------------------------------------------------------------------------- Schlüssel
+@pytest.fixture
+def dpapi(monkeypatch):
+    """Windows-Verschlüsselung nachgestellt (umkehrbar)."""
+    from kern import geheim
+    monkeypatch.setattr(geheim, "available", lambda: True)
+    monkeypatch.setattr(geheim, "_klartext", False)
+    monkeypatch.setattr(geheim, "_call", lambda fn, data: bytes(b ^ 0x5A for b in data))
+    return geheim
+
+
+@pytest.fixture
+def geheimnisse(monkeypatch):
+    from kern import protokoll
+    monkeypatch.setattr(protokoll, "_secrets", set())
+    monkeypatch.setattr(protokoll, "_kurz", set())
+    return protokoll
+
+
+def test_fehlerbericht_ohne_alle_bekannten_schluessel(dpapi, geheimnisse, tmp_path):
+    from kern import diagnose, mcp
+    from kern.config import Settings, data_dir
+    suche, dbpw, extra = "olk-erfunden-1234567890", 'Daten"bank\\Pw-99', "Zusatz-Geheim-77"
+    mcp_env, mcp_arg, mcp_key = "umgebungs-wert-4711", "argument-geheim-4712", "netz-schluessel-4713"
+    Settings().update(web_ollama_key=suche, ollama_url="http://nutzer:Adress-Pw-55@127.0.0.1:11434")
+    db.upsert({"name": "shop", "type": "postgres", "server": "x", "user": "u", "password": dbpw, "extra": f"sslpassword={extra}"})
+    mcp.upsert({"name": "a", "command": "npx", "args": ["--token", mcp_arg, "-y"], "env": {"JIRA_X": mcp_env, "ART": "production"}})
+    mcp.upsert({"name": "b", "url": "https://mcp.example/mcp", "key": mcp_key})
+    alle = [suche, dbpw, extra, mcp_env, mcp_arg, mcp_key, "Adress-Pw-55", "ghp_" + "Z" * 36]
+    text = "Verbindung: " + " ".join(alle[:-2]) + " http://nutzer:Adress-Pw-55@127.0.0.1:11434 ghp_" + "Z" * 36
+    doppelt = json.dumps({"arguments": json.dumps({"c": text})})        # JSON in JSON, wie bei Werkzeugaufrufen
+    (data_dir() / "letzter_verlauf.json").write_text(json.dumps([text, doppelt, "läuft in production"]), encoding="utf-8")
+    geheimnisse._secrets.clear()                                        # frisch gestartete App
+    z = zipfile.ZipFile(diagnose.build(tmp_path / "aus"))
+    inhalt = "".join(z.read(n).decode() for n in z.namelist())
+    for s in alle:
+        for form in (s, json.dumps(s)[1:-1], json.dumps(json.dumps(s)[1:-1])[1:-1]):
+            assert form not in inhalt, form
+    assert "production" in inhalt and "Verbindung" in inhalt and "hinweis" not in json.loads(z.read("info.json"))
+
+
+def test_fehlerbericht_sagt_was_zu_kurz_ist(geheimnisse, tmp_path):
+    from kern import diagnose
+    db.upsert({"name": "shop", "type": "postgres", "server": "x", "user": "u", "password": "admin"})
+    z = zipfile.ZipFile(diagnose.build(tmp_path / "aus"))
+    assert "kürzer als 8 Zeichen" in json.loads(z.read("info.json"))["hinweis"]
+
+
+def test_geheimes_in_freien_angaben_liegt_verschluesselt(dpapi, geheimnisse):
+    from kern import mcp
+    from kern.config import data_dir
+    basis = {"name": "shop", "type": "postgres", "server": "x", "user": "u", "password": "erfunden-1"}
+    db.upsert({**basis, "extra": "encrypt=true;PWD=ganz-geheim-1"})
+    db.upsert({**basis, "name": "offen", "extra": "encrypt=true"})
+    mcp.upsert({"name": "a", "command": "npx", "args": "-y paket --api-key=arg-geheim-1 --token arg-geheim-2 https://x"})
+    platte = (data_dir() / "datenbanken.json").read_text() + (data_dir() / "mcp_server.json").read_text()
+    oben = json.dumps(db.public(db.load())) + json.dumps(mcp.public(mcp.load()))
+    for g in ("ganz-geheim-1", "arg-geheim-1", "arg-geheim-2"):
+        assert g not in platte and g not in oben
+    assert '"encrypt=true"' in platte and "encrypt=true;PWD=********" in oben and '"paket"' in platte
+    # Bearbeiten: Die Oberfläche schickt die verdeckten Werte zurück, gespeichert bleiben die echten
+    db.upsert({**basis, "password": "", "extra": "encrypt=false;PWD=********"})
+    assert next(e for e in db.load() if e["name"] == "shop")["extra"] == "encrypt=false;PWD=ganz-geheim-1"
+    with pytest.raises(ValueError, match="neu eintragen"):          # anderer Server: nichts mitgeben
+        db.upsert({**basis, "server": "fremd", "extra": "PWD=********"})
+    mcp.upsert({"name": "a", "command": "npx", "args": "-y paket2 --api-key=******** --token ******** --mehr"})
+    assert mcp.load()[0]["args"] == ["-y", "paket2", "--api-key=arg-geheim-1", "--token", "arg-geheim-2", "--mehr"]
+    with pytest.raises(ValueError, match="neu eintragen"):
+        mcp.upsert({"name": "neu", "command": "npx", "args": "--token ********"})
+
+
+def test_altbestand_wird_beim_laden_verschluesselt(dpapi, geheimnisse):
+    from kern import mcp
+    from kern.config import data_dir
+    d = data_dir()
+    (d / "datenbanken.json").write_text(json.dumps([{"name": "s", "type": "odbc", "database": "q", "extra": "PWD=alt-geheim-1"}]))
+    (d / "mcp_server.json").write_text(json.dumps([{"name": "m", "command": "npx", "args": ["--token", "alt-geheim-2"]}]))
+    assert db.load()[0]["extra"] == "PWD=alt-geheim-1" and mcp.load()[0]["args"][1] == "alt-geheim-2"
+    assert "alt-geheim" not in (d / "datenbanken.json").read_text() + (d / "mcp_server.json").read_text()
+    assert db.load()[0]["extra"] == "PWD=alt-geheim-1" and mcp.load()[0]["args"][1] == "alt-geheim-2"
+
+
+def test_gewoehnliche_argumente_bleiben_sichtbar():
+    from kern import geheim
+    for a in (["-y", "@modelcontextprotocol/server-filesystem", "C:\\Daten"], ["--max-tokens", "4000", "--max_tokens=5"],
+              ["--port", "8080", "https://example.org/a@b"], ["encrypt=true;Encrypt=strict;ApplicationIntent=ReadOnly"]):
+        assert geheim.verdecken_liste(a) == (a, [])
+
+
+def test_hinweis_wenn_windows_nicht_verschluesseln_kann(dpapi, geheimnisse, monkeypatch):
+    from kern.config import Settings
+    from kern.server import App
+
+    def kaputt(fn, data):
+        raise OSError("geht nicht")
+    assert dpapi.hinweise() == []
+    s = Settings()
+    monkeypatch.setattr(dpapi, "_call", kaputt)
+    s.update(web_ollama_key="olk-erfunden-1234567890")
+    assert "unverschlüsselt" in dpapi.hinweise()[0]
+    assert any("unverschlüsselt" in n for n in App().state()["notices"])
+
+
+@NUR_POSIX
+def test_datenordner_nur_fuer_den_benutzer(tmp_path, monkeypatch):
+    from kern import config, mcp
+    monkeypatch.delenv("KERN_HOME")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".kern").mkdir(mode=0o755)
+    os.chmod(tmp_path / ".kern", 0o755)
+    rechte = []
+    echt = os.replace
+    monkeypatch.setattr(os, "replace", lambda a, b: (rechte.append(stat.S_IMODE(os.stat(a).st_mode)), echt(a, b))[1])
+    config.Settings().update(model="m")
+    db.upsert({"name": "a", "type": "odbc", "database": "q"})
+    mcp.upsert({"name": "a", "command": "npx"})
+    assert stat.S_IMODE((tmp_path / ".kern").stat().st_mode) == 0o700 and rechte == [0o600] * 3
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "neu"))
+    assert stat.S_IMODE(config.data_dir().stat().st_mode) == 0o700
+    eigener = tmp_path / "eigener"
+    eigener.mkdir()
+    os.chmod(eigener, 0o755)
+    monkeypatch.setenv("KERN_HOME", str(eigener))               # selbst gewählter Ordner: Rechte bleiben
+    assert stat.S_IMODE(config.data_dir().stat().st_mode) == 0o755

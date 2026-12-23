@@ -20,8 +20,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, geheim, mcp_http, mcp_oauth
-from .config import data_dir, ersetzen
+from . import __version__, geheim, mcp_http, mcp_oauth, protokoll
+from .config import data_dir, ersetzen, privat_schreiben
 
 PROTOCOL = "2025-06-18"
 START_TIMEOUT = 30           # Sekunden bis zur Antwort auf initialize (npx lädt beim ersten Mal nach)
@@ -52,10 +52,11 @@ def load() -> list[dict]:
         d = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    out = []
+    out, altbestand = [], False
     for s in d if isinstance(d, list) else []:
         if isinstance(s, dict) and s.get("name") and s.get("url"):
             key, ok = geheim.unprotect(str(s.get("key") or ""))
+            protokoll.add_secret(key)
             out.append(_remote(s["name"], str(s["url"]), key, s.get("enabled", True) is not False, ok))
             continue
         if not isinstance(s, dict) or not s.get("name") or not s.get("command"):
@@ -63,10 +64,34 @@ def load() -> list[dict]:
         env = {}
         for k, v in (s.get("env") or {}).items():
             env[str(k)] = geheim.unprotect(str(v))[0]
-        out.append({"name": clean_name(s["name"]), "command": str(s["command"]),
-                    "args": [str(a) for a in s.get("args") or []], "env": env,
+        args = []
+        for a in map(str, s.get("args") or []):
+            klar, ok = geheim.unprotect(a)
+            args.append(klar if ok else a)          # nicht lesbar (anderer PC): unverändert aufheben
+        _anmelden(env, args)
+        altbestand |= any(a != x and a == r for a, x, r in zip(args, geheim.verdecken_liste(args)[0],
+                                                              map(str, s.get("args") or []))
+                          if not a.startswith(geheim.PREFIX))
+        out.append({"name": clean_name(s["name"]), "command": str(s["command"]), "args": args, "env": env,
                     "enabled": s.get("enabled", True) is not False})
+    if altbestand and geheim.umstellen_moeglich() and len(out) == len(d):
+        try:
+            save(out)                           # Schlüssel in Argumenten (bis 0.27.2 im Klartext) verschlüsseln
+        except OSError:
+            pass
     return out
+
+
+def _anmelden(env: dict, args: list[str]) -> None:
+    """Schlüssel nie im Fehlerprotokoll oder Fehlerbericht."""
+    geheim.anmelden(env)
+    for wert in geheim.verdecken_liste(args)[1]:
+        protokoll.add_secret(wert)
+
+
+def _args_schuetzen(args: list[str]) -> list[str]:
+    """Argumente mit einem Schlüssel darin verschlüsselt ablegen, die übrigen lesbar lassen."""
+    return [geheim.protect(a) if v != a else a for a, v in zip(args, geheim.verdecken_liste(args)[0])]
 
 
 def _remote(name: str, url: str, key: str = "", enabled: bool = True, key_ok: bool = True) -> dict:
@@ -99,6 +124,7 @@ def save(servers: list[dict]) -> None:
             old[s["name"]] = s.get("key") if s.get("url") else None
             old_env[s["name"]] = {k: v for k, v in (s.get("env") or {}).items() if not geheim.unprotect(str(v))[1]}
     for s in servers:
+        _anmelden({"key": s.get("key") or "", **(s.get("env") or {})}, [str(a) for a in s.get("args") or []])
         if s.get("url"):
             lost = s.get("key_ok") is False and not s.get("key")
             rows.append({"name": clean_name(s["name"]), "url": s["url"],
@@ -106,23 +132,17 @@ def save(servers: list[dict]) -> None:
                          "enabled": bool(s.get("enabled", True))})
             continue
         rows.append({"name": clean_name(s["name"]), "command": str(s["command"]).strip(),
-                     "args": [str(a) for a in s.get("args") or []],
+                     "args": _args_schuetzen([str(a) for a in s.get("args") or []]),
                      "env": {str(k): old_env.get(s["name"], {}).get(k, "") if not v else geheim.protect(str(v))
                              for k, v in (s.get("env") or {}).items()},
                      "enabled": bool(s.get("enabled", True))})
-    f = _file()
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".neu")
-    tmp.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    ersetzen(tmp, f)
+    privat_schreiben(_file(), json.dumps(rows, indent=1, ensure_ascii=False))
     mcp_oauth.aufraeumen(servers)
 
 
 def public(servers: list[dict]) -> list[dict]:
     """Für die Oberfläche: Umgebungswerte und Schlüssel nie im Klartext, nur ihre Namen bzw. ob es einen gibt."""
-    return [{"name": s["name"], "command": s["command"], "args": s["args"], "env_names": sorted(s["env"]),
+    return [{"name": s["name"], "command": s["command"], "args": geheim.verdecken_liste(s["args"])[0], "env_names": sorted(s["env"]),
              **({"url": s["url"], "has_key": bool(s["key"]), "key_ok": s["key_ok"]} if s.get("url") else {}),
              "enabled": s["enabled"]} for s in servers]
 
@@ -139,6 +159,7 @@ def upsert(entry: dict) -> list[dict]:
         args = split_args(args)
     servers = load()
     old = next((s for s in servers if s["name"] == name), None)
+    args = geheim.aufdecken([str(a) for a in args], old["args"] if old else [])
     env = dict(old["env"]) if old else {}
     for k, v in (entry.get("env") or {}).items():          # leerer Wert = unverändert lassen
         if str(k).strip() and v not in (None, ""):

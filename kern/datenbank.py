@@ -14,14 +14,13 @@ Am sichersten bleibt ein Datenbank-Benutzer, der nur lesen darf – das empfiehl
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 import time
 from pathlib import Path
 
-from . import geheim, nurlesen
-from .config import data_dir, ersetzen
+from . import geheim, nurlesen, protokoll
+from .config import data_dir, privat_schreiben
 from .nurlesen import DbError
 
 LOGIN_TIMEOUT = 10
@@ -83,32 +82,46 @@ def load() -> list[dict]:
         d = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    out = []
+    out, altbestand = [], False
     for e in d if isinstance(d, list) else []:
         try:
-            e = _norm(e)
+            e = roh = _norm(e)
         except (ValueError, AttributeError):
             continue
-        e["password"], e["password_ok"] = geheim.unprotect(e["password"])
+        e = dict(roh)
+        e["password"], ok = geheim.unprotect(e["password"])
+        extra, extra_ok = geheim.unprotect(e["extra"])
+        e["extra"] = extra if extra_ok else e["extra"]
+        e["password_ok"] = ok and extra_ok
+        _anmelden(e)
+        altbestand |= extra == roh["extra"] and bool(geheim.verdecken(extra)[1])
         out.append(e)
+    if altbestand and geheim.umstellen_moeglich() and len(out) == len(d) and all(e["password_ok"] for e in out):
+        try:
+            save(out)                           # Passwort in „Weitere Angaben“ (bis 0.27.2 im Klartext) verschlüsseln
+        except OSError:
+            pass
     return out
 
 
+def _anmelden(e: dict) -> None:
+    """Passwörter nie im Fehlerprotokoll oder Fehlerbericht."""
+    for wert in [e["password"], *geheim.verdecken(e["extra"])[1]]:
+        protokoll.add_secret(wert)
+
+
 def save(entries: list[dict]) -> None:
-    rows = [{**{k: e[k] for k in FIELDS}, "password": geheim.protect(e["password"])} for e in entries]
-    f = _file()
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".neu")
-    tmp.touch(mode=0o600)
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    tmp.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
-    ersetzen(tmp, f)
+    for e in entries:
+        _anmelden(e)
+    rows = [{**{k: e[k] for k in FIELDS}, "password": geheim.protect(e["password"]),
+             # nur wenn ein Geheimnis darin steht, sonst bleibt die Angabe lesbar
+             "extra": geheim.protect(e["extra"]) if geheim.verdecken(e["extra"])[1] else e["extra"]} for e in entries]
+    privat_schreiben(_file(), json.dumps(rows, indent=1, ensure_ascii=False))
 
 
 def public(entries: list[dict]) -> list[dict]:
     """Für die Oberfläche: nie das Passwort, nur ob eins gespeichert ist."""
-    return [{**{k: e[k] for k in FIELDS}, "label": TYPES[e["type"]]["label"], "has_password": bool(e["password"]),
+    return [{**{k: e[k] for k in FIELDS}, "extra": geheim.verdecken(e["extra"])[0], "label": TYPES[e["type"]]["label"], "has_password": bool(e["password"]),
              "password_ok": e.get("password_ok", True)} for e in entries]
 
 
@@ -125,6 +138,8 @@ def prepare(entry: dict) -> dict:
     same = old and all(old[k] == new[k] for k in ("type", "server", "port", "user"))
     if not new["password"] and same:
         new["password"] = old["password"]
+    if geheim.MASKE in new["extra"]:
+        new["extra"] = geheim.aufdecken([new["extra"]], [old["extra"]] if same else [])[0]
     return new
 
 
@@ -318,6 +333,8 @@ def _nur_eine_anweisung(extra: str) -> str:
 
 def _mask(text, e: dict) -> str:
     text = re.sub(r"(?i)\b(pwd|password)\s*=\s*(\{[^}]*\}|[^;\s]*)", r"\1=***", str(text))
+    for wert in geheim.verdecken(e["extra"])[1]:
+        text = text.replace(wert, "***") if len(wert) >= 4 else text
     return text.replace(e["password"], "***") if len(e["password"]) >= 4 else text
 
 
