@@ -62,3 +62,47 @@ def test_trimmed_read_keeps_the_outline(ag):
     assert first.startswith(READ_NOTE + "gross.js lines 1-400") and "rechne0" in first and len(first) < 1300
     assert "a = a + 1" in h[-1]["content"] and h[2]["_cut"]
     assert ag._fit_history()[2]["content"] == first                # bleibt stehen, Ollama muss nicht neu lesen
+
+
+def _lesen(tmp_path, num_ctx, zeilen=3440, **kw):
+    from kern.config import Settings
+    from kern.project import Project
+    from kern.tools import Toolbox
+    (tmp_path / "gross.js").write_text("\n".join(f"    const wert{i} = berechne(this.zustand, {i});" for i in range(1, zeilen + 1)), encoding="utf-8")
+    st = Settings(tmp_path / "s.json")
+    st.update(num_ctx=num_ctx)
+    p = Project(tmp_path)
+    p.refresh()
+    return Toolbox(p, st, lambda *a, **k: "ja", lambda: False).t_read_file("gross.js", **kw).text
+
+
+def test_read_size_grows_with_the_memory(tmp_path):
+    """Bericht vom 23.12.2026: 114.688 Token Gedächtnis, trotzdem nur 400 Zeilen je Zugriff."""
+    klein = _lesen(tmp_path, 24576, start_line=1, end_line=1440)
+    assert "  400| " in klein and "  401| " not in klein
+    assert "Stopped at line 400" in klein and "start_line=401" in klein and "401-1440 are NOT shown" in klein
+    gross = _lesen(tmp_path, 114688, start_line=1, end_line=1000)
+    assert " 1000| " in gross and "Stopped" not in gross and "[file continues, 3440 lines total]" in gross
+    assert len(_lesen(tmp_path, 114688, start_line=1, end_line=3440)) < 114688 * 3 * 0.25
+
+
+def test_whole_file_comes_at_once_if_it_fits(tmp_path):
+    assert "Outline" in _lesen(tmp_path, 24576, zeilen=900)
+    text = _lesen(tmp_path, 114688, zeilen=900)
+    assert "Outline" not in text and "  900| " in text
+
+
+def test_interrupted_plan_is_kept_when_there_is_room():
+    from kern.agent import think_notes
+    assert [think_notes(n) for n in (8192, 16384, 45056, 114688, 10 ** 6)] == [2500, 2500, 4505, 11468, 12000]
+
+
+def test_pagers_do_not_hide_failed_tests(tmp_path):
+    from kern.tools import adapt_command
+    def a(c, da=False, windows=True):
+        return adapt_command(c, tmp_path, windows, lambda n: "x" if da else None)
+    assert a("npm test 2>&1 | tail -n 60") == a("npm test 2>&1 | more +1") == a("npm test 2>&1 | tail -60") == "npm test 2>&1"
+    assert a("npm test | tail -n 5", da=True) == "npm test | tail -n 5"          # vorhanden (Git für Windows): bleibt
+    for c in ("a || more", 'findstr "x | more"', "npm test | findstr more", "dir | sort"):
+        assert a(c) == c
+    assert a("npm test | tail -n 5", windows=False) == "npm test | tail -n 5"

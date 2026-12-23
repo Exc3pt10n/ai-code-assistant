@@ -653,6 +653,12 @@ BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w
                         re.IGNORECASE)
 
 
+def think_notes(num_ctx: int) -> int:
+    """So viele Zeichen einer abgebrochenen Überlegung bekommt das Modell zurück. Gesehen 23.12.2026: Der Plan für ein
+    Refactoring (12.000 Zeichen) wurde auf die letzten 2.500 gekürzt, obwohl 114.688 Token Platz waren."""
+    return min(12000, max(2500, num_ctx // 10))
+
+
 def moving_on(gains: list[bool]) -> bool:
     """Geht es voran? Mindestens die Hälfte der letzten acht Schritte brachte Neues (gelesen, geändert, ausgeführt)."""
     last = gains[-8:]
@@ -3126,7 +3132,7 @@ class Agent:
                     think_cuts += 1
                     no_think_next = True
                     budget = max(budget, _step + 2)      # sonst fehlt am Limit genau der Schritt für die Antwort
-                    notes = _THINK_RE.sub("", res.thinking or "")[-2500:]
+                    notes = _THINK_RE.sub("", res.thinking or "")[-think_notes(int(self.settings["num_ctx"])):]
                     self.emit({"type": "notice", "turn": tid, "text":
                                "Das Modell denkt sehr lange nach – AI Code Assistant bittet es jetzt um eine direkte Antwort …"})
                     self.history.append({"role": "user", "content":
@@ -4158,7 +4164,7 @@ class Agent:
                     # Zu lange überlegt oder leer geantwortet: nicht aufgeben, sondern direkt weitermachen lassen
                     nudges += 1
                     direct = True
-                    notes = _THINK_RE.sub("", res.thinking or "")[-2500:]
+                    notes = _THINK_RE.sub("", res.thinking or "")[-think_notes(int(self.settings["num_ctx"])):]
                     msgs.append({"role": "user", "content":
                                  ("[End of your notes so far:]\n" + notes + "\n" if notes else "")
                                  + "[Your answer was empty. Without further thinking: "

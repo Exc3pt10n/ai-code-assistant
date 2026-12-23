@@ -18,6 +18,7 @@ from .compact import compact_output
 from .project import NO_WINDOW, Project, is_test_path
 
 MAX_READ_LINES = 400
+MAX_READ_LINES_BIG = 2000       # Obergrenze bei großem Gedächtnis
 
 
 def _fn(name, desc, props, required):
@@ -546,6 +547,9 @@ def _verkettet(command: str, windows: bool | None = None) -> bool:
 _SHELL_OPS = re.compile(r"&&|\|\||[|;<>&]")
 
 
+_PAGER = re.compile(r"(?<!\|)\|\s*(tail|head|more)((?:\s+[-+]\w+)(?:\s+\d+)?)*\s*$", re.I)
+
+
 def adapt_command(command: str, root: Path, windows: bool | None = None,
                   which: Callable[[str], str | None] = shutil.which) -> str:
     """Kleine Modelle schreiben Unix-Befehle und Pfade mit vorangestelltem Projektordner. Beides scheitert
@@ -561,6 +565,12 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
             rest = m.group(2)
             return m.group(1) + rest if (root / rest.replace("\\", "/")).exists() else m.group(0)
         command = re.sub(r"(^|[\s\"'=])" + re.escape(name) + r"[/\\]([^\s\"']+)", strip, command)
+    if windows and "\n" not in command:
+        # „npm test 2>&1 | tail -n 60“: tail gibt es nicht, und hinter „| more“ ist der Exitcode immer 0 – rote Tests
+        # sähen grün aus (gesehen 23.12.2026). Lange Ausgaben kürzt die App ohnehin selbst.
+        m = _PAGER.search(command)
+        if m and command[:m.start()].count('"') % 2 == 0 and (m.group(1).lower() == "more" or not which(m.group(1))):
+            command = command[:m.start()].rstrip()
     if not windows or "\n" in command or _SHELL_OPS.search(command):
         return command
     parts = command.split()
@@ -820,7 +830,9 @@ class Toolbox:
         all_lines = text.splitlines()
         n = len(all_lines)
         rel = self.project.rel(p)
-        if start_line is None and end_line is None and n > MAX_READ_LINES:
+        s = min(max(1, int(start_line or 1)), max(1, n))
+        most = self._read_lines(all_lines, s)
+        if start_line is None and end_line is None and n > most:
             ol = self.project.outline_text(rel)
             head = "\n".join(f"{i + 1:>5}| {all_lines[i]}" for i in range(min(150, n)))
             msg = (f"{rel} has {n} lines. Outline:\n{ol or '(no outline)'}\n\nFirst 150 lines:\n{head}\n"
@@ -829,19 +841,36 @@ class Toolbox:
             self.seen_files.add(rel)
             return ToolResult(msg, f"{n} Zeilen – Übersicht + Anfang")
         s = max(1, int(start_line or 1))
-        e = min(n, int(end_line or n))
-        if e - s + 1 > MAX_READ_LINES:
-            e = s + MAX_READ_LINES - 1
+        want = e = min(n, int(end_line or n))
+        if e - s + 1 > most:
+            e = s + most - 1
         im_kreis = self._reads_in_circles(rel, data, len(text), s, e, n)
         if im_kreis:
             return im_kreis
         body = "\n".join(f"{i:>5}| {all_lines[i - 1]}" for i in range(s, e + 1))
-        if e < n:
+        if e < want:
+            body += (f"\n[Stopped at line {e}: that is the most one call returns. You asked for lines {s}-{want}; lines "
+                     f"{e + 1}-{want} are NOT shown yet. Continue with start_line={e + 1}. {n} lines total]")
+        elif e < n:
             body += f"\n[file continues, {n} lines total]"
         body += self._used_by_note(rel)
         self.read_log.append((rel, _digest(data), len(body)))
         self.seen_files.add(rel)
         return ToolResult(body, f"Zeilen {s}–{e} von {n}")
+
+    def _read_lines(self, lines: list[str], s: int) -> int:
+        """So viele Zeilen ab s liefert ein Lesezugriff: 400, bei großem Gedächtnis bis zu einem Fünftel davon.
+
+        Gesehen 23.12.2026 (114.688 Token): Das Modell bat um 650 bis 1.440 Zeilen, bekam immer 400, übersah das und
+        musste die Lücken nachlesen – zehn Zugriffe auf main.js, bevor es anfangen konnte."""
+        room = int(self.settings.get("num_ctx") or 0) * 3 // 5          # rund 3 Zeichen je Token
+        count = 0
+        for ln in lines[s - 1:s - 1 + MAX_READ_LINES_BIG]:
+            room -= len(ln) + 8                                          # Zeilennummer
+            if room < 0:
+                break
+            count += 1
+        return max(MAX_READ_LINES, count)
 
     def _reads_in_circles(self, rel: str, data: bytes, chars: int, s: int, e: int, n: int) -> ToolResult | None:
         """Dieselbe große Stelle zum dritten Mal, ohne dass sich die Datei geändert hat: Gliederung statt Inhalt.
