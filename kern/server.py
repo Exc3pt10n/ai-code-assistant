@@ -1130,13 +1130,26 @@ class App:
         return {"files": files, "offen": offen}
 
     def _zuruecksetzen(self, cp: str, ziel, label: str) -> tuple[str, list[str], list[str]]:
-        """Jetzigen Stand sichern, dann diese Dateien zurücksetzen. → (Sicherung, zurückgesetzt, nicht möglich)"""
+        """Jetzigen Stand sichern, dann diese Dateien zurücksetzen. → (Sicherung, zurückgesetzt, nicht möglich)
+        Zurückgesetzt heißt: seit der Sicherung verändert, auch wenn eine Datei danach nicht genau dem Sicherungspunkt
+        entspricht (ältere Punkte, ein Formatierer nebenher). Nur so lässt sich wirklich jede davon zurückholen."""
         root = self.project.root
         aendern = set(ziel) & checkpoint.diff(root, cp, None)       # der Rest ist schon auf diesem Stand
         sicher = checkpoint.create(root, label, dazu=ziel)
         if not sicher:
             raise ValueError("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts geändert.")
-        files = checkpoint.restore(root, cp, aendern, sicher)
+        files, fehler = set(), None
+        try:
+            files = set(checkpoint.restore(root, cp, aendern, sicher))
+        except (checkpoint.CheckpointError, OSError) as e:           # vielleicht mittendrin
+            fehler = e
+        try:
+            files |= aendern & checkpoint.diff(root, sicher, None)
+        except (checkpoint.CheckpointError, OSError):
+            files = set(aendern)                                     # unklar: lieber zu viel zum Aufheben anbieten
+        if fehler and not files:
+            raise ValueError(f"Das Zurücksetzen ist fehlgeschlagen, geändert wurde nichts: {fehler}")
+        files = sorted(files)
         git_info_reset(root)
         self.project.refresh()
         offen = sorted(aendern - set(files))

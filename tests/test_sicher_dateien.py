@@ -687,3 +687,35 @@ def test_verknuepfte_dateien_von_draussen_bleiben_draussen(root, werkzeug, tmp_p
         with pytest.raises(ValueError, match="außerhalb"):
             p.resolve(f)
     assert p.resolve("innen.py") == root / "echt.py"
+
+
+@pytest.mark.parametrize("fehler", [False, True])
+def test_every_overwritten_file_can_be_brought_back(app, monkeypatch, fehler):
+    """Überschrieben, aber danach nicht genau wie im Sicherungspunkt (Formatierer, alte Punkte, Abbruch mittendrin):
+    „Doch wiederherstellen“ muss trotzdem angeboten werden und jede dieser Dateien zurückholen."""
+    a, root = app, app.root
+    for n in "ab":
+        (root / f"{n}.txt").write_bytes(b"alt\n")
+    a.bus.publish({"type": "turn_start", "turn": "t1", "text": "x"})
+    a.bus.publish({"type": "savepoint", "turn": "t1", "start": checkpoint.create(root, "vor")})
+    for n in "ab":
+        (root / f"{n}.txt").write_bytes(b"vom Auftrag\n")
+    a.bus.publish({"type": "savepoint", "turn": "t1", "end": checkpoint.create(root, "nach")})
+    a.bus.publish({"type": "turn_end", "turn": "t1"})
+    for n in "ab":
+        (root / f"{n}.txt").write_bytes(b"WICHTIG vom Nutzer\n")
+    echt = checkpoint.restore
+
+    def gestoert(r, cp, only=None, sicher=""):
+        echt(r, cp, only, sicher)
+        (root / "a.txt").write_bytes(b"alt, neu formatiert\n")
+        if fehler:
+            raise checkpoint.CheckpointError("mittendrin")
+        return ["b.txt"]
+    monkeypatch.setattr(checkpoint, "restore", gestoert)
+    r = a.rewind("t1", True, False, seen=a.rewind_info("t1")["files"])
+    assert r["files"] == ["a.txt", "b.txt"]
+    monkeypatch.setattr(checkpoint, "restore", echt)
+    karte = [e for e in a.bus.log if e["type"] == "rewound"][-1]
+    a.rewind_undo(karte["id"])
+    assert {(root / f"{n}.txt").read_bytes() for n in "ab"} == {b"WICHTIG vom Nutzer\n"}

@@ -187,8 +187,8 @@ def pruefen(sql: str, typ: str) -> str:
         if art in ("name", "qname"):
             klar = x if art == "name" else x[1:-1].replace(x[-1] * 2, x[-1])
             klar = unicodedata.normalize("NFKC", klar).strip()
-            # PostgreSQL ruft Funktionen auch in der Form (wert).funktion auf
-            punkt = typ == "postgres" and vor == "." and k > 1 and w[k - 2][1] == ")"
+            # PostgreSQL ruft Funktionen auch in der Form wert.funktion auf: (…).f, (…)[1].f, alias.f
+            punkt = typ == "postgres" and vor == "."
             if _FUNKTIONEN.fullmatch(klar) and (nach == "(" or punkt) or klar.lower() == "nextval" and vor == ".":
                 raise _nein(klar)
     return "".join(x for _, x in t)
@@ -212,11 +212,17 @@ _SQLITE_PRAGMA = {"table_info", "table_xinfo", "table_list", "index_list", "inde
                   "data_version"}
 
 
+_RTREE = re.compile(r"_(?:node|rowid|parent)\Z")
+
+
 def _sqlite_erlaubt(vorgang, a, b, *_):
     import sqlite3
     ok = vorgang in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_RECURSIVE) or \
         vorgang == sqlite3.SQLITE_FUNCTION and not _FUNKTIONEN.fullmatch(b or "") or \
-        vorgang == sqlite3.SQLITE_PRAGMA and a in _SQLITE_PRAGMA
+        vorgang == sqlite3.SQLITE_PRAGMA and a in _SQLITE_PRAGMA or \
+        vorgang in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE) and _RTREE.search(a or "")
+    # _RTREE: SQLite bereitet beim Öffnen räumlicher Tabellen (GeoPackage) selbst Änderungen an deren Hilfstabellen vor.
+    # Eigene Änderungen lehnt pruefen ab, und die Verbindung ist nur zum Lesen geöffnet.
     return sqlite3.SQLITE_OK if ok else sqlite3.SQLITE_DENY
 
 

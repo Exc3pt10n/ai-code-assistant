@@ -780,3 +780,31 @@ def test_open_abap_core_nur_mit_pruefsumme(tmp_path, monkeypatch):
     assert not ok and "Prüfsumme" in text and not (tmp_path / "w" / "open-abap-core").exists()
     monkeypatch.setattr(abapunit, "OAC_SHA256", abapunit._inhalt_sha256(puffer.getvalue()))
     assert abapunit.install(tmp_path / "w", log=lambda m: None)[0] and (tmp_path / "w/open-abap-core/src/a.abap").exists()
+
+
+@pytest.mark.parametrize("sql", ["SELECT (ARRAY['/x'])[1].pg_read_file", "SELECT x.pg_read_file FROM unnest(ARRAY['/x']) x",
+                                 "SELECT (ARRAY['a'])[1] . \"dblink_exec\""])
+def test_postgres_functions_after_a_dot_are_refused(sql):
+    from kern import nurlesen
+    with pytest.raises(nurlesen.DbError):
+        nurlesen.pruefen(sql, "postgres")
+
+
+def test_spatial_sqlite_tables_can_be_read(tmp_path):
+    import sqlite3
+    from kern import nurlesen
+    f = tmp_path / "geo.db"
+    c = sqlite3.connect(f)
+    try:
+        c.execute("CREATE VIRTUAL TABLE r USING rtree(id, x0, x1)")
+    except sqlite3.OperationalError:
+        pytest.skip("SQLite ohne R*Tree")
+    c.execute("INSERT INTO r VALUES (1, 0.5, 2)")
+    c.commit(), c.close()
+    c = sqlite3.connect(f.as_uri() + "?mode=ro", uri=True)
+    cur = c.cursor()
+    nurlesen.ausfuehren(c, cur, "sqlite", nurlesen.pruefen("select id from r where x0 < 1", "sqlite"), 5)
+    assert cur.fetchall() == [(1,)]
+    with pytest.raises(sqlite3.Error):
+        c.execute("DELETE FROM r_node")
+    c.close()

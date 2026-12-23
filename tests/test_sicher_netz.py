@@ -493,6 +493,25 @@ def test_web_permission_counts_per_host(tmp_path):
     assert len(fragen) == 4
 
 
+def test_masked_values_are_never_mixed_up():
+    from kern import geheim
+    v = lambda a: geheim.verdecken_liste(a)[0]                      # noqa: E731
+    a, b = "host=eins;password=geheim-eins", "host=zwei;password=geheim-zwei"
+    alt = ["--db", a, "--db", b]
+    assert geheim.aufdecken(v(alt), alt) == alt
+    assert geheim.aufdecken(["--db", v([b])[0], "--db", v([a])[0]], alt) == ["--db", b, "--db", a]
+    assert geheim.aufdecken(["--db", v([b])[0]], alt) == ["--db", b]
+    anders = v([a])[0].replace("eins", "drei")
+    assert geheim.aufdecken(["--db", anders, "--db", v([b])[0]], alt) == ["--db", "host=drei;password=geheim-eins", "--db", b]
+    for unklar in (["--db", anders], ["--db", anders, "--db", anders]):
+        with pytest.raises(ValueError):
+            geheim.aufdecken(unklar, alt)
+    alt = ["--token", "erster-wert-1", "--token", "zweiter-wert-2"]
+    assert geheim.aufdecken(["neu", *v(alt)][1:], alt) == alt
+    with pytest.raises(ValueError):
+        geheim.aufdecken(v(alt)[:2], alt)                           # welcher der beiden ist gemeint?
+
+
 def test_masked_key_after_masked_key_can_be_saved():
     from kern import geheim
     alt = ["--api-key=" + "k" * 24, "ghp_" + "a1B2" * 9]

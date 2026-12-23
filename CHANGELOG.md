@@ -22,7 +22,7 @@ Große Sicherheitsprüfung: Mehrere unabhängige Prüfer haben die ganze App unt
 - **„Stand vor dieser Aufgabe“** setzt nur noch die Dateien dieses Auftrags zurück, zeigt sie vorher an und lässt sich mit „Doch wiederherstellen“ aufheben.
 - **„Rückgängig“** fragt nach, wenn die Dateien danach weiterbearbeitet wurden, und lässt sich ebenfalls aufheben.
 - **Rückfragen** zeigen den ganzen Text mit Zeilenumbrüchen, markieren unsichtbare Zeichen und sagen, wenn etwas fehlt. Vor dem Hochladen siehst du das echte Ziel. Git-Hooks und Git-Einstellungen stehen vollständig auf der Karte.
-- **Eigene Datenbank:** Abfragen werden strenger geprüft. Die Rückfrage sagt, ob der Server Änderungen selbst verhindert. „Immer erlauben“ gibt es nur noch, wenn nichts geändert werden kann.
+- **Eigene Datenbank:** Abfragen werden strenger geprüft. Die Rückfrage sagt, ob der Server Änderungen selbst verhindert. „Immer erlauben“ gibt es nur noch, wenn nichts geändert werden kann. Bei ODBC-Quellen gehen Namen in eckigen Klammern nicht mehr, das betrifft zum Beispiel Excel-Blätter.
 - **Updates:** Jede Programmdatei wird mit der Prüfsumme des Release verglichen, ältere Versionen werden nie eingespielt.
 - **Webseiten lesen** dauert höchstens 60 Sekunden, und „Stopp“ wirkt auch bei langsamen Seiten.
 

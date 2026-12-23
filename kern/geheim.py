@@ -129,20 +129,43 @@ def verdecken_liste(args: list[str]) -> tuple[list[str], list[str]]:
 
 
 def aufdecken(neu: list[str], alt: list[str]) -> list[str]:
-    """Die Oberfläche kennt nur ********: beim Speichern die alten Werte wieder einsetzen."""
-    werte = {m[1].lower(): m[2] for a in alt if not a.startswith(PREFIX) for m in _ANGABE.finditer(a)}
-    verdeckt, benutzt, out = verdecken_liste(alt)[0], set(), []
+    """Die Oberfläche kennt nur ********: beim Speichern die alten Werte wieder einsetzen. Kommen mehrere in Frage, lieber
+    neu eintragen lassen als still den falschen nehmen."""
+    verdeckt = verdecken_liste(alt)[0]
+    if neu == verdeckt:
+        return list(alt)
+    neu_fehlt = ValueError("Bitte den verdeckten Wert (********) neu eintragen.")
+    out: list[str | None] = [None if MASKE in a else a for a in neu]
+    frei = set(range(len(alt)))
+    for i, a in enumerate(neu):                 # 1. unveränderte Angaben, bei „--token ********“ zählt auch der Schalter davor
+        if out[i] is not None:
+            continue
+        treffer = [j for j in sorted(frei) if verdeckt[j] == a and
+                   (a != MASKE or i == j == 0 or i and j and neu[i - 1] in (alt[j - 1], verdeckt[j - 1]))]
+        if len({alt[j] for j in treffer}) > 1:
+            treffer = [i] if i in treffer and len(neu) == len(alt) else []
+            if not treffer:
+                raise neu_fehlt
+        if treffer:
+            out[i] = alt[treffer[0]]
+            frei.discard(treffer[0])
+    werte: dict[str, set[str]] = {}
+    for j in frei:
+        for m in _ANGABE.finditer("" if alt[j].startswith(PREFIX) else alt[j]):
+            werte.setdefault(m[1].lower(), set()).add(m[2])
+
+    def wert(m):                                # 2. sonst der Wert mit demselben Namen, wenn es nur einen gibt
+        if m[2].strip() != MASKE:
+            return m[0]
+        w = werte.get(m[1].lower(), set())
+        if len(w) != 1:
+            raise neu_fehlt
+        return m[1] + next(iter(w))
     for i, a in enumerate(neu):
-        a = _ANGABE.sub(lambda m: m[1] + (werte.get(m[1].lower(), m[2]) if m[2].strip() == MASKE else m[2]), a)
-        if MASKE in a:
-            # sonst muss die ganze Angabe passen, bei „--token ********“ auch der Schalter davor
-            j = next((j for j, v in enumerate(verdeckt) if v == a and j not in benutzt
-                      and (a != MASKE or i == j == 0 or i and j and neu[i - 1] in (alt[j - 1], verdeckt[j - 1]))), None)
-            if j is None:
-                raise ValueError("Bitte den verdeckten Wert (********) neu eintragen.")
-            benutzt.add(j)
-            a = alt[j]
-        out.append(a)
+        if out[i] is None:
+            out[i] = _ANGABE.sub(wert, a)
+            if MASKE in out[i]:
+                raise neu_fehlt
     return out
 
 
