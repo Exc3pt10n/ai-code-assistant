@@ -21,7 +21,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import gitchat, protokoll, sessions, warteschlange, zweig
+from . import gitchat, protokoll, sessions, warteschlange, zweig, zweigname
 from .config import broad_folder, data_dir, ersetzen, is_free_dir
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS
@@ -187,7 +187,7 @@ def kopie_anlegen(root: Path, ordner: Path, text: str, now: float, halt=lambda: 
     ordner.parent.mkdir(parents=True, exist_ok=True)
     _g(root, "worktree", "prune")
     base = git(root, "branch", "--show-current").strip() or git(root, "rev-parse", "--short", "HEAD").strip()
-    first = name = f"{ZWEIG}{warteschlange.slug(text, 24)}-{time.strftime('%Y%m%d-%H%M', time.localtime(now))}"
+    first = name = f"{ZWEIG}{zweigname.neu(text)}-{time.strftime('%Y%m%d-%H%M', time.localtime(now))}"
     k = 2
     while zweig._exists(root, f"refs/heads/{name}"):
         name, k = f"{first}-{k}", k + 1

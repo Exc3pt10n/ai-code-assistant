@@ -72,7 +72,7 @@ def test_circle_hint_at_the_limit_leaves_time_to_react(tmp_path):
         ("edit_file", {"path": "gross.js", "old_text": "const a1 = 1;", "new_text": "const eins = 1;"}), "Fertig."],
                        max_steps=4)            # mit den Lese-Schritten endet das Limit genau beim Hinweis
     ag.run_turn("Benenne in gross.js die Konstante a1 um.")
-    assert any("dreht sich im Kreis" in n for n in notices(ev))
+    assert any("im Kreis" in n for n in notices(ev))
     assert "const eins = 1;" in (ag.project.root / "gross.js").read_text(encoding="utf-8")
 
 

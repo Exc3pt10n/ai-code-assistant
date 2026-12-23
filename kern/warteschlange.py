@@ -5,12 +5,11 @@ Ausgangszweig, so beginnt jeder Auftrag vom selben Stand und lässt sich einzeln
 """
 from __future__ import annotations
 
-import re
 import subprocess
 import time
 from pathlib import Path
 
-from . import gitsicher
+from . import gitsicher, zweigname
 
 FALLBACK_NAME = "AI Code Assistant"
 FALLBACK_MAIL = "ai-code-assistant@localhost"
@@ -23,14 +22,6 @@ def _git(root: Path, *args: str, timeout: int = 60) -> tuple[int, str]:
     except (OSError, subprocess.SubprocessError) as e:
         return 1, str(e)
     return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace").strip()
-
-
-def slug(text: str, n: int = 32) -> str:
-    t = text.lower()
-    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
-        t = t.replace(a, b)
-    t = re.sub(r"[^a-z0-9]+", "-", t).strip("-")
-    return (t[:n].rstrip("-") or "auftrag")
 
 
 def title(text: str) -> str:
@@ -57,7 +48,7 @@ def branch_ready(root: Path) -> tuple[str | None, str]:
 def start(root: Path, base: str, text: str, nr: int) -> tuple[str | None, str]:
     """Neuen Zweig vom Ausgangszweig anlegen und auschecken: (Zweigname, Fehler)."""
     root = Path(root)
-    name = f"aufgabe/{time.strftime('%Y%m%d-%H%M')}-{nr}-{slug(text)}"
+    name = f"aufgabe/{time.strftime('%Y%m%d-%H%M')}-{nr}-{zweigname.neu(text)}"
     code, out = _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}")
     k = 2
     base_name = name

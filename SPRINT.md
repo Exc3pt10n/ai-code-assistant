@@ -961,6 +961,7 @@ Sieben unabhängige Prüfer, fünf Gegenprüfungen, sieben Korrektur-Pakete, dan
 | K6 | Netz, MCP-Server, lokaler Server | fertig, Tests: `tests/test_sicher_netz.py` |
 | K7 | Rückfragen, Anzeige, Hänger | fertig (`kern/fremdtext.py`, `kern/suchlauf.py`), Tests: `tests/test_sicher_anzeige.py` |
 | K9 | Nachdenken bei großen Aufgaben (Bericht vom 23.12.2026) | fertig (`think_limit`, `dreht_sich`), Tests: `tests/test_grosse_datei.py`; Messung mit echtem Modell offen |
+| K14 | Zweignamen mit versteckter Signatur | fertig (0.28.5): `kern/zweigname.py`; Tests: `tests/test_zweigname.py` |
 | K13 | Große Datei doppelt gelesen, Typfehler unbemerkt (Bericht 23.12.2026, 12:23) | fertig (0.28.5): `_reads_in_circles` ab dem 2. Mal, `_merk_dir`, `_tsc_projekt`, `_PAGER` in Ketten; Tests: `tests/test_grosse_datei.py`; Messung mit echtem Modell offen |
 | K12 | Neulesen des Verlaufs (Bericht 23.12.2026: 400 von 1850 s) | fertig (0.28.3): Kürzen auf 50/60 %, `TRIM_ENOUGH`, `_doppelt_gelesen`, `THINK_SHORT`; Tests: `tests/test_neulesen.py`; Messung mit echtem Modell offen |
 | K11 | Refactoring endet ohne Ergebnis (Bericht 23.12.2026, 86 Schritte) | fertig (0.28.2): `_stelle`, `_skript_note`, Schritte nach dem Kreis-Hinweis, Schlussmeldung; Tests: `tests/test_umbauskript.py`; Messung mit echtem Modell offen |
