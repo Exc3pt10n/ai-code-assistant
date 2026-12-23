@@ -372,3 +372,60 @@ def test_old_failed_attempt_no_longer_blocks(tmp_path, monkeypatch):
     k._records = {f"m|{int(17.9 * 2**30)}": {"need": 0.6 * 2**30 / 28672 + 23000, "ok": 28672, "tps": 65.0, "probe": True,
                                               "zu_gross": 36864, "zeit": time.time()}}
     assert kontext.fit(k, "m", 28672)[0] >= 40960 and k.tempo("m", 0) == 65.0
+
+
+class Startet(Karte):
+    """Ollama fährt noch hoch: Bis `ab` Anfragen gestellt sind, kommt keine Antwort."""
+    def __init__(self, *a, ab=3, **kw):
+        super().__init__(*a, **kw)
+        self.ab, self.fragen = ab, 0
+
+    def erreichbar(self):
+        self.fragen += 1
+        return self.fragen > self.ab
+
+    def _file_sizes(self):
+        return super()._file_sizes() if self.fragen > self.ab else {}
+
+
+def test_unreachable_ollama_keeps_the_measured_size(tmp_path, monkeypatch):
+    """Protokoll vom 23.12.2026, 07:39: Ollama noch nicht bereit → 45.056 wurde zu 24.576 und blieb so."""
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    monkeypatch.setattr(kontext.time, "sleep", lambda s: None)
+    k = Startet(monkeypatch, ab=10 ** 9)
+    assert kontext.fit(k, "m", 45056) == (45056, None)
+    assert k.laden == [] and "m" not in k.__dict__.get("_fit_last", {})
+    k.ab = 0                                                     # jetzt antwortet es: ganz normal einmessen
+    ctx, gpu = kontext.fit(k, "m", 45056)
+    assert gpu == 100 and ctx > 24576
+
+
+def test_app_waits_for_ollama_at_start(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    monkeypatch.setattr(kontext.time, "sleep", lambda s: None)
+    k = Startet(monkeypatch, ab=3)
+    assert kontext.bereit(k, 90) and k.fragen == 4
+    k.ab = 10 ** 9
+    assert not kontext.bereit(k)
+    assert kontext.bereit(Karte(monkeypatch))                    # andere Anbieter kennen die Frage nicht
+
+
+def test_unconfirmed_load_does_not_shrink(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path))
+    monkeypatch.setattr("kern.backends.time.sleep", lambda s: None)
+    k = Karte(monkeypatch)
+    k.ps = lambda: []                                            # geladen oder nicht? Ollama sagt es nicht
+    assert kontext.fit(k, "m", 45056) == (45056, None) and "m" not in k._fit_last
+
+
+def test_failed_size_request_is_not_remembered(monkeypatch):
+    from kern import backends
+    be = backends.OllamaBackend("http://x", 100)
+    antwort = {"models": [{"name": "m", "size": 5}]}
+
+    def aus(*a, **kw):
+        raise backends.BackendError("aus")
+    monkeypatch.setattr(backends, "_get_json", aus)
+    assert be._file_sizes() == {} and not be.erreichbar()
+    monkeypatch.setattr(backends, "_get_json", lambda *a, **kw: antwort)
+    assert be._file_sizes() == {"m": 5} and be.erreichbar()
