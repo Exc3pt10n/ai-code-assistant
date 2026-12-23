@@ -15,12 +15,13 @@ Große Sicherheitsprüfung: Mehrere unabhängige Prüfer haben die ganze App unt
 - **C# und Rust:** Genaue Suche und Rust-Prüfung laufen nur mit „Alles ohne Nachfrage“ oder nach „Immer erlauben“, weil sie Teile des Projekts ausführen.
 - **„Immer erlauben“** merkt sich nur noch eindeutige Befehle. Bei wenigen alten Freigaben fragt die App einmal neu. Eingaben in eine offene Konsole werden wie Befehle geprüft.
 - **Geplante Aufträge und `aica`** laufen unter Windows immer mit Schreibschutz (`aica`: abschaltbar mit `--no-protection`). Bekannte Hochlade-Befehle lehnen sie ab.
+- **Internet:** „Immer erlauben“ gilt beim Lesen von Webseiten nur noch für den jeweiligen Server. Bei sehr langen Adressen und Suchen fragt die App weiterhin jedes Mal.
 - **Browserfenster:** Startet die App im Browser, gilt die Startadresse nur einmal.
 
 **Verbessert**
 - **„Stand vor dieser Aufgabe“** setzt nur noch die Dateien dieses Auftrags zurück, zeigt sie vorher an und lässt sich mit „Doch wiederherstellen“ aufheben.
 - **„Rückgängig“** fragt nach, wenn die Dateien danach weiterbearbeitet wurden, und lässt sich ebenfalls aufheben.
-- **Rückfragen** zeigen den ganzen Text mit Zeilenumbrüchen, markieren unsichtbare Zeichen und sagen, wenn etwas fehlt. Vor dem Hochladen siehst du das echte Ziel.
+- **Rückfragen** zeigen den ganzen Text mit Zeilenumbrüchen, markieren unsichtbare Zeichen und sagen, wenn etwas fehlt. Vor dem Hochladen siehst du das echte Ziel. Git-Hooks und Git-Einstellungen stehen vollständig auf der Karte.
 - **Eigene Datenbank:** Abfragen werden strenger geprüft. Die Rückfrage sagt, ob der Server Änderungen selbst verhindert. „Immer erlauben“ gibt es nur noch, wenn nichts geändert werden kann.
 - **Updates:** Jede Programmdatei wird mit der Prüfsumme des Release verglichen, ältere Versionen werden nie eingespielt.
 - **Webseiten lesen** dauert höchstens 60 Sekunden, und „Stopp“ wirkt auch bei langsamen Seiten.
