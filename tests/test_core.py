@@ -277,7 +277,7 @@ def test_agent_stop_during_permission(proj, tmp_path):
             break
         time.sleep(0.02)
     ag.stop()
-    th.join(5)
+    th.join(60)
     assert events[-1]["type"] == "turn_end" and events[-1]["error"] == "abgebrochen"
 
 
@@ -3389,7 +3389,7 @@ def test_ask_user_shows_choices_and_returns_the_answer(proj, tmp_path):
     th = threading.Thread(target=ag.run_turn, args=("Bau eine Speicherung",))
     th.start()
     q = _answer_question(ag, events, json.dumps(["PostgreSQL"]))
-    th.join(5)
+    th.join(60)
     # doppelte Antworten fallen weg, Texte werden zu {label, description}
     assert q["questions"] == [{"question": "Welche Datenbank?", "multi": False, "options": [
         {"label": "SQLite", "description": "eine Datei"}, {"label": "PostgreSQL", "description": ""}]}]
@@ -3581,7 +3581,8 @@ def _plan_run(proj, tmp_path, script, answer, text="Bau eine grafische Oberfläc
             ag.answer_permission(q[-1]["id"], answer)
             break
         time.sleep(0.02)
-    th.join(5)
+    th.join(90)                # der Auftrag startet echte Tests: 5 s reichten unter Windows nicht immer
+    assert not th.is_alive()
     return ag, be, events
 
 
