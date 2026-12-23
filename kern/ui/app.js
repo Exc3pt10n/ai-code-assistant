@@ -2872,7 +2872,8 @@ function handle(ev) {
         else refresh();
       }
       break;
-    case "turn_start": {
+    case "turn_start":
+      if (ctxLive) ctxLive = { ...ctxLive, calls: 0, read: 0, written: 0 };      // Schritte des vorigen Auftrags {
       const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
       const u = el("div", "msg-user");
       if (ev.attachments && ev.attachments.length) {
@@ -5018,7 +5019,8 @@ let ctxLive = null;   // {used, max} vom letzten Modellaufruf
 function ctxState() {
   const ss = S && S.session_stats;
   const used = ctxLive ? ctxLive.used : (ss && ss.ctx_used) || 0;
-  const max = (ctxLive ? ctxLive.max : (ss && ss.ctx_max)) || (S ? +S.settings.num_ctx : 0) || 1;
+  // Es zählt das Gedächtnis, das jetzt gilt – nicht das beim letzten Schritt (vielleicht vor einem Neustart)
+  const max = (S ? +S.settings.num_ctx : 0) || (ctxLive ? ctxLive.max : (ss && ss.ctx_max)) || 1;
   return { used, max, pct: Math.min(100, 100 * used / max) };
 }
 function renderCtxHint() {
