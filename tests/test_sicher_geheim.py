@@ -564,3 +564,219 @@ def test_datenordner_nur_fuer_den_benutzer(tmp_path, monkeypatch):
     os.chmod(eigener, 0o755)
     monkeypatch.setenv("KERN_HOME", str(eigener))               # selbst gewählter Ordner: Rechte bleiben
     assert stat.S_IMODE(config.data_dir().stat().st_mode) == 0o755
+
+
+# ------------------------------------------------------------------------------------------- Update
+def _release(tmp_path, monkeypatch, version, installiert="0.27.2", summen=True, aendern=None):
+    """Ein nachgebildetes Release; liefert den Programmordner mit der installierten Version."""
+    from kern import updater
+    dateien = {"kern/__init__.py": f'__version__ = "{version}"\n', "kern/server.py": "neu\n", "requirements.txt": "sqlglot>=25\n",
+               "README.md": "neu\n"}
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w") as z:
+        for n, t in dateien.items():
+            z.writestr("o-r-abc/" + n, t)
+    zeilen = {n: hashlib.sha256(t.encode()).hexdigest() for n, t in dateien.items() if n != "README.md"}
+    zeilen["AI-Code-Assistant-Setup.exe"] = "0" * 64
+    if aendern:
+        aendern(zeilen)
+    gefragt = []
+
+    def anfrage(url, token="", accept="", timeout=20):
+        gefragt.append((url, accept))
+        if "/releases/assets/" in url:
+            return "".join(f"{h}  {n}\n" for n, h in zeilen.items()).encode()
+        if "/releases/" in url:
+            return json.dumps({"tag_name": "v" + version, "assets": [
+                {"id": 5, "name": "AI-Code-Assistant-Setup.exe"}] + [{"id": 9, "name": "SHA256SUMS.txt"}] * summen}).encode()
+        return puffer.getvalue()
+    monkeypatch.setattr(updater, "_request", anfrage)
+    root = tmp_path / "app"
+    (root / "kern").mkdir(parents=True)
+    (root / "kern" / "__init__.py").write_text(f'__version__ = "{installiert}"\n')
+    (root / "kern" / "server.py").write_text("alt")
+    return updater, root, gefragt
+
+
+def test_update_mit_passenden_pruefsummen(tmp_path, monkeypatch):
+    updater, root, gefragt = _release(tmp_path, monkeypatch, "0.28.0")
+    assert updater.install("o/r", root=root)["version"] == "0.28.0" and (root / "kern/server.py").read_text() == "neu\n"
+    assert any(u.endswith("/releases/assets/9") and a == "application/octet-stream" for u, a in gefragt)
+
+
+@pytest.mark.parametrize("aendern", [lambda z: z.update({"kern/server.py": "1" * 64}), lambda z: z.pop("kern/server.py"),
+                                     lambda z: z.update({"kern/fehlt.py": "1" * 64}), lambda z: z.clear()])
+def test_update_mit_falschen_pruefsummen_wird_abgelehnt(tmp_path, monkeypatch, aendern):
+    updater, root, _ = _release(tmp_path, monkeypatch, "0.28.0", aendern=aendern)
+    with pytest.raises(updater.UpdateError, match="Prüfsummen"):
+        updater.install("o/r", root=root)
+    assert (root / "kern/server.py").read_text() == "alt"
+
+
+def test_update_ohne_pruefsummen_nur_bei_alten_versionen(tmp_path, monkeypatch):
+    updater, root, _ = _release(tmp_path / "a", monkeypatch, "0.27.3", summen=False)
+    with pytest.raises(updater.UpdateError, match="keine Prüfsummen"):
+        updater.install("o/r", root=root)
+    updater, root, _ = _release(tmp_path / "b", monkeypatch, "0.27.2", installiert="0.27.1", summen=False)
+    assert updater.install("o/r", root=root)["version"] == "0.27.2"
+
+
+@pytest.mark.parametrize("version", ["0.1.0", "0.27.2"])
+def test_update_spielt_nie_eine_aeltere_version_ein(tmp_path, monkeypatch, version):
+    updater, root, _ = _release(tmp_path, monkeypatch, version)
+    with pytest.raises(updater.UpdateError, match="nicht neuer"):
+        updater.install("o/r", root=root)
+    assert '"0.27.2"' in (root / "kern/__init__.py").read_text()
+
+
+def test_schluessel_geht_nur_an_denselben_rechner(monkeypatch):
+    import urllib.error
+    import urllib.request
+    from kern import umleitung, updater, web
+    monkeypatch.setenv("no_proxy", "*")
+    gesehen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            gesehen.append((self.path, self.headers.get("Authorization")))
+            ziel = {"/alt": f"http://127.0.0.1:{port}/repositories/1", "/fremd": f"http://localhost:{port}/zip",
+                    "/api/web_search": f"http://localhost:{port}/suche"}.get(self.path)
+            self.send_response(302 if ziel else 200)
+            if ziel:
+                self.send_header("Location", ziel)
+            self.send_header("Content-Length", "0" if ziel else "2")
+            self.end_headers()
+            self.wfile.write(b"" if ziel else b"{}")
+        do_POST = do_GET
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    port = srv.server_port
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        basis = f"http://127.0.0.1:{port}"
+        assert updater._request(basis + "/alt", "erfunden") == b"{}"
+        assert gesehen[-1] == ("/repositories/1", "Bearer erfunden")        # umbenanntes Repository
+        updater._request(basis + "/fremd", "erfunden")
+        assert gesehen[-1] == ("/zip", None)
+        web.search("x", ollama_key="erfunden", ollama_api=basis)
+        assert gesehen[-2:] == [("/api/web_search", "Bearer erfunden"), ("/suche", None)]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    with pytest.raises(urllib.error.URLError, match="unverschlüsselt"):
+        umleitung._GleicherRechner().redirect_request(urllib.request.Request("https://api.github.com/x"), None, 302, "", {},
+                                                      "http://api.github.com/y")
+
+
+# ------------------------------------------------------------------------------------------- Bau und Werkzeuge
+def _text(p):
+    return (WURZEL / p).read_text(encoding="utf-8")
+
+
+ABLAEUFE = sorted(p.relative_to(WURZEL).as_posix() for p in (WURZEL / ".github").rglob("*.yml"))
+
+
+@pytest.mark.parametrize("p", ABLAEUFE)
+def test_ablaeufe_nutzen_feste_fassungen(p):
+    text = _text(p)
+    for ziel in re.findall(r"uses: (\S+)(.*)", text):
+        assert ziel[0].startswith("./") or re.search(r"@[0-9a-f]{40}$", ziel[0]) and re.search(r"# v?\d+\.\d+\.\d+$", ziel[1]), ziel
+    for zeile in text.splitlines():
+        if "pip install" in zeile:
+            assert "--require-hashes" in zeile
+        if re.search(r"^\s*- ?run:|^\s*run:", zeile) or "npm i" in zeile:
+            assert "${{" not in zeile
+    assert "--clobber" not in text
+
+
+def test_kein_ausdruck_in_mehrzeiligen_befehlen():
+    for p in ABLAEUFE:
+        for block in re.findall(r"^( *)run: \|\n((?:\1  .*\n|\n)+)", _text(p), re.M):
+            assert "${{" not in block[1], p
+
+
+def test_pakete_des_updaters_wie_im_installationsprogramm():
+    from kern import updater
+    sperre = _text("installer/requirements.lock")
+    for name, _ in updater._requirements(_text("requirements.txt")):
+        if name != "pyodbc":                                    # kein Paket für alle Plattformen, kommt nur vom Installer
+            version, summe = updater.FESTE_PAKETE[name]
+            block = re.search(rf"^{name}=={re.escape(version)} (?:.*\\\n)+.*", sperre, re.M)
+            assert block and summe in block[0]
+    assert "pyodbc==" in sperre
+
+
+def test_updater_laedt_die_feste_fassung(tmp_path, monkeypatch):
+    from kern import updater
+    root, site = tmp_path / "app", tmp_path / "site"
+    root.mkdir(), site.mkdir()
+    (root / "requirements.txt").write_text("aica-fest>=1\n")
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w") as z:
+        z.writestr("aica_fest/__init__.py", "")
+    rad, urls = puffer.getvalue(), []
+
+    def holen(url):
+        urls.append(url)
+        return rad if url == "rad" else json.dumps({"info": {"version": "1.5"}, "urls": [
+            {"packagetype": "bdist_wheel", "filename": "aica_fest-1.5-py3-none-any.whl", "url": "rad",
+             "digests": {"sha256": hashlib.sha256(rad).hexdigest()}}]}).encode()
+    monkeypatch.setitem(updater.FESTE_PAKETE, "aica-fest", ("1.5", "0" * 64))
+    assert "Prüfsumme" in updater.ensure_packages(root, site, holen)["failed"]["aica-fest"]
+    monkeypatch.setitem(updater.FESTE_PAKETE, "aica-fest", ("1.5", hashlib.sha256(rad).hexdigest()))
+    assert updater.ensure_packages(root, site, holen)["installed"] == ["aica-fest 1.5"] and urls[0].endswith("/aica-fest/1.5/json")
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="git fehlt")
+def test_pruefsummen_passen_zu_dem_was_der_updater_ersetzt(tmp_path):
+    from kern import updater
+    (tmp_path / "Setup.exe").write_bytes(b"programm")
+    if subprocess.run(["git", "rev-parse", "HEAD"], cwd=WURZEL, capture_output=True).returncode:
+        pytest.skip("kein Git-Ordner")
+    r = subprocess.run([sys.executable, ".github/scripts/pruefsummen.py", str(tmp_path / "Setup.exe")], cwd=WURZEL,
+                       capture_output=True, text=True, encoding="utf-8", check=True)
+    summen = dict(reversed(z.split("  ", 1)) for z in r.stdout.splitlines())
+    assert summen["Setup.exe"] == hashlib.sha256(b"programm").hexdigest()
+    assert {"kern/__init__.py", "kern/server.py", "requirements.txt"} <= set(summen)
+    assert all(n == "Setup.exe" or updater._wird_aktualisiert(n) for n in summen) and "tests/conftest.py" not in summen
+
+
+def test_deinstallation_loescht_nur_das_programm():
+    text = _text("installer/setup.iss")
+    assert not re.search(r'filesandordirs; Name: "\{app\}"', text) and "function PrepareToInstall" in text
+
+
+def test_dotnet_nur_mit_pruefsumme_des_herstellers():
+    from kern import werkzeuge
+    index = {"releases-index": [
+        {"channel-version": "9.0", "release-type": "sts", "support-phase": "active", "releases.json": "9"},
+        {"channel-version": "8.0", "release-type": "lts", "support-phase": "active", "releases.json": "8"},
+        {"channel-version": "10.0", "release-type": "lts", "support-phase": "active", "releases.json": "10"},
+        {"channel-version": "12.0", "release-type": "lts", "support-phase": "preview", "releases.json": "12"}]}
+    assert werkzeuge.dotnet_channel(index) == "10"
+    datei = {"rid": "win-x64", "url": "https://x/sdk.zip", "hash": "ab" * 64}
+    rel = {"latest-sdk": "10.0.2", "releases": [{"sdk": {"version": "10.0.2", "files": [{**datei, "url": "https://x/sdk.exe"}, datei]}}]}
+    ver, url, sha = werkzeuge.dotnet_source(rel, "win-x64")
+    assert (ver, url) == ("10.0.2", "https://x/sdk.zip") and len(sha) == 88
+    del datei["hash"]
+    with pytest.raises(werkzeuge.ToolError):
+        werkzeuge.dotnet_source(rel, "win-x64")
+
+
+def test_open_abap_core_nur_mit_pruefsumme(tmp_path, monkeypatch):
+    from kern import abapunit
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w") as z:
+        z.writestr("open-abap-core-1/src/a.abap", "x")
+    monkeypatch.setattr(abapunit, "_node", lambda: "node")
+    monkeypatch.setattr(abapunit, "_npm", lambda: "npm")
+    monkeypatch.setattr(abapunit, "_cli", lambda t: tmp_path)
+    monkeypatch.setattr(abapunit.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(abapunit.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(puffer.getvalue()))
+    ok, text = abapunit.install(tmp_path / "w", log=lambda m: None)
+    assert not ok and "Prüfsumme" in text and not (tmp_path / "w" / "open-abap-core").exists()
+    monkeypatch.setattr(abapunit, "OAC_SHA256", abapunit._inhalt_sha256(puffer.getvalue()))
+    assert abapunit.install(tmp_path / "w", log=lambda m: None)[0] and (tmp_path / "w/open-abap-core/src/a.abap").exists()

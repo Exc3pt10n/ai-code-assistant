@@ -20,6 +20,8 @@ DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
+; Ältere Fassungen haben sich gemerkt, beim Deinstallieren den ganzen Ordner zu löschen – diesen Eintrag ersetzen
+UninstallLogMode=overwrite
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -56,5 +58,54 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "-m k
 Filename: "{app}\{#AppExe}"; Parameters: "-m kern"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; auch Dateien, die später durch Auto-Updates dazukamen
-Type: filesandordirs; Name: "{app}"
+; auch Dateien, die später durch Auto-Updates dazukamen – aber nie etwas, das nicht zum Programm gehört
+Type: filesandordirs; Name: "{app}\kern"
+Type: filesandordirs; Name: "{app}\python"
+Type: filesandordirs; Name: "{app}\.kern-update"
+Type: files; Name: "{app}\requirements.txt"
+Type: files; Name: "{app}\start.sh"
+Type: files; Name: "{app}\AI Code Assistant starten.bat"
+Type: dirifempty; Name: "{app}"
+
+[Code]
+const
+  OrdnerMeldung = 'In diesem Ordner liegen schon andere Dateien. Bitte einen leeren oder neuen Ordner angeben.';
+
+{ Erlaubt: neuer oder leerer Ordner, eine vorhandene Installation und jeder Ordner mit dem Namen des Programms }
+function OrdnerPasst(Ordner: String): Boolean;
+var
+  Fund: TFindRec;
+begin
+  Result := True;
+  if CompareText(ExtractFileName(RemoveBackslashUnlessRoot(Ordner)), '{#AppName}') = 0 then
+    Exit;
+  Ordner := AddBackslash(Ordner);
+  if FileExists(Ordner + 'kern\__init__.py') and FileExists(Ordner + 'python\python.exe') then
+    Exit;
+  if FindFirst(Ordner + '*', Fund) then
+  begin
+    repeat
+      if (Fund.Name <> '.') and (Fund.Name <> '..') then
+        Result := False;
+    until not FindNext(Fund);
+    FindClose(Fund);
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and not OrdnerPasst(WizardDirValue) then
+  begin
+    SuppressibleMsgBox(OrdnerMeldung, mbError, MB_OK, IDOK);
+    Result := False;
+  end;
+end;
+
+{ Bei einer Installation ohne Fenster (/VERYSILENT /DIR=...) gilt dasselbe }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not OrdnerPasst(ExpandConstant('{app}')) then
+    Result := OrdnerMeldung;
+end;

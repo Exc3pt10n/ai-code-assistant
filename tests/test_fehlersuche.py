@@ -636,6 +636,7 @@ def test_failed_update_keeps_the_old_version_complete(tmp_path, monkeypatch):
             z.writestr("o-kern-abc/" + rel, text)
     monkeypatch.setattr(updater, "latest_release", lambda *a: ("v2.0", "2.0"))
     monkeypatch.setattr(updater, "_request", lambda *a, **kw: puffer.getvalue())
+    monkeypatch.setattr(updater, "_pruefsummen", lambda *a: None)
     monkeypatch.setattr(config.time, "sleep", lambda s: None)
     echt = os.replace
 
