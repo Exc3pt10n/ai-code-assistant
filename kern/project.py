@@ -187,7 +187,10 @@ class Project:
                 text = data.decode("utf-8", "replace")
                 ol = self._outline_cache.get(digest)
                 if ol is None:
-                    ol = [list(x) for x in outline(rel, text)]
+                    try:
+                        ol = [list(x) for x in outline(rel, text)]
+                    except Exception:  # noqa: BLE001 – eine sonderbare Datei darf nie das ganze Projekt sperren
+                        ol = []
                     self._outline_cache[digest] = ol
                 self.files[rel] = FileEntry(rel, st.st_size, st.st_mtime, digest, text.count("\n") + 1, ol)
                 if e:
@@ -408,9 +411,9 @@ class Project:
                     src = (r / p).read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     continue
-                if re.search(r"^\s*(import pytest|from pytest\b)|@pytest\.", src, re.MULTILINE):
+                if re.search(r"^[ \t]*(import pytest|from pytest\b)|@pytest\.", src, re.MULTILINE):
                     return "python -m pytest -q"
-                if not re.search(r"^\s*(import unittest|from unittest\b)", src, re.MULTILINE):
+                if not re.search(r"^[ \t]*(import unittest|from unittest\b)", src, re.MULTILINE):
                     return "python -m pytest -q"     # einfache assert-Tests brauchen pytest
                 uses_unittest = True
             if uses_unittest:
@@ -480,7 +483,7 @@ class Project:
             folder = t.rsplit("/", 1)[0] if "/" in t else ""
             ext = Path(t).suffix
             if ext == ".py":
-                for m in re.finditer(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", src, re.MULTILINE):
+                for m in re.finditer(r"^[ \t]*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", src, re.MULTILINE):
                     mod = (m.group(1) or m.group(2)).replace(".", "/")
                     for cand in (mod + ".py", mod + "/__init__.py"):
                         add(cand)

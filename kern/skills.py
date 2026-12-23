@@ -460,6 +460,7 @@ def expand(text: str, root=None) -> dict | None:
 
 def ask_data(s: dict) -> dict:
     """Angaben für die Rückfrage im Chat."""
+    from .tools import ask_text
     text = _text((_read(s["folder"]) or {"main": b""})["main"])
-    return {"name": s["name"], "path": s["id"], "geaendert": s["geaendert"], "text": text[:20000],
-            "cut": len(text) > 20000, "files": s["dateien"][:50], "more": max(0, len(s["dateien"]) - 50)}
+    return {"name": s["name"], "path": s["id"], "geaendert": s["geaendert"], **ask_text("text", text),
+             "files": s["dateien"][:50], "more": max(0, len(s["dateien"]) - 50)}

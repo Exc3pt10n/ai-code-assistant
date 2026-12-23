@@ -8,17 +8,26 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
-from . import freigaben, gitchat, gitsicher, guard, programme, programmpfad
+from . import freigaben, fremdtext, gitchat, gitsicher, guard, programme, programmpfad
 from .compact import compact_output
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
 MAX_READ_LINES = 400
+SEARCH_TIMEOUT = 20             # Sekunden für eine Suche mit regulärem Ausdruck (ohne ripgrep)
+ASK_MAX = 200_000               # so viele Zeichen zeigt eine Rückfrage höchstens; was fehlt, wird genannt
 MAX_READ_LINES_BIG = 2000       # Obergrenze bei großem Gedächtnis
+
+
+def ask_text(feld: str, text: str) -> dict:
+    """Text für eine Rückfrage. Ist er zu lang, steht in „fehlt“, wie viele Zeichen der Nutzer nicht sieht –
+    dann gibt es kein „Immer erlauben“."""
+    return {feld: text[:ASK_MAX], **({"fehlt": len(text) - ASK_MAX} if len(text) > ASK_MAX else {})}
 
 
 def _fn(name, desc, props, required):
@@ -759,6 +768,7 @@ class Toolbox:
         self.programs.verbergen = self._hide_token
 
     # ---------- Dispatcher ----------
+    entschaerft = False       # Das Modell hat Text mit entschärften Steuerzeichen gesehen (siehe fremdtext)
     before_change = None      # G1: wird vor jedem Schreiben gerufen (nach der Freigabe durch den Nutzer)
     before_command = None     # I5: eigene Prüfung vor jedem Befehl; liefert eine Ablehnung oder None
 
@@ -778,6 +788,8 @@ class Toolbox:
         if "_raw" in args:
             return ToolResult("Error: arguments were not valid JSON. Send a JSON object.",
                               "Ungültige Argumente", ok=False)
+        if self.entschaerft and name in ("edit_file", "write_file", "search"):
+            args = fremdtext.echt(args)
         try:
             return fn(**{k: v for k, v in args.items() if not k.startswith("_")})
         except TypeError as e:
@@ -909,13 +921,19 @@ class Toolbox:
                     lines.append((path.replace(os.sep, "/") + sep + rest) if ln.startswith(root) else ln)
             except (OSError, subprocess.SubprocessError):
                 rg = None
+        note = ""
         if not rg:
             flags = re.IGNORECASE if pattern.islower() else 0
-            rx = re.compile(pattern if regex else re.escape(pattern), flags)
+            try:
+                rx = re.compile(pattern if regex else re.escape(pattern), flags)
+            except (re.error, OverflowError, RecursionError) as e:
+                raise ValueError(f"ungültiger regulärer Ausdruck: {e}") from None
             prefix = self.project.rel(base) if base != self.project.root else ""
-            for rel in sorted(self.project.files):
-                if prefix and not (rel == prefix or rel.startswith(prefix + "/")):
-                    continue
+            rels = [r for r in sorted(self.project.files) if not prefix or r == prefix or r.startswith(prefix + "/")]
+            if regex:
+                lines, note = self._regex_search(rx, rels)
+                rels = []
+            for rel in rels:
                 try:
                     text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
                 except OSError:
@@ -925,6 +943,8 @@ class Toolbox:
                         lines.append(f"{rel}:{i + 1}:{ln.strip()[:300]}")
                 if len(lines) > 400:
                     break
+        if note and not lines:
+            return ToolResult("Error: " + note, "Suche abgebrochen", ok=False)
         if not lines:
             return ToolResult(f"No matches for '{pattern}'" + (" (as a regular expression)." if auto_rx else "."),
                               "keine Treffer")
@@ -933,8 +953,31 @@ class Toolbox:
         text = auto_rx + "\n".join(shown)
         if len(lines) > len(shown):
             text += f"\n[… {len(lines) - len(shown)} more matches; narrow the search]"
-        text += alias_note(pattern if not regex else "", lines)
+        text += alias_note(pattern if not regex else "", lines) + (f"\n[{note}]" if note else "")
         return ToolResult(text, f"{len(lines)} Treffer in {len(files)} Dateien")
+
+    def _regex_search(self, rx: re.Pattern, rels: list[str]) -> tuple[list[str], str]:
+        """Regulärer Ausdruck ohne ripgrep, in einem eigenen Prozess mit Zeitlimit → (Trefferzeilen, Hinweis)."""
+        auftrag = json.dumps({"ordner": str(self.project.root), "dateien": rels, "muster": rx.pattern, "flags": rx.flags})
+        skript = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suchlauf.py")
+        p = subprocess.Popen([sys.executable, "-I", skript], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        ende, data, out, note = time.monotonic() + SEARCH_TIMEOUT, auftrag.encode(), b"", ""
+        while True:
+            try:
+                out = p.communicate(data, timeout=0.2)[0]
+                break
+            except subprocess.TimeoutExpired:
+                data = None
+                if self.should_stop() or time.monotonic() > ende:
+                    p.kill()
+                    out = p.communicate()[0]
+                    note = (f"This search took too long (over {SEARCH_TIMEOUT} s) and was stopped; results may be "
+                            "incomplete. Use a simpler pattern without nested repetitions, or plain text.")
+                    break
+        if p.returncode and not note:
+            note = "The search program stopped unexpectedly; results may be incomplete. Try plain text."
+        return [json.loads(x) for x in out.decode().splitlines() if x.endswith('"')], note
 
     def t_read_file(self, path: str, start_line: int | None = None, end_line: int | None = None) -> ToolResult:
         p = self.project.resolve(path)
@@ -1403,7 +1446,7 @@ class Toolbox:
             free = self.settings.get("permission_mode") == "alles" and self.settings.get("work_mode") != "chat"
             if not free and not {scope, "bedienen " + scope} & (
                     self.allowed_pages if not acts else self.allowed_pages - {scope}):
-                ans = self.ask("page", {"what": str(page).strip()[:500], "scope": scope,
+                ans = self.ask("page", {**ask_text("what", str(page).strip()), "scope": scope,
                                         "cloud": bool(is_cloud_model(self.settings.get("model"))),
                                         **({"steps": [webbedienung.label(s) for s in steps]} if acts else {})})
                 if ans == "immer":
@@ -1472,12 +1515,13 @@ class Toolbox:
         sicher, hinweis = datenbank.schutz(db) if what == "query" else (True, "Nur lesend, es wird nichts geändert.")
         if sicher and (db["name"], what) in self.allowed_db or (what == "schema" and (db["name"], "query") in self.allowed_db):
             return None
-        ans = self.ask("db", {"database": db["name"], "what": what, "sql": sql, "hinweis": hinweis, "immer": sicher,
+        teil = ask_text("sql", sql)
+        sicher = sicher and "fehlt" not in teil          # nicht alles zu sehen: nur für dieses eine Mal
+        ans = self.ask("db", {"database": db["name"], "what": what, **teil, "hinweis": hinweis, "immer": sicher,
                               "cloud": bool(is_cloud_model(self.settings.get("model")))})
-        if ans == "immer":
-            if sicher:                          # sonst nur für dieses eine Mal
-                self.allowed_db.add((db["name"], what))
-        elif ans != "ja":
+        if ans == "immer" and sicher:
+            self.allowed_db.add((db["name"], what))
+        elif ans not in ("ja", "immer"):
             return ToolResult("The user did not allow this database access.", "abgelehnt", ok=False)
         return None
 
@@ -1527,12 +1571,11 @@ class Toolbox:
         shown = json.dumps(args, ensure_ascii=False, indent=1)
         allow = f"{name} {mcp.kennzeichen(client)}"     # anderes Programm oder andere Adresse unter gleichem Namen: neu fragen
         if allow not in self.allowed_mcp:
-            ans = self.ask("mcp", {"server": client.name, "tool": tool, "url": client.conf.get("url", ""),
-                                   "args": shown[:100_000] + (f"\n… noch {len(shown) - 100_000} Zeichen, hier nicht "
-                                                              "gezeigt" if len(shown) > 100_000 else "")})
-            if ans == "immer":
+            teil = ask_text("args", shown)
+            ans = self.ask("mcp", {"server": client.name, "tool": tool, "url": client.conf.get("url", ""), **teil})
+            if ans == "immer" and "fehlt" not in teil:
                 self.allowed_mcp.add(allow)
-            elif ans != "ja":
+            elif ans not in ("ja", "immer"):
                 return ToolResult("The user did not allow this call.", "abgelehnt", ok=False)
         try:
             text, ok = client.call(tool, args, should_stop=self.should_stop)
@@ -2105,7 +2148,7 @@ class Toolbox:
                 return ToolResult("Nothing to commit – no matching changed files." + why, "nichts zu committen", ok=False)
             br = gitchat.branch(root)
             if not self._git_confirm("git_commit", {"message": message, "files": chosen[:100], "count": len(chosen),
-                                                    "skipped": skipped[:20], "branch": br}):
+                                                    "skipped": skipped, "branch": br}):
                 return ToolResult("The user did not allow the commit. Nothing was committed.", "abgelehnt", ok=False)
             if not gitchat.has_commits(root) or not gitchat.git(root, "config", "user.email", check=False).strip():
                 try:
@@ -2170,7 +2213,7 @@ class Toolbox:
             if not self._git_confirm("github_pr", {"ziele": ziel["ziele"], "abruf": ziel["abruf"], "anders": ziel["anders"],
                                                    "title": title, "body": str(body or ""), "branch": br, "base": base,
                                                    "repo": full, "commits": commits[:30], "count": len(commits),
-                                                   "uncommitted": open_files[:20]},
+                                                   "uncommitted": open_files},
                                      always=True):
                 return ToolResult("The user did not allow the upload. Nothing was uploaded.", "abgelehnt", ok=False)
             if g.is_public(root):
@@ -2299,8 +2342,12 @@ def _kill_tree(proc: subprocess.Popen):
 
 
 def _diff(a: str, b: str, rel: str) -> str:
-    return "\n".join(difflib.unified_diff(a.splitlines(), b.splitlines(), f"a/{rel}", f"b/{rel}",
-                                          lineterm="", n=2))
+    def zeilen(t: str) -> list[str]:
+        # nur an echten Zeilenenden trennen: splitlines() verschluckte seltene Trennzeichen (U+2028, Seitenvorschub),
+        # und die Rückfrage zeigte dann nicht genau das, was geschrieben wird
+        x = t.replace("\r\n", "\n").split("\n")
+        return x[:-1] if x[-1] == "" else x
+    return "\n".join(difflib.unified_diff(zeilen(a), zeilen(b), f"a/{rel}", f"b/{rel}", lineterm="", n=2))
 
 
 def _norm(line: str) -> str:
@@ -2422,8 +2469,9 @@ def _opt(o) -> dict | None:
         label, desc = o.get("label") or o.get("name") or o.get("text") or "", o.get("description") or ""
     else:
         return None
-    label = " ".join(str(label).split())[:80]
-    return {"label": label, "description": " ".join(str(desc).split())[:240]} if label else None
+    label, desc = " ".join(str(label).split()), " ".join(str(desc).split())
+    label = label if len(label) <= 80 else label[:79] + "…"
+    return {"label": label, "description": desc if len(desc) <= 240 else desc[:239] + "…"} if label else None
 
 
 _UNIX_ONLY = {"tail": "more +N or node/python", "head": "node -e or python -c", "rm": "del (files) / rmdir /s /q (folders)",
@@ -2572,7 +2620,8 @@ def normalize_questions(question="", options=None, multi_select=False, questions
             q = {"question": q}
         if not isinstance(q, dict):
             continue
-        text = " ".join(str(q.get("question") or "").split())[:300]
+        text = " ".join(str(q.get("question") or "").split())
+        text = text if len(text) <= 300 else text[:299] + "…"
         opts = q.get("options")
         if isinstance(opts, str):
             opts = [x for x in re.split(r"\s*[|;\n]\s*", opts) if x]

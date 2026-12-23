@@ -279,7 +279,7 @@ def runs_on_import(source: str) -> bool:
     import ast
     try:
         tree = ast.parse(source)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return False
 
     def is_main_guard(node) -> bool:

@@ -135,10 +135,50 @@ function el(tag, cls, html) {
   return e;
 }
 
+// ------------------------------------------------------------------ Rückfragen zeigen alles
+// Zeichen, die man nicht sieht oder die die Leserichtung umdrehen: Sie könnten in einer Rückfrage etwas verbergen.
+const UNSICHTBAR = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{DI}]|[^\S \n\t]/gu;
+function klarTeile(text) {
+  const s = String(text ?? "").replace(/\r\n/g, "\n");
+  let html = "", last = 0, warn = false;
+  for (const m of s.matchAll(UNSICHTBAR)) {
+    const z = m[0], i = m.index;
+    if (z === "\n" || z === "\t") continue;
+    // Teile von Emojis (❤️, 👩‍💻) sind harmlos
+    const vor = /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F]$/u.test(s.slice(Math.max(0, i - 2), i));
+    if (vor && (z === "\uFE0F" || (z === "\u200D" && /^\p{Extended_Pictographic}/u.test(s.slice(i + 1, i + 3))))) continue;
+    // geschützte Leerzeichen und die Kennung am Dateianfang (BOM) zeigen, aber nicht davor warnen
+    const bom = z === "\uFEFF" && /(^|\n[ +-])$/.test(s.slice(Math.max(0, i - 2), i));
+    if (!bom && z !== "\u00A0" && z !== "\u202F") warn = true;
+    html += esc(s.slice(last, i)) + `<span class="uz" title="Dieses Zeichen ist sonst nicht zu sehen">⟨U+${z.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩</span>`;
+    last = i + z.length;
+  }
+  return { html: html + esc(s.slice(last)), warn };
+}
+const klar = (text) => klarTeile(text).html;
+const klarBox = (text) => `<pre class="klartext">${klar(text)}</pre>`;
+const verdeckt = (v) => typeof v === "string" ? klarTeile(v).warn : !!v && typeof v === "object" && Object.values(v).some(verdeckt);
+
+// Nach dem Einfügen einer Rückfrage: vor verborgenen Zeichen warnen, Fehlendes nennen, auf langen Text hinweisen
+function klarHinweise(c, ev) {
+  const nach = (e, html) => e && e.insertAdjacentHTML("afterend", html);
+  if (ev.fehlt) {
+    c.querySelector('[data-a="immer"]')?.remove();
+    nach(c.querySelector(".card-title"), `<div class="klar-warn">${ic("alert")}<span>Der Text ist zu lang für die Anzeige: Die letzten ${fmtNum(ev.fehlt)} Zeichen fehlen hier, werden aber mit ausgeführt. Im Zweifel ablehnen.</span></div>`);
+  }
+  if (verdeckt(ev)) nach(c.querySelector(".card-title"), `<div class="klar-warn">${ic("alert")}<span>Hier stehen Zeichen, die man sonst nicht sieht oder die den Text anders aussehen lassen. Sie sind als <span class="uz">⟨U+…⟩</span> markiert. Stimme nur zu, wenn du weißt, warum sie da sind.</span></div>`);
+  c.querySelectorAll(".klartext, .step-detail.voll, .commit-files").forEach((e) => {
+    const zeilen = e.querySelectorAll(".diff > span, li").length || e.textContent.split("\n").length;
+    if (e.clientHeight ? e.scrollHeight > e.clientHeight + 4 : zeilen > 15)
+      nach(e, `<div class="explain klar-lang">Nicht alles ist zu sehen${zeilen > 9 ? ` (${fmtNum(zeilen)} ${e.tagName === "UL" ? "Einträge" : "Zeilen"})` : ""}. Zum Lesen im Feld nach unten scrollen.</div>`);
+  });
+}
+// ------------------------------------------------------------------ Ende Rückfragen
+
 // ------------------------------------------------------------------ Markdown (klein und sicher)
 function md(src) {
   const blocks = [];
-  let s = String(src || "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
+  let s = String(src || "").replace(/\u0000/g, "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
     blocks.push(`<div class="codeblock"><div class="cb-head"><span>${esc(lang || "Code")}</span>`
       + `<button class="cb-copy" type="button" title="Code kopieren" data-label="1">${ic("copy")} Kopieren</button></div>`
       + `<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre></div>`);
@@ -146,8 +186,8 @@ function md(src) {
   });
   s = esc(s);
   const links = (t) => t.split(/(<code>[\s\S]*?<\/code>)/).map((part, i) => i % 2 ? part : part
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)"]+[^\s<)".,;:!?])/g, '$1<a href="#" class="ext" data-url="$2">$2</a>')).join("");
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)<\u0000]+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)"\u0000]+[^\s<)".,;:!?\u0000])/g, '$1<a href="#" class="ext" data-url="$2">$2</a>')).join("");
   const inline = (t) => links(t
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
@@ -164,16 +204,16 @@ function md(src) {
     if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list !== "ol") { closeList(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); continue; }
     if (!line.trim()) { closeList(); continue; }
     closeList();
-    out.push(`<p>${inline(line).replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i])}</p>`);
+    out.push(`<p>${inline(line)}</p>`);
   }
   closeList();
-  return out.join("");
+  return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
 }
 
-function diffHtml(diff) {
+function diffHtml(diff, zeig = esc) {
   return `<div class="diff">${String(diff || "").split("\n").map((l) => {
     const c = l.startsWith("+++") || l.startsWith("---") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "hunk" : "ctx";
-    return `<span class="${c}">${esc(l) || " "}</span>`;
+    return `<span class="${c}">${zeig(l) || " "}</span>`;
   }).join("")}</div>`;
 }
 
@@ -634,7 +674,7 @@ function renderGitHint() {
   if (!show) { box.hidden = true; gitHintKey = ""; if (!k) gitHintShow = false; return; }
   if (gitHintKey === k.hash && !box.hidden) return;      // nicht neu zeichnen – sonst klappt die Liste wieder zu
   gitHintKey = k.hash;
-  const rows = k.eintraege.map((e) => `<li><code>${esc(e.name)} = ${esc(e.wert)}</code>${e.ort ? ` <span class="muted">in ${esc(e.ort)}</span>` : ""}</li>`).join("");
+  const rows = k.eintraege.map((e) => `<li><code>${klar(e.name)} = ${klar(e.wert)}</code>${e.ort ? ` <span class="muted">in ${klar(e.ort)}</span>` : ""}</li>`).join("");
   box.innerHTML = `<div class="bh-icon">${ic("shield")}</div><div class="bh-body">
       <div class="bh-text"><b>${k.unterordner ? "Ein Unterordner bleibt bei Git außen vor." : "Git ist für diesen Ordner ausgeschaltet."}</b>
         Seine Git-Einstellungen können Programme starten oder Verbindungen umlenken. Das ist bei heruntergeladenen Ordnern ein Risiko. Alles andere funktioniert wie gewohnt.</div>
@@ -882,10 +922,10 @@ async function ghApi(path, body) {
 }
 
 function ghFindingsHtml(list) {
-  return `<ul class="gh-findings">${list.map((f) => `<li><div><code>${esc(f.file)}${f.line ? ":" + f.line : ""}</code>
-      <b>${esc(f.kind)}</b> <span class="muted">${esc(f.preview)}</span></div>
+  return `<ul class="gh-findings">${list.map((f) => `<li><div><code>${klar(f.file)}${f.line ? ":" + f.line : ""}</code>
+      <b>${klar(f.kind)}</b> <span class="muted">${klar(f.preview)}</span></div>
       <div class="gh-where">${(f.where || []).includes("datei") ? `<span class="gh-tag">in den Dateien</span>` : ""}
-      ${(f.where || []).includes("geschichte") ? `<span class="gh-tag">in der Geschichte${f.commit ? ` (Commit ${esc(f.commit)})` : ""}</span>` : ""}</div></li>`).join("")}</ul>`;
+      ${(f.where || []).includes("geschichte") ? `<span class="gh-tag">in der Geschichte${f.commit ? ` (Commit ${klar(f.commit)})` : ""}</span>` : ""}</div></li>`).join("")}</ul>`;
 }
 
 // Rückfrage im GitHub-Fenster (statt eines Browser-Dialogs): zeigt Text und ggf. Fundstellen, liefert true/false
@@ -1782,8 +1822,8 @@ async function fillDb() {
 }
 
 // H1: Skills – Übersicht mit An/Aus und Freigabe
-const skillText = (text, files) => `<pre class="mcp-args skill-text">${esc(text)}</pre>
-  ${files.length ? `<div class="set-help">Weitere Dateien: ${files.map((f) => `<code>${esc(f)}</code>`).join(", ")}</div>` : ""}`;
+const skillText = (text, files) => `<pre class="mcp-args skill-text klartext">${klar(text)}</pre>
+  ${files.length ? `<div class="set-help">Weitere Dateien: ${files.map((f) => `<code>${klar(f)}</code>`).join(", ")}</div>` : ""}`;
 async function fillSkills(data) {
   const box = $("skillBox");
   let d = data;
@@ -1872,7 +1912,7 @@ async function fillMcp(poll) {
     ${fromProject.length ? `<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
       <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir Befehl oder Adresse vorher an. Programme starten im Ordner dieses Projekts.
         Platzhalter wie <code>\${TOKEN}</code> trägst du danach über „Bearbeiten“ selbst ein.</div>
-      ${fromProject.map((s) => `<div class="mcp-cmd"><b>${esc(s.name)}</b> <code>${esc(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map((n) => `<code>${esc(`${n}=${s.env[n]}`)}</code>`).join(", ")}</span>` : ""}</div>`).join("")}
+      ${fromProject.map((s) => `<div class="mcp-cmd"><b>${klar(s.name)}</b> <code>${klar(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map((n) => `<code>${klar(`${n}=${s.env[n]}`)}</code>`).join(", ")}</span>` : ""}</div>`).join("")}
       <div class="card-actions"><button class="btn" id="mcpImport">Übernehmen</button></div></div>` : ""}
     <details class="mcp-add" id="mcpAdd"><summary>Server hinzufügen</summary>
       <div class="mcp-form">
@@ -3113,6 +3153,7 @@ function handle(ev) {
         t.planCard = c;
         workClose(t);
         t.el.appendChild(c);
+        klarHinweise(c, ev);
         scrollDown(true);
         break;
       }
@@ -3120,120 +3161,122 @@ function handle(ev) {
         questionCard(c, ev);
         workClose(t);
         t.el.appendChild(c);
+        klarHinweise(c, ev);
         scrollDown(true);
         break;
       }
       if (ev.kind === "github_create") {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
-          <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
-          <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
+          <div style="margin-top:6px"><b>${klar(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
+          <div class="explain">und den Ordner <code>${klar(ev.path)}</code> dorthin hochladen.</div>
+          ${ev.description ? `<div class="explain">Beschreibung auf GitHub: ${klar(ev.description)}</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "git_commit") {
         c.dataset.what = (ev.message || "").split("\n")[0];
-        const files = (ev.files || []).map((f) => `<li><code>${esc(f)}</code></li>`).join("");
+        const files = (ev.files || []).map((f) => `<li><code>${klar(f)}</code></li>`).join("");
         const more = ev.count > (ev.files || []).length ? `<li>… und ${ev.count - ev.files.length} weitere</li>` : "";
-        const skip = (ev.skipped || []).length ? `<div class="explain">Bleibt draußen: ${ev.skipped.map(esc).join(", ")}</div>` : "";
-        c.innerHTML = `<div class="card-title">${ic("check")} Commit auf <code>${esc(ev.branch)}</code> anlegen?</div>
-          <pre class="commit-msg">${esc(ev.message)}</pre>
+        const skip = (ev.skipped || []).length ? `<div class="explain">Bleibt draußen: ${ev.skipped.map(klar).join(", ")}</div>` : "";
+        c.innerHTML = `<div class="card-title">${ic("check")} Commit auf <code>${klar(ev.branch)}</code> anlegen?</div>
+          ${klarBox(ev.message)}
           <div class="explain">${ev.count} Datei${ev.count === 1 ? "" : "en"} – nur auf deinem Rechner, es wird nichts hochgeladen.</div>
           <ul class="commit-files">${files}${more}</ul>${skip}
           <div class="card-actions"><button class="btn primary" data-a="ja">Committen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "git_branch") {
         c.dataset.what = ev.name;
-        c.innerHTML = `<div class="card-title">${ic("branch")} Neuen Zweig <code>${esc(ev.name)}</code> anlegen?</div>
-          <div class="explain">Abgezweigt von <code>${esc(ev.from)}</code>. Offene Änderungen wandern mit – nichts geht verloren.</div>
+        c.innerHTML = `<div class="card-title">${ic("branch")} Neuen Zweig <code>${klar(ev.name)}</code> anlegen?</div>
+          <div class="explain">Abgezweigt von <code>${klar(ev.from)}</code>. Offene Änderungen wandern mit – nichts geht verloren.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "hook_trust") {
         c.dataset.what = ev.path;
-        const cmds = (ev.commands || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        const cmds = (ev.commands || []).map((m) => `<li><code>${klar(m)}</code></li>`).join("");
         const git = { git: ["Git-Einstellungen dieses Ordners", "git diese Programme startet oder Verbindungen umlenkt"],
           githooks: ["Git-Hooks", "git dabei diese Befehle startet (deinen GitHub-Schlüssel bekommen sie nicht)"] }[ev.event];
         const wann = { vor: ["Prüfungen vor Befehlen", "vor bestimmten Befehlen des Modells diese Prüfungen laufen. Sie können Befehle ablehnen"],
           ende: ["Befehle bei Auftragsende", "am Ende eines Auftrags diese Befehle laufen"] }[ev.event] || git || ["Befehle nach Änderungen", "nach jeder Änderung diese Befehle laufen"];
         c.innerHTML = `<div class="card-title">${ic("info")} ${wann[0]} freigeben?</div>
-          <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
+          <div class="explain">Dieses Projekt legt in <code>${klar(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
           <ul class="commit-files">${cmds}</ul>
-          ${(ev.skripte || []).length ? `<div class="explain">Seit deiner Freigabe geändert: ${ev.skripte.map((s) => `<code>${esc(s)}</code>`).join(", ")}. Bitte ansehen, ob die Prüfung noch tut, was sie soll. Ohne Freigabe laufen geprüfte Befehle in diesem Auftrag nicht.</div>` : ""}
+          ${(ev.skripte || []).length ? `<div class="explain">Seit deiner Freigabe geändert: ${ev.skripte.map((s) => `<code>${klar(s)}</code>`).join(", ")}. Bitte ansehen, ob die Prüfung noch tut, was sie soll. Ohne Freigabe laufen geprüfte Befehle in diesem Auftrag nicht.</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "befehl_trust") {
         c.dataset.what = ev.path;
-        c.innerHTML = `<div class="card-title">${ic("info")} Befehl „/${esc(ev.name)}“ aus dem Projekt freigeben?</div>
-          <div class="explain">${ev.geaendert ? "Der Befehl hat sich seit deiner Freigabe geändert. " : ""}Der Text stammt aus dem Projektordner (<code>${esc(ev.path)}</code>) und wird zu deinem Auftrag – nur freigeben, wenn du ihm vertraust. Ändert er sich, fragt AI Code Assistant wieder.</div>
+        c.innerHTML = `<div class="card-title">${ic("info")} Befehl „/${klar(ev.name)}“ aus dem Projekt freigeben?</div>
+          <div class="explain">${ev.geaendert ? "Der Befehl hat sich seit deiner Freigabe geändert. " : ""}Der Text stammt aus dem Projektordner (<code>${klar(ev.path)}</code>) und wird zu deinem Auftrag – nur freigeben, wenn du ihm vertraust. Ändert er sich, fragt AI Code Assistant wieder.</div>
           ${skillText(ev.text, [])}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "skill_trust") {
         c.dataset.what = ev.path;
-        c.innerHTML = `<div class="card-title">${ic("info")} Skill „${esc(ev.name)}“ freigeben?</div>
-          <div class="explain">${ev.geaendert ? "Der Skill hat sich seit deiner Freigabe geändert. " : ""}Er stammt aus dem Projektordner (<code>${esc(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
-          ${skillText(ev.text + (ev.cut ? "\n[… gekürzt]" : ""), ev.files || [])}${ev.more ? `<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
+        c.innerHTML = `<div class="card-title">${ic("info")} Skill „${klar(ev.name)}“ freigeben?</div>
+          <div class="explain">${ev.geaendert ? "Der Skill hat sich seit deiner Freigabe geändert. " : ""}Er stammt aus dem Projektordner (<code>${klar(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
+          ${skillText(ev.text, ev.files || [])}${ev.more ? `<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "github_pr") {
         c.dataset.what = ev.title;
-        const commits = (ev.commits || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        const commits = (ev.commits || []).map((m) => `<li><code>${klar(m)}</code></li>`).join("");
         c.innerHTML = `<div class="card-title">${ic("upload")} Hochladen und Pull-Request öffnen?</div>
-          <div style="margin-top:6px"><b>${esc(ev.title)}</b></div>
-          <div class="explain">Zweig <code>${esc(ev.branch)}</code> → <code>${esc(ev.base)}</code> in <b>${esc(ev.repo)}</b> · ${ev.count} Commit${ev.count === 1 ? "" : "s"}. Danach ist der Stand auf GitHub sichtbar.</div>
-          ${(ev.ziele || []).length ? `<div class="explain">Hochgeladen wird nach ${ev.ziele.map((u) => `<code>${esc(u)}</code>`).join(", ")}</div>` : ""}
-          ${ev.anders ? `<div class="explain warn">${ic("alert")} <b>Achtung:</b> Das ist eine andere Adresse als beim Abrufen (<code>${esc(ev.abruf)}</code>).</div>` : ""}
-          <ul class="commit-files">${commits}</ul>
-          ${(ev.uncommitted || []).length ? `<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(esc).join(", ")}</div>` : ""}
-          ${ev.body ? `<details><summary>Beschreibung</summary><pre class="commit-msg">${esc(ev.body)}</pre></details>` : ""}
+          <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
+          <div class="explain">Zweig <code>${klar(ev.branch)}</code> → <code>${klar(ev.base)}</code> in <b>${klar(ev.repo)}</b> · ${ev.count} Commit${ev.count === 1 ? "" : "s"}. Danach ist der Stand auf GitHub sichtbar.</div>
+          ${(ev.ziele || []).length ? `<div class="explain">Hochgeladen wird nach ${ev.ziele.map((u) => `<code>${klar(u)}</code>`).join(", ")}</div>` : ""}
+          ${ev.anders ? `<div class="explain warn">${ic("alert")} <b>Achtung:</b> Das ist eine andere Adresse als beim Abrufen (<code>${klar(ev.abruf)}</code>).</div>` : ""}
+          <ul class="commit-files">${commits}${ev.count > (ev.commits || []).length ? `<li>… und ${ev.count - ev.commits.length} weitere</li>` : ""}</ul>
+          ${(ev.uncommitted || []).length ? `<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(klar).join(", ")}</div>` : ""}
+          ${ev.body ? `<div class="explain">Beschreibung:</div>${klarBox(ev.body)}` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Hochladen und öffnen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
-        c.innerHTML = `<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${esc(ev.name)}</b></div>
+        c.innerHTML = `<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${klar(ev.name)}</b></div>
           <div class="explain">${ev.count} Fundstelle${ev.count === 1 ? "" : "n"}. Alles, was hochgeladen wird, kann jeder sehen. Prüfe die Stellen, bevor du fortfährst.</div>
-          ${ghFindingsHtml(ev.findings || [])}
+          ${ghFindingsHtml(ev.findings || [])}${ev.count > (ev.findings || []).length ? `<div class="explain">und ${ev.count - ev.findings.length} weitere Fundstellen</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="nein">Abbrechen</button>
           <button class="btn danger" data-a="ja">Trotzdem hochladen</button></div>`;
       } else if (ev.kind === "repo") {
         const mb = ev.size_kb ? ` · etwa ${Math.max(1, Math.round(ev.size_kb / 1024))} MB` : "";
         c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt ${ev.into ? "in dein Projekt" : "zum Lesen"} herunterladen</div>
-          <div style="margin-top:6px"><code>${esc(ev.name)}</code>${esc(mb)}</div>
-          ${ev.description ? `<div class="explain">${esc(ev.description)}</div>` : ""}
+          <div style="margin-top:6px"><code>${klar(ev.name)}</code>${klar(mb)}</div>
+          ${ev.description ? `<div class="explain">${klar(ev.description)}</div>` : ""}
           <div class="explain">${ev.into
-            ? `Nur der aktuelle Stand, in deinen (leeren) Projektordner „${esc(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
+            ? `Nur der aktuelle Stand, in deinen (leeren) Projektordner „${klar(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
             : "Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>
-          <div style="margin-top:6px">${search ? `„${esc(ev.what)}“` : `<code>${esc(ev.what)}</code>`}</div>
+          <div style="margin-top:6px">${search ? `„${klar(ev.what)}“` : `<code>${klar(ev.what)}</code>`}</div>
           <div class="explain">${search ? "Nur der Suchbegriff wird an die Suchmaschine geschickt – kein Code aus deinem Projekt." : "Die Seite wird abgerufen und dem Modell als Text gegeben."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "page") {
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ${ev.steps ? "bedienen" : "ansehen"}</div>
-          <div style="margin-top:6px"><code>${esc(ev.what)}</code></div>
-          ${ev.steps ? `<ol>${ev.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+          <div style="margin-top:6px"><code>${klar(ev.what)}</code></div>
+          ${ev.steps ? `<ol>${ev.steps.map((s) => `<li>${klar(s)}</li>`).join("")}</ol>
           <div class="explain"><b>Klicks und Eingaben können in deiner Anwendung Daten ändern.</b></div>` : ""}
           <div class="explain">Die Seite öffnet sich kurz in einem unsichtbaren Browser mit leerem Profil. Ihre Skripte laufen dabei. Internet und Dateien außerhalb des Projekts sind gesperrt. ${ev.cloud
             ? "<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>" : "Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">${ev.steps ? "Bedienen immer" : "Immer"} erlauben für „${esc(ev.scope)}“ (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${ev.steps ? "Bedienen immer" : "Immer"} erlauben für „${klar(ev.scope)}“ (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "db") {
         const q = ev.what === "query";
-        c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${esc(ev.database)}“</div>
-          ${q ? `<div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.sql)}</pre></div>` : ""}
-          <div class="explain">${ev.immer === false ? `<b>${esc(ev.hinweis)}</b>` : esc(ev.hinweis || "Nur lesend, es wird nichts geändert.")} ${ev.cloud ? `<b>Du nutzt ein Cloud-Modell: ${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an den Anbieter.</b>`
+        c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${klar(ev.database)}“</div>
+          ${q ? `${klarBox(ev.sql)}` : ""}
+          <div class="explain">${ev.immer === false ? `<b>${klar(ev.hinweis)}</b>` : klar(ev.hinweis || "Nur lesend, es wird nichts geändert.")} ${ev.cloud ? `<b>Du nutzt ein Cloud-Modell: ${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an den Anbieter.</b>`
             : `${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an dein Modell und stehen danach in der Unterhaltung.`}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           ${ev.immer === false ? "" : `<button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>`}
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "mcp") {
-        c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${esc(ev.tool)}</code> vom MCP-Server „${esc(ev.server)}“</div>
-          <div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.args)}</pre></div>
-          <div class="explain">Diese Angaben gehen an den Server${ev.url ? ` im Netz: <code>${esc(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
+        c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${klar(ev.tool)}</code> vom MCP-Server „${klar(ev.server)}“</div>
+          ${klarBox(ev.args)}
+          <div class="explain">Diese Angaben gehen an den Server${ev.url ? ` im Netz: <code>${klar(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
@@ -3241,13 +3284,13 @@ function handle(ev) {
         c.classList.add("risky");
         c.dataset.what = ev.command;
         c.innerHTML = `<div class="card-title">${ic("shield")} Einmal ohne Schreibschutz ausführen?</div>
-          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
-          <div class="explain">${esc(ev.reason)}</div>
+          ${klarBox(ev.command)}
+          <div class="explain">${klar(ev.reason)}</div>
           <div class="card-actions"><button class="btn" data-a="ja">Einmal ohne Schutz</button>
           <button class="btn primary" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "command" && ev.program && !ev.reason) {
-        c.innerHTML = `<div class="card-title">${ic("alert")} Eingabe an das laufende Programm <code>${esc(ev.program)}</code></div>
-          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
+        c.innerHTML = `<div class="card-title">${ic("alert")} Eingabe an das laufende Programm <code>${klar(ev.program)}</code></div>
+          ${klarBox(ev.command)}
           <div class="explain">${ev.console ? "Diese Eingabe wird dort als Befehl ausgeführt. Jede Zeile wird einzeln gefragt."
             : "Gilt für alle weiteren Eingaben an dieses Programm, bis es endet."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
@@ -3255,25 +3298,26 @@ function handle(ev) {
       } else if (ev.kind === "command" && ev.reason) {
         c.classList.add("risky");
         c.innerHTML = `<div class="card-title">${ic("shield")} Riskanter Befehl – bitte prüfen</div>
-          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
-          <div class="explain">${esc(ev.reason.charAt(0).toUpperCase() + ev.reason.slice(1))}. Solche Befehle fragt AI Code Assistant immer nach – auch bei „Alles ohne Nachfrage“.</div>
+          ${klarBox(ev.command)}
+          <div class="explain">${klar(ev.reason.charAt(0).toUpperCase() + ev.reason.slice(1))}. Solche Befehle fragt AI Code Assistant immer nach – auch bei „Alles ohne Nachfrage“.</div>
           <div class="card-actions"><button class="btn" data-a="ja">Trotzdem ausführen</button>
           <button class="btn primary" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command") {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte einen Befehl ausführen</div>
-          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
+          ${klarBox(ev.command)}
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer" title="${ev.remember ? "Gilt dauerhaft für dieses Projekt. In der Projektumgebung (Freigaben) wieder löschbar." : "Gilt bis zum Neustart der App."}">Immer erlauben für „${esc(ev.key)}“${ev.remember ? " in diesem Projekt" : " (bis zum Neustart)"}</button>
+          <button class="btn" data-a="immer" title="${ev.remember ? "Gilt dauerhaft für dieses Projekt. In der Projektumgebung (Freigaben) wieder löschbar." : "Gilt bis zum Neustart der App."}">${ev.key === ev.command ? "Genau diesen Befehl immer erlauben" : `Immer erlauben für „${klar(ev.key)}“`}${ev.remember ? " in diesem Projekt" : " (bis zum Neustart)"}</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else {
-        c.innerHTML = `<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${esc(ev.path)}</code> ändern</div>
-          <div class="step-detail" style="margin-left:0">${diffHtml(ev.diff)}</div>
+        c.innerHTML = `<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${klar(ev.path)}</code> ändern</div>
+          <div class="step-detail voll" style="margin-left:0">${diffHtml(ev.diff, klar)}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       }
       c.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => api("/api/permission", { id: ev.id, answer: b.dataset.a }).catch((e) => toast(e.message))));
       workClose(t);
       t.el.appendChild(c);
+      klarHinweise(c, ev);
       scrollDown(true);
       break;
     }
@@ -3290,7 +3334,7 @@ function handle(ev) {
         if (t) {
           const w = workReopen(t) || workOpen(t);
           const what = { command: "Befehl", git_commit: "Commit", git_branch: "Zweig" }[c.dataset.kind] || "Änderung";
-          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${what} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${esc(c.dataset.what)}</code></span>`));
+          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${what} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${klar(c.dataset.what)}</code></span>`));
         }
         break;
       }
@@ -3712,11 +3756,11 @@ function questionCard(c, ev) {
   c.classList.add("question");
   c.innerHTML = `<div class="card-title">${ic("info")} ${qs.length > 1 ? "AI Code Assistant hat ein paar Fragen" : "AI Code Assistant fragt nach"}</div>
     ${qs.map((q, qi) => `<div class="q-block" data-q="${qi}">
-      <div class="q-text">${esc(q.question)}${q.multi ? ' <span class="q-hint">(mehrere möglich)</span>' : ""}</div>
+      <div class="q-text">${klar(q.question)}${q.multi ? ' <span class="q-hint">(mehrere möglich)</span>' : ""}</div>
       <div class="q-opts" role="${q.multi ? "group" : "radiogroup"}" aria-label="${esc(q.question)}">
         ${q.options.map((o, oi) => `<button type="button" class="q-opt" data-o="${oi}" role="${q.multi ? "checkbox" : "radio"}" aria-checked="false">
-          <span class="q-mark"></span><span class="q-label">${esc(o.label)}${oi === 0 && q.options.length > 1 ? ' <span class="q-rec">empfohlen</span>' : ""}</span>
-          ${o.description ? `<span class="q-desc">${esc(o.description)}</span>` : ""}</button>`).join("")}
+          <span class="q-mark"></span><span class="q-label">${klar(o.label)}${oi === 0 && q.options.length > 1 ? ' <span class="q-rec">empfohlen</span>' : ""}</span>
+          ${o.description ? `<span class="q-desc">${klar(o.description)}</span>` : ""}</button>`).join("")}
       </div>
       <input class="q-own" type="text" placeholder="${q.options.length ? "Oder eigene Antwort …" : "Deine Antwort …"}" aria-label="Eigene Antwort">
     </div>`).join("")}
@@ -3766,7 +3810,7 @@ function questionCard(c, ev) {
 function planCard(c, ev) {
   const steps = ev.steps || [];
   c.classList.add("question", "plan");
-  const listHtml = (st) => `<ol class="plan-steps">${st.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`;
+  const listHtml = (st) => `<ol class="plan-steps">${st.map((s) => `<li>${klar(s)}</li>`).join("")}</ol>`;
   c.innerHTML = `<div class="card-title">${ic("check")} Vorschlag: so geht AI Code Assistant vor</div>
     <div class="plan-body">${listHtml(steps)}</div>
     <div class="explain">Passt das? Du kannst den Plan auch ändern – das Modell arbeitet ihn danach Schritt für Schritt ab.</div>

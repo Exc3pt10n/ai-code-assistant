@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 from . import gitsicher
+from .fremdtext import zaun
 
 _WANTS = re.compile(
     r"seit\s+(dem|der|den)\s+(letzten|neuen|jüngsten|vorigen|letzte[nm]?)?\s*"
@@ -64,10 +65,10 @@ def context_block(root: Path, text: str) -> tuple[str, dict | None]:
         files += re.findall(r"^\+\+\+ b/(.+)$", d, re.M)
     if diff.strip():
         cut = diff if len(diff) <= MAX_DIFF else diff[:MAX_DIFF] + "\n… (gekürzt)"
-        parts.append(f"\n\nChanges in the last {n} commit(s) (git diff HEAD~{n} HEAD):\n```diff\n{cut.rstrip()}\n```")
+        parts.append(f"\n\nChanges in the last {n} commit(s) (git diff HEAD~{n} HEAD):\n{zaun(cut)}diff\n{cut.rstrip()}\n{zaun(cut)}")
     if dirty.strip():
         cut = dirty if len(dirty) <= MAX_DIFF // 2 else dirty[:MAX_DIFF // 2] + "\n… (gekürzt)"
-        parts.append(f"\n\nNot yet committed changes (git diff HEAD):\n```diff\n{cut.rstrip()}\n```")
+        parts.append(f"\n\nNot yet committed changes (git diff HEAD):\n{zaun(cut)}diff\n{cut.rstrip()}\n{zaun(cut)}")
     new = [f for f in (_git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines()
            if f.strip() and not re.search(r"selbsttest|selftest", f, re.I)]
     if new:

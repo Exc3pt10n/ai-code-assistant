@@ -120,7 +120,7 @@ function onPlannedEvent(ev) {
   c.innerHTML = `<div class="ch-head">${ic("list")}<span class="ch-title">Geplanter Auftrag: ${esc(ev.status)}</span></div>
     <div class="explain">${ev.branch ? `Die Änderungen liegen auf dem lokalen Zweig <code>${esc(ev.branch)}</code>${ev.commit ? ` (Commit <code>${esc(ev.commit)}</code>)` : ""}, ausgehend von <code>${esc(ev.base)}</code>. Dein Projektordner ist unverändert, hochgeladen wurde nichts. Zum Ansehen oben beim Projekt auf diesen Zweig wechseln.`
       : ev.mode === "zweig" ? "Keine Änderungen – der Zweig wurde wieder entfernt." : "Nur gelesen, nichts geändert."}${ev.note ? `<br>${esc(ev.note)}` : ""}</div>
-    ${(ev.abgelehnt || []).length ? `<div class="explain" style="margin-top:6px">Nicht erlaubt, weil niemand zustimmen konnte:<ul>${ev.abgelehnt.map((a) => `<li>${esc(a.schritt)} – ${esc(a.grund)}</li>`).join("")}</ul></div>` : ""}`;
+    ${(ev.abgelehnt || []).length ? `<div class="explain" style="margin-top:6px">Nicht erlaubt, weil niemand zustimmen konnte:<ul>${ev.abgelehnt.map((a) => `<li>${klar(a.schritt)} – ${klar(a.grund)}</li>`).join("")}${ev.mehr ? `<li>… und ${ev.mehr} weitere</li>` : ""}</ul></div>` : ""}`;
   $("messages").appendChild(c);
 }
 

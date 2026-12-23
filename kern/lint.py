@@ -785,12 +785,12 @@ def lint_calls(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
 
 # ---------------------------------------------------------------- Einstieg
 # ---------------------------------------------------------------- Schnittstelle (eingebaut)
-_CJS_OBJ_RE = re.compile(r"^\s*module\.exports\s*=\s*\{([^}]*)\}", re.M)
-_CJS_ONE_RE = re.compile(r"^\s*module\.exports\s*=\s*(?!\{)([A-Za-z_$][\w$]*)\s*;?\s*$", re.M)
-_CJS_PROP_RE = re.compile(r"^\s*(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=", re.M)
-_ESM_DECL_RE = re.compile(r"^\s*export\s+(default\s+)?(?:async\s+)?(?:class|function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)", re.M)
-_ESM_LIST_RE = re.compile(r"^\s*export\s*\{([^}]*)\}", re.M)
-_ESM_DEFAULT_RE = re.compile(r"^\s*export\s+default\b", re.M)
+_CJS_OBJ_RE = re.compile(r"^[ \t]*module\.exports\s*=\s*\{((?:(?!\n[ \t]*module\.exports)[^}])*)\}", re.M)
+_CJS_ONE_RE = re.compile(r"^[ \t]*module\.exports\s*=\s*(?!\{)([A-Za-z_$][\w$]*)[ \t]*;?[ \t]*$", re.M)
+_CJS_PROP_RE = re.compile(r"^[ \t]*(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=", re.M)
+_ESM_DECL_RE = re.compile(r"^[ \t]*export\s+(default\s+)?(?:async\s+)?(?:class|function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)", re.M)
+_ESM_LIST_RE = re.compile(r"^[ \t]*export\s*\{((?:(?!\n[ \t]*export\b)[^}])*)\}", re.M)
+_ESM_DEFAULT_RE = re.compile(r"^[ \t]*export\s+default\b", re.M)
 
 
 def js_exports(text: str) -> tuple[set[str], str | None, int]:
@@ -828,7 +828,7 @@ def py_public(text: str) -> dict[str, int] | None:
     import ast
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     return {n.name: n.lineno for n in tree.body
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not n.name.startswith("_")}
