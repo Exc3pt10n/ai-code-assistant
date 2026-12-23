@@ -68,11 +68,12 @@ def test_other_scripts_may_be_repaired(tmp_path, text, inhalt):
 
 
 def test_circle_hint_at_the_limit_leaves_time_to_react(tmp_path):
-    ag, be, ev = agent(tmp_path, [read(1, 50), read(51, 100), read(101, 150)] + [read(1, 50)] * 5 + [read(200, 250), "Jetzt geht es."],
-                       max_steps=8)
+    ag, be, ev = agent(tmp_path, [read(1, 50), read(51, 100), read(101, 150)] + [read(1, 50)] * 5 + [
+        ("edit_file", {"path": "gross.js", "old_text": "const a1 = 1;", "new_text": "const eins = 1;"}), "Fertig."],
+                       max_steps=4)            # mit den Lese-Schritten endet das Limit genau beim Hinweis
     ag.run_turn("Benenne in gross.js die Konstante a1 um.")
     assert any("dreht sich im Kreis" in n for n in notices(ev))
-    assert not be.script and ag.history[-1]["content"] == "Jetzt geht es."
+    assert "const eins = 1;" in (ag.project.root / "gross.js").read_text(encoding="utf-8")
 
 
 def test_stalled_run_does_not_blame_the_step_limit(tmp_path):
