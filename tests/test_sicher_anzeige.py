@@ -199,10 +199,10 @@ def test_security_headers_on_all_responses(tmp_path):
                     h["Cross-Origin-Resource-Policy"]) == ("DENY", "nosniff", "no-referrer", "same-origin"), path
             for k in ("X-Content-Type-Options", "Referrer-Policy", "Content-Security-Policy"):
                 assert len(h.get_all(k)) == 1
-        # Im eigenen Fenster braucht die Brücke von pywebview new Function/eval: dort nur der Schutz vor Einbettung
+        # Im eigenen Fenster braucht die Brücke von pywebview new Function/eval, sonst gelten dieselben Regeln
         app.native_window = True
         h = kopf(f"/?token={app.token}")
-        assert h["Content-Security-Policy"] == "frame-ancestors 'none'" and h["X-Frame-Options"] == "DENY"
+        assert h["Content-Security-Policy"] == csp.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'") and h["X-Frame-Options"] == "DENY"
     finally:
         httpd.shutdown()
 

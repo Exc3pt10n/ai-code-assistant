@@ -1,8 +1,8 @@
 """Webseite ansehen (H4): eine lokale Seite in einem unsichtbaren Browser öffnen und berichten, wie sie wirkt.
 
 Weg: ein schon installierter Browser auf Chromium-Basis (Edge gehört zu Windows 10/11, sonst Chrome, Chromium,
-Brave) läuft kurz ohne Fenster. Gesteuert wird er über das DevTools-Protokoll – ein kleiner WebSocket-Zugang aus
-der Standardbibliothek genügt, es wird nichts installiert oder heruntergeladen.
+Brave) läuft kurz ohne Fenster. Gesteuert wird er über das DevTools-Protokoll über zwei
+Leitungen, die nur die App und dieser Browser haben. Es wird nichts installiert oder heruntergeladen.
 
 Sicherheit:
 - Nur localhost, 127.0.0.1, [::1] und Dateien im Projekt. Jede einzelne Anfrage der Seite wird vorher geprüft, auch
@@ -16,14 +16,12 @@ Sicherheit:
 """
 from __future__ import annotations
 
-import base64
 import json
 import os
+import queue
 import re
-import secrets
 import shutil
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -236,99 +234,88 @@ def server_answers(url: str, wait: float = SERVER_WAIT, should_stop=lambda: Fals
         time.sleep(0.2)
 
 
-# ---------------------------------------------------------------- WebSocket (nur, was DevTools braucht)
-class _Socket:
-    """WebSocket-Verbindung zum eigenen Browser auf 127.0.0.1 (RFC 6455, nur Textnachrichten)."""
+# ---------------------------------------------------------------- Leitung zum Browser
+class _Leitungen:
+    """Zwei Leitungen (Pipes) zum eigenen Browser, Nachrichten enden mit einem Nullbyte. Anders als bei einem Port auf
+    127.0.0.1 kann kein anderes Programm mitlesen oder den Browser steuern."""
 
-    def __init__(self, port: int, path: str, timeout: float = 5):
-        self.sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
-        self.buf = bytearray()
-        self.parts = bytearray()
-        key = base64.b64encode(secrets.token_bytes(16)).decode()
-        self.sock.sendall((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
-                           f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
-        while b"\r\n\r\n" not in self.buf:
-            chunk = self.sock.recv(4096)
-            if not chunk or len(self.buf) > 65536:
-                raise OSError("keine Antwort auf den Verbindungsaufbau")
-            self.buf += chunk
-        head, _, rest = bytes(self.buf).partition(b"\r\n\r\n")
-        if b" 101 " not in head.split(b"\r\n")[0]:
-            raise OSError("Verbindung abgelehnt")
-        self.buf = bytearray(rest)
+    def __init__(self):
+        self.kind_liest, self._raus = os.pipe()
+        self._rein, self.kind_schreibt = os.pipe()
+        self._neu: queue.Queue = queue.Queue()
+        self._ab: queue.Queue = queue.Queue()
 
-    def _frame(self, op: int, data: bytes):
-        n = len(data)
-        head = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else
-                                     bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else
-                                     bytes([0x80 | 127]) + struct.pack(">Q", n))
-        mask = secrets.token_bytes(4)
-        pad = (mask * (n // 4 + 1))[:n]
-        body = (int.from_bytes(data, "big") ^ int.from_bytes(pad, "big")).to_bytes(n, "big") if n else b""
-        self.sock.settimeout(5)
-        self.sock.sendall(head + mask + body)
-
-    def send(self, text: str):
-        self._frame(1, text.encode("utf-8"))
-
-    def _next(self) -> tuple[int, bool, bytes] | None:
-        b = self.buf
-        if len(b) < 2:
-            return None
-        n, at = b[1] & 0x7F, 2
-        if n == 126:
-            if len(b) < 4:
-                return None
-            n, at = struct.unpack(">H", b[2:4])[0], 4
-        elif n == 127:
-            if len(b) < 10:
-                return None
-            n, at = struct.unpack(">Q", b[2:10])[0], 10
-        if n > MAX_MESSAGE:
-            raise OSError("Nachricht zu groß")
-        if len(b) < at + n:
-            return None
-        op, fin, data = b[0] & 0x0F, bool(b[0] & 0x80), bytes(b[at:at + n])
-        del b[:at + n]
-        return op, fin, data
-
-    def recv(self, timeout: float) -> str | None:
-        """Nächste Nachricht oder None, wenn in der Zeit keine ganze ankommt (der Anfang bleibt gemerkt)."""
-        end = time.monotonic() + timeout
-        while True:
-            fr = self._next()
-            if fr:
-                op, fin, data = fr
-                if op == 8:
-                    raise OSError("Browser hat die Verbindung beendet")
-                if op == 9:
-                    self._frame(10, data)
-                elif op in (0, 1, 2):
-                    self.parts += data
-                    if len(self.parts) > MAX_MESSAGE:
-                        raise OSError("Nachricht zu groß")
-                    if fin:
-                        out = self.parts.decode("utf-8", "replace")
-                        self.parts = bytearray()
-                        return out
-                continue
-            left = end - time.monotonic()
-            if left <= 0:
-                return None
-            self.sock.settimeout(max(0.01, left))
-            try:
-                chunk = self.sock.recv(262144)
-            except (socket.timeout, TimeoutError):
-                return None
-            if not chunk:
-                raise OSError("Browser hat die Verbindung beendet")
-            self.buf += chunk
-
-    def close(self):
+    def starten(self, args: list[str], **kw) -> subprocess.Popen:
+        """Browser starten; nur er erbt die beiden Enden."""
+        enden = [self.kind_liest, self.kind_schreibt]
         try:
-            self.sock.close()
+            if os.name == "nt":
+                import msvcrt
+                griffe = [msvcrt.get_osfhandle(fd) for fd in enden]
+                for g in griffe:
+                    os.set_handle_inheritable(g, True)
+                info = subprocess.STARTUPINFO(lpAttributeList={"handle_list": griffe})
+                proc = subprocess.Popen([args[0], "--remote-debugging-pipe",
+                                         "--remote-debugging-io-pipes=" + ",".join(map(str, griffe)), *args[1:]],
+                                        startupinfo=info, **kw)
+            else:
+                import fcntl
+                for i, fd in enumerate(enden):              # der Browser erwartet sie fest als 3 und 4
+                    enden[i] = fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10)
+                    os.close(fd)
+                umleiten = 'exec "$0" "$@" 3</dev/fd/%d 4>/dev/fd/%d' % tuple(enden)
+                proc = subprocess.Popen(["/bin/sh", "-c", umleiten, args[0], "--remote-debugging-pipe", *args[1:]],
+                                        pass_fds=enden, **kw)
+        finally:
+            for fd in enden:
+                os.close(fd)
+            self.kind_liest = self.kind_schreibt = -1
+        threading.Thread(target=self._lesen, daemon=True).start()
+        threading.Thread(target=self._schreiben, daemon=True).start()
+        return proc
+
+    def _lesen(self):
+        buf = bytearray()
+        try:
+            while chunk := os.read(self._rein, 262144):
+                ab = len(buf)
+                buf += chunk
+                while (e := buf.find(0, ab)) >= 0:
+                    self._neu.put(buf[:e].decode("utf-8", "replace"))
+                    del buf[:e + 1]
+                    ab = 0
+                if len(buf) > MAX_MESSAGE:
+                    break
         except OSError:
             pass
+        self._neu.put(None)
+        os.close(self._rein)
+
+    def _schreiben(self):
+        try:
+            while (data := self._ab.get()) is not None:
+                while data:
+                    data = data[os.write(self._raus, data):]
+        except OSError:
+            pass
+        os.close(self._raus)
+
+    def send(self, text: str):
+        self._ab.put(text.encode("utf-8") + b"\0")
+
+    def recv(self, timeout: float) -> str | None:
+        """Nächste Nachricht oder None, wenn in der Zeit keine ankommt."""
+        try:
+            text = self._neu.get(timeout=max(0.001, timeout))
+        except queue.Empty:
+            return None
+        if text is None:
+            self._neu.put(None)
+            raise OSError("Browser hat die Verbindung beendet")
+        return text
+
+    def close(self):
+        self._ab.put(None)
 
 
 # ---------------------------------------------------------------- Browser starten und beenden
@@ -393,12 +380,11 @@ class Browser:
 
     def __init__(self, exe: str, should_stop=lambda: False):
         self.should_stop = should_stop
-        self.ws: _Socket | None = None
+        self.ws: _Leitungen | None = None
         self.proc = None
         self._end_job = None
         self._closed = False
         self._close_lock = threading.Lock()
-        self.port = 0
         self.num = 0
         self.replies: dict[int, dict] = {}
         self.waiting: set[int] = set()
@@ -417,7 +403,7 @@ class Browser:
         # Der erste Treffer gilt: eigener Port zu, dieser Rechner auf, alles andere zu
         rules = [f"MAP *:{p} ~NOTFOUND" for p in sorted(own_ports())] + \
                 [f"MAP {h} {h}" for h in ("localhost", "127.0.0.1", "[::1]")] + ["MAP * ~NOTFOUND"]
-        args = [exe, "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
+        args = [exe, "--headless=new",
                 f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
                 "--host-resolver-rules=" + " , ".join(rules),
                 "--no-proxy-server", "--disable-background-networking", "--disable-component-update", "--disable-sync",
@@ -432,46 +418,25 @@ class Browser:
         (self.profile / "Default").mkdir()
         (self.profile / "Default" / "Preferences").write_text(json.dumps(PREFERENCES), encoding="utf-8")
         log = self.profile / "ausgabe.txt"
+        leitung = _Leitungen()
         try:
             with log.open("wb") as out:
-                self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                                             cwd=str(self.profile), **kw)
+                self.proc = leitung.starten(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+                                            cwd=str(self.profile), **kw)
         except OSError as e:
             raise ViewError(f"Der Browser ließ sich nicht starten: {e}") from None
         self._end_job = _job_for(self.proc)
-        end = time.monotonic() + START_LIMIT
-        while True:
-            where = self._address(log)
-            if where:
-                try:
-                    self.ws = _Socket(*where)
-                    self.port = where[0]
-                    return
-                except OSError:
-                    pass                              # Port steht schon da, nimmt aber noch nichts an
-            if self.should_stop():
-                raise ViewError("abgebrochen")
-            if self.proc.poll() is not None and not where:
-                as_root = hasattr(os, "geteuid") and os.geteuid() == 0
-                raise ViewError("Der Browser hat sich beim Start gleich wieder beendet"
-                                + (" – er läuft nicht als Benutzer „root“." if as_root else "."))
-            if time.monotonic() > end:
-                raise ViewError("Der Browser hat nicht rechtzeitig geantwortet. Vielleicht verbietet eine Richtlinie auf "
-                                "diesem PC die Fernsteuerung des Browsers.")
-            time.sleep(0.05)
-
-    def _address(self, log: Path) -> tuple[int, str] | None:
+        self.ws = leitung
         try:
-            lines = (self.profile / "DevToolsActivePort").read_text(encoding="utf-8").split("\n")
-            if len(lines) >= 2 and lines[0].isdigit() and lines[1].startswith("/devtools/"):
-                return int(lines[0]), lines[1].strip()
-        except (OSError, ValueError):
-            pass
-        try:
-            m = re.search(rb"DevTools listening on ws://127\.0\.0\.1:(\d+)(/devtools/\S+)", log.read_bytes())
-            return (int(m.group(1)), m.group(2).decode("ascii")) if m else None
-        except (OSError, ValueError):
-            return None
+            self.call("Browser.getVersion", timeout=START_LIMIT)
+        except TimeoutError:
+            raise ViewError("Der Browser hat nicht rechtzeitig geantwortet. Vielleicht verbietet eine Richtlinie auf "
+                            "diesem PC die Fernsteuerung des Browsers.") from None
+        except OSError:
+            as_root = hasattr(os, "geteuid") and os.geteuid() == 0
+            raise ViewError("Der Browser hat sich beim Start gleich wieder beendet"
+                            + (" – er läuft nicht als Benutzer „root“." if as_root else
+                               ". Vielleicht ist er veraltet: Bitte einmal aktualisieren.")) from None
 
     # ---- Befehle und Ereignisse (alles in einem Thread) ----
     def send(self, method: str, params: dict | None = None, session: str = "", wait: bool = False) -> int:
@@ -605,12 +570,7 @@ class _Watch:
             self.br.send(method, params, session)
 
     def ok(self, url: str) -> bool:
-        if not allowed(url, self.root):
-            return False
-        try:                                    # nicht an die Fernsteuerung des eigenen Browsers
-            return urllib.parse.urlsplit(url).port != self.br.port
-        except ValueError:
-            return False
+        return allowed(url, self.root)
 
     def __call__(self, session: str, method: str, p: dict):
         fn = getattr(self, "on_" + method.replace(".", "_"), None)

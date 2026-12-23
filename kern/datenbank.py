@@ -193,6 +193,8 @@ def _schluessel(e: dict) -> tuple:
 def _art_aus_name(name: str) -> str:
     """Art der Datenbank aus dem Namen von Server oder Treiber; „odbc“ = unbekannt, dann gelten die strengsten Regeln."""
     n = name.lower()
+    if n in ("excel", "access") or "microsoft excel" in n or "microsoft access" in n:
+        return "access"                     # wie „odbc“, dazu Namen in eckigen Klammern: [Tabelle1$]
     for typ, teile in (("postgres", ("postgresql", "psqlodbc")), ("mysql", ("mysql", "mariadb")),
                        ("mssql", ("sql server", "sqlncli", "msodbcsql")), ("hana", ("hdb",))):
         if any(x in n for x in teile):
@@ -434,7 +436,7 @@ def query(e: dict, sql: str, max_rows: int = 50, stop=None) -> tuple[list[str], 
 
     def work(conn, cur):
         if art(e) != typ and check_read_only(sql, art(e)) != sql:   # erst der Server hat gesagt, was er wirklich ist
-            raise DbError(f"this data source is a {TYPES[art(e)]['dialect']} database; send the query again")
+            raise DbError(f"this data source is a {'Excel/Access' if art(e) == 'access' else TYPES[art(e)]['dialect']} database; send the query again")
         _rechte_pruefen(cur, e)
         nurlesen.ausfuehren(conn, cur, art(e), sql, n + 1)
         if cur.description is None:

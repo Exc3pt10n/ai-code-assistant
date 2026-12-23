@@ -42,8 +42,8 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - **Inhalte aus dem Internet** (Suchergebnisse, Webseiten) gelten als nicht vertrauenswürdig und werden dem Modell
   als Daten, nicht als Anweisung übergeben. Dasselbe gilt für Dateien und Werkzeug-Ergebnisse. Das erschwert
   untergeschobene Anweisungen, schließt sie aber nicht aus.
-- **Oberfläche:** Im Browser verhindert eine Inhaltsrichtlinie fremde Skripte. Im eigenen Fenster gilt nur der Schutz
-  vor dem Einbetten.
+- **Oberfläche:** Eine Inhaltsrichtlinie verhindert fremde Skripte, im Browser und im eigenen Fenster. Im Fenster bleibt
+  `eval` erlaubt, weil die Fenster-Bibliothek es braucht.
 
 ## Bekannte Grenzen
 

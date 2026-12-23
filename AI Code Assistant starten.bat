@@ -19,6 +19,7 @@ if not exist ".venv\Scripts\pythonw.exe" (
     pause
     exit /b 1
   )
-  ".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pywebview
+  ".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --require-hashes -r installer\requirements-bau.lock
+  ".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --no-build-isolation --require-hashes -r installer\start.lock
 )
 start "" ".venv\Scripts\pythonw.exe" -m kern

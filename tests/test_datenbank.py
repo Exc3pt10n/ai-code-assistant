@@ -154,3 +154,23 @@ def test_long_query_is_stopped(home):
 
 def test_labels():
     assert tools.tool_label("db_query", {"sql": "SELECT  1"}) == "Datenbank abfragen: SELECT 1"
+
+
+@pytest.mark.parametrize("sql", ["SELECT * FROM [Tabelle1$]", "SELECT [Preis (EUR)], [Größe/Farbe] FROM [Tabelle1$A1:C20]".replace("/", "-"),
+                                 "SELECT a FROM [Daten 2026$B:D] WHERE [Datum] IN ('1', '2') AND x = 'C:/a'", "SELECT * FROM ['Mein Blatt$']"])
+def test_excel_names_in_brackets(sql):
+    assert db._art_aus_name("Microsoft Excel Driver (*.xls, *.xlsx, *.xlsm, *.xlsb)") == "access"
+    assert db._art_aus_name("Microsoft Access-Treiber (*.mdb)") == db._art_aus_name("EXCEL") == "access"
+    assert db.check_read_only(sql, "access") == sql
+    with pytest.raises(db.DbError):
+        db.check_read_only(sql, "odbc")              # unbekannte Server bleiben streng
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM [Excel 8.0;Database=C:/x.xlsx].[Tabelle1$]", "SELECT * FROM [//rechner/freigabe/x.csv]", "SELECT * FROM [C:x.csv]",
+    r"SELECT * FROM [\\rechner\x].[a]", "SELECT * FROM t IN '//rechner/x.mdb'", "SELECT * FROM t IN 'x.mdb'", "SELECT * INTO [neu] FROM [a$]",
+    "SELECT * FROM [a$", 'SELECT * FROM "C:/x.xlsx"."a$"', "SELECT Shell('calc') FROM [a$]", "SELECT [Environ]('PATH') FROM [a$]",
+    "DELETE FROM [a$]", "SELECT 1 FROM [a$]; DROP TABLE [a$]", "SELECT * FROM `a$`", "SELECT DLookup('a', 'b') FROM [a$]"])
+def test_excel_stays_inside_its_file(sql):
+    with pytest.raises(db.DbError):
+        db.check_read_only(sql, "access")

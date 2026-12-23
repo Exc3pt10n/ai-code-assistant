@@ -724,3 +724,63 @@ def test_every_overwritten_file_can_be_brought_back(app, monkeypatch, fehler):
     karte = [e for e in a.bus.log if e["type"] == "rewound"][-1]
     a.rewind_undo(karte["id"])
     assert {(root / f"{n}.txt").read_bytes() for n in "ab"} == {b"WICHTIG vom Nutzer\n"}
+
+
+@pytest.mark.parametrize("vorher_datei", [True, False])
+def test_rueckgaengig_wenn_aus_datei_ordner_wurde(tmp_path, vorher_datei):
+    """Datei „x“ wird zum Ordner „x/“ (oder umgekehrt): „Rückgängig“ und „Doch wiederherstellen“ gehen trotzdem."""
+    from kern.tools import ChangeSet
+    p, cs = Project(str(tmp_path)), ChangeSet()
+
+    def datei():
+        (tmp_path / "x").write_bytes(b"datei")
+
+    def ordner():
+        (tmp_path / "x" / "tief").mkdir(parents=True)
+        (tmp_path / "x" / "tief" / "a").write_bytes(b"innen")
+
+    def weg():
+        for f in ("x/tief/a", "x"):
+            if (tmp_path / f).is_file():
+                (tmp_path / f).unlink()
+        for d in ("x/tief", "x"):
+            if (tmp_path / d).is_dir():
+                (tmp_path / d).rmdir()
+    anfang, ende = (datei, ordner) if vorher_datei else (ordner, datei)
+    anfang()
+    cs.originals = {"x": b"datei", "x/tief/a": None} if vorher_datei else {"x": None, "x/tief/a": b"innen"}
+    weg()
+    ende()
+    cs.merken(p)
+    assert sorted(cs.undo(p)) == ["x", "x/tief/a"] and not cs.fehler
+    assert (tmp_path / "x").is_file() == vorher_datei and (tmp_path / "x/tief/a").is_file() != vorher_datei
+    assert cs.wieder(p) == ["x", "x/tief/a"] and not cs.fehler
+    assert (tmp_path / "x").is_file() != vorher_datei and (tmp_path / "x/tief/a").is_file() == vorher_datei
+
+
+def test_rueckgaengig_laesst_fremde_dateien_im_neuen_ordner(tmp_path):
+    from kern.tools import ChangeSet
+    p, cs = Project(str(tmp_path)), ChangeSet(originals={"x": b"datei"})
+    (tmp_path / "x" / "y").mkdir(parents=True)
+    (tmp_path / "x" / "y" / "fremd.txt").write_text("bleibt", encoding="utf-8")
+    assert cs.undo(p) == [] and "ist jetzt ein Ordner" in cs.fehler[0]
+    assert (tmp_path / "x" / "y" / "fremd.txt").read_text(encoding="utf-8") == "bleibt"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Ausführungsrecht gibt es nur unter Linux und macOS")
+def test_ausfuehrungsrecht_bleibt(tmp_path):
+    from kern.tools import ChangeSet
+    f = tmp_path / "start.sh"
+    f.write_text("#!/bin/sh\n", encoding="utf-8")
+    f.chmod(0o755)
+    p, cs = Project(str(tmp_path)), ChangeSet()
+    cs.remember(p, "start.sh")
+    f.unlink()
+    cs.merken(p)
+    cs.undo(p)
+    assert f.stat().st_mode & 0o777 == 0o755
+    f.chmod(0o700)
+    cs.wieder(p)
+    assert not f.exists()
+    cs.undo(p)
+    assert f.stat().st_mode & 0o777 == 0o700

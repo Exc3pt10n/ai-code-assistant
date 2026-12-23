@@ -400,6 +400,10 @@ def _opcodes(a: list[str], b: list[str]) -> list[tuple]:
         + ([("equal", len(a) - h, len(a), len(b) - h, len(b))] if h else [])
 
 
+def _weiterwerfen(e: OSError):
+    raise e
+
+
 @dataclass
 class ChangeSet:
     """Originalinhalte aller in einer Runde geänderten Dateien (für „Rückgängig“)."""
@@ -407,6 +411,7 @@ class ChangeSet:
     nachher: dict | None = None                     # rel -> Prüfsumme am Ende des Auftrags; None: unbekannt
     verworfen: dict = field(default_factory=dict)   # rel -> bytes | None: was undo() ersetzt hat („Doch wiederherstellen“)
     danach: dict = field(default_factory=dict)      # rel -> Prüfsumme direkt nach undo()
+    rechte: dict = field(default_factory=dict)      # rel -> Zugriffsrechte (nur Linux und macOS), z. B. „ausführbar“
     fehler: list = field(default_factory=list)      # was das letzte undo()/wieder() nicht zurücksetzen konnte
 
     def remember(self, project: Project, rel: str):
@@ -414,6 +419,17 @@ class ChangeSet:
             return
         p = project.resolve_schreiben(rel)
         self.originals[rel] = p.read_bytes() if p.exists() else None
+        self._rechte_merken(p, rel)
+
+    def _rechte_merken(self, p: Path, rel: str):
+        if os.name != "nt" and p.is_file():
+            self.rechte[rel] = p.stat().st_mode & 0o777
+
+    @staticmethod
+    def _leerer_ordner(p: Path) -> bool:
+        """Nur (verschachtelte) leere Ordner? Die dürfen einer Datei weichen, die vorher hier lag."""
+        return p.is_dir() and not p.is_symlink() and not any(files or any(os.path.islink(os.path.join(d, x)) for x in dirs)
+                                                             for d, dirs, files in os.walk(p, onerror=_weiterwerfen))
 
     def summary(self, project: Project) -> list[dict]:
         files = []
@@ -518,8 +534,8 @@ class ChangeSet:
     def file_summary(self, project: Project, rel: str) -> dict | None:
         return next((f for f in self.summary(project) if f["path"] == rel), None)
 
-    @staticmethod
-    def _lesen(project: Project, rel: str) -> bytes | None:
+    @classmethod
+    def _lesen(cls, project: Project, rel: str) -> bytes | None:
         """Jetziger Inhalt; None: gibt es nicht. Fehler, wenn dort inzwischen etwas anderes als eine Datei liegt."""
         p = project.root
         for teil in rel.split("/"):
@@ -528,6 +544,8 @@ class ChangeSet:
                 raise ValueError("ist jetzt eine Verknüpfung")
         p = project.resolve(rel)
         if p.is_dir():
+            if cls._leerer_ordner(p):
+                return None
             raise ValueError("ist jetzt ein Ordner")
         return p.read_bytes() if p.exists() else None
 
@@ -560,10 +578,17 @@ class ChangeSet:
         try:
             jetzt, p = self._lesen(project, rel), project.resolve_schreiben(rel)
             if inhalt is None:
-                p.unlink(missing_ok=True)
+                if jetzt is not None:
+                    self._rechte_merken(p, rel)
+                    p.unlink(missing_ok=True)
             elif jetzt != inhalt:
+                if p.is_dir():                           # aus der Datei war ein Ordner geworden, er ist schon leer
+                    for d, _, _ in os.walk(p, topdown=False):
+                        os.rmdir(d)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(inhalt)
+                if jetzt is None and rel in self.rechte:
+                    p.chmod(self.rechte[rel])
             return True
         except (OSError, ValueError) as e:
             self.fehler.append(f"{rel} ({getattr(e, 'strerror', None) or e})")
@@ -588,6 +613,8 @@ class ChangeSet:
         restored = [rel for rel, orig in sorted(self.originals.items(), key=lambda x: x[1] is not None)
                     if self._setzen(project, rel, orig)]
         for rel in restored:
+            if rel not in vorher:                        # war ein Ordner, dessen Dateien gerade gelöscht wurden
+                vorher[rel] = None
             if vorher[rel] != self.originals[rel]:
                 self.verworfen[rel] = vorher[rel]
                 self.danach[rel] = self._stand(project, rel)
@@ -600,7 +627,8 @@ class ChangeSet:
         for rel, inhalt in sorted(self.verworfen.items(), key=lambda x: x[1] is not None):
             jetzt = self._stand(project, rel)
             if jetzt != (None if inhalt is None else _digest(inhalt)):
-                if jetzt != self.danach.get(rel):
+                danach = self.danach.get(rel)
+                if jetzt != danach and not (danach == "?" and jetzt is None):    # „?“: war ein Ordner, jetzt ist er leer
                     self.fehler.append(f"{rel} (inzwischen geändert)")
                     continue
                 if not self._setzen(project, rel, inhalt):
@@ -1319,6 +1347,8 @@ class Toolbox:
             p = self.project.resolve_schreiben(rel)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(encode_text(raw, text, enc))
+            if rel == plan.dst and os.name != "nt" and (alt := self.project.root / plan.src).is_file():
+                p.chmod(alt.stat().st_mode & 0o777)      # ein ausführbares Skript bleibt ausführbar
         if nur_schreibweise:
             self.changes.originals.setdefault(plan.dst, None)
         for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
