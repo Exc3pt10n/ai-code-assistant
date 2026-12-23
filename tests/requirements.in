@@ -1,0 +1,5 @@
+# Pakete für die Testreihe (GitHub Actions); -r holt die der App dazu
+-r ../requirements.txt
+pytest
+pytest-xdist
+psutil

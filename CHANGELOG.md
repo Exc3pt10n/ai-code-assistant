@@ -2,6 +2,40 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.0 – 23.12.2026
+
+Große Sicherheitsprüfung: Mehrere unabhängige Prüfer haben die ganze App untersucht, die bestätigten Lücken sind geschlossen. Bitte bald aktualisieren.
+
+**Das ändert sich für dich**
+- **Git in fremden Ordnern:** Stehen in den Git-Einstellungen eines Ordners Programme oder Umleitungen, bleibt Git dort aus, bis du ihm auf der Karte über dem Chat vertraust. Das Projekt lässt sich trotzdem öffnen.
+- **Hooks wie husky** laufen nach einmaliger Zustimmung bei Commit und Hochladen mit. Deinen GitHub-Schlüssel sehen sie nicht.
+- **GitHub-Anmeldung:** Nur noch einzelne Git- und `gh`-Befehle bekommen sie, nicht mehr jedes gestartete Programm. `npm install` mit privaten GitHub-Paketen braucht eine eigene Anmeldung auf dem PC.
+- **MCP-Server** starten in einem eigenen Ordner der App statt im Projekt. Braucht ein Server den Projektordner, schaltest du das unter „Bearbeiten“ für dieses Projekt ein.
+- **Projektregeln und eigene Befehle** aus dem Projektordner brauchen einmal deine Freigabe. Was du in der App schreibst, gilt sofort.
+- **C# und Rust:** Genaue Suche und Rust-Prüfung laufen nur mit „Alles ohne Nachfrage“ oder nach „Immer erlauben“, weil sie Teile des Projekts ausführen.
+- **„Immer erlauben“** merkt sich nur noch eindeutige Befehle. Bei wenigen alten Freigaben fragt die App einmal neu. Eingaben in eine offene Konsole werden wie Befehle geprüft.
+- **Geplante Aufträge und `aica`** laufen unter Windows immer mit Schreibschutz (`aica`: abschaltbar mit `--no-protection`). Bekannte Hochlade-Befehle lehnen sie ab.
+- **Internet:** „Immer erlauben“ gilt beim Lesen von Webseiten nur noch für den jeweiligen Server. Bei sehr langen Adressen und Suchen fragt die App weiterhin jedes Mal.
+- **Browserfenster:** Startet die App im Browser, gilt die Startadresse nur einmal.
+
+**Verbessert**
+- **„Stand vor dieser Aufgabe“** setzt nur noch die Dateien dieses Auftrags zurück, zeigt sie vorher an und lässt sich mit „Doch wiederherstellen“ aufheben.
+- **„Rückgängig“** fragt nach, wenn die Dateien danach weiterbearbeitet wurden, und lässt sich ebenfalls aufheben.
+- **Rückfragen** zeigen den ganzen Text mit Zeilenumbrüchen, markieren unsichtbare Zeichen und sagen, wenn etwas fehlt. Vor dem Hochladen siehst du das echte Ziel. Git-Hooks und Git-Einstellungen stehen vollständig auf der Karte.
+- **Eigene Datenbank:** Abfragen werden strenger geprüft. Die Rückfrage sagt, ob der Server Änderungen selbst verhindert. „Immer erlauben“ gibt es nur noch, wenn nichts geändert werden kann. Bei ODBC-Quellen gehen Namen in eckigen Klammern nicht mehr, das betrifft zum Beispiel Excel-Blätter.
+- **Updates:** Jede Programmdatei wird mit der Prüfsumme des Release verglichen, ältere Versionen werden nie eingespielt.
+- **Webseiten lesen** dauert höchstens 60 Sekunden, und „Stopp“ wirkt auch bei langsamen Seiten.
+
+**Behoben**
+- **Große Projekte:** Die App unterbricht das Modell nicht mehr nach einer festen Länge beim Nachdenken und drängt es zum Handeln. Die Grenze richtet sich jetzt nach dem freien Gedächtnis. Wird ein sehr langer Plan doch unterbrochen, arbeitet das Modell mit ihm weiter, statt sofort etwas ändern zu müssen.
+- **Dateien:** Sicherungspunkte bewahren Dateien Byte für Byte und löschen nie Dateien, die per `.gitignore` ausgeschlossen waren. Verschieben überschreibt keine vorhandene Datei mehr, Umbenennen nur in Groß- und Kleinschreibung behält die Datei.
+- **Projektgrenze:** Fremde Netzpfade und Verknüpfungen, die aus dem Projekt hinausführen, werden nicht mehr gelesen. Die Dateiwerkzeuge ändern nichts mehr im Ordner `.git`.
+- **Programme** im Projektordner werden unter Windows nicht mehr mit echten Programmen verwechselt. `gradlew test` und `build.bat` laufen weiter.
+- **Schlüssel und Passwörter:** Auch Datenbank-Passwörter und MCP-Schlüssel werden aus Protokoll und Fehlerbericht entfernt. Gespeicherte Schlüssel gehen nicht mehr in Webadressen oder Suchen hinaus. Klappt das Verschlüsseln nicht, sagt die App Bescheid.
+- **Werkzeugaufrufe**, die das Modell nur als Beispiel zeigt oder aus einer Datei wiedergibt, werden nicht ausgeführt.
+- **Hänger:** Ungewöhnliche Dateien, Webseiten und aufwendige Suchmuster halten die App nicht mehr an.
+- **Installation** nur in einen leeren oder eigenen Ordner. Die Deinstallation löscht nur Dateien des Programms.
+
 ## 0.27.2 – 23.12.2026
 
 **Verbessert**

@@ -16,13 +16,16 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import tempfile
 from pathlib import Path
+
+from .project import netzpfad
 
 _I = re.IGNORECASE
 
 # --- immer gesperrt ---------------------------------------------------------------
 BLOCK_RULES: list[tuple[re.Pattern, str]] = [
-    (re.compile(r"\bformat(\.com)?\s+[a-z]:", _I), "Laufwerk formatieren"),
+    (re.compile(r"\bformat(\.com)?\s+(?:/\S+\s+)*[a-z]:", _I), "Laufwerk formatieren"),
     (re.compile(r"\b(diskpart|mkfs(\.\w+)?|fdisk|parted|bcdedit)\b", _I), "Datenträger/Bootkonfiguration verändern"),
     (re.compile(r"\bdd\b[^|;&]*\bof=/dev/", _I), "direkt auf ein Gerät schreiben"),
     (re.compile(r"\b(shutdown|reboot|poweroff|halt|restart-computer|stop-computer)\b", _I), "Rechner herunterfahren/neu starten"),
@@ -125,6 +128,8 @@ def _outside(token: str, root: Path, cwd: Path | None = None) -> bool:
         return True                       # ~, $HOME, %USERPROFILE% … – nie im Projekt gemeint
     if t in ("/", "\\", "/*", "\\*") or re.match(r"^[a-z]:[\\/]?\*?$", t, _I):
         return True
+    if netzpfad(t, root):
+        return True                       # fremder Netzpfad: nicht einmal nachsehen
     p = Path(t)
     if re.match(r"^[a-z]:[\\/]", t, _I) or t.startswith(("/", "\\")):
         if os.name != "nt" and re.match(r"^[a-z]:", t, _I):
@@ -193,27 +198,155 @@ def _cd(toks: list[str], root: Path, cwd: Path) -> Path:
     return Path(os.path.normpath(cwd / ziel))
 
 
+_POS = r"(?im)(^|[&|;(]|\b(?:call|do|else)\s|\bexist\s+\S+\s)(\s*@?)"
+
+
+def normal(cmd: str, windows: bool | None = None) -> str:
+    """Schreibweisen vereinheitlichen, damit die Regeln greifen: „"C:\\…\\git.exe" push“ → „git push“, unter Windows auch
+    „rd/s/q x“ → „rd /s /q x“ und ^ (Maskierung in cmd). Nur für die Prüfung, ausgeführt wird das Original."""
+    windows = os.name == "nt" if windows is None else windows
+    if windows:
+        aus, zitat, i = [], False, 0
+        while i < len(cmd):
+            c = cmd[i]
+            if c == '"':
+                zitat = not zitat
+            if c == "^" and not zitat:
+                aus.append(cmd[i + 1:i + 2].replace('"', ""))
+                i += 2
+                continue
+            aus.append(c)
+            i += 1
+        cmd = "".join(aus)
+
+    def kurz(m: re.Match) -> str:
+        n = re.sub(r"(?i)\.(exe|cmd|bat|com)$", "", re.split(r"[\\/]", m[3])[-1])
+        return m[1] + m[2] + (n if n and " " not in n else f'"{m[3]}"')
+    cmd = re.sub(_POS + r'"([^"\n]+)"(?=\s|$)', kurz, cmd)
+    cmd = re.sub(_POS + r"(?:[^\s\"'&|;]*[\\/])?(git|gh|npm|pnpm|yarn|format)\.(?:exe|cmd|com)\b", r"\1\2\3", cmd)
+    if windows:
+        cmd = re.sub(_POS + r"(rd|rmdir|del|erase|format)(\s*(?:/[a-z])+)(?=[\s\"]|$)",
+                     lambda m: m[1] + m[2] + m[3] + re.sub(r"(?i)/([a-z])", r" /\1", m[4]), cmd)
+    return cmd
+
+
 # danach folgt der eigentliche Befehl: „if exist x rd /s /q y“, „for … do del …“, „call del …“
 _DAVOR = {"if", "for", "else", "call", "do", "then", "time", "env", "xargs", "nohup"}
 
 
-def check(command: str, root: Path, _ort: dict | None = None) -> tuple[str, str]:
+def _name(t: str) -> str:
+    return re.sub(r"\.(exe|cmd|bat|com)$", "", re.sub(r"[\"'(@]", "", t).replace("\\", "/").rsplit("/", 1)[-1].lower())
+
+
+def _programm_ab(toks: list[str]) -> list[str]:
+    """Wörter ab dem eigentlichen Programm: ohne „call“, „env X=1“, „timeout 60“, „then“ …"""
+    i, davor = 0, False
+    while i < len(toks):
+        t = toks[i]
+        if _name(t) in _DAVOR | {"timeout", "nice", "stdbuf", "watch"}:
+            davor = True
+        elif not (re.match(r"\w+=", t) or davor and re.match(r"-|\d+[smhd]?$", t)):
+            break
+        i += 1
+    if i < len(toks) and davor:                      # „for f in a b do gh …“, „if exist x git …“
+        for j in range(i, len(toks)):
+            if _name(toks[j]) in ("git", "gh"):
+                return toks[j:]
+    return toks[i:]
+
+
+# gh-Befehle, die auf GitHub nur lesen (None: alle Unterbefehle). Alles andere wird gefragt.
+_LISTE = {"list", "view", "status"}
+_GH_LIEST = {"pr": _LISTE | {"diff", "checks", "checkout"}, "issue": _LISTE, "repo": _LISTE | {"clone"},
+             "release": _LISTE | {"download"}, "run": _LISTE | {"watch", "download"}, "workflow": _LISTE,
+             "gist": _LISTE | {"clone"}, "label": {"list"}, "cache": {"list"}, "ruleset": _LISTE | {"check"},
+             "project": _LISTE | {"item-list", "field-list"}, "org": {"list"}, "secret": {"list"},
+             "variable": {"list", "get"}, "auth": {"status"}, "config": {"get", "list"}, "extension": {"list", "search"},
+             "alias": {"list"}, "search": None, "status": None, "help": None, "version": None, "browse": None, "completion": None}
+
+
+def _nach_github(toks: list[str]) -> str:
+    """Lädt „git …“ oder „gh …“ etwas hoch oder ändert es etwas auf GitHub? Dann die Begründung, sonst ""."""
+    toks = [re.sub(r"[\"']", "", t) for t in _programm_ab(toks)]
+    name, rest = _name(toks[0]) if toks else "", toks[1:]
+    if name == "git":
+        while rest and rest[0].startswith("-"):
+            if rest[0] == "-c" and len(rest) > 1 and rest[1].lower().startswith("alias."):
+                return "benutzt einen selbst angelegten git-Befehl"
+            rest = rest[2:] if rest[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else rest[1:]
+        if rest and (rest[0] in ("push", "send-pack") or rest[0] in ("lfs", "subtree") and rest[1:2] == ["push"]):
+            return "lädt Änderungen auf GitHub hoch"
+    elif name == "gh":
+        rest = [t.rstrip(")") for t in rest]
+        while rest and rest[0].startswith("-"):
+            if rest[0] in ("--version", "--help", "-h"):
+                return ""
+            rest = rest[2:] if rest[0] in ("-R", "--repo") else rest[1:]
+        if not rest:
+            return ""
+        teil, unter = rest[0], next((t for t in rest[1:] if not t.startswith("-")), None)
+        if teil == "api":
+            return "verändert etwas auf GitHub" if any(re.match(r"-[XfF]|--(method|field|raw-field|input)\b", t)
+                                                        for t in rest) else ""
+        if teil in _GH_LIEST and (_GH_LIEST[teil] is None or unter is None or unter in _GH_LIEST[teil]
+                                  or rest[2:] in (["--help"], ["-h"])):
+            return ""
+        return "verändert vielleicht etwas auf GitHub"
+    return ""
+
+
+_KONSOLE = {"cmd", "powershell", "pwsh", "bash", "sh", "zsh", "fish", "wsl"}
+_INTERAKTIV = {"python", "python3", "py", "node", "php", "irb", "ruby", "perl", "deno", "ipython", "bpython", "psysh"}
+
+
+def nimmt_befehle(command: str) -> bool:
+    """Wartet das Programm danach auf Befehle („bash“, „cmd /k“, „python -i“, „node“)? Dann ist jede Eingabe ein Befehl."""
+    for seg in _SPLIT.split(command):
+        toks = _programm_ab(_tokens(seg.strip()))
+        if not toks:
+            continue
+        name, rest = _name(toks[0]), toks[1:]
+        if name in _KONSOLE:
+            inner = _inner(name, toks) if name != "cmd" or any(t.lower()[:2] in ("/c", "/k") for t in rest) else None
+            offen = any(t.lower()[:2] == "/k" or t.lower() in ("-noexit", "-noe", "-i", "-s") for t in rest)
+            if offen or inner and nimmt_befehle(inner) or not inner and not any(not t.startswith(("-", "/")) for t in rest):
+                return True
+        elif name in _INTERAKTIV and (not any(not t.startswith("-") for t in rest) and not any(
+                t in ("--version", "-V", "-v", "--help", "-h") for t in rest) or
+                any(re.fullmatch(r"-[a-zA-Z]*i|-a|--interactive", t) for t in rest)):
+            return True
+        elif name in ("manage.py", "artisan", "console") or name in _INTERAKTIV:
+            if any(t in ("shell", "shell_plus", "tinker", "psysh") for t in rest[:2]):
+                return True
+    return False
+
+
+def _zeilen(cmd: str) -> list[str]:
+    """Zeilen des Befehls; bei „python -c "…"“ zählen nur Umbrüche außerhalb der Anführungszeichen."""
+    if not re.match(r"\s*(python[\d.]*|py|node)(\.exe)?\s", cmd, _I):
+        return cmd.split("\n")
+    if "\n" not in cmd:
+        return [cmd]
+    teile = re.findall(r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\n\"'])+", cmd, re.S)
+    return teile if sum(map(len, teile)) + cmd.count("\n") >= len(cmd) and cmd.count('"') % 2 == 0 else [cmd]
+
+
+def check(command: str, root: Path, _ort: dict | None = None, windows: bool | None = None) -> tuple[str, str]:
     """Liefert ("block" | "ask" | "ok", Begründung)."""
-    cmd = command.strip()
+    roh, cmd = command.strip(), normal(command.strip(), windows)
     ort = _ort if _ort is not None else {"cwd": root}
     for rx, why in BLOCK_RULES:
-        if rx.search(cmd):
+        if rx.search(cmd) or rx.search(roh):
             return "block", why
-    ask = None
-    zeilen = [cmd] if re.match(r"\s*(python[\d.]*|py|node)(\.exe)?\s", cmd, _I) else cmd.split("\n")
-    for seg in (s for z in zeilen for s in _SPLIT.split(z)):
+    ask, hoch = None, ""
+    for seg in (s for z in _zeilen(cmd) for s in _SPLIT.split(z)):
         toks = [t for t in ([x.lstrip("(@") if i == 0 else x for i, x in enumerate(_tokens(seg.strip(" \t({@")))]) if t]
         if not toks:
             continue
 
-        def kurz(t: str) -> str:
-            return re.sub(r"\.(exe|cmd|bat)$", "", Path(t.strip("\"'(@")).name.lower())
+        kurz = _name
         name = kurz(toks[0])
+        hoch = hoch or _nach_github(toks)
         if name in _DAVOR:
             ab = next((i for i, t in enumerate(toks) if kurz(t) in _DELETE_CMDS), None)
             if ab is not None:
@@ -229,7 +362,7 @@ def check(command: str, root: Path, _ort: dict | None = None) -> tuple[str, str]
             if inner == "?":
                 ask = ask or "führt einen verschlüsselt angegebenen Befehl aus"
             elif inner:
-                lvl, why = check(inner, root, ort)
+                lvl, why = check(inner, root, ort, windows)
                 if lvl == "block":
                     return lvl, why
                 if lvl == "ask":
@@ -246,14 +379,130 @@ def check(command: str, root: Path, _ort: dict | None = None) -> tuple[str, str]
                 ask = ask or "löscht den ganzen Projektinhalt"
             elif _RECURSIVE.search(seg):
                 ask = ask or "löscht ganze Ordner"
+        if name == "find" and "-delete" in toks:
+            orte = toks[1:next((i for i, t in enumerate(toks) if i and t.startswith("-")), 1)]
+            if any(_outside(t, root, ort["cwd"]) for t in orte):
+                return "block", "löscht Dateien außerhalb des Projektordners"
         if name in ("move", "mv", "move-item", "copy", "cp", "copy-item", "robocopy", "xcopy") and len(toks) > 2:
             dest = [t for t in toks[1:] if not t.startswith("-") and not _WIN_SWITCH.match(t)]
             if dest and _outside(dest[-1], root, ort["cwd"]):
                 ask = ask or "schreibt Dateien außerhalb des Projektordners"
-    ask = kills_programs(cmd) or ask
+    ask = kills_programs(cmd) or kills_programs(roh) or ask
     if ask:
         return "ask", ask
     for rx, why in ASK_RULES:
-        if rx.search(cmd):
+        if rx.search(cmd) or rx.search(roh):
             return "ask", why
-    return "ok", ""
+    return ("ask", hoch) if hoch else ("ok", "")
+
+
+# ---------- Läufe ohne Zuschauer (lauf.py): was dort zusätzlich nicht geht ----------
+def _teile(command: str, windows: bool) -> list[tuple[str, str]]:
+    """Befehl an &&, |, ; … zerlegen → [(Text, derselbe Text mit unkenntlichem Inhalt der Anführungszeichen)]."""
+    muster = r'"[^"]*"' if windows else r'"(?:\\.|[^"\\])*"|\'[^\']*\''
+    maske = re.sub(muster, lambda m: m[0][0] + "x" * (len(m[0]) - 2) + m[0][0], command, flags=re.S)
+    out, a = [], 0
+    for m in re.finditer(r"&&|\|\||(?<!>)\||[;\n]|(?<!>)&(?!>)", maske):
+        out.append((command[a:m.start()], maske[a:m.start()]))
+        a = m.end()
+    return [*out, (command[a:], maske[a:])]
+
+
+_PS_SCHREIBT = {"out-file", "set-content", "add-content", "tee-object", "sc", "ac"}
+
+
+def _ziele(name: str, toks: list[str]) -> list[str]:
+    """Dateien, in die das Programm selbst schreibt (tee, Out-File, curl -o, wget -O)."""
+    rest = toks[1:]
+    if name == "tee":
+        return [t for t in rest if not t.startswith("-")]
+    if name in _PS_SCHREIBT:
+        nach = [rest[i + 1] for i, t in enumerate(rest[:-1]) if t.lower() in ("-filepath", "-path", "-literalpath")]
+        return nach or [t for t in rest if not t.startswith("-")][:1]
+    if name in ("curl", "wget"):
+        lang = ("-o", "--output", "--output-dir") if name == "curl" else ("-O", "-P", "--output-document", "--directory-prefix")
+        return [rest[i + 1] for i, t in enumerate(rest[:-1]) if t in lang] + \
+            [t.split("=", 1)[1] for t in rest if "=" in t and t.split("=", 1)[0] in lang]
+    return []
+
+
+def schreibt_aussen(command: str, root: Path, erlaubt=(), verboten: Path | None = None, windows: bool | None = None,
+                    _ort: dict | None = None) -> str | None:
+    """Ziel einer Umleitung (>, >>, tee, Out-File, curl -o) außerhalb von root und von `erlaubt`, sonst None.
+    `verboten` gilt auch innerhalb von `erlaubt` (der echte Projektordner bei einem Lauf in einer Kopie)."""
+    windows = os.name == "nt" if windows is None else windows
+    ort = _ort if _ort is not None else {"cwd": Path(root)}
+
+    def draussen(ziel: str) -> bool:
+        z = re.sub(r"[\"']", "", ziel)
+        if not z or re.fullmatch(r"(?i)nul:?|con|\$null|/dev/(null|stdout|stderr|tty|fd/\d+)", z):
+            return False
+        z = re.sub(r"(?i)%te?mp%|\$env:te?mp\b|\$\{?tmpdir\}?", lambda m: tempfile.gettempdir(), z)
+        if not _outside(z, root, ort["cwd"]):
+            return False
+        return bool(verboten and not _outside(z, verboten, ort["cwd"])) or all(_outside(z, Path(e), ort["cwd"]) for e in erlaubt)
+    for teil, maske in _teile(normal(command, windows), windows):
+        toks = _programm_ab(_tokens(teil.strip(" \t({@")))
+        name = _name(toks[0]) if toks else ""
+        if name in ("cd", "chdir", "pushd", "set-location", "sl"):
+            ort["cwd"] = _cd([t.rstrip(")") for t in toks], Path(root), ort["cwd"])
+            continue
+        if name in _KONSOLE and (inner := _inner(name, toks)) and inner != "?":
+            if z := schreibt_aussen(inner, root, erlaubt, verboten, windows, ort):
+                return z
+        ziele = _ziele(name, toks)
+        for m in re.finditer(r">{1,2}\|?\s*(&?)", maske):
+            z = re.match(r"(?:\"[^\"]*\"|'[^']*'|[^\s<>|&;()\"'])+", teil[m.end():])
+            if z and not (m[1] and re.fullmatch(r"\d+|-", z[0])):
+                ziele.append(z[0])
+        if z := next((z for z in ziele if draussen(z)), None):
+            return z.strip("\"'")
+    return None
+
+
+_LOKAL = re.compile(r"(?i)^(?:\w+://)?(?:[^/@]*@)?(?:localhost|127(?:\.\d+){3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?#]|$)")
+_CURL_WERT = "AbcCdDeEFhHKmoPQrtTuUwxXyYzT"          # diese Kurzschalter von curl haben einen Wert dahinter
+_SENDET = re.compile(r"(?i)^--?(?:upload-file|form(?:-string|-escape)?|data(?:-\w+)?|json|post-data|post-file|body-data|body-file"
+                     r"|infile|body|config)(?:$|[=:])")
+
+
+def _curl_sendet(rest: list[str]) -> bool:
+    for i, t in enumerate(rest):
+        nach = rest[i + 1] if i + 1 < len(rest) else ""
+        if _SENDET.match(t):
+            return True
+        if m := re.match(r"(?i)--?(?:request|method)(?:[=:](.*))?$", t):
+            if (m[1] or nach).upper() not in ("GET", "HEAD", "OPTIONS"):
+                return True
+        elif re.match(r"-[^-]", t):
+            for j, c in enumerate(t[1:], 1):
+                if c in "TFdK" or c == "X" and (t[j + 1:] or nach).upper() not in ("GET", "HEAD", "OPTIONS"):
+                    return True
+                if c in _CURL_WERT:
+                    break
+    return False
+
+
+def laedt_hoch(command: str, windows: bool | None = None) -> str | None:
+    """Schickt ein bekanntes Programm (curl, wget, scp, sftp, rsync, ftp …) Daten ins Netz? Eigener Rechner zählt nicht."""
+    windows = os.name == "nt" if windows is None else windows
+    for teil, _ in _teile(normal(command, windows), windows):
+        toks = _programm_ab(_tokens(teil.strip(" \t({@")))
+        if not toks:
+            continue
+        name, rest = _name(toks[0]), [t.rstrip(")") for t in toks[1:]]
+        if name in _KONSOLE:
+            inner = _inner(name, toks)
+            if inner and inner != "?" and (h := laedt_hoch(inner, windows)):
+                return h
+        elif name in ("sftp", "ftp", "tftp", "lftp", "ncftpput", "scp", "pscp", "psftp"):
+            return name
+        elif name == "rsync" and any("::" in t or re.match(r"rsync://|[^/\\:\s-][^/\\:\s]+:", t) for t in rest):
+            return name
+        elif name in ("curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"):
+            adr = [t for t in rest if re.match(r"\w+://", t) or _LOKAL.match(t)]
+            if (_curl_sendet(rest) if name in ("curl", "wget") else any(
+                    _SENDET.match(t) or t.lower() == "-method" and rest[i + 1:i + 2] and rest[i + 1].upper() not in ("GET", "HEAD")
+                    or t.lower() == "-form" for i, t in enumerate(rest))) and not (adr and all(_LOKAL.match(a) for a in adr)):
+                return name
+    return None

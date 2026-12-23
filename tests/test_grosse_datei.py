@@ -106,3 +106,47 @@ def test_pagers_do_not_hide_failed_tests(tmp_path):
     for c in ("a || more", 'findstr "x | more"', "npm test | findstr more", "dir | sort"):
         assert a(c) == c
     assert a("npm test | tail -n 5", windows=False) == "npm test | tail -n 5"
+
+
+# ---------------------------------------------------------------- Nachdenken (Bericht vom 23.12.2026)
+def test_thinking_limit_follows_free_memory_and_task_size():
+    from kern.agent import THINK_LIMIT, is_big, think_limit, think_notes
+    assert is_big(3440, "mach weiter") and is_big(10, "Bitte Refactoring") and not is_big(300, "Fehler beheben")
+    assert think_limit(102400, 66275, True) > 3 * THINK_LIMIT        # der Fall aus dem Bericht
+    assert think_limit(10 ** 6, 100_000, True) > think_limit(102400, 66275, True)
+    assert think_limit(102400, 66275, False) == think_limit(24576, 23000, True) == THINK_LIMIT
+    assert think_notes(102400, True) > 2 * THINK_LIMIT and think_notes(16384, True) == 2500
+
+
+def test_repeating_thoughts_are_recognised():
+    from kern.backends import dreht_sich
+    assert dreht_sich("Plan. " + "Ich lese die Datei noch einmal und überlege, ob die Funktion so bleibt. " * 40)
+    assert not dreht_sich("\n".join(f"Schritt {i}: Methode get{i} nach lib/teil{i % 7}.js verschieben" for i in range(300)))
+
+
+@pytest.mark.parametrize("zeilen, denkt", [(1500, [True, True, False]), (50, [True, False])])
+def test_long_plan_in_a_big_project_goes_on_thinking(tmp_path, zeilen, denkt):
+    """Großes Projekt: nach der ersten Unterbrechung mit dem Plan weiterarbeiten, erst danach zur Antwort drängen."""
+    from test_core import FakeBackend, run_agent
+    from kern.backends import ChatResult
+
+    class Denker(FakeBackend):
+        think, think_budget, gesehen = True, 12000, None
+
+        def chat(self, model, messages, tools, num_ctx, on_token, should_stop):
+            self.gesehen = self.gesehen or []
+            self.gesehen.append((self.think, self.think_budget, messages[-1]["content"]))
+            if len(self.gesehen) < len(denkt):
+                return ChatResult(completion_tokens=9000, gen_ms=1000, total_ms=1000, cut=True, think_cut=True,
+                                  thinking="PLAN-ENDE", thinking_chars=18000)
+            return super().chat(model, messages, tools, num_ctx, on_token, should_stop)
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "main.js").write_text("".join(f"const a{i} = {i};\n" for i in range(zeilen)), encoding="utf-8")
+    pr = Project(str(p))
+    pr.refresh()
+    be = Denker(["Fertig."])
+    run_agent(pr, tmp_path, be, text="Was macht main.js?")
+    assert [g[0] for g in be.gesehen[:len(denkt)]] == denkt and be.think is True
+    assert "PLAN-ENDE" in be.gesehen[1][2]
+    assert ("Continue from these notes" in be.gesehen[1][2]) == (len(denkt) == 3)

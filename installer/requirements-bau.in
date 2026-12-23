@@ -1,0 +1,3 @@
+# Womit pip Pakete ohne fertiges Wheel baut (proxy-tools)
+setuptools
+wheel

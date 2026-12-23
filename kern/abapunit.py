@@ -14,6 +14,7 @@ im Projektordner. Exit-Code 0 = alle Tests bestanden, 1 = Test fehlgeschlagen, 2
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -30,6 +31,7 @@ VERSION = "2.15.3"                                           # @abaplint/transpi
 OAC_REPO = "https://github.com/open-abap/open-abap-core"
 OAC_COMMIT = "7aae1a13d7ab1b8f36be7fa342bf1c623303bde5"      # fester Stand – gleiche Ergebnisse auf jedem PC
 OAC_ZIP = f"https://codeload.github.com/open-abap/open-abap-core/zip/{OAC_COMMIT}"
+OAC_SHA256 = "d7d636a005165f9e57484ca37cdfdbe6b3bac4c319e83629ea30dd21f26e0ffc"      # Prüfsumme über den Inhalt, siehe _inhalt_sha256
 SKIP_DIRS = {".git", "node_modules", ".selbsttest", "__pycache__", "bin", "obj", "vendor"}
 TIMEOUT = 300
 
@@ -57,6 +59,14 @@ def _npm() -> str | None:
     return shutil.which("npm") or shutil.which("npm.cmd")
 
 
+def _git_da() -> bool:
+    try:
+        from .gitsicher import verfuegbar
+    except ImportError:                      # als eigenes Programm gestartet (siehe command): wird dort nicht gebraucht
+        return False
+    return verfuegbar()
+
+
 def _cli(tools: Path) -> Path:
     return tools / "node_modules" / "@abaplint" / "transpiler-cli" / "abap_transpile"
 
@@ -69,7 +79,7 @@ def status(tools: Path) -> dict:
     tools = Path(tools)
     return {"node": bool(_node()), "npm": bool(_npm()),
             "installed": _cli(tools).exists() and (tools / "node_modules" / "@abaplint" / "runtime").exists(),
-            "library": (_lib(tools) / "src").is_dir() or bool(shutil.which("git"))}
+            "library": (_lib(tools) / "src").is_dir() or _git_da()}
 
 
 def has_tests(root: Path) -> bool:
@@ -114,12 +124,25 @@ def install(tools: Path, log=print) -> tuple[bool, str]:
         try:
             with urllib.request.urlopen(OAC_ZIP, timeout=120) as resp:
                 data = resp.read()
+            if _inhalt_sha256(data) != OAC_SHA256:
+                return False, "Die Prüfsumme von open-abap-core stimmt nicht – Download verworfen."
             _extract(data, _lib(tools))
         except (OSError, zipfile.BadZipFile, ValueError) as e:
-            if not shutil.which("git"):
+            if not _git_da():
                 return False, f"open-abap-core ließ sich nicht laden ({e})."
             log("Download nicht möglich – der Transpiler holt die Bibliothek beim ersten Lauf mit git.")
     return True, "ABAP-Unit ist eingerichtet."
+
+
+def _inhalt_sha256(data: bytes) -> str:
+    """Prüfsumme über Namen und Inhalt aller Dateien. Das Archiv selbst packt GitHub bei Bedarf neu, seine Prüfsumme
+    kann sich deshalb ändern."""
+    h = hashlib.sha256()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for info in sorted(z.infolist(), key=lambda i: i.filename):
+            if not info.is_dir():
+                h.update(f"{info.filename}\n{hashlib.sha256(z.read(info)).hexdigest()}\n".encode())
+    return h.hexdigest()
 
 
 def _extract(data: bytes, dest: Path):

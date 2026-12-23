@@ -2,7 +2,8 @@
 
 Anmeldung über einen persönlichen Zugangsschlüssel (Einstellung `github_token`). Der Schlüssel wird
 nur an die GitHub-API und an github.com (für git) geschickt und nie in Projektdateien geschrieben:
-git bekommt ihn pro Aufruf über Umgebungsvariablen (GIT_CONFIG_*), nicht über .git/config.
+git bekommt ihn nur für Netzbefehle zu GitHub und über Umgebungsvariablen (GIT_CONFIG_*), nicht über .git/config. Alle
+Aufrufe laufen über gitsicher; dort steht, was das Projekt dabei nicht darf.
 """
 from __future__ import annotations
 
@@ -19,8 +20,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import gitsicher
 from .config import ersetzen
-from .project import NO_WINDOW
 
 # Anmelden mit dem GitHub-Konto („Device Flow“): Die App zeigt einen kurzen Code, du bestätigst ihn im Browser
 # bei GitHub. Die Client-ID der OAuth-App ist öffentlich (kein Geheimnis); ein Client-Secret braucht dieser Weg nicht.
@@ -149,7 +150,7 @@ def projects_dir(create: bool = True) -> Path:
 def default_branch(root: Path) -> str | None:
     """Hauptzweig des Repositorys (origin/HEAD, sonst main/master), ohne Netzwerk."""
     def run(*a):
-        r = subprocess.run(["git", *a], cwd=str(root), capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW)
+        r = gitsicher.run(a, root, text=True, timeout=5)
         return r.stdout.strip() if r.returncode == 0 else ""
     try:
         head = run("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
@@ -176,7 +177,25 @@ def _entfernen(ordner: Path) -> None:
 
 
 def git_available() -> bool:
-    return shutil.which("git") is not None
+    return gitsicher.verfuegbar()
+
+
+class _GleicherRechner(urllib.request.HTTPRedirectHandler):
+    """GitHub leitet umbenannte Repositories auf dieselbe API um, dann geht der Schlüssel mit. Zu einem anderen Rechner
+    folgt die App ohne ihn, von https auf http gar nicht."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        alt, neu = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if alt.scheme == "https" and neu.scheme != "https":
+            raise urllib.error.URLError("Weiterleitung auf eine unverschlüsselte Adresse abgelehnt")
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and (alt.scheme, alt.hostname, alt.port) != (neu.scheme, neu.hostname, neu.port):
+            new.remove_header("Authorization")
+        return new
+
+
+def _oeffnen(req, timeout: int):
+    return urllib.request.build_opener(_GleicherRechner).open(req, timeout=timeout)
 
 
 class GitHub:
@@ -190,12 +209,17 @@ class GitHub:
         if not self.token:
             raise GitHubError("GitHub ist nicht verbunden (⚙ → GitHub).")
         url = path if path.startswith("http") else self.api + path
+        eigen = gitsicher.bei_github(url, self.api)
+        if not eigen:                        # Datei-Inhalt von einem anderen GitHub-Rechner: ohne Schlüssel
+            u = urllib.parse.urlsplit(url)
+            if u.scheme != "https" or not re.search(r"(^|\.)(github\.com|githubusercontent\.com)$", u.hostname or ""):
+                raise GitHubError("GitHub hat eine fremde Adresse genannt; sie wird nicht abgerufen.")
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
-            "Accept": accept, "Authorization": f"Bearer {self.token}", "User-Agent": "AI-Code-Assistant",
+            "Accept": accept, **({"Authorization": f"Bearer {self.token}"} if eigen else {}), "User-Agent": "AI-Code-Assistant",
             "X-GitHub-Api-Version": "2022-11-28", **({"Content-Type": "application/json"} if data else {})})
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with _oeffnen(req, timeout=30) as r:
                 raw = r.read()
                 return (json.loads(raw) if raw and "json" in (r.headers.get("Content-Type") or "") else raw), r.headers
         except urllib.error.HTTPError as e:
@@ -271,31 +295,98 @@ class GitHub:
                 "private": r.get("private"), "default_branch": r.get("default_branch") or "main"}
 
     # ---------- git ----------
-    def git_env(self, base: dict | None = None) -> dict:
-        """Umgebung, mit der git sich bei GitHub anmeldet – ohne den Schlüssel irgendwo zu speichern."""
+    def git_env(self, base: dict | None = None, gh: bool = False) -> dict:
+        """Umgebung für einen einzelnen Netzbefehl des Modells: git meldet sich damit bei GitHub an, ohne den Schlüssel
+        irgendwo zu speichern. Welche Befehle sie bekommen, entscheidet Toolbox._command_env."""
         env = dict(base if base is not None else os.environ)
         env["GIT_TERMINAL_PROMPT"] = "0"
         if self.token:
-            basic = base64.b64encode(f"x-access-token:{self.token}".encode()).decode()
-            n = int(env.get("GIT_CONFIG_COUNT", "0") or 0)
-            env[f"GIT_CONFIG_KEY_{n}"] = f"http.{self.web}/.extraheader"
-            env[f"GIT_CONFIG_VALUE_{n}"] = f"AUTHORIZATION: basic {basic}"
-            env["GIT_CONFIG_COUNT"] = str(n + 1)
-            env["GH_TOKEN"] = self.token      # für die GitHub-Kommandozeile (gh), falls installiert
+            gitsicher._config_env(env, gitsicher.anmelden(self.token, self.web))
+            if gh:
+                env["GH_TOKEN"] = self.token      # nur für die GitHub-Kommandozeile
         return env
 
-    def _git(self, args: list[str], cwd: Path, timeout: int = 600) -> str:
+    def _anmeldung(self, args: list[str], cwd: Path) -> tuple[list | None, str]:
+        """Schlüssel für diesen Aufruf der App → (Angaben für gitsicher.run oder None, Grund, falls er bewusst fehlt)."""
+        if not self.token:
+            return None, ""
+        if args[0] in ("clone", "ls-remote"):
+            urls = [u for u in args[1:] if not u.startswith("-")][:1]
+        else:
+            ziel = next((a for a in args[1:] if not a.startswith("-") and not a.isdigit()), "")
+            zweig = "" if ziel else gitsicher.run(["branch", "--show-current"], cwd, text=True).stdout.strip()
+            hoch = args[0] == "push"
+            urls = gitsicher.adressen(cwd, ziel or gitsicher.fern(cwd, zweig, hoch), hoch)
+        if not urls or not all(gitsicher.bei_github(u, self.web) for u in urls):
+            return None, ""
+        if args[0] not in ("clone", "ls-remote") and (eigen := gitsicher.verbindung_eigen(cwd)):
+            return None, ("Der GitHub-Schlüssel wurde nicht mitgeschickt, weil das Projekt eigene Verbindungs-Einstellungen hat "
+                          f"({gitsicher.namen(eigen)}). Wenn du sie brauchst, trage sie mit „git config --global“ ein.")
+        return gitsicher.anmelden(self.token, self.web), ""
+
+    def _git(self, args: list[str], cwd: Path, timeout: int = 600, hooks: bool = False) -> str:
+        """git für die App. Den Schlüssel bekommen nur Netzbefehle zu GitHub; Hooks und Filter sehen ihn nie."""
         if not git_available():
             raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
+        if args[0] == "pull":
+            return self._holen(cwd, timeout)
+        an, grund = self._anmeldung(args, cwd) if args[0] in ("fetch", "push", "clone", "ls-remote") else (None, "")
         try:
-            r = subprocess.run(["git", *args], cwd=str(cwd), env=self.git_env(), capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
+            # mit Schlüssel nur über das Protokoll der GitHub-Adresse, nie über ssh, Dateien oder Zusatzprogramme
+            r = gitsicher.run(args, cwd, text=True, timeout=timeout, hooks=hooks, anmeldung=an,
+                              protokolle=self.web.split(":")[0] if an else gitsicher.PROTOKOLLE)
         except subprocess.TimeoutExpired:
             raise GitHubError(f"git {args[0]} hat zu lange gedauert (über {timeout // 60} Minuten).") from None
+        if r.gesperrt:
+            raise GitHubError(r.stderr)
         if r.returncode:
             err = verbergen((r.stderr or r.stdout).strip(), self.token)
-            raise GitHubError(f"git {args[0]} fehlgeschlagen: {err[-600:]}")
+            raise GitHubError(f"git {args[0]} fehlgeschlagen: {err[-600:]}" + (f"\n{grund}" if grund else ""))
         return r.stdout
+
+    def _holen(self, cwd: Path, timeout: int = 300) -> str:
+        """„git pull --ff-only“ in zwei Schritten: abrufen mit Schlüssel, eintragen ohne (dabei laufen Filter)."""
+        zweig = self._git(["branch", "--show-current"], cwd).strip()
+        if not zweig or not gitsicher._config(cwd, f"branch.{zweig}.merge"):
+            raise GitHubError("git pull fehlgeschlagen: There is no tracking information for the current branch. "
+                              "(Diesen Zweig gibt es auf GitHub noch nicht.)")
+        self._git(["fetch", "-q"], cwd, timeout)
+        remote = gitsicher.fern(cwd, zweig)
+        try:
+            gitsicher.lfs_holen(cwd, remote, "FETCH_HEAD", self._anmeldung(["fetch", remote], cwd)[0])
+        except (OSError, subprocess.SubprocessError):
+            pass                                       # dann holt Git LFS die Dateien beim Eintragen
+        return self._git(["merge", "--ff-only", "-q", "FETCH_HEAD"], cwd, timeout)
+
+    # ---------- Hooks und Ziele beim Hochladen ----------
+    def _ziel_pruefen(self, root: Path, urls: list[str]) -> None:
+        if fremd := gitsicher.ziel_hooks(root, urls):
+            raise GitHubError("Das Ziel zum Hochladen liegt im Projekt selbst und startet dabei eigene Programme "
+                              f"({', '.join(fremd[:5])}). Bitte ein anderes Ziel für „origin“ eintragen.")
+
+    def _haken_klaeren(self, root: Path, antwort: str = "", urls: list[str] | None = None) -> bool:
+        """Dürfen die Hooks des Projekts bei Commit und Hochladen laufen? Beim ersten Mal fragt NeedsConfirm („hooks“);
+        antwort: „ja“ oder „nein“ aus dieser Frage."""
+        self._ziel_pruefen(root, urls or [])
+        stand, h = gitsicher.haken_stand(root, gitsicher.COMMIT_HOOKS | gitsicher.PUSH_HOOKS)
+        if stand == "offen":
+            if antwort not in ("ja", "nein"):
+                raise NeedsConfirm(f"Dieses Projekt hat eigene Git-Hooks ({h['anzeige']}), die beim Speichern und Hochladen "
+                                   "Programme starten.", "hooks", info={"ordner": h["anzeige"], "befehle": h["zeilen"]})
+            gitsicher.haken_antwort(h, antwort == "ja")
+            stand = antwort
+        return stand == "ja"
+
+    def _hochladen(self, root: Path, args: list[str], remote: str, refs: list[str], haken: bool, timeout: int,
+                   alles: bool = False) -> None:
+        """git push; vorher Hook (ohne Schlüssel) und Git LFS (mit), siehe gitsicher.vor_push."""
+        urls = gitsicher.adressen(root, remote, hochladen=True)
+        self._ziel_pruefen(root, urls)
+        ok, text = gitsicher.vor_push(root, remote, urls[0] if urls else remote, refs, self._anmeldung(["push", remote], root)[0],
+                                      haken, alles)
+        if not ok:
+            raise GitHubError(verbergen(text, self.token))
+        self._git(args, root, timeout=timeout)
 
     def clone(self, repo: dict, dest_root: Path | None = None) -> Path:
         """Repository herunterladen. Liegt es schon im Zielordner, wird es nur aktualisiert."""
@@ -321,6 +412,7 @@ class GitHub:
             self._git(["clone", "-q", repo["clone_url"], str(teil)], dest_root)
             if dest.exists():
                 dest.rmdir()                           # leer, siehe oben
+            gitsicher.lfs_einrichten(teil)
             ersetzen(teil, dest)
         except OSError as e:
             raise GitHubError(f"Der Ordner {dest} ließ sich nicht anlegen: {e}") from None
@@ -339,7 +431,7 @@ class GitHub:
             return True
 
     def publish(self, root: Path, name: str, private: bool = True, description: str = "",
-                secrets_ok: bool = False) -> dict:
+                secrets_ok: bool = False, hooks: str = "") -> dict:
         """Neues Repository anlegen und den Projektordner dorthin hochladen.
 
         Bei einem öffentlichen Repository werden vorher Dateien und Geschichte nach Zugangsdaten durchsucht;
@@ -355,6 +447,7 @@ class GitHub:
         if not private and not secrets_ok:
             self._check_secrets(root, scan_secrets(root, revs=["HEAD"], token=self.token),
                                 "Bevor das Projekt öffentlich wird")
+        haken = self._haken_klaeren(root, hooks) if (root / ".git").exists() else False
         if not (root / ".git").exists():     # früher nur bei privaten Repos – öffentliche scheiterten an „git add“
             try:
                 self._git(["init", "-q", "-b", "main"], root)
@@ -366,11 +459,11 @@ class GitHub:
         skipped = self._stage_all(root)
         has_staged = bool(self._git(["diff", "--cached", "--name-only"], root).strip())
         if has_staged or not self._has_commits(root):
-            self._git(["commit", "-q", "--allow-empty", "-m", "Erster Stand (von AI Code Assistant hochgeladen)"], root)
+            self._git(["commit", "-q", "--allow-empty", "-m", "Erster Stand (von AI Code Assistant hochgeladen)"], root, hooks=haken)
         repo = self.create_repo(name, private, description)
         branch = self._git(["branch", "--show-current"], root).strip() or "main"
         self._git(["remote", "add", "origin", repo["clone_url"]], root)
-        self._git(["push", "-q", "-u", "origin", branch], root)
+        self._hochladen(root, ["push", "-q", "-u", "origin", branch], "origin", [branch], haken, 600)
         repo["skipped"] = skipped
         return repo
 
@@ -386,10 +479,11 @@ class GitHub:
         # Gelöschtes (d) darf mit: Es verrät nichts, und oft soll die Datei gerade deshalb aus dem Repository
         staged = self._git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d", "-z"], root).split("\0")
         skipped = [f for f in staged if f and SECRET_PATTERNS.search(f)]
+        aus = [rel + " (eigenes Git-Projekt, das Programme starten würde)" for rel, _ in gitsicher.schlechte_unterprojekte(root)]
         if skipped:      # nur nicht vormerken – „rm --cached“ löschte eine schon bekannte Datei aus dem Repository
             how = ["reset", "-q"] if self._has_commits(root) else ["rm", "--cached", "-q"]
             self._git([*how, "--", *(":(literal)" + f for f in skipped)], root)
-        return skipped
+        return skipped + aus
 
     def _need_repo(self, root: Path) -> str:
         if not git_available():
@@ -406,8 +500,7 @@ class GitHub:
             url = self._git(["remote", "get-url", "origin"], Path(root)).strip()
         except GitHubError:
             return None
-        m = re.search(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
-        return m.group(1) if m else None
+        return _repo_aus(url)
 
     def default_branch(self, root: Path) -> str:
         return default_branch(Path(root)) or "main"
@@ -476,7 +569,7 @@ class GitHub:
         except GitHubError:
             pass
 
-    def push_changes(self, root: Path, message: str, as_pr: bool = False, secrets_ok: bool = False) -> dict:
+    def push_changes(self, root: Path, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
         """Alle Änderungen als Commit speichern und zu GitHub hochladen.
 
         as_pr: auf einem eigenen Zweig hochladen und einen Pull-Request anlegen, statt direkt auf den
@@ -493,6 +586,9 @@ class GitHub:
                                                    revs=["HEAD", "--not", "--remotes=origin"]
                                                    if self._has_commits(root) else [], token=self.token),
                                 "Das Repository ist öffentlich")
+        has_upstream = bool(gitsicher._config(root, f"branch.{branch}.merge"))
+        remote = gitsicher.fern(root, branch, hochladen=True) if has_upstream else "origin"
+        haken = self._haken_klaeren(root, hooks, gitsicher.adressen(root, remote, hochladen=True))
         created_branch = None
         if as_pr and branch == base:
             created_branch = self._new_branch_name(root, message)
@@ -502,11 +598,12 @@ class GitHub:
         skipped = self._stage_all(root)
         files = [f for f in self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0") if f]
         if files:
-            self._git(["commit", "-q", "-m", (message or "").strip() or "Änderungen von AI Code Assistant"], root)
-        has_upstream = subprocess.run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], cwd=str(root),
-                                      capture_output=True, creationflags=NO_WINDOW).returncode == 0
+            self._git(["commit", "-q", "-m", (message or "").strip() or "Änderungen von AI Code Assistant"], root,
+                      timeout=1800 if haken else 600, hooks=haken)
+        if created_branch:
+            has_upstream, remote = False, "origin"
         try:
-            self._git(["push", "-q", *([] if has_upstream else ["-u", "origin", branch])], root, timeout=300)
+            self._hochladen(root, ["push", "-q", *([] if has_upstream else ["-u", "origin", branch])], remote, [branch], haken, 300)
         except GitHubError as e:
             if "rejected" in str(e) or "fetch first" in str(e) or "non-fast-forward" in str(e):
                 raise GitHubError("Auf GitHub gibt es einen neueren Stand. Bitte zuerst „Neuesten Stand holen“, "
@@ -554,13 +651,11 @@ class GitHub:
         self._git(["fetch", "-q", "origin"], Path(root), timeout=60)
 
     def _has_config(self, root: Path, key: str) -> bool:
-        r = subprocess.run(["git", "config", key], cwd=str(root), capture_output=True, text=True,
-                           creationflags=NO_WINDOW)
+        r = gitsicher.run(["config", key], root, text=True)
         return r.returncode == 0 and bool(r.stdout.strip())
 
     def _has_commits(self, root: Path) -> bool:
-        r = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], cwd=str(root), capture_output=True,
-                           creationflags=NO_WINDOW)
+        r = gitsicher.run(["rev-parse", "--verify", "-q", "HEAD"], root)
         return r.returncode == 0
 
     # ---------- Sicherheitsprüfung (B1) ----------
@@ -593,15 +688,21 @@ class GitHub:
                 "archived": bool(data.get("archived")), "can_push": perms.get("push", True)}
 
     def is_public(self, root: Path) -> bool:
-        """Ist das verbundene GitHub-Repository öffentlich? Unbekannt (offline, kein Schlüssel) → False."""
-        full = self.repo_name(root)
-        if not full or not self.token:
+        """Ist das verbundene GitHub-Repository oder das echte Ziel beim Hochladen öffentlich? Unbekannt (offline, kein
+        Schlüssel) → False."""
+        if not self.token:
             return False
-        try:
-            info = self.repo_info(full)
-        except GitHubError:
-            return False
-        return bool(info) and not info["private"]
+        zweig = gitsicher.run(["branch", "--show-current"], root, text=True).stdout.strip()
+        ziele = [_repo_aus(u) for r in {gitsicher.fern(root, zweig, hochladen=True), "origin"}
+                 for u in gitsicher.adressen(root, r, hochladen=True)]
+        for full in dict.fromkeys([self.repo_name(root), *ziele]):
+            try:
+                info = self.repo_info(full) if full else None
+            except GitHubError:
+                continue
+            if info and not info["private"]:
+                return True
+        return False
 
     # ---------- Bau-Status (B3) ----------
     def build_status(self, full_name: str, branch: str = "") -> dict:
@@ -637,7 +738,8 @@ class GitHub:
         return out
 
     # ---------- Projekt umziehen (B4) ----------
-    def move(self, root: Path, target: str, public_ok: bool = False, secrets_ok: bool = False) -> dict:
+    def move(self, root: Path, target: str, public_ok: bool = False, secrets_ok: bool = False,
+             hooks: str = "") -> dict:
         """Projekt mit kompletter Geschichte in ein anderes, leeres Repository umziehen.
 
         Das bisherige Remote „origin“ bleibt als „alt“ erhalten; gelöscht oder archiviert wird nichts."""
@@ -665,6 +767,7 @@ class GitHub:
         if not info["private"] and not public_ok:
             raise NeedsConfirm(f"{target} ist ÖFFENTLICH: Jeder kann danach den Code und die komplette Geschichte "
                                "sehen. Bitte bestätigen.", "public", info={"target": target, "html_url": info["html_url"]})
+        haken = self._haken_klaeren(root, hooks, [url])
         try:                             # neueste Stände vom alten Repo holen, damit alles mitkommt
             self._git(["fetch", "-q", "origin"], root, timeout=300)
         except GitHubError:
@@ -679,7 +782,8 @@ class GitHub:
         refspecs = [f"refs/heads/{b}:refs/heads/{b}" for b in local]
         refspecs += [f"refs/remotes/origin/{b}:refs/heads/{b}" for b in remote if b not in local]
         tags = [t for t in self._git(["tag", "--list"], root).split() if t]
-        self._git(["push", "-q", url, *refspecs, *([f"refs/tags/*:refs/tags/*"] if tags else [])], root, timeout=1200)
+        self._hochladen(root, ["push", "-q", url, *refspecs, *([f"refs/tags/*:refs/tags/*"] if tags else [])], url, local, haken,
+                        1200, alles=True)
         base = self.default_branch(root)
         # Remotes umstellen: altes bleibt als „alt“ (bzw. „alt-2“ …) erhalten
         names = set(self._git(["remote"], root).split())
@@ -706,6 +810,12 @@ class GitHub:
                 "branches": len(local) + len([b for b in remote if b not in local]), "tags": len(tags),
                 "old_remote": old_name, "old_url": _strip_url(old_url), "branch": branch,
                 "uncommitted": dirty}
+
+
+def _repo_aus(url: str) -> str | None:
+    """„besitzer/name“ aus einer GitHub-Adresse."""
+    m = re.search(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+    return m.group(1) if m else None
 
 
 def _strip_url(url: str) -> str:
@@ -785,8 +895,7 @@ def scan_text(path: str, text: str) -> list[dict]:
 
 
 def _git_out(root: Path, args: list[str], inp: bytes | None = None, timeout: int = 120) -> bytes:
-    r = subprocess.run(["git", *args], cwd=str(root), input=inp, capture_output=True, timeout=timeout,
-                       creationflags=NO_WINDOW)
+    r = gitsicher.run(args, root, input=inp, timeout=timeout)
     return r.stdout if r.returncode == 0 else b""
 
 

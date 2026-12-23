@@ -1,7 +1,26 @@
 "use strict";
 // AI Code Assistant – Oberfläche. Kein Framework, keine Abhängigkeiten.
 
-const TOKEN = document.querySelector('meta[name="kern-token"]').content;
+// Im eigenen Fenster steht der Zugang in der Seite. Im Browser holt sie ihn mit dem Code aus der Adresse, der nur einmal
+// gilt; beim Neuladen kennt ihn noch dieser Tab.
+const START = (() => {
+  const token = document.querySelector('meta[name="kern-token"]').content;
+  if (token) return { token };
+  const code = new URLSearchParams(location.search).get("code") || "";
+  history.replaceState(null, "", "/start");
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/start", false);          // muss fertig sein, bevor der Rest der Oberfläche startet
+  x.setRequestHeader("X-Kern-Token", sessionStorage.getItem("kern-token") || "");
+  x.send(JSON.stringify({ code }));
+  if (x.status !== 200) {
+    document.body.textContent = "Bitte AI Code Assistant neu starten: Diese Adresse gilt nur für das Fenster, das die App selbst geöffnet hat.";
+    throw new Error("kein Zugang");
+  }
+  const d = JSON.parse(x.responseText);
+  sessionStorage.setItem("kern-token", d.token);
+  return d;
+})();
+const TOKEN = START.token;
 const $ = (id) => document.getElementById(id);
 let S = null;            // letzter Zustand vom Server
 let view = "";           // "setup" | "chat"
@@ -27,7 +46,7 @@ async function api(path, body) {
 // Anzeige-Einstellungen (was offen ist, Reihenfolge …). Sie liegen beim Server in settings.json: Die App bekommt bei
 // jedem Start einen anderen Port, und localStorage gilt nur je Adresse – dort wäre nach dem Neustart alles weg.
 const prefs = {
-  v: (() => { try { return JSON.parse(document.querySelector('meta[name="ui-prefs"]').content) || {}; } catch (e) { return {}; } })(),
+  v: START.prefs || (() => { try { return JSON.parse(document.querySelector('meta[name="ui-prefs"]').content) || {}; } catch (e) { return {}; } })(),
   wait: {}, timer: 0,
   get(k) { return Object.hasOwn(this.v, k) ? this.v[k] : null; },
   set(k, val) { this.v[k] = this.wait[k] = String(val); this.save(); },
@@ -116,10 +135,50 @@ function el(tag, cls, html) {
   return e;
 }
 
+// ------------------------------------------------------------------ Rückfragen zeigen alles
+// Zeichen, die man nicht sieht oder die die Leserichtung umdrehen: Sie könnten in einer Rückfrage etwas verbergen.
+const UNSICHTBAR = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{DI}]|[^\S \n\t]/gu;
+function klarTeile(text) {
+  const s = String(text ?? "").replace(/\r\n/g, "\n");
+  let html = "", last = 0, warn = false;
+  for (const m of s.matchAll(UNSICHTBAR)) {
+    const z = m[0], i = m.index;
+    if (z === "\n" || z === "\t") continue;
+    // Teile von Emojis (❤️, 👩‍💻) sind harmlos
+    const vor = /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F]$/u.test(s.slice(Math.max(0, i - 2), i));
+    if (vor && (z === "\uFE0F" || (z === "\u200D" && /^\p{Extended_Pictographic}/u.test(s.slice(i + 1, i + 3))))) continue;
+    // geschützte Leerzeichen und die Kennung am Dateianfang (BOM) zeigen, aber nicht davor warnen
+    const bom = z === "\uFEFF" && /(^|\n[ +-])$/.test(s.slice(Math.max(0, i - 2), i));
+    if (!bom && z !== "\u00A0" && z !== "\u202F") warn = true;
+    html += esc(s.slice(last, i)) + `<span class="uz" title="Dieses Zeichen ist sonst nicht zu sehen">⟨U+${z.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩</span>`;
+    last = i + z.length;
+  }
+  return { html: html + esc(s.slice(last)), warn };
+}
+const klar = (text) => klarTeile(text).html;
+const klarBox = (text) => `<pre class="klartext">${klar(text)}</pre>`;
+const verdeckt = (v) => typeof v === "string" ? klarTeile(v).warn : !!v && typeof v === "object" && Object.values(v).some(verdeckt);
+
+// Nach dem Einfügen einer Rückfrage: vor verborgenen Zeichen warnen, Fehlendes nennen, auf langen Text hinweisen
+function klarHinweise(c, ev) {
+  const nach = (e, html) => e && e.insertAdjacentHTML("afterend", html);
+  if (ev.fehlt) {
+    c.querySelector('[data-a="immer"]')?.remove();
+    nach(c.querySelector(".card-title"), `<div class="klar-warn">${ic("alert")}<span>Der Text ist zu lang für die Anzeige: Die letzten ${fmtNum(ev.fehlt)} Zeichen fehlen hier, werden aber mit ausgeführt. Im Zweifel ablehnen.</span></div>`);
+  }
+  if (verdeckt(ev)) nach(c.querySelector(".card-title"), `<div class="klar-warn">${ic("alert")}<span>Hier stehen Zeichen, die man sonst nicht sieht oder die den Text anders aussehen lassen. Sie sind als <span class="uz">⟨U+…⟩</span> markiert. Stimme nur zu, wenn du weißt, warum sie da sind.</span></div>`);
+  c.querySelectorAll(".klartext, .step-detail.voll, .commit-files").forEach((e) => {
+    const zeilen = e.querySelectorAll(".diff > span, li").length || e.textContent.split("\n").length;
+    if (e.clientHeight ? e.scrollHeight > e.clientHeight + 4 : zeilen > 15)
+      nach(e, `<div class="explain klar-lang">Nicht alles ist zu sehen${zeilen > 9 ? ` (${fmtNum(zeilen)} ${e.tagName === "UL" ? "Einträge" : "Zeilen"})` : ""}. Zum Lesen im Feld nach unten scrollen.</div>`);
+  });
+}
+// ------------------------------------------------------------------ Ende Rückfragen
+
 // ------------------------------------------------------------------ Markdown (klein und sicher)
 function md(src) {
   const blocks = [];
-  let s = String(src || "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
+  let s = String(src || "").replace(/\u0000/g, "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
     blocks.push(`<div class="codeblock"><div class="cb-head"><span>${esc(lang || "Code")}</span>`
       + `<button class="cb-copy" type="button" title="Code kopieren" data-label="1">${ic("copy")} Kopieren</button></div>`
       + `<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre></div>`);
@@ -127,8 +186,8 @@ function md(src) {
   });
   s = esc(s);
   const links = (t) => t.split(/(<code>[\s\S]*?<\/code>)/).map((part, i) => i % 2 ? part : part
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)"]+[^\s<)".,;:!?])/g, '$1<a href="#" class="ext" data-url="$2">$2</a>')).join("");
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)<\u0000]+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)"\u0000]+[^\s<)".,;:!?\u0000])/g, '$1<a href="#" class="ext" data-url="$2">$2</a>')).join("");
   const inline = (t) => links(t
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
@@ -145,16 +204,16 @@ function md(src) {
     if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list !== "ol") { closeList(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); continue; }
     if (!line.trim()) { closeList(); continue; }
     closeList();
-    out.push(`<p>${inline(line).replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i])}</p>`);
+    out.push(`<p>${inline(line)}</p>`);
   }
   closeList();
-  return out.join("");
+  return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
 }
 
-function diffHtml(diff) {
+function diffHtml(diff, zeig = esc) {
   return `<div class="diff">${String(diff || "").split("\n").map((l) => {
     const c = l.startsWith("+++") || l.startsWith("---") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "hunk" : "ctx";
-    return `<span class="${c}">${esc(l) || " "}</span>`;
+    return `<span class="${c}">${zeig(l) || " "}</span>`;
   }).join("")}</div>`;
 }
 
@@ -213,6 +272,7 @@ async function doRefresh(nr) {
   const needSetup = !S.backend.running || !modelOk || !S.project;
   if (needSetup) showSetup(); else showChat();
   syncEmpty();
+  renderGitHint();
   renderBroadHint();
   if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
 }
@@ -606,6 +666,33 @@ function renderBroadHint() {
   };
 }
 
+// ---- Hinweis, wenn die Git-Einstellungen des Ordners Programme starten könnten: Git bleibt aus, bis der Nutzer zustimmt
+let gitHintKey = "", gitHintShow = false;
+function renderGitHint() {
+  const box = $("gitHint"), k = S && S.project && S.project.git_karte;
+  const show = view === "chat" && k && (!k.ohne || gitHintShow);
+  if (!show) { box.hidden = true; gitHintKey = ""; if (!k) gitHintShow = false; return; }
+  if (gitHintKey === k.hash && !box.hidden) return;      // nicht neu zeichnen – sonst klappt die Liste wieder zu
+  gitHintKey = k.hash;
+  const rows = k.eintraege.map((e) => `<li><code>${klar(e.name)} = ${klar(e.wert)}</code>${e.ort ? ` <span class="muted">in ${klar(e.ort)}</span>` : ""}</li>`).join("");
+  box.innerHTML = `<div class="bh-icon">${ic("shield")}</div><div class="bh-body">
+      <div class="bh-text"><b>${k.unterordner ? "Ein Unterordner bleibt bei Git außen vor." : "Git ist für diesen Ordner ausgeschaltet."}</b>
+        Seine Git-Einstellungen können Programme starten oder Verbindungen umlenken. Das ist bei heruntergeladenen Ordnern ein Risiko. Alles andere funktioniert wie gewohnt.</div>
+      <ul class="commit-files git-hint-list">${rows}</ul>
+      <div class="bh-text">${k.fehlt ? `<b>${fmtNum(k.fehlt)} weitere Einträge passen nicht in die Anzeige.</b> Deshalb kannst du diesem Ordner hier nicht vertrauen.`
+        : `${k.eintraege.length > 5 ? `Es sind ${fmtNum(k.eintraege.length)} Einträge, zum Lesen im Feld nach unten scrollen. ` : ""}Nur vertrauen, wenn du sie kennst. Ändern sie sich, fragt AI Code Assistant wieder.`}</div>
+      <div class="bh-actions"><button class="btn small primary" id="ghOhne">Ohne Git arbeiten</button>
+        ${k.fehlt ? "" : '<button class="btn small ghost" id="ghVertrauen">Diesem Ordner vertrauen</button>'}</div></div>`;
+  box.hidden = false;
+  const send = async (answer) => {
+    try { await api("/api/project/git_trust", { hash: k.hash, answer }); gitHintShow = false; } catch (e) { toast(e.message); }
+    gitHintKey = "";
+    await refresh();
+  };
+  $("ghOhne").onclick = () => send("ohne");
+  if ($("ghVertrauen")) $("ghVertrauen").onclick = () => send("ja");
+}
+
 // „Ohne Projekt“: der Server öffnet dafür einen leeren Arbeitsordner
 async function startFreeChat() {
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
@@ -836,10 +923,10 @@ async function ghApi(path, body) {
 }
 
 function ghFindingsHtml(list) {
-  return `<ul class="gh-findings">${list.map((f) => `<li><div><code>${esc(f.file)}${f.line ? ":" + f.line : ""}</code>
-      <b>${esc(f.kind)}</b> <span class="muted">${esc(f.preview)}</span></div>
+  return `<ul class="gh-findings">${list.map((f) => `<li><div><code>${klar(f.file)}${f.line ? ":" + f.line : ""}</code>
+      <b>${klar(f.kind)}</b> <span class="muted">${klar(f.preview)}</span></div>
       <div class="gh-where">${(f.where || []).includes("datei") ? `<span class="gh-tag">in den Dateien</span>` : ""}
-      ${(f.where || []).includes("geschichte") ? `<span class="gh-tag">in der Geschichte${f.commit ? ` (Commit ${esc(f.commit)})` : ""}</span>` : ""}</div></li>`).join("")}</ul>`;
+      ${(f.where || []).includes("geschichte") ? `<span class="gh-tag">in der Geschichte${f.commit ? ` (Commit ${klar(f.commit)})` : ""}</span>` : ""}</div></li>`).join("")}</ul>`;
 }
 
 // Rückfrage im GitHub-Fenster (statt eines Browser-Dialogs): zeigt Text und ggf. Fundstellen, liefert true/false
@@ -864,7 +951,7 @@ const GH_SECRETS_TEXT = `Schlüssel und Passwörter in einem öffentlichen Repos
 // Liefert das Ergebnis oder null, wenn der Nutzer abgebrochen hat.
 async function ghConfirmed(box, call) {
   const flags = {};
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     try { return await call(flags); }
     catch (e) {
       const d = e.data || {};
@@ -883,6 +970,15 @@ async function ghConfirmed(box, call) {
       } else if (d.need === "overwrite" && !flags.overwrite) {
         ok = await ghAsk(box, { title: "Es gibt schon eine Lizenz", text: esc(e.message), yes: "Ersetzen" });
         flags.overwrite = true;
+      } else if (d.need === "hooks" && !flags.hooks) {
+        const h = d.info || {};
+        const ja = await ghAsk(box, { title: "Dieses Projekt hat eigene Git-Hooks",
+          text: `Beim Speichern und Hochladen starten sie diese Programme aus <code>${esc(h.ordner || "")}</code>:
+            <ul class="commit-files">${(h.befehle || []).map((b) => `<li><code>${klar(b)}</code></li>`).join("")}</ul>
+            Kennst du das Projekt, lass sie mitlaufen. Ändern sie sich, wird wieder gefragt. Deinen GitHub-Schlüssel bekommen sie nie.`,
+          yes: "Mitlaufen lassen", no: "Ohne Hooks weiter" });
+        flags.hooks = ja ? "ja" : "nein";
+        ok = true;
       } else throw e;
       if (!ok) return null;
     }
@@ -959,8 +1055,10 @@ function ghProjectHtml(st, checking) {
     : `<div class="gh-choice">
         <label><input type="radio" name="hubMode" value="pr" ${prChoice ? "checked" : ""}> <span><span><b>Als Pull-Request</b> (empfohlen)</span><small>eigener Zweig, ${esc(st.base)} bleibt unverändert, bis du auf GitHub zusammenführst</small></span></label>
         <label><input type="radio" name="hubMode" value="direct" ${prChoice ? "" : "checked"}> <span><span><b>Direkt auf ${esc(st.base)}</b></span><small>schnell, ohne Prüfschritt</small></span></label></div>`;
+  const push = (S.project.git && S.project.git.push) || [];
   return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
       <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
+    ${push.length ? `<div class="gh-state warn">${ic("alert")} <div>Hochgeladen wird an eine andere Adresse als beim Abrufen: ${push.map((u) => `<b>${esc(u)}</b>`).join(", ")}</div></div>` : ""}
     ${mergedBox || branchBox}
     <div id="hubPr" class="pr-box">${prHtml()}</div>
     ${lines.join("")}
@@ -1451,7 +1549,7 @@ function settingsPart(tab) {
           `<label class="set-option${(st.web_access || "fragen") === v ? " on" : ""}"><input type="radio" name="sWeb" value="${v}" ${(st.web_access || "fragen") === v ? "checked" : ""}>
             <span><b>${t}</b><small>${d}</small></span></label>`).join("")}
       </div>
-      <div class="set-help">Ins Internet gehen nur Suchbegriffe und Adressen, nie dein Code. Adressen im lokalen Netz sind gesperrt.</div>
+      <div class="set-help">Ins Internet gehen nur Suchbegriffe und Adressen. Die formuliert das Modell; bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, sendet die App sie nicht. Adressen im lokalen Netz sind gesperrt.</div>
       <div class="set-label" style="margin-top:12px">Suchdienst</div>
       <div class="set-help">${S.web && S.web.key_set ? "● Ollama-Websuche ist eingerichtet und wird zuerst genutzt." : "Ohne Schlüssel sucht AI Code Assistant lokal: in einem unsichtbaren Browserfenster (Edge-Engine) mit der gewählten Suchmaschine – kostenlos, ohne Anmeldung. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster kurz zum Bestätigen."}</div>
       <div class="set-line" style="margin-top:6px"><label for="sEngine">Suchmaschine</label>
@@ -1564,7 +1662,7 @@ function settingsPart(tab) {
     </div>
     <div class="set-help" style="margin-top:10px">Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>),
       Messwerte (<code>messungen.jsonl</code>), der Modellvergleich und das Fehlerprotokoll (<code>logs</code>).
-      Alles bleibt auf deinem Rechner. Schlüssel (GitHub, Websuche) liegen unter Windows verschlüsselt darin.</div>
+      Alles bleibt auf deinem Rechner. Schlüssel und Passwörter liegen unter Windows verschlüsselt darin.</div>
     <div class="set-label">Lizenz</div>
     <div class="set-help">© Sebastian Jansen. Proprietäre Lizenz, alle Rechte vorbehalten – Einzelheiten in der Lizenzdatei.
       Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.</div>
@@ -1725,8 +1823,8 @@ async function fillDb() {
 }
 
 // H1: Skills – Übersicht mit An/Aus und Freigabe
-const skillText = (text, files) => `<pre class="mcp-args skill-text">${esc(text)}</pre>
-  ${files.length ? `<div class="set-help">Weitere Dateien: ${files.map((f) => `<code>${esc(f)}</code>`).join(", ")}</div>` : ""}`;
+const skillText = (text, files) => `<pre class="mcp-args skill-text klartext">${klar(text)}</pre>
+  ${files.length ? `<div class="set-help">Weitere Dateien: ${files.map((f) => `<code>${klar(f)}</code>`).join(", ")}</div>` : ""}`;
 async function fillSkills(data) {
   const box = $("skillBox");
   let d = data;
@@ -1802,18 +1900,20 @@ async function fillMcp(poll) {
         <span class="mcp-state">${state}</span>
         <span class="mcp-acts"><button class="btn small" data-mcp-edit>Bearbeiten</button><button class="btn small danger" data-mcp-del>Entfernen</button></span></div>
       <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
+      ${s.im_projekt ? `<div class="set-help">Startet im Ordner dieses Projekts</div>` : ""}
       ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
       ${s.url ? (s.key_ok === false ? `<div class="mcp-err">Der Schlüssel lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`
         : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>${s.has_key ? "" : mcpLogin(s)}`) : ""}
+      ${s.hinweis ? `<div class="set-help">${esc(s.hinweis)}</div>` : ""}
       ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
       ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
   };
   const fromProject = (d.project || []).filter((s) => !have.has(s.name));
   box.innerHTML = `${d.servers.length ? d.servers.map(card).join("") : `<div class="set-help">Noch kein Server eingetragen.</div>`}
     ${fromProject.length ? `<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
-      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir Befehl oder Adresse vorher an.
+      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir Befehl oder Adresse vorher an. Programme starten im Ordner dieses Projekts.
         Platzhalter wie <code>\${TOKEN}</code> trägst du danach über „Bearbeiten“ selbst ein.</div>
-      ${fromProject.map((s) => `<div class="mcp-cmd"><b>${esc(s.name)}</b> <code>${esc(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map(esc).join(", ")}</span>` : ""}</div>`).join("")}
+      ${fromProject.map((s) => `<div class="mcp-cmd"><b>${klar(s.name)}</b> <code>${klar(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map((n) => `<code>${klar(`${n}=${s.env[n]}`)}</code>`).join(", ")}</span>` : ""}</div>`).join("")}
       <div class="card-actions"><button class="btn" id="mcpImport">Übernehmen</button></div></div>` : ""}
     <details class="mcp-add" id="mcpAdd"><summary>Server hinzufügen</summary>
       <div class="mcp-form">
@@ -1832,7 +1932,8 @@ async function fillMcp(poll) {
         <div id="mcpLocal" class="mcp-form">
         <label>Befehl<input class="set-input" id="mcpCmd" placeholder="z. B. npx oder C:\\Tools\\server.exe"></label>
         <label>Argumente<input class="set-input" id="mcpArgs" placeholder='z. B. -y @modelcontextprotocol/server-filesystem "C:\\Daten"'></label>
-        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label></div>
+        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label>
+        <label class="db-check" ${d.open ? "" : "hidden"}><input type="checkbox" id="mcpHere"> Im Ordner dieses Projekts starten <small>(nur wenn der Server das braucht: Programme aus diesem Projekt können dabei ohne Rückfrage laufen)</small></label></div>
         <div class="card-actions"><button class="btn primary" id="mcpSave">Speichern und starten</button></div>
       </div></details>`;
   const reload = () => fillMcp();
@@ -1845,7 +1946,7 @@ async function fillMcp(poll) {
     const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
     c.querySelectorAll("[data-mcp-login]").forEach((b) => { b.onclick = () => { b.disabled = true; api("/api/mcp/" + b.dataset.mcpLogin, { name: s.name }).then(reload).catch((er) => { b.disabled = false; toast(er.message); }); }; });
     c.querySelector("[data-mcp-edit]").onclick = () => {
-      $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command;
+      $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command; $("mcpHere").checked = !!s.im_projekt;
       mcpKind(!!s.url); $("mcpUrl").value = s.url || ""; $("mcpKey").value = ""; $("mcpKeyDel").checked = false;
       $("mcpKeyDelRow").hidden = !s.has_key;
       $("mcpClient").value = s.client_id || ""; $("mcpSecret").value = ""; $("mcpClientBox").open = !!s.client_id;
@@ -1855,7 +1956,7 @@ async function fillMcp(poll) {
       $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
     };
   });
-  if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { names: fromProject.map((s) => s.name) }).then(reload).catch((e) => toast(e.message));
+  if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { summen: fromProject.map((s) => s.summe) }).then(reload).catch((e) => { toast(e.message); reload(); });
   $("mcpSave").onclick = () => {
     if ($("mcpKind").value === "netz") {
       if (!$("mcpUrl").value.trim()) return toast("Bitte eine Adresse angeben, die mit https:// beginnt.");
@@ -1864,7 +1965,7 @@ async function fillMcp(poll) {
     }
     const env = {};
     $("mcpEnv").value.split("\n").forEach((l) => { const i = l.indexOf("="); if (i > 0) env[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
-    api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, enabled: true })
+    api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, im_projekt: $("mcpHere").checked, enabled: true })
       .then(reload).catch((e) => toast(e.message));
   };
 }
@@ -1997,7 +2098,7 @@ let lastSpeed = null;   // letztes Testergebnis
 // ---- Diagnosepaket: alle Verläufe und Messwerte als eine ZIP-Datei (ohne Schlüssel)
 function diagnoseHtml() {
   return `<p class="explain">Alle Verläufe, Messwerte und Vergleichsprotokolle in einer ZIP-Datei – zum Weitergeben, wenn
-      etwas nicht klappt. Schlüssel (GitHub, Websuche) werden entfernt; enthalten sind aber Dateipfade und Code aus deinen
+      etwas nicht klappt. Schlüssel und Passwörter, die die App kennt, werden entfernt; enthalten sind aber Dateipfade und Code aus deinen
       Aufgaben. Die Datei landet im Ordner „Downloads“. Das Fehlerprotokoll der App ist enthalten.</p>
     <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button>
       <button class="btn ghost diag-log" title="Zeigt die Datei app.log im Explorer – technische Fehlermeldungen mit Ablauf, ohne Schlüssel">Fehlerprotokoll zeigen</button>
@@ -2023,7 +2124,7 @@ function bindDiagnose() {
       try {
         const r = await api("/api/diagnose", {});
         const out = b.parentElement.querySelector(".diag-out");
-        if (out) out.innerHTML = `Gespeichert: <code class="set-path">${esc(r.path)}</code>`;
+        if (out) out.innerHTML = `Gespeichert: <code class="set-path">${esc(r.path)}</code>${r.hinweis ? `<div>${esc(r.hinweis)}</div>` : ""}`;
         toast("Fehlerbericht gespeichert: " + r.path, 8000);
       } catch (e) { toast(e.message, 6000); }
       b.disabled = false;
@@ -2826,6 +2927,8 @@ function handle(ev) {
     case "rewound_undone": {
       const c = $("rw-" + ev.id);
       if (c) c.innerHTML = `<span>${ic("undo")} Zurücksetzen aufgehoben, die Dateien sind wieder da.</span>`;
+      const k = document.querySelector(`.card.checkpoint[data-sicher="${CSS.escape(ev.id)}"]`);      // die Karte gilt wieder
+      if (k) { k.classList.remove("undone"); k.querySelectorAll("[data-cp]").forEach((b) => (b.hidden = false)); k.querySelectorAll(".cp-done").forEach((x) => x.remove()); }
       break;
     }
     case "steer_lost":
@@ -3051,6 +3154,7 @@ function handle(ev) {
         t.planCard = c;
         workClose(t);
         t.el.appendChild(c);
+        klarHinweise(c, ev);
         scrollDown(true);
         break;
       }
@@ -3058,108 +3162,122 @@ function handle(ev) {
         questionCard(c, ev);
         workClose(t);
         t.el.appendChild(c);
+        klarHinweise(c, ev);
         scrollDown(true);
         break;
       }
       if (ev.kind === "github_create") {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
-          <div style="margin-top:6px"><b>${esc(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
-          <div class="explain">und den Ordner <code>${esc(ev.path)}</code> dorthin hochladen.</div>
+          <div style="margin-top:6px"><b>${klar(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
+          <div class="explain">und den Ordner <code>${klar(ev.path)}</code> dorthin hochladen.</div>
+          ${ev.description ? `<div class="explain">Beschreibung auf GitHub: ${klar(ev.description)}</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "git_commit") {
         c.dataset.what = (ev.message || "").split("\n")[0];
-        const files = (ev.files || []).map((f) => `<li><code>${esc(f)}</code></li>`).join("");
+        const files = (ev.files || []).map((f) => `<li><code>${klar(f)}</code></li>`).join("");
         const more = ev.count > (ev.files || []).length ? `<li>… und ${ev.count - ev.files.length} weitere</li>` : "";
-        const skip = (ev.skipped || []).length ? `<div class="explain">Bleibt draußen: ${ev.skipped.map(esc).join(", ")}</div>` : "";
-        c.innerHTML = `<div class="card-title">${ic("check")} Commit auf <code>${esc(ev.branch)}</code> anlegen?</div>
-          <pre class="commit-msg">${esc(ev.message)}</pre>
+        const skip = (ev.skipped || []).length ? `<div class="explain">Bleibt draußen: ${ev.skipped.map(klar).join(", ")}</div>` : "";
+        c.innerHTML = `<div class="card-title">${ic("check")} Commit auf <code>${klar(ev.branch)}</code> anlegen?</div>
+          ${klarBox(ev.message)}
           <div class="explain">${ev.count} Datei${ev.count === 1 ? "" : "en"} – nur auf deinem Rechner, es wird nichts hochgeladen.</div>
           <ul class="commit-files">${files}${more}</ul>${skip}
           <div class="card-actions"><button class="btn primary" data-a="ja">Committen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "git_branch") {
         c.dataset.what = ev.name;
-        c.innerHTML = `<div class="card-title">${ic("branch")} Neuen Zweig <code>${esc(ev.name)}</code> anlegen?</div>
-          <div class="explain">Abgezweigt von <code>${esc(ev.from)}</code>. Offene Änderungen wandern mit – nichts geht verloren.</div>
+        c.innerHTML = `<div class="card-title">${ic("branch")} Neuen Zweig <code>${klar(ev.name)}</code> anlegen?</div>
+          <div class="explain">Abgezweigt von <code>${klar(ev.from)}</code>. Offene Änderungen wandern mit – nichts geht verloren.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "hook_trust") {
         c.dataset.what = ev.path;
-        const cmds = (ev.commands || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        const cmds = (ev.commands || []).map((m) => `<li><code>${klar(m)}</code></li>`).join("");
+        const git = { git: ["Git-Einstellungen dieses Ordners", "git diese Programme startet oder Verbindungen umlenkt"],
+          githooks: ["Git-Hooks", "git dabei diese Befehle startet (deinen GitHub-Schlüssel bekommen sie nicht)"] }[ev.event];
         const wann = { vor: ["Prüfungen vor Befehlen", "vor bestimmten Befehlen des Modells diese Prüfungen laufen. Sie können Befehle ablehnen"],
-          ende: ["Befehle bei Auftragsende", "am Ende eines Auftrags diese Befehle laufen"] }[ev.event] || ["Befehle nach Änderungen", "nach jeder Änderung diese Befehle laufen"];
+          ende: ["Befehle bei Auftragsende", "am Ende eines Auftrags diese Befehle laufen"] }[ev.event] || git || ["Befehle nach Änderungen", "nach jeder Änderung diese Befehle laufen"];
         c.innerHTML = `<div class="card-title">${ic("info")} ${wann[0]} freigeben?</div>
-          <div class="explain">Dieses Projekt legt in <code>${esc(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
+          <div class="explain">Dieses Projekt legt in <code>${klar(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
           <ul class="commit-files">${cmds}</ul>
+          ${(ev.skripte || []).length ? `<div class="explain">Seit deiner Freigabe geändert: ${ev.skripte.map((s) => `<code>${klar(s)}</code>`).join(", ")}. Bitte ansehen, ob die Prüfung noch tut, was sie soll. Ohne Freigabe laufen geprüfte Befehle in diesem Auftrag nicht.</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
+          <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
+      } else if (ev.kind === "befehl_trust") {
+        c.dataset.what = ev.path;
+        c.innerHTML = `<div class="card-title">${ic("info")} Befehl „/${klar(ev.name)}“ aus dem Projekt freigeben?</div>
+          <div class="explain">${ev.geaendert ? "Der Befehl hat sich seit deiner Freigabe geändert. " : ""}Der Text stammt aus dem Projektordner (<code>${klar(ev.path)}</code>) und wird zu deinem Auftrag – nur freigeben, wenn du ihm vertraust. Ändert er sich, fragt AI Code Assistant wieder.</div>
+          ${skillText(ev.text, [])}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "skill_trust") {
         c.dataset.what = ev.path;
-        c.innerHTML = `<div class="card-title">${ic("info")} Skill „${esc(ev.name)}“ freigeben?</div>
-          <div class="explain">${ev.geaendert ? "Der Skill hat sich seit deiner Freigabe geändert. " : ""}Er stammt aus dem Projektordner (<code>${esc(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
-          ${skillText(ev.text + (ev.cut ? "\n[… gekürzt]" : ""), ev.files || [])}${ev.more ? `<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
+        c.innerHTML = `<div class="card-title">${ic("info")} Skill „${klar(ev.name)}“ freigeben?</div>
+          <div class="explain">${ev.geaendert ? "Der Skill hat sich seit deiner Freigabe geändert. " : ""}Er stammt aus dem Projektordner (<code>${klar(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
+          ${skillText(ev.text, ev.files || [])}${ev.more ? `<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "github_pr") {
         c.dataset.what = ev.title;
-        const commits = (ev.commits || []).map((m) => `<li><code>${esc(m)}</code></li>`).join("");
+        const commits = (ev.commits || []).map((m) => `<li><code>${klar(m)}</code></li>`).join("");
         c.innerHTML = `<div class="card-title">${ic("upload")} Hochladen und Pull-Request öffnen?</div>
-          <div style="margin-top:6px"><b>${esc(ev.title)}</b></div>
-          <div class="explain">Zweig <code>${esc(ev.branch)}</code> → <code>${esc(ev.base)}</code> in <b>${esc(ev.repo)}</b> · ${ev.count} Commit${ev.count === 1 ? "" : "s"}. Danach ist der Stand auf GitHub sichtbar.</div>
-          <ul class="commit-files">${commits}</ul>
-          ${(ev.uncommitted || []).length ? `<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(esc).join(", ")}</div>` : ""}
-          ${ev.body ? `<details><summary>Beschreibung</summary><pre class="commit-msg">${esc(ev.body)}</pre></details>` : ""}
+          <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
+          <div class="explain">Zweig <code>${klar(ev.branch)}</code> → <code>${klar(ev.base)}</code> in <b>${klar(ev.repo)}</b> · ${ev.count} Commit${ev.count === 1 ? "" : "s"}. Danach ist der Stand auf GitHub sichtbar.</div>
+          ${(ev.ziele || []).length ? `<div class="explain">Hochgeladen wird nach ${ev.ziele.map((u) => `<code>${klar(u)}</code>`).join(", ")}</div>` : ""}
+          ${ev.anders ? `<div class="explain warn">${ic("alert")} <b>Achtung:</b> Das ist eine andere Adresse als beim Abrufen (<code>${klar(ev.abruf)}</code>).</div>` : ""}
+          <ul class="commit-files">${commits}${ev.count > (ev.commits || []).length ? `<li>… und ${ev.count - ev.commits.length} weitere</li>` : ""}</ul>
+          ${(ev.uncommitted || []).length ? `<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(klar).join(", ")}</div>` : ""}
+          ${ev.body ? `<div class="explain">Beschreibung:</div>${klarBox(ev.body)}` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Hochladen und öffnen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
-        c.innerHTML = `<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${esc(ev.name)}</b></div>
+        c.innerHTML = `<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${klar(ev.name)}</b></div>
           <div class="explain">${ev.count} Fundstelle${ev.count === 1 ? "" : "n"}. Alles, was hochgeladen wird, kann jeder sehen. Prüfe die Stellen, bevor du fortfährst.</div>
-          ${ghFindingsHtml(ev.findings || [])}
+          ${ghFindingsHtml(ev.findings || [])}${ev.count > (ev.findings || []).length ? `<div class="explain">und ${ev.count - ev.findings.length} weitere Fundstellen</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="nein">Abbrechen</button>
           <button class="btn danger" data-a="ja">Trotzdem hochladen</button></div>`;
       } else if (ev.kind === "repo") {
         const mb = ev.size_kb ? ` · etwa ${Math.max(1, Math.round(ev.size_kb / 1024))} MB` : "";
         c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt ${ev.into ? "in dein Projekt" : "zum Lesen"} herunterladen</div>
-          <div style="margin-top:6px"><code>${esc(ev.name)}</code>${esc(mb)}</div>
-          ${ev.description ? `<div class="explain">${esc(ev.description)}</div>` : ""}
+          <div style="margin-top:6px"><code>${klar(ev.name)}</code>${klar(mb)}</div>
+          ${ev.description ? `<div class="explain">${klar(ev.description)}</div>` : ""}
           <div class="explain">${ev.into
-            ? `Nur der aktuelle Stand, in deinen (leeren) Projektordner „${esc(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
+            ? `Nur der aktuelle Stand, in deinen (leeren) Projektordner „${klar(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
             : "Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>
-          <div style="margin-top:6px">${search ? `„${esc(ev.what)}“` : `<code>${esc(ev.what)}</code>`}</div>
-          <div class="explain">${search ? "Nur der Suchbegriff wird an die Suchmaschine geschickt – kein Code aus deinem Projekt." : "Die Seite wird abgerufen und dem Modell als Text gegeben."}</div>
+          <div style="margin-top:6px">${search ? `„${klar(ev.what)}“` : `<code>${klar(ev.what)}</code>`}</div>
+          <div class="explain">${search ? "Nur dieser Suchbegriff geht an die Suchmaschine. Das Modell hat ihn formuliert: Steht etwas aus deinem Projekt darin, das nicht hinaus soll, lehne ab." : "Die Seite wird abgerufen und dem Modell als Text gegeben. Der Server sieht dabei die ganze Adresse."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${search ? "Suchen" : `<code>${klar(ev.host)}</code>`} immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "page") {
         c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ${ev.steps ? "bedienen" : "ansehen"}</div>
-          <div style="margin-top:6px"><code>${esc(ev.what)}</code></div>
-          ${ev.steps ? `<ol>${ev.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+          <div style="margin-top:6px"><code>${klar(ev.what)}</code></div>
+          ${ev.steps ? `<ol>${ev.steps.map((s) => `<li>${klar(s)}</li>`).join("")}</ol>
           <div class="explain"><b>Klicks und Eingaben können in deiner Anwendung Daten ändern.</b></div>` : ""}
           <div class="explain">Die Seite öffnet sich kurz in einem unsichtbaren Browser mit leerem Profil. Ihre Skripte laufen dabei. Internet und Dateien außerhalb des Projekts sind gesperrt. ${ev.cloud
             ? "<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>" : "Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht."}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">${ev.steps ? "Bedienen immer" : "Immer"} erlauben für „${esc(ev.scope)}“ (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${ev.steps ? "Bedienen immer" : "Immer"} erlauben für „${klar(ev.scope)}“ (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "db") {
         const q = ev.what === "query";
-        c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${esc(ev.database)}“</div>
-          ${q ? `<div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.sql)}</pre></div>` : ""}
-          <div class="explain">Nur lesend, es wird nichts geändert. ${ev.cloud ? `<b>Du nutzt ein Cloud-Modell: ${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an den Anbieter.</b>`
+        c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${klar(ev.database)}“</div>
+          ${q ? `${klarBox(ev.sql)}` : ""}
+          <div class="explain">${ev.immer === false ? `<b>${klar(ev.hinweis)}</b>` : klar(ev.hinweis || "Nur lesend, es wird nichts geändert.")} ${ev.cloud ? `<b>Du nutzt ein Cloud-Modell: ${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an den Anbieter.</b>`
             : `${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an dein Modell und stehen danach in der Unterhaltung.`}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>
+          ${ev.immer === false ? "" : `<button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>`}
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "mcp") {
-        c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${esc(ev.tool)}</code> vom MCP-Server „${esc(ev.server)}“</div>
-          <div class="step-detail" style="margin-left:0"><pre class="mcp-args">${esc(ev.args)}</pre></div>
-          <div class="explain">Diese Angaben gehen an den Server${ev.url ? ` im Netz: <code>${esc(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
+        c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${klar(ev.tool)}</code> vom MCP-Server „${klar(ev.server)}“</div>
+          ${klarBox(ev.args)}
+          <div class="explain">Diese Angaben gehen an den Server${ev.url ? ` im Netz: <code>${klar(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
@@ -3167,32 +3285,40 @@ function handle(ev) {
         c.classList.add("risky");
         c.dataset.what = ev.command;
         c.innerHTML = `<div class="card-title">${ic("shield")} Einmal ohne Schreibschutz ausführen?</div>
-          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
-          <div class="explain">${esc(ev.reason)}</div>
+          ${klarBox(ev.command)}
+          <div class="explain">${klar(ev.reason)}</div>
           <div class="card-actions"><button class="btn" data-a="ja">Einmal ohne Schutz</button>
           <button class="btn primary" data-a="nein">Nicht ausführen</button></div>`;
+      } else if (ev.kind === "command" && ev.program && !ev.reason) {
+        c.innerHTML = `<div class="card-title">${ic("alert")} Eingabe an das laufende Programm <code>${klar(ev.program)}</code></div>
+          ${klarBox(ev.command)}
+          <div class="explain">${ev.console ? "Diese Eingabe wird dort als Befehl ausgeführt. Jede Zeile wird einzeln gefragt."
+            : "Gilt für alle weiteren Eingaben an dieses Programm, bis es endet."}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command" && ev.reason) {
         c.classList.add("risky");
         c.innerHTML = `<div class="card-title">${ic("shield")} Riskanter Befehl – bitte prüfen</div>
-          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
-          <div class="explain">${esc(ev.reason.charAt(0).toUpperCase() + ev.reason.slice(1))}. Solche Befehle fragt AI Code Assistant immer nach – auch bei „Alles ohne Nachfrage“.</div>
+          ${klarBox(ev.command)}
+          <div class="explain">${klar(ev.reason.charAt(0).toUpperCase() + ev.reason.slice(1))}. Solche Befehle fragt AI Code Assistant immer nach – auch bei „Alles ohne Nachfrage“.</div>
           <div class="card-actions"><button class="btn" data-a="ja">Trotzdem ausführen</button>
           <button class="btn primary" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command") {
         c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte einen Befehl ausführen</div>
-          <div style="margin-top:6px"><code>${esc(ev.command)}</code></div>
+          ${klarBox(ev.command)}
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer" title="${ev.remember ? "Gilt dauerhaft für dieses Projekt. In der Projektumgebung (Freigaben) wieder löschbar." : "Gilt bis zum Neustart der App."}">Immer erlauben für „${esc(ev.key)}“${ev.remember ? " in diesem Projekt" : " (bis zum Neustart)"}</button>
+          <button class="btn" data-a="immer" title="${ev.remember ? "Gilt dauerhaft für dieses Projekt. In der Projektumgebung (Freigaben) wieder löschbar." : "Gilt bis zum Neustart der App."}">${ev.key === ev.command ? "Genau diesen Befehl immer erlauben" : `Immer erlauben für „${klar(ev.key)}“`}${ev.remember ? " in diesem Projekt" : " (bis zum Neustart)"}</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else {
-        c.innerHTML = `<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${esc(ev.path)}</code> ändern</div>
-          <div class="step-detail" style="margin-left:0">${diffHtml(ev.diff)}</div>
+        c.innerHTML = `<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${klar(ev.path)}</code> ändern</div>
+          <div class="step-detail voll" style="margin-left:0">${diffHtml(ev.diff, klar)}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       }
       c.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => api("/api/permission", { id: ev.id, answer: b.dataset.a }).catch((e) => toast(e.message))));
       workClose(t);
       t.el.appendChild(c);
+      klarHinweise(c, ev);
       scrollDown(true);
       break;
     }
@@ -3209,7 +3335,7 @@ function handle(ev) {
         if (t) {
           const w = workReopen(t) || workOpen(t);
           const what = { command: "Befehl", git_commit: "Commit", git_branch: "Zweig" }[c.dataset.kind] || "Änderung";
-          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${what} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${esc(c.dataset.what)}</code></span>`));
+          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${what} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${klar(c.dataset.what)}</code></span>`));
         }
         break;
       }
@@ -3269,7 +3395,11 @@ function handle(ev) {
       };
       c.querySelector('[data-act="undo"]').onclick = async () => {
         if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-        try { await api("/api/undo", { turn: ev.turn }); } catch (e) { toast(e.message); }
+        try {
+          const r = await api("/api/undo", { turn: ev.turn });
+          if (r.frage) resetDialog({ title: "Rückgängig machen", files: r.frage.length === ev.files.length ? [] : ev.files.map((f) => f.path).filter((f) => !r.frage.includes(f)), later: r.frage,
+            unclear: r.unbekannt, go: async () => { if ((await api("/api/undo", { turn: ev.turn, gesehen: r.frage })).frage) throw new Error("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal versuchen."); } });
+        } catch (e) { toast(e.message, 7000); }
       };
       workClose(t);
       t.el.appendChild(c);
@@ -3294,7 +3424,26 @@ function handle(ev) {
     }
     case "undone": {
       const c = document.getElementById("changes-" + ev.turn);
-      if (c) { c.classList.add("undone"); const a = c.querySelector(".card-actions"); if (a) a.outerHTML = '<div class="explain" style="margin-top:8px">Rückgängig gemacht – Dateien wiederhergestellt.</div>'; }
+      if (!c) break;
+      const rest = (ev.fehler || []).length;                       // teilweise: „Rückgängig“ bleibt für einen neuen Versuch
+      c.classList.toggle("undone", !rest);
+      c.querySelector(".card-actions").hidden = !rest;
+      document.getElementById("undo-" + ev.turn)?.remove();
+      const n = el("div", "explain rewound"); n.id = "undo-" + ev.turn;
+      n.innerHTML = `<span>${ic("undo")} ${rest ? `${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt, nicht möglich bei: ${esc(ev.fehler.join("; "))}` : "Rückgängig gemacht – Dateien wiederhergestellt."}</span>${ev.zurueck ? ' <button type="button" class="btn ghost small">Doch wiederherstellen</button>' : ""}`;
+      const b = n.querySelector("button");
+      if (b) b.onclick = async () => {
+        if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+        b.disabled = true;
+        try { await api("/api/undo/zurueck", { turn: ev.turn }); refresh(); } catch (e) { b.disabled = false; toast(e.message, 7000); }
+      };
+      c.after(n);
+      break;
+    }
+    case "undone_zurueck": {
+      const n = document.getElementById("undo-" + ev.turn), c = document.getElementById("changes-" + ev.turn);
+      if (n) n.innerHTML = `<span>${ic("undo")} Rückgängig aufgehoben, ${ev.files.length} Datei${ev.files.length === 1 ? " ist" : "en sind"} wieder da.${(ev.fehler || []).length ? ` Nicht wiederhergestellt: ${esc(ev.fehler.join("; "))}` : ""}</span>`;
+      if (c) { c.classList.remove("undone"); c.querySelector(".card-actions").hidden = false; }
       break;
     }
     case "checkpoint": {
@@ -3305,13 +3454,19 @@ function handle(ev) {
       c.innerHTML = `<div class="ch-head"><span class="ch-title">${ic("shield")} Befehle haben ${ev.extra.length} weitere Datei${ev.extra.length === 1 ? "" : "en"} verändert</span>
           <span class="card-actions"><button class="btn ghost small" data-cp>${ic("undo")} Stand vor dieser Aufgabe</button></span></div>
         <div class="cp-body"><details class="env-details"><summary>Welche Dateien?</summary>${ev.extra.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}</details>
-        <div class="explain">„Stand vor dieser Aufgabe“ setzt alle ${n} betroffenen Dateien zurück – auch die, die das Modell selbst geändert hat.</div></div>`;
+        <div class="explain">„Stand vor dieser Aufgabe“ setzt die ${n} Datei${n === 1 ? "" : "en"} zurück, die dieser Auftrag geändert hat – auch die, die das Modell selbst geändert hat. Alles andere bleibt.</div></div>`;
       c.querySelector("[data-cp]").onclick = async (e) => {
         if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-        if (!confirm(`Alle ${n} Dateien auf den Stand vor dieser Aufgabe zurücksetzen?`)) return;
-        e.currentTarget.disabled = true;
-        try { const r = await api("/api/checkpoint/restore", { id: ev.id, turn: ev.turn }); toast(`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
-        catch (err) { toast(err.message, 8000); e.currentTarget.disabled = false; }
+        const b = e.currentTarget; b.disabled = true;
+        try {
+          const p = (await api("/api/checkpoint/restore", { id: ev.id })).plan;
+          resetDialog({ title: "Stand vor dieser Aufgabe", files: p.files.filter((f) => !p.spaeter.includes(f)), later: p.spaeter, other: p.bleibt, go: async () => {
+            const r = await api("/api/checkpoint/restore", { id: ev.id, gesehen: p });
+            toast(r.offen.length ? `${r.files.length} Datei(en) zurückgesetzt, nicht möglich bei: ${r.offen.slice(0, 5).join(", ")}` : `${r.files.length} Datei(en) zurückgesetzt.`, r.offen.length ? 9000 : 3200);
+            refresh();
+          } });
+        } catch (err) { toast(err.message, 8000); }
+        b.disabled = false;
       };
       workClose(t);
       t.el.appendChild(c);
@@ -3321,8 +3476,9 @@ function handle(ev) {
       const c = document.getElementById("cp-" + ev.id) || document.getElementById("changes-" + ev.turn);
       if (c) {
         c.classList.add("undone");
-        c.querySelectorAll("[data-cp]").forEach((b) => b.remove());
-        (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", `<div class="explain">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
+        c.dataset.sicher = ev.sicher || "";
+        c.querySelectorAll("[data-cp]").forEach((b) => (b.hidden = true));
+        (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", `<div class="explain cp-done">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
       }
       break;
     }
@@ -3350,7 +3506,14 @@ function handle(ev) {
     case "notice": {
       // Fortschritts-Hinweise gehören in den Arbeitsblock, Warnungen bleiben sichtbar im Verlauf.
       const t = turnCtx(ev.turn), n = noticeEl(ev.text);
-      if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
+      if (ev.act === "projekttexte") {      // bleibt sichtbar im Verlauf, mit Weg zur Freigabe
+        const b = el("button", "btn small", "Ansehen und freigeben");
+        b.style.cssText = "flex:none;white-space:nowrap";
+        b.onclick = openProjekttexte;
+        n.appendChild(b);
+        workClose(t); t.el.appendChild(n);
+      }
+      else if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
       else if (t.lastText && t.work && t.work.done && !t.text) t.work.body.appendChild(n);   // nach der Antwort: in den letzten Block
       else {
         const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …");
@@ -3594,11 +3757,11 @@ function questionCard(c, ev) {
   c.classList.add("question");
   c.innerHTML = `<div class="card-title">${ic("info")} ${qs.length > 1 ? "AI Code Assistant hat ein paar Fragen" : "AI Code Assistant fragt nach"}</div>
     ${qs.map((q, qi) => `<div class="q-block" data-q="${qi}">
-      <div class="q-text">${esc(q.question)}${q.multi ? ' <span class="q-hint">(mehrere möglich)</span>' : ""}</div>
+      <div class="q-text">${klar(q.question)}${q.multi ? ' <span class="q-hint">(mehrere möglich)</span>' : ""}</div>
       <div class="q-opts" role="${q.multi ? "group" : "radiogroup"}" aria-label="${esc(q.question)}">
         ${q.options.map((o, oi) => `<button type="button" class="q-opt" data-o="${oi}" role="${q.multi ? "checkbox" : "radio"}" aria-checked="false">
-          <span class="q-mark"></span><span class="q-label">${esc(o.label)}${oi === 0 && q.options.length > 1 ? ' <span class="q-rec">empfohlen</span>' : ""}</span>
-          ${o.description ? `<span class="q-desc">${esc(o.description)}</span>` : ""}</button>`).join("")}
+          <span class="q-mark"></span><span class="q-label">${klar(o.label)}${oi === 0 && q.options.length > 1 ? ' <span class="q-rec">empfohlen</span>' : ""}</span>
+          ${o.description ? `<span class="q-desc">${klar(o.description)}</span>` : ""}</button>`).join("")}
       </div>
       <input class="q-own" type="text" placeholder="${q.options.length ? "Oder eigene Antwort …" : "Deine Antwort …"}" aria-label="Eigene Antwort">
     </div>`).join("")}
@@ -3648,7 +3811,7 @@ function questionCard(c, ev) {
 function planCard(c, ev) {
   const steps = ev.steps || [];
   c.classList.add("question", "plan");
-  const listHtml = (st) => `<ol class="plan-steps">${st.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`;
+  const listHtml = (st) => `<ol class="plan-steps">${st.map((s) => `<li>${klar(s)}</li>`).join("")}</ol>`;
   c.innerHTML = `<div class="card-title">${ic("check")} Vorschlag: so geht AI Code Assistant vor</div>
     <div class="plan-body">${listHtml(steps)}</div>
     <div class="explain">Passt das? Du kannst den Plan auch ändern – das Modell arbeitet ihn danach Schritt für Schritt ab.</div>
@@ -3750,13 +3913,38 @@ function ruleSuggestCard(rules) {
   return c;
 }
 
+async function openProjekttexte(data) {
+  // Regeln und Befehle aus dem Projektordner: ansehen und genau diesen Inhalt freigeben
+  let r = data && data.texte ? data : null;
+  try { r = r || await api("/api/projekttexte", {}); } catch (e) { return toast(e.message); }
+  openModal(`<h2>Texte aus diesem Projekt</h2>
+    <div class="set-help" style="margin-bottom:8px">Projektregeln und eigene Befehle liegen im Projektordner und können auch aus einem fremden Projekt stammen. Als deine Worte gelten sie erst nach deiner Freigabe. Was du in der App selbst schreibst, ist sofort freigegeben. Ändert sich eine Datei, wird eine neue Freigabe nötig.</div>
+    ${r.texte.map((t, i) => `<div class="mcp-card"><div class="mcp-head"><b>${esc(t.name)}</b>
+      <span class="mcp-state">${t.frei ? `<span class="ok">freigegeben</span>` : `<span class="warn">${t.geaendert ? "geändert – neue Freigabe nötig" : "wartet auf Freigabe"}</span>`}</span></div>
+      <div class="mcp-cmd"><code>${esc(t.id)}</code>${!t.frei && t.ersetzt ? ` · bis zur Freigabe läuft der ${esc(t.ersetzt)}` : ""}</div>
+      <details${t.frei ? "" : " open"}><summary>Inhalt</summary>${skillText(t.text, [])}</details>
+      <div class="card-actions">${t.frei ? `<button class="btn small" data-pt="untrust" data-i="${i}">Freigabe zurücknehmen</button>` : `<button class="btn small primary" data-pt="trust" data-i="${i}">Freigeben</button>`}</div></div>`).join("")
+      || `<div class="set-help">Dieses Projekt hat keine eigenen Regeln oder Befehle.</div>`}
+    <div class="card-actions modal-foot"><button class="btn ghost" id="ptClose">Schließen</button></div>`);
+  $("modalCard").classList.add("wide");
+  $("ptClose").onclick = closeModal;
+  $("modalCard").querySelectorAll("[data-pt]").forEach((b) => {
+    b.onclick = async () => {
+      const t = r.texte[+b.dataset.i];
+      try { const n = await api("/api/projekttexte/" + b.dataset.pt, { id: t.id, digest: t.digest }); sug.cmds = null; openProjekttexte(n); refresh(); }
+      catch (e) { toast(e.message); openProjekttexte(); }
+    };
+  });
+}
+
 async function openRules() {
   let r;
   try { r = await api("/api/project/rules", {}); } catch (e) { return toast(e.message); }
   openModal(`<h2>Projektregeln</h2>
     <div class="set-help" style="margin-bottom:8px">Gelten bei jedem Auftrag in <b>${esc(S.project ? S.project.name : "")}</b>. Kurz halten, eine Regel pro Zeile mit „- “ davor – z. B. Befehle, Namenskonventionen oder Verbote. Gespeichert in <code>${esc(r.path)}</code> im Projekt (kann mit ins Git).</div>
+    ${r.wartet ? `<div class="set-help" style="margin-bottom:8px"><span class="warn">Wartet auf deine Freigabe.</span> Diese Regeln stehen im Projektordner, du hast sie hier aber noch nicht bestätigt. Bis dahin liest das Modell sie nur als Hinweise ohne Vorrang. Lies sie durch; mit „Speichern und freigeben“ gelten sie als deine.</div>` : ""}
     <textarea id="rulesText" class="rules-edit" rows="14" spellcheck="false" aria-label="Projektregeln">${esc(r.text)}</textarea>
-    <div class="card-actions"><button class="btn primary" id="rulesSave">Speichern</button><button class="btn ghost" id="rulesCancel">Abbrechen</button></div>`);
+    <div class="card-actions"><button class="btn primary" id="rulesSave">${r.wartet ? "Speichern und freigeben" : "Speichern"}</button><button class="btn ghost" id="rulesCancel">Abbrechen</button></div>`);
   $("modalCard").classList.add("wide");
   const ta = $("rulesText");
   ta.focus();
@@ -4050,6 +4238,24 @@ function fileList(title, files, cls) {
   return `<details class="env-details ${cls || ""}" ${files.length <= 6 ? "open" : ""}><summary>${title} (${files.length})</summary>${files.slice(0, 60).map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${files.length > 60 ? `<div class="env-file">… und ${files.length - 60} weitere</div>` : ""}</details>`;
 }
 
+// Rückfrage vor „Rückgängig“ und „Stand vor dieser Aufgabe“: genau, welche Dateien betroffen sind
+function resetDialog({ title, files, later, other = [], unclear, go }) {
+  const n = files.length + later.length;
+  openModal(`<h2>${title}</h2>
+    <div class="explain">${n === 1 ? "Eine Datei wird" : `${n} Dateien werden`} auf den Stand vor diesem Auftrag zurückgesetzt. Mit „Doch wiederherstellen“ lässt sich das danach aufheben.</div>
+    ${later.length ? `<div class="error rw-warn">${unclear ? "Der Stand am Ende dieses Auftrags ist nicht mehr bekannt. Falls hier danach noch etwas geändert wurde, geht das mit verloren."
+      : `Achtung: ${later.length === 1 ? "Diese Datei wurde" : "Diese Dateien wurden"} nach dem Auftrag noch geändert, zum Beispiel von dir oder von einem späteren Auftrag. Auch diese Änderungen gehen mit verloren.`}${fileList(unclear ? "Vielleicht später geändert" : "Später geändert", later)}</div>` : ""}
+    ${fileList("Wird zurückgesetzt", files)}
+    ${fileList("Bleibt unverändert (nicht von diesem Auftrag)", other)}
+    <div class="modal-actions"><button class="btn" id="rsCancel">Abbrechen</button><button class="btn primary" id="rsGo">Zurücksetzen</button></div>`);
+  $("rsCancel").onclick = closeModal;
+  $("rsGo").onclick = async () => {
+    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+    $("rsGo").disabled = true;
+    try { await go(); closeModal(); } catch (e) { closeModal(); toast(e.message, 8000); }
+  };
+}
+
 async function rewindDialog(turn) {
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
   let d;
@@ -4082,7 +4288,8 @@ async function rewindDialog(turn) {
         steerBack(r.text);
         $("input").focus();
       }
-      toast(k === "fork" ? "Neuer Chat abgezweigt." : k === "chat" ? "Unterhaltung zurückgesetzt." : `${r.files.length} Datei(en) zurückgesetzt.`);
+      if ((r.offen || []).length) toast(`${r.files.length} Datei(en) zurückgesetzt, nicht möglich bei: ${r.offen.slice(0, 5).join(", ")}`, 9000);
+      else toast(k === "fork" ? "Neuer Chat abgezweigt." : k === "chat" ? "Unterhaltung zurückgesetzt." : `${r.files.length} Datei(en) zurückgesetzt.`);
     } catch (e) { closeModal(); toast(e.message, 7000); }
   }));
 }
@@ -4809,6 +5016,8 @@ function envOnEvent(ev) {
     }
   } else if (ev.type === "undone") {
     for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = true; }
+  } else if (ev.type === "undone_zurueck") {
+    for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = false; }
   } else if (ev.type === "verified") {
     envTest = { ok: ev.ok, summary: ev.summary };
   } else if (ev.type === "todos") {
@@ -4893,7 +5102,7 @@ function renderEnv(force) {
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? `ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln …"}</button>
@@ -4901,7 +5110,7 @@ function renderEnv(force) {
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
         <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
         ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
-        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
+        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${p.rules && p.rules_frei === false ? `<div class="env-help"><span class="warn">Wartet auf deine Freigabe</span> · <a href="#" id="envTexte">ansehen</a></div>` : ""}${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : `<div class="env-k">Notizen</div><div class="env-v">${st.notizen === false ? "ausgeschaltet" : p.notes ? fmtNum(p.notes) : "keine"} · <a href="#" id="envNotizen">ansehen</a></div>`}
         ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : `<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
@@ -4976,11 +5185,13 @@ function renderEnv(force) {
   if ($("extClose")) $("extClose").onclick = () => setExt(false);
   const eo = $("envOpenProj"); if (eo) eo.onclick = chooseFolder;
   const eb = $("envBranch"); if (eb) eb.onclick = (e) => { e.stopPropagation(); openBranchMenu(eb); };
+  const gi = $("envGitHint"); if (gi) gi.onclick = (e) => { e.preventDefault(); gitHintShow = true; showChat(); renderGitHint(); };
   const er = $("envRules"); if (er) er.onclick = (e) => { e.preventDefault(); openRules(); };
   document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));
   const en = $("envNotizen"); if (en) en.onclick = (e) => { e.preventDefault(); openNotizen(); };
   const es = $("envSkills"); if (es) es.onclick = (e) => { e.preventDefault(); openSettings("skills"); };
+  const et = $("envTexte"); if (et) et.onclick = (e) => { e.preventDefault(); openProjekttexte(); };
   const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {

@@ -31,13 +31,13 @@ def test_fetch_uses_cache_and_parts(monkeypatch, tmp_path):
     from kern.tools import Toolbox
     calls = []
 
-    def fake(url, max_chars=0):
+    def fake(url, max_chars=0, should_stop=None):
         calls.append(url)
         return {"url": url, "title": "", "text": _page(), "shortened": False}
     monkeypatch.setattr(web, "fetch", fake)
     tb = Toolbox.__new__(Toolbox)
     tb.settings = {"web_access": "erlaubt"}
-    tb.web_always = True
+    tb.web_always, tb.should_stop = True, lambda: False
     r1 = tb.t_web_fetch("https://example.org/main.js")
     r2 = tb.t_web_fetch("https://example.org/main.js", find="checkWallboxPower")
     assert len(calls) == 1 and "2500:" in r2.text and "start_line=" in r1.text

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from . import fremdtext
 from .tools import decode_text
 
 _EXT = r"(?:py|pyw|js|mjs|cjs|jsx|ts|tsx|cs|vb|java|kt|go|rs|php|rb|c|cc|cpp|h|hpp|swift|sql|abap|ps1)"
@@ -103,6 +104,7 @@ def context_block(project, text: str) -> tuple[str, list[dict]]:
             items.append({"path": rel, "line": line, "snippet": snip})
     if not items:
         return "", []
-    body = "\n".join(f"{it['path']}:{it['line']}\n```\n{it['snippet']}\n```" for it in items)
+    z = fremdtext.zaun("\n".join(it["snippet"] for it in items))
+    body = "\n".join(f"{it['path']}:{it['line']}\n{z}\n{it['snippet']}\n{z}" for it in items)
     return ("\n\n[AI Code Assistant found these places from the error message in the project "
             "(» marks the reported line). Start there:\n" + body + "]"), items

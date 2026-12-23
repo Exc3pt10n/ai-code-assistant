@@ -227,7 +227,7 @@ class _Antwort:
         self.code, self.kopf, self.netz = code, kopf, art
         try:
             d = json.loads(roh.decode("utf-8"))
-        except ValueError:
+        except (ValueError, RecursionError):
             d = None
         self.daten = d if isinstance(d, dict) else {}
 

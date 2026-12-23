@@ -4,6 +4,8 @@ Grundsätze:
 * Nur Werkzeuge, die im Projekt (.venv, node_modules) oder auf dem PC schon vorhanden sind – nichts wird installiert.
   Programme aus dem Projektordner nur mit trust_project (Modus „Alles automatisch“): Ein fremdes Projekt könnte
   dort ein falsches ruff/tsc mitbringen, das sonst ohne Rückfrage liefe.
+  Dasselbe gilt für Prüfer, die Code des Projekts ausführen (cargo check: build.rs und Makros; mypy: Erweiterungen aus
+  den Einstellungen): cargo läuft nur mit Vertrauen oder dauerhafter Freigabe des Befehls, mypy sonst ohne Erweiterungen.
   Ohne Werkzeug verhält sich die App wie bisher.
 * Nur **neue** Probleme zählen: Alte Warnungen im Projekt sind nicht Sache des Auftrags.
   - Werkzeuge, die einzelne Dateien prüfen (ruff, node --check), prüfen den alten Inhalt zum Vergleich mit.
@@ -22,6 +24,8 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+
+from .project import netzpfad
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TIMEOUT = 90          # Sekunden je Werkzeug
@@ -74,6 +78,8 @@ def _rel(root: Path, p: str) -> str:
     p = p.strip().replace("\\", "/")
     try:
         q = Path(p)
+        if netzpfad(p, root):
+            return p
         if q.is_absolute():
             return q.resolve().relative_to(root.resolve()).as_posix()
     except (ValueError, OSError):
@@ -157,6 +163,10 @@ def lint_ruff(root: Path, changes: dict, trust_project: bool = False) -> tuple[s
     return "ruff", new
 
 
+_HINWEIS_MYPY = ("mypy lief nicht mit: Die Einstellungen dieses Projekts laden eigene Erweiterungen, also Code aus dem Projekt. "
+                 "Erlauben: den Befehl „mypy .“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“.")
+_HINWEIS_CARGO = ("cargo check lief nicht von selbst mit: Dabei wird Code aus dem Projekt ausgeführt (build.rs, Makros). "
+                  "Erlauben: den Befehl „cargo check“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“.")
 _MYPY_RE = re.compile(r"^(.+?\.pyi?):(\d+):(?:\d+:)? error: (.*?)(?:\s+\[([\w-]+)\])?$")
 
 
@@ -172,12 +182,102 @@ def _mypy_config(root: Path) -> bool:
     return False
 
 
-def lint_mypy(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
+# Diese Erweiterungen sind Teil installierter Pakete und führen keinen Code des Projekts aus (das Django-Plugin z. B. schon)
+_MYPY_PLUGINS_OK = {"pydantic.mypy", "pydantic.v1.mypy", "numpy.typing.mypy_plugin"}
+_MYPY_TEXT = {"python_version", "platform", "follow_imports", "enable_error_code", "disable_error_code", "always_true",
+              "always_false", "untyped_calls_exclude", "mypy_path"}
+_MYPY_NIE = {"plugins", "python_executable", "custom_typeshed_dir", "custom_typing_module", "cache_dir", "pdb", "files",
+             "modules", "packages", "junit_xml", "raise_exceptions", "quickstart_file"}
+
+
+def _mypy_abschnitte(root: Path) -> dict[str, dict[str, str]]:
+    """mypy-Einstellungen des Projekts als Text: {"mypy": {…}, "mypy-paket.*": {…}} – aus der Datei, die mypy nähme."""
+    import configparser
+    try:
+        import tomllib
+    except ImportError:                    # Python 3.10
+        tomllib = None
+
+    def text(v) -> str:
+        return ", ".join(str(x) for x in v) if isinstance(v, list) else str(v)
+    for name in ("mypy.ini", ".mypy.ini", "pyproject.toml", "setup.cfg"):
+        try:
+            roh = (root / name).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        out: dict[str, dict[str, str]] = {}
+        if name.endswith(".toml"):
+            if tomllib is None:
+                continue
+            try:
+                m = tomllib.loads(roh).get("tool", {}).get("mypy")
+            except (ValueError, AttributeError):
+                continue
+            if not isinstance(m, dict):
+                continue
+            out["mypy"] = {k: text(v) for k, v in m.items() if k != "overrides"}
+            for o in m.get("overrides") if isinstance(m.get("overrides"), list) else []:
+                mods = o.get("module") if isinstance(o, dict) else None
+                for mod in mods if isinstance(mods, list) else [mods] if mods else []:
+                    out.setdefault(f"mypy-{mod}", {}).update({k: text(v) for k, v in o.items() if k != "module"})
+        else:
+            cp = configparser.RawConfigParser(strict=False)
+            try:
+                cp.read_string(roh)
+            except configparser.Error:
+                continue
+            out = {s: dict(cp.items(s)) for s in cp.sections() if s == "mypy" or s.startswith("mypy-")}
+        if out:
+            return out
+    return {}
+
+
+def _mypy_ohne_erweiterungen(root: Path) -> str | None:
+    """Einstellungen des Projekts ohne alles, was Programme lädt, startet oder anderswo Dateien schreibt. None, wenn das
+    Projekt eigene Erweiterungen braucht: ohne sie meldet mypy dort Fehler, die keine sind."""
+    zeilen = []
+    for name, werte in _mypy_abschnitte(root).items():
+        if not re.fullmatch(r"mypy(-[\w.*,\- ]+)?", name):
+            continue
+        plugins = [x for x in re.split(r"[,\s]+", werte.get("plugins") or "") if x]
+        if set(plugins) - _MYPY_PLUGINS_OK:
+            return None
+        zeilen.append(f"[{name}]")
+        if plugins:
+            zeilen.append("plugins = " + ", ".join(plugins))
+        for k, v in werte.items():
+            if not re.fullmatch(r"\w+", k) or k in _MYPY_NIE or k.endswith("_report"):
+                continue
+            if k in _MYPY_TEXT:
+                teile = [x for x in re.split(r"[,\s]+", v) if x]
+                if k == "mypy_path":            # nur Ordner innerhalb des Projekts
+                    teile = [x.removeprefix("$MYPY_CONFIG_FILE_DIR/") for x in re.split(r"[,:;\s]+", v)]
+                    teile = [x for x in teile if x and not re.search(r"^[/\\~]|\$|\.\.", x)]
+                if teile:
+                    zeilen.append(f"{k} = {', '.join(teile)}")
+            elif v.strip().lower() in ("true", "false", "yes", "no", "on", "off", "1", "0"):
+                zeilen.append(f"{k} = {v.strip()}")
+    return "\n".join(zeilen or ["[mypy]"]) + "\n"
+
+
+def lint_mypy(root: Path, changes: dict, lines: dict, trust_project: bool = False,
+              hinweise: list[str] | None = None) -> tuple[str, list[Issue]] | None:
     files = [r for r in changes if r.endswith(".py") and changes[r][1] is not None]
     exe = _exe(root, "mypy", trust_project) if files and _mypy_config(root) else None
     if not exe:
         return None
-    out = _run([exe, "--no-error-summary", "--no-color-output", "--hide-error-context"] + files, root)
+    cmd = [exe, "--no-error-summary", "--no-color-output", "--hide-error-context"]
+    if trust_project:
+        out = _run(cmd + files, root)
+    else:
+        cfg = _mypy_ohne_erweiterungen(root)
+        if cfg is None:
+            if hinweise is not None:
+                hinweise.append(_HINWEIS_MYPY)
+            return None
+        with tempfile.TemporaryDirectory(prefix="aica-lint-") as td:
+            (Path(td) / "mypy.ini").write_text(cfg, encoding="utf-8")
+            out = _run(cmd + ["--config-file", str(Path(td) / "mypy.ini"), "--"] + files, root)
     if out is None:
         return None
     issues = []
@@ -451,7 +551,10 @@ def lint_tsc(root: Path, changes: dict, lines: dict, trust_project: bool = False
     exe = _exe(root, "tsc", trust_project)
     if not exe:
         return None
-    out = _run([exe, "--noEmit", "--pretty", "false", "-p", "."], root, timeout=TIMEOUT * 2)
+    # Trotz --noEmit schreibt tsc Zwischenstand und Messdaten dorthin, wo tsconfig.json es will – auch außerhalb
+    nur_lesen = [] if trust_project else ["--incremental", "false", "--composite", "false", "--tsBuildInfoFile", "null",
+                                          "--generateTrace", "null"]
+    out = _run([exe, "--noEmit", "--pretty", "false", "-p", ".", *nur_lesen], root, timeout=TIMEOUT * 2)
     if out is None:
         return None
     issues = [Issue("tsc", _rel(root, m.group(1)), int(m.group(2)), m.group(3), m.group(4))
@@ -516,11 +619,17 @@ def lint_go(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] |
 _CARGO_RE = re.compile(r"^(.+?\.rs):(\d+):\d+: error(?:\[(\w+)\])?: (.*)$")
 
 
-def lint_cargo(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
+def lint_cargo(root: Path, changes: dict, lines: dict, trust_project: bool = False,
+               hinweise: list[str] | None = None) -> tuple[str, list[Issue]] | None:
+    """Nur mit Vertrauen: cargo führt build.rs, Makros und Programme aus .cargo/config.toml aus."""
     if not any(r.endswith(".rs") for r in changes) or not (root / "Cargo.toml").is_file():
         return None
     exe = shutil.which("cargo")
     if not exe:
+        return None
+    if not trust_project:
+        if hinweise is not None:
+            hinweise.append(_HINWEIS_CARGO)
         return None
     out = _run([exe, "check", "--message-format", "short", "--quiet"], root, timeout=TIMEOUT * 3)
     if out is None:
@@ -676,12 +785,12 @@ def lint_calls(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
 
 # ---------------------------------------------------------------- Einstieg
 # ---------------------------------------------------------------- Schnittstelle (eingebaut)
-_CJS_OBJ_RE = re.compile(r"^\s*module\.exports\s*=\s*\{([^}]*)\}", re.M)
-_CJS_ONE_RE = re.compile(r"^\s*module\.exports\s*=\s*(?!\{)([A-Za-z_$][\w$]*)\s*;?\s*$", re.M)
-_CJS_PROP_RE = re.compile(r"^\s*(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=", re.M)
-_ESM_DECL_RE = re.compile(r"^\s*export\s+(default\s+)?(?:async\s+)?(?:class|function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)", re.M)
-_ESM_LIST_RE = re.compile(r"^\s*export\s*\{([^}]*)\}", re.M)
-_ESM_DEFAULT_RE = re.compile(r"^\s*export\s+default\b", re.M)
+_CJS_OBJ_RE = re.compile(r"^[ \t]*module\.exports\s*=\s*\{((?:(?!\n[ \t]*module\.exports)[^}])*)\}", re.M)
+_CJS_ONE_RE = re.compile(r"^[ \t]*module\.exports\s*=\s*(?!\{)([A-Za-z_$][\w$]*)[ \t]*;?[ \t\r]*$", re.M)
+_CJS_PROP_RE = re.compile(r"^[ \t]*(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=", re.M)
+_ESM_DECL_RE = re.compile(r"^[ \t]*export\s+(default\s+)?(?:async\s+)?(?:class|function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)", re.M)
+_ESM_LIST_RE = re.compile(r"^[ \t]*export\s*\{((?:(?!\n[ \t]*export\b)[^}])*)\}", re.M)
+_ESM_DEFAULT_RE = re.compile(r"^[ \t]*export\s+default\b", re.M)
 
 
 def js_exports(text: str) -> tuple[set[str], str | None, int]:
@@ -719,7 +828,7 @@ def py_public(text: str) -> dict[str, int] | None:
     import ast
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     return {n.name: n.lineno for n in tree.body
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not n.name.startswith("_")}
@@ -855,12 +964,13 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     return ("Schnittstelle", issues) if ran else None
 
 
-def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
+def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False,
+             vertraut: tuple[str, ...] = ()) -> tuple[str, list[Issue]] | None:
     """Typfehler vom Sprachserver (V2), falls einer installiert ist – nur neue Fehler in geänderten Zeilen."""
     from . import sprachserver
     if not sprachserver.enabled():
         return None
-    used, found = sprachserver.type_errors(root, changes, lines, trust_project=trust_project)
+    used, found = sprachserver.type_errors(root, changes, lines, trust_project=trust_project, vertraut=vertraut)
     if not used:
         return None
     return (f"Sprachserver {', '.join(used)}",
@@ -868,11 +978,14 @@ def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False
 
 
 def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
-          lsp: bool = False, trust_project: bool = False) -> tuple[list[str], list[Issue]]:
+          lsp: bool = False, trust_project: bool = False, erlaubt: frozenset[str] | set[str] = frozenset(),
+          hinweise: list[str] | None = None) -> tuple[list[str], list[Issue]]:
     """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
     lsp: zusätzlich einen installierten Sprachserver nach Typfehlern fragen.
     trust_project: Werkzeuge aus dem Projektordner (.venv, node_modules/.bin) dürfen laufen – nur im Modus
     „Alles automatisch“; sonst nur Werkzeuge aus dem Suchpfad.
+    erlaubt: „cargo“, „mypy“, „dotnet“, wenn der Nutzer diesen Befehl für das Projekt dauerhaft freigegeben hat.
+    hinweise: nimmt auf, was für den Nutzer wichtig ist (Prüfer ohne Freigabe ausgelassen).
 
     Liefert (benutzte Werkzeuge, neue Probleme). Keine Werkzeuge → ([], [])."""
     root = Path(root)
@@ -881,11 +994,12 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     used, issues = [], []
     t = trust_project
     for res in (lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
-                lint_mypy(root, changes, lines, t), lint_node(root, changes),
+                lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
-                lint_go(root, changes, lines), lint_cargo(root, changes, lines), lint_php(root, changes),
+                lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),
+                lint_php(root, changes),
                 lint_dotnet(root, changes, t), lint_sql(root, changes), lint_abap(root, changes, t), lint_abap_files(root, changes),
-                lint_lsp(root, changes, lines, t) if lsp else None):
+                lint_lsp(root, changes, lines, t, ("cs",) if "dotnet" in erlaubt else ()) if lsp else None):
         if res is None:
             continue
         name, found = res

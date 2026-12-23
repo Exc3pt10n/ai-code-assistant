@@ -104,7 +104,17 @@ main { flex: 1; overflow: hidden; display: flex; }
 .card-title { font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .card-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .card.permission { border-color: var(--warn); }
-.card.permission code { font: 13px var(--mono); background: var(--code-bg); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+.card.permission code { font: 13px var(--mono); background: var(--code-bg); padding: 2px 6px; border-radius: 4px; word-break: break-all; white-space: pre-wrap; }
+.card.permission { overflow-wrap: anywhere; }
+/* Rückfragen: jede Zeile wie im Original, lange Zeilen umbrechen statt nach rechts verschwinden, feste Leserichtung */
+pre.klartext, .step-detail.voll { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; direction: ltr; unicode-bidi: isolate; }
+pre.klartext { margin: 8px 0 4px; max-height: 320px; overflow: auto; padding: 8px 10px; background: var(--code-bg); border-radius: 6px; font: 13px/1.45 var(--mono); }
+.card.permission code, .card.permission pre.klartext, .step-detail.voll .diff > span { unicode-bidi: bidi-override; }
+.uz { color: var(--err); background: var(--del-bg); border-radius: 3px; font: 11px var(--mono); padding: 0 2px; }
+.card .explain.warn { color: var(--err); }
+.klar-warn { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; font-size: 13.5px; color: var(--err); }
+.klar-warn .ic { flex: none; margin-top: 2px; }
+.klar-lang { margin-top: 4px; }
 .file-row { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 14px; cursor: pointer; }
 .file-row .path { font-family: var(--mono); font-size: 13px; }
 .plus { color: var(--ok); font-variant-numeric: tabular-nums; } .minus { color: var(--err); font-variant-numeric: tabular-nums; }
@@ -784,6 +794,8 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .bh-body { flex: 1; min-width: 0; }
 .bh-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .bh-form { margin-top: 10px; }
+.git-hint-list, .gh-ask .commit-files { margin: 8px 0; padding-left: 18px; max-height: 160px; overflow: auto; font-size: 13px; }
+.git-hint-list code { word-break: break-all; }
 .bh-form label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .bh-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .bh-row input { flex: 1; min-width: 160px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
@@ -1021,6 +1033,7 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .card .commit-msg { margin: 8px 0 4px; padding: 8px 10px; background: var(--code-bg); border-radius: 6px; font: 13px var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto; }
 .card .commit-files { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; font-size: 13px; }
 .card .commit-files li { margin: 2px 0; }
+.commit-files code { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Vorschlagsliste über dem Eingabefeld („/“-Befehle, C2) */
 .composer-box { position: relative; }

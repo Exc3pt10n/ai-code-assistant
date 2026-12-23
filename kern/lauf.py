@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -16,9 +17,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
-from . import protokoll
+from . import gitsicher, guard, protokoll, tools
 from .agent import Agent, clean_text
-from .config import DEFAULTS, Settings
+from .config import DEFAULTS, Settings, data_dir
 from .project import Project
 from .tools import ToolResult
 
@@ -34,10 +35,39 @@ _ABGELEHNT = ("abgelehnt", "gesperrt", "Nur Antwort gewünscht")
 
 def git_schreibt(command: str) -> str | None:
     """Verändert der Befehl den Git-Stand oder GitHub? Dann der Name des Befehls, sonst None."""
-    for m in _GIT.finditer(command or ""):
-        if m.group(2).lower() not in GIT_READ:
-            return f"git {m.group(2).lower()}"
-    return "gh" if _GH.search(command or "") else None
+    roh = command or ""
+    glatt = guard.normal(roh)
+    for text in (roh, glatt, re.sub(r"[\"']", "", glatt)):    # auch „"git" push“ und „git "push"“
+        for m in _GIT.finditer(text):
+            if m.group(2).lower() not in GIT_READ:
+                return f"git {m.group(2).lower()}"
+        if _GH.search(text):
+            return "gh"
+    return None
+
+
+def _keine_uploads() -> Path:
+    """Ordner mit einem git-Hook, der jedes „git push“ abbricht – auch aus Skripten und mit eigener Push-Adresse."""
+    d = data_dir() / "kein-hochladen"
+    f = d / "pre-push"
+    text = "#!/bin/sh\necho 'git push ist in Auftraegen ohne Zuschauer gesperrt' >&2\nexit 1\n"
+    if not f.is_file() or f.read_text(encoding="utf-8") != text:
+        d.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8", newline="\n")
+    f.chmod(0o755)
+    return d
+
+
+def _push_adressen(root: Path) -> list[tuple[str, str]]:
+    """Eigene Push-Adressen in den git-Einstellungen: An ihnen ginge die Sperre `pushInsteadOf` vorbei."""
+    try:
+        r = gitsicher.run(["config", "-z", "--get-regexp", r"^(remote\..*\.pushurl|url\..*\.pushinsteadof)$"], root, text=True,
+                          timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if r.gesperrt and r.stderr != gitsicher.KEIN_PROJEKT:       # Einstellungen nicht vertraut: vorsichtshalber ohne Anmeldung
+        return [("gesperrt", "")]
+    return [(k, v) for k, _, v in (e.partition("\n") for e in r.stdout.split("\0")) if v]
 
 
 class LaufSettings(Settings):
@@ -59,12 +89,14 @@ class LaufSettings(Settings):
         self.notices.append("Die Einstellungen ließen sich nicht lesen; es gelten die Standardwerte.")
 
 
-def einstellen(st: LaufSettings, schreiben: bool, befehle: bool) -> LaufSettings:
+def einstellen(st: LaufSettings, schreiben: bool, befehle: bool, schutz: bool = True) -> LaufSettings:
     """Rechte dieses Laufs festlegen. Zugangsdaten bekommt der Lauf gar nicht erst."""
     aendern = schreiben or befehle
     st.values.update(unattended=True, no_checkpoint=True, github_token="", web_ollama_key="", chat_project=True, lauf=True, keine_befehle=not befehle,
                      work_mode="code" if aendern else "chat",
                      permission_mode="alles" if schreiben and befehle else "dateien" if schreiben else "fragen")
+    if befehle:                           # Windows: Befehle dürfen nur in dieser Kopie schreiben (sonst ohne Wirkung)
+        st.values["sandbox"] = schutz
     if not befehle:                       # Prüfskripte, Linter und Sprachserver starten Programme
         st.values.update(selftest=False, lint=False, language_server=False)
     return st
@@ -89,8 +121,8 @@ class Lauf:
     """Ein Auftrag von Anfang bis Ende. `ausfuehren` blockiert, `stoppen` darf aus einem anderen Thread kommen."""
 
     def __init__(self, project: Project, backend, st: LaufSettings, emit: Callable[[dict], None] | None = None,
-                 schreiben: bool = False, befehle: bool = False):
-        self.project, self.st = project, einstellen(st, schreiben, befehle)
+                 schreiben: bool = False, befehle: bool = False, schutz: bool = True):
+        self.project, self.st = project, einstellen(st, schreiben, befehle, schutz)
         self.schreiben, self.befehle = schreiben, befehle
         self._weiter = emit or (lambda ev: None)
         self.events: list[dict] = []
@@ -113,6 +145,10 @@ class Lauf:
             return "ja"
         if kind == "command" and self.befehle and not detail.get("reason"):
             return "ja"
+        if kind == "sandbox" and "geht in diesem Projekt nicht" not in str(detail.get("reason")):    # das meldet schon der Schritt
+            e = {"schritt": f"Führe aus: {detail.get('command')}", "grund": f"Schreibschutz: {detail.get('reason')}"}
+            if e not in self.abgelehnt:
+                self.abgelehnt.append(e)
         return "nein"
 
     def _befehl(self, command: str):
@@ -122,16 +158,46 @@ class Lauf:
                 f"Not run: `{was}` changes git history, branches or GitHub, and no user is available to approve it. "
                 "Leave commits and branches alone and continue with the task.",
                 f"abgelehnt (niemand da): {was} verändert den Git-Stand", ok=False)
+        if self.befehle and (refused := self._nach_draussen(str(command))):
+            return command, command, refused
         return self._permit(command)
 
-    def _umgebung(self) -> dict:
-        """Zweites Netz gegen Hochladen aus Skripten heraus: git push ins Netz läuft ins Leere, gh ist nicht angemeldet."""
-        env = self._env()
+    def _nach_draussen(self, command: str) -> ToolResult | None:
+        """Umleitungen aus dem Projekt heraus und bekannte Hochlade-Programme: niemand da, der das erlauben könnte."""
+        root = self.project.root
+        command = tools.adapt_command(command, root)
+        netz = guard.laedt_hoch(command)
+        if netz:
+            return ToolResult(f"Not run: `{netz}` would send data to another computer, and no user is available to approve it. "
+                              "Continue without uploading anything.",
+                              f"abgelehnt (niemand da): {netz} würde etwas hochladen", ok=False)
+        if tools.inline_script(command):                   # läuft ohne Konsole: > ist dort nur ein Vergleich
+            return None
+        quelle = self.st.get("projekt_quelle")             # der echte Projektordner, falls das hier eine Kopie ist
+        ziel = guard.schreibt_aussen(command, root, (tempfile.gettempdir(),), Path(quelle) if quelle else None)
+        if ziel:
+            return ToolResult(f"Not run: this would write outside the project folder ({ziel}), and no user is available to "
+                              "approve it. Write files only inside the project folder or the temp folder.",
+                              f"abgelehnt (niemand da): schreibt außerhalb des Projektordners ({ziel[:120]})", ok=False)
+        return None
+
+    def _umgebung(self, command: str = "", anmelden: bool = False) -> dict:
+        """Zweites Netz gegen Hochladen aus Skripten heraus: git push ins Netz läuft ins Leere, gh ist nicht angemeldet.
+        Den Schlüssel der App bekommt hier kein Befehl."""
+        env = self._env(command)
         for k in ("GH_TOKEN", "GITHUB_TOKEN"):
             env.pop(k, None)
         n = int(env.get("GIT_CONFIG_COUNT") or 0)
-        for p in _NETZ:
-            env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = "url.gesperrt://.pushInsteadOf", p
+        paare = [("url.gesperrt://.pushInsteadOf", p) for p in _NETZ]
+        paare += [("core.hooksPath", _keine_uploads().as_posix())]
+        eigene = _push_adressen(self.project.root)
+        if eigene:                                         # nur dann: Sonst fehlte der Zugang zu privaten Paketen
+            # Eine eigene Adresse zum Hochladen (pushurl) übergeht pushInsteadOf: genau diese auch sperren
+            paare += [("url.gesperrt://.insteadOf", v) for k, v in eigene if k.lower().endswith(".pushurl")]
+            paare += [("credential.helper", ""), ("core.askPass", "")]
+            env.update(GIT_ASKPASS="", SSH_ASKPASS="")
+        for k, v in paare:
+            env[f"GIT_CONFIG_KEY_{n}"], env[f"GIT_CONFIG_VALUE_{n}"] = k, v
             n += 1
         env.update(GIT_CONFIG_COUNT=str(n), GIT_TERMINAL_PROMPT="0")
         return env

@@ -1,6 +1,7 @@
 """Einstellungen und Ablageorte."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import threading
@@ -72,7 +73,17 @@ def data_dir() -> Path:
                 p = old
     else:
         p = Path.home() / ".kern"
-    p.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    # Verläufe, Anhänge und Protokolle gehen andere Benutzer dieses Rechners nichts an
+    p.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not base:                                 # einen selbst gewählten Ordner (KERN_HOME) nicht umstellen
+        try:
+            if p.stat().st_mode & 0o077:
+                p.chmod(0o700)                   # angelegt von einer Version bis 0.27.2
+        except OSError:
+            pass
     return p
 
 
@@ -247,6 +258,21 @@ def ersetzen(neu, ziel) -> None:
     os.replace(neu, ziel)
 
 
+_schreiben = threading.Lock()
+
+
+def privat_schreiben(ziel: Path, text: str) -> None:
+    """Datei mit Geheimnissen ersetzen; auch die Zwischendatei darf von Anfang an nur dieser Benutzer lesen."""
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ziel.with_suffix(".neu")
+    with _schreiben:
+        tmp.unlink(missing_ok=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as h:
+            h.write(text)
+        ersetzen(tmp, ziel)
+
+
 class Settings:
     def __init__(self, path: Path | None = None):
         self.path = path or (data_dir() / "settings.json")
@@ -303,6 +329,8 @@ class Settings:
         from . import protokoll                  # Schlüssel nie im Klartext ins Fehlerprotokoll (R2)
         for k in SECRET_KEYS:
             protokoll.add_secret(str(self.values.get(k) or ""))
+        if t := str(self.values.get("github_token") or ""):          # so steht er in der Anmeldung für git
+            protokoll.add_secret(base64.b64encode(f"x-access-token:{t}".encode()).decode())
 
     def get(self, key, default=None):
         return self.values.get(key, default)
@@ -330,12 +358,4 @@ class Settings:
         for k in SECRET_KEYS:                    # R3: Schlüssel nur verschlüsselt auf die Platte
             if data.get(k):
                 data[k] = geheim.protect(str(data[k]))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        if not geheim.available():
-            try:
-                os.chmod(tmp, 0o600)             # nur für dich lesbar
-            except OSError:
-                pass
-        ersetzen(tmp, self.path)
+        privat_schreiben(self.path, json.dumps(data, indent=2, ensure_ascii=False))

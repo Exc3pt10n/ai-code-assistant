@@ -18,6 +18,7 @@ import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
@@ -113,11 +114,19 @@ def _hang_up(ident: int | None) -> None:
             pass
 
 
+def _oeffnen(req, timeout: float):
+    """Ein Modell auf diesem Rechner wird nie über einen Proxy angesprochen – sonst ginge der Code dorthin."""
+    from .mcp_http import eigener_rechner
+    host = urllib.parse.urlsplit(req if isinstance(req, str) else req.full_url).hostname
+    proxy = [urllib.request.ProxyHandler({})] if eigener_rechner(host) else []
+    return urllib.request.build_opener(_Http, _Https, *proxy).open(req, timeout=timeout)
+
+
 def _post_stream(url: str, payload: dict, timeout: float = 600):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     try:
-        return urllib.request.build_opener(_Http, _Https).open(req, timeout=timeout)
+        return _oeffnen(req, timeout)
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "replace")
         if "support" in body.lower() and "tool" in body.lower():
@@ -172,7 +181,7 @@ def cancellable_chat(chat: Callable, model, messages, tools, num_ctx, on_token, 
 
 def _get_json(url: str, timeout: float = 3):
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r:
+        with _oeffnen(url, timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise BackendError(str(e)) from None
@@ -200,6 +209,11 @@ def unload_used(timeout: float = 4) -> list[str]:
     for t in threads:
         t.join(max(0.0, end - time.monotonic()))
     return done
+
+
+def dreht_sich(text: str) -> bool:
+    """Wiederholt eine lange Überlegung ihr Ende wörtlich? Dann bringt weiteres Nachdenken nichts."""
+    return any(text.count(text[len(text) - 200 - v:len(text) - v]) >= 3 for v in (0, 97, 211))
 
 
 class OllamaBackend:
@@ -265,7 +279,7 @@ class OllamaBackend:
         req = urllib.request.Request(self.url + "/api/delete", data=json.dumps({"model": model}).encode("utf-8"),
                                      headers={"Content-Type": "application/json"}, method="DELETE")
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with _oeffnen(req, 60) as r:
                 r.read()
         except urllib.error.HTTPError as e:
             raise BackendError(f"Löschen fehlgeschlagen (HTTP {e.code}): {e.read().decode('utf-8', 'replace')[:300]}") from None
@@ -437,6 +451,8 @@ class OllamaBackend:
         # mit zur Obergrenze. Ohne mehr Spielraum würde die Antwort selbst abgeschnitten.
         thinks = "thinking" in self.capabilities(model)
         limit = self.max_tokens * 3 if thinks and self.think else self.max_tokens
+        if thinks and self.think and self.think_budget > 12000:     # großes Budget: Platz für Überlegung und Antwort
+            limit += (self.think_budget - 12000) // 3
         payload = {
             "model": model,
             "messages": self._convert(messages),
@@ -452,6 +468,7 @@ class OllamaBackend:
         res = ChatResult()
         parts = []
         think_parts: list[str] = []
+        geprueft = 0
         self._mark_used(model)
         resp = _post_stream(self.url + "/api/chat", payload)
         first_token = None
@@ -478,6 +495,11 @@ class OllamaBackend:
                         first_token = time.perf_counter()
                     res.thinking_chars += len(m["thinking"])
                     think_parts.append(m["thinking"])
+                    if res.thinking_chars > 12000 and res.thinking_chars // 1000 > geprueft and not parts:
+                        geprueft = res.thinking_chars // 1000
+                        if dreht_sich("".join(think_parts)[-12000:]):
+                            res.cut = res.think_cut = True
+                            break
                     if self.think_budget and res.thinking_chars > self.think_budget and not parts:
                         res.cut = res.think_cut = True
                         break

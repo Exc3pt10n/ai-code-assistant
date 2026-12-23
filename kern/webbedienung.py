@@ -157,7 +157,7 @@ def acts(steps: list[dict]) -> bool:
 
 def label(s: dict) -> str:
     """Ein Schritt auf Deutsch, für die Rückfrage."""
-    t, x = s["target"], s["text"] if len(s["text"]) <= 200 else s["text"][:200] + " …"
+    t, x = s["target"], s["text"]
     if s["do"] == "click":
         return f"Klicke auf „{t}“" + (" und bestätige die Rückfrage der Seite" if _accept(s) else "")
     if s["do"] == "type":

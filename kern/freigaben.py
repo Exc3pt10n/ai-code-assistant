@@ -70,6 +70,49 @@ def _words(command: str) -> list[str]:
         return command.split()
 
 
+def programmname(wort: str) -> str:
+    """„"C:\\Program Files\\Git\\git.exe"“ → „git“"""
+    return re.sub(r"\.(exe|cmd|bat|com)$", "", wort.replace('"', "").replace("'", "").replace("\\", "/").rsplit("/", 1)[-1].lower())
+
+
+# Programme mit vielen Unterbefehlen: Ein Schalter an zweiter Stelle sagt nicht, was der Befehl tut
+MEHRZWECK = {"git", "npm", "pnpm", "yarn", "bun", "dotnet", "cargo", "go", "composer", "php", "python", "python3", "py", "node",
+             "deno", "perl", "ruby", "java", "sed", "awk", "gawk"}
+# harmlose Schalter davor: überspringen („git --no-pager diff“ gilt wie „git diff“)
+_WEG = {"git": r"--no-pager", "npm": r"--silent|-s", "pnpm": r"--silent|-s", "python": r"-[uB]", "python3": r"-[uB]",
+        "py": r"-3(\.\d+)?|-[uB]"}
+# Schalter, die nur prüfen bzw. nur Projektdateien testen
+_PRUEFT = {"php": {"-l", "--syntax-check"}, "node": {"--check", "--test"}}
+# starten den Befehl, der danach kommt
+VORSCHALT = {"call", "timeout", "env", "time", "xargs", "nice", "stdbuf", "nohup", "if", "for", "start", "watch"}
+SHELLS = {"bash", "sh", "zsh", "fish", "cmd", "powershell", "pwsh", "wsl"}
+# Schalter von git und find, die Programme starten, löschen oder in beliebige Dateien schreiben (git kennt auch Kurzformen)
+_STARTET = re.compile(r"^(--(o|ou|out|outp|outpu|output)(=|$)|--op|--ext|-O|--exec(=|$)|-exec(dir)?$|-ok(dir)?$|-delete$|-fprint|-fls)")
+
+
+def _schalter(w: list[str]) -> tuple[int, bool]:
+    """(Zahl der überspringbaren Wörter am Anfang, steht danach ein Schalter, mit dem alles möglich wäre?)"""
+    p, n = programmname(w[0]), 1
+    while n < len(w) and p in _WEG and re.fullmatch(_WEG[p], w[n]):
+        n += 1
+    offen = p in MEHRZWECK and len(w) > n and w[n].startswith("-") and w[n] != "-m" and not (
+        w[n] in _PRUEFT.get(p, ()) and not any(x.startswith("-") for x in w[n + 1:]))
+    return n, offen
+
+
+def ueberspringen(w: list[str]) -> int:
+    return _schalter(w)[0]
+
+
+def weit(command: str) -> bool:
+    """Sagen die ersten Wörter zu wenig darüber, was der Befehl tut? Dann gilt „Immer erlauben“ nur wörtlich."""
+    w = _words(str(command).strip())
+    if len(w) < 2:
+        return False
+    p = programmname(w[0])
+    return p in VORSCHALT or p in SHELLS or _schalter(w)[1] or p in ("git", "find") and any(_STARTET.match(x) for x in w[1:])
+
+
 def entry(command: str) -> str | None:
     """Was sich dauerhaft merken ließe: die ersten zwei Wörter (z. B. „dotnet test“,
     „php vendor/bin/phpunit“, „python -m pytest“), oder None, wenn der Befehl nie dauerhaft gelten darf."""
@@ -79,16 +122,17 @@ def entry(command: str) -> str | None:
     w = _words(command)
     if not w:
         return None
-    prog = Path(w[0].replace("\\", "/")).name.lower()
-    if prog in _NEVER or prog.removesuffix(".exe") in _NEVER:
+    prog = programmname(w[0])
+    if prog in _NEVER or weit(command):
         return None
+    w = w[:1] + w[_schalter(w)[0]:]
     if any(x.lower() in _INLINE for x in w[1:]):
         return None
     if len(w) >= 3 and (w[1] == "-m" or w[1].lower() in _DISPATCH):
         e = " ".join(w[:3])                         # „npm run build“, nicht jedes npm-Skript
     else:
         e = " ".join(w[:2])
-    if _NEVER_SUB.match(e) or ".." in e or re.match(r"^[a-z]:|^/|^~", e.split(" ", 1)[-1], re.I) and len(w) > 1:
+    if _NEVER_SUB.match(" ".join([prog, *e.split(" ")[1:]])) or ".." in e or re.match(r"^[a-z]:|^/|^~", e.split(" ", 1)[-1], re.I) and len(w) > 1:
         return None                                 # Netz/Installieren; Pfade außerhalb des Projekts
     return e
 

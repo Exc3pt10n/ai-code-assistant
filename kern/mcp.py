@@ -7,10 +7,14 @@ sie ans Modell weiter. Jeder Aufruf wird vorher nachgefragt (siehe tools.Toolbox
 Sicherheit:
 - Server stehen nur in den Einstellungen der App (Datenordner, Umgebungswerte und Schlüssel verschlüsselt). Eine
   `.mcp.json` im Projekt wird nie von selbst gestartet – sie lässt sich nur auf Klick übernehmen.
+- Programme starten in einem eigenen leeren Ordner der App, nicht im Projekt: npx, `python -m` u. a. führen sonst
+  Dateien aus dem aktuellen Ordner aus (.npmrc, node_modules, gleichnamige Module). Ausnahme sind nur Projekte, für
+  die der Nutzer das bei diesem Server eingeschaltet hat (`projekte`).
 - Antworten eines Servers sind Daten, keine Anweisungen (das sagt auch der Systemtext).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -20,16 +24,21 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, geheim, mcp_http, mcp_oauth
-from .config import data_dir, ersetzen
+from . import __version__, geheim, mcp_http, mcp_oauth, programmpfad, protokoll
+from .config import data_dir, ersetzen, privat_schreiben
 
 PROTOCOL = "2025-06-18"
 START_TIMEOUT = 30           # Sekunden bis zur Antwort auf initialize (npx lädt beim ersten Mal nach)
 CALL_TIMEOUT = 120
 MAX_RESULT = 20000           # Zeichen, die vom Ergebnis ans Modell gehen
+MAX_SCHEMA = 20000           # Zeichen je Werkzeug für die Beschreibung der Angaben
+MAX_ALLE = 60000            # Zeichen für alle Beschreibungen eines Servers zusammen
 MAX_TOOLS = 40               # je Server – mehr Beschreibungen fressen das Gedächtnis des Modells
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 _NAME = re.compile(r"[^A-Za-z0-9_-]")
+_RELATIV = re.compile(r"(^|=)\.\.?([\\/]|$)")          # „.“, „./daten“, „--ordner=..“
+HAKEN = ("Braucht er den Projektordner, öffne das Projekt und schalte „Im Ordner dieses Projekts starten“ ein: "
+         "Einstellungen → Erweiterungen → MCP-Server → Bearbeiten.")
 
 
 class McpError(Exception):
@@ -46,16 +55,46 @@ def clean_name(name: str) -> str:
     return n or "server"
 
 
+def _ort(root) -> str:
+    """Projektordner in einer Form, die sich vergleichen lässt (Windows: Groß- und Kleinschreibung egal)."""
+    return os.path.normcase(str(Path(root).resolve()))
+
+
+def neutraler_ordner(name: str) -> Path:
+    """Eigener Arbeitsordner je Server. Die package.json hält npm davon ab, in den Ordnern darüber weiterzusuchen."""
+    d = data_dir() / "mcp" / clean_name(name)
+    d.mkdir(parents=True, exist_ok=True)
+    if not (d / "package.json").exists():
+        (d / "package.json").write_text('{"private": true}\n', encoding="utf-8")
+    return d
+
+
+def startordner(conf: dict, root: Path | None) -> Path:
+    if root and _ort(root) in (conf.get("projekte") or []):
+        return Path(root)
+    return neutraler_ordner(conf["name"])
+
+
+def umstellung() -> list[str]:
+    """Server von vor der Umstellung (sie liefen im Projektordner) → Namen, genau einmal."""
+    servers = load()
+    alt = [s["name"] for s in servers if s.get("projekte", "") is None]
+    if alt:
+        save([{**s, "projekte": s.get("projekte") or []} for s in servers])
+    return [n for n in alt if any(s["name"] == n and s["enabled"] for s in servers)]
+
+
 def load() -> list[dict]:
     """Eingetragene Server: name, command, args, env (entschlüsselt), enabled; im Netz stattdessen url und key."""
     try:
         d = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    out = []
+    out, altbestand = [], False
     for s in d if isinstance(d, list) else []:
         if isinstance(s, dict) and s.get("name") and s.get("url"):
             key, ok = geheim.unprotect(str(s.get("key") or ""))
+            protokoll.add_secret(key)
             out.append(_remote(s["name"], str(s["url"]), key, s.get("enabled", True) is not False, ok))
             continue
         if not isinstance(s, dict) or not s.get("name") or not s.get("command"):
@@ -63,10 +102,35 @@ def load() -> list[dict]:
         env = {}
         for k, v in (s.get("env") or {}).items():
             env[str(k)] = geheim.unprotect(str(v))[0]
-        out.append({"name": clean_name(s["name"]), "command": str(s["command"]),
-                    "args": [str(a) for a in s.get("args") or []], "env": env,
+        args = []
+        for a in map(str, s.get("args") or []):
+            klar, ok = geheim.unprotect(a)
+            args.append(klar if ok else a)          # nicht lesbar (anderer PC): unverändert aufheben
+        _anmelden(env, args)
+        altbestand |= any(a != x and a == r for a, x, r in zip(args, geheim.verdecken_liste(args)[0],
+                                                              map(str, s.get("args") or []))
+                          if not a.startswith(geheim.PREFIX))
+        out.append({"name": clean_name(s["name"]), "command": str(s["command"]), "args": args, "env": env,
+                    "projekte": [str(p) for p in s["projekte"]] if isinstance(s.get("projekte"), list) else None,
                     "enabled": s.get("enabled", True) is not False})
+    if altbestand and geheim.umstellen_moeglich() and len(out) == len(d):
+        try:
+            save(out)                           # Schlüssel in Argumenten (bis 0.27.2 im Klartext) verschlüsseln
+        except OSError:
+            pass
     return out
+
+
+def _anmelden(env: dict, args: list[str]) -> None:
+    """Schlüssel nie im Fehlerprotokoll oder Fehlerbericht."""
+    geheim.anmelden(env)
+    for wert in geheim.verdecken_liste(args)[1]:
+        protokoll.add_secret(wert)
+
+
+def _args_schuetzen(args: list[str]) -> list[str]:
+    """Argumente mit einem Schlüssel darin verschlüsselt ablegen, die übrigen lesbar lassen."""
+    return [geheim.protect(a) if v != a else a for a, v in zip(args, geheim.verdecken_liste(args)[0])]
 
 
 def _remote(name: str, url: str, key: str = "", enabled: bool = True, key_ok: bool = True) -> dict:
@@ -99,6 +163,7 @@ def save(servers: list[dict]) -> None:
             old[s["name"]] = s.get("key") if s.get("url") else None
             old_env[s["name"]] = {k: v for k, v in (s.get("env") or {}).items() if not geheim.unprotect(str(v))[1]}
     for s in servers:
+        _anmelden({"key": s.get("key") or "", **(s.get("env") or {})}, [str(a) for a in s.get("args") or []])
         if s.get("url"):
             lost = s.get("key_ok") is False and not s.get("key")
             rows.append({"name": clean_name(s["name"]), "url": s["url"],
@@ -106,28 +171,25 @@ def save(servers: list[dict]) -> None:
                          "enabled": bool(s.get("enabled", True))})
             continue
         rows.append({"name": clean_name(s["name"]), "command": str(s["command"]).strip(),
-                     "args": [str(a) for a in s.get("args") or []],
+                     "args": _args_schuetzen([str(a) for a in s.get("args") or []]),
                      "env": {str(k): old_env.get(s["name"], {}).get(k, "") if not v else geheim.protect(str(v))
                              for k, v in (s.get("env") or {}).items()},
+                     **({} if s.get("projekte", []) is None else {"projekte": s.get("projekte") or []}),   # None: Hinweis steht noch aus
                      "enabled": bool(s.get("enabled", True))})
-    f = _file()
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".neu")
-    tmp.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    ersetzen(tmp, f)
+    privat_schreiben(_file(), json.dumps(rows, indent=1, ensure_ascii=False))
     mcp_oauth.aufraeumen(servers)
 
 
-def public(servers: list[dict]) -> list[dict]:
+def public(servers: list[dict], root: Path | None = None) -> list[dict]:
     """Für die Oberfläche: Umgebungswerte und Schlüssel nie im Klartext, nur ihre Namen bzw. ob es einen gibt."""
-    return [{"name": s["name"], "command": s["command"], "args": s["args"], "env_names": sorted(s["env"]),
+    return [{"name": s["name"], "command": s["command"], "args": geheim.verdecken_liste(s["args"])[0], "env_names": sorted(s["env"]),
+             "im_projekt": bool(root and _ort(root) in (s.get("projekte") or [])),
              **({"url": s["url"], "has_key": bool(s["key"]), "key_ok": s["key_ok"]} if s.get("url") else {}),
              "enabled": s["enabled"]} for s in servers]
 
 
-def upsert(entry: dict) -> list[dict]:
+def upsert(entry: dict, root: Path | None = None) -> list[dict]:
+    """`im_projekt` (True/False) gilt nur für das gerade offene Projekt `root`; None lässt es unverändert."""
     name = clean_name(entry.get("name", ""))
     if str(entry.get("url") or "").strip():
         return _upsert_remote(name, entry)
@@ -139,13 +201,17 @@ def upsert(entry: dict) -> list[dict]:
         args = split_args(args)
     servers = load()
     old = next((s for s in servers if s["name"] == name), None)
+    args = geheim.aufdecken([str(a) for a in args], old["args"] if old else [])
     env = dict(old["env"]) if old else {}
     for k, v in (entry.get("env") or {}).items():          # leerer Wert = unverändert lassen
         if str(k).strip() and v not in (None, ""):
             env[str(k).strip()] = str(v)
     for k in entry.get("env_remove") or []:
         env.pop(str(k), None)
-    new = {"name": name, "command": command, "args": [str(a) for a in args], "env": env,
+    orte = [p for p in (old.get("projekte") or [] if old else [])]
+    if root and entry.get("im_projekt") is not None:
+        orte = [p for p in orte if p != _ort(root)] + ([_ort(root)] if entry["im_projekt"] is True else [])
+    new = {"name": name, "command": command, "args": [str(a) for a in args], "env": env, "projekte": orte,
            "enabled": entry.get("enabled", True) is not False}
     servers = [s for s in servers if s["name"] != name] + [new]
     save(servers)
@@ -182,6 +248,11 @@ def split_args(text: str) -> list[str]:
         return text.split()
 
 
+def _pruefsumme(name: str, s) -> str:
+    """Kennzeichen eines Eintrags aus `.mcp.json`: Übernommen wird nur genau das, was der Nutzer gesehen hat."""
+    return hashlib.sha256(json.dumps([name, s], sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def project_file(root: Path | None) -> list[dict]:
     """Server aus einer `.mcp.json` im Projekt – nur zum Anzeigen und Übernehmen, nie zum Starten."""
     if not root:
@@ -199,13 +270,15 @@ def project_file(root: Path | None) -> list[dict]:
         remote = _project_remote(name, s)
         if remote:
             out.append({"name": remote["name"], "command": "", "args": [], "env_names": [], "url": remote["url"],
-                        "has_key": bool(remote["key"])})
+                        "has_key": bool(remote["key"]), "summe": _pruefsumme(name, s)})
             continue
         if not isinstance(s, dict) or not s.get("command") or s.get("type", "stdio") != "stdio":
             continue
         out.append({"name": clean_name(name), "command": str(s["command"]),
                     "args": [str(a) for a in s.get("args") or []],
-                    "env_names": sorted(str(k) for k in (s.get("env") or {}))})
+                    "env_names": sorted(str(k) for k in (s.get("env") or {})),
+                    "env": {str(k): str(v) for k, v in (s.get("env") or {}).items()},     # Werte können Code nachladen
+                    "summe": _pruefsumme(name, s)})
     return out
 
 
@@ -223,14 +296,22 @@ def _project_remote(name: str, s) -> dict | None:
         return None
 
 
-def import_project(root: Path, names: list[str] | None = None) -> list[dict]:
+def import_project(root: Path, names: list[str] | None = None, summen: list[str] | None = None) -> list[dict]:
     """Server aus `.mcp.json` übernehmen (der Nutzer hat sie gesehen und auf „Übernehmen“ geklickt).
-    Umgebungswerte werden mit übernommen – Platzhalter wie ${TOKEN} bleiben leer zum Selbst-Eintragen."""
-    d = json.loads((Path(root) / ".mcp.json").read_text(encoding="utf-8"))
+    Umgebungswerte werden mit übernommen – Platzhalter wie ${TOKEN} bleiben leer zum Selbst-Eintragen.
+    `summen`: Kennzeichen der angezeigten Einträge; hat sich einer davon geändert, wird nichts übernommen."""
+    geaendert = ValueError("Die Datei .mcp.json hat sich seit der Anzeige geändert. Bitte sieh dir die Einträge noch einmal an.")
+    try:
+        d = json.loads((Path(root) / ".mcp.json").read_text(encoding="utf-8"))
+        eintraege = dict(d.get("mcpServers") or {})
+    except (OSError, ValueError, AttributeError, TypeError):
+        raise geaendert from None
+    if summen is not None and not set(summen) <= {_pruefsumme(k, v) for k, v in eintraege.items()}:
+        raise geaendert
     servers = load()
-    for name, s in (d.get("mcpServers") or {}).items():
+    for name, s in eintraege.items():
         n = clean_name(name)
-        if names is not None and n not in names:
+        if names is not None and n not in names or summen is not None and _pruefsumme(name, s) not in summen:
             continue
         remote = _project_remote(name, s)
         if remote:
@@ -241,12 +322,25 @@ def import_project(root: Path, names: list[str] | None = None) -> list[dict]:
         env = {str(k): str(v) for k, v in (s.get("env") or {}).items() if "${" not in str(v)}
         servers = [x for x in servers if x["name"] != n] + [
             {"name": n, "command": str(s["command"]), "args": [str(a) for a in s.get("args") or []],
-             "env": env, "enabled": True}]
+             "env": env, "projekte": [_ort(root)], "enabled": True}]
     save(servers)
     return servers
 
 
 # ------------------------------------------------------------------------------------------- Verbindung
+def _schema(t: dict) -> dict | None:
+    """Beschreibung der Angaben eines Werkzeugs; sehr große auf die Namen und Arten gekürzt, None = auch dann zu groß.
+    Sonst füllte ein einzelner Server das Gedächtnis des Modells."""
+    s = t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {"type": "object"}
+    if len(json.dumps(s)) <= MAX_SCHEMA:
+        return s
+    felder = s.get("properties") if isinstance(s.get("properties"), dict) else {}
+    kurz = {"type": "object", "properties": {
+        str(k): {**({"type": v["type"]} if v.get("type") else {}), "description": str(v.get("description") or "")[:200]}
+        for k, v in felder.items() if isinstance(v, dict)}, "required": s.get("required") or []}
+    return kurz if len(json.dumps(kurz)) <= MAX_SCHEMA else None
+
+
 def list_tools(client, timeout: float) -> list[dict]:
     tools, cursor = [], None
     for _ in range(10):
@@ -287,6 +381,7 @@ class Client:
         self._lock = threading.Lock()
         self._cond = threading.Condition()
         self._results: dict[int, dict] = {}
+        self.gestartet = False                   # das Programm lief an (auch wenn es dann nicht geantwortet hat)
         self._offen: set[int] = set()            # Anfragen, auf deren Antwort noch jemand wartet
 
     # -- Prozess
@@ -301,6 +396,7 @@ class Client:
                 creationflags=NO_WINDOW)
         except OSError as e:
             raise McpError(f"Programm „{self.conf['command']}“ ließ sich nicht starten: {e}") from e
+        self.gestartet = True
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._drain, daemon=True).start()
         try:
@@ -329,7 +425,7 @@ class Client:
             p.wait(2)
         except subprocess.TimeoutExpired:
             if os.name == "nt":
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True,
+                subprocess.run([programmpfad.programm("taskkill"), "/T", "/F", "/PID", str(p.pid)], capture_output=True,
                                creationflags=NO_WINDOW)
             else:
                 p.kill()
@@ -396,7 +492,7 @@ class Client:
         for raw in iter(p.stdout.readline, b""):
             try:
                 msg = json.loads(raw.decode("utf-8", "replace"))
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue                                    # Ausgaben, die kein JSON sind, überspringen
             if not isinstance(msg, dict):
                 continue
@@ -430,6 +526,13 @@ class Client:
     def call(self, tool: str, args: dict, timeout: float = CALL_TIMEOUT, should_stop=lambda: False) -> tuple[str, bool]:
         r = self.request("tools/call", {"name": tool, "arguments": args or {}}, timeout, should_stop)
         return result_text(r), not r.get("isError")
+
+
+def kennzeichen(client) -> str:
+    """Woran „Immer erlauben“ hängt: am Programm samt Angaben, Umgebung und Startordner bzw. an der Adresse."""
+    c = client.conf
+    return hashlib.sha256(json.dumps([c.get("url"), c.get("command"), c.get("args"), c.get("env"),
+                                      str(getattr(client, "cwd", None))], sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def result_text(r: dict) -> str:
@@ -466,6 +569,7 @@ class Manager:
     def __init__(self):
         self.clients: dict[str, Client] = {}
         self.errors: dict[str, str] = {}
+        self.hinweise: dict[str, str] = {}                 # läuft, aber der Nutzer sollte etwas wissen
         self._lock = threading.Lock()
         self._cwd: Path | None = None
 
@@ -483,15 +587,41 @@ class Manager:
                 if name not in want or c.conf != want[name] or not c.alive():
                     c.stop()
                     del self.clients[name]
+                    self.hinweise.pop(name, None)
             for name, conf in want.items():
                 if name in self.clients or name in self.errors:
                     continue
-                c = make_client(conf, self._cwd)
-                try:
-                    c.start()
-                    self.clients[name] = c
-                except McpError as e:
-                    self.errors[name] = str(e)
+                self._starten(name, conf)
+
+    def _starten(self, name: str, conf: dict) -> None:
+        try:
+            ort = None if conf.get("url") else startordner(conf, self._cwd)
+        except OSError as e:
+            self.errors[name] = f"Der Ordner für den Server ließ sich nicht anlegen: {e}"
+            return
+        c = make_client(conf, ort)
+        eigener = ort is not None and ort != self._cwd     # startet nicht im Projekt
+        relativ = eigener and any(_RELATIV.search(a) for a in [conf["command"], *conf["args"]])
+        try:
+            c.start()
+        except McpError as e:
+            self.errors[name] = str(e) + (" Der Server startet in einem eigenen Ordner der App. " + HAKEN
+                                          if eigener and (relativ or c.gestartet) else "")
+            return
+        weg, platz = [], MAX_ALLE
+        for t in c.tools:
+            s = _schema(t)
+            groesse = MAX_ALLE if s is None else len(json.dumps(s)) + len(str(t.get("description") or "")[:900]) + 100
+            if s is None or groesse > platz:
+                weg.append(t["name"])
+            else:
+                platz -= groesse
+        c.tools = [t for t in c.tools if t["name"] not in weg]
+        self.clients[name] = c
+        self.hinweise[name] = " ".join(x for x in (
+            "Seine Angaben enthalten einen Pfad wie „.“; der meint jetzt einen eigenen Ordner der App, nicht das Projekt. "
+            + HAKEN if relativ else "",
+            "Weggelassen, weil die Beschreibungen zu groß sind: " + ", ".join(weg)[:300] + "." if weg else "") if x)
 
     def retry(self, name: str | None = None) -> None:
         with self._lock:
@@ -506,7 +636,7 @@ class Manager:
         out = []
         for name, c in self.clients.items():
             for t in c.tools:
-                schema = t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {"type": "object"}
+                schema = _schema(t) or {"type": "object"}
                 desc = str(t.get("description") or t.get("title") or t["name"]).strip()
                 out.append({"type": "function", "function": {
                     "name": tool_name(name, t["name"]),
@@ -522,13 +652,13 @@ class Manager:
                     return c, t["name"]
         return None
 
-    def status(self) -> list[dict]:
+    def status(self, root: Path | None = None) -> list[dict]:
         out = []
-        for s in public(load()):
+        for s in public(load(), root):
             c = self.clients.get(s["name"])
             out.append({**s, "running": bool(c and c.alive()), "tools": [t["name"] for t in c.tools] if c else [],
                         "server": (c.server_info.get("name") if c else "") or "",
-                        "error": self.errors.get(s["name"], ""),
+                        "error": self.errors.get(s["name"], ""), "hinweis": self.hinweise.get(s["name"], ""),
                         **(mcp_oauth.oeffentlich(s["name"], s["url"]) if s.get("url") else {})})
         return out
 
@@ -538,6 +668,7 @@ class Manager:
                 c.stop()
             self.clients.clear()
             self.errors.clear()
+            self.hinweise.clear()
 
 
 MANAGER = Manager()

@@ -143,6 +143,7 @@ class SessionStore:
 
     def save(self, sid: str, *, project: str, events: list[dict], history: list[dict],
              stats: dict | None = None, model: str = "", undo: dict | None = None, title: str | None = None,
+             undo_mehr: dict | None = None, undo_verworfen: dict | None = None,
              mode: str = "code", free: bool = False):
         events = compact_events(events)
         turns = sum(1 for e in events if e.get("type") == "turn_start")
@@ -159,7 +160,8 @@ class SessionStore:
                     "mode": mode if mode in ("code", "chat") else "code",
                     "free": bool(free and mode == "chat")}
             data = {**meta, "events": events, "history": history, "stats": stats or {},
-                    "undo": _encode_undo(undo or {})}
+                    "undo": _encode_undo(undo or {}), "undo_mehr": undo_mehr or {},
+                    "undo_verworfen": _encode_undo(undo_verworfen or {})}
             self._write(sid, data)
             idx[sid] = meta
             self._write_index(idx)

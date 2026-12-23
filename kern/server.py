@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import socket
 import sys
 import re
 import os
@@ -22,13 +23,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geplant, github, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from . import kontext
 from .config import CATALOG, MANY_FILES, PROFILES, Settings, broad_folder, data_dir, default_ctx, free_dir, is_free_dir
-from .project import Project, git_info, git_info_reset
+from .project import Project, git_info, git_info_reset, git_karte
 
 UI_DIR = Path(__file__).parent / "ui"
 _UI_CACHE: dict[str, bytes] = {}
@@ -95,6 +96,18 @@ def clean_prefs(v) -> dict[str, str]:
 class App:
     mcp_starting = False
 
+    def start_adresse(self, basis: str) -> str:
+        """Adresse für ein Browserfenster. Befehlszeile und Verlauf können andere lesen; darum steht darin nur ein Code,
+        der genau einmal gilt, nicht der Zugang."""
+        return f"{basis}start?code={self._start_code}"
+
+    def start_einloesen(self, code: str) -> bool:
+        with self._start_schloss:
+            ok = bool(self._start_code) and secrets.compare_digest(code.encode("utf-8", "replace"), self._start_code.encode())
+            if ok:
+                self._start_code = ""
+        return ok
+
     def restart_mcp(self) -> None:
         """F4: Server nach einer Änderung im Hintergrund (neu) starten – das kann bei npx dauern."""
         root = self.project.root if self.project and not is_free_dir(self.project.root) else None
@@ -160,6 +173,7 @@ class App:
             old = self.settings.get("work_mode") == "chat" and self.settings.get("chat_project")
             self.settings.update(project_mode="chat" if old else "code")
         self.token = secrets.token_urlsafe(24)
+        self._start_code, self._start_schloss = secrets.token_urlsafe(24), threading.Lock()
         self.bus = EventBus()
         self.backend = make_backend(self.settings)
         self.project: Project | None = None
@@ -259,7 +273,7 @@ class App:
         seen = s.get("last_seen_version") or __version__
         return {
             "version": __version__,
-            "notices": list(getattr(s, "notices", [])),
+            "notices": list(getattr(s, "notices", [])) + geheim.hinweise(),
             "whats_new": changelog.newer_than(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
@@ -291,7 +305,9 @@ class App:
                 "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
                 "git": git_info(self.project.root) if self.project.indexed else None,
+                "git_karte": None if is_free_dir(self.project.root) else git_karte(self.project.root),
                 "rules": 0 if is_free_dir(self.project.root) else projektregeln.count(self.project.root),
+                "rules_frei": is_free_dir(self.project.root) or projektregeln.ist_frei(self.project.root),
                 "notes": len(notizen.alle(None if is_free_dir(self.project.root) else self.project.root)),
                 "rule_files": [] if is_free_dir(self.project.root) else
                 [{"name": f["name"], "chars": f["chars"], "cut": f["cut"]}
@@ -330,6 +346,8 @@ class App:
         old_auto = self.settings.get("ctx_auto", True)
         clean = {}
         for k, v in values.items():
+            if k not in EINSTELLBAR:                 # z. B. die Adresse für Updates: nur in der Datei änderbar
+                continue
             if k == "work_mode" and v not in ("code", "chat"):
                 continue
             if k == "ui_zoom":
@@ -536,8 +554,11 @@ class App:
             for k, v in (restore.get("stats") or {}).items():
                 if k in agent.session_stats and isinstance(v, (int, float)):
                     agent.session_stats[k] = v
+            verworfen = sessions.decode_undo(restore.get("undo_verworfen") or {})
             for turn, files in sessions.decode_undo(restore.get("undo") or {}).items():
-                agent.turn_changes[turn] = ChangeSet(originals=files)
+                mehr = (restore.get("undo_mehr") or {}).get(turn) or {}
+                agent.turn_changes[turn] = ChangeSet(originals=files, nachher=mehr.get("nachher"),
+                                                     danach=mehr.get("danach") or {}, verworfen=verworfen.get(turn) or {})
         return agent
 
     def save_session(self):
@@ -551,6 +572,10 @@ class App:
             meta = self.sessions.save(self.session_id, project=str(proj.root), events=events,
                                       history=agent.history, stats=agent.session_stats,
                                       model=self.settings["model"], undo=undo,
+                                      undo_mehr={t: {"nachher": cs.nachher, "danach": cs.danach}
+                                                 for t, cs in agent.turn_changes.items() if isinstance(cs, ChangeSet)},
+                                      undo_verworfen={t: cs.verworfen for t, cs in agent.turn_changes.items()
+                                                      if getattr(cs, "verworfen", None)},
                                       mode=self.settings.get("work_mode") or "code",
                                       free=is_free_dir(proj.root))
         except OSError:
@@ -658,6 +683,16 @@ class App:
         root = str(self.project.root)
         ok = [p for p in (self.settings.get("broad_ok") or []) if p != root]
         self.settings.update(broad_ok=[root] + ok[:49])
+
+    def git_vertrauen(self, h: str, antwort: str):
+        """Antwort auf die Karte „Git ist hier ausgeschaltet“: „ja“ (vertrauen) oder „ohne“ (ohne Git arbeiten)."""
+        if self.project is None:
+            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+        root = self.project.root
+        gitsicher.antworten(root, h, antwort)
+        git_info_reset(root)
+        if antwort == "ja" and not self.beschaeftigt():
+            self.project.refresh()                   # die Dateiliste kommt jetzt wieder von git
 
     def rules_root(self):
         """Projektordner für die Projektregeln – nicht im freien Chat."""
@@ -981,13 +1016,14 @@ class App:
         self.open_project(str(dest))
         return str(dest)
 
-    def github_publish(self, name: str, private: bool, description: str = "", secrets_ok: bool = False) -> dict:
+    def github_publish(self, name: str, private: bool, description: str = "", secrets_ok: bool = False,
+                       hooks: str = "") -> dict:
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
-            repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok)
+            repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok, hooks=hooks)
         except github.NeedsConfirm as e:
             raise ConfirmNeeded(e) from None
         except github.GitHubError as e:
@@ -1011,20 +1047,115 @@ class App:
         finally:
             git_info_reset(self.project.root)
 
-    def checkpoint_restore(self, cp: str, turn: str = "") -> list[str]:
+    # ---------- „Rückgängig“ (Änderungskarte) ----------
+    def undo(self, turn: str, gesehen: list | None = None) -> dict:
+        """Wurde etwas nach dem Auftrag weiterbearbeitet, erst fragen: {"frage": Dateien}. gesehen: diese Dateien hat der
+        Nutzer in der Rückfrage bestätigt."""
+        cs = self.agent.turn_changes.get(turn) if self.agent else None
+        if not cs:
+            raise ValueError("Für diese Änderung sind keine Originaldateien mehr gespeichert.")
+        spaeter = cs.spaeter(self.project)
+        if spaeter and sorted(gesehen or []) != spaeter:
+            return {"files": [], "frage": spaeter, "unbekannt": cs.nachher is None}
+        files = self.agent.undo(turn)
+        if not files:
+            raise ValueError("Nicht zurückgesetzt: " + "; ".join(cs.fehler[:5]) if cs.fehler else
+                             "Für diese Änderung sind keine Originaldateien mehr gespeichert.")
+        self.bus.publish({"type": "undone", "turn": turn, "files": files, "zurueck": bool(cs.verworfen),
+                          "fehler": cs.fehler[:20]})
+        self.save_session()
+        return {"files": files}
+
+    def undo_zurueck(self, turn: str) -> dict:
+        """„Doch wiederherstellen“ nach „Rückgängig“."""
+        if self.beschaeftigt():
+            raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
+        files = self.agent.undo_zurueck(turn) if self.agent else []
+        cs = self.agent.turn_changes.get(turn) if self.agent else None
+        if not files:
+            raise ValueError("Nicht wiederhergestellt: " + "; ".join(cs.fehler[:5]) if cs and cs.fehler else
+                             "Dieses Zurücksetzen lässt sich nicht mehr aufheben.")
+        self.bus.publish({"type": "undone_zurueck", "turn": turn, "files": files, "fehler": cs.fehler[:20]})
+        self.save_session()
+        return {"files": files}
+
+    # ---------- „Stand vor dieser Aufgabe“ (Karte „Befehle haben … verändert“) ----------
+    def _checkpoint_plan(self, cp: str) -> tuple[dict, dict]:
+        """files: hat dieser Auftrag geändert (wird zurückgesetzt); spaeter: davon danach noch einmal geändert (oder das
+        ist nicht mehr zu erkennen); bleibt: nur von woanders oder von anderen Aufträgen geändert."""
+        with self.bus.lock:
+            log = list(self.bus.log)
+        ev = next((e for e in reversed(log) if e.get("type") == "checkpoint" and e.get("id") == cp), None)
+        if not ev:
+            raise ValueError("Diesen Sicherungspunkt gibt es in dieser Unterhaltung nicht.")
+        ende = next((e["end"] for e in reversed(log) if e.get("type") == "savepoint" and e.get("turn") == ev.get("turn")
+                     and e.get("end")), "")
+        root = self.project.root
+        jetzt = checkpoint.diff(root, cp, None)
+        try:
+            files = jetzt & checkpoint.diff(root, cp, ende)
+            da = checkpoint.dateien(root, ende)
+            spaeter = files & (checkpoint.diff(root, ende, None)
+                               | {f for f in files if f not in da and os.path.lexists(root / f)})
+        except checkpoint.CheckpointError:                # älterer Chat oder Endstand schon aufgeräumt
+            bekannt = ev.get("files") or []
+            files = jetzt & set(bekannt) if len(bekannt) == ev.get("count") else jetzt
+            spaeter = files
+        return ev, {"files": sorted(files), "spaeter": sorted(spaeter), "bleibt": sorted(jetzt - files)}
+
+    def checkpoint_restore(self, cp: str, gesehen: dict | None = None) -> dict:
+        """Nur die Dateien dieses Auftrags. Ohne gesehen erst die Vorschau; gesehen: die Vorschau, die der Nutzer bestätigt
+        hat – stimmt sie nicht mehr, wird nichts zurückgesetzt."""
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
-            files = checkpoint.restore(self.project.root, cp)
+            ev, plan = self._checkpoint_plan(cp)
+            if not plan["files"]:
+                raise ValueError("Diese Dateien sind schon auf dem Stand vor der Aufgabe.")
+            if gesehen is None:
+                return {"plan": plan, "files": []}
+            if not isinstance(gesehen, dict) or any(sorted(gesehen.get(k) or []) != plan[k] for k in ("files", "spaeter")):
+                raise ValueError("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen.")
+            sicher, files, offen = self._zuruecksetzen(cp, plan["files"], "vor dem Zurücksetzen")
         except checkpoint.CheckpointError as e:
             raise ValueError(str(e)) from None
-        git_info_reset(self.project.root)
-        self.project.refresh()
-        self.bus.publish({"type": "checkpoint_restored", "id": cp, "turn": turn, "files": files})
+        self.bus.publish({"type": "checkpoint_restored", "id": cp, "turn": ev.get("turn"), "files": files, "sicher": sicher})
+        self.bus.publish({"type": "rewound", "id": sicher, "files": files})          # „Doch wiederherstellen“
+        if self.agent:
+            self.agent.history.append({"role": "user", "content": "[Note: the user reset these files to their state before "
+                                       "one of your tasks: " + ", ".join(files[:40]) + "]"})
         self.save_session()
-        return files
+        return {"files": files, "offen": offen}
+
+    def _zuruecksetzen(self, cp: str, ziel, label: str) -> tuple[str, list[str], list[str]]:
+        """Jetzigen Stand sichern, dann diese Dateien zurücksetzen. → (Sicherung, zurückgesetzt, nicht möglich)
+        Zurückgesetzt heißt: seit der Sicherung verändert, auch wenn eine Datei danach nicht genau dem Sicherungspunkt
+        entspricht (ältere Punkte, ein Formatierer nebenher). Nur so lässt sich wirklich jede davon zurückholen."""
+        root = self.project.root
+        aendern = set(ziel) & checkpoint.diff(root, cp, None)       # der Rest ist schon auf diesem Stand
+        sicher = checkpoint.create(root, label, dazu=ziel)
+        if not sicher:
+            raise ValueError("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts geändert.")
+        files, fehler = set(), None
+        try:
+            files = set(checkpoint.restore(root, cp, aendern, sicher))
+        except (checkpoint.CheckpointError, OSError) as e:           # vielleicht mittendrin
+            fehler = e
+        try:
+            files |= aendern & checkpoint.diff(root, sicher, None)
+        except (checkpoint.CheckpointError, OSError):
+            files = set(aendern)                                     # unklar: lieber zu viel zum Aufheben anbieten
+        if fehler and not files:
+            raise ValueError(f"Das Zurücksetzen ist fehlgeschlagen, geändert wurde nichts: {fehler}")
+        files = sorted(files)
+        git_info_reset(root)
+        self.project.refresh()
+        offen = sorted(aendern - set(files))
+        if offen and not files:
+            raise ValueError("Keine Datei ließ sich ändern (gesperrt oder gerade in Bearbeitung?): " + ", ".join(offen[:5]))
+        return sicher, files, offen
 
     # ---------- G4: „Ab hier neu“ ----------
     def _rewind_events(self) -> list[dict]:
@@ -1068,15 +1199,11 @@ class App:
                 p = zurueck.plan(root, events, turn)
                 if sorted(seen or []) != p["files"]:
                     raise ValueError("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen.")
-                safety = checkpoint.create(root, "vor dem Zurücksetzen")
-                if not safety:
-                    raise ValueError("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts zurückgesetzt.")
-                back["files"] = checkpoint.restore(root, p["point"], set(p["files"]))
+                if p["files"]:
+                    safety, back["files"], back["offen"] = self._zuruecksetzen(p["point"], p["files"], "vor dem Zurücksetzen")
             except checkpoint.CheckpointError as e:
                 raise ValueError(str(e)) from None
-            git_info_reset(root)
-            self.project.refresh()
-            note = {"type": "rewound", "id": safety, "files": back["files"]}
+            note = {"type": "rewound", "id": safety, "files": back["files"]} if p["files"] else None
         if chat:
             self._rewind_chat(events, turn)
         elif back["files"]:
@@ -1124,22 +1251,21 @@ class App:
         ev = next((e for e in events if e.get("type") == "rewound" and e.get("id") == point), None)
         if not ev or any(e.get("type") == "rewound_undone" and e.get("id") == point for e in events):
             raise ValueError("Dieses Zurücksetzen lässt sich nicht mehr aufheben.")
-        root = self.project.root
         try:
-            checkpoint.create(root, "vor dem Wiederherstellen")
-            files = checkpoint.restore(root, point, set(ev["files"]))
+            _, files, offen = self._zuruecksetzen(point, ev["files"], "vor dem Wiederherstellen")
         except checkpoint.CheckpointError as e:
             raise ValueError(str(e)) from None
-        git_info_reset(root)
-        self.project.refresh()
         self.agent.history.append({"role": "user", "content": "[Note: the user restored these files again: "
                                    + ", ".join(files[:40]) + "]"})
-        self.bus.publish({"type": "rewound_undone", "id": point, "files": files})
+        if not offen:                                   # sonst bleibt der Knopf für einen neuen Versuch
+            self.bus.publish({"type": "rewound_undone", "id": point, "files": files})
         self.save_session()
+        if offen:
+            raise ValueError("Nicht wiederhergestellt (gesperrt oder gerade in Bearbeitung?): " + ", ".join(offen[:5]))
         return files
 
-    def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False) -> dict:
-        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok))
+    def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
+        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks))
 
     def github_scan(self) -> dict:
         """Sicherheitsprüfung des ganzen Projekts: Dateien und komplette Geschichte."""
@@ -1182,8 +1308,8 @@ class App:
         self.project.refresh()
         return res
 
-    def github_move(self, target: str, public_ok: bool = False, secrets_ok: bool = False) -> dict:
-        res = self._git_action(lambda gh, root: gh.move(root, target, public_ok=public_ok, secrets_ok=secrets_ok))
+    def github_move(self, target: str, public_ok: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
+        res = self._git_action(lambda gh, root: gh.move(root, target, public_ok=public_ok, secrets_ok=secrets_ok, hooks=hooks))
         if self.agent:
             self.agent.system = None          # Anweisungen nennen das verbundene Repository
         return res
@@ -1577,6 +1703,15 @@ def browse(path: str) -> dict:
     return {"path": str(p), "parent": parent, "dirs": dirs[:500], "git": (p / ".git").exists()}
 
 
+# Was die Oberfläche über /api/settings ändern darf. Alles andere hat eigene Wege (Konto, Freigaben, zuletzt geöffnet)
+# oder steht nur in der Einstellungsdatei (update_api, update_repo, github_web …): Damit ließe sich sonst umleiten, woher die
+# App ihre Updates holt und wohin sie den GitHub-Schlüssel schickt.
+EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "tool_mode", "max_steps", "steps_auto",
+               "command_timeout", "auto_update", "think", "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode",
+               "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
+               "permission_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
+
+
 class ConfirmNeeded(ValueError):
     """GitHub-Aktion braucht eine Bestätigung des Nutzers (siehe github.NeedsConfirm)."""
 
@@ -1585,9 +1720,19 @@ class ConfirmNeeded(ValueError):
         self.need, self.findings, self.info = e.need, e.findings, e.info
 
 
+# Was die Seite laden darf: nur eigene Dateien. Eingeschleustes HTML könnte so weder Skripte starten noch etwas nach
+# draußen schicken. Stile stehen vielfach direkt im HTML (style="…"), Skripte nie.
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avatars.githubusercontent.com; "
+       "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# Im eigenen Fenster ruft pywebview Python über eval() und new Function auf (Ordner-Dialog). Eine Skript-Regel könnte
+# das brechen und lässt sich nur unter Windows prüfen – dort deshalb nur der Schutz vor dem Einbetten.
+CSP_FENSTER = "frame-ancestors 'none'"
+
+
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = 30                # Sekunden ohne Daten; der Ereignisstrom sendet alle 15 s und bleibt offen
 
         def log_message(self, *a):
             pass
@@ -1601,30 +1746,48 @@ def make_handler(app: App):
             tok = self.headers.get("X-Kern-Token") or (query.get("token") or [""])[0]
             return secrets.compare_digest(tok.encode("utf-8", "replace"), app.token.encode())
 
+        def end_headers(self):
+            """Schutz-Kopfzeilen für jede Antwort, auch für Fehler und den Ereignisstrom."""
+            self.send_header("Content-Security-Policy", CSP_FENSTER if app.native_window else CSP)
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")      # die Adresse der Startseite enthält den Zugang
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            super().end_headers()
+
         def _send(self, code: int, body: bytes, ctype: str):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")      # die Adresse der Startseite enthält den Zugang
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
         def _json(self, obj, code=200):
             self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
-        def _body(self) -> dict:
+        def _abgelehnt(self, code: int, text: bytes):
+            """Ablehnen und trennen: Der ungelesene Rest der Anfrage gälte sonst als nächste Anfrage."""
+            self.close_connection = True
+            self._send(code, text, "text/plain")
+
+        def _body(self, hoechstens: int = 0) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
-            if n > (15_000_000 if self.path.startswith("/api/attach") else 5_000_000):
+            if n < 0 or n > (hoechstens or (15_000_000 if self.path.startswith("/api/attach") else 5_000_000)):
+                self.close_connection = True
                 raise ValueError("Anfrage zu groß")
-            raw = self.rfile.read(n) if n else b"{}"
+            try:
+                raw = self.rfile.read(n) if n else b"{}"
+            except TimeoutError:                # angekündigt, aber nie geschickt
+                raise ConnectionAbortedError from None
             return json.loads(raw or b"{}")
 
         # ---- GET ----
         def do_GET(self):
             if not self._host_ok():
-                return self._send(403, b"forbidden", "text/plain")
+                return self._abgelehnt(403, b"forbidden")
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path == "/":
@@ -1635,12 +1798,15 @@ def make_handler(app: App):
                 prefs = json.dumps(clean_prefs(app.settings.get("ui_prefs")), ensure_ascii=False)
                 html = html.replace("__UI_PREFS__", escape(prefs, quote=True))
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            if u.path == "/start":          # Seite im Browser, ohne Zugang: den holt sie sich über /api/start
+                html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", "").replace("__UI_PREFS__", "{}")
+                return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if u.path in STATIC:
                 return self._send(200, _ui_file(u.path[1:]), STATIC[u.path] + "; charset=utf-8")
             if not u.path.startswith("/api/"):
                 return self._send(404, b"not found", "text/plain")
             if not self._auth(q):
-                return self._send(401, b"unauthorized", "text/plain")
+                return self._abgelehnt(401, b"unauthorized")
             if u.path == "/api/state":
                 return self._json(app.state())
             if u.path == "/api/github/repos":
@@ -1662,8 +1828,8 @@ def make_handler(app: App):
                     for k, t in datenbank.TYPES.items()]})
             if u.path == "/api/mcp":
                 root = app.project.root if app.project and not is_free_dir(app.project.root) else None
-                return self._json({"servers": mcp.MANAGER.status(), "starting": app.mcp_starting,
-                                   "project": mcp.project_file(root)})
+                return self._json({"servers": mcp.MANAGER.status(root), "starting": app.mcp_starting,
+                                   "project": mcp.project_file(root), "open": bool(root)})
             if u.path == "/api/geplant":
                 return self._json(app.geplant.ansicht())
             if u.path == "/api/tools/job":
@@ -1713,10 +1879,18 @@ def make_handler(app: App):
         # ---- POST ----
         def do_POST(self):
             if not self._host_ok():
-                return self._send(403, b"forbidden", "text/plain")
+                return self._abgelehnt(403, b"forbidden")
             u = urlparse(self.path)
+            if u.path == "/api/start":
+                try:
+                    code = str(self._body(1000).get("code") or "")
+                except (ValueError, AttributeError):
+                    code = ""
+                if not self._auth({}) and not app.start_einloesen(code):
+                    return self._abgelehnt(401, b"unauthorized")
+                return self._json({"token": app.token, "prefs": clean_prefs(app.settings.get("ui_prefs"))})
             if not self._auth(parse_qs(u.query)):
-                return self._send(401, b"unauthorized", "text/plain")
+                return self._abgelehnt(401, b"unauthorized")
             try:
                 b = self._body()
                 p = u.path
@@ -1796,7 +1970,8 @@ def make_handler(app: App):
                     datenbank.remove(str(b.get("name", "")))
                 elif p == "/api/mcp/save":
                     mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "url", "key",
-                                                       "key_remove", "enabled", "client_id", "client_secret")})
+                                                       "key_remove", "enabled", "client_id", "client_secret", "im_projekt")},
+                               app.project.root if app.project and not is_free_dir(app.project.root) else None)
                     app.restart_mcp()
                 elif p == "/api/mcp/remove":
                     mcp.remove(str(b.get("name", "")))
@@ -1813,7 +1988,7 @@ def make_handler(app: App):
                 elif p == "/api/mcp/import":
                     if not app.project or is_free_dir(app.project.root):
                         raise ValueError("Kein Projekt geöffnet.")
-                    mcp.import_project(app.project.root, b.get("names"))
+                    mcp.import_project(app.project.root, summen=[str(x) for x in b.get("summen") or []])
                     app.restart_mcp()
                 elif p == "/api/approvals/remove":
                     # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
@@ -1854,12 +2029,9 @@ def make_handler(app: App):
                 elif p == "/api/undo":
                     if app.beschaeftigt():
                         raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
-                    files = app.agent.undo(str(b.get("turn"))) if app.agent else []
-                    if not files:
-                        raise ValueError("Für diese Änderung sind keine Originaldateien mehr gespeichert.")
-                    app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
-                    app.save_session()
-                    return self._json({"ok": True, "files": files})
+                    return self._json({"ok": True, **app.undo(str(b.get("turn")), b.get("gesehen"))})
+                elif p == "/api/undo/zurueck":
+                    return self._json({"ok": True, **app.undo_zurueck(str(b.get("turn")))})
                 elif p == "/api/reject_hunk":
                     if not app.agent:
                         raise ValueError("Keine Sitzung offen")
@@ -1922,7 +2094,8 @@ def make_handler(app: App):
                 elif p == "/api/project/rules":
                     root = app.rules_root()
                     return self._json({"ok": True, "text": projektregeln.read(root) or projektregeln.TEMPLATE,
-                                       "path": projektregeln.REL_PATH, "exists": projektregeln.path(root).exists()})
+                                       "path": projektregeln.REL_PATH, "exists": projektregeln.path(root).exists(),
+                                       "wartet": projektregeln.count(root) > 0 and not projektregeln.ist_frei(root)})
                 elif p.startswith("/api/skills"):
                     # H1: Übersicht, Ansehen, Freigabe und An/Aus in den Einstellungen
                     root = app.project.root if app.project and not is_free_dir(app.project.root) else None
@@ -1941,9 +2114,10 @@ def make_handler(app: App):
                     elif what:
                         raise ValueError("Unbekannte Aktion.")
                     return self._json({"ok": True, **skills.overview(root)})
-                elif p.startswith(("/api/notizen", "/api/rollen")):
+                elif p.startswith(("/api/notizen", "/api/rollen", "/api/projekttexte")):
+                    from . import projekttexte
                     root = app.project.root if app.project and not is_free_dir(app.project.root) else None
-                    teil = notizen if p.startswith("/api/notizen") else rollen
+                    teil = notizen if p.startswith("/api/notizen") else rollen if p.startswith("/api/rollen") else projekttexte
                     return self._json({"ok": True, **teil.anfrage(root, re.sub(r"^/api/[a-z]+", "", p), b)})
                 elif p == "/api/project/hooks":
                     root = app.rules_root()
@@ -1955,8 +2129,9 @@ def make_handler(app: App):
                            (("vor", hook_ereignisse.VOR), ("ende", hook_ereignisse.ENDE)) if k in b}
                     text = str(b.get("text", ""))[:20000]
                     if "text" in b and (hooks.parse(text) or hooks.path(root).exists()):
+                        text = text.replace("\r\n", "\n")
                         hooks.write(root, text)
-                        hooks.trust(root)          # selbst geschrieben = freigegeben
+                        hooks.trust(root, text)    # selbst geschrieben = freigegeben
                     for rel, t in neu.items():
                         hook_ereignisse.speichern(root, rel, t)
                     return self._json({"ok": True, "count": hooks.count(root) + hook_ereignisse.anzahl(root)})
@@ -1970,6 +2145,8 @@ def make_handler(app: App):
                         app.agent.rule_dismissed.update(str(r) for r in (b.get("rules") or [])[:10])
                 elif p == "/api/project/broad_ok":
                     app.broad_ok()
+                elif p == "/api/project/git_trust":
+                    app.git_vertrauen(str(b.get("hash", "")), str(b.get("answer", "")))
                 elif p == "/api/access":
                     app.set_access(str(b.get("access", "")))
                 elif p == "/api/project/none":
@@ -1983,10 +2160,10 @@ def make_handler(app: App):
                 elif p == "/api/github/open":
                     return self._json({"ok": True, "path": app.github_open(str(b.get("full_name", "")))})
                 elif p == "/api/checkpoint/restore":
-                    return self._json({"ok": True, "files": app.checkpoint_restore(str(b.get("id", "")), str(b.get("turn", "")))})
+                    return self._json({"ok": True, **app.checkpoint_restore(str(b.get("id", "")), b.get("gesehen"))})
                 elif p == "/api/git/push":
                     return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")), bool(b.get("as_pr")),
-                                                                          bool(b.get("secrets_ok")))})
+                                                                          bool(b.get("secrets_ok")), str(b.get("hooks", "")))})
                 elif p == "/api/github/scan":
                     return self._json({"ok": True, "result": app.github_scan()})
                 elif p == "/api/github/overview":
@@ -1996,7 +2173,7 @@ def make_handler(app: App):
                         str(b.get("kind", "")), str(b.get("name", "")), str(b.get("year", "")), bool(b.get("overwrite")))})
                 elif p == "/api/github/move":
                     return self._json({"ok": True, "result": app.github_move(
-                        str(b.get("target", "")), bool(b.get("public_ok")), bool(b.get("secrets_ok")))})
+                        str(b.get("target", "")), bool(b.get("public_ok")), bool(b.get("secrets_ok")), str(b.get("hooks", "")))})
                 elif p == "/api/git/branches":
                     return self._json({"ok": True, "branches": app.git_branches()})
                 elif p == "/api/git/switch":
@@ -2014,7 +2191,7 @@ def make_handler(app: App):
                 elif p == "/api/github/publish":
                     return self._json({"ok": True, "repo": app.github_publish(
                         str(b.get("name", "")), bool(b.get("private", True)), str(b.get("description", "")),
-                        bool(b.get("secrets_ok")))})
+                        bool(b.get("secrets_ok")), str(b.get("hooks", "")))})
                 elif p == "/api/whats_new/seen":
                     app.settings.update(last_seen_version=__version__)
                 elif p == "/api/diagnose":
@@ -2022,12 +2199,14 @@ def make_handler(app: App):
                     path = diagnose.build(extra={"modell": app.settings.get("model"),
                                                  "server": app.settings.get("backend")})
                     diagnose.reveal(path)
-                    return self._json({"ok": True, "path": str(path)})
+                    return self._json({"ok": True, "path": str(path), "hinweis": diagnose.hinweis()})
                 elif p == "/api/commands":
                     from . import befehle
                     root = app.project.root if app.project and not (app.agent and app.agent.free_chat()) else None
                     return self._json({"ok": True, "commands": [
-                        {k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")}
+                        {**{k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")},
+                         **({"beschreibung": (c["beschreibung"] + " · braucht deine Freigabe").strip(" ·")}
+                            if c.get("frei") is False else {})}
                         for c in befehle.all_commands(root) + skills.commands(root)], "dir": befehle.PROJECT_DIR if root else ""})
                 elif p == "/api/files/find":
                     # C3: Vorschläge für „@datei“ – Name zuerst, dann Pfad; Ordner mit Punkt am Anfang zuletzt
@@ -2119,6 +2298,7 @@ def make_handler(app: App):
             try:
                 return method(self)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
                 return None                    # Fenster geschlossen, während die Antwort unterwegs war
             except Exception as e:  # noqa: BLE001
                 from . import protokoll
@@ -2134,10 +2314,21 @@ def make_handler(app: App):
     return Handler
 
 
+class _Server(ThreadingHTTPServer):
+    """Unter Windows darf kein anderes Programm denselben Port öffnen (`SO_REUSEADDR` erlaubte das dort)."""
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
     for attempt in range(20):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+            httpd = _Server(("127.0.0.1", port), make_handler(app))
             break
         except OSError:
             # fester Port noch belegt (z. B. kurz nach einem Neustart durch ein Update): kurz warten
@@ -2146,6 +2337,5 @@ def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
             time.sleep(0.5)
     from . import webansicht
     webansicht.OWN_SERVERS.add(httpd)       # view_page darf die App selbst nicht öffnen
-    httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd

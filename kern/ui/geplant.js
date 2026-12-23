@@ -69,9 +69,9 @@ function gpForm(j) {
     <div class="set-label">Was darf der Auftrag?</div>
     <div class="set-options">
       ${radio("lesen", "Nur lesen", "Liest das Projekt und schreibt eine Antwort. Ändert nichts und führt nichts aus, auch keine Tests.")}
-      ${radio("zweig", "Tests ausführen und ändern – auf eigenem Zweig", "Arbeitet in einer getrennten Kopie des letzten Commits. Dein Projektordner und deine offenen Änderungen bleiben unberührt. Braucht Git.")}
+      ${radio("zweig", "Tests ausführen und ändern – auf eigenem Zweig", "Arbeitet in einer getrennten Kopie des letzten Commits. Die Änderungen landen auf einem eigenen Zweig, nicht in deinem Projektordner. Braucht Git.")}
     </div>
-    <div class="set-help" id="gpRisk">Befehle laufen ohne Rückfrage mit deinen Benutzerrechten. Riskante Befehle und alles, was etwas hochlädt, werden abgelehnt. Wähle das nur für Projekte, denen du vertraust.</div>
+    <div class="set-help" id="gpRisk">Befehle laufen ohne Rückfrage mit deinen Benutzerrechten. Riskante Befehle, <code>git push</code> und bekannte Hochlade-Befehle werden abgelehnt. Skripte des Projekts können trotzdem auf andere Ordner und das Netz zugreifen. Unter Windows läuft alles mit dem Schreibschutz für andere Ordner. Wähle das nur für Projekte, denen du vertraust.</div>
     <div class="set-label">Wann?</div>
     <div class="gp-when"><select id="gpKind" class="set-input" aria-label="Zeitplan">
         <option value="taeglich">Täglich</option><option value="wochentage">An bestimmten Tagen</option><option value="stunden">Alle x Stunden</option></select>
@@ -120,7 +120,7 @@ function onPlannedEvent(ev) {
   c.innerHTML = `<div class="ch-head">${ic("list")}<span class="ch-title">Geplanter Auftrag: ${esc(ev.status)}</span></div>
     <div class="explain">${ev.branch ? `Die Änderungen liegen auf dem lokalen Zweig <code>${esc(ev.branch)}</code>${ev.commit ? ` (Commit <code>${esc(ev.commit)}</code>)` : ""}, ausgehend von <code>${esc(ev.base)}</code>. Dein Projektordner ist unverändert, hochgeladen wurde nichts. Zum Ansehen oben beim Projekt auf diesen Zweig wechseln.`
       : ev.mode === "zweig" ? "Keine Änderungen – der Zweig wurde wieder entfernt." : "Nur gelesen, nichts geändert."}${ev.note ? `<br>${esc(ev.note)}` : ""}</div>
-    ${(ev.abgelehnt || []).length ? `<div class="explain" style="margin-top:6px">Nicht erlaubt, weil niemand zustimmen konnte:<ul>${ev.abgelehnt.map((a) => `<li>${esc(a.schritt)} – ${esc(a.grund)}</li>`).join("")}</ul></div>` : ""}`;
+    ${(ev.abgelehnt || []).length ? `<div class="explain" style="margin-top:6px">Nicht erlaubt, weil niemand zustimmen konnte:<ul>${ev.abgelehnt.map((a) => `<li>${klar(a.schritt)} – ${klar(a.grund)}</li>`).join("")}${ev.mehr ? `<li>… und ${ev.mehr} weitere</li>` : ""}</ul></div>` : ""}`;
   $("messages").appendChild(c);
 }
 

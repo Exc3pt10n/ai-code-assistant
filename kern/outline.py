@@ -25,26 +25,29 @@ LANG = {
     ".hdbtable": "sql",
 }
 
+# Jedes Muster muss in linearer Zeit scheitern: keine Wiederholung, deren Teile dasselbe (z. B. Leerraum) aufnehmen
+# können – sonst rechnet Python an einer einzigen Zeile minutenlang und hält die ganze App an.
 _PATTERNS = {
     "js": [
-        r"^\s*(export\s+)?(default\s+)?(async\s+)?function\b[\s*]*\w*\s*\(",
+        r"^\s*(export\s+)?(default\s+)?(async\s+)?function\b[\s*]*(\w+\s*)?\(",
         r"^\s*(export\s+)?(default\s+)?(abstract\s+)?class\s+\w+",
         r"^\s*(export\s+)?(interface|type|enum)\s+\w+",
         r"^\s*(export\s+)?(const|let|var)\s+\w+\s*(:[^=]+)?=\s*(async\s*)?(\([^)]*\)|\w+)\s*=>",
-        r"^\s{2,4}(public\s+|private\s+|protected\s+|static\s+|async\s+|get\s+|set\s+)*(?!if\b|for\b|while\b|switch\b|return\b|catch\b)\w+\s*\([^)]*\)\s*(:\s*[^{]+)?\{\s*$",
+        r"^\s{2,4}(public\s+|private\s+|protected\s+|static\s+|async\s+|get\s+|set\s+)*(?!if\b|for\b|while\b|switch\b|return\b|catch\b)\w+\s*\([^)]*\)\s*(:[^{]+)?\{\s*$",
     ],
     "java": [
-        r"^\s*(public|private|protected|internal|static|final|abstract|sealed|open|data|override|async|partial|\s)*\s*(class|interface|enum|record|struct|object|fun|func|extension|protocol)\s+\w+",
-        r"^\s*(public|private|protected|internal|static|final|abstract|override|virtual|async|synchronized|\s)+[\w<>\[\],.? ]+\s+\w+\s*\([^;]*$",
+        r"^\s*((public|private|protected|internal|static|final|abstract|sealed|open|data|override|async|partial)\s+)*(class|interface|enum|record|struct|object|fun|func|extension|protocol)\s+\w+",
+        r"^((?=\s* )\s{3,}|(?=\s|public|private|protected|internal|static|final|abstract|override|virtual|async|synchronized)"
+        r"[\w<>\[\],.?\s]*[\w<>\[\],.?]\s+)\w+\s*\([^;]*$",
     ],
     "go": [r"^func\s", r"^type\s+\w+", r"^(var|const)\s+\w+"],
     "rust": [r"^\s*(pub(\([^)]*\))?\s+)?(async\s+)?(unsafe\s+)?(fn|struct|enum|trait|impl|mod|type|const|static|macro_rules!)\b"],
     "c": [
-        r"^(static\s+|inline\s+|extern\s+|virtual\s+|const\s+|unsigned\s+|struct\s+)*[A-Za-z_][\w:<>,*& ]*\s+[*&]?[A-Za-z_][\w:~]*\s*\([^;]*$",
+        r"^(static\s+|inline\s+|extern\s+|virtual\s+|const\s+|unsigned\s+|struct\s+)*[A-Za-z_]([\w:<>,*& ]*[\w:<>,*&])?\s+[*&]?[A-Za-z_][\w:~]*\s*\([^;]*$",
         r"^\s*(typedef\s+)?(struct|class|enum|union|namespace)\s+\w+",
         r"^#define\s+\w+\(",
     ],
-    "php": [r"^\s*(abstract\s+|final\s+)?(class|interface|trait)\s+\w+", r"^\s*(public|private|protected|static|\s)*function\s+\w+"],
+    "php": [r"^\s*(abstract\s+|final\s+)?(class|interface|trait)\s+\w+", r"^\s*((public|private|protected|static)\s+)*function\s+\w+"],
     "ruby": [r"^\s*(class|module|def)\s+"],
     "lua": [r"^\s*(local\s+)?function\s+"],
     "shell": [r"^\s*(function\s+)?\w+\s*\(\)\s*\{"],
@@ -92,7 +95,7 @@ def _regex_outline(text: str, pats) -> list[tuple[int, str]]:
 def _python_outline(text: str) -> list[tuple[int, str]] | None:
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):      # die letzten zwei: zu tief verschachtelt
         return None
     lines = text.splitlines()
     out: list[tuple[int, str]] = []

@@ -90,9 +90,10 @@ def enable() -> str:
         ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 3000, None)
     except Exception:  # noqa: BLE001
         pass
+    from . import programmpfad
     app = _ollama_app()
     for exe in ("ollama app.exe", "ollama.exe"):
-        subprocess.run(["taskkill", "/IM", exe, "/F"], capture_output=True, creationflags=NO_WINDOW)
+        subprocess.run([programmpfad.programm("taskkill"), "/IM", exe, "/F"], capture_output=True, creationflags=NO_WINDOW)
     time.sleep(2)
     if app is None:
         return ("Speichersparmodus eingerichtet. Bitte Ollama jetzt einmal selbst starten "

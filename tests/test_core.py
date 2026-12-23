@@ -164,8 +164,10 @@ def test_permissions(proj, tmp_path):
     assert not r.ok and "rejected" in r.text
     r = tb.run("run_command", {"command": "python -c \"print('hallo')\""})
     assert r.ok and "hallo" in r.text
-    r = tb.run("run_command", {"command": "python -c \"print(2)\""})   # "immer" gilt weiter
+    r = tb.run("run_command", {"command": "python -c \"print('hallo')\""})   # "immer" gilt weiter
     assert asked == ["edit", "command"]
+    r = tb.run("run_command", {"command": "python -c \"print(2)\""})   # anderer Code ist ein anderer Befehl
+    assert asked == ["edit", "command", "command"]
 
 
 def test_command_timeout(proj, tmp_path):
@@ -782,6 +784,7 @@ def test_question_stream_is_not_cut(tmp_path):
 # ---------------------------------------------------------------- Auto-Update
 def _fake_github(tmp_path, version, extra_files=None, token=None):
     """Startet einen Mini-Server, der die GitHub-API für ein Repository nachbildet."""
+    import hashlib as _hl
     import io as _io
     import threading as _th
     import zipfile as _zf
@@ -798,6 +801,8 @@ def _fake_github(tmp_path, version, extra_files=None, token=None):
         for rel, data in (extra_files or {}).items():
             z.writestr("o-kern-abc123/" + rel, data)
     zipdata = buf.getvalue()
+    with _zf.ZipFile(_io.BytesIO(zipdata)) as z:         # liegt jedem Release ab 0.27.3 bei
+        summen = "".join(f"{_hl.sha256(z.read(n)).hexdigest()}  {n.split('/', 1)[1]}\n" for n in z.namelist())
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -808,6 +813,10 @@ def _fake_github(tmp_path, version, extra_files=None, token=None):
                 self.send_response(404); self.end_headers(); return
             if self.path.endswith("/releases/latest"):
                 body = json.dumps({"tag_name": f"v{version}", "draft": False, "prerelease": False}).encode()
+            elif self.path.endswith(f"/releases/tags/v{version}"):
+                body = json.dumps({"assets": [{"id": 7, "name": "SHA256SUMS.txt"}]}).encode()
+            elif self.path.endswith("/releases/assets/7"):
+                body = summen.encode()
             elif self.path.endswith(f"/zipball/v{version}"):
                 body = zipdata
             elif "/zipball/main" in self.path or "/contents/" in self.path:

@@ -5,15 +5,20 @@ Ablauf:
    Releases entstehen nur, nachdem der Windows-Build mit allen Tests grün war – ein Stand auf `main`, der
    noch geprüft wird (oder durchgefallen ist), wird nie angeboten (Sprint 14, R1).
 2. Installieren: Quellarchiv genau dieses Releases laden und nur die Programmdateien ersetzen. Einstellungen,
-   Messdaten (Datenordner des Programms) und die Python-Umgebung (.venv) bleiben unberührt.
+   Messdaten (Datenordner des Programms) und die Python-Umgebung (.venv) bleiben unberührt. Jede Datei muss zu
+   den Prüfsummen passen, die der Bau-Lauf nach bestandenen Tests beigelegt hat, und die Version muss neuer sein.
+   Das schützt vor vertauschten oder von Hand angelegten Ständen, nicht vor jemandem, der Releases erstellen darf:
+   Dagegen hülfe nur eine Signatur.
    Ist der Programmordner ein Git-Klon, wird stattdessen `git pull --ff-only` ausgeführt.
 3. Aktiv wird die neue Version nach einem Neustart (Knopf in der Oberfläche oder nächster Start).
 
 Für private Repositories braucht GitHub einen Zugangsschlüssel (Einstellung `github_token`,
-nur Lesezugriff auf Inhalte nötig). Der Schlüssel wird nur an api.github.com geschickt.
+nur Lesezugriff auf Inhalte nötig). Der Schlüssel wird nur an api.github.com geschickt, auch nicht an den
+Rechner, zu dem GitHub für das Archiv weiterleitet.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import re
@@ -25,7 +30,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import __version__
+from . import __version__, gitsicher, umleitung
 from .config import ersetzen
 
 INSTALL_DIR = Path(__file__).resolve().parent.parent
@@ -33,6 +38,10 @@ INSTALL_DIR = Path(__file__).resolve().parent.parent
 KEEP = {".venv", ".git", ".kern-fenster", "__pycache__"}
 MAX_ZIP = 50 * 1024 * 1024
 UPDATABLE_ROOT_FILES = {"requirements.txt", "AI Code Assistant starten.bat", "start.sh"}
+
+
+PRUEFSUMMEN = "SHA256SUMS.txt"           # liegt jedem Release bei, siehe .github/scripts/pruefsummen.py
+PRUEFSUMMEN_AB = (0, 27, 3)              # ältere Releases haben noch keine
 
 
 class UpdateError(Exception):
@@ -49,7 +58,7 @@ def _request(url: str, token: str = "", accept: str = "application/vnd.github+js
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with umleitung.oeffnen(req, timeout) as r:
             data = r.read(MAX_ZIP + 1)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404):
@@ -81,6 +90,27 @@ def check(repo: str, token: str = "", api: str = "https://api.github.com", branc
             "available": parse_version(latest) > parse_version(__version__)}
 
 
+def _pruefsummen(repo: str, tag: str, token: str, api: str) -> dict[str, str] | None:
+    """Datei → SHA-256 aus dem Release. None: ein älteres Release, das noch keine Prüfsummen hat."""
+    try:
+        info = json.loads(_request(f"{api}/repos/{repo}/releases/tags/{tag}", token).decode("utf-8", "replace"))
+        nr = next((int(a["id"]) for a in info.get("assets") or [] if a.get("name") == PRUEFSUMMEN), None)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UpdateError("Antwort von GitHub nicht lesbar.") from None
+    if nr is None:
+        if parse_version(tag) < PRUEFSUMMEN_AB:
+            return None
+        raise UpdateError("Dieser Version liegen keine Prüfsummen bei, sie wird deshalb nicht installiert.")
+    text = _request(f"{api}/repos/{repo}/releases/assets/{nr}", token, accept="application/octet-stream").decode("utf-8", "replace")
+    return {m[2]: m[1].lower() for m in re.finditer(r"^([0-9a-fA-F]{64}) [ *](.+?)\r?$", text, re.M)}
+
+
+def _wird_aktualisiert(rel: str) -> bool:
+    """Nur das Programm selbst aktualisieren; Installer, Tests, Anleitung usw. gehören nicht in den
+    Installationsordner (dort liegt z. B. auch die mitgelieferte Python-Laufzeit)."""
+    return rel.startswith("kern/") or rel in UPDATABLE_ROOT_FILES
+
+
 def is_git_checkout(root: Path = INSTALL_DIR) -> bool:
     return (root / ".git").exists()
 
@@ -91,13 +121,16 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
     if not (root / "kern" / "__init__.py").exists():
         raise UpdateError(f"Programmordner nicht erkannt: {root}")
     if is_git_checkout(root):
-        r = subprocess.run(["git", "pull", "--ff-only", "-q"], cwd=root, capture_output=True, text=True,
-                           timeout=120)
+        # vertraut: der Programmordner selbst, dessen Code läuft ohnehin gerade
+        r = gitsicher.run(["pull", "--ff-only", "-q"], root, text=True, timeout=120, vertraut=True)
         if r.returncode:
             raise UpdateError("git pull fehlgeschlagen: " + (r.stderr or r.stdout).strip()[:300])
         return {"version": _local_version(root), "changed": None}
 
     tag, release_version = latest_release(repo, token, api)
+    installiert = _local_version(root)
+    if parse_version(release_version) <= parse_version(installiert):
+        raise UpdateError(f"Version {release_version} ist nicht neuer als die installierte ({installiert}).")
     data = _request(f"{api}/repos/{repo}/zipball/{tag}", token, timeout=120)
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
@@ -111,15 +144,18 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
         if not parts or any(p in ("..", "") or p in KEEP for p in parts) or PurePosixPath(*parts).is_absolute():
             continue
         rel = "/".join(parts)
-        # Nur das Programm selbst aktualisieren; Installer, Tests, Anleitung usw. gehören nicht
-        # in den Installationsordner (dort liegt z. B. auch die mitgelieferte Python-Laufzeit).
-        if rel.startswith("kern/") or rel in UPDATABLE_ROOT_FILES:
+        if _wird_aktualisiert(rel):
             files[rel] = zf.read(info)
     if "kern/__init__.py" not in files or "kern/server.py" not in files:
         raise UpdateError("Update-Archiv enthält kein AI Code Assistant.")
     new_version = re.search(r'__version__\s*=\s*["\']([^"\']+)', files["kern/__init__.py"].decode("utf-8", "replace"))
     if not new_version or new_version.group(1) != release_version:
         raise UpdateError("Das Archiv passt nicht zur veröffentlichten Version – Update abgebrochen.")
+    summen = _pruefsummen(repo, tag, token, api)
+    if summen is not None:
+        erwartet = {rel: h for rel, h in summen.items() if _wird_aktualisiert(rel)}
+        if erwartet != {rel: hashlib.sha256(inhalt).hexdigest() for rel, inhalt in files.items()}:
+            raise UpdateError("Das Archiv passt nicht zu den Prüfsummen der veröffentlichten Version – Update abgebrochen.")
 
     old_req = (root / "requirements.txt").read_bytes() if (root / "requirements.txt").exists() else b""
     # Erst alles in einen Zwischenordner schreiben, dann Datei für Datei austauschen.
@@ -189,6 +225,11 @@ def _austauschen(root: Path, stage: Path, rels: list[str]) -> None:
 # Paketname in requirements.txt → Modulname (sonst: Name mit _ statt -)
 IMPORT_NAME = {"pywebview": "webview"}
 PYPI = "https://pypi.org/pypi"
+# Geprüfte Fassung und SHA-256 des Pakets „py3-none-any“, dieselbe wie in installer/requirements.lock
+FESTE_PAKETE = {
+    "pywebview": ("6.2.1", "9d07275f53894ab4d5e2e0e996227193e7187dec276d9b624dccbce029216b46"),
+    "sqlglot": ("30.39.0", "e64ceb1c7d7dc14958961bc36d307fbf1c645348701eac5287f395a0b2d5b894"),
+}
 
 
 def _embedded_site_packages() -> Path | None:
@@ -214,9 +255,8 @@ def ensure_packages(root: Path = INSTALL_DIR, site: Path | None = None, fetch=No
     """Fehlende reine Python-Pakete aus requirements.txt nachladen – nur im mitgelieferten Python des Installers.
     Dort gibt es kein pip, und ein Update aus der App ersetzt nur den Programmcode: Ohne diesen Schritt käme ein
     neu hinzugekommenes Paket (z. B. sqlglot für die SQL-Prüfung) nie an. Geladen wird nur ein Wheel für alle
-    Plattformen (py3-none-any) von PyPI, geprüft mit der SHA-256-Prüfsumme aus PyPI.
+    Plattformen (py3-none-any) von PyPI, in der festen Fassung mit der mitgelieferten Prüfsumme (FESTE_PAKETE).
     Liefert {"installed": [...], "failed": {name: grund}}."""
-    import hashlib
     import importlib
     import importlib.util
     site = site or _embedded_site_packages()
@@ -233,7 +273,8 @@ def ensure_packages(root: Path = INSTALL_DIR, site: Path | None = None, fetch=No
         except (ImportError, ValueError):
             pass
         try:
-            meta = json.loads(fetch(f"{PYPI}/{name}/json"))
+            fest, summe = FESTE_PAKETE.get(name.lower(), ("", ""))
+            meta = json.loads(fetch(f"{PYPI}/{name}/{fest}/json" if fest else f"{PYPI}/{name}/json"))
             ver = meta["info"]["version"]
             if minimum and parse_version(ver) < parse_version(minimum):
                 raise UpdateError(f"nur Version {ver} verfügbar")
@@ -242,7 +283,7 @@ def ensure_packages(root: Path = INSTALL_DIR, site: Path | None = None, fetch=No
             if not wheel:
                 raise UpdateError("kein Paket für alle Plattformen")
             data = fetch(wheel["url"])
-            if hashlib.sha256(data).hexdigest() != (wheel.get("digests") or {}).get("sha256"):
+            if hashlib.sha256(data).hexdigest() != (summe or (wheel.get("digests") or {}).get("sha256")):
                 raise UpdateError("Prüfsumme stimmt nicht")
             zf = zipfile.ZipFile(io.BytesIO(data))
             base = site.resolve()
