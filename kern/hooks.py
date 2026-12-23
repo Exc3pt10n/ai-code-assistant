@@ -26,6 +26,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import programmpfad
 from .config import data_dir
 from .programme import NO_WINDOW, Ausgabe, kill_tree
 
@@ -155,6 +156,7 @@ def run_code(root: Path, full: str, env: dict | None = None, timeout: int = TIME
     """Wie run, aber mit Exitcode (None = nicht gestartet, Zeitlimit oder abgebrochen)."""
     kw = {"creationflags": NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" \
         else {"start_new_session": True}
+    full = programmpfad.vorsatz(full, Path(root))      # Windows: „build.bat“ aus dem Projekt braucht „.\\“ davor
     t0 = time.perf_counter()
     try:
         proc = subprocess.Popen(full, shell=True, cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh
-from . import freigaben, gitchat, guard, programme
+from . import freigaben, gitchat, guard, programme, programmpfad
 from .compact import compact_output
 from .project import NO_WINDOW, Project, is_test_path
 
@@ -538,6 +538,8 @@ def inline_script(command: str, windows: bool | None = None) -> list[str] | None
 def _verkettet(command: str, windows: bool | None = None) -> bool:
     """Hängt an dem Befehl noch etwas (&&, |, ;, neue Zeile …)? Zeichen in Anführungszeichen zählen nicht."""
     windows = os.name == "nt" if windows is None else windows
+    if windows and re.search(r"[\^%]", command):
+        return True                                 # cmd deutet ^ und %…% vor den Anführungszeichen
     if '\\"' not in command and "\\'" not in command:
         frei = r'"[^"]*"' if windows else r'"[^"`$]*"|\'[^\']*\''        # cmd kennt '…' nicht, sh führt "$(…)" aus
         command = re.sub(frei, "x", command)
@@ -551,10 +553,11 @@ _PAGER = re.compile(r"(?<!\|)\|\s*(tail|head|more)((?:\s+[-+]\w+)(?:\s+\d+)?)*\s
 
 
 def adapt_command(command: str, root: Path, windows: bool | None = None,
-                  which: Callable[[str], str | None] = shutil.which) -> str:
+                  which: Callable[[str], str | None] | None = None) -> str:
     """Kleine Modelle schreiben Unix-Befehle und Pfade mit vorangestelltem Projektordner. Beides scheitert
     sonst unter Windows bzw. im Projektordner – hier wird es vor dem Ausführen angepasst."""
     windows = os.name == "nt" if windows is None else windows
+    which = which or (lambda n: programmpfad.finde(n, root))
     name = root.name
     if name and not (root / name).exists():
         # „cd projekt && python x.py“ im Projektordner „projekt“ – der Befehl läuft schon dort
@@ -571,6 +574,7 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
         m = _PAGER.search(command)
         if m and command[:m.start()].count('"') % 2 == 0 and (m.group(1).lower() == "more" or not which(m.group(1))):
             command = command[:m.start()].rstrip()
+        command = programmpfad.vorsatz(command, root, windows, which)
     if not windows or "\n" in command or _SHELL_OPS.search(command):
         return command
     parts = command.split()
@@ -775,7 +779,7 @@ class Toolbox:
                 regex, auto_rx = True, "[searched as a regular expression]\n"
             except re.error:
                 pass
-        rg = shutil.which("rg")
+        rg = programmpfad.finde("rg", self.project.root)
         if rg:
             cmd = [rg, "-n", "-H", "--no-heading", "--color", "never", "-S", "--max-count", "30",
                    "--max-columns", "300", "--max-columns-preview"]
@@ -1408,8 +1412,11 @@ class Toolbox:
             return ""
         if _verkettet(command):
             return command.strip()              # „Immer“ für den Anfang gälte sonst auch für alles Angehängte
+        if freigaben.weit(command):
+            return command.strip()              # „python -c …“, „bash x.sh“, „timeout 60 …“: nur genau dieser Befehl
+        parts = parts[:1] + parts[freigaben.ueberspringen(parts):]     # „git --no-pager diff“ wie „git diff“
         key = parts[0]
-        if key in ("python", "python3", "py", "npm", "npx", "cargo", "go", "dotnet", "git", "mvn", "yarn", "pnpm") and len(parts) > 1:
+        if (freigaben.programmname(key) in freigaben.MEHRZWECK or key in ("npx", "mvn")) and len(parts) > 1:
             key += " " + (parts[1] if parts[1] != "-m" or len(parts) < 3 else "-m " + parts[2])
         return key
 
@@ -1484,7 +1491,7 @@ class Toolbox:
             if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
                 return command, original, ToolResult("The user did not allow this command." + hint, "abgelehnt", ok=False)
         elif (self.settings["permission_mode"] != "alles" and key not in self.allowed_commands
-              and command not in self.turn_allowed and not self._remembered(command)):
+              and command not in self.turn_allowed and not self._remembered(command) and not self._remembered(original)):
             remember = None if self.settings.get("unattended") else freigaben.entry(command)
             ans = self.ask("command", {"command": command, "key": remember or key, "remember": bool(remember)})
             if ans == "immer":
@@ -1642,7 +1649,7 @@ class Toolbox:
             out += (f"\n[Note: {helper.group(2)}(...) is a helper defined in _selbsttest.py itself – call it directly as "
                     f"{helper.group(2)}(...), not as {helper.group(1)}.{helper.group(2)}(...). Do NOT add it to "
                     f"{helper.group(1)}; the project code must not change for the test.]")
-        unix = unix_on_windows(command, raw) if os.name == "nt" else ""
+        unix = (projektdatei_hinweis(command, raw, self.project) or unix_on_windows(command, raw)) if os.name == "nt" else ""
         if unix:
             out += "\n" + unix
         return ToolResult(head + out, summary, ok=(code == 0 and not status), detail=out)
@@ -1706,12 +1713,35 @@ class Toolbox:
             summary += " · Fehlermeldung"
         return ToolResult(text, summary, ok=True, detail="\n".join(t for _, t in prog.since(start)))
 
-    def t_send_input(self, id: int, text: str) -> ToolResult:  # noqa: A002
-        prog = self._program(id)
-        refused = self.before_command(str(text)) if self.before_command and str(text).strip() else None
+    def _permit_input(self, prog: "programme.Program", text: str) -> ToolResult | None:
+        """Eingaben in eine offene Konsole sind Befehle: gleiche Sperrliste, jede Zeile wird gefragt. Andere Programme
+        (ein Spiel, ein Menü) fragt die App einmal; das gilt, bis das Programm endet."""
+        why, konsole = "", guard.nimmt_befehle(prog.command)
+        if konsole:
+            if prog.ort is None:
+                prog.ort = {"cwd": self.project.root}
+                guard.check(prog.command, self.project.root, prog.ort)      # „cd unterordner && cmd“
+            level, why = guard.check(text, self.project.root, prog.ort)
+            if level == "block":
+                return ToolResult(f"BLOCKED by a safety rule ({why}). This input is never sent. Do not try to work around it; "
+                                  "tell the user what you wanted to do instead.", f"gesperrt: {why}", ok=False)
+        refused = self.before_command(text) if self.before_command else None
         if refused:                                 # I5: auch Eingaben in eine offene Konsole sind Befehle
             return refused
-        self.programs.send(prog, str(text))
+        if why or self.settings["permission_mode"] != "alles" and (konsole or not prog.eingaben_ok):
+            detail = {"command": text, "key": prog.command, "program": prog.command, "console": konsole}
+            if self.ask("command", {**detail, "reason": why} if why else detail) not in ("ja", "immer"):
+                return ToolResult("The user did not allow this input.", "abgelehnt", ok=False)
+            prog.eingaben_ok = not konsole
+        return None
+
+    def t_send_input(self, id: int, text: str) -> ToolResult:  # noqa: A002
+        prog = self._program(id)
+        text = str(text)
+        refused = self._permit_input(prog, text) if text.strip() else None
+        if refused:
+            return refused
+        self.programs.send(prog, text)
         return ToolResult(f"Sent to program {prog.id}: {text}\nUse read_output to see the reaction.", "gesendet")
 
     def t_stop_program(self, id: int) -> ToolResult:  # noqa: A002
@@ -2015,7 +2045,7 @@ def _kill_tree(proc: subprocess.Popen):
         return proc.kill()
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+            subprocess.run([programmpfad.programm("taskkill"), "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
                            creationflags=NO_WINDOW)
         else:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -2156,6 +2186,19 @@ _UNIX_ONLY = {"tail": "more +N or node/python", "head": "node -e or python -c", 
               "sed": "edit_file", "awk": "node -e or python -c", "touch": "write_file", "cp": "copy", "mv": "move_file",
               "which": "where", "export": "set"}
 _NOT_FOUND = re.compile(r'"(\w+)" ist entweder falsch geschrieben|\'(\w+)\' is not recognized as an internal or external')
+
+
+def projektdatei_hinweis(command: str, output: str, project) -> str:
+    """Skripte starten Batchdateien des Projekts manchmal ohne Pfad; das sucht die App aus Sicherheitsgründen nicht mehr."""
+    m = _NOT_FOUND.search(output or "")
+    name = (m.group(1) or m.group(2)).lower() if m else ""
+    f = next((f for f in project.files if re.fullmatch(re.escape(name) + r"\.(bat|cmd|exe|com)", f.rsplit("/", 1)[-1], re.I)),
+             None) if name else None
+    if not f:
+        return ""
+    return (f"[Note: {f} exists in the project, but for safety Windows does not search programs in the current folder here. "
+            f"Call it with a path (.\\{f.rsplit('/', 1)[-1]}), also inside batch files and package scripts. "
+            "Do not switch this protection off.]")
 
 
 def unix_on_windows(command: str, output: str) -> str:

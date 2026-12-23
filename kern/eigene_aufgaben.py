@@ -18,6 +18,7 @@ import shutil
 import time
 from pathlib import Path
 
+from . import programmpfad
 from .config import data_dir
 from .project import is_test_path
 
@@ -141,7 +142,7 @@ def _check_tests(project, command: str) -> tuple[dict[str, str], dict]:
             except (OSError, UnicodeDecodeError):
                 continue
     name = "_pruefung_eigene.py"
-    src = _WRAPPER.format(befehl=json.dumps(command), tests=repr(json.dumps(tests, ensure_ascii=False)),
+    src = _WRAPPER.format(befehl=json.dumps(programmpfad.vorsatz(command, project.root)), tests=repr(json.dumps(tests, ensure_ascii=False)),
                           zeit=PRUEF_ZEIT - 20)
     return {name: src}, {"mit": "python", "datei": name, "zeitlimit": PRUEF_ZEIT, "art": "tests", "befehl": command}
 

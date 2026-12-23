@@ -69,9 +69,9 @@ function gpForm(j) {
     <div class="set-label">Was darf der Auftrag?</div>
     <div class="set-options">
       ${radio("lesen", "Nur lesen", "Liest das Projekt und schreibt eine Antwort. Ändert nichts und führt nichts aus, auch keine Tests.")}
-      ${radio("zweig", "Tests ausführen und ändern – auf eigenem Zweig", "Arbeitet in einer getrennten Kopie des letzten Commits. Dein Projektordner und deine offenen Änderungen bleiben unberührt. Braucht Git.")}
+      ${radio("zweig", "Tests ausführen und ändern – auf eigenem Zweig", "Arbeitet in einer getrennten Kopie des letzten Commits. Die Änderungen landen auf einem eigenen Zweig, nicht in deinem Projektordner. Braucht Git.")}
     </div>
-    <div class="set-help" id="gpRisk">Befehle laufen ohne Rückfrage mit deinen Benutzerrechten. Riskante Befehle und alles, was etwas hochlädt, werden abgelehnt. Wähle das nur für Projekte, denen du vertraust.</div>
+    <div class="set-help" id="gpRisk">Befehle laufen ohne Rückfrage mit deinen Benutzerrechten. Riskante Befehle, <code>git push</code> und bekannte Hochlade-Befehle werden abgelehnt. Skripte des Projekts können trotzdem auf andere Ordner und das Netz zugreifen. Unter Windows läuft alles mit dem Schreibschutz für andere Ordner. Wähle das nur für Projekte, denen du vertraust.</div>
     <div class="set-label">Wann?</div>
     <div class="gp-when"><select id="gpKind" class="set-input" aria-label="Zeitplan">
         <option value="taeglich">Täglich</option><option value="wochentage">An bestimmten Tagen</option><option value="stunden">Alle x Stunden</option></select>
