@@ -657,6 +657,9 @@ BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w
                         re.IGNORECASE)
 
 
+_PRUEFT = re.compile(r"\b(test\w*|pytest|unittest|jest|vitest|phpunit|mocha|check|lint|eslint|tsc|mypy|ruff|build|compileall)\b", re.I)
+LINT_ZWISCHEN_MAX = 20     # Sekunden: dauert eine Zwischenprüfung länger, wird erst am Ende wieder geprüft
+
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
 BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
 
@@ -2114,14 +2117,22 @@ class Agent:
 
     def _k1_note(self, c: dict, r) -> str | None:
         """K1: Nach 4 Änderungen an derselben Datei, ohne dass eine Prüfung grün wurde, einmal pro Datei: zeigen, was
-        noch fehlschlägt (erwartet/tatsächlich), und ein kleines Experiment statt einer weiteren Neufassung verlangen."""
+        noch fehlschlägt (erwartet/tatsächlich), und ein kleines Experiment statt einer weiteren Neufassung verlangen.
+
+        Nur mit Beleg: Gesehen 23.12.2026, zwei Umbauten mit lauter gelungenen Schritten und grünen Tests – das Modell
+        bekam trotzdem „still not right“, dazu zwei alte Fehler aus einer anderen Datei."""
         name = c["name"]
         text = r.text or ""
         if name == "run_command":
+            cmd = str(c["arguments"].get("command") or "")
             if r.ok:
-                self._fail_lines = []
-            else:
-                self._fail_lines = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l)][-8:]
+                if cmd == self._fail_cmd or _PRUEFT.search(cmd):
+                    self._fail_lines, self._fail_cmd, self._file_edits = [], None, {}
+            elif "abgelehnt" not in r.summary:
+                zeilen = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l)][-8:]
+                if not self.toolbox.changes.originals:
+                    self._fail_alt |= set(zeilen)                    # schon vor der ersten Änderung rot
+                self._fail_lines, self._fail_cmd = zeilen, cmd
             return None
         if name not in ("edit_file", "write_file") or not r.ok or r.summary == "Datei ist schon so":
             return None
@@ -2132,8 +2143,10 @@ class Agent:
             self._fail_lines = [l.strip() for l in text.split("REAL result now", 1)[1].splitlines()
                                 if l.strip()][:14]
         self._file_edits[rel] = self._file_edits.get(rel, 0) + 1
-        if self._file_edits[rel] < 4 or rel in self._k1_sent:
+        if self._file_edits[rel] < 4 or rel in self._k1_sent or not self._fail_lines:
             return None
+        if BROAD_TASK.search(self._turn_text) and set(self._fail_lines) <= self._fail_alt:
+            return None                                  # Umbau: Diese Fehler gab es schon vorher
         self._k1_sent.add(rel)
         shown = ("\nWhat is still wrong (last check):\n" + "\n".join("  " + l for l in self._fail_lines)
                  if self._fail_lines else "")
@@ -2542,8 +2555,9 @@ class Agent:
         with open((self.log_dir or data_dir()) / "letzter_verlauf.json", "w", encoding="utf-8") as f:
             json.dump([{"role": "system", "content": self.system}] + self.full_log(), f, ensure_ascii=False, indent=1)
 
-    def _run_lint(self, tid):
-        """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken."""
+    def _run_lint(self, tid, wann: str = "ende"):
+        """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken.
+        wann: „ende“ (das Modell bessert nach), „zwischen“ (nur Probleme melden) oder „schluss“ (es arbeitet nicht mehr)."""
         changes = {}
         for rel, orig in list(self.toolbox.changes.originals.items()):
             if is_selftest_name(rel):
@@ -2568,13 +2582,33 @@ class Agent:
             return [], []
         self._lint = {"tools": used, "ok": not issues, "count": len(issues)}
         secs = time.perf_counter() - t0
+        if wann == "zwischen" and not issues:
+            return used, issues
+        folge = "Das ist noch offen." if wann == "schluss" else "Das Modell bessert nach …"
         self.emit({"type": "notice", "turn": tid, "text":
                    f"Linter ({', '.join(used)}): " + (
                        "keine neuen Probleme" if not issues else
                        f"{len(issues)} neue{'s' if len(issues) == 1 else ''} Problem{'' if len(issues) == 1 else 'e'}"
-                       f" – z. B. {issues[0].text()[:120]}. Das Modell bessert nach …")
+                       f" – z. B. {issues[0].text()[:120]}. {folge}")
                    + (f" ({secs:.0f} s)" if secs >= 2 else "")})
         return used, issues
+
+    def _lint_zwischen(self, tid) -> str:
+        """Nach grünen Tests mitten im Auftrag: neue Fehler der Prüfprogramme sofort nennen, nicht erst am Ende.
+
+        Gesehen 23.12.2026: Ein neues „const type“ verdeckte das äußere. Die Tests blieben grün, die Typprüfung kannte den
+        Absturz – sie wäre aber erst nach dem letzten Schritt gelaufen, und der Umbau ging 30 Schritte weiter."""
+        t0 = time.perf_counter()
+        used, issues = self._run_lint(tid, "zwischen")
+        self._lint_dauer = time.perf_counter() - t0
+        neu = {(i.path, i.msg) for i in issues}
+        if not neu - self._lint_gesagt:
+            self._lint_gesagt = neu
+            return ""
+        self._lint_gesagt = neu
+        return self._fremd(f"\n\n[AI Code Assistant: the tests pass, but {', '.join(used)} found problems that your changes "
+                           "introduced. Fix them before you go on with the next step (unless the step you are doing right now "
+                           "resolves them):\n" + "\n".join(i.text() for i in issues) + "]")
 
     def _pruefer_hinweise(self, tid, hinweise: list[str]) -> None:
         """Prüfer, die ohne Freigabe ausgelassen wurden – jeden Hinweis einmal je Chat."""
@@ -3216,6 +3250,7 @@ class Agent:
                                "Modell ergänzt die Prüfungen (wird danach wieder gelöscht) …"})
             st_manual = False          # Programm mit Fenster/Eingabe: kein Selbsttest
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
+            zwischen_at, self._lint_dauer, self._lint_gesagt = -1, 0.0, set()
             lint_at, lint_rounds = -1, 0   # Linter: zuletzt geprüfter Stand, Nachbesserungen wegen Linter-Fehlern
             self._lint = None
             rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
@@ -3242,6 +3277,7 @@ class Agent:
             self._last_round = self._hit_limit = False
             self._prog = {"best": None, "at": -1, "stuck": 0}
             self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
+            self._fail_cmd, self._fail_alt = None, set()
             self._skripte = {}
             self._circle_stop = False
             festgefahren = False
@@ -3964,6 +4000,12 @@ class Agent:
                                 # Nur ein Prüflauf ändert den Prüfstand – ein beliebiger anderer Befehl nicht
                                 unverified = bool(not r.ok and edits_done)
                                 last_test = (r.ok, r.text)
+                                if (r.ok and edits_done and zwischen_at != edits_done and not report_mode
+                                        and self.settings.get("lint", True) and self._lint_dauer < LINT_ZWISCHEN_MAX):
+                                    zwischen_at = edits_done
+                                    note = self._lint_zwischen(tid)
+                                    if note:
+                                        r = ToolResult(r.text + note, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                                 if r.ok and not by_tests and edits_done and self._undefined_names():
                                     unverified = True      # Übersetzen allein findet fehlende Importe nicht
                             if selftest_asked and any(is_selftest_name(tok) for tok in re.split(r"[\s\"']+", cmd_txt)):
@@ -4131,6 +4173,8 @@ class Agent:
                                     "voranging." + self._progress_text()) if festgefahren else
                                    "Schrittlimit erreicht." + self._progress_text() +
                                    " Schreib „weiter“, damit AI Code Assistant fortfährt."})
+                if self.toolbox.changes.originals and lint_at != edits_done and self.settings.get("lint", True):
+                    self._run_lint(tid, "schluss")          # sonst bleibt unbemerkt, dass der Umbau halb fertig ist
         except Cancelled:
             error = "abgebrochen"
         except BackendError as e:

@@ -687,6 +687,25 @@ _SHELL_OPS = re.compile(r"&&|\|\||[|;<>&]")
 _PAGER = re.compile(r"(?<!\|)\|\s*(tail|head|more)((?:\s+[-+]\w+)(?:\s+\d+)?)*\s*(?=$|&&|\|\||&|;)", re.I)
 
 
+_KEIN_SEMIKOLON = re.compile(r"\b(powershell|pwsh|bash|sh|wsl|for|set|path)\b", re.I)
+
+
+def _semikolon(command: str) -> str:
+    """„npm test ; node --check x.js“: cmd trennt nicht bei „;“, npm bekäme den Rest als Argument (gesehen 23.12.2026).
+
+    Ersetzt wird durch „&&“, nicht durch „&“: Dort zählt nur der letzte Befehl, rote Tests sähen grün aus."""
+    if ";" not in command or _KEIN_SEMIKOLON.search(re.sub(r'"[^"]*"', "", command)):
+        return command                                     # andere Shell oder Schleife: dort bedeutet „;“ etwas anderes
+    out, start = "", 0
+    for m in re.finditer(r"\s*;(?:\s+|$)", command):
+        davor = command[:m.start()]
+        if davor.count('"') % 2 or davor.count("'") % 2 or not davor.strip():
+            continue
+        out += command[start:m.start()] + (" && " if command[m.end():].strip() else "")
+        start = m.end()
+    return out + command[start:]
+
+
 def adapt_command(command: str, root: Path, windows: bool | None = None,
                   which: Callable[[str], str | None] | None = None) -> str:
     """Kleine Modelle schreiben Unix-Befehle und Pfade mit vorangestelltem Projektordner. Beides scheitert
@@ -711,7 +730,7 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
         for m in reversed(list(_PAGER.finditer(command))):
             if command[:m.start()].count('"') % 2 == 0 and (m.group(1).lower() == "more" or not which(m.group(1))):
                 command = (command[:m.start()].rstrip() + " " + command[m.end():].lstrip()).rstrip()
-        command = programmpfad.vorsatz(command, root, windows, which)
+        command = programmpfad.vorsatz(_semikolon(command), root, windows, which)
     if not windows or "\n" in command or _SHELL_OPS.search(command):
         return command
     parts = command.split()

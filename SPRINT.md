@@ -961,6 +961,7 @@ Sieben unabhängige Prüfer, fünf Gegenprüfungen, sieben Korrektur-Pakete, dan
 | K6 | Netz, MCP-Server, lokaler Server | fertig, Tests: `tests/test_sicher_netz.py` |
 | K7 | Rückfragen, Anzeige, Hänger | fertig (`kern/fremdtext.py`, `kern/suchlauf.py`), Tests: `tests/test_sicher_anzeige.py` |
 | K9 | Nachdenken bei großen Aufgaben (Bericht vom 23.12.2026) | fertig (`think_limit`, `dreht_sich`), Tests: `tests/test_grosse_datei.py`; Messung mit echtem Modell offen |
+| K18 | Umbau läuft auf unbemerkten Typfehlern weiter, falscher Alarm „ohne Erfolg“ (PC-Test 0.28.6, 23.12.2026) | fertig (0.28.7): `_lint_zwischen`, `_k1_note`, `_semikolon`; Tests: `tests/test_zwischenpruefung.py`; Lauf mit echtem Modell offen |
 | K17 | Refactoring einer großen Datei endet im Lesekreis (PC-Test 23.12.2026, zwei Läufe ohne Änderung) | fertig (0.28.6): `ansatz.py`, `Toolbox._gelesen`, `_im_befehl_gelesen`, `Agent._lese_kreis`; Tests: `tests/test_grosse_datei.py`; Lauf mit echtem Modell offen |
 | K16 | `/review` liest verschobenen Code, übersieht Typfehler (Bericht 23.12.2026, 13:00) | fertig (0.28.5): `verschobenes_weglassen`, `Pruefung._pruefer`, `verlauf_schreiben`; Tests: `tests/test_review.py`; Lauf mit echtem Modell offen |
 | K15 | Refactoring durch `git checkout` verworfen, doppelte Zeilenenden (Bericht 23.12.2026, 12:48) | fertig (0.28.5): `Toolbox._verwirft`, `lint_zeilenenden`; Tests: `tests/test_verwerfen.py` |
