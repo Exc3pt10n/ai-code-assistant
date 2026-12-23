@@ -33,6 +33,7 @@ import urllib.request
 from pathlib import Path
 
 from .config import data_dir
+from .project import netzpfad
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -384,7 +385,10 @@ class LspClient:
 
     def _rel(self, uri: str) -> str | None:
         try:
-            p = uri_to_path(uri).resolve()
+            p = uri_to_path(uri)
+            if netzpfad(p, self.root):
+                return None
+            p = p.resolve()
             return Path(os.path.normcase(str(p))).relative_to(os.path.normcase(str(self.root))).as_posix()
         except (ValueError, OSError):
             return None

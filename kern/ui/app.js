@@ -2848,6 +2848,8 @@ function handle(ev) {
     case "rewound_undone": {
       const c = $("rw-" + ev.id);
       if (c) c.innerHTML = `<span>${ic("undo")} Zurücksetzen aufgehoben, die Dateien sind wieder da.</span>`;
+      const k = document.querySelector(`.card.checkpoint[data-sicher="${CSS.escape(ev.id)}"]`);      // die Karte gilt wieder
+      if (k) { k.classList.remove("undone"); k.querySelectorAll("[data-cp]").forEach((b) => (b.hidden = false)); k.querySelectorAll(".cp-done").forEach((x) => x.remove()); }
       break;
     }
     case "steer_lost":
@@ -3306,7 +3308,11 @@ function handle(ev) {
       };
       c.querySelector('[data-act="undo"]').onclick = async () => {
         if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-        try { await api("/api/undo", { turn: ev.turn }); } catch (e) { toast(e.message); }
+        try {
+          const r = await api("/api/undo", { turn: ev.turn });
+          if (r.frage) resetDialog({ title: "Rückgängig machen", files: r.frage.length === ev.files.length ? [] : ev.files.map((f) => f.path).filter((f) => !r.frage.includes(f)), later: r.frage,
+            unclear: r.unbekannt, go: async () => { if ((await api("/api/undo", { turn: ev.turn, gesehen: r.frage })).frage) throw new Error("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal versuchen."); } });
+        } catch (e) { toast(e.message, 7000); }
       };
       workClose(t);
       t.el.appendChild(c);
@@ -3331,7 +3337,26 @@ function handle(ev) {
     }
     case "undone": {
       const c = document.getElementById("changes-" + ev.turn);
-      if (c) { c.classList.add("undone"); const a = c.querySelector(".card-actions"); if (a) a.outerHTML = '<div class="explain" style="margin-top:8px">Rückgängig gemacht – Dateien wiederhergestellt.</div>'; }
+      if (!c) break;
+      const rest = (ev.fehler || []).length;                       // teilweise: „Rückgängig“ bleibt für einen neuen Versuch
+      c.classList.toggle("undone", !rest);
+      c.querySelector(".card-actions").hidden = !rest;
+      document.getElementById("undo-" + ev.turn)?.remove();
+      const n = el("div", "explain rewound"); n.id = "undo-" + ev.turn;
+      n.innerHTML = `<span>${ic("undo")} ${rest ? `${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt, nicht möglich bei: ${esc(ev.fehler.join("; "))}` : "Rückgängig gemacht – Dateien wiederhergestellt."}</span>${ev.zurueck ? ' <button type="button" class="btn ghost small">Doch wiederherstellen</button>' : ""}`;
+      const b = n.querySelector("button");
+      if (b) b.onclick = async () => {
+        if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+        b.disabled = true;
+        try { await api("/api/undo/zurueck", { turn: ev.turn }); refresh(); } catch (e) { b.disabled = false; toast(e.message, 7000); }
+      };
+      c.after(n);
+      break;
+    }
+    case "undone_zurueck": {
+      const n = document.getElementById("undo-" + ev.turn), c = document.getElementById("changes-" + ev.turn);
+      if (n) n.innerHTML = `<span>${ic("undo")} Rückgängig aufgehoben, ${ev.files.length} Datei${ev.files.length === 1 ? " ist" : "en sind"} wieder da.${(ev.fehler || []).length ? ` Nicht wiederhergestellt: ${esc(ev.fehler.join("; "))}` : ""}</span>`;
+      if (c) { c.classList.remove("undone"); c.querySelector(".card-actions").hidden = false; }
       break;
     }
     case "checkpoint": {
@@ -3342,13 +3367,19 @@ function handle(ev) {
       c.innerHTML = `<div class="ch-head"><span class="ch-title">${ic("shield")} Befehle haben ${ev.extra.length} weitere Datei${ev.extra.length === 1 ? "" : "en"} verändert</span>
           <span class="card-actions"><button class="btn ghost small" data-cp>${ic("undo")} Stand vor dieser Aufgabe</button></span></div>
         <div class="cp-body"><details class="env-details"><summary>Welche Dateien?</summary>${ev.extra.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}</details>
-        <div class="explain">„Stand vor dieser Aufgabe“ setzt alle ${n} betroffenen Dateien zurück – auch die, die das Modell selbst geändert hat.</div></div>`;
+        <div class="explain">„Stand vor dieser Aufgabe“ setzt die ${n} Datei${n === 1 ? "" : "en"} zurück, die dieser Auftrag geändert hat – auch die, die das Modell selbst geändert hat. Alles andere bleibt.</div></div>`;
       c.querySelector("[data-cp]").onclick = async (e) => {
         if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-        if (!confirm(`Alle ${n} Dateien auf den Stand vor dieser Aufgabe zurücksetzen?`)) return;
-        e.currentTarget.disabled = true;
-        try { const r = await api("/api/checkpoint/restore", { id: ev.id, turn: ev.turn }); toast(`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
-        catch (err) { toast(err.message, 8000); e.currentTarget.disabled = false; }
+        const b = e.currentTarget; b.disabled = true;
+        try {
+          const p = (await api("/api/checkpoint/restore", { id: ev.id })).plan;
+          resetDialog({ title: "Stand vor dieser Aufgabe", files: p.files.filter((f) => !p.spaeter.includes(f)), later: p.spaeter, other: p.bleibt, go: async () => {
+            const r = await api("/api/checkpoint/restore", { id: ev.id, gesehen: p });
+            toast(r.offen.length ? `${r.files.length} Datei(en) zurückgesetzt, nicht möglich bei: ${r.offen.slice(0, 5).join(", ")}` : `${r.files.length} Datei(en) zurückgesetzt.`, r.offen.length ? 9000 : 3200);
+            refresh();
+          } });
+        } catch (err) { toast(err.message, 8000); }
+        b.disabled = false;
       };
       workClose(t);
       t.el.appendChild(c);
@@ -3358,8 +3389,9 @@ function handle(ev) {
       const c = document.getElementById("cp-" + ev.id) || document.getElementById("changes-" + ev.turn);
       if (c) {
         c.classList.add("undone");
-        c.querySelectorAll("[data-cp]").forEach((b) => b.remove());
-        (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", `<div class="explain">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
+        c.dataset.sicher = ev.sicher || "";
+        c.querySelectorAll("[data-cp]").forEach((b) => (b.hidden = true));
+        (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", `<div class="explain cp-done">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
       }
       break;
     }
@@ -4119,6 +4151,24 @@ function fileList(title, files, cls) {
   return `<details class="env-details ${cls || ""}" ${files.length <= 6 ? "open" : ""}><summary>${title} (${files.length})</summary>${files.slice(0, 60).map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${files.length > 60 ? `<div class="env-file">… und ${files.length - 60} weitere</div>` : ""}</details>`;
 }
 
+// Rückfrage vor „Rückgängig“ und „Stand vor dieser Aufgabe“: genau, welche Dateien betroffen sind
+function resetDialog({ title, files, later, other = [], unclear, go }) {
+  const n = files.length + later.length;
+  openModal(`<h2>${title}</h2>
+    <div class="explain">${n === 1 ? "Eine Datei wird" : `${n} Dateien werden`} auf den Stand vor diesem Auftrag zurückgesetzt. Mit „Doch wiederherstellen“ lässt sich das danach aufheben.</div>
+    ${later.length ? `<div class="error rw-warn">${unclear ? "Der Stand am Ende dieses Auftrags ist nicht mehr bekannt. Falls hier danach noch etwas geändert wurde, geht das mit verloren."
+      : `Achtung: ${later.length === 1 ? "Diese Datei wurde" : "Diese Dateien wurden"} nach dem Auftrag noch geändert, zum Beispiel von dir oder von einem späteren Auftrag. Auch diese Änderungen gehen mit verloren.`}${fileList(unclear ? "Vielleicht später geändert" : "Später geändert", later)}</div>` : ""}
+    ${fileList("Wird zurückgesetzt", files)}
+    ${fileList("Bleibt unverändert (nicht von diesem Auftrag)", other)}
+    <div class="modal-actions"><button class="btn" id="rsCancel">Abbrechen</button><button class="btn primary" id="rsGo">Zurücksetzen</button></div>`);
+  $("rsCancel").onclick = closeModal;
+  $("rsGo").onclick = async () => {
+    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+    $("rsGo").disabled = true;
+    try { await go(); closeModal(); } catch (e) { closeModal(); toast(e.message, 8000); }
+  };
+}
+
 async function rewindDialog(turn) {
   if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
   let d;
@@ -4151,7 +4201,8 @@ async function rewindDialog(turn) {
         steerBack(r.text);
         $("input").focus();
       }
-      toast(k === "fork" ? "Neuer Chat abgezweigt." : k === "chat" ? "Unterhaltung zurückgesetzt." : `${r.files.length} Datei(en) zurückgesetzt.`);
+      if ((r.offen || []).length) toast(`${r.files.length} Datei(en) zurückgesetzt, nicht möglich bei: ${r.offen.slice(0, 5).join(", ")}`, 9000);
+      else toast(k === "fork" ? "Neuer Chat abgezweigt." : k === "chat" ? "Unterhaltung zurückgesetzt." : `${r.files.length} Datei(en) zurückgesetzt.`);
     } catch (e) { closeModal(); toast(e.message, 7000); }
   }));
 }
@@ -4878,6 +4929,8 @@ function envOnEvent(ev) {
     }
   } else if (ev.type === "undone") {
     for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = true; }
+  } else if (ev.type === "undone_zurueck") {
+    for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = false; }
   } else if (ev.type === "verified") {
     envTest = { ok: ev.ok, summary: ev.summary };
   } else if (ev.type === "todos") {

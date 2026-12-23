@@ -19,6 +19,8 @@ import shlex
 import tempfile
 from pathlib import Path
 
+from .project import netzpfad
+
 _I = re.IGNORECASE
 
 # --- immer gesperrt ---------------------------------------------------------------
@@ -126,6 +128,8 @@ def _outside(token: str, root: Path, cwd: Path | None = None) -> bool:
         return True                       # ~, $HOME, %USERPROFILE% … – nie im Projekt gemeint
     if t in ("/", "\\", "/*", "\\*") or re.match(r"^[a-z]:[\\/]?\*?$", t, _I):
         return True
+    if netzpfad(t, root):
+        return True                       # fremder Netzpfad: nicht einmal nachsehen
     p = Path(t)
     if re.match(r"^[a-z]:[\\/]", t, _I) or t.startswith(("/", "\\")):
         if os.name != "nt" and re.match(r"^[a-z]:", t, _I):

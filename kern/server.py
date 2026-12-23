@@ -551,8 +551,11 @@ class App:
             for k, v in (restore.get("stats") or {}).items():
                 if k in agent.session_stats and isinstance(v, (int, float)):
                     agent.session_stats[k] = v
+            verworfen = sessions.decode_undo(restore.get("undo_verworfen") or {})
             for turn, files in sessions.decode_undo(restore.get("undo") or {}).items():
-                agent.turn_changes[turn] = ChangeSet(originals=files)
+                mehr = (restore.get("undo_mehr") or {}).get(turn) or {}
+                agent.turn_changes[turn] = ChangeSet(originals=files, nachher=mehr.get("nachher"),
+                                                     danach=mehr.get("danach") or {}, verworfen=verworfen.get(turn) or {})
         return agent
 
     def save_session(self):
@@ -566,6 +569,10 @@ class App:
             meta = self.sessions.save(self.session_id, project=str(proj.root), events=events,
                                       history=agent.history, stats=agent.session_stats,
                                       model=self.settings["model"], undo=undo,
+                                      undo_mehr={t: {"nachher": cs.nachher, "danach": cs.danach}
+                                                 for t, cs in agent.turn_changes.items() if isinstance(cs, ChangeSet)},
+                                      undo_verworfen={t: cs.verworfen for t, cs in agent.turn_changes.items()
+                                                      if getattr(cs, "verworfen", None)},
                                       mode=self.settings.get("work_mode") or "code",
                                       free=is_free_dir(proj.root))
         except OSError:
@@ -1026,20 +1033,102 @@ class App:
         finally:
             git_info_reset(self.project.root)
 
-    def checkpoint_restore(self, cp: str, turn: str = "") -> list[str]:
+    # ---------- „Rückgängig“ (Änderungskarte) ----------
+    def undo(self, turn: str, gesehen: list | None = None) -> dict:
+        """Wurde etwas nach dem Auftrag weiterbearbeitet, erst fragen: {"frage": Dateien}. gesehen: diese Dateien hat der
+        Nutzer in der Rückfrage bestätigt."""
+        cs = self.agent.turn_changes.get(turn) if self.agent else None
+        if not cs:
+            raise ValueError("Für diese Änderung sind keine Originaldateien mehr gespeichert.")
+        spaeter = cs.spaeter(self.project)
+        if spaeter and sorted(gesehen or []) != spaeter:
+            return {"files": [], "frage": spaeter, "unbekannt": cs.nachher is None}
+        files = self.agent.undo(turn)
+        if not files:
+            raise ValueError("Nicht zurückgesetzt: " + "; ".join(cs.fehler[:5]) if cs.fehler else
+                             "Für diese Änderung sind keine Originaldateien mehr gespeichert.")
+        self.bus.publish({"type": "undone", "turn": turn, "files": files, "zurueck": bool(cs.verworfen),
+                          "fehler": cs.fehler[:20]})
+        self.save_session()
+        return {"files": files}
+
+    def undo_zurueck(self, turn: str) -> dict:
+        """„Doch wiederherstellen“ nach „Rückgängig“."""
+        if self.beschaeftigt():
+            raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
+        files = self.agent.undo_zurueck(turn) if self.agent else []
+        cs = self.agent.turn_changes.get(turn) if self.agent else None
+        if not files:
+            raise ValueError("Nicht wiederhergestellt: " + "; ".join(cs.fehler[:5]) if cs and cs.fehler else
+                             "Dieses Zurücksetzen lässt sich nicht mehr aufheben.")
+        self.bus.publish({"type": "undone_zurueck", "turn": turn, "files": files, "fehler": cs.fehler[:20]})
+        self.save_session()
+        return {"files": files}
+
+    # ---------- „Stand vor dieser Aufgabe“ (Karte „Befehle haben … verändert“) ----------
+    def _checkpoint_plan(self, cp: str) -> tuple[dict, dict]:
+        """files: hat dieser Auftrag geändert (wird zurückgesetzt); spaeter: davon danach noch einmal geändert (oder das
+        ist nicht mehr zu erkennen); bleibt: nur von woanders oder von anderen Aufträgen geändert."""
+        with self.bus.lock:
+            log = list(self.bus.log)
+        ev = next((e for e in reversed(log) if e.get("type") == "checkpoint" and e.get("id") == cp), None)
+        if not ev:
+            raise ValueError("Diesen Sicherungspunkt gibt es in dieser Unterhaltung nicht.")
+        ende = next((e["end"] for e in reversed(log) if e.get("type") == "savepoint" and e.get("turn") == ev.get("turn")
+                     and e.get("end")), "")
+        root = self.project.root
+        jetzt = checkpoint.diff(root, cp, None)
+        try:
+            files = jetzt & checkpoint.diff(root, cp, ende)
+            da = checkpoint.dateien(root, ende)
+            spaeter = files & (checkpoint.diff(root, ende, None)
+                               | {f for f in files if f not in da and os.path.lexists(root / f)})
+        except checkpoint.CheckpointError:                # älterer Chat oder Endstand schon aufgeräumt
+            bekannt = ev.get("files") or []
+            files = jetzt & set(bekannt) if len(bekannt) == ev.get("count") else jetzt
+            spaeter = files
+        return ev, {"files": sorted(files), "spaeter": sorted(spaeter), "bleibt": sorted(jetzt - files)}
+
+    def checkpoint_restore(self, cp: str, gesehen: dict | None = None) -> dict:
+        """Nur die Dateien dieses Auftrags. Ohne gesehen erst die Vorschau; gesehen: die Vorschau, die der Nutzer bestätigt
+        hat – stimmt sie nicht mehr, wird nichts zurückgesetzt."""
         if not self.project:
             raise ValueError("Bitte zuerst ein Projekt öffnen.")
         if self.beschaeftigt():
             raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
         try:
-            files = checkpoint.restore(self.project.root, cp)
+            ev, plan = self._checkpoint_plan(cp)
+            if not plan["files"]:
+                raise ValueError("Diese Dateien sind schon auf dem Stand vor der Aufgabe.")
+            if gesehen is None:
+                return {"plan": plan, "files": []}
+            if not isinstance(gesehen, dict) or any(sorted(gesehen.get(k) or []) != plan[k] for k in ("files", "spaeter")):
+                raise ValueError("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen.")
+            sicher, files, offen = self._zuruecksetzen(cp, plan["files"], "vor dem Zurücksetzen")
         except checkpoint.CheckpointError as e:
             raise ValueError(str(e)) from None
-        git_info_reset(self.project.root)
-        self.project.refresh()
-        self.bus.publish({"type": "checkpoint_restored", "id": cp, "turn": turn, "files": files})
+        self.bus.publish({"type": "checkpoint_restored", "id": cp, "turn": ev.get("turn"), "files": files, "sicher": sicher})
+        self.bus.publish({"type": "rewound", "id": sicher, "files": files})          # „Doch wiederherstellen“
+        if self.agent:
+            self.agent.history.append({"role": "user", "content": "[Note: the user reset these files to their state before "
+                                       "one of your tasks: " + ", ".join(files[:40]) + "]"})
         self.save_session()
-        return files
+        return {"files": files, "offen": offen}
+
+    def _zuruecksetzen(self, cp: str, ziel, label: str) -> tuple[str, list[str], list[str]]:
+        """Jetzigen Stand sichern, dann diese Dateien zurücksetzen. → (Sicherung, zurückgesetzt, nicht möglich)"""
+        root = self.project.root
+        aendern = set(ziel) & checkpoint.diff(root, cp, None)       # der Rest ist schon auf diesem Stand
+        sicher = checkpoint.create(root, label, dazu=ziel)
+        if not sicher:
+            raise ValueError("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts geändert.")
+        files = checkpoint.restore(root, cp, aendern, sicher)
+        git_info_reset(root)
+        self.project.refresh()
+        offen = sorted(aendern - set(files))
+        if offen and not files:
+            raise ValueError("Keine Datei ließ sich ändern (gesperrt oder gerade in Bearbeitung?): " + ", ".join(offen[:5]))
+        return sicher, files, offen
 
     # ---------- G4: „Ab hier neu“ ----------
     def _rewind_events(self) -> list[dict]:
@@ -1083,15 +1172,11 @@ class App:
                 p = zurueck.plan(root, events, turn)
                 if sorted(seen or []) != p["files"]:
                     raise ValueError("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen.")
-                safety = checkpoint.create(root, "vor dem Zurücksetzen")
-                if not safety:
-                    raise ValueError("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts zurückgesetzt.")
-                back["files"] = checkpoint.restore(root, p["point"], set(p["files"]))
+                if p["files"]:
+                    safety, back["files"], back["offen"] = self._zuruecksetzen(p["point"], p["files"], "vor dem Zurücksetzen")
             except checkpoint.CheckpointError as e:
                 raise ValueError(str(e)) from None
-            git_info_reset(root)
-            self.project.refresh()
-            note = {"type": "rewound", "id": safety, "files": back["files"]}
+            note = {"type": "rewound", "id": safety, "files": back["files"]} if p["files"] else None
         if chat:
             self._rewind_chat(events, turn)
         elif back["files"]:
@@ -1139,18 +1224,17 @@ class App:
         ev = next((e for e in events if e.get("type") == "rewound" and e.get("id") == point), None)
         if not ev or any(e.get("type") == "rewound_undone" and e.get("id") == point for e in events):
             raise ValueError("Dieses Zurücksetzen lässt sich nicht mehr aufheben.")
-        root = self.project.root
         try:
-            checkpoint.create(root, "vor dem Wiederherstellen")
-            files = checkpoint.restore(root, point, set(ev["files"]))
+            _, files, offen = self._zuruecksetzen(point, ev["files"], "vor dem Wiederherstellen")
         except checkpoint.CheckpointError as e:
             raise ValueError(str(e)) from None
-        git_info_reset(root)
-        self.project.refresh()
         self.agent.history.append({"role": "user", "content": "[Note: the user restored these files again: "
                                    + ", ".join(files[:40]) + "]"})
-        self.bus.publish({"type": "rewound_undone", "id": point, "files": files})
+        if not offen:                                   # sonst bleibt der Knopf für einen neuen Versuch
+            self.bus.publish({"type": "rewound_undone", "id": point, "files": files})
         self.save_session()
+        if offen:
+            raise ValueError("Nicht wiederhergestellt (gesperrt oder gerade in Bearbeitung?): " + ", ".join(offen[:5]))
         return files
 
     def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False) -> dict:
@@ -1893,12 +1977,9 @@ def make_handler(app: App):
                 elif p == "/api/undo":
                     if app.beschaeftigt():
                         raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
-                    files = app.agent.undo(str(b.get("turn"))) if app.agent else []
-                    if not files:
-                        raise ValueError("Für diese Änderung sind keine Originaldateien mehr gespeichert.")
-                    app.bus.publish({"type": "undone", "turn": b.get("turn"), "files": files})
-                    app.save_session()
-                    return self._json({"ok": True, "files": files})
+                    return self._json({"ok": True, **app.undo(str(b.get("turn")), b.get("gesehen"))})
+                elif p == "/api/undo/zurueck":
+                    return self._json({"ok": True, **app.undo_zurueck(str(b.get("turn")))})
                 elif p == "/api/reject_hunk":
                     if not app.agent:
                         raise ValueError("Keine Sitzung offen")
@@ -2025,7 +2106,7 @@ def make_handler(app: App):
                 elif p == "/api/github/open":
                     return self._json({"ok": True, "path": app.github_open(str(b.get("full_name", "")))})
                 elif p == "/api/checkpoint/restore":
-                    return self._json({"ok": True, "files": app.checkpoint_restore(str(b.get("id", "")), str(b.get("turn", "")))})
+                    return self._json({"ok": True, **app.checkpoint_restore(str(b.get("id", "")), b.get("gesehen"))})
                 elif p == "/api/git/push":
                     return self._json({"ok": True, "result": app.git_push(str(b.get("message", "")), bool(b.get("as_pr")),
                                                                           bool(b.get("secrets_ok")))})

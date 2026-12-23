@@ -25,6 +25,8 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from .project import netzpfad
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TIMEOUT = 90          # Sekunden je Werkzeug
 MAX_ISSUES = 20       # mehr hilft dem Modell nicht
@@ -76,6 +78,8 @@ def _rel(root: Path, p: str) -> str:
     p = p.strip().replace("\\", "/")
     try:
         q = Path(p)
+        if netzpfad(p, root):
+            return p
         if q.is_absolute():
             return q.resolve().relative_to(root.resolve()).as_posix()
     except (ValueError, OSError):
