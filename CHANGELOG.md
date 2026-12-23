@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.8 – 23.12.2026
+
+**Behoben**
+- **Falscher Alarm „ohne Erfolg“ bei Umbauten:** Alte Fehler erkennt die App jetzt auch dann wieder, wenn sie durch eine Änderung auf eine andere Zeile gerutscht sind oder in einer langen Liste stehen.
+- **Befehle mit `;` unter Windows:** Nach einem roten Befehl laufen die folgenden jetzt weiter, zum Beispiel die Tests nach einer Typprüfung mit alten Fehlern. Ist eine Prüfung in der Kette rot, gilt der ganze Befehl als rot.
+
 ## 0.28.7 – 23.12.2026
 
 **Umbauten**
