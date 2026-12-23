@@ -1617,6 +1617,19 @@ class Agent:
             return log[start:]
         return list(log)
 
+    def zwischenstand(self) -> dict | None:
+        """Der gerade laufende Auftrag für den Fehlerbericht (nur lesen: läuft in einem anderen Thread als der Auftrag).
+        Gesehen 23.12.2026: Der Bericht aus einem laufenden Auftrag enthielt stillschweigend nur den vorigen."""
+        lauf = getattr(self, "_laufend", None)
+        if not (getattr(self, "busy", False) and lauf):
+            return None
+        tid, seit, calls, tools = lauf
+        log = list(self.__dict__.get("transcript") or [])
+        da = {id(m) for m in log}
+        log += [m for m in list(self.history) if id(m) not in da and not m.get("_cut")]
+        return {"auftrag": tid, "seit": seit, "num_ctx": int(self.settings["num_ctx"]), "modellaufrufe": list(calls),
+                "werkzeuge": list(tools), "verlauf": [{"role": "system", "content": self.system}] + log}
+
     def _read_span(self, i: int) -> tuple[str, int, int] | None:
         """Datei und Zeilen, die das Leseergebnis an Stelle i zeigt."""
         m = self.history[i]
@@ -2916,6 +2929,7 @@ class Agent:
         self.toolbox.frames = {}
         t_start = time.perf_counter()
         calls_stats, tool_stats = [], []
+        self._laufend = (tid, time.strftime("%Y-%m-%d %H:%M:%S"), calls_stats, tool_stats)      # für Berichte während der Arbeit
         hist_start = len(self.history)
         error = None
         self.toolbox.changes = type(self.toolbox.changes)()

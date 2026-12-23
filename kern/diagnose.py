@@ -67,8 +67,8 @@ def hinweis() -> str:
         f" kürzer als {protokoll.MIN_LEN} Zeichen und wird im Bericht nicht ersetzt. Bitte vor dem Weitergeben nachsehen."
 
 
-def build(dest: Path | None = None, extra: dict | None = None) -> Path:
-    """Legt das Paket an und gibt seinen Pfad zurück."""
+def build(dest: Path | None = None, extra: dict | None = None, laufend: dict | None = None) -> Path:
+    """Legt das Paket an und gibt seinen Pfad zurück. laufend: Zwischenstand eines Auftrags, der noch arbeitet."""
     base = data_dir()
     dest = dest or target_dir()
     dest.mkdir(parents=True, exist_ok=True)
@@ -100,6 +100,8 @@ def build(dest: Path | None = None, extra: dict | None = None) -> Path:
         ("info.json", json.dumps(info, ensure_ascii=False, indent=1, default=str)),
         ("einstellungen.json", json.dumps(clean, ensure_ascii=False, indent=1)),
     ]
+    if laufend:
+        files.append(("laufender_auftrag.json", json.dumps(laufend, ensure_ascii=False, indent=1, default=str)))
     for name in ("letzter_verlauf.json", "fehler_verlauf.json", "gedaechtnis_messwerte.json"):
         p = base / name
         if p.is_file():

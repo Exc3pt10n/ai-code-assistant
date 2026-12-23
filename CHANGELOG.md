@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.4 – 23.12.2026
+
+**Behoben**
+- **Fehlerbericht während der Arbeit:** Speicherst du einen Fehlerbericht, während ein Auftrag läuft, enthält er jetzt auch diesen Auftrag mit allen Zwischenschritten und Messwerten. Bisher stand nur der vorige darin.
+
 ## 0.28.3 – 23.12.2026
 
 **Schneller bei langen Aufträgen**
