@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.7 – 23.12.2026
+
+**Umbauten**
+- **Typprüfung schon unterwegs:** Sind die Tests nach einer Änderung grün, laufen jetzt auch gleich Typprüfung und Linter. Neue Fehler bekommt das Modell sofort, nicht erst nach dem letzten Schritt. Dauert das länger als 20 Sekunden, bleibt es bei der Prüfung am Ende.
+- **Schrittlimit:** Hört das Modell mitten im Umbau auf, prüft die App den Stand trotzdem und nennt neue Fehler.
+
+**Behoben**
+- **Falscher Alarm „ohne Erfolg“:** Die Meldung nach vier Änderungen an einer Datei kommt nur noch, wenn eine Prüfung wirklich fehlschlägt. Bei Umbauten zählen Fehler nicht, die es schon vorher gab.
+- **Befehle mit `;`:** Unter Windows werden sie jetzt mit `&&` verbunden. Bisher bekam das erste Programm den Rest als Argument.
+
 ## 0.28.6 – 23.12.2026
 
 **Große Dateien**
