@@ -36,6 +36,7 @@ SYSTEM_PROMPT = """You are AI Code Assistant, a fast local coding assistant work
 Rules:
 - Answer in the user's language (usually German). Be brief: every word you write costs the user time.
 - Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol, move or rename a file (imports included) with move_file, rename a Python parameter incl. call sites with rename_parameter. If your edits made a file worse, undo them all at once with restore_file.
+- Change existing files with edit_file, one small step at a time, never with a script that rewrites them. Line endings (CRLF) are kept automatically.
 - Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
 - Never invent files, functions or APIs. Check with the tools first.
@@ -673,6 +674,30 @@ def think_notes(num_ctx: int, big: bool = False) -> int:
     """So viele Zeichen einer abgebrochenen Überlegung bekommt das Modell zurück. Gesehen 23.12.2026: Der Plan für ein
     Refactoring (12.000 Zeichen) wurde auf die letzten 2.500 gekürzt, obwohl 114.688 Token Platz waren."""
     return max(THINK_LIMIT, num_ctx // 3) if big and num_ctx >= 32768 else min(THINK_LIMIT, max(2500, num_ctx // 10))
+
+
+def ohne_wiederholung(text: str) -> str:
+    """Eine Liste, die in den Notizen mehrmals steht, nur einmal behalten (ab fünf bekannten Zeilen am Stück)."""
+    seen: set[str] = set()
+    out: list[str] = []
+    lauf: list[str] = []
+    for z in text.split("\n"):
+        k = z.strip()
+        if k in seen or lauf and not k:
+            lauf.append(z)
+            continue
+        out += lauf if len(lauf) < 5 else []
+        lauf = []
+        out.append(z)
+        if len(k) > 10:
+            seen.add(k)
+    return "\n".join(out + (lauf if len(lauf) < 5 else []))
+
+
+# Einmal-Skript, das vorhandene Dateien umschreibt
+_SKRIPT = re.compile(r"\.(?:[cm]?js|ts|py|ps1|php|sh|rb|pl)$", re.I)
+_SCHREIBT = re.compile(r"writeFile|write_text|write_bytes|WriteAllText|Set-Content|Out-File|file_put_contents|"
+                       r"open\([^)\n]*['\"](?:w|r\+)", re.I)
 
 
 def moving_on(gains: list[bool]) -> bool:
@@ -2067,6 +2092,39 @@ class Agent:
                 "(e.g. python -c \"...\", node -e \"...\", or a one-line SELECT in sqlite3 via python -c). Compare its "
                 "output with the expected value, then change only that expression.]")
 
+    def _skript_note(self, c: dict, r) -> str | None:
+        """Schreibt das Modell statt kleiner Änderungen ein Skript, das vorhandene Dateien umbaut, und scheitert es zweimal:
+        zurück zu edit_file. Gesehen 23.12.2026: 1500 Zeilen Skript, zehn Läufe, jeder mit der nächsten falschen Textstelle –
+        am Ende war nach 86 Schritten keine Zeile des Projekts geändert."""
+        name, args = c["name"], c["arguments"]
+        if name == "write_file" and r.ok:
+            rel = str(args.get("path") or "").replace("\\", "/")
+            kurz, inhalt = rel.rsplit("/", 1)[-1], str(args.get("content") or "")
+            if (_SKRIPT.search(rel) and self.toolbox.changes.originals.get(rel, b"") is None and not is_selftest_name(rel)
+                    and _SCHREIBT.search(inhalt) and not re.search(r"s[ck]ript", self._turn_text, re.I)
+                    and kurz.lower() not in self._turn_text.lower()):
+                ziele = [f for f in self.project.files if f != rel and self.toolbox.changes.originals.get(f, b"") is not None
+                         and CODE_FILE_RE.search(f) and re.search(r"['\"/\\]" + re.escape(f.rsplit("/", 1)[-1]) + r"['\"]", inhalt)]
+                if ziele:
+                    self._skripte[rel] = {"ziele": ziele[:3], "fehler": 0}
+        elif name == "run_command" and not r.ok:
+            for rel, st in self._skripte.items():
+                if rel.rsplit("/", 1)[-1] in str(args.get("command") or ""):
+                    st["fehler"] += 1
+                    if st["fehler"] == 2:
+                        return self._skript_text(rel, st)
+        return None
+
+    @staticmethod
+    def _skript_text(rel: str, st: dict) -> str:
+        ziel = st["ziele"][0]
+        return (f"[AI Code Assistant: {rel} is a one-off script that rewrites {', '.join(st['ziele'])}, and it has failed "
+                f"{st['fehler']} times. Each run only shows the next text that does not match. Stop repairing it. Delete {rel} and "
+                f"change {ziel} directly with edit_file: read one part of it, make ONE small change with a short old_text copied "
+                "from what you just read, then go on to the next. Run the tests after every few changes. edit_file keeps line "
+                "endings (CRLF) and tells you exactly what differs. You do not have to do the whole plan: a smaller, finished and "
+                "tested change is better than a big unfinished one.]")
+
     def _info_choices(self, task: str, answer: str) -> dict:
         """K3: Antworten auf eine Rückfrage nach fehlender Information – passend zur Lage im Projekt."""
         q = next((l.strip() for l in reversed(answer.strip().splitlines()) if "?" in l), "Rückfrage")[:300]
@@ -2082,6 +2140,9 @@ class Agent:
 
     def _circle_note(self) -> str:
         """Hinweis bei Leerlauf: Gesamtänderung gegenüber dem Original + Aufforderung zur kleinsten Änderung."""
+        fest = next(((rel, st) for rel, st in getattr(self, "_skripte", {}).items() if st["fehler"] >= 2), None)
+        if fest:
+            return "[Your last steps produced nothing new – you are going in circles.]\n" + self._skript_text(*fest)
         parts = []
         for rel, orig in list(self.toolbox.changes.originals.items())[:4]:
             if is_selftest_name(rel):
@@ -3086,7 +3147,9 @@ class Agent:
             self._last_round = self._hit_limit = False
             self._prog = {"best": None, "at": -1, "stuck": 0}
             self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
+            self._skripte = {}
             self._circle_stop = False
+            festgefahren = False
             self._pending_commit = None       # C1: Commit erst nach der Prüfung
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
@@ -3164,6 +3227,9 @@ class Agent:
                                    "Schrittlimit erreicht – AI Code Assistant bittet das Modell, mit dem bisher "
                                    "Gefundenen zu antworten."})
                     else:
+                        festgefahren = bool(budget and not hard and self.settings.get("steps_auto", True)
+                                            and not self.settings.get("unattended")
+                                            and _step < AUTO_FACTOR * int(self.settings["max_steps"]))
                         break
                 if self._stop:
                     raise Cancelled()
@@ -3273,7 +3339,8 @@ class Agent:
                     weiter = big and think_cuts == 1 and not self._last_round
                     no_think_next = not weiter
                     budget = max(budget, _step + 2)      # sonst fehlt am Limit genau der Schritt für die Antwort
-                    notes = _THINK_RE.sub("", res.thinking or "")[-think_notes(int(self.settings["num_ctx"]), big):]
+                    notes = _THINK_RE.sub("", res.thinking or "")
+                    notes = ohne_wiederholung(notes)[-think_notes(int(self.settings["num_ctx"]), big):]
                     if weiter:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    "Das Modell plant sehr lange – AI Code Assistant sichert den Plan und lässt es damit weiterarbeiten …"})
@@ -3817,6 +3884,12 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    "Mehrere Versuche an derselben Datei ohne Erfolg – AI Code Assistant zeigt dem Modell, "
                                    "was noch nicht stimmt, und verlangt erst ein kleines Experiment …"})
+                    skript = self._skript_note(c, r)
+                    if skript:
+                        r = ToolResult(r.text + "\n" + skript, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   "Das Modell repariert ein eigenes Umbau-Skript – AI Code Assistant bittet es, die Dateien "
+                                   "stattdessen in kleinen Schritten direkt zu ändern …"})
                     key = c["name"] + "\0" + hashlib.sha1((json.dumps(c["arguments"], sort_keys=True, default=str)
                                                            + "\0" + r.text).encode("utf-8", "replace")).hexdigest()
                     if key not in seen_results:
@@ -3895,6 +3968,8 @@ class Agent:
                     # Erst umlenken: Stand gegenüber dem Original zeigen, kleinste Änderung verlangen
                     idle_hinted = True
                     self.history.append({"role": "user", "content": self._circle_note()})
+                    if not hard:                      # sonst endet der Auftrag, bevor das Modell den Hinweis gelesen hat
+                        budget = max(budget, _step + 1 + STEP_BONUS)
                     self.emit({"type": "notice", "turn": tid, "text":
                                "Das Modell dreht sich im Kreis – AI Code Assistant zeigt ihm, was es bisher geändert "
                                "hat, und verlangt die kleinste mögliche Änderung …"})
@@ -3939,9 +4014,12 @@ class Agent:
                                                              "der Auftrag wurde nicht fertig.") +
                                " Die Änderungen bleiben offen."})
             if not final and not self._stop:
-                self._hit_limit = True
+                self._hit_limit = not festgefahren
+                self._circle_stop = festgefahren          # nicht die Zahl der Schritte war das Problem: dich fragen
                 self.emit({"type": "notice", "turn": tid,
-                           "text": "Schrittlimit erreicht." + self._progress_text() +
+                           "text": (f"AI Code Assistant hat nach {_step} Schritten angehalten, weil es zuletzt nicht mehr "
+                                    "voranging." + self._progress_text()) if festgefahren else
+                                   "Schrittlimit erreicht." + self._progress_text() +
                                    " Schreib „weiter“, damit AI Code Assistant fortfährt."})
         except Cancelled:
             error = "abgebrochen"

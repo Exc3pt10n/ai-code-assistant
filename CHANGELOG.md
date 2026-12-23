@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.2 – 23.12.2026
+
+**Behoben**
+- **Große Umbauten bleiben nicht mehr am eigenen Skript hängen:** Schreibt das Modell statt kleiner Änderungen ein Skript, das deine Dateien umbaut, und scheitert es zweimal damit, führt die App es zurück zu direkten Änderungen.
+- **Fehlgeschlagene Bearbeitungen:** Das Modell sieht jetzt genau, welche Zeilen abweichen, und den echten Text an der Stelle. Bisher bekam es bei großen Dateien nur die Gliederung.
+- **Kreis erkannt:** Nach dem Hinweis, dass es sich im Kreis dreht, bekommt das Modell noch Schritte, um darauf zu reagieren.
+- **Ehrliche Meldung:** Hält die App an, weil es nicht mehr vorangeht, sagt sie das und fragt, wie es weitergehen soll. „Schrittlimit erreicht“ steht nur noch da, wenn es wirklich daran lag.
+- **Lange Pläne:** Wiederholt das Modell beim Planen immer wieder dieselbe Liste, erkennt die App das früher.
+
 ## 0.28.1 – 23.12.2026
 
 Kleinere offene Punkte aus der Sicherheitsprüfung.

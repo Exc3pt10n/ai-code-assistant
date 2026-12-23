@@ -1157,7 +1157,12 @@ class Toolbox:
             # Toleranz: Unterschiede bei Leerzeichen am Zeilenende / Einrückung
             m = _fuzzy_find(text, old)
             if m is None:
-                msg = "Error: old_text not found in file. " + _closest_hint(text, old)
+                msg = "Error: old_text not found in file. "
+                stelle = _stelle(text, old)
+                if stelle:
+                    self.seen_files.add(rel)
+                    return ToolResult(msg + stelle, "Textstelle nicht gefunden", ok=False)
+                msg += _closest_hint(text, old)
                 if rel not in self.seen_files or self.require_read:
                     # Statt nur abzulehnen: echten Inhalt gleich mitliefern (spart eine Runde)
                     lines = text.split("\n")
@@ -2487,6 +2492,43 @@ def _indent_continuation(text: str, start: int, old: str, new: str) -> str:
         return new
     first, *others = new.split("\n")
     return "\n".join([first] + [prefix + ln if ln.strip() else ln for ln in others])
+
+
+def _stelle(text: str, old: str) -> str:
+    """Wo old_text gemeint war: was daran abweicht und der echte Text dort. Gesehen 23.12.2026: Dem Modell fehlten nur eine
+    Leerzeile und ein Kommentar. Es bekam statt des Textes die Gliederung der Datei, hielt die Zeilenenden für die Ursache und
+    schrieb ein Umbau-Skript mit 1500 Zeilen, an dem der ganze Auftrag scheiterte."""
+    lines, want = text.split("\n"), [x.strip() for x in old.strip("\n").split("\n")]
+    gesucht = {x for x in want if len(x) > 3}
+    treffer = [i for i, x in enumerate(lines) if x.strip() in gesucht]
+    if not treffer or len(want) > 150:
+        return ""
+    weite = len(want) + 10
+    best, a = (0, 0, 0), 0
+    for b, i in enumerate(treffer):                      # Fenster mit den meisten verschiedenen Zeilen aus old_text
+        while i - treffer[a] >= weite:
+            a += 1
+        n = len({lines[k].strip() for k in treffer[a:b + 1]})
+        if n > best[0]:
+            best = (n, treffer[a], i)
+    n, von, bis = best
+    if 2 * n < len(gesucht):
+        return ""
+    da = [x.strip() for x in lines[von:bis + 1]]
+    fehlt, falsch = [], []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, da, want, autojunk=False).get_opcodes():
+        if op != "equal":
+            fehlt += [f"{von + k + 1}| {lines[von + k]}" for k in range(i1, i2)]
+            falsch += [x for x in want[j1:j2] if x]
+    out = f"The place you mean is around line {von + 1}. "
+    if fehlt:
+        out += "These lines of the file are missing or different in your old_text:\n" + "\n".join(x[:200] for x in fehlt[:12]) + "\n"
+    if falsch:
+        out += "These lines of your old_text are not in the file there:\n" + "\n".join(x[:200] for x in falsch[:12]) + "\n"
+    lo, hi = max(0, von - 3), min(len(lines), bis + 6)
+    return (out + "Line endings (CRLF or LF) are handled automatically and never the cause. The real text (copy old_text "
+            "from here without the line numbers; a short old_text is enough):\n"
+            + "\n".join(f"{k + 1:>5}| {lines[k]}" for k in range(lo, hi)))
 
 
 def _closest_hint(text: str, old: str) -> str:
