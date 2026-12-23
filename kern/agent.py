@@ -1025,6 +1025,7 @@ class Agent:
         self.backend = backend
         self.settings = settings
         self.emit = emit
+        self.log_dir = None        # anderer Ordner für die beiden Messdateien (Aufruf ohne Oberfläche mit --log-dir)
         self.write_logs = True      # messungen.jsonl / letzter_verlauf.json (aus beim Modellvergleich)
         self.history: list[dict] = []
         self.system: str | None = None
@@ -1053,7 +1054,6 @@ class Agent:
         self.toolbox.melden = lambda text: self.emit({"type": "notice", "turn": self.turn_id, "text": text})
         self.turn_changes: dict[str, object] = {}
         self.last_task: dict | None = None      # letzter gelöster Auftrag – „Als Prüfaufgabe speichern“ (V3)
-        self.seen_reads: dict[tuple, int] = {}
         self._inlined: dict[str, str] = {}   # Pfad -> Digest des bereits mitgeschickten Inhalts
         self.recent_files: list[str] = []
         self._protect_tests = False    # zuletzt geänderte Dateien (neueste zuerst), für Folgewünsche
@@ -1762,7 +1762,7 @@ class Agent:
             # 1c) ältere Rückmeldungen der App (Selbsttest-Ausgaben, Regel-Hinweise) und längere Zwischentexte des
             #     Modells in der laufenden Runde kürzen – die letzten zwei bleiben vollständig
             idx = [i for i, m in enumerate(self.history)
-                   if i > cur0 and not m.get("_steer") and ((m["role"] == "user" and not (m.get("content") or "").startswith("<tool_result"))
+                   if i > cur0 and not m.get("_steer") and not m.get("_ansatz") and ((m["role"] == "user" and not (m.get("content") or "").startswith("<tool_result"))
                                     or (m["role"] == "assistant" and not m.get("tool_calls")))]
             for i in idx[:-2]:
                 c = self.history[i].get("content") or ""
@@ -2086,10 +2086,17 @@ class Agent:
 
     def _progress_text(self) -> str:
         best = (getattr(self, "_prog", None) or {}).get("best")
-        if not best:
-            return ""
+        nichts = ""
+        if not self.toolbox.changes.originals:         # sonst klingt „alle Prüfungen bestanden“ nach einem Erfolg
+            cp = getattr(self, "_cp", None)            # Befehle können Dateien geändert haben, das weiß nur der Sicherungspunkt
+            if not cp:
+                nichts = " Mit den Werkzeugen zum Bearbeiten wurde noch keine Datei geändert."
+            elif not checkpoint.changed(self.project.root, cp):
+                nichts = " Es wurde noch keine Datei geändert."
+        if not best or (nichts and not best[1]):
+            return nichts
         ok, bad = best
-        return (f" Bester Stand: {ok} von {ok + bad} Prüfungen bestanden." if bad
+        return nichts + (f" Bester Stand: {ok} von {ok + bad} Prüfungen bestanden." if bad
                 else f" Bester Stand: alle {ok} Prüfungen bestanden.")
 
     def _repeat_note(self, tool: str) -> str:
@@ -2182,6 +2189,34 @@ class Agent:
             opts = ["Entscheide selbst sinnvoll und setz es um"]
         return {"question": q, "options": opts}
 
+    def _punkte(self, rel: str) -> str:
+        punkte = self.toolbox.ansatz(rel) if BROAD_TASK.search(self._turn_text) else ""
+        return ("\nThe app compared the lines of the file. Possible starting points (check them, they are only hints):\n"
+                + punkte) if punkte else ""
+
+    def _lese_kreis(self, tid, schon: int) -> bool:
+        """Große Datei, nichts geändert, und das Modell liest Zeilen erneut: Überblick und Ansatzpunkte geben.
+
+        Gesehen 23.12.2026: zwei Läufe mit 46 und 59 Aufrufen, main.js immer wieder von vorn, keine Änderung. Gezählt
+        wird nur Wiederholtes: Wer noch Neues liest, wird nicht gedrängt."""
+        stand = self.toolbox.gross_gelesen()
+        if not stand or stand[2] < (1.0 if schon else 0.3):
+            return False
+        rel, anteil, _wieder = stand
+        punkte = self._punkte(rel)
+        text = (f"[AI Code Assistant: you have read {min(100, round(100 * anteil))} % of {rel} and are now reading parts of it again. "
+                "Nothing has been changed yet. The file does not fit into your memory as a whole, so older parts keep dropping "
+                "out; reading it again will not change that. Work on ONE place at a time: read only those lines, change them with "
+                "edit_file, run the tests, then take the next place.")
+        text += punkte
+        text += ("\nStart with the first small change now." if schon else
+                 "\nWrite the places you want to change into update_todos with line numbers, then start with the first one.")
+        self.history.append({"role": "user", "_ansatz": True, "content": text + "\nThe task: " + self._turn_text[:600] + "]"})
+        self.emit({"type": "notice", "turn": tid, "text":
+                   f"Das Modell liest {rel} wiederholt – AI Code Assistant nennt ihm "
+                   + ("Ansatzpunkte mit Zeilennummern." if punkte else "den Weg über einzelne Stellen.")})
+        return True
+
     def _circle_note(self) -> str:
         """Hinweis bei Leerlauf: Gesamtänderung gegenüber dem Original + Aufforderung zur kleinsten Änderung."""
         fest = next(((rel, st) for rel, st in getattr(self, "_skripte", {}).items() if st["fehler"] >= 2), None)
@@ -2204,7 +2239,8 @@ class Agent:
             # Noch nichts geändert: „nimm Änderungen zurück, such die falsche Zeile“ passt dann nicht (gesehen 23.12.2026)
             return ("[AI Code Assistant: your last steps only repeated what you already did, and no file has been changed yet. "
                     "Do not read the same parts again. If the task asks for a change, pick the first small one now: read only "
-                    "that function, change it with edit_file, then take the next. If the task is a question, give the answer.]")
+                    "that function, change it with edit_file, then take the next. If the task is a question, give the answer."
+                    + (self._punkte(gross[0]) if (gross := self.toolbox.gross_gelesen()) else "") + "]")
         shown = ("\nAll your changes so far compared with the ORIGINAL code:\n" + "\n".join(parts)) if parts else ""
         return ("[AI Code Assistant: your last steps produced nothing new – you are going in circles." + shown +
                 "\nStop rewriting larger blocks. Bugs are usually ONE wrong expression. If your changes made things "
@@ -2503,7 +2539,7 @@ class Agent:
         """Letzter Verlauf für den Bericht – auch nach `/review`, das nicht über run_turn läuft."""
         if not self.write_logs:
             return
-        with open(data_dir() / "letzter_verlauf.json", "w", encoding="utf-8") as f:
+        with open((self.log_dir or data_dir()) / "letzter_verlauf.json", "w", encoding="utf-8") as f:
             json.dump([{"role": "system", "content": self.system}] + self.full_log(), f, ensure_ascii=False, indent=1)
 
     def _run_lint(self, tid):
@@ -3036,6 +3072,7 @@ class Agent:
         try:
             t_cp = time.perf_counter()
             cp = None if getattr(self, "_repo", None) or self.settings.get("no_checkpoint") else checkpoint.create(self.project.root, f"vor: {text[:80]}")
+            self._cp = cp
             tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": cp is not None})
             if cp:
                 self.emit({"type": "savepoint", "turn": tid, "start": cp})      # G4: „Ab hier neu“
@@ -3150,7 +3187,7 @@ class Agent:
                 self._plan_first(tid, model)
             signatures: dict[str, int] = {}
             edits_done = repeats = streak = 0
-            read_nudged = 0
+            read_nudged = reads_again = 0
             nudged = block_nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text))
@@ -3840,6 +3877,7 @@ class Agent:
                 for c in calls:
                     if self._stop:
                         raise Cancelled()
+                    self.toolbox.neu_gelesen = None
                     state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file") else f"#{edits_done}"
                     if c["name"] in PROGRAM_TOOLS or c["name"] == "view_page":     # Programm-Ausgabe ändert sich: kein „Wiederholung“
                         state += "@" + ",".join(f"{p.id}:{p.seq}:{p.code}" for p in self.toolbox.programs.programs.values())
@@ -3961,7 +3999,9 @@ class Agent:
                     if key not in seen_results:
                         seen_results.add(key)
                         step_fresh = True
-                        if c["name"] == "read_file" and r.ok:
+                        if self.toolbox.neu_gelesen is False:      # schon Gelesenes, auch über einen Befehl: kein Fortschritt
+                            pass
+                        elif c["name"] == "read_file" and r.ok:
                             rel = str(c["arguments"].get("path") or "")
                             nums = set(re.findall(r"^ *(\d+)\|", r.text, re.M))
                             old = read_lines.setdefault(rel, set())
@@ -4004,6 +4044,8 @@ class Agent:
                 if streak and reads and step_fresh and read_credit > 0:
                     read_credit -= 1
                     budget += 1
+                if streak and reads_again < 2 and self._lese_kreis(tid, reads_again):
+                    reads_again += 1
                 if streak >= read_max and read_nudged < 1:
                     read_nudged = 1
                     self.history.append({"role": "user", "content":
@@ -4650,12 +4692,6 @@ class Agent:
     def _record_stats(self, tid, t_start, calls, tools) -> dict:
         total_ms = (time.perf_counter() - t_start) * 1000
         reads = self.toolbox.read_log
-        reread = 0
-        for path, digest, chars in reads:
-            key = (path, digest)
-            if key in self.seen_reads:
-                reread += chars
-            self.seen_reads[key] = self.seen_reads.get(key, 0) + 1
         s = {
             "turn": tid,
             "time": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -4674,7 +4710,7 @@ class Agent:
             "checkpoint_ms": round(sum(t["ms"] for t in tools if t["tool"] == "checkpoint")),
             "prompt_chars": sum(c["prompt_chars"] for c in calls),
             "read_chars": sum(r[2] for r in reads),
-            "reread_chars": reread,
+            "reread_chars": sum(r[3] for r in reads),
         }
         s["num_ctx"] = int(self.settings["num_ctx"])
         s["tool_mode"] = "nativ" if self.native_tools else "text"
@@ -4692,7 +4728,7 @@ class Agent:
             ss[k] += s[k]
         try:
             if self.write_logs:
-                with open(data_dir() / "messungen.jsonl", "a", encoding="utf-8") as f:
+                with open((self.log_dir or data_dir()) / "messungen.jsonl", "a", encoding="utf-8") as f:
                     f.write(json.dumps(s, ensure_ascii=False) + "\n")
         except OSError:
             pass

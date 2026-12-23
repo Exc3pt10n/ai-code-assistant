@@ -121,7 +121,7 @@ class Lauf:
     """Ein Auftrag von Anfang bis Ende. `ausfuehren` blockiert, `stoppen` darf aus einem anderen Thread kommen."""
 
     def __init__(self, project: Project, backend, st: LaufSettings, emit: Callable[[dict], None] | None = None,
-                 schreiben: bool = False, befehle: bool = False, schutz: bool = True):
+                 schreiben: bool = False, befehle: bool = False, schutz: bool = True, log_dir: Path | None = None):
         self.project, self.st = project, einstellen(st, schreiben, befehle, schutz)
         self.schreiben, self.befehle = schreiben, befehle
         self._weiter = emit or (lambda ev: None)
@@ -131,7 +131,7 @@ class Lauf:
         self.zeit_um = False
         self._halt = threading.Event()
         self.agent = Agent(project, backend, self.st, self._emit)
-        self.agent.write_logs = False                      # Messwerte des Nutzers nicht vermischen
+        self.agent.write_logs, self.agent.log_dir = log_dir is not None, log_dir     # Messwerte des Nutzers nicht vermischen
         tb = self.agent.toolbox
         tb.ask = self._frage
         self._permit, self._env = tb._permit_command, tb._command_env

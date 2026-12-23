@@ -38,6 +38,7 @@ def optionen(ap) -> None:
     g.add_argument("--model", help="anderes Modell als in der App eingestellt")
     g.add_argument("--timeout", type=float, metavar="SEKUNDEN", help="nach dieser Zeit abbrechen")
     g.add_argument("--max-steps", type=int, metavar="N", help="höchstens so viele Schritte des Modells")
+    g.add_argument("--log-dir", metavar="ORDNER", help="Messwerte und Verlauf dieses Laufs dort ablegen, z. B. für einen Vergleich")
     g.add_argument("--quiet", action="store_true", help="keinen Fortschritt auf stderr zeigen")
 
 
@@ -172,6 +173,20 @@ def _warten(lauf, text: str, zeitgrenze: float | None, abbruch: dict) -> dict:
     return box.get("res") or abbruch
 
 
+def _gedaechtnis(backend, st) -> None:
+    """Gedächtnis wie in der App: das des geladenen Modells, sonst passend zum freien Grafikspeicher. Nur für diesen Lauf.
+    Gesehen 23.12.2026: Ohne Oberfläche galten immer die eingestellten 24.576 Token, auch wenn das Dreifache frei war."""
+    if st.get("ctx_auto", True) is False or getattr(backend, "name", "") != "ollama":
+        return
+    from . import kontext
+    try:
+        geladen = kontext._loaded(backend, st["model"])
+        ctx = int((geladen or {}).get("context") or 0) or kontext.before_turn(backend, st["model"], int(st["num_ctx"]))
+        st.values["num_ctx"] = ctx
+    except Exception:  # noqa: BLE001 – dann bleibt der eingestellte Wert
+        pass
+
+
 def ausfuehren(args, backend=None) -> int:
     """Auftrag ausführen und Ergebnis ausgeben → Rückgabewert."""
     from . import werkzeuge
@@ -186,6 +201,13 @@ def ausfuehren(args, backend=None) -> int:
             raise Falsch("--max-steps braucht eine Zahl ab 1.")
         st = LaufSettings()
         root, text = _projekt(args, st), _auftrag(args)
+        log_dir = getattr(args, "log_dir", None)
+        if log_dir:
+            log_dir = Path(log_dir).expanduser().resolve()
+            try:
+                log_dir.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                raise Falsch(f"--log-dir: Der Ordner lässt sich nicht anlegen ({e.strerror or e}).") from None
         if args.model:
             st.values["model"] = args.model
         if not st["model"]:
@@ -207,10 +229,12 @@ def ausfuehren(args, backend=None) -> int:
         _fehlertext(f"AI Code Assistant {__version__} · {root} · {st['model']} · {recht}")
     res = {"status": "abgebrochen", "ok": False, "antwort": "", "fehler": "abgebrochen"}
     try:
+        backend = backend or make_backend(st)
+        _gedaechtnis(backend, st)
         with projekt(root) as proj:
-            res = _warten(Lauf(proj, backend or make_backend(st), st, None if args.quiet else _fortschritt,
+            res = _warten(Lauf(proj, backend, st, None if args.quiet else _fortschritt,
                                schreiben=args.write, befehle=args.commands,
-                               schutz=not getattr(args, "no_protection", False)), text, args.timeout, res)
+                               schutz=not getattr(args, "no_protection", False), log_dir=log_dir), text, args.timeout, res)
     except KeyboardInterrupt:                         # beim Einlesen oder ein zweites Mal Strg+C: sofort Schluss
         pass
     except (OSError, ValueError) as e:
