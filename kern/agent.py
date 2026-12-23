@@ -2057,7 +2057,10 @@ class Agent:
         if ok or bad:
             return sum(map(int, ok)), sum(map(int, bad))
         p = re.findall(r"(\d+) passed", out)
-        f = re.findall(r"(\d+) (?:failed|errors?)\b", out)
+        # „3439 errors“ zählt nur, wo pytest es schreibt: ESLint und tsc melden Fehler im Code, keine Testergebnisse
+        # (gesehen 23.12.2026: „0 von 6878 Prüfungen bestanden“ bei grünen Tests)
+        f = [z for ln in out.splitlines() for z in re.findall(
+            r"(\d+) (?:failed|errors?)\b" if re.search(r"\d+ (?:passed|failed)\b|\bin \d+(?:\.\d+)?s\b", ln) else r"(\d+) failed\b", ln)]
         if p or f:
             good, wrong = (int(p[-1]) if p else 0), sum(int(x) for x in f[-2:])
             return (good, wrong) if good or wrong else None      # „0 errors“ vom Linter ist kein Testergebnis
@@ -2220,12 +2223,13 @@ class Agent:
         Gesehen 23.12.2026: zwei Läufe mit 46 und 59 Aufrufen, main.js immer wieder von vorn, keine Änderung. Gezählt
         wird nur Wiederholtes: Wer noch Neues liest, wird nicht gedrängt."""
         stand = self.toolbox.gross_gelesen()
-        if not stand or stand[2] < (1.0 if schon else 0.3):
+        # Es zählt, ob DIESE Datei geändert ist: Ein kleines Hilfsskript schaltete den Hinweis sonst ab (gesehen 23.12.2026)
+        if not stand or stand[2] < (1.0 if schon else 0.3) or stand[0] in self.toolbox.changes.originals:
             return False
         rel, anteil, _wieder = stand
         punkte = self._punkte(rel)
         text = (f"[AI Code Assistant: you have read {min(100, round(100 * anteil))} % of {rel} and are now reading parts of it again. "
-                "Nothing has been changed yet. The file does not fit into your memory as a whole, so older parts keep dropping "
+                "The file itself has not been changed yet. It does not fit into your memory as a whole, so older parts keep dropping "
                 "out; reading it again will not change that. Work on ONE place at a time: read only those lines, change them with "
                 "edit_file, run the tests, then take the next place.")
         text += punkte
@@ -3277,6 +3281,7 @@ class Agent:
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
+            geaendert_at = -1                 # Schritt der letzten Änderung
             gains: list[bool] = []            # je Schritt: brachte er etwas Neues?
             read_lines: dict[str, set] = {}   # Datei → schon gelesene Zeilen (Umwege über andere Ausschnitte zählen nicht)
             auto_noted = False
@@ -3323,7 +3328,9 @@ class Agent:
                     if (budget and not hard and self.settings.get("steps_auto", True)
                             and (self.settings.get("lauf") or not self.settings.get("unattended"))
                             and _step < AUTO_FACTOR * int(self.settings["max_steps"]) and idle < IDLE_HINT
-                            and self._prog.get("stuck", 0) < STUCK_HINT and moving_on(gains)):
+                            and self._prog.get("stuck", 0) < STUCK_HINT
+                            # Lange gelesen, gerade erst mit dem Ändern begonnen: nicht genau dann aufhören
+                            and (moving_on(gains) or 0 <= geaendert_at >= _step - 3)):
                         budget = min(budget + AUTO_STEPS, AUTO_FACTOR * int(self.settings["max_steps"]))
                         if not auto_noted:
                             auto_noted = True
@@ -3992,6 +3999,7 @@ class Agent:
                         if r.ok and r.summary != "Datei ist schon so" and \
                                 c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file"):
                             edits_done += 1
+                            geaendert_at = _step
                             unverified = True
                             self._plan_update(tid)
                             r = self._after_change(tid, c, r)
@@ -4093,7 +4101,7 @@ class Agent:
                 if streak and reads and step_fresh and read_credit > 0:
                     read_credit -= 1
                     budget += 1
-                if streak and reads_again < 2 and self._lese_kreis(tid, reads_again):
+                if reads and not report_mode and reads_again < 2 and self._lese_kreis(tid, reads_again):
                     reads_again += 1
                 if streak >= read_max and read_nudged < 1:
                     read_nudged = 1

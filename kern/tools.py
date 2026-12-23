@@ -748,7 +748,10 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
         # Auch mitten in einer Kette: „lint | tail -n 40 && check | tail -n 40“ brach am ersten tail ab, die Typprüfung
         # lief nie (gesehen 23.12.2026).
         for m in reversed(list(_PAGER.finditer(command))):
-            if command[:m.start()].count('"') % 2 == 0 and (m.group(1).lower() == "more" or not which(m.group(1))):
+            if command[:m.start()].count('"') % 2 == 0 and (
+                    m.group(1).lower() == "more" or not which(m.group(1))
+                    # auch ein vorhandenes tail (Start aus Git Bash) verdeckt rote Prüfungen (gesehen 23.12.2026)
+                    or PRUEFT.search(re.split(r"&&|\|\||[&;]", command[:m.start()].replace("2>&1", ""))[-1])):
                 command = (command[:m.start()].rstrip() + " " + command[m.end():].lstrip()).rstrip()
         command = programmpfad.vorsatz(_semikolon(command), root, windows, which)
     if not windows or "\n" in command or _SHELL_OPS.search(command):

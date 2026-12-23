@@ -2,6 +2,23 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.9 – 23.12.2026
+
+**Große Dateien und Umbauten**
+- **Hinweis bei wiederholtem Lesen:** Er kommt jetzt auch, wenn das Modell schon eine andere kleine Datei angelegt hat. Entscheidend ist, ob die große Datei selbst geändert wurde.
+- **Schrittlimit:** Hat das Modell nach langem Lesen gerade erst mit dem Ändern begonnen, hört die App nicht genau dann auf.
+
+**Code-Review**
+- **Überlegungen gehen nicht verloren:** Denkt das Modell bei einem Abschnitt zu lange nach, bekommt der zweite Versuch das Ende seiner Notizen mit, statt neu anzufangen.
+- **Funde nachprüfen:** Solche Wiederholungen verbrauchen nicht mehr die Aufrufe, die zum Nachprüfen der Funde gedacht sind.
+
+**Ohne Oberfläche**
+- **Gedächtnis:** `aica.cmd -p` misst das Modell beim ersten Mal ein, wie die App. Bisher blieb es ohne Messwerte bei einer vorsichtigen Schätzung. Das einmalige Messen zählt nicht zu `--timeout`.
+
+**Behoben**
+- **Prüfstand:** Fehler von ESLint oder der Typprüfung zählen nicht mehr als fehlgeschlagene Tests („0 von 6878 Prüfungen bestanden“).
+- **`tail` hinter Prüfungen:** Unter Windows entfernt die App es jetzt auch dann, wenn es installiert ist. Es ließ rote Tests grün aussehen.
+
 ## 0.28.8 – 23.12.2026
 
 **Behoben**
