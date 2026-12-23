@@ -1250,12 +1250,20 @@ class Agent:
         if self.settings.get("unattended") or not any(s["enabled"] for s in mcp.load()):
             return
         mcp.MANAGER.set_cwd(None if self.free_chat() else self.project.root)
-        before = dict(mcp.MANAGER.errors)
+        alt = mcp.umstellung()
+        if alt:
+            self.emit({"type": "notice", "turn": self.turn_id,
+                       "text": "MCP-Server starten jetzt in einem eigenen Ordner statt im Projekt, damit fremde Projekte "
+                               "darüber nichts ausführen können. Betroffen: " + ", ".join(alt) + ". " + mcp.HAKEN})
+        before, gesagt = dict(mcp.MANAGER.errors), dict(mcp.MANAGER.hinweise)
         mcp.MANAGER.ensure()
         for name, err in mcp.MANAGER.errors.items():
             if before.get(name) != err:
                 self.emit({"type": "notice", "turn": self.turn_id,
                            "text": f"MCP-Server „{name}“ ist nicht verfügbar: {err}"})
+        for name, text in mcp.MANAGER.hinweise.items():
+            if text and gesagt.get(name) != text:
+                self.emit({"type": "notice", "turn": self.turn_id, "text": f"MCP-Server „{name}“: {text}"})
 
     def _kind(self) -> str:
         """Wovon der feste Anfang abhängt: ohne Projekt, Projekt nur lesen oder Projekt mit Änderungen."""

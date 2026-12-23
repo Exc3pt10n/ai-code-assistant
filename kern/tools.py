@@ -213,6 +213,8 @@ TOOL_SPECS = [
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 WEB_TOOLS = {"web_search", "web_fetch"}
+KEY_IN_WEB = ("Error: this contains a secret key stored in the app. Keys never go into web addresses or searches. "
+              "Leave the key out.")
 PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
 REPO_TOOLS = {"open_repository"}           # D2: fremdes GitHub-Projekt zum Lesen holen (nur freier Chat)
@@ -1209,6 +1211,8 @@ class Toolbox:
     def t_web_search(self, query: str) -> ToolResult:
         from . import web
         q = str(query).strip()
+        if web.enthaelt_schluessel(q):
+            return ToolResult(KEY_IN_WEB, "Suche enthält einen gespeicherten Schlüssel – nicht gesendet", ok=False)
         why = self._permit_web("search", q)
         if why:
             return ToolResult(why, "abgelehnt", ok=False)
@@ -1239,6 +1243,8 @@ class Toolbox:
     def t_web_fetch(self, url: str, start_line=None, find: str = "") -> ToolResult:
         from . import web
         u = str(url).strip()
+        if web.enthaelt_schluessel(u):
+            return ToolResult(KEY_IN_WEB, "Adresse enthält einen gespeicherten Schlüssel – nicht abgerufen", ok=False)
         pages = self.__dict__.setdefault("_web_pages", {})
         page = pages.get(u)
         if page is None:
@@ -1246,7 +1252,7 @@ class Toolbox:
             if why:
                 return ToolResult(why, "abgelehnt", ok=False)
             try:
-                page = web.fetch(u, max_chars=web.MAX_BYTES)
+                page = web.fetch(u, max_chars=web.MAX_BYTES, should_stop=self.should_stop)
             except web.WebError as e:
                 return ToolResult(f"Error: {e}", str(e), ok=False)
             pages[u] = page
@@ -1399,10 +1405,11 @@ class Toolbox:
         client, tool = hit
         args = {k: v for k, v in args.items() if not str(k).startswith("_")}
         shown = json.dumps(args, ensure_ascii=False, indent=1)
-        allow = f"{name} {client.conf.get('url') or ''}".strip()   # andere Adresse unter gleichem Namen: neu fragen
+        allow = f"{name} {mcp.kennzeichen(client)}"     # anderes Programm oder andere Adresse unter gleichem Namen: neu fragen
         if allow not in self.allowed_mcp:
             ans = self.ask("mcp", {"server": client.name, "tool": tool, "url": client.conf.get("url", ""),
-                                   "args": shown[:4000] + ("\n…" if len(shown) > 4000 else "")})
+                                   "args": shown[:100_000] + (f"\n… noch {len(shown) - 100_000} Zeichen, hier nicht "
+                                                              "gezeigt" if len(shown) > 100_000 else "")})
             if ans == "immer":
                 self.allowed_mcp.add(allow)
             elif ans != "ja":

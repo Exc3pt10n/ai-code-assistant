@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import socket
 import sys
 import re
 import os
@@ -95,6 +96,18 @@ def clean_prefs(v) -> dict[str, str]:
 class App:
     mcp_starting = False
 
+    def start_adresse(self, basis: str) -> str:
+        """Adresse für ein Browserfenster. Befehlszeile und Verlauf können andere lesen; darum steht darin nur ein Code,
+        der genau einmal gilt, nicht der Zugang."""
+        return f"{basis}start?code={self._start_code}"
+
+    def start_einloesen(self, code: str) -> bool:
+        with self._start_schloss:
+            ok = bool(self._start_code) and secrets.compare_digest(code.encode("utf-8", "replace"), self._start_code.encode())
+            if ok:
+                self._start_code = ""
+        return ok
+
     def restart_mcp(self) -> None:
         """F4: Server nach einer Änderung im Hintergrund (neu) starten – das kann bei npx dauern."""
         root = self.project.root if self.project and not is_free_dir(self.project.root) else None
@@ -160,6 +173,7 @@ class App:
             old = self.settings.get("work_mode") == "chat" and self.settings.get("chat_project")
             self.settings.update(project_mode="chat" if old else "code")
         self.token = secrets.token_urlsafe(24)
+        self._start_code, self._start_schloss = secrets.token_urlsafe(24), threading.Lock()
         self.bus = EventBus()
         self.backend = make_backend(self.settings)
         self.project: Project | None = None
@@ -1589,6 +1603,7 @@ class ConfirmNeeded(ValueError):
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = 30                # Sekunden ohne Daten; der Ereignisstrom sendet alle 15 s und bleibt offen
 
         def log_message(self, *a):
             pass
@@ -1608,6 +1623,8 @@ def make_handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.send_header("Referrer-Policy", "no-referrer")      # die Adresse der Startseite enthält den Zugang
             self.end_headers()
             self.wfile.write(body)
@@ -1615,17 +1632,26 @@ def make_handler(app: App):
         def _json(self, obj, code=200):
             self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
-        def _body(self) -> dict:
+        def _abgelehnt(self, code: int, text: bytes):
+            """Ablehnen und trennen: Der ungelesene Rest der Anfrage gälte sonst als nächste Anfrage."""
+            self.close_connection = True
+            self._send(code, text, "text/plain")
+
+        def _body(self, hoechstens: int = 0) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
-            if n > (15_000_000 if self.path.startswith("/api/attach") else 5_000_000):
+            if n < 0 or n > (hoechstens or (15_000_000 if self.path.startswith("/api/attach") else 5_000_000)):
+                self.close_connection = True
                 raise ValueError("Anfrage zu groß")
-            raw = self.rfile.read(n) if n else b"{}"
+            try:
+                raw = self.rfile.read(n) if n else b"{}"
+            except TimeoutError:                # angekündigt, aber nie geschickt
+                raise ConnectionAbortedError from None
             return json.loads(raw or b"{}")
 
         # ---- GET ----
         def do_GET(self):
             if not self._host_ok():
-                return self._send(403, b"forbidden", "text/plain")
+                return self._abgelehnt(403, b"forbidden")
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path == "/":
@@ -1636,12 +1662,15 @@ def make_handler(app: App):
                 prefs = json.dumps(clean_prefs(app.settings.get("ui_prefs")), ensure_ascii=False)
                 html = html.replace("__UI_PREFS__", escape(prefs, quote=True))
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            if u.path == "/start":          # Seite im Browser, ohne Zugang: den holt sie sich über /api/start
+                html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", "").replace("__UI_PREFS__", "{}")
+                return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if u.path in STATIC:
                 return self._send(200, _ui_file(u.path[1:]), STATIC[u.path] + "; charset=utf-8")
             if not u.path.startswith("/api/"):
                 return self._send(404, b"not found", "text/plain")
             if not self._auth(q):
-                return self._send(401, b"unauthorized", "text/plain")
+                return self._abgelehnt(401, b"unauthorized")
             if u.path == "/api/state":
                 return self._json(app.state())
             if u.path == "/api/github/repos":
@@ -1663,8 +1692,8 @@ def make_handler(app: App):
                     for k, t in datenbank.TYPES.items()]})
             if u.path == "/api/mcp":
                 root = app.project.root if app.project and not is_free_dir(app.project.root) else None
-                return self._json({"servers": mcp.MANAGER.status(), "starting": app.mcp_starting,
-                                   "project": mcp.project_file(root)})
+                return self._json({"servers": mcp.MANAGER.status(root), "starting": app.mcp_starting,
+                                   "project": mcp.project_file(root), "open": bool(root)})
             if u.path == "/api/geplant":
                 return self._json(app.geplant.ansicht())
             if u.path == "/api/tools/job":
@@ -1714,10 +1743,18 @@ def make_handler(app: App):
         # ---- POST ----
         def do_POST(self):
             if not self._host_ok():
-                return self._send(403, b"forbidden", "text/plain")
+                return self._abgelehnt(403, b"forbidden")
             u = urlparse(self.path)
+            if u.path == "/api/start":
+                try:
+                    code = str(self._body(1000).get("code") or "")
+                except (ValueError, AttributeError):
+                    code = ""
+                if not self._auth({}) and not app.start_einloesen(code):
+                    return self._abgelehnt(401, b"unauthorized")
+                return self._json({"token": app.token, "prefs": clean_prefs(app.settings.get("ui_prefs"))})
             if not self._auth(parse_qs(u.query)):
-                return self._send(401, b"unauthorized", "text/plain")
+                return self._abgelehnt(401, b"unauthorized")
             try:
                 b = self._body()
                 p = u.path
@@ -1797,7 +1834,8 @@ def make_handler(app: App):
                     datenbank.remove(str(b.get("name", "")))
                 elif p == "/api/mcp/save":
                     mcp.upsert({k: b.get(k) for k in ("name", "command", "args", "env", "env_remove", "url", "key",
-                                                       "key_remove", "enabled", "client_id", "client_secret")})
+                                                       "key_remove", "enabled", "client_id", "client_secret", "im_projekt")},
+                               app.project.root if app.project and not is_free_dir(app.project.root) else None)
                     app.restart_mcp()
                 elif p == "/api/mcp/remove":
                     mcp.remove(str(b.get("name", "")))
@@ -1814,7 +1852,7 @@ def make_handler(app: App):
                 elif p == "/api/mcp/import":
                     if not app.project or is_free_dir(app.project.root):
                         raise ValueError("Kein Projekt geöffnet.")
-                    mcp.import_project(app.project.root, b.get("names"))
+                    mcp.import_project(app.project.root, summen=[str(x) for x in b.get("summen") or []])
                     app.restart_mcp()
                 elif p == "/api/approvals/remove":
                     # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
@@ -2125,6 +2163,7 @@ def make_handler(app: App):
             try:
                 return method(self)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
                 return None                    # Fenster geschlossen, während die Antwort unterwegs war
             except Exception as e:  # noqa: BLE001
                 from . import protokoll
@@ -2140,10 +2179,21 @@ def make_handler(app: App):
     return Handler
 
 
+class _Server(ThreadingHTTPServer):
+    """Unter Windows darf kein anderes Programm denselben Port öffnen (`SO_REUSEADDR` erlaubte das dort)."""
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
     for attempt in range(20):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+            httpd = _Server(("127.0.0.1", port), make_handler(app))
             break
         except OSError:
             # fester Port noch belegt (z. B. kurz nach einem Neustart durch ein Update): kurz warten
@@ -2152,6 +2202,5 @@ def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
             time.sleep(0.5)
     from . import webansicht
     webansicht.OWN_SERVERS.add(httpd)       # view_page darf die App selbst nicht öffnen
-    httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd

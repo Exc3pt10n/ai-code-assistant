@@ -260,15 +260,15 @@ def main(argv=None):
         if exe:
             profile = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / ".kern-fenster"
             flags = 0x08000000 if os.name == "nt" else 0
-            subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1180,820",
+            subprocess.Popen([exe, f"--app={app.start_adresse(base)}", f"--user-data-dir={profile}", "--window-size=1180,820",
                               "--no-first-run", "--no-default-browser-check"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
             threading.Thread(target=_exit_when_window_closed, args=(app,), daemon=True).start()
         else:
-            webbrowser.open(url)
+            webbrowser.open(app.start_adresse(base))
             threading.Thread(target=_exit_when_window_closed, args=(app,), daemon=True).start()
     else:
-        webbrowser.open(url)
+        webbrowser.open(app.start_adresse(base))
         threading.Thread(target=_exit_when_window_closed, args=(app,), daemon=True).start()
 
     print(f"AI Code Assistant läuft unter {base}", flush=True)

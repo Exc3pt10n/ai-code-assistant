@@ -423,7 +423,9 @@ class Browser:
                 "--no-proxy-server", "--disable-background-networking", "--disable-component-update", "--disable-sync",
                 "--disable-default-apps", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter",
                 "--no-pings", "--block-new-web-contents", "--mute-audio", "--hide-scrollbars", "--disable-gpu",
+                # Beide Namen: Neuere Browser beachten nur den zweiten. Ohne ihn erreicht WebRTC fremde Server per UDP
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                "--webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--edge-skip-compat-layer-relaunch",          # Edge startet sich sonst neu und entgleitet uns
                 "--password-store=basic", "--use-mock-keychain", "--lang=de", "about:blank"]
         kw: dict = {"creationflags": NO_WINDOW} if os.name == "nt" else {"start_new_session": True}

@@ -1,7 +1,26 @@
 "use strict";
 // AI Code Assistant – Oberfläche. Kein Framework, keine Abhängigkeiten.
 
-const TOKEN = document.querySelector('meta[name="kern-token"]').content;
+// Im eigenen Fenster steht der Zugang in der Seite. Im Browser holt sie ihn mit dem Code aus der Adresse, der nur einmal
+// gilt; beim Neuladen kennt ihn noch dieser Tab.
+const START = (() => {
+  const token = document.querySelector('meta[name="kern-token"]').content;
+  if (token) return { token };
+  const code = new URLSearchParams(location.search).get("code") || "";
+  history.replaceState(null, "", "/start");
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/start", false);          // muss fertig sein, bevor der Rest der Oberfläche startet
+  x.setRequestHeader("X-Kern-Token", sessionStorage.getItem("kern-token") || "");
+  x.send(JSON.stringify({ code }));
+  if (x.status !== 200) {
+    document.body.textContent = "Bitte AI Code Assistant neu starten: Diese Adresse gilt nur für das Fenster, das die App selbst geöffnet hat.";
+    throw new Error("kein Zugang");
+  }
+  const d = JSON.parse(x.responseText);
+  sessionStorage.setItem("kern-token", d.token);
+  return d;
+})();
+const TOKEN = START.token;
 const $ = (id) => document.getElementById(id);
 let S = null;            // letzter Zustand vom Server
 let view = "";           // "setup" | "chat"
@@ -27,7 +46,7 @@ async function api(path, body) {
 // Anzeige-Einstellungen (was offen ist, Reihenfolge …). Sie liegen beim Server in settings.json: Die App bekommt bei
 // jedem Start einen anderen Port, und localStorage gilt nur je Adresse – dort wäre nach dem Neustart alles weg.
 const prefs = {
-  v: (() => { try { return JSON.parse(document.querySelector('meta[name="ui-prefs"]').content) || {}; } catch (e) { return {}; } })(),
+  v: START.prefs || (() => { try { return JSON.parse(document.querySelector('meta[name="ui-prefs"]').content) || {}; } catch (e) { return {}; } })(),
   wait: {}, timer: 0,
   get(k) { return Object.hasOwn(this.v, k) ? this.v[k] : null; },
   set(k, val) { this.v[k] = this.wait[k] = String(val); this.save(); },
@@ -1451,7 +1470,7 @@ function settingsPart(tab) {
           `<label class="set-option${(st.web_access || "fragen") === v ? " on" : ""}"><input type="radio" name="sWeb" value="${v}" ${(st.web_access || "fragen") === v ? "checked" : ""}>
             <span><b>${t}</b><small>${d}</small></span></label>`).join("")}
       </div>
-      <div class="set-help">Ins Internet gehen nur Suchbegriffe und Adressen, nie dein Code. Adressen im lokalen Netz sind gesperrt.</div>
+      <div class="set-help">Ins Internet gehen nur Suchbegriffe und Adressen. Die formuliert das Modell; bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, sendet die App sie nicht. Adressen im lokalen Netz sind gesperrt.</div>
       <div class="set-label" style="margin-top:12px">Suchdienst</div>
       <div class="set-help">${S.web && S.web.key_set ? "● Ollama-Websuche ist eingerichtet und wird zuerst genutzt." : "Ohne Schlüssel sucht AI Code Assistant lokal: in einem unsichtbaren Browserfenster (Edge-Engine) mit der gewählten Suchmaschine – kostenlos, ohne Anmeldung. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster kurz zum Bestätigen."}</div>
       <div class="set-line" style="margin-top:6px"><label for="sEngine">Suchmaschine</label>
@@ -1802,18 +1821,20 @@ async function fillMcp(poll) {
         <span class="mcp-state">${state}</span>
         <span class="mcp-acts"><button class="btn small" data-mcp-edit>Bearbeiten</button><button class="btn small danger" data-mcp-del>Entfernen</button></span></div>
       <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
+      ${s.im_projekt ? `<div class="set-help">Startet im Ordner dieses Projekts</div>` : ""}
       ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
       ${s.url ? (s.key_ok === false ? `<div class="mcp-err">Der Schlüssel lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`
         : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>${s.has_key ? "" : mcpLogin(s)}`) : ""}
+      ${s.hinweis ? `<div class="set-help">${esc(s.hinweis)}</div>` : ""}
       ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
       ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
   };
   const fromProject = (d.project || []).filter((s) => !have.has(s.name));
   box.innerHTML = `${d.servers.length ? d.servers.map(card).join("") : `<div class="set-help">Noch kein Server eingetragen.</div>`}
     ${fromProject.length ? `<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
-      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir Befehl oder Adresse vorher an.
+      <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir Befehl oder Adresse vorher an. Programme starten im Ordner dieses Projekts.
         Platzhalter wie <code>\${TOKEN}</code> trägst du danach über „Bearbeiten“ selbst ein.</div>
-      ${fromProject.map((s) => `<div class="mcp-cmd"><b>${esc(s.name)}</b> <code>${esc(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map(esc).join(", ")}</span>` : ""}</div>`).join("")}
+      ${fromProject.map((s) => `<div class="mcp-cmd"><b>${esc(s.name)}</b> <code>${esc(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map((n) => `<code>${esc(`${n}=${s.env[n]}`)}</code>`).join(", ")}</span>` : ""}</div>`).join("")}
       <div class="card-actions"><button class="btn" id="mcpImport">Übernehmen</button></div></div>` : ""}
     <details class="mcp-add" id="mcpAdd"><summary>Server hinzufügen</summary>
       <div class="mcp-form">
@@ -1832,7 +1853,8 @@ async function fillMcp(poll) {
         <div id="mcpLocal" class="mcp-form">
         <label>Befehl<input class="set-input" id="mcpCmd" placeholder="z. B. npx oder C:\\Tools\\server.exe"></label>
         <label>Argumente<input class="set-input" id="mcpArgs" placeholder='z. B. -y @modelcontextprotocol/server-filesystem "C:\\Daten"'></label>
-        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label></div>
+        <label>Umgebungswerte <small>(eine Zeile je Wert: NAME=wert; leer lassen = unverändert)</small><textarea class="set-input" id="mcpEnv" rows="3" placeholder="JIRA_URL=https://firma.atlassian.net&#10;JIRA_TOKEN=…"></textarea></label>
+        <label class="db-check" ${d.open ? "" : "hidden"}><input type="checkbox" id="mcpHere"> Im Ordner dieses Projekts starten <small>(nur wenn der Server das braucht: Programme aus diesem Projekt können dabei ohne Rückfrage laufen)</small></label></div>
         <div class="card-actions"><button class="btn primary" id="mcpSave">Speichern und starten</button></div>
       </div></details>`;
   const reload = () => fillMcp();
@@ -1845,7 +1867,7 @@ async function fillMcp(poll) {
     const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
     c.querySelectorAll("[data-mcp-login]").forEach((b) => { b.onclick = () => { b.disabled = true; api("/api/mcp/" + b.dataset.mcpLogin, { name: s.name }).then(reload).catch((er) => { b.disabled = false; toast(er.message); }); }; });
     c.querySelector("[data-mcp-edit]").onclick = () => {
-      $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command;
+      $("mcpAdd").open = true; $("mcpName").value = s.name; $("mcpCmd").value = s.command; $("mcpHere").checked = !!s.im_projekt;
       mcpKind(!!s.url); $("mcpUrl").value = s.url || ""; $("mcpKey").value = ""; $("mcpKeyDel").checked = false;
       $("mcpKeyDelRow").hidden = !s.has_key;
       $("mcpClient").value = s.client_id || ""; $("mcpSecret").value = ""; $("mcpClientBox").open = !!s.client_id;
@@ -1855,7 +1877,7 @@ async function fillMcp(poll) {
       $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
     };
   });
-  if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { names: fromProject.map((s) => s.name) }).then(reload).catch((e) => toast(e.message));
+  if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { summen: fromProject.map((s) => s.summe) }).then(reload).catch((e) => { toast(e.message); reload(); });
   $("mcpSave").onclick = () => {
     if ($("mcpKind").value === "netz") {
       if (!$("mcpUrl").value.trim()) return toast("Bitte eine Adresse angeben, die mit https:// beginnt.");
@@ -1864,7 +1886,7 @@ async function fillMcp(poll) {
     }
     const env = {};
     $("mcpEnv").value.split("\n").forEach((l) => { const i = l.indexOf("="); if (i > 0) env[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
-    api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, enabled: true })
+    api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", command: $("mcpCmd").value.trim(), args: $("mcpArgs").value, env, im_projekt: $("mcpHere").checked, enabled: true })
       .then(reload).catch((e) => toast(e.message));
   };
 }
