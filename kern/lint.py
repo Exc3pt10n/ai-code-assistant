@@ -545,16 +545,44 @@ def lint_abap(root: Path, changes: dict, trust_project: bool = False) -> tuple[s
 _TSC_RE = re.compile(r"^(.+?)\((\d+),\d+\): error (TS\d+): (.*)$")
 
 
-def lint_tsc(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
-    if not any(r.endswith((".ts", ".tsx", ".mts", ".cts")) for r in changes) or not (root / "tsconfig.json").is_file():
+_TSC_JS = (".js", ".mjs", ".cjs", ".jsx")
+
+
+def _tsc_projekt(root: Path, changes: dict) -> str | None:
+    """Einstellungsdatei, mit der tsc die geänderten Dateien prüft. JavaScript nur, wenn das Projekt es selbst so prüft:
+    mit einem npm-Skript („tsc --noEmit -p tsconfig.check.json“) oder „checkJs“. Gesehen 23.12.2026: Ein Umbau brachte
+    einen neuen Typfehler in main.js, und niemand bemerkte ihn."""
+    if any(r.endswith((".ts", ".tsx", ".mts", ".cts")) for r in changes) and (root / "tsconfig.json").is_file():
+        return "."
+    if not any(r.endswith(_TSC_JS) for r in changes):
         return None
-    exe = _exe(root, "tsc", trust_project)
+
+    def lies(name: str) -> str:
+        try:
+            return (root / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+    try:
+        skripte = json.loads(lies("package.json") or "{}").get("scripts") or {}
+        befehle = [str(v) for v in skripte.values()] if isinstance(skripte, dict) else []
+    except (ValueError, AttributeError):
+        befehle = []
+    for b in befehle:
+        m = re.search(r"(?:^|[\s&|;/\\])tsc\b[^&|;]*?\s(?:-p|--project)[\s=]+[\"']?([\w.-]+(?:/[\w.-]+)*\.json)\b", b)
+        if m and ".." not in m.group(1).split("/") and (root / m.group(1)).is_file():
+            return m.group(1)
+    return "." if re.search(r'"checkJs"\s*:\s*true', lies("tsconfig.json")) else None
+
+
+def lint_tsc(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
+    projekt = _tsc_projekt(root, changes)
+    exe = _exe(root, "tsc", trust_project) if projekt else None
     if not exe:
         return None
     # Trotz --noEmit schreibt tsc Zwischenstand und Messdaten dorthin, wo tsconfig.json es will – auch außerhalb
     nur_lesen = [] if trust_project else ["--incremental", "false", "--composite", "false", "--tsBuildInfoFile", "null",
                                           "--generateTrace", "null"]
-    out = _run([exe, "--noEmit", "--pretty", "false", "-p", ".", *nur_lesen], root, timeout=TIMEOUT * 2)
+    out = _run([exe, "--noEmit", "--pretty", "false", "-p", projekt, *nur_lesen], root, timeout=TIMEOUT * 2)
     if out is None:
         return None
     issues = [Issue("tsc", _rel(root, m.group(1)), int(m.group(2)), m.group(3), m.group(4))

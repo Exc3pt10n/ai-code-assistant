@@ -2200,6 +2200,11 @@ class Agent:
                                              f"a/{rel}", f"b/{rel}", n=2))
             if d:
                 parts.append(d[:2500])
+        if not parts:
+            # Noch nichts geändert: „nimm Änderungen zurück, such die falsche Zeile“ passt dann nicht (gesehen 23.12.2026)
+            return ("[AI Code Assistant: your last steps only repeated what you already did, and no file has been changed yet. "
+                    "Do not read the same parts again. If the task asks for a change, pick the first small one now: read only "
+                    "that function, change it with edit_file, then take the next. If the task is a question, give the answer.]")
         shown = ("\nAll your changes so far compared with the ORIGINAL code:\n" + "\n".join(parts)) if parts else ""
         return ("[AI Code Assistant: your last steps produced nothing new – you are going in circles." + shown +
                 "\nStop rewriting larger blocks. Bugs are usually ONE wrong expression. If your changes made things "

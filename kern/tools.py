@@ -683,7 +683,7 @@ def _verkettet(command: str, windows: bool | None = None) -> bool:
 _SHELL_OPS = re.compile(r"&&|\|\||[|;<>&]")
 
 
-_PAGER = re.compile(r"(?<!\|)\|\s*(tail|head|more)((?:\s+[-+]\w+)(?:\s+\d+)?)*\s*$", re.I)
+_PAGER = re.compile(r"(?<!\|)\|\s*(tail|head|more)((?:\s+[-+]\w+)(?:\s+\d+)?)*\s*(?=$|&&|\|\||&|;)", re.I)
 
 
 def adapt_command(command: str, root: Path, windows: bool | None = None,
@@ -705,9 +705,11 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
     if windows and "\n" not in command:
         # „npm test 2>&1 | tail -n 60“: tail gibt es nicht, und hinter „| more“ ist der Exitcode immer 0 – rote Tests
         # sähen grün aus (gesehen 23.12.2026). Lange Ausgaben kürzt die App ohnehin selbst.
-        m = _PAGER.search(command)
-        if m and command[:m.start()].count('"') % 2 == 0 and (m.group(1).lower() == "more" or not which(m.group(1))):
-            command = command[:m.start()].rstrip()
+        # Auch mitten in einer Kette: „lint | tail -n 40 && check | tail -n 40“ brach am ersten tail ab, die Typprüfung
+        # lief nie (gesehen 23.12.2026).
+        for m in reversed(list(_PAGER.finditer(command))):
+            if command[:m.start()].count('"') % 2 == 0 and (m.group(1).lower() == "more" or not which(m.group(1))):
+                command = (command[:m.start()].rstrip() + " " + command[m.end():].lstrip()).rstrip()
         command = programmpfad.vorsatz(command, root, windows, which)
     if not windows or "\n" in command or _SHELL_OPS.search(command):
         return command
@@ -1049,7 +1051,7 @@ class Toolbox:
                      f"{e + 1}-{want} are NOT shown yet. Continue with start_line={e + 1}. {n} lines total]")
         elif e < n:
             body += f"\n[file continues, {n} lines total]"
-        body += self._used_by_note(rel)
+        body += self._used_by_note(rel) + self._merk_dir(rel, data, len(text), n)
         self.read_log.append((rel, _digest(data), len(body)))
         self.seen_files.add(rel)
         return ToolResult(body, f"Zeilen {s}–{e} von {n}")
@@ -1077,17 +1079,34 @@ class Toolbox:
         size = e - s + 1
         before = sum(min(e, b) - max(s, a) + 1 >= 0.8 * size for a, b in seen)
         seen.append((s, e))
-        if before < 2 or size <= 120 or chars < int(self.settings.get("num_ctx") or 0) * 3 * 0.4:
+        # Große Stücke (über 250 Zeilen) schon beim zweiten Mal: Gesehen 23.12.2026, 73.728 Token – nach dem ersten
+        # Kürzen las das Modell fast die ganze Datei noch einmal, das kostete zwei weitere Kürzungen.
+        if before < (1 if size > 250 else 2) or size <= 120 or chars < int(self.settings.get("num_ctx") or 0) * 3 * 0.4:
             return None
         outline = self.project.outline_range(rel, s, e, 4000)
         if not outline:
             return None
         return ToolResult(
-            f"[You already read lines {s}-{e} of {rel} {before} times and the file has not changed. {rel} has {n} lines "
+            f"[You already read lines {s}-{e} of {rel} {'once' if before == 1 else f'{before} times'} and the file has not changed. {rel} has {n} lines "
             "and does not fit into your memory as a whole, so reading it from front to back again will not help. "
             "Work piece by piece instead: pick ONE function from this outline, read only its lines (up to 120 lines "
             "are always shown), make the change, then take the next one. Keep what you find out with update_todos.]\n"
             f"Outline of lines {s}-{e}:\n{outline}", f"Zeilen {s}–{e} schon {before}-mal gelesen – Gliederung gezeigt")
+
+    def _merk_dir(self, rel: str, data: bytes, chars: int, n: int) -> str:
+        """Datei passt nicht ganz ins Gedächtnis, und die Hälfte ist gelesen: einmal bitten, das Wichtige festzuhalten,
+        bevor der Anfang wieder herausfällt."""
+        if chars < int(self.settings.get("num_ctx") or 0) * 3 * 0.4 or (rel, "gemerkt") in self.read_ranges:
+            return ""
+        gelesen = set()
+        for a, b in self.read_ranges.get((rel, _digest(data)), []):
+            gelesen.update(range(a, b + 1))
+        if 2 * len(gelesen) < n:
+            return ""
+        self.read_ranges[(rel, "gemerkt")] = []
+        return (f"\n[Memory: {rel} is too big to stay in your memory as a whole. The parts you read first will be dropped soon, "
+                "and big parts are not shown twice. Before you read on, save with update_todos what you want to change: function "
+                "name, line numbers and what to do. Then work on one function at a time.]")
 
     def _used_by_note(self, rel: str) -> str:
         """Direkt abhängige Stellen (V1) – einmal je Datei und Auftrag, gedeckelt auf wenige Zeilen."""

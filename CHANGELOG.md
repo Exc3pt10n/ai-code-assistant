@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.5 – 23.12.2026
+
+**Große Dateien**
+- **Weniger doppelt lesen:** Passt eine Datei nicht ganz ins Gedächtnis, bekommt das Modell große Abschnitte (über 250 Zeilen) nur einmal ganz. Beim zweiten Mal zeigt die App die Gliederung, einzelne Funktionen kann es weiter lesen.
+- **Erkenntnisse festhalten:** Ist die Hälfte so einer Datei gelesen, bittet die App das Modell, sein Vorhaben im Plan zu notieren, bevor der Anfang aus dem Gedächtnis fällt.
+
+**Behoben**
+- **Typprüfung für JavaScript:** Prüft ein Projekt sein JavaScript mit `tsc` (npm-Skript oder `checkJs`), macht die App das nach Änderungen jetzt auch und lässt neue Fehler nachbessern. Bisher galt das nur für TypeScript.
+- **Hinweis beim Wiederholen:** Hat das Modell noch nichts geändert, spricht die App nicht mehr von Fehlersuche und Zurücknehmen.
+- **Befehlsketten unter Windows:** `| tail` und `| head` werden auch mitten in einer Kette entfernt, wenn es sie auf dem Rechner nicht gibt.
+
 ## 0.28.4 – 23.12.2026
 
 **Behoben**
