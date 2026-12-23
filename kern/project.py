@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ntpath
 import os
 import re
+import stat
 import subprocess
 import threading
 import time
@@ -55,6 +57,25 @@ def _hash_bytes(b: bytes) -> str:
 
 def is_probably_binary(data: bytes) -> bool:
     return b"\x00" in data[:8192]
+
+
+_LAUFWERK_RELATIV = re.compile(r"[A-Za-z]:(?!\\)")            # „C:x“ hängt vom Arbeitsordner des Laufwerks ab
+_GERAET = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³])[ .:]*", re.I)
+_WINDOWS = os.name == "nt"
+
+
+def netzpfad(pfad, root=None) -> bool:
+    """Netz- oder Gerätepfad (\\\\rechner\\freigabe, \\\\?\\…, \\\\.\\…, mit \\ oder /), der nicht im Projekt root liegt?
+
+    Rein textlich: Schon das Nachsehen, ob es so einen Pfad gibt, würde unter Windows die Anmeldung an den fremden
+    Rechner schicken. Deshalb vor jedem Zugriff auf einen Pfad fragen, der vom Modell oder aus dem Projekt kommt."""
+    p = str(pfad).strip().strip("\"'").replace("/", "\\")
+    if not p.startswith(("\\\\", "\\??\\")):
+        return False
+    if root is None:
+        return True
+    p, r = (ntpath.normcase(ntpath.normpath(x)) for x in (p, str(root)))
+    return p != r and not p.startswith(r.rstrip("\\") + "\\")
 
 
 class Project:
@@ -138,10 +159,13 @@ class Project:
         changed = added = removed = 0
         paths = [p for p in self._list_paths() if self._wanted(p)]
         seen = set()
+        innen: dict[str, bool] = {}
         with self.lock:
             for rel in paths:
                 full = self.root / rel
                 try:
+                    if not self._innen(rel, innen):          # Verknüpfung nach draußen: gehört nicht zum Projekt
+                        continue
                     st = full.stat()
                 except OSError:
                     continue
@@ -199,10 +223,58 @@ class Project:
         first, sep, rest = rel.partition("/")
         if sep and rest and first.lower() == self.root.name.lower() and not (self.root / first).exists():
             rel = rest
+        text = rel.replace("/", "\\")
+        if netzpfad(rel, self.root) or _WINDOWS and (
+                _LAUFWERK_RELATIV.match(text) or any(_GERAET.fullmatch(t) for t in text.split("\\"))):
+            raise ValueError(f"Pfad liegt außerhalb des Projekts: {rel}")
+        if not self._innen(rel, {}):
+            raise ValueError(f"Pfad liegt außerhalb des Projekts: {rel}")
         p = (self.root / rel).resolve()
         if p != self.root and self.root not in p.parents:
             raise ValueError(f"Pfad liegt außerhalb des Projekts: {rel}")
         return p
+
+    def _innen(self, rel: str, bekannt: dict[str, bool], tiefe: int = 0) -> bool:
+        """Bleibt dieser Pfad im Projekt, auch wenn Verknüpfungen darin vorkommen? Folgt ihnen Schritt für Schritt, damit
+        ein Ziel im Netz gar nicht erst angefasst wird. bekannt: Ergebnisse je Ordner. """
+        try:
+            rel = os.path.relpath(rel, self.root) if os.path.isabs(rel) else rel
+        except ValueError:                                       # anderes Laufwerk: prüft resolve
+            return True
+        teil = ""
+        for name in os.path.normpath(rel).replace(os.sep, "/").split("/"):
+            teil = f"{teil}/{name}" if teil else name
+            if name == "..":
+                return True                                      # verlässt den Ordner: lehnt resolve ab
+            if teil not in bekannt:
+                p = self.root / teil
+                try:
+                    st = os.lstat(p)
+                except OSError:                                  # gibt es (noch) nicht
+                    return True
+                link = stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == 0xA0000003      # Junction
+                bekannt[teil] = not link or self._ziel_innen(p, bekannt, tiefe)
+            if not bekannt[teil]:
+                return False
+        return True
+
+    def _ziel_innen(self, link: Path, bekannt: dict[str, bool], tiefe: int) -> bool:
+        try:
+            ziel = os.readlink(link)
+        except (OSError, ValueError):
+            return False
+        ziel = re.sub(r"^\\\\\?\\(?=[A-Za-z]:)", "", ziel)               # Windows liest „\\?\C:\…“
+        if tiefe > 20 or netzpfad(ziel, self.root):
+            return False
+        voll = os.path.normpath(os.path.join(link.parent, ziel))
+        try:
+            rel = os.path.relpath(voll, self.root)
+        except ValueError:                                       # anderes Laufwerk
+            return False
+        if rel != ".." and not rel.startswith(".." + os.sep):
+            return self._innen(rel.replace(os.sep, "/"), bekannt, tiefe + 1)
+        p = Path(voll).resolve()                                 # anders geschriebener Weg ins Projekt?
+        return p == self.root or self.root in p.parents
 
     def rel(self, p: Path) -> str:
         return p.resolve().relative_to(self.root).as_posix()

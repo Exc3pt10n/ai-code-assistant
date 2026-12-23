@@ -17,7 +17,7 @@ from typing import Callable
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
 from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, codemod, fehlerstellen, lint, ocr, programme, projektregeln, pycheck, regeln, selbsttest, sqldialekt, verlauf, zeilenkommentar, zweig, ordnerregeln, skills, webansicht, hook_ereignisse, review, notizen, rollen
 from .config import data_dir, is_free_dir
-from .project import Project, failing_tests, git_info_reset, is_test_path
+from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
 from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
 
@@ -1153,11 +1153,23 @@ class Agent:
         if not cs:
             return []
         files = cs.undo(self.project)
+        if not files:
+            return []
         if self.last_task and self.last_task.get("turn") == turn_id:
             self.last_task = None                        # rückgängig gemacht: nicht mehr „gelöst“
         self.project.refresh()
         self.history.append({"role": "user", "content":
                              f"[Note: the user undid your changes to: {', '.join(files)}]"})
+        return files
+
+    def undo_zurueck(self, turn_id: str) -> list[str]:
+        """„Doch wiederherstellen“ nach „Rückgängig“."""
+        cs = self.turn_changes.get(turn_id)
+        files = cs.wieder(self.project) if cs else []
+        if files:
+            self.project.refresh()
+            self.history.append({"role": "user", "content":
+                                 f"[Note: the user restored these files again: {', '.join(files[:40])}]"})
         return files
 
     def keep_selftest(self, turn_id: str) -> list[str]:
@@ -1733,7 +1745,8 @@ class Agent:
             if n in _PRODUCT_NAMES or (n.endswith(".js") and name[:1].isupper() and "/" not in n
                                        and f"`{name}`" not in answer):
                 continue                     # „Node.js“, „Vue.js“: Produkte, keine Dateien
-            if n not in known and n.rsplit("/", 1)[-1] not in known and not (self.project.root / name).exists():
+            if n not in known and n.rsplit("/", 1)[-1] not in known and not netzpfad(name) \
+                    and not (self.project.root / name).exists():
                 out.append(name)
         return out[:3]
 
@@ -3798,6 +3811,7 @@ class Agent:
                 self.recent_files.insert(0, rel)
             del self.recent_files[5:]
             if files:
+                self.toolbox.changes.merken(self.project)
                 self.turn_changes[tid] = self.toolbox.changes
                 self.emit({"type": "changes", "turn": tid, "files": files})
             ran = any(t["tool"] in ("run_command", "start_program", "send_input", "hook") for t in tool_stats)

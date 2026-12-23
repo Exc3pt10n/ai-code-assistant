@@ -134,12 +134,13 @@ def _modus(root: Path, cp: str = "") -> None:
 
 def _snapshot(root: Path) -> list[str]:
     """Jetzigen Stand vormerken. → Dateien und Ordner („teil/“), die sich nicht erfassen ließen (gesperrt …)."""
-    lock = _store(root) / ("index.lock" if _alt else "index-roh.lock")
-    try:
-        if time.time() - lock.stat().st_mtime > LOCK_ALT:     # Rest eines Absturzes – sonst ginge es nie wieder
-            lock.unlink()
-    except OSError:
-        pass
+    for name in ("index.lock", "index-roh.lock"):
+        lock = _store(root) / name
+        try:
+            if time.time() - lock.stat().st_mtime > LOCK_ALT:     # Rest eines Absturzes – sonst ginge es nie wieder
+                lock.unlink()
+        except OSError:
+            pass
     add = ["add", "-A", "--ignore-errors", "--", "."]
     try:
         _git(root, *add)
@@ -318,6 +319,13 @@ def diff(root: Path, a: str, b: str | None) -> set[str]:
         _snapshot(root)
         files = set(_unterschiede(root, a))
         return files - _damals_aussen(root, a, files)
+
+
+def dateien(root: Path, cp: str) -> set[str]:
+    """Alle Dateien eines Sicherungspunkts."""
+    with _LOCK:
+        _vorhanden(Path(root), cp)
+        return _inhalt(Path(root), cp)
 
 
 def _ist_link(p: Path) -> bool:

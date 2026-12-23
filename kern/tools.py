@@ -15,7 +15,7 @@ from typing import Callable
 from . import github as gh
 from . import freigaben, gitchat, guard, programme
 from .compact import compact_output
-from .project import NO_WINDOW, Project, is_test_path
+from .project import NO_WINDOW, Project, is_test_path, netzpfad
 
 MAX_READ_LINES = 400
 MAX_READ_LINES_BIG = 2000       # Obergrenze bei großem Gedächtnis
@@ -385,6 +385,10 @@ def _opcodes(a: list[str], b: list[str]) -> list[tuple]:
 class ChangeSet:
     """Originalinhalte aller in einer Runde geänderten Dateien (für „Rückgängig“)."""
     originals: dict = field(default_factory=dict)   # rel -> bytes | None
+    nachher: dict | None = None                     # rel -> Prüfsumme am Ende des Auftrags; None: unbekannt
+    verworfen: dict = field(default_factory=dict)   # rel -> bytes | None: was undo() ersetzt hat („Doch wiederherstellen“)
+    danach: dict = field(default_factory=dict)      # rel -> Prüfsumme direkt nach undo()
+    fehler: list = field(default_factory=list)      # was das letzte undo()/wieder() nicht zurücksetzen konnte
 
     def remember(self, project: Project, rel: str):
         if rel in self.originals:
@@ -475,6 +479,7 @@ class ChangeSet:
                 raise ValueError("Die Datei hat sich inzwischen geändert – bitte die Änderungen neu anzeigen.")
             index = current.index(text)
         orig = self.originals[rel]
+        unberuehrt = self.nachher is not None and self._stand(project, rel) == self.nachher.get(rel)
         p, a, b, enc = self._lines(project, rel, orig)
         for _, i1, i2, j1, j2 in reversed(self._sections(a, b)[index][0]):
             b[j1:j2] = a[i1:i2]
@@ -486,23 +491,104 @@ class ChangeSet:
                 p.write_bytes(out.encode(enc))
             except UnicodeEncodeError:
                 p.write_bytes(out.encode("utf-8"))
+        if unberuehrt:                                  # Ablehnen gehört zum Auftrag, ist keine spätere Änderung
+            self.nachher[rel] = self._stand(project, rel)
         return text
 
     def file_summary(self, project: Project, rel: str) -> dict | None:
         return next((f for f in self.summary(project) if f["path"] == rel), None)
 
-    def undo(self, project: Project) -> list[str]:
-        restored = []
+    @staticmethod
+    def _lesen(project: Project, rel: str) -> bytes | None:
+        """Jetziger Inhalt; None: gibt es nicht. Fehler, wenn dort inzwischen etwas anderes als eine Datei liegt."""
+        p = project.root
+        for teil in rel.split("/"):
+            p = p / teil
+            if p.is_symlink():                           # sonst träfe es die Datei, auf die sie zeigt
+                raise ValueError("ist jetzt eine Verknüpfung")
+        p = project.resolve(rel)
+        if p.is_dir():
+            raise ValueError("ist jetzt ein Ordner")
+        return p.read_bytes() if p.exists() else None
+
+    @classmethod
+    def _stand(cls, project: Project, rel: str) -> str | None:
+        try:
+            data = cls._lesen(project, rel)
+        except (OSError, ValueError):
+            return "?"
+        return None if data is None else _digest(data)
+
+    def merken(self, project: Project) -> None:
+        """Ende des Auftrags: Stand festhalten, damit undo() spätere Änderungen erkennt."""
+        self.nachher = {rel: self._stand(project, rel) for rel in self.originals}
+
+    def spaeter(self, project: Project) -> list[str]:
+        """Dateien, bei denen undo() mehr verwerfen würde als diesen Auftrag (oder das nicht zu erkennen ist)."""
+        out = []
         for rel, orig in self.originals.items():
-            p = project.resolve(rel)
-            if orig is None:
-                if p.exists():
-                    p.unlink()
-            else:
+            jetzt = self._stand(project, rel)
+            if jetzt == (None if orig is None else _digest(orig)):
+                continue                                 # schon wieder im Original
+            if self.nachher is None or rel not in self.nachher or jetzt != self.nachher[rel]:
+                out.append(rel)
+        return sorted(out)
+
+    def _setzen(self, project: Project, rel: str, inhalt: bytes | None) -> bool:
+        """Eine Datei schreiben oder löschen. Ein Fehler wird notiert und hält die anderen Dateien nicht auf."""
+        jetzt = None
+        try:
+            jetzt, p = self._lesen(project, rel), project.resolve(rel)
+            if inhalt is None:
+                p.unlink(missing_ok=True)
+            elif jetzt != inhalt:
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(orig)
-            restored.append(rel)
-        return restored
+                p.write_bytes(inhalt)
+            return True
+        except (OSError, ValueError) as e:
+            self.fehler.append(f"{rel} ({getattr(e, 'strerror', None) or e})")
+            if jetzt is not None:                        # z. B. Platte voll: nichts Halbes stehen lassen
+                try:
+                    if p.read_bytes() != jetzt:
+                        p.write_bytes(jetzt)
+                except (OSError, UnboundLocalError):
+                    pass
+            return False
+
+    def undo(self, project: Project) -> list[str]:
+        """Alle Dateien auf den Stand vor dem Auftrag. Was dabei ersetzt wird, merkt sich verworfen."""
+        self.fehler = []
+        vorher = {}
+        for rel in self.originals:
+            try:
+                vorher[rel] = self._lesen(project, rel)
+            except (OSError, ValueError):
+                pass                                     # den Grund nennt _setzen
+        # Erst löschen, dann schreiben: „Util.py“ und „util.py“ sind unter Windows dieselbe Datei
+        restored = [rel for rel, orig in sorted(self.originals.items(), key=lambda x: x[1] is not None)
+                    if self._setzen(project, rel, orig)]
+        for rel in restored:
+            if vorher[rel] != self.originals[rel]:
+                self.verworfen[rel] = vorher[rel]
+                self.danach[rel] = self._stand(project, rel)
+        return [rel for rel in self.originals if rel in restored]
+
+    def wieder(self, project: Project) -> list[str]:
+        """„Doch wiederherstellen“: undo() aufheben. Was danach schon wieder geändert wurde, bleibt, wie es ist."""
+        self.fehler = []
+        out = []
+        for rel, inhalt in sorted(self.verworfen.items(), key=lambda x: x[1] is not None):
+            jetzt = self._stand(project, rel)
+            if jetzt != (None if inhalt is None else _digest(inhalt)):
+                if jetzt != self.danach.get(rel):
+                    self.fehler.append(f"{rel} (inzwischen geändert)")
+                    continue
+                if not self._setzen(project, rel, inhalt):
+                    continue
+            out.append(rel)
+        for rel in out:
+            del self.verworfen[rel]
+        return sorted(out)
 
 
 AskFn = Callable[[str, dict], str]   # (art, details) -> "ja" | "nein" | "immer"
@@ -563,7 +649,7 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
         # „python projekt/x.py“ im Projektordner „projekt“ → „python x.py“
         def strip(m: re.Match) -> str:
             rest = m.group(2)
-            return m.group(1) + rest if (root / rest.replace("\\", "/")).exists() else m.group(0)
+            return m.group(1) + rest if not netzpfad(rest) and (root / rest.replace("\\", "/")).exists() else m.group(0)
         command = re.sub(r"(^|[\s\"'=])" + re.escape(name) + r"[/\\]([^\s\"']+)", strip, command)
     if windows and "\n" not in command:
         # „npm test 2>&1 | tail -n 60“: tail gibt es nicht, und hinter „| more“ ist der Exitcode immer 0 – rote Tests
@@ -1082,6 +1168,11 @@ class Toolbox:
             return ToolResult(f"{rel} was not changed in this task – it is already the original.",
                               "unverändert", ok=True)
         orig = self.changes.originals[rel]
+        if orig is None:                                 # nur Groß/Klein geändert: dieselbe Datei nicht löschen
+            alt = next((r for r, o in self.changes.originals.items() if o is not None and r != rel and r.lower() == rel.lower()), "")
+            q = self.project.resolve(alt) if alt else p
+            if alt and q.exists() and p.exists() and os.path.samefile(p, q):
+                orig = self.changes.originals[alt]
         now = p.read_bytes() if p.exists() else None
         if now == orig:
             return ToolResult(f"{rel} is already back to the original.", "schon im Original", ok=True)
@@ -1117,6 +1208,18 @@ class Toolbox:
             plan = codemod.plan_move(list(self.project.files), src, str(target), read)
         except ValueError as e:
             return ToolResult(f"Not moved: {e}.", str(e), ok=False)
+        plan.created = [c for c in plan.created if not self.project.resolve(c).exists()]
+
+        def vorhanden() -> tuple[bool, bool]:
+            """Gibt es das Ziel schon (auch ausgeschlossen, binär …, also nicht im Index)? Ist es die Quelle selbst?"""
+            ziel = self.project.resolve(plan.dst)
+            return os.path.lexists(ziel), (plan.dst.lower() == plan.src.lower() and ziel.exists()
+                                           and os.path.samefile(ziel, self.project.resolve(plan.src)))
+        belegt, nur_schreibweise = vorhanden()
+        schon_da = ToolResult(f"Not moved: {plan.dst} already exists and would be overwritten. Choose another name or ask "
+                              "the user.", f"{plan.dst} gibt es schon", ok=False)
+        if belegt and not nur_schreibweise:
+            return schon_da
         enc0 = encs.get(plan.src, ("utf-8", ""))
         diffs = [f"--- {plan.src}\n+++ {plan.dst}\n(verschoben)"]
         if plan.content != read(plan.src):
@@ -1126,20 +1229,27 @@ class Toolbox:
         diff = "\n".join(diffs)
         if not self._permit_edit(f"{plan.src} → {plan.dst}", diff):
             return ToolResult("The user rejected moving the file. Ask what they want instead.", "abgelehnt", ok=False)
+        if vorhanden() != (belegt, nur_schreibweise):                 # während der Rückfrage entstanden
+            return schon_da
 
         def write(rel, text, enc_raw):
             enc, raw = enc_raw
             p = self.project.resolve(rel)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(encode_text(raw, text, enc))
+        if nur_schreibweise:
+            self.changes.originals.setdefault(plan.dst, None)
         for rel in [plan.src, plan.dst] + [f.path for f in plan.files] + plan.created:
             self._remember(rel)
+        if nur_schreibweise:                            # Windows: „Util.py“ und „util.py“ sind dieselbe Datei
+            os.replace(self.project.root / plan.src, self.project.root / plan.dst)
         write(plan.dst, plan.content, enc0)
         for f in plan.files:
             write(f.path, f.after, encs.get(f.path, ("utf-8", "")))
         for c in plan.created:
             write(c, "", ("utf-8", ""))
-        self.project.resolve(plan.src).unlink()
+        if not nur_schreibweise:
+            self.project.resolve(plan.src).unlink()
         self.project.refresh()
         listing = "\n".join(f"  {f.path}: {f.count} Import(e) angepasst" for f in plan.files)
         notes = "".join(f"\nNote: {n}" for n in plan.notes)
