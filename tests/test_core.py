@@ -4180,6 +4180,50 @@ def test_unreadable_tool_call_from_server_is_retried(tmp_path):
     assert any("Werkzeugaufruf nicht lesen" in e.get("text", "") for e in events if e["type"] == "notice")
 
 
+@pytest.mark.parametrize("meldung", [
+    "parse Glimmer call to edit_file: missing ATEM function_calls wrapper",          # Testbericht 0.28.9
+    "error parsing tool call: raw='{\"path\": ' err=unexpected end of JSON input",
+    "failed to parse function call arguments"])
+def test_unreadable_tool_calls_do_not_end_a_long_task(tmp_path, meldung):
+    """Jeder zweite Aufruf scheitert, insgesamt viermal: Gezählt wird nur hintereinander."""
+    from kern.backends import BackendError
+
+    class Flaky(FakeBackend):
+        n = 0
+        def chat(self, *a):
+            self.n += 1
+            if self.n % 2:
+                raise BackendError(meldung)
+            return super().chat(*a)
+
+    (tmp_path / "p").mkdir()
+    be = Flaky([("write_file", {"path": f"n{i}.txt", "content": "x"}) for i in range(3)] + ["Fertig."])
+    events = []
+    Agent(Project(str(tmp_path / "p")), be, settings(tmp_path, permission_mode="alles"), events.append).run_turn("Lege drei Notizen an")
+    assert events[-1]["error"] is None and (tmp_path / "p" / "n2.txt").exists()
+
+
+def test_server_that_never_reads_the_call_still_ends(tmp_path):
+    from kern.backends import BackendError
+
+    class Kaputt(FakeBackend):
+        n = 0
+        def chat(self, *a):
+            self.n += 1
+            raise BackendError("parse Glimmer call to edit_file: missing ATEM function_calls wrapper")
+    (tmp_path / "p").mkdir()
+    be, events = Kaputt([]), []
+    Agent(Project(str(tmp_path / "p")), be, settings(tmp_path, permission_mode="alles"), events.append).run_turn("Lege eine Notiz an")
+    assert "missing ATEM" in events[-1]["error"] and be.n == 3
+
+
+def test_other_server_errors_are_not_mistaken_for_unreadable_calls():
+    from kern.agent import UNLESBAR
+    for t in ("model requires more system memory", "HTTP 404: model not found", "prompt is longer than the context length",
+              "Modell-Server nicht erreichbar", "registry call timed out"):
+        assert not UNLESBAR.search(t), t
+
+
 def test_missing_test_tool_is_not_a_test_failure(tmp_path):
     from kern.agent import Agent as A
     assert A._runner_missing("python -m pytest -q", r"C:\Python312\python.exe: No module named pytest") == "pytest"

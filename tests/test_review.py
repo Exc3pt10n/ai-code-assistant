@@ -338,3 +338,63 @@ def test_ergebnis_steht_im_verlauf_fuer_den_bericht(proj, tmp_path, monkeypatch)
     lauf(proj, tmp_path, Modell("KEINE FUNDE"))
     h = json.loads((tmp_path / "letzter_verlauf.json").read_text(encoding="utf-8"))
     assert "Code-Review" in h[-1]["content"]
+
+
+# ---------------------------------------------------------------- Testbericht 0.28.9: Ausschnitt begann mitten in der Funktion
+def _lange_funktion(gitproj, zeilen=30):
+    """Eine Funktion, deren Anfang mehr als 12 Zeilen über der geänderten Stelle liegt."""
+    mitte = "".join(f"    # Schritt {i}\n    wert = pruefe(wert, {i})\n" for i in range(zeilen // 2))
+    alt = ("def vorher():\n    return 1\n\n\ndef leistung(wert):\n    if wert < 0:\n        return FRUEHER\n" + mitte
+           + "    return wert\n\n\ndef nachher():\n    return 2\n")
+    d = gitproj.root / "app" / "lang.py"
+    d.write_text(alt, encoding="utf-8")
+    git(gitproj.root, "add", "-A")
+    git(gitproj.root, "commit", "-qm", "lang")
+    d.write_text(alt.replace("    return wert\n", "    return 0\n"), encoding="utf-8")
+    return Project(str(gitproj.root)), d.read_text(encoding="utf-8").splitlines()
+
+
+def test_angeschnittene_funktion_wird_ganz_gezeigt(gitproj, tmp_path):
+    p, datei = _lange_funktion(gitproj)
+    be = Modell("KEINE FUNDE")
+    lauf(p, tmp_path, be, "/review")
+    code = be.seen[0]
+    assert "return FRUEHER" in code and "def leistung(wert):" in code
+    assert "-|     return wert" in code and "+|     return 0" in code
+    nummern = [int(m[1]) for z in code.split("=== app/lang.py\n")[1].split("\n") if (m := review._ZEILE.match(z)) and m[1]]
+    assert nummern == sorted(set(nummern))                                    # nichts doppelt, Reihenfolge stimmt
+    assert all(datei[int(m[1]) - 1] == m[3] for z in code.split("\n") if (m := review._ZEILE.match(z)) and m[1])
+    entfernt = next(i for i, z in enumerate(code.split("\n")) if "-|     return wert" in z)
+    assert "+|     return 0" in code.split("\n")[entfernt + 1]                # entfernte Zeile bleibt an ihrem Platz
+
+
+def test_sehr_lange_funktion_bekommt_nur_ihren_kopf(gitproj, tmp_path):
+    p, _ = _lange_funktion(gitproj, 400)
+    be = Modell("KEINE FUNDE")
+    lauf(p, tmp_path, be, "/review")
+    assert "def leistung(wert):" in be.seen[0] and "wert, 50)" not in be.seen[0] and "…" in be.seen[0]
+
+
+def test_geteilt_wird_vor_einer_funktion():
+    zeilen = [z for i in range(60) for z in (f"def f{i}():", "    a = 1", "", "    return a", "")]
+    a = review.Abschnitt("a.py", review._nummeriert(zeilen), anfaenge=frozenset(range(1, 300, 5)))
+    teile = [s for t in review.portionen([a], 1500) for s in t]
+    assert len(teile) > 2 and all("| def f" in s.text.split("\n")[0] for s in teile)
+    assert "\n".join(s.text for s in teile) == a.text
+
+
+def test_nach_zwei_abbruechen_wird_kuerzer_ueberlegt(gitproj, tmp_path):
+    for n in range(5):
+        (gitproj.root / f"teil{n}.py").write_text("".join(f"a{n}_{i} = rechne({i})\n" for i in range(450)), encoding="utf-8")
+    grenzen = []
+
+    def suchen(p):
+        if be.think:
+            grenzen.append(be.think_budget)
+            return ""
+        return "KEINE FUNDE"
+    be = Modell(suchen)
+    be.think, be.think_budget = True, 12000
+    lauf(Project(str(gitproj.root)), tmp_path, be, "/review")
+    assert len(grenzen) >= 4 and grenzen[:2] == [12000, 12000] and set(grenzen[2:]) == {review.NOTIZEN}
+    assert be.think_budget == 12000 and be.think is True
