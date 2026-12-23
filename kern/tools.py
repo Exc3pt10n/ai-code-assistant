@@ -1770,7 +1770,7 @@ class Toolbox:
         ziele = verworfene_pfade(command)
         if not ziele:
             return None
-        root = Path(self.project.root)
+        root = self.project.root
         try:
             offen = [p for code, p in gitchat.changed_files(root) if "?" not in code and "D" not in code]
             treffer = sorted({p for p in offen for z in ziele if z in ("", ".") or p == z or p.startswith(z.rstrip("/") + "/")})
