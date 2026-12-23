@@ -2,11 +2,12 @@
 
 Das App-Fenster hat keine Konsole – ein Fehler in einem Hintergrund-Thread oder im lokalen Server verschwand bisher
 spurlos. Jetzt landet er mit Ablauf (Traceback) in <Datenordner>/logs/app.log: rotierend, höchstens 4 × 1 MB.
-Schlüssel (GitHub, Websuche) werden vor dem Schreiben unkenntlich gemacht. Das Protokoll bleibt auf diesem PC; es
+Schlüssel und Passwörter, die die App kennt, werden vor dem Schreiben unkenntlich gemacht. Das Protokoll bleibt auf diesem PC; es
 kommt nur in ein Diagnosepaket, das du selbst anlegst.
 """
 from __future__ import annotations
 
+import json
 import logging
 import logging.handlers
 import re
@@ -17,19 +18,36 @@ from pathlib import Path
 
 LOG = logging.getLogger("kern")
 _TOKEN = re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
+# Zugangsdaten in einer Adresse: http://name:passwort@rechner
+_URL_LOGIN = re.compile(r"""(?<=://)(?:[^/\s:@"'<>]{1,200}:[^/\s@"'<>]{1,200}|[^/\s:@"'<>]{16,200})@""")
+MIN_LEN = 8                 # Kürzeres nicht ersetzen: sonst würden auch gewöhnliche Wörter unleserlich
 _secrets: set[str] = set()
+_kurz: set[str] = set()
 _ready = False
 
 
 def add_secret(value: str):
     """Einen Schlüssel merken, der im Protokoll nie im Klartext stehen darf."""
-    if value and len(value) >= 8:
-        _secrets.add(value)
+    if not value:
+        return
+    if len(value) < MIN_LEN:
+        _kurz.add(value)
+        return
+    form = value
+    for _ in range(3):          # auch so, wie er in JSON (und JSON in JSON) steht: aus \ wird dort \\
+        _secrets.add(form)
+        _secrets.add(json.dumps(form, ensure_ascii=False)[1:-1])
+        form = json.dumps(form)[1:-1]
+
+
+def kurze() -> int:
+    """Wie viele bekannte Passwörter sind zu kurz, um sie überall zu ersetzen?"""
+    return len(_kurz)
 
 
 def redact(text: str) -> str:
-    text = _TOKEN.sub("***", text)
-    for s in list(_secrets):
+    text = _URL_LOGIN.sub("***@", _TOKEN.sub("***", text))
+    for s in sorted(_secrets, key=len, reverse=True):       # lange zuerst: einer kann Teil eines anderen sein
         text = text.replace(s, "***")
     return text
 

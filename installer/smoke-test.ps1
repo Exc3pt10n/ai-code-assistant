@@ -6,6 +6,13 @@ $ErrorActionPreference = "Stop"
 $dir  = Join-Path $env:RUNNER_TEMP "aica-test"
 $data = Join-Path $env:RUNNER_TEMP "aica-data"
 
+Write-Host "Ordner mit fremden Dateien wird abgelehnt"
+$voll = Join-Path $env:RUNNER_TEMP "aica-fremd"
+New-Item -ItemType Directory -Force $voll | Out-Null
+Set-Content (Join-Path $voll "wichtig.txt") "bleibt"
+$p = Start-Process -FilePath $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$voll`"" -Wait -PassThru
+if ($p.ExitCode -eq 0 -or (Test-Path (Join-Path $voll "kern"))) { throw "In einen Ordner mit fremden Dateien installiert" }
+
 Write-Host "Installieren nach $dir"
 $p = Start-Process -FilePath $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"" -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Installation fehlgeschlagen (Code $($p.ExitCode))" }
@@ -56,9 +63,12 @@ $global:LASTEXITCODE = 0      # die 1 war gewollt und darf nicht der Rückgabewe
 
 Write-Host "Deinstallieren"
 Start-Sleep -Seconds 2
+Set-Content (Join-Path $dir "eigene-notiz.txt") "bleibt"
 $un = Join-Path $dir "unins000.exe"
 $p = Start-Process -FilePath $un -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
 Start-Sleep -Seconds 3
 if (Test-Path (Join-Path $dir "kern")) { throw "Deinstallation unvollständig" }
+if (Test-Path (Join-Path $dir "python")) { throw "Deinstallation hat die Python-Laufzeit übrig gelassen" }
+if (-not (Test-Path (Join-Path $dir "eigene-notiz.txt"))) { throw "Deinstallation hat eine fremde Datei gelöscht" }
 if (Test-Path $lnk) { throw "Startmenü-Eintrag nach Deinstallation noch vorhanden" }
 Write-Host "Installer-Test bestanden."

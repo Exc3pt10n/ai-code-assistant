@@ -1466,13 +1466,17 @@ class Toolbox:
     # ---------- Eigene Datenbank (F2) ----------
     def _permit_db(self, db: dict, what: str, sql: str = "") -> ToolResult | None:
         """Rückfrage vor jedem Zugriff, auch bei „Alles ohne Nachfrage“: Die Daten gehen danach ans Modell."""
+        from . import datenbank
         from .backends import is_cloud_model
-        if (db["name"], what) in self.allowed_db or (what == "schema" and (db["name"], "query") in self.allowed_db):
+        # Tabellen nachsehen: feste Abfragen der App. Bei eigenen Abfragen des Modells kommt es auf den Server an.
+        sicher, hinweis = datenbank.schutz(db) if what == "query" else (True, "Nur lesend, es wird nichts geändert.")
+        if sicher and (db["name"], what) in self.allowed_db or (what == "schema" and (db["name"], "query") in self.allowed_db):
             return None
-        ans = self.ask("db", {"database": db["name"], "what": what, "sql": sql[:6000],
+        ans = self.ask("db", {"database": db["name"], "what": what, "sql": sql, "hinweis": hinweis, "immer": sicher,
                               "cloud": bool(is_cloud_model(self.settings.get("model")))})
         if ans == "immer":
-            self.allowed_db.add((db["name"], what))
+            if sicher:                          # sonst nur für dieses eine Mal
+                self.allowed_db.add((db["name"], what))
         elif ans != "ja":
             return ToolResult("The user did not allow this database access.", "abgelehnt", ok=False)
         return None
@@ -1497,7 +1501,7 @@ class Toolbox:
             return ToolResult("Error: databases are not available here.", "nicht verfügbar", ok=False)
         try:
             db = datenbank.find(database)
-            sql = datenbank.check_read_only(sql, db["type"])     # vor der Rückfrage: Unerlaubtes gar nicht erst zeigen
+            sql = datenbank.check_read_only(sql, datenbank.art(db))   # vor der Rückfrage: Unerlaubtes gar nicht erst zeigen
             refused = self._permit_db(db, "query", sql)
             if refused:
                 return refused

@@ -389,8 +389,8 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
         elif ollama_key:
             req = urllib.request.Request(ollama_api.rstrip("/") + "/api/web_search",
                                          data=json.dumps({"query": query, "max_results": min(10, n)}).encode(),
-                                         headers={"Authorization": f"Bearer {ollama_key}",
-                                                  "Content-Type": "application/json", "User-Agent": UA})
+                                         headers={"Content-Type": "application/json", "User-Agent": UA})
+            req.add_unredirected_header("Authorization", f"Bearer {ollama_key}")     # nie an eine Weiterleitung
             with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
                 data = json.loads(_read(resp).decode("utf-8", errors="replace"))
             res = [{"title": r.get("title", ""), "url": r.get("url", ""),

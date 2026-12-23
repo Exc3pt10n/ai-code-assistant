@@ -696,7 +696,8 @@ def test_tools_never_write_into_git_folders(tmp_path, pfad):
                        ("restore_file", {"path": pfad})):
         assert not tb.run(name, args).ok, name
     cs = tools.ChangeSet({pfad: b"alt"})
-    for f in (lambda: cs.undo(tb.project), lambda: cs.remember(tb.project, pfad + "x/.git"), lambda: cs.revert_hunk(tb.project, pfad, 0, "")):
+    assert cs.undo(tb.project) == [] and cs.fehler         # nichts geschrieben, und der Nutzer erfährt es
+    for f in (lambda: cs.remember(tb.project, pfad + "x/.git"), lambda: cs.revert_hunk(tb.project, pfad, 0, "")):
         with pytest.raises(ValueError):
             f()
     assert {f: f.read_bytes() for f in p.rglob("*") if f.is_file()} == vorher

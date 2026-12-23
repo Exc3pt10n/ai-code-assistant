@@ -33,7 +33,7 @@ NODE_INDEX = "https://nodejs.org/dist/index.json"
 PHP_INDEX = "https://windows.php.net/downloads/releases/releases.json"
 PHP_BASE = "https://windows.php.net/downloads/releases/"
 GIT_RELEASE = "https://api.github.com/repos/git-for-windows/git/releases/latest"
-DOTNET_SCRIPT = "https://dot.net/v1/dotnet-install." + ("ps1" if WIN else "sh")
+DOTNET_INDEX = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 PYTHON_INDEX = "https://api.nuget.org/v3-flatcontainer/python/index.json"
 PYTHON_REG = "https://api.nuget.org/v3/registration5-semver1/python/{v}.json"
 CSHARP_LS_INDEX = "https://api.nuget.org/v3-flatcontainer/csharp-ls/index.json"
@@ -425,29 +425,48 @@ def install_git(log, progress) -> str:
     return f"Git {ver}"
 
 
+def dotnet_channel(index: dict) -> str:
+    """Adresse der Versionsliste zur neuesten unterstützten LTS-Fassung."""
+    lts = [r for r in index.get("releases-index") or []
+           if r.get("release-type") == "lts" and r.get("support-phase") in ("active", "maintenance")]
+    if not lts:
+        raise ToolError("Keine passende .NET-Version gefunden.")
+    return max(lts, key=lambda r: [int(x) for x in re.findall(r"\d+", r["channel-version"])])["releases.json"]
+
+
+def dotnet_source(releases: dict, rid: str) -> tuple[str, str, str]:
+    """(Version, URL, SHA-512 in Base64) des neuesten SDK als Archiv."""
+    ver = releases["latest-sdk"]
+    for rel in releases.get("releases") or []:
+        for sdk in [rel.get("sdk") or {}, *(rel.get("sdks") or [])]:
+            if sdk.get("version") != ver:
+                continue
+            for f in sdk.get("files") or []:
+                if f.get("rid") == rid and f.get("url", "").endswith((".zip", ".tar.gz")) and f.get("hash"):
+                    return ver, f["url"], base64.b64encode(bytes.fromhex(f["hash"])).decode()
+    raise ToolError(f"Kein .NET SDK mit Prüfsumme für dieses System ({rid}) gefunden.")
+
+
 def install_dotnet(log, progress) -> str:
-    log("Lade das .NET SDK (Installationsskript von Microsoft) …")
-    script = download(DOTNET_SCRIPT, None)
+    machine = os.environ.get("PROCESSOR_ARCHITECTURE", "") if WIN else os.uname().machine
+    system = "win" if WIN else "osx" if sys.platform == "darwin" else "linux"
+    rid = f"{system}-{'arm64' if machine.lower() in ('arm64', 'aarch64') else 'x64'}"
+    ver, url, sha = dotnet_source(json.loads(_get(dotnet_channel(json.loads(_get(DOTNET_INDEX))))), rid)
+    log(f"Lade das .NET SDK {ver} …")
+    f = download(url, None, progress, sha512_b64=sha)
     dest = base() / "dotnet"
     try:
-        if WIN:
-            ps1 = script.with_suffix(".ps1")
-            script.rename(ps1)
-            script = ps1
-            cmd = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                   "-Channel", "LTS", "-InstallDir", str(dest), "-NoPath"]
-        else:
-            script.chmod(0o755)
-            cmd = ["bash", str(script), "--channel", "LTS", "--install-dir", str(dest), "--no-path"]
-        r = _run(cmd, timeout=1800)
+        extract(f, dest)
     finally:
-        script.unlink(missing_ok=True)
+        f.unlink(missing_ok=True)
     exe = dest / ("dotnet.exe" if WIN else "dotnet")
-    if r.returncode != 0 or not exe.exists():
-        raise ToolError("Das .NET SDK ließ sich nicht einrichten: " + (r.stderr or r.stdout).strip()[-500:])
+    if not exe.exists():
+        raise ToolError("Das .NET SDK ließ sich nicht einrichten: unerwarteter Inhalt im Archiv.")
     activate()
-    v = _run([str(exe), "--version"], timeout=60).stdout.strip()
-    return f".NET SDK {v}".strip()
+    r = _run([str(exe), "--version"], timeout=60)
+    if r.returncode != 0:
+        raise ToolError("Das .NET SDK ist geladen, startet aber nicht: " + (r.stderr or r.stdout).strip()[-500:])
+    return f".NET SDK {r.stdout.strip()}"
 
 
 def install_csharp_ls(log, progress) -> str:
