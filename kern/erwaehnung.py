@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import fremdtext
+
 MENTION_RE = re.compile(r"(?<![\w.@/\\])@([\w.\-/\\]+[\w])")
 MAX_FILES = 8
 MAX_FILE_CHARS = 24000
@@ -58,9 +60,10 @@ def block(root, rels: list[str], budget: int) -> tuple[str, list[dict]]:
             text = text[:limit].rsplit("\n", 1)[0]
         lines = len(text.splitlines())
         lang = rel.rsplit(".", 1)[-1] if "." in rel else ""
+        z = fremdtext.zaun(text)
         parts.append(f"\n\n[File {rel}, attached by the user with @ – you do not need to read it again"
                      + (f"; only lines 1-{lines} shown, read_file with start_line for the rest" if cut else "")
-                     + f":\n```{lang}\n{text.rstrip()}\n```]")
+                     + f"; {fremdtext.DATEN}:\n{z}{lang}\n{text.rstrip()}\n{z}]")
         left -= len(text)
         info.append({"path": rel, "lines": lines, "cut": cut})
     return "".join(parts), info

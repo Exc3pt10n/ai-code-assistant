@@ -543,7 +543,8 @@ class Geplant:
             lauf.events.append({"type": "geplant_bericht", "status": STATUS.get(res["status"], res["status"]),
                                 "ok": res["status"] == "fertig", "mode": job["mode"], "branch": k["branch"],
                                 "base": k["base"], "commit": k.get("commit"), "changed": len(res.get("dateien") or []),
-                                "note": k["note"], "abgelehnt": (res.get("abgelehnt") or [])[:20]})
+                                "note": k["note"], "abgelehnt": (res.get("abgelehnt") or [])[:20],
+                                "mehr": max(0, len(res.get("abgelehnt") or []) - 20)})
             if zweigig:                                # geht der Nutzer hier weiter, arbeitet er wieder im Projektordner
                 lauf.agent.history.append({"role": "user", "content":
                     "[Note: the task above ran in a separate copy of the project. "

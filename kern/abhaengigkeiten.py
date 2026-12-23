@@ -17,6 +17,7 @@ import json
 import os
 import re
 import time
+from bisect import bisect_left
 from pathlib import Path
 
 LANGS = {".py": "py", ".pyi": "py",
@@ -59,6 +60,12 @@ def _chain(node) -> list[str] | None:
     return None
 
 
+def _zeilen(text: str):
+    """→ Funktion Position → Zeilennummer. Jedes Mal von vorn zu zählen dauert bei tausenden Treffern zu lange."""
+    enden = [m.start() for m in re.finditer("\n", text)]
+    return lambda pos: bisect_left(enden, pos) + 1
+
+
 _PY_IMPORT_RE = re.compile(r"^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+\(?([\w \t,*]+)|"
                            r"import[ \t]+([\w.]+)(?:[ \t]+as[ \t]+(\w+))?)",
                            re.M)
@@ -66,9 +73,9 @@ _PY_IMPORT_RE = re.compile(r"^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+
 
 def _py_regex(text: str) -> dict:
     """Notbehelf bei Syntaxfehlern: nur Importe."""
-    imp = []
+    imp, line_of = [], _zeilen(text)
     for m in _PY_IMPORT_RE.finditer(text):
-        line = text.count("\n", 0, m.start()) + 1
+        line = line_of(m.start())
         if m.group(4):
             imp.append([line, m.group(4), 0, [[m.group(5) or m.group(4), "*mod"]]])
         else:
@@ -81,7 +88,7 @@ def _py_regex(text: str) -> dict:
 def _py(text: str) -> dict:
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return _py_regex(text)
     imp: list = []
     bound: dict[str, str] = {}          # lokaler Name → "from" (Name aus Modul) | "mod" (Modul selbst)
@@ -141,11 +148,13 @@ def _py(text: str) -> dict:
 
 
 # ---------------------------------------------------------------- JavaScript / TypeScript
+# Auch hier gilt: Jedes Muster muss an einer präparierten Datei schnell scheitern (keine sich überlappenden
+# Wiederholungen, kein „^\s*“ über viele leere Zeilen, kein „bis irgendwo weiter hinten“ ohne Halt)
 _JS_FROM_RE = re.compile(
-    r"""^[ \t]*(?:import|export)\s+(?:type\s+)?([^'";]*?)\s*\bfrom\s*['"]([^'"]+)['"]""", re.M | re.S)
+    r"""^[ \t]*(?:import|export)\s++(?:type\s++)?((?:(?!\n[ \t]*(?:im|ex)port\b)[^'";])*?)\bfrom\s*['"]([^'"]+)['"]""", re.M | re.S)
 _JS_BARE_RE = re.compile(r"""^[ \t]*import\s*['"]([^'"]+)['"]""", re.M)
 _JS_REQ_RE = re.compile(
-    r"""(?:\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*)?\brequire\(\s*['"]([^'"]+)['"]\s*\)""")
+    r"""(?:\b(?:const|let|var)\s+(\{[^{}]*\}|[A-Za-z_$][\w$]*)\s*=\s*)?\brequire\(\s*['"]([^'"]+)['"]\s*\)""")
 _JS_ID = r"[A-Za-z_$][\w$]*"
 
 
@@ -153,12 +162,12 @@ def _js_names(clause: str) -> list[list[str]]:
     """Importliste → [[lokaler Name, Originalname]]; Originalname "*mod" = ganzes Modul, "default" = Standard."""
     out = []
     clause = clause.strip()
-    if not clause or clause == "*":
+    if not clause or clause == "*" or len(clause) > 20_000:
         return out
     m = re.search(r"\*\s+as\s+(" + _JS_ID + ")", clause)
     if m:
         out.append([m.group(1), "*mod"])
-    b = re.search(r"\{([^}]*)\}", clause)
+    b = re.search(r"\{([^{}]*)\}", clause)
     if b:
         for part in b.group(1).split(","):
             part = re.sub(r"^\s*type\s+", "", part).strip()
@@ -168,18 +177,15 @@ def _js_names(clause: str) -> list[list[str]]:
             orig, local = seg[0].strip(), seg[-1].strip()
             if re.fullmatch(_JS_ID, local) and re.fullmatch(_JS_ID + "|default", orig):
                 out.append([local, orig])
-    head = re.sub(r"\{[^}]*\}|\*\s+as\s+" + _JS_ID, "", clause).strip(" ,")
+    head = re.sub(r"\{[^{}]*\}|\*\s+as\s+" + _JS_ID, "", clause).strip(" ,")
     if re.fullmatch(_JS_ID, head) and head != "type":
         out.append([head, "default"])
     return out
 
 
 def _js(text: str) -> dict:
-    imp = []
+    imp, line_of = [], _zeilen(text)
     import_lines: set[int] = set()
-
-    def line_of(pos: int) -> int:
-        return text.count("\n", 0, pos) + 1
 
     for m in _JS_FROM_RE.finditer(text):
         ln = line_of(m.start(1) if m.group(1) else m.start())
@@ -228,15 +234,24 @@ _TYPE_DECL_RE = re.compile(r"\b(?:class|interface|struct|enum|record|object)\s+(
 
 def _strip_comments(text: str) -> str:
     """Kommentare und Zeichenketten leeren, Zeilen bleiben erhalten (für die Zeilennummern)."""
+    return _leeren(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', r'//[^\n]*|"(?:\\.|[^"\\\n])*"', text)
+
+
+def _leeren(muster: str, ohne_block: str, text: str) -> str:
+    """Treffer durch Leerzeichen ersetzen. Hinter dem letzten „*/“ nach keinem Kommentarende mehr suchen: Sonst liefe
+    jedes „/*“ einer präparierten Datei bis zum Dateiende."""
     def blank(m: re.Match) -> str:
         return re.sub(r"[^\n]", " ", m.group(0))
-    return re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', blank, text, flags=re.S)
+    ende = text.rfind("*/")
+    ende = text.find("\n", ende) if ende >= 0 else 0
+    ende = len(text) if ende < 0 else ende
+    return re.sub(muster, blank, text[:ende], flags=re.S) + re.sub(ohne_block, blank, text[ende:], flags=re.S)
 
 
 def _caps_refs(code: str, own: set[str], import_lines: set[int]) -> dict:
     refs: dict = {}
     for i, line in enumerate(code.split("\n"), 1):
-        if i in import_lines:
+        if i in import_lines or len(line) > 2000:         # so lange Zeilen sind erzeugt, nicht geschrieben
             continue
         for m in _CAP_RE.finditer(line):
             name = m.group(1)
@@ -252,10 +267,10 @@ def _caps_refs(code: str, own: set[str], import_lines: set[int]) -> dict:
 
 def _java(text: str) -> dict:
     code = _strip_comments(text)
-    ns = re.search(r"^\s*package\s+([\w.]+)", code, re.M)
-    imp, import_lines = [], set()
-    for m in re.finditer(r"^\s*import\s+(?:static\s+)?([\w.]+?)(\.\*)?\s*;?\s*$", code, re.M):
-        ln = code.count("\n", 0, m.start()) + 1
+    ns = re.search(r"^[ \t]*package\s+([\w.]+)", code, re.M)
+    imp, import_lines, line_of = [], set(), _zeilen(code)
+    for m in re.finditer(r"^[ \t]*import\s+(?:static\s+)?([\w.]+?)(\.\*)?[ \t]*;?[ \t]*$", code, re.M):
+        ln = line_of(m.start())
         spec = m.group(1)
         import_lines.add(ln)
         if m.group(2):
@@ -270,10 +285,10 @@ def _java(text: str) -> dict:
 
 def _cs(text: str) -> dict:
     code = _strip_comments(text)
-    ns = re.search(r"^\s*namespace\s+([\w.]+)", code, re.M)
-    imp, import_lines = [], set()
-    for m in re.finditer(r"^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*;", code, re.M):
-        ln = code.count("\n", 0, m.start()) + 1
+    ns = re.search(r"^[ \t]*namespace\s+([\w.]+)", code, re.M)
+    imp, import_lines, line_of = [], set(), _zeilen(code)
+    for m in re.finditer(r"^[ \t]*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*;", code, re.M):
+        ln = line_of(m.start())
         import_lines.add(ln)
         imp.append([ln, m.group(1), 0, [["*", "*"]]])
     dec = list(dict.fromkeys(_TYPE_DECL_RE.findall(code)))
@@ -284,17 +299,17 @@ def _cs(text: str) -> dict:
 # ---------------------------------------------------------------- Go
 def _go(text: str) -> dict:
     code = _strip_comments_go(text)
-    pkg = re.search(r"^\s*package\s+(\w+)", code, re.M)
-    imp = []
+    pkg = re.search(r"^[ \t]*package\s+(\w+)", code, re.M)
+    imp, line_of = [], _zeilen(code)
     specs = []
-    for m in re.finditer(r"^import\s*\((.*?)\)", code, re.M | re.S):
-        base = code.count("\n", 0, m.start(1)) + 1
+    for m in re.finditer(r"^import\s*\(([^()]*)\)", code, re.M):
+        base = line_of(m.start(1))
         for j, line in enumerate(m.group(1).split("\n")):
             mm = re.match(r'\s*([\w.]+\s+)?"([^"]+)"', line)
             if mm:
                 specs.append((base + j, mm.group(2), (mm.group(1) or "").strip()))
     for m in re.finditer(r'^import\s+([\w.]+\s+)?"([^"]+)"', code, re.M):
-        specs.append((code.count("\n", 0, m.start()) + 1, m.group(2), (m.group(1) or "").strip()))
+        specs.append((line_of(m.start()), m.group(2), (m.group(1) or "").strip()))
     refs: dict = {}
     for ln, path, alias in specs:
         local = alias or path.rstrip("/").rsplit("/", 1)[-1]
@@ -303,17 +318,15 @@ def _go(text: str) -> dict:
             continue
         for m in re.finditer(r"(?<![\w.])" + re.escape(local) + r"\.([A-Z]\w*)(\s*[({])?", code):
             kind = "calls" if m.group(2) else "uses"
-            _add_ref(refs, f"{local}.{m.group(1)}", code.count("\n", 0, m.start()) + 1, kind)
-    dec = re.findall(r"^func\s+(?:\([^)]*\)\s*)?([A-Z]\w*)", code, re.M)
+            _add_ref(refs, f"{local}.{m.group(1)}", line_of(m.start()), kind)
+    dec = re.findall(r"^func\s+(?:\([^()]*\)\s*)?([A-Z]\w*)", code, re.M)
     dec += re.findall(r"^(?:type|var|const)\s+([A-Z]\w*)", code, re.M)
     return {"imp": imp, "ref": refs, "dec": list(dict.fromkeys(dec)), "ns": pkg.group(1) if pkg else ""}
 
 
 def _strip_comments_go(text: str) -> str:
-    def blank(m: re.Match) -> str:
-        return re.sub(r"[^\n]", " ", m.group(0))
     # Zeichenketten bleiben (Importpfade), nur Kommentare raus
-    return re.sub(r"//[^\n]*|/\*.*?\*/", blank, text, flags=re.S)
+    return _leeren(r"//[^\n]*|/\*.*?\*/", r"//[^\n]*", text)
 
 
 _EXTRACT = {"py": _py, "js": _js, "java": _java, "cs": _cs, "go": _go}

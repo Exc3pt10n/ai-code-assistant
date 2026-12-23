@@ -20,7 +20,7 @@ def undefined_names(src: str) -> dict[str, int]:
     try:
         tree = ast.parse(src)
         top = symtable.symtable(src, "<check>", "exec")
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return {}
     for n in ast.walk(tree):
         if isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names):
@@ -100,7 +100,7 @@ def module_signatures(src: str) -> dict[str, Sig]:
     (Dekoratoren können die Signatur ändern)."""
     try:
         tree = ast.parse(src)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return {}
     out: dict[str, Sig] = {}
     seen: dict[str, int] = {}
@@ -148,7 +148,7 @@ def call_problems(src: str, modules: dict[str, dict[str, Sig]]) -> list[tuple[in
     modules: Modulname → Signaturen (aus module_signatures), für die Projektdateien."""
     try:
         tree = ast.parse(src)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return []
     own = module_signatures(src)
     names: dict[str, tuple[Sig, str]] = {k: (v, k) for k, v in own.items()}   # Name → (Signatur, Anzeige)
