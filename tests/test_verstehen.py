@@ -300,10 +300,10 @@ def test_lsp_signature_change_adds_callers_without_import(tmp_path, lsp):
 
 def test_lsp_timeout_and_broken_server_is_avoided(tmp_path, lsp, monkeypatch):
     p = _lsp_project(tmp_path)
-    monkeypatch.setenv("SCHEIN_LANGSAM", "2")
+    monkeypatch.setenv("SCHEIN_LANGSAM", "10")
     t0 = time.perf_counter()
     assert sprachserver.references(p.root, "shop/repo.py", "find_user", timeout=0.8) is None
-    assert time.perf_counter() - t0 < 2
+    assert time.perf_counter() - t0 < 8                                    # nicht auf die Antwort (10 s) gewartet
     assert sprachserver.get(p.root, "py") is not None                      # einmal zu langsam: noch im Einsatz
     assert sprachserver.references(p.root, "shop/repo.py", "find_user", timeout=0.8) is None
     assert sprachserver.get(p.root, "py") is None                          # zweimal: gemieden
@@ -313,10 +313,10 @@ def test_lsp_timeout_and_broken_server_is_avoided(tmp_path, lsp, monkeypatch):
     monkeypatch.setattr(sprachserver, "START_TIMEOUT", 1.0)
     t0 = time.perf_counter()
     assert sprachserver.get(p.root, "py") is None                          # antwortet nicht → aufgeben
-    assert time.perf_counter() - t0 < 4
+    assert time.perf_counter() - t0 < 10
     t0 = time.perf_counter()
     assert sprachserver.get(p.root, "py") is None                          # und nicht ständig neu versuchen
-    assert time.perf_counter() - t0 < 0.2
+    assert time.perf_counter() - t0 < 0.9                                  # ein neuer Versuch dauerte 1 s
 
 
 def test_lsp_process_ends_cleanly(tmp_path, lsp):

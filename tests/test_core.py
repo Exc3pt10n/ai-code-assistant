@@ -4111,7 +4111,7 @@ def test_stop_interrupts_a_hanging_model_call():
         assert False, "kein Abbruch"
     except Cancelled:
         pass
-    assert time.monotonic() - t0 < 2
+    assert time.monotonic() - t0 < 8            # die Verbindung hinge 10 s
     release.set(); time.sleep(0.1)
     assert not seen                 # verlassener Aufruf schreibt nichts mehr in die Anzeige
 

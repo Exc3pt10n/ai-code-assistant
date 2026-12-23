@@ -367,9 +367,10 @@ def test_limits_of_the_server(app, monkeypatch):
     assert 15 < handler.timeout <= 60                              # länger als die Pause im Ereignisstrom
     monkeypatch.setattr(handler, "timeout", 0.3)
     t = time.monotonic()
-    assert _roh(app, b"GET / HT", 5) == b"" and time.monotonic() - t < 3
+    assert _roh(app, b"GET / HT", 5) == b"" and time.monotonic() - t < 4.5
     halb = f"POST /api/settings HTTP/1.1\r\nHost: localhost\r\nX-Kern-Token: {app.token}\r\nContent-Length: 9\r\n\r\n{{"
-    assert _roh(app, halb.encode(), 5) == b"" and time.monotonic() - t < 4
+    t = time.monotonic()
+    assert _roh(app, halb.encode(), 5) == b"" and time.monotonic() - t < 4.5
 
 
 def test_port_is_not_shared_on_windows(app):

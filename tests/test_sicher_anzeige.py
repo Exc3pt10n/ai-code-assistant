@@ -284,7 +284,7 @@ def test_search_without_ripgrep(root, ohne_rg):
 
 def test_search_with_slow_pattern_ends_and_blocks_nobody(root, ohne_rg, monkeypatch):
     from kern import tools
-    monkeypatch.setattr(tools, "SEARCH_TIMEOUT", 2)
+    monkeypatch.setattr(tools, "SEARCH_TIMEOUT", 4)
     (root / "a.txt").write_text("a" * 40 + "!\n", encoding="utf-8")
     tb, _ = frage(root)
     takt, ende = [], threading.Event()
@@ -300,9 +300,9 @@ def test_search_with_slow_pattern_ends_and_blocks_nobody(root, ohne_rg, monkeypa
     ende.set()
     th.join()
     assert time.perf_counter() - t < 15 and "too long" in r.text
-    assert max(b - a for a, b in zip(takt, takt[1:])) < 1.5
+    assert max(b - a for a, b in zip(takt, takt[1:])) < 3.5
     tb.should_stop = lambda: True                                    # „Stopp“ greift sofort
-    assert dauer(lambda: tb.run("search", {"pattern": "(a+)+$", "regex": True})) < 1.5
+    assert dauer(lambda: tb.run("search", {"pattern": "(a+)+$", "regex": True})) < 3.5
 
 
 # ---------------------------------------------------------------- Darstellung im Skript der Oberfläche

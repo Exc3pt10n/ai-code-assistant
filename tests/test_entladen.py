@@ -69,7 +69,7 @@ def test_hanging_or_missing_server_does_not_block_closing(ollama):
     backends.USED.add(("http://127.0.0.1:9", "weg"))
     t = time.monotonic()
     assert backends.unload_used(timeout=0.5) == []
-    assert time.monotonic() - t < 3
+    assert time.monotonic() - t < 4.5                  # der Server antwortet erst nach 5 s
 
 
 @pytest.mark.parametrize("an", [True, False])
