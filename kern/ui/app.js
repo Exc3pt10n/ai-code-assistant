@@ -2872,8 +2872,8 @@ function handle(ev) {
         else refresh();
       }
       break;
-    case "turn_start":
-      if (ctxLive) ctxLive = { ...ctxLive, calls: 0, read: 0, written: 0 };      // Schritte des vorigen Auftrags {
+    case "turn_start": {
+      if (ctxLive) ctxLive = { ...ctxLive, calls: 0, read: 0, written: 0 };      // Schritte des vorigen Auftrags
       const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
       const u = el("div", "msg-user");
       if (ev.attachments && ev.attachments.length) {
