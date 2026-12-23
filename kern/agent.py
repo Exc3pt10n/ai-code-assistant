@@ -659,6 +659,10 @@ BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w
 
 LINT_ZWISCHEN_MAX = 20     # Sekunden: dauert eine Zwischenprüfung länger, wird erst am Ende wieder geprüft
 
+# Der Modell-Server konnte den Werkzeugaufruf nicht lesen. Jedes Modellformat meldet das anders, gesehen 23.12.2026:
+# „parse Glimmer call to edit_file: missing ATEM function_calls wrapper“ – der Auftrag endete dort nach 16 Minuten.
+UNLESBAR = re.compile(r"could not be parsed|(?:failed|unable) to parse|cannot parse|invalid tool call|malformed (?:tool|function)[ _]?call|"
+                      r"\bpars(?:e|ing)\b.{0,60}\b(?:tool|function)?[ _]?calls?\b|missing .{0,60}\bwrapper\b", re.I)
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
 BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
 
@@ -3410,8 +3414,7 @@ class Agent:
                     except BackendError as e:
                         # Server konnte einen Werkzeugaufruf des Modells nicht lesen (vorübergehend, z. B. bei
                         # Cloud-Modellen): einfach neu fragen statt die Arbeit abzubrechen
-                        if re.search(r"could not be parsed|failed to parse|error parsing tool call|"
-                                     r"invalid tool call", str(e), re.I) and parse_retries < 2:
+                        if UNLESBAR.search(str(e)) and parse_retries < 2:
                             parse_retries += 1
                             self.emit({"type": "notice", "turn": tid, "text":
                                        "Der Modell-Server konnte einen Werkzeugaufruf nicht lesen – "
@@ -3439,6 +3442,7 @@ class Agent:
                     if kurz:                       # gilt nur für diesen Aufruf, nicht für Helfer danach
                         self.backend.think_budget = THINK_LIMIT
                 no_think_next, kurz_gedacht = False, kurz
+                parse_retries = 0              # gezählt wird hintereinander, nicht über einen langen Auftrag hinweg
                 filt.flush()
                 if not res.completion_tokens and (res.content or res.tool_calls):
                     # Server liefert keine Zählung → grob schätzen

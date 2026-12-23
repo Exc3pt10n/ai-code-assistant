@@ -20,6 +20,7 @@ from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_cha
 from .github import SECRET_PATTERNS, default_branch
 
 NAMEN = ("review", "sicherheit")
+FUNKTION_MAX = 60        # bis zu so viele Zeilen werden ergänzt, damit eine angeschnittene Funktion ganz zu sehen ist
 NOTIZEN = 6000           # so viele Zeichen einer abgebrochenen Überlegung bekommt der zweite Versuch
 MAX_SUCHE = 12           # Aufrufe für die Suche (Portionen)
 MAX_NACHPRUEFEN = 10     # Aufrufe für den zweiten Durchgang
@@ -93,6 +94,7 @@ class Abschnitt:
     text: str
     zeilen: int = 0
     neu: bool = False                                # neue Datei, die Git noch nicht kennt
+    anfaenge: frozenset = frozenset()                # Zeilen, in denen eine Funktion beginnt (dort wird geteilt)
 
 
 @dataclass
@@ -182,6 +184,7 @@ def abschnitte_aus_diff(text: str) -> list[Abschnitt]:
             continue                                  # gelöscht, nur umbenannt oder binär
         zeilen, nr, n = [], 0, 0
         for ln in ("@@" + rest).split("\n"):
+            ln = ln.removesuffix("\r")                 # Windows-Zeilenende gehört nicht zum Code
             h = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", ln)
             if h:
                 nr = int(h.group(1))
@@ -398,13 +401,72 @@ def verschobenes_weglassen(u: Umfang) -> int:
     return gesamt
 
 
+def funktionen_ergaenzen(project, u: Umfang, hoechstens: int = 20000) -> None:
+    """Beginnt oder endet ein Ausschnitt mitten in einer Funktion, die fehlenden Zeilen ergänzen. Gesehen 23.12.2026:
+    Der Anfang der Funktion fehlte, das Modell hat ihn sich falsch dazugedacht und einen echten Fehler verworfen."""
+    from . import ansatz
+    from .outline import outline
+    for a in u.abschnitte:
+        if a.neu or not _CODE.search(a.pfad):
+            continue
+        datei = _lesen(project, a.pfad, u.ref)
+        if not datei:
+            continue
+        fkt = [(v, b) for v, b, _k in ansatz.funktionen(outline(a.pfad, "\n".join(datei)), len(datei))]
+        a.anfaenge = frozenset(v for v, _b in fkt)
+        zeilen = a.text.split("\n")
+        nummern = [int(m[1]) if (m := _ZEILE.match(z)) and m[1] else 0 for z in zeilen]
+        da = {n for n in nummern if n}
+        geaendert = {n for n, z in zip(nummern, zeilen) if n and _ZEILE.match(z)[2] == "+"}
+        letzte = 0                                         # auch wo nur etwas entfernt wurde, hat sich etwas geändert
+        for n, z in zip(nummern, zeilen):
+            if n:
+                letzte = n
+            elif (m := _ZEILE.match(z)) and m[2] == "-" and letzte:
+                geaendert.add(letzte)
+        dazu: set[int] = set()
+        for v, b in fkt:
+            fehlt = [n for n in range(v, b + 1) if n not in da]
+            if not fehlt or not any(v <= n <= b for n in geaendert):
+                continue
+            if len(fehlt) > FUNKTION_MAX:
+                fehlt = [n for n in range(v, min(v + 3, b + 1)) if n not in da]      # sehr lang: wenigstens der Kopf
+            laenge = sum(len(datei[n - 1][:400]) + 9 for n in fehlt)
+            if laenge > hoechstens:
+                continue
+            hoechstens -= laenge
+            dazu.update(fehlt)
+        if not dazu:
+            continue
+        # Nach Zeilennummer einordnen; entfernte Zeilen bleiben bei der Zeile, vor der sie stehen
+        gruppen: list[tuple[int, list[str]]] = [(n, [f"{n:>5} | {datei[n - 1][:400]}"]) for n in dazu]
+        vor: list[str] = []
+        for n, z in zip(nummern, zeilen):
+            if n:
+                gruppen.append((n, [*vor, z]))
+                vor = []
+            elif z.strip() != "…":
+                vor.append(z)
+        gruppen.sort(key=lambda g: g[0])
+        text, letzte = [], 0
+        for n, zz in gruppen:
+            if letzte and n > letzte + 1:
+                text.append("      …")
+            text += zz
+            letzte = n
+        a.text = "\n".join(text + vor)
+
+
 def portionen(abschnitte: list[Abschnitt], groesse: int) -> list[list[Abschnitt]]:
     """Abschnitte zu Portionen packen; große Dateien an einer Leerzeile teilen."""
     stuecke: list[Abschnitt] = []
     for a in abschnitte:
         rest = a.text
         while len(rest) > groesse:
-            schnitt = max((m.start() for m in re.finditer(r"\n\s*\d+[ +]\|\s*(?=\n)", rest[:groesse])
+            # am liebsten vor einer Funktion teilen, sonst an einer Leerzeile
+            schnitt = max((m.start() for m in re.finditer(r"\n *(\d+)[ +]\|", rest[:groesse])
+                           if m.start() > groesse // 2 and int(m[1]) in a.anfaenge), default=0) or max(
+                          (m.start() for m in re.finditer(r"\n\s*\d+[ +]\|\s*(?=\n)", rest[:groesse])
                            if m.start() > groesse // 2), default=rest.rfind("\n", 0, groesse))
             if schnitt <= 0:
                 schnitt = groesse
@@ -573,6 +635,7 @@ class Pruefung:
         self.args = cmd.get("args", "").split("\n\n[The user said", 1)[0]       # „weiter“ nach einem Abbruch
         self.calls, self.tools = calls_stats, tool_stats
         self.aufrufe = 0
+        self.zu_lang = 0                                      # so oft nacheinander kam bei der Suche nur eine Überlegung
         self.roh: list[str] = []                              # Antworten, die sich nicht auswerten ließen
         self.fehler: list[str] = []
         self.gemeldet: list[lint.Issue] = []                  # von Prüfprogrammen, ohne Modell
@@ -602,9 +665,10 @@ class Pruefung:
                        ) + f" ({', '.join(namen) or 'kein passendes Programm'})", "\n".join(f.text() for f in funde)
 
     # -- Modellaufruf und Anzeige
-    def _fragen(self, prompt: str) -> str:
+    def _fragen(self, prompt: str, suche: bool = False) -> str:
         """Ein Aufruf ohne Werkzeuge; bei leerer Antwort (zu lange überlegt) einmal ohne Nachdenken."""
         a = self.a
+        grenze = getattr(a.backend, "think_budget", None)
         denken = getattr(a.backend, "think", None)
         notizen = ""
         for versuch in range(2):
@@ -620,17 +684,25 @@ class Pruefung:
             try:
                 if versuch and denken is not None:
                     a.backend.think = False
+                elif suche and grenze and self.zu_lang >= 2:
+                    # Zweimal nacheinander zu lange überlegt: Der zweite Versuch bekommt ohnehin nur das Ende der
+                    # Überlegung. Gemessen 23.12.2026: 351 von 505 Sekunden steckten in abgebrochenen Überlegungen.
+                    a.backend.think_budget = min(grenze, NOTIZEN)
                 res = cancellable_chat(a.backend.chat, a.settings["model"], [{"role": "user", "content": prompt + notizen}], None,
                                        int(a.settings["num_ctx"]), zaehlen,
                                        lambda: True if a._stop else "cut" if laenge[0] > ANTWORT_MAX else False)
             finally:
                 if versuch and denken is not None:
                     a.backend.think = denken
+                if grenze is not None:
+                    a.backend.think_budget = grenze
             self.calls.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
                                "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
                                "load_ms": res.load_ms, "prompt_chars": len(prompt),
                                "thinking_chars": res.thinking_chars})
             text = re.sub(r"<think>.*?(</think>|$)", "", res.content or "", flags=re.S).strip()
+            if suche and not versuch:
+                self.zu_lang = 0 if text else self.zu_lang + 1
             if text:
                 return text
             # Zu lange überlegt: Das Ergebnis der Überlegung mitgeben, statt den zweiten Versuch bei null zu beginnen
@@ -676,7 +748,7 @@ class Pruefung:
             code="\n\n".join(f"=== {a.pfad}\n{a.text}" for a in teil))
 
         def los():
-            antwort = self._fragen(prompt)
+            antwort = self._fragen(prompt, suche=True)
             funde, klar = funde_lesen(antwort, pfade)
             if not klar and antwort:
                 self.roh.append(antwort)
@@ -761,6 +833,8 @@ class Pruefung:
             if n:
                 u.hinweise.append(f"{n} Zeilen wurden nur verschoben und sonst nicht geändert. Das Modell hat sie nicht noch "
                                   "einmal gelesen.")
+        if u.diff:
+            funktionen_ergaenzen(self.a.project, u)
         groesse = max(2500, min(PORTION, int(int(self.a.settings["num_ctx"]) * 3.2 * 0.45)))
         teile = portionen(u.abschnitte, groesse)
         if len(teile) > MAX_SUCHE:

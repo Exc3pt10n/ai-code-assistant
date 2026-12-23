@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.28.10 – 23.12.2026
+
+**Behoben**
+- **Abbruch mitten im Auftrag:** Kann der Modell-Server einen Werkzeugaufruf nicht lesen, fragt die App jetzt auch bei Meldungen wie „parse Glimmer call to edit_file“ neu, statt aufzuhören. Die zwei Wiederholungen gelten für Fehler hintereinander, nicht mehr für den ganzen Auftrag.
+
+**Code-Review**
+- **Ganze Funktionen:** Begann ein Ausschnitt mitten in einer Funktion, ergänzt die App die fehlenden Zeilen. Das Modell musste sie bisher erraten und übersah dadurch Fehler. Bei sehr langen Funktionen kommt nur der Anfang dazu.
+- **Weniger Wartezeit:** Überlegt das Modell zweimal nacheinander zu lange, bricht die App die nächsten Überlegungen früher ab.
+
 ## 0.28.9 – 23.12.2026
 
 **Große Dateien und Umbauten**
