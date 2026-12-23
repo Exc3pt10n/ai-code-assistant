@@ -383,9 +383,15 @@ class OllamaBackend:
         try:
             sizes = {m["name"]: int(m.get("size") or 0) for m in _get_json(self.url + "/api/tags").get("models", [])}
         except (BackendError, KeyError, TypeError, ValueError):
-            sizes = {}
+            return cache[1] if cache else {}     # nicht merken: Ollama startet vielleicht gerade erst
         self._tags_cache = (now, sizes)
         return sizes
+
+    def erreichbar(self) -> bool:
+        """Antwortet Ollama? Nach dem Hochfahren des Rechners dauert das oft länger als der Start der App."""
+        self._file_sizes()
+        cache = getattr(self, "_tags_cache", None)
+        return bool(cache) and time.time() - cache[0] < 60
 
     def raw(self, path: str, payload: dict, timeout: float = 600) -> dict:
         """Eine Anfrage ohne Streaming; liefert die Messwerte von Ollama (für den Geschwindigkeitstest)."""

@@ -393,6 +393,8 @@ class App:
         """Modell mit der eingestellten Kontextgröße laden (sonst lädt Ollama beim ersten Auftrag neu)."""
         if not self.settings["model"] or is_cloud_model(self.settings["model"]):
             return                 # Cloud-Modell: nichts vorzuladen (jede Anfrage zählt gegen das Kontingent)
+        if self.backend.name == "ollama":
+            kontext.bereit(self.backend, 90)     # nach dem Hochfahren ist Ollama oft später fertig als die App
         with self.fit_lock:                # ein Auftrag, der gerade startet, wartet das Einmessen ab
             self._fit_model()
         agent = self.agent

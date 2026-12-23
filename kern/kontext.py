@@ -231,12 +231,28 @@ def _platz(use) -> bool:
     return bool(use) and use[0] <= use[1] - 0.3          # randvoll: der Treiber lagert sonst unbemerkt aus
 
 
+def bereit(backend, warten: float = 0) -> bool:
+    """Antwortet Ollama (spätestens nach `warten` Sekunden)? Ohne Antwort lässt sich nichts messen.
+
+    Gesehen 23.12.2026: App gleich nach dem Hochfahren geöffnet, Ollama noch nicht so weit. Es wurde nichts gemessen,
+    trotzdem ersetzte die Standardgröße 24.576 die eingemessenen 45.056 Token und blieb dann stehen."""
+    fragen, ende = getattr(backend, "erreichbar", None), time.monotonic() + warten
+    while fragen and not fragen():
+        if time.monotonic() >= ende:
+            return False
+        time.sleep(1)
+    return True
+
+
 def fit(backend, model: str, current: int) -> tuple[int, int | None]:
     """Modell mit dem größten Gedächtnis laden, das mit vollem Tempo läuft → (Gedächtnis, Anteil im Grafikspeicher).
 
     Ollamas Angabe „100 % Grafikkarte“ reicht nicht: Manche Rechenkerne legen Teile in den Arbeitsspeicher und melden
     trotzdem 100 %. Gesehen 22.12.2026 (RX 7900 XTX, muse-glimmer-1.5): 397.312 Token mit 10 statt rund 65 Token/s.
     Mehr als sicher gerechnet bleibt deshalb nur, wenn das gemessene Tempo hält."""
+    if not bereit(backend):
+        _log(f"{model}: Ollama antwortet nicht, {current} bleibt eingestellt")
+        return current, None
     base = default_ctx(model)
     needs = model_needs(backend, model)
     if needs:
@@ -257,6 +273,8 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
             time.sleep(0.25)
     ctx, gpu = _fit_cold(backend, model, base)
     _log(f"{model} eingestellt auf {ctx} (Grafikkarte {gpu} %), vorher {current}, Messwerte {_record(backend, model)}")
+    if gpu is None:                                      # Laden nicht bestätigt: nichts daraus schließen
+        return max(ctx, current), None
     last[model] = ctx
     return ctx, gpu
 
@@ -265,8 +283,8 @@ def _fit_cold(backend, model: str, base: int) -> tuple[int, int | None]:
     before = _usage()
     allein = not backend.ps()                            # nur messen, wenn vorher gar kein Modell geladen war
     want = _rechnen(backend, model, *before, True) if before else None
-    if want is None:
-        return fit_context(backend, model, base)
+    if want is None:                                     # Verbrauch gerade nicht lesbar: was schon lief, gilt weiter
+        return fit_context(backend, model, max(base, int(_record(backend, model).get("ok") or 0)))
     rec = _record(backend, model)
     careful = max(base, _rechnen(backend, model, *before, False) or 0)
     ok, ref = int(rec.get("ok") or 0), rec.get("tps")

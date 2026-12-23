@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.27.1 – 23.12.2026
+
+**Behoben**
+- **Gedächtnis nach dem Hochfahren zu klein:** War Ollama beim Start der App noch nicht bereit, ersetzte ein Standardwert (24.576 Token) das eingemessene Gedächtnis und blieb stehen. Jetzt wartet die App auf Ollama und behält deinen Wert, solange sie nichts messen kann.
+- **Gedächtnis-Anzeige:** „… Token belegt“ zeigte nach einem Neustart noch die alte Größe und die Schritte des vorigen Auftrags.
+
 ## 0.27.0 – 23.12.2026
 
 **Neu**
