@@ -961,6 +961,7 @@ Sieben unabhängige Prüfer, fünf Gegenprüfungen, sieben Korrektur-Pakete, dan
 | K6 | Netz, MCP-Server, lokaler Server | fertig, Tests: `tests/test_sicher_netz.py` |
 | K7 | Rückfragen, Anzeige, Hänger | fertig (`kern/fremdtext.py`, `kern/suchlauf.py`), Tests: `tests/test_sicher_anzeige.py` |
 | K9 | Nachdenken bei großen Aufgaben (Bericht vom 23.12.2026) | fertig (`think_limit`, `dreht_sich`), Tests: `tests/test_grosse_datei.py`; Messung mit echtem Modell offen |
+| K16 | `/review` liest verschobenen Code, übersieht Typfehler (Bericht 23.12.2026, 13:00) | fertig (0.28.5): `verschobenes_weglassen`, `Pruefung._pruefer`, `verlauf_schreiben`; Tests: `tests/test_review.py`; Lauf mit echtem Modell offen |
 | K15 | Refactoring durch `git checkout` verworfen, doppelte Zeilenenden (Bericht 23.12.2026, 12:48) | fertig (0.28.5): `Toolbox._verwirft`, `lint_zeilenenden`; Tests: `tests/test_verwerfen.py` |
 | K14 | Zweignamen mit versteckter Signatur | fertig (0.28.5): `kern/zweigname.py`; Tests: `tests/test_zweigname.py` |
 | K13 | Große Datei doppelt gelesen, Typfehler unbemerkt (Bericht 23.12.2026, 12:23) | fertig (0.28.5): `_reads_in_circles` ab dem 2. Mal, `_merk_dir`, `_tsc_projekt`, `_PAGER` in Ketten; Tests: `tests/test_grosse_datei.py`; Messung mit echtem Modell offen |

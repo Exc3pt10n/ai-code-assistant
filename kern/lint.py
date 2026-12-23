@@ -1017,7 +1017,7 @@ def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False
 
 def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
           lsp: bool = False, trust_project: bool = False, erlaubt: frozenset[str] | set[str] = frozenset(),
-          hinweise: list[str] | None = None) -> tuple[list[str], list[Issue]]:
+          hinweise: list[str] | None = None, hoechstens: int = MAX_ISSUES) -> tuple[list[str], list[Issue]]:
     """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
     lsp: zusätzlich einen installierten Sprachserver nach Typfehlern fragen.
     trust_project: Werkzeuge aus dem Projektordner (.venv, node_modules/.bin) dürfen laufen – nur im Modus
@@ -1052,4 +1052,4 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
         if k not in seen:
             seen.add(k)
             uniq.append(i)
-    return used, uniq[:MAX_ISSUES]
+    return used, uniq[:hoechstens]

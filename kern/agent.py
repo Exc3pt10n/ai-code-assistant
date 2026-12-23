@@ -2499,6 +2499,13 @@ class Agent:
             self._plan_last = (done, current)
             self.emit({"type": "plan_progress", "turn": tid, "done": done, "current": current})
 
+    def verlauf_schreiben(self) -> None:
+        """Letzter Verlauf für den Bericht – auch nach `/review`, das nicht über run_turn läuft."""
+        if not self.write_logs:
+            return
+        with open(data_dir() / "letzter_verlauf.json", "w", encoding="utf-8") as f:
+            json.dump([{"role": "system", "content": self.system}] + self.full_log(), f, ensure_ascii=False, indent=1)
+
     def _run_lint(self, tid):
         """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken."""
         changes = {}
@@ -4122,11 +4129,7 @@ class Agent:
                                "count": len(touched), "extra": extra[:60]})
             stats = self._record_stats(tid, t_start, calls_stats, tool_stats)
             try:  # letzter Verlauf zur Fehlersuche (bleibt lokal)
-                if not self.write_logs:
-                    raise OSError("kein Protokoll")
-                with open(data_dir() / "letzter_verlauf.json", "w", encoding="utf-8") as f:
-                    json.dump([{"role": "system", "content": self.system}] + self.full_log(), f,
-                              ensure_ascii=False, indent=1)
+                self.verlauf_schreiben()
             except (OSError, TypeError):
                 pass
             if selftest_asked and st_brake.get("last_ok") is False and self._last_check is None:
