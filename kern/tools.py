@@ -783,6 +783,7 @@ class Toolbox:
         self.changes = ChangeSet()
         self.unrun: dict[str, int] = {}   # Änderungen je Datei seit dem letzten ausgeführten Befehl
         self.allowed_commands: set[str] = set()
+        self._verwerfen_gesagt: set = set()      # (Befehl, Stand der Dateien): schon einmal gewarnt
         self._gefragt: set[str] = set()          # Befehle, denen der Nutzer ausdrücklich zugestimmt hat
         self._ohne_haken: set[str] = set()       # Befehle, bei denen die Hooks des Projekts nicht laufen
         self._git_nein: set[str] = set()         # abgelehnte Git-Einträge und Hooks: in diesem Chat nicht noch einmal fragen
@@ -1722,6 +1723,8 @@ class Toolbox:
                 f"BLOCKED by a safety rule ({why}). This command is never executed. Do not try to "
                 "work around it with another command; tell the user what you wanted to do instead.",
                 f"gesperrt: {why}", ok=False)
+        if level != "ask" and (refused := self._verwirft(command)):
+            return command, original, refused
         kills = level == "ask" and guard.kills_programs(command)
         hint = (" Never end programs by name or by a process id you did not start: the user may have the same program "
                 "open. Commands you run end on their own or at the time limit"
@@ -1759,6 +1762,32 @@ class Toolbox:
             else:
                 return command, original, ToolResult("The user did not allow this command.", "abgelehnt", ok=False)
         return command, original, self._git_pruefen(command)
+
+    def _verwirft(self, command: str) -> ToolResult | None:
+        """„git checkout -- datei“ / „git restore datei“ auf eine Datei mit ungesicherten Änderungen: einmal ablehnen und
+        erklären. Gesehen 23.12.2026: Das Modell wollte nur seinen letzten Schritt zurücknehmen und verwarf dabei
+        das Refactoring aus dem Auftrag davor. Derselbe Befehl läuft beim zweiten Mal."""
+        ziele = verworfene_pfade(command)
+        if not ziele:
+            return None
+        root = Path(self.project.root)
+        try:
+            offen = [p for code, p in gitchat.changed_files(root) if "?" not in code and "D" not in code]
+            treffer = sorted({p for p in offen for z in ziele if z in ("", ".") or p == z or p.startswith(z.rstrip("/") + "/")})
+            stand = "".join(_digest((root / p).read_bytes()) for p in treffer)
+        except (gitchat.GitError, OSError, ValueError):
+            return None                              # kein Git-Projekt: der Befehl scheitert dann selbst
+        if not treffer or (command, stand) in self._verwerfen_gesagt:
+            return None
+        self._verwerfen_gesagt.add((command, stand))
+        zurueck = [p for p in treffer if p in self.changes.originals]
+        return ToolResult(
+            f"Not run: {', '.join(treffer[:5])} has changes that are not committed – also from earlier tasks or from the user. "
+            "This git command goes back to the last commit and would lose ALL of them. "
+            + (f"To undo only your changes of this task, call restore_file for {', '.join(zurueck[:5])}. " if zurueck else
+               "You have not changed it in this task, so there is nothing of yours to undo. ")
+            + "Only if the user really asked to throw everything away, send exactly the same command again.",
+            "würde nicht gesicherte Änderungen verwerfen", ok=False)
 
     # ---------- git-Befehle des Modells: siehe gitsicher ----------
     def _git_pruefen(self, command: str) -> ToolResult | None:
@@ -2339,6 +2368,32 @@ class Toolbox:
         return ToolResult(f"Created {repo['html_url']} ({'private' if repo['private'] else 'public'}) and pushed "
                           f"the project.{note}", f"{repo['html_url']}",
                           event={"type": "github_created", "url": repo["html_url"], "skipped": repo.get("skipped")})
+
+
+_GIT_VERWIRFT = re.compile(r"^\s*git(?:\.exe)?\s+(checkout|restore)\s+(.+)$", re.I | re.S)
+
+
+def verworfene_pfade(command: str) -> list[str]:
+    """Pfade, die ein git-Befehl auf den gespeicherten Stand zurücksetzt (relativ zum Projekt, mit /)."""
+    out = []
+    for teil in re.split(r"&&|\|\|?|;|&(?!\d)|\n", command):
+        if not (m := _GIT_VERWIRFT.match(teil)):
+            continue
+        worte = [w.strip("\"'") for w in re.findall(r'"[^"]*"|\'[^\']*\'|\S+', m.group(2))]
+        worte = [w for w in worte if not re.match(r"\d?>", w)]
+        if m.group(1).lower() == "checkout":
+            if "--" in worte:
+                worte = worte[worte.index("--") + 1:]
+            elif any(w.startswith("-") for w in worte):
+                continue                             # „-b neu“, „-q main“: Zweig wechseln, git schützt Änderungen selbst
+            # ohne „--“: ein Zweigname trifft später einfach auf keine geänderte Datei
+        else:
+            if {"--staged", "-S"} & set(worte) and not {"--worktree", "-W"} & set(worte):
+                continue
+            quelle = [i + 1 for i, w in enumerate(worte) if w in ("-s", "--source")]
+            worte = [w for i, w in enumerate(worte) if i not in quelle and not w.startswith("-")]
+        out += [re.sub(r"^(?:\./)+", "", w.replace("\\", "/")) for w in worte]
+    return out
 
 
 def decode_text(data: bytes) -> tuple[str, str]:

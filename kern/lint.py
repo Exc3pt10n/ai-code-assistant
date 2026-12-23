@@ -340,6 +340,16 @@ def _php_check(exe: str, text: str, rel: str) -> list[Issue] | None:
     return found
 
 
+def lint_zeilenenden(changes: dict) -> tuple[str, list[Issue]] | None:
+    """Skripte, die „\\r\\n“ im Textmodus noch einmal umwandeln, hinterlassen „\\r\\r\\n“: Editoren zeigen dann nach jeder
+    Zeile eine leere. Tests merken das nicht (gesehen 23.12.2026: main.js mit 1.057 solchen Zeilen)."""
+    neu = [Issue("Zeilenenden", rel, new[:new.index("\r\r\n")].count("\n") + 1, "",
+                 f"{new.count(chr(13) * 2 + chr(10))} lines end with \\r\\r\\n (a script converted the line endings twice). "
+                 "Repair the file in binary mode: replace b'\\r\\r\\n' with b'\\r\\n'.")
+           for rel, (old, new) in changes.items() if new and "\r\r\n" in new and "\r\r\n" not in (old or "")]
+    return ("Zeilenenden", neu) if neu else None
+
+
 def lint_php(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     """Syntaxprüfung jeder geänderten PHP-Datei mit `php -l` (Sprint 9, C3)."""
     files = [r for r in changes if r.lower().endswith(".php") and changes[r][1] is not None]
@@ -1021,7 +1031,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     lines = {rel: changed_lines(old, new) for rel, (old, new) in changes.items() if new is not None}
     used, issues = [], []
     t = trust_project
-    for res in (lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
+    for res in (lint_zeilenenden(changes), lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
                 lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),

@@ -13,6 +13,8 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Behoben**
 - **Typprüfung für JavaScript:** Prüft ein Projekt sein JavaScript mit `tsc` (npm-Skript oder `checkJs`), macht die App das nach Änderungen jetzt auch und lässt neue Fehler nachbessern. Bisher galt das nur für TypeScript.
+- **Änderungen nicht mehr still verwerfen:** Will das Modell eine Datei mit `git checkout` oder `git restore` zurücksetzen, obwohl darin nicht gesicherte Änderungen stecken, hält die App den Befehl an und nennt den sicheren Weg. Erst wenn das Modell ihn genau so wiederholt, läuft er.
+- **Doppelte Zeilenenden:** Verdoppelt ein Skript die Zeilenenden einer Datei, meldet die App das dem Modell zum Nachbessern.
 - **Hinweis beim Wiederholen:** Hat das Modell noch nichts geändert, spricht die App nicht mehr von Fehlersuche und Zurücknehmen.
 - **Befehlsketten unter Windows:** `| tail` und `| head` werden auch mitten in einer Kette entfernt, wenn es sie auf dem Rechner nicht gibt.
 
