@@ -73,7 +73,7 @@ def _lesen(tmp_path, num_ctx, zeilen=3440, **kw):
     st.update(num_ctx=num_ctx)
     p = Project(tmp_path)
     p.refresh()
-    return Toolbox(p, st, lambda *a, **k: "ja", lambda: False).t_read_file("gross.js", **kw).output
+    return Toolbox(p, st, lambda *a, **k: "ja", lambda: False).t_read_file("gross.js", **kw).text
 
 
 def test_read_size_grows_with_the_memory(tmp_path):
@@ -94,7 +94,7 @@ def test_whole_file_comes_at_once_if_it_fits(tmp_path):
 
 def test_interrupted_plan_is_kept_when_there_is_room():
     from kern.agent import think_notes
-    assert [think_notes(n) for n in (8192, 16384, 45056, 114688, 10 ** 6)] == [2500, 2500, 5632, 12000, 12000]
+    assert [think_notes(n) for n in (8192, 16384, 45056, 114688, 10 ** 6)] == [2500, 2500, 4505, 11468, 12000]
 
 
 def test_pagers_do_not_hide_failed_tests(tmp_path):

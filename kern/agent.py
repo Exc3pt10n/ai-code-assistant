@@ -656,7 +656,7 @@ BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w
 def think_notes(num_ctx: int) -> int:
     """So viele Zeichen einer abgebrochenen Überlegung bekommt das Modell zurück. Gesehen 23.12.2026: Der Plan für ein
     Refactoring (12.000 Zeichen) wurde auf die letzten 2.500 gekürzt, obwohl 114.688 Token Platz waren."""
-    return min(12000, max(2500, num_ctx // 8))
+    return min(12000, max(2500, num_ctx // 10))
 
 
 def moving_on(gains: list[bool]) -> bool:
