@@ -687,13 +687,15 @@ _SHELL_OPS = re.compile(r"&&|\|\||[|;<>&]")
 _PAGER = re.compile(r"(?<!\|)\|\s*(tail|head|more)((?:\s+[-+]\w+)(?:\s+\d+)?)*\s*(?=$|&&|\|\||&|;)", re.I)
 
 
+PRUEFT = re.compile(r"\b(test\w*|pytest|unittest|jest|vitest|phpunit|mocha|check|lint|eslint|tsc|mypy|ruff|build|compileall)\b", re.I)
 _KEIN_SEMIKOLON = re.compile(r"\b(powershell|pwsh|bash|sh|wsl|for|set|path)\b", re.I)
 
 
 def _semikolon(command: str) -> str:
     """„npm test ; node --check x.js“: cmd trennt nicht bei „;“, npm bekäme den Rest als Argument (gesehen 23.12.2026).
 
-    Ersetzt wird durch „&&“, nicht durch „&“: Dort zählt nur der letzte Befehl, rote Tests sähen grün aus."""
+    Ersetzt wird durch „&“: Wie bei „;“ laufen die folgenden Befehle auch nach einem roten. Mit „&&“ schnitt eine schon
+    vorher rote Typprüfung die Tests dahinter ab (gesehen 23.12.2026). Dass Rot rot bleibt, regelt `_rot_merken`."""
     if ";" not in command or _KEIN_SEMIKOLON.search(re.sub(r'"[^"]*"', "", command)):
         return command                                     # andere Shell oder Schleife: dort bedeutet „;“ etwas anderes
     out, start = "", 0
@@ -701,9 +703,27 @@ def _semikolon(command: str) -> str:
         davor = command[:m.start()]
         if davor.count('"') % 2 or davor.count("'") % 2 or not davor.strip():
             continue
-        out += command[start:m.start()] + (" && " if command[m.end():].strip() else "")
+        out += command[start:m.start()] + (" & " if command[m.end():].strip() else "")
         start = m.end()
     return out + command[start:]
+
+
+def _rot_merken(command: str, original: str, windows: bool | None = None) -> str:
+    """Zur Ausführung: Bei „npm test & node x.js“ meldet cmd nur den letzten Rückgabewert, rote Tests sähen grün aus.
+    Schlägt eine Prüfung fehl, endet deshalb der ganze Befehl mit 1. Nur für Ketten, die mit „;“ geschrieben waren."""
+    if not (os.name == "nt" if windows is None else windows) or _semikolon(original) == original:
+        return command
+    teile, start = [], 0
+    for m in re.finditer(r"(?<![&|>])&(?![&\d])", command):
+        if command[:m.start()].count('"') % 2 == 0:
+            teile.append(command[start:m.start()].strip())
+            start = m.end()
+    teile.append(command[start:].strip())
+    if len(teile) < 2 or not any(PRUEFT.search(t) for t in teile[:-1]):
+        return command
+    # Der letzte zählt immer: „if defined“ setzt den Rückgabewert sonst auf 0 (gemessen unter Windows)
+    neu = [t + ' || set "AICA_ROT=1"' if PRUEFT.search(t) or i == len(teile) - 1 else t for i, t in enumerate(teile)]
+    return " & ".join([*neu, "if defined AICA_ROT exit 1"])
 
 
 def adapt_command(command: str, root: Path, windows: bool | None = None,
@@ -2031,7 +2051,7 @@ class Toolbox:
         schutz, refused = self._schutz(command)
         if refused:
             return refused
-        code, status, raw, dt = self._ausfuehren(command, argv, timeout, env, kw, schutz)
+        code, status, raw, dt = self._ausfuehren(_rot_merken(command, original), argv, timeout, env, kw, schutz)
         extra = ""
         if schutz and code != 0 and not status:
             from . import abschottung

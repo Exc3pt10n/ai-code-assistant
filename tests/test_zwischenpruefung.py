@@ -1,5 +1,6 @@
 """PC-Test 0.28.6 vom 23.12.2026: Typfehler erst am Ende geprüft, falscher Alarm „ohne Erfolg“, „;“ unter Windows."""
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kern import lint  # noqa: E402
 from kern.agent import Agent  # noqa: E402
 from kern.project import Project  # noqa: E402
-from kern.tools import adapt_command  # noqa: E402
+from kern.tools import Toolbox, _rot_merken, adapt_command  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
 UMBAU = "Mach ein Refactoring von a.py"
@@ -103,9 +104,59 @@ def test_shadowed_variable_from_the_report_with_real_tsc(tmp_path):
 def test_semicolon_becomes_a_chain_on_windows(tmp_path):
     def a(c, windows=True):
         return adapt_command(c, tmp_path, windows, lambda n: None)
-    assert a("npm test 2>&1 | tail -8; node --check main.js && echo SYNTAX_OK") == "npm test 2>&1 && node --check main.js && echo SYNTAX_OK"
+    assert a("npm test 2>&1 | tail -8; node --check main.js && echo SYNTAX_OK") == "npm test 2>&1 & node --check main.js && echo SYNTAX_OK"
     assert a("npm test ;") == "npm test"
     for c in ('node -e "a(); b()"', "node -e 'a(); b()'", 'powershell -Command Get-Content x; dir', 'powershell -Command "a; b"',
               "set PATH=C:\\x; dir", "for %i in (1; 2) do echo %i", "echo a;b"):
         assert a(c) == c
     assert a("npm test ; dir", windows=False) == "npm test ; dir"
+
+
+# ---------- PC-Test 0.28.7: erster vollständiger Lauf, zwei Reste ----------
+def _eslint(ab, mehr=""):
+    zeilen = "".join(f"  {ab + i}:80  error  Delete ␍  prettier/prettier\n" for i in range(30))
+    return ("run_command", {"command": f'"{sys.executable}" lint.py {ab}'}), f"import sys\nsys.stdout.reconfigure(encoding='utf-8')\nprint({zeilen + mehr!r})\nsys.exit(1)\n"
+
+
+@pytest.mark.parametrize("neu, alarm", [("", False), ("  7:1  error  wert is not defined  no-undef\n", True)])
+def test_old_errors_on_other_lines_are_not_new(tmp_path, neu, alarm):
+    vorher, skript = _eslint(1)
+    nachher, skript2 = _eslint(41, neu)
+    dateien = {"a.py": "w = 0\n", "lint.py": skript, "lint2.py": skript2}
+    zweiter = ("run_command", {"command": nachher[1]["command"].replace("lint.py", "lint2.py")})
+    _a, notes, tools = _lauf(tmp_path, [LIES, vorher, _aendern(0), zweiter, *map(_aendern, range(1, 5))], dateien=dateien, lint=False)
+    assert any("ohne Erfolg" in n for n in notes) == alarm
+    mit = [t for t in tools if "still not right" in t]
+    assert len(mit) == alarm and (not alarm or ("wert is not defined" in mit[0] and "Delete" not in mit[0]))
+
+
+def test_red_check_in_a_chain_stays_red():
+    def m(c, original, windows=True):
+        return _rot_merken(c, original, windows)
+    assert m("npm test 2>&1 & node x.js", "npm test 2>&1; node x.js") == \
+        'npm test 2>&1 || set "AICA_ROT=1" & node x.js || set "AICA_ROT=1" & if defined AICA_ROT exit 1'
+    assert m("dir & npm test", "dir; npm test") == "dir & npm test"                      # letzter Befehl zählt ohnehin
+    assert m("npm test & dir", "npm test & dir") == "npm test & dir"                     # so vom Modell gewollt
+    assert m("npm test & dir", "npm test; dir", windows=False) == "npm test & dir"
+    assert m('npm test & echo "a & b"', 'npm test; echo "a & b"').endswith('& echo "a & b" || set "AICA_ROT=1" & if defined AICA_ROT exit 1')
+
+
+@pytest.mark.skipif(os.name != "nt", reason="nur Windows")
+def test_chain_runs_to_the_end_and_reports_red(tmp_path):
+    (tmp_path / "check_rot.py").write_text("print('rot'); raise SystemExit(3)\n")
+    (tmp_path / "check_gut.py").write_text("print('gut')\n")
+    p = Project(str(tmp_path))
+    p.refresh()
+    tb = Toolbox(p, settings(tmp_path, permission_mode="alles"), lambda *a: "ja", lambda: False)
+    py = f'"{sys.executable}" tools\\..\\'
+    (tmp_path / "tools").mkdir()
+    rot, gut = f"{py}lint\\..\\check_rot.py", f"{py}lint\\..\\check_gut.py"
+    (tmp_path / "lint").mkdir()
+    r = tb.run("run_command", {"command": f"{rot}; echo danach"})
+    assert not r.ok and "rot" in r.text and "danach" in r.text.split("]", 1)[1]
+    r = tb.run("run_command", {"command": f"{gut}; echo danach"})
+    assert r.ok and "danach" in r.text.split("]", 1)[1]
+    r = tb.run("run_command", {"command": f"{gut}; {rot}"})
+    assert not r.ok
+    r = tb.run("run_command", {"command": "npm run check; echo danach"})                 # npm ist eine Batch-Datei
+    assert not r.ok and "danach" in r.text.split("]", 1)[1]

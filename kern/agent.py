@@ -19,7 +19,7 @@ from . import attachments, befehle, hooks, checkpoint, erwaehnung, abapunit, cod
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
-from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
+from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, PRUEFT, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
 
 CHARS_PER_TOKEN = 3.2
 CUT_AFTER_CHARS = 160   # so viel Erklärtext nach dem Code genügt; danach wird das Schreiben beendet
@@ -657,7 +657,6 @@ BROAD_TASK = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w
                         re.IGNORECASE)
 
 
-_PRUEFT = re.compile(r"\b(test\w*|pytest|unittest|jest|vitest|phpunit|mocha|check|lint|eslint|tsc|mypy|ruff|build|compileall)\b", re.I)
 LINT_ZWISCHEN_MAX = 20     # Sekunden: dauert eine Zwischenprüfung länger, wird erst am Ende wieder geprüft
 
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
@@ -2115,6 +2114,12 @@ class Agent:
     _FAIL_LINE = re.compile(r"FEHLT|ERROR|Error|error:|FAIL|AssertionError|Expected|expected|erwartet|"
                             r"Traceback|Exception", re.I)
 
+    @staticmethod
+    def _ohne_zahlen(zeile: str) -> str:
+        """Fehlerzeile ohne Zeilennummern und Zeiten: Nach einer Änderung rutscht derselbe alte Fehler auf eine andere
+        Zeile. Gesehen 23.12.2026: Alte „Delete ␍“-Meldungen galten so als neu, und das Modell stellte die Datei um."""
+        return re.sub(r"\s+", " ", re.sub(r"\d+", "0", zeile)).strip()
+
     def _k1_note(self, c: dict, r) -> str | None:
         """K1: Nach 4 Änderungen an derselben Datei, ohne dass eine Prüfung grün wurde, einmal pro Datei: zeigen, was
         noch fehlschlägt (erwartet/tatsächlich), und ein kleines Experiment statt einer weiteren Neufassung verlangen.
@@ -2126,13 +2131,15 @@ class Agent:
         if name == "run_command":
             cmd = str(c["arguments"].get("command") or "")
             if r.ok:
-                if cmd == self._fail_cmd or _PRUEFT.search(cmd):
+                if cmd == self._fail_cmd or PRUEFT.search(cmd):
                     self._fail_lines, self._fail_cmd, self._file_edits = [], None, {}
             elif "abgelehnt" not in r.summary:
-                zeilen = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l)][-8:]
+                zeilen = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l)]
                 if not self.toolbox.changes.originals:
-                    self._fail_alt |= set(zeilen)                    # schon vor der ersten Änderung rot
-                self._fail_lines, self._fail_cmd = zeilen, cmd
+                    self._fail_alt |= set(map(self._ohne_zahlen, zeilen))       # schon vor der ersten Änderung rot
+                elif BROAD_TASK.search(self._turn_text):         # Umbau: Diese Fehler gab es schon vorher
+                    zeilen = [z for z in zeilen if self._ohne_zahlen(z) not in self._fail_alt]
+                self._fail_lines, self._fail_cmd = zeilen[-8:], cmd
             return None
         if name not in ("edit_file", "write_file") or not r.ok or r.summary == "Datei ist schon so":
             return None
@@ -2145,8 +2152,8 @@ class Agent:
         self._file_edits[rel] = self._file_edits.get(rel, 0) + 1
         if self._file_edits[rel] < 4 or rel in self._k1_sent or not self._fail_lines:
             return None
-        if BROAD_TASK.search(self._turn_text) and set(self._fail_lines) <= self._fail_alt:
-            return None                                  # Umbau: Diese Fehler gab es schon vorher
+        if BROAD_TASK.search(self._turn_text) and set(map(self._ohne_zahlen, self._fail_lines)) <= self._fail_alt:
+            return None                                  # nur Fehler von vorher
         self._k1_sent.add(rel)
         shown = ("\nWhat is still wrong (last check):\n" + "\n".join("  " + l for l in self._fail_lines)
                  if self._fail_lines else "")
