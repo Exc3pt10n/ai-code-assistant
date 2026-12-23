@@ -15,8 +15,6 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-from . import umleitung
-
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Code-Assistant"
 MAX_BYTES = 3 * 1024 * 1024
 MAX_TEXT = 20000
@@ -273,9 +271,9 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
         elif ollama_key:
             req = urllib.request.Request(ollama_api.rstrip("/") + "/api/web_search",
                                          data=json.dumps({"query": query, "max_results": min(10, n)}).encode(),
-                                         headers={"Authorization": f"Bearer {ollama_key}",
-                                                  "Content-Type": "application/json", "User-Agent": UA})
-            with umleitung.oeffnen(req, TIMEOUT) as resp:
+                                         headers={"Content-Type": "application/json", "User-Agent": UA})
+            req.add_unredirected_header("Authorization", f"Bearer {ollama_key}")     # nie an eine Weiterleitung
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
                 data = json.loads(_read(resp).decode("utf-8", errors="replace"))
             res = [{"title": r.get("title", ""), "url": r.get("url", ""),
                     "snippet": re.sub(r"\s+", " ", r.get("content", ""))[:400]} for r in data.get("results", [])]
