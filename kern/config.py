@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import sprache
 
 APP_NAME = "AI Code Assistant"
 
@@ -208,6 +209,7 @@ DEFAULTS = {
     "chat_project_auto": False,     # einmalig: alte Einstellung „aus“ auf „an“ umgestellt (0.17.1)
     "work_mode": "code",            # „code“: Modell ändert Dateien; „chat“: Modell liest nur und antwortet
     "project_mode": "",             # work_mode, das der Nutzer zuletzt in einem Projekt gewählt hat (ohne Projekt: chat)
+    "language": "auto",             # Sprache der App: auto (wie Windows), de oder en
     "ui_prefs": {},                 # Anzeige: aufgeklappte Bereiche, Aufteilung der Umgebung …
     "ui_zoom": 1.0,                 # Größe der Oberfläche (Strg + Mausrad / Strg + Plus/Minus/0)
     "last_seen_version": "",        # für „Was ist neu“ nach einem Update
@@ -285,6 +287,7 @@ class Settings:
                 if not isinstance(data, dict):
                     raise ValueError("kein Objekt")
                 self.values.update(data)
+                sprache.setzen(self.values.get("language"))
             except (OSError, ValueError):
                 self._keep_broken()
         self._decrypt_secrets()

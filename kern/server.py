@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -41,7 +41,15 @@ def _ui_file(name: str) -> bytes:
     if name not in _UI_CACHE:
         _UI_CACHE[name] = (UI_DIR / name).read_bytes()
     return _UI_CACHE[name]
-STATIC = {"/app.js": "application/javascript", "/kommentare.js": "application/javascript",
+
+
+def _seite() -> str:
+    """index.html; die Skripte lesen die Sprache aus dem lang-Attribut."""
+    return _ui_file("index.html").decode("utf-8").replace('<html lang="de">', f'<html lang="{sprache.aktuell()}">')
+
+
+STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/javascript", "/en.json": "application/json",
+          "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
@@ -350,6 +358,8 @@ class App:
                 continue
             if k == "work_mode" and v not in ("code", "chat"):
                 continue
+            if k == "language" and v not in ("auto", *sprache.SPRACHEN):
+                continue
             if k == "ui_zoom":
                 try:
                     v = round(min(2.0, max(0.5, float(v))), 2)
@@ -376,6 +386,8 @@ class App:
         if clean.get("model") and clean["model"] != old_model and clean.get("num_ctx", old_ctx) == old_ctx:
             clean["num_ctx"] = default_ctx(clean["model"])
         self.settings.update(**clean)
+        if "language" in clean:
+            sprache.setzen(clean["language"])
         new_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
         if "github_token" in clean or "update_repo" in clean or clean.get("auto_update"):
             self.start_update_check()
@@ -1710,7 +1722,7 @@ def browse(path: str) -> dict:
 EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
-               "permission_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
+               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
 
 
 class ConfirmNeeded(ValueError):
@@ -1795,12 +1807,12 @@ def make_handler(app: App):
                 if not self._auth(q):       # sonst holte sich jedes Programm auf dem Rechner hier den Zugang
                     return self._send(403, "Bitte AI Code Assistant über das eigene Fenster öffnen.".encode("utf-8"),
                                       "text/plain; charset=utf-8")
-                html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", app.token)
+                html = _seite().replace("__KERN_TOKEN__", app.token)
                 prefs = json.dumps(clean_prefs(app.settings.get("ui_prefs")), ensure_ascii=False)
                 html = html.replace("__UI_PREFS__", escape(prefs, quote=True))
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if u.path == "/start":          # Seite im Browser, ohne Zugang: den holt sie sich über /api/start
-                html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", "").replace("__UI_PREFS__", "{}")
+                html = _seite().replace("__KERN_TOKEN__", "").replace("__UI_PREFS__", "{}")
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if u.path in STATIC:
                 return self._send(200, _ui_file(u.path[1:]), STATIC[u.path] + "; charset=utf-8")

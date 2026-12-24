@@ -18,8 +18,8 @@ const meldung = (() => {
   window.addEventListener("load", check);
 
   return {
-    html: (st) => `<div class="set-label">Meldungen</div>
+    html: (st) => T`<div class="set-label">Meldungen</div>
       <label class="set-toggle"><input type="checkbox" id="sNotify" ${S.notify_available && st.notify_done !== false ? "checked" : ""} ${S.notify_available ? "" : "disabled"}>
-        <span><b>Windows-Meldung, wenn ein Auftrag fertig ist</b><small>Auch wenn eine Rückfrage auf dich wartet. Nur, solange das Fenster im Hintergrund ist. In der Meldung steht der Titel des Chats, sonst nichts aus deinem Projekt.${S.notify_available ? "" : " Nur unter Windows verfügbar."}</small></span></label>`,
+        <span><b>Windows-Meldung, wenn ein Auftrag fertig ist</b><small>Auch wenn eine Rückfrage auf dich wartet. Nur, solange das Fenster im Hintergrund ist. In der Meldung steht der Titel des Chats, sonst nichts aus deinem Projekt.${S.notify_available ? "" : T(" Nur unter Windows verfügbar.")}</small></span></label>`,
   };
 })();

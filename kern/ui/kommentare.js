@@ -46,7 +46,7 @@ const kommentare = (() => {
     render();
   }
 
-  const where = (c) => `${c.side === "alt" ? "gelöschte Zeile" : "Zeile"} ${c.side === "alt" ? c.row : c.line}${c.gone ? " (abgelehnt)" : ""}`;
+  const where = (c) => `${c.side === "alt" ? T("gelöschte Zeile") : T("Zeile")} ${c.side === "alt" ? c.row : c.line}${c.gone ? T(" (abgelehnt)") : ""}`;
 
   // Zeilen einer aufgeklappten Datei bedienbar machen
   function binden(box, turn, file) {
@@ -55,15 +55,15 @@ const kommentare = (() => {
       const h = +hb.dataset.h, diff = hb.querySelector(".diff"), spans = [...diff.children], rs = rows(hunks[h]);
       const texts = hunks[h].split("\n"), list = [];
       diff.setAttribute("role", "group");
-      diff.setAttribute("aria-label", "Geänderte Zeilen. Pfeiltasten wählen eine Zeile, Enter schreibt einen Kommentar.");
+      diff.setAttribute("aria-label", T("Geänderte Zeilen. Pfeiltasten wählen eine Zeile, Enter schreibt einen Kommentar."));
       rs.forEach((r, k) => {
         const sp = spans[k];
         if (!r || !sp) return;
         list.push(sp);
         sp.classList.add("lk-line");
         sp.setAttribute("role", "button");
-        sp.setAttribute("aria-label", `${r.side === "alt" ? "Gelöschte Zeile" : "Zeile"} ${r.line}: ${texts[k].slice(1).trim() || "leer"}`);
-        sp.title = `${r.side === "alt" ? "Gelöschte Zeile" : "Zeile"} ${r.line} kommentieren`;
+        sp.setAttribute("aria-label", `${r.side === "alt" ? T("Gelöschte Zeile") : T("Zeile")} ${r.line}: ${texts[k].slice(1).trim() || T("leer")}`);
+        sp.title = T`${r.side === "alt" ? T("Gelöschte Zeile") : T("Zeile")} ${r.line} kommentieren`;
         sp.tabIndex = -1;
         const open = () => {
           const at = (c) => c.turn === turn && c.path === file.path && c.side === r.side && c.row === r.line && !c.gone;
@@ -100,14 +100,14 @@ const kommentare = (() => {
     last.after(n);
     const remove = () => { items = items.filter((x) => x !== c); n.remove(); render(); line.focus(); };
     if (!c.draft) {
-      n.innerHTML = `<span class="lk-text"></span><button type="button" class="btn ghost small" data-lk-edit>Ändern</button>
+      n.innerHTML = T`<span class="lk-text"></span><button type="button" class="btn ghost small" data-lk-edit>Ändern</button>
         <button type="button" class="btn ghost small danger" data-lk-del>Entfernen</button>`;
       n.querySelector(".lk-text").textContent = c.text;
       n.querySelector("[data-lk-edit]").onclick = () => { c.before = c.text; c.draft = true; render(); show(line, c, true); };
       n.querySelector("[data-lk-del]").onclick = remove;
       return;
     }
-    n.innerHTML = `<textarea rows="2" maxlength="2000" aria-label="Kommentar zu ${where(c)}" placeholder="Was soll hier anders sein?"></textarea>
+    n.innerHTML = T`<textarea rows="2" maxlength="2000" aria-label="Kommentar zu ${where(c)}" placeholder="Was soll hier anders sein?"></textarea>
       <div class="lk-act"><button type="button" class="btn primary small" data-lk-ok title="Enter">Kommentar merken</button>
         <button type="button" class="btn ghost small" data-lk-no title="Esc">Abbrechen</button></div>`;
     const ta = n.querySelector("textarea");
@@ -144,7 +144,7 @@ const kommentare = (() => {
     if (i < 0) return;
     if (card.querySelector(`.file-row[data-i="${i}"]`).getAttribute("aria-expanded") !== "true") card._show(i);
     const n = card.querySelector(`[data-lk="${c.id}"]`);
-    if (!n) return toast("Diese Zeile steht nicht mehr in der Änderungsansicht.");
+    if (!n) return toast(T("Diese Zeile steht nicht mehr in der Änderungsansicht."));
     n.scrollIntoView({ block: "center" });
     n.querySelector("button, textarea").focus();
   }
@@ -154,13 +154,13 @@ const kommentare = (() => {
     const row = $("commentRow"), list = done();
     row.hidden = !list.length;
     if (!list.length) { row.innerHTML = ""; return; }
-    row.innerHTML = `<div class="q-head">${ic("chat")}<span>${list.length === 1 ? "1 Kommentar" : `${list.length} Kommentare`} gesammelt</span>
+    row.innerHTML = T`<div class="q-head">${ic("chat")}<span>${list.length === 1 ? T("1 Kommentar") : T`${list.length} Kommentare`} gesammelt</span>
         <span class="lk-send">${busy
-          ? `<button type="button" class="btn primary small" data-lk-send="steer" title="Das Modell bekommt die Kommentare vor seinem nächsten Schritt">Jetzt mitgeben</button>
-             ${queueAllowed() ? '<button type="button" class="btn small" data-lk-send="queue" title="Als eigener Auftrag, sobald der laufende fertig ist">Danach</button>' : ""}`
-          : `<button type="button" class="btn primary small" data-lk-send="chat">${list.length === 1 ? "Abschicken" : "Zusammen abschicken"}</button>`}
+          ? T`<button type="button" class="btn primary small" data-lk-send="steer" title="Das Modell bekommt die Kommentare vor seinem nächsten Schritt">Jetzt mitgeben</button>
+             ${queueAllowed() ? T('<button type="button" class="btn small" data-lk-send="queue" title="Als eigener Auftrag, sobald der laufende fertig ist">Danach</button>') : ""}`
+          : `<button type="button" class="btn primary small" data-lk-send="chat">${list.length === 1 ? T("Abschicken") : T("Zusammen abschicken")}</button>`}
           <button type="button" class="btn ghost small" data-lk-clear>Verwerfen</button></span></div>
-      <div class="lk-list">${list.map((c) => `<div class="q-item"><button type="button" class="lk-go" data-lk-go="${c.id}" title="${esc(c.path)} – zur Zeile springen">${esc(c.path.split("/").pop())}, ${where(c)}</button>
+      <div class="lk-list">${list.map((c) => T`<div class="q-item"><button type="button" class="lk-go" data-lk-go="${c.id}" title="${esc(c.path)} – zur Zeile springen">${esc(c.path.split("/").pop())}, ${where(c)}</button>
         <span class="q-title" title="${esc(c.text)}">${esc(c.text)}</span>
         <button type="button" class="q-x" data-lk-x="${c.id}" title="Kommentar entfernen" aria-label="Kommentar entfernen">×</button></div>`).join("")}</div>`;
     const find = (id) => items.find((c) => c.id === +id);
@@ -168,7 +168,7 @@ const kommentare = (() => {
     row.querySelectorAll("[data-lk-go]").forEach((b) => (b.onclick = () => jump(find(b.dataset.lkGo))));
     row.querySelectorAll("[data-lk-x]").forEach((b) => (b.onclick = () => drop([find(b.dataset.lkX)])));
     row.querySelector("[data-lk-clear]").onclick = () => {
-      if (list.length < 2 || confirm(`Alle ${list.length} Kommentare verwerfen?`)) drop(list);
+      if (list.length < 2 || confirm(T`Alle ${list.length} Kommentare verwerfen?`)) drop(list);
     };
   }
 
