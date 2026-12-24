@@ -10,7 +10,7 @@ AI Code Assistant is a chat assistant for your software projects, similar to Cla
 
 | | Minimum | Recommended |
 |---|---|---|
-| Operating system | Windows 10 (64-bit) | Windows 11 |
+| Operating system | Windows 10 (64-bit) or Linux (beta) | Windows 11 |
 | Memory (RAM) | 16 GB | 32 GB |
 | Graphics card (local models) | 8 GB of graphics memory, NVIDIA, AMD or Intel | 16–24 GB |
 | Disk | 2 GB for the app + 5–20 GB per model | SSD |
@@ -42,7 +42,25 @@ After that you only work in the chat. The program installs new versions itself (
 `%LOCALAPPDATA%\AI Code Assistant` and can be deleted by hand.
 
 **Without the installer** (e.g. for developers): install Python 3.10+, put this folder somewhere and double-click
-`AI Code Assistant starten.bat`. Linux/macOS: `./start.sh`
+`AI Code Assistant starten.bat`.
+
+## Installation on Linux (beta)
+
+On Linux you run the app from source. You need Python 3.10 or newer and [Ollama](https://ollama.com/download).
+
+```bash
+sudo apt install git python3-venv unixodbc    # Debian/Ubuntu; unixodbc is only needed for database access
+git clone https://github.com/Exc3pt10n/ai-code-assistant.git
+cd ai-code-assistant
+./start.sh
+```
+
+The first start sets everything up. The app opens in its own Chrome, Chromium or Edge window, otherwise in your default
+browser. Updates come through `git pull`, also from within the app. Settings are stored in `~/.kern`.
+
+Windows only for now: text recognition in images, the notification when a task is done, “Protection against accidents”,
+one-click memory saving mode and encrypted credentials. On Linux, credentials are stored unencrypted in `~/.kern`;
+only your user account can open that folder. macOS has not been tested yet.
 
 **Language:** the app is German on a German Windows and English otherwise. To switch: ⚙ → General → Language.
 “What's new” and the task texts in the model comparison are still in German.

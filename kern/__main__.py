@@ -9,6 +9,7 @@ Bei 2 und 3 beendet sich AI Code Assistant von selbst, wenn das Fenster geschlos
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import subprocess
 import sys
@@ -213,6 +214,8 @@ def main(argv=None):
 
     if not args.browser:
         try:
+            if sys.platform.startswith("linux") and not any(map(importlib.util.find_spec, ("gi", "qtpy"))):
+                raise ImportError("GTK/Qt")   # sonst schreibt pywebview seitenlange Fehler ins Terminal
             import webview  # pywebview – natives Fenster
 
             class Api:

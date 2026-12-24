@@ -14,6 +14,7 @@ Am sichersten bleibt ein Datenbank-Benutzer, der nur lesen darf – das empfiehl
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -33,7 +34,8 @@ MAX_TABLES = 150
 TYPES: dict[str, dict] = {
     "mssql": {"label": "SQL Server", "dialect": "T-SQL", "port": 1433,
               "drivers": [r"^ODBC Driver \d+ for SQL Server$", r"^SQL Server Native Client", r"^SQL Server$", r"^FreeTDS$"],
-              "install": "winget install Microsoft.msodbcsql.18"},
+              "install": "winget install Microsoft.msodbcsql.18" if os.name == "nt" else
+              "https://learn.microsoft.com/sql/connect/odbc/linux-mac/installing-the-microsoft-odbc-driver-for-sql-server"},
     "mysql": {"label": "MySQL / MariaDB", "dialect": "MySQL", "port": 3306,
               "drivers": [r"^MySQL ODBC .*Unicode", r"^MariaDB"],
               "install": "https://dev.mysql.com/downloads/connector/odbc/"},

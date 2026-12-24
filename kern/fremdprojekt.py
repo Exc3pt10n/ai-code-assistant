@@ -90,7 +90,7 @@ def fetch_into(owner: str, name: str, dest: Path) -> int:
 def fetch(owner: str, name: str) -> Path:
     """Flach klonen oder eine vorhandene Kopie auf den neuesten Stand bringen."""
     if not gitsicher.verfuegbar():
-        raise RepoError(sprache.t("Git ist nicht installiert (https://git-scm.com/download/win)."))
+        raise RepoError(sprache.t("Git ist nicht installiert (https://git-scm.com/downloads)."))
     dest = target(owner, name)
     dest.parent.mkdir(parents=True, exist_ok=True)
     url = f"https://github.com/{owner}/{name}.git"

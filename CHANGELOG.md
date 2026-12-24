@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.29.2 – 24.12.2026
+
+**Linux (Beta)**
+- **Start mit `./start.sh`:** SQL-Prüfung und Datenbankanbindung werden jetzt mit eingerichtet, auch in einer schon vorhandenen Installation. Fehlt Python 3.10 oder das Modul venv, sagt das Skript, was zu tun ist.
+- **Installationshinweise:** Unter Linux nennt die App passende Adressen statt `winget`-Befehlen.
+- **Weniger Text im Terminal:** Fehlt die Fensterkomponente, steht dort nur noch eine Zeile.
+- **Anleitung:** Die Installation unter Linux steht jetzt in der README. Bei jeder Änderung laufen alle Tests auch unter Linux.
+
 ## 0.29.0 – 24.12.2026
 
 **Englisch**

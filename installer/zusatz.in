@@ -1,0 +1,2 @@
+sqlglot>=25
+pyodbc>=5.2

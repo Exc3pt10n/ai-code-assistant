@@ -1,0 +1,67 @@
+# Alle Tests unter Linux, dazu der Start über start.sh so, wie ihn ein neuer Nutzer erlebt.
+name: Tests unter Linux
+
+on:
+  push:
+    branches: [main]
+    paths: ["kern/**", "tests/**", "installer/**", "requirements.txt", "start.sh", ".github/workflows/linux-tests.yml"]
+  pull_request:
+    paths: ["kern/**", "tests/**", "installer/**", "requirements.txt", "start.sh", ".github/workflows/linux-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: "20"
+
+      - name: Pakete
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends unixodbc
+          python -m pip install -q --disable-pip-version-check --require-hashes -r installer/requirements-bau.lock
+          python -m pip install -q --disable-pip-version-check --no-build-isolation --require-hashes --only-binary=:all: --no-binary=proxy-tools -r tests/requirements.lock
+
+      - name: Tests
+        run: python -m pytest -q -rs -n 4 --durations=12 tests
+
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Einrichten und starten
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends unixodbc
+          ./start.sh --headless > start.log 2>&1 & app=$!
+          for i in $(seq 90); do grep -q http://127 start.log 2>/dev/null && break; sleep 1; done
+          cat start.log | sed 's/token=.*/token=…/'
+          curl -fsS -o /dev/null "$(grep -o 'http://127[^ ]*' start.log)"
+          kill $app
+          .venv/bin/python -c "import sqlglot, pyodbc, webview"

@@ -1098,7 +1098,7 @@ function renderGithubHub() {
         <small>Nur nötig, wenn du das Projekt hochladen oder von GitHub holen willst. Anmelden geht in den Einstellungen.</small></div>
         <button class="btn" id="hubConnect">Zu den Einstellungen</button></div>`;
   box.innerHTML = T`${st.project ? ghProjectHtml(st, hubChecking) : ""}
-    ${!st.git ? T`<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
+    ${!st.git ? T`<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/downloads">Git</a> installieren.</div>` : ""}
     ${account}
     ${st.project ? T`<details class="mg-more gh-more" data-key="gh-more"><summary>Mehr: ${[st.repo && st.connected ? T("Bau-Status") : "", T("Lizenz &amp; Sicherheit"), T("anderes Repository")].filter(Boolean).join(", ")}</summary>
       ${st.repo && st.connected ? T`<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
@@ -1364,7 +1364,7 @@ function githubSettingsHtml() {
         Für private Repos: <a href="#" data-url="${esc(g.token_url)}">neuen Schlüssel erstellen</a>, dann „Trennen“
         und den neuen Schlüssel einfügen.</div>` : ""}
       ${!g.git ? T`<div class="error">Git ist nicht installiert. Zum Herunterladen und Hochladen von Repositories wird es gebraucht:
-        <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a></div>` : ""}
+        <a href="#" data-url="https://git-scm.com/downloads">Git</a></div>` : ""}
       <div class="form-help">AI Code Assistant kann jetzt deine Repositories auflisten, lesen, herunterladen und neue anlegen –
         auch im Chat, z. B. „Lade mein Repo xyz herunter“ oder „Erstelle ein privates Repo für dieses Projekt“.
         Neue Repositories legt AI Code Assistant nie ohne Rückfrage an.</div>

@@ -110,7 +110,8 @@ def install(tools: Path, log=print) -> tuple[bool, str]:
     """npm-Pakete und open-abap-core in den Werkzeugordner laden. Liefert (ok, Meldung)."""
     tools = Path(tools)
     if not _node() or not _npm():
-        return False, sprache.t("Node.js (mit npm) fehlt. Installieren: winget install OpenJS.NodeJS.LTS – danach die App neu starten.")
+        return False, sprache.t("Node.js (mit npm) fehlt. Installieren: {0} – danach die App neu starten.", 
+                                 "winget install OpenJS.NodeJS.LTS" if os.name == "nt" else "https://nodejs.org/en/download")
     tools.mkdir(parents=True, exist_ok=True)
     if not (tools / "package.json").exists():
         (tools / "package.json").write_text('{"name": "aica-abap-unit", "private": true}\n', encoding="utf-8")
