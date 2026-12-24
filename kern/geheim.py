@@ -51,7 +51,7 @@ def _call(fn_name: str, data: bytes) -> bytes:
     # 0x1 = CRYPTPROTECT_UI_FORBIDDEN: nie ein Dialogfenster
     ok = fn(ctypes.byref(inp), None, ctypes.byref(ent), None, None, 0x1, ctypes.byref(out))
     if not ok:
-        raise OSError(f"{fn_name} fehlgeschlagen")
+        raise OSError(sprache.t("{0} fehlgeschlagen", fn_name))
     try:
         return ctypes.string_at(out.pbData, out.cbData)
     finally:

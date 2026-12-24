@@ -177,7 +177,8 @@ def sqlscript_errors(text: str) -> list[tuple[int, str]]:
                 out.append((no, sprache.t("END, aber offen ist noch {0} aus Zeile {1} (fehlt END {0}?)", top, _start)))
             stack.pop()
     for kind, start in stack:
-        out.append((start, f"{kind} wird nicht geschlossen (fehlt END{'' if kind in ('BEGIN', 'CASE') else ' ' + kind}?)"))
+        out.append((start, sprache.t("{0} wird nicht geschlossen (fehlt END{1}?)", kind,
+                                     '' if kind in ('BEGIN', 'CASE') else ' ' + kind)))
     body = "\n".join(lines)
     known = {n.lower() for rx in (_SS_DECL, _SS_PARAM, _SS_ASSIGN, _SS_LOOPVAR, _SS_CURSOR)
              for n in rx.findall(body)}
@@ -247,7 +248,7 @@ def to_sqlite(text: str, dialect: str | None) -> tuple[list[str], list[str]]:
         try:
             tree = sqlglot.parse_one(body, read=read)
         except Exception as e:
-            skipped.append(f"{first} – nicht übersetzbar ({str(e).splitlines()[0][:100]})")
+            skipped.append(sprache.t("{0} – nicht übersetzbar ({1})", first, str(e).splitlines()[0][:100]))
             continue
         for t in tree.find_all(exp.Table):                         # dbo.Kunden → Kunden (SQLite kennt kein Schema)
             t.set("db", None)
@@ -257,7 +258,7 @@ def to_sqlite(text: str, dialect: str | None) -> tuple[list[str], list[str]]:
         try:
             sql = tree.sql(dialect="sqlite")
         except Exception as e:
-            skipped.append(f"{first} – nicht übersetzbar ({str(e).splitlines()[0][:100]})")
+            skipped.append(sprache.t("{0} – nicht übersetzbar ({1})", first, str(e).splitlines()[0][:100]))
             continue
         sql = re.sub(r"\b(BIG|SMALL)?SERIAL\b", "INTEGER", sql, flags=re.IGNORECASE)
         ok.append(sql)

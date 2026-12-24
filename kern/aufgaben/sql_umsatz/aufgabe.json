@@ -3,6 +3,7 @@
   "sprache": "SQL",
   "art": "Neue Abfrage",
   "auftrag": "Schreibe in umsatz_je_kunde.sql eine SQLite-Abfrage (Tabellen siehe schema.sql): Für jeden Kunden mit mindestens einer Bestellung den Namen (Spalte name) und den Gesamtumsatz (Spalte umsatz = Summe aus menge * einzelpreis aller seiner Bestellungen, auf 2 Nachkommastellen gerundet), absteigend nach Umsatz sortiert.",
+  "auftrag_en": "Write a SQLite query in umsatz_je_kunde.sql (for the tables see schema.sql): for every customer with at least one order, the name (column name) and the total revenue (column umsatz = sum of menge * einzelpreis of all their orders, rounded to 2 decimal places), sorted by revenue descending.",
   "pruefung": {
     "mit": "python",
     "datei": "_pruefung_umsatz.py"

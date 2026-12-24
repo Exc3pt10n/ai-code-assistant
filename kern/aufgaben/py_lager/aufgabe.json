@@ -4,5 +4,6 @@
   "art": "Fehler über mehrere Dateien",
   "stufe": "schwer",
   "auftrag": "Im Lagerprogramm (lager.py, preise.py, bestellung.py) stimmen zwei Dinge nicht: (1) Eine Bestellung, die mehr verlangt als vorrätig ist, soll mit BestandFehler (aus lager.py) abgelehnt werden – und zwar nach dem Prinzip alles oder nichts: Kann auch nur eine Position nicht geliefert werden, darf sich der Bestand keines Artikels ändern. Zurzeit wird teilweise abgebucht. (2) Der Mengenrabatt ist falsch: ab 10 Stück einer Position 10 %, ab 50 Stück 20 % auf diese Position. Behebe beides.",
+  "auftrag_en": "Two things are wrong in the warehouse program (lager.py, preise.py, bestellung.py): (1) An order that asks for more than is in stock should be rejected with BestandFehler (from lager.py) – all or nothing: if even one position cannot be delivered, the stock of no item may change. Currently part of it is withdrawn. (2) The quantity discount is wrong: from 10 units of a position 10 %, from 50 units 20 % on this position. Fix both.",
   "pruefung": {"mit": "python", "datei": "_pruefung_lager.py"}
 }

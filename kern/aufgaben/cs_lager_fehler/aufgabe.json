@@ -4,5 +4,6 @@
   "art": "Fehler beheben, Projekt ohne Tests",
   "stufe": "sprachen",
   "auftrag": "Der Test schlägt fehl: Wenn 10 Schrauben auf Lager sind, wirft Abbuchen(\"Schrauben\", 10) eine InvalidOperationException. Man soll aber den ganzen Bestand abbuchen dürfen. Bitte behebe den Fehler.",
+  "auftrag_en": "The test fails: when 10 Schrauben are in stock, Abbuchen(\"Schrauben\", 10) throws an InvalidOperationException. But it should be possible to withdraw the entire stock. Please fix the bug.",
   "pruefung": {"mit": "python", "datei": "_pruefung_lager.py", "braucht": ["dotnet"], "zeitlimit": 240}
 }

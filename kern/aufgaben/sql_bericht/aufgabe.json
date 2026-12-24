@@ -4,5 +4,6 @@
   "art": "Abfrage über mehrere Tabellen",
   "stufe": "schwer",
   "auftrag": "Schreibe in bericht.sql eine SQLite-Abfrage (Tabellen siehe schema.sql): Umsatz je Monat und Stadt für das Jahr 2026. Spalten: monat (Text 'JJJJ-MM'), stadt, bestellungen (Anzahl Bestellungen), umsatz (Summe menge * einzelpreis aller Positionen, abzüglich rabatt_prozent der jeweiligen Bestellung, auf 2 Nachkommastellen gerundet). Stornierte Bestellungen (status = 'storniert') zählen nicht mit, Bestellungen außerhalb von 2026 auch nicht. Kunden ohne Stadt erscheinen unter stadt 'unbekannt'. Sortiert nach monat, dann umsatz absteigend.",
+  "auftrag_en": "Write a SQLite query in bericht.sql (for the tables see schema.sql): revenue per month and city for the year 2026. Columns: monat (text 'YYYY-MM'), stadt, bestellungen (number of orders), umsatz (sum of menge * einzelpreis of all positions, minus rabatt_prozent of the respective order, rounded to 2 decimal places). Canceled orders (status = 'storniert') do not count, and neither do orders outside 2026. Customers without a city appear under stadt 'unbekannt'. Sorted by monat, then umsatz descending.",
   "pruefung": {"mit": "python", "datei": "_pruefung_bericht.py"}
 }

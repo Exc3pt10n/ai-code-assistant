@@ -2,7 +2,7 @@
 
 [Deutsch](README.md) · **English**
 
-What has changed (in German): [CHANGELOG.md](CHANGELOG.md) · What is planned (in German): [ROADMAP.md](ROADMAP.md)
+What has changed: [CHANGELOG.en.md](kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](ROADMAP.md)
 
 AI Code Assistant is a chat assistant for your software projects, similar to Claude Code or Codex. The difference: it runs **entirely on your own computer**. You write what you want. AI Code Assistant searches the project, reads the code, changes files, runs tests and shows you at the end what was changed. You can undo every change with one click.
 
@@ -45,7 +45,6 @@ After that you only work in the chat. The program installs new versions itself (
 `AI Code Assistant starten.bat`. Linux/macOS: `./start.sh`
 
 **Language:** the app is German on a German Windows and English otherwise. To switch: ⚙ → General → Language.
-“What's new” and the task texts in the model comparison are still in German.
 
 ## How to use it
 
@@ -122,7 +121,7 @@ After that you only work in the chat. The program installs new versions itself (
 AI Code Assistant looks for a new version on GitHub at startup and installs it itself. The app then offers
 **Restart now**. Without a click, the new version becomes active at the next start. Only the program files are replaced;
 settings, metrics and the Python environment stay. After the restart, the **What's new** window shows the changes since
-your last version once (in German).
+your last version once.
 
 The versions come from the public repository https://github.com/Exc3pt10n/ai-code-assistant (Releases).
 You do not need a GitHub connection for this.
@@ -265,7 +264,7 @@ The code, its comments and the internal documents are in German. The German [REA
 The package is still called `kern` for compatibility (automatic updates of existing installations).
 
 - Tests: `python -m pytest -q tests`
-- Translations: the German text in the code is the key. English texts are in `kern/ui/en.json` (interface) and `kern/texte_en.json` (messages).
+- Translations: the German text in the code is the key. English texts are in `kern/ui/en.json` (interface) and `kern/texte_en.json` (messages); every version also needs a section in `kern/CHANGELOG.en.md`.
 - Build the installer locally: `.\installer\build.ps1 -Version 0.1.5` (needs Python 3.12 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).

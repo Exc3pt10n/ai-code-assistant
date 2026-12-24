@@ -1,0 +1,53 @@
+# Changes
+
+Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
+
+## 0.29.2 – December 24, 2026
+
+**English**
+- **What's new and release notes:** Both are now available in English.
+- **Model comparison:** With the English interface, the models get their tasks in English, and the reasons for unsolved tasks are in English too. The sample projects still use German names in the code. The difference from the last run is only shown for runs in the same language.
+- **Messages:** Several rare error messages and notes on shortened output were still in German.
+
+**Fixed**
+- **Question about the code:** In the model comparison, a correct answer in English now counts as solved.
+
+## 0.29.1 – December 24, 2026
+
+**License**
+- **Open source:** AI Code Assistant is now released under the **Apache License 2.0** instead of a proprietary license. You may freely use, modify and share the app, including commercially.
+- **Third-party components:** The list now also names cffi, pycparser and the WebView2 SDK. From now on, updates also bring the license and this list.
+
+## 0.29.0 – December 24, 2026
+
+**English**
+- **Interface and messages in English:** On a German Windows the app stays German, otherwise it starts in English. You can switch under **Settings → General → Language**.
+- **Answers from the model:** The model still answers in the language you write in. Reports from `/review` and `/security` use the language you have set.
+- **Installer and guide:** The installer follows the language of Windows, and the guide is also available in English as `README.en.md`.
+- **Commands now have English names in both languages:** `/security` instead of `/sicherheit`, `/explain` instead of `/erklaere`, `/compact` instead of `/kompakt`. The old names still work. To check everything: `/security all`.
+
+## 0.28.10 – December 23, 2026
+
+**Fixed**
+- **Task stopped halfway:** If the model server cannot read a tool call, the app now also asks again after messages such as “parse Glimmer call to edit_file” instead of stopping. The two retries now apply to errors in a row, no longer to the whole task.
+
+**Code review**
+- **Whole functions:** If an excerpt started in the middle of a function, the app now adds the missing lines. Until now the model had to guess them and missed bugs as a result. For very long functions, only the beginning is added.
+- **Less waiting:** If the model thinks for too long twice in a row, the app stops the next rounds of thinking earlier.
+
+## 0.28.9 – December 23, 2026
+
+**Large files and refactoring**
+- **Note on repeated reading:** It now also appears if the model has already created another small file. What matters is whether the large file itself was changed.
+- **Step limit:** If the model has only just started making changes after a long time reading, the app no longer stops at exactly that point.
+
+**Code review**
+- **Thinking is not lost:** If the model thinks about a section for too long, the second attempt gets the end of its notes instead of starting over.
+- **Verifying findings:** Such retries no longer use up the calls meant for verifying the findings.
+
+**Without the interface**
+- **Context:** `aica.cmd -p` calibrates the model the first time, like the app does. Until now it kept a cautious estimate without measurements. The one-time measurement does not count towards `--timeout`.
+
+**Fixed**
+- **Check results:** Errors from ESLint or type checking no longer count as failed tests (“0 of 6878 checks passed”).
+- **`tail` after checks:** On Windows, the app now also removes it if it is installed. It made failing tests look successful.

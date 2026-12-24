@@ -282,7 +282,7 @@ class App:
         return {
             "version": __version__,
             "notices": list(getattr(s, "notices", [])) + geheim.hinweise(),
-            "whats_new": changelog.newer_than(seen, __version__) if seen != __version__ else [],
+            "whats_new": changelog.whats_new(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
@@ -328,7 +328,7 @@ class App:
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
             "compare": {"running": self.comparing, "last": self.compare_last,
                         "progress": self.compare_progress if self.comparing else None,
-                        "tasks": [{"id": t["id"], "titel": sprache.t(t["titel"]), "prompt": t["prompt"]} for t in compare.TASKS],
+                        "tasks": [{"id": t["id"], "titel": sprache.t(t["titel"]), "prompt": sprache.t(t["prompt"])} for t in compare.TASKS],
                         "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
                         "suggestions": sprache.tief(compare.SUGGESTIONS, "hint")},
             "native_window": self.native_window,

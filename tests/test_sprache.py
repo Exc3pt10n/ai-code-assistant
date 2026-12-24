@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kern import config, geplant, github, guard, lauf, sprache
+from kern import aufgaben, changelog, compare, config, geplant, github, guard, lauf, sprache
 
 KERN = Path(sprache.__file__).parent
 UI = KERN / "ui"
@@ -23,7 +23,7 @@ def englisch(monkeypatch):
 
 def _aufrufe():
     """(Datei, Zeile, Text) aller Texte, die im Code übersetzt werden."""
-    for f in KERN.glob("*.py"):
+    for f in [*KERN.glob("*.py"), KERN / "aufgaben" / "__init__.py"]:
         for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if isinstance(n, ast.Call) and ast.unparse(n.func) == "sprache.t" and n.args:
                 yield from ((f.name, c.lineno, c.value, len(n.args) - 1) for c in [n.args[0]]
@@ -100,3 +100,61 @@ def test_ui_translation_in_node():
     r = subprocess.run([node, "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr[-800:]
     assert json.loads(r.stdout) == ["Models", "Modelle", "3 Zeilen", "gibt es nicht", "<i><b>Modelle</b></i>"]
+
+
+# ---------------------------------------------------------------- Was ist neu, Modellvergleich
+def _nr(v):
+    return tuple(int(x) for x in v.split("."))
+
+
+def test_changelog_has_english_section_for_every_version():
+    en = {s["version"]: s for s in changelog.sections(changelog.PATH_EN.read_text(encoding="utf-8"))}
+    de = [s for s in changelog.sections() if _nr(s["version"]) >= (0, 28, 9)]
+    fehlt = [s["version"] for s in de if s["version"] not in en]
+    assert not fehlt, f"Abschnitt fehlt in kern/CHANGELOG.en.md: {fehlt}"
+    assert all(en[s["version"]]["text"] and en[s["version"]]["text"] != s["text"] for s in de)
+
+
+def test_whats_new_in_chosen_language(monkeypatch):
+    assert "Oberfläche und Meldungen" in changelog.whats_new("0.28.10", "0.29.0")[0]["text"]
+    monkeypatch.setenv("KERN_SPRACHE", "en")
+    neu = changelog.whats_new("0.28.8", "0.29.0")
+    assert [s["version"] for s in neu] == ["0.29.0", "0.28.10", "0.28.9"]
+    assert "Interface and messages in English" in neu[0]["text"] and neu[0]["datum"] == "December 24, 2026"
+    alt = changelog.whats_new("0.28.7", "0.28.8")
+    assert "Falscher Alarm" in alt[0]["text"]                           # ohne Übersetzung bleibt der deutsche Abschnitt
+
+
+def test_comparison_tasks_are_translated(englisch):
+    for t in aufgaben.load(None) + compare.tasks_for("gross") + compare.tasks_for():
+        assert "auftrag_en" not in t and not re.search(r"\b(und|nicht|Behebe|Schreibe|wird)\b", t["prompt"]), t["id"]
+
+
+def test_english_tasks_name_the_same_code(monkeypatch):
+    """Dateien, Funktionen und Klassen aus dem Auftrag müssen in der Übersetzung unverändert vorkommen."""
+    de = {t["id"]: t["prompt"] for t in aufgaben.load(None) + compare.tasks_for("gross") + compare.tasks_for()}
+    monkeypatch.setenv("KERN_SPRACHE", "en")
+    for t in aufgaben.load(None) + compare.tasks_for("gross") + compare.tasks_for():
+        code = set(re.findall(r"\b[\w/]+\.(?:py|js|php|sql|cs|abap)\b|\b\w+(?=\()|\b[a-zäöü]+_\w+\b", de[t["id"]]))
+        assert not {c for c in code if c not in t["prompt"]}, t["id"]
+
+
+def test_check_reasons_are_translated(monkeypatch):
+    text = "FEHLER: 1. Oktober: ist \"01.09.2024\", erwartet \"01.10.2024\""
+    assert aufgaben.begruendung(text) == text
+    monkeypatch.setenv("KERN_SPRACHE", "en")
+    assert aufgaben.begruendung(text) == "ERROR: October 1: is \"01.09.2024\", expected \"01.10.2024\""
+    assert aufgaben.begruendung("OK: 6 Prüfungen bestanden") == "OK: 6 checks passed"
+    fehlt = []
+    for f in [*KERN.glob("aufgaben*/*/pruefung/*"), *KERN.glob("aufgaben_gross/_pruefung*.py")]:
+        for name in re.findall(r"\b(?:P|pruefe|pruefung)\(\s*[\"']([^\"'\n]{4,})[\"']", f.read_text(encoding="utf-8")):
+            if aufgaben.begruendung(name) == name and name not in ("rechnung_text", "pygmentize -F removecomments", "Entfernen", "leer", "VERSANDFREI"):
+                fehlt.append(f"{f.parent.parent.name}: {name}")
+    assert not fehlt, "Übersetzung fehlt in kern/aufgaben/pruefung_en.json:\n" + "\n".join(fehlt)
+
+
+def test_question_task_accepts_english_answer(tmp_path):
+    task = next(t for t in compare.TASKS if t["id"] == "frage")
+    compare.write_project(tmp_path, compare.start_files(task))
+    assert compare.grade(task, tmp_path, "Due dates on a weekend move to Monday.")[0]
+    assert not compare.grade(task, tmp_path, "It adds 14 days.")[0]

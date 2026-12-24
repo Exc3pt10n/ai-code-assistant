@@ -1,7 +1,7 @@
 """Aufgabensammlung für den Modellvergleich: kleine, automatisch auswertbare Programmieraufgaben.
 
 Jede Aufgabe liegt in einem eigenen Ordner:
-  aufgabe.json   Titel, Sprache, Art, Auftragstext und womit geprüft wird ("python" oder "node")
+  aufgabe.json   Titel, Sprache, Art, Auftragstext (auftrag, auftrag_en) und womit geprüft wird ("python" oder "node")
   start/         Startprojekt, das das Modell bekommt
   pruefung/      versteckte Prüfung – wird erst nach der Bearbeitung ins Projekt kopiert, ausgeführt und
                  wieder entfernt. Exit-Code 0 = gelöst; die letzte Ausgabezeile ist die Begründung.
@@ -17,7 +17,10 @@ import os
 import shutil
 import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
+
+from .. import sprache
 
 HERE = Path(__file__).parent
 SPRACHEN = ("Python", "JavaScript", "SQL", "C#", "PHP", "T-SQL", "ABAP")
@@ -30,6 +33,26 @@ def _read_dir(d: Path) -> dict[str, str]:
             if f.is_file() and "__pycache__" not in f.parts:
                 out[f.relative_to(d).as_posix()] = f.read_text(encoding="utf-8")
     return out
+
+
+def auftragstext(t: dict) -> str:
+    """Auftrag in der eingestellten Sprache (nimmt beide Fassungen aus t heraus)."""
+    de, en = t.pop("auftrag"), t.pop("auftrag_en", None)
+    return en if en and sprache.aktuell() == "en" else de
+
+
+@lru_cache(maxsize=1)
+def _begriffe() -> tuple[re.Pattern, dict]:
+    texte = json.loads((HERE / "pruefung_en.json").read_text(encoding="utf-8"))
+    return re.compile("|".join(re.escape(k) for k in sorted(texte, key=len, reverse=True))), texte
+
+
+def begruendung(text: str) -> str:
+    """Ausgabe der (deutschen) Prüfskripte in der eingestellten Sprache."""
+    if sprache.aktuell() != "en":
+        return text
+    muster, texte = _begriffe()
+    return muster.sub(lambda m: texte[m.group(0)], text)
 
 
 def load(stufe: str | None = "normal") -> list[dict]:
@@ -45,7 +68,7 @@ def load(stufe: str | None = "normal") -> list[dict]:
         if stufe and t["stufe"] != stufe:
             continue
         t.update(id=d.name, sammlung=True, ordner=str(d))
-        t["prompt"] = t.pop("auftrag")
+        t["prompt"] = auftragstext(t)
         tasks.append(t)
     order = {s: i for i, s in enumerate(SPRACHEN)}
     tasks.sort(key=lambda t: (order.get(t["sprache"], 99), t["id"]))
@@ -105,15 +128,15 @@ def own_python_cmd() -> list[str]:
 def missing_runtime(task: dict) -> str | None:
     """Warum die Aufgabe hier nicht geprüft werden kann (None = geht)."""
     if task["pruefung"]["mit"] == "node" and not node_cmd():
-        return "node ist nicht installiert"
+        return sprache.t("{0} ist nicht installiert", "node")
     for tool in task["pruefung"].get("braucht", []):      # „Meine Sprachen“: dotnet, php, abaplint, sqlglot
         if tool == "sqlglot":
             try:
                 import sqlglot  # noqa: F401
             except ImportError:
-                return "sqlglot ist nicht installiert"
+                return sprache.t("{0} ist nicht installiert", "sqlglot")
         elif not shutil.which(tool):
-            return f"{tool} ist nicht installiert"
+            return sprache.t("{0} ist nicht installiert", tool)
     return None
 
 
@@ -141,7 +164,7 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
         for rel, content in files.items():
             f = dest / rel
             if f.exists():
-                return False, f"Prüfdatei {rel} existiert schon im Projekt", 0.0
+                return False, sprache.t("Prüfdatei {0} existiert schon im Projekt", rel), 0.0
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(content, encoding="utf-8", newline="\n")
             written.append(f)
@@ -164,13 +187,14 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
         lines = [ln.strip() for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()]
         last = next((ln for ln in reversed(lines) if ln.startswith(("OK", "FEHLER"))), lines[-1] if lines else "")
         score = score_of(r.stdout, r.returncode == 0)
+        last = begruendung(last)
         if r.returncode == 0:
             return True, last or "OK", score
-        return False, (last or f"Prüfung fehlgeschlagen (Code {r.returncode})")[:300], score
+        return False, (last or sprache.t("Prüfung fehlgeschlagen (Code {0})", r.returncode))[:300], score
     except subprocess.TimeoutExpired:
-        return False, f"Prüfung nach {limit} s abgebrochen (Endlosschleife?)", 0.0
+        return False, sprache.t("Prüfung nach {0} s abgebrochen (Endlosschleife?)", limit), 0.0
     except OSError as e:
-        return False, f"Prüfung nicht ausführbar: {e}", 0.0
+        return False, sprache.t("Prüfung nicht ausführbar: {0}", e), 0.0
     finally:
         for f in written:
             f.unlink(missing_ok=True)

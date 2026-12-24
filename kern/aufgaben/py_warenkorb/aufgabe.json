@@ -3,6 +3,7 @@
   "sprache": "Python",
   "art": "Erweitern",
   "auftrag": "Erweitere die Klasse Warenkorb in warenkorb.py: (1) Wird ein Artikel hinzugefügt, der schon im Warenkorb ist (gleicher Name), soll hinzufuegen die Menge der vorhandenen Position erhöhen statt eine neue Position anzulegen. (2) Neue Methode entfernen(name): entfernt die Position mit diesem Namen und gibt True zurück, oder False, wenn es sie nicht gibt.",
+  "auftrag_en": "Extend the class Warenkorb in warenkorb.py: (1) If an item is added that is already in the cart (same name), hinzufuegen should increase the quantity of the existing position instead of creating a new position. (2) New method entfernen(name): removes the position with this name and returns True, or False if it does not exist.",
   "pruefung": {
     "mit": "python",
     "datei": "_pruefung_warenkorb.py"

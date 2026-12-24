@@ -280,7 +280,7 @@ kern/
   codemod.py    feste Werkzeuge: Umbenennen, Datei verschieben, Parameter umbenennen
   web.py, browsersuche.py   Internet-Recherche (Ollama-Websuche, SearXNG, lokales Browserfenster)
   diagnose.py   Fehlerbericht als ZIP (ohne Schlüssel)
-  changelog.py  liest CHANGELOG.md für „Was ist neu“ und die Release-Notizen
+  changelog.py  liest CHANGELOG.md (englisch: kern/CHANGELOG.en.md) für „Was ist neu“ und die Release-Notizen
   aufgaben/     Aufgabensammlung: je Aufgabe aufgabe.json, start/ (Startprojekt), pruefung/ (versteckte Prüfung)
   lizenzen/     Lizenzvorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
   sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)

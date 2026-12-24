@@ -100,7 +100,7 @@ def tasks_for(suite: str = "standard") -> list[dict]:
         return grossprojekt.load()
     if suite == "eigene":
         return eigene_aufgaben.load()
-    return TASKS
+    return [sprache.tief(t, "prompt") for t in TASKS]
 
 
 def _task_info(t: dict) -> dict:
@@ -231,7 +231,7 @@ def _grade_standard(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
     if task["id"] == "frage":
         if changed:
             return False, sprache.t("Dateien geändert, obwohl nur gefragt wurde")
-        if not re.search(r"wochenende|samstag|sonntag|montag", answer, re.IGNORECASE):
+        if not re.search(r"wochenende|samstag|sonntag|montag|weekend|saturday|sunday|monday", answer, re.IGNORECASE):
             return False, sprache.t("Antwort nennt die Wochenend-Regel nicht")
         return True, sprache.t("richtig ({0} Zeichen)", len(answer))
     return False, sprache.t("unbekannte Aufgabe")
@@ -337,7 +337,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         _, state, score = grade_points(task, dest, answer)          # wie weit war es bis dahin?
         ok, detail = False, sprache.t("Zeitlimit ({0} s) überschritten – Stand bis dahin: {1}", int(timeout), state)
     elif end.get("error"):
-        ok, detail, score = False, f"Abbruch: {end['error']}", 0.0
+        ok, detail, score = False, sprache.t("Abbruch: {0}", end["error"]), 0.0
     else:
         ok, detail, score = grade_points(task, dest, answer)
     return {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": ok,
@@ -399,7 +399,7 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
             r["prev"] = previous(hist, r, suite)
         try:
             with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "version": __version__,
+                f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "version": __version__, "texte": sprache.aktuell(),
                                     **({"nur": list(only)} if only else {}),
                                     **({"gegenprobe": gp_save} if gp_save else {}),
                                     "ergebnisse": [{k: v for k, v in r.items() if k != "prev"} for r in results]},
@@ -462,9 +462,9 @@ def measured() -> dict:
 
 
 def previous(hist: list[dict], res: dict, suite: str) -> dict | None:
-    """Letzter früherer Lauf mit demselben Modell, Umfang und gleich vielen Durchläufen – für „+2 gelöst“."""
+    """Letzter früherer Lauf mit demselben Modell, Umfang, gleicher Sprache der Aufträge und gleich vielen Durchläufen – für „+2 gelöst“."""
     for e in reversed(hist):
-        if (e.get("umfang") or "standard") != suite or e.get("nur"):
+        if (e.get("umfang") or "standard") != suite or e.get("nur") or (e.get("texte") or "de") != sprache.aktuell():
             continue
         for r in e["ergebnisse"]:
             if r.get("model") == res.get("model") and (r.get("repeats") or 1) == (res.get("repeats") or 1) \
