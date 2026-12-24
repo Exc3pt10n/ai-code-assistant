@@ -274,6 +274,7 @@ async function doRefresh(nr) {
   syncEmpty();
   renderGitHint();
   renderBroadHint();
+  renderCalHint();
   if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
 }
 
@@ -2291,6 +2292,7 @@ function renderCompare() {
     if (m.thinking) entries.push({ key: m.name + NOTHINK, text: m.name + T(" · ohne Nachdenken"), size: m.size_gb, variant: true });
   });
   const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
+  const calBlock = calBlocked();                    // Eichung: noch keine bestätigte Aufgabe oder die Suche läuft
   const suites = c.suites || [];
   let h = "";
   // 1. Aufgaben
@@ -2302,6 +2304,7 @@ function renderCompare() {
       <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>
       ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? T`<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
       ${cur.id === "eigene" ? ownTasksHtml(cur.tasks || []) : ""}
+      ${cur.id === "projekt" ? calHtml() : ""}
       ${cur.zeitlimit ? T`<p class="explain">${ic("info")} Zeitlimit je Aufgabe ${Math.round(cur.zeitlimit / 60)} Minuten.${cur.id === "gross" ? T(" Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt).") : ""}</p>` : ""}`;
   }
   // 2. Modelle
@@ -2328,7 +2331,7 @@ function renderCompare() {
     h += T`<h3 class="cmp-step">3. Ablauf</h3>
     <div class="cmp-opts">
       <label title="Ein einzelner Lauf ist bei kleinen Modellen oft Zufall">Durchläufe
-        <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <select id="cmpRepeats">${[1, 2, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       ${cloud ? T`<label title="Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).">Gedächtnis (Cloud)
         <select id="cmpCloudCtx">${[[0, T("groß · 65.536")], [32768, T("wie 24 GB · 32.768")], [16384, T("wie 16 GB · 16.384")]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
     </div>
@@ -2342,7 +2345,7 @@ function renderCompare() {
   h += `<div class="modal-actions">${running
     ? T`<div class="cmp-progress">${cmpProgressHtml(c)}</div><button class="btn" id="cmpStop">Abbrechen</button>`
     : pull ? T`<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
-    : T`<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} Modell${ready.length === 1 ? "" : "e"})</button>`}</div>`;
+    : T`<button class="btn primary" id="cmpStart" ${ready.length && !calBlock ? "" : "disabled"}>Vergleich starten (${ready.length} Modell${ready.length === 1 ? "" : "e"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
     // Eine Spalte „Modell“ nur, wenn mehrere Modelle laufen; lange Fehlertexte gekürzt (voller Text beim Darüberfahren)
     const many = new Set(cmpLive.rows.map((r) => r.model)).size > 1;
@@ -2534,6 +2537,7 @@ function bindOwnTasks() {
 
 function bindCompare() {
   bindOwnTasks();
+  bindCal();
   document.querySelectorAll("#cmpBox [data-cross]").forEach((b) => (b.onclick = async () => {
     const sel = document.querySelector(`#cmpBox [data-crossmodel="${b.dataset.cross}"]`);
     const model = sel ? sel.value : "";
@@ -2542,7 +2546,8 @@ function bindCompare() {
     const r = (last.results || []).find((x) => x.model === b.dataset.of);
     const n = r ? failedOf(r).length : 0;
     if (!confirm(T`${n} gescheiterte ${n === 1 ? T("Aufgabe wird") : T("Aufgaben werden")} einmal mit ${model} gelöst.` +
-      (isCloudModel(model) ? T("\n\nDabei gehen die Prüfaufgaben (Beispielcode, nicht dein Projekt) an die Server von Ollama (ollama.com).") : "") +
+      (isCloudModel(model) ? (ownCode(last.suite) ? T("\n\nDabei geht Code aus deinem Projekt an die Server von Ollama (ollama.com).")
+        : T("\n\nDabei gehen die Prüfaufgaben (Beispielcode, nicht dein Projekt) an die Server von Ollama (ollama.com).")) : "") +
       T("\n\nFortfahren?"))) return;
     cmpLive = { status: T("Gegenprobe startet …"), rows: [], suite: last.suite };
     rerenderCompare();
@@ -2560,11 +2565,13 @@ function bindCompare() {
   const cc = $("cmpCloudCtx");
   if (cc) cc.onchange = () => { cmpCloudCtx = +cc.value; };
   const su = $("cmpSuite");
-  if (su) su.onchange = () => { cmpSuite = su.value; rerenderCompare(); };
+  if (su) su.onchange = () => { cmpSuite = su.value; if (cmpSuite === "projekt") cmpRepeats = 2; rerenderCompare(); };
   const pb = $("cmpPullBtn");
   if (pb) pb.onclick = () => cmpPull($("cmpPullName").value.trim());
   const st = $("cmpStart");
   if (st) st.onclick = async () => {
+    const cloud = [...cmpSel].filter((m) => isCloudModel(m.replace(NOTHINK, "")));
+    if (cloud.length && ownCode(cmpSuite) && !confirm(T`Diese Aufgaben enthalten Code aus deinem Projekt. Er geht dabei an die Server von Ollama (ollama.com): ${cloud.map((m) => m.replace(NOTHINK, "")).join(", ")}.\n\nFortfahren?`)) return;
     cmpLive = { status: T("startet …"), rows: [], suite: cmpSuite };
     rerenderCompare();
     try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, suite: cmpSuite, cloud_ctx: cmpCloudCtx || 0, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
@@ -2877,6 +2884,9 @@ function handle(ev) {
       break;
     case "compare":
       onCompareEvent(ev);
+      break;
+    case "eichung":                              // Projekt-Eichung: eichung.js
+      onCalEvent(ev);
       break;
     case "notice_global":
       toast(ev.text, 9000);

@@ -730,6 +730,12 @@ class Geplant:
         st, sid = LaufSettings(self.app.settings.values), cur["sid"]
         if job.get("versuche", 1) > 1:
             st.values["beweis"] = True                 # ohne Befund ließe sich nicht auswählen
+        denken = getattr(self.app.backend, "think", None)
+        from . import eichung                          # eichung nutzt geplant: erst hier laden
+        if nr == 2 and (anderes := eichung.zweites_modell(self.app, root, st["model"])):
+            st.values["model"], denken_neu = anderes   # ein anderes Modell scheitert selten an derselben Stelle
+            if denken is not None:
+                self.app.backend.think = denken_neu
         ordner, k = self._ordner(job), {"branch": None, "base": None, "note": ""}
         res, lauf, befund, t0 = {"status": "abgebrochen", "antwort": "", "fehler": "abgebrochen"}, None, None, time.time()
 
@@ -765,6 +771,8 @@ class Geplant:
                         befund = beweis.pruefen(v, self._halt.is_set)
                         lauf.events.append({"type": "beweis", "turn": tid, **befund})
         finally:
+            if denken is not None:
+                self.app.backend.think = denken
             if zweigig and k["branch"]:
                 try:
                     e = kopie_abschliessen(root, ordner, job["text"], k["branch"])

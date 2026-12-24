@@ -161,32 +161,12 @@ class Kopie:
                 shutil.copy2(q, z)
             except OSError:
                 continue                            # gesperrt oder gerade gelöscht: fehlt sie wirklich, scheitert der Lauf
-        for name in PAKETE:
-            self._pakete(name)
+        pakete_verknuepfen(self.v.root, self.root, self.links)
         if self.v.skript:
             self.schreibe(self.v.skript[0], self.v.skript[1].encode("utf-8"))
         for rel, inhalt in self.v.extra.items():
             self.schreibe(rel, inhalt.encode("utf-8"))
         self.stand(True, True)
-
-    def _pakete(self, name: str):
-        """Installierte Pakete nur verknüpfen: Kopieren dauerte bei node_modules oft länger als die ganze Prüfung."""
-        q, z = self.v.root / name, self.root / name
-        if not q.is_dir() or z.exists():
-            return
-        for p in [*q.iterdir(), *(x for d in q.glob("@*") if d.is_dir() for x in d.iterdir())]:
-            if _ist_link(p) and self.v.root.resolve() in p.resolve().parents and q.resolve() not in p.resolve().parents:
-                # Workspace: Das Paket zeigt zurück ins Projekt, der alte Stand liefe dann mit neuem Code
-                raise Unpruefbar(sprache.t("{0} verweist auf Ordner im Projekt (Workspaces).", name))
-        try:
-            if os.name == "nt":
-                import _winapi
-                _winapi.CreateJunction(str(q), str(z))
-            else:
-                z.symlink_to(q, target_is_directory=True)
-            self.links.append(z)
-        except OSError as e:
-            raise Unpruefbar(sprache.t("{0} ließ sich nicht verknüpfen: {1}", name, e)) from None
 
     def schreibe(self, rel: str, inhalt: bytes | None):
         p = self.root / rel
@@ -217,12 +197,42 @@ class Kopie:
                 self._schutz.entfernen()
             except Exception:  # noqa: BLE001 – die App holt das beim nächsten Start nach
                 pass
-        for z in self.links:                        # nur die Verknüpfung entfernen, nie ihren Inhalt
-            try:
-                os.rmdir(z) if os.name == "nt" else z.unlink()
-            except OSError:
-                return                              # lieber einen Rest liegen lassen als in echte Pakete hineinlöschen
-        _ordner_weg(self.ordner)
+        if links_loesen(self.links):
+            _ordner_weg(self.ordner)
+
+
+def pakete_verknuepfen(quelle: Path, ziel: Path, links: list | None = None) -> list[Path]:
+    """Installierte Pakete nur verknüpfen: Kopieren dauerte bei node_modules oft länger als die ganze Prüfung."""
+    links = [] if links is None else links
+    for name in PAKETE:
+        q, z = quelle / name, ziel / name
+        if not q.is_dir() or z.exists():
+            continue
+        for p in [*q.iterdir(), *(x for d in q.glob("@*") if d.is_dir() for x in d.iterdir())]:
+            if _ist_link(p) and quelle.resolve() in p.resolve().parents and q.resolve() not in p.resolve().parents:
+                # Workspace: Das Paket zeigt zurück ins Projekt, der alte Stand liefe dann mit neuem Code
+                raise Unpruefbar(sprache.t("{0} verweist auf Ordner im Projekt (Workspaces).", name))
+        try:
+            if os.name == "nt":
+                import _winapi
+                _winapi.CreateJunction(str(q), str(z))
+            else:
+                z.symlink_to(q, target_is_directory=True)
+            links.append(z)
+        except OSError as e:
+            raise Unpruefbar(sprache.t("{0} ließ sich nicht verknüpfen: {1}", name, e)) from None
+    return links
+
+
+def links_loesen(links: list) -> bool:
+    """Nur die Verknüpfungen entfernen, nie ihren Inhalt. False: Den Ordner dann liegen lassen, statt in echte Pakete
+    hineinzulöschen."""
+    for z in links:
+        try:
+            os.rmdir(z) if os.name == "nt" else z.unlink()
+        except OSError:
+            return False
+    return True
 
 
 def _ist_link(p: Path) -> bool:

@@ -62,8 +62,9 @@ def language_of(paths) -> str:
     return max(counts, key=counts.get) if counts else "Sonstige"
 
 
-def start_state(project, originals: dict) -> dict[str, bytes]:
-    """Projektdateien vor dem Auftrag. originals: Pfad → Inhalt vorher (None = im Auftrag neu angelegt)."""
+def start_state(project, originals: dict, alles: bool = False) -> dict[str, bytes]:
+    """Projektdateien vor dem Auftrag. originals: Pfad → Inhalt vorher (None = im Auftrag neu angelegt).
+    alles: Dateien aus Git, darunter sind keine Reste eines Selbsttests, auch wenn ihr Name so klingt."""
     from .project import MAX_FILE_BYTES
     try:
         paths = project._list_paths()            # auch Binärdateien (Bilder, Testdaten), ohne node_modules & Co.
@@ -72,7 +73,7 @@ def start_state(project, originals: dict) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     total = 0
     for rel in sorted(set(paths)):
-        if rel in originals or _is_selftest(rel):
+        if rel in originals or (not alles and _is_selftest(rel)):
             continue
         f = project.root / rel
         try:
@@ -131,7 +132,7 @@ sys.exit(1)
 '''
 
 
-def _check_tests(project, command: str) -> tuple[dict[str, str], dict]:
+def _check_tests(project, command: str, zeit: int = PRUEF_ZEIT) -> tuple[dict[str, str], dict]:
     """Prüfung über die Projekttests: Testdateien im gelösten Stand + kleines Python-Skript, das sie zurücklegt
     und den Testbefehl ausführt."""
     tests = {}
@@ -143,8 +144,8 @@ def _check_tests(project, command: str) -> tuple[dict[str, str], dict]:
                 continue
     name = "_pruefung_eigene.py"
     src = _WRAPPER.format(befehl=json.dumps(programmpfad.vorsatz(command, project.root)), tests=repr(json.dumps(tests, ensure_ascii=False)),
-                          zeit=PRUEF_ZEIT - 20)
-    return {name: src}, {"mit": "python", "datei": name, "zeitlimit": PRUEF_ZEIT, "art": "tests", "befehl": command}
+                          zeit=zeit - 20)
+    return {name: src}, {"mit": "python", "datei": name, "zeitlimit": zeit, "art": "tests", "befehl": command}
 
 
 def _check_selftest(rel: str, src: str) -> tuple[dict[str, str], dict]:

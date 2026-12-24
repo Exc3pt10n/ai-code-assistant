@@ -18,12 +18,13 @@ import string
 import subprocess
 import threading
 import time
+from contextlib import nullcontext
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, eichung, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -50,7 +51,7 @@ def _seite() -> str:
 
 STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/javascript", "/en.json": "application/json",
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
-          "/meldung.js": "application/javascript", "/geplant.js": "application/javascript",
+          "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
@@ -64,7 +65,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant", "eichung"):
                 self.log.append(ev)
                 if len(self.log) > self.max_log:
                     # Zusammenfassen statt vorn abschneiden: Aus diesem Protokoll wird die Unterhaltung gespeichert
@@ -231,6 +232,7 @@ class App:
         self.pull_cancel = False
         self.fit_lock = threading.RLock()     # Modell einmessen und Auftrag starten nicht gleichzeitig
         self.lock = threading.Lock()
+        self.eichung = eichung.Eichung(self)
         self.geplant = geplant.Geplant(self)      # I2: die Uhr startet erst in __main__
         threading.Thread(target=self._detect_hw, daemon=True).start()
         threading.Thread(target=self._ensure_packages, daemon=True).start()
@@ -337,7 +339,8 @@ class App:
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
-            "compare": {"running": self.comparing, "last": self.compare_last,
+            "eichung": self.eichung.info({m["name"] for m in models}, ((self.hardware or {}).get("gpu") or {}).get("name") or ""),
+            "compare": {"running": self.comparing and not self.eichung.laeuft, "last": self.compare_last,
                         "progress": self.compare_progress if self.comparing else None,
                         "tasks": [{"id": t["id"], "titel": sprache.t(t["titel"]), "prompt": sprache.t(t["prompt"])} for t in compare.TASKS],
                         "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
@@ -661,6 +664,7 @@ class App:
             self.agent = None
             self.indexing = True
             self.session_id = sid or sessions.new_id()
+        self.eichung.projekt_gewechselt()
         self._set_place(proj.root)
         if not is_free_dir(proj.root):
             self.settings.add_recent_project(str(proj.root))
@@ -1475,6 +1479,8 @@ class App:
         if not model or model == of:
             raise ValueError(sprache.t("Bitte ein anderes, stärkeres Modell für die Gegenprobe wählen."))
         suite = last.get("suite") or "standard"
+        if suite == "projekt" and last.get("projekt") != eichung.kennung(self.eichung.root()):
+            raise ValueError(sprache.t("Das Ergebnis gehört zu einem anderen Projekt oder zu anderen Aufgaben."))
         self.compare_start([model], repeats=1, suite=suite, cloud_ctx=compare.cross_ctx(base.get("num_ctx")),
                            only=ids, gegenprobe={"von": of, "modell": model, "basis": base})
 
@@ -1508,17 +1514,21 @@ class App:
 
         def work():
             results, error = [], None
+            marke = eichung.kennung(self.eichung.root()) if suite == "projekt" else ""
             try:
-                results = compare.run(self.backend, self.settings, models,
-                                      publish, lambda: self.compare_stop, quality=quality,
-                                      repeats=repeats, suite=suite, cloud_ctx=cloud_ctx, only=only,
-                                      gegenprobe=gegenprobe)
+                with wach.halten() if suite == "projekt" else nullcontext():
+                    results = compare.run(self.backend, self.settings, models,
+                                          publish, lambda: self.compare_stop, quality=quality,
+                                          repeats=repeats, suite=suite, cloud_ctx=cloud_ctx, only=only,
+                                          gegenprobe=gegenprobe)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
                 self.comparing = False
                 self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error, "suite": suite,
                                      "time": time.strftime("%d.%m.%Y %H:%M")}
+                if marke:
+                    self.compare_last["projekt"] = marke
                 if gegenprobe:
                     self.compare_last["gegenprobe"] = {
                         "von": gegenprobe["von"], "modell": gegenprobe["modell"],
@@ -2320,6 +2330,8 @@ def make_handler(app: App):
                     if b.get("suite") == "eigene" and not compare.tasks_for("eigene"):
                         raise ValueError(sprache.t("Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf "
                                          "„Als Prüfaufgabe speichern“ klicken."))
+                    if b.get("suite") == "projekt" and not compare.tasks_for("projekt"):
+                        raise ValueError(sprache.t("Bestätige zuerst mindestens eine Aufgabe aus deinem Projekt."))
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
                                       b.get("suite") if b.get("suite") in compare.SUITES else "standard",
@@ -2328,6 +2340,21 @@ def make_handler(app: App):
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/crosscheck":
                     app.compare_crosscheck(str(b.get("model", "")), str(b.get("of", "")))
+                elif p == "/api/eichung/suchen":
+                    app.eichung.suchen()
+                elif p == "/api/eichung/stop":
+                    app.eichung.stopp = True
+                elif p == "/api/eichung/aufgabe":
+                    app.eichung.aendern(str(b.get("nr", "")), b["auftrag"] if isinstance(b.get("auftrag"), str) else None,
+                                        b["bestaetigt"] if isinstance(b.get("bestaetigt"), bool) else None)
+                elif p == "/api/eichung/loeschen":
+                    app.eichung.loeschen()
+                elif p == "/api/eichung/uebernehmen":
+                    return self._json({"ok": True, "profil": app.eichung.uebernehmen()})
+                elif p == "/api/eichung/anwenden":
+                    app.eichung.anwenden()
+                elif p == "/api/eichung/still":
+                    app.eichung.still()
                 elif p == "/api/compare/stop":
                     app.compare_stop = True
                 elif p == "/api/new_chat":
