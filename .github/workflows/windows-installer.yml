@@ -43,7 +43,8 @@ jobs:
         shell: bash
         env:
           KERN_TEIL: ''
-        run: python -m pytest -q -rs --durations=12 tests/test_tmp_stress.py
+          MESSTEIL: ${{ matrix.teil }}
+        run: python -m pytest -q -s tests/test_tmp_stress.py
 
   echte-werkzeuge:
     runs-on: windows-latest
