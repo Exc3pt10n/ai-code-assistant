@@ -507,6 +507,8 @@ class Abschottung:
                 for alt in [a for a in env if a.upper() == n.upper()]:
                     del env[alt]
                 env[n] = str(v)
+        if "PYTHONPYCACHEPREFIX" in env:              # der allgemeine Temp-Ordner ist für den Befehl gesperrt
+            setze(PYTHONPYCACHEPREFIX=self.temp / "pyc")
         setze(TEMP=self.temp, TMP=self.temp, TMPDIR=self.temp)
         if zwischenspeicher:
             s = self.speicher
