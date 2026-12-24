@@ -15,6 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
+from . import sprache
 from .config import data_dir, ersetzen
 
 # Ereignisse, die nicht zum Chat gehören (global oder nur für den Augenblick)
@@ -30,7 +31,7 @@ def new_id() -> str:
 def title_from(text: str) -> str:
     t = " ".join(str(text or "").split())
     if len(t) <= 60:
-        return t or "Neuer Chat"
+        return t or sprache.t("Neuer Chat")
     cut = t[:60].rsplit(" ", 1)[0]
     return (cut if len(cut) > 30 else t[:60]) + " …"
 
@@ -77,7 +78,7 @@ def compact_events(events: list[dict]) -> list[dict]:
 
 def _safe_id(sid: str) -> str:
     if not sid or not all(c.isalnum() or c == "-" for c in sid) or len(sid) > 64:
-        raise ValueError("Ungültige Sitzung")
+        raise ValueError(sprache.t("Ungültige Sitzung"))
     return sid
 
 
@@ -131,9 +132,9 @@ class SessionStore:
         try:
             return json.loads(self.path(sid).read_text(encoding="utf-8"))
         except FileNotFoundError:
-            raise ValueError("Diese Unterhaltung gibt es nicht mehr.") from None
+            raise ValueError(sprache.t("Diese Unterhaltung gibt es nicht mehr.")) from None
         except (OSError, ValueError) as e:
-            raise ValueError(f"Unterhaltung konnte nicht gelesen werden: {e}") from None
+            raise ValueError(sprache.t("Unterhaltung konnte nicht gelesen werden: {0}", e)) from None
 
     def _write(self, sid: str, data: dict):
         """Erst daneben schreiben: Ein Absturz mittendrin darf die Unterhaltung nicht zerstören."""
@@ -170,7 +171,7 @@ class SessionStore:
     def rename(self, sid: str, title: str):
         title = " ".join(str(title or "").split())[:120]
         if not title:
-            raise ValueError("Bitte einen Namen angeben.")
+            raise ValueError(sprache.t("Bitte einen Namen angeben."))
         with self.lock:
             d = self.load(sid)
             d["title"] = title

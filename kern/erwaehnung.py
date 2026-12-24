@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import fremdtext
+from . import fremdtext, sprache
 
 MENTION_RE = re.compile(r"(?<![\w.@/\\])@([\w.\-/\\]+[\w])")
 MAX_FILES = 8
@@ -48,12 +48,12 @@ def block(root, rels: list[str], budget: int) -> tuple[str, list[dict]]:
         except OSError:
             continue
         if b"\0" in data[:4096]:
-            info.append({"path": rel, "skipped": "binär"})
+            info.append({"path": rel, "skipped": sprache.t("binär")})
             continue
         text = data.decode("utf-8", errors="replace")
         limit = min(MAX_FILE_CHARS, left)
         if limit < 500:
-            info.append({"path": rel, "skipped": "kein Platz mehr"})
+            info.append({"path": rel, "skipped": sprache.t("kein Platz mehr")})
             continue
         cut = len(text) > limit
         if cut:

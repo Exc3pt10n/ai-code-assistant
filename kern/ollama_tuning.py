@@ -12,6 +12,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import sprache
+
 VARS = {"OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0"}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -79,8 +81,8 @@ def _ollama_app() -> Path | None:
 def enable() -> str:
     """Setzt die Variablen für den Benutzer und startet Ollama neu. Gibt eine Meldung zurück."""
     if os.name != "nt":
-        raise ValueError("Nur unter Windows automatisch möglich. Sonst die Variablen "
-                         + ", ".join(f"{k}={v}" for k, v in VARS.items()) + " für Ollama setzen.")
+        raise ValueError(sprache.t("Nur unter Windows automatisch möglich. Sonst die Variablen ")
+                         + ", ".join(f"{k}={v}" for k, v in VARS.items()) + sprache.t(" für Ollama setzen."))
     import ctypes
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as key:
@@ -96,10 +98,10 @@ def enable() -> str:
         subprocess.run([programmpfad.programm("taskkill"), "/IM", exe, "/F"], capture_output=True, creationflags=NO_WINDOW)
     time.sleep(2)
     if app is None:
-        return ("Speichersparmodus eingerichtet. Bitte Ollama jetzt einmal selbst starten "
-                "(Startmenü → Ollama), damit er wirkt.")
+        return (sprache.t("Speichersparmodus eingerichtet. Bitte Ollama jetzt einmal selbst starten "
+                "(Startmenü → Ollama), damit er wirkt."))
     env = {**os.environ, **VARS}
     subprocess.Popen([str(app)] if app.name == "ollama app.exe" else [str(app), "serve"], env=env,
                      creationflags=NO_WINDOW | 0x00000008, close_fds=True)   # DETACHED_PROCESS
-    return ("Speichersparmodus eingerichtet, Ollama wird neu gestartet. Steht danach „nutzt ihn noch nicht“, "
-            "Ollama bitte einmal von Hand beenden und neu öffnen.")
+    return (sprache.t("Speichersparmodus eingerichtet, Ollama wird neu gestartet. Steht danach „nutzt ihn noch nicht“, "
+            "Ollama bitte einmal von Hand beenden und neu öffnen."))

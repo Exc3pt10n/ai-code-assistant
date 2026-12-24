@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, geheim, mcp_http, mcp_oauth, programmpfad, protokoll
+from . import __version__, geheim, mcp_http, mcp_oauth, programmpfad, protokoll, sprache
 from .config import data_dir, ersetzen, privat_schreiben
 
 PROTOCOL = "2025-06-18"
@@ -195,7 +195,7 @@ def upsert(entry: dict, root: Path | None = None) -> list[dict]:
         return _upsert_remote(name, entry)
     command = str(entry.get("command", "")).strip()
     if not command:
-        raise ValueError("Bitte einen Befehl angeben, z. B. npx oder den Pfad zum Programm.")
+        raise ValueError(sprache.t("Bitte einen Befehl angeben, z. B. npx oder den Pfad zum Programm."))
     args = entry.get("args") or []
     if isinstance(args, str):
         args = split_args(args)
@@ -300,7 +300,7 @@ def import_project(root: Path, names: list[str] | None = None, summen: list[str]
     """Server aus `.mcp.json` übernehmen (der Nutzer hat sie gesehen und auf „Übernehmen“ geklickt).
     Umgebungswerte werden mit übernommen – Platzhalter wie ${TOKEN} bleiben leer zum Selbst-Eintragen.
     `summen`: Kennzeichen der angezeigten Einträge; hat sich einer davon geändert, wird nichts übernommen."""
-    geaendert = ValueError("Die Datei .mcp.json hat sich seit der Anzeige geändert. Bitte sieh dir die Einträge noch einmal an.")
+    geaendert = ValueError(sprache.t("Die Datei .mcp.json hat sich seit der Anzeige geändert. Bitte sieh dir die Einträge noch einmal an."))
     try:
         d = json.loads((Path(root) / ".mcp.json").read_text(encoding="utf-8"))
         eintraege = dict(d.get("mcpServers") or {})
@@ -395,7 +395,7 @@ class Client:
                 stderr=subprocess.PIPE, cwd=str(self.cwd) if self.cwd else None, env=env,
                 creationflags=NO_WINDOW)
         except OSError as e:
-            raise McpError(f"Programm „{self.conf['command']}“ ließ sich nicht starten: {e}") from e
+            raise McpError(sprache.t("Programm „{0}“ ließ sich nicht starten: {1}", self.conf['command'], e)) from e
         self.gestartet = True
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._drain, daemon=True).start()
@@ -447,7 +447,7 @@ class Client:
                 p.stdin.write(data)
                 p.stdin.flush()
             except (OSError, ValueError) as e:
-                raise McpError(f"Verbindung zum Server „{self.name}“ abgebrochen: {e}") from e
+                raise McpError(sprache.t("Verbindung zum Server „{0}“ abgebrochen: {1}", self.name, e)) from e
 
     def notify(self, method: str, params: dict | None = None) -> None:
         self._send({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})})
@@ -471,7 +471,7 @@ class Client:
             while rid not in self._results:
                 left = end - time.time()
                 if left <= 0:
-                    raise McpError(f"Server „{self.name}“ hat nicht innerhalb von {int(timeout)} s geantwortet ({method}).")
+                    raise McpError(sprache.t("Server „{0}“ hat nicht innerhalb von {1} s geantwortet ({2}).", self.name, int(timeout), method))
                 if not self.alive():
                     raise McpError(self._dead_text())
                 if should_stop():
@@ -479,12 +479,12 @@ class Client:
                         self.notify("notifications/cancelled", {"requestId": rid, "reason": "cancelled by the user"})
                     except McpError:
                         pass
-                    raise McpError(f"Server „{self.name}“ – Aufruf abgebrochen.")
+                    raise McpError(sprache.t("Server „{0}“ – Aufruf abgebrochen.", self.name))
                 self._cond.wait(min(left, 0.5))
             msg = self._results.pop(rid)
         if "error" in msg:
             e = msg["error"] if isinstance(msg["error"], dict) else {"message": str(msg["error"])}
-            raise McpError(f"Server „{self.name}“ meldet einen Fehler: {e.get('message', e)}")
+            raise McpError(sprache.t("Server „{0}“ meldet einen Fehler: {1}", self.name, e.get('message', e)))
         return msg.get("result") or {}
 
     def _read(self) -> None:
@@ -520,7 +520,7 @@ class Client:
 
     def _dead_text(self) -> str:
         tail = " | ".join(x for x in self.stderr[-3:] if x)
-        return f"Server „{self.name}“ läuft nicht (mehr)." + (f" Letzte Meldung: {tail[:400]}" if tail else "")
+        return sprache.t("Server „{0}“ läuft nicht (mehr).", self.name) + (sprache.t(" Letzte Meldung: {0}", tail[:400]) if tail else "")
 
     # -- Werkzeuge
     def call(self, tool: str, args: dict, timeout: float = CALL_TIMEOUT, should_stop=lambda: False) -> tuple[str, bool]:
@@ -545,16 +545,16 @@ def result_text(r: dict) -> str:
             parts.append(str(c.get("text", "")))
         elif t == "resource" and isinstance(c.get("resource"), dict):
             res = c["resource"]
-            parts.append(str(res.get("text") or f"[Ressource {res.get('uri', '')}]"))
+            parts.append(str(res.get("text") or sprache.t("[Ressource {0}]", res.get("uri", ""))))
         elif t == "resource_link":
             parts.append(f"[Link: {c.get('uri', '')}]")
         else:
-            parts.append(f"[{t or 'Inhalt'} – hier nicht darstellbar]")
+            parts.append(sprache.t("[{0} – hier nicht darstellbar]", t or "?"))
     if not parts and r.get("structuredContent") is not None:
         parts.append(json.dumps(r["structuredContent"], ensure_ascii=False))
-    text = "\n".join(parts).strip() or "(leere Antwort)"
+    text = "\n".join(parts).strip() or sprache.t("(leere Antwort)")
     if len(text) > MAX_RESULT:
-        text = text[:MAX_RESULT] + f"\n[… gekürzt, {len(text) - MAX_RESULT} Zeichen weggelassen]"
+        text = text[:MAX_RESULT] + sprache.t("\n[… gekürzt, {0} Zeichen weggelassen]", len(text) - MAX_RESULT)
     return text
 
 
@@ -597,7 +597,7 @@ class Manager:
         try:
             ort = None if conf.get("url") else startordner(conf, self._cwd)
         except OSError as e:
-            self.errors[name] = f"Der Ordner für den Server ließ sich nicht anlegen: {e}"
+            self.errors[name] = sprache.t("Der Ordner für den Server ließ sich nicht anlegen: {0}", e)
             return
         c = make_client(conf, ort)
         eigener = ort is not None and ort != self._cwd     # startet nicht im Projekt
@@ -605,7 +605,7 @@ class Manager:
         try:
             c.start()
         except McpError as e:
-            self.errors[name] = str(e) + (" Der Server startet in einem eigenen Ordner der App. " + HAKEN
+            self.errors[name] = str(e) + (sprache.t(" Der Server startet in einem eigenen Ordner der App. ") + sprache.t(HAKEN)
                                           if eigener and (relativ or c.gestartet) else "")
             return
         weg, platz = [], MAX_ALLE
@@ -619,9 +619,9 @@ class Manager:
         c.tools = [t for t in c.tools if t["name"] not in weg]
         self.clients[name] = c
         self.hinweise[name] = " ".join(x for x in (
-            "Seine Angaben enthalten einen Pfad wie „.“; der meint jetzt einen eigenen Ordner der App, nicht das Projekt. "
-            + HAKEN if relativ else "",
-            "Weggelassen, weil die Beschreibungen zu groß sind: " + ", ".join(weg)[:300] + "." if weg else "") if x)
+            sprache.t("Seine Angaben enthalten einen Pfad wie „.“; der meint jetzt einen eigenen Ordner der App, nicht das Projekt. ")
+            + sprache.t(HAKEN) if relativ else "",
+            sprache.t("Weggelassen, weil die Beschreibungen zu groß sind: ") + ", ".join(weg)[:300] + "." if weg else "") if x)
 
     def retry(self, name: str | None = None) -> None:
         with self._lock:

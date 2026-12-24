@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import protokoll
+from . import protokoll, sprache
 from .config import data_dir, ersetzen
 from .github import scan_text
 
@@ -77,7 +77,7 @@ def _lesen(root) -> dict:
     except FileNotFoundError:
         liste, d = [], {}
     except OSError:
-        raise ValueError("Die Notizen lassen sich gerade nicht lesen.") from None
+        raise ValueError(sprache.t("Die Notizen lassen sich gerade nicht lesen.")) from None
     except (ValueError, KeyError, TypeError):
         try:                                      # beschädigt: beiseitelegen statt überschreiben
             os.replace(f, f.with_suffix(".defekt"))
@@ -123,25 +123,25 @@ def geheimnis(text: str) -> str:
     hits = scan_text("notiz.txt", text)
     if hits:
         return hits[0]["kind"]
-    return "Passwort oder Schlüssel" if _GEHEIM.search(text) or protokoll.redact(text) != text else ""
+    return sprache.t("Passwort oder Schlüssel") if _GEHEIM.search(text) or protokoll.redact(text) != text else ""
 
 
 def _pruefen(text) -> str:
     t = _sauber(text)
     if not t:
-        raise ValueError("Die Notiz ist leer.")
+        raise ValueError(sprache.t("Die Notiz ist leer."))
     if len(t) > MAX_TEXT:
-        raise ValueError(f"Die Notiz ist zu lang ({len(t)} Zeichen, höchstens {MAX_TEXT}). Bitte einen kurzen Satz.")
+        raise ValueError(sprache.t("Die Notiz ist zu lang ({0} Zeichen, höchstens {1}). Bitte einen kurzen Satz.", len(t), MAX_TEXT))
     art = geheimnis(t)
     if art:
-        raise ValueError(f"Nicht gespeichert: Die Notiz sieht nach Zugangsdaten aus ({art}).")
+        raise ValueError(sprache.t("Nicht gespeichert: Die Notiz sieht nach Zugangsdaten aus ({0}).", art))
     return t
 
 
 def _finden(d: dict, nid) -> dict:
     n = next((n for n in d["notizen"] if n["id"] == nid), None)
     if n is None:
-        raise ValueError(f"Notiz {nid} gibt es nicht (mehr).")
+        raise ValueError(sprache.t("Notiz {0} gibt es nicht (mehr).", nid))
     return n
 
 
@@ -156,7 +156,7 @@ def speichern(root, text, nid: int | None = None, von: str = "nutzer", wartet: s
         gleich = next((n for n in d["notizen"] if n["text"].casefold() == t.casefold() and n is not alt), None)
         if gleich:
             if alt is not None:
-                raise ValueError(f"Das steht schon in Notiz {gleich['id']}.")
+                raise ValueError(sprache.t("Das steht schon in Notiz {0}.", gleich['id']))
             if not gleich.get("wartet") and not wartet:
                 gleich["datum"] = heute                   # noch einmal bestätigt
                 _schreiben(root, d)
@@ -169,7 +169,7 @@ def speichern(root, text, nid: int | None = None, von: str = "nutzer", wartet: s
             n = alt
         else:
             if len(d["notizen"]) >= MAX_NOTIZEN:
-                raise ValueError(f"Es gibt schon {MAX_NOTIZEN} Notizen. Erst eine überflüssige ändern oder löschen.")
+                raise ValueError(sprache.t("Es gibt schon {0} Notizen. Erst eine überflüssige ändern oder löschen.", MAX_NOTIZEN))
             n = {"id": d["naechste"], "text": t, "datum": heute, "von": von,
                  **({"wartet": wartet} if wartet else {}), **({"ersetzt": alt["id"]} if alt else {})}
             d["naechste"] += 1
@@ -205,16 +205,16 @@ def annehmen(root, nid: int) -> None:
 def zuruecknehmen(root, vorher: dict, jetzt: str = "") -> None:
     """Änderung oder Löschung des Modells rückgängig machen – nur, wenn seither nichts anderes passiert ist."""
     if not _gueltig(vorher):
-        raise ValueError("Diese Notiz lässt sich nicht wiederherstellen.")
+        raise ValueError(sprache.t("Diese Notiz lässt sich nicht wiederherstellen."))
     t = _pruefen(vorher["text"])
     with _lock:
         d = _lesen(root)
         n = next((n for n in d["notizen"] if n["id"] == vorher["id"]), None)
         if (n["text"] if n else "") != jetzt:
-            raise ValueError("Die Notiz wurde inzwischen geändert.")
+            raise ValueError(sprache.t("Die Notiz wurde inzwischen geändert."))
         if n is None:
             if len(d["notizen"]) >= MAX_NOTIZEN:
-                raise ValueError(f"Es gibt schon {MAX_NOTIZEN} Notizen.")
+                raise ValueError(sprache.t("Es gibt schon {0} Notizen.", MAX_NOTIZEN))
             n = {"id": vorher["id"]}
             d["notizen"].append(n)
             d["notizen"].sort(key=lambda x: x["id"])
@@ -320,16 +320,16 @@ class ChatNotizen:
                 for name in re.findall(r'<tool_result name="([^"]+)">', m.get("content") or ""):
                     self.gelesen(name, {})
             if m.get("_summary") and self._auftraege == 1:     # wieder geöffneter Chat: Herkunft nicht mehr bekannt
-                self._fremd = self._fremd or "älterer, zusammengefasster Teil des Chats"
+                self._fremd = self._fremd or sprache.t("älterer, zusammengefasster Teil des Chats")
         if anhaenge:
-            self._fremd = self._fremd or "Anhang"
+            self._fremd = self._fremd or sprache.t("Anhang")
 
     def gelesen(self, name: str, args) -> None:
         """Nach jedem Werkzeug: Kam fremder Text in den Chat?"""
         cmd = str(args.get("command") or "") if isinstance(args, dict) else ""
         if name in FREMDE_WERKZEUGE or name.startswith("mcp__"):
-            self._fremd = self._fremd or {"web_search": "Internet", "web_fetch": "Internet", "db_query": "Datenbank"}.get(
-                name, "externes Werkzeug" if name.startswith("mcp__") else "fremdes Projekt")
+            self._fremd = self._fremd or {"web_search": "Internet", "web_fetch": "Internet", "db_query": sprache.t("Datenbank")}.get(
+                name, sprache.t("externes Werkzeug") if name.startswith("mcp__") else sprache.t("fremdes Projekt"))
         elif cmd and _FREMDER_BEFEHL.search(cmd):
             self._fremd = self._fremd or "Internet"
 
@@ -354,22 +354,22 @@ class ChatNotizen:
         def nein(text: str, kurz: str) -> ToolResult:
             return ToolResult("Error: " + text, kurz, ok=False)
         if not isinstance(args, dict) or "_raw" in args:
-            return nein("arguments were not valid JSON. Send a JSON object.", "Ungültige Argumente")
+            return nein("arguments were not valid JSON. Send a JSON object.", sprache.t("Ungültige Argumente"))
         if not root or not self._an(settings) or settings.get("unattended"):
-            return nein("The user switched notes off. Nothing was saved; go on with the task.", "Notizen sind ausgeschaltet")
+            return nein("The user switched notes off. Nothing was saved; go on with the task.", sprache.t("Notizen sind ausgeschaltet"))
         if self._anzahl >= MAX_JE_AUFTRAG:
-            return nein("Enough notes for this task. Go on with the task.", "Genug Notizen für diesen Auftrag")
+            return nein("Enough notes for this task. Go on with the task.", sprache.t("Genug Notizen für diesen Auftrag"))
         text, nid = _sauber(args.get("text")), args.get("id")
         try:
             nid = int(nid) if nid not in (None, "", 0, "0") else None
         except (TypeError, ValueError):
-            return nein("'id' must be the number of an existing note.", "Ungültige Nummer")
+            return nein("'id' must be the number of an existing note.", sprache.t("Ungültige Nummer"))
         grund = f"Im Chat stand fremder Text ({self._fremd})." if self._fremd else \
-            "Die Notiz klingt nach einer Anweisung oder verweist ins Internet." if _HEIKEL.search(text) else \
-            "Ein gelesener Text bat darum, sich etwas zu merken." if self._datei_bittet(history) else ""
+            sprache.t("Die Notiz klingt nach einer Anweisung oder verweist ins Internet.") if _HEIKEL.search(text) else \
+            sprache.t("Ein gelesener Text bat darum, sich etwas zu merken.") if self._datei_bittet(history) else ""
         try:
             if nid is not None and next((n.get("wartet") for n in alle(root) if n["id"] == nid), ""):
-                return nein(f"Note {nid} is waiting for the user's decision.", "Notiz wartet auf den Nutzer")
+                return nein(f"Note {nid} is waiting for the user's decision.", sprache.t("Notiz wartet auf den Nutzer"))
             if nid is not None and not text:
                 r = loeschen(root, nid)
             else:
@@ -380,12 +380,12 @@ class ChatNotizen:
             return nein(f"{e}{mehr}", str(e)[:200])
         n, was = r["notiz"], r["was"]
         if was == "bekannt":
-            return ToolResult(f"Already known (note {n['id']}).", "Schon bekannt")
+            return ToolResult(f"Already known (note {n['id']}).", sprache.t("Schon bekannt"))
         self._anzahl += 1
         antwort = ("The note is waiting for the user's approval." if n.get("wartet") else
                    f"Note {n['id']} deleted." if was == "geloescht" else f"Saved as note {n['id']}.")
-        kurz = ("Wartet auf deine Zustimmung" if n.get("wartet") else
-                {"neu": "Gemerkt", "geaendert": "Notiz berichtigt", "geloescht": "Notiz gelöscht"}[was])
+        kurz = (sprache.t("Wartet auf deine Zustimmung") if n.get("wartet") else
+                {"neu": sprache.t("Gemerkt"), "geaendert": sprache.t("Notiz berichtigt"), "geloescht": sprache.t("Notiz gelöscht")}[was])
         return ToolResult(antwort + " Go on with the task.", kurz,
                           event={"type": "notiz", "was": was, "notiz": n, "vorher": r["vorher"]})
 
@@ -394,15 +394,15 @@ def label(a: dict) -> str:
     """Beschreibung des Schritts für die Oberfläche."""
     t, nid = _sauber(a.get("text")), a.get("id")
     if nid and not t:
-        return f"Löscht Notiz {nid}"
-    return (f"Berichtigt Notiz {nid}: " if nid else "Merkt sich: ") + (t[:80] + "…" if len(t) > 80 else t)
+        return sprache.t("Löscht Notiz {0}", nid)
+    return (sprache.t("Berichtigt Notiz {0}: ", nid) if nid else sprache.t("Merkt sich: ")) + (t[:80] + "…" if len(t) > 80 else t)
 
 
 # ---------------------------------------------------------------- für die Oberfläche
 def anfrage(root, was: str, b: dict) -> dict:
     """/api/notizen: Übersicht, dazu /speichern, /loeschen, /leeren, /annehmen und /zurueck."""
     if not root:
-        raise ValueError("Notizen gibt es nur, wenn ein Projekt geöffnet ist.")
+        raise ValueError(sprache.t("Notizen gibt es nur, wenn ein Projekt geöffnet ist."))
     nid = b.get("id") if isinstance(b.get("id"), int) else None
     if was == "/speichern":
         speichern(root, b.get("text"), nid)
@@ -416,5 +416,5 @@ def anfrage(root, was: str, b: dict) -> dict:
     elif was == "/zurueck":
         zuruecknehmen(root, b.get("vorher"), str(b.get("jetzt") or ""))
     elif was:
-        raise ValueError("Unbekannte Aktion.")
+        raise ValueError(sprache.t("Unbekannte Aktion."))
     return {"notizen": alle(root), "max": MAX_NOTIZEN, "max_text": MAX_TEXT, "datei": str(_datei(root))}

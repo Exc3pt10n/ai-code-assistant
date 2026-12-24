@@ -24,6 +24,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from . import sprache
+
 WIN = os.name == "nt"
 NO_WINDOW = 0x08000000 if WIN else 0
 UA = {"User-Agent": "AI-Code-Assistant (Werkzeuge einrichten)"}
@@ -163,6 +165,7 @@ def plan() -> list[dict]:
     """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt."""
     out = []
     for cid, label, mb, win_only in COMPONENTS:
+        label = sprache.t(label)
         if win_only and not WIN:
             continue
         have = _have(cid)
@@ -208,7 +211,7 @@ def download(url: str, sha256: str | None, progress=None, sha512_b64: str | None
         (not sha512_b64 and sha256 and h.hexdigest().lower() != sha256.lower())
     if bad:
         Path(tmp).unlink(missing_ok=True)
-        raise ToolError(f"Prüfsumme stimmt nicht für {url.rsplit('/', 1)[-1]} – Download verworfen.")
+        raise ToolError(sprache.t("Prüfsumme stimmt nicht für {0} – Download verworfen.", url.rsplit('/', 1)[-1]))
     return Path(tmp)
 
 
@@ -286,13 +289,13 @@ def node_sha(ver: str, fname: str) -> str:
         p = line.split()
         if len(p) == 2 and p[1] == fname:
             return p[0]
-    raise ToolError(f"Keine Prüfsumme für {fname} gefunden.")
+    raise ToolError(sprache.t("Keine Prüfsumme für {0} gefunden.", fname))
 
 
 def install_node(log, progress) -> str:
     ver, url, fname = node_source()
     sha = node_sha(ver, fname)
-    log(f"Lade Node.js {ver} …")
+    log(sprache.t("Lade Node.js {0} …", ver))
     f = download(url, sha, progress)
     try:
         extract(f, base() / "node", strip=1)
@@ -304,15 +307,15 @@ def install_node(log, progress) -> str:
 def install_npm(log, progress) -> str:
     npm = _which("npm")
     if not npm:
-        raise ToolError("Node.js fehlt – zuerst Node.js einrichten.")
-    log("Lade die Sprachserver und abaplint (npm) …")
+        raise ToolError(sprache.t("Node.js fehlt – zuerst Node.js einrichten."))
+    log(sprache.t("Lade die Sprachserver und abaplint (npm) …"))
     prefix = base() / "npm"
     prefix.mkdir(parents=True, exist_ok=True)
     r = _run([npm, "install", "-g", "--prefix", str(prefix), "--no-audit", "--no-fund", "--loglevel=error",
               *NPM_PACKAGES], shell=WIN)
     if r.returncode != 0:
-        raise ToolError("npm install ist fehlgeschlagen: " + (r.stderr or r.stdout).strip()[-500:])
-    return "Sprachserver und abaplint"
+        raise ToolError(sprache.t("npm install ist fehlgeschlagen: ") + (r.stderr or r.stdout).strip()[-500:])
+    return sprache.t("Sprachserver und abaplint")
 
 
 def install_abapunit(log, progress) -> str:
@@ -332,7 +335,7 @@ def php_source(index: dict) -> tuple[str, str, str]:
         for k, v in rel.items():
             if isinstance(v, dict) and k.startswith("nts-") and k.endswith("-x64") and v.get("zip"):
                 return rel.get("version", minor), v["zip"]["path"], v["zip"].get("sha256", "")
-    raise ToolError("Keine passende PHP-Version gefunden.")
+    raise ToolError(sprache.t("Keine passende PHP-Version gefunden."))
 
 
 PHP_EXTENSIONS = ["curl", "fileinfo", "mbstring", "openssl", "pdo_sqlite", "sqlite3", "zip"]
@@ -353,8 +356,8 @@ def php_ini(dest: Path) -> None:
 def install_php(log, progress) -> str:
     ver, fname, sha = php_source(json.loads(_get(PHP_INDEX)))
     if not sha:
-        raise ToolError("windows.php.net nennt keine Prüfsumme – abgebrochen.")
-    log(f"Lade PHP {ver} …")
+        raise ToolError(sprache.t("windows.php.net nennt keine Prüfsumme – abgebrochen."))
+    log(sprache.t("Lade PHP {0} …", ver))
     f = download(PHP_BASE + fname, sha, progress)
     dest = base() / "php"
     try:
@@ -364,8 +367,8 @@ def install_php(log, progress) -> str:
     php_ini(dest)
     r = _run([str(dest / "php.exe"), "-v"], timeout=30)
     if r.returncode != 0:
-        raise ToolError("PHP ist geladen, startet aber nicht – meist fehlt die Microsoft Visual C++ Laufzeit. "
-                        f"Bitte installieren: {VCREDIST} – danach funktioniert PHP ohne neuen Download.")
+        raise ToolError(sprache.t("PHP ist geladen, startet aber nicht – meist fehlt die Microsoft Visual C++ Laufzeit. "
+                          "Bitte installieren: {0} – danach funktioniert PHP ohne neuen Download.", VCREDIST))
     return f"PHP {ver}"
 
 
@@ -373,7 +376,7 @@ def python_version(versions: list[str]) -> str:
     """Neueste stabile 3.x-Version aus dem NuGet-Verzeichnis."""
     stable = [v for v in versions if re.fullmatch(r"3\.\d+\.\d+", v)]
     if not stable:
-        raise ToolError("Keine stabile Python-Version auf nuget.org gefunden.")
+        raise ToolError(sprache.t("Keine stabile Python-Version auf nuget.org gefunden."))
     return max(stable, key=lambda v: tuple(int(x) for x in v.split(".")))
 
 
@@ -383,8 +386,8 @@ def install_python(log, progress) -> str:
     entry = json.loads(_get(reg["catalogEntry"]))
     sha = entry.get("packageHash") if (entry.get("packageHashAlgorithm") or "").upper() == "SHA512" else None
     if not sha:
-        raise ToolError("nuget.org nennt keine Prüfsumme für Python – abgebrochen.")
-    log(f"Lade Python {ver} …")
+        raise ToolError(sprache.t("nuget.org nennt keine Prüfsumme für Python – abgebrochen."))
+    log(sprache.t("Lade Python {0} …", ver))
     f = download(reg["packageContent"], None, progress, sha512_b64=sha)
     dest = base() / "python"
     try:
@@ -394,7 +397,7 @@ def install_python(log, progress) -> str:
     exe = dest / "tools" / "python.exe"
     r = _run([str(exe), "-c", "import sys; print(sys.version.split()[0])"], timeout=60)
     if r.returncode != 0:
-        raise ToolError("Python ist geladen, startet aber nicht: " + (r.stderr or r.stdout).strip()[-300:])
+        raise ToolError(sprache.t("Python ist geladen, startet aber nicht: ") + (r.stderr or r.stdout).strip()[-300:])
     _run([str(exe), "-m", "ensurepip", "--default-pip"], timeout=300)    # pip dazu; Fehler hier sind nicht schlimm
     return f"Python {ver}"
 
@@ -409,14 +412,14 @@ def git_source(release: dict) -> tuple[str, str, str]:
                 m = re.search(re.escape(n) + r"\s*\|\s*([0-9a-f]{64})", release.get("body") or "")
                 sha = m.group(1) if m else ""
             return release.get("tag_name", ""), a["browser_download_url"], sha
-    raise ToolError("MinGit nicht in der aktuellen Git-for-Windows-Version gefunden.")
+    raise ToolError(sprache.t("MinGit nicht in der aktuellen Git-for-Windows-Version gefunden."))
 
 
 def install_git(log, progress) -> str:
     ver, url, sha = git_source(json.loads(_get(GIT_RELEASE)))
     if not sha:
-        raise ToolError("GitHub nennt keine Prüfsumme für MinGit – abgebrochen.")
-    log(f"Lade Git {ver} …")
+        raise ToolError(sprache.t("GitHub nennt keine Prüfsumme für MinGit – abgebrochen."))
+    log(sprache.t("Lade Git {0} …", ver))
     f = download(url, sha, progress)
     try:
         extract(f, base() / "git")
@@ -430,7 +433,7 @@ def dotnet_channel(index: dict) -> str:
     lts = [r for r in index.get("releases-index") or []
            if r.get("release-type") == "lts" and r.get("support-phase") in ("active", "maintenance")]
     if not lts:
-        raise ToolError("Keine passende .NET-Version gefunden.")
+        raise ToolError(sprache.t("Keine passende .NET-Version gefunden."))
     return max(lts, key=lambda r: [int(x) for x in re.findall(r"\d+", r["channel-version"])])["releases.json"]
 
 
@@ -444,7 +447,7 @@ def dotnet_source(releases: dict, rid: str) -> tuple[str, str, str]:
             for f in sdk.get("files") or []:
                 if f.get("rid") == rid and f.get("url", "").endswith((".zip", ".tar.gz")) and f.get("hash"):
                     return ver, f["url"], base64.b64encode(bytes.fromhex(f["hash"])).decode()
-    raise ToolError(f"Kein .NET SDK mit Prüfsumme für dieses System ({rid}) gefunden.")
+    raise ToolError(sprache.t("Kein .NET SDK mit Prüfsumme für dieses System ({0}) gefunden.", rid))
 
 
 def install_dotnet(log, progress) -> str:
@@ -452,7 +455,7 @@ def install_dotnet(log, progress) -> str:
     system = "win" if WIN else "osx" if sys.platform == "darwin" else "linux"
     rid = f"{system}-{'arm64' if machine.lower() in ('arm64', 'aarch64') else 'x64'}"
     ver, url, sha = dotnet_source(json.loads(_get(dotnet_channel(json.loads(_get(DOTNET_INDEX))))), rid)
-    log(f"Lade das .NET SDK {ver} …")
+    log(sprache.t("Lade das .NET SDK {0} …", ver))
     f = download(url, None, progress, sha512_b64=sha)
     dest = base() / "dotnet"
     try:
@@ -461,19 +464,19 @@ def install_dotnet(log, progress) -> str:
         f.unlink(missing_ok=True)
     exe = dest / ("dotnet.exe" if WIN else "dotnet")
     if not exe.exists():
-        raise ToolError("Das .NET SDK ließ sich nicht einrichten: unerwarteter Inhalt im Archiv.")
+        raise ToolError(sprache.t("Das .NET SDK ließ sich nicht einrichten: unerwarteter Inhalt im Archiv."))
     activate()
     r = _run([str(exe), "--version"], timeout=60)
     if r.returncode != 0:
-        raise ToolError("Das .NET SDK ist geladen, startet aber nicht: " + (r.stderr or r.stdout).strip()[-500:])
+        raise ToolError(sprache.t("Das .NET SDK ist geladen, startet aber nicht: ") + (r.stderr or r.stdout).strip()[-500:])
     return f".NET SDK {r.stdout.strip()}"
 
 
 def install_csharp_ls(log, progress) -> str:
     dotnet = _which("dotnet")
     if not dotnet:
-        raise ToolError(".NET SDK fehlt – zuerst .NET einrichten.")
-    log("Lade den C#-Sprachserver (dotnet tool) …")
+        raise ToolError(sprache.t(".NET SDK fehlt – zuerst .NET einrichten."))
+    log(sprache.t("Lade den C#-Sprachserver (dotnet tool) …"))
     # Neue csharp-ls-Versionen verlangen oft ein neueres SDK als das installierte (LTS) – dann ältere probieren.
     try:
         versions = json.loads(_get(CSHARP_LS_INDEX)).get("versions") or []
@@ -486,11 +489,11 @@ def install_csharp_ls(log, progress) -> str:
         r = _run(cmd + (["--version", v] if v else []), timeout=900)
         out = r.stdout + r.stderr
         if r.returncode == 0 or "already installed" in out:
-            return "C#-Sprachserver" + (f" {v}" if v else "")
+            return sprache.t("C#-Sprachserver") + (f" {v}" if v else "")
         last = out.strip()[-500:]
         if not re.search(r"DotnetToolSettings|not compatible|requires|framework|NETSDK", out, re.I):
             break                                   # anderer Fehler (z. B. kein Netz) – nicht weiter raten
-    raise ToolError("csharp-ls ließ sich nicht installieren: " + last)
+    raise ToolError(sprache.t("csharp-ls ließ sich nicht installieren: ") + last)
 
 
 INSTALLERS = {"node": install_node, "sprachserver": install_npm, "abapunit": install_abapunit, "php": install_php, "python": install_python,
@@ -510,7 +513,7 @@ def install(ids: list[str], log=print, progress=None) -> list[dict]:
                 progress(cid, (i + max(0.0, min(1.0, x))) / len(todo))
         prog(0)
         if NEEDS.get(cid) in failed:
-            results.append({"id": cid, "ok": False, "text": "übersprungen – Voraussetzung fehlt"})
+            results.append({"id": cid, "ok": False, "text": sprache.t("übersprungen – Voraussetzung fehlt")})
             failed.add(cid)
             continue
         t0 = time.time()

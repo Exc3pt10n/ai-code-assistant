@@ -17,6 +17,8 @@ import re
 import time
 import urllib.parse
 
+from . import sprache
+
 MAX_STEPS = 20
 MAX_INPUT = 5000               # Zeichen je Eingabe
 FIND_LIMIT = 3.0               # so lange wird auf ein Element gewartet, das noch fehlt, gesperrt oder verdeckt ist
@@ -159,14 +161,14 @@ def label(s: dict) -> str:
     """Ein Schritt auf Deutsch, für die Rückfrage."""
     t, x = s["target"], s["text"]
     if s["do"] == "click":
-        return f"Klicke auf „{t}“" + (" und bestätige die Rückfrage der Seite" if _accept(s) else "")
+        return sprache.t("Klicke auf „{0}“", t) + (sprache.t(" und bestätige die Rückfrage der Seite") if _accept(s) else "")
     if s["do"] == "type":
-        return f"Schreibe „{x}“ in „{t}“" if x else f"Leere „{t}“"
+        return sprache.t("Schreibe „{0}“ in „{1}“", x, t) if x else sprache.t("Leere „{0}“", t)
     if s["do"] == "select":
-        return f"Wähle „{x}“ in „{t}“"
+        return sprache.t("Wähle „{0}“ in „{1}“", x, t)
     if s["do"] == "press":
-        return f"Drücke {'Leertaste' if x == ' ' else x}" + (f" in „{t}“" if t else "")
-    return f"Warte {s['pause']:g} s" if "pause" in s else f"Warte auf „{t}“"
+        return sprache.t("Drücke {0}", 'Leertaste' if x == ' ' else x) + (sprache.t(" in „{0}“", t) if t else "")
+    return sprache.t("Warte {0} s", f"{s['pause']:g}") if "pause" in s else sprache.t("Warte auf „{0}“", t)
 
 
 def _accept(s: dict) -> bool:
@@ -406,9 +408,9 @@ class _Run:
                                                       "contextId": ctx}, self.session)
                 if "exceptionDetails" not in r:
                     return r["result"]["value"]
-                why = (r["exceptionDetails"].get("exception") or {}).get("description") or "Fehler"
+                why = (r["exceptionDetails"].get("exception") or {}).get("description") or sprache.t("Fehler")
                 if time.monotonic() > end:
-                    raise ViewError(f"Die Suche in der Seite ist fehlgeschlagen ({why[:200]}).")
+                    raise ViewError(sprache.t("Die Suche in der Seite ist fehlgeschlagen ({0}).", why[:200]))
             except ViewError:
                 if self.br.should_stop() or self.w.crashed or time.monotonic() > end:
                     raise
@@ -442,23 +444,23 @@ class _Run:
         if state == "none":
             raise _Failed("not found. " + ({"type": "Fields", "select": "Selection lists"}.get(s["do"], "Elements")
                                            + " on the page" if items else "The page has no such elements."),
-                          "nicht gefunden", items, total)
+                          sprache.t("nicht gefunden"), items, total)
         if state == "many":
             raise _Failed(f"{total} elements match. Repeat with one of these CSS selectors as target", "mehrdeutig", items, total)
         if state == "option":
-            raise _Failed("no single option matches. Options", "Auswahl nicht gefunden", items, total)
+            raise _Failed("no single option matches. Options", sprache.t("Auswahl nicht gefunden"), items, total)
         if state == "elsewhere":
             raise _Failed(f"the page is now at {r['url'][:200]}. The steps are only allowed for the address they started at; "
-                          "call view_page with that address to continue there", "andere Adresse, braucht eigenen Aufruf")
+                          "call view_page with that address to continue there", sprache.t("andere Adresse, braucht eigenen Aufruf"))
         if state == "disabled":
-            raise _Failed(f"{r['what']} is disabled", "gesperrt")
+            raise _Failed(f"{r['what']} is disabled", sprache.t("gesperrt"))
         if state == "covered":
-            raise _Failed(f"the element is covered by: {r['what']}", "verdeckt")
+            raise _Failed(f"the element is covered by: {r['what']}", sprache.t("verdeckt"))
         if state == "format":
             how = {"date": "2026-12-31", "time": "14:30", "datetime-local": "2026-12-31T14:30", "month": "2026-12",
                    "week": "2026-W52", "color": "#ff0000"}.get(r["what"], "a number")
-            raise _Failed(f"a {r['what']} field needs a value like {how}", "Wert passt nicht")
-        raise _Failed(*_WHY[state])
+            raise _Failed(f"a {r['what']} field needs a value like {how}", sprache.t("Wert passt nicht"))
+        raise _Failed(_WHY[state][0], sprache.t(_WHY[state][1]))
 
     def key(self, k: dict, wait: bool = True):
         base = {x: k[x] for x in ("key", "code", "windowsVirtualKeyCode", "modifiers")}
@@ -480,7 +482,7 @@ class _Run:
             end = min(self.end, time.monotonic() + WAIT_LIMIT)
             while self.ask("wait", s["target"])["state"] != "ok":
                 if time.monotonic() >= end:
-                    raise _Failed(f"did not appear within {WAIT_LIMIT:.0f} seconds", "nicht erschienen")
+                    raise _Failed(f"did not appear within {WAIT_LIMIT:.0f} seconds", sprache.t("nicht erschienen"))
                 self.pump(0.2)
             return ""
         r = self.find(s)
@@ -525,16 +527,16 @@ def run(br, w, session: str, url: str, steps: list[dict]) -> dict:
         w.accept, w.left_page, before = _accept(s), "", (len(w.dialogs), len(w.windows))
         try:
             if time.monotonic() >= r.end:
-                raise _Failed(f"the time limit of {STEPS_LIMIT:.0f} seconds for all steps is over", "Zeit abgelaufen")
+                raise _Failed(f"the time limit of {STEPS_LIMIT:.0f} seconds for all steps is over", sprache.t("Zeit abgelaufen"))
             note = r.step(s)
         except _Failed as e:
             out.update(failed=f"Step {n} ({name}) failed: {e}", short=e.short, items=e.items, more=e.total - len(e.items))
             break
         except TimeoutError:
-            raise ViewError(f"Nach Schritt {n} ({name}) reagiert die Seite nicht mehr, vielleicht wegen einer Endlosschleife "
-                            "in ihrem Skript.") from None
+            raise ViewError(sprache.t("Nach Schritt {0} ({1}) reagiert die Seite nicht mehr, vielleicht wegen einer "
+                              "Endlosschleife in ihrem Skript.", n, name)) from None
         if w.crashed:
-            raise ViewError(f"Die Seite ist nach Schritt {n} ({name}) abgestürzt.")
+            raise ViewError(sprache.t("Die Seite ist nach Schritt {0} ({1}) abgestürzt.", n, name))
         out["done"] = n
         notes = [note] if note else []
         if w.left_page:
@@ -548,7 +550,7 @@ def run(br, w, session: str, url: str, steps: list[dict]) -> dict:
     try:
         out["fields"] = r.ask("fields").get("list") or []
     except TimeoutError:
-        raise ViewError("Nach den Schritten reagiert die Seite nicht mehr.") from None
+        raise ViewError(sprache.t("Nach den Schritten reagiert die Seite nicht mehr.")) from None
     return out
 
 
@@ -562,5 +564,5 @@ def report(b: dict) -> str:
 
 def summary(b: dict) -> str:
     if b["failed"]:
-        return f"Schritt {b['done'] + 1} von {b['total']} nicht möglich: {b['short']}"
-    return "1 Schritt ausgeführt" if b["total"] == 1 else f"{b['total']} Schritte ausgeführt"
+        return sprache.t("Schritt {0} von {1} nicht möglich: {2}", b['done'] + 1, b['total'], b['short'])
+    return sprache.t("1 Schritt ausgeführt") if b["total"] == 1 else sprache.t("{0} Schritte ausgeführt", b['total'])

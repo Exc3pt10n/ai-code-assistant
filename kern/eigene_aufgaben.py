@@ -18,7 +18,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import programmpfad
+from . import programmpfad, sprache
 from .config import data_dir
 from .project import is_test_path
 
@@ -88,8 +88,8 @@ def start_state(project, originals: dict) -> dict[str, bytes]:
             files[rel] = orig
             total += len(orig)
     if len(files) > MAX_FILES or total > MAX_BYTES:
-        raise ValueError(f"Das Projekt ist zu groß für eine Prüfaufgabe ({len(files)} Dateien, "
-                         f"{total / 1e6:.0f} MB; höchstens {MAX_FILES} Dateien und {MAX_BYTES // 1_000_000} MB).")
+        raise ValueError(sprache.t("Das Projekt ist zu groß für eine Prüfaufgabe ({0} Dateien, {1} MB; höchstens {2} Dateien "
+                           "und {3} MB).", len(files), f'{total / 1000000.0:.0f}', MAX_FILES, MAX_BYTES // 1_000_000))
     return files
 
 
@@ -160,13 +160,13 @@ def save(project, text: str, originals: dict, check: str, test_command: str | No
     """Legt eine Prüfaufgabe an und liefert ihre Beschreibung (id, titel, ordner …)."""
     text = (text or "").strip()
     if not text:
-        raise ValueError("Der Auftragstext fehlt.")
+        raise ValueError(sprache.t("Der Auftragstext fehlt."))
     if check == "tests" and test_command:
         pruef, meta = _check_tests(project, test_command)
     elif check == "selftest" and selftest and selftest[1].strip():
         pruef, meta = _check_selftest(*selftest)
     else:
-        raise ValueError("Für diesen Auftrag gibt es keine Prüfung (weder Projekttests noch Selbsttest).")
+        raise ValueError(sprache.t("Für diesen Auftrag gibt es keine Prüfung (weder Projekttests noch Selbsttest)."))
     start = start_state(project, originals)
     changed = [r for r in originals if not _is_selftest(r)]
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -185,7 +185,7 @@ def save(project, text: str, originals: dict, check: str, test_command: str | No
             f = tmp / "pruefung" / rel
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(src, encoding="utf-8", newline="\n")
-        info = {"titel": title or title_of(text), "sprache": language_of(changed or start), "art": "Eigener Auftrag",
+        info = {"titel": title or title_of(text), "sprache": language_of(changed or start), "art": sprache.t("Eigener Auftrag"),
                 "stufe": "eigene", "auftrag": text, "pruefung": meta, "projekt": project.root.name,
                 "geaendert": changed[:50], "erstellt": time.strftime("%Y-%m-%d %H:%M:%S")}
         (tmp / "aufgabe.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -200,12 +200,12 @@ def save(project, text: str, originals: dict, check: str, test_command: str | No
 def _missing(meta: dict) -> str | None:
     """Fehlt auf diesem PC, was die Prüfung braucht? (zählt dann als „übersprungen“, nicht als Fehler)"""
     if meta.get("mit") == "node" and not shutil.which("node"):
-        return "node ist nicht installiert"
+        return sprache.t("node ist nicht installiert")
     cmd = (meta.get("befehl") or "").split()
     if cmd and cmd[0].lower() not in ("python", "python3", "py"):
         exe = cmd[0].lstrip("./")
         if not shutil.which(exe) and not shutil.which(cmd[0]):
-            return f"{exe} ist nicht installiert"
+            return sprache.t("{0} ist nicht installiert", exe)
     return None
 
 
@@ -262,10 +262,10 @@ def rename(task_id: str, title: str) -> str:
     """Titel einer eigenen Aufgabe ändern. Liefert den neuen Titel."""
     title = " ".join(str(title or "").split())[:120]
     if not title:
-        raise ValueError("Bitte einen Titel eingeben.")
+        raise ValueError(sprache.t("Bitte einen Titel eingeben."))
     d = _folder(task_id)
     if d is None:
-        raise ValueError("Diese Aufgabe gibt es nicht mehr.")
+        raise ValueError(sprache.t("Diese Aufgabe gibt es nicht mehr."))
     meta_f = d / "aufgabe.json"
     info = json.loads(meta_f.read_text(encoding="utf-8"))
     info["titel"] = title
@@ -289,10 +289,10 @@ def from_agent(agent, turn: str, title: str | None = None) -> dict:
     Startstand verfälschen)."""
     last = getattr(agent, "last_task", None)
     if not last or last.get("turn") != turn:
-        raise ValueError("Speichern geht nur für den letzten gelösten Auftrag in diesem Chat.")
+        raise ValueError(sprache.t("Speichern geht nur für den letzten gelösten Auftrag in diesem Chat."))
     cs = agent.turn_changes.get(turn)
     if cs is None:
-        raise ValueError("Für diesen Auftrag sind keine Änderungen mehr gespeichert.")
+        raise ValueError(sprache.t("Für diesen Auftrag sind keine Änderungen mehr gespeichert."))
     test_cmd = agent.project.detect_test_command() if last["check"] == "tests" else None
     res = save(agent.project, last["text"], dict(cs.originals), last["check"], test_cmd, last.get("selftest"), title)
     agent.last_task = None          # nicht doppelt speichern

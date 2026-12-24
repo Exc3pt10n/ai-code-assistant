@@ -316,6 +316,7 @@ def _node(ausdruck):
     teile = [re.search(m, js, re.S | re.M).group() for m in
              (r"^const esc = .*?;$", r"^const ICONS = \{.*?^\};$", r"^const ic = .*?;$",
               r"^// -+ Rückfragen zeigen alles.*?^// -+ Ende Rückfragen$", r"^function md\(src\).*?^\}$", r"^function diffHtml\(.*?^\}$")]
+    teile.insert(0, f"const T = require({json.dumps(str(UI / 'i18n.js'))}).i18nMachen(null), LOCALE = 'de-DE', KOMMA = ',';")
     r = subprocess.run([node, "-e", "\n".join(teile) + f"\nconsole.log(JSON.stringify({ausdruck}))"], capture_output=True,
                        text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr[-800:]

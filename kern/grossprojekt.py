@@ -29,7 +29,7 @@ import urllib.request
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
-from . import aufgaben
+from . import aufgaben, sprache
 from .config import data_dir
 
 PROJEKT = {
@@ -64,13 +64,13 @@ def titel() -> str:
 
 
 def mb(n: float) -> str:
-    return f"{n / 1_000_000:.1f}".replace(".", ",")
+    return sprache.zahl(f"{n / 1_000_000:.1f}")
 
 
 def hinweis() -> str:
-    dateien = f"{PROJEKT['dateien']:,}".replace(",", ".")
-    return (f"{titel()} (Syntax-Hervorhebung in Python, Lizenz {PROJEKT['lizenz']}, {dateien} Dateien) – "
-            f"wird beim ersten Lauf heruntergeladen (ca. {mb(PROJEKT['bytes'])} MB)")
+    dateien = sprache.tausend(PROJEKT["dateien"])
+    return (sprache.t("{0} (Syntax-Hervorhebung in Python, Lizenz {1}, {2} Dateien) – wird beim ersten Lauf "
+              "heruntergeladen (ca. {3} MB)", titel(), PROJEKT['lizenz'], dateien, mb(PROJEKT['bytes'])))
 
 
 def ordner() -> Path:
@@ -180,7 +180,7 @@ def bereitstellen(fortschritt: Callable[[str], None] | None = None, ziel: Path |
     archiv = ziel / "archiv.tar.gz"
     if not archiv.is_file():
         teil = ziel / "archiv.tar.gz.teil"
-        melde(f"Lade Testprojekt {titel()} … ({mb(PROJEKT['bytes'])} MB)")
+        melde(sprache.t("Lade Testprojekt {0} … ({1} MB)", titel(), mb(PROJEKT['bytes'])))
         req = urllib.request.Request(PROJEKT["url"], headers={"User-Agent": "AI-Code-Assistant"})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r, open(teil, "wb") as out:
@@ -193,26 +193,24 @@ def bereitstellen(fortschritt: Callable[[str], None] | None = None, ziel: Path |
                     out.write(block)
                     geladen += len(block)
                     if geladen > MAX_BYTES:
-                        raise NichtVerfuegbar("Download des Testprojekts ist unerwartet groß – abgebrochen.")
+                        raise NichtVerfuegbar(sprache.t("Download des Testprojekts ist unerwartet groß – abgebrochen."))
                     if time.monotonic() - zuletzt > 0.5:
                         zuletzt = time.monotonic()
-                        melde(f"Lade Testprojekt {titel()} … ({mb(geladen)} von {mb(gesamt)} MB)")
+                        melde(sprache.t("Lade Testprojekt {0} … ({1} von {2} MB)", titel(), mb(geladen), mb(gesamt)))
         except NichtVerfuegbar:
             teil.unlink(missing_ok=True)
             raise
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             teil.unlink(missing_ok=True)
             grund = getattr(e, "reason", None) or e
-            raise NichtVerfuegbar(f"Testprojekt {titel()} konnte nicht geladen werden (keine Internetverbindung?"
-                                  f" – {grund})") from e
+            raise NichtVerfuegbar(sprache.t("Testprojekt {0} konnte nicht geladen werden (keine Internetverbindung? – {1})", titel(), grund)) from e
         teil.replace(archiv)
     if PROJEKT.get("archiv_sha256"):
         h = hashlib.sha256(archiv.read_bytes()).hexdigest()
         if h != PROJEKT["archiv_sha256"]:
             archiv.unlink(missing_ok=True)
-            raise NichtVerfuegbar(f"Testprojekt {titel()}: Prüfsumme des Archivs stimmt nicht – "
-                                  "Download beschädigt oder verändert.")
-    melde(f"Entpacke Testprojekt {titel()} …")
+            raise NichtVerfuegbar(sprache.t("Testprojekt {0}: Prüfsumme des Archivs stimmt nicht – Download beschädigt oder verändert.", titel()))
+    melde(sprache.t("Entpacke Testprojekt {0} …", titel()))
     neu = ziel / "projekt.neu"
     shutil.rmtree(neu, ignore_errors=True)
     try:
@@ -220,12 +218,11 @@ def bereitstellen(fortschritt: Callable[[str], None] | None = None, ziel: Path |
     except (ValueError, tarfile.TarError, OSError, EOFError) as e:
         shutil.rmtree(neu, ignore_errors=True)
         archiv.unlink(missing_ok=True)
-        raise NichtVerfuegbar(f"Testprojekt {titel()} ließ sich nicht entpacken ({e})") from e
+        raise NichtVerfuegbar(sprache.t("Testprojekt {0} ließ sich nicht entpacken ({1})", titel(), e)) from e
     if summe != PROJEKT["inhalt_sha256"]:
         shutil.rmtree(neu, ignore_errors=True)
         archiv.unlink(missing_ok=True)
-        raise NichtVerfuegbar(f"Testprojekt {titel()}: Prüfsumme des Inhalts stimmt nicht – Download beschädigt "
-                              "oder verändert.")
+        raise NichtVerfuegbar(sprache.t("Testprojekt {0}: Prüfsumme des Inhalts stimmt nicht – Download beschädigt oder verändert.", titel()))
     shutil.rmtree(projekt_ordner(ziel), ignore_errors=True)
     neu.replace(projekt_ordner(ziel))
     archiv.unlink(missing_ok=True)       # entpackt reicht; spart Platz
@@ -324,7 +321,7 @@ def basis(python_cmd: list[str], no_window: int = 0, ziel: Path | None = None) -
                            capture_output=True, text=True, timeout=900, encoding="utf-8", errors="replace",
                            creationflags=no_window, env=env)
         if r.returncode != 0 or not aus.is_file():
-            raise RuntimeError(f"Basislauf der Projekttests fehlgeschlagen: {(r.stdout + r.stderr)[-400:]}")
+            raise RuntimeError(sprache.t("Basislauf der Projekttests fehlgeschlagen: {0}", (r.stdout + r.stderr)[-400:]))
         b = json.loads(aus.read_text(encoding="utf-8"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

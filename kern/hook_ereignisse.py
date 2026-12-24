@@ -34,7 +34,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from . import hooks, projekttexte
+from . import hooks, projekttexte, sprache
 from .config import is_free_dir
 
 VOR = ".aica/vor_befehl.txt"
@@ -92,7 +92,7 @@ def lesen(text: str, rel: str) -> tuple[list[tuple[list[str], str]], list[str]]:
         if trenner and befehl.strip() and muster and all(muster):
             regeln.append((muster, befehl.strip()))
         else:
-            unklar.append(f"Zeile {nr}: {z[:120]}")
+            unklar.append(sprache.t("Zeile {0}: {1}", nr, z[:120]))
     return regeln, unklar
 
 
@@ -101,7 +101,7 @@ def anzahl(root: Path) -> int:
 
 
 def fuer_oberflaeche(root: Path) -> dict:
-    return {k: {"text": text_von(root, rel) or VORLAGE[rel], "path": rel} for k, rel in (("vor", VOR), ("ende", ENDE))}
+    return {k: {"text": text_von(root, rel) or sprache.t(VORLAGE[rel]), "path": rel} for k, rel in (("vor", VOR), ("ende", ENDE))}
 
 
 def pruefen(text: str, rel: str) -> str:
@@ -109,8 +109,8 @@ def pruefen(text: str, rel: str) -> str:
     text = str(text or "").replace("\r\n", "\n")[:20000]
     unklar = lesen(text, rel)[1]
     if unklar:
-        raise ValueError(f"{NAME[rel]}: {unklar[0]} – erwartet wird "
-                         + ("„geändert: Befehl“ oder „immer: Befehl“." if rel == ENDE else "„Muster: Prüfbefehl“."))
+        raise ValueError(sprache.t("{0}: {1} – erwartet wird ", sprache.t(NAME[rel]), unklar[0])
+                         + (sprache.t("„geändert: Befehl“ oder „immer: Befehl“.") if rel == ENDE else sprache.t("„Muster: Prüfbefehl“.")))
     return text
 
 
@@ -219,7 +219,7 @@ class Lauf:
         self.entschieden: dict[str, bool] = {}
         if self.an and not self.texte[VOR] and self.texte[VOR] is not None and hooks.trusted_digest(self.quelle, VOR):
             hooks.trust_text(self.quelle, VOR, None)            # nur einmal melden
-            self._melden(f"Die Datei {VOR} gibt es nicht mehr – Befehle werden nicht mehr vorher geprüft.")
+            self._melden(sprache.t("Die Datei {0} gibt es nicht mehr – Befehle werden nicht mehr vorher geprüft.", VOR))
 
     def _melden(self, text: str) -> None:
         self.a.emit({"type": "notice", "turn": self.a.turn_id, "text": text})
@@ -247,7 +247,7 @@ class Lauf:
             else:
                 abgelehnt.add(h)
         if not ok:
-            self._melden(f"{NAME[rel]} ({rel}) sind nicht freigegeben und laufen nicht.")
+            self._melden(sprache.t("{0} ({1}) sind nicht freigegeben und laufen nicht.", sprache.t(NAME[rel]), rel))
         self.entschieden[rel] = ok
         return ok
 
@@ -264,8 +264,8 @@ class Lauf:
         except (ValueError, OSError) as e:                    # z. B. Nullzeichen oder zu lang für die Umgebung
             out = f"could not start: {e}"
         a.emit({"type": "step_end", "turn": a.turn_id, "step": sid, "ok": code == 0,
-                "summary": "ok" if code == 0 else "abgebrochen" if a._stop else "nicht bestanden" if code is not None else
-                "lief nicht durch", "detail": out[:20000], "diff": "", "ms": round(sec * 1000)})
+                "summary": "ok" if code == 0 else "abgebrochen" if a._stop else sprache.t("nicht bestanden") if code is not None else
+                sprache.t("lief nicht durch"), "detail": out[:20000], "diff": "", "ms": round(sec * 1000)})
         return code, out
 
     # -- vor einem Befehl
@@ -276,14 +276,14 @@ class Lauf:
             return None
 
         def kaputt(grund: str):
-            self._melden(f"Prüfung vor einem Befehl ist kaputt ({grund[:200]}). Der Befehl wurde deshalb nicht "
-                         f"ausgeführt. Bitte {VOR} ansehen: Projektumgebung → Automatische Befehle.")
+            self._melden(sprache.t("Prüfung vor einem Befehl ist kaputt ({0}). Der Befehl wurde deshalb nicht ausgeführt. "
+                           "Bitte {1} ansehen: Projektumgebung → Automatische Befehle.", grund[:200], VOR))
             return ToolResult("Not run: the user's check before commands did not work, so the command was not allowed. "
                               f"Problem: {grund[-hooks.OUTPUT_CHARS:]}\nDo not work around it with another command and do not "
                               "change the check. Continue without this command and tell the user.",
-                              "abgelehnt – die Prüfung davor ist kaputt", ok=False)
+                              sprache.t("abgelehnt – die Prüfung davor ist kaputt"), ok=False)
         if self.texte[VOR] is None:
-            return kaputt(f"{VOR} lässt sich nicht lesen")
+            return kaputt(sprache.t("{0} lässt sich nicht lesen", VOR))
         regeln, unklar = self.regeln[VOR]
         cmds = passende(regeln, befehl)
         if not (cmds or unklar) or not self._frei(VOR):
@@ -292,20 +292,20 @@ class Lauf:
         if nein:
             return nein
         if unklar:                                            # unklar, was geschützt werden sollte: nichts durchlassen
-            return kaputt("nicht verständlich, " + unklar[0])
+            return kaputt(sprache.t("nicht verständlich, ") + unklar[0])
         for cmd in cmds:
-            code, out = self._ausfuehren("Vor dem Befehl: " + cmd, cmd,
+            code, out = self._ausfuehren(sprache.t("Vor dem Befehl: ") + cmd, cmd,
                                          {"AICA_EREIGNIS": "vor_befehl", "AICA_BEFEHL": befehl})
             if self.a._stop:
                 return self._gestoppt()
             if code == 0:
                 continue
             if code is None or code in (126, 127, 9009) or not out or _KAPUTT.search(out):
-                return kaputt(f"„{cmd}“: " + (out or f"Exit {code} ohne Begründung"))
+                return kaputt(f"„{cmd}“: " + (out or sprache.t("Exit {0} ohne Begründung", code)))
             erste = out.strip().splitlines()[0][:150]
             return ToolResult(f"Not run: the user's check before commands (`{cmd}`) refused this command. Reason:\n"
                               f"{out[-hooks.OUTPUT_CHARS:]}\nDo not work around it with another command. Do what the reason "
-                              "asks for, or tell the user.", f"abgelehnt: {erste}", ok=False)
+                              "asks for, or tell the user.", sprache.t("abgelehnt: {0}", erste), ok=False)
         return None
 
     def _skripte_geaendert(self):
@@ -318,11 +318,12 @@ class Lauf:
             namen = ", ".join(sorted(n for n in jetzt.keys() | self.skripte.keys() if jetzt.get(n) != self.skripte.get(n))[:3])
             if not self.entschieden.get("gemeldet"):
                 self.entschieden["gemeldet"] = True
-                self._melden(f"Das Skript der Prüfung vor Befehlen wurde in diesem Auftrag geändert ({namen}). Geprüfte Befehle "
-                             "laufen darum erst im nächsten Auftrag wieder; dann fragt die App, ob das neue Skript gelten soll.")
+                self._melden(sprache.t("Das Skript der Prüfung vor Befehlen wurde in diesem Auftrag geändert ({0}). Geprüfte "
+                               "Befehle laufen darum erst im nächsten Auftrag wieder; dann fragt die App, ob das neue "
+                               "Skript gelten soll.", namen))
             return ToolResult(f"Not run: the script of the user's check before commands was changed during this task ({namen}). "
                               "Checked commands stay blocked until the next task. Do not work around it; finish without "
-                              "commands and tell the user.", "abgelehnt – Prüfskript im Auftrag geändert", ok=False)
+                              "commands and tell the user.", sprache.t("abgelehnt – Prüfskript im Auftrag geändert"), ok=False)
         if "skripte" not in self.entschieden:
             stand = skriptstand(self.quelle, self._pruefbefehle) if self.quelle != self.root else jetzt
             neu, name = json.dumps(stand), VOR + "|skripte"
@@ -343,19 +344,19 @@ class Lauf:
                 hooks.merke(self.quelle, name, neu)
             self.entschieden["skripte"] = ok
             if not ok:
-                self._melden("Das Skript der Prüfung vor Befehlen hat sich seit deiner Freigabe geändert und ist nicht "
-                             "freigegeben. Geprüfte Befehle laufen in diesem Auftrag nicht.")
+                self._melden(sprache.t("Das Skript der Prüfung vor Befehlen hat sich seit deiner Freigabe geändert und ist nicht "
+                             "freigegeben. Geprüfte Befehle laufen in diesem Auftrag nicht."))
         if not self.entschieden["skripte"]:
             return ToolResult("Not run: the script of the user's check before commands has changed and the user has not approved "
                               "it. Do not work around it; continue without this command and tell the user.",
-                              "abgelehnt – geändertes Prüfskript nicht freigegeben", ok=False)
+                              sprache.t("abgelehnt – geändertes Prüfskript nicht freigegeben"), ok=False)
         return None
 
     def _gestoppt(self):
         if not self.a._stop:
             return None
         from .tools import ToolResult
-        return ToolResult("Not run: the user stopped the task.", "abgelehnt – gestoppt", ok=False)
+        return ToolResult("Not run: the user stopped the task.", sprache.t("abgelehnt – gestoppt"), ok=False)
 
     # -- bei Auftragsende
     def ende(self, fehler: str | None, dateien: list[dict], tool_stats: list) -> None:
@@ -364,13 +365,13 @@ class Lauf:
         if not self.an or a._stop or a.settings.get("keine_befehle"):      # Lauf darf nur lesen
             return
         if self.texte[ENDE] is None:
-            return self._melden(f"{ENDE} lässt sich nicht lesen – Befehle bei Auftragsende liefen nicht.")
+            return self._melden(sprache.t("{0} lässt sich nicht lesen – Befehle bei Auftragsende liefen nicht.", ENDE))
         regeln, unklar = self.regeln[ENDE]
         cmds = [cmd for muster, cmd in regeln if "immer" in muster or dateien]
         if not (cmds or unklar) or not self._frei(ENDE):
             return
         if unklar:
-            self._melden(f"In {ENDE} ist etwas nicht verständlich: {unklar[0]}")
+            self._melden(sprache.t("In {0} ist etwas nicht verständlich: {1}", ENDE, unklar[0]))
         status = "fehler" if fehler else "unvollständig" if (getattr(a, "_hit_limit", False)
                                                              or getattr(a, "_circle_stop", False)) else "fertig"
         da = [f["path"] for f in dateien if not f.get("deleted")]
@@ -381,13 +382,13 @@ class Lauf:
                 if not da:
                     continue
                 cmd = cmd.replace("{dateien}", " ".join(hooks.expand("{datei}", f) for f in da))
-            code, out = self._ausfuehren("Bei Auftragsende: " + cmd[:300], cmd, {
+            code, out = self._ausfuehren(sprache.t("Bei Auftragsende: ") + cmd[:300], cmd, {
                 "AICA_EREIGNIS": "auftragsende", "AICA_STATUS": status,
                 "AICA_DATEIEN": "\n".join(f["path"] for f in dateien)[:20000]})
             tool_stats.append({"tool": "hook", "ms": 0, "ok": code == 0})
             if code != 0 and not a._stop:
-                self._melden(f"Befehl bei Auftragsende meldet einen Fehler: {cmd[:200]}. Schreib „weiter“, damit das "
-                             "Modell sich darum kümmert.")
+                self._melden(sprache.t("Befehl bei Auftragsende meldet einen Fehler: {0}. Schreib „weiter“, damit das Modell sich "
+                               "darum kümmert.", cmd[:200]))
                 a.history.append({"role": "user", "content":
                                   f"[The user's end-of-task command `{cmd[:300]}` FAILED after your answer. Nothing to do now; "
                                   "if the user says continue, fix what it reports. Output:\n"

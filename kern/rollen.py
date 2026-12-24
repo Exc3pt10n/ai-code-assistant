@@ -24,7 +24,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from . import skills
+from . import skills, sprache
 from .config import data_dir
 
 PROJECT_DIRS = (".aica/agents", ".claude/agents")     # bei gleichem Namen gewinnt der erste
@@ -115,7 +115,7 @@ def usable(have: list[dict]) -> list[dict]:
 def get(root, rid: str) -> dict:
     s = next((s for s in found(root) if s["id"] == rid), None)
     if s is None:
-        raise ValueError("Diese Rolle gibt es nicht mehr.")
+        raise ValueError(sprache.t("Diese Rolle gibt es nicht mehr."))
     return s
 
 
@@ -125,7 +125,7 @@ def trust(root, rid: str, digest: str) -> None:
     if s["quelle"] != "projekt":
         return
     if not digest or s["digest"] != digest:
-        raise ValueError("Die Rolle hat sich gerade geändert. Bitte noch einmal ansehen.")
+        raise ValueError(sprache.t("Die Rolle hat sich gerade geändert. Bitte noch einmal ansehen."))
     with skills._lock:
         d = skills._state()
         d["freigaben"].setdefault(skills._key(root), {})[rid] = digest
@@ -147,7 +147,7 @@ def create_folder() -> Path:
     d = folder_all()
     d.mkdir(parents=True, exist_ok=True)
     if not any(d.iterdir()):
-        (d / "beispiel.md").write_text(EXAMPLE, encoding="utf-8")
+        (d / "beispiel.md").write_text(sprache.t(EXAMPLE), encoding="utf-8")
     return d
 
 
@@ -171,9 +171,9 @@ class ChatRollen:
         self._gesagt.update(s["id"] for s in self._warten)
         if not neu:
             return ""
-        return ("Dieses Projekt enthält Helfer-Rollen, die auf deine Freigabe warten: " + ", ".join(neu[:8])
-                + (f" und {len(neu) - 8} weitere" if len(neu) > 8 else "")
-                + ". Ansehen und freigeben: Einstellungen › Erweiterungen › Helfer-Rollen.")
+        return (sprache.t("Dieses Projekt enthält Helfer-Rollen, die auf deine Freigabe warten: ") + ", ".join(neu[:8])
+                + (sprache.t(" und {0} weitere", len(neu) - 8) if len(neu) > 8 else "")
+                + sprache.t(". Ansehen und freigeben: Einstellungen › Erweiterungen › Helfer-Rollen."))
 
     def specs(self, specs: list[dict], num_ctx: int) -> list[dict]:
         """`delegate_task` um die Rollen ergänzen. Ohne Rollen bleibt die Werkzeugliste unverändert."""
@@ -233,7 +233,7 @@ def anfrage(root, was: str, b: dict) -> dict:
         from . import diagnose
         diagnose.reveal(create_folder())
     elif was:
-        raise ValueError("Unbekannte Aktion.")
+        raise ValueError(sprache.t("Unbekannte Aktion."))
     return {"rollen": [{k: s[k] for k in ("id", "name", "beschreibung", "quelle", "frei", "an", "geaendert", "verdeckt")}
                        for s in found(root)],
             "ordner": str(folder_all()), "projektordner": list(PROJECT_DIRS) if root else []}

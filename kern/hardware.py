@@ -9,6 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import sprache
 from .config import PROFILES
 
 
@@ -260,17 +261,17 @@ def detect() -> dict:
             break
     note = None
     if gpu and gpu.get("integrated"):
-        note = (f"Nur Grafik im Prozessor erkannt ({gpu['name']}): Modelle laufen größtenteils auf dem Prozessor. "
-                "Darum empfiehlt AI Code Assistant kleinere Modelle.")
+        note = (sprache.t("Nur Grafik im Prozessor erkannt ({0}): Modelle laufen größtenteils auf dem Prozessor. "
+                  "Darum empfiehlt AI Code Assistant kleinere Modelle.", gpu['name']))
     elif gpu and gpu.get("vendor") == "apple":
-        note = ("Apple Silicon: Grafik und Prozessor teilen sich den Arbeitsspeicher. Rund zwei Drittel davon "
-                "stehen für das Modell bereit.")
+        note = (sprache.t("Apple Silicon: Grafik und Prozessor teilen sich den Arbeitsspeicher. Rund zwei Drittel davon "
+                "stehen für das Modell bereit."))
     elif gpu and gpu.get("vendor") == "amd":
-        note = ("AMD-Grafikkarte: Ollama nutzt sie unter Windows über ROCm oder Vulkan. Ob dein Modell wirklich "
-                "auf der Grafikkarte läuft, zeigt „% im Grafikspeicher“ in der Modellverwaltung.")
+        note = (sprache.t("AMD-Grafikkarte: Ollama nutzt sie unter Windows über ROCm oder Vulkan. Ob dein Modell wirklich "
+                "auf der Grafikkarte läuft, zeigt „% im Grafikspeicher“ in der Modellverwaltung."))
     elif gpu and gpu.get("vendor") == "intel":
-        note = ("Intel-Grafikkarte: Ollama unterstützt sie nur eingeschränkt (Vulkan). Prüfe in der Modellverwaltung, "
-                "ob das Modell wirklich auf der Grafikkarte läuft.")
+        note = (sprache.t("Intel-Grafikkarte: Ollama unterstützt sie nur eingeschränkt (Vulkan). Prüfe in der Modellverwaltung, "
+                "ob das Modell wirklich auf der Grafikkarte läuft."))
     return {
         "gpu_note": note,
         "os": platform.system(),

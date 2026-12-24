@@ -27,3 +27,5 @@ def _eigener_datenordner(tmp_path, monkeypatch):
     # Installierte Sprachserver (pyright …) nicht benutzen – Tests sollen überall gleich laufen.
     # Die Tests zu V2 schalten einen eigenen Schein-Server ein.
     monkeypatch.setenv("KERN_LSP", "aus")
+    # Die Tests vergleichen deutsche Meldungen, auch auf einem englischen Rechner. test_sprache.py stellt um.
+    monkeypatch.setenv("KERN_SPRACHE", os.environ.get("TESTSPRACHE", "de"))

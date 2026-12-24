@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
-from . import gitsicher, guard, protokoll, tools
+from . import gitsicher, guard, protokoll, sprache, tools
 from .agent import Agent, clean_text
 from .config import DEFAULTS, Settings, data_dir
 from .project import Project
@@ -65,7 +65,7 @@ def _push_adressen(root: Path) -> list[tuple[str, str]]:
                           timeout=10)
     except (OSError, subprocess.SubprocessError):
         return []
-    if r.gesperrt and r.stderr != gitsicher.KEIN_PROJEKT:       # Einstellungen nicht vertraut: vorsichtshalber ohne Anmeldung
+    if r.gesperrt and not sprache.beginnt(r.stderr, gitsicher.KEIN_PROJEKT):       # Einstellungen nicht vertraut: vorsichtshalber ohne Anmeldung
         return [("gesperrt", "")]
     return [(k, v) for k, _, v in (e.partition("\n") for e in r.stdout.split("\0")) if v]
 
@@ -86,7 +86,7 @@ class LaufSettings(Settings):
         pass
 
     def _keep_broken(self):
-        self.notices.append("Die Einstellungen ließen sich nicht lesen; es gelten die Standardwerte.")
+        self.notices.append(sprache.t("Die Einstellungen ließen sich nicht lesen; es gelten die Standardwerte."))
 
 
 def einstellen(st: LaufSettings, schreiben: bool, befehle: bool, schutz: bool = True) -> LaufSettings:
@@ -146,7 +146,7 @@ class Lauf:
         if kind == "command" and self.befehle and not detail.get("reason"):
             return "ja"
         if kind == "sandbox" and "geht in diesem Projekt nicht" not in str(detail.get("reason")):    # das meldet schon der Schritt
-            e = {"schritt": f"Führe aus: {detail.get('command')}", "grund": f"Schreibschutz: {detail.get('reason')}"}
+            e = {"schritt": sprache.t("Führe aus: {0}", detail.get('command')), "grund": sprache.t("Schreibschutz: {0}", detail.get('reason'))}
             if e not in self.abgelehnt:
                 self.abgelehnt.append(e)
         return "nein"
@@ -157,7 +157,7 @@ class Lauf:
             return command, command, ToolResult(
                 f"Not run: `{was}` changes git history, branches or GitHub, and no user is available to approve it. "
                 "Leave commits and branches alone and continue with the task.",
-                f"abgelehnt (niemand da): {was} verändert den Git-Stand", ok=False)
+                sprache.t("abgelehnt (niemand da): {0} verändert den Git-Stand", was), ok=False)
         if self.befehle and (refused := self._nach_draussen(str(command))):
             return command, command, refused
         return self._permit(command)
@@ -170,7 +170,7 @@ class Lauf:
         if netz:
             return ToolResult(f"Not run: `{netz}` would send data to another computer, and no user is available to approve it. "
                               "Continue without uploading anything.",
-                              f"abgelehnt (niemand da): {netz} würde etwas hochladen", ok=False)
+                              sprache.t("abgelehnt (niemand da): {0} würde etwas hochladen", netz), ok=False)
         if tools.inline_script(command):                   # läuft ohne Konsole: > ist dort nur ein Vergleich
             return None
         quelle = self.st.get("projekt_quelle")             # der echte Projektordner, falls das hier eine Kopie ist
@@ -178,7 +178,7 @@ class Lauf:
         if ziel:
             return ToolResult(f"Not run: this would write outside the project folder ({ziel}), and no user is available to "
                               "approve it. Write files only inside the project folder or the temp folder.",
-                              f"abgelehnt (niemand da): schreibt außerhalb des Projektordners ({ziel[:120]})", ok=False)
+                              sprache.t("abgelehnt (niemand da): schreibt außerhalb des Projektordners ({0})", ziel[:120]), ok=False)
         return None
 
     def _umgebung(self, command: str = "", anmelden: bool = False) -> dict:
@@ -208,7 +208,7 @@ class Lauf:
         t = ev.get("type")
         if t == "step_start":
             self._labels[ev.get("step")] = str(ev.get("label") or ev.get("tool") or "")
-        elif t == "step_end" and not ev.get("ok") and str(ev.get("summary") or "").startswith(_ABGELEHNT):
+        elif t == "step_end" and not ev.get("ok") and sprache.beginnt(ev.get("summary"), *_ABGELEHNT):
             e = {"schritt": self._labels.get(ev.get("step"), ""), "grund": str(ev["summary"])}
             if e not in self.abgelehnt:
                 self.abgelehnt.append(e)
@@ -246,7 +246,7 @@ class Lauf:
                    if isinstance(f, dict)]
         fehler = ende.get("error")
         if self.zeit_um:
-            status, fehler = "zeitgrenze", "Zeitgrenze erreicht"
+            status, fehler = "zeitgrenze", sprache.t("Zeitgrenze erreicht")
         elif self._halt.is_set() or ende.get("stopped"):
             status = "abgebrochen"
         elif fehler:

@@ -13,8 +13,8 @@ const START = (() => {
   x.setRequestHeader("X-Kern-Token", sessionStorage.getItem("kern-token") || "");
   x.send(JSON.stringify({ code }));
   if (x.status !== 200) {
-    document.body.textContent = "Bitte AI Code Assistant neu starten: Diese Adresse gilt nur für das Fenster, das die App selbst geöffnet hat.";
-    throw new Error("kein Zugang");
+    document.body.textContent = T("Bitte AI Code Assistant neu starten: Diese Adresse gilt nur für das Fenster, das die App selbst geöffnet hat.");
+    throw new Error(T("kein Zugang"));
   }
   const d = JSON.parse(x.responseText);
   sessionStorage.setItem("kern-token", d.token);
@@ -39,7 +39,7 @@ async function api(path, body) {
   }
   const r = await fetch(path, opt);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok || data.ok === false) throw new Error(data.error || `Fehler ${r.status}`);
+  if (!r.ok || data.ok === false) throw new Error(data.error || T`Fehler ${r.status}`);
   return data;
 }
 
@@ -66,9 +66,9 @@ function toast(msg, ms = 3200) {
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmtMs = (ms) => (ms == null ? "–" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1).replace(".", ",")} s`);
-const fmtNum = (n) => (n == null ? "–" : Number(n).toLocaleString("de-DE"));
-const fmtGB = (b) => `${(b / 1e9).toFixed(1).replace(".", ",")} GB`;
+const fmtMs = (ms) => (ms == null ? "–" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1).replace(".", KOMMA)} s`);
+const fmtNum = (n) => (n == null ? "–" : Number(n).toLocaleString(LOCALE));
+const fmtGB = (b) => `${(b / 1e9).toFixed(1).replace(".", KOMMA)} GB`;
 
 // ------------------------------------------------------------------ Symbole (Linien-Icons, 24er Raster)
 const ICONS = {
@@ -122,7 +122,7 @@ async function copyText(text, btn) {
   }
   if (btn) {
     const old = btn.innerHTML;
-    btn.innerHTML = ic("check") + (btn.dataset.label ? " Kopiert" : "");
+    btn.innerHTML = ic("check") + (btn.dataset.label ? T(" Kopiert") : "");
     btn.classList.add("done");
     setTimeout(() => { btn.innerHTML = old; btn.classList.remove("done"); }, 1400);
   }
@@ -150,7 +150,7 @@ function klarTeile(text) {
     // geschützte Leerzeichen und die Kennung am Dateianfang (BOM) zeigen, aber nicht davor warnen
     const bom = z === "\uFEFF" && /(^|\n[ +-])$/.test(s.slice(Math.max(0, i - 2), i));
     if (!bom && z !== "\u00A0" && z !== "\u202F") warn = true;
-    html += esc(s.slice(last, i)) + `<span class="uz" title="Dieses Zeichen ist sonst nicht zu sehen">⟨U+${z.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩</span>`;
+    html += esc(s.slice(last, i)) + T`<span class="uz" title="Dieses Zeichen ist sonst nicht zu sehen">⟨U+${z.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩</span>`;
     last = i + z.length;
   }
   return { html: html + esc(s.slice(last)), warn };
@@ -164,13 +164,13 @@ function klarHinweise(c, ev) {
   const nach = (e, html) => e && e.insertAdjacentHTML("afterend", html);
   if (ev.fehlt) {
     c.querySelector('[data-a="immer"]')?.remove();
-    nach(c.querySelector(".card-title"), `<div class="klar-warn">${ic("alert")}<span>Der Text ist zu lang für die Anzeige: Die letzten ${fmtNum(ev.fehlt)} Zeichen fehlen hier, werden aber mit ausgeführt. Im Zweifel ablehnen.</span></div>`);
+    nach(c.querySelector(".card-title"), T`<div class="klar-warn">${ic("alert")}<span>Der Text ist zu lang für die Anzeige: Die letzten ${fmtNum(ev.fehlt)} Zeichen fehlen hier, werden aber mit ausgeführt. Im Zweifel ablehnen.</span></div>`);
   }
-  if (verdeckt(ev)) nach(c.querySelector(".card-title"), `<div class="klar-warn">${ic("alert")}<span>Hier stehen Zeichen, die man sonst nicht sieht oder die den Text anders aussehen lassen. Sie sind als <span class="uz">⟨U+…⟩</span> markiert. Stimme nur zu, wenn du weißt, warum sie da sind.</span></div>`);
+  if (verdeckt(ev)) nach(c.querySelector(".card-title"), T`<div class="klar-warn">${ic("alert")}<span>Hier stehen Zeichen, die man sonst nicht sieht oder die den Text anders aussehen lassen. Sie sind als <span class="uz">⟨U+…⟩</span> markiert. Stimme nur zu, wenn du weißt, warum sie da sind.</span></div>`);
   c.querySelectorAll(".klartext, .step-detail.voll, .commit-files").forEach((e) => {
     const zeilen = e.querySelectorAll(".diff > span, li").length || e.textContent.split("\n").length;
     if (e.clientHeight ? e.scrollHeight > e.clientHeight + 4 : zeilen > 15)
-      nach(e, `<div class="explain klar-lang">Nicht alles ist zu sehen${zeilen > 9 ? ` (${fmtNum(zeilen)} ${e.tagName === "UL" ? "Einträge" : "Zeilen"})` : ""}. Zum Lesen im Feld nach unten scrollen.</div>`);
+      nach(e, T`<div class="explain klar-lang">Nicht alles ist zu sehen${zeilen > 9 ? ` (${fmtNum(zeilen)} ${e.tagName === "UL" ? T("Einträge") : T("Zeilen")})` : ""}. Zum Lesen im Feld nach unten scrollen.</div>`);
   });
 }
 // ------------------------------------------------------------------ Ende Rückfragen
@@ -180,7 +180,7 @@ function md(src) {
   const blocks = [];
   let s = String(src || "").replace(/\u0000/g, "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
     blocks.push(`<div class="codeblock"><div class="cb-head"><span>${esc(lang || "Code")}</span>`
-      + `<button class="cb-copy" type="button" title="Code kopieren" data-label="1">${ic("copy")} Kopieren</button></div>`
+      + T`<button class="cb-copy" type="button" title="Code kopieren" data-label="1">${ic("copy")} Kopieren</button></div>`
       + `<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre></div>`);
     return `\u0000${blocks.length - 1}\u0000`;
   });
@@ -230,10 +230,10 @@ function splitHunks(diff) {
 
 function hunkDiffHtml(f) {
   const hunks = splitHunks(f.diff);
-  if (!hunks.length) return f.reverted ? '<div class="explain">Alle Abschnitte abgelehnt – die Datei ist wieder im Originalzustand.</div>' : diffHtml(f.diff);
+  if (!hunks.length) return f.reverted ? T('<div class="explain">Alle Abschnitte abgelehnt – die Datei ist wieder im Originalzustand.</div>') : diffHtml(f.diff);
   const several = hunks.length > 1;
-  return hunks.map((h, i) => `<div class="hunk-box" data-h="${i}">
-      <div class="hunk-bar"><span class="hunk-no">${several ? `Abschnitt ${i + 1} von ${hunks.length}` : "Änderung"}</span>
+  return hunks.map((h, i) => T`<div class="hunk-box" data-h="${i}">
+      <div class="hunk-bar"><span class="hunk-no">${several ? T`Abschnitt ${i + 1} von ${hunks.length}` : T("Änderung")}</span>
         <span class="hunk-state"></span>
         <button type="button" class="btn ghost small" data-hunk="ok" title="Diesen Abschnitt behalten">${ic("check")} Annehmen</button>
         <button type="button" class="btn ghost small danger" data-hunk="no" title="Diesen Abschnitt sofort zurücknehmen – das Modell erfährt es in der nächsten Runde">${ic("undo")} Ablehnen</button></div>
@@ -283,7 +283,7 @@ function showWhatsNew() {
   whatsNewShown = true;
   if (!$("modal").hidden) return;           // anderes Fenster offen: beim nächsten Start wieder
   const secs = S.whats_new;
-  openModal(`<h2>Was ist neu in Version ${esc(S.version)}</h2>
+  openModal(T`<h2>Was ist neu in Version ${esc(S.version)}</h2>
     <div class="whats-new">${secs.map((s) => `<h3>Version ${esc(s.von !== s.version ? s.von + " – " + s.version : s.version)}${s.datum ? ` <small class="muted">${esc(s.datum)}</small>` : ""}</h3>
       <div class="md">${md(s.text)}</div>`).join("")}</div>
     <div class="modal-actions"><button class="btn primary" id="wnOk">Verstanden</button></div>`);
@@ -308,7 +308,7 @@ function setZoom(z) {
   zoomPending = false;
   applyZoom(z);
   zoomPending = true;
-  toast(`Größe ${Math.round(z * 100)} % · Strg + 0 setzt zurück`, 1500);
+  toast(T`Größe ${Math.round(z * 100)} % · Strg + 0 setzt zurück`, 1500);
   const lbl = $("sZoomVal");
   if (lbl) lbl.textContent = Math.round(z * 100) + " %";
   clearTimeout(zoomSaveT);
@@ -339,24 +339,24 @@ document.addEventListener("keydown", (e) => {
 // ---- Verständliche Begriffe: Fachwörter (Kontext, GPU-Anteil) nur noch im Tooltip
 function memLevel(n) {
   n = +n || 0;
-  return n < 16384 ? "klein" : n < 32768 ? "mittel" : n <= 49152 ? "groß" : "sehr groß";
+  return n < 16384 ? T("klein") : n < 32768 ? T("mittel") : n <= 49152 ? T("groß") : T("sehr groß");
 }
-const MEM_TIP = "Gedächtnis: wie viel vom Projekt und vom Gespräch das Modell gleichzeitig im Blick behält (Fachwort: Kontext). "
-  + "Größer merkt sich mehr, braucht aber mehr Grafikspeicher.";
-function memTitle(n) { return `${MEM_TIP} Aktuell ${fmtNum(+n)} Token.`; }
+const MEM_TIP = T("Gedächtnis: wie viel vom Projekt und vom Gespräch das Modell gleichzeitig im Blick behält (Fachwort: Kontext). ")
+  + T("Größer merkt sich mehr, braucht aber mehr Grafikspeicher.");
+function memTitle(n) { return T`${MEM_TIP} Aktuell ${fmtNum(+n)} Token.`; }
 function gpuWord(p) {
-  return p == null ? "" : p >= 100 ? "schnell" : "langsamer (teils im Arbeitsspeicher)";
+  return p == null ? "" : p >= 100 ? T("schnell") : T("langsamer (teils im Arbeitsspeicher)");
 }
 function gpuTitle(p) {
-  return p == null ? "Wie viel des Modells im Grafikspeicher liegt, ist unbekannt."
-    : `${p} % des Modells liegen im Grafikspeicher (GPU)` + (p < 100 ? " – der Rest läuft über den Prozessor und ist deutlich langsamer." : ".");
+  return p == null ? T("Wie viel des Modells im Grafikspeicher liegt, ist unbekannt.")
+    : T`${p} % des Modells liegen im Grafikspeicher (GPU)` + (p < 100 ? T(" – der Rest läuft über den Prozessor und ist deutlich langsamer.") : ".");
 }
 // ---- Zwei Fragen, je genau eine Stelle: „Wo?“ = Projekt-Menü oben links, „Was darf sie?“ = Auswahl am Eingabefeld
 const ACCESS = {
-  lesen: { ic: "search", t: "Nur lesen", d: "Beantwortet Fragen zum Projekt und ändert nichts." },
-  fragen: { ic: "shield", t: "Vor Änderungen fragen", d: "Zeigt jede Änderung und jeden Befehl und wartet auf dein OK." },
-  dateien: { ic: "code", t: "Dateien ändern", d: "Ändert Dateien direkt (lässt sich rückgängig machen). Fragt vor Befehlen." },
-  alles: { ic: "alert", t: "Alles ohne Nachfrage", d: "Auch Befehle laufen sofort. Nur für Projekte, denen du vertraust." },
+  lesen: { ic: "search", t: T("Nur lesen"), d: T("Beantwortet Fragen zum Projekt und ändert nichts.") },
+  fragen: { ic: "shield", t: T("Vor Änderungen fragen"), d: T("Zeigt jede Änderung und jeden Befehl und wartet auf dein OK.") },
+  dateien: { ic: "code", t: T("Dateien ändern"), d: T("Ändert Dateien direkt (lässt sich rückgängig machen). Fragt vor Befehlen.") },
+  alles: { ic: "alert", t: T("Alles ohne Nachfrage"), d: T("Auch Befehle laufen sofort. Nur für Projekte, denen du vertraust.") },
 };
 const inProject = () => !!(S && S.project && !S.project.free);
 const readOnly = () => !inProject() || S.settings.work_mode === "chat";
@@ -365,15 +365,15 @@ const pathName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || String
 
 function renderTop() {
   const st = S.settings;
-  $("modelName").textContent = st.model ? st.model : "kein Modell";
+  $("modelName").textContent = st.model ? st.model : T("kein Modell");
   $("modelDot").className = "dot " + (busy ? "busy" : S.backend.running ? (st.model ? "ok" : "") : "err");
   const real = inProject();
   const pb = $("projectBtn");
   pb.hidden = false;
   pb.classList.toggle("no-proj", !real);
   $("projectIcon").innerHTML = ic(real || !S.project ? "folder" : "chat");
-  $("projectName").textContent = real ? S.project.name : S.project ? "Ohne Projekt" : "Projekt wählen";
-  pb.title = real ? S.project.path + "\nKlicken, um das Projekt zu wechseln" : "Klicken, um ein Projekt zu wählen";
+  $("projectName").textContent = real ? S.project.name : S.project ? T("Ohne Projekt") : T("Projekt wählen");
+  pb.title = real ? S.project.path + T("\nKlicken, um das Projekt zu wechseln") : T("Klicken, um ein Projekt zu wählen");
   renderGhChip();
   updateStatusLine();
 }
@@ -383,20 +383,20 @@ function renderAccess() {
   const real = inProject(), a = access(), b = $("accessBtn");
   b.className = "access-btn a-" + (real ? a : "frei");
   b.innerHTML = real ? `${ic(ACCESS[a].ic)}<span>${ACCESS[a].t}</span>${ic("chevron", "caret")}`
-    : `${ic("chat")}<span>Nur Chat</span>${ic("chevron", "caret")}`;
-  b.title = real ? `${ACCESS[a].d}\nKlicken zum Ändern (Strg+Umschalt+M: Nur lesen ein/aus)` : "Ohne Projekt gibt es keine Dateien zu lesen oder zu ändern.";
+    : T`${ic("chat")}<span>Nur Chat</span>${ic("chevron", "caret")}`;
+  b.title = real ? T`${ACCESS[a].d}\nKlicken zum Ändern (Strg+Umschalt+M: Nur lesen ein/aus)` : T("Ohne Projekt gibt es keine Dateien zu lesen oder zu ändern.");
   $("composer").classList.toggle("chat-mode", readOnly());
   const name = real ? S.project.name : "";
-  $("input").placeholder = busy ? "Hinweis für den laufenden Auftrag …" : !real ? "Frag mich etwas …" : a === "lesen" ? `Frag etwas zu ${name} …`
-    : `Was soll in ${name} gemacht werden?`;
+  $("input").placeholder = busy ? T("Hinweis für den laufenden Auftrag …") : !real ? T("Frag mich etwas …") : a === "lesen" ? T`Frag etwas zu ${name} …`
+    : T`Was soll in ${name} gemacht werden?`;
 }
 
 function openAccessMenu() {
   const m = $("accessMenu"), real = inProject();
-  m.innerHTML = real ? `<span class="pm-head">Was darf die App in ${esc(S.project.name)}?</span>` + Object.entries(ACCESS).map(([k, x]) =>
+  m.innerHTML = real ? T`<span class="pm-head">Was darf die App in ${esc(S.project.name)}?</span>` + Object.entries(ACCESS).map(([k, x]) =>
       `<button type="button" role="menuitemradio" aria-checked="${k === access()}" class="pm-item" data-access="${k}">${ic(x.ic)}
         <span><b>${x.t}</b><small>${x.d}</small></span>${k === access() ? ic("check", "pm-check") : ""}</button>`).join("")
-    : `<span class="pm-head">Nur Chat</span><span class="pm-note">Ohne Projekt sieht die App keine Dateien. Wähle ein Projekt, um Fragen zum Code zu stellen oder ihn ändern zu lassen.</span>
+    : T`<span class="pm-head">Nur Chat</span><span class="pm-note">Ohne Projekt sieht die App keine Dateien. Wähle ein Projekt, um Fragen zum Code zu stellen oder ihn ändern zu lassen.</span>
       <button type="button" class="pm-item" data-pick>${ic("folder")}<span><b>Projekt wählen …</b></span></button>`;
   m.querySelectorAll("[data-access]").forEach((b) => (b.onclick = () => { closePops(); setAccess(b.dataset.access); }));
   const p = m.querySelector("[data-pick]"); if (p) p.onclick = (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
@@ -421,16 +421,16 @@ function openProjMenu() {
   const m = $("projMenu"), real = inProject(), cur = real ? S.project.path : "";
   const recent = (S.settings.recent_projects || []).filter((x) => x !== cur).slice(0, 7);
   const list = real ? [cur, ...recent] : recent;
-  const off = busy ? ' disabled title="Geht, sobald AI Code Assistant mit dem Auftrag fertig ist."' : "";
+  const off = busy ? T(' disabled title="Geht, sobald AI Code Assistant mit dem Auftrag fertig ist."') : "";
   const item = (attr, icon, title, sub, on) => `<button type="button" role="menuitem" class="pm-item${on ? " on" : ""}" ${attr}${on ? "" : off}>${ic(icon)}
     <span><b>${esc(title)}</b>${sub ? `<small class="pm-path">${esc(sub)}</small>` : ""}</span>${on ? ic("check", "pm-check") : ""}</button>`;
-  m.innerHTML = `<div class="pm-head">Woran möchtest du arbeiten?</div>
+  m.innerHTML = T`<div class="pm-head">Woran möchtest du arbeiten?</div>
     <div class="pm-scroll">${list.map((p) => item(`data-open="${esc(p)}"`, "folder", pathName(p), p, p === cur)).join("")}
-    ${item("data-none", "chat", "Ohne Projekt", "Einfach chatten. Die App sieht keine Dateien.", !!(S.project && !real))}</div>
-    <hr>${item("data-folder", "folder", "Ordner öffnen …")}${item("data-hub", "download", "Von GitHub holen …")}${item("data-new", "plus", "Neues leeres Projekt …")}
-    ${real && S.project.git ? `<hr>${item("data-branch", "branch", "Zweig wechseln …", `Jetzt: ${S.project.git.branch || "?"}`)}` : ""}
-    ${real ? `${S.project.git ? "" : "<hr>"}<button type="button" role="menuitem" class="pm-item" data-details>${ic("settings")}<span><b>Projektdetails und GitHub …</b></span></button>` : ""}
-    ${turns.size ? '<div class="pm-note">Ein anderes Projekt beginnt einen neuen Chat. Der jetzige bleibt links in der Liste.</div>' : ""}`;
+    ${item("data-none", "chat", T("Ohne Projekt"), T("Einfach chatten. Die App sieht keine Dateien."), !!(S.project && !real))}</div>
+    <hr>${item("data-folder", "folder", T("Ordner öffnen …"))}${item("data-hub", "download", T("Von GitHub holen …"))}${item("data-new", "plus", T("Neues leeres Projekt …"))}
+    ${real && S.project.git ? `<hr>${item("data-branch", "branch", T("Zweig wechseln …"), T`Jetzt: ${S.project.git.branch || "?"}`)}` : ""}
+    ${real ? T`${S.project.git ? "" : "<hr>"}<button type="button" role="menuitem" class="pm-item" data-details>${ic("settings")}<span><b>Projektdetails und GitHub …</b></span></button>` : ""}
+    ${turns.size ? T('<div class="pm-note">Ein anderes Projekt beginnt einen neuen Chat. Der jetzige bleibt links in der Liste.</div>') : ""}`;
   const on = (sel, fn) => m.querySelectorAll(sel).forEach((b) => (b.onclick = () => { closePops(); fn(b); }));
   on("[data-open]", (b) => { if (b.dataset.open !== cur) openProject(b.dataset.open); });
   on("[data-none]", () => { if (!S.project || real) startFreeChat(); });
@@ -445,20 +445,20 @@ function openProjMenu() {
 }
 
 // Git-Zweig wechseln: aus dem Projektmenü oder rechts in der Umgebung
-const fmtDay = (t) => (t ? new Date(t * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+const fmtDay = (t) => (t ? new Date(t * 1000).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
 async function openBranchMenu(anchor) {
   const m = $("branchMenu"), g = S.project && S.project.git;
   if (!g) return;
-  if (busy) return toast("Den Zweig kannst du wechseln, sobald AI Code Assistant mit dem Auftrag fertig ist.");
+  if (busy) return toast(T("Den Zweig kannst du wechseln, sobald AI Code Assistant mit dem Auftrag fertig ist."));
   const r = anchor.getBoundingClientRect();
   let list;
   try { list = (await api("/api/git/branches", {})).branches; } catch (e) { return toast(e.message, 7000); }
   closePops();
   const dirty = g.changed > 0;
-  m.innerHTML = `<div class="pm-head">Zweig wechseln</div>
-    ${dirty ? `<div class="pm-note warn">Es gibt ${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}. Lade sie zuerst hoch oder mach sie rückgängig, dann kannst du wechseln.</div>` : ""}
+  m.innerHTML = T`<div class="pm-head">Zweig wechseln</div>
+    ${dirty ? T`<div class="pm-note warn">Es gibt ${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}. Lade sie zuerst hoch oder mach sie rückgängig, dann kannst du wechseln.</div>` : ""}
     <div class="pm-scroll">${list.map((b) => { const on = b.name === g.branch; return `<button type="button" role="menuitemradio" aria-checked="${on}" class="pm-item" data-b="${esc(b.name)}"${dirty && !on ? " disabled" : ""}>${ic("branch")}
-      <span><b>${esc(b.name)}</b><small class="pm-path">${[b.default ? "Hauptzweig" : "", b.local ? "" : "nur auf GitHub", fmtDay(b.time), esc(b.subject)].filter(Boolean).join(" · ")}</small></span>${on ? ic("check", "pm-check") : ""}</button>`; }).join("")}</div>`;
+      <span><b>${esc(b.name)}</b><small class="pm-path">${[b.default ? T("Hauptzweig") : "", b.local ? "" : T("nur auf GitHub"), fmtDay(b.time), esc(b.subject)].filter(Boolean).join(" · ")}</small></span>${on ? ic("check", "pm-check") : ""}</button>`; }).join("")}</div>`;
   m.querySelectorAll("[data-b]").forEach((b) => (b.onclick = () => { closePops(); if (b.dataset.b !== g.branch) switchBranch(b.dataset.b); }));
   m.hidden = false;
   const z = m.offsetWidth ? m.getBoundingClientRect().width / m.offsetWidth : 1;      // Zoom der Oberfläche
@@ -470,11 +470,11 @@ let switching = false;
 async function switchBranch(name) {
   if (switching) return;
   switching = true;
-  toast(`Wechsle zu ${name} …`);
+  toast(T`Wechsle zu ${name} …`);
   try {
     await api("/api/git/switch", { branch: name });
     await refresh();
-    toast(`Du arbeitest jetzt auf dem Zweig ${name}.`);
+    toast(T`Du arbeitest jetzt auf dem Zweig ${name}.`);
   } catch (e) { toast(e.message, 8000); }
   switching = false;
 }
@@ -510,7 +510,7 @@ function updateStatusLine() {
   if (!S || !S.project) return;
   const p = S.project;
   const parts = [];
-  if (p.indexing) parts.push("Projekt wird eingelesen …");
+  if (p.indexing) parts.push(T("Projekt wird eingelesen …"));
   $("statusLine").textContent = parts.join(" · ");
 }
 
@@ -527,41 +527,41 @@ function showSetup() {
   let body = "";
   if (step === 1) {
     body = ollama
-      ? `<p class="cl-more">Ollama ist ein kostenloses Programm, das Sprachmodelle auf deiner Grafikkarte ausführt.
+      ? T`<p class="cl-more">Ollama ist ein kostenloses Programm, das Sprachmodelle auf deiner Grafikkarte ausführt.
           Einmal installieren und starten – AI Code Assistant erkennt es dann von selbst.</p>
         <div class="card-actions">
           <a class="btn primary" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama herunterladen</a>
           <button class="btn" id="otherServer">Ich nutze einen anderen Modell-Server</button>
         </div>
         <div class="waiting">Warte auf Ollama unter ${esc(st.ollama_url)} …</div>`
-      : `<p class="cl-more">AI Code Assistant erreicht den Server unter <code>${esc(st.openai_url)}</code> nicht. Bitte starte ihn oder ändere die Adresse.</p>
+      : T`<p class="cl-more">AI Code Assistant erreicht den Server unter <code>${esc(st.openai_url)}</code> nicht. Bitte starte ihn oder ändere die Adresse.</p>
         <div class="card-actions"><button class="btn primary" id="otherServer">Einstellungen öffnen</button></div>
         <div class="waiting">Prüfe erneut …</div>`;
   } else if (step === 2) {
     const hw = S.hardware;
-    const hwText = hw ? [hw.gpu ? (hw.gpu.integrated ? `${hw.gpu.name} (Grafik im Prozessor)` : hw.gpu.unified
-      ? `${hw.gpu.name} · gemeinsamer Speicher` : `${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", ",")} GB Grafikspeicher`) : "keine Grafikkarte erkannt",
-      hw.ram_gb ? `${String(hw.ram_gb).replace(".", ",")} GB Arbeitsspeicher` : ""].filter(Boolean).join(" · ") : "Hardware wird erkannt …";
+    const hwText = hw ? [hw.gpu ? (hw.gpu.integrated ? T`${hw.gpu.name} (Grafik im Prozessor)` : hw.gpu.unified
+      ? T`${hw.gpu.name} · gemeinsamer Speicher` : T`${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", KOMMA)} GB Grafikspeicher`) : T("keine Grafikkarte erkannt"),
+      hw.ram_gb ? T`${String(hw.ram_gb).replace(".", KOMMA)} GB Arbeitsspeicher` : ""].filter(Boolean).join(" · ") : T("Hardware wird erkannt …");
     const installed = S.models.map((m) => m.name);
     const pulling = S.pulling && !S.pulling.done ? S.pulling : null;
-    body = `<div class="hw">Erkannt: ${esc(hwText)}</div>${hw && hw.gpu_note ? `<div class="env-help">${esc(hw.gpu_note)}</div>` : ""}
+    body = T`<div class="hw">Erkannt: ${esc(hwText)}</div>${hw && hw.gpu_note ? `<div class="env-help">${esc(hw.gpu_note)}</div>` : ""}
       <div class="profiles">${S.profiles.map((p) => {
         const has = installed.includes(p.model) || installed.includes(p.model + ":latest");
         const rec = hw && hw.recommended_profile === p.id;
         return `<button class="profile" data-model="${esc(p.model)}" ${pulling ? "disabled" : ""}>
-          <div class="p-title">${esc(p.label)} ${rec ? '<span class="badge">empfohlen</span>' : ""}</div>
+          <div class="p-title">${esc(p.label)} ${rec ? T('<span class="badge">empfohlen</span>') : ""}</div>
           <div class="p-meta">${esc(p.text)}</div>
-          <div class="p-meta"><code>${esc(p.model)}</code> · ${has ? "installiert ✓" : `${String(p.size_gb).replace(".", ",")} GB Download`}</div>
+          <div class="p-meta"><code>${esc(p.model)}</code> · ${has ? T("installiert ✓") : `${String(p.size_gb).replace(".", KOMMA)} GB Download`}</div>
         </button>`;
       }).join("")}</div>
-      ${pulling ? `<div class="card"><div class="card-title">Lade ${esc(pulling.model)} …</div>
+      ${pulling ? T`<div class="card"><div class="card-title">Lade ${esc(pulling.model)} …</div>
         <div class="progress"><div id="pullBar" style="width:${pulling.total ? (100 * pulling.completed / pulling.total).toFixed(1) : 0}%"></div></div>
         <div class="explain" id="pullText">${esc(pulling.status)}</div></div>` : ""}
-      ${S.pulling && S.pulling.error ? `<div class="error">Download fehlgeschlagen: ${esc(S.pulling.error)}</div>` : ""}
-      ${installed.length ? `<div class="recent"><b>Bereits installiert</b>${installed.map((m) => `<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}`;
+      ${S.pulling && S.pulling.error ? T`<div class="error">Download fehlgeschlagen: ${esc(S.pulling.error)}</div>` : ""}
+      ${installed.length ? T`<div class="recent"><b>Bereits installiert</b>${installed.map((m) => T`<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}`;
   } else {
     // Drei Wege zu einem Projekt (immer ein Ordner auf diesem PC) – oder ohne Projekt chatten
-    body = `<div class="start-ways">
+    body = T`<div class="start-ways">
         <button class="start-way primary" id="chooseFolder">${ic("folder")}<b>Ordner auf diesem PC öffnen</b>
           <small>Du hast schon ein Programm in einem Ordner.</small></button>
         <button class="start-way" id="fromGithub">${ic("download")}<b>Projekt von GitHub holen</b>
@@ -572,40 +572,40 @@ function showSetup() {
           <small>Fragen stellen. Die App sieht keine Dateien.</small></button></div>
       <p class="cl-more">Ein Projekt ist immer ein Ordner auf diesem PC. GitHub ist nur ein optionaler Anschluss zum
         Sichern und Teilen.</p>
-      ${st.recent_projects.length ? `<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
+      ${st.recent_projects.length ? T`<div class="recent"><b>Zuletzt verwendet</b>${st.recent_projects.map((p) => `<button data-open="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("")}</div>` : ""}`;
   }
   const items = [
-    { title: ollama ? "Ollama starten" : "Modell-Server erreichen",
-      done: ollama ? `Ollama läuft${S.backend.version ? ` (Version ${esc(S.backend.version)})` : ""}.` : "Der Modell-Server ist erreichbar.",
-      todo: ollama ? "Ollama führt die Sprachmodelle auf deinem Rechner aus – nichts verlässt deinen PC."
-        : "AI Code Assistant braucht einen laufenden Modell-Server." },
-    { title: "Modell auswählen",
-      done: `Modell: <b>${esc(st.model || "")}</b>.`,
-      todo: "Das Modell ist das „Gehirn“. Es wird einmal heruntergeladen und läuft danach offline." },
-    { title: "Projekt öffnen oder einfach chatten",
+    { title: ollama ? T("Ollama starten") : T("Modell-Server erreichen"),
+      done: ollama ? T`Ollama läuft${S.backend.version ? ` (Version ${esc(S.backend.version)})` : ""}.` : T("Der Modell-Server ist erreichbar."),
+      todo: ollama ? T("Ollama führt die Sprachmodelle auf deinem Rechner aus – nichts verlässt deinen PC.")
+        : T("AI Code Assistant braucht einen laufenden Modell-Server.") },
+    { title: T("Modell auswählen"),
+      done: T`Modell: <b>${esc(st.model || "")}</b>.`,
+      todo: T("Das Modell ist das „Gehirn“. Es wird einmal heruntergeladen und läuft danach offline.") },
+    { title: T("Projekt öffnen oder einfach chatten"),
       done: "",
-      todo: "Wähle den Ordner deines Programms. AI Code Assistant liest ihn einmal ein – oder du chattest ohne Projekt." },
+      todo: T("Wähle den Ordner deines Programms. AI Code Assistant liest ihn einmal ein – oder du chattest ohne Projekt.") },
   ];
   const list = items.map((it, k) => {
     const n = k + 1, state = n < step ? "done" : n === step ? "current" : "todo";
     return `<li class="cl-step ${state}"${state === "current" ? ' aria-current="step"' : ""}>
       <span class="cl-mark" aria-hidden="true">${state === "done" ? ic("check") : n}</span>
-      <div class="cl-body"><div class="cl-title">${esc(it.title)}${state === "done" ? '<span class="sr-only"> – erledigt</span>' : ""}</div>
+      <div class="cl-body"><div class="cl-title">${esc(it.title)}${state === "done" ? T('<span class="sr-only"> – erledigt</span>') : ""}</div>
         <div class="cl-text">${state === "done" ? it.done : it.todo}</div>
         ${state === "current" ? `<div class="cl-detail">${body}</div>` : ""}</div></li>`;
   }).join("");
   const first = step < 3 || !st.recent_projects.length;
   if (first) {
-    $("setup").innerHTML = `<div class="setup-inner">
+    $("setup").innerHTML = T`<div class="setup-inner">
       <h1>Willkommen bei AI Code Assistant</h1>
-      <p class="lead">In drei Schritten startklar – ${step === 1 ? "los geht's mit Schritt 1" : `Schritt ${step} von 3`}.</p>
+      <p class="lead">In drei Schritten startklar – ${step === 1 ? T("los geht's mit Schritt 1") : T`Schritt ${step} von 3`}.</p>
       <ol class="checklist">${list}</ol></div>`;
   } else {
     // Alles eingerichtet: keine Checkliste mehr, zuletzt benutzte Projekte zuerst – das ist der häufigste Weg
     const recent = st.recent_projects.slice(0, 6);
-    $("setup").innerHTML = `<div class="setup-inner">
+    $("setup").innerHTML = T`<div class="setup-inner">
       <h1>Woran möchtest du arbeiten?</h1>
-      <p class="lead ready">${ic("check")} ${ollama ? "Ollama läuft" : "Modell-Server erreichbar"} · Modell <b>${esc(st.model || "")}</b>
+      <p class="lead ready">${ic("check")} ${ollama ? T("Ollama läuft") : T("Modell-Server erreichbar")} · Modell <b>${esc(st.model || "")}</b>
         · <button class="link-btn" id="setupModels">ändern</button></p>
       <div class="recent recent-top"><b>Zuletzt verwendet</b>${recent.map((p) => `<button data-open="${esc(p)}">${ic("folder")}<span>${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></span></button>`).join("")}</div>
       <h3 class="setup-sub">Oder</h3>
@@ -635,9 +635,9 @@ function renderBroadHint() {
   if (key === broadKey && !box.hidden) return;          // nicht neu zeichnen – sonst geht eine angefangene Eingabe verloren
   broadKey = key;
   const what = p.broad.kind === "folder"
-    ? `Das ist ein sehr allgemeiner Ordner (${esc(p.broad.label)}).`
-    : `Dieser Ordner enthält sehr viele Dateien (${fmtNum(p.broad.files)}).`;
-  box.innerHTML = `<div class="bh-icon">${ic("folder")}</div><div class="bh-body">
+    ? T`Das ist ein sehr allgemeiner Ordner (${esc(p.broad.label)}).`
+    : T`Dieser Ordner enthält sehr viele Dateien (${fmtNum(p.broad.files)}).`;
+  box.innerHTML = T`<div class="bh-icon">${ic("folder")}</div><div class="bh-body">
       <div class="bh-text"><b>${what}</b> Besser: ein eigener Ordner pro Programm – dann arbeitet AI Code Assistant schneller und genauer.</div>
       <div class="bh-actions"><button class="btn small primary" id="bhNew">Neuen Projektordner anlegen …</button>
         <button class="btn small ghost" id="bhOk">Trotzdem hier arbeiten</button></div>
@@ -661,7 +661,7 @@ function renderBroadHint() {
       await api("/api/project/subfolder", { name });
       resetChat();
       await refresh();
-      toast(`Projektordner „${name}“ angelegt und geöffnet.`);
+      toast(T`Projektordner „${name}“ angelegt und geöffnet.`);
     } catch (er) { toast(er.message); }
   };
 }
@@ -675,14 +675,14 @@ function renderGitHint() {
   if (gitHintKey === k.hash && !box.hidden) return;      // nicht neu zeichnen – sonst klappt die Liste wieder zu
   gitHintKey = k.hash;
   const rows = k.eintraege.map((e) => `<li><code>${klar(e.name)} = ${klar(e.wert)}</code>${e.ort ? ` <span class="muted">in ${klar(e.ort)}</span>` : ""}</li>`).join("");
-  box.innerHTML = `<div class="bh-icon">${ic("shield")}</div><div class="bh-body">
-      <div class="bh-text"><b>${k.unterordner ? "Ein Unterordner bleibt bei Git außen vor." : "Git ist für diesen Ordner ausgeschaltet."}</b>
+  box.innerHTML = T`<div class="bh-icon">${ic("shield")}</div><div class="bh-body">
+      <div class="bh-text"><b>${k.unterordner ? T("Ein Unterordner bleibt bei Git außen vor.") : T("Git ist für diesen Ordner ausgeschaltet.")}</b>
         Seine Git-Einstellungen können Programme starten oder Verbindungen umlenken. Das ist bei heruntergeladenen Ordnern ein Risiko. Alles andere funktioniert wie gewohnt.</div>
       <ul class="commit-files git-hint-list">${rows}</ul>
-      <div class="bh-text">${k.fehlt ? `<b>${fmtNum(k.fehlt)} weitere Einträge passen nicht in die Anzeige.</b> Deshalb kannst du diesem Ordner hier nicht vertrauen.`
-        : `${k.eintraege.length > 5 ? `Es sind ${fmtNum(k.eintraege.length)} Einträge, zum Lesen im Feld nach unten scrollen. ` : ""}Nur vertrauen, wenn du sie kennst. Ändern sie sich, fragt AI Code Assistant wieder.`}</div>
+      <div class="bh-text">${k.fehlt ? T`<b>${fmtNum(k.fehlt)} weitere Einträge passen nicht in die Anzeige.</b> Deshalb kannst du diesem Ordner hier nicht vertrauen.`
+        : T`${k.eintraege.length > 5 ? T`Es sind ${fmtNum(k.eintraege.length)} Einträge, zum Lesen im Feld nach unten scrollen. ` : ""}Nur vertrauen, wenn du sie kennst. Ändern sie sich, fragt AI Code Assistant wieder.`}</div>
       <div class="bh-actions"><button class="btn small primary" id="ghOhne">Ohne Git arbeiten</button>
-        ${k.fehlt ? "" : '<button class="btn small ghost" id="ghVertrauen">Diesem Ordner vertrauen</button>'}</div></div>`;
+        ${k.fehlt ? "" : T('<button class="btn small ghost" id="ghVertrauen">Diesem Ordner vertrauen</button>')}</div></div>`;
   box.hidden = false;
   const send = async (answer) => {
     try { await api("/api/project/git_trust", { hash: k.hash, answer }); gitHintShow = false; } catch (e) { toast(e.message); }
@@ -695,7 +695,7 @@ function renderGitHint() {
 
 // „Ohne Projekt“: der Server öffnet dafür einen leeren Arbeitsordner
 async function startFreeChat() {
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
   try {
     await api("/api/project/none", {});
     resetChat();
@@ -732,15 +732,15 @@ async function chooseFolder(onPick) {
 // Ordner für neue und von GitHub geholte Projekte ändern; danach after() aufrufen
 function changeProjectsDir(after) {
   chooseFolder(async (p) => {
-    try { await api("/api/projects_dir", { path: p }); await refresh(); toast("Neue Projekte landen jetzt in " + p); }
+    try { await api("/api/projects_dir", { path: p }); await refresh(); toast(T("Neue Projekte landen jetzt in ") + p); }
     catch (e) { toast(e.message); }
     if (after) after();
   });
 }
 
 function newProjectDialog() {
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
-  openModal(`<h2>Neues leeres Projekt</h2>
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
+  openModal(T`<h2>Neues leeres Projekt</h2>
     <p class="explain">Legt einen neuen, leeren Ordner auf diesem PC an und öffnet ihn. Danach beschreibst du einfach,
       was AI Code Assistant bauen soll.</p>
     <div class="form-row"><label for="npName">Name des Projekts</label>
@@ -752,7 +752,7 @@ function newProjectDialog() {
   const go = async () => {
     const name = $("npName").value.trim();
     if (!name) return $("npName").focus();
-    try { await api("/api/project/new", { name }); closeModal(); resetChat(); await refresh(); toast(`Projekt „${name}“ angelegt.`); }
+    try { await api("/api/project/new", { name }); closeModal(); resetChat(); await refresh(); toast(T`Projekt „${name}“ angelegt.`); }
     catch (e) { toast(e.message, 6000); }
   };
   $("npCreate").onclick = go;
@@ -776,15 +776,15 @@ async function folderBrowser(path = "", pick = openProject) {
   let d;
   try { d = await api("/api/browse?path=" + encodeURIComponent(path)); } catch (e) { return toast(e.message); }
   const asProject = pick === openProject;
-  openModal(`<h2>${asProject ? "Projektordner wählen" : "Ordner wählen"}</h2>
+  openModal(T`<h2>${asProject ? T("Projektordner wählen") : T("Ordner wählen")}</h2>
     <div class="browser-path"><input id="bpPath" value="${esc(d.path)}" placeholder="Pfad eingeben">
       <button class="btn" id="bpGo">Öffnen</button></div>
     <div class="dir-list">
-      ${d.parent !== null ? `<button data-dir="${esc(d.parent)}">⬆ <span>übergeordneter Ordner</span></button>` : ""}
-      ${d.dirs.map((x) => `<button data-dir="${esc(x.path)}">${ic("folder")} <span>${esc(x.name)}</span>${x.git ? ' <span class="badge">git</span>' : ""}</button>`).join("") || '<div class="explain" style="padding:10px">keine Unterordner</div>'}
+      ${d.parent !== null ? T`<button data-dir="${esc(d.parent)}">⬆ <span>übergeordneter Ordner</span></button>` : ""}
+      ${d.dirs.map((x) => `<button data-dir="${esc(x.path)}">${ic("folder")} <span>${esc(x.name)}</span>${x.git ? ' <span class="badge">git</span>' : ""}</button>`).join("") || T('<div class="explain" style="padding:10px">keine Unterordner</div>')}
     </div>
     <div class="modal-actions"><button class="btn" id="bpCancel">Abbrechen</button>
-      <button class="btn primary" id="bpChoose" ${d.path ? "" : "disabled"}>${asProject ? "Diesen Ordner öffnen" : "Diesen Ordner wählen"}</button></div>`);
+      <button class="btn primary" id="bpChoose" ${d.path ? "" : "disabled"}>${asProject ? T("Diesen Ordner öffnen") : T("Diesen Ordner wählen")}</button></div>`);
   $("modalCard").querySelectorAll("[data-dir]").forEach((b) => (b.onclick = () => folderBrowser(b.dataset.dir, pick)));
   $("bpGo").onclick = () => folderBrowser($("bpPath").value, pick);
   $("bpPath").onkeydown = (e) => { if (e.key === "Enter") folderBrowser($("bpPath").value, pick); };
@@ -819,7 +819,7 @@ function dismissModal() {
   const dirty = [...$("modalCard").querySelectorAll("textarea")].some((t) => !t.readOnly && t.value !== t.defaultValue && t.value.trim());
   if (dirty && Date.now() - modalWarned > 4000) {
     modalWarned = Date.now();
-    toast("Noch nicht gespeichert. Zum Verwerfen noch einmal schließen.");
+    toast(T("Noch nicht gespeichert. Zum Verwerfen noch einmal schließen."));
     return false;
   }
   modalWarned = 0;
@@ -846,9 +846,9 @@ document.addEventListener("click", (e) => {
 
 // ---------------- Updates
 const UPDATE_TEXT = {
-  idle: "", checking: "Suche nach Updates …", current: "AI Code Assistant ist aktuell.",
-  available: "Eine neue Version ist verfügbar.", installing: "Update wird installiert …",
-  installed: "Update installiert – aktiv nach einem Neustart.",
+  idle: "", checking: T("Suche nach Updates …"), current: T("AI Code Assistant ist aktuell."),
+  available: T("Eine neue Version ist verfügbar."), installing: T("Update wird installiert …"),
+  installed: T("Update installiert – aktiv nach einem Neustart."),
 };
 
 function renderUpdate() {
@@ -856,13 +856,13 @@ function renderUpdate() {
   const bar = $("updateBar");
   if (!u) return (bar.hidden = true);
   if (u.status === "installed") {
-    bar.innerHTML = `<span>AI Code Assistant wurde auf Version <b>${esc(u.latest)}</b> aktualisiert.</span>
+    bar.innerHTML = T`<span>AI Code Assistant wurde auf Version <b>${esc(u.latest)}</b> aktualisiert.</span>
       <button class="btn primary" id="uRestart">Jetzt neu starten</button>`;
   } else if (u.status === "available") {
-    bar.innerHTML = `<span>Version <b>${esc(u.latest)}</b> ist verfügbar (du hast ${esc(u.current)}).</span>
+    bar.innerHTML = T`<span>Version <b>${esc(u.latest)}</b> ist verfügbar (du hast ${esc(u.current)}).</span>
       <button class="btn primary" id="uInstall">Installieren</button>`;
   } else if (u.status === "installing") {
-    bar.innerHTML = `<span>Update auf Version ${esc(u.latest || "")} wird installiert …</span>`;
+    bar.innerHTML = T`<span>Update auf Version ${esc(u.latest || "")} wird installiert …</span>`;
   } else {
     return (bar.hidden = true);
   }
@@ -885,7 +885,7 @@ function onUpdateEvent(ev) {
 // Neustart direkt im Einstellungsfenster anbieten – ohne erst den Dialog schließen zu müssen
 function updateActionsHtml() {
   const u = (S && S.update) || {};
-  return u.status === "installed" ? ` <button class="btn primary" id="sRestart">Jetzt neu starten</button>` : "";
+  return u.status === "installed" ? T` <button class="btn primary" id="sRestart">Jetzt neu starten</button>` : "";
 }
 function bindUpdateActions() {
   if ($("sRestart")) $("sRestart").onclick = () => { closeModal(); restartApp(); };
@@ -894,18 +894,18 @@ function bindUpdateActions() {
 function updateStatusHtml() {
   const u = S.update || {};
   let t = UPDATE_TEXT[u.status] || "";
-  if (u.status === "current" && u.latest) t = `AI Code Assistant ist aktuell (Version ${esc(u.latest)}).`;
-  if (u.status === "available") t = `Version ${esc(u.latest)} ist verfügbar.`;
-  if (u.status === "installed") t = `Version ${esc(u.latest)} installiert – aktiv nach einem Neustart.`;
+  if (u.status === "current" && u.latest) t = T`AI Code Assistant ist aktuell (Version ${esc(u.latest)}).`;
+  if (u.status === "available") t = T`Version ${esc(u.latest)} ist verfügbar.`;
+  if (u.status === "installed") t = T`Version ${esc(u.latest)} installiert – aktiv nach einem Neustart.`;
   if (u.message) t = esc(u.message);
-  return `<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}`;
+  return T`<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}`;
 }
 
 async function restartApp() {
   try {
     await api("/api/restart", {});
   } catch (e) { return toast(e.message); }
-  document.body.innerHTML = `<div class="restart-note"><img src="/logo.svg" width="40" height="40" alt="">
+  document.body.innerHTML = T`<div class="restart-note"><img src="/logo.svg" width="40" height="40" alt="">
     <h2>AI Code Assistant startet neu …</h2><p>Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.</p></div>`;
   setTimeout(() => window.close(), 2500);
 }
@@ -918,19 +918,19 @@ async function ghApi(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "X-Kern-Token": TOKEN, "Content-Type": "application/json" },
                                 body: JSON.stringify(body || {}) });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok || data.ok === false) { const e = new Error(data.error || `Fehler ${r.status}`); e.data = data; throw e; }
+  if (!r.ok || data.ok === false) { const e = new Error(data.error || T`Fehler ${r.status}`); e.data = data; throw e; }
   return data;
 }
 
 function ghFindingsHtml(list) {
   return `<ul class="gh-findings">${list.map((f) => `<li><div><code>${klar(f.file)}${f.line ? ":" + f.line : ""}</code>
       <b>${klar(f.kind)}</b> <span class="muted">${klar(f.preview)}</span></div>
-      <div class="gh-where">${(f.where || []).includes("datei") ? `<span class="gh-tag">in den Dateien</span>` : ""}
-      ${(f.where || []).includes("geschichte") ? `<span class="gh-tag">in der Geschichte${f.commit ? ` (Commit ${klar(f.commit)})` : ""}</span>` : ""}</div></li>`).join("")}</ul>`;
+      <div class="gh-where">${(f.where || []).includes("datei") ? T`<span class="gh-tag">in den Dateien</span>` : ""}
+      ${(f.where || []).includes("geschichte") ? T`<span class="gh-tag">in der Geschichte${f.commit ? ` (Commit ${klar(f.commit)})` : ""}</span>` : ""}</div></li>`).join("")}</ul>`;
 }
 
 // Rückfrage im GitHub-Fenster (statt eines Browser-Dialogs): zeigt Text und ggf. Fundstellen, liefert true/false
-function ghAsk(box, { title, text, findings, yes, no = "Abbrechen" }) {
+function ghAsk(box, { title, text, findings, yes, no = T("Abbrechen") }) {
   return new Promise((resolve) => {
     box.innerHTML = `<div class="gh-ask"><div class="gh-ask-title">${ic("alert")} ${esc(title)}</div>
       <div class="gh-ask-text">${text}</div>${findings && findings.length ? ghFindingsHtml(findings) : ""}
@@ -942,7 +942,7 @@ function ghAsk(box, { title, text, findings, yes, no = "Abbrechen" }) {
   });
 }
 
-const GH_SECRETS_TEXT = `Schlüssel und Passwörter in einem öffentlichen Repository kann jeder finden und missbrauchen.
+const GH_SECRETS_TEXT = T`Schlüssel und Passwörter in einem öffentlichen Repository kann jeder finden und missbrauchen.
   <b>Besser:</b> Werte aus dem Code entfernen (z. B. in eine <code>.env</code>-Datei, die nicht hochgeladen wird) und
   Schlüssel, die schon in der Geschichte stehen, beim Anbieter sperren und neu erstellen. Nur wenn du sicher bist,
   dass es keine echten Zugangsdaten sind: trotzdem hochladen.`;
@@ -958,25 +958,25 @@ async function ghConfirmed(box, call) {
       let ok = false;
       if (d.need === "secrets" && !flags.secrets_ok) {
         const n = (d.findings || []).length;
-        ok = await ghAsk(box, { title: `Mögliche Zugangsdaten gefunden (${n} Fundstelle${n === 1 ? "" : "n"})`, text: GH_SECRETS_TEXT,
-                                findings: d.findings, yes: "Trotzdem hochladen", no: "Abbrechen und prüfen" });
+        ok = await ghAsk(box, { title: T`Mögliche Zugangsdaten gefunden (${n} Fundstelle${n === 1 ? "" : "n"})`, text: GH_SECRETS_TEXT,
+                                findings: d.findings, yes: T("Trotzdem hochladen"), no: T("Abbrechen und prüfen") });
         flags.secrets_ok = true;
       } else if (d.need === "public" && !flags.public_ok) {
-        ok = await ghAsk(box, { title: "Das Ziel-Repository ist ÖFFENTLICH",
-          text: `<b>${esc((d.info && d.info.target) || "")}</b> ist für alle sichtbar: Jeder kann danach den Code
+        ok = await ghAsk(box, { title: T("Das Ziel-Repository ist ÖFFENTLICH"),
+          text: T`<b>${esc((d.info && d.info.target) || "")}</b> ist für alle sichtbar: Jeder kann danach den Code
             <b>und die komplette Geschichte</b> (alle früheren Stände) ansehen und herunterladen. Wirklich dorthin umziehen?`,
-          yes: "Ja, öffentlich umziehen" });
+          yes: T("Ja, öffentlich umziehen") });
         flags.public_ok = true;
       } else if (d.need === "overwrite" && !flags.overwrite) {
-        ok = await ghAsk(box, { title: "Es gibt schon eine Lizenz", text: esc(e.message), yes: "Ersetzen" });
+        ok = await ghAsk(box, { title: T("Es gibt schon eine Lizenz"), text: esc(e.message), yes: T("Ersetzen") });
         flags.overwrite = true;
       } else if (d.need === "hooks" && !flags.hooks) {
         const h = d.info || {};
-        const ja = await ghAsk(box, { title: "Dieses Projekt hat eigene Git-Hooks",
-          text: `Beim Speichern und Hochladen starten sie diese Programme aus <code>${esc(h.ordner || "")}</code>:
+        const ja = await ghAsk(box, { title: T("Dieses Projekt hat eigene Git-Hooks"),
+          text: T`Beim Speichern und Hochladen starten sie diese Programme aus <code>${esc(h.ordner || "")}</code>:
             <ul class="commit-files">${(h.befehle || []).map((b) => `<li><code>${klar(b)}</code></li>`).join("")}</ul>
             Kennst du das Projekt, lass sie mitlaufen. Ändern sie sich, wird wieder gefragt. Deinen GitHub-Schlüssel bekommen sie nie.`,
-          yes: "Mitlaufen lassen", no: "Ohne Hooks weiter" });
+          yes: T("Mitlaufen lassen"), no: T("Ohne Hooks weiter") });
         flags.hooks = ja ? "ja" : "nein";
         ok = true;
       } else throw e;
@@ -990,10 +990,10 @@ function ghWhen(iso) {
   if (!iso) return "";
   const t = new Date(iso), min = Math.round((Date.now() - t) / 60000);
   if (isNaN(min)) return "";
-  if (min < 1) return "gerade eben";
-  if (min < 60) return `vor ${min} Min.`;
-  if (min < 24 * 60) return `vor ${Math.round(min / 60)} Std.`;
-  return `am ${t.toLocaleDateString("de-DE")}`;
+  if (min < 1) return T("gerade eben");
+  if (min < 60) return T`vor ${min} Min.`;
+  if (min < 24 * 60) return T`vor ${Math.round(min / 60)} Std.`;
+  return T`am ${t.toLocaleDateString(LOCALE)}`;
 }
 
 // Was für dieses Projekt auf GitHub ansteht (für Knopf oben, Umgebung und GitHub-Fenster)
@@ -1015,19 +1015,19 @@ function renderGhChip() {
   $("projectGhBtn").hidden = !real;
   if (!real) { seg.textContent = ""; badge.hidden = true; return; }
   // Zweiter Teil der Projekt-Anzeige: liegt der Ordner auch auf GitHub?
-  seg.innerHTML = st.remote ? `${ic("repo")}<span>${esc(st.repo || "GitHub")}</span>` : `<span class="muted">nicht auf GitHub</span>`;
+  seg.innerHTML = st.remote ? `${ic("repo")}<span>${esc(st.repo || "GitHub")}</span>` : T`<span class="muted">nicht auf GitHub</span>`;
   seg.classList.toggle("linked", !!st.remote);
   if (st.remote && st.toUpload) parts.push(`↑${st.toUpload}`);
   if (st.remote && st.behind) parts.push(`↓${st.behind}`);
   badge.hidden = !parts.length; badge.textContent = parts.join(" ");
-  $("projectGhBtn").title = !st.remote ? "Dieses Projekt liegt nur auf diesem PC. Klicken für Details und GitHub." : `GitHub: ${st.repo || st.remote} · ${st.toUpload ? st.toUpload + " Änderung(en) noch nicht hochgeladen" : "alles hochgeladen"}${st.behind ? ` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}\nKlicken für Details`;
+  $("projectGhBtn").title = !st.remote ? T("Dieses Projekt liegt nur auf diesem PC. Klicken für Details und GitHub.") : T`GitHub: ${st.repo || st.remote} · ${st.toUpload ? st.toUpload + T(" Änderung(en) noch nicht hochgeladen") : T("alles hochgeladen")}${st.behind ? T` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}\nKlicken für Details`;
 }
 
 function ghProjectHtml(st, checking) {
-  if (!st.project) return `<div class="form-help">Öffne ein Projekt, um es hochzuladen oder zu aktualisieren.</div>`;
+  if (!st.project) return T`<div class="form-help">Öffne ein Projekt, um es hochzuladen oder zu aktualisieren.</div>`;
   if (!st.remote) {
     const name = S.project.name.replace(/[^\w.-]+/g, "-");
-    return `<div class="gh-state">${ic("info")} „${esc(S.project.name)}“ liegt nur auf diesem PC.</div>
+    return T`<div class="gh-state">${ic("info")} „${esc(S.project.name)}“ liegt nur auf diesem PC.</div>
       <div class="form-help">Optional: als Repository in dein GitHub-Konto hochladen – als Sicherung oder zum Teilen.
         Gearbeitet wird weiter im Ordner auf diesem PC. Dateien wie <code>.env</code> oder Schlüsseldateien bleiben hier.</div>
       <div class="gh-publish-form" ${st.connected ? "" : "hidden"}>
@@ -1037,32 +1037,32 @@ function ghProjectHtml(st, checking) {
         <div><button class="btn primary" id="hubPublish" ${st.connected ? "" : "disabled"}>${ic("upload")} Auf GitHub veröffentlichen</button></div></div>`;
   }
   const lines = [];
-  lines.push(st.changed ? `<div class="gh-state warn">${ic("upload")} ${st.changed} geänderte Datei${st.changed === 1 ? "" : "en"} noch nicht hochgeladen</div>` : "");
-  lines.push(st.ahead ? `<div class="gh-state warn">${ic("upload")} ${st.ahead} gespeicherte${st.ahead === 1 ? "r Stand wartet" : " Stände warten"} aufs Hochladen</div>` : "");
-  lines.push(st.behind ? `<div class="gh-state warn">${ic("download")} ${st.behind} neue${st.behind === 1 ? "r Stand" : " Stände"} auf GitHub</div>` : "");
-  if (!st.toUpload && !st.behind) lines.push(`<div class="gh-state ok">${ic("check")} Alles auf dem neuesten Stand${checking ? " … (prüfe GitHub)" : ""}</div>`);
-  else if (checking) lines.push(`<div class="form-help">prüfe GitHub …</div>`);
+  lines.push(st.changed ? T`<div class="gh-state warn">${ic("upload")} ${st.changed} geänderte Datei${st.changed === 1 ? "" : "en"} noch nicht hochgeladen</div>` : "");
+  lines.push(st.ahead ? T`<div class="gh-state warn">${ic("upload")} ${st.ahead} gespeicherte${st.ahead === 1 ? "r Stand wartet" : " Stände warten"} aufs Hochladen</div>` : "");
+  lines.push(st.behind ? T`<div class="gh-state warn">${ic("download")} ${st.behind} neue${st.behind === 1 ? "r Stand" : " Stände"} auf GitHub</div>` : "");
+  if (!st.toUpload && !st.behind) lines.push(T`<div class="gh-state ok">${ic("check")} Alles auf dem neuesten Stand${checking ? T(" … (prüfe GitHub)") : ""}</div>`);
+  else if (checking) lines.push(T`<div class="form-help">prüfe GitHub …</div>`);
   const prChoice = prefs.get(PR_KEY) !== "0";
-  const branchBox = st.onFeature ? `<div class="gh-branch">${ic("branch")} <div>Du arbeitest auf dem Zweig <b>${esc(st.branch)}</b>, nicht auf ${esc(st.base)}.
-      ${hubPr ? `<div><a href="#" data-url="${esc(hubPr.html_url)}">Pull-Request #${hubPr.number} ansehen</a> – dort prüfen und zusammenführen.</div>` : ""}</div>
+  const branchBox = st.onFeature ? T`<div class="gh-branch">${ic("branch")} <div>Du arbeitest auf dem Zweig <b>${esc(st.branch)}</b>, nicht auf ${esc(st.base)}.
+      ${hubPr ? T`<div><a href="#" data-url="${esc(hubPr.html_url)}">Pull-Request #${hubPr.number} ansehen</a> – dort prüfen und zusammenführen.</div>` : ""}</div>
       <button class="btn small" id="hubSwitch">Zurück zu ${esc(st.base)}</button></div>` : "";
   const merged = st.onFeature && hubMerged && hubMerged.key === taskKey() ? hubMerged.pr : null;
-  const mergedBox = merged ? `<div class="gh-branch">${ic("check")} <div>Pull-Request #${merged.number} ist zusammengeführt.</div>
+  const mergedBox = merged ? T`<div class="gh-branch">${ic("check")} <div>Pull-Request #${merged.number} ist zusammengeführt.</div>
       <button class="btn small primary" id="hubCleanup">Aufräumen</button></div>` : "";
   const target = st.onFeature
-    ? `<div class="form-help">Wird auf den Zweig <b>${esc(st.branch)}</b> hochgeladen.</div>
-       ${hubPr ? "" : `<label class="check"><input type="checkbox" id="hubAsPr" checked> Pull-Request erstellen</label>`}`
-    : `<div class="gh-choice">
+    ? T`<div class="form-help">Wird auf den Zweig <b>${esc(st.branch)}</b> hochgeladen.</div>
+       ${hubPr ? "" : T`<label class="check"><input type="checkbox" id="hubAsPr" checked> Pull-Request erstellen</label>`}`
+    : T`<div class="gh-choice">
         <label><input type="radio" name="hubMode" value="pr" ${prChoice ? "checked" : ""}> <span><span><b>Als Pull-Request</b> (empfohlen)</span><small>eigener Zweig, ${esc(st.base)} bleibt unverändert, bis du auf GitHub zusammenführst</small></span></label>
         <label><input type="radio" name="hubMode" value="direct" ${prChoice ? "" : "checked"}> <span><span><b>Direkt auf ${esc(st.base)}</b></span><small>schnell, ohne Prüfschritt</small></span></label></div>`;
   const push = (S.project.git && S.project.git.push) || [];
-  return `<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
+  return T`<div class="gh-repo">${ic("repo")} ${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo)}</a>` : esc(st.remote)}
       <span class="muted">· ${ic("branch")} ${esc(st.branch || "?")}</span></div>
-    ${push.length ? `<div class="gh-state warn">${ic("alert")} <div>Hochgeladen wird an eine andere Adresse als beim Abrufen: ${push.map((u) => `<b>${esc(u)}</b>`).join(", ")}</div></div>` : ""}
+    ${push.length ? T`<div class="gh-state warn">${ic("alert")} <div>Hochgeladen wird an eine andere Adresse als beim Abrufen: ${push.map((u) => `<b>${esc(u)}</b>`).join(", ")}</div></div>` : ""}
     ${mergedBox || branchBox}
     <div id="hubPr" class="pr-box">${prHtml()}</div>
     ${lines.join("")}
-    ${st.changed ? `<details class="env-details"><summary>Welche Dateien?</summary>${S.project.git.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${st.changed > S.project.git.files.length ? `<div class="form-help">… und ${st.changed - S.project.git.files.length} weitere</div>` : ""}</details>` : ""}
+    ${st.changed ? T`<details class="env-details"><summary>Welche Dateien?</summary>${S.project.git.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${st.changed > S.project.git.files.length ? T`<div class="form-help">… und ${st.changed - S.project.git.files.length} weitere</div>` : ""}</details>` : ""}
     <div id="hubCommit" class="gh-commit" hidden>
       <label for="hubMsg">Kurze Beschreibung der Änderung</label>
       <input id="hubMsg" placeholder="z. B. Fehler bei der Fälligkeit behoben">
@@ -1072,7 +1072,7 @@ function ghProjectHtml(st, checking) {
     <div class="card-actions" id="hubActions">
       <button class="btn ${st.toUpload ? "primary" : ""}" id="hubPush" ${st.toUpload ? "" : "disabled"}>${ic("upload")} Hochladen</button>
       <button class="btn" id="hubPull">${ic("download")} Neuesten Stand holen</button>
-      ${st.url ? `<button class="btn ghost" data-url="${esc(st.url)}">${ic("external")} Auf GitHub ansehen</button>` : ""}
+      ${st.url ? T`<button class="btn ghost" data-url="${esc(st.url)}">${ic("external")} Auf GitHub ansehen</button>` : ""}
     </div>`;
 }
 
@@ -1081,7 +1081,7 @@ const PR_KEY = "aca.gh.pr";
 function ghOtherHtml(st) {
   // „Anderes Repo öffnen“ steht im Abschnitt „Ort“ des Projekt-Fensters; hier bleibt nur der Umzug
   if (!(st.remote && st.connected)) return "";
-  return `<h3>Umziehen</h3>
+  return T`<h3>Umziehen</h3>
     <div class="card-actions"><button class="btn" id="hubMove">${ic("repo")} Projekt in ein anderes Repository umziehen …</button></div>
     <div id="hubMoveBox" class="gh-panel" hidden></div>`;
 }
@@ -1092,16 +1092,16 @@ function renderGithubHub() {
   if (!box) return;
   // Das Konto selbst wird in den Einstellungen verwaltet – hier nur, mit welchem Konto gearbeitet wird
   const account = st.connected
-    ? `<div class="gh-acct">${g.user.avatar_url ? `<img src="${esc(g.user.avatar_url)}" alt="">` : ""}
+    ? T`<div class="gh-acct">${g.user.avatar_url ? `<img src="${esc(g.user.avatar_url)}" alt="">` : ""}
         <span>Konto: <b>@${esc(g.user.login)}</b></span><button class="btn ghost small" id="hubAccount">ändern</button></div>`
-    : `<div class="gh-connect-cta">${ic("info")} <div><b>Kein GitHub-Konto verbunden.</b>
+    : T`<div class="gh-connect-cta">${ic("info")} <div><b>Kein GitHub-Konto verbunden.</b>
         <small>Nur nötig, wenn du das Projekt hochladen oder von GitHub holen willst. Anmelden geht in den Einstellungen.</small></div>
         <button class="btn" id="hubConnect">Zu den Einstellungen</button></div>`;
-  box.innerHTML = `${st.project ? ghProjectHtml(st, hubChecking) : ""}
-    ${!st.git ? `<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
+  box.innerHTML = T`${st.project ? ghProjectHtml(st, hubChecking) : ""}
+    ${!st.git ? T`<div class="error">Git ist nicht installiert. Bitte <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a> installieren.</div>` : ""}
     ${account}
-    ${st.project ? `<details class="mg-more gh-more" data-key="gh-more"><summary>Mehr: ${[st.repo && st.connected ? "Bau-Status" : "", "Lizenz &amp; Sicherheit", "anderes Repository"].filter(Boolean).join(", ")}</summary>
-      ${st.repo && st.connected ? `<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
+    ${st.project ? T`<details class="mg-more gh-more" data-key="gh-more"><summary>Mehr: ${[st.repo && st.connected ? T("Bau-Status") : "", T("Lizenz &amp; Sicherheit"), T("anderes Repository")].filter(Boolean).join(", ")}</summary>
+      ${st.repo && st.connected ? T`<h3>Bau-Status</h3><div id="hubBuild">${ghBuildHtml()}</div>` : ""}
       <h3>Lizenz &amp; Sicherheit</h3>${ghLicenseHtml()}
       ${ghOtherHtml(st)}
     </details>` : ""}
@@ -1120,46 +1120,46 @@ function renderGithubHub() {
   on("hubPushCancel", () => { $("hubCommit").hidden = true; $("hubActions").hidden = false; });
   if ($("hubMsg")) $("hubMsg").onkeydown = (e) => { if (e.key === "Enter") $("hubPushNow").click(); };
   bindPr();
-  on("hubCleanup", () => ghRun($("hubCleanup"), "Räume auf …", cleanupBranch));
-  on("hubSwitch", () => ghRun($("hubSwitch"), "Wechsle …", async () => {
+  on("hubCleanup", () => ghRun($("hubCleanup"), T("Räume auf …"), cleanupBranch));
+  on("hubSwitch", () => ghRun($("hubSwitch"), T("Wechsle …"), async () => {
     await api("/api/git/switch", { branch: ghStatus().base });
     hubPr = null;
-    toast(`Zurück auf ${ghStatus().base} – mit dem neuesten Stand von GitHub.`);
+    toast(T`Zurück auf ${ghStatus().base} – mit dem neuesten Stand von GitHub.`);
   }));
-  on("hubPushNow", () => ghRun($("hubPushNow"), "Lade hoch …", async () => {
+  on("hubPushNow", () => ghRun($("hubPushNow"), T("Lade hoch …"), async () => {
     const mode = document.querySelector('input[name="hubMode"]:checked');
     const asPr = mode ? mode.value === "pr" : !!($("hubAsPr") && $("hubAsPr").checked);
     if (mode) prefs.set(PR_KEY, asPr ? "1" : "0");
     const message = $("hubMsg").value;
     const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/git/push", { message, as_pr: asPr, ...f }));
-    if (!r) return toast("Nicht hochgeladen. Deine Änderungen sind unverändert da.");
+    if (!r) return toast(T("Nicht hochgeladen. Deine Änderungen sind unverändert da."));
     if (r.result.pr) hubPr = r.result.pr;
-    toast(r.result.pr ? `Hochgeladen – Pull-Request #${r.result.pr.number} ist bereit zum Prüfen.`
-      : r.result.committed ? `${r.result.committed} Datei(en) hochgeladen.` : "Hochgeladen.");
-    if (r.result.pr_error) toast(`Hochgeladen, aber der Pull-Request konnte nicht angelegt werden: ${r.result.pr_error}`, 9000);
-    if (r.result.skipped && r.result.skipped.length) toast(`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.result.skipped.join(", ")}`, 8000);
+    toast(r.result.pr ? T`Hochgeladen – Pull-Request #${r.result.pr.number} ist bereit zum Prüfen.`
+      : r.result.committed ? T`${r.result.committed} Datei(en) hochgeladen.` : T("Hochgeladen."));
+    if (r.result.pr_error) toast(T`Hochgeladen, aber der Pull-Request konnte nicht angelegt werden: ${r.result.pr_error}`, 9000);
+    if (r.result.skipped && r.result.skipped.length) toast(T`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.result.skipped.join(", ")}`, 8000);
   }));
-  on("hubPull", () => ghRun($("hubPull"), "Hole …", async () => {
+  on("hubPull", () => ghRun($("hubPull"), T("Hole …"), async () => {
     const r = await api("/api/git/pull", {});
-    toast(r.result.updated ? `Aktualisiert: ${r.result.count} Datei(en) geändert.` : "Schon auf dem neuesten Stand.");
+    toast(r.result.updated ? T`Aktualisiert: ${r.result.count} Datei(en) geändert.` : T("Schon auf dem neuesten Stand."));
   }));
-  on("hubPublish", () => ghRun($("hubPublish"), "Lade hoch …", async () => {
+  on("hubPublish", () => ghRun($("hubPublish"), T("Lade hoch …"), async () => {
     const name = $("hubName").value.trim(), priv = $("hubPrivate").checked;
-    if (!name) throw new Error("Bitte einen Namen angeben.");
-    if (!priv && !confirm(`Wirklich ein ÖFFENTLICHES Repository „${name}“ anlegen? Jeder kann den Code dann sehen.`)) return;
+    if (!name) throw new Error(T("Bitte einen Namen angeben."));
+    if (!priv && !confirm(T`Wirklich ein ÖFFENTLICHES Repository „${name}“ anlegen? Jeder kann den Code dann sehen.`)) return;
     const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/github/publish", { name, private: priv, ...f }));
-    if (!r) return toast("Nicht veröffentlicht.");
-    toast("Auf GitHub veröffentlicht.");
-    if (r.repo.skipped && r.repo.skipped.length) toast(`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.repo.skipped.join(", ")}`, 8000);
+    if (!r) return toast(T("Nicht veröffentlicht."));
+    toast(T("Auf GitHub veröffentlicht."));
+    if (r.repo.skipped && r.repo.skipped.length) toast(T`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.repo.skipped.join(", ")}`, 8000);
   }));
   bindGhLicense();
-  on("hubScan", () => ghRun($("hubScan"), "Prüfe …", async () => {
+  on("hubScan", () => ghRun($("hubScan"), T("Prüfe …"), async () => {
     const r = (await ghApi("/api/github/scan", {})).result;
-    if (!r.findings.length) return toast(`Keine Zugangsdaten gefunden (${r.scanned_files} Dateien, ${r.scanned_blobs} gespeicherte Versionen geprüft).`, 6000);
-    await ghAsk($("hubBox"), { title: `Mögliche Zugangsdaten gefunden (${r.total} Fundstelle${r.total === 1 ? "" : "n"})`,
-      text: `Geprüft: ${r.scanned_files} Dateien und ${r.scanned_blobs} gespeicherte Versionen aus der Geschichte.
+    if (!r.findings.length) return toast(T`Keine Zugangsdaten gefunden (${r.scanned_files} Dateien, ${r.scanned_blobs} gespeicherte Versionen geprüft).`, 6000);
+    await ghAsk($("hubBox"), { title: T`Mögliche Zugangsdaten gefunden (${r.total} Fundstelle${r.total === 1 ? "" : "n"})`,
+      text: T`Geprüft: ${r.scanned_files} Dateien und ${r.scanned_blobs} gespeicherte Versionen aus der Geschichte.
         Vor dem Hochladen in ein öffentliches Repository fragt AI Code Assistant deshalb nach.`,
-      findings: r.findings, yes: "Verstanden", no: "Schließen" });
+      findings: r.findings, yes: T("Verstanden"), no: T("Schließen") });
   }));
   on("hubMove", ghMoveForm);
 }
@@ -1167,10 +1167,10 @@ function renderGithubHub() {
 // ---- Bau-Status (letzter GitHub-Actions-Lauf, neuestes Release)
 let hubOverview = null, hubOverviewLoading = false;
 function ghBuildHtml() {
-  if (hubOverviewLoading && !hubOverview) return `<div class="form-help">lade …</div>`;
+  if (hubOverviewLoading && !hubOverview) return T`<div class="form-help">lade …</div>`;
   const o = hubOverview;
   if (!o) return `<div class="form-help">–</div>`;
-  if (o.build_error) return `<div class="gh-state warn">${ic("alert")} Bau-Status nicht abrufbar: ${esc(o.build_error)}</div>`;
+  if (o.build_error) return T`<div class="gh-state warn">${ic("alert")} Bau-Status nicht abrufbar: ${esc(o.build_error)}</div>`;
   const b = o.build;
   if (!b) return `<div class="form-help">–</div>`;
   const run = b.run;
@@ -1178,15 +1178,15 @@ function ghBuildHtml() {
   const icon = !run ? "info" : run.conclusion === "success" ? "check" : run.status !== "completed" ? "retry" : cls === "bad" ? "x" : "alert";
   const runLine = run
     ? `<div class="gh-build ${cls}">${ic(icon)} <div><b>${esc(run.name)}: ${esc(run.text)}</b>
-        <small>${esc([run.title, run.branch && `Zweig ${run.branch}`, run.sha, ghWhen(run.time)].filter(Boolean).join(" · "))}</small></div>
-        ${run.html_url ? `<a href="#" data-url="${esc(run.html_url)}">ansehen</a>` : ""}</div>`
-    : `<div class="gh-build">${ic("info")} <div>Noch kein GitHub-Actions-Lauf.<small>Automatische Tests richtest du im Ordner <code>.github/workflows</code> ein.</small></div></div>`;
+        <small>${esc([run.title, run.branch && T`Zweig ${run.branch}`, run.sha, ghWhen(run.time)].filter(Boolean).join(" · "))}</small></div>
+        ${run.html_url ? T`<a href="#" data-url="${esc(run.html_url)}">ansehen</a>` : ""}</div>`
+    : T`<div class="gh-build">${ic("info")} <div>Noch kein GitHub-Actions-Lauf.<small>Automatische Tests richtest du im Ordner <code>.github/workflows</code> ein.</small></div></div>`;
   const rel = b.release;
   const relLine = rel
-    ? `<div class="gh-build">${ic("download")} <div><b>Neuestes Release: ${esc(rel.tag)}</b>
-        <small>${esc([rel.name !== rel.tag ? rel.name : "", rel.prerelease ? "Vorabversion" : "", ghWhen(rel.time)].filter(Boolean).join(" · "))}</small></div>
-        ${rel.html_url ? `<a href="#" data-url="${esc(rel.html_url)}">ansehen</a>` : ""}</div>`
-    : `<div class="gh-build">${ic("download")} <div>Noch kein Release veröffentlicht.</div></div>`;
+    ? T`<div class="gh-build">${ic("download")} <div><b>Neuestes Release: ${esc(rel.tag)}</b>
+        <small>${esc([rel.name !== rel.tag ? rel.name : "", rel.prerelease ? T("Vorabversion") : "", ghWhen(rel.time)].filter(Boolean).join(" · "))}</small></div>
+        ${rel.html_url ? T`<a href="#" data-url="${esc(rel.html_url)}">ansehen</a>` : ""}</div>`
+    : T`<div class="gh-build">${ic("download")} <div>Noch kein Release veröffentlicht.</div></div>`;
   return runLine + relLine;
 }
 
@@ -1206,12 +1206,12 @@ const ghFormOpen = () => ($("hubLicBox") && !$("hubLicBox").hidden) || ($("hubMo
 // ---- Lizenz
 function ghLicenseHtml() {
   const lic = hubOverview && hubOverview.license;
-  const line = !lic ? `<div class="form-help">prüfe Lizenz …</div>`
-    : lic.file ? `<div class="gh-state ok">${ic("check")} Lizenz: ${esc(lic.titel)} <span class="muted">(${esc(lic.file)}${lic.holder ? ", " + esc(lic.year || "") + " " + esc(lic.holder) : ""})</span></div>`
-    : `<div class="gh-state warn">${ic("info")} Noch keine Lizenz. Ohne Lizenz darf niemand außer dir den Code nutzen – sag es lieber ausdrücklich.</div>`;
+  const line = !lic ? T`<div class="form-help">prüfe Lizenz …</div>`
+    : lic.file ? T`<div class="gh-state ok">${ic("check")} Lizenz: ${esc(lic.titel)} <span class="muted">(${esc(lic.file)}${lic.holder ? ", " + esc(lic.year || "") + " " + esc(lic.holder) : ""})</span></div>`
+    : T`<div class="gh-state warn">${ic("info")} Noch keine Lizenz. Ohne Lizenz darf niemand außer dir den Code nutzen – sag es lieber ausdrücklich.</div>`;
   const opts = (hubOverview && hubOverview.licenses) || {};
-  return `${line}
-    <div class="card-actions"><button class="btn" id="hubLic">${ic("file")} ${lic && lic.file ? "Lizenz ändern …" : "Lizenz hinzufügen …"}</button>
+  return T`${line}
+    <div class="card-actions"><button class="btn" id="hubLic">${ic("file")} ${lic && lic.file ? T("Lizenz ändern …") : T("Lizenz hinzufügen …")}</button>
       <button class="btn" id="hubScan">${ic("shield")} Auf Zugangsdaten prüfen</button></div>
     <div id="hubLicBox" class="gh-panel" hidden>
       <div class="gh-choice">${Object.entries(opts).map(([k, v]) => `<label><input type="radio" name="hubLicKind" value="${esc(k)}" ${lic && lic.kind === k ? "checked" : ""}>
@@ -1232,18 +1232,18 @@ function bindGhLicense() {
   $("hubLicSave").onclick = () => {
     const kind = (document.querySelector('input[name="hubLicKind"]:checked') || {}).value;
     const name = $("hubLicName").value.trim(), year = $("hubLicYear").value.trim();
-    if (!kind) return toast("Bitte eine Lizenz auswählen.");
-    if (!name) { $("hubLicName").focus(); return toast("Bitte den Rechteinhaber angeben (du selbst oder deine Firma)."); }
+    if (!kind) return toast(T("Bitte eine Lizenz auswählen."));
+    if (!name) { $("hubLicName").focus(); return toast(T("Bitte den Rechteinhaber angeben (du selbst oder deine Firma).")); }
     ghSaveLicense(kind, name, year);
   };
 }
 
 function ghSaveLicense(kind, name, year) {
-  return ghRun($("hubLicSave"), "Lege an …", async () => {
+  return ghRun($("hubLicSave"), T("Lege an …"), async () => {
     const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/github/license", { kind, name, year, ...f }));
     if (!r) return;
     hubOverview = null;
-    toast(`Lizenz „${r.result.titel}“ als LICENSE angelegt – wird beim nächsten Hochladen mitgenommen.`, 6000);
+    toast(T`Lizenz „${r.result.titel}“ als LICENSE angelegt – wird beim nächsten Hochladen mitgenommen.`, 6000);
     await loadGhOverview();
   });
 }
@@ -1252,16 +1252,16 @@ function ghSaveLicense(kind, name, year) {
 async function ghMoveForm() {
   const box = $("hubMoveBox"), st = ghStatus();
   box.hidden = false; $("hubMove").disabled = true;
-  box.innerHTML = `<div class="form-help">Lade deine Repositories …</div>`;
+  box.innerHTML = T`<div class="form-help">Lade deine Repositories …</div>`;
   let repos = [];
   try { repos = (await api("/api/github/repos")).repos; } catch (e) { box.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
   const cands = repos.filter((r) => r.full_name !== st.repo);
-  box.innerHTML = `<div class="gh-ask-text">Kopiert das Projekt <b>mit kompletter Geschichte</b> (alle Zweige und Versionsmarken)
+  box.innerHTML = T`<div class="gh-ask-text">Kopiert das Projekt <b>mit kompletter Geschichte</b> (alle Zweige und Versionsmarken)
       in ein anderes, <b>leeres</b> Repository. Danach wird dorthin hochgeladen. Das bisherige Repository bleibt
       unverändert erhalten und heißt im Projekt künftig „alt“ – es wird nichts gelöscht oder archiviert.</div>
     <label class="gh-lic-row"><span>Ziel</span><select id="hubMoveTarget">
       <option value="">– Repository wählen –</option>
-      ${cands.map((r) => `<option value="${esc(r.full_name)}">${esc(r.full_name)}${r.private ? " (privat)" : " (öffentlich)"}</option>`).join("")}</select></label>
+      ${cands.map((r) => `<option value="${esc(r.full_name)}">${esc(r.full_name)}${r.private ? T(" (privat)") : T(" (öffentlich)")}</option>`).join("")}</select></label>
     <div class="form-help">Noch kein leeres Repository? <a href="#" data-url="https://github.com/new">Auf GitHub neu anlegen</a>
       (ohne README, Lizenz oder .gitignore), dann dieses Fenster neu öffnen.</div>
     <div class="card-actions"><button class="btn primary" id="hubMoveGo" disabled>${ic("upload")} Umziehen</button>
@@ -1269,19 +1269,19 @@ async function ghMoveForm() {
   box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   $("hubMoveTarget").onchange = () => { $("hubMoveGo").disabled = !$("hubMoveTarget").value; };
   $("hubMoveCancel").onclick = () => { box.hidden = true; $("hubMove").disabled = false; };
-  $("hubMoveGo").onclick = () => ghRun($("hubMoveGo"), "Ziehe um …", async () => {
+  $("hubMoveGo").onclick = () => ghRun($("hubMoveGo"), T("Ziehe um …"), async () => {
     const target = $("hubMoveTarget").value;
     const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/github/move", { target, ...f }));
-    if (!r) return toast("Nicht umgezogen. Es hat sich nichts geändert.");
+    if (!r) return toast(T("Nicht umgezogen. Es hat sich nichts geändert."));
     const m = r.result;
     hubPr = null; hubOverview = null;
-    toast(`Umgezogen nach ${m.target}: ${m.branches} Zweig(e)${m.tags ? `, ${m.tags} Versionsmarke(n)` : ""}. Das alte Repository bleibt als „${m.old_remote}“ erhalten.${m.uncommitted ? " Offene Änderungen sind noch lokal – beim nächsten Hochladen gehen sie ins neue Repository." : ""}`, 10000);
+    toast(T`Umgezogen nach ${m.target}: ${m.branches} Zweig(e)${m.tags ? T`, ${m.tags} Versionsmarke(n)` : ""}. Das alte Repository bleibt als „${m.old_remote}“ erhalten.${m.uncommitted ? T(" Offene Änderungen sind noch lokal – beim nächsten Hochladen gehen sie ins neue Repository.") : ""}`, 10000);
     loadGhOverview();
   });
 }
 
 async function ghRun(btn, label, fn) {
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
   const old = btn.innerHTML; btn.disabled = true; btn.textContent = label;
   try { await fn(); } catch (e) { toast(e.message, 9000); }
   await refresh();
@@ -1293,16 +1293,16 @@ function projOrtHtml() {
   const p = S.project, real = !!(p && !p.free);
   const recent = (S.settings.recent_projects || []).filter((x) => !real || x !== p.path).slice(0, 6);
   const here = real
-    ? `<div class="proj-where">${ic("folder")}<div><b>${esc(p.name)}</b><code>${esc(p.path)}</code>
+    ? T`<div class="proj-where">${ic("folder")}<div><b>${esc(p.name)}</b><code>${esc(p.path)}</code>
          <small>Hier liest und ändert AI Code Assistant die Dateien.</small></div></div>`
-    : `<div class="gh-state">${ic("info")} Noch kein Projekt geöffnet. Ein Projekt ist immer ein Ordner auf diesem PC.</div>`;
-  return `${here}
+    : T`<div class="gh-state">${ic("info")} Noch kein Projekt geöffnet. Ein Projekt ist immer ein Ordner auf diesem PC.</div>`;
+  return T`${here}
     <div class="card-actions">
-      ${real ? `<button class="btn" id="pjReveal">${ic("external")} Im Explorer öffnen</button>` : ""}
-      <button class="btn ${real ? "" : "primary"}" id="pjChoose">${ic("folder")} ${real ? "Anderen Ordner öffnen …" : "Ordner auf diesem PC öffnen …"}</button>
+      ${real ? T`<button class="btn" id="pjReveal">${ic("external")} Im Explorer öffnen</button>` : ""}
+      <button class="btn ${real ? "" : "primary"}" id="pjChoose">${ic("folder")} ${real ? T("Anderen Ordner öffnen …") : T("Ordner auf diesem PC öffnen …")}</button>
       <button class="btn" id="pjGithub">${ic("download")} Von GitHub holen …</button>
       <button class="btn ghost" id="pjNew">${ic("plus")} Neues leeres Projekt …</button></div>
-    ${recent.length ? `<details class="mg-more"><summary>Zuletzt benutzt (${recent.length})</summary><div class="recent">${recent.map((x) =>
+    ${recent.length ? T`<details class="mg-more"><summary>Zuletzt benutzt (${recent.length})</summary><div class="recent">${recent.map((x) =>
       `<button data-open="${esc(x)}">${esc(x.split(/[\\/]/).filter(Boolean).pop() || x)}<small>${esc(x)}</small></button>`).join("")}</div></details>` : ""}`;
 }
 
@@ -1315,11 +1315,11 @@ function bindProjectPanel() {
   $("modalCard").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
   if (busy) {
     $("modalCard").querySelectorAll("#pjChoose, #pjGithub, #pjNew, [data-open]").forEach((b) => {
-      b.disabled = true; b.title = "Geht, sobald AI Code Assistant mit dem Auftrag fertig ist.";
+      b.disabled = true; b.title = T("Geht, sobald AI Code Assistant mit dem Auftrag fertig ist.");
     });
     const o = $("pjOrt");
     if (o && !o.querySelector(".busy-note")) o.appendChild(el("div", "form-help busy-note",
-      "Während AI Code Assistant arbeitet, bleibt der Ordner gleich. Wechseln geht danach."));
+      T("Während AI Code Assistant arbeitet, bleibt der Ordner gleich. Wechseln geht danach.")));
   }
 }
 
@@ -1328,7 +1328,7 @@ async function openGithub(action) { return openProjectPanel(action); }
 async function openProjectPanel(action) {
   if (!S) return;
   const real = !!(S.project && !S.project.free);
-  openModal(`<h2>Projekt</h2>
+  openModal(T`<h2>Projekt</h2>
     <div class="proj-panel">
       <section><h3>${ic("folder")} Ort</h3><div id="pjOrt">${projOrtHtml()}</div></section>
       ${real ? `<section><h3>${ic("repo")} GitHub <small>optional</small></h3><div id="hubBox" class="gh-hub"></div></section>` : ""}
@@ -1357,13 +1357,13 @@ function githubSettingsHtml() {
   if (g.connected) {
     const u = g.user;
     const proj = S.project;
-    return `<div class="gh-user">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : ""}
+    return T`<div class="gh-user">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : ""}
         <div><b>${esc(u.name || u.login)}</b><small>verbunden als @${esc(u.login)}</small></div>
         <button class="btn" id="ghDisconnect">Trennen</button></div>
-      ${g.limited_token ? `<div class="error">Dieser Schlüssel sieht keine privaten Repos (bzw. nur ausgewählte).
+      ${g.limited_token ? T`<div class="error">Dieser Schlüssel sieht keine privaten Repos (bzw. nur ausgewählte).
         Für private Repos: <a href="#" data-url="${esc(g.token_url)}">neuen Schlüssel erstellen</a>, dann „Trennen“
         und den neuen Schlüssel einfügen.</div>` : ""}
-      ${!g.git ? `<div class="error">Git ist nicht installiert. Zum Herunterladen und Hochladen von Repositories wird es gebraucht:
+      ${!g.git ? T`<div class="error">Git ist nicht installiert. Zum Herunterladen und Hochladen von Repositories wird es gebraucht:
         <a href="#" data-url="https://git-scm.com/download/win">Git für Windows</a></div>` : ""}
       <div class="form-help">AI Code Assistant kann jetzt deine Repositories auflisten, lesen, herunterladen und neue anlegen –
         auch im Chat, z. B. „Lade mein Repo xyz herunter“ oder „Erstelle ein privates Repo für dieses Projekt“.
@@ -1371,7 +1371,7 @@ function githubSettingsHtml() {
       <div class="form-help">Ein Projekt hochladen oder aktualisieren: oben auf den Projektnamen klicken → Abschnitt „GitHub“.</div>`;
   }
   const lg = g.login || {};
-  const tokenSteps = `<ol class="gh-steps">
+  const tokenSteps = T`<ol class="gh-steps">
       <li><button class="btn" id="ghToken">Schlüssel bei GitHub erstellen</button>
         <span class="form-help">öffnet GitHub mit den passenden Rechten (<i>repo</i>). Unten auf „Generate token“ klicken.</span></li>
       <li>Schlüssel kopieren und hier einfügen:
@@ -1380,21 +1380,21 @@ function githubSettingsHtml() {
     </ol>
     <div class="form-help">Der Schlüssel bleibt auf deinem Rechner (Datenordner des Programms) und wird nur an GitHub geschickt.</div>`;
   const loginBox = lg.state === "waiting"
-    ? `<div class="gh-login-code">
+    ? T`<div class="gh-login-code">
         <div class="form-help">Im Browser hat sich GitHub geöffnet. Gib dort diesen Code ein und bestätige mit „Authorize“:</div>
         <div class="gh-code" id="ghCode">${esc(lg.user_code)}</div>
         <div class="card-actions"><button class="btn" id="ghCopyCode">Code kopieren</button>
           <button class="btn" id="ghOpenLogin">GitHub erneut öffnen</button>
           <button class="btn ghost" id="ghLoginCancel">Abbrechen</button></div>
         <div class="form-help">Warte auf die Bestätigung bei GitHub …</div></div>`
-    : `${lg.state === "error" ? `<div class="error">${esc(lg.error)}</div>` : ""}
+    : T`${lg.state === "error" ? `<div class="error">${esc(lg.error)}</div>` : ""}
        <button class="btn primary gh-login-btn" id="ghLogin">${ic("repo")} Mit GitHub anmelden</button>
        <div class="form-help">Öffnet GitHub im Browser. Dort meldest du dich wie gewohnt an und bestätigst einen kurzen Code –
          keinen Schlüssel kopieren. AI Code Assistant bekommt Zugriff auf deine Repositories (auch private) und speichert ihn nur auf diesem Rechner.
          Widerrufen kannst du das jederzeit hier mit „Trennen“ oder bei GitHub unter Settings → Applications.</div>`;
-  return `${g.error ? `<div class="error">${esc(g.error)}</div>` : ""}
+  return T`${g.error ? `<div class="error">${esc(g.error)}</div>` : ""}
     <div class="form-help">Verbinde dein GitHub-Konto, damit AI Code Assistant deine Repositories lesen, herunterladen und neue anlegen kann.</div>
-    ${g.login_available ? `${loginBox}
+    ${g.login_available ? T`${loginBox}
       <details class="gh-alt"><summary>Stattdessen mit einem Zugangsschlüssel verbinden</summary>${tokenSteps}</details>` : tokenSteps}`;
 }
 
@@ -1405,49 +1405,49 @@ function bindGithubSettings() {
   const rerender = async () => { await refresh(); if ($("ghBox")) { $("ghBox").innerHTML = githubSettingsHtml(); bindGithubSettings(); } };
   if ($("ghToken")) $("ghToken").onclick = () => openUrl(S.github.token_url);
   if ($("ghLogin")) $("ghLogin").onclick = async () => {
-    const btn = $("ghLogin"); btn.disabled = true; btn.textContent = "Verbinde mit GitHub …";
+    const btn = $("ghLogin"); btn.disabled = true; btn.textContent = T("Verbinde mit GitHub …");
     try {
       const r = await api("/api/github/login", {});
       S.github.login = r;
       openUrl(r.verification_uri);
-      try { await navigator.clipboard.writeText(r.user_code); toast("Code kopiert – bei GitHub einfügen."); } catch (e) { /* egal */ }
+      try { await navigator.clipboard.writeText(r.user_code); toast(T("Code kopiert – bei GitHub einfügen.")); } catch (e) { /* egal */ }
     } catch (e) { toast(e.message, 8000); }
     rerender();
   };
   if ($("ghCopyCode")) $("ghCopyCode").onclick = async () => {
-    try { await navigator.clipboard.writeText(S.github.login.user_code); toast("Code kopiert."); }
-    catch (e) { toast("Kopieren nicht möglich – bitte abtippen."); }
+    try { await navigator.clipboard.writeText(S.github.login.user_code); toast(T("Code kopiert.")); }
+    catch (e) { toast(T("Kopieren nicht möglich – bitte abtippen.")); }
   };
   if ($("ghOpenLogin")) $("ghOpenLogin").onclick = () => openUrl(S.github.login.verification_uri);
   if ($("ghLoginCancel")) $("ghLoginCancel").onclick = async () => { await api("/api/github/login/cancel", {}); rerender(); };
   if ($("ghConnect")) $("ghConnect").onclick = async () => {
-    const btn = $("ghConnect"); btn.disabled = true; btn.textContent = "Prüfe …";
+    const btn = $("ghConnect"); btn.disabled = true; btn.textContent = T("Prüfe …");
     try {
       const r = await api("/api/github/connect", { token: $("ghTokenInput").value });
-      toast(`Mit GitHub verbunden: @${r.user.login}`);
+      toast(T`Mit GitHub verbunden: @${r.user.login}`);
     } catch (e) { toast(e.message, 6000); }
     rerender();
   };
   if ($("ghDisconnect")) $("ghDisconnect").onclick = async () => { await api("/api/github/disconnect", {}); rerender(); };
   if ($("ghPublish")) $("ghPublish").onclick = async () => {
     const name = $("ghRepoName").value.trim(), priv = $("ghPrivate").checked;
-    if (!name) return toast("Bitte einen Namen angeben.");
-    if (!confirm(`Neues ${priv ? "privates" : "ÖFFENTLICHES"} GitHub-Repository „${name}“ anlegen und das Projekt hochladen?`)) return;
-    const btn = $("ghPublish"); btn.disabled = true; btn.textContent = "Lade hoch …";
+    if (!name) return toast(T("Bitte einen Namen angeben."));
+    if (!confirm(T`Neues ${priv ? T("privates") : T("ÖFFENTLICHES")} GitHub-Repository „${name}“ anlegen und das Projekt hochladen?`)) return;
+    const btn = $("ghPublish"); btn.disabled = true; btn.textContent = T("Lade hoch …");
     try {
       const r = await ghConfirmed(box, (f) => ghApi("/api/github/publish", { name, private: priv, ...f }));
-      if (!r) { toast("Nicht veröffentlicht."); return rerender(); }
+      if (!r) { toast(T("Nicht veröffentlicht.")); return rerender(); }
       closeModal();
       showGithubCreated(r.repo.html_url, r.repo.skipped);
-    } catch (e) { toast(e.message, 8000); if (box.querySelector(".gh-ask")) return rerender(); btn.disabled = false; btn.textContent = "Als neues Repo hochladen"; }
+    } catch (e) { toast(e.message, 8000); if (box.querySelector(".gh-ask")) return rerender(); btn.disabled = false; btn.textContent = T("Als neues Repo hochladen"); }
   };
 }
 
 function showGithubCreated(url, skipped, turn) {
   const c = el("div", "card");
-  c.innerHTML = `<div class="card-title">${ic("check")} Auf GitHub hochgeladen</div>
+  c.innerHTML = T`<div class="card-title">${ic("check")} Auf GitHub hochgeladen</div>
     <div style="margin-top:6px"><a href="#" class="gh-link">${esc(url)}</a></div>
-    ${skipped && skipped.length ? `<div class="explain">Nicht hochgeladen (sehen nach Zugangsdaten aus): ${skipped.map(esc).join(", ")}</div>` : ""}`;
+    ${skipped && skipped.length ? T`<div class="explain">Nicht hochgeladen (sehen nach Zugangsdaten aus): ${skipped.map(esc).join(", ")}</div>` : ""}`;
   c.querySelector(".gh-link").onclick = (e) => { e.preventDefault(); openUrl(url); };
   (turn ? turnCtx(turn).el : $("messages")).appendChild(c);
   scrollDown(true);
@@ -1455,10 +1455,10 @@ function showGithubCreated(url, skipped, turn) {
 
 async function githubPicker() {
   if (!S.github || !S.github.connected) {
-    toast("Zum Holen von GitHub einmal mit deinem GitHub-Konto anmelden (Einstellungen → GitHub).");
+    toast(T("Zum Holen von GitHub einmal mit deinem GitHub-Konto anmelden (Einstellungen → GitHub)."));
     return openSettings("github");
   }
-  openModal(`<h2>Von GitHub öffnen</h2>
+  openModal(T`<h2>Von GitHub öffnen</h2>
     <input id="ghFilter" class="gh-filter" placeholder="Suchen …">
     <div id="ghList" class="recent gh-list"><div class="explain">Lade Repositories …</div></div>
     <div class="form-help">Wird als Ordner auf diesem PC angelegt in <code>${esc(S.projects_dir || S.github.projects_dir)}</code>
@@ -1480,9 +1480,9 @@ async function githubPicker() {
     const f = $("ghFilter").value.toLowerCase();
     const list = repos.filter((r) => r.full_name.toLowerCase().includes(f));
     $("ghList").innerHTML = list.map((r) => `<button data-repo="${esc(r.full_name)}">${esc(r.full_name)} ${r.private ? "🔒" : ""}
-      <small>${esc(r.description || "")}</small></button>`).join("") || `<div class="explain">Keine Treffer.</div>`;
+      <small>${esc(r.description || "")}</small></button>`).join("") || T`<div class="explain">Keine Treffer.</div>`;
     $("ghList").querySelectorAll("[data-repo]").forEach((b) => (b.onclick = async () => {
-      $("ghList").innerHTML = `<div class="explain">Lade ${esc(b.dataset.repo)} herunter …</div>`;
+      $("ghList").innerHTML = T`<div class="explain">Lade ${esc(b.dataset.repo)} herunter …</div>`;
       try {
         await api("/api/github/open", { full_name: b.dataset.repo });
         closeModal(); resetChat(); await refresh();
@@ -1495,7 +1495,7 @@ async function githubPicker() {
 }
 
 // Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
-const SETTINGS_TABS = [["allgemein", "Allgemein"], ["sprachen", "Sprachen"], ["erweiterungen", "Erweiterungen"], ["erweitert", "Erweitert"]];
+const SETTINGS_TABS = [["allgemein", T("Allgemein")], ["sprachen", T("Sprachen")], ["erweiterungen", T("Erweiterungen")], ["erweitert", T("Erweitert")]];
 const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["skills", "rollen", "datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
 let settingsJump = "";
 let settingsTab = "allgemein";
@@ -1508,11 +1508,14 @@ function settingsSection(group) {
 function settingsPart(tab) {
   const st = S.settings;
   if (tab === "allgemein") {
-    return `<h3>Allgemein</h3>
+    return T`<h3>Allgemein</h3>
       <div class="set-label">Modell</div>
-      <div class="set-line"><span><b>${esc(st.model || "keins ausgewählt")}</b> · <span title="${esc(memTitle(st.num_ctx))}">Gedächtnis ${memLevel(st.num_ctx)} <small class="muted-num">(${fmtNum(st.num_ctx)} Token)</small></span>${st.think === false ? " · schnell statt gründlich" : ""}</span>
+      <div class="set-line"><span><b>${esc(st.model || T("keins ausgewählt"))}</b> · <span title="${esc(memTitle(st.num_ctx))}">Gedächtnis ${memLevel(st.num_ctx)} <small class="muted-num">(${fmtNum(st.num_ctx)} Token)</small></span>${st.think === false ? T(" · schnell statt gründlich") : ""}</span>
         <button class="btn" id="sModels">Modelle verwalten …</button></div>
       <div class="set-help">Modell, Gedächtnis und gründliches Nachdenken stellst du in der Modellverwaltung ein.</div>
+      <div class="set-label">Sprache</div>
+      <div class="set-line"><select id="sLanguage" class="set-input" aria-label="Sprache">
+        <option value="auto">Automatisch (wie Windows)</option><option value="de">Deutsch</option><option value="en">English</option></select></div>
       <div class="set-label">Größe der Oberfläche</div>
       <div class="set-line"><span><b id="sZoomVal">${Math.round(uiZoom * 100)} %</b></span>
         <span><button class="btn" id="sZoomOut" title="Kleiner (Strg + Minus)">−</button>
@@ -1535,7 +1538,7 @@ function settingsPart(tab) {
       <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
         <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
       ${notizSchalter(st)}
-      ${S.sandbox_possible ? `<label class="set-toggle"><input type="checkbox" id="sSandbox" ${st.sandbox ? "checked" : ""}>
+      ${S.sandbox_possible ? T`<label class="set-toggle"><input type="checkbox" id="sSandbox" ${st.sandbox ? "checked" : ""}>
         <span><b>Schutz vor Versehen: Befehle nur im Projekt schreiben lassen (Versuch)</b><small>Befehle des Modells können dann außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen. Git-Hooks, <code>git submodule</code> und Git Bash laufen damit nicht; in solchen Fällen fragt die App, ob der Befehl einmal ohne Schutz laufen darf. Bei großen Projekten dauert der erste Befehl je Auftrag einige Sekunden länger.</small></span></label>` : ""}
       ${meldung.html(st)}
       <div class="set-label">Screenshots</div>
@@ -1543,31 +1546,31 @@ function settingsPart(tab) {
         <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
       <div class="set-label">Internet-Recherche</div>
       <div class="set-options">
-        ${[["aus", "Aus", "Das Modell arbeitet nur mit deinem Projekt."],
-           ["fragen", "Nachfragen (empfohlen)", "Vor jeder Suche und jedem Seitenabruf siehst du, was abgerufen wird."],
-           ["erlaubt", "Erlaubt", "Suchen und Seiten lesen ohne Rückfrage."]].map(([v, t, d]) =>
+        ${[["aus", T("Aus"), T("Das Modell arbeitet nur mit deinem Projekt.")],
+           ["fragen", T("Nachfragen (empfohlen)"), T("Vor jeder Suche und jedem Seitenabruf siehst du, was abgerufen wird.")],
+           ["erlaubt", T("Erlaubt"), T("Suchen und Seiten lesen ohne Rückfrage.")]].map(([v, t, d]) =>
           `<label class="set-option${(st.web_access || "fragen") === v ? " on" : ""}"><input type="radio" name="sWeb" value="${v}" ${(st.web_access || "fragen") === v ? "checked" : ""}>
             <span><b>${t}</b><small>${d}</small></span></label>`).join("")}
       </div>
       <div class="set-help">Ins Internet gehen nur Suchbegriffe und Adressen. Die formuliert das Modell; bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, sendet die App sie nicht. Adressen im lokalen Netz sind gesperrt.</div>
       <div class="set-label" style="margin-top:12px">Suchdienst</div>
-      <div class="set-help">${S.web && S.web.key_set ? "● Ollama-Websuche ist eingerichtet und wird zuerst genutzt." : "Ohne Schlüssel sucht AI Code Assistant lokal: in einem unsichtbaren Browserfenster (Edge-Engine) mit der gewählten Suchmaschine – kostenlos, ohne Anmeldung. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster kurz zum Bestätigen."}</div>
+      <div class="set-help">${S.web && S.web.key_set ? T("● Ollama-Websuche ist eingerichtet und wird zuerst genutzt.") : T("Ohne Schlüssel sucht AI Code Assistant lokal: in einem unsichtbaren Browserfenster (Edge-Engine) mit der gewählten Suchmaschine – kostenlos, ohne Anmeldung. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster kurz zum Bestätigen.")}</div>
       <div class="set-line" style="margin-top:6px"><label for="sEngine">Suchmaschine</label>
-        <select id="sEngine">${[["bing", "Bing (Standard)"], ["google", "Google"], ["duckduckgo", "DuckDuckGo"], ["ecosia", "Ecosia"], ["aus", "Kein Browserfenster (DuckDuckGo direkt)"]].map(([v, t]) =>
+        <select id="sEngine">${[["bing", T("Bing (Standard)")], ["google", "Google"], ["duckduckgo", "DuckDuckGo"], ["ecosia", "Ecosia"], ["aus", T("Kein Browserfenster (DuckDuckGo direkt)")]].map(([v, t]) =>
           `<option value="${v}" ${(st.web_engine || "bing") === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-      ${S.web && S.web.browser === false ? `<div class="set-help">Das Browserfenster gibt es nur im App-Fenster unter Windows. Hier wird direkt bei DuckDuckGo gesucht.</div>` : ""}
+      ${S.web && S.web.browser === false ? T`<div class="set-help">Das Browserfenster gibt es nur im App-Fenster unter Windows. Hier wird direkt bei DuckDuckGo gesucht.</div>` : ""}
       <div class="set-help">Hinweis: Die Suchmaschinen erlauben automatische Abfragen in ihren Nutzungsbedingungen eigentlich nicht. Bei gelegentlichen Suchen fällt das kaum auf; für viele Suchen ist ein eigener SearXNG-Server (Erweitert) oder ein Ollama-Schlüssel die saubere Lösung.</div>
       <div class="set-label" style="margin-top:12px">Ollama-Websuche (optional, kostenpflichtig)</div>
       <div class="gh-connect" style="margin-top:6px">${S.web && S.web.key_set
-        ? `<button class="btn" id="sWebKeyDel">Schlüssel entfernen</button>`
-        : `<input id="sWebKey" type="password" autocomplete="off" placeholder="Ollama-API-Schlüssel">
+        ? T`<button class="btn" id="sWebKeyDel">Schlüssel entfernen</button>`
+        : T`<input id="sWebKey" type="password" autocomplete="off" placeholder="Ollama-API-Schlüssel">
            <button class="btn primary" id="sWebKeySave">Speichern</button>
            <button class="btn" id="sWebKeyGet">Schlüssel erstellen …</button>`}</div>`;
   }
   if (tab === "server") {
     const run = S.backend.running;
-    return `<h3>Modell-Server</h3>
-      <div class="set-status ${run ? "ok" : "err"}">${run ? `● Verbunden${S.backend.version ? ` · Ollama ${esc(S.backend.version)}` : ""}` : "● Nicht erreichbar"}</div>
+    return T`<h3>Modell-Server</h3>
+      <div class="set-status ${run ? "ok" : "err"}">${run ? T`● Verbunden${S.backend.version ? ` · Ollama ${esc(S.backend.version)}` : ""}` : T("● Nicht erreichbar")}</div>
       <div class="set-options">
         <label class="set-option${st.backend === "ollama" ? " on" : ""}"><input type="radio" name="sBackend" value="ollama" ${st.backend === "ollama" ? "checked" : ""}>
           <span><b>Ollama</b><small>Empfohlen. Läuft im Hintergrund und lädt Modelle auf Knopfdruck.</small></span></label>
@@ -1577,29 +1580,29 @@ function settingsPart(tab) {
       <div class="set-label">Adresse</div>
       <div class="set-line"><input id="sUrl" class="set-input" aria-label="Adresse des Modell-Servers" value="${esc(st.backend === "ollama" ? st.ollama_url : st.openai_url)}">
         <button class="btn" id="sUrlSave">Übernehmen</button></div>
-      ${st.backend === "ollama" ? `<div class="set-help">Standard: http://127.0.0.1:11434</div>
+      ${st.backend === "ollama" ? T`<div class="set-help">Standard: http://127.0.0.1:11434</div>
         <label class="set-toggle"><input type="checkbox" id="sUnload" ${st.unload_on_exit !== false ? "checked" : ""}>
         <span><b>Modell beim Schließen entladen</b><small>Gibt Grafik- und Arbeitsspeicher sofort frei. Aus: Ollama behält das Modell noch 30 Minuten, der nächste Start geht dann schneller.</small></span></label>
-        <div class="set-label">Speichersparmodus</div><div id="sTune">${tuningHtml() || '<div class="set-help">Nur unter Windows verfügbar.</div>'}</div>` : ""}`;
+        <div class="set-label">Speichersparmodus</div><div id="sTune">${tuningHtml() || T('<div class="set-help">Nur unter Windows verfügbar.</div>')}</div>` : ""}`;
   }
   if (tab === "github") return `<h3>GitHub</h3><div id="ghBox">${githubSettingsHtml()}</div>`;
   if (tab === "updates") {
-    return `<h3>Updates</h3>
+    return T`<h3>Updates</h3>
       <div class="set-help" id="updBox">${updateStatusHtml()}</div>
       <label class="set-toggle"><input type="checkbox" id="sAuto" ${st.auto_update ? "checked" : ""}>
         <span><b>Automatisch aktualisieren</b><small>Beim Start nach einer neuen Version suchen und sie installieren. Aktiv nach dem nächsten Neustart.</small></span></label>
       <div class="set-line"><button class="btn" id="sCheck">Jetzt nach Updates suchen</button><span id="updActions">${updateActionsHtml()}</span></div>
-      <div class="set-help">${S.update && S.update.git ? "Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>."
-        : `Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>`;
+      <div class="set-help">${S.update && S.update.git ? T("Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>.")
+        : T`Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>`;
   }
   if (tab === "sprachen") {
-    return `<h3>Sprachen</h3>
+    return T`<h3>Sprachen</h3>
       <div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
         Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
       <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
   }
   if (tab === "skills") {
-    return `<h3>Skills</h3>
+    return T`<h3>Skills</h3>
       <div class="set-help">Ein Skill ist ein Ordner mit einer Anleitung (<code>SKILL.md</code>). Das Modell sieht Name und
         Beschreibung und lädt den Rest nur, wenn er zur Aufgabe passt. Mit <code>/name</code> rufst du ihn selbst auf.
         Skills aus einem Projekt gelten erst, wenn du sie freigegeben hast – nach jeder Änderung erneut.</div>
@@ -1607,7 +1610,7 @@ function settingsPart(tab) {
   }
   if (tab === "rollen") return rollenTeil();        // rollen.js
   if (tab === "datenbank") {
-    return `<h3>Eigene Datenbank</h3>
+    return T`<h3>Eigene Datenbank</h3>
       <div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
         und du wirst <b>vor jedem Zugriff gefragt</b>, auch bei „Alles ohne Nachfrage“. Am sichersten ist ein
         Datenbank-Benutzer, der nur lesen darf. Gelesene Zeilen stehen danach in der Unterhaltung und bei einem
@@ -1615,21 +1618,21 @@ function settingsPart(tab) {
       <div id="dbBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "mcp") {
-    return `<h3>MCP-Server</h3>
+    return T`<h3>MCP-Server</h3>
       <div class="set-help">Über das Model Context Protocol bekommt das Modell Werkzeuge anderer Programme – z. B. Jira,
         eine Datenbank oder interne Dienste. AI Code Assistant startet sie auf diesem Rechner oder verbindet sich mit einem Server im Netz und fragt
         <b>vor jedem Aufruf</b> nach, auch bei „Alles ohne Nachfrage“. Trage nur Server ein, denen du vertraust.</div>
       <div id="mcpBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "erweitert") {
-    return `<h3>Feineinstellungen</h3>
+    return T`<h3>Feineinstellungen</h3>
       <div class="set-help" style="margin-bottom:10px">Die Standardwerte passen für die meisten Fälle.</div>
       <div class="set-grid">
         <label for="sTools">Werkzeug-Aufrufe</label>
         <div><select id="sTools" class="set-input">
           <option value="auto">automatisch (empfohlen)</option><option value="native">immer die eingebaute Werkzeug-Unterstützung</option>
           <option value="text">immer Textprotokoll (geht mit jedem Modell)</option></select></div>
-        ${st.backend === "ollama" ? `<label for="sMmap">Modelldatei im Arbeitsspeicher</label>
+        ${st.backend === "ollama" ? T`<label for="sMmap">Modelldatei im Arbeitsspeicher</label>
         <div><select id="sMmap" class="set-input">
           <option value="auto">automatisch (empfohlen)</option>
           <option value="aus">nie zusätzlich einblenden (use_mmap aus)</option>
@@ -1651,11 +1654,11 @@ function settingsPart(tab) {
       </div>`;
   }
   const hw = S.hardware || {};
-  return `<h3>Über AI Code Assistant</h3>
+  return T`<h3>Über AI Code Assistant</h3>
     <div class="set-grid">
       <span>Version</span><span>${esc(S.version)}</span>
-      <span>Grafikkarte</span><span>${hw.gpu ? `${esc(hw.gpu.name)} · ${hw.gpu.integrated ? "im Prozessor" : hw.gpu.unified ? "gemeinsamer Speicher" : String(hw.gpu.vram_gb).replace(".", ",") + " GB"}` : "nicht erkannt"}</span>
-      <span>Arbeitsspeicher</span><span>${hw.ram_gb ? String(hw.ram_gb).replace(".", ",") + " GB" : "–"}</span>
+      <span>Grafikkarte</span><span>${hw.gpu ? `${esc(hw.gpu.name)} · ${hw.gpu.integrated ? T("im Prozessor") : hw.gpu.unified ? T("gemeinsamer Speicher") : String(hw.gpu.vram_gb).replace(".", KOMMA) + " GB"}` : T("nicht erkannt")}</span>
+      <span>Arbeitsspeicher</span><span>${hw.ram_gb ? String(hw.ram_gb).replace(".", KOMMA) + " GB" : "–"}</span>
       <span>Unterhaltungen</span><span>${fmtNum((S.sessions || []).length)}</span>
       <span>Datenordner</span><span><code class="set-path">${esc(S.data_dir || "")}</code>
         <button class="btn" id="sCopyDir" style="margin-left:6px;padding:2px 8px;font-size:12px">Kopieren</button></span>
@@ -1682,22 +1685,22 @@ function toolsCardHtml(tools, job) {
   const missing = tools.filter((t) => !t.have);
   if (job.running) {
     const pct = Math.round((job.pct || 0) * 100);
-    return `<div class="tools-card"><b>${ic("download")} Werkzeuge werden eingerichtet …</b>
+    return T`<div class="tools-card"><b>${ic("download")} Werkzeuge werden eingerichtet …</b>
       <div class="tools-bar"><div style="width:${pct}%"></div></div>
-      <div class="set-help">${esc(job.step || "Startet …")} · ${pct} %</div></div>`;
+      <div class="set-help">${esc(job.step || T("Startet …"))} · ${pct} %</div></div>`;
   }
   const res = (job.results || []).length ? `<ul class="tools-res">${job.results.map((r) =>
     `<li class="${r.ok ? "ok" : "no"}"><span>${r.ok ? "✓" : "✗"}</span>${esc(r.text)}</li>`).join("")}</ul>` : "";
   if (!missing.length) {
     const ours = tools.filter((t) => t.ours).map((t) => t.label);
-    return `<div class="tools-card done"><b>${ic("check")} Alle Werkzeuge sind da.</b>${ours.length
-      ? `<div class="set-help">Von AI Code Assistant eingerichtet: ${esc(ours.join(", "))}.</div>` : ""}${res}</div>`;
+    return T`<div class="tools-card done"><b>${ic("check")} Alle Werkzeuge sind da.</b>${ours.length
+      ? T`<div class="set-help">Von AI Code Assistant eingerichtet: ${esc(ours.join(", "))}.</div>` : ""}${res}</div>`;
   }
-  return `<div class="tools-card"><b>${ic("download")} Werkzeuge einrichten</b>
+  return T`<div class="tools-card"><b>${ic("download")} Werkzeuge einrichten</b>
     <div class="set-help">Damit AI Code Assistant Code prüfen und ausführen kann, fehlen noch Werkzeuge. Die App lädt sie in
       ihren Datenordner – ohne Administratorrechte, ohne Änderung an Windows, ohne Neustart – und prüft jede Datei gegen die
       Prüfsumme des Herstellers.</div>
-    <div class="tools-list">${missing.map((t) => `<label class="tools-row"><input type="checkbox" data-tool="${esc(t.id)}" ${t.checked ? "checked" : ""}>
+    <div class="tools-list">${missing.map((t) => T`<label class="tools-row"><input type="checkbox" data-tool="${esc(t.id)}" ${t.checked ? "checked" : ""}>
       <span>${esc(t.label)}</span><span class="tools-mb">ca. ${fmtNum(t.mb)} MB</span></label>`).join("")}</div>
     ${res}<div class="tools-actions"><button class="btn primary" id="toolsGo">Einrichten</button><span class="set-help" id="toolsSum"></span></div></div>`;
 }
@@ -1709,7 +1712,7 @@ function wireToolsCard(box, tools) {
     const mb = boxes.filter((b) => b.checked).reduce((n, b) => n + ((tools.find((t) => t.id === b.dataset.tool) || {}).mb || 0), 0);
     if (go) go.disabled = !mb;
     const s = box.querySelector("#toolsSum");
-    if (s) s.textContent = mb ? `Download zusammen ca. ${fmtNum(mb)} MB` : "Nichts ausgewählt";
+    if (s) s.textContent = mb ? T`Download zusammen ca. ${fmtNum(mb)} MB` : T("Nichts ausgewählt");
   };
   boxes.forEach((b) => (b.onchange = sum));
   sum();
@@ -1746,17 +1749,17 @@ async function fillDb() {
   let d;
   try { d = await api("/api/db"); } catch (e) { d = null; }
   if (!box || !box.isConnected) return;
-  if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  if (!d) { box.innerHTML = T`<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
   const where = (s) => s.type === "sqlite" || s.type === "odbc" ? s.database
-    : [s.server + (s.port ? ":" + s.port : ""), s.database].filter(Boolean).join(" · ") + (s.windows_login ? " · Windows-Anmeldung" : s.user ? " · " + s.user : "");
-  box.innerHTML = `${d.databases.length ? d.databases.map((s) => `<div class="mcp-card" data-name="${esc(s.name)}">
+    : [s.server + (s.port ? ":" + s.port : ""), s.database].filter(Boolean).join(" · ") + (s.windows_login ? T(" · Windows-Anmeldung") : s.user ? " · " + s.user : "");
+  box.innerHTML = T`${d.databases.length ? d.databases.map((s) => T`<div class="mcp-card" data-name="${esc(s.name)}">
       <div class="mcp-head"><label class="mcp-on"><input type="checkbox" data-db-on ${s.enabled ? "checked" : ""}> <b>${esc(s.name)}</b></label>
         <span class="mcp-state">${esc(s.label)}</span>
         <span class="mcp-acts"><button class="btn small" data-db-test>Testen</button><button class="btn small" data-db-edit>Bearbeiten</button>
           <button class="btn small danger" data-db-del>Entfernen</button></span></div>
       <div class="mcp-cmd"><code>${esc(where(s))}</code></div>
-      ${s.password_ok ? "" : `<div class="mcp-err">Das Passwort lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`}
-      <div class="set-help" data-db-msg></div></div>`).join("") : `<div class="set-help">Noch keine Datenbank eingetragen.</div>`}
+      ${s.password_ok ? "" : T`<div class="mcp-err">Das Passwort lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`}
+      <div class="set-help" data-db-msg></div></div>`).join("") : T`<div class="set-help">Noch keine Datenbank eingetragen.</div>`}
     <details class="mcp-add" id="dbAdd"><summary>Datenbank hinzufügen</summary>
       <div class="mcp-form">
         <label>Art<select class="set-input" id="dbType">${d.types.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}</select></label>
@@ -1780,11 +1783,11 @@ async function fillDb() {
     const show = (sel, on) => box.querySelectorAll(sel).forEach((e) => { e.hidden = !on; });
     show("[data-net]", net); show("[data-ms]", id === "mssql"); show("[data-login]", !file && !win); show("[data-extra]", !file);
     $("dbPort").placeholder = t.port || "";
-    $("dbServer").placeholder = id === "mssql" ? "z. B. localhost oder RECHNER\\SQLEXPRESS" : "z. B. localhost";
-    $("dbDbLabel").textContent = file ? "Datei" : id === "odbc" ? "Name der Datenquelle (DSN)" : "Datenbank";
-    $("dbDatabase").placeholder = file ? "C:\\Daten\\shop.db" : "";
-    $("dbDriver").innerHTML = t.driver === "" ? `<span class="mcp-err">Der ODBC-Treiber für ${esc(t.label)} fehlt noch.</span> Installieren: <code>${esc(t.install)}</code> – danach diese Seite neu öffnen.`
-      : t.driver ? `Treiber gefunden: ${esc(t.driver)}` : "";
+    $("dbServer").placeholder = id === "mssql" ? T("z. B. localhost oder RECHNER\\SQLEXPRESS") : T("z. B. localhost");
+    $("dbDbLabel").textContent = file ? T("Datei") : id === "odbc" ? T("Name der Datenquelle (DSN)") : T("Datenbank");
+    $("dbDatabase").placeholder = file ? T("C:\\Daten\\shop.db") : "";
+    $("dbDriver").innerHTML = t.driver === "" ? T`<span class="mcp-err">Der ODBC-Treiber für ${esc(t.label)} fehlt noch.</span> Installieren: <code>${esc(t.install)}</code> – danach diese Seite neu öffnen.`
+      : t.driver ? T`Treiber gefunden: ${esc(t.driver)}` : "";
   };
   $("dbType").onchange = sync; $("dbWin").onchange = sync; sync();
   const entry = () => ({ old_name: oldName, name: $("dbName").value.trim(), type: $("dbType").value, server: $("dbServer").value.trim(),
@@ -1792,10 +1795,10 @@ async function fillDb() {
     windows_login: $("dbWin").checked, trust_cert: $("dbCert").checked, extra: $("dbExtra").value.trim(), enabled: true });
   const say = (el, r) => { if (el) { el.className = r.works ? "set-help db-ok" : "mcp-err"; el.textContent = (r.works ? "✓ " : "✗ ") + r.message; } };
   const send = async (path, btn) => {
-    const m = $("dbMsg"); m.className = "set-help"; m.textContent = "Verbindung wird getestet …"; btn.disabled = true;
+    const m = $("dbMsg"); m.className = "set-help"; m.textContent = T("Verbindung wird getestet …"); btn.disabled = true;
     try {
       const e = entry(), r = await api(path, e);
-      if (path.endsWith("save")) { await fillDb(); toast(r.works ? "Gespeichert – Verbindung klappt" : "Gespeichert, aber die Verbindung klappt noch nicht");
+      if (path.endsWith("save")) { await fillDb(); toast(r.works ? T("Gespeichert – Verbindung klappt") : T("Gespeichert, aber die Verbindung klappt noch nicht"));
         const names = [...document.querySelectorAll("#dbBox .mcp-card")]; say(names.length ? names[names.length - 1].querySelector("[data-db-msg]") : null, r); }
       else say(m, r);
     } catch (e) { m.className = "mcp-err"; m.textContent = e.message; }
@@ -1806,17 +1809,17 @@ async function fillDb() {
   box.querySelectorAll(".mcp-card").forEach((c) => {
     const s = d.databases.find((x) => x.name === c.dataset.name), msg = c.querySelector("[data-db-msg]");
     c.querySelector("[data-db-on]").onchange = (e) => api("/api/db/enable", { name: s.name, enabled: e.target.checked }).catch((er) => toast(er.message));
-    c.querySelector("[data-db-del]").onclick = () => { if (confirm(`Datenbank „${s.name}“ aus der App entfernen? Die Datenbank selbst bleibt unverändert.`)) api("/api/db/remove", { name: s.name }).then(fillDb).catch((er) => toast(er.message)); };
+    c.querySelector("[data-db-del]").onclick = () => { if (confirm(T`Datenbank „${s.name}“ aus der App entfernen? Die Datenbank selbst bleibt unverändert.`)) api("/api/db/remove", { name: s.name }).then(fillDb).catch((er) => toast(er.message)); };
     c.querySelector("[data-db-test]").onclick = async (e) => {
-      const b = e.currentTarget; b.disabled = true; msg.className = "set-help"; msg.textContent = "Verbindung wird getestet …";
+      const b = e.currentTarget; b.disabled = true; msg.className = "set-help"; msg.textContent = T("Verbindung wird getestet …");
       try { say(msg, await api("/api/db/test", { saved: s.name })); } catch (er) { say(msg, { works: false, message: er.message }); }
       b.disabled = false;
     };
     c.querySelector("[data-db-edit]").onclick = () => {
-      oldName = s.name; $("dbAdd").open = true; $("dbAdd").querySelector("summary").textContent = `„${s.name}“ bearbeiten`;
+      oldName = s.name; $("dbAdd").open = true; $("dbAdd").querySelector("summary").textContent = T`„${s.name}“ bearbeiten`;
       $("dbType").value = s.type; $("dbName").value = s.name; $("dbServer").value = s.server; $("dbPort").value = s.port || "";
       $("dbDatabase").value = s.database; $("dbUser").value = s.user; $("dbExtra").value = s.extra; $("dbWin").checked = s.windows_login;
-      $("dbCert").checked = s.trust_cert; $("dbPass").value = ""; $("dbPass").placeholder = s.has_password ? "gespeichert – leer lassen = unverändert" : "";
+      $("dbCert").checked = s.trust_cert; $("dbPass").value = ""; $("dbPass").placeholder = s.has_password ? T("gespeichert – leer lassen = unverändert") : "";
       sync(); $("dbName").focus();
     };
   });
@@ -1824,29 +1827,29 @@ async function fillDb() {
 
 // H1: Skills – Übersicht mit An/Aus und Freigabe
 const skillText = (text, files) => `<pre class="mcp-args skill-text klartext">${klar(text)}</pre>
-  ${files.length ? `<div class="set-help">Weitere Dateien: ${files.map((f) => `<code>${klar(f)}</code>`).join(", ")}</div>` : ""}`;
+  ${files.length ? T`<div class="set-help">Weitere Dateien: ${files.map((f) => `<code>${klar(f)}</code>`).join(", ")}</div>` : ""}`;
 async function fillSkills(data) {
   const box = $("skillBox");
   let d = data;
   try { d = d || await api("/api/skills", {}); } catch (e) { d = null; }
   if (!box || !box.isConnected) return;
-  if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  if (!d) { box.innerHTML = T`<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
   const card = (s) => {
-    const state = !s.frei ? `<span class="warn">${s.geaendert ? "geändert – neue Freigabe nötig" : "wartet auf Freigabe"}</span>`
-      : !s.an ? "ausgeschaltet" : s.verdeckt ? `verdeckt durch ${esc(s.verdeckt)}` : `<span class="ok">aktiv</span>`;
+    const state = !s.frei ? `<span class="warn">${s.geaendert ? T("geändert – neue Freigabe nötig") : T("wartet auf Freigabe")}</span>`
+      : !s.an ? T("ausgeschaltet") : s.verdeckt ? T`verdeckt durch ${esc(s.verdeckt)}` : T`<span class="ok">aktiv</span>`;
     return `<div class="mcp-card" data-id="${esc(s.id)}">
       <div class="mcp-head"><label class="mcp-on"><input type="checkbox" data-sk-on ${s.an ? "checked" : ""}> <b>${esc(s.name)}</b></label>
         <span class="mcp-state">${state}</span>
-        <span class="mcp-acts"><button class="btn small" data-sk-show>${s.frei ? "Ansehen" : "Ansehen und freigeben"}</button>${s.quelle === "projekt" && s.frei ? `<button class="btn small" data-sk-untrust>Freigabe zurücknehmen</button>` : ""}</span></div>
-      <div class="set-help">${esc(s.beschreibung) || "Keine Beschreibung"}</div>
-      <div class="mcp-cmd"><code>${esc(s.id)}</code>${s.befehl ? ` · Aufruf: <code>/${esc(s.befehl)}</code>` : ""}${s.dateien ? ` · ${s.dateien} weitere Datei${s.dateien === 1 ? "" : "en"}` : ""}${s.auto ? "" : " · nur auf deinen Aufruf"}</div>
+        <span class="mcp-acts"><button class="btn small" data-sk-show>${s.frei ? T("Ansehen") : T("Ansehen und freigeben")}</button>${s.quelle === "projekt" && s.frei ? T`<button class="btn small" data-sk-untrust>Freigabe zurücknehmen</button>` : ""}</span></div>
+      <div class="set-help">${esc(s.beschreibung) || T("Keine Beschreibung")}</div>
+      <div class="mcp-cmd"><code>${esc(s.id)}</code>${s.befehl ? T` · Aufruf: <code>/${esc(s.befehl)}</code>` : ""}${s.dateien ? T` · ${s.dateien} weitere Datei${s.dateien === 1 ? "" : "en"}` : ""}${s.auto ? "" : T(" · nur auf deinen Aufruf")}</div>
       <div data-sk-view></div></div>`;
   };
   const group = (title, list, none) => `<div class="set-label">${title}</div>${list.map(card).join("") || `<div class="set-help">${none}</div>`}`;
-  box.innerHTML = (d.projektordner.length ? group("Aus diesem Projekt", d.skills.filter((s) => s.quelle === "projekt"),
-      `Keine gefunden. Gesucht wird in ${d.projektordner.map((p) => `<code>${esc(p)}</code>`).join(", ")}.`) : "")
-    + group("Für alle Projekte", d.skills.filter((s) => s.quelle === "eigene"), "Noch keine.")
-    + `<div class="card-actions"><button class="btn" id="skFolder">Ordner öffnen</button></div>
+  box.innerHTML = (d.projektordner.length ? group(T("Aus diesem Projekt"), d.skills.filter((s) => s.quelle === "projekt"),
+      T`Keine gefunden. Gesucht wird in ${d.projektordner.map((p) => `<code>${esc(p)}</code>`).join(", ")}.`) : "")
+    + group(T("Für alle Projekte"), d.skills.filter((s) => s.quelle === "eigene"), T("Noch keine."))
+    + T`<div class="card-actions"><button class="btn" id="skFolder">Ordner öffnen</button></div>
        <div class="set-help">Je Skill ein Unterordner in <code>${esc(d.ordner)}</code></div>`;
   const act = (what, body) => api("/api/skills/" + what, body).then((r) => { sug.cmds = null; fillSkills(r); }).catch((e) => { toast(e.message); fillSkills(); });
   $("skFolder").onclick = () => act("folder", {});
@@ -1858,7 +1861,7 @@ async function fillSkills(data) {
       if (view.innerHTML) { view.innerHTML = ""; return; }
       try {
         const r = await api("/api/skills/show", { id });
-        view.innerHTML = skillText(r.text, r.dateien) + (s.frei ? "" : `<div class="set-help">Der Skill stammt aus dem Projektordner. Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust.</div>
+        view.innerHTML = skillText(r.text, r.dateien) + (s.frei ? "" : T`<div class="set-help">Der Skill stammt aus dem Projektordner. Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust.</div>
           <div class="card-actions"><button class="btn primary" data-sk-trust>Freigeben</button></div>`);
         const t = view.querySelector("[data-sk-trust]"); if (t) t.onclick = () => act("trust", { id, digest: r.digest });
       } catch (e) { toast(e.message); }
@@ -1869,11 +1872,11 @@ async function fillSkills(data) {
 /* Anmeldung im Browser (OAuth) je Server im Netz; Token kommen nie hierher */
 const mcpLogin = (s) => {
   const l = s.login_lauf || {}, acts = [];
-  if (l.stand === "laeuft") return `<div class="set-help" role="status">${l.host ? `Bitte im Browser bei <b>${esc(l.host)}</b> anmelden …` : "Anmeldung wird vorbereitet …"} <button class="btn small" data-mcp-login="login/cancel">Abbrechen</button></div>`;
-  const text = { angemeldet: `<span class="ok">Angemeldet</span>${s.login_bei ? ` bei ${esc(s.login_bei)}` : ""}`, rechte: "Dem Server fehlen Rechte für einen Aufruf.",
-    abgelaufen: "Die Anmeldung ist abgelaufen.", unlesbar: "Die Anmeldung lässt sich hier nicht entschlüsseln." }[s.login] || "";
-  if (s.login !== "angemeldet") acts.push(`<button class="btn small primary" data-mcp-login="login">${s.login ? "Neu anmelden" : "Anmelden"}</button>`);
-  if (s.login) acts.push(`<button class="btn small" data-mcp-login="logout">Abmelden</button>`);
+  if (l.stand === "laeuft") return T`<div class="set-help" role="status">${l.host ? T`Bitte im Browser bei <b>${esc(l.host)}</b> anmelden …` : T("Anmeldung wird vorbereitet …")} <button class="btn small" data-mcp-login="login/cancel">Abbrechen</button></div>`;
+  const text = { angemeldet: T`<span class="ok">Angemeldet</span>${s.login_bei ? T` bei ${esc(s.login_bei)}` : ""}`, rechte: T("Dem Server fehlen Rechte für einen Aufruf."),
+    abgelaufen: T("Die Anmeldung ist abgelaufen."), unlesbar: T("Die Anmeldung lässt sich hier nicht entschlüsseln.") }[s.login] || "";
+  if (s.login !== "angemeldet") acts.push(`<button class="btn small primary" data-mcp-login="login">${s.login ? T("Neu anmelden") : T("Anmelden")}</button>`);
+  if (s.login) acts.push(T`<button class="btn small" data-mcp-login="logout">Abmelden</button>`);
   return `<div class="set-help mcp-state">${text} ${acts.join(" ")}</div>${l.stand === "fehler" ? `<div class="mcp-err" role="alert">${esc(l.fehler)}</div>` : ""}`;
 };
 
@@ -1883,7 +1886,7 @@ async function fillMcp(poll) {
   let d;
   try { d = await api("/api/mcp"); } catch (e) { d = null; }
   if (!box || !box.isConnected) return;
-  if (!d) { box.innerHTML = `<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  if (!d) { box.innerHTML = T`<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
   clearTimeout(mcpPoll);
   if (d.starting || d.servers.some((s) => (s.login_lauf || {}).stand === "laeuft")) mcpPoll = setTimeout(() => { if ($("mcpBox")) fillMcp(true); }, 1200);
   /* beim Nachsehen nur neu zeichnen, wenn sich etwas geändert hat und niemand gerade etwas einträgt */
@@ -1892,25 +1895,25 @@ async function fillMcp(poll) {
   const have = new Set(d.servers.map((s) => s.name));
   const cmdline = (s) => s.url || [s.command, ...(s.args || [])].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
   const card = (s) => {
-    const state = !s.enabled ? `<span class="muted">ausgeschaltet</span>`
-      : s.running ? `<span class="ok">läuft</span> · ${s.tools.length} Werkzeug${s.tools.length === 1 ? "" : "e"}`
-      : s.error ? `<span class="warn">Fehler</span>` : d.starting ? "startet …" : `<span class="muted">startet beim nächsten Auftrag</span>`;
-    return `<div class="mcp-card" data-name="${esc(s.name)}">
+    const state = !s.enabled ? T`<span class="muted">ausgeschaltet</span>`
+      : s.running ? T`<span class="ok">läuft</span> · ${s.tools.length} Werkzeug${s.tools.length === 1 ? "" : "e"}`
+      : s.error ? T`<span class="warn">Fehler</span>` : d.starting ? T("startet …") : T`<span class="muted">startet beim nächsten Auftrag</span>`;
+    return T`<div class="mcp-card" data-name="${esc(s.name)}">
       <div class="mcp-head"><label class="mcp-on"><input type="checkbox" data-mcp-on ${s.enabled ? "checked" : ""}> <b>${esc(s.name)}</b></label>
         <span class="mcp-state">${state}</span>
         <span class="mcp-acts"><button class="btn small" data-mcp-edit>Bearbeiten</button><button class="btn small danger" data-mcp-del>Entfernen</button></span></div>
       <div class="mcp-cmd"><code>${esc(cmdline(s))}</code></div>
-      ${s.im_projekt ? `<div class="set-help">Startet im Ordner dieses Projekts</div>` : ""}
-      ${s.env_names.length ? `<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
-      ${s.url ? (s.key_ok === false ? `<div class="mcp-err">Der Schlüssel lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`
-        : `<div class="set-help">Server im Netz · ${s.has_key ? "Schlüssel gespeichert" : "ohne Schlüssel"}</div>${s.has_key ? "" : mcpLogin(s)}`) : ""}
+      ${s.im_projekt ? T`<div class="set-help">Startet im Ordner dieses Projekts</div>` : ""}
+      ${s.env_names.length ? T`<div class="set-help">Umgebungswerte: ${s.env_names.map((n) => `<code>${esc(n)}</code>`).join(", ")} (verschlüsselt gespeichert)</div>` : ""}
+      ${s.url ? (s.key_ok === false ? T`<div class="mcp-err">Der Schlüssel lässt sich hier nicht entschlüsseln – bitte neu eingeben.</div>`
+        : T`<div class="set-help">Server im Netz · ${s.has_key ? T("Schlüssel gespeichert") : T("ohne Schlüssel")}</div>${s.has_key ? "" : mcpLogin(s)}`) : ""}
       ${s.hinweis ? `<div class="set-help">${esc(s.hinweis)}</div>` : ""}
-      ${s.error ? `<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
-      ${s.running && s.tools.length ? `<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
+      ${s.error ? T`<div class="mcp-err">${esc(s.error)} <a href="#" data-mcp-retry>Erneut versuchen</a></div>` : ""}
+      ${s.running && s.tools.length ? T`<div class="set-help">Werkzeuge: ${s.tools.map((t) => `<code>${esc(t)}</code>`).join(" ")}</div>` : ""}</div>`;
   };
   const fromProject = (d.project || []).filter((s) => !have.has(s.name));
-  box.innerHTML = `${d.servers.length ? d.servers.map(card).join("") : `<div class="set-help">Noch kein Server eingetragen.</div>`}
-    ${fromProject.length ? `<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
+  box.innerHTML = T`${d.servers.length ? d.servers.map(card).join("") : T`<div class="set-help">Noch kein Server eingetragen.</div>`}
+    ${fromProject.length ? T`<div class="mcp-project"><div class="set-label">Aus diesem Projekt (<code>.mcp.json</code>)</div>
       <div class="set-help">Das Projekt schlägt diese Server vor. Sie starten erst, wenn du sie übernimmst – sieh dir Befehl oder Adresse vorher an. Programme starten im Ordner dieses Projekts.
         Platzhalter wie <code>\${TOKEN}</code> trägst du danach über „Bearbeiten“ selbst ein.</div>
       ${fromProject.map((s) => `<div class="mcp-cmd"><b>${klar(s.name)}</b> <code>${klar(cmdline(s))}</code>${s.env_names.length ? ` <span class="set-help">· ${s.env_names.map((n) => `<code>${klar(`${n}=${s.env[n]}`)}</code>`).join(", ")}</span>` : ""}</div>`).join("")}
@@ -1942,7 +1945,7 @@ async function fillMcp(poll) {
   box.querySelectorAll(".mcp-card").forEach((c) => {
     const s = d.servers.find((x) => x.name === c.dataset.name);
     c.querySelector("[data-mcp-on]").onchange = (e) => api("/api/mcp/save", { ...s, args: s.args, enabled: e.target.checked }).then(reload).catch((er) => toast(er.message));
-    c.querySelector("[data-mcp-del]").onclick = () => { if (confirm(`MCP-Server „${s.name}“ entfernen?`)) api("/api/mcp/remove", { name: s.name }).then(reload).catch((er) => toast(er.message)); };
+    c.querySelector("[data-mcp-del]").onclick = () => { if (confirm(T`MCP-Server „${s.name}“ entfernen?`)) api("/api/mcp/remove", { name: s.name }).then(reload).catch((er) => toast(er.message)); };
     const r = c.querySelector("[data-mcp-retry]"); if (r) r.onclick = (e) => { e.preventDefault(); api("/api/mcp/retry", {}).then(reload).catch((er) => toast(er.message)); };
     c.querySelectorAll("[data-mcp-login]").forEach((b) => { b.onclick = () => { b.disabled = true; api("/api/mcp/" + b.dataset.mcpLogin, { name: s.name }).then(reload).catch((er) => { b.disabled = false; toast(er.message); }); }; });
     c.querySelector("[data-mcp-edit]").onclick = () => {
@@ -1950,8 +1953,8 @@ async function fillMcp(poll) {
       mcpKind(!!s.url); $("mcpUrl").value = s.url || ""; $("mcpKey").value = ""; $("mcpKeyDel").checked = false;
       $("mcpKeyDelRow").hidden = !s.has_key;
       $("mcpClient").value = s.client_id || ""; $("mcpSecret").value = ""; $("mcpClientBox").open = !!s.client_id;
-      $("mcpSecretHint").textContent = s.has_client_secret ? "(gespeichert; leer lassen = unverändert)" : "(falls der Anbieter eines ausgibt)";
-      $("mcpKeyHint").textContent = s.has_key ? "(gespeichert; leer lassen = unverändert)" : "(falls der Server einen verlangt)";
+      $("mcpSecretHint").textContent = s.has_client_secret ? T("(gespeichert; leer lassen = unverändert)") : T("(falls der Anbieter eines ausgibt)");
+      $("mcpKeyHint").textContent = s.has_key ? T("(gespeichert; leer lassen = unverändert)") : T("(falls der Server einen verlangt)");
       $("mcpArgs").value = s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
       $("mcpEnv").value = s.env_names.map((n) => n + "=").join("\n"); $("mcpName").focus();
     };
@@ -1959,7 +1962,7 @@ async function fillMcp(poll) {
   if ($("mcpImport")) $("mcpImport").onclick = () => api("/api/mcp/import", { summen: fromProject.map((s) => s.summe) }).then(reload).catch((e) => { toast(e.message); reload(); });
   $("mcpSave").onclick = () => {
     if ($("mcpKind").value === "netz") {
-      if (!$("mcpUrl").value.trim()) return toast("Bitte eine Adresse angeben, die mit https:// beginnt.");
+      if (!$("mcpUrl").value.trim()) return toast(T("Bitte eine Adresse angeben, die mit https:// beginnt."));
       return api("/api/mcp/save", { name: $("mcpName").value.trim() || "server", url: $("mcpUrl").value.trim(), key: $("mcpKey").value, key_remove: $("mcpKeyDel").checked, client_id: $("mcpClient").value, client_secret: $("mcpSecret").value, enabled: true })
         .then(reload).catch((e) => toast(e.message));
     }
@@ -1975,23 +1978,23 @@ async function fillLanguages() {
   let d;
   try { d = await api("/api/languages"); } catch (e) { d = null; }
   if (!box || !box.isConnected) return;
-  if (!d || !d.languages) { box.innerHTML = `<div class="set-help">Konnte nicht geprüft werden.</div>`; return; }
+  if (!d || !d.languages) { box.innerHTML = T`<div class="set-help">Konnte nicht geprüft werden.</div>`; return; }
   const rows = d.languages.map((l) => `<div class="lang-card"><b>${esc(l.name)}</b><ul>${l.items.map((it) =>
     `<li class="${it.ok ? "ok" : "no"}"><span>${it.ok ? "✓" : "–"}</span>${esc(it.text)}</li>`).join("")}</ul>${l.action
     ? `<div class="lang-action"><button class="btn primary" data-langact="${esc(l.action.id)}">${esc(l.action.label)}</button>
        <div class="set-help">${esc(l.action.help)}</div></div>` : ""}</div>`).join("");
-  const miss = d.missing.length ? `<details class="lang-manual"><summary>Lieber selbst installieren</summary>
+  const miss = d.missing.length ? T`<details class="lang-manual"><summary>Lieber selbst installieren</summary>
     <div class="set-help">Danach AI Code Assistant neu starten, damit es die Werkzeuge findet.</div>
     <div class="lang-missing">${d.missing.map((m) => {
       const cmd = !/^https?:/.test(m.install) && !m.install.includes(" (");
       return `<div class="lang-miss"><span>${esc(m.name)}</span>${cmd
-        ? `<code>${esc(m.install)}</code><button class="btn" data-copy="${esc(m.install)}" style="padding:2px 8px;font-size:12px">Kopieren</button>`
+        ? T`<code>${esc(m.install)}</code><button class="btn" data-copy="${esc(m.install)}" style="padding:2px 8px;font-size:12px">Kopieren</button>`
         : `<span class="set-help">${esc(m.install)}</span>`}</div>`;
     }).join("")}</div></details>` : "";
   box.innerHTML = `${toolsCardHtml(d.tools || [], d.tools_job || {})}<div class="lang-grid">${rows}</div>${miss}`;
   wireToolsCard(box, d.tools || []);
   box.querySelectorAll("[data-langact]").forEach((b) => b.onclick = async () => {
-    b.disabled = true; b.textContent = "Wird eingerichtet … (kann eine Minute dauern)";
+    b.disabled = true; b.textContent = T("Wird eingerichtet … (kann eine Minute dauern)");
     try {
       const r = await api("/api/" + b.dataset.langact + "/install", {});
       toast(r.message);
@@ -1999,7 +2002,7 @@ async function fillLanguages() {
     fillLanguages();
   });
   box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
-    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Kopiert"); } catch (e) { toast(b.dataset.copy); }
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast(T("Kopiert")); } catch (e) { toast(b.dataset.copy); }
   });
 }
 
@@ -2011,7 +2014,7 @@ function openSettings(tab) {
     settingsJump = group === tab ? "" : tab;
   }
   $("drawer").hidden = true;
-  openModal(`<div class="settings">
+  openModal(T`<div class="settings">
     <nav class="set-nav"><h2>Einstellungen</h2>${SETTINGS_TABS.map(([k, t]) => `<button data-tab="${k}">${esc(t)}</button>`).join("")}</nav>
     <div class="set-body"><div id="setBody"></div>
       <div class="modal-actions set-foot"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
@@ -2026,7 +2029,7 @@ async function saveSetting(values, rerender = false) {
     await api("/api/settings", values);
     await refresh();
     const s = $("setSaved");
-    if (s) { s.textContent = "✓ Gespeichert"; clearTimeout(s._t); s._t = setTimeout(() => (s.textContent = ""), 1800); }
+    if (s) { s.textContent = T("✓ Gespeichert"); clearTimeout(s._t); s._t = setTimeout(() => (s.textContent = ""), 1800); }
     if (rerender) renderSettingsTab();
   } catch (e) { toast(e.message); }
 }
@@ -2063,6 +2066,10 @@ function renderSettingsTab() {
     $("sZoomOut").onclick = () => zoomStep(-1);
     $("sZoomReset").onclick = () => setZoom(1);
   }
+  if ($("sLanguage")) {
+    $("sLanguage").value = S.settings.language || "auto";
+    $("sLanguage").onchange = async (e) => { await saveSetting({ language: e.target.value }); location.reload(); };   // feste Texte entstehen beim Laden
+  }
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
@@ -2089,7 +2096,7 @@ function renderSettingsTab() {
   if ($("sStepsAuto")) $("sStepsAuto").onchange = (e) => saveSetting({ steps_auto: e.target.checked });
   if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
   if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });
-  if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast("Pfad kopiert."), () => toast(S.data_dir));
+  if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast(T("Pfad kopiert.")), () => toast(S.data_dir));
 }
 
 let speedRows = null;   // laufender Geschwindigkeitstest: Liste der Schritte
@@ -2097,7 +2104,7 @@ let lastSpeed = null;   // letztes Testergebnis
 
 // ---- Diagnosepaket: alle Verläufe und Messwerte als eine ZIP-Datei (ohne Schlüssel)
 function diagnoseHtml() {
-  return `<p class="explain">Alle Verläufe, Messwerte und Vergleichsprotokolle in einer ZIP-Datei – zum Weitergeben, wenn
+  return T`<p class="explain">Alle Verläufe, Messwerte und Vergleichsprotokolle in einer ZIP-Datei – zum Weitergeben, wenn
       etwas nicht klappt. Schlüssel und Passwörter, die die App kennt, werden entfernt; enthalten sind aber Dateipfade und Code aus deinen
       Aufgaben. Die Datei landet im Ordner „Downloads“. Das Fehlerprotokoll der App ist enthalten.</p>
     <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button>
@@ -2114,7 +2121,7 @@ function bindDiagnose() {
   });
   document.querySelectorAll(".diag-log").forEach((b) => {
     b.onclick = async () => {
-      try { const r = await api("/api/log/reveal", {}); toast("Fehlerprotokoll: " + r.path, 6000); }
+      try { const r = await api("/api/log/reveal", {}); toast(T("Fehlerprotokoll: ") + r.path, 6000); }
       catch (e) { toast(e.message, 5000); }
     };
   });
@@ -2124,8 +2131,8 @@ function bindDiagnose() {
       try {
         const r = await api("/api/diagnose", {});
         const out = b.parentElement.querySelector(".diag-out");
-        if (out) out.innerHTML = `Gespeichert: <code class="set-path">${esc(r.path)}</code>${r.hinweis ? `<div>${esc(r.hinweis)}</div>` : ""}`;
-        toast("Fehlerbericht gespeichert: " + r.path, 8000);
+        if (out) out.innerHTML = T`Gespeichert: <code class="set-path">${esc(r.path)}</code>${r.hinweis ? `<div>${esc(r.hinweis)}</div>` : ""}`;
+        toast(T("Fehlerbericht gespeichert: ") + r.path, 8000);
       } catch (e) { toast(e.message, 6000); }
       b.disabled = false;
     };
@@ -2133,23 +2140,23 @@ function bindDiagnose() {
 }
 
 // Messwerte & Vergleich: Seitenleiste mit drei Reitern
-const STATS_TABS = [["vergleich", "Modellvergleich"], ["tempo", "Tempo"], ["bericht", "Fehlerbericht"]];
+const STATS_TABS = [["vergleich", T("Modellvergleich")], ["tempo", T("Tempo")], ["bericht", T("Fehlerbericht")]];
 let statsTab = prefs.get("aica.statsTab") || "vergleich";
 
 function sessionStatsHtml() {
   const s = S && S.session_stats;
   if (!s || !s.turns) {
-    return `<h3>Diese Sitzung</h3><p class="explain">Noch keine Aufgaben. Nach jeder Aufgabe misst AI Code Assistant, wofür die
+    return T`<h3>Diese Sitzung</h3><p class="explain">Noch keine Aufgaben. Nach jeder Aufgabe misst AI Code Assistant, wofür die
       Zeit gebraucht wurde (auch in <code>messungen.jsonl</code> im Datenordner).</p>`;
   }
   const load = s.load_ms || 0;
   const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms - load);
-  const parts = [["Lesen (Eingabe verarbeiten)", s.prompt_ms, "#6366f1"], ["Schreiben (Antwort erzeugen)", s.gen_ms, "#22c55e"],
-    ["Werkzeuge (Suche, Tests …)", s.tool_ms, "#f59e0b"], ["Modell laden", load, "#ef4444"], ["Sonstiges", other, "#94a3b8"]]
+  const parts = [[T("Lesen (Eingabe verarbeiten)"), s.prompt_ms, "#6366f1"], [T("Schreiben (Antwort erzeugen)"), s.gen_ms, "#22c55e"],
+    [T("Werkzeuge (Suche, Tests …)"), s.tool_ms, "#f59e0b"], [T("Modell laden"), load, "#ef4444"], [T("Sonstiges"), other, "#94a3b8"]]
     .filter((p, i) => i < 3 || p[1] > 0);
   const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
   const reread = s.read_chars ? Math.round((100 * s.reread_chars) / s.read_chars) : 0;
-  return `<h3>Diese Sitzung</h3>
+  return T`<h3>Diese Sitzung</h3>
     <div class="bar">${parts.map((p) => `<div style="width:${(100 * p[1]) / tot}%;background:${p[2]}" title="${p[0]}"></div>`).join("")}</div>
     <div class="legend">${parts.map((p) => `<span style="--c:${p[2]}">${p[0]}: ${fmtMs(p[1])}</span>`).join("")}</div>
     <table>
@@ -2157,7 +2164,7 @@ function sessionStatsHtml() {
       <tr><td>Gesamtzeit</td><td>${fmtMs(s.total_ms)}</td></tr>
       <tr><td>Eingabe-Token (inkl. Zwischenspeicher)</td><td>${fmtNum(s.prompt_tokens)}</td></tr>
       <tr><td>Token geschrieben</td><td>${fmtNum(s.completion_tokens)}</td></tr>
-      <tr><td>Schreibtempo</td><td>${s.gen_ms ? (s.completion_tokens / (s.gen_ms / 1000)).toFixed(1).replace(".", ",") + " Token/s" : "–"}</td></tr>
+      <tr><td>Schreibtempo</td><td>${s.gen_ms ? (s.completion_tokens / (s.gen_ms / 1000)).toFixed(1).replace(".", KOMMA) + T(" Token/s") : "–"}</td></tr>
       <tr><td title="Wie viel Lesearbeit ein Vorab-Speicher einsparen könnte">Unveränderten Code erneut gelesen</td><td>${reread} %</td></tr>
     </table>`;
 }
@@ -2169,7 +2176,7 @@ function openStats(tab) {
   const d = $("drawer");
   let body;
   if (statsTab === "tempo") {
-    body = `<h3>Geschwindigkeitstest</h3>
+    body = T`<h3>Geschwindigkeitstest</h3>
       <p class="explain">Misst in ca. 30 Sekunden, wie schnell dein Modell liest und schreibt.</p>
       <div id="speedBox">${renderSpeed()}</div>
       <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button></div>
@@ -2178,10 +2185,10 @@ function openStats(tab) {
   } else if (statsTab === "bericht") {
     body = diagnoseHtml();
   } else {
-    body = `<p class="explain">Mehrere Modelle lösen dieselben Aufgaben, versteckte Prüfungen bewerten automatisch.
+    body = T`<p class="explain">Mehrere Modelle lösen dieselben Aufgaben, versteckte Prüfungen bewerten automatisch.
       Dein eigenes Projekt bleibt unberührt.</p><div id="cmpBox">${renderCompare()}</div>`;
   }
-  d.innerHTML = `<div class="drawer-head"><h2>Messwerte &amp; Vergleich</h2>
+  d.innerHTML = T`<div class="drawer-head"><h2>Messwerte &amp; Vergleich</h2>
       <button class="icon-btn" id="dClose" title="Schließen (Esc)" aria-label="Schließen">✕</button></div>
     <nav class="drawer-tabs">${STATS_TABS.map(([k, t]) => `<button data-stab="${k}" class="${k === statsTab ? "on" : ""}">${esc(t)}</button>`).join("")}</nav>
     <div class="drawer-body">${body}</div>`;
@@ -2197,11 +2204,11 @@ function openStats(tab) {
 function tuningHtml() {
   const t = S && S.ollama_tuning;
   if (!t || !t.supported) return "";
-  if (t.active && t.effective !== false) return `<p class="explain">✓ Speichersparmodus für Ollama ist eingeschaltet${t.effective ? " und laut Ollama-Protokoll aktiv" : ""}.</p>`;
-  if (t.active) return `<div class="verdict"><b>Speichersparmodus eingestellt, aber Ollama nutzt ihn noch nicht</b> (laut Ollama-Protokoll).
+  if (t.active && t.effective !== false) return T`<p class="explain">✓ Speichersparmodus für Ollama ist eingeschaltet${t.effective ? T(" und laut Ollama-Protokoll aktiv") : ""}.</p>`;
+  if (t.active) return T`<div class="verdict"><b>Speichersparmodus eingestellt, aber Ollama nutzt ihn noch nicht</b> (laut Ollama-Protokoll).
     Bitte Ollama von Hand neu starten: unten rechts in der Taskleiste auf das Lama-Symbol (evtl. erst auf ^) →
     „Quit Ollama“, dann Ollama über das Startmenü wieder öffnen. Danach diese Ansicht schließen und wieder öffnen.</div>`;
-  return `<div class="verdict"><b>Tipp für 8-GB-Grafikkarten:</b> Im Speichersparmodus legt Ollama seinen Zwischenspeicher
+  return T`<div class="verdict"><b>Tipp für 8-GB-Grafikkarten:</b> Im Speichersparmodus legt Ollama seinen Zwischenspeicher
     mit halber Größe ab. Dann passt etwa doppelt so viel Kontext in den Grafikspeicher – z. B. bei qwen3:8b. Die Qualität
     leidet dabei kaum. Setzt zwei Einstellungen für deinen Windows-Benutzer und startet Ollama neu.
     <div class="modal-actions"><button class="btn" id="tuneBtn">Speichersparmodus einschalten</button></div></div>`;
@@ -2212,7 +2219,7 @@ function bindTuning() {
   if (!b) return;
   b.onclick = async () => {
     b.disabled = true;
-    b.textContent = "wird eingerichtet …";
+    b.textContent = T("wird eingerichtet …");
     try { const r = await api("/api/ollama_tuning", {}); toast(r.message, 8000); }
     catch (e) { toast(e.message, 8000); }
     await refresh();
@@ -2240,18 +2247,18 @@ function fmtDur(sec) {
 // Fortschritt des laufenden Vergleichs: Gesamtbalken, aktuelle Aufgabe, letzter Schritt, Laufzeit
 function cmpProgressHtml(c) {
   const p = (cmpLive && cmpLive.prog) || (c && c.progress) || {};
-  const status = (cmpLive && cmpLive.status) || "läuft …";
+  const status = (cmpLive && cmpLive.status) || T("läuft …");
   const done = p.done || 0, total = p.total || 0;
   let h = "";
   if (total) {
-    h += `<div class="cmp-bar" title="${done} von ${total} Aufgaben fertig"><span style="width:${Math.round(100 * done / total)}%"></span></div>
+    h += T`<div class="cmp-bar" title="${done} von ${total} Aufgaben fertig"><span style="width:${Math.round(100 * done / total)}%"></span></div>
       <div class="cmp-prog-head"><b>${done} von ${total} Aufgaben fertig</b></div>`;
   }
   if (p.task && !(cmpLive && cmpLive.loading)) {
-    h += `<div class="cmp-prog-task">${esc(p.model || "")} · Aufgabe ${p.index || done + 1}${total ? ` von ${total}` : ""}: <b>${esc(p.task)}</b></div>
-      <div class="cmp-prog-step muted">${p.steps ? `Schritt ${p.steps}` : "Modell überlegt"} · ${p.calls || 0} ${p.calls === 1 ? "Modellaufruf" : "Modellaufrufe"} ·
+    h += T`<div class="cmp-prog-task">${esc(p.model || "")} · Aufgabe ${p.index || done + 1}${total ? T` von ${total}` : ""}: <b>${esc(p.task)}</b></div>
+      <div class="cmp-prog-step muted">${p.steps ? T`Schritt ${p.steps}` : T("Modell überlegt")} · ${p.calls || 0} ${p.calls === 1 ? T("Modellaufruf") : T("Modellaufrufe")} ·
         <span id="cmpElapsed" data-start="${p.started || 0}">${p.started ? fmtDur(Date.now() / 1000 - p.started) : ""}</span>
-        ${p.label ? `<br>zuletzt: ${esc(p.label)}` : ""}</div>`;
+        ${p.label ? T`<br>zuletzt: ${esc(p.label)}` : ""}</div>`;
   } else {
     h += `<div class="muted">${esc(status)}</div>`;
   }
@@ -2278,7 +2285,7 @@ function renderCompare() {
   const entries = [];
   installed.forEach((m) => {
     entries.push({ key: m.name, text: m.name, size: m.size_gb, think: m.thinking });
-    if (m.thinking) entries.push({ key: m.name + NOTHINK, text: m.name + " · ohne Nachdenken", size: m.size_gb, variant: true });
+    if (m.thinking) entries.push({ key: m.name + NOTHINK, text: m.name + T(" · ohne Nachdenken"), size: m.size_gb, variant: true });
   });
   const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
   const suites = c.suites || [];
@@ -2287,40 +2294,40 @@ function renderCompare() {
   if (!running && suites.length) {
     const cur = suites.find((x) => x.id === cmpSuite) || suites[0];
     const langs = (x) => Object.entries(x.sprachen || {}).map(([k, n]) => `${n} ${k}`).join(", ");
-    h += `<h3 class="cmp-step">1. Aufgaben</h3>
+    h += T`<h3 class="cmp-step">1. Aufgaben</h3>
       <select id="cmpSuite" class="cmp-wide">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select>
       <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>
-      ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? `<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
+      ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? T`<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
       ${cur.id === "eigene" ? ownTasksHtml(cur.tasks || []) : ""}
-      ${cur.zeitlimit ? `<p class="explain">${ic("info")} Zeitlimit je Aufgabe ${Math.round(cur.zeitlimit / 60)} Minuten.${cur.id === "gross" ? " Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt)." : ""}</p>` : ""}`;
+      ${cur.zeitlimit ? T`<p class="explain">${ic("info")} Zeitlimit je Aufgabe ${Math.round(cur.zeitlimit / 60)} Minuten.${cur.id === "gross" ? T(" Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt).") : ""}</p>` : ""}`;
   }
   // 2. Modelle
-  if (!running) h += `<h3 class="cmp-step">2. Modelle</h3>`;
+  if (!running) h += T`<h3 class="cmp-step">2. Modelle</h3>`;
   h += `<div class="cmp-models">${entries.map((e) => `<label class="cmp-model${e.variant ? " variant" : ""}">
       <input type="checkbox" data-model="${esc(e.key)}" ${cmpSel.has(e.key) ? "checked" : ""} ${running ? "disabled" : ""}>
-      <span>${esc(e.text)}</span>${e.think ? '<em title="Denkt vor der Antwort gründlich nach: langsamer, aber oft besser">gründlich</em>' : ""}
-      ${isCloudModel(e.key.replace(NOTHINK, "")) ? '<small title="Läuft auf den Servern von Ollama">☁ Cloud</small>' : e.size ? `<small>${String(e.size).replace(".", ",")} GB</small>` : ""}</label>`).join("")
-      || '<p class="explain">Noch keine Modelle installiert.</p>'}</div>`;
+      <span>${esc(e.text)}</span>${e.think ? T('<em title="Denkt vor der Antwort gründlich nach: langsamer, aber oft besser">gründlich</em>') : ""}
+      ${isCloudModel(e.key.replace(NOTHINK, "")) ? T('<small title="Läuft auf den Servern von Ollama">☁ Cloud</small>') : e.size ? `<small>${String(e.size).replace(".", KOMMA)} GB</small>` : ""}</label>`).join("")
+      || T('<p class="explain">Noch keine Modelle installiert.</p>')}</div>`;
   if (!running) {
-    h += `<details class="cmp-more"${pull ? " open" : ""}><summary>Weiteres Modell herunterladen …</summary>
+    h += T`<details class="cmp-more"${pull ? " open" : ""}><summary>Weiteres Modell herunterladen …</summary>
       <p class="explain">Vorschläge (Verfügbarkeit bei Ollama kann sich ändern). Modelle, die größer sind als dein
         Grafikspeicher, laufen teilweise auf dem Prozessor – deutlich langsamer.</p>
       <div class="cmp-sugg">${sugg.map((g) => `<button class="chip" data-pull="${esc(g.name)}" title="${esc(g.hint)}">
-        ${esc(g.name)} · ${g.gb ? String(g.gb).replace(".", ",") + " GB" : "Größe unbekannt"}</button>`).join("")}</div>
+        ${esc(g.name)} · ${g.gb ? String(g.gb).replace(".", KOMMA) + " GB" : T("Größe unbekannt")}</button>`).join("")}</div>
       <div class="cmp-pullrow"><input id="cmpPullName" placeholder="Modellname, z. B. qwen3:8b">
         <button class="btn" id="cmpPullBtn" ${pull ? "disabled" : ""}>Herunterladen</button></div>
-      ${pull ? `<p class="explain" id="cmpPullText">${esc(pull.model)}: ${esc(pull.status)}${pull.total ? ` · ${fmtGB(pull.completed)} von ${fmtGB(pull.total)}` : ""}</p>` : ""}
+      ${pull ? `<p class="explain" id="cmpPullText">${esc(pull.model)}: ${esc(pull.status)}${pull.total ? T` · ${fmtGB(pull.completed)} von ${fmtGB(pull.total)}` : ""}</p>` : ""}
     </details>`;
   }
   // 3. Ablauf
   if (!running) {
     const cloud = ready.some((m) => isCloudModel(m.replace(NOTHINK, "")));
-    h += `<h3 class="cmp-step">3. Ablauf</h3>
+    h += T`<h3 class="cmp-step">3. Ablauf</h3>
     <div class="cmp-opts">
       <label title="Ein einzelner Lauf ist bei kleinen Modellen oft Zufall">Durchläufe
         <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-      ${cloud ? `<label title="Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).">Gedächtnis (Cloud)
-        <select id="cmpCloudCtx">${[[0, "groß · 65.536"], [32768, "wie 24 GB · 32.768"], [16384, "wie 16 GB · 16.384"]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
+      ${cloud ? T`<label title="Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).">Gedächtnis (Cloud)
+        <select id="cmpCloudCtx">${[[0, T("groß · 65.536")], [32768, T("wie 24 GB · 32.768")], [16384, T("wie 16 GB · 16.384")]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
     </div>
     <details class="cmp-more"${cmpQuality ? " open" : ""}><summary>Qualitätstest …</summary>
       <label class="check cmp-quality"><input type="checkbox" id="cmpQuality" ${cmpQuality ? "checked" : ""}>
@@ -2330,19 +2337,19 @@ function renderCompare() {
     </details>`;
   }
   h += `<div class="modal-actions">${running
-    ? `<div class="cmp-progress">${cmpProgressHtml(c)}</div><button class="btn" id="cmpStop">Abbrechen</button>`
-    : pull ? `<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
-    : `<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} ${ready.length === 1 ? "Modell" : "Modelle"})</button>`}</div>`;
+    ? T`<div class="cmp-progress">${cmpProgressHtml(c)}</div><button class="btn" id="cmpStop">Abbrechen</button>`
+    : pull ? T`<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
+    : T`<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} Modell${ready.length === 1 ? "" : "e"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
     // Eine Spalte „Modell“ nur, wenn mehrere Modelle laufen; lange Fehlertexte gekürzt (voller Text beim Darüberfahren)
     const many = new Set(cmpLive.rows.map((r) => r.model)).size > 1;
     const runs = cmpLive.rows.some((r) => r.run > 1);
     const short = (t) => (t && t.length > 170 ? t.slice(0, 167) + " …" : t || "");
-    h += `<table class="cmp-table cmp-live"><tr>${many ? "<th>Modell</th>" : ""}<th>Aufgabe</th><th>Ergebnis</th><th class="cmp-time">Zeit</th></tr>${cmpLive.rows.map((r) =>
-      `<tr>${many ? `<td>${esc(r.model)}</td>` : ""}<td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}${runs && r.run ? ` <small>· Lauf ${r.run}</small>` : ""}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}" title="${esc(r.detail || "")}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(short(r.detail))}</td>
-       <td class="cmp-time">${r.seconds ? (r.seconds >= 90 ? fmtDur(r.seconds) : String(r.seconds).replace(".", ",") + " s") : "–"}</td></tr>`).join("")}</table>`;
+    h += T`<table class="cmp-table cmp-live"><tr>${many ? T("<th>Modell</th>") : ""}<th>Aufgabe</th><th>Ergebnis</th><th class="cmp-time">Zeit</th></tr>${cmpLive.rows.map((r) =>
+      `<tr>${many ? `<td>${esc(r.model)}</td>` : ""}<td>${isColl(cmpLive.suite) && r.sprache ? `<small>${esc(r.sprache)}</small> ` : ""}${esc(r.task)}${runs && r.run ? T` <small>· Lauf ${r.run}</small>` : ""}</td><td class="${r.skipped ? "" : r.ok ? "good" : "warn"}" title="${esc(r.detail || "")}">${r.skipped ? "–" : r.ok ? "✓" : "✗"} ${esc(short(r.detail))}</td>
+       <td class="cmp-time">${r.seconds ? (r.seconds >= 90 ? fmtDur(r.seconds) : String(r.seconds).replace(".", KOMMA) + " s") : "–"}</td></tr>`).join("")}</table>`;
   } else if (!running && c.last) {
-    h += `<h3 class="cmp-step">${c.last.gegenprobe ? "Gegenprobe" : "Letztes Ergebnis"}</h3>` + crossVerdictHtml(c.last)
+    h += `<h3 class="cmp-step">${c.last.gegenprobe ? T("Gegenprobe") : T("Letztes Ergebnis")}</h3>` + crossVerdictHtml(c.last)
       + renderCompareResult(c.last) + crossOfferHtml(c.last);
   }
   return h;
@@ -2350,11 +2357,11 @@ function renderCompare() {
 
 function renderCompareResult(last) {
   const res = last.results || [];
-  if (!res.length) return last.error ? `<div class="verdict">Fehler: ${esc(last.error)}</div>` : "";
+  if (!res.length) return last.error ? T`<div class="verdict">Fehler: ${esc(last.error)}</div>` : "";
   if (isColl(last.suite) || res.some((r) => isColl(r.suite))) return renderCollectionResult(last, res);
   const tasks = (S.compare.tasks || []).map((t) => t.titel);
-  const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", ",") + suf);
-  const head = `<tr><th>Modell</th><th>Gelöst</th>${tasks.map((t) => `<th>${esc(t)}</th>`).join("")}<th>Zeit</th></tr>`;
+  const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", KOMMA) + suf);
+  const head = T`<tr><th>Modell</th><th>Gelöst</th>${tasks.map((t) => `<th>${esc(t)}</th>`).join("")}<th>Zeit</th></tr>`;
   const rows = res.map((r) => {
     if (r.error) return `<tr><td>${esc(r.model)}</td><td colspan="${tasks.length + 2}" class="warn">${esc(r.error)}</td></tr>`;
     const cells = tasks.map((t) => {
@@ -2367,12 +2374,12 @@ function renderCompareResult(last) {
         <small>Ø ${num(Math.round(avg * 10) / 10, " s")}</small></td>`;
     }).join("");
     const att = r.attempts || r.tasks.length || tasks.length;
-    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${att}</b></td>${cells}<td>${r.seconds >= 90 ? fmtDur(r.seconds) : num(r.seconds, " s")}</td></tr>`;
+    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? T(" <small>(Qualitätstest)</small>") : ""}</td><td><b>${r.solved} / ${att}</b></td>${cells}<td>${r.seconds >= 90 ? fmtDur(r.seconds) : num(r.seconds, " s")}</td></tr>`;
   }).join("");
-  const details = res.filter((r) => !r.error).map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
-    · ${num(r.tps, " Token/s")} · ${/[:-]cloud$/.test(r.model || "") ? "läuft in der Cloud" : r.gpu_percent == null ? "Grafikspeicher unbekannt" : r.gpu_percent + " % im Grafikspeicher"}
-    · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
-  return `<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Details unter der Tabelle.</p>
+  const details = res.filter((r) => !r.error).map((r) => T`<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
+    · ${num(r.tps, T(" Token/s"))} · ${/[:-]cloud$/.test(r.model || "") ? T("läuft in der Cloud") : r.gpu_percent == null ? T("Grafikspeicher unbekannt") : r.gpu_percent + T(" % im Grafikspeicher")}
+    · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}${(r.repeats || 1) > 1 ? T` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
+  return T`<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? T(" (abgebrochen)") : ""}. Details unter der Tabelle.</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
     <ul class="cmp-details">${details}</ul>
     <p class="explain">Ein einzelner Durchlauf ist eine Stichprobe: Modelle antworten nicht jedes Mal gleich.
@@ -2383,17 +2390,17 @@ const isColl = (id) => !!id && id !== "standard";      // Aufgabensammlung mit v
 
 // Vergleich mit dem letzten früheren Lauf (gleiches Modell, gleicher Umfang, gleich viele Durchläufe)
 function prevHtml(res) {
-  const num = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
+  const num = (v) => String(Math.round(v * 100) / 100).replace(".", KOMMA);
   const sign = (v, unit) => (v > 0 ? `+${num(v)} ${unit}` : v < 0 ? `−${num(-v)} ${unit}` : `± 0 ${unit}`);
   const items = res.filter((r) => !r.error && r.prev).map((r) => {
     const p = r.prev;
-    const parts = [sign(r.solved - p.solved, "gelöst")];
-    if (isColl(r.suite) && r.points != null && p.points != null) parts.push(sign(r.points - p.points, "Punkte"));
-    if (r.seconds && p.seconds) parts.push(`Zeit ${Math.round((100 * (r.seconds - p.seconds)) / p.seconds) >= 0 ? "+" : "−"}${Math.abs(Math.round((100 * (r.seconds - p.seconds)) / p.seconds))} %`);
+    const parts = [sign(r.solved - p.solved, T("gelöst"))];
+    if (isColl(r.suite) && r.points != null && p.points != null) parts.push(sign(r.points - p.points, T("Punkte")));
+    if (r.seconds && p.seconds) parts.push(T`Zeit ${Math.round((100 * (r.seconds - p.seconds)) / p.seconds) >= 0 ? "+" : "−"}${Math.abs(Math.round((100 * (r.seconds - p.seconds)) / p.seconds))} %`);
     const cls = r.solved > p.solved || (r.solved === p.solved && (r.points || 0) > (p.points || 0)) ? "good"
       : r.solved < p.solved ? "warn" : "";
     const when = (p.zeit || "").slice(0, 16).replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3.$2.$1");
-    return `<li><b>${esc(r.model)}</b>: <span class="${cls}">${parts.join(" · ")}</span>
+    return T`<li><b>${esc(r.model)}</b>: <span class="${cls}">${parts.join(" · ")}</span>
       <small class="muted">gegenüber dem Lauf vom ${esc(when)}${p.version ? ` (Version ${esc(p.version)})` : ""}: ${p.solved} / ${p.attempts} gelöst</small></li>`;
   });
   return items.length ? `<ul class="cmp-prev">${items.join("")}</ul>` : "";
@@ -2401,38 +2408,38 @@ function prevHtml(res) {
 
 // Ergebnis der Aufgabensammlung: je Sprache zusammengefasst, darunter je Aufgabe
 function renderCollectionResult(last, res) {
-  const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", ",") + suf);
+  const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", KOMMA) + suf);
   const langs = [...new Set(res.flatMap((r) => (r.tasks || []).map((t) => t.sprache || "Python")))];
   const pts = (t) => (t.score != null ? t.score : t.ok ? 1 : 0);
   const pct = (t) => `${Math.round(pts(t) * 100)} %`;
   const hasPts = res.some((r) => r.points != null);
-  const head = `<tr><th>Modell</th><th>Gelöst</th>${hasPts ? '<th title="Summe der Anteile bestandener Teilprüfungen je Aufgabe">Punkte</th>' : ""}${langs.map((l) => `<th>${esc(l)}</th>`).join("")}<th>Zeit</th></tr>`;
+  const head = T`<tr><th>Modell</th><th>Gelöst</th>${hasPts ? T('<th title="Summe der Anteile bestandener Teilprüfungen je Aufgabe">Punkte</th>') : ""}${langs.map((l) => `<th>${esc(l)}</th>`).join("")}<th>Zeit</th></tr>`;
   const rows = res.map((r) => {
     if (r.error) return `<tr><td>${esc(r.model)}</td><td colspan="${langs.length + 2}" class="warn">${esc(r.error)}</td></tr>`;
     const cells = langs.map((l) => {
       const g = (r.by_lang || {})[l];
       if (!g) return "<td>–</td>";
-      if (!g.attempts) return `<td class="muted">übersprungen</td>`;
+      if (!g.attempts) return T`<td class="muted">übersprungen</td>`;
       const cls = g.solved === g.attempts ? "good" : g.solved ? "" : "warn";
-      return `<td class="${cls}">${g.solved} / ${g.attempts}${g.points != null && g.points !== g.solved ? ` <small title="Teilpunkte">(${num(g.points)})</small>` : ""}${g.skipped ? ` <small>(${g.skipped} übersprungen)</small>` : ""}</td>`;
+      return `<td class="${cls}">${g.solved} / ${g.attempts}${g.points != null && g.points !== g.solved ? T` <small title="Teilpunkte">(${num(g.points)})</small>` : ""}${g.skipped ? T` <small>(${g.skipped} übersprungen)</small>` : ""}</td>`;
     }).join("");
-    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? " <small>(Qualitätstest)</small>" : ""}</td><td><b>${r.solved} / ${r.attempts}</b></td>${hasPts ? `<td>${r.points != null ? `${num(r.points)} / ${r.attempts}` : "–"}</td>` : ""}${cells}<td>${r.seconds >= 90 ? fmtDur(r.seconds) : num(r.seconds, " s")}</td></tr>`;
+    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? T(" <small>(Qualitätstest)</small>") : ""}</td><td><b>${r.solved} / ${r.attempts}</b></td>${hasPts ? `<td>${r.points != null ? `${num(r.points)} / ${r.attempts}` : "–"}</td>` : ""}${cells}<td>${r.seconds >= 90 ? fmtDur(r.seconds) : num(r.seconds, " s")}</td></tr>`;
   }).join("");
   // je Aufgabe: Zeilen = Aufgaben, Spalten = Modelle
   const ok = res.filter((r) => !r.error);
   const tasks = [];
   ok.forEach((r) => r.tasks.forEach((t) => { if (!tasks.some((x) => x.id === t.id)) tasks.push({ id: t.id, titel: t.task, sprache: t.sprache || "Python" }); }));
-  const perTask = `<tr><th>Aufgabe</th>${ok.map((r) => `<th>${esc(r.model)}</th>`).join("")}</tr>` + tasks.map((t) => `<tr><td><small>${esc(t.sprache)}</small> ${esc(t.titel)}</td>${ok.map((r) => {
+  const perTask = T`<tr><th>Aufgabe</th>${ok.map((r) => `<th>${esc(r.model)}</th>`).join("")}</tr>` + tasks.map((t) => `<tr><td><small>${esc(t.sprache)}</small> ${esc(t.titel)}</td>${ok.map((r) => {
     const xs = r.tasks.filter((y) => y.id === t.id);
     if (!xs.length) return "<td>–</td>";
-    if (xs.every((x) => x.skipped)) return `<td class="muted" title="${esc(xs[0].detail)}">übersprungen</td>`;
+    if (xs.every((x) => x.skipped)) return T`<td class="muted" title="${esc(xs[0].detail)}">übersprungen</td>`;
     const n = xs.filter((x) => x.ok).length, cls = n === xs.length ? "good" : n ? "" : "warn";
     const avg = xs.filter((x) => !x.skipped).reduce((a, x) => a + pts(x), 0) / Math.max(1, xs.filter((x) => !x.skipped).length);
     return `<td class="${cls}" title="${esc(xs.map((x) => `${pct(x)} – ${x.detail}`).join(" | "))}">${xs.map((x) => (x.skipped ? "–" : x.ok ? "✓" : "✗")).join("")}${n < xs.length && hasPts ? ` <small>Ø ${Math.round(avg * 100)} %</small>` : ""}</td>`;
   }).join("")}</tr>`).join("");
-  const details = ok.map((r) => `<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, " Token/s")}
-    · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"}${!t.ok && !t.skipped && t.score != null ? ` ${pct(t)}` : ""} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? ` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
-  return `<p class="explain">${esc(((S.compare && S.compare.suites) || []).find((x) => x.id === last.suite)?.titel || "Aufgabensammlung")} vom ${esc(last.time)}${last.stopped ? " (abgebrochen)" : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? " <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5)." : ""}</p>
+  const details = ok.map((r) => T`<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, T(" Token/s"))}
+    · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"}${!t.ok && !t.skipped && t.score != null ? ` ${pct(t)}` : ""} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? T` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
+  return T`<p class="explain">${esc(((S.compare && S.compare.suites) || []).find((x) => x.id === last.suite)?.titel || T("Aufgabensammlung"))} vom ${esc(last.time)}${last.stopped ? T(" (abgebrochen)") : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? T(" <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5).") : ""}</p>
     <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
     <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
     <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;
@@ -2456,11 +2463,11 @@ function crossOfferHtml(last) {
     const cat = (S.catalog || []).find((c) => c.name === r.model || c.name + ":latest" === r.model);
     return cat && cat.probe && models.includes(cat.probe) ? cat.probe : strong.find((m) => m !== r.model) || "";
   };
-  return `<div class="cmp-cross"><h3 class="cmp-step">Gegenprobe</h3>
+  return T`<div class="cmp-cross"><h3 class="cmp-step">Gegenprobe</h3>
     <p class="explain">Liegt es am Modell oder an der Aufgabe? Ein starkes Modell löst die gescheiterten Aufgaben einmal.
       Schafft es sie, ist das lokale Modell zu schwach; scheitert es auch, stimmt mit der Aufgabe oder der App etwas nicht.</p>
-    ${models.some(isCloudModel) ? "" : `<p class="explain">Noch kein Cloud-Modell installiert – z. B. <code>gemma4:31b-cloud</code> unter Modelle → „Weitere Modelle herunterladen“ eingeben.</p>`}
-    ${cands.map((r, i) => `<div class="cmp-cross-row"><span><b>${esc(r.model)}</b>: ${failedOf(r).length} gescheitert</span>
+    ${models.some(isCloudModel) ? "" : T`<p class="explain">Noch kein Cloud-Modell installiert – z. B. <code>gemma4:31b-cloud</code> unter Modelle → „Weitere Modelle herunterladen“ eingeben.</p>`}
+    ${cands.map((r, i) => T`<div class="cmp-cross-row"><span><b>${esc(r.model)}</b>: ${failedOf(r).length} gescheitert</span>
       <select data-crossmodel="${i}">${strong.filter((m) => m !== r.model).map((m) => `<option ${m === pick(r) ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       <button class="btn" data-cross="${i}" data-of="${esc(r.model)}" ${strong.some((m) => m !== r.model) ? "" : "disabled"}>Gegenprüfen</button></div>`).join("")}
   </div>`;
@@ -2473,21 +2480,21 @@ function crossVerdictHtml(last) {
     <td class="${u.art === "modell" ? "good" : u.art === "app" ? "warn" : ""}">${esc(u.cloud)}</td>
     <td class="${u.art === "app" ? "warn" : ""}" title="${esc(u.detail || "")}">${esc(u.fazit)}</td></tr>`).join("");
   const n = (k) => (g.urteil || []).filter((u) => u.art === k).length;
-  return `<p class="explain">Die gescheiterten Aufgaben von <b>${esc(g.von)}</b>, einmal gelöst mit <b>${esc(g.modell)}</b>:
-      ${n("modell")} lösbar (Modell zu schwach)${n("app") ? `, <span class="warn">${n("app")} auch dort gescheitert – Aufgabe oder App prüfen</span>` : ""}.</p>
-    ${rows ? `<div class="cmp-scroll"><table class="cmp-table"><tr><th>Aufgabe</th><th>${esc(g.von)}</th><th>${esc(g.modell)}</th><th>Fazit</th></tr>${rows}</table></div>` : ""}
+  return T`<p class="explain">Die gescheiterten Aufgaben von <b>${esc(g.von)}</b>, einmal gelöst mit <b>${esc(g.modell)}</b>:
+      ${n("modell")} lösbar (Modell zu schwach)${n("app") ? T`, <span class="warn">${n("app")} auch dort gescheitert – Aufgabe oder App prüfen</span>` : ""}.</p>
+    ${rows ? T`<div class="cmp-scroll"><table class="cmp-table"><tr><th>Aufgabe</th><th>${esc(g.von)}</th><th>${esc(g.modell)}</th><th>Fazit</th></tr>${rows}</table></div>` : ""}
     <p class="explain">Ein einzelner Lauf des starken Modells ist eine Stichprobe. Teil-Läufe zählen nicht als Messung des Modells.</p>`;
 }
 
 // B4: eigene Prüfaufgaben verwalten (Umbenennen, Löschen)
 let ownOpen = false;
 function ownTasksHtml(tasks) {
-  if (!tasks.length) return `<p class="explain">Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf „Als Prüfaufgabe speichern“ klicken.</p>`;
-  const art = (a) => a === "tests" ? "Projekttests" : a === "selbsttest" ? "Selbsttest" : a || "–";
+  if (!tasks.length) return T`<p class="explain">Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf „Als Prüfaufgabe speichern“ klicken.</p>`;
+  const art = (a) => a === "tests" ? T("Projekttests") : a === "selbsttest" ? T("Selbsttest") : a || "–";
   const date = (d) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : esc(d || "–"); };
-  return `<details class="cmp-more own-tasks"${ownOpen ? " open" : ""}><summary>Eigene Aufgaben verwalten (${tasks.length})</summary>
+  return T`<details class="cmp-more own-tasks"${ownOpen ? " open" : ""}><summary>Eigene Aufgaben verwalten (${tasks.length})</summary>
     <div class="cmp-scroll"><table class="cmp-table"><tr><th>Titel</th><th>Gespeichert</th><th>Prüfung</th><th></th></tr>
-    ${tasks.map((t) => `<tr><td>${esc(t.titel)}${t.projekt ? ` <small>· ${esc(t.projekt)}</small>` : ""}${t.fehlt ? `<br><small class="warn">${esc(t.fehlt)} – wird übersprungen</small>` : ""}</td>
+    ${tasks.map((t) => T`<tr><td>${esc(t.titel)}${t.projekt ? ` <small>· ${esc(t.projekt)}</small>` : ""}${t.fehlt ? T`<br><small class="warn">${esc(t.fehlt)} – wird übersprungen</small>` : ""}</td>
       <td class="cmp-time">${date(t.erstellt)}</td><td class="cmp-time">${esc(art(t.pruefung))}</td>
       <td class="cmp-time"><button class="btn small ghost" data-own-rename="${esc(t.id)}">Umbenennen</button>
         <button class="btn small ghost danger" data-own-delete="${esc(t.id)}">Löschen</button></td></tr>`).join("")}
@@ -2501,14 +2508,14 @@ function bindOwnTasks() {
   if (det) det.ontoggle = () => { ownOpen = det.open; };
   document.querySelectorAll("#cmpBox [data-own-rename]").forEach((b) => (b.onclick = async () => {
     const t = find(b.dataset.ownRename);
-    const titel = prompt("Neuer Titel der Prüfaufgabe:", t.titel || "");
+    const titel = prompt(T("Neuer Titel der Prüfaufgabe:"), t.titel || "");
     if (!titel || !titel.trim() || titel.trim() === t.titel) return;
     try { await api("/api/eigene/rename", { id: b.dataset.ownRename, titel }); await refresh(); rerenderCompare(); }
     catch (e) { toast(e.message, 6000); }
   }));
   document.querySelectorAll("#cmpBox [data-own-delete]").forEach((b) => (b.onclick = async () => {
     const t = find(b.dataset.ownDelete);
-    if (!confirm(`Prüfaufgabe „${t.titel || ""}“ löschen? Gespeicherter Startstand und Prüfung werden entfernt. Dein Projekt bleibt unverändert.`)) return;
+    if (!confirm(T`Prüfaufgabe „${t.titel || ""}“ löschen? Gespeicherter Startstand und Prüfung werden entfernt. Dein Projekt bleibt unverändert.`)) return;
     try { await api("/api/eigene/delete", { id: b.dataset.ownDelete }); await refresh(); rerenderCompare(); }
     catch (e) { toast(e.message, 6000); }
   }));
@@ -2523,10 +2530,10 @@ function bindCompare() {
     const last = (S.compare || {}).last || {};
     const r = (last.results || []).find((x) => x.model === b.dataset.of);
     const n = r ? failedOf(r).length : 0;
-    if (!confirm(`${n} gescheiterte ${n === 1 ? "Aufgabe wird" : "Aufgaben werden"} einmal mit ${model} gelöst.` +
-      (isCloudModel(model) ? "\n\nDabei gehen die Prüfaufgaben (Beispielcode, nicht dein Projekt) an die Server von Ollama (ollama.com)." : "") +
-      "\n\nFortfahren?")) return;
-    cmpLive = { status: "Gegenprobe startet …", rows: [], suite: last.suite };
+    if (!confirm(T`${n} gescheiterte ${n === 1 ? T("Aufgabe wird") : T("Aufgaben werden")} einmal mit ${model} gelöst.` +
+      (isCloudModel(model) ? T("\n\nDabei gehen die Prüfaufgaben (Beispielcode, nicht dein Projekt) an die Server von Ollama (ollama.com).") : "") +
+      T("\n\nFortfahren?"))) return;
+    cmpLive = { status: T("Gegenprobe startet …"), rows: [], suite: last.suite };
     rerenderCompare();
     try { await api("/api/compare/crosscheck", { model, of: b.dataset.of }); }
     catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
@@ -2547,14 +2554,14 @@ function bindCompare() {
   if (pb) pb.onclick = () => cmpPull($("cmpPullName").value.trim());
   const st = $("cmpStart");
   if (st) st.onclick = async () => {
-    cmpLive = { status: "startet …", rows: [], suite: cmpSuite };
+    cmpLive = { status: T("startet …"), rows: [], suite: cmpSuite };
     rerenderCompare();
     try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, suite: cmpSuite, cloud_ctx: cmpCloudCtx || 0, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
     catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
   };
   const sp = $("cmpStop");
   if (sp) sp.onclick = async () => {
-    if (cmpLive) cmpLive.status = "wird abgebrochen (nach dem laufenden Schritt) …";
+    if (cmpLive) cmpLive.status = T("wird abgebrochen (nach dem laufenden Schritt) …");
     rerenderCompare();
     try { await api("/api/compare/stop", {}); } catch (e) { toast(e.message); }
   };
@@ -2577,8 +2584,8 @@ async function onCompareEvent(ev) {
     cmpLive.status = ev.text; cmpLive.loading = true;
     const box = document.querySelector(".cmp-progress");
     if (box) { box.innerHTML = cmpProgressHtml(S && S.compare); return; }
-  } else if (ev.phase === "laden") { cmpLive.status = `${ev.model}: Modell wird geladen …`; cmpLive.loading = true; }
-  else if (ev.phase === "geladen") { cmpLive.loading = false; cmpLive.loaded = `${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${/[:-]cloud$/.test(ev.model || "") ? "läuft in der Cloud" : ev.gpu_percent == null ? "Grafikspeicher unbekannt" : ev.gpu_percent + " % im Grafikspeicher"}`; }
+  } else if (ev.phase === "laden") { cmpLive.status = T`${ev.model}: Modell wird geladen …`; cmpLive.loading = true; }
+  else if (ev.phase === "geladen") { cmpLive.loading = false; cmpLive.loaded = T`${ev.model}: Kontext ${fmtNum(ev.num_ctx)} Token · ${/[:-]cloud$/.test(ev.model || "") ? T("läuft in der Cloud") : ev.gpu_percent == null ? T("Grafikspeicher unbekannt") : ev.gpu_percent + T(" % im Grafikspeicher")}`; }
   else if (ev.phase === "aufgabe") {
     cmpLive.status = `${ev.model}: ${ev.task} …`;
     Object.assign(prog, { model: ev.model, task: ev.task, index: ev.index, total: ev.total || prog.total,
@@ -2595,8 +2602,8 @@ async function onCompareEvent(ev) {
   else if (ev.phase === "ende") {
     cmpLive = null;
     await refresh();
-    if (ev.error) toast("Modellvergleich: " + ev.error, 8000);
-    else toast("Modellvergleich fertig", 4000);
+    if (ev.error) toast(T("Modellvergleich: ") + ev.error, 8000);
+    else toast(T("Modellvergleich fertig"), 4000);
   }
   rerenderCompare();
 }
@@ -2605,16 +2612,16 @@ function renderSpeed() {
   const res = speedRows ? { schritte: speedRows } : lastSpeed;
   if (!res) return "";
   const rows = res.schritte.map((r) => r.running
-    ? `<tr><td>${esc(r.label)}</td><td colspan="2" class="muted">läuft …</td></tr>`
+    ? T`<tr><td>${esc(r.label)}</td><td colspan="2" class="muted">läuft …</td></tr>`
     : r.fehler ? `<tr><td>${esc(r.label)}</td><td colspan="2" class="warn">${esc(r.fehler)}</td></tr>`
-    : `<tr><td>${esc(r.label)}</td><td>${fmtNum(r.lesen_tps)}</td><td>${r.schreiben_tps == null ? "–" : String(r.schreiben_tps).replace(".", ",")}</td></tr>`).join("");
+    : `<tr><td>${esc(r.label)}</td><td>${fmtNum(r.lesen_tps)}</td><td>${r.schreiben_tps == null ? "–" : String(r.schreiben_tps).replace(".", KOMMA)}</td></tr>`).join("");
   let foot = "";
   if (!speedRows && lastSpeed) {
     const g = lastSpeed.gpu_prozent;
-    foot = `<p class="explain">Grafikkarte: ${g == null ? "unbekannt" : g + " % des Modells im Grafikspeicher"}
+    foot = T`<p class="explain">Grafikkarte: ${g == null ? T("unbekannt") : g + T(" % des Modells im Grafikspeicher")}
       · Kontext ${fmtNum(lastSpeed.num_ctx)}</p><div class="verdict">${esc(lastSpeed.urteil)}</div>`;
   }
-  return `<table><tr><th>Anfrage</th><th>Lesen (Token/s)</th><th>Schreiben (Token/s)</th></tr>${rows}</table>${foot}`;
+  return T`<table><tr><th>Anfrage</th><th>Lesen (Token/s)</th><th>Schreiben (Token/s)</th></tr>${rows}</table>${foot}`;
 }
 
 async function runSpeedtest() {
@@ -2650,12 +2657,12 @@ function showChat() {
   if (!turns.size && !$("messages").querySelector(".empty")) renderEmpty();
 }
 
-const SUGGEST_CHAT = ["Erkläre mir den Aufbau dieses Projekts", "Wo könnten hier Bugs stecken?",
-  "Mach ein Code-Audit", "Welche Teile sind schwer zu warten?"];
-const SUGGEST_FREE = ["Erkläre mir einen Begriff", "Hilf mir beim Formulieren einer E-Mail",
-  "Vergleiche zwei Technologien", "Erkläre mir einen Fehler"];
-const SUGGEST_CODE = ["Führe die Tests aus und repariere Fehler", "Schreibe fehlende Tests für das wichtigste Modul",
-  "Räume die unübersichtlichste Funktion auf", "Erkläre mir den Aufbau dieses Projekts"];
+const SUGGEST_CHAT = [T("Erkläre mir den Aufbau dieses Projekts"), T("Wo könnten hier Bugs stecken?"),
+  T("Mach ein Code-Audit"), T("Welche Teile sind schwer zu warten?")];
+const SUGGEST_FREE = [T("Erkläre mir einen Begriff"), T("Hilf mir beim Formulieren einer E-Mail"),
+  T("Vergleiche zwei Technologien"), T("Erkläre mir einen Fehler")];
+const SUGGEST_CODE = [T("Führe die Tests aus und repariere Fehler"), T("Schreibe fehlende Tests für das wichtigste Modul"),
+  T("Räume die unübersichtlichste Funktion auf"), T("Erkläre mir den Aufbau dieses Projekts")];
 
 // Leerer Chat: Text passt zu Projekt und Rechten. Nach jedem neuen Stand prüfen, ob er noch stimmt.
 let emptyKey = "";
@@ -2669,11 +2676,11 @@ function renderEmpty() {
   const name = free ? "" : S.project.name;
   emptyKey = emptyNow();
   $("messages").innerHTML = `<div class="empty"><div class="empty-logo"><img src="/logo.svg" alt="" width="40" height="40"></div>
-    <h2>${free ? "Worüber möchtest du sprechen?" : read ? `Was möchtest du über ${esc(name)} wissen?` : `Woran arbeiten wir in ${esc(name)}?`}</h2>
+    <h2>${free ? T("Worüber möchtest du sprechen?") : read ? T`Was möchtest du über ${esc(name)} wissen?` : T`Woran arbeiten wir in ${esc(name)}?`}</h2>
     <div class="empty-lead">${free
-      ? 'Dieser Chat hat kein Projekt, die App sieht also keine Dateien. <button type="button" class="link-btn" data-pick>Projekt wählen</button>'
-      : read ? "Die App liest dein Projekt und antwortet. Geändert wird nichts, bis du unten am Eingabefeld etwas anderes auswählst."
-      : "Die App kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen."}</div>
+      ? T('Dieser Chat hat kein Projekt, die App sieht also keine Dateien. <button type="button" class="link-btn" data-pick>Projekt wählen</button>')
+      : read ? T("Die App liest dein Projekt und antwortet. Geändert wird nichts, bis du unten am Eingabefeld etwas anderes auswählst.")
+      : T("Die App kennt dein Projekt und arbeitet direkt in den Dateien. Jede Änderung kannst du ansehen und rückgängig machen.")}</div>
     <div class="suggestions">${(free ? SUGGEST_FREE : read ? SUGGEST_CHAT : SUGGEST_CODE).map((t) => `<button class="suggestion">${esc(t)}</button>`).join("")}</div></div>`;
   const pick = $("messages").querySelector("[data-pick]");
   if (pick) pick.onclick = (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
@@ -2710,7 +2717,7 @@ function setBusy(b) {
   const btn = $("sendBtn");
   btn.classList.toggle("stop", b);
   btn.innerHTML = ic(b ? "stop" : "send");
-  btn.title = b ? "Stoppen" : "Senden (Enter)";
+  btn.title = b ? T("Stoppen") : T("Senden (Enter)");
   btn.setAttribute("aria-label", btn.title);
   if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPrRow(); renderSteer(); kommentare.render(); }
 }
@@ -2736,7 +2743,7 @@ function workOpen(t) {
   const again = workReopen(t);
   if (again) return again;
   const box = el("div", "work running");
-  box.innerHTML = `<button type="button" class="work-head" aria-expanded="false">
+  box.innerHTML = T`<button type="button" class="work-head" aria-expanded="false">
       <span class="work-icon"></span><span class="work-status">Arbeitet …</span>
       <span class="work-meta"></span>${ic("chevron", "chev")}</button>
     <div class="work-body steps" hidden></div>`;
@@ -2763,13 +2770,13 @@ function workReopen(t) {
   w.box.classList.add("running");
   w.box.querySelector(".work-icon").innerHTML = "";
   t.steps = w.body;
-  workStatus(w, "Arbeitet …");
+  workStatus(w, T("Arbeitet …"));
   return w;
 }
 
 function workStatus(w, text) {
   w.status.textContent = text;
-  w.meta.textContent = w.steps ? `${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "";
+  w.meta.textContent = w.steps ? T`${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "";
 }
 
 function workClose(t) {
@@ -2781,21 +2788,21 @@ function workClose(t) {
   w.box.querySelector(".work-icon").innerHTML = ic("check");
   if (!w.steps && !w.body.childElementCount) { w.box.remove(); t.work = null; return; }
   const parts = [];
-  if (w.read.size) parts.push(`${w.read.size} Datei${w.read.size === 1 ? "" : "en"} angesehen`);
-  if (w.changed.size) parts.push(`${w.changed.size} geändert`);
-  if (w.cmds) parts.push(`${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}`);
-  if (w.page) parts.push("Webseite ansehen");
+  if (w.read.size) parts.push(T`${w.read.size} Datei${w.read.size === 1 ? "" : "en"} angesehen`);
+  if (w.changed.size) parts.push(T`${w.changed.size} geändert`);
+  if (w.cmds) parts.push(T`${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}`);
+  if (w.page) parts.push(T("Webseite ansehen"));
   // Nach der Antwort ohne gelesene/geänderte Dateien: das ist die eigene Prüfung der App
   const check = w.afterText && !w.read.size && !w.changed.size && !w.page;
-  w.status.textContent = check ? "Prüfung durch AI Code Assistant" + (w.cmds ? ` · ${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}` : "")
-    : parts.length ? parts.join(" · ") : (w.steps ? "Arbeitsschritte" : "Hinweise");
+  w.status.textContent = check ? T("Prüfung durch AI Code Assistant") + (w.cmds ? T` · ${w.cmds} Befehl${w.cmds === 1 ? "" : "e"}` : "")
+    : parts.length ? parts.join(" · ") : (w.steps ? T("Arbeitsschritte") : T("Hinweise"));
   const ms = Date.now() - w.t0;
-  w.meta.textContent = [w.steps ? `${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "",
-    w.failed ? `${w.failed} mit Fehler` : "", ms > 1500 ? fmtMs(ms) : ""].filter(Boolean).join(" · ");
+  w.meta.textContent = [w.steps ? T`${w.steps} Schritt${w.steps === 1 ? "" : "e"}` : "",
+    w.failed ? T`${w.failed} mit Fehler` : "", ms > 1500 ? fmtMs(ms) : ""].filter(Boolean).join(" · ");
   w.box.classList.toggle("had-errors", w.failed > 0);
 }
 
-function setThinking(t, on, label = "Denkt nach …") {
+function setThinking(t, on, label = T("Denkt nach …")) {
   // Läuft ein Arbeitsblock, zeigt seine Statuszeile das Nachdenken – keine zweite Anzeige darunter.
   if (on && t.work && !t.work.done && t.work.box === t.el.lastElementChild) {
     if (t.thinking) { t.thinking.remove(); t.thinking = null; }
@@ -2811,10 +2818,10 @@ function handle(ev) {
   switch (ev.type) {
     case "open_suggestion": {
       const c = el("div", "card");
-      c.innerHTML = `<div class="card-title">${ic("folder")} ${esc(ev.name)} liegt jetzt auf deinem Rechner</div>
+      c.innerHTML = T`<div class="card-title">${ic("folder")} ${esc(ev.name)} liegt jetzt auf deinem Rechner</div>
         <div class="explain">${esc(ev.path)}</div>
         <div class="card-actions"><button class="btn primary">Als Projekt öffnen</button></div>`;
-      c.querySelector("button").onclick = () => { if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist."); openProject(ev.path); };
+      c.querySelector("button").onclick = () => { if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist.")); openProject(ev.path); };
       turnCtx(ev.turn).el.appendChild(c);
       scrollDown(true);
       break;
@@ -2825,7 +2832,7 @@ function handle(ev) {
       if (!ok.length && !skip.length) break;
       const t = turnCtx(ev.turn);
       const w = workReopen(t) || workOpen(t);
-      w.body.appendChild(el("div", "notice", `${ic("file")}<span>Mitgegeben: ${ok.map((f) => `<code>${esc(f.path)}</code> (${f.lines} Zeilen${f.cut ? ", gekürzt" : ""})`).join(", ")}${skip.length ? ` · nicht mitgegeben: ${skip.map((f) => `${esc(f.path)} (${esc(f.skipped)})`).join(", ")}` : ""}</span>`));
+      w.body.appendChild(el("div", "notice", T`${ic("file")}<span>Mitgegeben: ${ok.map((f) => T`<code>${esc(f.path)}</code> (${f.lines} Zeilen${f.cut ? T(", gekürzt") : ""})`).join(", ")}${skip.length ? T` · nicht mitgegeben: ${skip.map((f) => `${esc(f.path)} (${esc(f.skipped)})`).join(", ")}` : ""}</span>`));
       break;
     }
     case "github_created":
@@ -2834,7 +2841,7 @@ function handle(ev) {
     case "github_pr": {
       if (!ev.url) break;
       const c = el("div", "card");
-      c.innerHTML = `<div class="card-title">${ic("upload")} Pull-Request geöffnet</div>
+      c.innerHTML = T`<div class="card-title">${ic("upload")} Pull-Request geöffnet</div>
         <div class="explain">Zweig <code>${esc(ev.branch)}</code> ist auf GitHub. Prüfe die Änderungen dort, bevor du zusammenführst.</div>
         <div class="card-actions"><button class="btn primary">${ic("external")} Auf GitHub ansehen</button></div>`;
       c.querySelector("button").onclick = () => openUrl(ev.url);
@@ -2844,7 +2851,7 @@ function handle(ev) {
       break;
     }
     case "github_login":
-      if (ev.state === "done") toast(`Mit GitHub verbunden: @${ev.login}`);
+      if (ev.state === "done") toast(T`Mit GitHub verbunden: @${ev.login}`);
       else if (ev.state === "error") toast(ev.error, 8000);
       refresh().then(() => {
         if ($("ghBox")) { $("ghBox").innerHTML = githubSettingsHtml(); bindGithubSettings(); }
@@ -2871,15 +2878,15 @@ function handle(ev) {
       break;
     case "queue_report": {
       const c = el("div", "card queue-report");
-      const lbl = { fertig: "fertig", fehler: "Fehler", gestoppt: "gestoppt" };
-      const chk = (i) => i.check ? (i.ok ? " · geprüft ✓" : i.ok === false ? " · Prüfung fehlgeschlagen" : "") : "";
-      c.innerHTML = `<div class="ch-head">${ic("list")}<span class="ch-title">Warteschlange abgearbeitet: ${ev.items.length} ${ev.items.length === 1 ? "Auftrag" : "Aufträge"}</span></div>
-        <div class="qr-list">${ev.items.map((i) => `<div class="qr-item"><span class="qr-st ${esc(i.status)}">${lbl[i.status] || esc(i.status)}</span>
+      const lbl = { fertig: T("fertig"), fehler: T("Fehler"), gestoppt: T("gestoppt") };
+      const chk = (i) => i.check ? (i.ok ? T(" · geprüft ✓") : i.ok === false ? T(" · Prüfung fehlgeschlagen") : "") : "";
+      c.innerHTML = T`<div class="ch-head">${ic("list")}<span class="ch-title">Warteschlange abgearbeitet: ${ev.items.length} ${ev.items.length === 1 ? T("Auftrag") : T("Aufträge")}</span></div>
+        <div class="qr-list">${ev.items.map((i) => T`<div class="qr-item"><span class="qr-st ${esc(i.status)}">${lbl[i.status] || esc(i.status)}</span>
           <div class="qr-body"><div class="qr-title">${i.nr}. ${esc(i.title)}</div>
-          <div class="explain">${i.changed || 0} Datei(en) geändert${chk(i)}${i.branch ? ` · Zweig <code>${esc(i.branch)}</code>${i.commit ? ` (Commit <code>${esc(i.commit)}</code>)` : ""}` : ""}${i.note ? ` · ${esc(i.note)}` : ""}${i.error ? ` · ${esc(i.error)}` : ""}</div></div></div>`).join("")}</div>
+          <div class="explain">${i.changed || 0} Datei(en) geändert${chk(i)}${i.branch ? T` · Zweig <code>${esc(i.branch)}</code>${i.commit ? ` (Commit <code>${esc(i.commit)}</code>)` : ""}` : ""}${i.note ? ` · ${esc(i.note)}` : ""}${i.error ? ` · ${esc(i.error)}` : ""}</div></div></div>`).join("")}</div>
         <div class="explain" style="margin-top:6px">${ev.items.some((i) => i.branch)
-          ? `Jeder Auftrag mit Änderungen liegt auf einem eigenen lokalen Zweig, ausgehend von <code>${esc((ev.items.find((i) => i.base) || {}).base || "")}</code>, auf dem du jetzt wieder bist. Nichts wurde hochgeladen – prüfen und zusammenführen kannst du die Zweige z. B. mit Git oder über „Projekt“ → GitHub.`
-          : "Die Aufträge liefen direkt im Projektordner (ohne eigene Git-Zweige)."}</div>`;
+          ? T`Jeder Auftrag mit Änderungen liegt auf einem eigenen lokalen Zweig, ausgehend von <code>${esc((ev.items.find((i) => i.base) || {}).base || "")}</code>, auf dem du jetzt wieder bist. Nichts wurde hochgeladen – prüfen und zusammenführen kannst du die Zweige z. B. mit Git oder über „Projekt“ → GitHub.`
+          : T("Die Aufträge liefen direkt im Projektordner (ohne eigene Git-Zweige).")}</div>`;
       $("messages").appendChild(c);
       break;
     }
@@ -2895,7 +2902,7 @@ function handle(ev) {
         if (u) u.remove();
         if (ev.status === "returned" && steerMine.delete(ev.id)) {
           steerBack(ev.text);
-          toast("Dein Hinweis kam nicht mehr an. Er steht wieder im Eingabefeld.", 7000);
+          toast(T("Dein Hinweis kam nicht mehr an. Er steht wieder im Eingabefeld."), 7000);
         }
         break;
       }
@@ -2906,18 +2913,18 @@ function handle(ev) {
       }
       u = el("div", "msg-user steer"); u.id = id;
       u.appendChild(el("div", "bubble")).textContent = ev.text;
-      u.appendChild(el("div", "steer-st")).textContent = ev.status === "delivered" ? "an das Modell weitergegeben" : "wird nach dem laufenden Schritt mitgegeben …";
+      u.appendChild(el("div", "steer-st")).textContent = ev.status === "delivered" ? T("an das Modell weitergegeben") : T("wird nach dem laufenden Schritt mitgegeben …");
       t.el.appendChild(u);
       scrollDown(true);
       break;
     }
     case "rewound": {
       const c = el("div", "explain rewound"); c.id = "rw-" + ev.id;
-      c.innerHTML = `<span>${ic("undo")} ${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt.</span> <button type="button" class="btn ghost small">Doch wiederherstellen</button>`;
+      c.innerHTML = T`<span>${ic("undo")} ${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt.</span> <button type="button" class="btn ghost small">Doch wiederherstellen</button>`;
       c.title = ev.files.slice(0, 30).join("\n");
       c.querySelector("button").onclick = async (e) => {
         const b = e.currentTarget; b.disabled = true;
-        try { const r = await api("/api/rewind/undo", { id: ev.id }); toast(`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
+        try { const r = await api("/api/rewind/undo", { id: ev.id }); toast(T`${r.files.length} Datei(en) wiederhergestellt.`); refresh(); }
         catch (err) { b.disabled = false; toast(err.message, 7000); }
       };
       $("messages").appendChild(c);
@@ -2926,7 +2933,7 @@ function handle(ev) {
     }
     case "rewound_undone": {
       const c = $("rw-" + ev.id);
-      if (c) c.innerHTML = `<span>${ic("undo")} Zurücksetzen aufgehoben, die Dateien sind wieder da.</span>`;
+      if (c) c.innerHTML = T`<span>${ic("undo")} Zurücksetzen aufgehoben, die Dateien sind wieder da.</span>`;
       const k = document.querySelector(`.card.checkpoint[data-sicher="${CSS.escape(ev.id)}"]`);      // die Karte gilt wieder
       if (k) { k.classList.remove("undone"); k.querySelectorAll("[data-cp]").forEach((b) => (b.hidden = false)); k.querySelectorAll(".cp-done").forEach((x) => x.remove()); }
       break;
@@ -2936,8 +2943,8 @@ function handle(ev) {
       break;
     case "task_branch": {
       const n = el("div", "notice");
-      n.innerHTML = ev.dropped ? `${ic("branch")} <span>Keine Änderungen – zurück auf <b>${esc(ev.base)}</b>, der leere Zweig ist entfernt.</span>`
-        : `${ic("branch")} <span>Neuer Zweig <b>${esc(ev.branch)}</b> für diese Aufgabe. <b>${esc(ev.base)}</b> bleibt unverändert.</span>`;
+      n.innerHTML = ev.dropped ? T`${ic("branch")} <span>Keine Änderungen – zurück auf <b>${esc(ev.base)}</b>, der leere Zweig ist entfernt.</span>`
+        : T`${ic("branch")} <span>Neuer Zweig <b>${esc(ev.branch)}</b> für diese Aufgabe. <b>${esc(ev.base)}</b> bleibt unverändert.</span>`;
       const t = turnCtx(ev.turn);
       workClose(t); t.el.appendChild(n);
       clearTimeout(taskRefresh);                       // beim Wiederaufbau des Verlaufs nur einmal nachladen
@@ -2962,8 +2969,8 @@ function handle(ev) {
       onPullForModels(ev);
       if ($("cmpBox")) {
         const t = $("cmpPullText");
-        if (ev.done) { if (ev.error) toast(`Download fehlgeschlagen: ${ev.error}`, 8000); refresh().then(rerenderCompare); }
-        else if (t) t.textContent = `${ev.model}: ${ev.status}${ev.total ? ` · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ""}`;
+        if (ev.done) { if (ev.error) toast(T`Download fehlgeschlagen: ${ev.error}`, 8000); refresh().then(rerenderCompare); }
+        else if (t) t.textContent = `${ev.model}: ${ev.status}${ev.total ? T` · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ""}`;
         else rerenderCompare();
       }
       if (view === "setup") {
@@ -2971,7 +2978,7 @@ function handle(ev) {
         const bar = $("pullBar");
         if (ev.done) refresh();
         else if (bar) { bar.style.width = ev.total ? `${(100 * ev.completed / ev.total).toFixed(1)}%` : "0%";
-          $("pullText").textContent = ev.total ? `${ev.status} · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ev.status; }
+          $("pullText").textContent = ev.total ? T`${ev.status} · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ev.status; }
         else refresh();
       }
       break;
@@ -2985,9 +2992,9 @@ function handle(ev) {
         u.appendChild(r);
       }
       u.appendChild(el("div", "bubble")).textContent = ev.text;
-      const rw = u.appendChild(el("button", "btn ghost small msg-rewind", `${ic("undo")} Ab hier neu`));
+      const rw = u.appendChild(el("button", "btn ghost small msg-rewind", T`${ic("undo")} Ab hier neu`));
       rw.type = "button";
-      rw.title = "Unterhaltung oder Code auf den Stand vor dieser Nachricht zurücksetzen, oder hier abzweigen";
+      rw.title = T("Unterhaltung oder Code auf den Stand vor dieser Nachricht zurücksetzen, oder hier abzweigen");
       rw.onclick = () => rewindDialog(ev.turn);
       $("messages").appendChild(u);
       const t = turnCtx(ev.turn);
@@ -3045,7 +3052,7 @@ function handle(ev) {
       s.dataset.sub = String(Number(s.dataset.sub || 0) + 1);
       s.querySelector(".step-summary").textContent = `· ${s.dataset.sub}: ${ev.text}`;
       const tw = turnCtx(ev.turn).work;
-      if (tw) workStatus(tw, "Helfer: " + ev.text + " …");
+      if (tw) workStatus(tw, T("Helfer: ") + ev.text + " …");
       break;
     }
     case "step_end": {
@@ -3055,7 +3062,7 @@ function handle(ev) {
       s.querySelector(".step-icon").className = "step-icon " + (base ? "base" : ev.ok ? "ok" : "err");
       s.classList.toggle("failed", !ev.ok && !base);
       s.querySelector(".step-summary").title = ev.summary || "";
-      s.querySelector(".step-summary").textContent = base ? "· Ausgangslage: Tests schlagen fehl"
+      s.querySelector(".step-summary").textContent = base ? T("· Ausgangslage: Tests schlagen fehl")
         : ev.summary ? "· " + ev.summary : "";
       s.querySelector(".step-ms").textContent = fmtMs(ev.ms);
       const tw = turnCtx(ev.turn).work;
@@ -3085,7 +3092,7 @@ function handle(ev) {
       if (!p) {
         p = el("div", "step prog");
         p.id = `prog-${ev.turn}-${ev.id}`;
-        p.innerHTML = `<div class="prog-row"><span class="step-icon run"></span><span class="prog-label"></span>
+        p.innerHTML = T`<div class="prog-row"><span class="step-icon run"></span><span class="prog-label"></span>
             <button type="button" class="btn small ghost prog-stop">Beenden</button></div>
           <details class="prog-more"><summary>Ausgabe</summary><pre class="step-detail prog-out">(noch keine Ausgabe)</pre></details>`;
         p.querySelector(".prog-stop").onclick = async (e) => {
@@ -3097,11 +3104,11 @@ function handle(ev) {
       }
       const cmd = `<code>${esc(ev.command || "")}</code>`;
       const label = p.querySelector(".prog-label"), icon = p.querySelector(".step-icon");
-      if (ev.running) { label.innerHTML = `Programm läuft: ${cmd}`; icon.className = "step-icon run"; }
+      if (ev.running) { label.innerHTML = T`Programm läuft: ${cmd}`; icon.className = "step-icon run"; }
       else {
-        const why = ev.stopped_by === "user" ? "von dir beendet" : ev.stopped_by === "model" ? "beendet"
-          : ev.stopped_by ? "beendet (Auftrag zu Ende)" : ev.code === 0 ? "beendet" : `abgestürzt (Exit-Code ${ev.code})`;
-        label.innerHTML = `Programm ${why}: ${cmd}`;
+        const why = ev.stopped_by === "user" ? T("von dir beendet") : ev.stopped_by === "model" ? T("beendet")
+          : ev.stopped_by ? T("beendet (Auftrag zu Ende)") : ev.code === 0 ? T("beendet") : T`abgestürzt (Exit-Code ${ev.code})`;
+        label.innerHTML = T`Programm ${why}: ${cmd}`;
         icon.className = "step-icon " + (ev.crashed || (ev.code && !ev.stopped_by) ? "err" : "ok");
         const b = p.querySelector(".prog-stop"); if (b) b.remove();
       }
@@ -3123,14 +3130,14 @@ function handle(ev) {
       const t = turnCtx(ev.turn);
       workClose(t);
       const c = el("div", "card page-view");
-      c.innerHTML = `<div class="card-title">${ic("globe")}<span class="pv-title">${esc(ev.title || ev.url)}</span></div>
+      c.innerHTML = T`<div class="card-title">${ic("globe")}<span class="pv-title">${esc(ev.title || ev.url)}</span></div>
         <button type="button" class="pv-shot" title="Groß anzeigen"><img src="${esc(attUrl(ev.attachment))}" alt="Bildschirmfoto von ${esc(ev.url)}"></button>
         <div class="explain"><code>${esc(ev.url)}</code> · ${esc(String(ev.width))} Pixel breit · ${esc(ev.summary || "")}</div>`;
       const b = c.querySelector(".pv-shot"), img = b.querySelector("img");
       img.onload = () => scrollDown();
-      img.onerror = () => { b.replaceWith(el("div", "explain", "Das Foto ist nicht mehr gespeichert.")); };
+      img.onerror = () => { b.replaceWith(el("div", "explain", T("Das Foto ist nicht mehr gespeichert."))); };
       b.onclick = () => {
-        openModal(`<h2>${esc(ev.title || ev.url)}</h2><img src="${esc(img.src)}" alt="${esc(img.alt)}">
+        openModal(T`<h2>${esc(ev.title || ev.url)}</h2><img src="${esc(img.src)}" alt="${esc(img.alt)}">
           <div class="modal-actions"><button class="btn primary" id="pvClose">Schließen</button></div>`);
         $("modalCard").classList.add("shot");
         $("pvClose").onclick = closeModal;
@@ -3167,18 +3174,18 @@ function handle(ev) {
         break;
       }
       if (ev.kind === "github_create") {
-        c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
-          <div style="margin-top:6px"><b>${klar(ev.name)}</b> · ${ev.private ? "privat 🔒" : "<b>öffentlich – für alle sichtbar</b>"}</div>
+        c.innerHTML = T`<div class="card-title">${ic("alert")} AI Code Assistant möchte ein neues GitHub-Repository anlegen</div>
+          <div style="margin-top:6px"><b>${klar(ev.name)}</b> · ${ev.private ? T("privat 🔒") : T("<b>öffentlich – für alle sichtbar</b>")}</div>
           <div class="explain">und den Ordner <code>${klar(ev.path)}</code> dorthin hochladen.</div>
-          ${ev.description ? `<div class="explain">Beschreibung auf GitHub: ${klar(ev.description)}</div>` : ""}
+          ${ev.description ? T`<div class="explain">Beschreibung auf GitHub: ${klar(ev.description)}</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen und hochladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "git_commit") {
         c.dataset.what = (ev.message || "").split("\n")[0];
         const files = (ev.files || []).map((f) => `<li><code>${klar(f)}</code></li>`).join("");
-        const more = ev.count > (ev.files || []).length ? `<li>… und ${ev.count - ev.files.length} weitere</li>` : "";
-        const skip = (ev.skipped || []).length ? `<div class="explain">Bleibt draußen: ${ev.skipped.map(klar).join(", ")}</div>` : "";
-        c.innerHTML = `<div class="card-title">${ic("check")} Commit auf <code>${klar(ev.branch)}</code> anlegen?</div>
+        const more = ev.count > (ev.files || []).length ? T`<li>… und ${ev.count - ev.files.length} weitere</li>` : "";
+        const skip = (ev.skipped || []).length ? T`<div class="explain">Bleibt draußen: ${ev.skipped.map(klar).join(", ")}</div>` : "";
+        c.innerHTML = T`<div class="card-title">${ic("check")} Commit auf <code>${klar(ev.branch)}</code> anlegen?</div>
           ${klarBox(ev.message)}
           <div class="explain">${ev.count} Datei${ev.count === 1 ? "" : "en"} – nur auf deinem Rechner, es wird nichts hochgeladen.</div>
           <ul class="commit-files">${files}${more}</ul>${skip}
@@ -3186,131 +3193,131 @@ function handle(ev) {
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "git_branch") {
         c.dataset.what = ev.name;
-        c.innerHTML = `<div class="card-title">${ic("branch")} Neuen Zweig <code>${klar(ev.name)}</code> anlegen?</div>
+        c.innerHTML = T`<div class="card-title">${ic("branch")} Neuen Zweig <code>${klar(ev.name)}</code> anlegen?</div>
           <div class="explain">Abgezweigt von <code>${klar(ev.from)}</code>. Offene Änderungen wandern mit – nichts geht verloren.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Anlegen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "hook_trust") {
         c.dataset.what = ev.path;
         const cmds = (ev.commands || []).map((m) => `<li><code>${klar(m)}</code></li>`).join("");
-        const git = { git: ["Git-Einstellungen dieses Ordners", "git diese Programme startet oder Verbindungen umlenkt"],
-          githooks: ["Git-Hooks", "git dabei diese Befehle startet (deinen GitHub-Schlüssel bekommen sie nicht)"] }[ev.event];
-        const wann = { vor: ["Prüfungen vor Befehlen", "vor bestimmten Befehlen des Modells diese Prüfungen laufen. Sie können Befehle ablehnen"],
-          ende: ["Befehle bei Auftragsende", "am Ende eines Auftrags diese Befehle laufen"] }[ev.event] || git || ["Befehle nach Änderungen", "nach jeder Änderung diese Befehle laufen"];
-        c.innerHTML = `<div class="card-title">${ic("info")} ${wann[0]} freigeben?</div>
+        const git = { git: [T("Git-Einstellungen dieses Ordners"), T("git diese Programme startet oder Verbindungen umlenkt")],
+          githooks: [T("Git-Hooks"), T("git dabei diese Befehle startet (deinen GitHub-Schlüssel bekommen sie nicht)")] }[ev.event];
+        const wann = { vor: [T("Prüfungen vor Befehlen"), T("vor bestimmten Befehlen des Modells diese Prüfungen laufen. Sie können Befehle ablehnen")],
+          ende: [T("Befehle bei Auftragsende"), T("am Ende eines Auftrags diese Befehle laufen")] }[ev.event] || git || [T("Befehle nach Änderungen"), T("nach jeder Änderung diese Befehle laufen")];
+        c.innerHTML = T`<div class="card-title">${ic("info")} ${wann[0]} freigeben?</div>
           <div class="explain">Dieses Projekt legt in <code>${klar(ev.path)}</code> fest, dass ${wann[1]}. Sie stammen aus dem Projektordner – nur freigeben, wenn du ihnen vertraust. Ändert sich die Datei, fragt AI Code Assistant wieder.</div>
           <ul class="commit-files">${cmds}</ul>
-          ${(ev.skripte || []).length ? `<div class="explain">Seit deiner Freigabe geändert: ${ev.skripte.map((s) => `<code>${klar(s)}</code>`).join(", ")}. Bitte ansehen, ob die Prüfung noch tut, was sie soll. Ohne Freigabe laufen geprüfte Befehle in diesem Auftrag nicht.</div>` : ""}
+          ${(ev.skripte || []).length ? T`<div class="explain">Seit deiner Freigabe geändert: ${ev.skripte.map((s) => `<code>${klar(s)}</code>`).join(", ")}. Bitte ansehen, ob die Prüfung noch tut, was sie soll. Ohne Freigabe laufen geprüfte Befehle in diesem Auftrag nicht.</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "befehl_trust") {
         c.dataset.what = ev.path;
-        c.innerHTML = `<div class="card-title">${ic("info")} Befehl „/${klar(ev.name)}“ aus dem Projekt freigeben?</div>
-          <div class="explain">${ev.geaendert ? "Der Befehl hat sich seit deiner Freigabe geändert. " : ""}Der Text stammt aus dem Projektordner (<code>${klar(ev.path)}</code>) und wird zu deinem Auftrag – nur freigeben, wenn du ihm vertraust. Ändert er sich, fragt AI Code Assistant wieder.</div>
+        c.innerHTML = T`<div class="card-title">${ic("info")} Befehl „/${klar(ev.name)}“ aus dem Projekt freigeben?</div>
+          <div class="explain">${ev.geaendert ? T("Der Befehl hat sich seit deiner Freigabe geändert. ") : ""}Der Text stammt aus dem Projektordner (<code>${klar(ev.path)}</code>) und wird zu deinem Auftrag – nur freigeben, wenn du ihm vertraust. Ändert er sich, fragt AI Code Assistant wieder.</div>
           ${skillText(ev.text, [])}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "skill_trust") {
         c.dataset.what = ev.path;
-        c.innerHTML = `<div class="card-title">${ic("info")} Skill „${klar(ev.name)}“ freigeben?</div>
-          <div class="explain">${ev.geaendert ? "Der Skill hat sich seit deiner Freigabe geändert. " : ""}Er stammt aus dem Projektordner (<code>${klar(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
-          ${skillText(ev.text, ev.files || [])}${ev.more ? `<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
+        c.innerHTML = T`<div class="card-title">${ic("info")} Skill „${klar(ev.name)}“ freigeben?</div>
+          <div class="explain">${ev.geaendert ? T("Der Skill hat sich seit deiner Freigabe geändert. ") : ""}Er stammt aus dem Projektordner (<code>${klar(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
+          ${skillText(ev.text, ev.files || [])}${ev.more ? T`<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
           <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "github_pr") {
         c.dataset.what = ev.title;
         const commits = (ev.commits || []).map((m) => `<li><code>${klar(m)}</code></li>`).join("");
-        c.innerHTML = `<div class="card-title">${ic("upload")} Hochladen und Pull-Request öffnen?</div>
+        c.innerHTML = T`<div class="card-title">${ic("upload")} Hochladen und Pull-Request öffnen?</div>
           <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
           <div class="explain">Zweig <code>${klar(ev.branch)}</code> → <code>${klar(ev.base)}</code> in <b>${klar(ev.repo)}</b> · ${ev.count} Commit${ev.count === 1 ? "" : "s"}. Danach ist der Stand auf GitHub sichtbar.</div>
-          ${(ev.ziele || []).length ? `<div class="explain">Hochgeladen wird nach ${ev.ziele.map((u) => `<code>${klar(u)}</code>`).join(", ")}</div>` : ""}
-          ${ev.anders ? `<div class="explain warn">${ic("alert")} <b>Achtung:</b> Das ist eine andere Adresse als beim Abrufen (<code>${klar(ev.abruf)}</code>).</div>` : ""}
-          <ul class="commit-files">${commits}${ev.count > (ev.commits || []).length ? `<li>… und ${ev.count - ev.commits.length} weitere</li>` : ""}</ul>
-          ${(ev.uncommitted || []).length ? `<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(klar).join(", ")}</div>` : ""}
-          ${ev.body ? `<div class="explain">Beschreibung:</div>${klarBox(ev.body)}` : ""}
+          ${(ev.ziele || []).length ? T`<div class="explain">Hochgeladen wird nach ${ev.ziele.map((u) => `<code>${klar(u)}</code>`).join(", ")}</div>` : ""}
+          ${ev.anders ? T`<div class="explain warn">${ic("alert")} <b>Achtung:</b> Das ist eine andere Adresse als beim Abrufen (<code>${klar(ev.abruf)}</code>).</div>` : ""}
+          <ul class="commit-files">${commits}${ev.count > (ev.commits || []).length ? T`<li>… und ${ev.count - ev.commits.length} weitere</li>` : ""}</ul>
+          ${(ev.uncommitted || []).length ? T`<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(klar).join(", ")}</div>` : ""}
+          ${ev.body ? T`<div class="explain">Beschreibung:</div>${klarBox(ev.body)}` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Hochladen und öffnen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
-        c.innerHTML = `<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${klar(ev.name)}</b></div>
+        c.innerHTML = T`<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${klar(ev.name)}</b></div>
           <div class="explain">${ev.count} Fundstelle${ev.count === 1 ? "" : "n"}. Alles, was hochgeladen wird, kann jeder sehen. Prüfe die Stellen, bevor du fortfährst.</div>
-          ${ghFindingsHtml(ev.findings || [])}${ev.count > (ev.findings || []).length ? `<div class="explain">und ${ev.count - ev.findings.length} weitere Fundstellen</div>` : ""}
+          ${ghFindingsHtml(ev.findings || [])}${ev.count > (ev.findings || []).length ? T`<div class="explain">und ${ev.count - ev.findings.length} weitere Fundstellen</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="nein">Abbrechen</button>
           <button class="btn danger" data-a="ja">Trotzdem hochladen</button></div>`;
       } else if (ev.kind === "repo") {
-        const mb = ev.size_kb ? ` · etwa ${Math.max(1, Math.round(ev.size_kb / 1024))} MB` : "";
-        c.innerHTML = `<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt ${ev.into ? "in dein Projekt" : "zum Lesen"} herunterladen</div>
+        const mb = ev.size_kb ? T` · etwa ${Math.max(1, Math.round(ev.size_kb / 1024))} MB` : "";
+        c.innerHTML = T`<div class="card-title">${ic("download")} AI Code Assistant möchte ein GitHub-Projekt ${ev.into ? T("in dein Projekt") : T("zum Lesen")} herunterladen</div>
           <div style="margin-top:6px"><code>${klar(ev.name)}</code>${klar(mb)}</div>
           ${ev.description ? `<div class="explain">${klar(ev.description)}</div>` : ""}
           <div class="explain">${ev.into
-            ? `Nur der aktuelle Stand, in deinen (leeren) Projektordner „${klar(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
-            : "Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern."}</div>
+            ? T`Nur der aktuelle Stand, in deinen (leeren) Projektordner „${klar(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
+            : T("Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern.")}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
-        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? "im Internet suchen" : "eine Webseite lesen"}</div>
+        c.innerHTML = T`<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? T("im Internet suchen") : T("eine Webseite lesen")}</div>
           <div style="margin-top:6px">${search ? `„${klar(ev.what)}“` : `<code>${klar(ev.what)}</code>`}</div>
-          <div class="explain">${search ? "Nur dieser Suchbegriff geht an die Suchmaschine. Das Modell hat ihn formuliert: Steht etwas aus deinem Projekt darin, das nicht hinaus soll, lehne ab." : "Die Seite wird abgerufen und dem Modell als Text gegeben. Der Server sieht dabei die ganze Adresse."}</div>
+          <div class="explain">${search ? T("Nur dieser Suchbegriff geht an die Suchmaschine. Das Modell hat ihn formuliert: Steht etwas aus deinem Projekt darin, das nicht hinaus soll, lehne ab.") : T("Die Seite wird abgerufen und dem Modell als Text gegeben. Der Server sieht dabei die ganze Adresse.")}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">${search ? "Suchen" : `<code>${klar(ev.host)}</code>`} immer erlauben (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${search ? T("Suchen") : `<code>${klar(ev.host)}</code>`} immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "page") {
-        c.innerHTML = `<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ${ev.steps ? "bedienen" : "ansehen"}</div>
+        c.innerHTML = T`<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ${ev.steps ? T("bedienen") : T("ansehen")}</div>
           <div style="margin-top:6px"><code>${klar(ev.what)}</code></div>
-          ${ev.steps ? `<ol>${ev.steps.map((s) => `<li>${klar(s)}</li>`).join("")}</ol>
+          ${ev.steps ? T`<ol>${ev.steps.map((s) => `<li>${klar(s)}</li>`).join("")}</ol>
           <div class="explain"><b>Klicks und Eingaben können in deiner Anwendung Daten ändern.</b></div>` : ""}
           <div class="explain">Die Seite öffnet sich kurz in einem unsichtbaren Browser mit leerem Profil. Ihre Skripte laufen dabei. Internet und Dateien außerhalb des Projekts sind gesperrt. ${ev.cloud
-            ? "<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>" : "Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht."}</div>
+            ? T("<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>") : T("Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht.")}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">${ev.steps ? "Bedienen immer" : "Immer"} erlauben für „${klar(ev.scope)}“ (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${ev.steps ? T("Bedienen immer") : T("Immer")} erlauben für „${klar(ev.scope)}“ (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "db") {
         const q = ev.what === "query";
-        c.innerHTML = `<div class="card-title">${ic("search")} ${q ? "Abfrage in deiner Datenbank" : "Tabellen und Spalten nachsehen in"} „${klar(ev.database)}“</div>
+        c.innerHTML = T`<div class="card-title">${ic("search")} ${q ? T("Abfrage in deiner Datenbank") : T("Tabellen und Spalten nachsehen in")} „${klar(ev.database)}“</div>
           ${q ? `${klarBox(ev.sql)}` : ""}
-          <div class="explain">${ev.immer === false ? `<b>${klar(ev.hinweis)}</b>` : klar(ev.hinweis || "Nur lesend, es wird nichts geändert.")} ${ev.cloud ? `<b>Du nutzt ein Cloud-Modell: ${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an den Anbieter.</b>`
-            : `${q ? "Die gelesenen Zeilen" : "Tabellen- und Spaltennamen"} gehen an dein Modell und stehen danach in der Unterhaltung.`}</div>
+          <div class="explain">${ev.immer === false ? `<b>${klar(ev.hinweis)}</b>` : klar(ev.hinweis || T("Nur lesend, es wird nichts geändert."))} ${ev.cloud ? T`<b>Du nutzt ein Cloud-Modell: ${q ? T("Die gelesenen Zeilen") : T("Tabellen- und Spaltennamen")} gehen an den Anbieter.</b>`
+            : T`${q ? T("Die gelesenen Zeilen") : T("Tabellen- und Spaltennamen")} gehen an dein Modell und stehen danach in der Unterhaltung.`}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          ${ev.immer === false ? "" : `<button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>`}
+          ${ev.immer === false ? "" : T`<button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>`}
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "mcp") {
-        c.innerHTML = `<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${klar(ev.tool)}</code> vom MCP-Server „${klar(ev.server)}“</div>
+        c.innerHTML = T`<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${klar(ev.tool)}</code> vom MCP-Server „${klar(ev.server)}“</div>
           ${klarBox(ev.args)}
-          <div class="explain">Diese Angaben gehen an den Server${ev.url ? ` im Netz: <code>${klar(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
+          <div class="explain">Diese Angaben gehen an den Server${ev.url ? T` im Netz: <code>${klar(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "sandbox") {
         c.classList.add("risky");
         c.dataset.what = ev.command;
-        c.innerHTML = `<div class="card-title">${ic("shield")} Einmal ohne Schreibschutz ausführen?</div>
+        c.innerHTML = T`<div class="card-title">${ic("shield")} Einmal ohne Schreibschutz ausführen?</div>
           ${klarBox(ev.command)}
           <div class="explain">${klar(ev.reason)}</div>
           <div class="card-actions"><button class="btn" data-a="ja">Einmal ohne Schutz</button>
           <button class="btn primary" data-a="nein">Nicht ausführen</button></div>`;
       } else if (ev.kind === "command" && ev.program && !ev.reason) {
-        c.innerHTML = `<div class="card-title">${ic("alert")} Eingabe an das laufende Programm <code>${klar(ev.program)}</code></div>
+        c.innerHTML = T`<div class="card-title">${ic("alert")} Eingabe an das laufende Programm <code>${klar(ev.program)}</code></div>
           ${klarBox(ev.command)}
-          <div class="explain">${ev.console ? "Diese Eingabe wird dort als Befehl ausgeführt. Jede Zeile wird einzeln gefragt."
-            : "Gilt für alle weiteren Eingaben an dieses Programm, bis es endet."}</div>
+          <div class="explain">${ev.console ? T("Diese Eingabe wird dort als Befehl ausgeführt. Jede Zeile wird einzeln gefragt.")
+            : T("Gilt für alle weiteren Eingaben an dieses Programm, bis es endet.")}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command" && ev.reason) {
         c.classList.add("risky");
-        c.innerHTML = `<div class="card-title">${ic("shield")} Riskanter Befehl – bitte prüfen</div>
+        c.innerHTML = T`<div class="card-title">${ic("shield")} Riskanter Befehl – bitte prüfen</div>
           ${klarBox(ev.command)}
           <div class="explain">${klar(ev.reason.charAt(0).toUpperCase() + ev.reason.slice(1))}. Solche Befehle fragt AI Code Assistant immer nach – auch bei „Alles ohne Nachfrage“.</div>
           <div class="card-actions"><button class="btn" data-a="ja">Trotzdem ausführen</button>
           <button class="btn primary" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "command") {
-        c.innerHTML = `<div class="card-title">${ic("alert")} AI Code Assistant möchte einen Befehl ausführen</div>
+        c.innerHTML = T`<div class="card-title">${ic("alert")} AI Code Assistant möchte einen Befehl ausführen</div>
           ${klarBox(ev.command)}
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer" title="${ev.remember ? "Gilt dauerhaft für dieses Projekt. In der Projektumgebung (Freigaben) wieder löschbar." : "Gilt bis zum Neustart der App."}">${ev.key === ev.command ? "Genau diesen Befehl immer erlauben" : `Immer erlauben für „${klar(ev.key)}“`}${ev.remember ? " in diesem Projekt" : " (bis zum Neustart)"}</button>
+          <button class="btn" data-a="immer" title="${ev.remember ? T("Gilt dauerhaft für dieses Projekt. In der Projektumgebung (Freigaben) wieder löschbar.") : T("Gilt bis zum Neustart der App.")}">${ev.key === ev.command ? T("Genau diesen Befehl immer erlauben") : T`Immer erlauben für „${klar(ev.key)}“`}${ev.remember ? T(" in diesem Projekt") : T(" (bis zum Neustart)")}</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else {
-        c.innerHTML = `<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${klar(ev.path)}</code> ändern</div>
+        c.innerHTML = T`<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${klar(ev.path)}</code> ändern</div>
           <div class="step-detail voll" style="margin-left:0">${diffHtml(ev.diff, klar)}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
@@ -3334,12 +3341,12 @@ function handle(ev) {
         c.remove();
         if (t) {
           const w = workReopen(t) || workOpen(t);
-          const what = { command: "Befehl", git_commit: "Commit", git_branch: "Zweig" }[c.dataset.kind] || "Änderung";
-          w.body.appendChild(el("div", "notice", `${ic("shield")}<span>${what} erlaubt${ev.answer === "immer" ? " (ab jetzt immer)" : ""}: <code>${klar(c.dataset.what)}</code></span>`));
+          const what = { command: T("Befehl"), git_commit: "Commit", git_branch: T("Zweig") }[c.dataset.kind] || T("Änderung");
+          w.body.appendChild(el("div", "notice", T`${ic("shield")}<span>${what} erlaubt${ev.answer === "immer" ? T(" (ab jetzt immer)") : ""}: <code>${klar(c.dataset.what)}</code></span>`));
         }
         break;
       }
-      if (c) { const a = c.querySelector(".card-actions"); if (a) a.outerHTML = `<div class="explain" style="margin-top:8px">${ev.answer === "nein" ? "Abgelehnt" : "Erlaubt"}</div>`; }
+      if (c) { const a = c.querySelector(".card-actions"); if (a) a.outerHTML = `<div class="explain" style="margin-top:8px">${ev.answer === "nein" ? T("Abgelehnt") : T("Erlaubt")}</div>`; }
       break;
     }
     case "changes": {
@@ -3348,13 +3355,13 @@ function handle(ev) {
       const c = el("div", "card");
       c.id = "changes-" + ev.turn;
       c.classList.add("changes");
-      c.innerHTML = `<div class="ch-head">${ic("file")}<span class="ch-title">${ev.files.length} ${ev.files.length === 1 ? "Datei" : "Dateien"} geändert</span>
+      c.innerHTML = T`<div class="ch-head">${ic("file")}<span class="ch-title">${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} geändert</span>
           ${plusMinus(add, rem)}
           <span class="card-actions"><button class="btn ghost" data-act="show">Alle anzeigen</button>
           <button class="btn ghost danger" data-act="undo" title="Alle Änderungen dieses Auftrags zurücknehmen">${ic("undo")} Rückgängig</button></span></div>
         <div class="files">${ev.files.map((f, i) => `<button type="button" class="file-row" data-i="${i}" aria-expanded="false">${ic("chevron", "chev")}<span class="path">${esc(f.path)}</span>
-          ${f.created ? '<span class="badge">neu</span>' : ""}${f.deleted ? '<span class="badge">gelöscht</span>' : ""}
-          ${isTestFile(f.path) ? '<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>' : ""}
+          ${f.created ? '<span class="badge">neu</span>' : ""}${f.deleted ? T('<span class="badge">gelöscht</span>') : ""}
+          ${isTestFile(f.path) ? T('<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>') : ""}
           <span class="fr-num">${plusMinus(f.added, f.removed)}</span></button>`).join("")}</div>`;
       const showDiff = (i) => {
         const row = c.querySelector(`.file-row[data-i="${i}"]`);
@@ -3366,7 +3373,7 @@ function handle(ev) {
         // eine Ablehnung verschiebt die Zeilennummern der folgenden Abschnitte – angenommen bleibt angenommen
         const texts = splitHunks(ev.files[i].diff);
         const key = (h) => ev.files[i].path + "\u0000" + texts[h].split("\n").slice(1).join("\n");   // ohne @@-Kopf (Zeilennummern verschieben sich)
-        const mark = (hb) => { hb.classList.add("accepted"); hb.querySelector(".hunk-state").textContent = "angenommen"; };
+        const mark = (hb) => { hb.classList.add("accepted"); hb.querySelector(".hunk-state").textContent = T("angenommen"); };
         box.querySelectorAll(".hunk-box").forEach((hb) => {
           const h = +hb.dataset.h;
           if (c._acc.has(key(h))) mark(hb);
@@ -3374,7 +3381,7 @@ function handle(ev) {
             c._acc.add(key(h)); mark(hb);
           });
           hb.querySelector('[data-hunk="no"]')?.addEventListener("click", async (e) => {
-            if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+            if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
             e.currentTarget.disabled = true;
             try {
               await api("/api/reject_hunk", { turn: ev.turn, path: ev.files[i].path, hunk: h, text: splitHunks(ev.files[i].diff)[h] });
@@ -3391,14 +3398,14 @@ function handle(ev) {
       c.querySelector('[data-act="show"]').onclick = (e) => {
         const open = c.querySelectorAll('.file-row[aria-expanded="true"]').length === ev.files.length;
         ev.files.forEach((_, i) => { const r = c.querySelector(`.file-row[data-i="${i}"]`); if ((r.getAttribute("aria-expanded") === "true") === open) showDiff(i); });
-        e.currentTarget.textContent = open ? "Alle anzeigen" : "Alle ausblenden";
+        e.currentTarget.textContent = open ? T("Alle anzeigen") : T("Alle ausblenden");
       };
       c.querySelector('[data-act="undo"]').onclick = async () => {
-        if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+        if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
         try {
           const r = await api("/api/undo", { turn: ev.turn });
-          if (r.frage) resetDialog({ title: "Rückgängig machen", files: r.frage.length === ev.files.length ? [] : ev.files.map((f) => f.path).filter((f) => !r.frage.includes(f)), later: r.frage,
-            unclear: r.unbekannt, go: async () => { if ((await api("/api/undo", { turn: ev.turn, gesehen: r.frage })).frage) throw new Error("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal versuchen."); } });
+          if (r.frage) resetDialog({ title: T("Rückgängig machen"), files: r.frage.length === ev.files.length ? [] : ev.files.map((f) => f.path).filter((f) => !r.frage.includes(f)), later: r.frage,
+            unclear: r.unbekannt, go: async () => { if ((await api("/api/undo", { turn: ev.turn, gesehen: r.frage })).frage) throw new Error(T("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal versuchen.")); } });
         } catch (e) { toast(e.message, 7000); }
       };
       workClose(t);
@@ -3430,10 +3437,10 @@ function handle(ev) {
       c.querySelector(".card-actions").hidden = !rest;
       document.getElementById("undo-" + ev.turn)?.remove();
       const n = el("div", "explain rewound"); n.id = "undo-" + ev.turn;
-      n.innerHTML = `<span>${ic("undo")} ${rest ? `${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt, nicht möglich bei: ${esc(ev.fehler.join("; "))}` : "Rückgängig gemacht – Dateien wiederhergestellt."}</span>${ev.zurueck ? ' <button type="button" class="btn ghost small">Doch wiederherstellen</button>' : ""}`;
+      n.innerHTML = `<span>${ic("undo")} ${rest ? T`${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt, nicht möglich bei: ${esc(ev.fehler.join("; "))}` : T("Rückgängig gemacht – Dateien wiederhergestellt.")}</span>${ev.zurueck ? T(' <button type="button" class="btn ghost small">Doch wiederherstellen</button>') : ""}`;
       const b = n.querySelector("button");
       if (b) b.onclick = async () => {
-        if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+        if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
         b.disabled = true;
         try { await api("/api/undo/zurueck", { turn: ev.turn }); refresh(); } catch (e) { b.disabled = false; toast(e.message, 7000); }
       };
@@ -3442,7 +3449,7 @@ function handle(ev) {
     }
     case "undone_zurueck": {
       const n = document.getElementById("undo-" + ev.turn), c = document.getElementById("changes-" + ev.turn);
-      if (n) n.innerHTML = `<span>${ic("undo")} Rückgängig aufgehoben, ${ev.files.length} Datei${ev.files.length === 1 ? " ist" : "en sind"} wieder da.${(ev.fehler || []).length ? ` Nicht wiederhergestellt: ${esc(ev.fehler.join("; "))}` : ""}</span>`;
+      if (n) n.innerHTML = T`<span>${ic("undo")} Rückgängig aufgehoben, ${ev.files.length} Datei${ev.files.length === 1 ? " ist" : "en sind"} wieder da.${(ev.fehler || []).length ? T` Nicht wiederhergestellt: ${esc(ev.fehler.join("; "))}` : ""}</span>`;
       if (c) { c.classList.remove("undone"); c.querySelector(".card-actions").hidden = false; }
       break;
     }
@@ -3451,18 +3458,18 @@ function handle(ev) {
       const c = el("div", "card checkpoint");
       c.id = "cp-" + ev.id;
       const n = ev.count;
-      c.innerHTML = `<div class="ch-head"><span class="ch-title">${ic("shield")} Befehle haben ${ev.extra.length} weitere Datei${ev.extra.length === 1 ? "" : "en"} verändert</span>
+      c.innerHTML = T`<div class="ch-head"><span class="ch-title">${ic("shield")} Befehle haben ${ev.extra.length} weitere Datei${ev.extra.length === 1 ? "" : "en"} verändert</span>
           <span class="card-actions"><button class="btn ghost small" data-cp>${ic("undo")} Stand vor dieser Aufgabe</button></span></div>
         <div class="cp-body"><details class="env-details"><summary>Welche Dateien?</summary>${ev.extra.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}</details>
         <div class="explain">„Stand vor dieser Aufgabe“ setzt die ${n} Datei${n === 1 ? "" : "en"} zurück, die dieser Auftrag geändert hat – auch die, die das Modell selbst geändert hat. Alles andere bleibt.</div></div>`;
       c.querySelector("[data-cp]").onclick = async (e) => {
-        if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+        if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
         const b = e.currentTarget; b.disabled = true;
         try {
           const p = (await api("/api/checkpoint/restore", { id: ev.id })).plan;
-          resetDialog({ title: "Stand vor dieser Aufgabe", files: p.files.filter((f) => !p.spaeter.includes(f)), later: p.spaeter, other: p.bleibt, go: async () => {
+          resetDialog({ title: T("Stand vor dieser Aufgabe"), files: p.files.filter((f) => !p.spaeter.includes(f)), later: p.spaeter, other: p.bleibt, go: async () => {
             const r = await api("/api/checkpoint/restore", { id: ev.id, gesehen: p });
-            toast(r.offen.length ? `${r.files.length} Datei(en) zurückgesetzt, nicht möglich bei: ${r.offen.slice(0, 5).join(", ")}` : `${r.files.length} Datei(en) zurückgesetzt.`, r.offen.length ? 9000 : 3200);
+            toast(r.offen.length ? T`${r.files.length} Datei(en) zurückgesetzt, nicht möglich bei: ${r.offen.slice(0, 5).join(", ")}` : T`${r.files.length} Datei(en) zurückgesetzt.`, r.offen.length ? 9000 : 3200);
             refresh();
           } });
         } catch (err) { toast(err.message, 8000); }
@@ -3478,7 +3485,7 @@ function handle(ev) {
         c.classList.add("undone");
         c.dataset.sicher = ev.sicher || "";
         c.querySelectorAll("[data-cp]").forEach((b) => (b.hidden = true));
-        (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", `<div class="explain cp-done">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
+        (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", T`<div class="explain cp-done">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
       }
       break;
     }
@@ -3507,7 +3514,7 @@ function handle(ev) {
       // Fortschritts-Hinweise gehören in den Arbeitsblock, Warnungen bleiben sichtbar im Verlauf.
       const t = turnCtx(ev.turn), n = noticeEl(ev.text);
       if (ev.act === "projekttexte") {      // bleibt sichtbar im Verlauf, mit Weg zur Freigabe
-        const b = el("button", "btn small", "Ansehen und freigeben");
+        const b = el("button", "btn small", T("Ansehen und freigeben"));
         b.style.cssText = "flex:none;white-space:nowrap";
         b.onclick = openProjekttexte;
         n.appendChild(b);
@@ -3538,7 +3545,7 @@ function handle(ev) {
       const items = ev.items || [];
       const done = items.filter((i) => i.status === "done").length;
       const mark = { done: ic("check"), in_progress: "▶", pending: "○" };
-      t.todoCard.innerHTML = `<div class="card-title">${ic("list")} Aufgabenliste · ${done} von ${items.length} erledigt</div>
+      t.todoCard.innerHTML = T`<div class="card-title">${ic("list")} Aufgabenliste · ${done} von ${items.length} erledigt</div>
         <ul class="todo-list">${items.map((i) => `<li class="${i.status}"><span class="todo-mark">${mark[i.status] || "○"}</span>${esc(i.text)}</li>`).join("")}</ul>`;
       scrollDown();
       break;
@@ -3552,8 +3559,8 @@ function handle(ev) {
       // Stellen aus einer eingefügten Fehlermeldung: als Kästchen direkt unter der Nachricht, Code zum Aufklappen
       const t = turnCtx(ev.turn);
       const box = el("div", "err-locs");
-      box.innerHTML = `<span class="el-head">${ic("alert")} Fehlerstelle${ev.items.length === 1 ? "" : "n"} im Projekt:</span>
-        ${ev.items.map((it, i) => `<button type="button" class="el-chip" data-i="${i}" aria-expanded="false" title="Code an dieser Stelle zeigen">${esc(it.path)}:${it.line}</button>`).join("")}
+      box.innerHTML = T`<span class="el-head">${ic("alert")} Fehlerstelle${ev.items.length === 1 ? "" : "n"} im Projekt:</span>
+        ${ev.items.map((it, i) => T`<button type="button" class="el-chip" data-i="${i}" aria-expanded="false" title="Code an dieser Stelle zeigen">${esc(it.path)}:${it.line}</button>`).join("")}
         <pre class="el-code" hidden></pre>`;
       const pre = box.querySelector(".el-code");
       box.querySelectorAll(".el-chip").forEach((b) => (b.onclick = () => {
@@ -3595,33 +3602,33 @@ function handle(ev) {
       if (!ev.error && t.ruleSug && t.ruleSug.length) { t.el.appendChild(ruleSuggestCard(t.ruleSug)); t.ruleSug = null; }
       if (!ev.error && t.projSug) { t.el.appendChild(projSuggestCard(t.projSug)); t.projSug = null; }
       if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
-        ? el("div", "notice", `${ic("stop")}<span>Gestoppt</span>`)
+        ? el("div", "notice", T`${ic("stop")}<span>Gestoppt</span>`)
         : el("div", "error", `${ic("alert")}<span>${esc(friendlyError(ev.error))}</span>`));
       const foot = el("div", "turn-foot");
       if (ev.error && t.userText) {
         // Fortsetzen: Hat das Modell schon etwas getan, geht es mit „weiter“ an derselben Stelle weiter,
         // sonst wird der ursprüngliche Auftrag noch einmal geschickt.
         const did = t.el.querySelector(".md, .card");
-        const b = el("button", "btn small", `${ic("retry")} ${did ? "Fortsetzen" : "Erneut senden"}`);
-        b.title = did ? "Das Modell macht an der Stelle weiter, an der es gestoppt wurde" : "Den Auftrag noch einmal schicken";
-        b.onclick = () => sendText(did ? "Bitte mach dort weiter, wo du aufgehört hast." : t.userText);
+        const b = el("button", "btn small", `${ic("retry")} ${did ? T("Fortsetzen") : T("Erneut senden")}`);
+        b.title = did ? T("Das Modell macht an der Stelle weiter, an der es gestoppt wurde") : T("Den Auftrag noch einmal schicken");
+        b.onclick = () => sendText(did ? T("Bitte mach dort weiter, wo du aufgehört hast.") : t.userText);
         foot.appendChild(b);
       }
       if (t.lastText) {
         const cb = el("button", "icon-btn sm", ic("copy"));
-        cb.title = "Antwort kopieren"; cb.setAttribute("aria-label", cb.title);
+        cb.title = T("Antwort kopieren"); cb.setAttribute("aria-label", cb.title);
         cb.onclick = () => copyText(t.lastText, cb);
         foot.appendChild(cb);
       }
       const s = ev.stats;
       if (s) {
         const short = [fmtMs(s.total_ms)];
-        if (s.tokens_per_s) short.push(`${String(s.tokens_per_s).replace(".", ",")} Token/s`);
-        const full = [`Gesamt ${fmtMs(s.total_ms)}`];
-        if (s.model_ms) full.push(`Modell ${fmtMs(s.model_ms)}`);
-        if (s.tool_ms) full.push(`Werkzeuge ${fmtMs(s.tool_ms)}`);
-        if (s.prompt_tokens) full.push(`${fmtNum(s.prompt_tokens)} Token gelesen`);
-        if (s.completion_tokens) full.push(`${fmtNum(s.completion_tokens)} Token geschrieben`);
+        if (s.tokens_per_s) short.push(T`${String(s.tokens_per_s).replace(".", KOMMA)} Token/s`);
+        const full = [T`Gesamt ${fmtMs(s.total_ms)}`];
+        if (s.model_ms) full.push(T`Modell ${fmtMs(s.model_ms)}`);
+        if (s.tool_ms) full.push(T`Werkzeuge ${fmtMs(s.tool_ms)}`);
+        if (s.prompt_tokens) full.push(T`${fmtNum(s.prompt_tokens)} Token gelesen`);
+        if (s.completion_tokens) full.push(T`${fmtNum(s.completion_tokens)} Token geschrieben`);
         const st = el("span", "turn-stats", short.join(" · "));
         st.title = full.join("\n");
         foot.appendChild(st);
@@ -3635,11 +3642,11 @@ function handle(ev) {
 }
 
 const CHECK_TEXT = {
-  tests: { ok: "Tests bestanden", bad: "Tests schlagen fehl", name: "Tests" },
-  build: { ok: "Projekt lässt sich fehlerfrei übersetzen", bad: "Projekt lässt sich nicht übersetzen", name: "Übersetzen" },
-  manual: { ok: "", bad: "", name: "selbst ausprobieren" },
-  static: { ok: "", bad: "", name: "statisch geprüft" },
-  selftest: { ok: "Selbsttest bestanden", bad: "Selbsttest schlägt fehl", name: "Selbsttest" },
+  tests: { ok: T("Tests bestanden"), bad: T("Tests schlagen fehl"), name: "Tests" },
+  build: { ok: T("Projekt lässt sich fehlerfrei übersetzen"), bad: T("Projekt lässt sich nicht übersetzen"), name: T("Übersetzen") },
+  manual: { ok: "", bad: "", name: T("selbst ausprobieren") },
+  static: { ok: "", bad: "", name: T("statisch geprüft") },
+  selftest: { ok: T("Selbsttest bestanden"), bad: T("Selbsttest schlägt fehl"), name: T("Selbsttest") },
 };
 
 function resultCard(r) {
@@ -3648,44 +3655,44 @@ function resultCard(r) {
   const what = CHECK_TEXT[r.check] || null;
   let kind, title, sub;
   if (r.check === "manual") {
-    kind = "info"; title = "Bitte selbst ausprobieren";
-    sub = "Das Programm öffnet ein Fenster oder wartet auf Eingaben – das kann AI Code Assistant nicht automatisch prüfen. Starte es und sag Bescheid, wenn etwas nicht passt.";
+    kind = "info"; title = T("Bitte selbst ausprobieren");
+    sub = T("Das Programm öffnet ein Fenster oder wartet auf Eingaben – das kann AI Code Assistant nicht automatisch prüfen. Starte es und sag Bescheid, wenn etwas nicht passt.");
   } else if (r.check === "static") {
     // ABAP, SQLScript, T-SQL …: lassen sich hier nicht ausführen – ehrlich sagen, was noch zu tun ist
     const langs = r.langs || [];
     const steps = [];
-    if (langs.includes("abap")) steps.push("ABAP im SAP-System: Syntaxprüfung (Strg+F2), aktivieren (Strg+F3), ABAP-Unit-Tests ausführen (Strg+Umschalt+F10)");
-    if (langs.includes("hana")) steps.push("SQLScript in HANA: Objekt anlegen bzw. aktivieren und mit Testdaten aufrufen");
+    if (langs.includes("abap")) steps.push(T("ABAP im SAP-System: Syntaxprüfung (Strg+F2), aktivieren (Strg+F3), ABAP-Unit-Tests ausführen (Strg+Umschalt+F10)"));
+    if (langs.includes("hana")) steps.push(T("SQLScript in HANA: Objekt anlegen bzw. aktivieren und mit Testdaten aufrufen"));
     const other = langs.filter(l => l !== "abap" && l !== "hana");
-    if (other.length) steps.push("SQL in deiner Datenbank ausführen – am besten zuerst in einer Testumgebung");
+    if (other.length) steps.push(T("SQL in deiner Datenbank ausführen – am besten zuerst in einer Testumgebung"));
     kind = r.ok === false ? "bad" : "info";
-    title = r.ok === false ? "Statische Prüfung meldet noch Fehler" : "Statisch geprüft, nicht ausgeführt";
-    sub = (r.ok === false ? "Die Offline-Prüfung findet noch Fehler. " :
-      r.ok ? "Die Offline-Prüfung findet keine Fehler. " : "Für diese Sprache ist hier keine Prüfung installiert. ")
-      + "Ausführen lässt sich der Code hier nicht. Bitte noch: " + steps.join("; ") + ".";
+    title = r.ok === false ? T("Statische Prüfung meldet noch Fehler") : T("Statisch geprüft, nicht ausgeführt");
+    sub = (r.ok === false ? T("Die Offline-Prüfung findet noch Fehler. ") :
+      r.ok ? T("Die Offline-Prüfung findet keine Fehler. ") : T("Für diese Sprache ist hier keine Prüfung installiert. "))
+      + T("Ausführen lässt sich der Code hier nicht. Bitte noch: ") + steps.join("; ") + ".";
   } else if (what && r.ok) {
-    kind = "ok"; title = "Fertig und geprüft";
-    sub = what.ok + (r.check === "build" ? " – Tests gibt es keine, das Verhalten ist also nicht geprüft."
-      : r.local === "abap" ? " – mit ABAP-Unit, lokal nachgebildet (ohne SAP-System). Im SAP-System noch aktivieren und dort die Tests laufen lassen."
+    kind = "ok"; title = T("Fertig und geprüft");
+    sub = what.ok + (r.check === "build" ? T(" – Tests gibt es keine, das Verhalten ist also nicht geprüft.")
+      : r.local === "abap" ? T(" – mit ABAP-Unit, lokal nachgebildet (ohne SAP-System). Im SAP-System noch aktivieren und dort die Tests laufen lassen.")
       : ".");
     if (r.check === "build") kind = "info";
   } else if (what) {
-    kind = "bad"; title = "Noch nicht fertig"; sub = what.bad + ". AI Code Assistant kann weiter nachbessern.";
+    kind = "bad"; title = T("Noch nicht fertig"); sub = what.bad + T(". AI Code Assistant kann weiter nachbessern.");
   } else {
-    kind = "info"; title = "Geändert, aber nicht geprüft";
-    sub = r.limit ? "Der Auftrag endete am Schrittlimit, bevor AI Code Assistant prüfen konnte. Mit „Weiter“ macht das Modell fertig."
-      : r.has_tests ? "Das Projekt hat Tests, sie liefen nach der letzten Änderung aber nicht."
-      : "Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.";
+    kind = "info"; title = T("Geändert, aber nicht geprüft");
+    sub = r.limit ? T("Der Auftrag endete am Schrittlimit, bevor AI Code Assistant prüfen konnte. Mit „Weiter“ macht das Modell fertig.")
+      : r.has_tests ? T("Das Projekt hat Tests, sie liefen nach der letzten Änderung aber nicht.")
+      : T("Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.");
   }
   const c = el("div", `result-card ${kind}`);
   const lintLine = r.lint ? `<span class="rc-lint">${r.lint.ok ? "✓" : "⚠"} Linter (${esc(r.lint.tools.join(", "))}): ${r.lint.ok
-    ? "keine neuen Probleme" : `${r.lint.count} Problem${r.lint.count === 1 ? "" : "e"} noch offen`}</span>` : "";
+    ? T("keine neuen Probleme") : T`${r.lint.count} Problem${r.lint.count === 1 ? "" : "e"} noch offen`}</span>` : "";
   c.innerHTML = `<span class="rc-icon">${ic(kind === "ok" ? "check" : kind === "bad" ? "alert" : "info")}</span>
     <div class="rc-text"><b>${title}</b><span>${esc(sub)}</span>${lintLine}</div><div class="rc-actions"></div>`;
   const acts = c.querySelector(".rc-actions");
   const add = (label, icon, text, primary) => {
     const b = el("button", "btn small" + (primary ? " primary" : ""), `${ic(icon)} ${label}`);
-    b.onclick = () => { if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist."); sendText(text); };
+    b.onclick = () => { if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist.")); sendText(text); };
     acts.appendChild(b);
   };
   if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
@@ -3696,16 +3703,16 @@ function resultCard(r) {
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
   if (r.keep_offer && r.turn) {
     // T2: grüner Selbsttest bleibt als Prüfung im Projekt, statt gelöscht zu werden
-    const b = el("button", "btn small", `${ic("check")} Als bleibende Prüfung übernehmen`);
-    b.title = "Die Prüfungen des Selbsttests kommen als eigene Datei in dein Projekt und laufen künftig als Test mit";
+    const b = el("button", "btn small", T`${ic("check")} Als bleibende Prüfung übernehmen`);
+    b.title = T("Die Prüfungen des Selbsttests kommen als eigene Datei in dein Projekt und laufen künftig als Test mit");
     b.onclick = async () => {
-      if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+      if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
       b.disabled = true;
       try {
         const res = await api("/api/pruefungen/keep", { turn: r.turn });
-        b.innerHTML = `${ic("check")} Übernommen`;
+        b.innerHTML = T`${ic("check")} Übernommen`;
         refresh();
-        toast(`Übernommen in ${res.files.join(", ")}. Diese Prüfungen laufen ab jetzt als Test mit.`, 6000);
+        toast(T`Übernommen in ${res.files.join(", ")}. Diese Prüfungen laufen ab jetzt als Test mit.`, 6000);
       } catch (e) { b.disabled = false; toast(e.message, 6000); }
     };
     acts.appendChild(b);
@@ -3713,23 +3720,23 @@ function resultCard(r) {
   if (!r.keep_offer && (r.check === "static" || r.check === "build" || r.check === "none" || !r.check)
       && r.mode !== "chat" && (S || {}).project && !S.project.test_command) {
     // T1: Projekt ohne Tests – bleibende Prüfungen nur auf Wunsch anlegen
-    const b = el("button", "btn small", `${ic("plus")} Bleibende Prüfungen anlegen`);
-    b.title = "Legt eine Prüfdatei in deinem Projekt an und lässt das Modell Prüfungen für das wichtigste Verhalten schreiben";
+    const b = el("button", "btn small", T`${ic("plus")} Bleibende Prüfungen anlegen`);
+    b.title = T("Legt eine Prüfdatei in deinem Projekt an und lässt das Modell Prüfungen für das wichtigste Verhalten schreiben");
     b.onclick = async () => { b.disabled = true; if (!(await makePermanentChecks())) b.disabled = false; };
     acts.appendChild(b);
   }
   if (r.pruefaufgabe && r.turn) {
     // V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich aufheben
-    const b = el("button", "btn small", `${ic("check")} Als Prüfaufgabe speichern`);
-    b.title = "Startstand, Auftrag und Prüfung werden im Modellvergleich unter „Eigene Aufgaben“ gespeichert (bleibt auf diesem PC)";
+    const b = el("button", "btn small", T`${ic("check")} Als Prüfaufgabe speichern`);
+    b.title = T("Startstand, Auftrag und Prüfung werden im Modellvergleich unter „Eigene Aufgaben“ gespeichert (bleibt auf diesem PC)");
     b.onclick = async () => {
-      if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+      if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
       b.disabled = true;
       try {
         await api("/api/pruefaufgabe", { turn: r.turn });
-        b.innerHTML = `${ic("check")} Gespeichert`;
+        b.innerHTML = T`${ic("check")} Gespeichert`;
         refresh();                       // Anzahl „Eigene Aufgaben“ im Modellvergleich aktualisieren
-        toast("Gespeichert. Du findest die Aufgabe im Modellvergleich unter „Eigene Aufgaben“.", 5000);
+        toast(T("Gespeichert. Du findest die Aufgabe im Modellvergleich unter „Eigene Aufgaben“."), 5000);
       } catch (e) { b.disabled = false; toast(e.message, 5000); }
     };
     acts.appendChild(b);
@@ -3739,10 +3746,10 @@ function resultCard(r) {
 
 async function makePermanentChecks() {
   // T1: Prüfdatei anlegen, dann das Modell die Prüfungen schreiben lassen
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
   try {
     const res = await api("/api/pruefungen/create", {});
-    toast(`Angelegt: ${res.files.join(", ")}`, 5000);
+    toast(T`Angelegt: ${res.files.join(", ")}`, 5000);
     sendText(res.task);
     return true;
   } catch (e) { toast(e.message, 6000); return false; }
@@ -3755,17 +3762,17 @@ function questionCard(c, ev) {
   const own = qs.map(() => "");
   const instant = qs.length === 1 && !qs[0].multi;
   c.classList.add("question");
-  c.innerHTML = `<div class="card-title">${ic("info")} ${qs.length > 1 ? "AI Code Assistant hat ein paar Fragen" : "AI Code Assistant fragt nach"}</div>
-    ${qs.map((q, qi) => `<div class="q-block" data-q="${qi}">
-      <div class="q-text">${klar(q.question)}${q.multi ? ' <span class="q-hint">(mehrere möglich)</span>' : ""}</div>
+  c.innerHTML = T`<div class="card-title">${ic("info")} ${qs.length > 1 ? T("AI Code Assistant hat ein paar Fragen") : T("AI Code Assistant fragt nach")}</div>
+    ${qs.map((q, qi) => T`<div class="q-block" data-q="${qi}">
+      <div class="q-text">${klar(q.question)}${q.multi ? T(' <span class="q-hint">(mehrere möglich)</span>') : ""}</div>
       <div class="q-opts" role="${q.multi ? "group" : "radiogroup"}" aria-label="${esc(q.question)}">
         ${q.options.map((o, oi) => `<button type="button" class="q-opt" data-o="${oi}" role="${q.multi ? "checkbox" : "radio"}" aria-checked="false">
-          <span class="q-mark"></span><span class="q-label">${klar(o.label)}${oi === 0 && q.options.length > 1 ? ' <span class="q-rec">empfohlen</span>' : ""}</span>
+          <span class="q-mark"></span><span class="q-label">${klar(o.label)}${oi === 0 && q.options.length > 1 ? T(' <span class="q-rec">empfohlen</span>') : ""}</span>
           ${o.description ? `<span class="q-desc">${klar(o.description)}</span>` : ""}</button>`).join("")}
       </div>
-      <input class="q-own" type="text" placeholder="${q.options.length ? "Oder eigene Antwort …" : "Deine Antwort …"}" aria-label="Eigene Antwort">
+      <input class="q-own" type="text" placeholder="${q.options.length ? T("Oder eigene Antwort …") : T("Deine Antwort …")}" aria-label="Eigene Antwort">
     </div>`).join("")}
-    <div class="card-actions">${instant ? "" : '<button class="btn primary" data-q-send disabled>Antworten</button>'}
+    <div class="card-actions">${instant ? "" : T('<button class="btn primary" data-q-send disabled>Antworten</button>')}
       <button class="btn ghost" data-q-skip title="Das Modell entscheidet selbst und sagt, was es angenommen hat">Überspringen</button></div>`;
   const answer = (a) => api("/api/permission", { id: ev.id, answer: a }).catch((e) => toast(e.message));
   const collect = () => qs.map((q, qi) => {
@@ -3812,7 +3819,7 @@ function planCard(c, ev) {
   const steps = ev.steps || [];
   c.classList.add("question", "plan");
   const listHtml = (st) => `<ol class="plan-steps">${st.map((s) => `<li>${klar(s)}</li>`).join("")}</ol>`;
-  c.innerHTML = `<div class="card-title">${ic("check")} Vorschlag: so geht AI Code Assistant vor</div>
+  c.innerHTML = T`<div class="card-title">${ic("check")} Vorschlag: so geht AI Code Assistant vor</div>
     <div class="plan-body">${listHtml(steps)}</div>
     <div class="explain">Passt das? Du kannst den Plan auch ändern – das Modell arbeitet ihn danach Schritt für Schritt ab.</div>
     <div class="card-actions"><button class="btn primary" data-p="los">Los</button>
@@ -3821,15 +3828,15 @@ function planCard(c, ev) {
   c.dataset.steps = JSON.stringify(steps);
   const answer = (a) => api("/api/permission", { id: ev.id, answer: a }).catch((e) => toast(e.message));
   c.querySelector('[data-p="los"]').onclick = () => answer("los");
-  c.querySelector('[data-p="ohne"]').onclick = () => answer("ohne");
+  c.querySelector('[data-p="ohne"]').onclick = () => answer(T("ohne"));
   c.querySelector('[data-p="edit"]').onclick = () => {
     const body = c.querySelector(".plan-body");
-    body.innerHTML = `<textarea class="plan-edit" rows="${Math.min(12, steps.length + 2)}" aria-label="Plan bearbeiten">${esc(steps.map((s, i) => `${i + 1}. ${s}`).join("\n"))}</textarea>
+    body.innerHTML = T`<textarea class="plan-edit" rows="${Math.min(12, steps.length + 2)}" aria-label="Plan bearbeiten">${esc(steps.map((s, i) => `${i + 1}. ${s}`).join("\n"))}</textarea>
       <div class="set-help">Eine Zeile pro Schritt, jeweils mit Nummer („1. …“).</div>`;
     const ta = body.querySelector("textarea");
     ta.focus();
     const acts = c.querySelector(".card-actions");
-    acts.innerHTML = `<button class="btn primary" data-p="go">Mit diesem Plan los</button>
+    acts.innerHTML = T`<button class="btn primary" data-p="go">Mit diesem Plan los</button>
       <button class="btn ghost" data-p="ohne">Ohne Plan</button>`;
     acts.querySelector('[data-p="go"]').onclick = () => {
       // Zeilen ohne Nummer bekommen eine – so kommt auch ein frei getippter Plan an
@@ -3838,7 +3845,7 @@ function planCard(c, ev) {
       c.dataset.steps = JSON.stringify(lines.map((l) => l.replace(/^\d{1,2}[.)]\s*/, "")));
       answer("los\n" + lines.join("\n"));
     };
-    acts.querySelector('[data-p="ohne"]').onclick = () => answer("ohne");
+    acts.querySelector('[data-p="ohne"]').onclick = () => answer(T("ohne"));
   };
   setTimeout(() => { const f = c.querySelector('[data-p="los"]'); if (f) f.focus({ preventScroll: true }); }, 50);
 }
@@ -3851,10 +3858,10 @@ function planDone(c, ans) {
   const body = c.querySelector(".plan-body");
   if (!ok) {
     body.remove();
-    c.querySelector(".card-title").innerHTML = `${ic("info")} Ohne Plan – das Modell legt direkt los.`;
+    c.querySelector(".card-title").innerHTML = T`${ic("info")} Ohne Plan – das Modell legt direkt los.`;
     return;
   }
-  body.innerHTML = `<details class="plan-done"><summary>Plan angenommen · ${steps.length} Schritte</summary>
+  body.innerHTML = T`<details class="plan-done"><summary>Plan angenommen · ${steps.length} Schritte</summary>
     <ol class="plan-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>`;
   c.querySelector(".card-title")?.remove();
 }
@@ -3870,8 +3877,8 @@ function planProgress(c, done, current) {
   });
   const n = set.size;
   box.querySelector("summary").textContent = n >= steps.length
-    ? `Plan erledigt · ${steps.length} von ${steps.length} Schritten`
-    : `Plan · ${n} von ${steps.length} Schritten erledigt${current != null ? ` · jetzt: Schritt ${current + 1}` : ""}`;
+    ? T`Plan erledigt · ${steps.length} von ${steps.length} Schritten`
+    : T`Plan · ${n} von ${steps.length} Schritten erledigt${current != null ? T` · jetzt: Schritt ${current + 1}` : ""}`;
 }
 
 function questionDone(c, ans) {
@@ -3880,26 +3887,26 @@ function questionDone(c, ans) {
   const qs = [...c.querySelectorAll(".q-text")].map((q) => q.firstChild.textContent);
   const txt = Array.isArray(list)
     ? list.map((a, i) => `${qs.length > 1 ? esc(qs[i] || "") + " → " : ""}<b>${esc(Array.isArray(a) ? a.join(", ") : a)}</b>`).join("<br>")
-    : "Übersprungen – das Modell entscheidet selbst.";
+    : T("Übersprungen – das Modell entscheidet selbst.");
   c.querySelectorAll(".q-opts, .q-own, .card-actions").forEach((x) => x.remove());
   // Bei mehreren Fragen nennt die Antwortzeile die Frage schon
   if (qs.length > 1 && Array.isArray(list)) c.querySelectorAll(".q-text").forEach((x) => x.remove());
-  c.appendChild(el("div", "q-answer", `${ic("check")}<span>${Array.isArray(list) ? "Deine Antwort: " : ""}${txt}</span>`));
+  c.appendChild(el("div", "q-answer", `${ic("check")}<span>${Array.isArray(list) ? T("Deine Antwort: ") : ""}${txt}</span>`));
   c.classList.add("done");
 }
 
 // ---------------------------------------------------------------- Projektregeln
 function ruleSuggestCard(rules) {
   const c = el("div", "rule-sug");
-  c.innerHTML = `<div class="rs-head">${ic("info")} <span>Als <b>Projektregel</b> merken? Dann gilt das bei jedem Auftrag in diesem Projekt.</span></div>
-    ${rules.map((r, i) => `<div class="rs-row" data-i="${i}"><span class="rs-text">„${esc(r)}“</span>
+  c.innerHTML = T`<div class="rs-head">${ic("info")} <span>Als <b>Projektregel</b> merken? Dann gilt das bei jedem Auftrag in diesem Projekt.</span></div>
+    ${rules.map((r, i) => T`<div class="rs-row" data-i="${i}"><span class="rs-text">„${esc(r)}“</span>
       <button class="btn small" data-act="keep">Merken</button><button class="btn small ghost" data-act="no">Nein danke</button></div>`).join("")}`;
   c.querySelectorAll(".rs-row").forEach((row) => {
     const r = rules[+row.dataset.i];
     row.querySelector('[data-act="keep"]').onclick = async () => {
       try {
         await api("/api/project/rules/add", { rules: [r] });
-        row.innerHTML = `<span class="rs-text">${ic("check")} Gemerkt: „${esc(r)}“</span><button class="btn small ghost" data-rules>Regeln ansehen</button>`;
+        row.innerHTML = T`<span class="rs-text">${ic("check")} Gemerkt: „${esc(r)}“</span><button class="btn small ghost" data-rules>Regeln ansehen</button>`;
         row.querySelector("[data-rules]").onclick = openRules;
         refresh();
       } catch (e) { toast(e.message); }
@@ -3917,14 +3924,14 @@ async function openProjekttexte(data) {
   // Regeln und Befehle aus dem Projektordner: ansehen und genau diesen Inhalt freigeben
   let r = data && data.texte ? data : null;
   try { r = r || await api("/api/projekttexte", {}); } catch (e) { return toast(e.message); }
-  openModal(`<h2>Texte aus diesem Projekt</h2>
+  openModal(T`<h2>Texte aus diesem Projekt</h2>
     <div class="set-help" style="margin-bottom:8px">Projektregeln und eigene Befehle liegen im Projektordner und können auch aus einem fremden Projekt stammen. Als deine Worte gelten sie erst nach deiner Freigabe. Was du in der App selbst schreibst, ist sofort freigegeben. Ändert sich eine Datei, wird eine neue Freigabe nötig.</div>
-    ${r.texte.map((t, i) => `<div class="mcp-card"><div class="mcp-head"><b>${esc(t.name)}</b>
-      <span class="mcp-state">${t.frei ? `<span class="ok">freigegeben</span>` : `<span class="warn">${t.geaendert ? "geändert – neue Freigabe nötig" : "wartet auf Freigabe"}</span>`}</span></div>
-      <div class="mcp-cmd"><code>${esc(t.id)}</code>${!t.frei && t.ersetzt ? ` · bis zur Freigabe läuft der ${esc(t.ersetzt)}` : ""}</div>
+    ${r.texte.map((t, i) => T`<div class="mcp-card"><div class="mcp-head"><b>${esc(t.name)}</b>
+      <span class="mcp-state">${t.frei ? T`<span class="ok">freigegeben</span>` : `<span class="warn">${t.geaendert ? T("geändert – neue Freigabe nötig") : T("wartet auf Freigabe")}</span>`}</span></div>
+      <div class="mcp-cmd"><code>${esc(t.id)}</code>${!t.frei && t.ersetzt ? T` · bis zur Freigabe läuft der ${esc(t.ersetzt)}` : ""}</div>
       <details${t.frei ? "" : " open"}><summary>Inhalt</summary>${skillText(t.text, [])}</details>
-      <div class="card-actions">${t.frei ? `<button class="btn small" data-pt="untrust" data-i="${i}">Freigabe zurücknehmen</button>` : `<button class="btn small primary" data-pt="trust" data-i="${i}">Freigeben</button>`}</div></div>`).join("")
-      || `<div class="set-help">Dieses Projekt hat keine eigenen Regeln oder Befehle.</div>`}
+      <div class="card-actions">${t.frei ? T`<button class="btn small" data-pt="untrust" data-i="${i}">Freigabe zurücknehmen</button>` : T`<button class="btn small primary" data-pt="trust" data-i="${i}">Freigeben</button>`}</div></div>`).join("")
+      || T`<div class="set-help">Dieses Projekt hat keine eigenen Regeln oder Befehle.</div>`}
     <div class="card-actions modal-foot"><button class="btn ghost" id="ptClose">Schließen</button></div>`);
   $("modalCard").classList.add("wide");
   $("ptClose").onclick = closeModal;
@@ -3940,17 +3947,17 @@ async function openProjekttexte(data) {
 async function openRules() {
   let r;
   try { r = await api("/api/project/rules", {}); } catch (e) { return toast(e.message); }
-  openModal(`<h2>Projektregeln</h2>
+  openModal(T`<h2>Projektregeln</h2>
     <div class="set-help" style="margin-bottom:8px">Gelten bei jedem Auftrag in <b>${esc(S.project ? S.project.name : "")}</b>. Kurz halten, eine Regel pro Zeile mit „- “ davor – z. B. Befehle, Namenskonventionen oder Verbote. Gespeichert in <code>${esc(r.path)}</code> im Projekt (kann mit ins Git).</div>
-    ${r.wartet ? `<div class="set-help" style="margin-bottom:8px"><span class="warn">Wartet auf deine Freigabe.</span> Diese Regeln stehen im Projektordner, du hast sie hier aber noch nicht bestätigt. Bis dahin liest das Modell sie nur als Hinweise ohne Vorrang. Lies sie durch; mit „Speichern und freigeben“ gelten sie als deine.</div>` : ""}
+    ${r.wartet ? T`<div class="set-help" style="margin-bottom:8px"><span class="warn">Wartet auf deine Freigabe.</span> Diese Regeln stehen im Projektordner, du hast sie hier aber noch nicht bestätigt. Bis dahin liest das Modell sie nur als Hinweise ohne Vorrang. Lies sie durch; mit „Speichern und freigeben“ gelten sie als deine.</div>` : ""}
     <textarea id="rulesText" class="rules-edit" rows="14" spellcheck="false" aria-label="Projektregeln">${esc(r.text)}</textarea>
-    <div class="card-actions"><button class="btn primary" id="rulesSave">${r.wartet ? "Speichern und freigeben" : "Speichern"}</button><button class="btn ghost" id="rulesCancel">Abbrechen</button></div>`);
+    <div class="card-actions"><button class="btn primary" id="rulesSave">${r.wartet ? T("Speichern und freigeben") : T("Speichern")}</button><button class="btn ghost" id="rulesCancel">Abbrechen</button></div>`);
   $("modalCard").classList.add("wide");
   const ta = $("rulesText");
   ta.focus();
   $("rulesCancel").onclick = closeModal;
   $("rulesSave").onclick = async () => {
-    try { await api("/api/project/rules/save", { text: ta.value }); closeModal(); toast("Projektregeln gespeichert – gelten ab dem nächsten Auftrag."); refresh(); }
+    try { await api("/api/project/rules/save", { text: ta.value }); closeModal(); toast(T("Projektregeln gespeichert – gelten ab dem nächsten Auftrag.")); refresh(); }
     catch (e) { toast(e.message); }
   };
 }
@@ -3959,13 +3966,13 @@ async function openHooks() {
   // C5/I5: eigene Befehle nach jeder Änderung, vor einem Befehl und bei Auftragsende
   let r;
   try { r = await api("/api/project/hooks", {}); } catch (e) { return toast(e.message); }
-  const part = (id, title, help, d) => `<div class="set-label" style="margin-top:12px">${title}</div>
+  const part = (id, title, help, d) => T`<div class="set-label" style="margin-top:12px">${title}</div>
     <div class="set-help" style="margin-bottom:6px">${help} Gespeichert in <code>${esc(d.path)}</code>.</div>
     <textarea id="${id}" class="rules-edit" rows="7" spellcheck="false" aria-label="${title}">${esc(d.text)}</textarea>`;
-  openModal(`<h2>Automatische Befehle</h2>
-    ${part("hooksText", "Nach jeder Änderung", "Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Meldet der Befehl einen Fehler, behebt ihn das Modell.", r)}
-    ${part("hooksVor", "Vor einem Befehl", "Prüft, was das Modell ausführen will: <code>Muster: Prüfbefehl</code>, z. B. <code>git push*: python pruefe.py</code>. Endet die Prüfung nicht mit 0, läuft der Befehl nicht und das Modell bekommt die Ausgabe als Begründung.", r.vor)}
-    ${part("hooksEnde", "Bei Auftragsende", "<code>geändert: Befehl</code> läuft nur, wenn Dateien geändert wurden, <code>immer: Befehl</code> nach jedem Auftrag. Nicht nach „Stopp“.", r.ende)}
+  openModal(T`<h2>Automatische Befehle</h2>
+    ${part("hooksText", T("Nach jeder Änderung"), T("Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Meldet der Befehl einen Fehler, behebt ihn das Modell."), r)}
+    ${part("hooksVor", T("Vor einem Befehl"), T("Prüft, was das Modell ausführen will: <code>Muster: Prüfbefehl</code>, z. B. <code>git push*: python pruefe.py</code>. Endet die Prüfung nicht mit 0, läuft der Befehl nicht und das Modell bekommt die Ausgabe als Begründung."), r.vor)}
+    ${part("hooksEnde", T("Bei Auftragsende"), T("<code>geändert: Befehl</code> läuft nur, wenn Dateien geändert wurden, <code>immer: Befehl</code> nach jedem Auftrag. Nicht nach „Stopp“."), r.ende)}
     <div class="card-actions modal-foot"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
   $("modalCard").classList.add("wide");
   $("hooksText").focus();
@@ -3974,7 +3981,7 @@ async function openHooks() {
     try {
       const s = await api("/api/project/hooks/save", { text: $("hooksText").value, vor: $("hooksVor").value, ende: $("hooksEnde").value });
       closeModal();
-      toast(s.count ? `${s.count} Befehl${s.count === 1 ? "" : "e"} gespeichert – gelten ab dem nächsten Auftrag.` : "Gespeichert – keine aktiven Befehle.");
+      toast(s.count ? T`${s.count} Befehl${s.count === 1 ? "" : "e"} gespeichert – gelten ab dem nächsten Auftrag.` : T("Gespeichert – keine aktiven Befehle."));
       refresh();
     } catch (e) { toast(e.message); }
   };
@@ -4001,13 +4008,13 @@ function choiceCard(ch) {
   c.innerHTML = `<div class="ch-opts">${ch.options.map((o, i) =>
     `<button class="btn small${i === 0 ? " primary" : ""}" data-i="${i}">${esc(o)}</button>`).join("")}
     ${(ch.actions || []).map((a) => `<button class="btn small" data-act="${esc(a.act)}">${esc(a.label)}</button>`).join("")}
-    <button class="btn small ghost" data-own>${esc(ch.own_label || "Eigene Antwort …")}</button></div>`;
+    <button class="btn small ghost" data-own>${esc(ch.own_label || T("Eigene Antwort …"))}</button></div>`;
   // K2: Aktionen ohne Nachricht ans Modell – anderes Modell wählen oder einfach hier aufhören
   c.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
-    if (b.dataset.act === "model") { $("modelBtn").click(); toast("Modell wählen, dann „Mach weiter …“ klicken."); return; }
+    if (b.dataset.act === "model") { $("modelBtn").click(); toast(T("Modell wählen, dann „Mach weiter …“ klicken.")); return; }
     c.querySelectorAll("button").forEach((x) => (x.disabled = true));
     b.classList.add("chosen");
-    toast("Angehalten – die bisherigen Änderungen bleiben, du kannst sie oben ansehen oder rückgängig machen.");
+    toast(T("Angehalten – die bisherigen Änderungen bleiben, du kannst sie oben ansehen oder rückgängig machen."));
   }));
   c.querySelectorAll("[data-i]").forEach((b) => (b.onclick = async () => {
     if (await sendText(ch.options[+b.dataset.i])) { c.querySelectorAll("button").forEach((x) => (x.disabled = true)); b.classList.add("chosen"); }
@@ -4029,8 +4036,8 @@ function noticeEl(text) {
 const isTestFile = (p) => /(^|\/)(tests?\/|test_[^/]*$|[^/]*_test\.\w+$|[^/]*\.(test|spec)\.\w+$)/i.test(p);
 
 function friendlyError(e) {
-  if (/nicht erreichbar|Connection refused|URLError/i.test(e)) return "Der Modell-Server antwortet nicht. Läuft Ollama noch? " + e;
-  if (/not found|nicht gefunden/i.test(e) && /model/i.test(e)) return "Das Modell ist nicht installiert. Bitte in den Einstellungen ein Modell wählen. " + e;
+  if (/nicht erreichbar|Connection refused|URLError/i.test(e)) return T("Der Modell-Server antwortet nicht. Läuft Ollama noch? ") + e;
+  if (/not found|nicht gefunden/i.test(e) && /model/i.test(e)) return T("Das Modell ist nicht installiert. Bitte in den Einstellungen ein Modell wählen. ") + e;
   return e;
 }
 
@@ -4049,9 +4056,9 @@ function renderTaskRow() {
   const pr = taskMerged && taskMerged.key === key ? taskMerged.pr : null;
   if (!pr && (!chatEmpty() || taskKeep === key)) { row.hidden = true; return; }
   row.innerHTML = pr
-    ? `${ic("check")}<div>Pull-Request #${pr.number} ist zusammengeführt.<small>Aufräumen holt ${esc(base)} auf den neuesten Stand und löscht den Zweig ${esc(g.branch)} auf diesem PC.</small></div>
+    ? T`${ic("check")}<div>Pull-Request #${pr.number} ist zusammengeführt.<small>Aufräumen holt ${esc(base)} auf den neuesten Stand und löscht den Zweig ${esc(g.branch)} auf diesem PC.</small></div>
        <button type="button" class="btn primary small" data-task="cleanup">Aufräumen</button>`
-    : `${ic("branch")}<div>Du bist noch auf dem Zweig <b>${esc(g.branch)}</b>.<small>${g.changed ? "Beim Neubeginn werden offene Änderungen dort als Commit gesichert, nur auf diesem PC." : "Beim Neubeginn bleibt sein Stand erhalten."}</small></div>
+    : T`${ic("branch")}<div>Du bist noch auf dem Zweig <b>${esc(g.branch)}</b>.<small>${g.changed ? T("Beim Neubeginn werden offene Änderungen dort als Commit gesichert, nur auf diesem PC.") : T("Beim Neubeginn bleibt sein Stand erhalten.")}</small></div>
        <button type="button" class="btn small" data-task="keep">Hier weitermachen</button>
        <button type="button" class="btn small" data-task="new">Neu von ${esc(base)}</button>`;
   row.hidden = false;
@@ -4061,13 +4068,13 @@ function renderTaskRow() {
 async function taskAction(b) {
   const what = b.dataset.task;
   if (what === "keep") { taskKeep = taskKey(); renderTaskRow(); $("input").focus(); return; }
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
   $("taskRow").querySelectorAll("button").forEach((x) => (x.disabled = true));
   try {
     if (what === "cleanup") await cleanupBranch();
     else {
       const r = (await api("/api/git/task_new", {})).result;
-      toast(`Du bist auf ${r.base}.` + (r.deleted ? "" : ` Der Zweig ${r.branch} bleibt erhalten${r.saved ? `, ${r.saved} Datei${r.saved === 1 ? "" : "en"} gesichert` : ""}.`), 7000);
+      toast(T`Du bist auf ${r.base}.` + (r.deleted ? "" : T` Der Zweig ${r.branch} bleibt erhalten${r.saved ? T`, ${r.saved} Datei${r.saved === 1 ? "" : "en"} gesichert` : ""}.`), 7000);
     }
   } catch (e) { toast(e.message, 9000); }
   await refresh();
@@ -4077,7 +4084,7 @@ async function taskAction(b) {
 async function cleanupBranch() {
   const r = (await api("/api/git/cleanup", {})).result;
   taskMerged = null; hubPr = null; hubMerged = null;
-  toast(`Aufgeräumt: Du bist auf ${r.base} mit dem neuesten Stand, der Zweig ${r.branch} ist gelöscht.`, 7000);
+  toast(T`Aufgeräumt: Du bist auf ${r.base} mit dem neuesten Stand, der Zweig ${r.branch} ist gelöscht.`, 7000);
 }
 
 // Ist der Pull-Request inzwischen zusammengeführt? Höchstens alle 2 Minuten bei GitHub nachsehen
@@ -4098,8 +4105,8 @@ window.addEventListener("focus", checkMerged);
 let prInfo = null, prBusy = false, prAt = 0, prPrep = false;
 const prNow = () => (prInfo && S && S.project && !S.project.free && S.project.git && prInfo.key === taskKey() ? prInfo.pr : null);
 const prCount = (n, one, many) => (n ? `${n} ${n === 1 ? one : many}` : "");
-const prSum = (pr) => [prCount(pr.checks.length, "rote Prüfung", "rote Prüfungen"),
-  prCount(pr.new_comments, "neuer Kommentar", "neue Kommentare")].filter(Boolean).join(" · ");
+const prSum = (pr) => [prCount(pr.checks.length, T("rote Prüfung"), T("rote Prüfungen")),
+  prCount(pr.new_comments, T("neuer Kommentar"), T("neue Kommentare"))].filter(Boolean).join(" · ");
 const prOpen = (pr) => [...pr.checks, ...pr.comments].filter((i) => i.new && i.state !== "APPROVED");
 
 async function prTick(force) {
@@ -4111,7 +4118,7 @@ async function prTick(force) {
   try {
     const r = await api("/api/pr", { force: !!force });
     prInfo = { key, pr: r.pr };
-    if (force && r.offline) toast("GitHub ist gerade nicht erreichbar. Angezeigt wird der letzte bekannte Stand.");
+    if (force && r.offline) toast(T("GitHub ist gerade nicht erreichbar. Angezeigt wird der letzte bekannte Stand."));
   } catch (e) { /* still: beim nächsten Mal */ }
   prBusy = false;
   prDraw();
@@ -4130,11 +4137,11 @@ function renderPrRow() {
   const fresh = pr ? [...pr.checks, ...pr.comments].filter((i) => i.new) : [];
   row.hidden = busy || !fresh.length;
   if (row.hidden) return;
-  const red = fresh.filter((i) => i.kind === "check"), sum = [prCount(red.length, "rote Prüfung", "rote Prüfungen"),
-    prCount(pr.new_comments, "neuer Kommentar", "neue Kommentare")].filter(Boolean).join(" · ");
-  const html = `${ic(red.length ? "alert" : "info")}<div>Pull-Request #${pr.number}: <b>${esc(sum)}</b><small>${esc(fresh.slice(0, 3).map(prName).join(", "))}${fresh.length > 3 ? " …" : ""}</small></div>
+  const red = fresh.filter((i) => i.kind === "check"), sum = [prCount(red.length, T("rote Prüfung"), T("rote Prüfungen")),
+    prCount(pr.new_comments, T("neuer Kommentar"), T("neue Kommentare"))].filter(Boolean).join(" · ");
+  const html = T`${ic(red.length ? "alert" : "info")}<div>Pull-Request #${pr.number}: <b>${esc(sum)}</b><small>${esc(fresh.slice(0, 3).map(prName).join(", "))}${fresh.length > 3 ? " …" : ""}</small></div>
     <button type="button" class="btn small" data-pr="show">Ansehen</button>
-    ${items.length ? '<button type="button" class="btn primary small" data-pr="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>' : ""}
+    ${items.length ? T('<button type="button" class="btn primary small" data-pr="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>') : ""}
     <button type="button" class="q-x" data-pr="seen" title="Gesehen: nicht mehr anzeigen" aria-label="Als gesehen ablegen">×</button>`;
   if (row._html === html) return;
   row._html = html; row.innerHTML = html;
@@ -4144,14 +4151,14 @@ function renderPrRow() {
   on("seen", () => prSeen(fresh.map((i) => i.id), true));
 }
 
-const prName = (i) => i.kind === "check" ? i.title : i.kind === "zeile" ? `@${i.author} zu ${i.path}${i.line ? `:${i.line}` : ""}` : `@${i.author}`;
+const prName = (i) => i.kind === "check" ? i.title : i.kind === "zeile" ? T`@${i.author} zu ${i.path}${i.line ? `:${i.line}` : ""}` : `@${i.author}`;
 
 function prItemHtml(i) {
   const check = i.kind === "check";
-  const note = check ? (i.new ? "" : "schon beauftragt oder abgelegt")
-    : [{ review: "Review", zeile: i.outdated ? "Zeile inzwischen geändert" : "", kommentar: "" }[i.kind],
-       { CHANGES_REQUESTED: "verlangt Änderungen", APPROVED: "stimmt zu" }[i.state], i.bot ? "Programm" : i.outsider ? "gehört nicht zum Projekt" : "", ghWhen(i.time)].filter(Boolean).join(" · ");
-  return `<div class="pr-item${check ? " bad" : ""}">${ic(check ? "x" : "info")}<div><b>${esc(prName(i))}</b>${note ? ` <small>${esc(note)}</small>` : ""}
+  const note = check ? (i.new ? "" : T("schon beauftragt oder abgelegt"))
+    : [{ review: "Review", zeile: i.outdated ? T("Zeile inzwischen geändert") : "", kommentar: "" }[i.kind],
+       { CHANGES_REQUESTED: T("verlangt Änderungen"), APPROVED: T("stimmt zu") }[i.state], i.bot ? T("Programm") : i.outsider ? T("gehört nicht zum Projekt") : "", ghWhen(i.time)].filter(Boolean).join(" · ");
+  return T`<div class="pr-item${check ? " bad" : ""}">${ic(check ? "x" : "info")}<div><b>${esc(prName(i))}</b>${note ? ` <small>${esc(note)}</small>` : ""}
       ${i.text ? `<div class="pr-text">${esc(i.text)}</div>` : ""}</div>
     <span class="pr-acts">${i.url ? `<a href="#" data-url="${esc(i.url)}">GitHub</a>` : ""}<button type="button" class="btn small" data-prfix="${esc(i.id)}">Beheben</button></span></div>`;
 }
@@ -4160,15 +4167,15 @@ function prHtml() {
   const pr = prNow();
   if (!pr) return "";
   const fresh = pr.comments.filter((c) => c.new), old = pr.comments.filter((c) => !c.new), open = prOpen(pr);
-  return `<div class="pr-head"><b>Pull-Request #${pr.number}</b> <span class="muted">${esc(pr.title)}</span>
+  return T`<div class="pr-head"><b>Pull-Request #${pr.number}</b> <span class="muted">${esc(pr.title)}</span>
       <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button></div>
-    ${pr.checks.length ? "" : `<div class="gh-state ${pr.running ? "" : "ok"}">${ic(pr.running ? "info" : "check")} ${pr.running ? "Prüfungen laufen noch" : "Keine rote Prüfung"} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
+    ${pr.checks.length ? "" : T`<div class="gh-state ${pr.running ? "" : "ok"}">${ic(pr.running ? "info" : "check")} ${pr.running ? T("Prüfungen laufen noch") : T("Keine rote Prüfung")} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
     ${pr.checks.map(prItemHtml).join("")}
-    ${fresh.map(prItemHtml).join("")}${pr.new_comments > fresh.length ? `<div class="form-help">… und ${pr.new_comments - fresh.length} weitere auf GitHub</div>` : ""}
-    ${open.length || fresh.length ? `<div class="card-actions">${open.length > 1 ? `<button type="button" class="btn primary small" data-pr="all">Alles beheben (${open.length})</button>` : ""}
-      ${fresh.length ? '<button type="button" class="btn ghost small" data-pr="read">Kommentare gesehen</button>' : ""}</div>
+    ${fresh.map(prItemHtml).join("")}${pr.new_comments > fresh.length ? T`<div class="form-help">… und ${pr.new_comments - fresh.length} weitere auf GitHub</div>` : ""}
+    ${open.length || fresh.length ? T`<div class="card-actions">${open.length > 1 ? T`<button type="button" class="btn primary small" data-pr="all">Alles beheben (${open.length})</button>` : ""}
+      ${fresh.length ? T('<button type="button" class="btn ghost small" data-pr="read">Kommentare gesehen</button>') : ""}</div>
       <div class="form-help">„Beheben“ macht daraus einen Auftrag im Chat. Hochladen und antworten musst du selbst.</div>` : ""}
-    ${old.length ? `<details class="env-details"><summary>Schon gesehene Kommentare (${old.length})</summary>${old.map(prItemHtml).join("")}</details>` : ""}`;
+    ${old.length ? T`<details class="env-details"><summary>Schon gesehene Kommentare (${old.length})</summary>${old.map(prItemHtml).join("")}</details>` : ""}`;
 }
 
 function bindPr() {
@@ -4194,16 +4201,16 @@ async function prSeen(ids, all) {
 async function prFix(ids, btn) {
   const pr = prNow();
   if (!pr || prPrep) return;
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
   prPrep = true;
   const old = btn.innerHTML;
-  btn.disabled = true; btn.textContent = "Hole Protokoll …";
+  btn.disabled = true; btn.textContent = T("Hole Protokoll …");
   try {
     const r = await api("/api/pr/auftrag", { number: pr.number, ids });
     closeModal();
     if (await sendText(r.text, [r.attachment.id])) {
       await prSeen(r.ids);
-      if (r.rest) toast(`${r.ids.length} Punkte sind beauftragt, ${r.rest} weitere bleiben für danach stehen.`, 7000);
+      if (r.rest) toast(T`${r.ids.length} Punkte sind beauftragt, ${r.rest} weitere bleiben für danach stehen.`, 7000);
     }
   } catch (e) { toast(e.message, 7000); }
   prPrep = false;
@@ -4219,14 +4226,14 @@ function renderQueue() {
   const show = queueItems.length || queuePaused;
   row.hidden = !show;
   if (!show) { row.innerHTML = ""; return; }
-  const st = { wartet: "wartet", "läuft": "läuft" };
-  row.innerHTML = `<div class="q-head">${ic("list")}<span>Warteschlange</span>${queuePaused
-      ? '<span class="q-paused">angehalten</span><button type="button" class="btn ghost small" data-q="resume">Fortsetzen</button>' : ""}</div>`
+  const st = { wartet: T("wartet"), "läuft": T("läuft") };
+  row.innerHTML = T`<div class="q-head">${ic("list")}<span>Warteschlange</span>${queuePaused
+      ? T('<span class="q-paused">angehalten</span><button type="button" class="btn ghost small" data-q="resume">Fortsetzen</button>') : ""}</div>`
     + queueItems.map((q, i) => `<div class="q-item ${q.status === "läuft" ? "running" : ""}"><span class="q-nr">${i + 1}.</span>
         <span class="q-title" title="${esc(q.title)}">${esc(q.title)}</span>
-        ${q.branch ? `<span class="q-branch" title="Eigener Git-Zweig">${ic("branch")} ${esc(q.branch)}</span>` : ""}
+        ${q.branch ? T`<span class="q-branch" title="Eigener Git-Zweig">${ic("branch")} ${esc(q.branch)}</span>` : ""}
         <span class="q-st">${st[q.status] || esc(q.status)}</span>
-        ${q.status === "wartet" ? `<button type="button" class="q-x" data-qx="${esc(q.id)}" title="Aus der Warteschlange nehmen" aria-label="Entfernen">×</button>` : ""}</div>`).join("");
+        ${q.status === "wartet" ? T`<button type="button" class="q-x" data-qx="${esc(q.id)}" title="Aus der Warteschlange nehmen" aria-label="Entfernen">×</button>` : ""}</div>`).join("");
   row.querySelectorAll("[data-qx]").forEach((b) => (b.onclick = () => api("/api/queue/remove", { id: b.dataset.qx }).catch((e) => toast(e.message))));
   const r = row.querySelector('[data-q="resume"]');
   if (r) r.onclick = () => api("/api/queue/resume", {}).catch((e) => toast(e.message));
@@ -4235,45 +4242,45 @@ function renderQueue() {
 // ---------- G4: „Ab hier neu“
 function fileList(title, files, cls) {
   if (!files.length) return "";
-  return `<details class="env-details ${cls || ""}" ${files.length <= 6 ? "open" : ""}><summary>${title} (${files.length})</summary>${files.slice(0, 60).map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${files.length > 60 ? `<div class="env-file">… und ${files.length - 60} weitere</div>` : ""}</details>`;
+  return `<details class="env-details ${cls || ""}" ${files.length <= 6 ? "open" : ""}><summary>${title} (${files.length})</summary>${files.slice(0, 60).map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${files.length > 60 ? T`<div class="env-file">… und ${files.length - 60} weitere</div>` : ""}</details>`;
 }
 
 // Rückfrage vor „Rückgängig“ und „Stand vor dieser Aufgabe“: genau, welche Dateien betroffen sind
 function resetDialog({ title, files, later, other = [], unclear, go }) {
   const n = files.length + later.length;
-  openModal(`<h2>${title}</h2>
-    <div class="explain">${n === 1 ? "Eine Datei wird" : `${n} Dateien werden`} auf den Stand vor diesem Auftrag zurückgesetzt. Mit „Doch wiederherstellen“ lässt sich das danach aufheben.</div>
-    ${later.length ? `<div class="error rw-warn">${unclear ? "Der Stand am Ende dieses Auftrags ist nicht mehr bekannt. Falls hier danach noch etwas geändert wurde, geht das mit verloren."
-      : `Achtung: ${later.length === 1 ? "Diese Datei wurde" : "Diese Dateien wurden"} nach dem Auftrag noch geändert, zum Beispiel von dir oder von einem späteren Auftrag. Auch diese Änderungen gehen mit verloren.`}${fileList(unclear ? "Vielleicht später geändert" : "Später geändert", later)}</div>` : ""}
-    ${fileList("Wird zurückgesetzt", files)}
-    ${fileList("Bleibt unverändert (nicht von diesem Auftrag)", other)}
+  openModal(T`<h2>${title}</h2>
+    <div class="explain">${n === 1 ? T("Eine Datei wird") : T`${n} Dateien werden`} auf den Stand vor diesem Auftrag zurückgesetzt. Mit „Doch wiederherstellen“ lässt sich das danach aufheben.</div>
+    ${later.length ? `<div class="error rw-warn">${unclear ? T("Der Stand am Ende dieses Auftrags ist nicht mehr bekannt. Falls hier danach noch etwas geändert wurde, geht das mit verloren.")
+      : T`Achtung: ${later.length === 1 ? T("Diese Datei wurde") : T("Diese Dateien wurden")} nach dem Auftrag noch geändert, zum Beispiel von dir oder von einem späteren Auftrag. Auch diese Änderungen gehen mit verloren.`}${fileList(unclear ? T("Vielleicht später geändert") : T("Später geändert"), later)}</div>` : ""}
+    ${fileList(T("Wird zurückgesetzt"), files)}
+    ${fileList(T("Bleibt unverändert (nicht von diesem Auftrag)"), other)}
     <div class="modal-actions"><button class="btn" id="rsCancel">Abbrechen</button><button class="btn primary" id="rsGo">Zurücksetzen</button></div>`);
   $("rsCancel").onclick = closeModal;
   $("rsGo").onclick = async () => {
-    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+    if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
     $("rsGo").disabled = true;
     try { await go(); closeModal(); } catch (e) { closeModal(); toast(e.message, 8000); }
   };
 }
 
 async function rewindDialog(turn) {
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen)."));
   let d;
   try { d = await api("/api/rewind/info", { turn }); } catch (e) { return toast(e.message, 6000); }
-  const n = d.later === 1 ? "Diese Nachricht und die Antwort werden" : `Diese und ${d.later - 1} spätere Nachricht${d.later === 2 ? "" : "en"} samt Antworten werden`;
+  const n = d.later === 1 ? T("Diese Nachricht und die Antwort werden") : T`Diese und ${d.later - 1} spätere Nachricht${d.later === 2 ? "" : "en"} samt Antworten werden`;
   const opt = (id, title, text, on = true) => `<button type="button" class="rw-opt" data-rw="${id}" ${on ? "" : "disabled"}><b>${title}</b><span>${text}</span></button>`;
-  openModal(`<h2>Ab hier neu</h2>
+  openModal(T`<h2>Ab hier neu</h2>
     <div class="explain">Der Text der Nachricht steht danach wieder im Eingabefeld.</div>
     <div class="rw-opts">
-      ${d.free ? "" : opt("both", "Unterhaltung und Code", `${n} entfernt, ${d.files.length} Datei${d.files.length === 1 ? "" : "en"} zurückgesetzt.`, d.code)}
-      ${opt("chat", "Nur Unterhaltung", `${n} entfernt.${d.free ? "" : " Deine Dateien bleiben, wie sie sind."}`)}
-      ${d.free ? "" : opt("code", "Nur Code", d.code ? "Die Dateien werden zurückgesetzt, die Unterhaltung bleibt." : esc(d.reason), d.code)}
-      ${opt("fork", "Als neuen Chat abzweigen", "Neuer Chat mit allem vor dieser Nachricht. Dieser Chat und deine Dateien bleiben unverändert.")}
+      ${d.free ? "" : opt("both", T("Unterhaltung und Code"), T`${n} entfernt, ${d.files.length} Datei${d.files.length === 1 ? "" : "en"} zurückgesetzt.`, d.code)}
+      ${opt("chat", T("Nur Unterhaltung"), T`${n} entfernt.${d.free ? "" : T(" Deine Dateien bleiben, wie sie sind.")}`)}
+      ${d.free ? "" : opt("code", T("Nur Code"), d.code ? T("Die Dateien werden zurückgesetzt, die Unterhaltung bleibt.") : esc(d.reason), d.code)}
+      ${opt("fork", T("Als neuen Chat abzweigen"), T("Neuer Chat mit allem vor dieser Nachricht. Dieser Chat und deine Dateien bleiben unverändert."))}
     </div>
-    ${d.mixed.length ? `<div class="error rw-warn">Achtung: Diese Dateien wurden auch außerhalb der Aufträge geändert, zum Beispiel von dir. Beim Zurücksetzen des Codes gehen diese Änderungen mit verloren.${fileList("Auch anderweitig geändert", d.mixed)}</div>` : ""}
-    ${fileList("Wird beim Code zurückgesetzt", d.files)}
-    ${fileList("Bleibt unverändert (nicht von Aufträgen geändert)", d.other)}
-    ${d.code && d.git ? '<div class="explain">Commits und schon Hochgeladenes bleiben bestehen. Zurückgesetzt werden nur die Dateien im Ordner.</div>' : ""}
+    ${d.mixed.length ? T`<div class="error rw-warn">Achtung: Diese Dateien wurden auch außerhalb der Aufträge geändert, zum Beispiel von dir. Beim Zurücksetzen des Codes gehen diese Änderungen mit verloren.${fileList(T("Auch anderweitig geändert"), d.mixed)}</div>` : ""}
+    ${fileList(T("Wird beim Code zurückgesetzt"), d.files)}
+    ${fileList(T("Bleibt unverändert (nicht von Aufträgen geändert)"), d.other)}
+    ${d.code && d.git ? T('<div class="explain">Commits und schon Hochgeladenes bleiben bestehen. Zurückgesetzt werden nur die Dateien im Ordner.</div>') : ""}
     <div class="modal-actions"><button class="btn" id="rwCancel">Abbrechen</button></div>`);
   $("rwCancel").onclick = closeModal;
   $("modalCard").querySelectorAll("[data-rw]").forEach((b) => (b.onclick = async () => {
@@ -4288,8 +4295,8 @@ async function rewindDialog(turn) {
         steerBack(r.text);
         $("input").focus();
       }
-      if ((r.offen || []).length) toast(`${r.files.length} Datei(en) zurückgesetzt, nicht möglich bei: ${r.offen.slice(0, 5).join(", ")}`, 9000);
-      else toast(k === "fork" ? "Neuer Chat abgezweigt." : k === "chat" ? "Unterhaltung zurückgesetzt." : `${r.files.length} Datei(en) zurückgesetzt.`);
+      if ((r.offen || []).length) toast(T`${r.files.length} Datei(en) zurückgesetzt, nicht möglich bei: ${r.offen.slice(0, 5).join(", ")}`, 9000);
+      else toast(k === "fork" ? T("Neuer Chat abgezweigt.") : k === "chat" ? T("Unterhaltung zurückgesetzt.") : T`${r.files.length} Datei(en) zurückgesetzt.`);
     } catch (e) { closeModal(); toast(e.message, 7000); }
   }));
 }
@@ -4301,9 +4308,9 @@ function renderSteer() {
   if (row.hidden === !show) return;
   row.hidden = !show;
   if (!show) return;
-  row.innerHTML = `<span>AI Code Assistant arbeitet gerade.</span>
+  row.innerHTML = T`<span>AI Code Assistant arbeitet gerade.</span>
     <button type="button" class="btn primary small" data-st="now" title="Das Modell bekommt den Hinweis vor seinem nächsten Schritt (Enter)">Jetzt mitgeben</button>
-    ${queueAllowed() ? `<button type="button" class="btn small" data-st="later" title="Als eigener Auftrag, sobald der laufende fertig ist">Danach</button>` : ""}`;
+    ${queueAllowed() ? T`<button type="button" class="btn small" data-st="later" title="Als eigener Auftrag, sobald der laufende fertig ist">Danach</button>` : ""}`;
   row.querySelector('[data-st="now"]').onclick = steerNow;
   const l = row.querySelector('[data-st="later"]');
   if (l) l.onclick = queueAdd;
@@ -4313,7 +4320,7 @@ let steering = false;
 async function steerNow() {
   const inp = $("input"), text = inp.value.trim();
   if (!text || steering) return;
-  if (pendingAtt.length) return toast("Anhänge kannst du erst nach dem laufenden Auftrag mitschicken.");
+  if (pendingAtt.length) return toast(T("Anhänge kannst du erst nach dem laufenden Auftrag mitschicken."));
   steering = true;
   try {
     steerMine.add((await api("/api/steer", { text })).id);
@@ -4332,12 +4339,12 @@ function steerBack(text) {
 async function queueAdd() {
   const inp = $("input");
   const text = inp.value.trim();
-  if (!text) { toast("Erst den Auftrag eingeben, dann in die Warteschlange stellen."); inp.focus(); return; }
-  if (pendingAtt.length) { toast("Anhänge gehen nicht mit der Warteschlange – bitte direkt senden."); return; }
+  if (!text) { toast(T("Erst den Auftrag eingeben, dann in die Warteschlange stellen.")); inp.focus(); return; }
+  if (pendingAtt.length) { toast(T("Anhänge gehen nicht mit der Warteschlange – bitte direkt senden.")); return; }
   try {
     const r = await api("/api/queue/add", { text });
     inp.value = ""; autosize(); renderSteer();
-    if (busy) toast(`In die Warteschlange gestellt (${r.item.title}). Er startet, sobald der laufende Auftrag fertig ist.`);
+    if (busy) toast(T`In die Warteschlange gestellt (${r.item.title}). Er startet, sobald der laufende Auftrag fertig ist.`);
   } catch (e) { toast(e.message); }
 }
 
@@ -4352,7 +4359,7 @@ async function send(fromKey) {
   }
   const inp = $("input");
   const text = inp.value.trim();
-  if (pendingAtt.some((a) => a.uploading)) { toast("Der Anhang wird noch hochgeladen …"); return; }
+  if (pendingAtt.some((a) => a.uploading)) { toast(T("Der Anhang wird noch hochgeladen …")); return; }
   const ids = pendingAtt.filter((a) => a.id).map((a) => a.id);
   if (!text && !ids.length) return;
   if (await sendText(text, ids)) { inp.value = ""; autosize(); renderSteer(); pendingAtt = []; renderAtt(); }
@@ -4361,12 +4368,12 @@ async function send(fromKey) {
 // Chat ohne Projekt, aber die Frage klingt nach einem: gleich die passenden Projekte anbieten
 function projSuggestCard(s) {
   const c = el("div", "card proj-suggest"), recent = (S.settings.recent_projects || []).slice(0, 3);
-  c.innerHTML = `<div class="card-title">${ic("folder")} Geht es um ein Projekt?</div>
+  c.innerHTML = T`<div class="card-title">${ic("folder")} Geht es um ein Projekt?</div>
     <div class="explain">Dieser Chat hat kein Projekt, das Modell sieht keine Dateien. Wähle eins, dann steht deine Frage dort schon im Eingabefeld.</div>
     <div class="card-actions">${recent.map((p) => `<button class="btn" data-go="${esc(p)}" title="${esc(p)}">${ic("folder")} ${esc(pathName(p))}</button>`).join("")}
-      <button class="btn ghost" data-more>${recent.length ? "Anderes …" : "Projekt wählen …"}</button></div>`;
+      <button class="btn ghost" data-more>${recent.length ? T("Anderes …") : T("Projekt wählen …")}</button></div>`;
   c.querySelectorAll("[data-go]").forEach((b) => (b.onclick = async () => {
-    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+    if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
     await openProject(b.dataset.go);
     if (!inProject()) return;
     $("input").value = s.text;
@@ -4378,7 +4385,7 @@ function projSuggestCard(s) {
 }
 
 async function sendText(text, attachments) {
-  if (busy) { toast("Bitte warten, bis die aktuelle Aufgabe fertig ist."); return false; }
+  if (busy) { toast(T("Bitte warten, bis die aktuelle Aufgabe fertig ist.")); return false; }
   const body = { text, attachments: attachments || [] };
   try {
     const r = await api("/api/chat", body);
@@ -4397,7 +4404,7 @@ async function sendText(text, attachments) {
 // „Nur lesen“ ist eingestellt, der Auftrag verlangt aber Änderungen oder Tests: vor dem Start fragen
 function askAccess() {
   return new Promise((done) => {
-    openModal(`<h2>Dieser Auftrag braucht mehr Rechte</h2>
+    openModal(T`<h2>Dieser Auftrag braucht mehr Rechte</h2>
       <p class="explain">Eingestellt ist „Nur lesen“. Damit kann die App keine Dateien ändern, keine Tests schreiben und nichts ausführen.</p>
       <div class="card-actions"><button class="btn primary" data-a="fragen">${ACCESS.fragen.t}</button>
         <button class="btn" data-a="dateien">${ACCESS.dateien.t}</button><button class="btn ghost" data-a="lesen">Trotzdem nur lesen</button></div>`);
@@ -4411,15 +4418,15 @@ function askAccess() {
 
 // ---------------------------------------------------------------- Anhänge (Screenshots und Dateien)
 let pendingAtt = [];
-const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1).replace(".", ",")} MB`;
+const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1).replace(".", KOMMA)} MB`;
 const attUrl = (id) => `/api/attachment?id=${encodeURIComponent(id)}&token=${encodeURIComponent(TOKEN)}`;
 
 function attChip(a, removable) {
   const img = a.kind === "image" && (a.preview || a.id);
   return `<div class="att-chip${a.uploading ? " busy" : ""}" data-key="${esc(a.key || a.id)}" title="${esc(a.name)}">
     ${img ? `<img src="${esc(a.preview || attUrl(a.id))}" alt="">` : `<span class="att-ic">${ic("file")}</span>`}
-    <span class="att-meta"><span class="att-name">${esc(a.name)}</span><span class="att-size">${a.uploading ? "lädt …" : fmtSize(a.size || 0)}</span></span>
-    ${removable ? `<button class="att-x" aria-label="Anhang entfernen" title="Entfernen">×</button>` : ""}</div>`;
+    <span class="att-meta"><span class="att-name">${esc(a.name)}</span><span class="att-size">${a.uploading ? T("lädt …") : fmtSize(a.size || 0)}</span></span>
+    ${removable ? T`<button class="att-x" aria-label="Anhang entfernen" title="Entfernen">×</button>` : ""}</div>`;
 }
 
 function renderAtt() {
@@ -4435,9 +4442,9 @@ function renderAtt() {
 
 async function addFiles(files) {
   for (const f of files) {
-    if (pendingAtt.length >= 10) { toast("Höchstens 10 Anhänge pro Nachricht."); break; }
-    if (f.size > 10 * 1048576) { toast(`${f.name} ist zu groß (höchstens 10 MB).`); continue; }
-    const name = f.name && f.name !== "image.png" ? f.name : `Screenshot ${new Date().toLocaleTimeString("de-DE").replace(/:/g, "-")}.png`;
+    if (pendingAtt.length >= 10) { toast(T("Höchstens 10 Anhänge pro Nachricht.")); break; }
+    if (f.size > 10 * 1048576) { toast(T`${f.name} ist zu groß (höchstens 10 MB).`); continue; }
+    const name = f.name && f.name !== "image.png" ? f.name : `Screenshot ${new Date().toLocaleTimeString(LOCALE).replace(/:/g, "-")}.png`;
     const a = { key: Math.random().toString(36).slice(2), name, size: f.size, uploading: true,
       kind: f.type.startsWith("image/") ? "image" : "file", preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : "" };
     pendingAtt.push(a); renderAtt();
@@ -4446,7 +4453,7 @@ async function addFiles(files) {
       const out = await api("/api/attach", { name, data });
       Object.assign(a, out.attachment, { uploading: false });
     } catch (e) {
-      toast(e.message || "Anhang fehlgeschlagen");
+      toast(e.message || T("Anhang fehlgeschlagen"));
       pendingAtt = pendingAtt.filter((x) => x !== a);
     }
     renderAtt();
@@ -4475,8 +4482,8 @@ function setSidebar(show) {
 
 function timeLabel(ts) {
   const d = new Date(ts * 1000), now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" });
 }
 
 const SB_FOLD_KEY = "aca.sidebar.zu";
@@ -4491,13 +4498,13 @@ function sbGroups(q) {
   const groups = new Map();
   const add = (free, path, name) => {
     const key = free ? "" : String(path).replace(/[\\/]+$/, "").toLowerCase();
-    if (!groups.has(key)) groups.set(key, { key, free, path, name: free ? "Ohne Projekt" : name || pathName(path), items: [] });
+    if (!groups.has(key)) groups.set(key, { key, free, path, name: free ? T("Ohne Projekt") : name || pathName(path), items: [] });
     return groups.get(key);
   };
   const saved = S.sessions || [];
   if (S.project && !q && !saved.some((x) => x.id === S.session_id)) add(S.project.free, S.project.path, S.project.name).fresh = true;
   for (const x of saved) {
-    if (q && !`${x.title} ${x.free ? "Ohne Projekt" : x.project_name}`.toLowerCase().includes(q)) continue;
+    if (q && !`${x.title} ${x.free ? T("Ohne Projekt") : x.project_name}`.toLowerCase().includes(q)) continue;
     add(!!x.free, x.project, x.project_name).items.push(x);
   }
   return [...groups.values()];
@@ -4509,8 +4516,8 @@ function renderSidebar() {
   const q = sbFilter.trim().toLowerCase();
   const list = $("sbList"), groups = sbGroups(q);
   if (!groups.length) {
-    list.innerHTML = `<div class="sb-empty">${q ? `Nichts gefunden für „${esc(sbFilter.trim())}“.` : "Noch keine Unterhaltungen. Wähle ein Projekt und schreib eine Aufgabe. Der Chat erscheint dann hier unter dem Projekt."}
-      <button class="btn small sb-empty-act">${q ? "Suche löschen" : "Projekt wählen …"}</button></div>`;
+    list.innerHTML = `<div class="sb-empty">${q ? T`Nichts gefunden für „${esc(sbFilter.trim())}“.` : T("Noch keine Unterhaltungen. Wähle ein Projekt und schreib eine Aufgabe. Der Chat erscheint dann hier unter dem Projekt.")}
+      <button class="btn small sb-empty-act">${q ? T("Suche löschen") : T("Projekt wählen …")}</button></div>`;
     list.querySelector("button").onclick = q ? () => { sbFilter = ""; $("sbSearch").value = ""; renderSidebar(); $("sbSearch").focus(); }
       : (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
     return;
@@ -4524,18 +4531,18 @@ function renderSidebar() {
     const act = g.items.find((x) => x.id === S.session_id);
     if (act && !show.includes(act)) show = [...show, act];
     const rest = g.items.length - show.length;
-    const rows = (g.fresh ? `<div class="sb-item active"><button class="sb-open" title="Noch leer. Wird mit der ersten Nachricht gespeichert."><span class="sb-title">Neuer Chat</span></button></div>` : "")
+    const rows = (g.fresh ? T`<div class="sb-item active"><button class="sb-open" title="Noch leer. Wird mit der ersten Nachricht gespeichert."><span class="sb-title">Neuer Chat</span></button></div>` : "")
       + show.map((x) => {
         const on = x.id === S.session_id;
-        return `<div class="sb-item${on ? " active" : ""}" data-id="${esc(x.id)}">
+        return T`<div class="sb-item${on ? " active" : ""}" data-id="${esc(x.id)}">
           <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span><span class="sb-time">${esc(timeLabel(x.updated))}</span></button>
           <button class="sb-more" title="Mehr: umbenennen, löschen …" aria-label="Weitere Aktionen für „${esc(x.title)}“" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
       }).join("")
-      + (rest > 0 ? `<button class="sb-rest" data-more="${n}">${rest} weitere anzeigen</button>` : "");
+      + (rest > 0 ? T`<button class="sb-rest" data-more="${n}">${rest} weitere anzeigen</button>` : "");
     return `<section class="sb-proj${cur ? " cur" : ""}"><div class="sb-proj-head">
-        <button class="sb-fold" data-fold="${n}" aria-expanded="${!fold}" title="${g.free ? "Chats ohne Projekt" : esc(g.path)}">${ic("chevron", "chev")}${ic(g.free ? "chat" : "folder")}
+        <button class="sb-fold" data-fold="${n}" aria-expanded="${!fold}" title="${g.free ? T("Chats ohne Projekt") : esc(g.path)}">${ic("chevron", "chev")}${ic(g.free ? "chat" : "folder")}
           <span class="sb-proj-name">${esc(g.name)}${twin ? ` <small>${esc(pathName(String(g.path).replace(/[\\/][^\\/]*[\\/]*$/, "")))}</small>` : ""}</span></button>
-        <button class="sb-add" data-add="${n}" title="${g.free ? "Neuer Chat ohne Projekt" : `Neuer Chat in ${esc(g.name)}`}" aria-label="${g.free ? "Neuer Chat ohne Projekt" : `Neuer Chat in ${esc(g.name)}`}">${ic("plus")}</button></div>
+        <button class="sb-add" data-add="${n}" title="${g.free ? T("Neuer Chat ohne Projekt") : T`Neuer Chat in ${esc(g.name)}`}" aria-label="${g.free ? T("Neuer Chat ohne Projekt") : T`Neuer Chat in ${esc(g.name)}`}">${ic("plus")}</button></div>
       <div class="sb-proj-items"${fold ? " hidden" : ""}>${rows}</div></section>`;
   }).join("");
   list.querySelectorAll("[data-fold]").forEach((b) => (b.onclick = () => {
@@ -4547,7 +4554,7 @@ function renderSidebar() {
   list.querySelectorAll("[data-more]").forEach((b) => (b.onclick = () => { sbMore.add(groups[b.dataset.more].key); renderSidebar(); }));
   list.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => {
     const g = groups[b.dataset.add];
-    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
+    if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen)."));
     if (here(g)) return $("newChatBtn").click();
     return g.free ? startFreeChat() : openProject(g.path);
   }));
@@ -4573,25 +4580,25 @@ function sessionMenu(item, id) {
   if (open) return;
   const x = (S.sessions || []).find((s) => s.id === id);
   const pop = el("div", "sb-pop");
-  pop.innerHTML = `<button data-a="rename">Umbenennen</button><button data-a="delete" class="danger">Löschen</button>`;
+  pop.innerHTML = T`<button data-a="rename">Umbenennen</button><button data-a="delete" class="danger">Löschen</button>`;
   item.appendChild(pop);
   item.querySelector(".sb-more").setAttribute("aria-expanded", "true");
   pop.querySelector('[data-a="rename"]').onclick = async () => {
     closePops();
-    const t = prompt("Neuer Name der Unterhaltung:", x ? x.title : "");
+    const t = prompt(T("Neuer Name der Unterhaltung:"), x ? x.title : "");
     if (!t) return;
     try { await api("/api/session/rename", { id, title: t }); await refresh(); } catch (e) { toast(e.message); }
   };
   pop.querySelector('[data-a="delete"]').onclick = async () => {
     closePops();
-    if (!confirm(`Unterhaltung „${x ? x.title : ""}“ löschen? Deine Projektdateien bleiben unverändert.`)) return;
+    if (!confirm(T`Unterhaltung „${x ? x.title : ""}“ löschen? Deine Projektdateien bleiben unverändert.`)) return;
     try { await api("/api/session/delete", { id }); await refresh(); } catch (e) { toast(e.message); }
   };
 }
 
 async function openSession(id) {
   if (S && id === S.session_id) return;
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).");
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen)."));
   try {
     await api("/api/session/open", { id });
     closeModal();
@@ -4621,9 +4628,9 @@ function isCloudModel(name) {
 const CLOUD_OK_KEY = "aca.cloud.ok";
 function confirmCloud(name) {
   if (!isCloudModel(name) || prefs.get(CLOUD_OK_KEY)) return true;
-  const ok = confirm(`${name} ist ein Cloud-Modell von Ollama.\n\nDeine Aufträge und alle Projektdateien, die das Modell liest, ` +
-    "werden dann an die Server von Ollama (ollama.com) geschickt und dort verarbeitet – sie bleiben nicht nur auf deinem Rechner.\n\n" +
-    "Voraussetzung: In Ollama angemeldet sein (Ollama-Programm oder `ollama signin`). Je nach Konto gibt es Nutzungsgrenzen.\n\nFortfahren?");
+  const ok = confirm(T`${name} ist ein Cloud-Modell von Ollama.\n\nDeine Aufträge und alle Projektdateien, die das Modell liest, ` +
+    T("werden dann an die Server von Ollama (ollama.com) geschickt und dort verarbeitet – sie bleiben nicht nur auf deinem Rechner.\n\n") +
+    T("Voraussetzung: In Ollama angemeldet sein (Ollama-Programm oder `ollama signin`). Je nach Konto gibt es Nutzungsgrenzen.\n\nFortfahren?"));
   if (ok) prefs.set(CLOUD_OK_KEY, "1");
   return ok;
 }
@@ -4631,12 +4638,12 @@ function confirmCloud(name) {
 function modelTags(m) {
   const caps = m.caps || [];
   const tags = [];
-  if (isCloudModel(m.name)) tags.push('<span class="tag accent" title="Läuft auf den Servern von Ollama – dein Code wird dorthin geschickt.">☁ Cloud</span>');
-  if (caps.includes("thinking")) tags.push('<span class="tag accent" title="Kann vor der Antwort gründlich nachdenken: langsamer, aber oft besser.">gründlich</span>');
-  if (caps.includes("vision")) tags.push('<span class="tag good" title="Das Modell kann Screenshots und Bilder auswerten.">sieht Bilder</span>');
-  if (S.backend.name === "ollama" && caps.length && !caps.includes("tools")) tags.push('<span class="tag warn" title="Das Modell meldet keine Werkzeugaufrufe; AI Code Assistant nutzt dann ein Textprotokoll.">ohne Werkzeuge</span>');
+  if (isCloudModel(m.name)) tags.push(T('<span class="tag accent" title="Läuft auf den Servern von Ollama – dein Code wird dorthin geschickt.">☁ Cloud</span>'));
+  if (caps.includes("thinking")) tags.push(T('<span class="tag accent" title="Kann vor der Antwort gründlich nachdenken: langsamer, aber oft besser.">gründlich</span>'));
+  if (caps.includes("vision")) tags.push(T('<span class="tag good" title="Das Modell kann Screenshots und Bilder auswerten.">sieht Bilder</span>'));
+  if (S.backend.name === "ollama" && caps.length && !caps.includes("tools")) tags.push(T('<span class="tag warn" title="Das Modell meldet keine Werkzeugaufrufe; AI Code Assistant nutzt dann ein Textprotokoll.">ohne Werkzeuge</span>'));
   const cat = (S.catalog || []).find((c) => c.name === m.name);
-  if (cat && cat.recommended) tags.push('<span class="tag good">empfohlen</span>');
+  if (cat && cat.recommended) tags.push(T('<span class="tag good">empfohlen</span>'));
   return tags.join("");
 }
 
@@ -4644,8 +4651,8 @@ function renderModelMenu() {
   const st = S.settings;
   const items = S.models.map((m) => `<button class="mm-item" data-m="${esc(m.name)}">
       <span class="mm-check">${m.name === st.model ? ic("check") : ""}</span><span>${esc(m.name)}</span>
-      <small>${m.params ? esc(m.params) + " · " : ""}${m.size_gb ? String(m.size_gb).replace(".", ",") + " GB" : ""}</small></button>`).join("");
-  $("modelMenu").innerHTML = `${items || '<div class="sb-empty">Noch kein Modell installiert.</div>'}<hr>
+      <small>${m.params ? esc(m.params) + " · " : ""}${m.size_gb ? String(m.size_gb).replace(".", KOMMA) + " GB" : ""}</small></button>`).join("");
+  $("modelMenu").innerHTML = T`${items || T('<div class="sb-empty">Noch kein Modell installiert.</div>')}<hr>
     <button class="mm-item" data-manage="1"><span class="mm-check">${ic("settings")}</span><span>Modelle verwalten …</span></button>`;
   $("modelMenu").querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { closePops(); switchModel(b.dataset.m); }));
   $("modelMenu").querySelector("[data-manage]").onclick = () => { closePops(); openModels(); };
@@ -4653,11 +4660,11 @@ function renderModelMenu() {
 
 async function switchModel(name) {
   if (S.settings.model === name) return;
-  if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
   if (!confirmCloud(name)) return;
   try {
     await api("/api/settings", { model: name });
-    toast(isCloudModel(name) ? `Modell: ${name} (Cloud)` : `Modell: ${name} – wird geladen …`);
+    toast(isCloudModel(name) ? T`Modell: ${name} (Cloud)` : T`Modell: ${name} – wird geladen …`);
     await refresh();
     rerenderModels();
   } catch (e) { toast(e.message); }
@@ -4672,32 +4679,32 @@ function modelMem() {
   if (hw.model_mem) return hw.model_mem;
   return hw.gpu && hw.gpu.vram_gb ? { kind: "vram", gb: hw.gpu.vram_gb } : null;
 }
-const MEM_WHERE = { vram: "deine Grafikkarte", unified: "deinen gemeinsamen Speicher", ram: "deinen Arbeitsspeicher" };
+const MEM_WHERE = { vram: T("deine Grafikkarte"), unified: T("deinen gemeinsamen Speicher"), ram: T("deinen Arbeitsspeicher") };
 
 function fitText(gb, minGb) {
   const m = modelMem();
-  if (!gb) return '<span class="tag">Größe unbekannt</span>';
+  if (!gb) return T('<span class="tag">Größe unbekannt</span>');
   if (!m) return "";
-  if (m.kind === "ram") return gb <= m.gb ? '<span class="tag good">läuft auf dem Prozessor</span>'
-    : '<span class="tag warn">ohne Grafikkarte sehr langsam</span>';
-  if (gb + 1.5 <= m.gb) return `<span class="tag good">passt in ${MEM_WHERE[m.kind]}</span>`;
-  if (gb <= m.gb) return '<span class="tag warn">knapp – kleineres Gedächtnis</span>';
-  if (minGb && minGb <= m.gb) return '<span class="tag warn">teils im Arbeitsspeicher – läuft trotzdem flüssig</span>';
-  return `<span class="tag warn">größer als ${MEM_WHERE[m.kind]} – deutlich langsamer</span>`;
+  if (m.kind === "ram") return gb <= m.gb ? T('<span class="tag good">läuft auf dem Prozessor</span>')
+    : T('<span class="tag warn">ohne Grafikkarte sehr langsam</span>');
+  if (gb + 1.5 <= m.gb) return T`<span class="tag good">passt in ${MEM_WHERE[m.kind]}</span>`;
+  if (gb <= m.gb) return T('<span class="tag warn">knapp – kleineres Gedächtnis</span>');
+  if (minGb && minGb <= m.gb) return T('<span class="tag warn">teils im Arbeitsspeicher – läuft trotzdem flüssig</span>');
+  return T`<span class="tag warn">größer als ${MEM_WHERE[m.kind]} – deutlich langsamer</span>`;
 }
 
 function pullHtml() {
   const p = S.pulling;
   if (!p) return "";
   if (p.done) {
-    if (p.error) return `<div class="error">Download von ${esc(p.model)} fehlgeschlagen: ${esc(p.error)}</div>`;
+    if (p.error) return T`<div class="error">Download von ${esc(p.model)} fehlgeschlagen: ${esc(p.error)}</div>`;
     return "";
   }
   const pct = p.total ? (100 * p.completed / p.total) : 0;
-  return `<div class="mg-progress"><div class="card-title">Lade ${esc(p.model)} …</div>
+  return T`<div class="mg-progress"><div class="card-title">Lade ${esc(p.model)} …</div>
     <div class="row"><div class="progress"><div id="mgBar" style="width:${pct.toFixed(1)}%"></div></div>
       <button class="btn" id="mgCancel">Abbrechen</button></div>
-    <div class="explain" id="mgPullText">${esc(p.status)}${p.total ? ` · ${fmtGB(p.completed)} von ${fmtGB(p.total)}` : ""}</div></div>`;
+    <div class="explain" id="mgPullText">${esc(p.status)}${p.total ? T` · ${fmtGB(p.completed)} von ${fmtGB(p.total)}` : ""}</div></div>`;
 }
 
 // Automatisches Gedächtnis: nur bei lokalen Modellen auf einer eigenen Grafikkarte
@@ -4712,21 +4719,21 @@ function modelsHtml() {
   const ctxMax = S.model_ctx_max || 65536;       // so viel kann das Modell selbst
   const ctxs = [...new Set([...CTX_CHOICES.filter((c) => c <= ctxMax), ctxMax, +st.num_ctx])].sort((a, b) => a - b);
   const pulling = S.pulling && !S.pulling.done;
-  const active = st.model ? `<div class="mg-active">
+  const active = st.model ? T`<div class="mg-active">
       <div class="explain">Aktives Modell</div>
-      <div class="mg-name">${esc(st.model)} ${cur ? modelTags(cur) : '<span class="tag warn">nicht installiert</span>'}</div>
-      <div class="explain">${isCloudModel(st.model) ? "Läuft in der Ollama-Cloud – braucht keinen Grafikspeicher auf diesem Rechner. Aufträge und gelesene Dateien gehen an ollama.com."
-        : ld ? `<span title="${esc(gpuTitle(ld.gpu_percent))}">Geladen${ld.gpu_percent != null ? " · " + gpuWord(ld.gpu_percent) : ""}</span>${ld.context ? ` · <span title="${esc(memTitle(ld.context))}">Gedächtnis ${memLevel(ld.context)}</span>` : ""}`
-        : "Nicht geladen – wird beim nächsten Auftrag geladen."}</div>
+      <div class="mg-name">${esc(st.model)} ${cur ? modelTags(cur) : T('<span class="tag warn">nicht installiert</span>')}</div>
+      <div class="explain">${isCloudModel(st.model) ? T("Läuft in der Ollama-Cloud – braucht keinen Grafikspeicher auf diesem Rechner. Aufträge und gelesene Dateien gehen an ollama.com.")
+        : ld ? T`<span title="${esc(gpuTitle(ld.gpu_percent))}">Geladen${ld.gpu_percent != null ? " · " + gpuWord(ld.gpu_percent) : ""}</span>${ld.context ? T` · <span title="${esc(memTitle(ld.context))}">Gedächtnis ${memLevel(ld.context)}</span>` : ""}`
+        : T("Nicht geladen – wird beim nächsten Auftrag geladen.")}</div>
       <div class="mg-controls">
-        <label title="${esc(MEM_TIP)}">Gedächtnis <select id="mgCtx">${canAutoCtx() ? `<option value="auto" ${st.ctx_auto !== false ? "selected" : ""}>automatisch${st.ctx_auto !== false ? ` · ${fmtNum(+st.num_ctx)} Token` : ""}</option>` : ""}${ctxs.map((c) => `<option value="${c}" ${c === +st.num_ctx && !(canAutoCtx() && st.ctx_auto !== false) ? "selected" : ""}>${memLevel(c)} · ${fmtNum(c)} Token</option>`).join("")}</select></label>
-        ${cur && (cur.caps || []).includes("thinking") ? `<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> gründlich nachdenken (langsamer, oft besser)</label>` : ""}
-        ${ld ? '<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>' : ""}
+        <label title="${esc(MEM_TIP)}">Gedächtnis <select id="mgCtx">${canAutoCtx() ? T`<option value="auto" ${st.ctx_auto !== false ? "selected" : ""}>automatisch${st.ctx_auto !== false ? T` · ${fmtNum(+st.num_ctx)} Token` : ""}</option>` : ""}${ctxs.map((c) => T`<option value="${c}" ${c === +st.num_ctx && !(canAutoCtx() && st.ctx_auto !== false) ? "selected" : ""}>${memLevel(c)} · ${fmtNum(c)} Token</option>`).join("")}</select></label>
+        ${cur && (cur.caps || []).includes("thinking") ? T`<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> gründlich nachdenken (langsamer, oft besser)</label>` : ""}
+        ${ld ? T('<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>') : ""}
       </div>
       ${isCloudModel(st.model) ? "" : `<div class="explain" style="margin-top:6px">${canAutoCtx() && st.ctx_auto !== false
-        ? "Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt" + (S.model_ctx_max ? ` (dieses Modell kann höchstens ${fmtNum(S.model_ctx_max)} Token).` : ".")
-        : "Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch."}</div>`}
-    </div>` : `<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
+        ? T("Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt") + (S.model_ctx_max ? T` (dieses Modell kann höchstens ${fmtNum(S.model_ctx_max)} Token).` : ".")
+        : T("Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.")}</div>`}
+    </div>` : T`<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
   // U1: ein empfohlenes Modell, das schon installiert ist, steht nur einmal da – unter „Installiert“ mit Hinweis
   const recs = S.backend.name === "ollama" ? recommendedModels() : [];
@@ -4735,16 +4742,16 @@ function modelsHtml() {
   const installed = S.models.length ? S.models.map((m) => {
     const l = loadedInfo(m.name);
     const isCur = m.name === st.model;
-    const sub = [m.params, m.quant, m.size_gb ? String(m.size_gb).replace(".", ",") + " GB" : "", m.family].filter(Boolean).join(" · ");
+    const sub = [m.params, m.quant, m.size_gb ? String(m.size_gb).replace(".", KOMMA) + " GB" : "", m.family].filter(Boolean).join(" · ");
     return `<div class="mg-row${isCur ? " current" : ""}">
-      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${isRec(m.name) && !modelTags(m).includes("empfohlen") ? '<span class="tag good">empfohlen</span>' : ""}${modelTags(m)}${l ? `<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
+      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${isRec(m.name) && !modelTags(m).includes("empfohlen") ? T('<span class="tag good">empfohlen</span>') : ""}${modelTags(m)}${l ? T`<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
         <div class="mg-sub">${esc(sub)}</div></div>
       <div class="mg-actions">
-        ${isCur ? '<span class="tag accent">aktiv</span>' : `<button class="btn primary" data-use="${esc(m.name)}">Verwenden</button>`}
-        ${l && !isCur ? `<button class="btn" data-unload="${esc(m.name)}" title="Aus dem Grafikspeicher nehmen">Entladen</button>` : ""}
-        ${S.backend.name === "ollama" ? `<button class="btn danger" data-del="${esc(m.name)}" title="Von der Festplatte löschen">Löschen</button>` : ""}
+        ${isCur ? T('<span class="tag accent">aktiv</span>') : T`<button class="btn primary" data-use="${esc(m.name)}">Verwenden</button>`}
+        ${l && !isCur ? T`<button class="btn" data-unload="${esc(m.name)}" title="Aus dem Grafikspeicher nehmen">Entladen</button>` : ""}
+        ${S.backend.name === "ollama" ? T`<button class="btn danger" data-del="${esc(m.name)}" title="Von der Festplatte löschen">Löschen</button>` : ""}
       </div></div>`;
-  }).join("") : '<div class="explain">Noch keine Modelle installiert.</div>';
+  }).join("") : T('<div class="explain">Noch keine Modelle installiert.</div>');
 
   const recHtml = recs.filter((c) => !modelInstalled(c.name)).map((c) => {
     const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
@@ -4752,9 +4759,9 @@ function modelsHtml() {
       <div class="mg-title">${esc(c.name)} ${fitText(c.gb, c.min_gb)}</div>
       <div class="mg-sub">${esc(c.hint)}</div>
       ${measureHtml(c)}
-      <div class="mg-rec-act">${isCur ? '<span class="tag accent">aktiv</span>'
-        : has ? `<button class="btn primary" data-use="${esc(c.name)}">Verwenden</button>`
-        : `<button class="btn primary" data-pulluse="${esc(c.name)}" ${pulling ? "disabled" : ""}>Installieren &amp; verwenden</button><span class="muted-num">${c.gb ? String(c.gb).replace(".", ",") + " GB" : ""}</span>`}</div>
+      <div class="mg-rec-act">${isCur ? T('<span class="tag accent">aktiv</span>')
+        : has ? T`<button class="btn primary" data-use="${esc(c.name)}">Verwenden</button>`
+        : T`<button class="btn primary" data-pulluse="${esc(c.name)}" ${pulling ? "disabled" : ""}>Installieren &amp; verwenden</button><span class="muted-num">${c.gb ? String(c.gb).replace(".", KOMMA) + " GB" : ""}</span>`}</div>
     </div>`;
   }).join("");
   const mem = modelMem();
@@ -4762,24 +4769,24 @@ function modelsHtml() {
   const catalog = S.backend.name === "ollama" ? (S.catalog || []).filter((c) => !recNames.has(c.name)).map((c) => {
     const has = modelInstalled(c.name);
     return `<div class="mg-row">
-      <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? '<span class="tag good">empfohlen</span>' : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb, c.min_gb)}</div>
-        <div class="mg-sub">${c.gb ? String(c.gb).replace(".", ",") + " GB · " : ""}${esc(c.hint)}</div></div>
-      <div class="mg-actions">${has ? '<span class="tag good">installiert ✓</span>'
-        : `<button class="btn" data-pull="${esc(c.name)}" ${pulling ? "disabled" : ""}>Herunterladen</button>`}</div></div>`;
+      <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? T('<span class="tag good">empfohlen</span>') : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb, c.min_gb)}</div>
+        <div class="mg-sub">${c.gb ? String(c.gb).replace(".", KOMMA) + " GB · " : ""}${esc(c.hint)}</div></div>
+      <div class="mg-actions">${has ? T('<span class="tag good">installiert ✓</span>')
+        : T`<button class="btn" data-pull="${esc(c.name)}" ${pulling ? "disabled" : ""}>Herunterladen</button>`}</div></div>`;
   }).join("") : "";
 
-  return `<h2>Modelle</h2>
+  return T`<h2>Modelle</h2>
     ${active}
-    ${recs.length ? `<h3 class="form-section">Empfohlen für deinen PC</h3>
-    <div class="explain" style="margin-bottom:8px">${!mem ? "Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern."
-      : mem.kind === "vram" ? `Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", ",")} GB Grafikspeicher) – das Beste, was flüssig läuft.`
-      : mem.kind === "unified" ? `Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", ",")} GB für Modelle nutzbar) – das Beste, was flüssig läuft.`
-      : "Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor noch gut laufen."}</div>
-    ${recHtml ? `<div class="mg-recs">${recHtml}</div>` : '<div class="explain">Die empfohlenen Modelle sind schon installiert – du findest sie unten unter „Installiert“.</div>'}
+    ${recs.length ? T`<h3 class="form-section">Empfohlen für deinen PC</h3>
+    <div class="explain" style="margin-bottom:8px">${!mem ? T("Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern.")
+      : mem.kind === "vram" ? T`Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", KOMMA)} GB Grafikspeicher) – das Beste, was flüssig läuft.`
+      : mem.kind === "unified" ? T`Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", KOMMA)} GB für Modelle nutzbar) – das Beste, was flüssig läuft.`
+      : T("Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor noch gut laufen.")}</div>
+    ${recHtml ? `<div class="mg-recs">${recHtml}</div>` : T('<div class="explain">Die empfohlenen Modelle sind schon installiert – du findest sie unten unter „Installiert“.</div>')}
     <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
     <div class="mg-list">${installed}</div>
-    ${S.backend.name === "ollama" ? `
+    ${S.backend.name === "ollama" ? T`
     <details class="mg-more"><summary>Weitere Modelle herunterladen</summary>
       ${recs.length ? "" : `<div id="mgPull">${pullHtml()}</div>`}
       <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
@@ -4793,14 +4800,14 @@ function modelsHtml() {
         So geht's: in Ollama anmelden (Ollama-Programm oder <code>ollama signin</code>), dann unter „Weitere Modelle herunterladen“ den Namen mit <code>:cloud</code> eingeben,
         z. B. <code>kimi-k2.6:cloud</code> (dauert nur Sekunden). Ein kostenloses Konto hat Nutzungsgrenzen.</div>
       <div class="card-actions"><button class="btn" id="mgCloudList">Aktuelle Cloud-Modelle ansehen …</button></div>
-    </details>` : `<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
+    </details>` : T`<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
 
-const SUITE_SHORT = { standard: "Standard", sammlung: "Sammlung", schwer: "schwer", sehrschwer: "sehr schwer", gross: "großes Projekt" };
+const SUITE_SHORT = { standard: "Standard", sammlung: T("Sammlung"), schwer: T("schwer"), sehrschwer: T("sehr schwer"), gross: T("großes Projekt") };
 
 function measureLine(res) {
-  return ["standard", "schwer", "sehrschwer", "gross", "sammlung"].filter((k) => res[k])
+  return ["standard", T("schwer"), "sehrschwer", "gross", "sammlung"].filter((k) => res[k])
     .map((k) => `${SUITE_SHORT[k]} ${res[k].solved}/${res[k].attempts}`).join(" · ");
 }
 
@@ -4808,12 +4815,12 @@ function measureHtml(c) {
   // Q3: Messwerte zur Empfehlung – eigene Messung zuerst, dann eigene Cloud-Gegenprobe, dann die des Entwicklers
   const own = (S.measured || {})[c.name], probe = c.probe && (S.measured || {})[c.probe];
   let src = "", line = "", title = "";
-  if (own && measureLine(own)) { src = "gemessen auf deinem PC"; line = measureLine(own); }
-  else if (probe && measureLine(probe)) { src = "deine Cloud-Gegenprobe"; line = measureLine(probe); title = `Gemessen mit ${c.probe}; lokal (4-Bit) eher etwas schwächer.`; }
-  else if (c.messung) { src = c.messung.quelle === "gemessen" ? "Messung des Entwicklers" : "Cloud-Gegenprobe des Entwicklers"; line = c.messung.text; title = c.messung.detail || ""; }
-  const ctx = c.ctx ? `Gedächtnis: ${fmtNum(c.ctx)} Token` : "";
+  if (own && measureLine(own)) { src = T("gemessen auf deinem PC"); line = measureLine(own); }
+  else if (probe && measureLine(probe)) { src = T("deine Cloud-Gegenprobe"); line = measureLine(probe); title = T`Gemessen mit ${c.probe}; lokal (4-Bit) eher etwas schwächer.`; }
+  else if (c.messung) { src = c.messung.quelle === "gemessen" ? T("Messung des Entwicklers") : T("Cloud-Gegenprobe des Entwicklers"); line = c.messung.text; title = c.messung.detail || ""; }
+  const ctx = c.ctx ? T`Gedächtnis: ${fmtNum(c.ctx)} Token` : "";
   if (!line && !ctx) return "";
-  return `<div class="mg-measure" title="${esc(title)}">${line ? `<span class="tag">${esc(src)}</span> ${esc(line)}` : '<span class="tag">noch nicht gemessen</span>'}</div>${ctx ? `<div class="mg-measure muted-num">${ctx}</div>` : ""}`;
+  return `<div class="mg-measure" title="${esc(title)}">${line ? `<span class="tag">${esc(src)}</span> ${esc(line)}` : T('<span class="tag">noch nicht gemessen</span>')}</div>${ctx ? `<div class="mg-measure muted-num">${ctx}</div>` : ""}`;
 }
 
 function recommendedModels() {
@@ -4853,8 +4860,8 @@ function bindModels() {
   box.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
     const m = b.dataset.del;
     const info = S.models.find((x) => x.name === m);
-    if (!confirm(`${m} löschen?${info && info.size_gb ? ` Das gibt ${String(info.size_gb).replace(".", ",")} GB frei.` : ""} Du kannst es später wieder herunterladen.`)) return;
-    try { await api("/api/models/delete", { model: m }); toast(`${m} gelöscht.`); await refresh(); rerenderModels(); } catch (e) { toast(e.message, 6000); }
+    if (!confirm(T`${m} löschen?${info && info.size_gb ? T` Das gibt ${String(info.size_gb).replace(".", KOMMA)} GB frei.` : ""} Du kannst es später wieder herunterladen.`)) return;
+    try { await api("/api/models/delete", { model: m }); toast(T`${m} gelöscht.`); await refresh(); rerenderModels(); } catch (e) { toast(e.message, 6000); }
   }));
   box.querySelectorAll("[data-pull]").forEach((b) => (b.onclick = () => startPull(b.dataset.pull)));
   box.querySelectorAll("[data-pulluse]").forEach((b) => (b.onclick = () => startPull(b.dataset.pulluse, true)));
@@ -4881,7 +4888,7 @@ async function unloadModel(m) {
 }
 
 async function startPull(name, use = false) {
-  if (!name) return toast("Bitte einen Modellnamen eingeben.");
+  if (!name) return toast(T("Bitte einen Modellnamen eingeben."));
   if ((use || !S.settings.model) && !confirmCloud(name)) return;
   // Ein weiteres Modell nur herunterladen; das aktive bleibt – außer „Installieren & verwenden“ oder es gibt noch keins
   try { await api("/api/pull", { model: name, use: use || !S.settings.model }); await refresh(); rerenderModels(); } catch (e) { toast(e.message); }
@@ -4891,12 +4898,12 @@ function onPullForModels(ev) {
   if (!$("mgBox") || $("modal").hidden) return;
   const bar = $("mgBar");
   if (ev.done) {
-    if (ev.cancelled) toast("Download abgebrochen.");
-    else if (!ev.error) toast(`${ev.model} ist installiert.`);
+    if (ev.cancelled) toast(T("Download abgebrochen."));
+    else if (!ev.error) toast(T`${ev.model} ist installiert.`);
     refresh().then(rerenderModels);
   } else if (bar) {
     bar.style.width = ev.total ? `${(100 * ev.completed / ev.total).toFixed(1)}%` : "0%";
-    $("mgPullText").textContent = `${ev.status}${ev.total ? ` · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ""}`;
+    $("mgPullText").textContent = `${ev.status}${ev.total ? T` · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ""}`;
   } else {
     S.pulling = ev;
     rerenderModels();
@@ -4961,8 +4968,8 @@ new ResizeObserver(envLayout).observe(document.querySelector(".sidebar"));
 window.addEventListener("resize", envLayout);
 // Aufteilung der Bereiche: u = Umgebung, e = Erweitert, x = ausgeblendet; Reihenfolge wie in der Liste
 const LAY_KEY = "aca.envlay";
-const SEC_NAMES = { plan: "Plan", bg: "Hintergrund", files: "Änderungen", chat: "Gedächtnis", proj: "Projekt", model: "Modell", sys: "System" };
-const LAY_GROUPS = { u: "Umgebung", e: "Erweitert", x: "Ausgeblendet" };
+const SEC_NAMES = { plan: "Plan", bg: T("Hintergrund"), files: T("Änderungen"), chat: T("Gedächtnis"), proj: T("Projekt"), model: T("Modell"), sys: "System" };
+const LAY_GROUPS = { u: T("Umgebung"), e: T("Erweitert"), x: T("Ausgeblendet") };
 const LAY_DEFAULT = { u: ["proj", "files", "plan", "bg"], e: ["model", "chat", "sys"], x: [] };
 function cleanLay(raw) {
   const out = { u: [], e: [], x: [] }, seen = new Set();
@@ -4986,12 +4993,12 @@ function stepSec(id, dir) {                 // über die Grenze hinweg: in die n
   if (to) moveSec(id, to, dir > 0 ? 0 : envLay[to].length);
 }
 function renderEnvEdit() {
-  $("envPanel").innerHTML = `<div class="env-head"><b>Umgebung anpassen</b><button type="button" class="btn small primary" id="envDone">Fertig</button></div>
-    <div class="env-edit">${Object.entries(LAY_GROUPS).map(([g, name]) => `<div class="env-egroup">${name}</div>${envLay[g].map((id) => `<div class="env-erow">
+  $("envPanel").innerHTML = T`<div class="env-head"><b>Umgebung anpassen</b><button type="button" class="btn small primary" id="envDone">Fertig</button></div>
+    <div class="env-edit">${Object.entries(LAY_GROUPS).map(([g, name]) => `<div class="env-egroup">${name}</div>${envLay[g].map((id) => T`<div class="env-erow">
       <span>${SEC_NAMES[id]}</span>
       <select data-place="${id}" aria-label="${SEC_NAMES[id]}: Platz">${Object.entries(LAY_GROUPS).map(([k, n]) => `<option value="${k}"${k === g ? " selected" : ""}>${n}</option>`).join("")}</select>
       <button type="button" class="icon-btn" data-step="${id}:-1" aria-label="${SEC_NAMES[id]} nach oben" title="Nach oben"${id === envLay.u[0] ? " disabled" : ""}>${ic("up")}</button>
-      <button type="button" class="icon-btn" data-step="${id}:1" aria-label="${SEC_NAMES[id]} nach unten" title="Nach unten"${id === envLay.x[envLay.x.length - 1] ? " disabled" : ""}>${ic("down")}</button></div>`).join("") || '<div class="env-help">leer</div>'}`).join("")}
+      <button type="button" class="icon-btn" data-step="${id}:1" aria-label="${SEC_NAMES[id]} nach unten" title="Nach unten"${id === envLay.x[envLay.x.length - 1] ? " disabled" : ""}>${ic("down")}</button></div>`).join("") || T('<div class="env-help">leer</div>')}`).join("")}
     <button type="button" class="btn small ghost" id="envLayReset">Standard wiederherstellen</button></div>`;
   const p = $("envPanel");
   const focus = (sel) => { const b = p.querySelector(sel); if (b) b.focus(); };
@@ -5033,32 +5040,32 @@ function envOnEvent(ev) {
 }
 
 const meter = (pct, warn = 85) => `<div class="meter"><div class="${pct >= warn ? "hot" : ""}" style="width:${Math.max(0, Math.min(100, pct || 0))}%"></div></div>`;
-const de1 = (x) => (x == null ? "–" : String(Math.round(x * 10) / 10).replace(".", ","));
+const de1 = (x) => (x == null ? "–" : String(Math.round(x * 10) / 10).replace(".", KOMMA));
 
 function sysHtml() {
   const d = sysData;
-  if (!d) return `<div class="env-help">Messe …</div>`;
+  if (!d) return T`<div class="env-help">Messe …</div>`;
   const rows = [], ci = d.cpu_info || {}, ol = d.ollama;
   const row = (k, v, pct, hot, help, tip) => rows.push(`<div class="env-k"${tip ? ` title="${esc(tip)}"` : ""}>${k}</div><div class="env-v"${tip ? ` title="${esc(tip)}"` : ""}>${v}${pct == null ? "" : meter(pct, hot)}${help ? `<div class="env-help">${help}</div>` : ""}</div>`);
-  row("Prozessor", d.cpu == null ? "misst …" : `${Math.round(d.cpu)} %${ci.ghz ? ` · ${de1(ci.ghz)} GHz` : ""}`, d.cpu, 85, "",
-    `${ci.name || "Prozessor"}${ci.threads ? ` · ${ci.threads} Threads` : ""}\nDie Temperatur gibt Windows ohne Zusatzprogramm nicht zuverlässig heraus.`);
-  if (d.ram) row("Arbeitsspeicher", `${de1(d.ram.used_gb)} von ${de1(d.ram.total_gb)} GB`, 100 * d.ram.used_gb / d.ram.total_gb, 90, ol ? `davon Ollama ${de1(ol.ram_gb)} GB` : "",
-    `${de1(d.ram.total_gb - d.ram.used_gb)} GB frei`);
+  row(T("Prozessor"), d.cpu == null ? T("misst …") : `${Math.round(d.cpu)} %${ci.ghz ? ` · ${de1(ci.ghz)} GHz` : ""}`, d.cpu, 85, "",
+    T`${ci.name || T("Prozessor")}${ci.threads ? T` · ${ci.threads} Threads` : ""}\nDie Temperatur gibt Windows ohne Zusatzprogramm nicht zuverlässig heraus.`);
+  if (d.ram) row(T("Arbeitsspeicher"), T`${de1(d.ram.used_gb)} von ${de1(d.ram.total_gb)} GB`, 100 * d.ram.used_gb / d.ram.total_gb, 90, ol ? T`davon Ollama ${de1(ol.ram_gb)} GB` : "",
+    T`${de1(d.ram.total_gb - d.ram.used_gb)} GB frei`);
   const g = d.gpu;
   if (g) {
-    row("Grafikkarte", `${g.util == null ? "–" : Math.round(g.util) + " %"}${g.clock ? ` · ${g.clock < 1000 ? `${Math.round(g.clock)} MHz` : `${de1(g.clock / 1000)} GHz`}` : ""}`, g.util, 101, "", g.name || "");
+    row(T("Grafikkarte"), `${g.util == null ? "–" : Math.round(g.util) + " %"}${g.clock ? ` · ${g.clock < 1000 ? `${Math.round(g.clock)} MHz` : `${de1(g.clock / 1000)} GHz`}` : ""}`, g.util, 101, "", g.name || "");
     if (g.mem_total_gb) {
       const ld = S && S.settings.model ? loadedInfo(S.settings.model) : null;
-      row("Grafikspeicher", `${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB`, 100 * g.mem_used_gb / g.mem_total_gb, 95,
-        ol && ol.vram_gb ? `davon Ollama ${de1(ol.vram_gb)} GB` : ld && ld.size_vram ? `davon Modell ${fmtGB(ld.size_vram)}` : "",
-        `${de1(Math.max(0, g.mem_total_gb - g.mem_used_gb))} GB frei`);
+      row(T("Grafikspeicher"), T`${de1(g.mem_used_gb)} von ${de1(g.mem_total_gb)} GB`, 100 * g.mem_used_gb / g.mem_total_gb, 95,
+        ol && ol.vram_gb ? T`davon Ollama ${de1(ol.vram_gb)} GB` : ld && ld.size_vram ? T`davon Modell ${fmtGB(ld.size_vram)}` : "",
+        T`${de1(Math.max(0, g.mem_total_gb - g.mem_used_gb))} GB frei`);
     }
-    const fan = g.fan_rpm != null ? (g.fan_rpm ? `Lüfter ${fmtNum(g.fan_rpm)} U/min` : "Lüfter steht") : g.fan_percent != null ? `Lüfter ${Math.round(g.fan_percent)} %` : "";
-    const hot = [g.hotspot ? `heißeste Stelle ${g.hotspot} °C` : "", g.mem_temp ? `Speicher ${g.mem_temp} °C` : ""].filter(Boolean).join(" · ");
-    if (g.temp != null || g.power != null || fan) row("GPU-Zustand", [g.temp != null ? `<span class="${g.temp >= 85 || g.hotspot >= 105 ? "warn" : ""}">${Math.round(g.temp)} °C</span>` : "", g.power != null ? `${Math.round(g.power)} W` : ""].filter(Boolean).join(" · ") || "–",
+    const fan = g.fan_rpm != null ? (g.fan_rpm ? T`Lüfter ${fmtNum(g.fan_rpm)} U/min` : T("Lüfter steht")) : g.fan_percent != null ? T`Lüfter ${Math.round(g.fan_percent)} %` : "";
+    const hot = [g.hotspot ? T`heißeste Stelle ${g.hotspot} °C` : "", g.mem_temp ? T`Speicher ${g.mem_temp} °C` : ""].filter(Boolean).join(" · ");
+    if (g.temp != null || g.power != null || fan) row(T("GPU-Zustand"), [g.temp != null ? `<span class="${g.temp >= 85 || g.hotspot >= 105 ? "warn" : ""}">${Math.round(g.temp)} °C</span>` : "", g.power != null ? `${Math.round(g.power)} W` : ""].filter(Boolean).join(" · ") || "–",
       null, 0, fan, hot);
-  } else row("Grafikkarte", "keine Messwerte verfügbar");
-  if (d.disk) row("Festplatte", `<span class="${d.disk.free_gb < 30 ? "warn" : ""}">${fmtNum(d.disk.free_gb)} GB frei</span>`, null, 0, "", `${d.disk.drive} – hier speichert Ollama die Modelle`);
+  } else row(T("Grafikkarte"), T("keine Messwerte verfügbar"));
+  if (d.disk) row(T("Festplatte"), T`<span class="${d.disk.free_gb < 30 ? "warn" : ""}">${fmtNum(d.disk.free_gb)} GB frei</span>`, null, 0, "", T`${d.disk.drive} – hier speichert Ollama die Modelle`);
   return `<div class="env-grid">${rows.join("")}</div>`;
 }
 
@@ -5077,11 +5084,11 @@ function planHtml() {
 }
 
 function bgItems() {
-  const out = [...envProgs.values()].map((p) => ({ ic: "play", t: `<code>${esc(p.command || "Programm")}</code>`, sub: "Programm läuft", btn: `<button type="button" class="btn small ghost" data-prog-stop="${esc(String(p.id))}">Beenden</button>` }));
-  for (const q of queueItems) if (q.status !== "läuft") out.push({ ic: "list", t: esc(q.title), sub: queuePaused ? "Warteschlange angehalten" : "wartet in der Warteschlange" });
+  const out = [...envProgs.values()].map((p) => ({ ic: "play", t: `<code>${esc(p.command || T("Programm"))}</code>`, sub: T("Programm läuft"), btn: T`<button type="button" class="btn small ghost" data-prog-stop="${esc(String(p.id))}">Beenden</button>` }));
+  for (const q of queueItems) if (q.status !== "läuft") out.push({ ic: "list", t: esc(q.title), sub: queuePaused ? T("Warteschlange angehalten") : T("wartet in der Warteschlange") });
   const pl = S.pulling && !S.pulling.done && !S.pulling.error ? S.pulling : null;
-  if (pl) out.push({ ic: "download", t: esc(pl.model || "Modell"), sub: pl.total ? `lädt · ${Math.round(100 * pl.completed / pl.total)} %` : "wird geladen" });
-  if (S.compare && S.compare.running) out.push({ ic: "chart", t: "Modellvergleich", sub: "läuft" });
+  if (pl) out.push({ ic: "download", t: esc(pl.model || T("Modell")), sub: pl.total ? T`lädt · ${Math.round(100 * pl.completed / pl.total)} %` : T("wird geladen") });
+  if (S.compare && S.compare.running) out.push({ ic: "chart", t: T("Modellvergleich"), sub: T("läuft") });
   return out;
 }
 
@@ -5092,42 +5099,42 @@ function renderEnv(force) {
   const st = S.settings, p = S.project;
   const ld = st.model ? loadedInfo(st.model) : null;
   const m = S.models.find((x) => x.name === st.model);
-  let proj = `<div class="env-help">Kein Projekt geöffnet. Öffne den Ordner deines Programms, damit AI Code Assistant darin arbeiten kann.</div>
+  let proj = T`<div class="env-help">Kein Projekt geöffnet. Öffne den Ordner deines Programms, damit AI Code Assistant darin arbeiten kann.</div>
     <div class="card-actions"><button class="btn small" id="envOpenProj">${ic("folder")} Projekt öffnen …</button></div>`;
   if (p && p.free) {
-    proj = `<div class="env-help">Chat ohne Projekt. Für Fragen zu deinem Code oder um Dateien zu ändern, wähle ein Projekt.</div>
+    proj = T`<div class="env-help">Chat ohne Projekt. Für Fragen zu deinem Code oder um Dateien zu ändern, wähle ein Projekt.</div>
       <div class="card-actions"><button class="btn small" id="envOpenProj">${ic("folder")} Projekt öffnen …</button></div>`;
   } else if (p) {
     const g = p.git;
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
       <div class="env-grid">
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? "wird geprüft …" : g ? `<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? ` · <span class="warn">wird gerade geändert</span>` : g.changed ? ` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : " · sauber"}${g.default_branch && g.branch && g.branch !== g.default_branch ? `<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? `ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : `kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? T("wird geprüft …") : g ? T`<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? T` · <span class="warn">wird gerade geändert</span>` : g.changed ? T` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : T(" · sauber")}${g.default_branch && g.branch && g.branch !== g.default_branch ? T`<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? T`ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : T`kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
-      <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? "Weniger" : "Dateien, Tests, Regeln …"}</button>
-      ${secOpen("more") ? `<div class="env-grid">
-        <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? "wird eingelesen …" : fmtNum(p.files)}</div>
-        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? ` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : `keine erkannt${p.free ? "" : ` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
-        ${g && g.last ? `<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
-        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? `${p.rules} Regel${p.rules === 1 ? "" : "n"}` : "keine"} · <a href="#" id="envRules">${p.rules ? "bearbeiten" : "anlegen"}</a>${p.rules && p.rules_frei === false ? `<div class="env-help"><span class="warn">Wartet auf deine Freigabe</span> · <a href="#" id="envTexte">ansehen</a></div>` : ""}${(p.rule_files || []).length ? `<div class="env-help">Liest auch ${p.rule_files.map((f) => `<code title="${f.cut ? "zu lang – nur der Anfang geht ans Modell" : "geht vollständig ans Modell"}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? ", gekürzt" : ""})`).join(", ")}</div>` : ""}</div>
-        ${p.free ? "" : `<div class="env-k">Notizen</div><div class="env-v">${st.notizen === false ? "ausgeschaltet" : p.notes ? fmtNum(p.notes) : "keine"} · <a href="#" id="envNotizen">ansehen</a></div>`}
-        ${p.free ? "" : `<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? `<div class="env-approvals">${p.approvals.map((a) => `<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : `keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
-        ${p.free ? "" : `<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? `${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : "nichts"} · <a href="#" id="envHooks">${p.hooks ? "bearbeiten" : "einrichten"}</a></div>`}
+      <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? T("Weniger") : T("Dateien, Tests, Regeln …")}</button>
+      ${secOpen("more") ? T`<div class="env-grid">
+        <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? T("wird eingelesen …") : fmtNum(p.files)}</div>
+        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? T` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : T`keine erkannt${p.free ? "" : T` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
+        ${g && g.last ? T`<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
+        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? T`${p.rules} Regel${p.rules === 1 ? "" : "n"}` : T("keine")} · <a href="#" id="envRules">${p.rules ? T("bearbeiten") : T("anlegen")}</a>${p.rules && p.rules_frei === false ? T`<div class="env-help"><span class="warn">Wartet auf deine Freigabe</span> · <a href="#" id="envTexte">ansehen</a></div>` : ""}${(p.rule_files || []).length ? T`<div class="env-help">Liest auch ${p.rule_files.map((f) => T`<code title="${f.cut ? T("zu lang – nur der Anfang geht ans Modell") : T("geht vollständig ans Modell")}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? T(", gekürzt") : ""})`).join(", ")}</div>` : ""}</div>
+        ${p.free ? "" : T`<div class="env-k">Notizen</div><div class="env-v">${st.notizen === false ? T("ausgeschaltet") : p.notes ? fmtNum(p.notes) : T("keine")} · <a href="#" id="envNotizen">ansehen</a></div>`}
+        ${p.free ? "" : T`<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? T`<div class="env-approvals">${p.approvals.map((a) => T`<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : T`keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
+        ${p.free ? "" : T`<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? T`${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : T("nichts")} · <a href="#" id="envHooks">${p.hooks ? T("bearbeiten") : T("einrichten")}</a></div>`}
         <div class="env-k">Skills</div><div class="env-v"><a href="#" id="envSkills">ansehen</a></div>
       </div>` : ""}
-      ${g && g.changed ? `<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? `<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
+      ${g && g.changed ? T`<details class="env-details"><summary>Offene Änderungen</summary>${g.files.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}${g.changed > g.files.length ? T`<div class="env-help">… und ${g.changed - g.files.length} weitere</div>` : ""}</details>` : ""}`;
   }
   const tps = ctxLive ? ctxLive.tps : (S.session_stats || {}).last_tps;
-  const model = st.model ? `<div class="env-name">${ic("cpu")} ${esc(st.model)}</div>
+  const model = st.model ? T`<div class="env-name">${ic("cpu")} ${esc(st.model)}</div>
     <div class="env-grid">
-      <div class="env-k">Status</div><div class="env-v">${ld ? `geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent))}">${gpuWord(ld.gpu_percent)}</span>` : ""}` : "nicht geladen"}</div>
+      <div class="env-k">Status</div><div class="env-v">${ld ? T`geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent))}">${gpuWord(ld.gpu_percent)}</span>` : ""}` : T("nicht geladen")}</div>
       <div class="env-k">Gedächtnis</div><div class="env-v" title="${esc(memTitle(ld && ld.context ? ld.context : st.num_ctx))}">${memLevel(ld && ld.context ? ld.context : st.num_ctx)} · ${fmtNum(ld && ld.context ? ld.context : st.num_ctx)} Token</div>
-      ${m && (m.params || m.size_gb) ? `<div class="env-k">Größe</div><div class="env-v">${[m.params, m.quant, m.size_gb ? de1(m.size_gb) + " GB" : ""].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
-      ${tps ? `<div class="env-k">Tempo</div><div class="env-v" title="Schreibtempo beim letzten Schritt">${de1(tps)} Token/s</div>` : ""}
-      ${m && (m.caps || []).includes("thinking") ? `<div class="env-k">Gründlich</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
-      <div class="env-k">Erlaubt</div><div class="env-v">${inProject() ? ACCESS[access()].t : "Nur Chat"}</div>
-    </div>` : `<div class="env-help">Kein Modell ausgewählt.</div>`;
+      ${m && (m.params || m.size_gb) ? T`<div class="env-k">Größe</div><div class="env-v">${[m.params, m.quant, m.size_gb ? de1(m.size_gb) + " GB" : ""].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
+      ${tps ? T`<div class="env-k">Tempo</div><div class="env-v" title="Schreibtempo beim letzten Schritt">${de1(tps)} Token/s</div>` : ""}
+      ${m && (m.caps || []).includes("thinking") ? T`<div class="env-k">Gründlich</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
+      <div class="env-k">Erlaubt</div><div class="env-v">${inProject() ? ACCESS[access()].t : T("Nur Chat")}</div>
+    </div>` : T`<div class="env-help">Kein Modell ausgewählt.</div>`;
   const shown = new Map(envChanges);
   for (const f of envLive) {
     const o = shown.get(f.path) || { added: 0, removed: 0, created: false };
@@ -5136,41 +5143,41 @@ function renderEnv(force) {
   const files = [...shown.entries()];
   const ss = S.session_stats;
   const cx = ctxState();
-  const chat = `${cx.used ? `<div class="env-v" title="${esc(MEM_TIP)}">${meter(cx.pct, 80)}
+  const chat = `${cx.used ? T`<div class="env-v" title="${esc(MEM_TIP)}">${meter(cx.pct, 80)}
       <div class="env-help">${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token belegt</div>
-      ${cx.pct >= 80 ? `<div class="env-help warn">Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema besser einen neuen Chat beginnen.</div>` : ""}</div>`
-      : `<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
-    ${ctxLive && ctxLive.calls ? `<div class="env-grid" style="margin-top:8px"><div class="env-k">${busy ? "Läuft gerade" : "Letzter Auftrag"}</div><div class="env-v">${ctxLive.calls} Schritt${ctxLive.calls === 1 ? "" : "e"}<div class="env-help">${fmtNum(ctxLive.read)} Token gelesen · ${fmtNum(ctxLive.written)} geschrieben</div></div></div>` : ""}
-    ${ss && (ss.turns > 1 || (ss.turns && !(ctxLive && ctxLive.calls))) ? `<div class="env-grid" style="margin-top:8px">
+      ${cx.pct >= 80 ? T`<div class="env-help warn">Fast voll – ältere Teile des Verlaufs werden gekürzt. Für ein neues Thema besser einen neuen Chat beginnen.</div>` : ""}</div>`
+      : T`<div class="env-help">Wird nach der ersten Antwort angezeigt.</div>`}
+    ${ctxLive && ctxLive.calls ? T`<div class="env-grid" style="margin-top:8px"><div class="env-k">${busy ? T("Läuft gerade") : T("Letzter Auftrag")}</div><div class="env-v">${ctxLive.calls} Schritt${ctxLive.calls === 1 ? "" : "e"}<div class="env-help">${fmtNum(ctxLive.read)} Token gelesen · ${fmtNum(ctxLive.written)} geschrieben</div></div></div>` : ""}
+    ${ss && (ss.turns > 1 || (ss.turns && !(ctxLive && ctxLive.calls))) ? T`<div class="env-grid" style="margin-top:8px">
       <div class="env-k">Aufgaben</div><div class="env-v">${fmtNum(ss.turns)}</div>
       <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
       <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
   const changed = `${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
-      <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? '<span class="badge">rückgängig</span>' : ""}
-      ${plusMinus(f.added, f.removed)}</div>`).join("")}</div>` : `<div class="env-help">Noch keine Dateien geändert.</div>`}
-    ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + " Tests bestanden" : ic("x") + " Tests schlagen fehl"}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}`;
+      <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? T('<span class="badge">rückgängig</span>') : ""}
+      ${plusMinus(f.added, f.removed)}</div>`).join("")}</div>` : T`<div class="env-help">Noch keine Dateien geändert.</div>`}
+    ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + T(" Tests bestanden") : ic("x") + T(" Tests schlagen fehl")}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}`;
   const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
   const plus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.added), 0), minus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.removed), 0);
   const panel = $("envPanel"), tops = [panel, ...panel.querySelectorAll(".env-col")].map((e) => e.scrollTop);
   const ext = extOpen() && envLay.e.length > 0;
   const build = {
-    plan: () => envSection("plan", "Plan", envTodos.length ? `${doneN} von ${envTodos.length}` : "keiner", planHtml, envTodos.length ? "" : "Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab."),
-    bg: () => envSection("bg", "Hintergrund", bg.length ? String(bg.length) : "nichts aktiv", () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
-      bg.length ? "" : "Laufende Programme, wartende Aufträge und Downloads erscheinen hier."),
-    files: () => envSection("files", "Änderungen", files.length ? `${files.length} Datei${files.length === 1 ? "" : "en"} ${plusMinus(plus, minus)}` : envTest ? "" : "keine", () => changed,
-      files.length || envTest ? "" : "Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis."),
-    chat: () => envSection("chat", "Gedächtnis", cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : "leer", () => chat),
-    proj: () => envSection("proj", "Projekt", p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : "ohne", () => proj),
-    model: () => envSection("model", "Modell", st.model ? `${esc(st.model.replace(/:latest$/, ""))}${tps ? ` · ${Math.round(tps)} Token/s` : ""}` : "keins", () => model),
+    plan: () => envSection("plan", "Plan", envTodos.length ? T`${doneN} von ${envTodos.length}` : T("keiner"), planHtml, envTodos.length ? "" : T("Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab.")),
+    bg: () => envSection("bg", T("Hintergrund"), bg.length ? String(bg.length) : T("nichts aktiv"), () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
+      bg.length ? "" : T("Laufende Programme, wartende Aufträge und Downloads erscheinen hier.")),
+    files: () => envSection("files", T("Änderungen"), files.length ? T`${files.length} Datei${files.length === 1 ? "" : "en"} ${plusMinus(plus, minus)}` : envTest ? "" : T("keine"), () => changed,
+      files.length || envTest ? "" : T("Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis.")),
+    chat: () => envSection("chat", T("Gedächtnis"), cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : T("leer"), () => chat),
+    proj: () => envSection("proj", T("Projekt"), p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : T("ohne"), () => proj),
+    model: () => envSection("model", T("Modell"), st.model ? `${esc(st.model.replace(/:latest$/, ""))}${tps ? T` · ${Math.round(tps)} Token/s` : ""}` : T("keins"), () => model),
     sys: () => envSection("sys", "System", "", sysHtml),
   };
   const names = envLay.e.map((id) => SEC_NAMES[id]).join(", ");
-  panel.innerHTML = `<div class="env-cols"><div class="env-col"><div class="env-head"><b>Umgebung</b>
-      ${envLay.e.length ? `<button type="button" class="env-ext${ext ? " on" : ""}" id="envExt" aria-expanded="${ext}" title="${names} ${ext ? "ausblenden" : "einblenden"}">Erweitert ${ic("chevron", "env-chev")}</button>` : ""}
+  panel.innerHTML = T`<div class="env-cols"><div class="env-col"><div class="env-head"><b>Umgebung</b>
+      ${envLay.e.length ? T`<button type="button" class="env-ext${ext ? " on" : ""}" id="envExt" aria-expanded="${ext}" title="${names} ${ext ? T("ausblenden") : T("einblenden")}">Erweitert ${ic("chevron", "env-chev")}</button>` : ""}
       <button type="button" class="icon-btn" id="envEditBtn" title="Anpassen: Bereiche verschieben oder ausblenden" aria-label="Umgebung anpassen">${ic("settings")}</button>
       <button type="button" class="icon-btn" id="envClose" title="Umgebung ausblenden" aria-label="Umgebung ausblenden">${ic("x")}</button></div>`
-    + (envLay.u.map((id) => build[id]()).join("") || '<div class="env-body env-help">Hier ist nichts eingeblendet. Über das Zahnrad holst du Bereiche zurück.</div>') + "</div>"
-    + (!ext ? "" : `<div class="env-col"><div class="env-head"><b>Erweitert</b><button type="button" class="icon-btn" id="extClose" title="Erweitert ausblenden" aria-label="Erweitert ausblenden">${ic("x")}</button></div>${envLay.e.map((id) => build[id]()).join("")}</div>`)
+    + (envLay.u.map((id) => build[id]()).join("") || T('<div class="env-body env-help">Hier ist nichts eingeblendet. Über das Zahnrad holst du Bereiche zurück.</div>')) + "</div>"
+    + (!ext ? "" : T`<div class="env-col"><div class="env-head"><b>Erweitert</b><button type="button" class="icon-btn" id="extClose" title="Erweitert ausblenden" aria-label="Erweitert ausblenden">${ic("x")}</button></div>${envLay.e.map((id) => build[id]()).join("")}</div>`)
     + "</div>";
   envLayout();
   [panel, ...panel.querySelectorAll(".env-col")].forEach((e, i) => { e.scrollTop = tops[i] || 0; });
@@ -5196,17 +5203,17 @@ function renderEnv(force) {
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {
     e.preventDefault();
-    if (busy) return toast("Bitte warten, bis AI Code Assistant fertig ist.");
+    if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
     try {
       const res = await api("/api/pruefungen/xunit", {});
-      toast(`Umgewandelt: ${res.files.join(", ")}. Die Prüfungen laufen jetzt mit dotnet test – auch im Test-Explorer von Visual Studio.`, 7000);
+      toast(T`Umgewandelt: ${res.files.join(", ")}. Die Prüfungen laufen jetzt mit dotnet test – auch im Test-Explorer von Visual Studio.`, 7000);
       refresh();
     } catch (err) { toast(err.message, 6000); }
   };
   $("envPanel").querySelectorAll("[data-gh]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); openGithub(b.dataset.gh); }));
-  $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, "Hole …", async () => {
+  $("envPanel").querySelectorAll("[data-gh-pull]").forEach((b) => (b.onclick = () => ghRun(b, T("Hole …"), async () => {
     const r = await api("/api/git/pull", {});
-    toast(r.result.updated ? `Aktualisiert: ${r.result.count} Datei(en) geändert.` : "Schon auf dem neuesten Stand.");
+    toast(r.result.updated ? T`Aktualisiert: ${r.result.count} Datei(en) geändert.` : T("Schon auf dem neuesten Stand."));
   })));
   $("envPanel").querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
 }
@@ -5240,8 +5247,8 @@ function renderCtxHint() {
   const cx = ctxState();
   if (!cx.used) { h.textContent = ""; h.className = "ctx-hint"; return; }
   const pct = Math.round(cx.pct);
-  h.innerHTML = `<span class="ring" style="--p:${Math.min(100, pct)}"></span>Gedächtnis ${pct} %`;
-  h.title = `Gedächtnis zu ${pct} % belegt (${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token beim letzten Schritt)`;
+  h.innerHTML = T`<span class="ring" style="--p:${Math.min(100, pct)}"></span>Gedächtnis ${pct} %`;
+  h.title = T`Gedächtnis zu ${pct} % belegt (${fmtNum(cx.used)} von ${fmtNum(cx.max)} Token beim letzten Schritt)`;
   h.className = "ctx-hint" + (cx.pct >= 80 ? " warn" : "");
 }
 
@@ -5263,7 +5270,7 @@ function suggestShow(items, pick, footer) {
   const ex = box.querySelector("[data-cmd-example]");
   if (ex) ex.onmousedown = (e) => {
     e.preventDefault();
-    api("/api/commands/example", {}).then((r) => { sug.cmds = null; toast(`Beispiel angelegt: ${r.path}`, 6000); suggestHide(); })
+    api("/api/commands/example", {}).then((r) => { sug.cmds = null; toast(T`Beispiel angelegt: ${r.path}`, 6000); suggestHide(); })
       .catch((err) => toast(err.message));
   };
   const s = box.querySelector(".sug-row.sel"); if (s) s.scrollIntoView({ block: "nearest" });
@@ -5286,7 +5293,7 @@ function suggestKey(e) {
   if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); suggestPick(); return true; }
   return false;
 }
-const QUELLE = { projekt: "Projekt", eigene: "eigener", eingebaut: "", skill: "Skill" };
+const QUELLE = { projekt: T("Projekt"), eigene: T("eigener"), eingebaut: "", skill: "Skill" };
 async function commandSuggest() {
   const inp = $("input");
   const m = /^\/([\wäöüÄÖÜß-]*)$/.exec(inp.value.slice(0, inp.selectionStart));
@@ -5298,11 +5305,11 @@ async function commandSuggest() {
   }
   const q = m[1].toLowerCase();
   const items = sug.cmds.filter((c) => c.name.startsWith(q)).map((c) => ({
-    label: "/" + c.name, hint: c.argumente, desc: c.beschreibung + (c.modus === "antwort" ? " · ändert nichts" : ""),
+    label: "/" + c.name, hint: c.argumente, desc: c.beschreibung + (c.modus === "antwort" ? T(" · ändert nichts") : ""),
     badge: QUELLE[c.quelle] || "", name: c.name }));
   if (!items.length && q) return suggestHide();
   sug.sel = 0;
-  const foot = sug.cmdsDir ? `Eigene Befehle: Textdatei <code>${esc(sug.cmdsDir)}/name.md</code> im Projekt · <a href="#" data-cmd-example>Beispiel anlegen</a>` : "";
+  const foot = sug.cmdsDir ? T`Eigene Befehle: Textdatei <code>${esc(sug.cmdsDir)}/name.md</code> im Projekt · <a href="#" data-cmd-example>Beispiel anlegen</a>` : "";
   suggestShow(items, (it) => { inp.value = `/${it.name} `; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); autosize(); }, foot);
 }
 
@@ -5329,7 +5336,7 @@ function fileSuggest() {
       inp.value = inp.value.slice(0, start) + "@" + it.path + " " + after.replace(/^\S*/, "").replace(/^ /, "");
       const pos = start + it.path.length + 2;
       inp.focus(); inp.setSelectionRange(pos, pos); autosize();
-    }, r.files.length >= 30 ? "Weitertippen, um die Liste einzugrenzen" : "");
+    }, r.files.length >= 30 ? T("Weitertippen, um die Liste einzugrenzen") : "");
   }, 80);
   return true;
 }
@@ -5389,18 +5396,18 @@ $("modelBtn").onclick = (e) => {
 $("modelsBtn").onclick = () => S && openModels();
 function envGhHtml() {
   const st = ghStatus();
-  if (!st.connected) return `<button class="btn small" data-gh>GitHub verbinden</button>`;
-  if (!st.remote) return `nicht veröffentlicht<div><button class="btn small" data-gh>${ic("upload")} Veröffentlichen …</button></div>`;
-  const state = [st.toUpload ? `<span class="warn">↑ ${st.toUpload} nicht hochgeladen</span>` : "", st.behind ? `<span class="warn">↓ ${st.behind} neu</span>` : ""]
-    .filter(Boolean).join(" · ") || `<span class="ok">aktuell</span>`;
+  if (!st.connected) return T`<button class="btn small" data-gh>GitHub verbinden</button>`;
+  if (!st.remote) return T`nicht veröffentlicht<div><button class="btn small" data-gh>${ic("upload")} Veröffentlichen …</button></div>`;
+  const state = [st.toUpload ? T`<span class="warn">↑ ${st.toUpload} nicht hochgeladen</span>` : "", st.behind ? T`<span class="warn">↓ ${st.behind} neu</span>` : ""]
+    .filter(Boolean).join(" · ") || T`<span class="ok">aktuell</span>`;
   const pr = prNow();
   return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo).replace("/", "/<wbr>")}</a>` : esc(st.remote)}<br>${state}${pr
-    ? `<div>Pull-Request #${pr.number}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? "Prüfungen laufen" : "nichts offen"))}</a></div>` : ""}`;
+    ? T`<div>Pull-Request #${pr.number}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? T("Prüfungen laufen") : T("nichts offen")))}</a></div>` : ""}`;
 }
 function envGhActions() {
   const st = ghStatus();
   if (!st.connected || !st.remote) return "";
-  return `<div class="env-gh-actions"><button class="btn small ${st.toUpload ? "primary" : ""}" data-gh="push" ${st.toUpload ? "" : "disabled"}>${ic("upload")} Hochladen …</button>
+  return T`<div class="env-gh-actions"><button class="btn small ${st.toUpload ? "primary" : ""}" data-gh="push" ${st.toUpload ? "" : "disabled"}>${ic("upload")} Hochladen …</button>
       <button class="btn small" data-gh-pull>${ic("download")} Holen</button></div>`;
 }
 $("envBtn").onclick = () => setEnvPanel(!envOpen());
@@ -5410,7 +5417,7 @@ $("sbBackdrop").onclick = () => setSidebar(false);
 $("sbSearch").oninput = (e) => { sbFilter = e.target.value; renderSidebar(); };
 $("statsBtn").onclick = () => refresh().then(openStats);
 $("newChatBtn").onclick = async () => {
-  if (busy) return toast("Bitte zuerst stoppen.");
+  if (busy) return toast(T("Bitte zuerst stoppen."));
   if (!S) return;
   if (!S.project) return openProjMenu();
   try { await api("/api/new_chat", {}); resetChat(); await refresh(); $("input").focus(); } catch (e) { toast(e.message); }

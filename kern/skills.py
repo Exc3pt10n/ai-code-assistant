@@ -28,6 +28,7 @@ import re
 import threading
 from pathlib import Path
 
+from . import sprache
 from .config import data_dir, ersetzen
 from .github import SECRET_PATTERNS
 
@@ -245,7 +246,7 @@ def waiting(have: list[dict]) -> list[str]:
 def get(root, sid: str) -> dict:
     s = next((s for s in found(root) if s["id"] == sid), None)
     if s is None:
-        raise ValueError("Diesen Skill gibt es nicht mehr.")
+        raise ValueError(sprache.t("Diesen Skill gibt es nicht mehr."))
     return s
 
 
@@ -255,7 +256,7 @@ def trust(root, sid: str, digest: str) -> None:
     if s["quelle"] != "projekt":
         return
     if not digest or s["digest"] != digest:
-        raise ValueError("Der Skill hat sich gerade geändert. Bitte noch einmal ansehen.")
+        raise ValueError(sprache.t("Der Skill hat sich gerade geändert. Bitte noch einmal ansehen."))
     with _lock:
         d = _state()
         d["freigaben"].setdefault(_key(root), {})[sid] = digest
@@ -284,7 +285,7 @@ def show(root, sid: str) -> dict:
     s = get(root, sid)
     r = _read(s["folder"])
     if not r:
-        raise ValueError("Diesen Skill gibt es nicht mehr.")
+        raise ValueError(sprache.t("Diesen Skill gibt es nicht mehr."))
     text = _text(r["main"])
     return {"id": sid, "name": s["name"], "beschreibung": s["beschreibung"], "digest": r["digest"],
             "text": text[:60000] + ("\n[… gekürzt]" if len(text) > 60000 else ""), "dateien": [f for f in r["files"] if f.lower() != "skill.md"]}
@@ -305,7 +306,7 @@ def create_folder() -> Path:
     d.mkdir(parents=True, exist_ok=True)
     if not any(d.iterdir()):
         (d / "beispiel").mkdir()
-        (d / "beispiel" / "SKILL.md").write_text(EXAMPLE, encoding="utf-8")
+        (d / "beispiel" / "SKILL.md").write_text(sprache.t(EXAMPLE), encoding="utf-8")
     return d
 
 
@@ -382,7 +383,7 @@ def content(s: dict, num_ctx: int, file: str = "", start: int = 1) -> str:
         want = want[2:]
     r = _read(s["folder"], want)
     if not r or (s["quelle"] == "projekt" and r["digest"] != s["digest"]):
-        raise ValueError("Der Skill hat sich geändert und braucht eine neue Freigabe durch den Nutzer.")
+        raise ValueError(sprache.t("Der Skill hat sich geändert und braucht eine neue Freigabe durch den Nutzer."))
     others = [f for f in r["files"] if f.lower() != "skill.md"]
     if want and want.lower() != "skill.md":
         if r["wanted"] is None:
@@ -405,7 +406,7 @@ def run_tool(root, args: dict, num_ctx: int):
     """load_skill ausführen."""
     from .tools import ToolResult
     if "_raw" in args:
-        return ToolResult("Error: arguments were not valid JSON. Send a JSON object.", "Ungültige Argumente", ok=False)
+        return ToolResult("Error: arguments were not valid JSON. Send a JSON object.", sprache.t("Ungültige Argumente"), ok=False)
     have = usable(root)
     name = str(args.get("name") or "").strip().lower().lstrip("/")
     if not name:
@@ -414,7 +415,7 @@ def run_tool(root, args: dict, num_ctx: int):
     s = next((s for s in have if s["name"] == name), None)
     if s is None:
         return ToolResult(f"Error: no skill '{name[:60]}'. Available: "
-                          + _clip(", ".join(x["name"] for x in have), 600), "Skill nicht vorhanden", ok=False)
+                          + _clip(", ".join(x["name"] for x in have), 600), sprache.t("Skill nicht vorhanden"), ok=False)
     try:
         start = int(args.get("start_line") or 1)
     except (TypeError, ValueError):
@@ -423,7 +424,7 @@ def run_tool(root, args: dict, num_ctx: int):
         text = content(s, num_ctx, str(args.get("file") or ""), start)
     except (ValueError, OSError) as e:
         return ToolResult(f"Error: {e}", str(e)[:200], ok=False)
-    return ToolResult(text, f"{len(text)} Zeichen")
+    return ToolResult(text, sprache.t("{0} Zeichen", len(text)))
 
 
 # ---------------------------------------------------------------- Aufruf mit /name
@@ -431,7 +432,7 @@ def commands(root=None) -> list[dict]:
     """Skills als „/name“. Vorhandene Befehle behalten ihren Namen; der Skill heißt dann „/skill-name“.
     Noch nicht freigegebene stehen mit in der Liste – beim Aufruf fragt die App nach der Freigabe."""
     from . import befehle
-    taken = {c["name"] for c in befehle.all_commands(root)}
+    taken = {c["name"] for c in befehle.all_commands(root)} | set(befehle.FRUEHER)
     out: dict[str, dict] = {}
     for s in sorted(found(root), key=lambda s: not s["frei"]):       # nutzbare zuerst
         if not s["an"] or not s["slash"] or s["verdeckt"]:
@@ -440,7 +441,7 @@ def commands(root=None) -> list[dict]:
         if name in taken or name in out:
             continue
         out[name] = {"id": s["id"], "name": name, "beschreibung": _clip(s["beschreibung"], 160)
-                     + ("" if s["frei"] else " · braucht deine Freigabe"),
+                     + ("" if s["frei"] else sprache.t(" · braucht deine Freigabe")),
                      "argumente": s["argumente"], "quelle": "skill", "modus": "aendern", "skill": s}
     return sorted(out.values(), key=lambda c: c["name"])
 
@@ -455,7 +456,7 @@ def expand(text: str, root=None) -> dict | None:
     cmd = next((c for c in commands(root) if c["name"] == name), None)
     if cmd is None:
         return None
-    return {**cmd, "prompt": args or f"Führe den Skill „{cmd['skill']['name']}“ aus."}
+    return {**cmd, "prompt": args or sprache.t("Führe den Skill „{0}“ aus.", cmd['skill']['name'])}
 
 
 def ask_data(s: dict) -> dict:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import fremdtext, projekttexte
+from . import fremdtext, projekttexte, sprache
 
 REL_PATH = ".aica/regeln.md"
 MAX_PROMPT_CHARS = 4000       # so viel geht ins Modell – Regeln sollen kurz sein
@@ -92,10 +92,10 @@ def write(root, text: str, frei: bool = True) -> None:
     """Vom Nutzer in der App geschrieben – damit freigegeben (frei=False: enthält noch nicht freigegebene Regeln)."""
     text = (text or "").replace("\r\n", "\n")
     if len(text) > MAX_FILE_CHARS:
-        raise ValueError(f"Die Regeln sind zu lang (höchstens {MAX_FILE_CHARS} Zeichen).")
+        raise ValueError(sprache.t("Die Regeln sind zu lang (höchstens {0} Zeichen).", MAX_FILE_CHARS))
     p = path(root)
     if not projekttexte.drinnen(root, p):
-        raise ValueError(f"{REL_PATH} zeigt auf eine Datei außerhalb des Projekts. Bitte die Verknüpfung entfernen.")
+        raise ValueError(sprache.t("{0} zeigt auf eine Datei außerhalb des Projekts. Bitte die Verknüpfung entfernen.", REL_PATH))
     p.parent.mkdir(parents=True, exist_ok=True)
     text = text if text.endswith("\n") or not text else text + "\n"
     p.write_text(text, encoding="utf-8")
@@ -149,7 +149,7 @@ def prompt_block(root, quelle=None) -> str:
 
 def add(root, new_rules: list[str]) -> int:
     """Regeln anhängen (doppelte überspringen). Legt die Datei mit Vorlage an. Liefert die Zahl neuer Regeln."""
-    text = read(root) or TEMPLATE
+    text = read(root) or sprache.t(TEMPLATE)
     frei = not rules(text) or ist_frei(root)      # fremde Regeln in der Datei nicht ungesehen mit freigeben
     have = {r.lower() for r in rules(text)}
     added = [r.strip() for r in new_rules if r.strip() and r.strip().lower() not in have]

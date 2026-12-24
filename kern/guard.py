@@ -19,6 +19,7 @@ import shlex
 import tempfile
 from pathlib import Path
 
+from . import sprache
 from .project import netzpfad
 
 _I = re.IGNORECASE
@@ -68,7 +69,7 @@ KILL_RULES: list[tuple[re.Pattern, str]] = [
 
 def kills_programs(command: str) -> str | None:
     """Beendet der Befehl laufende Programme? Dann die Begründung für die Rückfrage, sonst None."""
-    return next((why for rx, why in KILL_RULES if rx.search(command)), None)
+    return next((sprache.t(why) for rx, why in KILL_RULES if rx.search(command)), None)
 
 
 # --- immer nachfragen ----------------------------------------------------------------
@@ -272,10 +273,10 @@ def _nach_github(toks: list[str]) -> str:
     if name == "git":
         while rest and rest[0].startswith("-"):
             if rest[0] == "-c" and len(rest) > 1 and rest[1].lower().startswith("alias."):
-                return "benutzt einen selbst angelegten git-Befehl"
+                return sprache.t("benutzt einen selbst angelegten git-Befehl")
             rest = rest[2:] if rest[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else rest[1:]
         if rest and (rest[0] in ("push", "send-pack") or rest[0] in ("lfs", "subtree") and rest[1:2] == ["push"]):
-            return "lädt Änderungen auf GitHub hoch"
+            return sprache.t("lädt Änderungen auf GitHub hoch")
     elif name == "gh":
         rest = [t.rstrip(")") for t in rest]
         while rest and rest[0].startswith("-"):
@@ -286,12 +287,12 @@ def _nach_github(toks: list[str]) -> str:
             return ""
         teil, unter = rest[0], next((t for t in rest[1:] if not t.startswith("-")), None)
         if teil == "api":
-            return "verändert etwas auf GitHub" if any(re.match(r"-[XfF]|--(method|field|raw-field|input)\b", t)
+            return sprache.t("verändert etwas auf GitHub") if any(re.match(r"-[XfF]|--(method|field|raw-field|input)\b", t)
                                                         for t in rest) else ""
         if teil in _GH_LIEST and (_GH_LIEST[teil] is None or unter is None or unter in _GH_LIEST[teil]
                                   or rest[2:] in (["--help"], ["-h"])):
             return ""
-        return "verändert vielleicht etwas auf GitHub"
+        return sprache.t("verändert vielleicht etwas auf GitHub")
     return ""
 
 
@@ -337,7 +338,7 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
     ort = _ort if _ort is not None else {"cwd": root}
     for rx, why in BLOCK_RULES:
         if rx.search(cmd) or rx.search(roh):
-            return "block", why
+            return "block", sprache.t(why)
     ask, hoch = None, ""
     for seg in (s for z in _zeilen(cmd) for s in _SPLIT.split(z)):
         toks = [t for t in ([x.lstrip("(@") if i == 0 else x for i, x in enumerate(_tokens(seg.strip(" \t({@")))]) if t]
@@ -360,7 +361,7 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
         if name in ("cmd", "powershell", "pwsh", "bash", "sh") and len(toks) > 1:
             inner = _inner(name, toks)
             if inner == "?":
-                ask = ask or "führt einen verschlüsselt angegebenen Befehl aus"
+                ask = ask or sprache.t("führt einen verschlüsselt angegebenen Befehl aus")
             elif inner:
                 lvl, why = check(inner, root, ort, windows)
                 if lvl == "block":
@@ -370,29 +371,29 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
             continue
         for m in _CODE_DELETE.finditer(seg):      # python -c "shutil.rmtree('…')", node -e "fs.rmSync('…')"
             if _outside(m.group(2), root, ort["cwd"]):
-                return "block", "löscht Dateien außerhalb des Projektordners"
-            ask = ask or "löscht Dateien per Skript"
+                return "block", sprache.t("löscht Dateien außerhalb des Projektordners")
+            ask = ask or sprache.t("löscht Dateien per Skript")
         if name in _DELETE_CMDS:
             if any(_outside(t, root, ort["cwd"]) for t in toks[1:]):
-                return "block", "löscht Dateien außerhalb des Projektordners"
+                return "block", sprache.t("löscht Dateien außerhalb des Projektordners")
             if _deletes_whole_project(toks, ort["cwd"]):
-                ask = ask or "löscht den ganzen Projektinhalt"
+                ask = ask or sprache.t("löscht den ganzen Projektinhalt")
             elif _RECURSIVE.search(seg):
-                ask = ask or "löscht ganze Ordner"
+                ask = ask or sprache.t("löscht ganze Ordner")
         if name == "find" and "-delete" in toks:
             orte = toks[1:next((i for i, t in enumerate(toks) if i and t.startswith("-")), 1)]
             if any(_outside(t, root, ort["cwd"]) for t in orte):
-                return "block", "löscht Dateien außerhalb des Projektordners"
+                return "block", sprache.t("löscht Dateien außerhalb des Projektordners")
         if name in ("move", "mv", "move-item", "copy", "cp", "copy-item", "robocopy", "xcopy") and len(toks) > 2:
             dest = [t for t in toks[1:] if not t.startswith("-") and not _WIN_SWITCH.match(t)]
             if dest and _outside(dest[-1], root, ort["cwd"]):
-                ask = ask or "schreibt Dateien außerhalb des Projektordners"
+                ask = ask or sprache.t("schreibt Dateien außerhalb des Projektordners")
     ask = kills_programs(cmd) or kills_programs(roh) or ask
     if ask:
         return "ask", ask
     for rx, why in ASK_RULES:
         if rx.search(cmd) or rx.search(roh):
-            return "ask", why
+            return "ask", sprache.t(why)
     return ("ask", hoch) if hoch else ("ok", "")
 
 

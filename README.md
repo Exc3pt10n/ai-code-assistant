@@ -1,5 +1,7 @@
 # AI Code Assistant – lokaler Programmier-Assistent
 
+**Deutsch** · [English](README.en.md)
+
 Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Was geplant ist: [ROADMAP.md](ROADMAP.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md) · Vergleich: [docs/VERGLEICH.md](docs/VERGLEICH.md)
 
 AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
@@ -43,6 +45,8 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 **Ohne Installationsprogramm** (z. B. für Entwickler): Python 3.10+ installieren, diesen Ordner ablegen und
 „AI Code Assistant starten.bat“ doppelklicken. Linux/macOS: `./start.sh`
 
+**Sprache:** Auf einem deutschen Windows ist die App deutsch, sonst englisch. Umstellen: ⚙ → Allgemein → Sprache.
+
 ## Bedienung
 
 - **Unterhaltungen (links):** Jeder Chat wird automatisch gespeichert und erscheint in der Seitenleiste unter seinem Projekt (oder unter „Ohne Projekt“), das zuletzt benutzte Projekt oben. Mit „+“ am Projekt beginnst du dort einen neuen Chat. Ein Klick öffnet ihn wieder, samt Projekt und Verlauf, und du kannst einfach weiterschreiben. Über „⋯“ lässt sich ein Chat umbenennen oder löschen (deine Projektdateien bleiben dabei unverändert). „＋ Neuer Chat“ (Strg+N) beginnt eine neue Unterhaltung dort, wo du gerade bist. Auch „Rückgängig“ funktioniert nach einem Neustart noch.
@@ -62,7 +66,7 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 - **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
 - **Pull-Request im Blick:** Rote Prüfungen und neue Kommentare zum geöffneten Zweig erscheinen in der App. „Beheben“ macht daraus einen Auftrag im Chat; hochgeladen wird nur, wenn du es bestätigst.
 - **Webseite ansehen und bedienen:** Das Modell öffnet lokale Seiten deines Projekts in einem unsichtbaren Browser und sieht Bildschirmfoto, Konsolenfehler und fehlgeschlagene Anfragen. Braucht Edge, Chrome, Chromium oder Brave; Internet-Adressen sind dabei gesperrt. Auf Wunsch klickt es, füllt Felder aus und drückt Tasten; das bestätigst du vorher, außer bei „Alles ohne Nachfrage“. Bei „Nur lesen“ ist es gesperrt.
-- **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/sicherheit` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts.
+- **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/security` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts.
 - **Geplante Aufträge:** täglich, an Wochentagen oder alle paar Stunden, solange die App läuft. Nur lesend oder in einer getrennten Kopie auf eigenem Zweig; die Änderungen landen auf einem eigenen Zweig, die App lädt nichts hoch. Skripte des Projekts können trotzdem auf das Netz und, außer unter Windows, auf andere Ordner zugreifen. Skills aus dem Projekt laufen dabei nur, wenn du sie vorher freigegeben hast.
 - **Ohne Oberfläche:** `aica.cmd -p "Auftrag" --project PFAD` für Skripte, Ergebnis als Text oder mit `--format json`. Standard ist nur lesen; `--write` erlaubt Änderungen, `--commands` Befehle. Dazu `--model`, `--timeout`, `--max-steps` und `--log-dir` für Messwerte und Verlauf. Unter Windows laufen Befehle mit Schreibschutz; `--no-protection` schaltet ihn ab. Rückgabewert 0 heißt fertig, alles andere ist in `--help` und im Ergebnis erklärt.
 - **Schutz vor Versehen (Versuch, nur Windows, anfangs aus):** Befehle des Modells können außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen, es ist also kein Schutz gegen gezielte Angriffe. Grenzen und Messwerte: [docs/ABSCHOTTUNG.md](docs/ABSCHOTTUNG.md).

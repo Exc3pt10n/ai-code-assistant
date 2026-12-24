@@ -24,7 +24,7 @@ import threading
 import urllib.parse
 from pathlib import Path
 
-from . import programmpfad
+from . import programmpfad, sprache
 from .config import data_dir, ersetzen
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -103,7 +103,7 @@ def _eintraege(datei: Path) -> tuple[tuple[str, str], ...]:
     with open(datei, "rb") as f:
         daten = f.read(MAX_CONFIG + 1)
     if len(daten) > MAX_CONFIG:
-        raise ValueError("zu groß")
+        raise ValueError(sprache.t("zu groß"))
     return _zerlegen(daten)
 
 
@@ -197,7 +197,7 @@ def _eingebunden(datei: Path, v: str, stand: list, tiefe: int = 0) -> list[tuple
         return []
     stand.append([str(ziel), hashlib.sha256(daten).hexdigest()])
     if tiefe > 10 or len(stand) > 50 or len(daten) > MAX_CONFIG:
-        raise ValueError("zu viele oder zu große eingebundene Dateien")
+        raise ValueError(sprache.t("zu viele oder zu große eingebundene Dateien"))
     out = []
     for k, w in _zerlegen(daten):
         out.append((k, w))
@@ -222,7 +222,7 @@ def _ansehen(d: Path, g: Path | str, gemeinsam: Path | None) -> dict | None:
                 alle = list(_eintraege(f))
                 alle += [e for k, v in alle if _EINBINDEN.fullmatch(k) for e in _eingebunden(f, v, stand)]
             except (OSError, ValueError, subprocess.SubprocessError):
-                funde.append((f.name, "nicht lesbar"))
+                funde.append((f.name, sprache.t("nicht lesbar")))
                 continue
             for k, v in alle:
                 if _bedenklich(k, v, d, g):
@@ -335,12 +335,12 @@ def karte(root: Path) -> dict | None:
 def antworten(root: Path, h: str, antwort: str) -> None:
     """Antwort auf die Karte. h: Prüfsumme des Gezeigten; hat sich inzwischen etwas geändert, gilt die Antwort nicht."""
     if antwort not in ("ja", "ohne"):
-        raise ValueError("Diese Antwort gibt es nicht.")
+        raise ValueError(sprache.t("Diese Antwort gibt es nicht."))
     k = karte(root)
     if not k or k["hash"] != h:
-        raise ValueError("Die Git-Einstellungen haben sich inzwischen geändert. Bitte noch einmal ansehen.")
+        raise ValueError(sprache.t("Die Git-Einstellungen haben sich inzwischen geändert. Bitte noch einmal ansehen."))
     if antwort == "ja" and k["fehlt"]:
-        raise ValueError("Es sind zu viele Einträge, um sie alle anzuzeigen. Git bleibt für diesen Ordner aus.")
+        raise ValueError(sprache.t("Es sind zu viele Einträge, um sie alle anzuzeigen. Git bleibt für diesen Ordner aus."))
     for e in gesperrt(root) or [e for _rel, e in _verdaechtige_unterprojekte(root)]:
         _merken(e["hash"], antwort)
 
@@ -353,7 +353,7 @@ def vertrauen(funde: list[dict]) -> None:
 def namen(funde: list[dict]) -> str:
     """Nur die Namen der Einträge. Die Werte stammen aus dem Projekt und gehören nicht in Meldungen ans Modell."""
     alle = list(dict.fromkeys(k if len(k) < 80 else k[:80] + "…" for e in funde for k, _ in [*e["eintraege"], *e["befehl"]]))
-    return ", ".join(alle[:5]) + (f" und {len(alle) - 5} weitere" if len(alle) > 5 else "")
+    return ", ".join(alle[:5]) + (sprache.t(" und {0} weitere", len(alle) - 5) if len(alle) > 5 else "")
 
 
 # ---------------------------------------------------------------- A: der Aufruf selbst
@@ -417,9 +417,9 @@ def run(args: list[str], cwd, *, timeout: float = 60, input=None, text: bool = F
     elif speicher is None:
         orte = git_orte(cwd)
         if not orte:
-            return _abgelehnt([programm, *args], KEIN_PROJEKT, text)
+            return _abgelehnt([programm, *args], sprache.t(KEIN_PROJEKT), text)
         if not vertraut and (funde := gesperrt(cwd)):
-            return _abgelehnt([programm, *args], GESPERRT.format(namen=namen(funde)), text)
+            return _abgelehnt([programm, *args], sprache.t(GESPERRT).format(namen=namen(funde)), text)
         decke = orte[-1][0].parent
 
     env = {k: v for k, v in os.environ.items() if k.upper() not in _UMLENKUNG}
@@ -694,15 +694,15 @@ def vor_push(root: Path, remote: str, url: str, refs: list[str], anmeldung=None,
         r = run(["-c", 'alias.aica-hook=!f() { "$@"; }; f', "aica-hook", (h["ordner"] / "pre-push").as_posix(), remote,
                  ohne_zugang(url)], d, text=True, input="".join(zeilen), hooks=True, timeout=1800)
         if r.returncode:
-            return False, "Der Hook „pre-push“ dieses Projekts hat das Hochladen abgelehnt: " + (r.stdout + r.stderr).strip()[-1500:]
+            return False, sprache.t("Der Hook „pre-push“ dieses Projekts hat das Hochladen abgelehnt: ") + (r.stdout + r.stderr).strip()[-1500:]
     if (h and h["lfs"]) or lfs_benutzt(root):
         if not finden("git-lfs"):
-            return False, ("Dieses Projekt benutzt Git LFS für große Dateien, das Programm „git-lfs“ fehlt aber. "
-                           "Bitte installieren: https://git-lfs.com")
+            return False, (sprache.t("Dieses Projekt benutzt Git LFS für große Dateien, das Programm „git-lfs“ fehlt aber. "
+                           "Bitte installieren: https://git-lfs.com"))
         r = run(["lfs", "push", *(["--all"] if alles else []), remote, *([] if alles else refs)], root, text=True,
                 anmeldung=anmeldung, timeout=1800)
         if r.returncode:
-            return False, "Git LFS konnte die großen Dateien nicht hochladen: " + (r.stderr or r.stdout).strip()[-600:]
+            return False, sprache.t("Git LFS konnte die großen Dateien nicht hochladen: ") + (r.stderr or r.stdout).strip()[-600:]
     return True, ""
 
 

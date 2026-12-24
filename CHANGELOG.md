@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.29.0 – 24.12.2026
+
+**Englisch**
+- **Oberfläche und Meldungen auf Englisch:** Auf einem deutschen Windows bleibt die App deutsch, sonst startet sie auf Englisch. Umstellen kannst du es unter **Einstellungen → Allgemein → Sprache**.
+- **Antworten des Modells:** Das Modell antwortet weiter in der Sprache, in der du schreibst. Berichte von `/review` und `/security` kommen in der eingestellten Sprache.
+- **Installationsprogramm und Anleitung:** Das Installationsprogramm folgt der Sprache von Windows, die Anleitung gibt es auch als [README.en.md](README.en.md).
+- **Befehle heißen jetzt in beiden Sprachen englisch:** `/security` statt `/sicherheit`, `/explain` statt `/erklaere`, `/compact` statt `/kompakt`. Die alten Namen funktionieren weiter. Alles prüfen: `/security all`.
+- **Noch auf Deutsch:** „Was ist neu“ und die Aufgabentexte im Modellvergleich.
+
 ## 0.28.10 – 23.12.2026
 
 **Behoben**

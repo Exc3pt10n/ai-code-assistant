@@ -54,17 +54,17 @@ def adresse_pruefen(url: str) -> str:
         u = urlsplit(url)
         host, _ = u.hostname, u.port
     except ValueError:
-        raise ValueError("Die Adresse ist ungültig.") from None
+        raise ValueError(sprache.t("Die Adresse ist ungültig.")) from None
     if u.scheme.lower() not in ("http", "https") or not host or re.search(r"[\s\x00-\x1f\\]", url):
-        raise ValueError("Bitte eine Adresse angeben, die mit https:// beginnt.")
+        raise ValueError(sprache.t("Bitte eine Adresse angeben, die mit https:// beginnt."))
     if u.username is not None or u.password is not None:
-        raise ValueError("Bitte Zugangsdaten nicht in die Adresse schreiben, sondern ins Feld „Schlüssel“.")
+        raise ValueError(sprache.t("Bitte Zugangsdaten nicht in die Adresse schreiben, sondern ins Feld „Schlüssel“."))
     if any(_GEHEIM_NAME.search(k) for k, _ in parse_qsl(u.query, keep_blank_values=True)):
-        raise ValueError("In der Adresse steht offenbar ein Schlüssel. Er gehört ins Feld „Schlüssel“ – dort wird er "
-                         "geschützt gespeichert.")
+        raise ValueError(sprache.t("In der Adresse steht offenbar ein Schlüssel. Er gehört ins Feld „Schlüssel“ – dort wird er "
+                         "geschützt gespeichert."))
     if u.scheme.lower() == "http" and not eigener_rechner(host):
-        raise ValueError("http:// ist unverschlüsselt und nur für den eigenen Rechner (localhost) erlaubt. Bitte "
-                         "https:// verwenden.")
+        raise ValueError(sprache.t("http:// ist unverschlüsselt und nur für den eigenen Rechner (localhost) erlaubt. Bitte "
+                         "https:// verwenden."))
     return url
 
 
@@ -73,7 +73,7 @@ def schluessel_pruefen(key: str) -> str:
     if key.lower().startswith("authorization:"):
         key = key.split(":", 1)[1].strip()
     if len(key) > 8000 or not re.fullmatch(r"[\x20-\x7e]*", key):
-        raise ValueError("Der Schlüssel enthält Zeichen, die nicht erlaubt sind (z. B. einen Zeilenumbruch oder Umlaute).")
+        raise ValueError(sprache.t("Der Schlüssel enthält Zeichen, die nicht erlaubt sind (z. B. einen Zeilenumbruch oder Umlaute)."))
     return key
 
 
@@ -189,11 +189,11 @@ class HttpClient:
         from . import mcp
         timeout = timeout or mcp.START_TIMEOUT
         if self.conf.get("key_ok") is False:
-            raise mcp.McpError(f"Der Schlüssel für „{self.name}“ lässt sich hier nicht entschlüsseln – bitte neu eingeben.")
+            raise mcp.McpError(sprache.t("Der Schlüssel für „{0}“ lässt sich hier nicht entschlüsseln – bitte neu eingeben.", self.name))
         try:
             self.url = adresse_pruefen(self.url)              # auch von Hand geänderte Einträge
         except ValueError as e:
-            raise mcp.McpError(f"Server „{self.name}“: {e}") from None
+            raise mcp.McpError(sprache.t("Server „{0}“: {1}", self.name, e)) from None
         try:
             self._anmelden(timeout)
             self.tools = mcp.list_tools(self, timeout)
@@ -213,7 +213,7 @@ class HttpClient:
         try:
             self.notify("notifications/initialized", timeout=timeout)
         except _SitzungWeg:
-            raise self._fehler("verwirft die Sitzung sofort wieder.") from None
+            raise self._fehler(sprache.t("verwirft die Sitzung sofort wieder.")) from None
 
     def alive(self) -> bool:
         return self._an
@@ -259,7 +259,7 @@ class HttpClient:
 
     def _fehler(self, text: str):
         from . import mcp
-        return mcp.McpError(self._ohne_schluessel(f"Server „{self.name}“ {text}"))
+        return mcp.McpError(self._ohne_schluessel(sprache.t("Server „{0}“ {1}", self.name, text)))
 
     def notify(self, method: str, params: dict | None = None, timeout: float = 10) -> None:
         self._senden({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})}, None, timeout)
@@ -278,7 +278,7 @@ class HttpClient:
             try:
                 return self._frage(method, params, timeout, should_stop)
             except _SitzungWeg:
-                raise self._fehler("verwirft jede Sitzung sofort wieder.") from None
+                raise self._fehler(sprache.t("verwirft jede Sitzung sofort wieder.")) from None
 
     def _frage(self, method: str, params: dict, timeout: float, should_stop=lambda: False) -> dict:
         with self._nr:
@@ -287,7 +287,7 @@ class HttpClient:
         msg = self._senden({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}, rid, timeout, should_stop)
         if msg.get("error"):
             e = msg["error"] if isinstance(msg["error"], dict) else {"message": str(msg["error"])}
-            raise self._fehler(f"meldet einen Fehler: {str(e.get('message', e))[:1000]}")
+            raise self._fehler(sprache.t("meldet einen Fehler: {0}", str(e.get('message', e))[:1000]))
         r = msg.get("result")
         return r if isinstance(r, dict) else {}
 
@@ -306,9 +306,9 @@ class HttpClient:
         ende, grund = time.monotonic() + timeout, ""
         while not a.fertig.wait(0.1):
             if should_stop():
-                grund = "– Aufruf abgebrochen."
+                grund = sprache.t("– Aufruf abgebrochen.")
             elif time.monotonic() > ende:
-                grund = f"hat nicht innerhalb von {int(timeout)} s geantwortet ({msg.get('method')})."
+                grund = sprache.t("hat nicht innerhalb von {0} s geantwortet ({1}).", int(timeout), msg.get('method'))
             if grund:
                 a.trennen()
                 if rid is not None and msg.get("method") != "initialize":
@@ -334,14 +334,14 @@ class HttpClient:
     def _netzfehler(self, e: BaseException) -> str:
         g = getattr(e, "reason", None) or e
         if isinstance(g, ssl.SSLCertVerificationError):
-            return "hat kein gültiges Zertifikat – die Verbindung wurde nicht aufgebaut."
+            return sprache.t("hat kein gültiges Zertifikat – die Verbindung wurde nicht aufgebaut.")
         if isinstance(g, socket.gaierror):
-            return "ist nicht erreichbar: Der Name in der Adresse ist unbekannt (oder es gibt kein Internet)."
+            return sprache.t("ist nicht erreichbar: Der Name in der Adresse ist unbekannt (oder es gibt kein Internet).")
         if isinstance(g, (TimeoutError, socket.timeout)):
-            return "antwortet nicht (Zeitlimit)."
+            return sprache.t("antwortet nicht (Zeitlimit).")
         if isinstance(g, ConnectionRefusedError):
-            return "ist nicht erreichbar: Unter der Adresse läuft gerade nichts."
-        return f"ist nicht erreichbar oder antwortet unverständlich ({type(g).__name__}: {str(g)[:200]})."
+            return sprache.t("ist nicht erreichbar: Unter der Adresse läuft gerade nichts.")
+        return sprache.t("ist nicht erreichbar oder antwortet unverständlich ({0}: {1}).", type(g).__name__, str(g)[:200])
 
     # -- HTTP
     def _post(self, a: _Anfrage, msg: dict, rid: int | None, timeout: float) -> dict:
@@ -364,7 +364,7 @@ class HttpClient:
                     raise self._http_fehler(e) from None
             with resp:
                 return self._antwort(a, resp, msg, rid, timeout)
-        raise self._fehler("leitet immer wieder weiter.")
+        raise self._fehler(sprache.t("leitet immer wieder weiter."))
 
     def _neues_token(self, kopf: str) -> bool:
         if not kopf:
@@ -372,23 +372,23 @@ class HttpClient:
         try:
             return bool(self._zugang.erneuern(kopf.removeprefix("Bearer ")))
         except mcp_oauth.AnmeldeFehler as e:
-            raise self._fehler(f"lehnt die Anmeldung ab, und sie lässt sich gerade nicht erneuern: {e}") from None
+            raise self._fehler(sprache.t("lehnt die Anmeldung ab, und sie lässt sich gerade nicht erneuern: {0}", e)) from None
 
     def _anmeldung_fehlt(self, e: urllib.error.HTTPError):
         """Meldung, wenn eine (neue) Anmeldung im Browser hilft; sonst None."""
         if not self._zugang:
             return None
-        ort = "in den Einstellungen unter Erweiterungen → MCP-Server"
+        ort = sprache.t("in den Einstellungen unter Erweiterungen → MCP-Server")
         auf = mcp_oauth.bearer(e.headers) or {}
         if e.code == 403 and auf.get("error") == "insufficient_scope" and self._zugang.token():
             self._zugang.rechte_fehlen(auf.get("scope") or "")
-            return self._fehler(f"verlangt dafür weitere Rechte. Klicke {ort} auf „Neu anmelden“.")
+            return self._fehler(sprache.t("verlangt dafür weitere Rechte. Klicke {0} auf „Neu anmelden“.", ort))
         if e.code == 401 and self._zugang.abgelaufen():
-            return self._fehler(f"– die Anmeldung ist abgelaufen. Klicke {ort} auf „Neu anmelden“.")
+            return self._fehler(sprache.t("– die Anmeldung ist abgelaufen. Klicke {0} auf „Neu anmelden“.", ort))
         if e.code == 401 and self._zugang.token():
-            return self._fehler(f"lehnt die Anmeldung ab. Klicke {ort} auf „Abmelden“ und melde dich neu an.")
+            return self._fehler(sprache.t("lehnt die Anmeldung ab. Klicke {0} auf „Abmelden“ und melde dich neu an.", ort))
         if e.code == 401 and "resource_metadata" in auf:
-            return self._fehler(f"verlangt eine Anmeldung im Browser (OAuth). Klicke {ort} auf „Anmelden“.")
+            return self._fehler(sprache.t("verlangt eine Anmeldung im Browser (OAuth). Klicke {0} auf „Anmelden“.", ort))
         return None
 
     def _weiter(self, url: str, ziel: str) -> str:
@@ -399,8 +399,8 @@ class HttpClient:
             gleich = False
         if not gleich:
             host = _host(neu)
-            raise self._fehler(f"leitet auf einen anderen Server weiter ({host}). Dorthin schickt AI Code Assistant weder "
-                               "Schlüssel noch Daten. Wenn du ihm vertraust, trage seine Adresse selbst ein.")
+            raise self._fehler(sprache.t("leitet auf einen anderen Server weiter ({0}). Dorthin schickt AI Code Assistant weder "
+                                 "Schlüssel noch Daten. Wenn du ihm vertraust, trage seine Adresse selbst ein.", host))
         return neu
 
     def _http_fehler(self, e: urllib.error.HTTPError):
@@ -410,8 +410,8 @@ class HttpClient:
             anmelden = self._anmeldung_fehlt(e)
             if anmelden:
                 return anmelden
-            return self._fehler(f"lehnt den Zugang ab (HTTP {e.code}). " + (
-                "Bitte den Schlüssel prüfen." if self.conf.get("key") else "Er verlangt einen Schlüssel oder eine Anmeldung."))
+            return self._fehler(sprache.t("lehnt den Zugang ab (HTTP {0}). ", e.code) + (
+                sprache.t("Bitte den Schlüssel prüfen.") if self.conf.get("key") else sprache.t("Er verlangt einen Schlüssel oder eine Anmeldung.")))
         try:
             text = e.read(3000).decode("utf-8", "replace")
         except OSError:
@@ -423,8 +423,8 @@ class HttpClient:
         except (ValueError, RecursionError):
             pass
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", text)).strip()[:300]
-        return self._fehler(f"antwortet mit HTTP {e.code}" + (f": {text}" if text else "") + (
-            ". Stimmt die Adresse? Sie endet oft auf /mcp." if e.code in (404, 405) else ""))
+        return self._fehler(sprache.t("antwortet mit HTTP {0}", e.code) + (f": {text}" if text else "") + (
+            sprache.t(". Stimmt die Adresse? Sie endet oft auf /mcp.") if e.code in (404, 405) else ""))
 
     def _antwort(self, a: _Anfrage, resp, msg: dict, rid: int | None, timeout: float) -> dict:
         if msg.get("method") == "initialize":
@@ -438,16 +438,15 @@ class HttpClient:
                 treffer = self._verarbeiten(text, rid, timeout)
                 if treffer is not None:
                     return treffer
-            raise self._fehler("hat die Verbindung beendet, bevor die Antwort da war.")
+            raise self._fehler(sprache.t("hat die Verbindung beendet, bevor die Antwort da war."))
         if art != "application/json":
-            raise self._fehler(f"antwortet nicht wie ein MCP-Server (Inhalt: {art or 'keiner'}). Stimmt die Adresse? Sie "
-                               "endet oft auf /mcp.")
+            raise self._fehler(sprache.t("antwortet nicht wie ein MCP-Server (Inhalt: {0}). Stimmt die Adresse? Sie endet oft auf /mcp.", art or sprache.t('keiner')))
         roh = resp.read(MAX_ANTWORT + 1)
         if len(roh) > MAX_ANTWORT:
-            raise self._fehler("schickt eine zu große Antwort.")
+            raise self._fehler(sprache.t("schickt eine zu große Antwort."))
         treffer = self._verarbeiten(roh.decode("utf-8", "replace"), rid, timeout)
         if treffer is None:
-            raise self._fehler("hat keine passende Antwort geschickt.")
+            raise self._fehler(sprache.t("hat keine passende Antwort geschickt."))
         return treffer
 
     def _zeilen(self, a: _Anfrage, resp):
@@ -458,7 +457,7 @@ class HttpClient:
                 return
             gesamt += len(z)
             if gesamt > MAX_ANTWORT:
-                raise self._fehler("schickt eine zu große Antwort.")
+                raise self._fehler(sprache.t("schickt eine zu große Antwort."))
             yield z
 
     def _verarbeiten(self, text: str, rid: int, timeout: float) -> dict | None:
@@ -510,4 +509,5 @@ def _host(url: str) -> str:
         return "unbekannt"
 
 
+from . import sprache
 from . import mcp_oauth  # noqa: E402 – am Ende, weil mcp_oauth die Helfer von hier benutzt

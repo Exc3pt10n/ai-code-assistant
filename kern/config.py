@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import sprache
 
 APP_NAME = "AI Code Assistant"
 
@@ -48,14 +49,15 @@ def broad_folder(path, home=None) -> str | None:
 
     pk, hk = key(p), key(h)
     if len(p.parts) <= 1:
-        return f"Laufwerk {p.drive}" if p.drive else "Wurzelverzeichnis"
+        return sprache.t("Laufwerk {0}", p.drive) if p.drive else sprache.t("Wurzelverzeichnis")
     if pk == hk:
-        return "Benutzerordner"
+        return sprache.t("Benutzerordner")
     if len(hk) > 1 and pk == hk[:-1]:
-        return "Ordner aller Benutzer"
+        return sprache.t("Ordner aller Benutzer")
     parent = pk[:-1]
     if parent == hk or parent == hk + ("onedrive",):
-        return BROAD_NAMES.get(p.name.casefold())
+        name = BROAD_NAMES.get(p.name.casefold())
+        return name and sprache.t(name)
     return None
 
 
@@ -208,6 +210,7 @@ DEFAULTS = {
     "chat_project_auto": False,     # einmalig: alte Einstellung „aus“ auf „an“ umgestellt (0.17.1)
     "work_mode": "code",            # „code“: Modell ändert Dateien; „chat“: Modell liest nur und antwortet
     "project_mode": "",             # work_mode, das der Nutzer zuletzt in einem Projekt gewählt hat (ohne Projekt: chat)
+    "language": "auto",             # Sprache der App: auto (wie Windows), de oder en
     "ui_prefs": {},                 # Anzeige: aufgeklappte Bereiche, Aufteilung der Umgebung …
     "ui_zoom": 1.0,                 # Größe der Oberfläche (Strg + Mausrad / Strg + Plus/Minus/0)
     "last_seen_version": "",        # für „Was ist neu“ nach einem Update
@@ -283,8 +286,9 @@ class Settings:
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
                 if not isinstance(data, dict):
-                    raise ValueError("kein Objekt")
+                    raise ValueError(sprache.t("kein Objekt"))
                 self.values.update(data)
+                sprache.setzen(self.values.get("language"))
             except (OSError, ValueError):
                 self._keep_broken()
         self._decrypt_secrets()
@@ -298,11 +302,11 @@ class Settings:
         backup = self.path.with_name(f"{self.path.name}.defekt-{stamp}")
         try:
             self.path.replace(backup)
-            self.notices.append(f"Die Einstellungen waren beschädigt und wurden zurückgesetzt. "
-                                f"Die alte Datei liegt als „{backup.name}“ im Datenordner.")
+            self.notices.append(sprache.t("Die Einstellungen waren beschädigt und wurden zurückgesetzt. Die alte Datei liegt als "
+                                  "„{0}“ im Datenordner.", backup.name))
         except OSError:
-            self.notices.append("Die Einstellungen ließen sich nicht lesen und gelten bis zum nächsten Speichern "
-                                "als zurückgesetzt.")
+            self.notices.append(sprache.t("Die Einstellungen ließen sich nicht lesen und gelten bis zum nächsten Speichern "
+                                "als zurückgesetzt."))
 
     def _decrypt_secrets(self):
         from . import geheim
@@ -316,9 +320,9 @@ class Settings:
             if not ok:
                 lost.append(k)
         if lost:
-            names = {"github_token": "GitHub-Zugang", "web_ollama_key": "Websuche-Schlüssel"}
-            self.notices.append(" und ".join(names.get(k, k) for k in lost) + " ließ sich auf diesem PC/Konto nicht "
-                                "entschlüsseln und muss neu eingegeben werden.")
+            names = {"github_token": sprache.t("GitHub-Zugang"), "web_ollama_key": sprache.t("Websuche-Schlüssel")}
+            self.notices.append(sprache.t(" und ").join(names.get(k, k) for k in lost) + sprache.t(" ließ sich auf diesem PC/Konto nicht "
+                                "entschlüsseln und muss neu eingegeben werden."))
         if plain and geheim.available():         # Altbestand im Klartext → gleich verschlüsselt speichern
             try:
                 self._save()

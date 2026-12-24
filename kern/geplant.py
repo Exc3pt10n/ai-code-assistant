@@ -21,7 +21,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import gitchat, protokoll, sessions, warteschlange, zweig, zweigname
+from . import gitchat, protokoll, sessions, sprache, warteschlange, zweig, zweigname
 from .config import broad_folder, data_dir, ersetzen, is_free_dir
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS
@@ -84,21 +84,21 @@ def pruefe(b: dict, broad_ok=()) -> dict:
     """Eingaben aus der Oberfläche prüfen → bereinigte Felder oder ValueError mit verständlichem Text."""
     text = str(b.get("text") or "").strip()[:20000]
     if not text:
-        raise ValueError("Bitte beschreiben, was der Auftrag tun soll.")
-    if re.match(r"/kompakt\b", text):
-        raise ValueError("„/kompakt“ gibt es nur in einem offenen Chat.")
+        raise ValueError(sprache.t("Bitte beschreiben, was der Auftrag tun soll."))
+    if re.match(r"/(kompakt|compact)\b", text):
+        raise ValueError(sprache.t("„/compact“ gibt es nur in einem offenen Chat."))
     p = Path(str(b.get("project") or "").strip() or "-")
     if not p.is_absolute() or not p.is_dir() or is_free_dir(p):
-        raise ValueError("Bitte einen vorhandenen Projektordner angeben.")
+        raise ValueError(sprache.t("Bitte einen vorhandenen Projektordner angeben."))
     p = p.resolve()
     if broad_folder(p) and str(p) not in broad_ok:
-        raise ValueError(f"Dieser Ordner ist als Projekt zu allgemein ({broad_folder(p)}).")
+        raise ValueError(sprache.t("Dieser Ordner ist als Projekt zu allgemein ({0}).", broad_folder(p)))
     mode, kind = b.get("mode"), b.get("kind")
     if mode not in ("lesen", "zweig") or kind not in ("taeglich", "wochentage", "stunden"):
-        raise ValueError("Diese Auswahl gibt es nicht.")
+        raise ValueError(sprache.t("Diese Auswahl gibt es nicht."))
     if mode == "zweig" and not ((p / ".git").exists() and gitchat.is_repo(p) and gitchat.has_commits(p)):
-        raise ValueError("Ändern geht nur in Projekten mit Git und mindestens einem Commit, weil jeder Lauf einen "
-                         "eigenen Zweig bekommt. Bitte „Nur lesen“ wählen.")
+        raise ValueError(sprache.t("Ändern geht nur in Projekten mit Git und mindestens einem Commit, weil jeder Lauf einen "
+                         "eigenen Zweig bekommt. Bitte „Nur lesen“ wählen."))
     job = {"project": str(p), "text": text, "mode": mode, "kind": kind, "enabled": b.get("enabled") is not False,
            "time": "", "days": [], "hours": 0}
     if kind == "stunden":
@@ -107,15 +107,15 @@ def pruefe(b: dict, broad_ok=()) -> dict:
         except (TypeError, ValueError):
             job["hours"] = 0
         if not 1 <= job["hours"] <= 168:
-            raise ValueError("Bitte 1 bis 168 Stunden angeben.")
+            raise ValueError(sprache.t("Bitte 1 bis 168 Stunden angeben."))
         return job
     job["time"] = str(b.get("time") or "")
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", job["time"]):
-        raise ValueError("Bitte eine Uhrzeit angeben, zum Beispiel 02:00.")
+        raise ValueError(sprache.t("Bitte eine Uhrzeit angeben, zum Beispiel 02:00."))
     if kind == "wochentage":
         job["days"] = sorted({d for d in b.get("days") or [] if type(d) is int and 0 <= d <= 6})
         if not job["days"]:
-            raise ValueError("Bitte mindestens einen Wochentag wählen.")
+            raise ValueError(sprache.t("Bitte mindestens einen Wochentag wählen."))
     return job
 
 
@@ -174,7 +174,7 @@ def _pakete_mitnehmen(root: Path, ordner: Path, halt) -> str:
         except (OSError, shutil.Error):
             _weg(ordner / n)
             fehlt.append(n)
-    return f"Nicht in die Kopie übernommen: {', '.join(fehlt)} – Tests können deshalb scheitern." if fehlt else ""
+    return sprache.t("Nicht in die Kopie übernommen: {0} – Tests können deshalb scheitern.", ', '.join(fehlt)) if fehlt else ""
 
 
 def kopie_anlegen(root: Path, ordner: Path, text: str, now: float, halt=lambda: False) -> dict:
@@ -183,7 +183,7 @@ def kopie_anlegen(root: Path, ordner: Path, text: str, now: float, halt=lambda: 
     if ordner.exists():                                # voriger Lauf wurde hart beendet (App oder Rechner aus)
         rest = kopie_abschliessen(root, ordner, text)
         if rest["branch"]:
-            notes.append(f"Vom abgebrochenen vorigen Lauf gesichert: Zweig {rest['branch']}.")
+            notes.append(sprache.t("Vom abgebrochenen vorigen Lauf gesichert: Zweig {0}.", rest['branch']))
     ordner.parent.mkdir(parents=True, exist_ok=True)
     _g(root, "worktree", "prune")
     base = git(root, "branch", "--show-current").strip() or git(root, "rev-parse", "--short", "HEAD").strip()
@@ -193,7 +193,7 @@ def kopie_anlegen(root: Path, ordner: Path, text: str, now: float, halt=lambda: 
         name, k = f"{first}-{k}", k + 1
     _g(root, "worktree", "add", "-q", "-b", name, str(ordner), "HEAD", timeout=600)
     if zweig.changed(root):
-        notes.append("Deine offenen Änderungen sind nicht dabei; geprüft wurde der letzte Commit.")
+        notes.append(sprache.t("Deine offenen Änderungen sind nicht dabei; geprüft wurde der letzte Commit."))
     notes.append(_pakete_mitnehmen(root, ordner, halt))
     return {"branch": name, "base": base, "note": " ".join(n for n in notes if n)}
 
@@ -204,25 +204,25 @@ def kopie_abschliessen(root: Path, ordner: Path, text: str, branch: str = "") ->
     if not zweig._exists(ordner, "HEAD") or not (ordner / ".git").is_file():
         ziel = ordner.with_name(f"{ordner.name}-rest-{secrets.token_hex(3)}")      # gehört zu keinem Projekt mehr
         ordner.rename(ziel)
-        return {"branch": None, "commit": None, "note": f"Rest eines alten Laufs liegt in {ziel}."}
+        return {"branch": None, "commit": None, "note": sprache.t("Rest eines alten Laufs liegt in {0}.", ziel)}
     jetzt = git(ordner, "branch", "--show-current").strip()
     branch = branch or jetzt
     if not branch.startswith(ZWEIG):
-        raise GitError(f"Die Kopie {ordner} steht auf einem unerwarteten Zweig ({branch or 'keiner'}).")
+        raise GitError(sprache.t("Die Kopie {0} steht auf einem unerwarteten Zweig ({1}).", ordner, branch or 'keiner'))
     if jetzt != branch:                                # ein Skript hat umgeschaltet: Dateien behalten, Zweig richtigstellen
         _g(ordner, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
         _g(ordner, "reset", "-q")
     alle = zweig.changed(ordner)
     files = sorted(f for f in alle if not SECRET_PATTERNS.search(f))
     if len(files) < len(alle):
-        note = "Dateien mit möglichen Zugangsdaten wurden nicht gesichert."
+        note = sprache.t("Dateien mit möglichen Zugangsdaten wurden nicht gesichert.")
     if files:
         who = [] if git(ordner, "config", "user.email", check=False).strip() else [
             "-c", f"user.name={warteschlange.FALLBACK_NAME}", "-c", f"user.email={warteschlange.FALLBACK_MAIL}"]
         _g(ordner, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
            inp=zweig._nul(":(literal)" + f for f in files))
         _g(ordner, *who, "commit", "-q", "--no-verify", "-m",
-           f"Geplanter Auftrag: {warteschlange.title(text)}\n\n{text[:4000]}")
+           sprache.t("Geplanter Auftrag: {0}\n\n{1}", warteschlange.title(text), text[:4000]))
     # leer: Alles auf dem Zweig gibt es schon auf einem anderen (auch wenn der Nutzer inzwischen umgeschaltet hat)
     leer = git(root, "rev-list", "--count", branch, "--not", "HEAD", f"--exclude={branch}", "--branches",
                "--remotes").strip() == "0"
@@ -287,7 +287,7 @@ class Geplant:
     def _job(self, jid: str) -> dict:
         job = next((j for j in self._laden() if j["id"] == jid), None)
         if not job:
-            raise ValueError("Diesen Auftrag gibt es nicht mehr.")
+            raise ValueError(sprache.t("Diesen Auftrag gibt es nicht mehr."))
         return job
 
     def _melden(self) -> None:
@@ -304,9 +304,9 @@ class Geplant:
             last = dict(j.get("last") or {})
             laeuft = bool(cur and cur["id"] == j["id"])
             if last.get("status") == "läuft" and not laeuft:
-                last.update(status="abgebrochen", text="Die App wurde während des Laufs beendet.")
+                last.update(status="abgebrochen", text=sprache.t("Die App wurde während des Laufs beendet."))
             if last:
-                last["label"] = STATUS.get(last.get("status"), last.get("status"))
+                last["label"] = sprache.t(STATUS.get(last.get("status"), last.get("status") or ""))
                 if last.get("sid") not in chats:
                     last["sid"] = None                 # Chat wurde gelöscht
             out.append({**{k: j[k] for k in ("id", "project", "text", "mode", "kind", "time", "days", "hours", "enabled")},
@@ -326,16 +326,16 @@ class Geplant:
             jobs, jid = self._laden(), str(b.get("id") or "")
             if jid:
                 if self.cur and self.cur["id"] == jid:
-                    raise ValueError("Dieser Auftrag läuft gerade. Bitte warten oder zuerst stoppen.")
+                    raise ValueError(sprache.t("Dieser Auftrag läuft gerade. Bitte warten oder zuerst stoppen."))
                 job = next((j for j in jobs if j["id"] == jid), None)
                 if not job:
-                    raise ValueError("Diesen Auftrag gibt es nicht mehr.")
+                    raise ValueError(sprache.t("Diesen Auftrag gibt es nicht mehr."))
                 if any(job[k] != neu[k] for k in ("kind", "time", "days", "hours", "enabled")):
                     job["stand"] = now                 # neuer Zeitplan zählt ab jetzt, nichts nachholen
                 job.update(neu)
             else:
                 if len(jobs) >= MAX_AUFTRAEGE:
-                    raise ValueError(f"Höchstens {MAX_AUFTRAEGE} geplante Aufträge.")
+                    raise ValueError(sprache.t("Höchstens {0} geplante Aufträge.", MAX_AUFTRAEGE))
                 jid = secrets.token_hex(4)
                 jobs.append({"id": jid, **neu, "stand": now, "last": None})
             self._speichern(jobs)
@@ -350,14 +350,14 @@ class Geplant:
     def loeschen(self, jid: str) -> None:
         with self.lock:
             if self.cur and self.cur["id"] == jid:
-                raise ValueError("Dieser Auftrag läuft gerade. Bitte zuerst stoppen.")
+                raise ValueError(sprache.t("Dieser Auftrag läuft gerade. Bitte zuerst stoppen."))
             job = self._job(jid)
             ordner = self._ordner(job)
             if ordner.exists():                        # Rest eines hart beendeten Laufs: Arbeit auf dem Zweig sichern
                 try:
                     kopie_abschliessen(Path(job["project"]), ordner, job["text"])
                 except (GitError, OSError) as e:
-                    raise ValueError(f"Die Kopie des letzten Laufs ließ sich nicht aufräumen: {e}") from None
+                    raise ValueError(sprache.t("Die Kopie des letzten Laufs ließ sich nicht aufräumen: {0}", e)) from None
             self._speichern([j for j in self._laden() if j["id"] != jid])
         self._melden()
 
@@ -387,28 +387,28 @@ class Geplant:
         """Grund, warum gerade kein geplanter Auftrag beginnen darf."""
         a = self.app
         if (a.agent and a.agent.busy) or a.queue_cur is not None:
-            return "AI Code Assistant arbeitet gerade an einem Auftrag."
+            return sprache.t("AI Code Assistant arbeitet gerade an einem Auftrag.")
         if a.queue and not a.queue_paused:
-            return "In der Warteschlange stehen noch Aufträge."
+            return sprache.t("In der Warteschlange stehen noch Aufträge.")
         if a.comparing or a.speedtesting:
-            return "Es läuft gerade ein Test."
+            return sprache.t("Es läuft gerade ein Test.")
         if a.indexing:
-            return "Das Projekt wird gerade eingelesen."
+            return sprache.t("Das Projekt wird gerade eingelesen.")
         if a.pulling and not a.pulling.get("done"):
-            return "Es wird gerade ein Modell geladen."
+            return sprache.t("Es wird gerade ein Modell geladen.")
         if a.update.get("status") == "installing":
-            return "Es wird gerade ein Update installiert."
+            return sprache.t("Es wird gerade ein Update installiert.")
         return None
 
     def frei_oder_fehler(self) -> None:
         """Für alles, was das Modell braucht: verständlich ablehnen, solange ein geplanter Auftrag läuft."""
         if self.cur:
-            raise ValueError(f"Gerade läuft der geplante Auftrag „{self.cur['title']}“. Bitte warten – oder links "
-                             "unter „Geplante Aufträge“ stoppen.")
+            raise ValueError(sprache.t("Gerade läuft der geplante Auftrag „{0}“. Bitte warten – oder links unter „Geplante "
+                               "Aufträge“ stoppen.", self.cur['title']))
 
     def chat_frei(self, sid: str) -> None:
         if self.cur and self.cur["sid"] == sid:
-            raise ValueError("Dieser geplante Auftrag läuft noch. Bitte warten oder unter „Geplante Aufträge“ stoppen.")
+            raise ValueError(sprache.t("Dieser geplante Auftrag läuft noch. Bitte warten oder unter „Geplante Aufträge“ stoppen."))
 
     def tick(self, now: float | None = None) -> bool:
         """Nachsehen, ob etwas fällig ist → True, wenn ein Auftrag gestartet wurde."""
@@ -436,12 +436,12 @@ class Geplant:
             self.frei_oder_fehler()
             grund = self.beschaeftigt()
             if grund:
-                raise ValueError(grund + " Bitte danach noch einmal versuchen.")
+                raise ValueError(grund + sprache.t(" Bitte danach noch einmal versuchen."))
             self._start(self._job(jid), now or time.time())
 
     def stoppen(self) -> None:
         if not self.cur:
-            raise ValueError("Es läuft gerade kein geplanter Auftrag.")
+            raise ValueError(sprache.t("Es läuft gerade kein geplanter Auftrag."))
         self._halt.set()
         if self._lauf:
             self._lauf.stoppen()
@@ -472,7 +472,7 @@ class Geplant:
         except (GitError, ValueError, OSError) as e:
             last["text"] = protokoll.redact(str(e))
         except Exception as e:  # noqa: BLE001 – Ergebnis zeigen statt still zu verschwinden
-            last["text"] = f"Interner Fehler (Nr. {protokoll.error('Geplanter Auftrag', e)}), Details im Fehlerprotokoll."
+            last["text"] = sprache.t("Interner Fehler (Nr. {0}), Details im Fehlerprotokoll.", protokoll.error('Geplanter Auftrag', e))
         finally:
             self._lauf = None
             try:
@@ -485,7 +485,7 @@ class Geplant:
             self.app.bus.publish({"type": "sessions"})
             if not self._ende.is_set():
                 self.app.bus.publish({"type": "notice_global", "text":
-                                      f"Geplanter Auftrag „{cur['title']}“: {STATUS.get(last['status'], last['status'])}."})
+                                      sprache.t("Geplanter Auftrag „{0}“: {1}.", cur['title'], STATUS.get(last['status'], last['status']))})
                 self.app._queue_next()                 # inzwischen eingereihte Aufträge des Nutzers
 
     def _gedaechtnis(self, st: LaufSettings) -> None:
@@ -499,11 +499,11 @@ class Geplant:
         root, zweigig = Path(job["project"]), job["mode"] == "zweig"
         st = LaufSettings(self.app.settings.values)
         if not root.is_dir():
-            raise ValueError("Der Projektordner ist nicht mehr da.")
+            raise ValueError(sprache.t("Der Projektordner ist nicht mehr da."))
         if not st["model"]:
-            raise ValueError("Es ist kein Modell ausgewählt.")
+            raise ValueError(sprache.t("Es ist kein Modell ausgewählt."))
         if not self.app.backend.status().get("running"):
-            raise ValueError("Der Modell-Server (Ollama) war nicht erreichbar.")
+            raise ValueError(sprache.t("Der Modell-Server (Ollama) war nicht erreichbar."))
         ordner, k = self._ordner(job), {"branch": None, "base": None, "note": ""}
         res, lauf = {"status": "abgebrochen", "antwort": "", "fehler": "abgebrochen"}, None
 
@@ -536,10 +536,10 @@ class Geplant:
                     e = kopie_abschliessen(root, ordner, job["text"], k["branch"])
                     k.update(branch=e["branch"], commit=e["commit"], note=" ".join(x for x in (k["note"], e["note"]) if x))
                 except (GitError, OSError) as e:
-                    k["note"] = f"{k['note']} Die Änderungen liegen noch in {ordner}: {e}".strip()
+                    k["note"] = sprache.t("{0} Die Änderungen liegen noch in {1}: {2}", k['note'], ordner, e).strip()
                     res = {**res, "status": "fehler"}
         if lauf is not None:
-            lauf.events.append({"type": "geplant_bericht", "status": STATUS.get(res["status"], res["status"]),
+            lauf.events.append({"type": "geplant_bericht", "status": sprache.t(STATUS.get(res["status"], res["status"])),
                                 "ok": res["status"] == "fertig", "mode": job["mode"], "branch": k["branch"],
                                 "base": k["base"], "commit": k.get("commit"), "changed": len(res.get("dateien") or []),
                                 "note": k["note"], "abgelehnt": (res.get("abgelehnt") or [])[:20],

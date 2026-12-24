@@ -19,6 +19,8 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
+from . import sprache
+
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Code-Assistant"
 MAX_BYTES = 3 * 1024 * 1024
 MAX_TEXT = 20000
@@ -35,17 +37,17 @@ class WebError(Exception):
 def _blocked_host(host: str) -> str | None:
     """Grund, warum eine Adresse nicht abgerufen wird – oder None."""
     if not host:
-        return "keine Adresse"
+        return sprache.t("keine Adresse")
     h = host.strip("[]").lower()
     if h in ("localhost",) or h.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa")):
-        return "Adressen im lokalen Netz sind gesperrt"
+        return sprache.t("Adressen im lokalen Netz sind gesperrt")
     try:
         infos = socket.getaddrinfo(h, None)
     except OSError:
-        raise WebError(f"Adresse nicht gefunden: {host}") from None
+        raise WebError(sprache.t("Adresse nicht gefunden: {0}", host)) from None
     for info in infos:
         if _lokal(info[4][0]):
-            return "Adressen im lokalen Netz sind gesperrt"
+            return sprache.t("Adressen im lokalen Netz sind gesperrt")
     return None
 
 
@@ -67,7 +69,7 @@ def _lokal(adresse: str) -> bool:
 def check_url(url: str) -> str:
     u = urllib.parse.urlparse(str(url).strip())
     if u.scheme not in ("http", "https"):
-        raise WebError("Nur http- und https-Adressen sind erlaubt")
+        raise WebError(sprache.t("Nur http- und https-Adressen sind erlaubt"))
     why = _blocked_host(u.hostname or "")
     if why:
         raise WebError(why)
@@ -107,7 +109,7 @@ class _Leitung:
         while not self._fertig.wait(0.2):
             if not self.grund:
                 self.grund = "abgebrochen" if self._stop() else \
-                    "Die Seite antwortet zu langsam" if time.monotonic() > ende else ""
+                    sprache.t("Die Seite antwortet zu langsam") if time.monotonic() > ende else ""
             if self.grund:                              # wiederholt: eine Weiterleitung öffnet eine neue Verbindung
                 try:
                     self.sock.shutdown(socket.SHUT_RDWR)
@@ -159,8 +161,8 @@ class _Leitung:
                     return verbinden(ziel)
                 infos = socket.getaddrinfo(ziel[0], ziel[1], 0, socket.SOCK_STREAM)
                 if any(_lokal(i[4][0]) for i in infos):
-                    raise WebError("Adressen im lokalen Netz sind gesperrt")
-                fehler: OSError = OSError("keine Adresse")
+                    raise WebError(sprache.t("Adressen im lokalen Netz sind gesperrt"))
+                fehler: OSError = OSError(sprache.t("keine Adresse"))
                 for i in infos:
                     try:
                         return verbinden((i[4][0], ziel[1]))
@@ -278,7 +280,7 @@ def _json_antwort(roh: bytes):
     try:
         return json.loads(roh.decode("utf-8", errors="replace"))
     except RecursionError:
-        raise WebError("Die Antwort ist zu tief verschachtelt") from None
+        raise WebError(sprache.t("Die Antwort ist zu tief verschachtelt")) from None
 
 
 def _json_lesbar(text: str) -> str:
@@ -313,9 +315,9 @@ def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dic
     except WebError:
         raise
     except urllib.error.HTTPError as e:
-        raise WebError(f"Die Seite antwortet mit Fehler {e.code}") from None
+        raise WebError(sprache.t("Die Seite antwortet mit Fehler {0}", e.code)) from None
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
-        raise WebError(f"Seite nicht erreichbar: {getattr(e, 'reason', e)}") from None
+        raise WebError(sprache.t("Seite nicht erreichbar: {0}", getattr(e, 'reason', e))) from None
     charset = re.search(r"charset=[\"']?([\w-]+)", ctype)
     try:
         # nur Zeichensätze echter Webseiten: „punycode“ u. Ä. rechnen bei großen Seiten minutenlang
@@ -323,7 +325,7 @@ def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dic
     except (LookupError, ValueError):
         text = raw.decode("utf-8", errors="replace")
     if "pdf" in ctype:
-        raise WebError("PDF-Dateien kann AI Code Assistant nicht lesen")
+        raise WebError(sprache.t("PDF-Dateien kann AI Code Assistant nicht lesen"))
     title = ""
     if "html" in ctype or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
         title, text = html_to_text(text)
@@ -410,12 +412,12 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
     Suchmaschine `engine`; "aus" = nicht nutzen), sonst DuckDuckGo direkt. Liefert (Treffer, Name des Anbieters)."""
     query = str(query).strip()[:300]
     if not query:
-        raise WebError("leere Suchanfrage")
+        raise WebError(sprache.t("leere Suchanfrage"))
     if not searxng_url and not ollama_key and BROWSER is not None and engine != "aus":
         from . import browsersuche
         name = (browsersuche.ENGINES.get(engine) or browsersuche.ENGINES[browsersuche.DEFAULT_ENGINE])["name"]
         try:
-            return BROWSER.search(query, n, engine, should_stop), f"{name} im Browserfenster"
+            return BROWSER.search(query, n, engine, should_stop), sprache.t("{0} im Browserfenster", name)
         except browsersuche.BrowserSearchError as e:
             if should_stop():
                 raise WebError(str(e)) from e
@@ -451,9 +453,9 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
                 doc = _read(resp).decode("utf-8", errors="replace")
             res = parse_ddg(doc)
             if not res and ("anomaly" in doc.lower() or "challenge" in doc.lower()):
-                raise SearchBlocked("DuckDuckGo blockiert gerade automatische Suchanfragen. Im App-Fenster unter Windows "
+                raise SearchBlocked(sprache.t("DuckDuckGo blockiert gerade automatische Suchanfragen. Im App-Fenster unter Windows "
                                     "sucht AI Code Assistant stattdessen im Browserfenster (⚙ → Allgemein → "
-                                    "Suchmaschine).")
+                                    "Suchmaschine)."))
             who = "DuckDuckGo"
     except WebError:
         raise
@@ -461,15 +463,15 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
         reason = _error_text(e)
         if ollama_key and not searxng_url:
             if e.code in (401, 403):
-                raise WebError("Die Ollama-Websuche lehnt den Schlüssel ab (⚙ → Allgemein → Internet)"
+                raise WebError(sprache.t("Die Ollama-Websuche lehnt den Schlüssel ab (⚙ → Allgemein → Internet)")
                                + (f": {reason}" if reason else "")) from None
             if e.code == 402:
-                raise WebError("Ollama lehnt die Websuche ab: Für dein Konto ist gerade kein Suchkontingent frei "
-                               "(Fehler 402)" + (f" – Ollama meldet: „{reason}“" if reason else "")
-                               + ". Prüfe dein Konto auf ollama.com (Settings).") from None
+                raise WebError(sprache.t("Ollama lehnt die Websuche ab: Für dein Konto ist gerade kein Suchkontingent frei "
+                               "(Fehler 402)") + (sprache.t(" – Ollama meldet: „{0}“", reason) if reason else "")
+                               + sprache.t(". Prüfe dein Konto auf ollama.com (Settings).")) from None
             if e.code == 429:
-                raise WebError("Zu viele Suchanfragen an Ollama in kurzer Zeit (Fehler 429) – bitte etwas warten") from None
-        raise WebError(f"Suche nicht erreichbar (Fehler {e.code})" + (f": {reason}" if reason else "")) from None
+                raise WebError(sprache.t("Zu viele Suchanfragen an Ollama in kurzer Zeit (Fehler 429) – bitte etwas warten")) from None
+        raise WebError(sprache.t("Suche nicht erreichbar (Fehler {0})", e.code) + (f": {reason}" if reason else "")) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise WebError(f"Suche nicht erreichbar: {getattr(e, 'reason', e)}") from None
+        raise WebError(sprache.t("Suche nicht erreichbar: {0}", getattr(e, 'reason', e))) from None
     return [r for r in res if r["url"]][:n], who

@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -41,7 +41,15 @@ def _ui_file(name: str) -> bytes:
     if name not in _UI_CACHE:
         _UI_CACHE[name] = (UI_DIR / name).read_bytes()
     return _UI_CACHE[name]
-STATIC = {"/app.js": "application/javascript", "/kommentare.js": "application/javascript",
+
+
+def _seite() -> str:
+    """index.html; die Skripte lesen die Sprache aus dem lang-Attribut."""
+    return _ui_file("index.html").decode("utf-8").replace('<html lang="de">', f'<html lang="{sprache.aktuell()}">')
+
+
+STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/javascript", "/en.json": "application/json",
+          "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
@@ -283,13 +291,13 @@ class App:
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
-            "profiles": PROFILES,
+            "profiles": sprache.tief(PROFILES, "label", "text"),
             "hardware": self.hardware,
             "backend": {"name": self.backend.name, **st},
             "models": models,
             "loaded": loaded,
             "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
-            "catalog": CATALOG,
+            "catalog": sprache.tief(CATALOG, "kind", "hint", "quelle", "text", "detail"),
             "measured": compare.measured(),
             "queue": [{k: q.get(k) for k in ("id", "title", "status", "branch")} for q in self.queue
                       if q["status"] in ("wartet", "läuft")],
@@ -320,9 +328,9 @@ class App:
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
             "compare": {"running": self.comparing, "last": self.compare_last,
                         "progress": self.compare_progress if self.comparing else None,
-                        "tasks": [{"id": t["id"], "titel": t["titel"], "prompt": t["prompt"]} for t in compare.TASKS],
+                        "tasks": [{"id": t["id"], "titel": sprache.t(t["titel"]), "prompt": t["prompt"]} for t in compare.TASKS],
                         "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
-                        "suggestions": compare.SUGGESTIONS},
+                        "suggestions": sprache.tief(compare.SUGGESTIONS, "hint")},
             "native_window": self.native_window,
             "notify_available": meldung.verfuegbar(),
             "session_stats": self.agent.session_stats if self.agent else None,
@@ -350,6 +358,8 @@ class App:
                 continue
             if k == "work_mode" and v not in ("code", "chat"):
                 continue
+            if k == "language" and v not in ("auto", *sprache.SPRACHEN):
+                continue
             if k == "ui_zoom":
                 try:
                     v = round(min(2.0, max(0.5, float(v))), 2)
@@ -376,6 +386,8 @@ class App:
         if clean.get("model") and clean["model"] != old_model and clean.get("num_ctx", old_ctx) == old_ctx:
             clean["num_ctx"] = default_ctx(clean["model"])
         self.settings.update(**clean)
+        if "language" in clean:
+            sprache.setzen(clean["language"])
         new_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
         if "github_token" in clean or "update_repo" in clean or clean.get("auto_update"):
             self.start_update_check()
@@ -454,10 +466,10 @@ class App:
                     self.agent.system = None
                 self.bus.publish({"type": "models"})
                 self.bus.publish({"type": "notice_global", "text":
-                                  f"Gedächtnis für {model} automatisch auf {fitted:,} Token eingestellt – so viel passt "
-                                  "gerade in den Grafikspeicher.".replace(",", ".") if auto else
-                                  f"Kontext für {model} auf {fitted:,} Token verkleinert, damit das Modell ganz in den "
-                                  "Grafikspeicher passt (sonst schreibt es mehrfach langsamer).".replace(",", ".")})
+                                  sprache.t("Gedächtnis für {0} automatisch auf {1} Token eingestellt – so viel passt gerade in den "
+                                    "Grafikspeicher.", model, sprache.tausend(fitted)) if auto else
+                                  sprache.t("Kontext für {0} auf {1} Token verkleinert, damit das Modell ganz in den Grafikspeicher "
+                                    "passt (sonst schreibt es mehrfach langsamer).", model, sprache.tausend(fitted))})
 
     def gedaechtnis(self, model: str, ctx: int) -> int:
         """Vor einem Auftrag: Gedächtnis dem gerade freien Grafikspeicher anpassen, solange das Modell nicht geladen ist.
@@ -466,8 +478,8 @@ class App:
         der ganze Auftrag mit dem kleinen, vorsichtig gerechneten Wert (gesehen 22.12.2026, direkt nach dem Update)."""
         if is_cloud_model(model) or not self._ctx_auto():
             return ctx
-        text = {"type": "notice_global", "text": "Das Modell wird eingemessen, damit es genug Gedächtnis bekommt. "
-                                                 "Der Auftrag startet gleich danach."}
+        text = {"type": "notice_global", "text": sprache.t("Das Modell wird eingemessen, damit es genug Gedächtnis bekommt. "
+                                                 "Der Auftrag startet gleich danach.")}
         if not self.fit_lock.acquire(blocking=False):
             self.bus.publish(text)
             self.fit_lock.acquire()
@@ -527,7 +539,7 @@ class App:
             nr = protokoll.error("Auftrag abgebrochen", e)
             agent.busy = False
             self._emit({"type": "turn_end", "turn": agent.turn_id, "stats": None, "result": None,
-                        "stopped": bool(agent._stop), "error": f"Interner Fehler: {type(e).__name__}: {e} (Nr. {nr})"})
+                        "stopped": bool(agent._stop), "error": sprache.t("Interner Fehler: {0}: {1} (Nr. {2})", type(e).__name__, e, nr)})
 
     # ---------- Projekt ----------
     # ---------- Sitzungen ----------
@@ -586,16 +598,16 @@ class App:
 
     def open_session(self, sid: str):
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist (oder stoppen).")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist (oder stoppen)."))
         self.geplant.chat_frei(sid)
         if self.comparing:
-            raise ValueError("Der Modellvergleich läuft noch.")
+            raise ValueError(sprache.t("Der Modellvergleich läuft noch."))
         data = self.sessions.load(sid)
         path = data.get("project") or ""
         if data.get("free"):
             path = str(free_dir())               # Chat ohne Projekt (ältere haben noch einen Ordner gespeichert)
         if not Path(path).is_dir():
-            raise ValueError(f"Der Projektordner dieser Unterhaltung existiert nicht mehr: {path}")
+            raise ValueError(sprache.t("Der Projektordner dieser Unterhaltung existiert nicht mehr: {0}", path))
         if self.project is not None and self.project.root == Path(path).resolve() and not self.indexing:
             self._queue_drop()
             self._set_place(self.project.root)
@@ -619,7 +631,7 @@ class App:
 
     def delete_session(self, sid: str):
         if sid == self.session_id and self.beschaeftigt():
-            raise ValueError("Diese Unterhaltung arbeitet gerade. Bitte zuerst stoppen.")
+            raise ValueError(sprache.t("Diese Unterhaltung arbeitet gerade. Bitte zuerst stoppen."))
         self.geplant.chat_frei(sid)
         self.sessions.delete(sid)
         if sid == self.session_id and self.project is not None:
@@ -628,7 +640,7 @@ class App:
 
     def open_project(self, path: str, restore: dict | None = None, sid: str | None = None):
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         proj = Project(path)                 # gibt es den Ordner nicht, bleibt alles, wie es ist
         self._queue_drop()
         with self.lock:
@@ -651,8 +663,7 @@ class App:
                 info = proj.refresh()
             except Exception as e:  # noqa: BLE001 – sonst bliebe das Projekt für immer „wird eingelesen“
                 info = {"files": len(proj.files)}
-                self.bus.publish({"type": "notice_global", "text": "Das Projekt ließ sich nicht ganz einlesen "
-                                  f"(Nr. {protokoll.error('Projekt einlesen', e)}, Details im Fehlerprotokoll)."})
+                self.bus.publish({"type": "notice_global", "text": sprache.t("Das Projekt ließ sich nicht ganz einlesen (Nr. {0}, Details im Fehlerprotokoll).", protokoll.error('Projekt einlesen', e))})
             with self.lock:
                 if self.project is proj:
                     if self.agent is None:           # sonst hat der Nutzer schon einen neuen Chat begonnen
@@ -688,7 +699,7 @@ class App:
     def git_vertrauen(self, h: str, antwort: str):
         """Antwort auf die Karte „Git ist hier ausgeschaltet“: „ja“ (vertrauen) oder „ohne“ (ohne Git arbeiten)."""
         if self.project is None:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         root = self.project.root
         gitsicher.antworten(root, h, antwort)
         git_info_reset(root)
@@ -698,26 +709,26 @@ class App:
     def rules_root(self):
         """Projektordner für die Projektregeln – nicht im freien Chat."""
         if self.project is None or is_free_dir(self.project.root):
-            raise ValueError("Projektregeln gibt es nur, wenn ein Projekt geöffnet ist.")
+            raise ValueError(sprache.t("Projektregeln gibt es nur, wenn ein Projekt geöffnet ist."))
         return self.project.root
 
     def create_subfolder(self, name: str) -> str:
         """Neuen Projektordner im aktuellen Ordner anlegen und öffnen."""
         if self.project is None or is_free_dir(self.project.root):
-            raise ValueError("Kein Ordner geöffnet, in dem ein Projektordner angelegt werden kann.")
+            raise ValueError(sprache.t("Kein Ordner geöffnet, in dem ein Projektordner angelegt werden kann."))
         name = (name or "").strip().rstrip(". ")
         bad = set('<>:"/\\|?*') | {chr(i) for i in range(32)}
         if not name or name in (".", "..") or any(c in bad for c in name):
-            raise ValueError('Bitte einen gültigen Ordnernamen angeben (ohne / \\ : * ? " < > |).')
+            raise ValueError(sprache.t('Bitte einen gültigen Ordnernamen angeben (ohne / \\ : * ? " < > |).'))
         if len(name) > 100:
-            raise ValueError("Der Ordnername ist zu lang.")
+            raise ValueError(sprache.t("Der Ordnername ist zu lang."))
         target = self.project.root / name
         if target.exists():
-            raise ValueError(f"„{name}“ gibt es hier schon – bitte einen anderen Namen wählen.")
+            raise ValueError(sprache.t("„{0}“ gibt es hier schon – bitte einen anderen Namen wählen.", name))
         try:
             target.mkdir()
         except OSError as e:
-            raise ValueError(f"Ordner konnte nicht angelegt werden: {e}") from None
+            raise ValueError(sprache.t("Ordner konnte nicht angelegt werden: {0}", e)) from None
         self.open_project(str(target))
         return str(target)
 
@@ -727,15 +738,15 @@ class App:
         """Was darf die App im Projekt? „lesen“ ändert nichts, die übrigen Stufen fragen unterschiedlich oft nach.
         Die Unterhaltung bleibt dabei dieselbe: erst fragen, dann im selben Chat ändern lassen."""
         if access not in self.ACCESS:
-            raise ValueError("Diese Auswahl gibt es nicht.")
+            raise ValueError(sprache.t("Diese Auswahl gibt es nicht."))
         write = access != "lesen"
         if self.project is None or is_free_dir(self.project.root):
             if not write:
                 return
-            raise ValueError("Ohne Projekt gibt es keine Dateien zu ändern. Wähle oben links ein Projekt.")
+            raise ValueError(sprache.t("Ohne Projekt gibt es keine Dateien zu ändern. Wähle oben links ein Projekt."))
         mode = "code" if write else "chat"
         if mode != self.settings.get("work_mode") and self.beschaeftigt():
-            raise ValueError("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen).")
+            raise ValueError(sprache.t("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen)."))
         self.settings.update(work_mode=mode, project_mode=mode, chat_project=True,
                              **({"permission_mode": access} if write else {}))
 
@@ -743,7 +754,7 @@ class App:
         if self.project is None:
             return
         if self.beschaeftigt():
-            raise ValueError("Bitte zuerst die laufende Aufgabe stoppen.")
+            raise ValueError(sprache.t("Bitte zuerst die laufende Aufgabe stoppen."))
         self._queue_drop()
         with self.lock:
             self.session_id = sessions.new_id()
@@ -755,11 +766,11 @@ class App:
     # ---------- Modell laden ----------
     def pull(self, model: str, use: bool = True):
         if self.pulling and not self.pulling.get("done"):
-            raise ValueError("Es läuft bereits ein Download.")
+            raise ValueError(sprache.t("Es läuft bereits ein Download."))
         if not model:
-            raise ValueError("Bitte einen Modellnamen angeben, z. B. qwen2.5-coder:7b")
+            raise ValueError(sprache.t("Bitte einen Modellnamen angeben, z. B. qwen2.5-coder:7b"))
         self.pull_cancel = False
-        self.pulling = {"model": model, "status": "startet", "completed": 0, "total": 0, "done": False, "use": use}
+        self.pulling = {"model": model, "status": sprache.t("startet"), "completed": 0, "total": 0, "done": False, "use": use}
 
         def work():
             last = 0.0
@@ -777,7 +788,7 @@ class App:
                     self.bus.publish({"type": "pull", **self.pulling})
             try:
                 self.backend.pull(model, prog)
-                self.pulling.update(done=True, status="fertig")
+                self.pulling.update(done=True, status=sprache.t("fertig"))
                 if not self.settings["model"] or self.pulling.get("use", True):
                     prof = next((p for p in PROFILES if p["model"] == model), None)
                     upd = {"model": model}
@@ -785,18 +796,18 @@ class App:
                         upd["num_ctx"] = prof["num_ctx"]
                     self.update_settings(upd)
             except Cancelled:
-                self.pulling.update(done=True, cancelled=True, status="abgebrochen")
+                self.pulling.update(done=True, cancelled=True, status=sprache.t("abgebrochen"))
             except BackendError as e:
-                self.pulling.update(done=True, error=str(e), status="Fehler")
+                self.pulling.update(done=True, error=str(e), status=sprache.t("Fehler"))
             self.bus.publish({"type": "pull", **self.pulling})
 
         threading.Thread(target=work, daemon=True).start()
 
     def delete_model(self, model: str):
         if self.comparing:
-            raise ValueError("Der Modellvergleich läuft noch.")
+            raise ValueError(sprache.t("Der Modellvergleich läuft noch."))
         if model == self.settings["model"] and self.beschaeftigt():
-            raise ValueError("Das Modell arbeitet gerade. Bitte zuerst stoppen.")
+            raise ValueError(sprache.t("Das Modell arbeitet gerade. Bitte zuerst stoppen."))
         try:
             self.backend.delete(model)
         except BackendError as e:
@@ -837,9 +848,9 @@ class App:
         except updater.UpdateError as e:
             if str(e) == "kein_zugriff":
                 return self._set_update(status="no_access", message=(
-                    "GitHub verweigert den Zugriff. Für ein privates Repository wird ein Zugangsschlüssel "
-                    "benötigt (⚙ → Updates)." if not s.get("github_token") else
-                    "Der GitHub-Schlüssel ist ungültig oder hat keinen Lesezugriff auf das Repository."))
+                    sprache.t("GitHub verweigert den Zugriff. Für ein privates Repository wird ein Zugangsschlüssel "
+                    "benötigt (⚙ → Updates).") if not s.get("github_token") else
+                    sprache.t("Der GitHub-Schlüssel ist ungültig oder hat keinen Lesezugriff auf das Repository.")))
             return self._set_update(status="error", message=str(e))
         if not info["available"]:
             return self._set_update(status="current", latest=info["latest"])
@@ -857,14 +868,14 @@ class App:
         try:
             res = updater.install(s["update_repo"], s.get("github_token") or "", s["update_api"])
         except (updater.UpdateError, OSError, subprocess.SubprocessError) as e:
-            return self._set_update(status="error", latest=latest, message=f"Update fehlgeschlagen: {e}")
+            return self._set_update(status="error", latest=latest, message=sprache.t("Update fehlgeschlagen: {0}", e))
         finally:
             self.update_lock.release()
         self._set_update(status="installed", latest=res["version"])
 
     def restart(self):
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         self.geplant.frei_oder_fehler()
         updater.restart(str(self.project.root) if self.project else None)
         programme.stop_everything()
@@ -887,7 +898,7 @@ class App:
     def github_connect(self, token: str) -> dict:
         token = (token or "").strip()
         if not token:
-            raise ValueError("Bitte den Zugangsschlüssel einfügen.")
+            raise ValueError(sprache.t("Bitte den Zugangsschlüssel einfügen."))
         try:
             user = github.GitHub(token, self.settings.get("update_api")).user()
         except github.GitHubError as e:
@@ -940,7 +951,7 @@ class App:
                 break
             else:
                 self.gh_login = {"state": "error", "id": login_id,
-                                 "error": "Der Code ist abgelaufen – bitte noch einmal anmelden."}
+                                 "error": sprache.t("Der Code ist abgelaufen – bitte noch einmal anmelden.")}
             self.bus.publish({"type": "github_login", **self.gh_login})
 
         threading.Thread(target=wait, daemon=True).start()
@@ -972,7 +983,7 @@ class App:
     def set_projects_dir(self, path: str) -> str:
         d = Path(str(path or "").strip()).expanduser()
         if not str(path or "").strip() or not d.is_absolute() or not d.is_dir():
-            raise ValueError("Diesen Ordner gibt es nicht.")
+            raise ValueError(sprache.t("Diesen Ordner gibt es nicht."))
         self.settings.update(projects_dir=str(d))
         return str(d)
 
@@ -980,10 +991,10 @@ class App:
         """Neuen, leeren Projektordner im Projekte-Ordner anlegen und öffnen."""
         name = str(name or "").strip()
         if not name or not re.fullmatch(r"[\w][\w .()+-]{0,80}", name) or name.endswith((".", " ")):
-            raise ValueError("Bitte einen einfachen Namen ohne Sonderzeichen wie / \\ : * ? \" < > | verwenden.")
+            raise ValueError(sprache.t("Bitte einen einfachen Namen ohne Sonderzeichen wie / \\ : * ? \" < > | verwenden."))
         dest = self.projects_dir() / name
         if dest.exists() and any(dest.iterdir()):
-            raise ValueError(f"Den Ordner „{name}“ gibt es dort schon und er ist nicht leer – bitte einen anderen Namen wählen.")
+            raise ValueError(sprache.t("Den Ordner „{0}“ gibt es dort schon und er ist nicht leer – bitte einen anderen Namen wählen.", name))
         dest.mkdir(parents=True, exist_ok=True)
         self.open_project(str(dest))
         return str(dest)
@@ -991,7 +1002,7 @@ class App:
     def reveal_project(self):
         """Aktuellen Projektordner im Explorer öffnen (nur diesen, nie beliebige Pfade)."""
         if not self.project or is_free_dir(self.project.root):
-            raise ValueError("Kein Projekt geöffnet.")
+            raise ValueError(sprache.t("Kein Projekt geöffnet."))
         root = str(self.project.root)
         try:
             if os.name == "nt":
@@ -1001,16 +1012,16 @@ class App:
             elif shutil.which("xdg-open"):
                 subprocess.Popen(["xdg-open", root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as e:
-            raise ValueError(f"Ordner konnte nicht geöffnet werden: {e}") from None
+            raise ValueError(sprache.t("Ordner konnte nicht geöffnet werden: {0}", e)) from None
 
     def github_open(self, full_name: str) -> str:
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         client = self._gh()
         try:
             repo = next((r for r in client.repos() if r["full_name"] == full_name), None)
             if not repo:
-                raise ValueError(f"Repository {full_name} nicht gefunden.")
+                raise ValueError(sprache.t("Repository {0} nicht gefunden.", full_name))
             dest = client.clone(repo, self.projects_dir())
         except github.GitHubError as e:
             raise ValueError(str(e)) from None
@@ -1020,9 +1031,9 @@ class App:
     def github_publish(self, name: str, private: bool, description: str = "", secrets_ok: bool = False,
                        hooks: str = "") -> dict:
         if not self.project:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         try:
             repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok, hooks=hooks)
         except github.NeedsConfirm as e:
@@ -1036,9 +1047,9 @@ class App:
 
     def _git_action(self, fn):
         if not self.project:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         try:
             return fn(self._gh(), self.project.root)
         except github.NeedsConfirm as e:
@@ -1054,14 +1065,14 @@ class App:
         Nutzer in der Rückfrage bestätigt."""
         cs = self.agent.turn_changes.get(turn) if self.agent else None
         if not cs:
-            raise ValueError("Für diese Änderung sind keine Originaldateien mehr gespeichert.")
+            raise ValueError(sprache.t("Für diese Änderung sind keine Originaldateien mehr gespeichert."))
         spaeter = cs.spaeter(self.project)
         if spaeter and sorted(gesehen or []) != spaeter:
             return {"files": [], "frage": spaeter, "unbekannt": cs.nachher is None}
         files = self.agent.undo(turn)
         if not files:
-            raise ValueError("Nicht zurückgesetzt: " + "; ".join(cs.fehler[:5]) if cs.fehler else
-                             "Für diese Änderung sind keine Originaldateien mehr gespeichert.")
+            raise ValueError(sprache.t("Nicht zurückgesetzt: ") + "; ".join(cs.fehler[:5]) if cs.fehler else
+                             sprache.t("Für diese Änderung sind keine Originaldateien mehr gespeichert."))
         self.bus.publish({"type": "undone", "turn": turn, "files": files, "zurueck": bool(cs.verworfen),
                           "fehler": cs.fehler[:20]})
         self.save_session()
@@ -1070,12 +1081,12 @@ class App:
     def undo_zurueck(self, turn: str) -> dict:
         """„Doch wiederherstellen“ nach „Rückgängig“."""
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis AI Code Assistant fertig ist."))
         files = self.agent.undo_zurueck(turn) if self.agent else []
         cs = self.agent.turn_changes.get(turn) if self.agent else None
         if not files:
-            raise ValueError("Nicht wiederhergestellt: " + "; ".join(cs.fehler[:5]) if cs and cs.fehler else
-                             "Dieses Zurücksetzen lässt sich nicht mehr aufheben.")
+            raise ValueError(sprache.t("Nicht wiederhergestellt: ") + "; ".join(cs.fehler[:5]) if cs and cs.fehler else
+                             sprache.t("Dieses Zurücksetzen lässt sich nicht mehr aufheben."))
         self.bus.publish({"type": "undone_zurueck", "turn": turn, "files": files, "fehler": cs.fehler[:20]})
         self.save_session()
         return {"files": files}
@@ -1088,7 +1099,7 @@ class App:
             log = list(self.bus.log)
         ev = next((e for e in reversed(log) if e.get("type") == "checkpoint" and e.get("id") == cp), None)
         if not ev:
-            raise ValueError("Diesen Sicherungspunkt gibt es in dieser Unterhaltung nicht.")
+            raise ValueError(sprache.t("Diesen Sicherungspunkt gibt es in dieser Unterhaltung nicht."))
         ende = next((e["end"] for e in reversed(log) if e.get("type") == "savepoint" and e.get("turn") == ev.get("turn")
                      and e.get("end")), "")
         root = self.project.root
@@ -1108,17 +1119,17 @@ class App:
         """Nur die Dateien dieses Auftrags. Ohne gesehen erst die Vorschau; gesehen: die Vorschau, die der Nutzer bestätigt
         hat – stimmt sie nicht mehr, wird nichts zurückgesetzt."""
         if not self.project:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         try:
             ev, plan = self._checkpoint_plan(cp)
             if not plan["files"]:
-                raise ValueError("Diese Dateien sind schon auf dem Stand vor der Aufgabe.")
+                raise ValueError(sprache.t("Diese Dateien sind schon auf dem Stand vor der Aufgabe."))
             if gesehen is None:
                 return {"plan": plan, "files": []}
             if not isinstance(gesehen, dict) or any(sorted(gesehen.get(k) or []) != plan[k] for k in ("files", "spaeter")):
-                raise ValueError("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen.")
+                raise ValueError(sprache.t("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen."))
             sicher, files, offen = self._zuruecksetzen(cp, plan["files"], "vor dem Zurücksetzen")
         except checkpoint.CheckpointError as e:
             raise ValueError(str(e)) from None
@@ -1138,7 +1149,7 @@ class App:
         aendern = set(ziel) & checkpoint.diff(root, cp, None)       # der Rest ist schon auf diesem Stand
         sicher = checkpoint.create(root, label, dazu=ziel)
         if not sicher:
-            raise ValueError("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts geändert.")
+            raise ValueError(sprache.t("Der jetzige Stand ließ sich nicht sichern, deshalb wurde nichts geändert."))
         files, fehler = set(), None
         try:
             files = set(checkpoint.restore(root, cp, aendern, sicher))
@@ -1149,21 +1160,21 @@ class App:
         except (checkpoint.CheckpointError, OSError):
             files = set(aendern)                                     # unklar: lieber zu viel zum Aufheben anbieten
         if fehler and not files:
-            raise ValueError(f"Das Zurücksetzen ist fehlgeschlagen, geändert wurde nichts: {fehler}")
+            raise ValueError(sprache.t("Das Zurücksetzen ist fehlgeschlagen, geändert wurde nichts: {0}", fehler))
         files = sorted(files)
         git_info_reset(root)
         self.project.refresh()
         offen = sorted(aendern - set(files))
         if offen and not files:
-            raise ValueError("Keine Datei ließ sich ändern (gesperrt oder gerade in Bearbeitung?): " + ", ".join(offen[:5]))
+            raise ValueError(sprache.t("Keine Datei ließ sich ändern (gesperrt oder gerade in Bearbeitung?): ") + ", ".join(offen[:5]))
         return sicher, files, offen
 
     # ---------- G4: „Ab hier neu“ ----------
     def _rewind_events(self) -> list[dict]:
         if not self.agent or self.project is None:
-            raise ValueError("Es ist keine Unterhaltung geöffnet.")
+            raise ValueError(sprache.t("Es ist keine Unterhaltung geöffnet."))
         if self.beschaeftigt() or self.comparing or any(q["status"] in ("wartet", "läuft") for q in self.queue):
-            raise ValueError("Bitte warten, bis alle Aufträge fertig sind (oder stoppen).")
+            raise ValueError(sprache.t("Bitte warten, bis alle Aufträge fertig sind (oder stoppen)."))
         with self.bus.lock:
             return sessions.compact_events(list(self.bus.log))
 
@@ -1181,7 +1192,7 @@ class App:
         except checkpoint.CheckpointError as e:
             return {**out, "reason": str(e)}
         return {**out, "code": bool(p["files"]), **{k: p[k] for k in ("files", "mixed", "other")},
-                "reason": "" if p["files"] else "Seitdem hat kein Auftrag Dateien geändert."}
+                "reason": "" if p["files"] else sprache.t("Seitdem hat kein Auftrag Dateien geändert.")}
 
     def rewind(self, turn: str, code: bool, chat: bool, fork: bool = False, seen: list | None = None) -> dict:
         """seen: die Dateien, die der Nutzer in der Vorschau gesehen hat – stimmt die Liste nicht mehr, erst neu zeigen."""
@@ -1192,14 +1203,14 @@ class App:
             self._rewind_chat(events, turn, fork=True)
             return back
         if not code and not chat:
-            raise ValueError("Bitte wählen, was zurückgesetzt werden soll.")
+            raise ValueError(sprache.t("Bitte wählen, was zurückgesetzt werden soll."))
         note = None
         if code:
             root = self.project.root
             try:
                 p = zurueck.plan(root, events, turn)
                 if sorted(seen or []) != p["files"]:
-                    raise ValueError("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen.")
+                    raise ValueError(sprache.t("Inzwischen haben sich weitere Dateien geändert. Bitte noch einmal ansehen und bestätigen."))
                 if p["files"]:
                     safety, back["files"], back["offen"] = self._zuruecksetzen(p["point"], p["files"], "vor dem Zurücksetzen")
             except checkpoint.CheckpointError as e:
@@ -1227,7 +1238,7 @@ class App:
         if fork:
             self.save_session()
             meta = next((m for m in self.sessions.list() if m["id"] == self.session_id), None) or {}
-            title = sessions.title_from(meta.get("title") or "Neuer Chat").removesuffix(" (Abzweig)") + " (Abzweig)"
+            title = sessions.title_from(meta.get("title") or sprache.t("Neuer Chat")).removesuffix(" (Abzweig)").removesuffix(" (branch)") + sprache.t(" (Abzweig)")
         agent = self._make_agent(self.project, {"history": zurueck.keep_history(old.history, events, turn),
                                                 "stats": old.session_stats})
         agent.turn_changes = {t: cs for t, cs in old.turn_changes.items() if t in kept}
@@ -1251,7 +1262,7 @@ class App:
         events = self._rewind_events()
         ev = next((e for e in events if e.get("type") == "rewound" and e.get("id") == point), None)
         if not ev or any(e.get("type") == "rewound_undone" and e.get("id") == point for e in events):
-            raise ValueError("Dieses Zurücksetzen lässt sich nicht mehr aufheben.")
+            raise ValueError(sprache.t("Dieses Zurücksetzen lässt sich nicht mehr aufheben."))
         try:
             _, files, offen = self._zuruecksetzen(point, ev["files"], "vor dem Wiederherstellen")
         except checkpoint.CheckpointError as e:
@@ -1262,7 +1273,7 @@ class App:
             self.bus.publish({"type": "rewound_undone", "id": point, "files": files})
         self.save_session()
         if offen:
-            raise ValueError("Nicht wiederhergestellt (gesperrt oder gerade in Bearbeitung?): " + ", ".join(offen[:5]))
+            raise ValueError(sprache.t("Nicht wiederhergestellt (gesperrt oder gerade in Bearbeitung?): ") + ", ".join(offen[:5]))
         return files
 
     def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
@@ -1271,7 +1282,7 @@ class App:
     def github_scan(self) -> dict:
         """Sicherheitsprüfung des ganzen Projekts: Dateien und komplette Geschichte."""
         if not self.project:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         root = self.project.root
         res = github.scan_secrets(root, revs=["--all"] if (root / ".git").exists() else [],
                                   token=self.settings.get("github_token") or "")
@@ -1280,9 +1291,9 @@ class App:
     def github_overview(self) -> dict:
         """Lizenz und Bau-Status des geöffneten Projekts (fürs GitHub-Fenster)."""
         if not self.project:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         root = self.project.root
-        out = {"license": github.license_info(root), "licenses": {k: {"titel": v["titel"], "hinweis": v["hinweis"]}
+        out = {"license": github.license_info(root), "licenses": {k: {"titel": sprache.t(v["titel"]), "hinweis": sprache.t(v["hinweis"])}
                                                                   for k, v in github.LICENSES.items()},
                "build": None, "build_error": None}
         gh = self._gh()
@@ -1296,9 +1307,9 @@ class App:
 
     def github_license(self, kind: str, name: str, year: str, overwrite: bool = False) -> dict:
         if not self.project:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         try:
             res = github.add_license(self.project.root, kind, name, year, overwrite=overwrite)
         except github.NeedsConfirm as e:
@@ -1358,7 +1369,7 @@ class App:
             gh.fetch(root)
             pr = gh.merged_pr(full, branch) if full and gh.token and branch else None
             if not pr or gh.find_pr(full, branch):
-                raise github.GitHubError("Der Pull-Request dieses Zweigs ist auf GitHub noch nicht zusammengeführt.")
+                raise github.GitHubError(sprache.t("Der Pull-Request dieses Zweigs ist auf GitHub noch nicht zusammengeführt."))
             return zweig.cleanup(root, branch, pr, lambda: gh.pull(root))
         res = self._zweig_action(run)
         self._branch_note(res["base"])
@@ -1391,11 +1402,11 @@ class App:
     # ---------- Geschwindigkeitstest ----------
     def speedtest(self) -> dict:
         if not self.settings["model"]:
-            raise ValueError("Bitte zuerst ein Modell auswählen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Modell auswählen."))
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         if self.speedtesting or self.comparing:
-            raise ValueError("Es läuft bereits ein Test.")
+            raise ValueError(sprache.t("Es läuft bereits ein Test."))
         self.geplant.frei_oder_fehler()
         self.speedtesting = True
         try:
@@ -1413,24 +1424,24 @@ class App:
 
     # ---------- Modellvergleich ----------
     def _compare_suites(self) -> list[dict]:
-        if getattr(self, "_suites_cache", None) is None:      # Aufgaben ändern sich zur Laufzeit nicht
-            self._suites_cache = compare.suites_info()
-        return self._suites_cache
+        if (getattr(self, "_suites_cache", None) or ("",))[0] != sprache.aktuell():      # Aufgaben ändern sich zur Laufzeit nicht
+            self._suites_cache = sprache.aktuell(), compare.suites_info()
+        return self._suites_cache[1]
 
     def compare_crosscheck(self, model: str, of: str):
         """Q4: Gescheiterte Aufgaben des letzten Vergleichs einmal mit einem starken (Cloud-)Modell lösen lassen."""
         last = self.compare_last or {}
         if last.get("gegenprobe"):
-            raise ValueError("Das letzte Ergebnis ist schon eine Gegenprobe.")
+            raise ValueError(sprache.t("Das letzte Ergebnis ist schon eine Gegenprobe."))
         base = next((r for r in last.get("results") or [] if r.get("model") == of and not r.get("error")), None)
         if not base:
-            raise ValueError("Kein Ergebnis für dieses Modell im letzten Vergleich.")
+            raise ValueError(sprache.t("Kein Ergebnis für dieses Modell im letzten Vergleich."))
         ids = compare.failed_ids(base)
         if not ids:
-            raise ValueError("Im letzten Vergleich ist keine Aufgabe gescheitert.")
+            raise ValueError(sprache.t("Im letzten Vergleich ist keine Aufgabe gescheitert."))
         model = str(model or "").strip()
         if not model or model == of:
-            raise ValueError("Bitte ein anderes, stärkeres Modell für die Gegenprobe wählen.")
+            raise ValueError(sprache.t("Bitte ein anderes, stärkeres Modell für die Gegenprobe wählen."))
         suite = last.get("suite") or "standard"
         self.compare_start([model], repeats=1, suite=suite, cloud_ctx=compare.cross_ctx(base.get("num_ctx")),
                            only=ids, gegenprobe={"von": of, "modell": model, "basis": base})
@@ -1439,16 +1450,16 @@ class App:
                       cloud_ctx: int | None = None, only: list[str] | None = None, gegenprobe: dict | None = None):
         models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
         if not models:
-            raise ValueError("Bitte mindestens ein Modell auswählen.")
+            raise ValueError(sprache.t("Bitte mindestens ein Modell auswählen."))
         if self.beschaeftigt():
-            raise ValueError("Bitte warten, bis die aktuelle Aufgabe fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         if self.speedtesting or self.comparing:
-            raise ValueError("Es läuft bereits ein Test.")
+            raise ValueError(sprache.t("Es läuft bereits ein Test."))
         self.geplant.frei_oder_fehler()
         installed = {m["name"] for m in self.backend.list_models()}
         missing = [m for m in models if compare.split_variant(m)[0] not in installed]
         if missing:
-            raise ValueError("Nicht installiert: " + ", ".join(missing) + ". Bitte zuerst herunterladen.")
+            raise ValueError(sprache.t("Nicht installiert: ") + ", ".join(missing) + sprache.t(". Bitte zuerst herunterladen."))
         self.comparing, self.compare_stop = True, False
         self.compare_progress = {}
 
@@ -1488,7 +1499,7 @@ class App:
     # ---------- Speichersparmodus für Ollama ----------
     def enable_ollama_tuning(self) -> str:
         if self.beschaeftigt() or self.comparing or self.speedtesting:
-            raise ValueError("Bitte warten, bis die laufende Aufgabe bzw. der Test fertig ist.")
+            raise ValueError(sprache.t("Bitte warten, bis die laufende Aufgabe bzw. der Test fertig ist."))
         msg = ollama_tuning.enable()
 
         def after():
@@ -1501,8 +1512,7 @@ class App:
                 if self.agent:
                     self.agent.system = None
             self.warmup()
-            self.bus.publish({"type": "notice_global", "text": f"Ollama läuft wieder. Kontext jetzt "
-                              f"{int(self.settings['num_ctx']):,} Token.".replace(",", ".")})
+            self.bus.publish({"type": "notice_global", "text": sprache.t("Ollama läuft wieder. Kontext jetzt {0} Token.", sprache.tausend(int(self.settings["num_ctx"])))})
 
         threading.Thread(target=after, daemon=True).start()
         return msg
@@ -1515,19 +1525,19 @@ class App:
 
     def chat(self, text: str, attachment_ids: list[str] | None = None):
         if not self.agent:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         if self.beschaeftigt():
-            raise ValueError("AI Code Assistant arbeitet noch. Bitte warten oder stoppen.")
+            raise ValueError(sprache.t("AI Code Assistant arbeitet noch. Bitte warten oder stoppen."))
         if self.speedtesting:
-            raise ValueError("Der Geschwindigkeitstest läuft noch (ca. 30 Sekunden).")
+            raise ValueError(sprache.t("Der Geschwindigkeitstest läuft noch (ca. 30 Sekunden)."))
         if self.comparing:
-            raise ValueError("Der Modellvergleich läuft noch. Bitte warten oder ihn abbrechen.")
+            raise ValueError(sprache.t("Der Modellvergleich läuft noch. Bitte warten oder ihn abbrechen."))
         if not self.settings["model"]:
-            raise ValueError("Bitte zuerst ein Modell auswählen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Modell auswählen."))
         with self.geplant.lock:                    # Prüfen und Belegen in einem: sonst starten zwei gleichzeitig
             self.geplant.frei_oder_fehler()
             if self.beschaeftigt():
-                raise ValueError("AI Code Assistant arbeitet noch. Bitte warten oder stoppen.")
+                raise ValueError(sprache.t("AI Code Assistant arbeitet noch. Bitte warten oder stoppen."))
             self._reservieren()
         threading.Thread(target=self._run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
@@ -1535,7 +1545,7 @@ class App:
     def steer(self, text: str) -> str:
         """G3: Hinweis für den laufenden Auftrag."""
         if not (self.agent and self.agent.busy):
-            raise ValueError("Es läuft gerade kein Auftrag.")
+            raise ValueError(sprache.t("Es läuft gerade kein Auftrag."))
         return self.agent.steer(text)
 
     def _steer_follow(self, text: str):
@@ -1569,16 +1579,16 @@ class App:
     def queue_add(self, text: str) -> dict:
         text = (text or "").strip()
         if not text:
-            raise ValueError("Leerer Auftrag")
+            raise ValueError(sprache.t("Leerer Auftrag"))
         if not self.agent or self.project is None:
-            raise ValueError("Bitte zuerst ein Projekt öffnen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         if self.agent.free_chat():
-            raise ValueError("Die Warteschlange gibt es nur in einem Projekt.")
+            raise ValueError(sprache.t("Die Warteschlange gibt es nur in einem Projekt."))
         if not self.settings["model"]:
-            raise ValueError("Bitte zuerst ein Modell auswählen.")
+            raise ValueError(sprache.t("Bitte zuerst ein Modell auswählen."))
         with self.queue_lock:
             if sum(1 for q in self.queue if q["status"] == "wartet") >= 20:
-                raise ValueError("Höchstens 20 wartende Aufträge.")
+                raise ValueError(sprache.t("Höchstens 20 wartende Aufträge."))
             item = {"id": secrets.token_hex(4), "text": text[:20000], "title": warteschlange.title(text),
                     "status": "wartet", "nr": sum(1 for q in self.queue if not q.get("reported")) + 1}
             self.queue.append(item)
@@ -1614,7 +1624,7 @@ class App:
             root = self.project.root
             item["root"] = str(root)
             base, why = (warteschlange.branch_ready(root) if self.settings.get("queue_branches", True)
-                         else (None, "eigene Zweige sind ausgeschaltet"))
+                         else (None, sprache.t("eigene Zweige sind ausgeschaltet")))
             if base:
                 branch, err = warteschlange.start(root, base, item["text"], item["nr"])
                 if branch:
@@ -1627,9 +1637,9 @@ class App:
                             "made by earlier tasks in this chat are NOT in these files. Read the files before you "
                             "describe or change them.]"})
                 else:
-                    item["note"] = "ohne eigenen Zweig – " + err
+                    item["note"] = sprache.t("ohne eigenen Zweig – ") + err
             else:
-                item["note"] = "ohne eigenen Zweig – " + why
+                item["note"] = sprache.t("ohne eigenen Zweig – ") + why
             self.agent.queued = True
         self._queue_publish()                      # die Leiste über dem Eingabefeld zeigt den laufenden Auftrag
         threading.Thread(target=self._run_turn, args=(item["text"], []), daemon=True).start()
@@ -1659,7 +1669,7 @@ class App:
                 item["note"] = err
                 self.queue_paused = True           # Zweig-Problem: nicht blind weitermachen
                 if any(q["status"] == "wartet" for q in self.queue):
-                    self.melder.melden(meldung.HALT)
+                    self.melder.melden(sprache.t(meldung.HALT))
             if self.project:
                 self.project.refresh()
         if self.agent:
@@ -1710,7 +1720,7 @@ def browse(path: str) -> dict:
 EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
-               "permission_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
+               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
 
 
 class ConfirmNeeded(ValueError):
@@ -1778,7 +1788,7 @@ def make_handler(app: App):
             n = int(self.headers.get("Content-Length") or 0)
             if n < 0 or n > (hoechstens or (15_000_000 if self.path.startswith("/api/attach") else 5_000_000)):
                 self.close_connection = True
-                raise ValueError("Anfrage zu groß")
+                raise ValueError(sprache.t("Anfrage zu groß"))
             try:
                 raw = self.rfile.read(n) if n else b"{}"
             except TimeoutError:                # angekündigt, aber nie geschickt
@@ -1793,14 +1803,14 @@ def make_handler(app: App):
             q = parse_qs(u.query)
             if u.path == "/":
                 if not self._auth(q):       # sonst holte sich jedes Programm auf dem Rechner hier den Zugang
-                    return self._send(403, "Bitte AI Code Assistant über das eigene Fenster öffnen.".encode("utf-8"),
+                    return self._send(403, sprache.t("Bitte AI Code Assistant über das eigene Fenster öffnen.").encode("utf-8"),
                                       "text/plain; charset=utf-8")
-                html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", app.token)
+                html = _seite().replace("__KERN_TOKEN__", app.token)
                 prefs = json.dumps(clean_prefs(app.settings.get("ui_prefs")), ensure_ascii=False)
                 html = html.replace("__UI_PREFS__", escape(prefs, quote=True))
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if u.path == "/start":          # Seite im Browser, ohne Zugang: den holt sie sich über /api/start
-                html = _ui_file("index.html").decode("utf-8").replace("__KERN_TOKEN__", "").replace("__UI_PREFS__", "{}")
+                html = _seite().replace("__KERN_TOKEN__", "").replace("__UI_PREFS__", "{}")
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if u.path in STATIC:
                 return self._send(200, _ui_file(u.path[1:]), STATIC[u.path] + "; charset=utf-8")
@@ -1824,7 +1834,7 @@ def make_handler(app: App):
                 from . import datenbank
                 have = datenbank.drivers()
                 return self._json({"databases": datenbank.public(datenbank.load()), "types": [
-                    {"id": k, "label": t["label"], "port": t["port"], "install": t["install"],
+                    {"id": k, "label": sprache.t(t["label"]), "port": t["port"], "install": t["install"],
                      "driver": (datenbank.pick_driver(k, have) or "") if t["drivers"] else None}
                     for k, t in datenbank.TYPES.items()]})
             if u.path == "/api/mcp":
@@ -1907,7 +1917,7 @@ def make_handler(app: App):
                     # E1: fehlende Werkzeuge in den Datenordner laden (nur auf Knopfdruck des Nutzers)
                     ids = [str(x) for x in (b.get("ids") or [])][:10]
                     if not app.start_tools_install(ids):
-                        return self._json({"ok": False, "error": "Die Einrichtung läuft schon."}, 409)
+                        return self._json({"ok": False, "error": sprache.t("Die Einrichtung läuft schon.")}, 409)
                     return self._json({"ok": True})
                 elif p == "/api/abapunit/install":
                     # ABAP-Unit lokal: npm-Pakete + open-abap-core laden (nur auf Knopfdruck des Nutzers)
@@ -1924,9 +1934,9 @@ def make_handler(app: App):
                     text = str(b.get("text", "")).strip()
                     ids = [str(x) for x in (b.get("attachments") or [])][:10]
                     if not text and ids:
-                        text = "Sieh dir den Anhang an."
+                        text = sprache.t("Sieh dir den Anhang an.")
                     if not text:
-                        raise ValueError("Leere Nachricht")
+                        raise ValueError(sprache.t("Leere Nachricht"))
                     if not b.get("read_ok") and app.write_access_missing(text):
                         return self._json({"ok": True, "need_access": True})
                     app.chat(text, ids)
@@ -1939,10 +1949,10 @@ def make_handler(app: App):
                 elif p == "/api/program/stop":
                     # A2: „Beenden“ am laufenden Programm im Arbeitsblock
                     if not app.agent or not app.agent.toolbox.programs.stop(b.get("id"), "user"):
-                        raise ValueError("Dieses Programm läuft nicht mehr.")
+                        raise ValueError(sprache.t("Dieses Programm läuft nicht mehr."))
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
-                        raise ValueError("Keine offene Rückfrage")
+                        raise ValueError(sprache.t("Keine offene Rückfrage"))
                 elif p in ("/api/db/save", "/api/db/test"):
                     from . import datenbank
                     try:
@@ -1951,7 +1961,7 @@ def make_handler(app: App):
                         elif b.get("saved"):
                             entry = next((e for e in datenbank.load() if e["name"] == str(b["saved"])), None)
                             if not entry:
-                                raise ValueError("Diese Datenbank gibt es nicht mehr.")
+                                raise ValueError(sprache.t("Diese Datenbank gibt es nicht mehr."))
                         else:
                             entry = datenbank.prepare(b)
                         if app.agent:               # neue Verbindung: frühere Freigaben gelten nicht weiter
@@ -1988,13 +1998,13 @@ def make_handler(app: App):
                     app.restart_mcp()
                 elif p == "/api/mcp/import":
                     if not app.project or is_free_dir(app.project.root):
-                        raise ValueError("Kein Projekt geöffnet.")
+                        raise ValueError(sprache.t("Kein Projekt geöffnet."))
                     mcp.import_project(app.project.root, summen=[str(x) for x in b.get("summen") or []])
                     app.restart_mcp()
                 elif p == "/api/approvals/remove":
                     # F1: gemerkte Befehlsfreigabe in der Projektumgebung löschen
                     if not app.project or not freigaben.remove(app.project.root, str(b.get("entry", ""))):
-                        raise ValueError("Diese Freigabe gibt es nicht mehr.")
+                        raise ValueError(sprache.t("Diese Freigabe gibt es nicht mehr."))
                 elif p == "/api/rewind/info":
                     return self._json({"ok": True, **app.rewind_info(str(b.get("turn", "")))})
                 elif p == "/api/rewind":
@@ -2029,15 +2039,15 @@ def make_handler(app: App):
                     app.queue_resume()
                 elif p == "/api/undo":
                     if app.beschaeftigt():
-                        raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
+                        raise ValueError(sprache.t("Bitte warten, bis AI Code Assistant fertig ist."))
                     return self._json({"ok": True, **app.undo(str(b.get("turn")), b.get("gesehen"))})
                 elif p == "/api/undo/zurueck":
                     return self._json({"ok": True, **app.undo_zurueck(str(b.get("turn")))})
                 elif p == "/api/reject_hunk":
                     if not app.agent:
-                        raise ValueError("Keine Sitzung offen")
+                        raise ValueError(sprache.t("Keine Sitzung offen"))
                     if app.beschaeftigt():
-                        raise ValueError("Bitte warten, bis AI Code Assistant fertig ist.")
+                        raise ValueError(sprache.t("Bitte warten, bis AI Code Assistant fertig ist."))
                     f = app.agent.reject_hunk(str(b.get("turn")), str(b.get("path")), int(b.get("hunk", -1)),
                                               str(b.get("text", "")))
                     app.bus.publish({"type": "hunk_rejected", "turn": b.get("turn"), "path": b.get("path"), "file": f,
@@ -2048,18 +2058,18 @@ def make_handler(app: App):
                     # X1: bleibende C#-Prüfungen in ein xUnit-Projekt umwandeln – nur auf Knopfdruck
                     from . import pruefungen
                     if not app.project:
-                        raise ValueError("Kein Projekt geöffnet")
+                        raise ValueError(sprache.t("Kein Projekt geöffnet"))
                     if app.beschaeftigt():
-                        raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
+                        raise ValueError(sprache.t("Bitte warten, bis der Auftrag fertig ist."))
                     files = pruefungen.to_xunit(app.project.root)
                     app.project.refresh()
                     return self._json({"ok": True, "files": files})
                 elif p in ("/api/pruefungen/keep", "/api/pruefungen/create"):
                     # T1/T2: bleibende Prüfungen – nur auf Knopfdruck, nie ungefragt
                     if not app.agent:
-                        raise ValueError("Kein Projekt geöffnet")
+                        raise ValueError(sprache.t("Kein Projekt geöffnet"))
                     if app.beschaeftigt():
-                        raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
+                        raise ValueError(sprache.t("Bitte warten, bis der Auftrag fertig ist."))
                     if p.endswith("keep"):
                         files = app.agent.keep_selftest(str(b.get("turn", "")))
                         res = {"ok": True, "files": files}
@@ -2070,9 +2080,9 @@ def make_handler(app: App):
                     # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
                     from . import eigene_aufgaben
                     if not app.agent:
-                        raise ValueError("Kein Projekt geöffnet")
+                        raise ValueError(sprache.t("Kein Projekt geöffnet"))
                     if app.beschaeftigt():
-                        raise ValueError("Bitte warten, bis der Auftrag fertig ist.")
+                        raise ValueError(sprache.t("Bitte warten, bis der Auftrag fertig ist."))
                     task = eigene_aufgaben.from_agent(app.agent, str(b.get("turn", "")), b.get("titel") or None)
                     app._suites_cache = None                  # Umfang „Eigene Aufgaben“ neu zählen
                     return self._json({"ok": True, "task": task})
@@ -2080,12 +2090,12 @@ def make_handler(app: App):
                     # B4: eigene Prüfaufgaben verwalten – nur IDs, die eigene_aufgaben.load() kennt
                     from . import eigene_aufgaben
                     if app.comparing:
-                        raise ValueError("Bitte warten, bis der Modellvergleich fertig ist.")
+                        raise ValueError(sprache.t("Bitte warten, bis der Modellvergleich fertig ist."))
                     tid = str(b.get("id", ""))
                     if p.endswith("rename"):
                         title = eigene_aufgaben.rename(tid, str(b.get("titel", "")))
                     elif not eigene_aufgaben.delete(tid):
-                        raise ValueError("Diese Aufgabe gibt es nicht mehr.")
+                        raise ValueError(sprache.t("Diese Aufgabe gibt es nicht mehr."))
                     app._suites_cache = None
                     return self._json({"ok": True, **({"titel": title} if p.endswith("rename") else {})})
                 elif p == "/api/github/connect":
@@ -2094,7 +2104,7 @@ def make_handler(app: App):
                     return self._json({"ok": True, "path": app.create_subfolder(str(b.get("name", "")))})
                 elif p == "/api/project/rules":
                     root = app.rules_root()
-                    return self._json({"ok": True, "text": projektregeln.read(root) or projektregeln.TEMPLATE,
+                    return self._json({"ok": True, "text": projektregeln.read(root) or sprache.t(projektregeln.TEMPLATE),
                                        "path": projektregeln.REL_PATH, "exists": projektregeln.path(root).exists(),
                                        "wartet": projektregeln.count(root) > 0 and not projektregeln.ist_frei(root)})
                 elif p.startswith("/api/skills"):
@@ -2113,7 +2123,7 @@ def make_handler(app: App):
                         from . import diagnose
                         diagnose.reveal(skills.create_folder())
                     elif what:
-                        raise ValueError("Unbekannte Aktion.")
+                        raise ValueError(sprache.t("Unbekannte Aktion."))
                     return self._json({"ok": True, **skills.overview(root)})
                 elif p.startswith(("/api/notizen", "/api/rollen", "/api/projekttexte")):
                     from . import projekttexte
@@ -2122,7 +2132,7 @@ def make_handler(app: App):
                     return self._json({"ok": True, **teil.anfrage(root, re.sub(r"^/api/[a-z]+", "", p), b)})
                 elif p == "/api/project/hooks":
                     root = app.rules_root()
-                    return self._json({"ok": True, "text": hooks.read(root) or hooks.TEMPLATE, "path": hooks.REL_PATH,
+                    return self._json({"ok": True, "text": hooks.read(root) or sprache.t(hooks.TEMPLATE), "path": hooks.REL_PATH,
                                        **hook_ereignisse.fuer_oberflaeche(root)})
                 elif p == "/api/project/hooks/save":
                     root = app.rules_root()
@@ -2207,7 +2217,7 @@ def make_handler(app: App):
                     root = app.project.root if app.project and not (app.agent and app.agent.free_chat()) else None
                     return self._json({"ok": True, "commands": [
                         {**{k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")},
-                         **({"beschreibung": (c["beschreibung"] + " · braucht deine Freigabe").strip(" ·")}
+                         **({"beschreibung": (c["beschreibung"] + sprache.t(" · braucht deine Freigabe")).strip(" ·")}
                             if c.get("frei") is False else {})}
                         for c in befehle.all_commands(root) + skills.commands(root)], "dir": befehle.PROJECT_DIR if root else ""})
                 elif p == "/api/files/find":
@@ -2222,7 +2232,7 @@ def make_handler(app: App):
                 elif p == "/api/commands/example":
                     from . import befehle, diagnose
                     if not app.project:
-                        raise ValueError("Bitte zuerst ein Projekt öffnen.")
+                        raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
                     f = befehle.create_example(app.project.root)
                     diagnose.reveal(f)
                     return self._json({"ok": True, "path": str(f)})
@@ -2231,21 +2241,21 @@ def make_handler(app: App):
                     name = "LICENSE" if b.get("which") == "license" else "THIRD-PARTY-NOTICES.md"
                     f = Path(__file__).resolve().parent.parent / name
                     if not f.exists():
-                        raise ValueError(f"{name} fehlt im Programmordner.")
+                        raise ValueError(sprache.t("{0} fehlt im Programmordner.", name))
                     diagnose.reveal(f)
                     return self._json({"ok": True, "path": str(f)})
                 elif p == "/api/log/reveal":
                     from . import diagnose, protokoll
                     f = protokoll.log_file()
                     if not f.exists():
-                        raise ValueError("Noch kein Fehlerprotokoll – bisher ist nichts schiefgegangen.")
+                        raise ValueError(sprache.t("Noch kein Fehlerprotokoll – bisher ist nichts schiefgegangen."))
                     diagnose.reveal(f)
                     return self._json({"ok": True, "path": str(f)})
                 elif p == "/api/open_url":
                     url = str(b.get("url", ""))
                     # nur Web-Links (vom Nutzer angeklickt), nie Dateien oder Programme
                     if not re.match(r"^https?://[^\s/]+\.[^\s]+$", url):
-                        raise ValueError("Nur Web-Links können geöffnet werden.")
+                        raise ValueError(sprache.t("Nur Web-Links können geöffnet werden."))
                     import webbrowser
                     webbrowser.open(url)
                 elif p == "/api/update/check":
@@ -2259,8 +2269,8 @@ def make_handler(app: App):
                 elif p == "/api/compare":
                     cc = int(b.get("cloud_ctx") or 0)
                     if b.get("suite") == "eigene" and not compare.tasks_for("eigene"):
-                        raise ValueError("Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf "
-                                         "„Als Prüfaufgabe speichern“ klicken.")
+                        raise ValueError(sprache.t("Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf "
+                                         "„Als Prüfaufgabe speichern“ klicken."))
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
                                       b.get("suite") if b.get("suite") in compare.SUITES else "standard",
@@ -2306,8 +2316,8 @@ def make_handler(app: App):
                 from . import protokoll
                 ref = protokoll.error(f"Fehler bei {self.command} {urlparse(self.path).path}", e)
                 try:
-                    return self._json({"ok": False, "error": f"Interner Fehler ({type(e).__name__}). Nr. {ref} – "
-                                       "Details stehen im Fehlerprotokoll (Messwerte & Vergleich → Fehlerbericht).", "ref": ref}, 500)
+                    return self._json({"ok": False, "error": sprache.t("Interner Fehler ({0}). Nr. {1} – Details stehen im Fehlerprotokoll (Messwerte & Vergleich "
+                                                               "→ Fehlerbericht).", type(e).__name__, ref), "ref": ref}, 500)
                 except Exception:  # noqa: BLE001 – Verbindung schon weg
                     return None
         return run

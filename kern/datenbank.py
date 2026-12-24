@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import geheim, nurlesen, protokoll
+from . import geheim, nurlesen, protokoll, sprache
 from .config import data_dir, privat_schreiben
 from .nurlesen import DbError
 
@@ -61,13 +61,13 @@ def clean_name(name) -> str:
 def _norm(e: dict) -> dict:
     typ = str(e.get("type") or "")
     if typ not in TYPES:
-        raise ValueError("Bitte die Art der Datenbank wählen.")
+        raise ValueError(sprache.t("Bitte die Art der Datenbank wählen."))
     try:
         port = int(e.get("port") or 0)
     except (TypeError, ValueError):
-        raise ValueError("Der Port muss eine Zahl sein.") from None
+        raise ValueError(sprache.t("Der Port muss eine Zahl sein.")) from None
     if not 0 <= port <= 65535:
-        raise ValueError("Der Port muss zwischen 1 und 65535 liegen.")
+        raise ValueError(sprache.t("Der Port muss zwischen 1 und 65535 liegen."))
     out = {"name": clean_name(e.get("name")), "type": typ, "port": port, "password": str(e.get("password") or "")}
     for k in ("server", "database", "user", "extra"):
         out[k] = str(e.get(k) or "").strip()
@@ -121,7 +121,7 @@ def save(entries: list[dict]) -> None:
 
 def public(entries: list[dict]) -> list[dict]:
     """Für die Oberfläche: nie das Passwort, nur ob eins gespeichert ist."""
-    return [{**{k: e[k] for k in FIELDS}, "extra": geheim.verdecken(e["extra"])[0], "label": TYPES[e["type"]]["label"], "has_password": bool(e["password"]),
+    return [{**{k: e[k] for k in FIELDS}, "extra": geheim.verdecken(e["extra"])[0], "label": sprache.t(TYPES[e["type"]]["label"]), "has_password": bool(e["password"]),
              "password_ok": e.get("password_ok", True)} for e in entries]
 
 
@@ -131,9 +131,9 @@ def prepare(entry: dict) -> dict:
     new = _norm(entry)
     if new["type"] in ("sqlite", "odbc"):
         if not new["database"]:
-            raise ValueError("Bitte die Datei angeben." if new["type"] == "sqlite" else "Bitte den Namen der Datenquelle (DSN) angeben.")
+            raise ValueError(sprache.t("Bitte die Datei angeben.") if new["type"] == "sqlite" else sprache.t("Bitte den Namen der Datenquelle (DSN) angeben."))
     elif not new["server"]:
-        raise ValueError("Bitte den Server angeben, z. B. localhost.")
+        raise ValueError(sprache.t("Bitte den Server angeben, z. B. localhost."))
     old = next((e for e in load() if e["name"] == clean_name(entry.get("old_name") or new["name"])), None)
     same = old and all(old[k] == new[k] for k in ("type", "server", "port", "user"))
     if not new["password"] and same:
@@ -148,7 +148,7 @@ def upsert(entry: dict) -> dict:
     old_name = clean_name(entry.get("old_name") or new["name"])
     entries = load()
     if old_name != new["name"] and any(e["name"] == new["name"] for e in entries):
-        raise ValueError(f"Es gibt schon eine Datenbank mit dem Namen „{new['name']}“.")
+        raise ValueError(sprache.t("Es gibt schon eine Datenbank mit dem Namen „{0}“.", new['name']))
     save([e for e in entries if e["name"] not in (old_name, new["name"])] + [new])
     return new
 
@@ -224,15 +224,15 @@ def schutz(e: dict) -> tuple[bool, str]:
     """(Ist gesichert, dass eine Abfrage nichts ändert?, ehrlicher Text für die Rückfragekarte)"""
     typ = art(e)
     if typ == "sqlite":
-        return True, "Nur lesend: Die Datei ist schreibgeschützt geöffnet."
+        return True, sprache.t("Nur lesend: Die Datei ist schreibgeschützt geöffnet.")
     if typ in ("postgres", "mysql", "hana"):
-        return True, "Nur lesend: Die App prüft die Abfrage, und die Datenbank lehnt Änderungen an den Daten ab."
+        return True, sprache.t("Nur lesend: Die App prüft die Abfrage, und die Datenbank lehnt Änderungen an den Daten ab.")
     schreibt = _DARF_SCHREIBEN.get(_schluessel(e)) if typ == "mssql" else None
     if schreibt is False:
-        return True, "Nur lesend: Die App prüft die Abfrage, und dein Benutzer darf in dieser Datenbank nichts ändern."
-    return False, ("Die App prüft, dass die Abfrage nur liest. Der Server selbst verhindert Änderungen nicht"
-                   + (", denn dein Datenbank-Benutzer darf auch schreiben" if schreibt else "")
-                   + ". Sicher ist ein Benutzer, der nur lesen darf.")
+        return True, sprache.t("Nur lesend: Die App prüft die Abfrage, und dein Benutzer darf in dieser Datenbank nichts ändern.")
+    return False, (sprache.t("Die App prüft, dass die Abfrage nur liest. Der Server selbst verhindert Änderungen nicht")
+                   + (sprache.t(", denn dein Datenbank-Benutzer darf auch schreiben") if schreibt else "")
+                   + sprache.t(". Sicher ist ein Benutzer, der nur lesen darf."))
 
 
 _RECHTE_SQL = """SELECT CASE WHEN
@@ -264,7 +264,7 @@ def _pyodbc():
     try:
         import pyodbc
     except ImportError as e:
-        raise DbError(f"Der ODBC-Baustein (pyodbc) fehlt oder startet nicht: {e}") from e
+        raise DbError(sprache.t("Der ODBC-Baustein (pyodbc) fehlt oder startet nicht: {0}", e)) from e
     pyodbc.pooling = False                  # keine Reste (Transaktion, Einstellungen) von der vorigen Abfrage
     return pyodbc
 
@@ -298,7 +298,7 @@ def connection_string(e: dict, have: list[str]) -> str:
         drv = pick_driver(typ, have)
         if not drv:
             t = TYPES[typ]
-            raise DbError(f"Der ODBC-Treiber für {t['label']} ist nicht installiert. Installieren: {t['install']}")
+            raise DbError(sprache.t("Der ODBC-Treiber für {0} ist nicht installiert. Installieren: {1}", t['label'], t['install']))
         parts.append(("DRIVER", "{" + drv + "}"))
         port = e["port"] or TYPES[typ]["port"]
         if typ == "mssql":                  # „RECHNER\\INSTANZ“ und (localdb)\\… haben keinen festen Port
@@ -351,11 +351,11 @@ def _open(e: dict):
         import sqlite3
         f = Path(e["database"]).expanduser()
         if not f.is_file():
-            raise DbError(f"Datei nicht gefunden: {f}")
+            raise DbError(sprache.t("Datei nicht gefunden: {0}", f))
         return sqlite3.connect(f.resolve().as_uri() + "?mode=ro", uri=True, timeout=LOGIN_TIMEOUT, check_same_thread=False)
     if not e.get("password_ok", True):
-        raise DbError("Das gespeicherte Passwort lässt sich nicht entschlüsseln (anderer PC oder anderes Konto). "
-                      "Bitte in den Einstellungen neu eingeben.")
+        raise DbError(sprache.t("Das gespeicherte Passwort lässt sich nicht entschlüsseln (anderer PC oder anderes Konto). "
+                      "Bitte in den Einstellungen neu eingeben."))
     odbc = _pyodbc()
     conn = odbc.connect(connection_string(e, odbc.drivers()), timeout=LOGIN_TIMEOUT, autocommit=False)
     try:
@@ -405,7 +405,7 @@ def _run(e: dict, work, stop=None, limit: int = QUERY_TIMEOUT + LOGIN_TIMEOUT):
         if stop and stop():
             why = "abgebrochen"
         elif time.time() > end:
-            why = f"Zeitlimit {limit} s überschritten"
+            why = sprache.t("Zeitlimit {0} s überschritten", limit)
         if why:
             try:
                 box["conn"].interrupt() if e["type"] == "sqlite" else box["cur"].cancel()
@@ -523,12 +523,12 @@ def schema_text(e: dict, table: str = "", stop=None) -> tuple[str, str]:
         if not want:
             lines = [f"{f}" + (" (view)" if t[2] == "view" else "") for f, t in zip(full, tabs)]
             more = f"\n[{len(lines) - MAX_TABLES} more. Pass a part of the name as table.]" if len(lines) > MAX_TABLES else ""
-            return head + "\n" + "\n".join(lines[:MAX_TABLES]) + more, f"{len(tabs)} Tabellen"
+            return head + "\n" + "\n".join(lines[:MAX_TABLES]) + more, sprache.t("{0} Tabellen", len(tabs))
         w = want.lower()
         hits = [t for t, f in zip(tabs, full) if w in (f.lower(), t[1].lower())] or \
                [t for t, f in zip(tabs, full) if w in f.lower()]
         if not hits:
-            return f"{head}\nNo table or view contains '{want}'.", "keine passende Tabelle"
+            return f"{head}\nNo table or view contains '{want}'.", sprache.t("keine passende Tabelle")
         parts = []
         for s, n, kind in hits[:8]:
             parts.append((f"{s}.{n}" if s else n) + (" (view)" if kind == "view" else "") + "\n" + "\n".join(_columns(cur, e, s, n)))
@@ -544,12 +544,12 @@ def test(entry: dict) -> str:
         _DARF_SCHREIBEN.pop(_schluessel(entry), None)       # Rechte können sich geändert haben
         _rechte_pruefen(cur, entry)
         return len(_tables(cur, entry))
-    text = f"Verbindung klappt – {_run(entry, work, limit=20)} Tabellen und Sichten gefunden."
+    text = sprache.t("Verbindung klappt – {0} Tabellen und Sichten gefunden.", _run(entry, work, limit=20))
     if schutz(entry)[0]:
         return text
-    return text + (" Hinweis: Dieser Server verhindert Änderungen nicht selbst"
-                   + (", und der Benutzer darf auch schreiben" if art(entry) == "mssql" else "")
-                   + ". Trag am besten einen Benutzer ein, der nur lesen darf. Bis dahin wird vor jeder Abfrage gefragt.")
+    return text + (sprache.t(" Hinweis: Dieser Server verhindert Änderungen nicht selbst")
+                   + (sprache.t(", und der Benutzer darf auch schreiben") if art(entry) == "mssql" else "")
+                   + sprache.t(". Trag am besten einen Benutzer ein, der nur lesen darf. Bis dahin wird vor jeder Abfrage gefragt."))
 
 
 # ------------------------------------------------------------------------------------------- Werkzeuge

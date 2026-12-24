@@ -30,7 +30,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import __version__, gitsicher, umleitung
+from . import __version__, gitsicher, sprache, umleitung
 from .config import ersetzen
 
 INSTALL_DIR = Path(__file__).resolve().parent.parent
@@ -63,11 +63,11 @@ def _request(url: str, token: str = "", accept: str = "application/vnd.github+js
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404):
             raise UpdateError("kein_zugriff") from None
-        raise UpdateError(f"GitHub antwortet mit Fehler {e.code}.") from None
+        raise UpdateError(sprache.t("GitHub antwortet mit Fehler {0}.", e.code)) from None
     except (urllib.error.URLError, OSError) as e:
-        raise UpdateError(f"GitHub nicht erreichbar ({getattr(e, 'reason', e)}).") from None
+        raise UpdateError(sprache.t("GitHub nicht erreichbar ({0}).", getattr(e, 'reason', e))) from None
     if len(data) > MAX_ZIP:
-        raise UpdateError("Update-Archiv ist unerwartet groß.")
+        raise UpdateError(sprache.t("Update-Archiv ist unerwartet groß."))
     return data
 
 
@@ -76,10 +76,10 @@ def latest_release(repo: str, token: str = "", api: str = "https://api.github.co
     try:
         info = json.loads(_request(f"{api}/repos/{repo}/releases/latest", token).decode("utf-8", "replace"))
     except ValueError:
-        raise UpdateError("Antwort von GitHub nicht lesbar.") from None
+        raise UpdateError(sprache.t("Antwort von GitHub nicht lesbar.")) from None
     tag = str(info.get("tag_name") or "")
     if not re.fullmatch(r"v?\d+(\.\d+){1,3}", tag) or info.get("draft") or info.get("prerelease"):
-        raise UpdateError("Keine gültige veröffentlichte Version gefunden.")
+        raise UpdateError(sprache.t("Keine gültige veröffentlichte Version gefunden."))
     return tag, tag.lstrip("v")
 
 
@@ -96,11 +96,11 @@ def _pruefsummen(repo: str, tag: str, token: str, api: str) -> dict[str, str] | 
         info = json.loads(_request(f"{api}/repos/{repo}/releases/tags/{tag}", token).decode("utf-8", "replace"))
         nr = next((int(a["id"]) for a in info.get("assets") or [] if a.get("name") == PRUEFSUMMEN), None)
     except (ValueError, KeyError, TypeError, AttributeError):
-        raise UpdateError("Antwort von GitHub nicht lesbar.") from None
+        raise UpdateError(sprache.t("Antwort von GitHub nicht lesbar.")) from None
     if nr is None:
         if parse_version(tag) < PRUEFSUMMEN_AB:
             return None
-        raise UpdateError("Dieser Version liegen keine Prüfsummen bei, sie wird deshalb nicht installiert.")
+        raise UpdateError(sprache.t("Dieser Version liegen keine Prüfsummen bei, sie wird deshalb nicht installiert."))
     text = _request(f"{api}/repos/{repo}/releases/assets/{nr}", token, accept="application/octet-stream").decode("utf-8", "replace")
     return {m[2]: m[1].lower() for m in re.finditer(r"^([0-9a-fA-F]{64}) [ *](.+?)\r?$", text, re.M)}
 
@@ -119,23 +119,23 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
             root: Path = INSTALL_DIR) -> dict:
     """Lädt die neue Version und ersetzt die Programmdateien. Gibt {"version", "changed"} zurück."""
     if not (root / "kern" / "__init__.py").exists():
-        raise UpdateError(f"Programmordner nicht erkannt: {root}")
+        raise UpdateError(sprache.t("Programmordner nicht erkannt: {0}", root))
     if is_git_checkout(root):
         # vertraut: der Programmordner selbst, dessen Code läuft ohnehin gerade
         r = gitsicher.run(["pull", "--ff-only", "-q"], root, text=True, timeout=120, vertraut=True)
         if r.returncode:
-            raise UpdateError("git pull fehlgeschlagen: " + (r.stderr or r.stdout).strip()[:300])
+            raise UpdateError(sprache.t("git pull fehlgeschlagen: ") + (r.stderr or r.stdout).strip()[:300])
         return {"version": _local_version(root), "changed": None}
 
     tag, release_version = latest_release(repo, token, api)
     installiert = _local_version(root)
     if parse_version(release_version) <= parse_version(installiert):
-        raise UpdateError(f"Version {release_version} ist nicht neuer als die installierte ({installiert}).")
+        raise UpdateError(sprache.t("Version {0} ist nicht neuer als die installierte ({1}).", release_version, installiert))
     data = _request(f"{api}/repos/{repo}/zipball/{tag}", token, timeout=120)
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
-        raise UpdateError("Update-Archiv ist beschädigt.") from None
+        raise UpdateError(sprache.t("Update-Archiv ist beschädigt.")) from None
     files: dict[str, bytes] = {}
     for info in zf.infolist():
         if info.is_dir():
@@ -147,15 +147,15 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
         if _wird_aktualisiert(rel):
             files[rel] = zf.read(info)
     if "kern/__init__.py" not in files or "kern/server.py" not in files:
-        raise UpdateError("Update-Archiv enthält kein AI Code Assistant.")
+        raise UpdateError(sprache.t("Update-Archiv enthält kein AI Code Assistant."))
     new_version = re.search(r'__version__\s*=\s*["\']([^"\']+)', files["kern/__init__.py"].decode("utf-8", "replace"))
     if not new_version or new_version.group(1) != release_version:
-        raise UpdateError("Das Archiv passt nicht zur veröffentlichten Version – Update abgebrochen.")
+        raise UpdateError(sprache.t("Das Archiv passt nicht zur veröffentlichten Version – Update abgebrochen."))
     summen = _pruefsummen(repo, tag, token, api)
     if summen is not None:
         erwartet = {rel: h for rel, h in summen.items() if _wird_aktualisiert(rel)}
         if erwartet != {rel: hashlib.sha256(inhalt).hexdigest() for rel, inhalt in files.items()}:
-            raise UpdateError("Das Archiv passt nicht zu den Prüfsummen der veröffentlichten Version – Update abgebrochen.")
+            raise UpdateError(sprache.t("Das Archiv passt nicht zu den Prüfsummen der veröffentlichten Version – Update abgebrochen."))
 
     old_req = (root / "requirements.txt").read_bytes() if (root / "requirements.txt").exists() else b""
     # Erst alles in einen Zwischenordner schreiben, dann Datei für Datei austauschen.
@@ -181,7 +181,7 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
                         p.unlink()
                     except OSError:                       # gerade gesperrt: stört nicht, nächstes Update räumt auf
                         continue
-                    changed.append(rel + " (entfernt)")
+                    changed.append(rel + sprache.t(" (entfernt)"))
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
@@ -219,7 +219,7 @@ def _austauschen(root: Path, stage: Path, rels: list[str]) -> None:
                 ersetzen(alt / rel, root / rel)
             else:
                 (root / rel).unlink(missing_ok=True)
-        raise UpdateError(f"{rels[len(fertig)]} ließ sich nicht austauschen ({e}). Die bisherige Version bleibt.") from None
+        raise UpdateError(sprache.t("{0} ließ sich nicht austauschen ({1}). Die bisherige Version bleibt.", rels[len(fertig)], e)) from None
 
 
 # Paketname in requirements.txt → Modulname (sonst: Name mit _ statt -)
@@ -277,20 +277,20 @@ def ensure_packages(root: Path = INSTALL_DIR, site: Path | None = None, fetch=No
             meta = json.loads(fetch(f"{PYPI}/{name}/{fest}/json" if fest else f"{PYPI}/{name}/json"))
             ver = meta["info"]["version"]
             if minimum and parse_version(ver) < parse_version(minimum):
-                raise UpdateError(f"nur Version {ver} verfügbar")
+                raise UpdateError(sprache.t("nur Version {0} verfügbar", ver))
             wheel = next((u for u in meta.get("urls", []) if u.get("packagetype") == "bdist_wheel"
                           and u.get("filename", "").endswith("-py3-none-any.whl")), None)
             if not wheel:
-                raise UpdateError("kein Paket für alle Plattformen")
+                raise UpdateError(sprache.t("kein Paket für alle Plattformen"))
             data = fetch(wheel["url"])
             if hashlib.sha256(data).hexdigest() != (summe or (wheel.get("digests") or {}).get("sha256")):
-                raise UpdateError("Prüfsumme stimmt nicht")
+                raise UpdateError(sprache.t("Prüfsumme stimmt nicht"))
             zf = zipfile.ZipFile(io.BytesIO(data))
             base = site.resolve()
             for info in zf.infolist():
                 dest = (site / info.filename).resolve()
                 if base not in dest.parents and dest != base:
-                    raise UpdateError("ungültiger Pfad im Paket")
+                    raise UpdateError(sprache.t("ungültiger Pfad im Paket"))
             zf.extractall(site)
             importlib.invalidate_caches()
             res["installed"].append(f"{name} {ver}")

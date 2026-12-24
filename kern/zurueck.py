@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import checkpoint
+from . import checkpoint, sprache
 
 
 def order(events: list[dict]) -> list[str]:
@@ -18,7 +18,7 @@ def order(events: list[dict]) -> list[str]:
 def start_event(events: list[dict], turn: str) -> dict:
     ev = next((e for e in events if e.get("type") == "turn_start" and e.get("turn") == turn), None)
     if not ev:
-        raise ValueError("Diese Nachricht gibt es in dieser Unterhaltung nicht mehr.")
+        raise ValueError(sprache.t("Diese Nachricht gibt es in dieser Unterhaltung nicht mehr."))
     return ev
 
 
@@ -72,7 +72,7 @@ def plan(root: Path, events: list[dict], turn: str) -> dict:
         if e.get("type") == "savepoint":
             points.setdefault(e.get("turn"), {}).update({k: e[k] for k in ("start", "end") if e.get(k)})
     if not points.get(turn, {}).get("start"):
-        raise checkpoint.CheckpointError("Für diese Nachricht gibt es keinen Sicherungspunkt.")
+        raise checkpoint.CheckpointError(sprache.t("Für diese Nachricht gibt es keinen Sicherungspunkt."))
     first = points[turn]["start"]
     ours, foreign = set(), set()
     prev, open_from = None, None                 # Stand nach dem letzten Auftrag / Auftrag ohne Ende (App beendet)
