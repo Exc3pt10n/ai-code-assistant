@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.29.5 – December 24, 2026
+
+**Finishes sooner**
+- **No unnecessary self-test:** If a test tool such as `npm` is missing at first and the model finds it along the way, the app now checks with the project's own tests. Previously it still asked for a self-test of its own, which could take many minutes.
+- **Self-test for JavaScript:** Packages that end the whole program while loading no longer block the self-test (for example `@iobroker/adapter-core`). It also no longer loads the project's test files.
+- **Long thinking:** Even with a lot of free memory, the model thinks for at most about 13,000 tokens at a time. After that, it continues from its notes.
+- **Measurements:** A model call that was stopped now appears in the measurements with its duration.
+
 ## 0.29.4 – December 24, 2026
 
 **Linux (beta)**
