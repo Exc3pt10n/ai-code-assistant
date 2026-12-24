@@ -100,15 +100,15 @@ def _sicherer_pfad(name: str) -> PurePosixPath | None:
     """Pfad im Archiv ohne den obersten Ordner; None für den obersten Ordner selbst. Wirft ValueError,
     wenn der Pfad aus dem Zielordner hinauszeigen könnte."""
     if "\\" in name or "\0" in name:
-        raise ValueError(f"unzulässiger Pfad im Archiv: {name!r}")
+        raise ValueError(sprache.t("unzulässiger Pfad im Archiv: {0}", repr(name)))
     p = PurePosixPath(name)
     if p.is_absolute() or name.startswith("/") or (p.parts and ":" in p.parts[0]):
-        raise ValueError(f"absoluter Pfad im Archiv: {name!r}")
+        raise ValueError(sprache.t("absoluter Pfad im Archiv: {0}", repr(name)))
     teile = [t for t in p.parts if t not in ("", ".")]
     if any(t == ".." for t in teile):
-        raise ValueError(f"Pfad mit „..“ im Archiv: {name!r}")
+        raise ValueError(sprache.t("Pfad mit „..“ im Archiv: {0}", repr(name)))
     if any(":" in t for t in teile):
-        raise ValueError(f"unzulässiger Pfad im Archiv: {name!r}")
+        raise ValueError(sprache.t("unzulässiger Pfad im Archiv: {0}", repr(name)))
     if len(teile) <= 1:
         return None
     return PurePosixPath(*teile[1:])
@@ -131,21 +131,21 @@ def sicher_entpacken(archiv: Path, ziel: Path) -> tuple[str, int]:
                 oben = erster
             rel = _sicherer_pfad(m.name)
             if erster != oben:
-                raise ValueError(f"Archiv hat mehr als einen obersten Ordner: {m.name!r}")
+                raise ValueError(sprache.t("Archiv hat mehr als einen obersten Ordner: {0}", repr(m.name)))
             if m.issym() or m.islnk():
-                raise ValueError(f"Verknüpfung im Archiv abgelehnt: {m.name!r}")
+                raise ValueError(sprache.t("Verknüpfung im Archiv abgelehnt: {0}", repr(m.name)))
             if m.isdir():
                 continue
             if not m.isfile():
-                raise ValueError(f"unzulässiger Eintrag im Archiv: {m.name!r}")
+                raise ValueError(sprache.t("unzulässiger Eintrag im Archiv: {0}", repr(m.name)))
             if rel is None:
-                raise ValueError(f"Datei auf oberster Ebene im Archiv: {m.name!r}")
+                raise ValueError(sprache.t("Datei auf oberster Ebene im Archiv: {0}", repr(m.name)))
             gesamt += m.size
             if gesamt > MAX_BYTES or len(teile) >= MAX_DATEIEN:
-                raise ValueError("Archiv ist zu groß")
+                raise ValueError(sprache.t("Archiv ist zu groß"))
             f = ziel.joinpath(*rel.parts)
             if not f.resolve().is_relative_to(basis):
-                raise ValueError(f"Pfad zeigt aus dem Zielordner: {m.name!r}")
+                raise ValueError(sprache.t("Pfad zeigt aus dem Zielordner: {0}", repr(m.name)))
             src = tf.extractfile(m)
             daten = src.read() if src else b""
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -258,7 +258,7 @@ def load() -> list[dict]:
             continue
         t = json.loads(meta.read_text(encoding="utf-8"))
         t.update(id=d.name, gross=True, ordner=str(d))
-        t["prompt"] = t.pop("auftrag")
+        t["prompt"] = aufgaben.auftragstext(t)
         tasks.append(t)
     return tasks
 
@@ -344,5 +344,5 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0,
     try:
         files = check_files(task, python_cmd, no_window, ziel)
     except (NichtVerfuegbar, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-        return False, f"Prüfung nicht ausführbar: {e}"[:300], 0.0
+        return False, sprache.t("Prüfung nicht ausführbar: {0}", e)[:300], 0.0
     return aufgaben.grade_ex({**task, "_dateien": files}, dest, python_cmd, no_window)

@@ -170,7 +170,7 @@ jobs:
           # Release-Notizen aus CHANGELOG.md (Abschnitt dieser Version), darunter der Installationshinweis
           prev=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
           PYTHONIOENCODING=utf-8 python3 -m kern.changelog "$VERSION" "$prev" > notes.md || true
-          printf '\n\n---\nInstallationsprogramm für Windows 10/11: herunterladen, doppelklicken, fertig. Keine Administratorrechte nötig.\n' >> notes.md
+          printf '\n\n---\nInstaller for Windows 10/11: download, double-click, done. No administrator rights needed.\n\nInstallationsprogramm für Windows 10/11: herunterladen, doppelklicken, fertig. Keine Administratorrechte nötig.\n' >> notes.md
           printf 'SHA-256: `%s`\n' "$SHA256" >> notes.md
           gh release create "$tag" "$setup" SHA256SUMS.txt --target "$GITHUB_SHA" --title "AI Code Assistant $tag" \
             --notes-file notes.md

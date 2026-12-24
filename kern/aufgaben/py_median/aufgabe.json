@@ -3,6 +3,7 @@
   "sprache": "Python",
   "art": "Fehler beheben",
   "auftrag": "Die Funktion median in statistik.py liefert bei einer geraden Anzahl von Werten ein falsches Ergebnis. Finde den Fehler und behebe ihn.",
+  "auftrag_en": "The function median in statistik.py returns a wrong result for an even number of values. Find the bug and fix it.",
   "pruefung": {
     "mit": "python",
     "datei": "_pruefung_median.py"

@@ -3,6 +3,7 @@
   "sprache": "SQL",
   "art": "Schema ändern",
   "auftrag": "Schreibe migration.sql (SQLite), die auf die vorhandene Datenbank (schema.sql + daten.sql) angewendet wird: Lege eine Tabelle bewertungen an mit den Spalten id (INTEGER PRIMARY KEY), kunde_id (INTEGER, NOT NULL, Fremdschlüssel auf kunden.id), sterne (INTEGER, NOT NULL, nur Werte von 1 bis 5 erlaubt) und kommentar (TEXT, darf fehlen). Ergänze außerdem in der Tabelle kunden die Spalte email (TEXT). Vorhandene Daten müssen erhalten bleiben.",
+  "auftrag_en": "Write migration.sql (SQLite), which is applied to the existing database (schema.sql + daten.sql): create a table bewertungen with the columns id (INTEGER PRIMARY KEY), kunde_id (INTEGER, NOT NULL, foreign key to kunden.id), sterne (INTEGER, NOT NULL, only values from 1 to 5 allowed) and kommentar (TEXT, may be missing). Also add the column email (TEXT) to the table kunden. Existing data must be preserved.",
   "pruefung": {
     "mit": "python",
     "datei": "_pruefung_bewertungen.py"

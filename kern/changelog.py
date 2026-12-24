@@ -4,8 +4,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import sprache
+
 # Im Quellcode und in der Installation liegt CHANGELOG.md neben dem Paketordner „kern“
 PATH = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
+# Englische Fassung; liegt im Paket, damit sie auch bei Updates älterer Versionen mitkommt
+PATH_EN = Path(__file__).with_name("CHANGELOG.en.md")
 _HEAD = re.compile(r"^## \d+(?:\.\d+)*\b")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 _DATE = re.compile(r"^\d{1,2}\.\d{1,2}\.\d{4}$")
@@ -44,8 +48,24 @@ def sections(text: str | None = None) -> list[dict]:
              "text": "\n".join(s["lines"]).strip()} for s in out]
 
 
+def _englisch() -> dict[str, dict]:
+    try:
+        return {s["version"]: s for s in sections(PATH_EN.read_text(encoding="utf-8"))}
+    except OSError:
+        return {}
+
+
+def whats_new(seen: str, current: str) -> list[dict]:
+    """Abschnitte für „Was ist neu“ in der eingestellten Sprache; ohne Übersetzung bleibt ein Abschnitt deutsch."""
+    out = newer_than(seen, current)
+    if sprache.aktuell() != "en":
+        return out
+    en = _englisch()
+    return [en.get(s["version"], s) for s in out]
+
+
 def newer_than(seen: str, current: str, text: str | None = None, limit: int = 3) -> list[dict]:
-    """Abschnitte nach Version `seen` bis einschließlich `current` (für „Was ist neu“)."""
+    """Abschnitte nach Version `seen` bis einschließlich `current`."""
     out = [s for s in sections(text) if _key(seen) < _key(s["version"]) <= _key(current)]
     return out[:limit]
 
@@ -70,4 +90,10 @@ def release_notes(version: str, since: str = "", text: str | None = None) -> str
 
 if __name__ == "__main__":      # python -m kern.changelog 0.2.1 [v0.1.56] → Release-Notizen
     import sys
-    print(release_notes(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ""))
+    von = sys.argv[2] if len(sys.argv) > 2 else ""
+    notizen = release_notes(sys.argv[1], von)
+    try:
+        englisch = release_notes(sys.argv[1], von, PATH_EN.read_text(encoding="utf-8"))
+    except OSError:
+        englisch = ""
+    print(f"# English\n\n{englisch}\n\n# Deutsch\n\n{notizen}" if englisch else notizen)

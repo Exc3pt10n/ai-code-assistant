@@ -3,6 +3,7 @@
   "sprache": "JavaScript",
   "art": "Neue Klasse",
   "auftrag": "Vervollständige die Klasse Warteschlange in warteschlange.js: einreihen(wert, prioritaet) fügt einen Wert ein; naechster() entfernt den Wert mit der höchsten Priorität und gibt ihn zurück (bei gleicher Priorität den zuerst eingereihten; ist die Schlange leer: undefined); die Eigenschaft laenge gibt die Anzahl der wartenden Werte an.",
+  "auftrag_en": "Complete the class Warteschlange in warteschlange.js: einreihen(wert, prioritaet) inserts a value; naechster() removes the value with the highest priority and returns it (with equal priority the one that was queued first; if the queue is empty: undefined); the property laenge gives the number of waiting values.",
   "pruefung": {
     "mit": "node",
     "datei": "_pruefung_warteschlange.js"

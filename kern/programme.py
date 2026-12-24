@@ -20,6 +20,7 @@ import weakref
 from collections import deque
 from typing import Callable
 
+from . import sprache
 from .programmpfad import programm
 from .project import NO_WINDOW
 
@@ -78,7 +79,7 @@ class Ausgabe:
     def fertig(self, warten: float = 5) -> bytes:
         self.thread.join(warten)
         with self.lock:
-            mitte = f"\n[… {self.weg} Bytes ausgelassen …]\n".encode() if self.weg else b""
+            mitte = sprache.t("\n[… {0} Bytes ausgelassen …]\n", self.weg).encode() if self.weg else b""
             return bytes(self.kopf) + mitte + bytes(self.rest)
 
 

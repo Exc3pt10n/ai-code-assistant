@@ -10,6 +10,16 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Weniger Text im Terminal:** Fehlt die Fensterkomponente, steht dort nur noch eine Zeile.
 - **Anleitung:** Die Installation unter Linux steht jetzt in der README. Bei jeder Änderung laufen alle Tests auch unter Linux.
 
+## 0.29.2 – 24.12.2026
+
+**Englisch**
+- **„Was ist neu“ und Release-Notizen:** Beides gibt es jetzt auch auf Englisch.
+- **Modellvergleich:** Mit englischer Oberfläche bekommen die Modelle ihre Aufgaben auf Englisch, auch die Begründungen bei ungelösten Aufgaben sind dann englisch. Die Namen im Code der Beispielprojekte bleiben deutsch. Der Unterschied zum letzten Lauf erscheint nur noch bei Läufen in derselben Sprache.
+- **Meldungen:** Einige seltene Fehlermeldungen und Hinweise auf gekürzte Ausgaben waren noch deutsch.
+
+**Behoben**
+- **Frage zum Code:** Im Modellvergleich zählt jetzt auch eine richtige Antwort auf Englisch als gelöst.
+
 ## 0.29.1 – 24.12.2026
 
 **Lizenz**

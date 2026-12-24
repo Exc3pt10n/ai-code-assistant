@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 from typing import Callable
 
+from . import sprache
+
 _ENV = "NoDefaultCurrentDirectoryInExePath"
 _PATHEXT = ".COM;.EXE;.BAT;.CMD"
 # Eingebaute Befehle der Windows-Konsole und bekannte Programme: Dafür wird nie eine Datei aus dem Projekt eingesetzt
@@ -82,7 +84,7 @@ def programm(name: str, projekt=None) -> str:
         p = os.path.join(w, "explorer.exe") if name.lower() == "explorer" else os.path.join(w, "System32", "taskkill.exe")
     p = p or finde(name, projekt)
     if p is None:
-        raise FileNotFoundError(2, "Programm nicht gefunden", name)
+        raise FileNotFoundError(2, sprache.t("Programm nicht gefunden"), name)
     return p
 
 

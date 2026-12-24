@@ -4,5 +4,6 @@
   "art": "Abfrage im SQL-Server-Dialekt",
   "stufe": "sprachen",
   "auftrag": "Die Datenbank läuft auf Microsoft SQL Server (schema.sql, daten.sql – nicht ändern). Schreibe in bericht.sql eine T-SQL-Abfrage (SELECT ... mit TOP, nicht LIMIT) für die drei Kunden mit dem höchsten Umsatz im Jahr 2026. Umsatz = Summe von Betrag aller nicht stornierten Bestellungen (Storniert = 0) mit Datum im Jahr 2026. Spalten genau in dieser Reihenfolge und mit diesen Namen: Kunde (Name), Region (fehlt sie, der Text 'unbekannt') und Umsatz. Sortiert nach Umsatz absteigend, bei gleichem Umsatz nach Kunde aufsteigend. Kunden ohne Umsatz 2026 erscheinen nicht.",
+  "auftrag_en": "The database runs on Microsoft SQL Server (schema.sql, daten.sql – do not change them). Write a T-SQL query in bericht.sql (SELECT ... with TOP, not LIMIT) for the three customers with the highest revenue in 2026. Revenue = sum of Betrag of all orders that are not canceled (Storniert = 0) with a Datum in 2026. Columns in exactly this order and with these names: Kunde (Name), Region (if missing, the text 'unbekannt') and Umsatz. Sorted by Umsatz descending, with equal revenue by Kunde ascending. Customers without revenue in 2026 do not appear.",
   "pruefung": {"mit": "python", "datei": "_pruefung_umsatz.py", "braucht": ["sqlglot"]}
 }
