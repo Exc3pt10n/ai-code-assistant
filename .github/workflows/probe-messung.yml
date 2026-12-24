@@ -1,0 +1,35 @@
+name: Probe Messung
+on:
+  push:
+    branches: [claude/project-thread-h4mkhb]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - shell: bash
+        env:
+          PYTHONUTF8: "1"
+          KERN_SPRACHE: de
+          MERKMALE_NUR: fehler,py_median
+          MERKMALE_AUFGABEN: "2"
+        run: |
+          pip install -q -r requirements.txt || true
+          python probe/mock.py & 
+          sleep 5
+          export KERN_HOME="$(pwd -W)/probe/home"
+          python probe/merkmale.py "$(pwd -W)" muse-glimmer-1.5:latest 32768 http://127.0.0.1:21435 || echo "Code $?"
+          cat probe/merkmale/ergebnisse/fehler.txt || true
+          cat probe/merkmale/ergebnisse/umgebung.json
+          python - <<'P'
+          import json,glob
+          for f in glob.glob('probe/merkmale/ergebnisse/nachtschicht/*.json'):
+              d=json.load(open(f,encoding='utf-8')); print(f,d['gewaehlt'],d['einer_richtig'],d['gewaehlt_richtig'])
+              for v in d['versuche']: print(v['nr'],v['status'],v['commit'],v['richtig'],v['note'],{k:(v['befund'] or {}).get(k) for k in ('status','grund','vorher','gegenprobe','sekunden')})
+          P
