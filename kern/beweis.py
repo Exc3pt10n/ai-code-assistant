@@ -335,10 +335,15 @@ class Laeufer:
                 if zeit_um or self.stopp():
                     programme.kill_tree(p)
                     break
-        text = aus.fertig().decode("utf-8", "replace")
+        text = _text(aus.fertig())
         if self.stopp():
             raise Gestoppt
         return p.returncode, text, time.perf_counter() - t0, zeit_um
+
+
+def _text(roh: bytes) -> str:
+    """Ausgabe mit einheitlichen Zeilenenden: Unter Windows schreibt Python „\\r\\n“, damit endet hier keine Zeile."""
+    return roh.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def _junit(xml: Path) -> dict:

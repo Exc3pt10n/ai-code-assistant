@@ -413,3 +413,9 @@ def test_finding_goes_into_the_pull_request(tmp_path, monkeypatch):
     (a / "app.py").write_text("x = 99\n", encoding="utf-8")
     github.GitHub("tok").push_changes(a, "x", as_pr=True, befund=lambda f: gefragt.append(f) or "**Beweisprüfung: Belegt**")
     assert gefragt == [["app.py"]] and texte[0].endswith("\n\n**Beweisprüfung: Belegt**")
+
+
+def test_windows_line_endings_in_unittest_output():
+    aus = ("test_ohne (test_preis.T.test_ohne)\r\nMit Beschreibung ... ok\r\ntest_mit (test_preis.T.test_mit) ... FAIL\r\n\r\n"
+           + "=" * 70 + "\r\nFAIL: test_mit (test_preis.T.test_mit)\r\n" + "-" * 70 + "\r\nNameError: name 'x' is not defined\r\n")
+    assert beweis._unittest(beweis._text(aus.encode())) == {"test_preis.T.test_ohne": "ok", "test_preis.T.test_mit": "fehlt"}
