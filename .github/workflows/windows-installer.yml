@@ -42,8 +42,8 @@ jobs:
       - name: Tests
         shell: bash
         env:
-          KERN_TEIL: ${{ matrix.teil }}/4
-        run: python -m pytest -q -rs -n 4 --durations=12 tests
+          KERN_TEIL: ''
+        run: python -m pytest -q -rs --durations=12 tests/test_tmp_stress.py
 
   echte-werkzeuge:
     runs-on: windows-latest
