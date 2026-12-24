@@ -356,6 +356,20 @@ def _job_for(proc: subprocess.Popen):
         return None
 
 
+ANGEHALTEN = 0x4               # CREATE_SUSPENDED: Windows legt den Prozess an, lässt ihn aber noch nicht loslaufen
+
+
+def _loslassen(proc: subprocess.Popen):
+    """Angehalten gestarteten Browser loslaufen lassen (nur Windows)."""
+    import ctypes
+    from ctypes import wintypes
+    f = ctypes.WinDLL("ntdll").NtResumeProcess
+    f.argtypes, f.restype = [wintypes.HANDLE], ctypes.c_long
+    if (status := f(int(proc._handle))) < 0:
+        proc.kill()
+        raise OSError(f"NtResumeProcess: {status & 0xFFFFFFFF:#x}")
+
+
 def _remove(folder: Path, tries: int = 50):
     """Profil löschen; Windows gibt die Dateien eines beendeten Programms erst nach einem Moment frei."""
     for _ in range(tries):
@@ -414,7 +428,9 @@ class Browser:
                 "--webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--edge-skip-compat-layer-relaunch",          # Edge startet sich sonst neu und entgleitet uns
                 "--password-store=basic", "--use-mock-keychain", "--lang=de", "about:blank"]
-        kw: dict = {"creationflags": NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+        # Angehalten starten: Kindprozesse, die vor der Zuordnung zum Job entstehen, gehörten nicht dazu. Sie liefen nach
+        # dem Schließen weiter und hielten das Profil fest (gesehen 24.12.2026 auf einem ausgelasteten Rechner)
+        kw: dict = {"creationflags": NO_WINDOW | ANGEHALTEN} if os.name == "nt" else {"start_new_session": True}
         (self.profile / "Default").mkdir()
         (self.profile / "Default" / "Preferences").write_text(json.dumps(PREFERENCES), encoding="utf-8")
         log = self.profile / "ausgabe.txt"
@@ -423,10 +439,12 @@ class Browser:
             with log.open("wb") as out:
                 self.proc = leitung.starten(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                                             cwd=str(self.profile), **kw)
+            self.ws = leitung
+            self._end_job = _job_for(self.proc)
+            if os.name == "nt":
+                _loslassen(self.proc)
         except OSError as e:
             raise ViewError(sprache.t("Der Browser ließ sich nicht starten: {0}", e)) from None
-        self._end_job = _job_for(self.proc)
-        self.ws = leitung
         try:
             self.call("Browser.getVersion", timeout=START_LIMIT)
         except TimeoutError:

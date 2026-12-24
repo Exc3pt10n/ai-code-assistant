@@ -246,8 +246,10 @@ def browser(tmp_path, monkeypatch):
     tmp.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp))
     yield exe
-    assert not list(tmp.glob(webansicht.PREFIX + "*")), "Browser-Profil ist liegen geblieben"
-    assert not _running(tmp), "Browser läuft noch"
+    rest = [str(p.relative_to(tmp)) for d in tmp.glob(webansicht.PREFIX + "*") for p in [d, *d.rglob("*")]]
+    laeuft = _running(tmp)
+    assert not laeuft, f"Browser läuft noch: {laeuft}, Profil: {rest[:20]}"
+    assert not rest, f"Browser-Profil ist liegen geblieben: {rest[:20]}"
 
 
 def _running(tmp: Path) -> list:
