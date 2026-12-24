@@ -356,13 +356,19 @@ def _job_for(proc: subprocess.Popen):
         return None
 
 
-def _remove(folder: Path, tries: int = 50):
-    """Profil löschen; Windows gibt die Dateien eines beendeten Programms erst nach einem Moment frei."""
-    for _ in range(tries):
-        shutil.rmtree(folder, ignore_errors=True)
-        if not folder.exists():
-            return
-        time.sleep(0.2)
+def _remove(folder: Path, tries: int = 10):
+    """Profil löschen; Windows gibt die Dateien eines beendeten Programms erst nach einem Moment frei. Bei ausgelastetem
+    Prozessor dauert das bis zu 40 Sekunden, weil die beendeten Prozesse keine Rechenzeit mehr bekommen (gemessen
+    24.12.2026). Darauf wartet der Auftrag nicht: Nach zwei Sekunden geht das Löschen im Hintergrund weiter."""
+    def versuchen(n: int) -> bool:
+        for _ in range(n):
+            shutil.rmtree(folder, ignore_errors=True)
+            if not folder.exists():
+                return True
+            time.sleep(0.2)
+        return False
+    if not versuchen(tries):
+        threading.Thread(target=versuchen, args=(600,), daemon=True).start()
 
 
 def _sweep():

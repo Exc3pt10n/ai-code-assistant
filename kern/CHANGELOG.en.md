@@ -14,6 +14,7 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Updating tests:** If the task asks for new or updated tests, the app no longer tells the model that it must not change the tests.
 - **Python check:** It no longer leaves `__pycache__` folders in the project.
 - **German output of `dotnet test`:** The app now recognizes the names and the number of failed tests in it.
+- **Viewing a web page:** When the processor is busy, a task no longer waits up to ten seconds for Windows to release the browser's files.
 
 ## 0.29.5 – December 24, 2026
 

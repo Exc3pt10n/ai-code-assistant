@@ -227,6 +227,15 @@ def test_syntax_check_leaves_no_files_behind(tmp_path):
     assert r.ok and not (p.root / "__pycache__").exists()
 
 
+def test_syntax_check_writes_into_the_protected_temp_folder(tmp_path):
+    """Mit Schreibschutz ist der allgemeine Temp-Ordner gesperrt: Die Prüfung schlug dort unter Windows immer fehl."""
+    from kern.abschottung import Abschottung
+    a = Abschottung(tmp_path / "p", daten=tmp_path / "daten")
+    env = a.umgebung({"PYTHONPYCACHEPREFIX": "C:\\Temp\\aica-pycache"})
+    assert env["PYTHONPYCACHEPREFIX"] == str(a.temp / "pyc")
+    assert "PYTHONPYCACHEPREFIX" not in a.umgebung({})
+
+
 def test_bounded_task_in_a_big_project_plans_shorter():
     assert think_limit(188416, 81801, True, ist_umbau("Fehler im Adapter: " + "x" * 80)) == THINK_AUFGABE
     assert ist_umbau("mach weiter") and ist_umbau("Bitte ein Refactoring der Datei main.js, " + "x" * 80)
