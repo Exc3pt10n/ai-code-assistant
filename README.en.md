@@ -45,7 +45,7 @@ After that you only work in the chat. The program installs new versions itself (
 `AI Code Assistant starten.bat`. Linux/macOS: `./start.sh`
 
 **Language:** the app is German on a German Windows and English otherwise. To switch: ⚙ → General → Language.
-“What's new”, command names such as `/sicherheit` (security) and the task texts in the model comparison are still in German.
+“What's new” and the task texts in the model comparison are still in German.
 
 ## How to use it
 
@@ -66,7 +66,7 @@ After that you only work in the chat. The program installs new versions itself (
 - **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
 - **Pull request at a glance:** failed checks and new comments on the open branch appear in the app. “Fix” turns them into a task in the chat. Nothing is uploaded until you confirm.
 - **View and operate web pages:** the model opens local pages of your project in an invisible browser and sees a screenshot, console errors and failed requests. Needs Edge, Chrome, Chromium or Brave. Internet addresses are blocked there. On request it clicks, fills in fields and presses keys; you confirm this first, except with “Everything without asking”. It is blocked with “Read only”.
-- **Thorough review:** `/review` checks open changes, files or a branch, `/sicherheit` looks for security vulnerabilities. Every finding has a severity, file and line and is verified against the code. Neither changes anything.
+- **Thorough review:** `/review` checks open changes, files or a branch, `/security` looks for security vulnerabilities. Every finding has a severity, file and line and is verified against the code. Neither changes anything.
 - **Scheduled tasks:** daily, on weekdays or every few hours while the app is running. Either read only or in a separate copy; changes end up on their own branch and the app uploads nothing. Scripts of the project can still access the network and, except on Windows, other folders. Skills from the project only run if you approved them before.
 - **Without the interface:** `aica.cmd -p "task" --project PATH` for scripts, with the result as text or with `--format json`. The default is read only; `--write` allows changes, `--commands` allows commands. There are also `--model`, `--timeout`, `--max-steps` and `--log-dir` for metrics and history. On Windows, commands run with write protection; `--no-protection` turns it off. Exit code 0 means done, everything else is explained in `--help` and in the result.
 - **Protection against accidents (experimental, Windows only, off by default):** the model's commands cannot change or delete anything outside the project folder. Reading and the internet stay open, so this is no protection against targeted attacks. Limits and measurements (in German): [docs/ABSCHOTTUNG.md](docs/ABSCHOTTUNG.md).

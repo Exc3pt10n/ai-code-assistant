@@ -432,7 +432,7 @@ def commands(root=None) -> list[dict]:
     """Skills als „/name“. Vorhandene Befehle behalten ihren Namen; der Skill heißt dann „/skill-name“.
     Noch nicht freigegebene stehen mit in der Liste – beim Aufruf fragt die App nach der Freigabe."""
     from . import befehle
-    taken = {c["name"] for c in befehle.all_commands(root)}
+    taken = {c["name"] for c in befehle.all_commands(root)} | set(befehle.FRUEHER)
     out: dict[str, dict] = {}
     for s in sorted(found(root), key=lambda s: not s["frei"]):       # nutzbare zuerst
         if not s["an"] or not s["slash"] or s["verdeckt"]:

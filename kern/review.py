@@ -1,4 +1,4 @@
-"""Gründliche Prüfung (H5): `/review` und `/sicherheit` – Funde suchen, dann jeden Fund am echten Code nachprüfen.
+"""Gründliche Prüfung (H5): `/review` und `/security` – Funde suchen, dann jeden Fund am echten Code nachprüfen.
 
 Kleine lokale Modelle verlieren bei „prüf mal alles“ den Faden und behaupten gern Fehler, die es nicht gibt.
 Darum führt die App durch feste, kurze Schritte (ohne Werkzeuge, also ohne Möglichkeit, etwas zu ändern):
@@ -19,7 +19,7 @@ from . import checkpoint, gitchat, hook_ereignisse, lint, sprache
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat
 from .github import SECRET_PATTERNS, default_branch
 
-NAMEN = ("review", "sicherheit")
+NAMEN = ("review", "security")
 FUNKTION_MAX = 60        # bis zu so viele Zeilen werden ergänzt, damit eine angeschnittene Funktion ganz zu sehen ist
 NOTIZEN = 6000           # so viele Zeichen einer abgebrochenen Überlegung bekommt der zweite Versuch
 MAX_SUCHE = 12           # Aufrufe für die Suche (Portionen)
@@ -303,7 +303,7 @@ def umfang(project, args: str, sicherheit: bool) -> tuple[Umfang, str]:
     u = _offene(project)
     if u.abschnitte:
         if sicherheit:
-            u.hinweise.append(sprache.t("Geprüft wurden nur die offenen Änderungen. Für alles: `/sicherheit alles`."))
+            u.hinweise.append(sprache.t("Geprüft wurden nur die offenen Änderungen. Für alles: `/security all`."))
         return u, args
     if sicherheit:
         v = _projekt(project)
@@ -626,11 +626,11 @@ def beleg_zeile(zeilen: list[str], beleg: str, nahe: int | None) -> int | None:
 
 # ------------------------------------------------------------------------------------------- Ablauf
 class Pruefung:
-    """Ein Lauf von `/review` oder `/sicherheit` für einen Agenten. Bekommt keine Werkzeuge, ändert also nichts."""
+    """Ein Lauf von `/review` oder `/security` für einen Agenten. Bekommt keine Werkzeuge, ändert also nichts."""
 
     def __init__(self, agent, tid: str, cmd: dict, calls_stats: list, tool_stats: list):
         self.a, self.tid = agent, tid
-        self.sicherheit = cmd["name"] == "sicherheit"
+        self.sicherheit = cmd["name"] == "security"
         self.args = cmd.get("args", "").split("\n\n[The user said", 1)[0]       # „weiter“ nach einem Abbruch
         self.calls, self.tools = calls_stats, tool_stats
         self.aufrufe = 0
@@ -823,8 +823,8 @@ class Pruefung:
         titel = sprache.t("Sicherheitsprüfung") if self.sicherheit else "Code-Review"
         if not u.abschnitte:
             return (sprache.t("## {0}\n\nEs gibt nichts zu prüfen: keine offenen Änderungen und keine passenden "
-                      "Dateien.\n\nNenne eine Datei, einen Ordner oder einen Zweig, z. B. `/{1} alles` für das "
-                      "ganze Projekt.", titel, 'sicherheit' if self.sicherheit else 'review') + self._ausgelassen(u, []))
+                      "Dateien.\n\nNenne eine Datei, einen Ordner oder einen Zweig, z. B. `/{1} all` für das "
+                      "ganze Projekt.", titel, 'security' if self.sicherheit else 'review') + self._ausgelassen(u, []))
         self.dateien = len({a.pfad for a in u.abschnitte})
         if u.diff and u.basis:
             if not self.sicherheit:
@@ -977,7 +977,7 @@ def passt(cmd: dict | None) -> bool:
 
 
 def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
-    """Ganzer Auftrag `/review` oder `/sicherheit`: Ablauf, Verlauf, Messung und Abschluss wie bei run_turn."""
+    """Ganzer Auftrag `/review` oder `/security`: Ablauf, Verlauf, Messung und Abschluss wie bei run_turn."""
     t_start, calls, tools, error, cp = time.perf_counter(), [], [], None, None
     agent.emit({"type": "turn_start", "turn": tid, "text": shown,
                 "command": {"name": cmd["name"], "quelle": cmd["quelle"]}})

@@ -27,10 +27,10 @@ PROJECT_DIR = ".aica/befehle"
 NAME_RE = re.compile(r"^/([A-Za-zÄÖÜäöüß][\w-]{0,40})(?:\s+(.*))?$", re.S)
 MAX_CHARS = 8000
 
-# /review und /sicherheit führt in einem Projekt review.py aus (feste Schritte mit Nachprüfung); der Text hier gilt
+# Die Namen sind in beiden Sprachen englisch. /review und /security führt in einem Projekt review.py aus (feste Schritte mit Nachprüfung); der Text hier gilt
 # ohne Projekt und mit Anhängen.
 BUILTIN: dict[str, dict] = {
-    "kompakt": {
+    "compact": {
         "beschreibung": "Bisherige Unterhaltung zusammenfassen und so Gedächtnis freimachen",
         "argumente": "",
         "modus": "intern",
@@ -45,9 +45,9 @@ BUILTIN: dict[str, dict] = {
                  "und Stellen, die schwer zu verstehen sind. Nenne jeden Fund mit Datei und Zeile, Schwere (hoch, "
                  "mittel, gering) und einem konkreten Vorschlag. Was gut ist, nur in einem Satz. Ändere keine Dateien."),
     },
-    "sicherheit": {
+    "security": {
         "beschreibung": "Nach Sicherheitslücken suchen – jeder Fund wird am Code nachgeprüft",
-        "argumente": "[Datei, Ordner, Zweig oder „alles“]",
+        "argumente": "[Datei, Ordner, Zweig oder „all“]",
         "modus": "antwort",
         "text": ("Prüfe den Code auf Sicherheitslücken{ziel}. Sieh dir die Änderungen mit git_status und git_diff an (ohne "
                  "Git: lies die betroffenen Dateien). Achte auf eingeschleuste Befehle (SQL, Shell, HTML, Pfade), fehlende "
@@ -64,7 +64,7 @@ BUILTIN: dict[str, dict] = {
                  "aus der Beschreibung bzw. dem Zweck des Codes her, nicht aus dem Code selbst. Führe die Tests aus. "
                  "Schlägt ein Test fehl, weil der Code einen Fehler hat, ändere den Code nicht, sondern nenne den Fehler."),
     },
-    "erklaere": {
+    "explain": {
         "beschreibung": "Code verständlich erklären",
         "argumente": "<Datei, Funktion oder Frage>",
         "modus": "antwort",
@@ -80,6 +80,9 @@ BUILTIN: dict[str, dict] = {
                  "Ändere keine Dateien."),
     },
 }
+
+# Deutsche Namen bis 0.28: laufen weiter (Gewohnheit, gespeicherte geplante Aufträge), stehen aber nicht in der Liste.
+FRUEHER = {"kompakt": "compact", "sicherheit": "security", "erklaere": "explain"}
 
 
 def _parse(text: str) -> dict:
@@ -119,7 +122,7 @@ def projektbefehle(root) -> list[dict]:
         out[name] = {"name": name, "quelle": "projekt", "pfad": str(f), "rel": rel, "roh": roh,
                      "frei": projekttexte.ist_frei(root, rel, roh),
                      "ersetzt": sprache.t("eigene Befehl für alle Projekte") if name in eigene else
-                     sprache.t("eingebaute Befehl") if name in BUILTIN else "", **c}
+                     sprache.t("eingebaute Befehl") if name in BUILTIN or name in FRUEHER else "", **c}
     return list(out.values())
 
 
@@ -167,12 +170,15 @@ def expand(text: str, root=None) -> dict | None:
     if not m:
         return None
     name, args = m.group(1).lower(), (m.group(2) or "").strip()
-    cmd = next((c for c in all_commands(root) if c["name"] == name), None)
+    alle = {c["name"]: c for c in all_commands(root)}
+    if name not in alle:
+        name = FRUEHER.get(name, name)
+    cmd = alle.get(name)
     if cmd is None or cmd.get("modus") == "intern":
         return None
     body = cmd["text"]
     if cmd["quelle"] == "eingebaut":
-        if name == "erklaere":
+        if name == "explain":
             ziel = f" {args}" if args else sprache.t(" den wichtigsten Teil dieses Projekts")
         else:
             ziel = sprache.t(" für {0}", args) if args else sprache.t(" für die aktuellen Änderungen")

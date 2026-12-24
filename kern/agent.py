@@ -3032,8 +3032,8 @@ class Agent:
         shown = text
         self._compact_failed = False
         if COMPACT_RE.match(text or "") and not atts:
-            # D1: „/kompakt“ – Unterhaltung von Hand zusammenfassen, kein Auftrag ans Modell
-            self.emit({"type": "turn_start", "turn": tid, "text": shown, "command": {"name": "kompakt",
+            # D1: „/compact“ – Unterhaltung von Hand zusammenfassen, kein Auftrag ans Modell
+            self.emit({"type": "turn_start", "turn": tid, "text": shown, "command": {"name": "compact",
                                                                                      "quelle": "eingebaut"}})
             error = None
             try:

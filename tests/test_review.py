@@ -1,4 +1,4 @@
-"""H5: /review und /sicherheit – Funde suchen und jeden am echten Code nachprüfen."""
+"""H5: /review und /security – Funde suchen und jeden am echten Code nachprüfen."""
 import subprocess
 import sys
 from pathlib import Path
@@ -214,8 +214,8 @@ def test_zweig_und_sauberer_stand(gitproj, tmp_path):
 
 def test_sicherheit_prueft_ohne_aenderungen_das_projekt(gitproj, tmp_path):
     be = Modell("KEINE FUNDE")
-    _, events, text = lauf(gitproj, tmp_path, be, "/sicherheit")
-    assert events[0]["command"]["name"] == "sicherheit"
+    _, events, text = lauf(gitproj, tmp_path, be, "/security")
+    assert events[0]["command"]["name"] == "security"
     assert "injection" in be.seen[0] and "=== app/rechnung.py" in be.seen[0]
     assert "## Sicherheitsprüfung: ganzes Projekt" in text and "heißt nicht, dass der Code sicher ist" in text
 
@@ -239,7 +239,7 @@ def test_eigene_review_datei_behaelt_vorrang(proj, tmp_path):
     d = proj.root / ".aica" / "befehle"
     d.mkdir(parents=True)
     assert review.passt(befehle.expand("/review", proj.root))
-    assert review.passt(befehle.expand("/sicherheit app", proj.root))
+    assert review.passt(befehle.expand("/security app", proj.root))
     (d / "review.md").write_text("Prüfe nur SQL.\n", encoding="utf-8")
     assert review.passt(befehle.expand("/review", proj.root))              # erst nach der Freigabe
     projekttexte.freigeben(proj.root, ".aica/befehle/review.md", "Prüfe nur SQL.\n")
@@ -325,7 +325,7 @@ def test_pruefprogramme_stehen_im_bericht(gitproj, tmp_path, monkeypatch):
     assert "1 Stelle" in text and "prettier" not in text and "Behebe die Meldungen" in text
     assert gesehen["app/teil.py"][0] is None and "rechne3" in gesehen["app/gross.py"][0]
     gesehen.clear()
-    lauf(p, tmp_path, Modell("KEINE FUNDE"), "/sicherheit")
+    lauf(p, tmp_path, Modell("KEINE FUNDE"), "/security")
     lauf(p, tmp_path, Modell("KEINE FUNDE"), "/review app/gross.py")          # ganze Datei: kein Vergleich möglich
     assert not gesehen
 

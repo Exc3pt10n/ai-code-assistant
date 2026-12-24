@@ -85,8 +85,8 @@ def pruefe(b: dict, broad_ok=()) -> dict:
     text = str(b.get("text") or "").strip()[:20000]
     if not text:
         raise ValueError(sprache.t("Bitte beschreiben, was der Auftrag tun soll."))
-    if re.match(r"/kompakt\b", text):
-        raise ValueError(sprache.t("„/kompakt“ gibt es nur in einem offenen Chat."))
+    if re.match(r"/(kompakt|compact)\b", text):
+        raise ValueError(sprache.t("„/compact“ gibt es nur in einem offenen Chat."))
     p = Path(str(b.get("project") or "").strip() or "-")
     if not p.is_absolute() or not p.is_dir() or is_free_dir(p):
         raise ValueError(sprache.t("Bitte einen vorhandenen Projektordner angeben."))

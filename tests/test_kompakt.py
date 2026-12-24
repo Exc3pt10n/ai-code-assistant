@@ -50,20 +50,20 @@ def test_manual_kompakt_command(tmp_path):
     ag = Agent(p, be, settings(tmp_path, compact=True, permission_mode="alles"), events.append)
     ag.history += [{"role": "user", "content": "Ändere den Rabatt", "_turn": "a"},
                    {"role": "assistant", "content": "Erledigt in rechnung.py"}]
-    ag.run_turn("/kompakt")
+    ag.run_turn("/compact")
     assert len(ag.history) == 1 and ag.history[0]["content"].startswith(SUMMARY_MARK)
     assert [e["type"] for e in events][0] == "turn_start" and events[-1]["type"] == "turn_end"
     assert not ag.busy
     # noch einmal: nichts mehr zu tun, kein Modellaufruf
-    ag.run_turn("/kompakt")
+    ag.run_turn("/kompakt")          # früherer Name
     assert len(be.seen) == 1
     assert any("nichts zusammenzufassen" in e.get("text", "") for e in events)
 
 
 def test_kompakt_in_command_list_but_not_expanded():
     from kern import befehle
-    assert any(c["name"] == "kompakt" for c in befehle.all_commands(None))
-    assert befehle.expand("/kompakt bitte", None) is None
+    assert any(c["name"] == "compact" for c in befehle.all_commands(None))
+    assert befehle.expand("/compact bitte", None) is None
 
 
 def test_aendere_nichts_is_report_request():
