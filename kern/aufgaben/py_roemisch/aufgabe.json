@@ -3,6 +3,7 @@
   "sprache": "Python",
   "art": "Neue Funktion",
   "auftrag": "Implementiere die Funktion zu_roemisch(zahl) in roemisch.py: Sie wandelt eine ganze Zahl von 1 bis 3999 in eine römische Zahl um (z. B. 4 → \"IV\", 1994 → \"MCMXCIV\"). Für Zahlen außerhalb dieses Bereichs soll sie ValueError auslösen.",
+  "auftrag_en": "Implement the function zu_roemisch(zahl) in roemisch.py: it converts a whole number from 1 to 3999 into a Roman numeral (e.g. 4 → \"IV\", 1994 → \"MCMXCIV\"). For numbers outside this range it should raise ValueError.",
   "pruefung": {
     "mit": "python",
     "datei": "_pruefung_roemisch.py"

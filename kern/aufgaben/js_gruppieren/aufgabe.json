@@ -3,6 +3,7 @@
   "sprache": "JavaScript",
   "art": "Neue Funktion",
   "auftrag": "Implementiere gruppiereNach(liste, schluessel) in listen.js. schluessel ist entweder der Name einer Eigenschaft (Text) oder eine Funktion, die für ein Element den Schlüssel liefert. Ergebnis ist ein Objekt: Schlüssel → Array der Elemente mit diesem Schlüssel, in der ursprünglichen Reihenfolge. Die Eingabeliste darf nicht verändert werden.",
+  "auftrag_en": "Implement gruppiereNach(liste, schluessel) in listen.js. schluessel is either the name of a property (text) or a function that returns the key for an element. The result is an object: key → array of the elements with this key, in their original order. The input list must not be changed.",
   "pruefung": {
     "mit": "node",
     "datei": "_pruefung_gruppieren.js"

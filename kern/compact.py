@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from . import sprache
+
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 IMPORTANT = re.compile(
     r"(error|fehler|fail|failed|failure|exception|traceback|assert|panic|fatal|warning|"
@@ -26,11 +28,11 @@ def collapse_repeats(lines: list[str]) -> list[str]:
             count += 1
             continue
         if count:
-            out.append(f"    (vorherige Zeile {count}× wiederholt)")
+            out.append(sprache.t("    (vorherige Zeile {0}× wiederholt)", count))
         out.append(ln)
         prev, count = ln, 0
     if count:
-        out.append(f"    (vorherige Zeile {count}× wiederholt)")
+        out.append(sprache.t("    (vorherige Zeile {0}× wiederholt)", count))
     return out
 
 
@@ -48,13 +50,13 @@ def compact_output(text: str, max_chars: int = 6000, head: int = 20, tail: int =
     out, last = [], -1
     for i in sorted(keep):
         if i > last + 1:
-            out.append(f"    [… {i - last - 1} Zeilen ausgelassen …]")
+            out.append(sprache.t("    [… {0} Zeilen ausgelassen …]", i - last - 1))
         out.append(lines[i])
         last = i
     if last < n - 1:
-        out.append(f"    [… {n - 1 - last} Zeilen ausgelassen …]")
+        out.append(sprache.t("    [… {0} Zeilen ausgelassen …]", n - 1 - last))
     res = "\n".join(out)
     if len(res) > max_chars:
         half = max_chars // 2
-        res = res[:half] + "\n    [… gekürzt …]\n" + res[-half:]
+        res = res[:half] + "\n" + sprache.t("    [… gekürzt …]") + "\n" + res[-half:]
     return res

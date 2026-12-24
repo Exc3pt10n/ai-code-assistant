@@ -4,5 +4,6 @@
   "art": "Fehler beheben, Projekt ohne Tests",
   "stufe": "sprachen",
   "auftrag": "Der Test schlägt fehl: kuerzel('Anna  Maria Schmidt') – mit zwei Leerzeichen zwischen Anna und Maria – gibt eine Warnung „Uninitialized string offset“ aus. Erwartet ist einfach 'AMS'. Bitte behebe den Fehler in namen.php.",
+  "auftrag_en": "The test fails: kuerzel('Anna  Maria Schmidt') – with two spaces between Anna and Maria – prints a warning “Uninitialized string offset”. The expected result is simply 'AMS'. Please fix the bug in namen.php.",
   "pruefung": {"mit": "python", "datei": "_pruefung_namen.py", "braucht": ["php"]}
 }

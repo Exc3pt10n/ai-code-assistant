@@ -3,6 +3,7 @@
   "sprache": "Python",
   "art": "Fehler beheben",
   "auftrag": "slug(\"Grüße aus Köln\") in text.py ergibt \"gr-e-aus-k-ln\" statt \"gruesse-aus-koeln\". Behebe slug so, dass ä, ö, ü und ß ausgeschrieben werden (ae, oe, ue, ss) – auch bei Großbuchstaben. Sonst soll sich nichts ändern.",
+  "auftrag_en": "slug(\"Grüße aus Köln\") in text.py returns \"gr-e-aus-k-ln\" instead of \"gruesse-aus-koeln\". Fix slug so that ä, ö, ü and ß are spelled out (ae, oe, ue, ss) – also for uppercase letters. Nothing else should change.",
   "pruefung": {
     "mit": "python",
     "datei": "_pruefung_slug.py"

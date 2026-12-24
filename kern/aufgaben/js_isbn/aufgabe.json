@@ -3,6 +3,7 @@
   "sprache": "JavaScript",
   "art": "Neue Funktion",
   "auftrag": "Implementiere pruefeIsbn10(text) in isbn.js. Sie gibt true zurück, wenn text eine gültige ISBN-10 ist, sonst false. Bindestriche und Leerzeichen werden ignoriert. Gültig heißt: genau 10 Zeichen, die ersten 9 sind Ziffern, das letzte ist eine Ziffer oder X (steht für 10), und die Summe aus jeder Ziffer mal ihrem Gewicht (10, 9, 8, … 1) ist durch 11 teilbar.",
+  "auftrag_en": "Implement pruefeIsbn10(text) in isbn.js. It returns true if text is a valid ISBN-10, otherwise false. Hyphens and spaces are ignored. Valid means: exactly 10 characters, the first 9 are digits, the last one is a digit or X (stands for 10), and the sum of each digit times its weight (10, 9, 8, … 1) is divisible by 11.",
   "pruefung": {
     "mit": "node",
     "datei": "_pruefung_isbn.js"

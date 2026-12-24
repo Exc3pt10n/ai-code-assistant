@@ -4,6 +4,7 @@
   "art": "Schnittstelle ändern, alle Aufrufer anpassen",
   "stufe": "gross",
   "auftrag": "Dies ist das Projekt Pygments (Syntax-Hervorhebung). Die Hilfsfunktion get_choice_opt in pygments/util.py wird leicht falsch aufgerufen, weil allowed, default und normcase nur über ihre Position unterschieden werden. Ändere die Schnittstelle so: get_choice_opt(options, optname, *, allowed, default=None, ignore_case=False). Das heißt: Nach options und optname dürfen alle Parameter nur noch als Schlüsselwort übergeben werden, und normcase heißt jetzt ignore_case (den alten Namen gibt es nicht mehr). Das Verhalten bleibt sonst genau gleich. Passe alle Aufrufer im ganzen Projekt an – Lexer, Formatter, Filter und die Tests –, so dass alles wie vorher funktioniert und die vorhandenen Tests grün bleiben.",
+  "auftrag_en": "This is the project Pygments (syntax highlighting). The helper function get_choice_opt in pygments/util.py is easily called incorrectly because allowed, default and normcase are only distinguished by their position. Change the interface to: get_choice_opt(options, optname, *, allowed, default=None, ignore_case=False). That means: after options and optname, all parameters may only be passed as keywords, and normcase is now called ignore_case (the old name no longer exists). Otherwise the behavior stays exactly the same. Adapt all callers in the whole project – lexers, formatters, filters and the tests – so that everything works as before and the existing tests stay green.",
   "pruefung": {
     "mit": "python",
     "datei": "_pruefung_optionen.py",
