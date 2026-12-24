@@ -37,7 +37,7 @@ INSTALL_DIR = Path(__file__).resolve().parent.parent
 # Diese Pfade gehören dem Nutzer bzw. der lokalen Installation und werden nie angefasst.
 KEEP = {".venv", ".git", ".kern-fenster", "__pycache__"}
 MAX_ZIP = 50 * 1024 * 1024
-UPDATABLE_ROOT_FILES = {"requirements.txt", "AI Code Assistant starten.bat", "start.sh"}
+UPDATABLE_ROOT_FILES = {"requirements.txt", "AI Code Assistant starten.bat", "start.sh", "LICENSE", "THIRD-PARTY-NOTICES.md"}
 
 
 PRUEFSUMMEN = "SHA256SUMS.txt"           # liegt jedem Release bei, siehe .github/scripts/pruefsummen.py

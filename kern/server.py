@@ -2238,7 +2238,9 @@ def make_handler(app: App):
                     return self._json({"ok": True, "path": str(f)})
                 elif p == "/api/notices/reveal":
                     from . import diagnose
-                    name = "LICENSE" if b.get("which") == "license" else "THIRD-PARTY-NOTICES.md"
+                    # Die Lizenz aus kern/: LICENSE im Programmordner kann nach einem Update noch die alte sein,
+                    # denn Fassungen bis 0.29.0 ersetzen dort nur den Programmcode
+                    name = "kern/lizenzen/Apache-2.0.txt" if b.get("which") == "license" else "THIRD-PARTY-NOTICES.md"
                     f = Path(__file__).resolve().parent.parent / name
                     if not f.exists():
                         raise ValueError(sprache.t("{0} fehlt im Programmordner.", name))
