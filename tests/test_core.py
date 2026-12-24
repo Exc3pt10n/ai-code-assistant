@@ -1711,6 +1711,13 @@ def test_push_to_public_repo_checks_only_new_content(tmp_path, monkeypatch):
     assert gh.push_changes(a, "c")["committed"] == 1
 
 
+def test_eigene_lizenz_ist_apache():
+    from kern import github, updater
+    wurzel = Path(__file__).resolve().parent.parent
+    assert (wurzel / "LICENSE").read_text(encoding="utf-8") == github.license_text("apache", "Sebastian Jansen", 2026)
+    assert updater._wird_aktualisiert("LICENSE") and updater._wird_aktualisiert("THIRD-PARTY-NOTICES.md")
+
+
 def test_license_templates_and_add(tmp_path):
     import hashlib
     from kern import github

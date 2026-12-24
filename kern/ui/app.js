@@ -1667,7 +1667,7 @@ function settingsPart(tab) {
       Messwerte (<code>messungen.jsonl</code>), der Modellvergleich und das Fehlerprotokoll (<code>logs</code>).
       Alles bleibt auf deinem Rechner. Schlüssel und Passwörter liegen unter Windows verschlüsselt darin.</div>
     <div class="set-label">Lizenz</div>
-    <div class="set-help">© Sebastian Jansen. Proprietäre Lizenz, alle Rechte vorbehalten – Einzelheiten in der Lizenzdatei.
+    <div class="set-help">© 2026 Sebastian Jansen. Open Source unter der Apache-Lizenz 2.0 – Einzelheiten in der Lizenzdatei.
       Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.</div>
     <div class="diag-row"><button class="btn ghost" data-notice="license">Lizenz zeigen</button>
       <button class="btn ghost" data-notice="third">Bestandteile Dritter</button></div>

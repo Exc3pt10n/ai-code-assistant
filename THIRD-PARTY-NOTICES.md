@@ -9,6 +9,9 @@ Sie stehen unter ihren eigenen Lizenzen; die Lizenz von AI Code Assistant (LICEN
 | pywebview | BSD-3-Clause | https://github.com/r0x0r/pywebview |
 | pythonnet (von pywebview unter Windows genutzt) | MIT | https://github.com/pythonnet/pythonnet |
 | clr_loader, proxy_tools, bottle, typing_extensions (Abhängigkeiten von pywebview) | MIT / PSF | jeweilige Projektseiten auf PyPI |
+| cffi (Abhängigkeit von clr_loader) | MIT-0 | https://github.com/python-cffi/cffi |
+| pycparser (Abhängigkeit von cffi) | BSD-3-Clause | https://github.com/eliben/pycparser |
+| Microsoft WebView2 SDK (Bibliotheken in pywebview) | BSD-3-Clause (Microsoft) | https://www.nuget.org/packages/Microsoft.Web.WebView2 |
 | sqlglot (SQL-Syntax vieler Dialekte prüfen und annähern) | MIT | https://github.com/tobymao/sqlglot |
 | pyodbc (Datenbanken über ODBC) | MIT-0 | https://github.com/mkleehammer/pyodbc |
 | Inno Setup (Installationsprogramm) | Inno Setup License | https://jrsoftware.org/isinfo.php |

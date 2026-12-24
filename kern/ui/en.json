@@ -459,7 +459,7 @@
  "Kopieren": "Copy",
  "Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>), Messwerte (<code>messungen.jsonl</code>), der Modellvergleich und das Fehlerprotokoll (<code>logs</code>). Alles bleibt auf deinem Rechner. Schlüssel und Passwörter liegen unter Windows verschlüsselt darin.": "The data folder contains settings, conversations (<code>sitzungen</code>), metrics (<code>messungen.jsonl</code>), the model comparison and the error log (<code>logs</code>). Everything stays on your computer. On Windows, keys and passwords are stored there encrypted.",
  "Lizenz": "License",
- "© Sebastian Jansen. Proprietäre Lizenz, alle Rechte vorbehalten – Einzelheiten in der Lizenzdatei. Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.": "© Sebastian Jansen. Proprietary license, all rights reserved – see the license file for details. Included third-party components are under their own licenses.",
+ "© 2026 Sebastian Jansen. Open Source unter der Apache-Lizenz 2.0 – Einzelheiten in der Lizenzdatei. Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.": "© 2026 Sebastian Jansen. Open source under the Apache License 2.0 – see the license file for details. Included third-party components are under their own licenses.",
  "Lizenz zeigen": "Show license",
  "Bestandteile Dritter": "Third-party components",
  "Fehlerbericht": "Error report",
