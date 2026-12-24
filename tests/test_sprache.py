@@ -158,3 +158,21 @@ def test_question_task_accepts_english_answer(tmp_path):
     compare.write_project(tmp_path, compare.start_files(task))
     assert compare.grade(task, tmp_path, "Due dates on a weekend move to Monday.")[0]
     assert not compare.grade(task, tmp_path, "It adds 14 days.")[0]
+
+
+def test_ui_gets_every_setting_it_can_change(tmp_path, monkeypatch):
+    """Fehlt eine Einstellung im Zustand, zeigt die Oberfläche immer den Standardwert (gesehen bei „Sprache“)."""
+    from kern import server
+    from test_core import settings
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    app = server.App(settings(tmp_path))
+    monkeypatch.setattr(app, "warmup", lambda: None)
+    try:
+        app.update_settings({"language": "en"})
+        assert app.state()["settings"]["language"] == "en"
+        app.update_settings({"language": "auto"})
+        assert app.state()["settings"]["language"] == "auto"
+    finally:
+        sprache.setzen("auto")
+    fehlt = server.EINSTELLBAR - set(app.state()["settings"]) - {"web_ollama_key", "ui_prefs"}   # Schlüssel geht nie zurück
+    assert not fehlt, fehlt
