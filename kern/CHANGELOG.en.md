@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.29.3 – December 24, 2026
+## 0.29.4 – December 24, 2026
 
 **Linux (beta)**
 - **Start with `./start.sh`:** SQL checks and database access are now set up as well, also in an existing installation. If Python 3.10 or the venv module is missing, the script tells you what to do.

@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.29.3 – 24.12.2026
+## 0.29.4 – 24.12.2026
 
 **Linux (Beta)**
 - **Start mit `./start.sh`:** SQL-Prüfung und Datenbankanbindung werden jetzt mit eingerichtet, auch in einer schon vorhandenen Installation. Fehlt Python 3.10 oder das Modul venv, sagt das Skript, was zu tun ist.
