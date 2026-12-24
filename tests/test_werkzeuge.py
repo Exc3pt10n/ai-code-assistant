@@ -123,3 +123,11 @@ def test_download_checks_nuget_sha512(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(werkzeuge.ToolError):
         werkzeuge.download("https://x/p.nupkg", None, sha512_b64=base64.b64encode(b"x" * 64).decode())
+
+
+def test_install_hints_fit_the_system():
+    """Außerhalb von Windows hilft winget nicht."""
+    import json
+    from kern import datenbank, sprachen
+    hinweise = json.dumps([sprachen.TOOLS, datenbank.TYPES])
+    assert ("winget" in hinweise) == (os.name == "nt")

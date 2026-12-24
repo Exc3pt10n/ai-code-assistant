@@ -47,7 +47,9 @@ def umgebung(tmp_path, monkeypatch):
 
 
 def g(d, *a, **kw):
-    r = subprocess.run(["git", *a], cwd=str(d), capture_output=True, text=True, **kw)
+    # Ohne die Wartung, die neuere git-Versionen nach einem Commit im Hintergrund starten: Ihre Sperrdatei
+    # in .git verschwindet mitten im Test und sähe aus wie eine Änderung.
+    r = subprocess.run(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", *a], cwd=str(d), capture_output=True, text=True, **kw)
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
 

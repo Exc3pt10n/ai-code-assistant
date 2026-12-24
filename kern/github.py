@@ -328,7 +328,7 @@ class GitHub:
     def _git(self, args: list[str], cwd: Path, timeout: int = 600, hooks: bool = False) -> str:
         """git für die App. Den Schlüssel bekommen nur Netzbefehle zu GitHub; Hooks und Filter sehen ihn nie."""
         if not git_available():
-            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win"))
+            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git installieren: https://git-scm.com/downloads"))
         if args[0] == "pull":
             return self._holen(cwd, timeout)
         an, grund = self._anmeldung(args, cwd) if args[0] in ("fetch", "push", "clone", "ls-remote") else (None, "")
@@ -439,7 +439,7 @@ class GitHub:
         bei Funden wird nur nach Bestätigung (secrets_ok=True) hochgeladen."""
         root = Path(root)
         if not git_available():
-            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win"))
+            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git installieren: https://git-scm.com/downloads"))
         if (root / ".git").exists():
             remotes = self._git(["remote"], root).split()
             if "origin" in remotes:
@@ -488,7 +488,7 @@ class GitHub:
 
     def _need_repo(self, root: Path) -> str:
         if not git_available():
-            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win"))
+            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git installieren: https://git-scm.com/downloads"))
         if not (Path(root) / ".git").exists():
             raise GitHubError(sprache.t("Dieses Projekt ist noch nicht mit GitHub verbunden – zuerst „Auf GitHub veröffentlichen“."))
         if "origin" not in self._git(["remote"], root).split():

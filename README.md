@@ -10,7 +10,7 @@ AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich 
 
 | | Mindestens | Empfohlen |
 |---|---|---|
-| Betriebssystem | Windows 10 (64 Bit) | Windows 11 |
+| Betriebssystem | Windows 10 (64 Bit) oder Linux (Beta) | Windows 11 |
 | Arbeitsspeicher | 16 GB | 32 GB |
 | Grafikkarte (lokale Modelle) | 8 GB Grafikspeicher, NVIDIA, AMD oder Intel | 16–24 GB |
 | Festplatte | 2 GB für die App + 5–20 GB je Modell | SSD |
@@ -43,7 +43,25 @@ Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm se
 `%LOCALAPPDATA%\AI Code Assistant` liegen und können von Hand gelöscht werden.
 
 **Ohne Installationsprogramm** (z. B. für Entwickler): Python 3.10+ installieren, diesen Ordner ablegen und
-„AI Code Assistant starten.bat“ doppelklicken. Linux/macOS: `./start.sh`
+„AI Code Assistant starten.bat“ doppelklicken.
+
+## Installation unter Linux (Beta)
+
+Unter Linux startest du die App aus dem Quellcode. Du brauchst Python 3.10 oder neuer und [Ollama](https://ollama.com/download).
+
+```bash
+sudo apt install git python3-venv unixodbc    # Debian/Ubuntu; unixodbc nur für die Datenbankanbindung
+git clone https://github.com/Exc3pt10n/ai-code-assistant.git
+cd ai-code-assistant
+./start.sh
+```
+
+Der erste Start richtet alles ein. Die App öffnet sich als eigenes Fenster von Chrome, Chromium oder Edge, sonst im
+Standardbrowser. Updates kommen über `git pull`, auch aus der App heraus. Einstellungen liegen in `~/.kern`.
+
+Nur unter Windows gibt es bisher: Texterkennung in Bildern, Meldung bei fertigem Auftrag, „Schutz vor Versehen“,
+Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen die Zugangsdaten unverschlüsselt in
+`~/.kern`; den Ordner kann nur dein Benutzerkonto öffnen. macOS ist noch nicht getestet.
 
 **Sprache:** Auf einem deutschen Windows ist die App deutsch, sonst englisch. Umstellen: ⚙ → Allgemein → Sprache.
 

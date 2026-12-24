@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.29.4 – December 24, 2026
+
+**Linux (beta)**
+- **Start with `./start.sh`:** SQL checks and database access are now set up as well, also in an existing installation. If Python 3.10 or the venv module is missing, the script tells you what to do.
+- **Installation hints:** On Linux, the app shows suitable addresses instead of `winget` commands.
+- **Less text in the terminal:** If the window component is missing, only one line appears there.
+- **Instructions:** The README now explains how to install the app on Linux. All tests now also run on Linux for every change.
+
 ## 0.29.3 – December 24, 2026
 
 **Fixed**

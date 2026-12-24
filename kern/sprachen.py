@@ -5,6 +5,7 @@ davon gefunden wurde, und wie man Fehlendes nachinstalliert.
 """
 from __future__ import annotations
 
+import os
 import shutil
 
 from . import abapunit, sprache, sprachserver
@@ -21,6 +22,13 @@ TOOLS = {
     "csharp-ls": ("csharp-ls (Sprachserver)", "dotnet tool install -g csharp-ls"),
     "intelephense": ("intelephense (Sprachserver)", "npm i -g intelephense"),
 }
+if os.name != "nt":
+    TOOLS.update({
+        "python": ("Python", "https://www.python.org/downloads/"),
+        "node": ("Node.js", "https://nodejs.org/en/download"),
+        "dotnet": (".NET SDK", "https://learn.microsoft.com/dotnet/core/install/"),
+        "php": ("PHP", "https://www.php.net/downloads"),
+    })
 
 
 def _has(name: str) -> bool:
