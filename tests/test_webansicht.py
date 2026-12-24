@@ -246,10 +246,28 @@ def browser(tmp_path, monkeypatch):
     tmp.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp))
     yield exe
-    rest = [str(p.relative_to(tmp)) for d in tmp.glob(webansicht.PREFIX + "*") for p in [d, *d.rglob("*")]]
-    laeuft = _running(tmp)
-    assert not laeuft, f"Browser läuft noch: {laeuft}, Profil: {rest[:20]}"
-    assert not rest, f"Browser-Profil ist liegen geblieben: {rest[:20]}"
+    ende = time.monotonic() + 90                             # gelöscht wird bei hoher Last im Hintergrund weiter
+    while (rest := list(tmp.glob(webansicht.PREFIX + "*"))) and time.monotonic() < ende:
+        time.sleep(0.2)
+    assert not rest, "Browser-Profil ist liegen geblieben"
+    assert not _running(tmp), "Browser läuft noch"
+
+
+def test_profile_is_deleted_in_the_background_when_files_stay_locked(tmp_path, monkeypatch):
+    ordner, echt, versuche = tmp_path / "profil", webansicht.shutil.rmtree, []
+    ordner.mkdir()
+
+    def gesperrt(pfad, **kw):                                # erst nach drei Versuchen frei
+        versuche.append(pfad)
+        if len(versuche) > 3:
+            echt(pfad, **kw)
+    monkeypatch.setattr(webansicht.shutil, "rmtree", gesperrt)
+    webansicht._remove(ordner, tries=1)
+    assert len(versuche) < 4 and ordner.exists()             # der Auftrag wartet nicht darauf
+    ende = time.monotonic() + 10
+    while ordner.exists() and time.monotonic() < ende:
+        time.sleep(0.05)
+    assert not ordner.exists()
 
 
 def _running(tmp: Path) -> list:

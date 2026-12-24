@@ -14,6 +14,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Tests anpassen:** Verlangt der Auftrag neue oder angepasste Tests, sagt die App dem Modell nicht mehr, es dürfe die Tests nicht ändern.
 - **Python-Prüfung:** Sie hinterlässt keine `__pycache__`-Ordner mehr im Projekt.
 - **Deutsche Ausgabe von `dotnet test`:** Die App erkennt darin jetzt die Namen und die Zahl der fehlgeschlagenen Tests.
+- **Webseite ansehen:** Ist der Prozessor ausgelastet, wartet ein Auftrag nicht mehr bis zu zehn Sekunden darauf, dass Windows die Dateien des Browsers freigibt.
 
 ## 0.29.5 – 24.12.2026
 
