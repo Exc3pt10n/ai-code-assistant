@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben, eigene_aufgaben, grossprojekt, sprache, verlauf
+from . import __version__, aufgaben, beweis, eigene_aufgaben, grossprojekt, sprache, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -255,7 +255,7 @@ def label(entry: str) -> str:
 STUMM = "der Modell-Server hat gar nicht geantwortet"
 
 SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_tokens", "tool_mode",
-                "max_steps", "command_timeout", "lint")
+                "max_steps", "command_timeout", "lint", "beweis")
 
 
 def run_task(backend, base_settings, model: str, task: dict, dest: Path,
@@ -317,6 +317,12 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         done.set()
         from . import sprachserver
         sprachserver.close_root(dest)            # Sprachserver der Aufgabe nicht weiterlaufen lassen
+    befund = None
+    if agent.beweis.offen and not timed_out.is_set() and not should_stop():
+        # Befund vor der verdeckten Prüfung bilden, damit er nichts von ihr weiß. Zählt nicht zur Zeit des Modells.
+        if on_step:
+            on_step({**prog, "label": sprache.t("Beweisprüfung")})
+        befund = beweis.pruefen(agent.beweis.offen[1], should_stop)
     end = next((e for e in reversed(events) if e.get("type") == "turn_end"), {})
     stats = end.get("stats") or {}
     answer = "\n".join(m.get("content") or "" for m in agent.history if m.get("role") == "assistant")
@@ -342,6 +348,9 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         ok, detail, score = grade_points(task, dest, answer)
     return {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": ok,
             "detail": detail, "score": round(score, 3),
+            **({"beweis": befund["status"],
+                "befund": {k: befund.get(k) for k in ("grund", "vorher", "gegenprobe", "alte_tests", "sekunden")}}
+               if befund else {}),
             "seconds": round((stats.get("total_ms") or 0) / 1000, 1),
             "calls": len(stats.get("calls") or []),
             "out_tokens": stats.get("completion_tokens") or 0,
@@ -625,6 +634,14 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
             g["solved"] += 1 if t["ok"] else 0
             g["points"] = round(g["points"] + t.get("score", 1.0 if t["ok"] else 0.0), 2)
     res["by_lang"] = by_lang
+    stufen: dict[str, list] = {}
+    for t in res["tasks"]:                        # stimmt der Befund mit der verdeckten Prüfung überein?
+        if t.get("beweis") in ("belegt", "teilweise", "nicht"):
+            g = stufen.setdefault(t["beweis"], [0, 0])
+            g[0] += 1 if t["ok"] else 0
+            g[1] += 1
+    if stufen:
+        res["beweis"] = stufen                    # Stufe -> [davon gelöst, Anzahl]
     res["seconds"] = round(sum(t["seconds"] for t in res["tasks"]), 1)
     res["out_tokens"] = sum(t["out_tokens"] for t in res["tasks"])
     gen = [t["tps"] for t in res["tasks"] if t.get("tps")]

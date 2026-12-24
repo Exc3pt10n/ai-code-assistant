@@ -103,6 +103,17 @@ def clean_prefs(v) -> dict[str, str]:
 
 class App:
     mcp_starting = False
+    _agent = None
+
+    @property
+    def agent(self) -> "Agent | None":
+        return self._agent
+
+    @agent.setter
+    def agent(self, neu):
+        alt, self._agent = self._agent, neu
+        if alt is not None and alt is not neu and getattr(alt, "beweis", None):
+            alt.beweis.verwerfen()               # sein Befund gehört nicht in die nächste Unterhaltung
 
     def start_adresse(self, basis: str) -> str:
         """Adresse für ein Browserfenster. Befehlszeile und Verlauf können andere lesen; darum steht darin nur ein Code,
@@ -286,7 +297,7 @@ class App:
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
-                                                "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
+                                                "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen")},
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
@@ -557,6 +568,8 @@ class App:
             threading.Thread(target=self._queue_after_turn, daemon=True).start()
         if ev.get("type") in ("turn_start", "turn_end"):
             self.save_session()     # beim Start erscheint die Unterhaltung sofort in der Seitenleiste
+        elif ev.get("type") == "beweis" and ev.get("status") != "läuft":
+            self.save_session()
         self.melder.ereignis(ev)
 
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
@@ -1277,7 +1290,8 @@ class App:
         return files
 
     def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
-        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks))
+        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks,
+                                                                       befund=self._befund))
 
     def github_scan(self) -> dict:
         """Sicherheitsprüfung des ganzen Projekts: Dateien und komplette Geschichte."""
@@ -1377,6 +1391,12 @@ class App:
 
     def git_branches(self) -> list[dict]:
         return self._git_action(lambda gh, root: gh.branches(root))
+
+    def _befund(self, dateien: list[str]) -> str:
+        """Befund der Beweisprüfung für einen neuen Pull-Request mit diesen Dateien (leer, wenn keiner passt)."""
+        from . import beweis
+        b = self.agent.beweis.letzter(dateien) if self.agent else None
+        return beweis.markdown(b) if b else ""
 
     def git_pull(self) -> dict:
         res = self._git_action(lambda gh, root: gh.pull(root))
@@ -1718,7 +1738,7 @@ def browse(path: str) -> dict:
 # oder steht nur in der Einstellungsdatei (update_api, update_repo, github_web …): Damit ließe sich sonst umleiten, woher die
 # App ihre Updates holt und wohin sie den GitHub-Schlüssel schickt.
 EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "tool_mode", "max_steps", "steps_auto",
-               "command_timeout", "auto_update", "think", "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode",
+               "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
                "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
 
@@ -2076,6 +2096,17 @@ def make_handler(app: App):
                     else:
                         res = {"ok": True, **app.agent.create_pruefungen()}
                     return self._json(res)
+                elif p in ("/api/beweis", "/api/beweis/stop"):
+                    # Sprint 24: Beweisprüfung auf Knopfdruck beginnen oder beenden
+                    if not app.agent:
+                        raise ValueError(sprache.t("Kein Projekt geöffnet"))
+                    if p.endswith("stop"):
+                        app.agent.beweis.stoppen()
+                    elif app.beschaeftigt():
+                        raise ValueError(sprache.t("Bitte warten, bis der Auftrag fertig ist."))
+                    else:
+                        app.agent.beweis.starten(str(b.get("turn", "")))
+                    return self._json({"ok": True})
                 elif p == "/api/pruefaufgabe":
                     # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
                     from . import eigene_aufgaben

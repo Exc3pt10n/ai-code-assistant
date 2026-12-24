@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, hook_ereignisse, hooks, lint, notizen, ocr, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, hook_ereignisse, hooks, lint, notizen, ocr, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -1083,6 +1083,7 @@ class Agent:
         self._steer: list[dict] = []        # G3: Hinweise des Nutzers, die noch nicht beim Modell sind
         self._steer_open = False
         self._steer_lock = threading.Lock()
+        self.beweis = beweis.Hintergrund(self.emit)      # belegt grüne Aufträge nachträglich (Sprint 24)
         self.queued = False                 # Auftrag aus der Warteschlange: die regelt ihre Zweige selbst
         self._zweig: dict | None = None     # G1: Stand dieses Auftrags {base, before, branch}
         self._zweig_note = ""               # einmaliger Hinweis fürs Modell
@@ -3100,6 +3101,7 @@ class Agent:
 
     def run_turn(self, text: str, attachment_ids: list[str] | None = None):
         self.busy = True
+        self.beweis.stoppen()
         vorab = self.__dict__.pop("stop_vorab", False)           # „Stopp“, während noch das Modell eingemessen wurde
         if not self.__dict__.pop("reserviert", False):           # sonst gilt „Stopp“ schon seit dem Absenden
             self._stop = vorab
@@ -4410,6 +4412,9 @@ class Agent:
                         self.keep_offer = {"turn": tid, "lang": lang, "rel": rel, "content": content,
                                            "extra": dict(getattr(self, "_selftest_extra", {}))}
                         result.update(keep_offer=True, turn=tid)
+            if files:
+                self.beweis.fertig.clear()               # ein älterer Befund gilt für diesen Stand nicht mehr
+            belegen = self._beweis_merken(tid, text, result) if not error and not self._stop and files else False
             if not error and not self._stop and not any(t["tool"] == "ask_user" for t in tool_stats):
                 # Kleine Modelle fragen oft im Text statt mit ask_user: Auswahl trotzdem als Knöpfe anbieten
                 last = next((m.get("content") for m in reversed(self.history[hist_start:])
@@ -4455,10 +4460,38 @@ class Agent:
             follow = bool(late) and not error and not self._stop and not self.queued
             for i in late:
                 self.emit({"type": "steer", "turn": tid, "status": "late" if follow else "returned", **i})
+            if belegen and self.queued:
+                self.beweis.jetzt(tid, lambda: self._stop)
             self.emit({"type": "turn_end", "turn": tid, "error": error, "stats": stats, "result": result,
                        **({"follow": "\n\n".join(i["text"] for i in late)} if follow else {}),
                        "stopped": bool(self._stop)})
             self.busy = False
+            if belegen and not self.queued and not follow:
+                try:
+                    self.beweis.starten(tid)
+                except ValueError:                       # der nächste Auftrag war schneller
+                    pass
+
+    def _beweis_merken(self, tid: str, text: str, result: dict) -> bool:
+        """Vorlage für die Beweisprüfung festhalten → True, wenn sie ohne Rückfrage laufen darf. Sie führt den Testbefehl
+        noch einmal aus. Wer Befehle einzeln erlaubt, bekommt deshalb einen Knopf statt eines Laufs."""
+        if not self.settings.get("beweis", True):
+            return False
+        try:
+            v = beweis.vorlage(self, text, result)
+        except Exception as e:  # noqa: BLE001 – die Prüfung ist Zugabe und darf den Auftrag nicht stören
+            from . import protokoll
+            protokoll.error("Beweisprüfung vorbereiten", e)
+            return False
+        self.beweis.merken(tid, v)
+        if not v or self.settings.get("unattended"):
+            return False
+        tb = self.toolbox
+        if (self.settings["permission_mode"] == "alles" or tb._command_key(v.befehl) in tb.allowed_commands
+                or tb._remembered(v.befehl)):
+            return True
+        result.update(beweis_angebot=True, turn=tid)
+        return False
 
     def _verified(self, tid, kind: str, ok: bool, summary: str = ""):
         """Prüfergebnis melden und für die Ergebnis-Karte am Ende des Auftrags merken."""

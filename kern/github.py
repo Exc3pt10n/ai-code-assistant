@@ -566,7 +566,8 @@ class GitHub:
         except GitHubError:
             pass
 
-    def push_changes(self, root: Path, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
+    def push_changes(self, root: Path, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "",
+                     befund=None) -> dict:
         """Alle Änderungen als Commit speichern und zu GitHub hochladen.
 
         as_pr: auf einem eigenen Zweig hochladen und einen Pull-Request anlegen, statt direkt auf den
@@ -614,8 +615,9 @@ class GitHub:
                 res["pr"] = self.find_pr(full, branch)
                 if not res["pr"] and as_pr:
                     title = (message or "").strip() or sprache.t("Änderungen aus {0}", branch)
-                    res["pr"] = self.create_pr(full, branch, base, title[:120],
-                                               sprache.t("Von AI Code Assistant hochgeladen. Bitte prüfen, bevor du zusammenführst."))
+                    text = sprache.t("Von AI Code Assistant hochgeladen. Bitte prüfen, bevor du zusammenführst.")
+                    extra = befund(files) if befund else ""       # Befund der Beweisprüfung (Sprint 24)
+                    res["pr"] = self.create_pr(full, branch, base, title[:120], f"{text}\n\n{extra}" if extra else text)
             except GitHubError as e:     # hochgeladen ist es trotzdem – nur der Pull-Request fehlt
                 res["pr_error"] = str(e)
         return res

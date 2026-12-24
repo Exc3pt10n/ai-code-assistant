@@ -98,6 +98,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   - *Dateien ändern*: ändert Dateien direkt und fragt vor Befehlen
   - *Alles ohne Nachfrage*: auch Befehle laufen sofort
 - **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt). Außerdem bittet er das Modell, seine Änderung mit einem kurzen **Selbsttest-Skript** (`_selbsttest…`) auszuprobieren; das Skript wird danach automatisch gelöscht. Dafür zerlegt die App den Auftrag selbst (ohne Modell) in nummerierte Regeln; das Prüfskript muss jede Regel mit einem Kommentar wie `# R3` abdecken, sonst fordert die App die fehlenden Regeln gezielt nach. Abschaltbar unter Einstellungen → Allgemein → Prüfen.
+- **Beweisprüfung:** Nach bestandenen Tests prüft die App im Hintergrund und ohne Modell, ob diese Tests die Änderung auch belegen. In einer Kopie des Projekts müssen sie mit dem alten Code scheitern und absichtlich eingebaute Fehler bemerken. Der Befund („Belegt“, „Teilweise belegt“, „Nicht belegt“) steht unter der Ergebniskarte und in neuen Pull-Requests. Er bewertet die Tests und beweist keine Fehlerfreiheit. Eingebaute Fehler gibt es bisher nur für Python unter Windows, weil sie einen Schreibschutz brauchen. Überall sonst endet der Befund höchstens bei „Teilweise belegt“.
 
   | Sprache | Tests | Ohne Tests: Übersetzen |
   |---|---|---|
@@ -293,6 +294,7 @@ kern/
   backends.py   Ollama (nativ) und OpenAI-kompatible Server
   speed.py      Geschwindigkeitstest
   compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json), Verlauf über Versionen
+  beweis.py     Beweisprüfung: belegen die Tests die Änderung? (ohne Modell)
   regeln.py     Regel-Checkliste und Randfall-Hinweise für den Selbsttest (ohne Modell)
   pycheck.py    fehlende Namen/Importe in Python finden
   codemod.py    feste Werkzeuge: Umbenennen, Datei verschieben, Parameter umbenennen

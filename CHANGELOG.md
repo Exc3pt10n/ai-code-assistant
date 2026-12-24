@@ -2,6 +2,18 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.0 – 24.12.2026
+
+**Belegt statt behauptet**
+- **Beweisprüfung:** Nach bestandenen Tests prüft die App im Hintergrund, ob sie die Änderung wirklich belegen. Sie führt die Tests in einer Kopie des Projekts mit dem alten Code aus: Dort müssen sie scheitern. Unter der Ergebniskarte steht dann „Belegt“, „Teilweise belegt“ oder „Nicht belegt“, mit Begründung. Das Modell ist daran nicht beteiligt.
+- **Fehlerprobe (Python unter Windows):** Die App baut in der Kopie absichtlich Fehler in die geänderten Zeilen ein und zählt, wie viele die Tests bemerken. Die Stellen, die kein Test bemerkt, lassen sich aufklappen. „Tests ergänzen“ gibt sie dem Modell als Auftrag. Ohne Fehlerprobe gibt es höchstens „Teilweise belegt“.
+- **Jetzt belegen:** Ist der Testbefehl nicht dauerhaft erlaubt, startet die Prüfung nur auf Knopfdruck. Ganz abschalten lässt sie sich unter Einstellungen → Allgemein → Prüfen.
+- **Pull-Requests:** Der Befund steht in der Beschreibung, wenn er alle hochgeladenen Dateien abdeckt und sie seitdem unverändert sind.
+- **Modellvergleich:** Er zeigt, wie oft der Befund mit der verdeckten Prüfung übereinstimmt.
+
+**Behoben**
+- **Englische Oberfläche:** Die Knöpfe der Ergebniskarte („Weiter verbessern“, „Test schreiben lassen“ und andere) waren noch deutsch.
+
 ## 0.29.6 – 24.12.2026
 
 **Schneller fertig**

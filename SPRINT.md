@@ -987,3 +987,25 @@ Sieben unabhängige Prüfer, fünf Gegenprüfungen, sieben Korrektur-Pakete, dan
 
 Definition of Done je Punkt: automatische Tests (Linux + Windows-CI grün), in der Oberfläche durchgeklickt,
 Version auf GitHub, kurze Beschreibung im README.
+
+# Sprint 24 – „Belegt statt behauptet“
+
+Ziel: Die App sagt nicht nur „fertig“, sondern zeigt, wie gut das belegt ist. Drei Etappen, jede eine eigene Version.
+Erst eine Messung mit echtem Modell gibt die nächste Etappe frei.
+
+## Etappe 1: Beweisprüfung (0.30.0)
+
+| # | Thema | Ergebnis |
+|---|-------|----------|
+| BP1 ✅ | Alter Stand in einer Kopie | `kern/beweis.py`: Kopie außerhalb des Projekts, Programmcode und Tests getrennt umschaltbar, neue Dateien fehlen im alten Stand |
+| BP2 ✅ | Tests gegen den alten Stand | Ergebnis je Test; „scheitert“ und „fehlte noch“ zählen getrennt; angepasste frühere Tests werden genannt |
+| BP3 ✅ | Fehlerprobe | höchstens 12 verfälschte Stellen in geänderten Python-Zeilen, nur mit Schreibschutz (Windows) |
+| BP4 ✅ | Einbau | im Hintergrund nach dem Auftrag, Knopf statt Lauf ohne dauerhafte Erlaubnis, Einstellung, Pull-Request |
+| BP5 ✅ | Anzeige | Befund unter der Ergebniskarte, „Tests ergänzen“, deutsch und englisch |
+| BP6 ✅ | Messung | Modellvergleich stellt Befund und verdeckte Prüfung gegenüber |
+
+**Haltepunkt (offen):** Mindestens 90 % der „belegten“ Lösungen bestehen auch die verdeckten Prüfungen.
+
+## Etappe 2: Nachtschicht (0.31.0) und Etappe 3: Projekt-Eichung (0.32.0)
+
+Beginnen erst nach dem Haltepunkt.

@@ -82,6 +82,7 @@ def _quit(app: App | None = None):
     try:
         if app is not None and app.agent:
             app.agent.stop()                # laufende Antwort abbrechen, sonst hält sie das Modell fest
+            app.agent.beweis.stoppen(5)     # Testlauf der Beweisprüfung beenden, ihre Kopie löschen
         if getattr(app, "geplant", None):
             app.geplant.beenden()           # I2: Änderungen des geplanten Auftrags noch auf seinem Zweig sichern
         _cleanup(app)
@@ -196,7 +197,11 @@ def main(argv=None):
     url = f"{base}?token={app.token}"        # ohne Zugang liefert der Server nichts aus
     if args.project:
         app.open_project(args.project)
-    threading.Thread(target=_schutz_aufraeumen, daemon=True).start()
+    def reste():
+        from . import beweis
+        _schutz_aufraeumen()
+        beweis.aufraeumen()                  # Kopien, die nach einem Absturz liegen blieben
+    threading.Thread(target=reste, daemon=True).start()
     app.geplant.starten()
     if not args.headless and app.settings.get("auto_update"):
         app.start_update_check()

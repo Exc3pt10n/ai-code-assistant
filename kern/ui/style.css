@@ -736,6 +736,17 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .result-card.bad { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
 .result-card.bad .rc-icon { color: var(--warn); }
 .result-card.info .rc-icon { color: var(--accent); }
+.result-card.beweis { align-items: flex-start; margin-top: 6px; }
+.beweis .bw-liste, .beweis .bw-stellen { list-style: none; margin: 2px 0; padding: 0; color: var(--muted); }
+.beweis .bw-liste li { padding: 1px 0; }
+.beweis .bw-liste .good::first-letter { color: var(--ok); }
+.beweis .bw-liste .warn { color: var(--warn); }
+.beweis summary { cursor: pointer; }
+.beweis .bw-stellen li { margin: 6px 0; }
+.beweis .bw-stellen code { display: block; overflow-x: auto; white-space: pre; padding: 1px 6px; font-size: 12px; }
+.beweis .bw-stellen .weg::before { content: "✓ "; color: var(--ok); }
+.beweis .bw-stellen .neu::before { content: "✗ "; color: var(--warn); }
+.beweis small { color: var(--faint); }
 @media (max-width: 640px) { .result-card { flex-wrap: wrap; } }
 
 /* Verständliche Begriffe und sichtbarer Modus (Sprint 4, U3/U4) */

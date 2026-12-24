@@ -2,6 +2,18 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.0 – December 24, 2026
+
+**Proven, not just claimed**
+- **Proof check:** After the tests pass, the app checks in the background whether they really prove the change. It runs them in a copy of the project with the old code, where they must fail. Below the result card it then says “Proven”, “Partly proven” or “Not proven”, with the reasons. The model is not involved.
+- **Planted bugs (Python on Windows):** In the copy, the app deliberately plants bugs in the changed lines and counts how many the tests notice. You can expand the ones that no test notices, and “Add tests” hands them to the model as a task. Without this check, the best possible result is “Partly proven”.
+- **Prove it now:** If the test command is not permanently allowed, the check only starts when you press the button. You can turn it off completely under Settings → General → Checks.
+- **Pull requests:** The result is added to the description if it covers all uploaded files and they have not changed since.
+- **Model comparison:** It shows how often the result agrees with the hidden check.
+
+**Fixed**
+- **English interface:** The buttons on the result card (“Keep improving”, “Have a test written” and others) were still in German.
+
 ## 0.29.6 – December 24, 2026
 
 **Finishes sooner**
