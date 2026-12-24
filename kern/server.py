@@ -1349,6 +1349,18 @@ class App:
                 "saw earlier. Read them again before you describe or change them.]"})
         return git_info(self.project.root) or {}
 
+    def geplant_uebernehmen(self, jid: str) -> dict:
+        res = self.geplant.uebernehmen(jid)
+        job = self.geplant._job(jid)
+        if self.project and str(self.project.root) == job["project"]:       # sonst zeigte die App den alten Stand
+            git_info_reset(self.project.root)
+            self.project.refresh()
+            if self.agent and any(m.get("role") == "user" for m in self.agent.history):
+                self.agent.history.append({"role": "user", "content":
+                    "[Note: the user brought the changes of a scheduled task into the project folder. Files may differ from what "
+                    "you saw earlier. Read them again before you describe or change them.]"})
+        return res
+
     def _zweig_action(self, fn) -> dict:
         def run(gh, root):
             try:
@@ -2040,6 +2052,10 @@ def make_handler(app: App):
                     app.geplant.loeschen(str(b.get("id", "")))
                 elif p == "/api/geplant/run":
                     app.geplant.jetzt(str(b.get("id", "")))
+                elif p == "/api/geplant/uebernehmen":       # Nachtschicht: Ergebnis in den Projektordner holen
+                    return self._json({"ok": True, **app.geplant_uebernehmen(str(b.get("id", "")))})
+                elif p == "/api/geplant/verwerfen":
+                    return self._json({"ok": True, **app.geplant.verwerfen(str(b.get("id", "")))})
                 elif p == "/api/geplant/stop":
                     app.geplant.stoppen()
                 elif p == "/api/steer":

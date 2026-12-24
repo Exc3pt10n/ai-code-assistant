@@ -1448,5 +1448,13 @@
  "Fehlerprobe: {0} von {1} eingebauten Fehlern bemerkt": "Planted bugs: {0} of {1} noticed",
  "Angepasste frühere Tests: {0}": "Earlier tests adapted: {0}",
  "Die Prüfung läuft schon.": "The check is already running.",
- "Belegen geht nur für den letzten Auftrag in diesem Chat.": "Only the last task in this chat can be proven."
+ "Belegen geht nur für den letzten Auftrag in diesem Chat.": "Only the last task in this chat can be proven.",
+ "Bitte 1 bis {0} Versuche wählen.": "Please choose 1 to {0} attempts.",
+ "Bitte angeben, bis wann der Auftrag spätestens fertig sein soll.": "Please enter when the task must be finished at the latest.",
+ "Den Zweig {0} gibt es nicht mehr.": "The branch {0} no longer exists.",
+ "Es gibt noch offene Änderungen im Projektordner. Bitte zuerst speichern (Commit) oder rückgängig machen.": "There are still open changes in the project folder. Please commit or undo them first.",
+ "Im Projekt ist gerade kein Zweig geöffnet.": "No branch is currently open in the project.",
+ "Das Ergebnis passt nicht mehr zum heutigen Stand ({0}). Es wurde nichts geändert; der Zweig {1} ist noch da.": "The result no longer fits the current state ({0}). Nothing was changed; the branch {1} is still there.",
+ "Zu diesem Lauf gibt es keinen Zweig.": "There is no branch for this run.",
+ "Geplanter Auftrag beendet": "Scheduled task finished"
 }

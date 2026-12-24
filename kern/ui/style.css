@@ -1240,6 +1240,8 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .gp-card .gp-dot { margin-left: 0; }
 .gp-card .set-help .ic { width: 13px; height: 13px; vertical-align: -2px; }
 .gp-last { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
+.gp-versuche { list-style: none; margin: 4px 0; padding: 0; }
+.gp-card .card-actions { flex-wrap: wrap; }
 .gp-empty { color: var(--muted); padding: 18px 0 4px; }
 .gp-form > label { display: block; font-size: 14px; margin-top: 10px; }
 .gp-form > label .set-input { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }

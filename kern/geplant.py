@@ -6,6 +6,10 @@ Zwei Arten:
   Datenordner) auf einem neuen Zweig `ai/geplant-…`. Der Projektordner mit offenen Änderungen bleibt unberührt, der
   Hauptzweig auch. Hochgeladen wird nie etwas; ohne Änderungen verschwindet der Zweig wieder.
 
+Nachtschicht (Sprint 24): Ein Auftrag mit „zweig“ darf mehrere Versuche haben. Jeder beginnt frisch beim selben Commit; der
+erste belegte (kern/beweis.py) beendet die Reihe, sonst bleibt der beste. Die Zweige der übrigen werden gelöscht, ihre
+Chats bleiben. „einmal“ läuft in einem Zeitfenster und wird nach einem Absturz darin fortgesetzt.
+
 Es läuft immer nur ein Auftrag. Ist die App beschäftigt, wartet der geplante; verpasste Zeiten werden einmal nachgeholt.
 Uhrzeiten gelten in Ortszeit, „alle x Stunden“ zählt vergangene Stunden – beides übersteht die Zeitumstellung."""
 from __future__ import annotations
@@ -21,7 +25,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import gitchat, protokoll, sessions, sprache, warteschlange, zweig, zweigname
+from . import beweis, gitchat, protokoll, sessions, sprache, wach, warteschlange, zweig, zweigname
 from .config import broad_folder, data_dir, ersetzen, is_free_dir
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS
@@ -29,7 +33,10 @@ from .lauf import Lauf, LaufSettings, projekt
 
 ERST_NACH = 60               # Sekunden nach dem Start der App: erst einmal in Ruhe ankommen
 TAKT = 20                    # so oft wird nachgesehen
-MAX_DAUER = 2 * 3600         # ein geplanter Auftrag blockiert die App nie länger
+MAX_DAUER = 2 * 3600         # länger dauert ein Versuch nie
+MAX_VERSUCHE = 3
+MIN_REST = 10 * 60           # so viel Zeit muss vor dem Ende bleiben, sonst beginnt kein Versuch mehr
+MAX_NEUSTARTS = 2
 MAX_AUFTRAEGE = 50
 PAKETE = ("node_modules", "vendor", ".venv", "venv")     # von Git ignoriert, aber für Tests nötig: in die Kopie mitnehmen
 PAKETE_MAX = 1_500_000_000
@@ -50,8 +57,21 @@ def _tage(job: dict) -> set[int]:
     return set(job["days"]) if job["kind"] == "wochentage" else set(range(7))
 
 
+def fenster(uhr: str, bis: str, now: float) -> tuple[float, float]:
+    """Nächstes Zeitfenster (Beginn, Ende) für „einmal“. Hat es schon begonnen, zählt es noch, solange Zeit bleibt."""
+    heute = datetime.fromtimestamp(now).date()
+    for i in (-1, 0, 1, 2):
+        tag = heute + timedelta(days=i)
+        ende = _am(tag + timedelta(days=int(bis <= uhr)), bis)
+        if ende >= now + MIN_REST:
+            return _am(tag, uhr), ende
+    raise ValueError(sprache.t("Bitte eine Uhrzeit angeben, zum Beispiel 02:00."))
+
+
 def letzter_termin(job: dict, now: float) -> float | None:
     """Jüngster Termin, der schon vorbei ist (oder None)."""
+    if job["kind"] == "einmal":
+        return job["am"] if job["am"] <= now and job["ende"] >= now + MIN_REST else None
     if job["kind"] == "stunden":
         schritt = job["hours"] * 3600
         n = int((now - job["stand"]) // schritt)
@@ -72,6 +92,8 @@ def faellig(job: dict, now: float) -> bool:
 def naechster_termin(job: dict, now: float) -> float | None:
     if not job["enabled"]:
         return None
+    if job["kind"] == "einmal":
+        return job["am"] if job["am"] > now else None
     if job["kind"] == "stunden":
         return max(now, job["stand"] + job["hours"] * 3600)
     heute = datetime.fromtimestamp(now).date()
@@ -94,13 +116,18 @@ def pruefe(b: dict, broad_ok=()) -> dict:
     if broad_folder(p) and str(p) not in broad_ok:
         raise ValueError(sprache.t("Dieser Ordner ist als Projekt zu allgemein ({0}).", broad_folder(p)))
     mode, kind = b.get("mode"), b.get("kind")
-    if mode not in ("lesen", "zweig") or kind not in ("taeglich", "wochentage", "stunden"):
+    if mode not in ("lesen", "zweig") or kind not in ("einmal", "taeglich", "wochentage", "stunden"):
         raise ValueError(sprache.t("Diese Auswahl gibt es nicht."))
     if mode == "zweig" and not ((p / ".git").exists() and gitchat.is_repo(p) and gitchat.has_commits(p)):
         raise ValueError(sprache.t("Ändern geht nur in Projekten mit Git und mindestens einem Commit, weil jeder Lauf einen "
                          "eigenen Zweig bekommt. Bitte „Nur lesen“ wählen."))
     job = {"project": str(p), "text": text, "mode": mode, "kind": kind, "enabled": b.get("enabled") is not False,
-           "time": "", "days": [], "hours": 0}
+           "time": "", "days": [], "hours": 0, "until": "", "versuche": 1}
+    if mode == "zweig":
+        v = b.get("versuche", 1)
+        if type(v) is not int or not 1 <= v <= MAX_VERSUCHE:
+            raise ValueError(sprache.t("Bitte 1 bis {0} Versuche wählen.", MAX_VERSUCHE))
+        job["versuche"] = v
     if kind == "stunden":
         try:
             job["hours"] = int(b.get("hours"))
@@ -112,6 +139,10 @@ def pruefe(b: dict, broad_ok=()) -> dict:
     job["time"] = str(b.get("time") or "")
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", job["time"]):
         raise ValueError(sprache.t("Bitte eine Uhrzeit angeben, zum Beispiel 02:00."))
+    if kind == "einmal":
+        job["until"] = str(b.get("until") or "")
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", job["until"]) or job["until"] == job["time"]:
+            raise ValueError(sprache.t("Bitte angeben, bis wann der Auftrag spätestens fertig sein soll."))
     if kind == "wochentage":
         job["days"] = sorted({d for d in b.get("days") or [] if type(d) is int and 0 <= d <= 6})
         if not job["days"]:
@@ -177,8 +208,8 @@ def _pakete_mitnehmen(root: Path, ordner: Path, halt) -> str:
     return sprache.t("Nicht in die Kopie übernommen: {0} – Tests können deshalb scheitern.", ', '.join(fehlt)) if fehlt else ""
 
 
-def kopie_anlegen(root: Path, ordner: Path, text: str, now: float, halt=lambda: False) -> dict:
-    """Getrennte Kopie vom letzten Commit des geöffneten Zweigs → {branch, base, note}."""
+def kopie_anlegen(root: Path, ordner: Path, text: str, now: float, halt=lambda: False, ab: str = "") -> dict:
+    """Getrennte Kopie vom letzten Commit des geöffneten Zweigs (oder von ab) → {branch, base, note, ab}."""
     notes = []
     if ordner.exists():                                # voriger Lauf wurde hart beendet (App oder Rechner aus)
         rest = kopie_abschliessen(root, ordner, text)
@@ -191,11 +222,47 @@ def kopie_anlegen(root: Path, ordner: Path, text: str, now: float, halt=lambda: 
     k = 2
     while zweig._exists(root, f"refs/heads/{name}"):
         name, k = f"{first}-{k}", k + 1
-    _g(root, "worktree", "add", "-q", "-b", name, str(ordner), "HEAD", timeout=600)
+    ab = ab or git(root, "rev-parse", "HEAD").strip()
+    _g(root, "worktree", "add", "-q", "-b", name, str(ordner), ab, timeout=600)
     if zweig.changed(root):
         notes.append(sprache.t("Deine offenen Änderungen sind nicht dabei; geprüft wurde der letzte Commit."))
     notes.append(_pakete_mitnehmen(root, ordner, halt))
-    return {"branch": name, "base": base, "note": " ".join(n for n in notes if n)}
+    return {"branch": name, "base": base, "note": " ".join(n for n in notes if n), "ab": ab}
+
+
+def zweig_loeschen(root: Path, branch: str) -> None:
+    """Nur Zweige, die ein geplanter Auftrag angelegt hat; Git lehnt ab, wenn der Zweig gerade geöffnet ist."""
+    if not str(branch).startswith(ZWEIG):
+        raise GitError(sprache.t("Das geht nur auf einem Zweig, den AI Code Assistant angelegt hat."))
+    _g(root, "branch", "-q", "-D", branch)
+
+
+def uebernehmen(root: Path, branch: str) -> dict:
+    """Ergebnis in den Projektordner holen → {art: gewechselt|zusammen, zweig}. Auf einem Hauptzweig mit GitHub wird nur auf
+    den Zweig gewechselt, damit der übliche Weg über den Pull-Request bleibt. Hochgeladen wird nichts."""
+    if not branch.startswith(ZWEIG) or not zweig._exists(root, f"refs/heads/{branch}"):
+        raise GitError(sprache.t("Den Zweig {0} gibt es nicht mehr.", branch))
+    if git(root, "branch", "--show-current").strip() == branch:
+        return {"art": "gewechselt", "zweig": branch}
+    if zweig._tracked_open(root):
+        raise GitError(sprache.t("Es gibt noch offene Änderungen im Projektordner. Bitte zuerst speichern (Commit) oder rückgängig machen."))
+    if zweig.base_if_on_main(root):
+        git(root, "switch", "-q", branch)
+        return {"art": "gewechselt", "zweig": branch}
+    ziel = git(root, "branch", "--show-current").strip()
+    if not ziel:
+        raise GitError(sprache.t("Im Projekt ist gerade kein Zweig geöffnet."))
+    who = [] if git(root, "config", "user.email", check=False).strip() else [
+        "-c", f"user.name={warteschlange.FALLBACK_NAME}", "-c", f"user.email={warteschlange.FALLBACK_MAIL}"]
+    try:
+        _g(root, *who, "merge", "-q", "--no-edit", branch)
+    except GitError as e:
+        if zweig._exists(root, "MERGE_HEAD"):
+            git(root, "merge", "--abort")
+            raise GitError(sprache.t("Das Ergebnis passt nicht mehr zum heutigen Stand ({0}). Es wurde nichts geändert; der Zweig "
+                                     "{1} ist noch da.", ziel, branch)) from None
+        raise e
+    return {"art": "zusammen", "zweig": ziel}
 
 
 def kopie_abschliessen(root: Path, ordner: Path, text: str, branch: str = "") -> dict:
@@ -306,10 +373,15 @@ class Geplant:
             if last.get("status") == "läuft" and not laeuft:
                 last.update(status="abgebrochen", text=sprache.t("Die App wurde während des Laufs beendet."))
             if last:
+                branch = last.get("branch")
+                last["da"] = bool(branch and Path(j["project"]).is_dir()
+                                  and zweig._exists(Path(j["project"]), f"refs/heads/{branch}"))
                 last["label"] = sprache.t(STATUS.get(last.get("status"), last.get("status") or ""))
                 if last.get("sid") not in chats:
                     last["sid"] = None                 # Chat wurde gelöscht
             out.append({**{k: j[k] for k in ("id", "project", "text", "mode", "kind", "time", "days", "hours", "enabled")},
+                        "until": j.get("until", ""), "versuche": j.get("versuche", 1), "ende": j.get("ende"),
+                        "verpasst": j["kind"] == "einmal" and j["enabled"] and not laeuft and j["ende"] < now + MIN_REST,
                         "title": warteschlange.title(j["text"]), "project_name": Path(j["project"]).name,
                         "missing": not Path(j["project"]).is_dir(), "next": naechster_termin(j, now),
                         "waiting": not laeuft and faellig(j, now), "running": laeuft, "last": last or None})
@@ -330,21 +402,32 @@ class Geplant:
                 job = next((j for j in jobs if j["id"] == jid), None)
                 if not job:
                     raise ValueError(sprache.t("Diesen Auftrag gibt es nicht mehr."))
-                if any(job[k] != neu[k] for k in ("kind", "time", "days", "hours", "enabled")):
+                if any(job.get(k) != neu[k] for k in ("kind", "time", "days", "hours", "enabled")) \
+                        or neu["kind"] == "einmal":
                     job["stand"] = now                 # neuer Zeitplan zählt ab jetzt, nichts nachholen
-                job.update(neu)
+                job.update(neu, zwischen=None)
+                self._fenster(job, now)
             else:
                 if len(jobs) >= MAX_AUFTRAEGE:
                     raise ValueError(sprache.t("Höchstens {0} geplante Aufträge.", MAX_AUFTRAEGE))
                 jid = secrets.token_hex(4)
-                jobs.append({"id": jid, **neu, "stand": now, "last": None})
+                jobs.append(self._fenster({"id": jid, **neu, "stand": now, "last": None}, now))
             self._speichern(jobs)
         self._melden()
         return jid
 
+    @staticmethod
+    def _fenster(job: dict, now: float) -> dict:
+        """„einmal“: Beginn und Ende als feste Zeitpunkte. Ein schon laufendes Fenster ist sofort fällig."""
+        if job["kind"] == "einmal":
+            job["am"], job["ende"] = fenster(job["time"], job["until"], now)
+            job["stand"] = min(now, job["am"] - 1)
+        return job
+
     def schalten(self, jid: str, an: bool, now: float | None = None) -> None:
-        self._job(jid)
-        self._setzen(jid, enabled=bool(an), stand=now or time.time())
+        now = now or time.time()
+        job = self._fenster({**self._job(jid), "stand": now}, now)
+        self._setzen(jid, enabled=bool(an), zwischen=None, **{k: job[k] for k in ("stand", "am", "ende") if k in job})
         self._melden()
 
     def loeschen(self, jid: str) -> None:
@@ -417,6 +500,11 @@ class Geplant:
             if self.cur:
                 return False
             jobs = self._laden()
+            if weiter := next((j for j in jobs if self._fortsetzbar(j, now)), None):
+                if self.beschaeftigt():
+                    return False
+                self._start(weiter, now, weiter=True)
+                return True
             if vor := [j for j in jobs if j["stand"] > now + 60]:       # Uhr wurde zurückgestellt
                 for j in vor:
                     j["stand"] = now
@@ -430,6 +518,46 @@ class Geplant:
                 return False
             self._start(dran[0], now)
             return True
+
+    @staticmethod
+    def _fortsetzbar(job: dict, now: float) -> bool:
+        """Die App wurde mitten im Fenster beendet: Der Auftrag geht weiter, fertige Versuche zählen noch."""
+        return (job["kind"] == "einmal" and (job.get("last") or {}).get("status") == "läuft" and job["ende"] >= now + MIN_REST
+                and (job.get("zwischen") or {}).get("neustarts", MAX_NEUSTARTS) < MAX_NEUSTARTS)
+
+    # ---------- Ergebnis übernehmen oder verwerfen ----------
+    def _ergebnis(self, jid: str) -> tuple[dict, Path, str]:
+        self.frei_oder_fehler()
+        if self.app.beschaeftigt():
+            raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
+        job = self._job(jid)
+        branch = (job.get("last") or {}).get("branch")
+        if not branch:
+            raise ValueError(sprache.t("Zu diesem Lauf gibt es keinen Zweig."))
+        return job, Path(job["project"]), branch
+
+    def uebernehmen(self, jid: str) -> dict:
+        with self.lock:
+            job, root, branch = self._ergebnis(jid)
+            try:
+                res = uebernehmen(root, branch)
+            except GitError as e:
+                raise ValueError(str(e)) from None
+            self._setzen(jid, last={**job["last"], "uebernommen": res["art"]})
+        self._melden()
+        return res
+
+    def verwerfen(self, jid: str) -> dict:
+        with self.lock:
+            job, root, branch = self._ergebnis(jid)
+            try:
+                sha = git(root, "rev-parse", "--short", f"refs/heads/{branch}").strip()
+                zweig_loeschen(root, branch)
+            except GitError as e:
+                raise ValueError(str(e)) from None
+            self._setzen(jid, last={**job["last"], "branch": None, "verworfen": sha})
+        self._melden()
+        return {"commit": sha}
 
     def jetzt(self, jid: str, now: float | None = None) -> None:
         with self.lock:
@@ -451,16 +579,23 @@ class Geplant:
     def _ordner(job: dict) -> Path:
         return data_dir() / "geplant" / job["id"] / (Path(job["project"]).name or "projekt")
 
-    def _start(self, job: dict, now: float) -> None:
+    def _start(self, job: dict, now: float, weiter: bool = False) -> None:
         sid, title = sessions.new_id(), warteschlange.title(job["text"])
-        neu = {"last": {"start": now, "status": "läuft", "sid": sid, "text": ""}}
+        dran = weiter or faellig(job, now)
+        zwischen = job.get("zwischen") if weiter else None
+        zwischen = {**zwischen, "neustarts": zwischen["neustarts"] + 1} if zwischen else {"neustarts": 0, "ab": "", "versuche": []}
+        neu = {"last": {"start": now, "status": "läuft", "sid": sid, "text": ""},
+               "zwischen": zwischen if job["kind"] == "einmal" and dran else None}
         t = letzter_termin(job, now) if faellig(job, now) else None
         if t is not None:                              # verpasste Termine sind damit alle erledigt
             neu["stand"] = t if job["kind"] == "stunden" and now - t < 300 else now
+            if job["kind"] == "einmal":
+                neu["enabled"] = False
         self._setzen(job["id"], **neu)
         self._halt.clear()
         self.wartet.discard(job["id"])
-        self.cur = {"id": job["id"], "sid": sid, "title": title, "start": now}
+        self.cur = {"id": job["id"], "sid": sid, "title": title, "start": now, "zwischen": zwischen,
+                    "ende": job["ende"] if job["kind"] == "einmal" and dran else None}
         self._melden()
         self._thread = threading.Thread(target=self._arbeit, args=(job, dict(self.cur)), daemon=True, name="geplant")
         self._thread.start()
@@ -468,7 +603,8 @@ class Geplant:
     def _arbeit(self, job: dict, cur: dict) -> None:
         last = {"start": cur["start"], "sid": cur["sid"], "status": "fehler", "text": "", "branch": None}
         try:
-            last.update(self._ausfuehren(job, cur))
+            with wach.halten():
+                last.update(self._ausfuehren(job, cur))
         except (GitError, ValueError, OSError) as e:
             last["text"] = protokoll.redact(str(e))
         except Exception as e:  # noqa: BLE001 – Ergebnis zeigen statt still zu verschwinden
@@ -476,7 +612,7 @@ class Geplant:
         finally:
             self._lauf = None
             try:
-                self._setzen(job["id"], last={**last, "end": time.time()})
+                self._setzen(job["id"], last={**last, "end": time.time()}, zwischen=None)
             except OSError as e:
                 protokoll.error("Geplanter Auftrag: Ergebnis nicht gespeichert", e)
             with self.lock:
@@ -485,7 +621,9 @@ class Geplant:
             self.app.bus.publish({"type": "sessions"})
             if not self._ende.is_set():
                 self.app.bus.publish({"type": "notice_global", "text":
-                                      sprache.t("Geplanter Auftrag „{0}“: {1}.", cur['title'], STATUS.get(last['status'], last['status']))})
+                                      sprache.t("Geplanter Auftrag „{0}“: {1}.", cur['title'], sprache.t(STATUS.get(last['status'], last['status'])))})
+                if last["status"] != "abgebrochen":
+                    self.app.melder.melden(sprache.t("Geplanter Auftrag beendet"), last["sid"])
                 self.app._queue_next()                 # inzwischen eingereihte Aufträge des Nutzers
 
     def _gedaechtnis(self, st: LaufSettings) -> None:
@@ -496,24 +634,113 @@ class Geplant:
             pass
 
     def _ausfuehren(self, job: dict, cur: dict) -> dict:
-        root, zweigig = Path(job["project"]), job["mode"] == "zweig"
-        st = LaufSettings(self.app.settings.values)
+        root, anzahl = Path(job["project"]), job.get("versuche", 1) if job["mode"] == "zweig" else 1
         if not root.is_dir():
             raise ValueError(sprache.t("Der Projektordner ist nicht mehr da."))
-        if not st["model"]:
+        if not self.app.settings["model"]:
             raise ValueError(sprache.t("Es ist kein Modell ausgewählt."))
         if not self.app.backend.status().get("running"):
             raise ValueError(sprache.t("Der Modell-Server (Ollama) war nicht erreichbar."))
+        z = cur["zwischen"]
+        fertige: list[dict] = list(z["versuche"])      # nach einem Absturz: Ergebnisse der schon fertigen Versuche
+        laeufe: dict[int, tuple] = {}
+        if fertige and self._gut(fertige[-1]):
+            anzahl = 0
+        while len(fertige) < anzahl and not (fertige and self._halt.is_set()):
+            rest = cur["ende"] - time.time() if cur["ende"] else MAX_DAUER
+            if fertige and rest < MIN_REST:
+                break
+            nr = len(fertige) + 1
+            if nr > 1 and laeufe:                      # jeder Versuch bekommt seinen eigenen Chat
+                cur["sid"], cur["gesichert"] = sessions.new_id(), False
+                with self.lock:
+                    self.cur["sid"] = cur["sid"]
+            v, lauf, sichern = self._versuch(job, cur, nr, min(MAX_DAUER, max(60, rest)), fertige, z)
+            fertige.append(v)
+            laeufe[nr] = (lauf, sichern)
+            if self._ende.is_set() or v["status"] == "abgebrochen":
+                break
+            if job["kind"] == "einmal" and cur["ende"]:
+                self._setzen(job["id"], zwischen={**z, "versuche": fertige})
+            if self._gut(v) or (v["status"] == "fehler" and not self.app.backend.status().get("running")):
+                break
+        # max nimmt bei Gleichstand den früheren Versuch
+        best = max(fertige, key=lambda v: (v["status"] == "fertig", bool(v["branch"]), *beweis.rang(v["befund"])))
+        for v in fertige:
+            if v is not best and v["branch"]:
+                try:
+                    zweig_loeschen(root, v["branch"])
+                    v["branch"] = None
+                except GitError as e:                  # liegen lassen ist harmlos
+                    protokoll.LOG.warning("Zweig eines Versuchs nicht gelöscht: %s", protokoll.redact(str(e)))
+        for v in fertige:
+            lauf, sichern = laeufe.get(v["nr"], (None, None))
+            if lauf is None:
+                continue
+            lauf.events.append({"type": "geplant_bericht", "status": sprache.t(STATUS.get(v["status"], v["status"])),
+                                "ok": v["status"] == "fertig", "mode": job["mode"], "branch": v["branch"], "base": v["base"],
+                                "commit": v["commit"] if v["branch"] else None, "changed": v["dateien"], "note": v["note"],
+                                "abgelehnt": v["abgelehnt"][:20], "mehr": max(0, len(v["abgelehnt"]) - 20),
+                                "nr": v["nr"], "versuche": len(fertige), "gewaehlt": best["nr"]})
+            if job["mode"] == "zweig":                 # geht der Nutzer hier weiter, arbeitet er wieder im Projektordner
+                lauf.agent.history.append({"role": "user", "content":
+                    "[Note: the task above ran in a separate copy of the project. "
+                    + (f"Its changes are only on the git branch {v['branch']}, NOT in the files you see now. " if v["branch"]
+                       else "It left no changes. " if v is best else "Its changes were discarded, another attempt was better. ")
+                    + "Read files again before you describe or change them.]"})
+            sichern()
+        return {"status": best["status"], "sid": best["sid"], "text": best["text"], "branch": best["branch"], "note": best["note"],
+                "commit": best["commit"], "base": best["base"], "gewaehlt": best["nr"], "von": job.get("versuche", 1),
+                "beweis": (best["befund"] or {}).get("status"),
+                "versuche": [{"nr": v["nr"], "sid": v["sid"], "status": sprache.t(STATUS.get(v["status"], v["status"])),
+                              "beweis": (v["befund"] or {}).get("status"), "sekunden": v["sekunden"], "modell": v["modell"]}
+                             for v in fertige]}
+
+    @staticmethod
+    def _gut(v: dict) -> bool:
+        """Kein weiterer Versuch nötig: belegt, oder es gab nichts zu ändern."""
+        return v["status"] == "fertig" and (not v["branch"] or beweis.genug(v["befund"]))
+
+    @staticmethod
+    def _hinweis(v: dict) -> str:
+        """Was beim vorigen Versuch schiefging, in einem Satz für das Modell. Ohne seinen Code: Der nächste soll neu denken."""
+        b = v["befund"] or {}
+        if v["status"] == "zeitgrenze":
+            was = "it ran out of time. Work in smaller steps"
+        elif v["status"] == "unvollstaendig":
+            was = "it got stuck and did not finish"
+        elif v["status"] == "pruefung_rot":
+            was = "the project's tests still failed at the end"
+        elif v["status"] == "fehler":
+            was = "it stopped with an error"
+        elif b.get("status") == "nicht":
+            was = "its tests also passed without the change, so they proved nothing. Write tests that fail on the old code"
+        elif b.get("alte_tests"):
+            was = "it changed or broke existing tests. Keep them unless the task asks for it"
+        elif (b.get("gegenprobe") or {}).get("offen"):
+            was = "its tests missed obvious mistakes in " + ", ".join(sorted({o["datei"] for o in b["gegenprobe"]["offen"]})[:3]) \
+                + ". Test edge cases and exact results"
+        else:
+            was = "nothing showed that the change works. Add tests that fail on the old code"
+        return (f"[Note: an earlier, separate attempt at the next task was not good enough: {was}. Its changes are gone; "
+                "you start from the original files.]")
+
+    def _versuch(self, job: dict, cur: dict, nr: int, zeit: float, vorher: list[dict], z: dict):
+        root, zweigig = Path(job["project"]), job["mode"] == "zweig"
+        st, sid = LaufSettings(self.app.settings.values), cur["sid"]
+        if job.get("versuche", 1) > 1:
+            st.values["beweis"] = True                 # ohne Befund ließe sich nicht auswählen
         ordner, k = self._ordner(job), {"branch": None, "base": None, "note": ""}
-        res, lauf = {"status": "abgebrochen", "antwort": "", "fehler": "abgebrochen"}, None
+        res, lauf, befund, t0 = {"status": "abgebrochen", "antwort": "", "fehler": "abgebrochen"}, None, None, time.time()
 
         def sichern():
             events = [e for e in lauf.events if e.get("type") not in ("checkpoint", "permission", "permission_done")]
-            meta = self.app.sessions.save(cur["sid"], project=str(root), events=events, history=lauf.agent.history,
+            titel = f"Geplant: {cur['title']}"[:105] + (f" (Versuch {nr})" if nr > 1 else "")
+            meta = self.app.sessions.save(sid, project=str(root), events=events, history=lauf.agent.history,
                                           stats=lauf.agent.session_stats, model=st["model"],
                                           mode="code" if zweigig else "chat",
-                                          title=None if cur.get("gesichert") else f"Geplant: {cur['title']}"[:120])
-            cur["gesichert"] = bool(meta)
+                                          title=None if cur.get("gesichert") else titel)
+            cur["gesichert"] = bool(meta) or cur.get("gesichert")
             self.app.bus.publish({"type": "sessions"})
 
         def emit(ev):
@@ -521,7 +748,8 @@ class Geplant:
                 sichern()                              # der Chat erscheint gleich in der Seitenleiste
         try:
             if zweigig:
-                k = kopie_anlegen(root, ordner, job["text"], cur["start"], self._halt.is_set)
+                k = kopie_anlegen(root, ordner, job["text"], cur["start"], self._halt.is_set, z["ab"])
+                z["ab"] = k["ab"]                      # alle Versuche beginnen beim selben Commit
             if not self._halt.is_set():
                 self._gedaechtnis(st)
                 st.values["projekt_quelle"] = str(root)
@@ -529,7 +757,13 @@ class Geplant:
                     lauf = self._lauf = Lauf(proj, self.app.backend, st, emit, schreiben=zweigig, befehle=zweigig)
                     if self._halt.is_set():
                         lauf.stoppen()
-                    res = lauf.ausfuehren(job["text"], MAX_DAUER)
+                    if vorher:
+                        lauf.agent.history.append({"role": "user", "content": self._hinweis(vorher[-1])})
+                    res = lauf.ausfuehren(job["text"], zeit)
+                    if zweigig and res["status"] == "fertig" and lauf.agent.beweis.offen:
+                        tid, v = lauf.agent.beweis.offen
+                        befund = beweis.pruefen(v, self._halt.is_set)
+                        lauf.events.append({"type": "beweis", "turn": tid, **befund})
         finally:
             if zweigig and k["branch"]:
                 try:
@@ -539,18 +773,9 @@ class Geplant:
                     k["note"] = sprache.t("{0} Die Änderungen liegen noch in {1}: {2}", k['note'], ordner, e).strip()
                     res = {**res, "status": "fehler"}
         if lauf is not None:
-            lauf.events.append({"type": "geplant_bericht", "status": sprache.t(STATUS.get(res["status"], res["status"])),
-                                "ok": res["status"] == "fertig", "mode": job["mode"], "branch": k["branch"],
-                                "base": k["base"], "commit": k.get("commit"), "changed": len(res.get("dateien") or []),
-                                "note": k["note"], "abgelehnt": (res.get("abgelehnt") or [])[:20],
-                                "mehr": max(0, len(res.get("abgelehnt") or []) - 20)})
-            if zweigig:                                # geht der Nutzer hier weiter, arbeitet er wieder im Projektordner
-                lauf.agent.history.append({"role": "user", "content":
-                    "[Note: the task above ran in a separate copy of the project. "
-                    + (f"Its changes are only on the git branch {k['branch']}, NOT in the files you see now. "
-                       if k["branch"] else "It left no changes. ")
-                    + "Read files again before you describe or change them.]"})
-            sichern()
+            sichern()                                  # der Bericht folgt, wenn der beste Versuch feststeht
         text = res.get("fehler") if res["status"] == "fehler" and res.get("fehler") else res.get("antwort") or ""
-        return {"status": res["status"], "text": " ".join(str(text).split())[:300], "branch": k["branch"],
-                "note": k["note"]}
+        return ({"nr": nr, "sid": sid, "status": res["status"], "text": " ".join(str(text).split())[:300], "branch": k["branch"],
+                 "commit": k.get("commit"), "base": k["base"], "note": k["note"], "befund": befund,
+                 "sekunden": round(time.time() - t0), "modell": st["model"], "dateien": len(res.get("dateien") or []),
+                 "abgelehnt": res.get("abgelehnt") or []}, lauf, sichern)

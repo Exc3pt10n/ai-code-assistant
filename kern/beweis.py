@@ -117,7 +117,7 @@ def vorlage(agent, text: str, ergebnis: dict) -> Vorlage | None:
         return None
     return Vorlage(root=proj.root, alt=alt, neu=neu, dateien=proj._list_paths(), art=art, befehl=befehl, text=text,
                    regeln=regeln.split_rules(text), skript=skript, extra=extra, env=agent.toolbox._command_env(befehl),
-                   schutz=agent.settings.get("sandbox") is True)
+                   schutz=agent.settings.get("sandbox") is True and _schutz_da())
 
 
 # ---------------------------------------------------------------- Kopie mit altem oder neuem Stand
@@ -254,6 +254,11 @@ def aufraeumen():
                 if _ist_link(z):
                     os.rmdir(z) if os.name == "nt" else z.unlink()
         _ordner_weg(d)
+
+
+def _schutz_da() -> bool:
+    from . import abschottung
+    return abschottung.verfuegbar()
 
 
 def _abschottung(root: Path):
@@ -575,6 +580,24 @@ def urteil(b: dict, umbau: bool = False) -> str:
     if gegen and not b["alte_tests"] and all(a["ok"] for a in b["anforderungen"]):
         return "belegt"
     return "teilweise"
+
+
+def genug(b: dict | None) -> bool:
+    """Mehr ist hier nicht zu holen: belegt, oder es fehlt nur die Fehlerprobe, weil es sie hier nicht gibt.
+    Ohne diese Ausnahme liefen für JavaScript oder unter Linux immer alle Versuche."""
+    if not b:
+        return False
+    return b["status"] == "belegt" or (b["status"] == "teilweise" and b["vorher"]["rot"] > 0 and not b["gegenprobe"]["geprueft"]
+                                       and not b["alte_tests"] and all(a["ok"] for a in b["anforderungen"]))
+
+
+def rang(b: dict | None) -> tuple:
+    """Zum Vergleichen mehrerer Lösungen desselben Auftrags, größer ist besser. Ohne Befund: zwischen „nicht“ und „teilweise“."""
+    if not b:
+        return (1, 0, 0.0)
+    g = b["gegenprobe"]
+    return ({"belegt": 3, "teilweise": 2, "nicht": 0}.get(b["status"], 1), int(genug(b)),
+            g["erkannt"] / g["geprueft"] if g["geprueft"] else 0.0)
 
 
 def pruefen(v: Vorlage, stopp: Callable[[], bool] = lambda: False, schutz_fuer=None) -> dict:
