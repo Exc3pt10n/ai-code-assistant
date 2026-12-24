@@ -287,7 +287,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen")},
+                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen")},
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},

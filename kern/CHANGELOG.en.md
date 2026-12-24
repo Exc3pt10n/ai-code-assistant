@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.29.3 – December 24, 2026
+
+**Fixed**
+- **Switching the language:** The settings always showed “Automatic” under “Language”, even if German or English was selected. As a result, “Automatic” could not be selected again. The settings now show the language you chose.
+
 ## 0.29.2 – December 24, 2026
 
 **English**
