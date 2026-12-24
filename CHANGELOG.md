@@ -2,13 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.29.2 – 24.12.2026
+## 0.29.3 – 24.12.2026
 
 **Linux (Beta)**
 - **Start mit `./start.sh`:** SQL-Prüfung und Datenbankanbindung werden jetzt mit eingerichtet, auch in einer schon vorhandenen Installation. Fehlt Python 3.10 oder das Modul venv, sagt das Skript, was zu tun ist.
 - **Installationshinweise:** Unter Linux nennt die App passende Adressen statt `winget`-Befehlen.
 - **Weniger Text im Terminal:** Fehlt die Fensterkomponente, steht dort nur noch eine Zeile.
 - **Anleitung:** Die Installation unter Linux steht jetzt in der README. Bei jeder Änderung laufen alle Tests auch unter Linux.
+
+## 0.29.1 – 24.12.2026
+
+**Lizenz**
+- **Open Source:** AI Code Assistant steht jetzt unter der **Apache-Lizenz 2.0** statt unter einer proprietären Lizenz. Du darfst die App frei nutzen, verändern und weitergeben, auch kommerziell.
+- **Bestandteile Dritter:** Die Liste nennt jetzt auch cffi, pycparser und das WebView2 SDK. Updates bringen Lizenz und Liste künftig mit.
 
 ## 0.29.0 – 24.12.2026
 

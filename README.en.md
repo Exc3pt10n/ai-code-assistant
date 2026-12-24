@@ -290,7 +290,7 @@ AI Code Assistant itself only needs the Python standard library. `pywebview` is 
 
 ## License
 
-Copyright (c) 2026 Sebastian Jansen. **All rights reserved.** AI Code Assistant is proprietary software: copying,
-modifying, distributing, publishing, selling and using it to train AI models are not allowed without written permission.
-See [LICENSE](LICENSE) for details (the German version is authoritative) and
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party components.
+Copyright 2026 Sebastian Jansen. AI Code Assistant is open source under the **Apache License 2.0**: you may use, modify
+and distribute it freely, including commercially. When you distribute it, include the license text and the copyright
+notices, and mark modified files as changed. [LICENSE](LICENSE) is authoritative; third-party components are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
