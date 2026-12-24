@@ -401,7 +401,8 @@ _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete exa
                    "expectation if it contradicts the task) and run the script again until everything passes. "
                    "Network code (UDP/TCP/HTTP): start a small real server on 127.0.0.1 inside the script and "
                    "talk to it, instead of faking the network library; close it at the end. "
-                   "Do not delete the script yourself – AI Code Assistant removes it afterwards.]")
+                   "Do not delete the script yourself – AI Code Assistant removes it afterwards. If you need another "
+                   "file only for testing, its name must start with _selbsttest_ so that it is removed too.]")
 SELFTEST_PROMPT = {
     "abap": "[This ABAP class has no unit tests, so your change is not verified yet. Write local test classes in "
             "<class>.clas.testclasses.abap (CLASS ltcl_selbsttest DEFINITION FINAL FOR TESTING DURATION SHORT RISK "
@@ -2421,9 +2422,20 @@ class Agent:
         return [p for p in self.project.files if p.lower().endswith(".csproj") and not is_selftest_name(p)
                 and not p.startswith(".")]
 
+    def _haupt_selbsttest(self) -> str | None:
+        """Das Prüfskript, das die App ausführt: das zuletzt geschriebene, aber keine Hilfsdatei. Hilfsdateien
+        (_selbsttest_seite.php) nennt ein anderes Prüfskript beim Namen, für sich geprüft sagen sie nichts."""
+        src = getattr(self, "_selftest_src", None) or {}
+        for rel in reversed(src):
+            stamm = re.compile(r"(?<!\w)" + re.escape(os.path.basename(rel).rsplit(".", 1)[0]) + r"(?!\w)")
+            if not any(stamm.search(text) for r, text in src.items() if r != rel):
+                return rel
+        geruest = (getattr(self, "_st_frame", None) or ("",))[0]         # nennen sich gegenseitig
+        return geruest if geruest in src else next(reversed(src), None)
+
     def _run_selftest(self, tid, tool_stats, st: dict):
         """Das zuletzt geschriebene Prüfskript selbst ausführen (None, wenn es keins gibt oder es abgelehnt wird)."""
-        rel = next(reversed(self._selftest_src), None)
+        rel = self._haupt_selbsttest()
         if not rel:
             return None
         py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
@@ -2437,10 +2449,11 @@ class Agent:
         if not cmd:
             return None
         try:
-            path = self.project.resolve_schreiben(rel)
-            if not path.exists():                 # vom Modell gelöscht – letzten Stand wiederherstellen
-                path.write_text(self._selftest_src[rel], encoding="utf-8")
-                self.toolbox.changes.originals.setdefault(rel, None)
+            for teil in self._selftest_src:
+                path = self.project.resolve_schreiben(teil)
+                if not path.exists():             # vom Modell gelöscht – letzten Stand wiederherstellen
+                    path.write_text(self._selftest_src[teil], encoding="utf-8")
+                    self.toolbox.changes.originals.setdefault(teil, None)
         except (OSError, ValueError):
             return None
         self._selftest_cmd = cmd
@@ -4396,7 +4409,8 @@ class Agent:
                     and result.get("check") in ("tests", "selftest") and not self.settings.get("unattended")):
                 # Gelöst und geprüft: lässt sich als eigene Prüfaufgabe für den Modellvergleich speichern
                 src = getattr(self, "_selftest_src", None) or {}
-                last_st = next(reversed(src.items()), None) if result["check"] == "selftest" else None
+                haupt = self._haupt_selbsttest()
+                last_st = (haupt, src[haupt]) if haupt and result["check"] == "selftest" else None
                 if result["check"] == "tests" or last_st:
                     self.last_task = {"turn": tid, "text": text, "check": result["check"], "selftest": last_st}
                     result.update(pruefaufgabe=True, turn=tid)

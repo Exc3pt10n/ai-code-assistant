@@ -141,3 +141,21 @@ def test_prozessbaum_wird_beendet(tmp_path, echt, lang, force):
         sprachserver.close_root(tmp_path)
     assert c.proc.poll() is not None
     assert _all_gone(kids), kids
+
+
+@pytest.mark.skipif(not shutil.which("intelephense"), reason="intelephense nicht installiert")
+def test_wordpress_functions_are_not_reported_as_unknown(tmp_path, echt, monkeypatch):
+    monkeypatch.delenv("KERN_LSP_PHP", raising=False)
+    kopf = "<?php\nnamespace Muster;\n\ndefined( 'ABSPATH' ) || exit;\n\n"
+    alt = kopf + "function start(): void {\n\tadd_action( 'init', 'Muster\\\\los' );\n}\n"
+    neu = alt + "\nfunction seite(): string {\n\treturn (string) \\get_permalink( 1 );\n}\n"
+    _write(tmp_path, {"plugin.php": neu, "shop.php": kopf})
+    used, issues = lint.check(tmp_path, {"plugin.php": (alt, neu)}, lsp=True)
+    assert any("intelephense" in u for u in used) and issues == []
+    # Ein Tippfehler fällt weiter auf, solange dem Server sonst nichts fehlt
+    falsch = neu.replace("get_permalink", "get_permalnk")
+    assert ["get_permalnk" in i.msg for i in lint.check(tmp_path, {"plugin.php": (alt, falsch)}, lsp=True)[1]] == [True]
+    # WooCommerce kennt der Server nicht: War schon vorher etwas unbekannt, sagen weitere unbekannte Namen nichts
+    woo = kopf + "function preis() {\n\treturn wc_get_product( 1 );\n}\n"
+    mehr = woo + "\nfunction titel( \\WC_Product $p ): string {\n\treturn get_woocommerce_currency();\n}\n"
+    assert lint.check(tmp_path, {"shop.php": (woo, mehr)}, lsp=True)[1] == []

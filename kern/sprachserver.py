@@ -66,6 +66,37 @@ MAX_SERVERS = 3          # gleichzeitig laufende Server, ältester wird beendet
 IGNORE_CODES = re.compile(r"reportMissingImports|reportMissingModuleSource|^2307$|^2792$|UnresolvedImport", re.I)
 
 
+# Namen, die der PHP-Sprachserver nicht findet (Funktion, Klasse, Konstante): siehe type_errors
+PHP_UNBEKANNT = re.compile(r"^P10(?:09|10|11)$")
+# Eigene Liste statt der Voreinstellung von intelephense: Sie ersetzt sie, darum steht hier auch der Rest.
+PHP_STUBS = ("apache bcmath bz2 calendar com_dotnet Core ctype curl date dba dom enchant exif fileinfo filter fpm ftp gd "
+             "hash iconv imap intl json ldap libxml mbstring mcrypt mssql mysqli oci8 odbc openssl pcntl pcre PDO pgsql "
+             "Phar posix pspell random readline Reflection regex session shmop SimpleXML snmp soap sockets sodium SPL "
+             "sqlite3 standard superglobals sybase sysvmsg sysvsem sysvshm tidy tokenizer uri xml xmlreader xmlrpc "
+             "xmlwriter zip zlib").split() + ["Zend OPcache"]
+_WORDPRESS = re.compile(rb"\bABSPATH\b|\badd_(?:action|filter)\s*\(|^[\s*#/]*(?:Plugin|Theme) Name:", re.M)
+
+
+def ist_wordpress(root: Path, hoechstens: int = 400) -> bool:
+    """Plugin oder Theme für WordPress? WordPress selbst liegt dann meist nicht im Projekt."""
+    gelesen = 0
+    for ordner, unter, dateien in os.walk(root):
+        unter[:] = [u for u in unter if not u.startswith(".") and u not in ("node_modules", "vendor")]
+        for f in dateien:
+            if not f.lower().endswith(".php"):
+                continue
+            gelesen += 1
+            if gelesen > hoechstens:
+                return False
+            try:
+                with open(os.path.join(ordner, f), "rb") as fh:
+                    if _WORDPRESS.search(fh.read(8000)):
+                        return True
+            except OSError:
+                continue
+    return False
+
+
 class LspError(Exception):
     pass
 
@@ -191,6 +222,10 @@ class LspClient:
         self._last_msg = time.monotonic()
         self._progress: set = set()                 # laufende Fortschrittsmeldungen ($/progress)
         self._ready = False
+        self._einstellungen: dict[str, dict] = {}   # Antworten auf workspace/configuration je Abschnitt
+        if lang == "php" and Path(cmd[0]).stem.lower() == "intelephense" and ist_wordpress(self.root):
+            # intelephense kennt WordPress, schaut aber nur auf Wunsch hinein – sonst „Undefined function 'add_action'“
+            self._einstellungen["intelephense"] = {"stubs": [*PHP_STUBS, "wordpress"]}
         self.timeouts = 0                           # Zeitlimits in Folge – ab 2 wird der Server gemieden
         kw: dict = {}
         if os.name == "nt":
@@ -286,7 +321,7 @@ class LspClient:
             method, params = msg["method"], msg.get("params") or {}
             result = None
             if method == "workspace/configuration":
-                result = [None] * len(params.get("items") or [])
+                result = [self._einstellungen.get((i or {}).get("section") or "") for i in params.get("items") or []]
             elif method == "workspace/workspaceFolders":
                 result = [{"uri": path_to_uri(self.root), "name": self.root.name}]
             try:
@@ -677,6 +712,7 @@ def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT,
     [(Pfad, Zeile, Code, Meldung)]). Nur Fehler (keine Warnungen), ohne „Paket nicht installiert“."""
     used: list[str] = []
     out: list[tuple] = []
+    fremd = False                        # fehlten dem PHP-Server schon vor der Änderung Namen?
     for rel, (old, new) in changes.items():
         lang = lang_of(rel)
         if new is None or not lang or lang == "rs":            # rust-analyzer prüft erst beim Speichern (cargo)
@@ -709,6 +745,8 @@ def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT,
                     continue
                 yield int(((d.get("range") or {}).get("start") or {}).get("line", 0)) + 1, code, msg
         left = Counter((code, msg) for _ln, code, msg in errors(before))
+        if lang == "php":
+            fremd = fremd or any(PHP_UNBEKANNT.search(code) for code, _msg in left)
         for ln, code, msg in errors(diags):
             if left[(code, msg)]:
                 left[(code, msg)] -= 1                       # gab es vorher schon – nicht Sache des Auftrags
@@ -716,4 +754,6 @@ def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT,
             if changed is not None and ln not in changed:
                 continue
             out.append((rel, ln, code, msg))
-    return used, out
+    # Kannte der Server schon im alten Code Namen nicht, fehlt ihm das Rahmenwerk (WooCommerce, Laravel ohne vendor …).
+    # Weitere unbekannte Namen sagen dann nichts: Das Modell würde sonst Fehler „beheben“, die keine sind.
+    return used, [x for x in out if not (fremd and PHP_UNBEKANNT.search(x[2]))]
