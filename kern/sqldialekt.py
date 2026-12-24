@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import sprache
+
 NAMES = {"sqlite": "SQLite", "tsql": "T-SQL (SQL Server)", "mysql": "MySQL/MariaDB", "postgres": "PostgreSQL",
          "oracle": "Oracle (PL/SQL)", "hana": "SAP HANA (SQLScript)"}
 
@@ -166,13 +168,13 @@ def sqlscript_errors(text: str) -> list[tuple[int, str]]:
                 continue
             want = kind or None
             if not stack:
-                out.append((no, f"END{' ' + want if want else ''} ohne passenden Anfang"))
+                out.append((no, sprache.t("END{0} ohne passenden Anfang", ' ' + want if want else '')))
                 continue
             top, _start = stack[-1]
             if want and top != want:
-                out.append((no, f"END {want}, aber offen ist noch {top} aus Zeile {_start}"))
+                out.append((no, sprache.t("END {0}, aber offen ist noch {1} aus Zeile {2}", want, top, _start)))
             if not want and top not in ("BEGIN", "CASE"):
-                out.append((no, f"END, aber offen ist noch {top} aus Zeile {_start} (fehlt END {top}?)"))
+                out.append((no, sprache.t("END, aber offen ist noch {0} aus Zeile {1} (fehlt END {0}?)", top, _start)))
             stack.pop()
     for kind, start in stack:
         out.append((start, f"{kind} wird nicht geschlossen (fehlt END{'' if kind in ('BEGIN', 'CASE') else ' ' + kind}?)"))
@@ -187,15 +189,14 @@ def sqlscript_errors(text: str) -> list[tuple[int, str]]:
             name = m.group(1).lower()
             if name not in known and name not in reported and not name.isdigit():
                 reported.add(name)
-                out.append((no, f":{m.group(1)} wird benutzt, ist aber nirgends deklariert (DECLARE, Parameter "
-                                "oder Zuweisung)"))
+                out.append((no, sprache.t(":{0} wird benutzt, ist aber nirgends deklariert (DECLARE, Parameter oder Zuweisung)", m.group(1))))
     return sorted(out)[:10]
 
 
 def check(text: str, dialect: str | None) -> tuple[str, list[tuple[int, str]]] | None:
     """(Werkzeugname, Fehler) für einen SQL-Text im Dialekt; None, wenn nicht prüfbar."""
     if dialect == "hana":
-        return "SQLScript-Prüfung", sqlscript_errors(text)
+        return sprache.t("SQLScript-Prüfung"), sqlscript_errors(text)
     res = sqlglot_errors(text, dialect)
     return None if res is None else (f"SQL-Syntax ({NAMES.get(dialect or 'sqlite', dialect)})", res)
 
@@ -241,7 +242,7 @@ def to_sqlite(text: str, dialect: str | None) -> tuple[list[str], list[str]]:
         first = stmt.strip().splitlines()[0][:80]
         body = re.sub(r"^(\s*--[^\n]*\n)+", "", stmt)               # führende Kommentare
         if _NOT_RUNNABLE.match(body):
-            skipped.append(f"{first} – Ablaufsteuerung/Prozedur, lässt sich hier nicht ausführen")
+            skipped.append(sprache.t("{0} – Ablaufsteuerung/Prozedur, lässt sich hier nicht ausführen", first))
             continue
         try:
             tree = sqlglot.parse_one(body, read=read)

@@ -15,7 +15,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import checkpoint, gitchat, hook_ereignisse, lint
+from . import checkpoint, gitchat, hook_ereignisse, lint, sprache
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat
 from .github import SECRET_PATTERNS, default_branch
 
@@ -55,7 +55,7 @@ Rules:
 - {marken}
 - At most {max} findings, the most serious first. No finding is a good answer too.
 {nutzer}
-Answer with one line per finding, nothing else, in exactly this form (problem and suggestion in German):
+Answer with one line per finding, nothing else, in exactly this form (problem and suggestion in {sprache}):
 SCHWERE | Datei:Zeile | Problem | Vorschlag
 SCHWERE is hoch, mittel or gering. Example:
 {beispiel}
@@ -84,7 +84,7 @@ URTEIL: STIMMT or FALSCH or UNKLAR
 ZEILE: line number of the problem
 BELEG: that code line, copied exactly
 SCHWERE: hoch, mittel or gering
-GRUND: one short sentence in German"""
+GRUND: one short sentence in {sprache}"""
 
 
 @dataclass
@@ -216,7 +216,7 @@ def _diff(project, u: Umfang, *stand: str) -> None:
 def _offene(project) -> Umfang:
     """Alle offenen Änderungen samt neuer Dateien, die Git noch nicht kennt."""
     root = project.root
-    u = Umfang("offene Änderungen", diff=True)
+    u = Umfang(sprache.t("offene Änderungen"), diff=True)
     if gitchat.has_commits(root):
         u.basis = "HEAD"
         _diff(project, u, "HEAD")
@@ -240,16 +240,16 @@ def _gegen(project, ref: str, titel: str) -> Umfang:
     ziel = gitchat.git(root, "rev-parse", ref + "^{commit}").strip()
     haupt = default_branch(root)
     if ziel != kopf and (basis == kopf or (basis != ziel and gitchat.branch(root) == (haupt or "main"))):
-        u = Umfang(f"Zweig {titel}", diff=True, ref=ziel)
+        u = Umfang(sprache.t("Zweig {0}", titel), diff=True, ref=ziel)
         _diff(project, u, basis, ziel)
         return u
-    u = Umfang(f"Änderungen gegenüber {titel}", diff=True, basis=basis)
+    u = Umfang(sprache.t("Änderungen gegenüber {0}", titel), diff=True, basis=basis)
     _diff(project, u, basis)
     return u
 
 
 def _projekt(project) -> Umfang:
-    u = Umfang("ganzes Projekt")
+    u = Umfang(sprache.t("ganzes Projekt"))
     for rel in sorted(project.files, key=lambda r: (bool(_DATEN.search(r)), r)):
         if _CODE.search(rel) and _pruefbar(rel):
             _ganze_datei(project, rel, u)
@@ -284,7 +284,7 @@ def umfang(project, args: str, sicherheit: bool) -> tuple[Umfang, str]:
         return _projekt(project), ""
     dateien = _genannte(project, args) if args else []
     if dateien:
-        u = Umfang(", ".join(dateien[:3]) + (f" und {len(dateien) - 3} weitere" if len(dateien) > 3 else ""))
+        u = Umfang(", ".join(dateien[:3]) + (sprache.t(" und {0} weitere", len(dateien) - 3) if len(dateien) > 3 else ""))
         for rel in dateien:
             _ganze_datei(project, rel, u)
         nur_ziel = all(w.strip("\"'„“`@,;:()").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
@@ -298,12 +298,12 @@ def umfang(project, args: str, sicherheit: bool) -> tuple[Umfang, str]:
             pass
     if not repo:
         u = _projekt(project)
-        u.hinweise.append("Ohne Git sind Änderungen nicht erkennbar – geprüft wurde das Projekt.")
+        u.hinweise.append(sprache.t("Ohne Git sind Änderungen nicht erkennbar – geprüft wurde das Projekt."))
         return u, args
     u = _offene(project)
     if u.abschnitte:
         if sicherheit:
-            u.hinweise.append("Geprüft wurden nur die offenen Änderungen. Für alles: `/sicherheit alles`.")
+            u.hinweise.append(sprache.t("Geprüft wurden nur die offenen Änderungen. Für alles: `/sicherheit alles`."))
         return u, args
     if sicherheit:
         v = _projekt(project)
@@ -318,8 +318,7 @@ def umfang(project, args: str, sicherheit: bool) -> tuple[Umfang, str]:
             except gitchat.GitError:
                 continue
             if v.abschnitte:
-                v.hinweise.append("Es gibt keine offenen Änderungen – geprüft wurde der Unterschied zu "
-                                  f"{titel}.")
+                v.hinweise.append(sprache.t("Es gibt keine offenen Änderungen – geprüft wurde der Unterschied zu {0}.", titel))
                 return v, args
     return u, args
 
@@ -661,8 +660,8 @@ class Pruefung:
         self.format = len([f for f in funde if f.code in _NUR_FORM])
         funde = [f for f in funde if f.code not in _NUR_FORM]
         n = len(funde)
-        return funde, (f"{n} neue{'s' if n == 1 else ''} Problem{'' if n == 1 else 'e'}" if n else "keine neuen Probleme"
-                       ) + f" ({', '.join(namen) or 'kein passendes Programm'})", "\n".join(f.text() for f in funde)
+        return funde, (sprache.t("{0} neue{1} Problem{2}", n, 's' if n == 1 else '', '' if n == 1 else 'e') if n else sprache.t("keine neuen Probleme")
+                       ) + f" ({', '.join(namen) or sprache.t('kein passendes Programm')})", "\n".join(f.text() for f in funde)
 
     # -- Modellaufruf und Anzeige
     def _fragen(self, prompt: str, suche: bool = False) -> str:
@@ -722,7 +721,7 @@ class Pruefung:
             ok = True
             return erg
         except Cancelled:
-            kurz = "abgebrochen"
+            kurz = sprache.t("abgebrochen")
             raise
         except (BackendError, ToolsUnsupported, gitchat.GitError) as e:
             kurz = str(e)[:200]
@@ -737,14 +736,15 @@ class Pruefung:
     def _suchen(self, teil: list[Abschnitt], u: Umfang, text: str) -> list[Fund]:
         pfade = list(dict.fromkeys(a.pfad for a in teil))
         prompt = SUCHE.format(
+            sprache=sprache.name(),
             fokus=" that an attacker could use" if self.sicherheit else "",
             worauf=LUECKEN if self.sicherheit else FEHLER, max=MAX_JE_PORTION,
             marken=("Lines marked + are new or changed, lines marked - were removed. Report problems in the changed "
                     "lines or caused by them." if u.diff else "The number before | is the line number."),
             nutzer=f"- The user asks you to pay attention to: {text[:600]}" if text else "",
-            beispiel=(f"hoch | {pfade[0]}:12 | Eingabe wird ungeprüft in den SQL-Text eingesetzt | Parameter verwenden"
+            beispiel=(sprache.t("hoch | {0}:12 | Eingabe wird ungeprüft in den SQL-Text eingesetzt | Parameter verwenden", pfade[0])
                       if self.sicherheit else
-                      f"mittel | {pfade[0]}:12 | Leere Liste führt zu einer Division durch 0 | Vorher auf leer prüfen"),
+                      sprache.t("mittel | {0}:12 | Leere Liste führt zu einer Division durch 0 | Vorher auf leer prüfen", pfade[0])),
             code="\n\n".join(f"=== {a.pfad}\n{a.text}" for a in teil))
 
         def los():
@@ -753,16 +753,16 @@ class Pruefung:
             if not klar and antwort:
                 self.roh.append(antwort)
             n = len(funde)
-            return (funde, f"{n} Verdacht{'' if n == 1 else 'sfälle'}" if funde else
-                    "nichts gefunden" if klar else "Antwort nicht auswertbar" if antwort else "keine Antwort", antwort)
+            return (funde, sprache.t("{0} Verdacht{1}", n, "" if n == 1 else "sfälle") if funde else
+                    sprache.t("nichts gefunden") if klar else sprache.t("Antwort nicht auswertbar") if antwort else sprache.t("keine Antwort"), antwort)
         namen = ", ".join(p.rsplit("/", 1)[-1] for p in pfade[:3]) + (" …" if len(pfade) > 3 else "")
-        return self._schritt(f"Suchen in {namen}", los)
+        return self._schritt(sprache.t("Suchen in {0}", namen), los)
 
     # -- Prüfung ohne Modell: Gibt es die Stelle überhaupt?
     def _vorab(self, f: Fund, u: Umfang) -> None:
         zeilen = _lesen(self.a.project, f.pfad, u.ref) if f.pfad else None
         if zeilen is None:
-            f.stand, f.grund = "verworfen", "die genannte Datei gibt es im geprüften Umfang nicht"
+            f.stand, f.grund = "verworfen", sprache.t("die genannte Datei gibt es im geprüften Umfang nicht")
             return
         if f.zeile is not None and not 1 <= f.zeile <= len(zeilen):
             f.zeile = None
@@ -771,7 +771,7 @@ class Pruefung:
                 f.zeile = beleg_zeile(zeilen, stueck, None)
                 if f.zeile:
                     return
-            f.stand, f.grund = "verworfen", "die genannte Zeile gibt es nicht"
+            f.stand, f.grund = "verworfen", sprache.t("die genannte Zeile gibt es nicht")
 
     # -- 2. Durchgang
     def _nachpruefen(self, f: Fund, u: Umfang) -> None:
@@ -780,7 +780,7 @@ class Pruefung:
         code = f"=== {f.pfad} (lines {von}-{bis} of {len(zeilen)})\n" + _nummeriert(zeilen[von - 1:bis], von)
         if not u.ref:
             code += self._woanders(f, von, bis)
-        prompt = NACHPRUEFEN.format(schwere=f.schwere, pfad=f.pfad, zeile=f":{f.zeile}", problem=f.problem, code=code)
+        prompt = NACHPRUEFEN.format(sprache=sprache.name(), schwere=f.schwere, pfad=f.pfad, zeile=f":{f.zeile}", problem=f.problem, code=code)
 
         def los():
             antwort = self._fragen(prompt)
@@ -798,9 +798,9 @@ class Pruefung:
                     f.zeile = e["zeile"]
                 f.beleg = zeilen[f.zeile - 1].strip()[:160]
             elif e["urteil"] == "stimmt":                     # bestätigt mit Code, den es so nicht gibt
-                f.grund = "der genannte Beleg steht nicht in der Datei"
-            return None, {"bestaetigt": "stimmt", "verworfen": "verworfen", "offen": "nicht sicher"}[f.stand], antwort
-        self._schritt(f"Nachprüfen: {f.pfad.rsplit('/', 1)[-1]}:{f.zeile}", los)
+                f.grund = sprache.t("der genannte Beleg steht nicht in der Datei")
+            return None, {"bestaetigt": sprache.t("stimmt"), "verworfen": sprache.t("verworfen"), "offen": sprache.t("nicht sicher")}[f.stand], antwort
+        self._schritt(sprache.t("Nachprüfen: {0}:{1}", f.pfad.rsplit('/', 1)[-1], f.zeile), los)
 
     def _woanders(self, f: Fund, von: int, bis: int) -> str:
         """Bis zu zwei Funktionen, die der Fund nennt und die an anderer Stelle stehen – sonst rät das Modell."""
@@ -819,20 +819,20 @@ class Pruefung:
 
     # -- Alles zusammen
     def laufen(self) -> str:
-        u, text = self._schritt("Umfang bestimmen", self._umfang)
-        titel = "Sicherheitsprüfung" if self.sicherheit else "Code-Review"
+        u, text = self._schritt(sprache.t("Umfang bestimmen"), self._umfang)
+        titel = sprache.t("Sicherheitsprüfung") if self.sicherheit else "Code-Review"
         if not u.abschnitte:
-            return (f"## {titel}\n\nEs gibt nichts zu prüfen: keine offenen Änderungen und keine passenden Dateien.\n\n"
-                    f"Nenne eine Datei, einen Ordner oder einen Zweig, z. B. `/{'sicherheit' if self.sicherheit else 'review'} "
-                    "alles` für das ganze Projekt." + self._ausgelassen(u, []))
+            return (sprache.t("## {0}\n\nEs gibt nichts zu prüfen: keine offenen Änderungen und keine passenden "
+                      "Dateien.\n\nNenne eine Datei, einen Ordner oder einen Zweig, z. B. `/{1} alles` für das "
+                      "ganze Projekt.", titel, 'sicherheit' if self.sicherheit else 'review') + self._ausgelassen(u, []))
         self.dateien = len({a.pfad for a in u.abschnitte})
         if u.diff and u.basis:
             if not self.sicherheit:
-                self.gemeldet = self._schritt("Prüfprogramme", lambda: self._pruefer(u))
+                self.gemeldet = self._schritt(sprache.t("Prüfprogramme"), lambda: self._pruefer(u))
             n = verschobenes_weglassen(u)
             if n:
-                u.hinweise.append(f"{n} Zeilen wurden nur verschoben und sonst nicht geändert. Das Modell hat sie nicht noch "
-                                  "einmal gelesen.")
+                u.hinweise.append(sprache.t("{0} Zeilen wurden nur verschoben und sonst nicht geändert. Das Modell hat sie nicht noch "
+                                    "einmal gelesen.", n))
         if u.diff:
             funktionen_ergaenzen(self.a.project, u)
         groesse = max(2500, min(PORTION, int(int(self.a.settings["num_ctx"]) * 3.2 * 0.45)))
@@ -899,14 +899,14 @@ class Pruefung:
         t = ""
         rest = list(dict.fromkeys(rest))
         if rest:
-            t += ("\n\n**Nicht angesehen** (Obergrenze erreicht oder Fehler, ganz oder teilweise): "
+            t += (sprache.t("\n\n**Nicht angesehen** (Obergrenze erreicht oder Fehler, ganz oder teilweise): ")
                   + ", ".join(f"`{p}`" for p in rest[:12])
-                  + (f" und {len(rest) - 12} weitere" if len(rest) > 12 else "")
-                  + ". Nenne einzelne Dateien oder Ordner, um sie gezielt zu prüfen.")
+                  + (sprache.t(" und {0} weitere", len(rest) - 12) if len(rest) > 12 else "")
+                  + sprache.t(". Nenne einzelne Dateien oder Ordner, um sie gezielt zu prüfen."))
         aus = list(dict.fromkeys(u.ausgelassen))
         if aus:
-            t += ("\n\nAusgelassen (Zugangsdaten, Erzeugtes oder nicht lesbar): " + ", ".join(f"`{p}`" for p in aus[:8])
-                  + (f" und {len(aus) - 8} weitere" if len(aus) > 8 else "") + ".")
+            t += (sprache.t("\n\nAusgelassen (Zugangsdaten, Erzeugtes oder nicht lesbar): ") + ", ".join(f"`{p}`" for p in aus[:8])
+                  + (sprache.t(" und {0} weitere", len(aus) - 8) if len(aus) > 8 else "") + ".")
         return t
 
     def _bericht(self, titel: str, u: Umfang, funde: list[Fund], gesehen: list[Abschnitt], rest: list[str]) -> str:
@@ -916,61 +916,58 @@ class Pruefung:
         n = max(len(dict.fromkeys(a.pfad for a in gesehen)), 0 if rest else self.dateien)
         t = [f"## {titel}: {u.titel}"]
         if gut:
-            je = ", ".join(f"{sum(f.schwere == s for f in gut)} {s}" for s in RANG if any(f.schwere == s for f in gut))
-            t.append(f"**{len(gut)} {'Fund' if len(gut) == 1 else 'Funde'}** ({je}) – in einem zweiten Durchgang am "
-                     "Code nachgeprüft.")
+            je = ", ".join(f"{sum(f.schwere == s for f in gut)} {sprache.t(s)}" for s in RANG if any(f.schwere == s for f in gut))
+            t.append(sprache.t("**{0} {1}** ({2}) – in einem zweiten Durchgang am Code nachgeprüft.", len(gut), 'Fund' if len(gut) == 1 else 'Funde', je))
         elif offen or self.roh:
-            t.append("**Kein bestätigter Fund.** Unten steht, was offen blieb.")
+            t.append(sprache.t("**Kein bestätigter Fund.** Unten steht, was offen blieb."))
         elif self.gemeldet:
-            t.append("**Das Modell hat nichts gefunden**, die Prüfprogramme aber schon.")
+            t.append(sprache.t("**Das Modell hat nichts gefunden**, die Prüfprogramme aber schon."))
         else:
-            t.append(f"**Keine Funde** in {n} {'Datei' if n == 1 else 'Dateien'}.")
+            t.append(sprache.t("**Keine Funde** in {0} {1}.", n, 'Datei' if n == 1 else 'Dateien'))
         if self.gemeldet:
             m = self.gemeldet
             je: dict[str, int] = {}
             for i in m:
                 je[f"{i.tool} {i.code}".strip()] = je.get(f"{i.tool} {i.code}".strip(), 0) + 1
-            t.append("### Von Prüfprogrammen gemeldet")
-            t.append(f"**{len(m)} {'neues Problem' if len(m) == 1 else 'neue Probleme'}**, die es vor den Änderungen nicht gab: "
+            t.append(sprache.t("### Von Prüfprogrammen gemeldet"))
+            t.append(sprache.t("**{0} {1}**, die es vor den Änderungen nicht gab: ", len(m), 'neues Problem' if len(m) == 1 else 'neue Probleme')
                      + ", ".join(f"{z}× {k}" for k, z in sorted(je.items(), key=lambda x: -x[1])[:6]))
             t.append("\n".join(f"- `{i.path}:{i.line}` – {i.code + ' ' if i.code else ''}{_glatt(i.msg, 200)}" for i in m[:10])
-                     + (f"\n- … und {len(m) - 10} weitere" if len(m) > 10 else ""))
+                     + (sprache.t("\n- … und {0} weitere", len(m) - 10) if len(m) > 10 else ""))
         if self.format:
-            t.append(f"Dazu {'kommt 1 Stelle' if self.format == 1 else f'kommen {self.format} Stellen'}, an denen nur die "
-                     "Formatierung abweicht.")
+            t.append(sprache.t("Dazu {0}, an denen nur die Formatierung abweicht.", "kommt 1 Stelle" if self.format == 1
+                               else f"kommen {self.format} Stellen", self.format))
         nr = 0
         for f in gut + offen:
             nr += 1
             if nr == len(gut) + 1:
-                t.append("### Nicht nachgeprüft")
-                t.append("Diese Hinweise konnte der zweite Durchgang nicht bestätigen – bitte selbst ansehen.")
-            t.append(f"**{nr}. {f.schwere}** · `{f.pfad}{':' + str(f.zeile) if f.zeile else ''}` – {f.problem}")
+                t.append(sprache.t("### Nicht nachgeprüft"))
+                t.append(sprache.t("Diese Hinweise konnte der zweite Durchgang nicht bestätigen – bitte selbst ansehen."))
+            t.append(f"**{nr}. {sprache.t(f.schwere)}** · `{f.pfad}{':' + str(f.zeile) if f.zeile else ''}` – {f.problem}")
             if f.beleg:
                 t.append("```\n" + f.beleg.replace("```", "'''") + "\n```")
             if f.vorschlag:
-                t.append(f"Vorschlag: {f.vorschlag}")
+                t.append(sprache.t("Vorschlag: {0}", f.vorschlag))
             if f.stand == "offen" and f.grund:
-                t.append(f"Nachprüfung: {f.grund}")
+                t.append(sprache.t("Nachprüfung: {0}", f.grund))
         if self.roh:
-            t.append("### Nicht auswertbar")
-            t.append(f"{len(self.roh)} Antwort{'' if len(self.roh) == 1 else 'en'} des Modells hatte"
-                     f"{'' if len(self.roh) == 1 else 'n'} nicht die verlangte Form. Ungeprüft im Wortlaut:")
+            t.append(sprache.t("### Nicht auswertbar"))
+            t.append(sprache.t("{0} Antwort{1} des Modells hatte{2} nicht die verlangte Form. Ungeprüft im Wortlaut:", len(self.roh), '' if len(self.roh) == 1 else 'en', '' if len(self.roh) == 1 else 'n'))
             t += ["```\n" + r[:1200].replace("```", "'''") + "\n```" for r in self.roh[:3]]
         if weg:
-            t.append(f"{len(weg)} {'Verdacht' if len(weg) == 1 else 'Verdachtsfälle'} verworfen, weil "
-                     f"{'er' if len(weg) == 1 else 'sie'} am Code nicht {'stimmte' if len(weg) == 1 else 'stimmten'}:")
-            t.append("\n".join(f"- `{f.pfad or 'unbekannte Datei'}{':' + str(f.zeile) if f.zeile else ''}` – "
+            t.append(sprache.t("{0} {1} verworfen, weil {2} am Code nicht {3}:", len(weg), 'Verdacht' if len(weg) == 1 else 'Verdachtsfälle', 'er' if len(weg) == 1 else 'sie', 'stimmte' if len(weg) == 1 else 'stimmten'))
+            t.append("\n".join(f"- `{f.pfad or sprache.t('unbekannte Datei')}{':' + str(f.zeile) if f.zeile else ''}` – "
                                f"{_glatt(f.problem, 120)}{' (' + _glatt(f.grund, 160) + ')' if f.grund else ''}" for f in weg[:8]))
         t += u.hinweise
         if self.fehler:
-            t.append("Ein Teil der Prüfung ist ausgefallen: " + _glatt(self.fehler[0], 200))
+            t.append(sprache.t("Ein Teil der Prüfung ist ausgefallen: ") + _glatt(self.fehler[0], 200))
         fuss = self._ausgelassen(u, rest).strip()
         if fuss:
             t.append(fuss)
-        t.append(f"Angesehen: {n} {'Datei' if n == 1 else 'Dateien'}, {self.aufrufe} Modellaufrufe. Es wurde nichts geändert. "
-                 + ("Ein Modell übersieht Lücken – „keine Funde“ heißt nicht, dass der Code sicher ist."
-                    if self.sicherheit else "Zum Beheben z. B. schreiben: „Behebe Fund 1“." if gut or offen else
-                    "Zum Beheben z. B. schreiben: „Behebe die Meldungen der Prüfprogramme“." if self.gemeldet else ""))
+        t.append(sprache.t("Angesehen: {0} {1}, {2} Modellaufrufe. Es wurde nichts geändert. ", n, 'Datei' if n == 1 else 'Dateien', self.aufrufe)
+                 + (sprache.t("Ein Modell übersieht Lücken – „keine Funde“ heißt nicht, dass der Code sicher ist.")
+                    if self.sicherheit else sprache.t("Zum Beheben z. B. schreiben: „Behebe Fund 1“.") if gut or offen else
+                    sprache.t("Zum Beheben z. B. schreiben: „Behebe die Meldungen der Prüfprogramme“.") if self.gemeldet else ""))
         return "\n\n".join(x.strip() for x in t if x.strip())
 
 
@@ -993,7 +990,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
             agent.emit({"type": "savepoint", "turn": tid, "start": cp})        # G4: „Ab hier neu“
         agent.project.refresh()
         if not agent.settings["model"]:
-            raise BackendError("Kein Modell ausgewählt.")
+            raise BackendError(sprache.t("Kein Modell ausgewählt."))
         bericht = Pruefung(agent, tid, cmd, calls, tools).laufen()
         agent.history.append({"role": "user", "_turn": tid, "content":
                               shown + "\n[AI Code Assistant did this review itself, step by step. Its report follows. "
@@ -1006,7 +1003,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
         error = str(e)
     except Exception as e:  # noqa: BLE001 – Fehler sichtbar machen statt abstürzen
         from . import protokoll
-        error = f"Interner Fehler: {type(e).__name__}: {e} (Nr. {protokoll.error('Fehler in der Prüfung', e)})"
+        error = sprache.t("Interner Fehler: {0}: {1} (Nr. {2})", type(e).__name__, e, protokoll.error('Fehler in der Prüfung', e))
     finally:
         hook_ereignisse.beenden(agent, error, tools)
         if cp:                                                # die Prüfung ändert nichts, Befehle bei Auftragsende vielleicht

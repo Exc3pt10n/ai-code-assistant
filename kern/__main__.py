@@ -17,7 +17,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import programmpfad
+from . import programmpfad, sprache
 
 programmpfad.schuetzen()                 # vor allem anderen: keine Programme aus dem aktuellen Ordner starten
 
@@ -175,10 +175,10 @@ def _remember_window(win, app, geo: dict):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="kern", description="AI Code Assistant – lokaler Programmier-Assistent")
-    ap.add_argument("--port", type=int, default=0, help="fester Port (Standard: frei wählen)")
-    ap.add_argument("--browser", action="store_true", help="im Standardbrowser öffnen")
-    ap.add_argument("--headless", action="store_true", help="nur Server starten (für Tests)")
-    ap.add_argument("--project", help="Projektordner direkt öffnen")
+    ap.add_argument("--port", type=int, default=0, help=sprache.t("fester Port (Standard: frei wählen)"))
+    ap.add_argument("--browser", action="store_true", help=sprache.t("im Standardbrowser öffnen"))
+    ap.add_argument("--headless", action="store_true", help=sprache.t("nur Server starten (für Tests)"))
+    ap.add_argument("--project", help=sprache.t("Projektordner direkt öffnen"))
     from . import kommandozeile
     kommandozeile.optionen(ap)              # I3: Auftrag ohne Oberfläche (-p)
     args = ap.parse_args(argv)
@@ -203,7 +203,7 @@ def main(argv=None):
         threading.Thread(target=app.github_refresh_user, daemon=True).start()
 
     if args.headless:
-        print(f"AI Code Assistant läuft: {url}", flush=True)
+        print(sprache.t("AI Code Assistant läuft: {0}", url), flush=True)
         try:
             while True:
                 time.sleep(3600)
@@ -246,7 +246,7 @@ def main(argv=None):
                 storage.mkdir(parents=True, exist_ok=True)
             except Exception as e:  # noqa: BLE001 – Suche fällt dann auf DuckDuckGo direkt zurück
                 storage = None
-                print(f"Browser-Suche nicht verfügbar ({e})", flush=True)
+                print(sprache.t("Browser-Suche nicht verfügbar ({0})", e), flush=True)
             if storage:                                     # Profil behalten: Cookie-Abfrage nur einmal
                 webview.start(private_mode=False, storage_path=str(storage))
             else:
@@ -254,7 +254,7 @@ def main(argv=None):
             _quit(app)
         except Exception as e:  # noqa: BLE001 – fehlende Fensterkomponente → nächste Variante
             app.native_window = False
-            print(f"Natives Fenster nicht verfügbar ({e}); nutze App-Modus des Browsers.", flush=True)
+            print(sprache.t("Natives Fenster nicht verfügbar ({0}); nutze App-Modus des Browsers.", e), flush=True)
 
         exe = _find_app_browser()
         if exe:
@@ -271,7 +271,7 @@ def main(argv=None):
         webbrowser.open(app.start_adresse(base))
         threading.Thread(target=_exit_when_window_closed, args=(app,), daemon=True).start()
 
-    print(f"AI Code Assistant läuft unter {base}", flush=True)
+    print(sprache.t("AI Code Assistant läuft unter {0}", base), flush=True)
     try:
         while True:
             time.sleep(3600)

@@ -8,7 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import gitsicher
+from . import gitsicher, sprache
 from .project import netzpfad
 
 _BASE = ["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.pager=cat"]
@@ -29,9 +29,9 @@ def git(root: Path, *args: str, timeout: int = 60, check: bool = True, inp: byte
     try:
         r = gitsicher.run([*_BASE, *args], root, input=inp, timeout=timeout, hooks=hooks)
     except FileNotFoundError:
-        raise GitError("Git ist nicht installiert.") from None
+        raise GitError(sprache.t("Git ist nicht installiert.")) from None
     except subprocess.TimeoutExpired:
-        raise GitError(f"git {args[0]} hat zu lange gedauert.") from None
+        raise GitError(sprache.t("git {0} hat zu lange gedauert.", args[0])) from None
     out = r.stdout.decode("utf-8", errors="replace")
     if check and r.gesperrt:
         raise GitError(r.stderr.decode("utf-8"))
@@ -56,12 +56,12 @@ def has_commits(root: Path) -> bool:
 
 def _pfad(root: Path, path: str) -> list[str]:
     if path and netzpfad(path, root):                # git sähe sonst dort nach, bevor es ablehnt
-        raise GitError("Der Pfad liegt außerhalb des Projekts.")
+        raise GitError(sprache.t("Der Pfad liegt außerhalb des Projekts."))
     return ["--", path] if path else []
 
 
 def branch(root: Path) -> str:
-    return git(root, "branch", "--show-current").strip() or "(kein Zweig)"
+    return git(root, "branch", "--show-current").strip() or sprache.t("(kein Zweig)")
 
 
 def is_helper(rel: str) -> bool:
@@ -96,7 +96,7 @@ def status(root: Path) -> str:
     if has_commits(root):
         for l in git(root, "diff", "--numstat", "HEAD").splitlines():
             a, d, f = (l.split("\t", 2) + ["", ""])[:3]
-            stat[f] = f"+{a} -{d}" if a != "-" else "binär"
+            stat[f] = f"+{a} -{d}" if a != "-" else sprache.t("binär")
     out = [f"Branch: {head}"]
     if not files:
         out.append("Working tree clean – nothing to commit.")
@@ -118,7 +118,7 @@ def diff(root: Path, path: str = "", staged: bool = False, ref: str = "", limit:
     args = ["diff", "--no-ext-diff", "-U3"]
     if ref:
         if not re.fullmatch(r"[\w./~^@{}-]+", ref) or ref.startswith(("-", "/")):
-            raise GitError("Ungültige Angabe für ref.")
+            raise GitError(sprache.t("Ungültige Angabe für ref."))
         args.append(ref)
     elif staged:
         args.append("--cached")
@@ -175,11 +175,11 @@ def commit_plan(root: Path, files: list[str] | None, secret_re) -> tuple[list[st
     named = set(want) if files else set()
     for p in chosen:
         if _ARTIFACT.search(p) and p not in named:
-            skipped.append(f"{p} (erzeugte Datei)")
+            skipped.append(sprache.t("{0} (erzeugte Datei)", p))
         elif is_helper(p):
-            skipped.append(f"{p} (Selbsttest-Hilfsdatei)")
+            skipped.append(sprache.t("{0} (Selbsttest-Hilfsdatei)", p))
         elif secret_re.search(p):
-            skipped.append(f"{p} (sieht nach Zugangsdaten aus)")
+            skipped.append(sprache.t("{0} (sieht nach Zugangsdaten aus)", p))
         else:
             keep.append(p)
     return keep, skipped
@@ -195,7 +195,7 @@ def commit(root: Path, message: str, files: list[str], hooks: bool = False) -> s
     """Genau diese Dateien committen (andere vorgemerkte Änderungen bleiben unberührt). → kurzer Hash.
     hooks: Die Hooks des Projekts laufen mit (der Nutzer hat ihnen zugestimmt, siehe gitsicher.haken_stand)."""
     if not files:
-        raise GitError("Nichts zu committen.")
+        raise GitError(sprache.t("Nichts zu committen."))
     add = addable(root, files)
     if add:
         git(root, "add", "-A", "--", *(":(literal)" + f for f in add))
@@ -206,9 +206,9 @@ def commit(root: Path, message: str, files: list[str], hooks: bool = False) -> s
 
 def create_branch(root: Path, name: str) -> None:
     if not BRANCH_RE.fullmatch(name or "") or ".." in name or name.endswith((".lock", "/", ".")):
-        raise GitError("Ungültiger Zweigname (erlaubt: Buchstaben, Ziffern, . _ - /).")
+        raise GitError(sprache.t("Ungültiger Zweigname (erlaubt: Buchstaben, Ziffern, . _ - /)."))
     if git(root, "branch", "--list", name).strip():
-        raise GitError(f"Den Zweig „{name}“ gibt es schon.")
+        raise GitError(sprache.t("Den Zweig „{0}“ gibt es schon.", name))
     git(root, "switch", "-q", "-c", name)          # nimmt offene Änderungen mit
 
 

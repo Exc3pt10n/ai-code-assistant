@@ -13,6 +13,7 @@ import shutil
 import time
 from pathlib import Path
 
+from . import sprache
 from .config import data_dir
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -56,11 +57,11 @@ def save(name: str, data_b64: str) -> dict:
         data = base64.b64decode(data_b64.split(",", 1)[-1] if data_b64.startswith("data:") else data_b64,
                                 validate=False)
     except (ValueError, TypeError) as e:
-        raise ValueError("Anhang konnte nicht gelesen werden") from e
+        raise ValueError(sprache.t("Anhang konnte nicht gelesen werden")) from e
     if not data:
-        raise ValueError("Die Datei ist leer.")
+        raise ValueError(sprache.t("Die Datei ist leer."))
     if len(data) > MAX_BYTES:
-        raise ValueError(f"Die Datei ist zu groß (höchstens {MAX_BYTES // 2**20} MB).")
+        raise ValueError(sprache.t("Die Datei ist zu groß (höchstens {0} MB).", MAX_BYTES // 2**20))
     name = _safe_name(name)
     aid = secrets.token_hex(8)
     folder = root() / aid

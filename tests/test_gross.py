@@ -168,7 +168,7 @@ def test_sicher_entpacken_lehnt_boese_archive_ab(tmp_path, eintraege):
 def test_umfang_gross_ohne_download():
     assert compare.SUITES["gross"]["titel"] == "Großes Projekt"
     assert compare.SUITES["gross"]["zeitlimit"] >= 900
-    hinweis = compare.SUITES["gross"]["hinweis"]
+    hinweis = next(s["hinweis"] for s in compare.suites_info() if s["id"] == "gross")
     assert "Pygments" in hinweis and "2.796 Dateien" in hinweis
     tasks = compare.tasks_for("gross")
     assert [t["id"] for t in tasks] == ["gross_filter", "gross_optionen", "gross_stile"]

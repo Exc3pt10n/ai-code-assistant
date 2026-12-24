@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import shutil
 
-from . import abapunit, sprachserver
+from . import abapunit, sprache, sprachserver
 
 # Werkzeug → (Anzeigename, Installationsbefehl oder Hinweis)
 TOOLS = {
@@ -55,54 +55,54 @@ def overview() -> dict:
 
     langs = [
         {"name": "Python", "items": [
-            item("Programme und Tests ausführen", have["python"], "python"),
-            item("Selbsttest, wenn es keine Tests gibt", have["python"], "python"),
-            item("Falsche Aufrufe und gelöschte Funktionen finden", True),
-            item("Typfehler (Sprachserver)", lsp_on and have["pyright"], "pyright")]},
+            item(sprache.t("Programme und Tests ausführen"), have["python"], "python"),
+            item(sprache.t("Selbsttest, wenn es keine Tests gibt"), have["python"], "python"),
+            item(sprache.t("Falsche Aufrufe und gelöschte Funktionen finden"), True),
+            item(sprache.t("Typfehler (Sprachserver)"), lsp_on and have["pyright"], "pyright")]},
         {"name": "JavaScript / TypeScript", "items": [
-            item("Programme und Tests ausführen", have["node"], "node"),
-            item("Selbsttest, wenn es keine Tests gibt", have["node"], "node"),
-            item("Syntaxprüfung und gelöschte Exporte", have["node"], "node"),
-            item("Typfehler (Sprachserver)", lsp_on and have["typescript-language-server"],
+            item(sprache.t("Programme und Tests ausführen"), have["node"], "node"),
+            item(sprache.t("Selbsttest, wenn es keine Tests gibt"), have["node"], "node"),
+            item(sprache.t("Syntaxprüfung und gelöschte Exporte"), have["node"], "node"),
+            item(sprache.t("Typfehler (Sprachserver)"), lsp_on and have["typescript-language-server"],
                  "typescript-language-server")]},
         {"name": "C#", "items": [
-            item("Übersetzen und Tests ausführen", have["dotnet"], "dotnet"),
-            item("Selbsttest im versteckten Hilfsprojekt", have["dotnet"], "dotnet"),
-            item("Gelöschte öffentliche Methoden und Klassen finden", True),
-            item("Typfehler (Sprachserver)", lsp_on and have["csharp-ls"], "csharp-ls")]},
+            item(sprache.t("Übersetzen und Tests ausführen"), have["dotnet"], "dotnet"),
+            item(sprache.t("Selbsttest im versteckten Hilfsprojekt"), have["dotnet"], "dotnet"),
+            item(sprache.t("Gelöschte öffentliche Methoden und Klassen finden"), True),
+            item(sprache.t("Typfehler (Sprachserver)"), lsp_on and have["csharp-ls"], "csharp-ls")]},
         {"name": "PHP", "items": [
-            item("Skripte und Tests ausführen", have["php"], "php"),
-            item("Selbsttest, auch für Seiten (eingebauter Webserver)", have["php"], "php"),
-            item("Syntaxprüfung (php -l)", have["php"], "php"),
-            item("Gelöschte Funktionen und Methoden finden", True),
-            item("Typfehler und unbekannte Funktionen (Sprachserver)", lsp_on and have["intelephense"],
+            item(sprache.t("Skripte und Tests ausführen"), have["php"], "php"),
+            item(sprache.t("Selbsttest, auch für Seiten (eingebauter Webserver)"), have["php"], "php"),
+            item(sprache.t("Syntaxprüfung (php -l)"), have["php"], "php"),
+            item(sprache.t("Gelöschte Funktionen und Methoden finden"), True),
+            item(sprache.t("Typfehler und unbekannte Funktionen (Sprachserver)"), lsp_on and have["intelephense"],
                  "intelephense")]},
         {"name": "SQL", "items": [
             item("Dialekt erkennen (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)", True),
-            item("Syntaxprüfung im erkannten Dialekt", _sqlglot()),
-            item("Selbsttest für SQLite / portables SQL", True),
-            item("Abfragen in deiner Datenbank ausführen (Einstellungen → Erweiterungen)", db)]},
+            item(sprache.t("Syntaxprüfung im erkannten Dialekt"), _sqlglot()),
+            item(sprache.t("Selbsttest für SQLite / portables SQL"), True),
+            item(sprache.t("Abfragen in deiner Datenbank ausführen (Einstellungen → Erweiterungen)"), db)]},
         {"name": "SQLScript (SAP HANA)", "items": [
-            item("Blöcke und deklarierte Variablen prüfen", True),
-            item("SELECT-Abfragen in deiner HANA-Datenbank ausführen (Einstellungen → Erweiterungen)", hana),
-            item("Prozeduren ausführen – nur im HANA-System", False)]},
+            item(sprache.t("Blöcke und deklarierte Variablen prüfen"), True),
+            item(sprache.t("SELECT-Abfragen in deiner HANA-Datenbank ausführen (Einstellungen → Erweiterungen)"), hana),
+            item(sprache.t("Prozeduren ausführen – nur im HANA-System"), False)]},
         {"name": "ABAP", "items": [
-            item("Syntaxprüfung offline (abaplint)", have["abaplint"] and have["node"], "abaplint"),
-            item("ABAP-Unit lokal ausführen (Transpiler, ohne SAP-System)", abapunit.ready(), "abap-unit"),
-            item("Selbsttest für ABAP-Klassen (Testklasse wird danach gelöscht)", abapunit.ready(), "abap-unit"),
-            item("SAP-Tabellen und Funktionsbausteine – nur im SAP-System", False)],
+            item(sprache.t("Syntaxprüfung offline (abaplint)"), have["abaplint"] and have["node"], "abaplint"),
+            item(sprache.t("ABAP-Unit lokal ausführen (Transpiler, ohne SAP-System)"), abapunit.ready(), "abap-unit"),
+            item(sprache.t("Selbsttest für ABAP-Klassen (Testklasse wird danach gelöscht)"), abapunit.ready(), "abap-unit"),
+            item(sprache.t("SAP-Tabellen und Funktionsbausteine – nur im SAP-System"), False)],
          "action": None if abapunit.ready() else {
-             "id": "abapunit", "label": "ABAP-Unit einrichten",
-             "help": "Lädt einmalig den Transpiler von abaplint (npm) und die Open-Source-Bibliothek open-abap-core "
-                     "von GitHub (zusammen etwa 20 MB) in den Datenordner der App. Braucht Node.js."
-                     + ("" if have["node"] else " Node.js fehlt noch – zuerst installieren.")}},
+             "id": "abapunit", "label": sprache.t("ABAP-Unit einrichten"),
+             "help": sprache.t("Lädt einmalig den Transpiler von abaplint (npm) und die Open-Source-Bibliothek open-abap-core "
+                     "von GitHub (zusammen etwa 20 MB) in den Datenordner der App. Braucht Node.js.")
+                     + ("" if have["node"] else sprache.t(" Node.js fehlt noch – zuerst installieren."))}},
     ]
     missing = []
     for lang in langs:
         for it in lang["items"]:
             t = it["tool"]
             if t and t in TOOLS and not it["ok"] and not have.get(t, True) and t not in [m["tool"] for m in missing]:
-                missing.append({"tool": t, "name": TOOLS[t][0], "install": TOOLS[t][1]})
+                missing.append({"tool": t, "name": sprache.t(TOOLS[t][0]), "install": sprache.t(TOOLS[t][1])})
     if any(m["tool"] == "abaplint" for m in missing) and not have["node"] and \
             not any(m["tool"] == "node" for m in missing):
         missing.insert(0, {"tool": "node", "name": TOOLS["node"][0], "install": TOOLS["node"][1]})

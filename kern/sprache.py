@@ -4,7 +4,7 @@ Der deutsche Text im Code ist zugleich der Schlüssel, die Übersetzungen stehen
 Fehlt eine, bleibt der deutsche Text stehen. Werte kommen über Platzhalter hinein: t("Zweig {0} angelegt.", name).
 Mehrzahl in der Übersetzung: „{0} {0|file|files}“ wählt nach dem Wert von {0}.
 
-Anweisungen an das Modell gehören nicht hierher; das Modell antwortet ohnehin in der Sprache des Nutzers."""
+Anweisungen an das Modell gehören nicht hierher. Wo sie eine Antwort in der Sprache des Nutzers verlangen, steht name()."""
 from __future__ import annotations
 
 import functools
@@ -31,6 +31,11 @@ def vom_system() -> str:
             pass
     name = next((v for k in ("LC_ALL", "LC_MESSAGES", "LANG") if (v := os.environ.get(k))), "") or locale.getlocale()[0] or ""
     return "de" if name.lower().startswith(("de", "german")) else "en"
+
+
+def name() -> str:
+    """Name der Sprache für Anweisungen an das Modell."""
+    return "English" if aktuell() == "en" else "German"
 
 
 def setzen(wert) -> None:
@@ -62,6 +67,23 @@ def t(text: str, *werte) -> str:
         v = str(werte[int(m[1])])
         return v if m[2] is None else m[2] if _EINS.fullmatch(v.strip()) else m[3]
     return _PLATZ.sub(wert, text)
+
+
+def tief(obj, *felder):
+    """Kopie einer Tabelle aus dem Code (Listen, Wörterbücher), in der die Texte der genannten Felder übersetzt sind."""
+    if isinstance(obj, dict):
+        return {k: t(v) if k in felder and isinstance(v, str) else tief(v, *felder) for k, v in obj.items()}
+    return [tief(x, *felder) for x in obj] if isinstance(obj, (list, tuple)) else obj
+
+
+def beginnt(text: str, *anfaenge: str) -> bool:
+    """Beginnt der Text mit einem dieser Anfänge? Vergleicht auf Deutsch und Englisch (Sprache mitten im Lauf gewechselt)."""
+    return str(text or "").startswith(tuple(x for a in anfaenge for x in (a, _texte().get(a, a))))
+
+
+def tausend(n: int) -> str:
+    """Große Zahl mit Trennzeichen: 24.576 oder 24,576."""
+    return f"{n:,}" if aktuell() == "en" else f"{n:,}".replace(",", ".")
 
 
 def zahl(wert) -> str:

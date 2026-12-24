@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import gitsicher
+from . import gitsicher, sprache
 from .config import data_dir
 from .outline import outline, render_outline
 
@@ -83,7 +83,7 @@ class Project:
     def __init__(self, root: str):
         self.root = Path(root).resolve()
         if not self.root.is_dir():
-            raise ValueError(f"Ordner nicht gefunden: {root}")
+            raise ValueError(sprache.t("Ordner nicht gefunden: {0}", root))
         self.files: dict[str, FileEntry] = {}
         self.lock = threading.RLock()
         key = _hash_bytes(str(self.root).encode())
@@ -228,12 +228,12 @@ class Project:
         text = rel.replace("/", "\\")
         if netzpfad(rel, self.root) or _WINDOWS and (
                 _LAUFWERK_RELATIV.match(text) or any(_GERAET.fullmatch(t) for t in text.split("\\"))):
-            raise ValueError(f"Pfad liegt außerhalb des Projekts: {rel}")
+            raise ValueError(sprache.t("Pfad liegt außerhalb des Projekts: {0}", rel))
         if not self._innen(rel, {}):
-            raise ValueError(f"Pfad liegt außerhalb des Projekts: {rel}")
+            raise ValueError(sprache.t("Pfad liegt außerhalb des Projekts: {0}", rel))
         p = (self.root / rel).resolve()
         if p != self.root and self.root not in p.parents:
-            raise ValueError(f"Pfad liegt außerhalb des Projekts: {rel}")
+            raise ValueError(sprache.t("Pfad liegt außerhalb des Projekts: {0}", rel))
         return p
 
     def _innen(self, rel: str, bekannt: dict[str, bool], tiefe: int = 0) -> bool:
@@ -283,8 +283,8 @@ class Project:
         einem Unterprojekt). Dort legte ein Eintrag fest, welche Programme git startet."""
         p = self.resolve(rel)
         if gitsicher.im_git_ordner(rel) or gitsicher.im_git_ordner(p.relative_to(self.root)):
-            raise ValueError("Der Ordner .git ist gesperrt: Dateien darin ändert nur git selbst. (.git is off limits for the file "
-                             "tools. If the user wants a git setting changed, use run_command with git config.)")
+            raise ValueError(sprache.t("Der Ordner .git ist gesperrt: Dateien darin ändert nur git selbst. (.git is off limits for the file "
+                             "tools. If the user wants a git setting changed, use run_command with git config.)"))
         return p
 
     def rel(self, p: Path) -> str:

@@ -14,6 +14,7 @@ import os
 import threading
 from pathlib import Path
 
+from . import sprache
 from .config import data_dir, ersetzen
 
 MAX_ZEICHEN = 20000
@@ -96,7 +97,7 @@ def alle(root) -> list[dict]:
     out = []
     text = projektregeln.read(root)
     if projektregeln.rules(text):
-        out.append({"id": projektregeln.REL_PATH, "art": "regeln", "name": "Projektregeln", "text": text, "ersetzt": ""})
+        out.append({"id": projektregeln.REL_PATH, "art": "regeln", "name": sprache.t("Projektregeln"), "text": text, "ersetzt": ""})
     for c in befehle.projektbefehle(root):
         out.append({"id": c["rel"], "art": "befehl", "name": "/" + c["name"], "text": c["roh"], "ersetzt": c["ersetzt"]})
     for t in out:
@@ -115,32 +116,32 @@ def hinweis(root) -> str:
             continue
         _merken("gemeldet", root, t["id"], t["digest"])
         if t["art"] == "regeln":
-            teile.append(f"Die Projektregeln ({t['id']}) "
-                         + ("haben sich geändert und brauchen eine neue Freigabe" if t["geaendert"] else
-                            "brauchen einmal deine Freigabe")
-                         + ". Bis dahin liest das Modell sie nur als Hinweise ohne Vorrang.")
+            teile.append(sprache.t("Die Projektregeln ({0}) ", t['id'])
+                         + (sprache.t("haben sich geändert und brauchen eine neue Freigabe") if t["geaendert"] else
+                            sprache.t("brauchen einmal deine Freigabe"))
+                         + sprache.t(". Bis dahin liest das Modell sie nur als Hinweise ohne Vorrang."))
         else:
-            teile.append(f"Dieses Projekt bringt einen eigenen Befehl {t['name']} mit ({t['id']}). Bis zu deiner Freigabe "
-                         f"läuft der {t['ersetzt']}.")
+            teile.append(sprache.t("Dieses Projekt bringt einen eigenen Befehl {0} mit ({1}). Bis zu deiner Freigabe läuft "
+                           "der {2}.", t['name'], t['id'], t['ersetzt']))
     return " ".join(teile)
 
 
 def anfrage(root, was: str, b: dict) -> dict:
     """/api/projekttexte: Übersicht, dazu /trust und /untrust."""
     if not root:
-        raise ValueError("Projekttexte gibt es nur, wenn ein Projekt geöffnet ist.")
+        raise ValueError(sprache.t("Projekttexte gibt es nur, wenn ein Projekt geöffnet ist."))
     tid = str(b.get("id", ""))
     if was in ("/trust", "/untrust"):
         t = next((t for t in alle(root) if t["id"] == tid), None)
         if t is None:
-            raise ValueError("Diesen Text gibt es nicht mehr.")
+            raise ValueError(sprache.t("Diesen Text gibt es nicht mehr."))
         if was == "/untrust":
             _merken("freigaben", root, tid, None)
             _merken("gemeldet", root, tid, t["digest"])          # selbst zurückgenommen: nicht gleich wieder melden
         elif t["digest"] != b.get("digest"):
-            raise ValueError("Der Text hat sich gerade geändert. Bitte noch einmal ansehen.")
+            raise ValueError(sprache.t("Der Text hat sich gerade geändert. Bitte noch einmal ansehen."))
         else:
             freigeben(root, tid, t["text"])
     elif was:
-        raise ValueError("Unbekannte Aktion.")
+        raise ValueError(sprache.t("Unbekannte Aktion."))
     return {"texte": alle(root)}

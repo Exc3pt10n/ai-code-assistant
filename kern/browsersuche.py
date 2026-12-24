@@ -19,6 +19,8 @@ import threading
 import time
 import urllib.parse
 
+from . import sprache
+
 ENGINES = {
     "bing": {"name": "Bing", "url": "https://www.bing.com/search?q={q}&setlang=de"},
     "google": {"name": "Google", "url": "https://www.google.com/search?q={q}&hl=de"},
@@ -152,7 +154,7 @@ class BrowserSearch:
         try:
             raw = self.window.eval(EXTRACT_JS)
         except Exception as e:  # noqa: BLE001 – Fenster zu/abgestürzt
-            raise BrowserSearchError(f"Suchfenster antwortet nicht ({e})") from e
+            raise BrowserSearchError(sprache.t("Suchfenster antwortet nicht ({0})", e)) from e
         if isinstance(raw, dict):
             return raw
         try:
@@ -165,7 +167,7 @@ class BrowserSearch:
         name = (ENGINES.get(engine) or ENGINES[DEFAULT_ENGINE])["name"]
         with self.lock:
             if not self.window.load(search_url(engine, query), self.load_timeout):
-                raise BrowserSearchError(f"{name} hat nicht rechtzeitig geantwortet")
+                raise BrowserSearchError(sprache.t("{0} hat nicht rechtzeitig geantwortet", name))
             end = time.time() + self.result_wait
             state = {}
             while True:
@@ -179,10 +181,9 @@ class BrowserSearch:
             if not (state.get("blocked") or state.get("consent")):
                 return []                                   # Seite geladen, aber nichts gefunden
             # Mensch gefragt: Fenster zeigen und warten, bis Treffer da sind
-            what = "eine Cookie-Abfrage" if state.get("consent") and not state.get("blocked") else \
-                "eine Prüfung „Bist du ein Mensch?“"
-            self.notify(f"{name} zeigt {what}. Bitte im Fenster „Websuche“ bestätigen – danach geht es "
-                        "automatisch weiter.")
+            what = sprache.t("eine Cookie-Abfrage") if state.get("consent") and not state.get("blocked") else \
+                sprache.t("eine Prüfung „Bist du ein Mensch?“")
+            self.notify(sprache.t("{0} zeigt {1}. Bitte im Fenster „Websuche“ bestätigen – danach geht es automatisch weiter.", name, what))
             self.window.show()
             try:
                 end = time.time() + self.human_wait
@@ -197,7 +198,7 @@ class BrowserSearch:
                         self.window.load(search_url(engine, query), self.load_timeout)
             finally:
                 self.window.hide()
-            raise BrowserSearchError(f"{name}: Prüfung nicht bestätigt – Suche abgebrochen")
+            raise BrowserSearchError(sprache.t("{0}: Prüfung nicht bestätigt – Suche abgebrochen", name))
 
 
 class WebviewWindow:

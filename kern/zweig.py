@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import gitchat, warteschlange, zweigname
+from . import gitchat, sprache, warteschlange, zweigname
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS, default_branch
 
@@ -74,9 +74,9 @@ def leave(root: Path, message: str = "") -> dict:
     root = Path(root)
     base, branch = default_branch(root), git(root, "branch", "--show-current").strip()
     if not base or not branch.startswith(PREFIX):
-        raise GitError("Das geht nur auf einem Zweig, den AI Code Assistant angelegt hat.")
+        raise GitError(sprache.t("Das geht nur auf einem Zweig, den AI Code Assistant angelegt hat."))
     if not _exists(root, f"refs/heads/{base}"):
-        raise GitError(f"Den Hauptzweig {base} gibt es auf diesem PC nicht.")
+        raise GitError(sprache.t("Den Hauptzweig {0} gibt es auf diesem PC nicht.", base))
     files = [p for _c, p in gitchat.changed_files(root) if not SECRET_PATTERNS.search(p)]
     files = sorted(_real(files))
     if files:
@@ -84,10 +84,10 @@ def leave(root: Path, message: str = "") -> dict:
             "-c", f"user.name={warteschlange.FALLBACK_NAME}", "-c", f"user.email={warteschlange.FALLBACK_MAIL}"]
         git(root, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
             inp=_nul(":(literal)" + f for f in gitchat.addable(root, files)))
-        git(root, *who, "commit", "-q", "--no-verify", "-m", message or f"Zwischenstand von {branch}")
+        git(root, *who, "commit", "-q", "--no-verify", "-m", message or sprache.t("Zwischenstand von {0}", branch))
     if _tracked_open(root):
-        raise GitError("Es gibt noch offene Änderungen, die nicht gesichert werden konnten (z. B. Dateien mit "
-                       "Zugangsdaten). Bitte zuerst hochladen oder rückgängig machen.")
+        raise GitError(sprache.t("Es gibt noch offene Änderungen, die nicht gesichert werden konnten (z. B. Dateien mit "
+                       "Zugangsdaten). Bitte zuerst hochladen oder rückgängig machen."))
     git(root, "switch", "-q", base)
     empty = not git(root, "log", "--format=%h", "-1", f"{base}..{branch}").strip()
     if empty:
@@ -104,16 +104,16 @@ def cleanup(root: Path, branch: str, pr: dict, pull) -> dict:
     root = Path(root)
     base = default_branch(root)
     if not base or branch == base or git(root, "branch", "--show-current").strip() != branch:
-        raise GitError("Dieser Zweig ist gerade nicht geöffnet.")
+        raise GitError(sprache.t("Dieser Zweig ist gerade nicht geöffnet."))
     if pr.get("base") != base:
-        raise GitError(f"Der Pull-Request wurde nicht in {base} zusammengeführt. Der Zweig bleibt erhalten.")
+        raise GitError(sprache.t("Der Pull-Request wurde nicht in {0} zusammengeführt. Der Zweig bleibt erhalten.", base))
     if changed(root) or _tracked_open(root):
-        raise GitError("Es gibt noch offene Änderungen auf diesem Zweig. Bitte zuerst hochladen oder rückgängig machen.")
+        raise GitError(sprache.t("Es gibt noch offene Änderungen auf diesem Zweig. Bitte zuerst hochladen oder rückgängig machen."))
     head, sha = git(root, "rev-parse", "HEAD").strip(), str(pr.get("sha") or "")
     if head != sha and not (re.fullmatch(r"[0-9a-f]{40,64}", sha) and _exists(root, sha + "^{commit}")
                             and git(root, "merge-base", head, sha, check=False).strip() == head):
-        raise GitError("Auf diesem Zweig liegen Commits, die nicht Teil des zusammengeführten Pull-Requests sind. "
-                       "Der Zweig bleibt erhalten.")
+        raise GitError(sprache.t("Auf diesem Zweig liegen Commits, die nicht Teil des zusammengeführten Pull-Requests sind. "
+                       "Der Zweig bleibt erhalten."))
     git(root, "switch", "-q", base)
     pull()                                             # scheitert das Holen, bleibt der alte Zweig liegen
     git(root, "branch", "-q", "-D", branch)

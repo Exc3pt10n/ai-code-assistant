@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
-from . import geheim, mcp_http, protokoll
+from . import geheim, mcp_http, protokoll, sprache
 from .config import data_dir, ersetzen
 
 ZEITLIMIT = 300              # Sekunden für die Anmeldung im Browser
@@ -137,9 +137,9 @@ def _ohne_anmeldung(satz: dict) -> dict:
 def client_pruefen(client_id: str | None, client_secret: str | None) -> None:
     for wert, was in ((client_id, "Client-ID"), (client_secret, "Client-Secret")):
         if str(wert or "").strip() and not _SICHTBAR.fullmatch(str(wert).strip()):
-            raise AnmeldeFehler(f"{was}: Das enthält Zeichen, die nicht erlaubt sind.")
+            raise AnmeldeFehler(sprache.t("{0}: Das enthält Zeichen, die nicht erlaubt sind.", was))
     if str(client_secret or "").strip() and not str(client_id or "").strip():
-        raise AnmeldeFehler("Zum Client-Secret gehört eine Client-ID.")
+        raise AnmeldeFehler(sprache.t("Zum Client-Secret gehört eine Client-ID."))
 
 
 def eintragen(name: str, url: str, client_id: str | None, client_secret: str | None) -> None:
@@ -194,7 +194,7 @@ def _erlaubt(art: str, netz: str) -> bool:
 
 def pruefen(url, netz: str, was: str) -> str:
     """Adresse aus fremden Angaben prüfen; gibt sie unverändert zurück."""
-    schlecht = AnmeldeFehler(f"Der Server nennt eine Adresse, die nicht erlaubt ist ({was}).")
+    schlecht = AnmeldeFehler(sprache.t("Der Server nennt eine Adresse, die nicht erlaubt ist ({0}).", was))
     # nur Zeichen, die in einer Adresse vorkommen dürfen: keine Leerzeichen, Anführungszeichen oder Backslashes
     if not isinstance(url, str) or not re.fullmatch(r"[A-Za-z0-9\-._~:/?\[\]@!$&'()*+,;=%]{8,4000}", url):
         raise schlecht
@@ -217,7 +217,7 @@ def pruefen(url, netz: str, was: str) -> str:
     if not _erlaubt(art, netz):
         raise schlecht
     if u.scheme.lower() == "http" and art != "rechner":
-        raise AnmeldeFehler(f"Der Server nennt eine unverschlüsselte Adresse ({was}). Die Anmeldung geht nur über https://.")
+        raise AnmeldeFehler(sprache.t("Der Server nennt eine unverschlüsselte Adresse ({0}). Die Anmeldung geht nur über https://.", was))
     return url
 
 
@@ -244,7 +244,7 @@ def _holen(url: str, netz: str, was: str, daten: bytes | None = None, kopf: dict
         def verbunden(sock):
             art[0] = _art(sock.getpeername()[0])
             if netz and not _erlaubt(art[0], netz):           # Name zeigt auf den eigenen Rechner oder ins private Netz
-                raise AnmeldeFehler(f"Der Server nennt eine Adresse, die nicht erlaubt ist ({was}).")
+                raise AnmeldeFehler(sprache.t("Der Server nennt eine Adresse, die nicht erlaubt ist ({0}).", was))
         a.verbunden = verbunden
         req = urllib.request.Request(url, data=daten, method="GET" if daten is None else "POST", headers={
             "Accept": "application/json", "User-Agent": "AI-Code-Assistant", **(kopf or {})})
@@ -261,23 +261,22 @@ def _holen(url: str, netz: str, was: str, daten: bytes | None = None, kopf: dict
                 if code in (301, 302, 303, 307, 308) and weiter:
                     neu = urljoin(url, resp.headers.get("Location") or "")
                     if mcp_http.herkunft(neu) != mcp_http.herkunft(url):
-                        raise AnmeldeFehler(f"Die Adresse ({was}) leitet auf einen anderen Server weiter – das ist bei der "
-                                            "Anmeldung nicht erlaubt.")
+                        raise AnmeldeFehler(sprache.t("Die Adresse ({0}) leitet auf einen anderen Server weiter – das ist bei der Anmeldung "
+                                              "nicht erlaubt.", was))
                     url = neu
                     continue
                 roh = b"" if nur_kopf else resp.read(MAX_ANTWORT + 1)
                 if len(roh) > MAX_ANTWORT:
-                    raise AnmeldeFehler(f"Die Antwort ist zu groß ({was}).")
+                    raise AnmeldeFehler(sprache.t("Die Antwort ist zu groß ({0}).", was))
                 return _Antwort(code, resp.headers, roh, art[0])
         except AnmeldeFehler:
             raise
         except Exception as e:  # noqa: BLE001 – Netzfehler jeder Art; der Text nennt keine Adresse
             g = getattr(e, "reason", None) or e
-            raise AnmeldeFehler(f"{was[:1].upper() + was[1:]} ist nicht erreichbar oder antwortet unverständlich "
-                                f"({type(g).__name__}).") from None
+            raise AnmeldeFehler(sprache.t("{0} ist nicht erreichbar oder antwortet unverständlich ({1}).", was[:1].upper() + was[1:], type(g).__name__)) from None
         finally:
             uhr.cancel()
-    raise AnmeldeFehler(f"Die Adresse ({was}) leitet immer wieder weiter.")
+    raise AnmeldeFehler(sprache.t("Die Adresse ({0}) leitet immer wieder weiter.", was))
 
 
 def _formular(url: str, netz: str, was: str, felder: dict, client: dict) -> _Antwort:
@@ -364,13 +363,13 @@ def _server_angaben(url: str) -> tuple[dict, list[str], str]:
     probe = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": mcp.PROTOCOL, "capabilities": {},
         "clientInfo": {"name": "AI Code Assistant", "version": __version__}}}).encode()
-    r = _holen(url, "", "der MCP-Server", probe, {"Content-Type": "application/json",
+    r = _holen(url, "", sprache.t("der MCP-Server"), probe, {"Content-Type": "application/json",
                                                   "Accept": "application/json, text/event-stream"}, True, True)
     netz = r.netz if r.netz in ("rechner", "privat") else "oeffentlich"
     if mcp_http.eigener_rechner(urlsplit(url).hostname):
         netz = "rechner"
     auf = bearer(r.kopf) or {}
-    was = "Angaben des MCP-Servers zur Anmeldung"
+    was = sprache.t("Angaben des MCP-Servers zur Anmeldung")
     if auf.get("resource_metadata"):
         adressen = [auf["resource_metadata"]]
     else:
@@ -380,13 +379,13 @@ def _server_angaben(url: str) -> tuple[dict, list[str], str]:
         a = _holen(adresse, netz, was, weiter=True)
         if a.code == 200 and a.daten:
             if not _gehoert(a.daten.get("resource"), url, adresse):
-                raise AnmeldeFehler("Die Angaben zur Anmeldung gehören zu einer anderen Adresse als der eingetragenen – "
-                                    "Anmeldung abgebrochen.")
+                raise AnmeldeFehler(sprache.t("Die Angaben zur Anmeldung gehören zu einer anderen Adresse als der eingetragenen – "
+                                    "Anmeldung abgebrochen."))
             return a.daten, _scopes(auf.get("scope")), netz
     if auf.get("resource_metadata"):
-        raise AnmeldeFehler("Der Server verweist auf Angaben zur Anmeldung, die es dort nicht gibt.")
+        raise AnmeldeFehler(sprache.t("Der Server verweist auf Angaben zur Anmeldung, die es dort nicht gibt."))
     if r.code < 400:
-        raise AnmeldeFehler("Dieser Server verlangt keine Anmeldung.")
+        raise AnmeldeFehler(sprache.t("Dieser Server verlangt keine Anmeldung."))
     # Ältere Server (Fassung 2025-03-26) haben keine eigenen Angaben: Dort ist der MCP-Server selbst der Anmeldeserver
     u = urlsplit(url)
     return {"authorization_servers": [f"{u.scheme.lower()}://{u.netloc.lower()}"]}, _scopes(auf.get("scope")), netz
@@ -394,7 +393,7 @@ def _server_angaben(url: str) -> tuple[dict, list[str], str]:
 
 def _anmeldeserver(issuer: str, netz: str) -> dict | None:
     """Geprüfte Metadaten eines Anmeldeservers; None, wenn er keine anbietet."""
-    was = "der Anmeldeserver"
+    was = sprache.t("der Anmeldeserver")
     pruefen(issuer, netz, was)
     u = urlsplit(issuer)
     if u.query:
@@ -408,9 +407,9 @@ def _anmeldeserver(issuer: str, netz: str) -> dict | None:
             continue
         m = a.daten
         if m.get("issuer") != issuer:
-            raise AnmeldeFehler("Der Anmeldeserver gibt sich unter einem anderen Namen aus – Anmeldung abgebrochen.")
+            raise AnmeldeFehler(sprache.t("Der Anmeldeserver gibt sich unter einem anderen Namen aus – Anmeldung abgebrochen."))
         if "S256" not in (m.get("code_challenge_methods_supported") or []):
-            raise AnmeldeFehler("Der Anmeldeserver bietet das sichere Verfahren PKCE (S256) nicht an – Anmeldung abgebrochen.")
+            raise AnmeldeFehler(sprache.t("Der Anmeldeserver bietet das sichere Verfahren PKCE (S256) nicht an – Anmeldung abgebrochen."))
         for k in ("authorization_endpoint", "token_endpoint"):
             pruefen(m.get(k), netz, was)
         for k in ("registration_endpoint", "revocation_endpoint"):
@@ -425,8 +424,8 @@ def _anmeldeserver_waehlen(angaben: dict, gebunden: str, netz: str) -> dict:
     liste = [x for x in liste if isinstance(x, str)][:5] if isinstance(liste, list) else []
     if gebunden:                                              # die eingetragene Client-ID gilt nur bei diesem
         if gebunden not in liste:
-            raise AnmeldeFehler("Der Server nennt jetzt einen anderen Anmeldeserver als bei der Eingabe der Client-ID. "
-                                "Wenn das stimmt, trage Client-ID und Client-Secret neu ein.")
+            raise AnmeldeFehler(sprache.t("Der Server nennt jetzt einen anderen Anmeldeserver als bei der Eingabe der Client-ID. "
+                                "Wenn das stimmt, trage Client-ID und Client-Secret neu ein."))
         liste = [gebunden]
     fehler = None
     for issuer in liste:
@@ -437,26 +436,26 @@ def _anmeldeserver_waehlen(angaben: dict, gebunden: str, netz: str) -> dict:
             continue
         if m:
             return m
-    raise fehler or AnmeldeFehler("Zu diesem Server gibt es keine Angaben, wie man sich anmeldet. Trage einen Schlüssel "
-                                  "ein, wenn der Anbieter einen ausgibt.")
+    raise fehler or AnmeldeFehler(sprache.t("Zu diesem Server gibt es keine Angaben, wie man sich anmeldet. Trage einen Schlüssel "
+                                  "ein, wenn der Anbieter einen ausgibt."))
 
 
 def _registrieren(m: dict, netz: str, rueckruf: str, scope: list[str]) -> dict:
     """Dynamische Registrierung (RFC 7591), bei jeder Anmeldung neu: Der Port des Rückrufs ist jedes Mal ein anderer,
     und viele Anbieter vergleichen die Adresse genau."""
     if not m.get("registration_endpoint"):
-        raise AnmeldeFehler("Dieser Anbieter braucht eine Client-ID. Lege sie bei ihm an (Rückruf-Adresse "
-                            f"http://127.0.0.1{RUECKRUF}, der Port wechselt) und trage sie hier über „Bearbeiten“ ein.")
+        raise AnmeldeFehler(sprache.t("Dieser Anbieter braucht eine Client-ID. Lege sie bei ihm an (Rückruf-Adresse "
+                              "http://127.0.0.1{0}, der Port wechselt) und trage sie hier über „Bearbeiten“ ein.", RUECKRUF))
     arten = m.get("grant_types_supported")
     grants = ["authorization_code"] + (["refresh_token"] if not isinstance(arten, list) or "refresh_token" in arten else [])
-    a = _holen(m["registration_endpoint"], netz, "der Anmeldeserver", json.dumps({
+    a = _holen(m["registration_endpoint"], netz, sprache.t("der Anmeldeserver"), json.dumps({
         "client_name": "AI Code Assistant", "application_type": "native", "redirect_uris": [rueckruf],
         "grant_types": grants, "response_types": ["code"], "token_endpoint_auth_method": "none",
         **({"scope": " ".join(scope)} if scope else {})}).encode(), {"Content-Type": "application/json"})
     cid, sec = a.daten.get("client_id"), a.daten.get("client_secret") or ""
     if a.code not in (200, 201) or not isinstance(cid, str) or not _SICHTBAR.fullmatch(cid) \
             or not isinstance(sec, str) or sec and not _SICHTBAR.fullmatch(sec):
-        raise AnmeldeFehler(f"Der Anmeldeserver hat die App nicht zugelassen ({_code(a)}).")
+        raise AnmeldeFehler(sprache.t("Der Anmeldeserver hat die App nicht zugelassen ({0}).", _code(a)))
     art = a.daten.get("token_endpoint_auth_method")
     if art == "none":
         sec = ""
@@ -468,11 +467,11 @@ def _token_lesen(a: _Antwort) -> dict:
     """Felder für die Ablage aus einer Token-Antwort."""
     d = a.daten
     if a.code != 200 or "error" in d:
-        raise AnmeldeFehler(f"Der Anmeldeserver hat abgelehnt ({_code(a)}).")
+        raise AnmeldeFehler(sprache.t("Der Anmeldeserver hat abgelehnt ({0}).", _code(a)))
     zugang, neu = d.get("access_token"), d.get("refresh_token")
     if not isinstance(zugang, str) or len(zugang) > 20_000 or not _TOKEN.fullmatch(zugang) \
             or str(d.get("token_type")).lower() != "bearer":
-        raise AnmeldeFehler("Der Anmeldeserver hat kein brauchbares Token geschickt.")
+        raise AnmeldeFehler(sprache.t("Der Anmeldeserver hat kein brauchbares Token geschickt."))
     out = {"access_token": zugang, "ablauf": 0, "abgelaufen": False}
     try:
         sek = int(d.get("expires_in") or 0)
@@ -541,7 +540,7 @@ class _RueckrufSeite(http.server.BaseHTTPRequestHandler):
         s: _Rueckruf = self.server
         u = urlsplit(self.path)
         if self.headers.get("Host") != f"127.0.0.1:{s.port}" or u.path != RUECKRUF:
-            return self._seite(404, "Hier ist nichts", "Diese Adresse gehört zur Anmeldung in AI Code Assistant.")
+            return self._seite(404, sprache.t("Hier ist nichts"), sprache.t("Diese Adresse gehört zur Anmeldung in AI Code Assistant."))
         try:
             q = parse_qs(u.query, keep_blank_values=True, max_num_fields=30)
         except ValueError:
@@ -554,15 +553,15 @@ class _RueckrufSeite(http.server.BaseHTTPRequestHandler):
                 if ok:
                     s.antwort = {k: v[0] for k, v in q.items()}
         if not ok:
-            return self._seite(400, "Das passt nicht zur laufenden Anmeldung",
-                               "Bitte in AI Code Assistant noch einmal auf „Anmelden“ klicken.")
+            return self._seite(400, sprache.t("Das passt nicht zur laufenden Anmeldung"),
+                               sprache.t("Bitte in AI Code Assistant noch einmal auf „Anmelden“ klicken."))
         try:
             if s.antwort.get("code"):
-                self._seite(200, "Zurück zu AI Code Assistant",
-                            "Die Antwort ist angekommen. Ob die Anmeldung geklappt hat, steht in der App. Du kannst dieses "
-                            "Fenster schließen.")
+                self._seite(200, sprache.t("Zurück zu AI Code Assistant"),
+                            sprache.t("Die Antwort ist angekommen. Ob die Anmeldung geklappt hat, steht in der App. Du kannst dieses "
+                            "Fenster schließen."))
             else:
-                self._seite(200, "Nicht angemeldet", "Die Anmeldung wurde nicht erteilt. Du kannst dieses Fenster schließen.")
+                self._seite(200, sprache.t("Nicht angemeldet"), sprache.t("Die Anmeldung wurde nicht erteilt. Du kannst dieses Fenster schließen."))
         finally:
             s.da.set()
 
@@ -578,7 +577,7 @@ class Ablauf:
 
     def _weiter(self):
         if self.stopp.is_set():
-            raise AnmeldeFehler("Anmeldung abgebrochen.")
+            raise AnmeldeFehler(sprache.t("Anmeldung abgebrochen."))
 
     def laufen(self) -> None:
         try:
@@ -591,7 +590,7 @@ class Ablauf:
             self.fehler, self.stand = str(e), "abgebrochen" if self.stopp.is_set() else "fehler"
             protokoll.LOG.info("MCP-Anmeldung bei „%s“: %s", self.name, e)
         except Exception as e:  # noqa: BLE001 – ohne Ablaufverfolgung: Sie könnte Adressen mit Codes enthalten
-            self.fehler, self.stand = f"Die Anmeldung ist fehlgeschlagen ({type(e).__name__}).", "fehler"
+            self.fehler, self.stand = sprache.t("Die Anmeldung ist fehlgeschlagen ({0}).", type(e).__name__), "fehler"
             protokoll.LOG.error("MCP-Anmeldung bei „%s“: %s", self.name, type(e).__name__)
 
     def _anmelden(self) -> None:
@@ -631,28 +630,27 @@ class Ablauf:
             ziel = urlunsplit((u.scheme, u.netloc, u.path, urlencode(vorher + list(felder.items()), quote_via=quote), ""))
             self.host = u.hostname or ""
             if not webbrowser.open(ziel):
-                raise AnmeldeFehler("Der Browser ließ sich nicht öffnen.")
+                raise AnmeldeFehler(sprache.t("Der Browser ließ sich nicht öffnen."))
             ende = time.monotonic() + ZEITLIMIT
             while not rueckruf.da.wait(0.1):
                 self._weiter()
                 if time.monotonic() > ende:
-                    raise AnmeldeFehler(f"Keine Antwort aus dem Browser innerhalb von {ZEITLIMIT // 60} Minuten – bitte noch "
-                                        "einmal anmelden.")
+                    raise AnmeldeFehler(sprache.t("Keine Antwort aus dem Browser innerhalb von {0} Minuten – bitte noch einmal anmelden.", ZEITLIMIT // 60))
         finally:
             rueckruf.zu()
         self._weiter()
         q = rueckruf.antwort
         # RFC 9207: Kommt die Antwort wirklich von dem Anmeldeserver, bei dem wir gefragt haben? Erst danach auswerten.
         if q.get("iss", issuer) != issuer or ("iss" not in q and m.get("authorization_response_iss_parameter_supported") is True):
-            raise AnmeldeFehler("Die Antwort kommt nicht vom erwarteten Anmeldeserver – Anmeldung abgebrochen.")
+            raise AnmeldeFehler(sprache.t("Die Antwort kommt nicht vom erwarteten Anmeldeserver – Anmeldung abgebrochen."))
         if q.get("error") or not q.get("code"):
             if q.get("error") == "access_denied":
-                raise AnmeldeFehler("Die Anmeldung wurde im Browser abgelehnt.")
+                raise AnmeldeFehler(sprache.t("Die Anmeldung wurde im Browser abgelehnt."))
             code = q.get("error") or ""
-            raise AnmeldeFehler("Der Anmeldeserver hat abgelehnt" + (
+            raise AnmeldeFehler(sprache.t("Der Anmeldeserver hat abgelehnt") + (
                 f" ({code})." if re.fullmatch(r"[a-z_]{1,40}", code) else "."))
         protokoll.add_secret(q["code"])
-        a = _formular(m["token_endpoint"], netz, "der Anmeldeserver", {
+        a = _formular(m["token_endpoint"], netz, sprache.t("der Anmeldeserver"), {
             "grant_type": "authorization_code", "code": q["code"], "redirect_uri": rueckruf.adresse,
             "code_verifier": geheim_, "resource": resource}, client)
         neu = {"url": self.url, "scope": scope, **_token_lesen(a), "token_endpoint": m["token_endpoint"],
@@ -676,9 +674,9 @@ class Ablauf:
             self._weiter()
             s = next((x for x in mcp.load() if x["name"] == self.name), None)
             if not s or s.get("url") != self.url or s.get("key"):
-                raise AnmeldeFehler("Der Eintrag wurde inzwischen geändert – bitte noch einmal anmelden.")
+                raise AnmeldeFehler(sprache.t("Der Eintrag wurde inzwischen geändert – bitte noch einmal anmelden."))
             if satz.get("client_id") and _satz(self.name, self.url).get("client_id") != satz["client_id"]:
-                raise AnmeldeFehler("Die Client-ID wurde inzwischen geändert – bitte noch einmal anmelden.")
+                raise AnmeldeFehler(sprache.t("Die Client-ID wurde inzwischen geändert – bitte noch einmal anmelden."))
             _merken(self.name, satz)
 
 
@@ -691,13 +689,13 @@ def starten(name: str, oberflaeche: bool = False, fertig: Callable[[], None] | N
     from . import mcp
     global _aktiv
     if not oberflaeche:
-        raise AnmeldeFehler("Eine Anmeldung im Browser geht nur, wenn du in der App auf „Anmelden“ klickst – nicht aus "
-                            "geplanten Aufträgen und nicht ohne Oberfläche.")
+        raise AnmeldeFehler(sprache.t("Eine Anmeldung im Browser geht nur, wenn du in der App auf „Anmelden“ klickst – nicht aus "
+                            "geplanten Aufträgen und nicht ohne Oberfläche."))
     s = next((x for x in mcp.load() if x["name"] == mcp.clean_name(name)), None)
     if not s or not s.get("url"):
-        raise AnmeldeFehler("Diesen Server im Netz gibt es nicht mehr.")
+        raise AnmeldeFehler(sprache.t("Diesen Server im Netz gibt es nicht mehr."))
     if s.get("key") or s.get("key_ok") is False:
-        raise AnmeldeFehler("Für diesen Server ist ein Schlüssel gespeichert. Lösche ihn zuerst über „Bearbeiten“.")
+        raise AnmeldeFehler(sprache.t("Für diesen Server ist ein Schlüssel gespeichert. Lösche ihn zuerst über „Bearbeiten“."))
     mcp_http.adresse_pruefen(s["url"])                        # auch von Hand geänderte Einträge
     with _start:
         if _aktiv:
@@ -740,7 +738,7 @@ def _widerrufen(satz: dict) -> None:
         for art in ("refresh_token", "access_token"):
             if satz.get(art):
                 try:
-                    _formular(ziel, satz.get("netz") or "oeffentlich", "der Anmeldeserver",
+                    _formular(ziel, satz.get("netz") or "oeffentlich", sprache.t("der Anmeldeserver"),
                               {"token": satz[art], "token_type_hint": art}, _client(satz))
                 except Exception:  # noqa: BLE001
                     pass
@@ -804,7 +802,7 @@ class Zugang:
             if not d.get("refresh_token"):
                 self._abgelaufen(d)
                 return ""
-            a = _formular(d["token_endpoint"], d.get("netz") or "oeffentlich", "der Anmeldeserver", {
+            a = _formular(d["token_endpoint"], d.get("netz") or "oeffentlich", sprache.t("der Anmeldeserver"), {
                 "grant_type": "refresh_token", "refresh_token": d["refresh_token"], "resource": d["resource"]}, _client(d))
             if a.code in (400, 401) and _code(a) in _WEG:
                 self._abgelaufen(d)

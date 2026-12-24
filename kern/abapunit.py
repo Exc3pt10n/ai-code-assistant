@@ -27,6 +27,8 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from . import sprache
+
 VERSION = "2.15.3"                                           # @abaplint/transpiler-cli und @abaplint/runtime
 OAC_REPO = "https://github.com/open-abap/open-abap-core"
 OAC_COMMIT = "7aae1a13d7ab1b8f36be7fa342bf1c623303bde5"      # fester Stand – gleiche Ergebnisse auf jedem PC
@@ -108,30 +110,30 @@ def install(tools: Path, log=print) -> tuple[bool, str]:
     """npm-Pakete und open-abap-core in den Werkzeugordner laden. Liefert (ok, Meldung)."""
     tools = Path(tools)
     if not _node() or not _npm():
-        return False, "Node.js (mit npm) fehlt. Installieren: winget install OpenJS.NodeJS.LTS – danach die App neu starten."
+        return False, sprache.t("Node.js (mit npm) fehlt. Installieren: winget install OpenJS.NodeJS.LTS – danach die App neu starten.")
     tools.mkdir(parents=True, exist_ok=True)
     if not (tools / "package.json").exists():
         (tools / "package.json").write_text('{"name": "aica-abap-unit", "private": true}\n', encoding="utf-8")
-    log("Lade den ABAP-Transpiler (npm) …")
+    log(sprache.t("Lade den ABAP-Transpiler (npm) …"))
     r = subprocess.run([_npm(), "install", "--no-audit", "--no-fund", "--loglevel=error",
                         f"@abaplint/transpiler-cli@{VERSION}", f"@abaplint/runtime@{VERSION}"],
                        cwd=tools, capture_output=True, text=True, timeout=TIMEOUT,
                        shell=os.name == "nt")
     if r.returncode != 0 or not _cli(tools).exists():
-        return False, "npm install ist fehlgeschlagen: " + (r.stderr or r.stdout).strip()[-600:]
+        return False, sprache.t("npm install ist fehlgeschlagen: ") + (r.stderr or r.stdout).strip()[-600:]
     if not (_lib(tools) / "src").is_dir():
-        log("Lade die Bibliothek open-abap-core …")
+        log(sprache.t("Lade die Bibliothek open-abap-core …"))
         try:
             with urllib.request.urlopen(OAC_ZIP, timeout=120) as resp:
                 data = resp.read()
             if _inhalt_sha256(data) != OAC_SHA256:
-                return False, "Die Prüfsumme von open-abap-core stimmt nicht – Download verworfen."
+                return False, sprache.t("Die Prüfsumme von open-abap-core stimmt nicht – Download verworfen.")
             _extract(data, _lib(tools))
         except (OSError, zipfile.BadZipFile, ValueError) as e:
             if not _git_da():
-                return False, f"open-abap-core ließ sich nicht laden ({e})."
-            log("Download nicht möglich – der Transpiler holt die Bibliothek beim ersten Lauf mit git.")
-    return True, "ABAP-Unit ist eingerichtet."
+                return False, sprache.t("open-abap-core ließ sich nicht laden ({0}).", e)
+            log(sprache.t("Download nicht möglich – der Transpiler holt die Bibliothek beim ersten Lauf mit git."))
+    return True, sprache.t("ABAP-Unit ist eingerichtet.")
 
 
 def _inhalt_sha256(data: bytes) -> str:
@@ -159,7 +161,7 @@ def _extract(data: bytes, dest: Path):
             target.write_bytes(z.read(info))
     if not (tmp / "src").is_dir():
         shutil.rmtree(tmp, ignore_errors=True)
-        raise ValueError("unerwarteter Inhalt im Archiv")
+        raise ValueError(sprache.t("unerwarteter Inhalt im Archiv"))
     shutil.rmtree(dest, ignore_errors=True)
     tmp.rename(dest)
 
@@ -200,8 +202,8 @@ def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
     """ABAP-Unit-Tests des Projekts ausführen. Liefert (Exit-Code, lesbare Ausgabe)."""
     root, tools = Path(root).resolve(), Path(tools)
     if not status(tools)["installed"] or not _node():
-        return 3, ("ABAP-Unit ist noch nicht eingerichtet: Einstellungen → Sprachen → ABAP → „ABAP-Unit einrichten“. "
-                   "Bis dahin prüft AI Code Assistant ABAP nur statisch.")
+        return 3, (sprache.t("ABAP-Unit ist noch nicht eingerichtet: Einstellungen → Sprachen → ABAP → „ABAP-Unit einrichten“. "
+                   "Bis dahin prüft AI Code Assistant ABAP nur statisch."))
     work = tools / "work" / uuid.uuid4().hex[:8]          # unter tools: Node findet dort node_modules
     try:
         n = 0
@@ -211,7 +213,7 @@ def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
             shutil.copyfile(p, target)
             n += 1
         if not n:
-            return 0, "Keine ABAP-Dateien gefunden."
+            return 0, sprache.t("Keine ABAP-Dateien gefunden.")
         renamed = _globals_to_local(work / "src")
         lib = ({"folder": str(_lib(tools).resolve()), "files": "/src/**"} if (_lib(tools) / "src").is_dir()
                else {"url": OAC_REPO, "ref": OAC_COMMIT})
@@ -224,15 +226,15 @@ def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
                            text=True, encoding="utf-8", errors="replace", timeout=timeout)
         runner = work / "out" / "_unit_open.mjs"
         if t.returncode != 0 or not runner.exists():
-            return 2, _explain("Übersetzung nach JavaScript gescheitert:\n" + _tail((t.stdout or "") + (t.stderr or "")))
+            return 2, _explain(sprache.t("Übersetzung nach JavaScript gescheitert:\n") + _tail((t.stdout or "") + (t.stderr or "")))
         u = subprocess.run([_node(), str(runner)], cwd=work, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout)
         out = work / "out" / "output.json"
         if not out.exists():
-            return 1, _explain("ABAP-Unit lief nicht durch:\n" + _tail((u.stdout or "") + (u.stderr or "")))
+            return 1, _explain(sprache.t("ABAP-Unit lief nicht durch:\n") + _tail((u.stdout or "") + (u.stderr or "")))
         return _report(json.loads(out.read_text(encoding="utf-8") or "[]"), renamed)
     except subprocess.TimeoutExpired:
-        return 1, f"ABAP-Unit nach {timeout} s abgebrochen – Endlosschleife?"
+        return 1, sprache.t("ABAP-Unit nach {0} s abgebrochen – Endlosschleife?", timeout)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -249,9 +251,9 @@ def _explain(text: str) -> str:
             names.append(n)
     if not names:
         return text
-    return (text + f"\n\nHinweis: {', '.join(names[:5])} gibt es in der lokalen Nachbildung (open-abap) nicht. "
-            "Tests, die das brauchen, laufen nur im SAP-System. Ausweg für lokale Tests: den Zugriff hinter ein "
-            "Interface legen und im Test durch ein Test-Double ersetzen.")
+    return (text + sprache.t("\n\nHinweis: {0} gibt es in der lokalen Nachbildung (open-abap) nicht. Tests, die das "
+                     "brauchen, laufen nur im SAP-System. Ausweg für lokale Tests: den Zugriff hinter ein "
+                     "Interface legen und im Test durch ein Test-Double ersetzen.", ', '.join(names[:5])))
 
 
 _NOISE = re.compile(r"^\s*(at |Transpiler CLI|Using config|\d+ files (added|skipped)|Building|Clone:|commit:)")
@@ -264,7 +266,7 @@ def _tail(text: str, n: int = 30) -> str:
 
 def _report(results: list, renamed: dict[str, str] | None = None) -> tuple[int, str]:
     if not results:
-        return 0, "Keine ABAP-Unit-Testmethoden gefunden (Testklassen mit FOR TESTING)."
+        return 0, sprache.t("Keine ABAP-Unit-Testmethoden gefunden (Testklassen mit FOR TESTING).")
     lines, bad = [], 0
     renamed = renamed or {}
     for r in results:
@@ -277,7 +279,7 @@ def _report(results: list, renamed: dict[str, str] | None = None) -> tuple[int, 
             lines.append(f"OK    {name}")
         else:
             bad += 1
-            msg = r.get("message") or r.get("status") or "fehlgeschlagen"
+            msg = r.get("message") or r.get("status") or sprache.t("fehlgeschlagen")
             lines.append(f"FEHLT {name} – {msg}")
     lines.append(f"{len(results) - bad} von {len(results)} ABAP-Unit-Tests bestanden")
     return (1 if bad else 0), "\n".join(lines)

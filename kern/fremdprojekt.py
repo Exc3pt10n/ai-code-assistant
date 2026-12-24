@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import gitsicher
+from . import gitsicher, sprache
 from .config import data_dir
 
 URL_RE = re.compile(r"(?:https?://)?(?:www\.)?github\.com[/:]([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)"
@@ -60,7 +60,7 @@ def fetch_into(owner: str, name: str, dest: Path) -> int:
     """E2: flach in einen (leeren) Projektordner klonen. Vorhandenes bleibt, nichts wird überschrieben.
     Liefert die Zahl der Einträge, die neu im Ordner liegen."""
     if not gitsicher.verfuegbar():
-        raise RepoError("Git ist nicht installiert – Einstellungen › Sprachen › Werkzeuge einrichten.")
+        raise RepoError(sprache.t("Git ist nicht installiert – Einstellungen › Sprachen › Werkzeuge einrichten."))
     dest = Path(dest)
     tmp = dest.parent / f".aica-klon-{name}"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -69,13 +69,13 @@ def fetch_into(owner: str, name: str, dest: Path) -> int:
                   str(tmp)], dest.parent)
     except subprocess.TimeoutExpired:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise RepoError(f"Herunterladen dauerte länger als {TIMEOUT} Sekunden.") from None
+        raise RepoError(sprache.t("Herunterladen dauerte länger als {0} Sekunden.", TIMEOUT)) from None
     if r.returncode != 0:
         shutil.rmtree(tmp, ignore_errors=True)
         err = (r.stderr or r.stdout).strip()
         if re.search(r"not found|could not read Username|Authentication", err, re.I):
-            raise RepoError("Das Repository gibt es nicht oder es ist privat.")
-        raise RepoError("git clone fehlgeschlagen: " + err[-400:])
+            raise RepoError(sprache.t("Das Repository gibt es nicht oder es ist privat."))
+        raise RepoError(sprache.t("git clone fehlgeschlagen: ") + err[-400:])
     moved = 0
     try:
         for item in tmp.iterdir():
@@ -90,7 +90,7 @@ def fetch_into(owner: str, name: str, dest: Path) -> int:
 def fetch(owner: str, name: str) -> Path:
     """Flach klonen oder eine vorhandene Kopie auf den neuesten Stand bringen."""
     if not gitsicher.verfuegbar():
-        raise RepoError("Git ist nicht installiert (https://git-scm.com/download/win).")
+        raise RepoError(sprache.t("Git ist nicht installiert (https://git-scm.com/download/win)."))
     dest = target(owner, name)
     dest.parent.mkdir(parents=True, exist_ok=True)
     url = f"https://github.com/{owner}/{name}.git"
@@ -105,11 +105,11 @@ def fetch(owner: str, name: str) -> Path:
         r = _git(["clone", "--depth", "1", "--single-branch", "-q", url, str(dest)], dest.parent)
     except subprocess.TimeoutExpired:
         shutil.rmtree(dest, ignore_errors=True)
-        raise RepoError(f"Herunterladen dauerte länger als {TIMEOUT} Sekunden.") from None
+        raise RepoError(sprache.t("Herunterladen dauerte länger als {0} Sekunden.", TIMEOUT)) from None
     if r.returncode != 0:
         shutil.rmtree(dest, ignore_errors=True)
         err = (r.stderr or r.stdout).strip()
         if re.search(r"not found|could not read Username|Authentication", err, re.I):
-            raise RepoError("Das Repository gibt es nicht oder es ist privat.")
-        raise RepoError("git clone fehlgeschlagen: " + err[-400:])
+            raise RepoError(sprache.t("Das Repository gibt es nicht oder es ist privat."))
+        raise RepoError(sprache.t("git clone fehlgeschlagen: ") + err[-400:])
     return dest

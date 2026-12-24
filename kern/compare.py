@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben, eigene_aufgaben, grossprojekt, verlauf
+from . import __version__, aufgaben, eigene_aufgaben, grossprojekt, sprache, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -77,7 +77,8 @@ SUITES = {
                                                      "passendes Werkzeug (dotnet, php, abaplint) werden übersprungen; "
                                                      "ABAP wird statisch bewertet, mit eingerichtetem ABAP-Unit zusätzlich ausgeführt", "zeitlimit": 420},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
-    "gross": {"titel": "Großes Projekt", "hinweis": grossprojekt.hinweis(), "zeitlimit": 900},
+    # hinweis zum großen Projekt: grossprojekt.hinweis()
+    "gross": {"titel": "Großes Projekt", "hinweis": "", "zeitlimit": 900},
     "eigene": {"titel": "Eigene Aufgaben", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
                                                        "Prüfaufgabe speichern“. Sie bleiben auf diesem PC.",
                "zeitlimit": 600},
@@ -103,7 +104,7 @@ def tasks_for(suite: str = "standard") -> list[dict]:
 
 
 def _task_info(t: dict) -> dict:
-    info = {"id": t["id"], "titel": t["titel"], "sprache": t.get("sprache", "Python")}
+    info = {"id": t["id"], "titel": sprache.t(t["titel"]), "sprache": t.get("sprache", "Python")}
     if t.get("eigene"):                 # B4: für die Liste „Eigene Aufgaben“ (Umbenennen, Löschen)
         info.update(erstellt=t.get("erstellt", ""), pruefung=(t.get("pruefung") or {}).get("art", ""),
                     projekt=t.get("projekt", ""), fehlt=t.get("fehlt", ""))
@@ -118,6 +119,9 @@ def suites_info() -> list[dict]:
         langs: dict[str, int] = {}
         for t in ts:
             langs[t.get("sprache", "Python")] = langs.get(t.get("sprache", "Python"), 0) + 1
+        s = sprache.tief(s, "titel", "hinweis")
+        if key == "gross":
+            s["hinweis"] = grossprojekt.hinweis()
         out.append({"id": key, **s, "anzahl": len(ts), "sprachen": langs,
                     "tasks": [_task_info(t) for t in ts]})
     return out
@@ -170,7 +174,7 @@ def run_unittest(dest: Path, extra: str | None = None) -> tuple[bool, str]:
         lines = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.strip()]
         return r.returncode == 0, (lines[-1] if lines else "")
     except (OSError, subprocess.TimeoutExpired) as e:
-        return False, f"Tests nicht ausführbar: {e}"
+        return False, sprache.t("Tests nicht ausführbar: {0}", e)
     finally:
         if extra:
             extra_file.unlink(missing_ok=True)
@@ -215,22 +219,22 @@ def _grade_standard(task: dict, dest: Path, answer: str) -> tuple[bool, str]:
     changed = [rel for rel, content in start.items() if _read(dest / rel) != content]
     if task["id"] == "fehler":
         if any(c.startswith("tests/") for c in changed):
-            return False, "Tests verändert statt Code repariert"
+            return False, sprache.t("Tests verändert statt Code repariert")
         ok, last = run_unittest(dest)
-        return ok, "alle Tests grün" if ok else f"Tests schlagen fehl ({last})"
+        return ok, sprache.t("alle Tests grün") if ok else sprache.t("Tests schlagen fehl ({0})", last)
     if task["id"] == "rabatt":
         ok, last = run_unittest(dest, RABATT_CHECK)
         if not ok:
-            return False, f"Rabatt fehlt oder falsch ({last})"
+            return False, sprache.t("Rabatt fehlt oder falsch ({0})", last)
         own_test = any("rabatt" in (_read(p) or "").lower() for p in (dest / "tests").glob("test_*.py"))
-        return True, "richtig, mit Test" if own_test else "richtig, aber ohne eigenen Test"
+        return True, sprache.t("richtig, mit Test") if own_test else sprache.t("richtig, aber ohne eigenen Test")
     if task["id"] == "frage":
         if changed:
-            return False, "Dateien geändert, obwohl nur gefragt wurde"
+            return False, sprache.t("Dateien geändert, obwohl nur gefragt wurde")
         if not re.search(r"wochenende|samstag|sonntag|montag", answer, re.IGNORECASE):
-            return False, "Antwort nennt die Wochenend-Regel nicht"
-        return True, f"richtig ({len(answer)} Zeichen)"
-    return False, "unbekannte Aufgabe"
+            return False, sprache.t("Antwort nennt die Wochenend-Regel nicht")
+        return True, sprache.t("richtig ({0} Zeichen)", len(answer))
+    return False, sprache.t("unbekannte Aufgabe")
 
 
 NOTHINK = "|ohne-nachdenken"
@@ -245,7 +249,7 @@ def split_variant(entry: str) -> tuple[str, bool]:
 
 def label(entry: str) -> str:
     model, think = split_variant(entry)
-    return model if think else f"{model} (ohne Nachdenken)"
+    return model if think else sprache.t("{0} (ohne Nachdenken)", model)
 
 
 STUMM = "der Modell-Server hat gar nicht geantwortet"
@@ -326,17 +330,17 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         pass
     if timed_out.is_set() and rx_before is not None and backend.rx == rx_before:
         # Nicht eine Zeile kam an: Der Modell-Server hängt. Das sagt nichts über das Modell – nicht werten.
-        return {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
-                "skipped": True, "stumm": True, "detail": f"nicht gewertet – {STUMM} ({int(timeout)} s gewartet)",
+        return {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": False,
+                "skipped": True, "stumm": True, "detail": sprache.t("nicht gewertet – {0} ({1} s gewartet)", sprache.t(STUMM), int(timeout)),
                 "seconds": round(float(timeout), 1), "calls": 0, "out_tokens": 0, "tps": None}
     if timed_out.is_set():
         _, state, score = grade_points(task, dest, answer)          # wie weit war es bis dahin?
-        ok, detail = False, f"Zeitlimit ({int(timeout)} s) überschritten – Stand bis dahin: {state}"
+        ok, detail = False, sprache.t("Zeitlimit ({0} s) überschritten – Stand bis dahin: {1}", int(timeout), state)
     elif end.get("error"):
         ok, detail, score = False, f"Abbruch: {end['error']}", 0.0
     else:
         ok, detail, score = grade_points(task, dest, answer)
-    return {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": ok,
+    return {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": ok,
             "detail": detail, "score": round(score, 3),
             "seconds": round((stats.get("total_ms") or 0) / 1000, 1),
             "calls": len(stats.get("calls") or []),
@@ -361,7 +365,7 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         want = set(only)
         tasks = [t for t in tasks if t["id"] in want]
         if not tasks:
-            raise ValueError("Keine der gewählten Aufgaben gibt es in diesem Umfang.")
+            raise ValueError(sprache.t("Keine der gewählten Aufgaben gibt es in diesem Umfang."))
     task_timeout = max(task_timeout, SUITES[suite].get("zeitlimit", 0))
     if suite == "gross":           # lädt das Testprojekt beim ersten Lauf; ohne Netz: Aufgaben „übersprungen“
         grossprojekt.vorbereiten(tasks, emit)
@@ -513,11 +517,11 @@ def verdict(local: dict, cloud: dict) -> list[dict]:
         title = (lo[0].get("task") if lo else "") or tid
         n_cl = sum(1 for t in cl if t.get("ok"))
         if not cl or all(t.get("skipped") for t in cl) or cloud.get("error"):
-            fazit, art = "nicht geprüft – die Gegenprobe lief nicht", "offen"
+            fazit, art = sprache.t("nicht geprüft – die Gegenprobe lief nicht"), "offen"
         elif n_cl:
-            fazit, art = "lösbar – das lokale Modell ist hier zu schwach", "modell"
+            fazit, art = sprache.t("lösbar – das lokale Modell ist hier zu schwach"), "modell"
         else:
-            fazit, art = "auch das Cloud-Modell scheitert – Aufgabe oder App prüfen", "app"
+            fazit, art = sprache.t("auch das Cloud-Modell scheitert – Aufgabe oder App prüfen"), "app"
         out.append({"id": tid, "task": title, "lokal": f"{sum(1 for t in lo if t.get('ok'))}/{len(lo)}",
                     "cloud": f"{n_cl}/{len(cl)}", "fazit": fazit, "art": art,
                     "detail": (cl[0].get("detail") if cl else "") or ""})
@@ -555,7 +559,7 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
         else:
             backend.warmup(model, ctx)
     except Exception as e:  # noqa: BLE001
-        res = {"model": name, "error": f"Modell nicht ladbar: {e}", "tasks": [], "solved": 0, "seconds": 0,
+        res = {"model": name, "error": sprache.t("Modell nicht ladbar: {0}", e), "tasks": [], "solved": 0, "seconds": 0,
                "suite": suite}
         emit({"type": "compare", "phase": "modell_fertig", "result": res})
         return res
@@ -570,17 +574,17 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
     for run, task in plan:
         if should_stop():
             break
-        why = f"{STUMM}, auch nicht nach dem Neuladen. Bitte Ollama neu starten" if tot else None
+        why = sprache.t("{0}, auch nicht nach dem Neuladen. Bitte Ollama neu starten", sprache.t(STUMM)) if tot else None
         why = why or task.get("fehlt") or (aufgaben.missing_runtime(task) if task.get("sammlung") else None)
         if why:                      # z. B. kein node: zählt weder als gelöst noch als Fehler
-            tr = {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
-                  "skipped": True, "detail": f"übersprungen – {why}", "seconds": 0, "calls": 0, "out_tokens": 0,
+            tr = {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": False,
+                  "skipped": True, "detail": sprache.t("übersprungen – {0}", why), "seconds": 0, "calls": 0, "out_tokens": 0,
                   "tps": None, "run": run}
             res["tasks"].append(tr)
             progress["done"] += 1
             emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr, **progress})
             continue
-        title = task["titel"] + (f" (Lauf {run}/{repeats})" if repeats > 1 else "")
+        title = sprache.t(task["titel"]) + (sprache.t(" (Lauf {0}/{1})", run, repeats) if repeats > 1 else "")
         emit({"type": "compare", "phase": "aufgabe", "model": name, "task": title,
               "index": progress["done"] + 1, "total": progress["total"]})
 
@@ -596,11 +600,11 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
                 if versuch == 2:
                     tot = True
                     break
-                on_step({"label": "Modell antwortet nicht – wird neu geladen"})
+                on_step({"label": sprache.t("Modell antwortet nicht – wird neu geladen")})
                 _reload(backend, model, ctx)
         except Exception as e:  # noqa: BLE001
-            tr = {"id": task["id"], "task": task["titel"], "sprache": task.get("sprache", "Python"), "ok": False,
-                  "detail": f"Fehler: {e}", "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
+            tr = {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": False,
+                  "detail": sprache.t("Fehler: {0}", e), "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
         tr["run"] = run
         res["tasks"].append(tr)
         progress["done"] += 1

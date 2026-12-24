@@ -16,7 +16,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import __version__, geheim, programmpfad, protokoll
+from . import __version__, geheim, programmpfad, protokoll, sprache
 from .config import data_dir
 
 SECRET_KEY = re.compile(r"token|key|secret|password|passwort", re.I)
@@ -63,8 +63,9 @@ def target_dir() -> Path:
 def hinweis() -> str:
     """Was der Bericht nicht leisten kann (nach `build`)."""
     n = protokoll.kurze()
-    return "" if not n else (f"{n} gespeicherte Passwörter sind" if n > 1 else "Ein gespeichertes Passwort ist") + \
-        f" kürzer als {protokoll.MIN_LEN} Zeichen und wird im Bericht nicht ersetzt. Bitte vor dem Weitergeben nachsehen."
+    return "" if not n else (sprache.t("{0} gespeicherte Passwörter sind", n) if n > 1 else sprache.t("Ein gespeichertes Passwort ist")) + \
+        sprache.t(" kürzer als {0} Zeichen und wird im Bericht nicht ersetzt. Bitte vor dem Weitergeben "
+          "nachsehen.", protokoll.MIN_LEN)
 
 
 def build(dest: Path | None = None, extra: dict | None = None, laufend: dict | None = None) -> Path:
@@ -95,7 +96,7 @@ def build(dest: Path | None = None, extra: dict | None = None, laufend: dict | N
         from . import hardware
         info["hardware"] = hardware.detect()
     except Exception as e:  # noqa: BLE001 – Bericht soll trotzdem entstehen
-        info["hardware"] = f"nicht ermittelbar: {e}"
+        info["hardware"] = sprache.t("nicht ermittelbar: {0}", e)
     files: list[tuple[str, str]] = [
         ("info.json", json.dumps(info, ensure_ascii=False, indent=1, default=str)),
         ("einstellungen.json", json.dumps(clean, ensure_ascii=False, indent=1)),

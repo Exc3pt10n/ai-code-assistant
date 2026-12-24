@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import gitsicher
+from . import gitsicher, sprache
 from .config import data_dir
 
 KEEP = 120                    # (zwei je Auftrag: davor und danach) so viele Sicherungspunkte je Projekt behalten
@@ -224,7 +224,7 @@ def _damals_aussen(root: Path, cp: str, files) -> set[str]:
         teile = _git(root, "check-ignore", "--no-index", "-v", "-n", "-z", "--stdin", baum=Path(tmp), check=False,
                      eingabe="".join(f + "\0" for f in neu).encode("utf-8")).split("\0")
     if len(teile) != 4 * len(neu) + 1:               # je Datei: Quelle, Zeile, Muster, Pfad
-        raise CheckpointError("Die Ausschlussregeln des Sicherungspunkts ließen sich nicht auswerten.")
+        raise CheckpointError(sprache.t("Die Ausschlussregeln des Sicherungspunkts ließen sich nicht auswerten."))
     return aussen | {teile[i + 3] for i in range(0, 4 * len(neu), 4) if teile[i + 2] and not teile[i + 2].startswith("!")}
 
 
@@ -294,18 +294,18 @@ def changed(root: Path, cp: str) -> list[str]:
 def _vorhanden(root: Path, cp: str) -> None:
     _modus(root)
     if not _SHA.match(cp or ""):
-        raise CheckpointError("Ungültiger Sicherungspunkt.")
+        raise CheckpointError(sprache.t("Ungültiger Sicherungspunkt."))
     try:
         _git(root, "cat-file", "-e", cp + "^{commit}")
     except CheckpointError:
-        raise CheckpointError("Dieser Sicherungspunkt ist nicht mehr vorhanden.") from None
+        raise CheckpointError(sprache.t("Dieser Sicherungspunkt ist nicht mehr vorhanden.")) from None
 
 
 def diff(root: Path, a: str, b: str | None) -> set[str]:
     """Dateien, die sich zwischen zwei Sicherungspunkten unterscheiden; b=None: der jetzige Stand (ohne Dateien, die
     beim Sicherungspunkt ausgeschlossen waren – die fasst restore() nicht an)."""
     if not _SHA.match(a or "") or (b is not None and not _SHA.match(b)):
-        raise CheckpointError("Ungültiger Sicherungspunkt.")
+        raise CheckpointError(sprache.t("Ungültiger Sicherungspunkt."))
     root = Path(root)
     with _LOCK:
         for cp in (a, b):

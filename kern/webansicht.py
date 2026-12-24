@@ -32,7 +32,7 @@ import urllib.request
 import weakref
 from pathlib import Path
 
-from . import programme, webbedienung
+from . import programme, sprache, webbedienung
 from .project import NO_WINDOW
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -170,7 +170,7 @@ def target(page: str, project) -> tuple[str, str]:
     """Angabe des Modells → (Adresse, Bereich für „Immer erlauben“). ViewError, wenn nicht erlaubt."""
     page = str(page or "").strip()
     if not page:
-        raise ViewError("Es fehlt die Adresse oder die Datei.")
+        raise ViewError(sprache.t("Es fehlt die Adresse oder die Datei."))
     if re.match(r"(?i)^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(:\d+)?([/?#]|$)", page):
         page = "http://" + page
     if re.match(r"(?i)^https?://", page):
@@ -180,20 +180,20 @@ def target(page: str, project) -> tuple[str, str]:
             u = urllib.parse.urlsplit(page)
             host, port = u.hostname, u.port
         except ValueError:
-            raise ViewError(f"Die Adresse ist ungültig: {page}") from None
+            raise ViewError(sprache.t("Die Adresse ist ungültig: {0}", page)) from None
         if host in LOCAL_HOSTS and port in own_ports():
-            raise ViewError("Das ist AI Code Assistant selbst – die eigene Oberfläche ist hier gesperrt.")
+            raise ViewError(sprache.t("Das ist AI Code Assistant selbst – die eigene Oberfläche ist hier gesperrt."))
         if "\\" in page or u.username is not None or not allowed(page, None):
-            raise ViewError("Nur Seiten auf diesem Rechner (localhost, 127.0.0.1) und HTML-Dateien im Projekt sind "
-                            "erlaubt.")
+            raise ViewError(sprache.t("Nur Seiten auf diesem Rechner (localhost, 127.0.0.1) und HTML-Dateien im Projekt sind "
+                            "erlaubt."))
         shown = f"[{host}]" if ":" in host else host
         return page, f"{u.scheme}://{shown}" + (f":{port}" if port else "")
     if page.lower().startswith("file:"):
         p = file_from_url(page, project.root)
         if p is None:
-            raise ViewError("Die Datei liegt außerhalb des Projekts.")
+            raise ViewError(sprache.t("Die Datei liegt außerhalb des Projekts."))
     elif re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]+:", page):        # mindestens zwei Zeichen: „C:“ ist kein Schema
-        raise ViewError("Nur Seiten auf diesem Rechner (localhost, 127.0.0.1) und HTML-Dateien im Projekt sind erlaubt.")
+        raise ViewError(sprache.t("Nur Seiten auf diesem Rechner (localhost, 127.0.0.1) und HTML-Dateien im Projekt sind erlaubt."))
     else:
         try:
             p = project.resolve(page)
@@ -202,10 +202,10 @@ def target(page: str, project) -> tuple[str, str]:
         except ValueError as e:
             raise ViewError(str(e)) from None
     if p.suffix.lower() not in PAGE_EXT:
-        raise ViewError("Ansehen lassen sich nur HTML- und SVG-Dateien. Andere Dateien bitte mit read_file lesen.")
+        raise ViewError(sprache.t("Ansehen lassen sich nur HTML- und SVG-Dateien. Andere Dateien bitte mit read_file lesen."))
     if not p.is_file():
-        raise ViewError(f"Datei nicht gefunden: {project.rel(p)}")
-    return p.as_uri(), "Dateien im Projekt"
+        raise ViewError(sprache.t("Datei nicht gefunden: {0}", project.rel(p)))
+    return p.as_uri(), sprache.t("Dateien im Projekt")
 
 
 def window_width(width) -> int:
@@ -311,7 +311,7 @@ class _Leitungen:
             return None
         if text is None:
             self._neu.put(None)
-            raise OSError("Browser hat die Verbindung beendet")
+            raise OSError(sprache.t("Browser hat die Verbindung beendet"))
         return text
 
     def close(self):
@@ -424,19 +424,19 @@ class Browser:
                 self.proc = leitung.starten(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                                             cwd=str(self.profile), **kw)
         except OSError as e:
-            raise ViewError(f"Der Browser ließ sich nicht starten: {e}") from None
+            raise ViewError(sprache.t("Der Browser ließ sich nicht starten: {0}", e)) from None
         self._end_job = _job_for(self.proc)
         self.ws = leitung
         try:
             self.call("Browser.getVersion", timeout=START_LIMIT)
         except TimeoutError:
-            raise ViewError("Der Browser hat nicht rechtzeitig geantwortet. Vielleicht verbietet eine Richtlinie auf "
-                            "diesem PC die Fernsteuerung des Browsers.") from None
+            raise ViewError(sprache.t("Der Browser hat nicht rechtzeitig geantwortet. Vielleicht verbietet eine Richtlinie auf "
+                            "diesem PC die Fernsteuerung des Browsers.")) from None
         except OSError:
             as_root = hasattr(os, "geteuid") and os.geteuid() == 0
-            raise ViewError("Der Browser hat sich beim Start gleich wieder beendet"
-                            + (" – er läuft nicht als Benutzer „root“." if as_root else
-                               ". Vielleicht ist er veraltet: Bitte einmal aktualisieren.")) from None
+            raise ViewError(sprache.t("Der Browser hat sich beim Start gleich wieder beendet")
+                            + (sprache.t(" – er läuft nicht als Benutzer „root“.") if as_root else
+                               sprache.t(". Vielleicht ist er veraltet: Bitte einmal aktualisieren."))) from None
 
     # ---- Befehle und Ereignisse (alles in einem Thread) ----
     def send(self, method: str, params: dict | None = None, session: str = "", wait: bool = False) -> int:
@@ -477,7 +477,7 @@ class Browser:
             raise TimeoutError(method)
         msg = self.replies.pop(n)
         if "error" in msg:
-            raise ViewError(f"Der Browser meldet: {msg['error'].get('message', 'Fehler')}")
+            raise ViewError(sprache.t("Der Browser meldet: {0}", msg['error'].get('message', sprache.t('Fehler'))))
         return msg.get("result") or {}
 
     # ---- Ende ----
@@ -614,7 +614,7 @@ class _Watch:
         url = self.urls.get(p["requestId"], "")
         if p.get("canceled") or not url or not self.ok(url):
             return
-        self._add(self.failed, f"{_short_url(url, self.root)} – {p.get('blockedReason') or p.get('errorText', 'Fehler')}")
+        self._add(self.failed, f"{_short_url(url, self.root)} – {p.get('blockedReason') or p.get('errorText', sprache.t('Fehler'))}")
 
     def on_Network_responseReceived(self, session, p):
         r = p["response"]
@@ -660,7 +660,7 @@ class _Watch:
 
     def on_Runtime_exceptionThrown(self, session, p):
         d = p.get("exceptionDetails") or {}
-        text = (d.get("exception") or {}).get("description") or d.get("text") or "Fehler"
+        text = (d.get("exception") or {}).get("description") or d.get("text") or sprache.t("Fehler")
         self._add(self.console, _clip("\n".join(str(text).split("\n")[:3]) + self._place(d)))
 
     def _place(self, d: dict) -> str:
@@ -695,17 +695,17 @@ def view(url: str, root: Path, width: int = WIDTH, full_page: bool = False, shou
          exe: str | None = None, steps: list | None = None) -> dict:
     """Seite öffnen, auf Wunsch bedienen und berichten. `url` kommt aus target(); geprüft wird trotzdem jede Anfrage noch einmal."""
     if not allowed(url, root):
-        raise ViewError("Diese Adresse ist nicht erlaubt.")
+        raise ViewError(sprache.t("Diese Adresse ist nicht erlaubt."))
     exe = exe or find_browser()
     if not exe:
-        raise ViewError(NO_BROWSER)
+        raise ViewError(sprache.t(NO_BROWSER))
     width = window_width(width)
     br = Browser(exe, should_stop)
     try:
         return _view(br, url, root, width, full_page, steps or [])
     except (OSError, ValueError, KeyError) as e:          # auch TimeoutError: Browser oder Seite reagiert nicht
-        raise ViewError("Die Seite oder der Browser reagiert nicht mehr" + (
-            " (vielleicht eine Endlosschleife im Skript der Seite)." if isinstance(e, TimeoutError) else ".")) from e
+        raise ViewError(sprache.t("Die Seite oder der Browser reagiert nicht mehr") + (
+            sprache.t(" (vielleicht eine Endlosschleife im Skript der Seite).") if isinstance(e, TimeoutError) else ".")) from e
     finally:
         br.close()
 
@@ -741,17 +741,17 @@ def _view(br: Browser, url: str, root: Path, width: int, full_page: bool, steps:
     try:
         nav = br.call("Page.navigate", {"url": url}, session, timeout=LOAD_LIMIT)
     except TimeoutError:
-        raise ViewError(f"Die Seite hat nach {LOAD_LIMIT:.0f} Sekunden noch nichts geliefert.") from None
+        raise ViewError(sprache.t("Die Seite hat nach {0} Sekunden noch nichts geliefert.", f'{LOAD_LIMIT:.0f}')) from None
     if nav.get("errorText"):
         if w.left_page:
-            raise ViewError(f"Die Seite leitet weiter auf {w.left_page} – das ist gesperrt. Erlaubt sind nur Seiten auf "
-                            "diesem Rechner und Dateien im Projekt.")
-        raise ViewError(f"Die Seite ließ sich nicht laden ({_clip(nav['errorText'], 80)}).")
+            raise ViewError(sprache.t("Die Seite leitet weiter auf {0} – das ist gesperrt. Erlaubt sind nur Seiten auf diesem "
+                              "Rechner und Dateien im Projekt.", w.left_page))
+        raise ViewError(sprache.t("Die Seite ließ sich nicht laden ({0}).", _clip(nav['errorText'], 80)))
     loaded = br.pump(lambda: w.loaded or w.crashed, end)
     w.quiet_since = max(w.quiet_since, time.monotonic() - QUIET / 2)
     br.pump(lambda: w.is_quiet() or w.crashed, time.monotonic() + QUIET_LIMIT)
     if w.crashed:
-        raise ViewError("Die Seite ist im Browser abgestürzt.")
+        raise ViewError(sprache.t("Die Seite ist im Browser abgestürzt."))
     before, done = "", None
     if steps:
         before = str(_facts(br, session).get("text") or "")
@@ -818,8 +818,8 @@ def summary(r: dict) -> str:
     """Kurzfassung für die Oberfläche."""
     n = min(MAX_ITEMS, len(r["console"]))
     f = min(MAX_ITEMS, len(r["failed"]))
-    out = ([webbedienung.summary(r["steps"])] if r.get("steps") else []) + ([f"Fehler {r['status']}"] if r["status"] >= 400 else []) + \
+    out = ([webbedienung.summary(r["steps"])] if r.get("steps") else []) + ([sprache.t("Fehler {0}", r['status'])] if r["status"] >= 400 else []) + \
           ([f"{n} Konsolenmeldung{'' if n == 1 else 'en'}"] if n else []) + \
-          ([f"{f} Anfrage{'' if f == 1 else 'n'} fehlgeschlagen"] if f else []) + \
-          ([] if r["loaded"] else ["lädt noch"])
-    return ", ".join(out) or "keine Fehler"
+          ([sprache.t("{0} Anfrage{1} fehlgeschlagen", f, '' if f == 1 else 'n')] if f else []) + \
+          ([] if r["loaded"] else [sprache.t("lädt noch")])
+    return ", ".join(out) or sprache.t("keine Fehler")

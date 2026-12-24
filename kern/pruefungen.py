@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import selbsttest
+from . import selbsttest, sprache
 
 PERM = {"py": "pruefungen.py", "sql": "pruefungen.py", "js": "pruefungen.js", "php": "pruefungen.php",
         "cs": ".pruefungen/Pruefungen.cs"}
@@ -45,7 +45,7 @@ def command(root: Path, python: str = "python") -> str | None:
 def _permanent(text: str, run: str) -> str:
     def head(m):
         what = f" für {m.group(2)}" if m.group(2) else ""
-        return f"Bleibende Prüfungen{what} – angelegt von AI Code Assistant. Ausführen: {run}"
+        return sprache.t("Bleibende Prüfungen{0} – angelegt von AI Code Assistant. Ausführen: {1}", what, run)
     return _HEAD_OLD.sub(head, text, count=1)
 
 
@@ -95,7 +95,7 @@ def keep(root: Path, lang: str, rel: str, content: str, extra: dict[str, str] | 
         return [rel]
     target = PERM.get(lang)
     if not target:
-        raise ValueError(f"Für diese Sprache ({lang}) gibt es noch keine bleibenden Prüfungen.")
+        raise ValueError(sprache.t("Für diese Sprache ({0}) gibt es noch keine bleibenden Prüfungen.", lang))
     path = root / target
     written = []
     if path.is_file():
@@ -108,7 +108,7 @@ def keep(root: Path, lang: str, rel: str, content: str, extra: dict[str, str] | 
     if lang == "cs" and not (root / CS_PROJ).is_file():
         proj = next((v for k, v in (extra or {}).items() if k.endswith(".csproj")), None)
         if not proj:
-            raise ValueError("Die Projektdatei des C#-Selbsttests fehlt – bitte „Bleibende Prüfungen anlegen“ nutzen.")
+            raise ValueError(sprache.t("Die Projektdatei des C#-Selbsttests fehlt – bitte „Bleibende Prüfungen anlegen“ nutzen."))
         (root / CS_PROJ).write_text(proj.replace("Selbsttest von AI Code Assistant, wird danach gelöscht",
                                                  "Bleibende Prüfungen von AI Code Assistant"), encoding="utf-8")
         written.append(CS_PROJ)
@@ -143,7 +143,7 @@ def create(root: Path, files: list[str], lang: str | None = None) -> dict:
     root = Path(root)
     lang = lang or language(files)
     if not lang:
-        raise ValueError("Keine Quelldateien gefunden, für die AI Code Assistant Prüfungen anlegen kann.")
+        raise ValueError(sprache.t("Keine Quelldateien gefunden, für die AI Code Assistant Prüfungen anlegen kann."))
     src = _sources(root, files, lang)
     if lang == "abap":
         written = []
@@ -154,20 +154,20 @@ def create(root: Path, files: list[str], lang: str | None = None) -> dict:
                                          encoding="utf-8")
                 written.append(t[1])
         if not written:
-            raise ValueError("Alle ABAP-Klassen haben schon Testklassen.")
+            raise ValueError(sprache.t("Alle ABAP-Klassen haben schon Testklassen."))
         return {"lang": lang, "files": written, "task": (
-            f"Schreibe ABAP-Unit-Tests in {', '.join(written)}: eine Testmethode je Regel, mit "
-            "cl_abap_unit_assert=>assert_equals und konkreten Beispielen, auch Grenzfällen. Ändere den "
-            "Programmcode nicht, nur die Testklassen. Führe die Tests danach aus.")}
+            sprache.t("Schreibe ABAP-Unit-Tests in {0}: eine Testmethode je Regel, mit "
+              "cl_abap_unit_assert=>assert_equals und konkreten Beispielen, auch Grenzfällen. Ändere den "
+              "Programmcode nicht, nur die Testklassen. Führe die Tests danach aus.", ', '.join(written)))}
     if lang in ("py", "js") and any("/" in f for f in src):
         src = [f for f in src if "/" not in f] or src        # Gerüst lädt nur Module im Projektordner direkt
     target = PERM[lang]
     if (root / target).exists():
-        raise ValueError(f"{target} gibt es schon – neue Prüfungen kommen dort hinein.")
+        raise ValueError(sprache.t("{0} gibt es schon – neue Prüfungen kommen dort hinein.", target))
     sc = selbsttest.scaffold(lang, root, src)
     if not sc:
-        raise ValueError("Für dieses Projekt kann AI Code Assistant noch keine Prüfdatei anlegen "
-                         "(bei C# braucht es eine SDK-Projektdatei).")
+        raise ValueError(sprache.t("Für dieses Projekt kann AI Code Assistant noch keine Prüfdatei anlegen "
+                         "(bei C# braucht es eine SDK-Projektdatei)."))
     _, text, _note = sc
     path = root / target
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -179,13 +179,13 @@ def create(root: Path, files: list[str], lang: str | None = None) -> dict:
                                                       "Bleibende Prüfungen von AI Code Assistant"), encoding="utf-8")
             written.append(CS_PROJ)
             break
-    names = ", ".join(src) if src else "die wichtigsten Dateien"
+    names = ", ".join(src) if src else sprache.t("die wichtigsten Dateien")
     return {"lang": lang, "files": written, "task": (
-        f"In {target} liegt jetzt ein Gerüst für bleibende Prüfungen (Hilfsfunktion pruefe). Schreibe an der "
-        f"Markierung „{selbsttest.MARK[lang]}“ Prüfungen für das wichtigste Verhalten von {names}: konkrete "
-        "Beispiele mit erwarteten Ergebnissen, auch Grenzfälle und Fehlerfälle. Ändere den Programmcode nicht. "
-        f"Führe die Prüfungen danach mit `{_run_hint(lang, target)}` aus. Schlägt eine Prüfung fehl, sag mir, "
-        "ob der Fehler im Programm oder in der Prüfung liegt, statt das Programm zu ändern.")}
+        sprache.t("In {0} liegt jetzt ein Gerüst für bleibende Prüfungen (Hilfsfunktion pruefe). Schreibe an "
+          "der Markierung „{1}“ Prüfungen für das wichtigste Verhalten von {2}: konkrete Beispiele "
+          "mit erwarteten Ergebnissen, auch Grenzfälle und Fehlerfälle. Ändere den Programmcode "
+          "nicht. Führe die Prüfungen danach mit `{3}` aus. Schlägt eine Prüfung fehl, sag mir, ob "
+          "der Fehler im Programm oder in der Prüfung liegt, statt das Programm zu ändern.", target, selbsttest.MARK[lang], names, _run_hint(lang, target)))}
 
 
 # ---------------------------------------------------------------- X1: ins Standardformat umwandeln (Sprint 13)
@@ -206,14 +206,14 @@ def to_xunit(root: Path) -> list[str]:
     root = Path(root)
     cs, proj = root / PERM["cs"], root / CS_PROJ
     if not cs.is_file() or not proj.is_file():
-        raise ValueError("Es gibt noch keine bleibenden C#-Prüfungen (.pruefungen).")
+        raise ValueError(sprache.t("Es gibt noch keine bleibenden C#-Prüfungen (.pruefungen)."))
     if is_xunit(root):
-        raise ValueError("Die Prüfungen sind schon ein xUnit-Projekt.")
+        raise ValueError(sprache.t("Die Prüfungen sind schon ein xUnit-Projekt."))
     text, ptext = cs.read_text(encoding="utf-8-sig"), proj.read_text(encoding="utf-8-sig")
     mark = selbsttest.MARK["cs"]
     head, checks, _end = _split(text, mark)
     if mark not in text:
-        raise ValueError("Die Prüfdatei hat ihre Markierung verloren – automatisch umwandeln geht nicht.")
+        raise ValueError(sprache.t("Die Prüfdatei hat ihre Markierung verloren – automatisch umwandeln geht nicht."))
     ref = re.search(r'<ProjectReference\s+Include="([^"]+)"', ptext)
     fw = re.search(r"<TargetFrameworks?>([^<;]+)", ptext)
     if not ref or not fw:

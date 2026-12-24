@@ -9,6 +9,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
+from . import sprache
+
 
 def _rechner(url: str) -> tuple:
     u = urlsplit(url)
@@ -18,7 +20,7 @@ def _rechner(url: str) -> tuple:
 class _GleicherRechner(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urlsplit(req.full_url).scheme == "https" and urlsplit(newurl).scheme != "https":
-            raise urllib.error.URLError("Weiterleitung auf eine unverschlüsselte Adresse abgelehnt")
+            raise urllib.error.URLError(sprache.t("Weiterleitung auf eine unverschlüsselte Adresse abgelehnt"))
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is not None and _rechner(req.full_url) != _rechner(newurl):
             new.remove_header("Authorization")

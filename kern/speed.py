@@ -13,6 +13,7 @@ import json
 import secrets
 import time
 
+from . import sprache
 from .backends import BackendError
 from .config import data_dir
 
@@ -31,7 +32,7 @@ def _rates(r: dict) -> dict:
 def run(backend, model: str, num_ctx: int, system: str | None, tools: list | None,
         on_step=lambda d: None) -> dict:
     if backend.name != "ollama":
-        raise BackendError("Der Geschwindigkeitstest geht nur mit Ollama.")
+        raise BackendError(sprache.t("Der Geschwindigkeitstest geht nur mit Ollama."))
     opts = {"num_ctx": int(num_ctx), "num_predict": 32, "temperature": 0.2}
 
     def user():
@@ -46,13 +47,13 @@ def run(backend, model: str, num_ctx: int, system: str | None, tools: list | Non
 
     sys_msg = [{"role": "system", "content": system}] if system else []
     steps = [
-        ("Ollama direkt (wie dein Handtest)",
+        (sprache.t("Ollama direkt (wie dein Handtest)"),
          lambda: backend.raw("/api/generate", {"model": model, "prompt": user(), "stream": False,
                                                "keep_alive": "30m", "options": opts})),
-        ("Chat-Anfrage", lambda: chat([{"role": "user", "content": user()}])),
-        ("+ Anweisungen ans Modell", lambda: chat(sys_msg + [{"role": "user", "content": user()}])),
+        (sprache.t("Chat-Anfrage"), lambda: chat([{"role": "user", "content": user()}])),
+        (sprache.t("+ Anweisungen ans Modell"), lambda: chat(sys_msg + [{"role": "user", "content": user()}])),
         ("+ Werkzeugliste", lambda: chat(sys_msg + [{"role": "user", "content": user()}], True)),
-        ("+ Streaming (genau wie im Chat)",
+        (sprache.t("+ Streaming (genau wie im Chat)"),
          lambda: chat(sys_msg + [{"role": "user", "content": user()}], True, True)),
     ]
     # Vorher einmal mit der richtigen Größe laden – das Laden soll nicht mitgemessen werden.
@@ -84,17 +85,17 @@ def run(backend, model: str, num_ctx: int, system: str | None, tools: list | Non
 def verdict(res: dict) -> str:
     st = [s for s in res["schritte"] if s.get("lesen_tps")]
     if not st:
-        return "Keine Messwerte erhalten. Läuft Ollama und ist das Modell geladen?"
+        return sprache.t("Keine Messwerte erhalten. Läuft Ollama und ist das Modell geladen?")
     if res.get("gpu_prozent") is not None and res["gpu_prozent"] < 100:
-        return (f"Das Modell liegt nur zu {res['gpu_prozent']} % im Grafikspeicher. Der Rest läuft auf dem "
-                "Prozessor und bremst stark. Abhilfe: in ⚙ die Kontextgröße verkleinern.")
+        return (sprache.t("Das Modell liegt nur zu {0} % im Grafikspeicher. Der Rest läuft auf dem Prozessor und "
+                  "bremst stark. Abhilfe: in ⚙ die Kontextgröße verkleinern.", res['gpu_prozent']))
     base = st[0]["lesen_tps"]
     if base < 400:
-        return (f"Schon die einfachste Anfrage liest nur {base} Token/s. Das liegt an Ollama oder am Laptop, "
-                "nicht an AI Code Assistant. Laptop am Netzteil? Windows-Energiemodus auf „Beste Leistung“?")
+        return (sprache.t("Schon die einfachste Anfrage liest nur {0} Token/s. Das liegt an Ollama oder am Laptop, "
+                  "nicht an AI Code Assistant. Laptop am Netzteil? Windows-Energiemodus auf „Beste Leistung“?", base))
     for s in st[1:]:
         if s["lesen_tps"] < base * 0.5:
-            return (f"Bremse gefunden: Ab „{s['label']}“ sinkt das Lesen von {base} auf {s['lesen_tps']} Token/s.")
-    return (f"Lesen überall schnell (um {base} Token/s). Die Anfragen von AI Code Assistant sind nicht die Bremse. "
-            "Bitte eine normale Aufgabe stellen und danach die Datei messungen.jsonl schicken – "
-            "sie enthält jetzt die Werte jedes einzelnen Modellaufrufs.")
+            return (sprache.t("Bremse gefunden: Ab „{0}“ sinkt das Lesen von {1} auf {2} Token/s.", s['label'], base, s['lesen_tps']))
+    return (sprache.t("Lesen überall schnell (um {0} Token/s). Die Anfragen von AI Code Assistant sind nicht die "
+              "Bremse. Bitte eine normale Aufgabe stellen und danach die Datei messungen.jsonl schicken "
+              "– sie enthält jetzt die Werte jedes einzelnen Modellaufrufs.", base))

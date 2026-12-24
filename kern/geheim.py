@@ -11,6 +11,8 @@ import base64
 import re
 import sys
 
+from . import sprache
+
 PREFIX = "dpapi:"
 MASKE = "********"
 _ENTROPY = b"AI Code Assistant"
@@ -78,8 +80,8 @@ def protect(value: str) -> str:
 
 def hinweise() -> list[str]:
     """Für die Oberfläche: sagen, wenn etwas unverschlüsselt gespeichert werden musste."""
-    return ["Windows konnte einen Schlüssel oder ein Passwort nicht verschlüsseln. Es liegt jetzt unverschlüsselt im "
-            "Datenordner. Starte die App neu und speichere den Zugang noch einmal."] if _klartext else []
+    return [sprache.t("Windows konnte einen Schlüssel oder ein Passwort nicht verschlüsseln. Es liegt jetzt unverschlüsselt im "
+            "Datenordner. Starte die App neu und speichere den Zugang noch einmal.")] if _klartext else []
 
 
 def unprotect(value: str) -> tuple[str, bool]:
@@ -134,7 +136,7 @@ def aufdecken(neu: list[str], alt: list[str]) -> list[str]:
     verdeckt = verdecken_liste(alt)[0]
     if neu == verdeckt:
         return list(alt)
-    neu_fehlt = ValueError("Bitte den verdeckten Wert (********) neu eintragen.")
+    neu_fehlt = ValueError(sprache.t("Bitte den verdeckten Wert (********) neu eintragen."))
     out: list[str | None] = [None if MASKE in a else a for a in neu]
     frei = set(range(len(alt)))
     for i, a in enumerate(neu):                 # 1. unveränderte Angaben, bei „--token ********“ zählt auch der Schalter davor

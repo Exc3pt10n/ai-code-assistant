@@ -25,6 +25,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import sprache
 from .project import netzpfad
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -273,7 +274,7 @@ def lint_mypy(root: Path, changes: dict, lines: dict, trust_project: bool = Fals
         cfg = _mypy_ohne_erweiterungen(root)
         if cfg is None:
             if hinweise is not None:
-                hinweise.append(_HINWEIS_MYPY)
+                hinweise.append(sprache.t(_HINWEIS_MYPY))
             return None
         with tempfile.TemporaryDirectory(prefix="aica-lint-") as td:
             (Path(td) / "mypy.ini").write_text(cfg, encoding="utf-8")
@@ -499,10 +500,10 @@ def lint_abap_files(root: Path, changes: dict) -> tuple[str, list[Issue]] | None
             main = re.sub(r"_?tests?$", "", m.group(1))
             hint = (f" Local test classes (FOR TESTING) belong in {main}.clas.testclasses.abap, next to "
                     f"{main}.clas.abap – move them there and delete {base}.")
-        issues.append(Issue("ABAP-Dateien", rel, 1, "",
+        issues.append(Issue(sprache.t("ABAP-Dateien"), rel, 1, "",
                             f"The file name {base} means the global {kind.lower()} {name.upper()}, but the file "
                             f"has no `{kind} {name} DEFINITION PUBLIC`." + hint))
-    return ("ABAP-Dateien", issues) if ran else None
+    return (sprache.t("ABAP-Dateien"), issues) if ran else None
 
 
 def lint_abap(root: Path, changes: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
@@ -667,7 +668,7 @@ def lint_cargo(root: Path, changes: dict, lines: dict, trust_project: bool = Fal
         return None
     if not trust_project:
         if hinweise is not None:
-            hinweise.append(_HINWEIS_CARGO)
+            hinweise.append(sprache.t(_HINWEIS_CARGO))
         return None
     out = _run([exe, "check", "--message-format", "short", "--quiet"], root, timeout=TIMEOUT * 3)
     if out is None:
@@ -808,17 +809,17 @@ def lint_calls(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     t_now, t_before = table(now), table(before)
     new: list[Issue] = []
     for rel in relevant:
-        after = [Issue("Aufrufe", rel, ln, "", msg) for ln, msg in pycheck.call_problems(now[rel], t_now)]
-        old = [Issue("Aufrufe", rel, ln, "", msg) for ln, msg in pycheck.call_problems(before[rel], t_before)] \
+        after = [Issue(sprache.t("Aufrufe"), rel, ln, "", msg) for ln, msg in pycheck.call_problems(now[rel], t_now)]
+        old = [Issue(sprache.t("Aufrufe"), rel, ln, "", msg) for ln, msg in pycheck.call_problems(before[rel], t_before)] \
             if rel in before else []
         new += _new_only(after, old)
         if rel in changes:
             # Neu undefinierte Namen (vergessener Import): fällt sonst erst beim Ausführen als NameError auf –
             # und ein Selbsttest zeigt dann oft nur „Regel nicht erfüllt“ ohne den Grund
             for name, ln in pycheck.new_undefined_names(before.get(rel), now[rel]).items():
-                new.append(Issue("Aufrufe", rel, ln, "",
+                new.append(Issue(sprache.t("Aufrufe"), rel, ln, "",
                                  f"name '{name}' is not defined (NameError when this line runs) – missing import?"))
-    return "Aufrufe", new
+    return sprache.t("Aufrufe"), new
 
 
 # ---------------------------------------------------------------- Einstieg
@@ -931,14 +932,14 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
             if o_kind == "obj" and n_kind == "one":
                 one = next((x[1:] for x in n_names if x.startswith("=")), "?")
                 was = ", ".join(sorted(x for x in o_names if not x.startswith("=")))
-                issues.append(Issue("Schnittstelle", rel, n_line or 1, "",
+                issues.append(Issue(sprache.t("Schnittstelle"), rel, n_line or 1, "",
                                     f"export changed: before `module.exports = {{ {was} }}`, now `module.exports = "
                                     f"{one}`. Code that does `const {{ {was} }} = require(...)` breaks." + keep))
                 continue
             gone = sorted(x for x in o_names - n_names if not x.startswith("="))
             if o_kind == "one" and n_kind == "obj":
                 gone = [x[1:] for x in o_names if x.startswith("=")]
-                issues.append(Issue("Schnittstelle", rel, n_line or 1, "",
+                issues.append(Issue(sprache.t("Schnittstelle"), rel, n_line or 1, "",
                                     f"export changed: before `module.exports = {gone[0]}`, now an object. Code that "
                                     f"does `const {gone[0]} = require(...)` breaks." + keep))
                 continue
@@ -953,7 +954,7 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                 others = {r: _strip_comments("cs", t) for r, t in others.items()}    # //- und /* */-Kommentare
                 gone = [x for x in gone if any(re.search(r"\b" + re.escape(x) + r"\b", t) for t in others.values())]
             for name in gone if report_names else ():
-                issues.append(Issue("Schnittstelle", rel, n_line or 1, "",
+                issues.append(Issue(sprache.t("Schnittstelle"), rel, n_line or 1, "",
                                     f"`{name}` was exported before and is no longer exported – callers break." + keep))
         elif low.endswith(".py") and not os.path.basename(low).startswith("test"):
             ran = True
@@ -974,7 +975,7 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                 pat = re.compile(r"\b" + re.escape(name) + r"\b")
                 if not any(pat.search(t) for t in others.values()):
                     continue
-                issues.append(Issue("Schnittstelle", rel, 1, "",
+                issues.append(Issue(sprache.t("Schnittstelle"), rel, 1, "",
                                     f"`{name}` (function/class) existed before and is gone now – imports and calls "
                                     "of it break." + keep))
         elif low.endswith((".php", ".cs")):
@@ -996,10 +997,10 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                 if not users:
                     continue
                 kind = "function/method/class" if lang == "php" else "public type/member"
-                issues.append(Issue("Schnittstelle", rel, 1, "",
+                issues.append(Issue(sprache.t("Schnittstelle"), rel, 1, "",
                                     f"`{name}` ({kind}) existed before and is gone now – it is still used in "
                                     f"{', '.join(users[:3])}." + keep))
-    return ("Schnittstelle", issues) if ran else None
+    return (sprache.t("Schnittstelle"), issues) if ran else None
 
 
 def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False,
@@ -1011,8 +1012,8 @@ def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False
     used, found = sprachserver.type_errors(root, changes, lines, trust_project=trust_project, vertraut=vertraut)
     if not used:
         return None
-    return (f"Sprachserver {', '.join(used)}",
-            [Issue("Sprachserver", rel, ln, code, msg) for rel, ln, code, msg in found])
+    return (sprache.t("Sprachserver {0}", ', '.join(used)),
+            [Issue(sprache.t("Sprachserver"), rel, ln, code, msg) for rel, ln, code, msg in found])
 
 
 def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
@@ -1046,7 +1047,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     ruff_names = {(i.path, i.line) for i in issues if i.code == "F821"}
     seen, uniq = set(), []
     for i in issues:
-        if i.tool == "Aufrufe" and "is not defined (NameError" in i.msg and (i.path, i.line) in ruff_names:
+        if i.tool == sprache.t("Aufrufe") and "is not defined (NameError" in i.msg and (i.path, i.line) in ruff_names:
             continue                     # ruff meldet dasselbe schon
         k = (i.path, i.line, i.msg)
         if k not in seen:

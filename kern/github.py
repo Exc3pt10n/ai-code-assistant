@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import gitsicher
+from . import gitsicher, sprache
 from .config import ersetzen
 
 # Anmelden mit dem GitHub-Konto („Device Flow“): Die App zeigt einen kurzen Code, du bestätigst ihn im Browser
@@ -67,21 +67,21 @@ def _form_post(url: str, fields: dict, timeout: int = 20) -> dict:
         try:
             return json.loads(e.read() or b"{}") | {"_status": e.code}
         except ValueError:
-            raise GitHubError(f"GitHub-Fehler {e.code} bei der Anmeldung.", e.code) from None
+            raise GitHubError(sprache.t("GitHub-Fehler {0} bei der Anmeldung.", e.code), e.code) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise GitHubError(f"GitHub nicht erreichbar ({getattr(e, 'reason', e)}).") from None
+        raise GitHubError(sprache.t("GitHub nicht erreichbar ({0}).", getattr(e, 'reason', e))) from None
 
 
 def device_start(client_id: str, web: str = "https://github.com") -> dict:
     """Anmeldung beginnen: liefert user_code (zum Eintippen bei GitHub), verification_uri, device_code, interval."""
     if not client_id:
-        raise GitHubError("Anmelden mit dem GitHub-Konto ist in dieser Version noch nicht eingerichtet.")
+        raise GitHubError(sprache.t("Anmelden mit dem GitHub-Konto ist in dieser Version noch nicht eingerichtet."))
     d = _form_post(web.rstrip("/") + "/login/device/code", {"client_id": client_id, "scope": OAUTH_SCOPES})
     if not d.get("device_code"):
-        msg = d.get("error_description") or d.get("error") or "keine Antwort"
+        msg = d.get("error_description") or d.get("error") or sprache.t("keine Antwort")
         if d.get("error") == "device_flow_disabled":
-            msg = "Bei der OAuth-App ist „Enable Device Flow“ nicht eingeschaltet."
-        raise GitHubError(f"GitHub-Anmeldung nicht möglich: {msg}")
+            msg = sprache.t("Bei der OAuth-App ist „Enable Device Flow“ nicht eingeschaltet.")
+        raise GitHubError(sprache.t("GitHub-Anmeldung nicht möglich: {0}", msg))
     return {"device_code": d["device_code"], "user_code": d.get("user_code", ""),
             "verification_uri": d.get("verification_uri") or web.rstrip("/") + "/login/device",
             "interval": int(d.get("interval", 5)), "expires_in": int(d.get("expires_in") or 900)}
@@ -97,9 +97,9 @@ def device_poll(client_id: str, device_code: str, web: str = "https://github.com
     err = d.get("error", "")
     if err in ("authorization_pending", "slow_down"):
         return ("pending" if err == "authorization_pending" else "slow_down"), ""
-    return "error", {"expired_token": "Der Code ist abgelaufen – bitte noch einmal anmelden.",
-                     "access_denied": "Die Anmeldung wurde bei GitHub abgelehnt."}.get(
-        err, d.get("error_description") or err or "unbekannter Fehler")
+    return "error", {"expired_token": sprache.t("Der Code ist abgelaufen – bitte noch einmal anmelden."),
+                     "access_denied": sprache.t("Die Anmeldung wurde bei GitHub abgelehnt.")}.get(
+        err, d.get("error_description") or err or sprache.t("unbekannter Fehler"))
 
 
 class GitHubError(Exception):
@@ -187,7 +187,7 @@ class _GleicherRechner(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         alt, neu = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
         if alt.scheme == "https" and neu.scheme != "https":
-            raise urllib.error.URLError("Weiterleitung auf eine unverschlüsselte Adresse abgelehnt")
+            raise urllib.error.URLError(sprache.t("Weiterleitung auf eine unverschlüsselte Adresse abgelehnt"))
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is not None and (alt.scheme, alt.hostname, alt.port) != (neu.scheme, neu.hostname, neu.port):
             new.remove_header("Authorization")
@@ -207,13 +207,13 @@ class GitHub:
     # ---------- API ----------
     def _req(self, method: str, path: str, body: dict | None = None, accept: str = "application/vnd.github+json"):
         if not self.token:
-            raise GitHubError("GitHub ist nicht verbunden (⚙ → GitHub).")
+            raise GitHubError(sprache.t("GitHub ist nicht verbunden (⚙ → GitHub)."))
         url = path if path.startswith("http") else self.api + path
         eigen = gitsicher.bei_github(url, self.api)
         if not eigen:                        # Datei-Inhalt von einem anderen GitHub-Rechner: ohne Schlüssel
             u = urllib.parse.urlsplit(url)
             if u.scheme != "https" or not re.search(r"(^|\.)(github\.com|githubusercontent\.com)$", u.hostname or ""):
-                raise GitHubError("GitHub hat eine fremde Adresse genannt; sie wird nicht abgerufen.")
+                raise GitHubError(sprache.t("GitHub hat eine fremde Adresse genannt; sie wird nicht abgerufen."))
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
             "Accept": accept, **({"Authorization": f"Bearer {self.token}"} if eigen else {}), "User-Agent": "AI-Code-Assistant",
@@ -233,18 +233,18 @@ class GitHub:
             except ValueError:
                 pass
             if e.code in (403, 429) and (wait := _limit_wait(e.headers)):
-                raise RateLimited("GitHub nimmt gerade keine weiteren Abfragen an (Limit erreicht).", e.code, wait) from None
+                raise RateLimited(sprache.t("GitHub nimmt gerade keine weiteren Abfragen an (Limit erreicht)."), e.code, wait) from None
             if e.code == 401:
-                raise GitHubError("Der GitHub-Schlüssel ist ungültig oder abgelaufen.", 401) from None
+                raise GitHubError(sprache.t("Der GitHub-Schlüssel ist ungültig oder abgelaufen."), 401) from None
             if e.code == 403:
-                raise GitHubError(f"GitHub verweigert das (fehlende Berechtigung des Schlüssels?). {msg}", 403) from None
+                raise GitHubError(sprache.t("GitHub verweigert das (fehlende Berechtigung des Schlüssels?). {0}", msg), 403) from None
             if e.code == 404:
-                raise GitHubError("Nicht gefunden (oder der Schlüssel hat keinen Zugriff darauf).", 404) from None
+                raise GitHubError(sprache.t("Nicht gefunden (oder der Schlüssel hat keinen Zugriff darauf)."), 404) from None
             if e.code == 422:
-                raise GitHubError(f"GitHub lehnt ab: {msg}", 422) from None
-            raise GitHubError(f"GitHub-Fehler {e.code}: {msg}", e.code) from None
+                raise GitHubError(sprache.t("GitHub lehnt ab: {0}", msg), 422) from None
+            raise GitHubError(sprache.t("GitHub-Fehler {0}: {1}", e.code, msg), e.code) from None
         except (urllib.error.URLError, OSError) as e:
-            raise GitHubError(f"GitHub nicht erreichbar ({getattr(e, 'reason', e)}).") from None
+            raise GitHubError(sprache.t("GitHub nicht erreichbar ({0}).", getattr(e, 'reason', e))) from None
 
     def user(self) -> dict:
         u, h = self._req("GET", "/user")
@@ -272,7 +272,7 @@ class GitHub:
     def read(self, full_name: str, path: str = "", ref: str = "") -> dict:
         """Datei oder Ordner aus einem Repository lesen, ohne es herunterzuladen."""
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", full_name or ""):
-            raise GitHubError("Repository bitte als besitzer/name angeben.")
+            raise GitHubError(sprache.t("Repository bitte als besitzer/name angeben."))
         q = f"?ref={urllib.parse.quote(ref)}" if ref else ""
         data, _ = self._req("GET", f"/repos/{full_name}/contents/{urllib.parse.quote(path.strip('/'))}{q}")
         if isinstance(data, list):
@@ -288,7 +288,7 @@ class GitHub:
     def create_repo(self, name: str, private: bool = True, description: str = "") -> dict:
         name = re.sub(r"[^\w.-]+", "-", (name or "").strip()).strip("-.")
         if not name:
-            raise GitHubError("Bitte einen Namen für das Repository angeben.")
+            raise GitHubError(sprache.t("Bitte einen Namen für das Repository angeben."))
         r, _ = self._req("POST", "/user/repos", {"name": name, "private": bool(private),
                                                  "description": description or "", "auto_init": False})
         return {"full_name": r["full_name"], "html_url": r["html_url"], "clone_url": r["clone_url"],
@@ -320,14 +320,15 @@ class GitHub:
         if not urls or not all(gitsicher.bei_github(u, self.web) for u in urls):
             return None, ""
         if args[0] not in ("clone", "ls-remote") and (eigen := gitsicher.verbindung_eigen(cwd)):
-            return None, ("Der GitHub-Schlüssel wurde nicht mitgeschickt, weil das Projekt eigene Verbindungs-Einstellungen hat "
-                          f"({gitsicher.namen(eigen)}). Wenn du sie brauchst, trage sie mit „git config --global“ ein.")
+            return None, (sprache.t("Der GitHub-Schlüssel wurde nicht mitgeschickt, weil das Projekt eigene "
+                            "Verbindungs-Einstellungen hat ({0}). Wenn du sie brauchst, trage sie mit „git config "
+                            "--global“ ein.", gitsicher.namen(eigen)))
         return gitsicher.anmelden(self.token, self.web), ""
 
     def _git(self, args: list[str], cwd: Path, timeout: int = 600, hooks: bool = False) -> str:
         """git für die App. Den Schlüssel bekommen nur Netzbefehle zu GitHub; Hooks und Filter sehen ihn nie."""
         if not git_available():
-            raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
+            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win"))
         if args[0] == "pull":
             return self._holen(cwd, timeout)
         an, grund = self._anmeldung(args, cwd) if args[0] in ("fetch", "push", "clone", "ls-remote") else (None, "")
@@ -336,20 +337,20 @@ class GitHub:
             r = gitsicher.run(args, cwd, text=True, timeout=timeout, hooks=hooks, anmeldung=an,
                               protokolle=self.web.split(":")[0] if an else gitsicher.PROTOKOLLE)
         except subprocess.TimeoutExpired:
-            raise GitHubError(f"git {args[0]} hat zu lange gedauert (über {timeout // 60} Minuten).") from None
+            raise GitHubError(sprache.t("git {0} hat zu lange gedauert (über {1} Minuten).", args[0], timeout // 60)) from None
         if r.gesperrt:
             raise GitHubError(r.stderr)
         if r.returncode:
             err = verbergen((r.stderr or r.stdout).strip(), self.token)
-            raise GitHubError(f"git {args[0]} fehlgeschlagen: {err[-600:]}" + (f"\n{grund}" if grund else ""))
+            raise GitHubError(sprache.t("git {0} fehlgeschlagen: {1}", args[0], err[-600:]) + (f"\n{grund}" if grund else ""))
         return r.stdout
 
     def _holen(self, cwd: Path, timeout: int = 300) -> str:
         """„git pull --ff-only“ in zwei Schritten: abrufen mit Schlüssel, eintragen ohne (dabei laufen Filter)."""
         zweig = self._git(["branch", "--show-current"], cwd).strip()
         if not zweig or not gitsicher._config(cwd, f"branch.{zweig}.merge"):
-            raise GitHubError("git pull fehlgeschlagen: There is no tracking information for the current branch. "
-                              "(Diesen Zweig gibt es auf GitHub noch nicht.)")
+            raise GitHubError(sprache.t("git pull fehlgeschlagen: There is no tracking information for the current branch. "
+                              "(Diesen Zweig gibt es auf GitHub noch nicht.)"))
         self._git(["fetch", "-q"], cwd, timeout)
         remote = gitsicher.fern(cwd, zweig)
         try:
@@ -361,8 +362,8 @@ class GitHub:
     # ---------- Hooks und Ziele beim Hochladen ----------
     def _ziel_pruefen(self, root: Path, urls: list[str]) -> None:
         if fremd := gitsicher.ziel_hooks(root, urls):
-            raise GitHubError("Das Ziel zum Hochladen liegt im Projekt selbst und startet dabei eigene Programme "
-                              f"({', '.join(fremd[:5])}). Bitte ein anderes Ziel für „origin“ eintragen.")
+            raise GitHubError(sprache.t("Das Ziel zum Hochladen liegt im Projekt selbst und startet dabei eigene Programme ({0}). "
+                                "Bitte ein anderes Ziel für „origin“ eintragen.", ', '.join(fremd[:5])))
 
     def _haken_klaeren(self, root: Path, antwort: str = "", urls: list[str] | None = None) -> bool:
         """Dürfen die Hooks des Projekts bei Commit und Hochladen laufen? Beim ersten Mal fragt NeedsConfirm („hooks“);
@@ -371,8 +372,8 @@ class GitHub:
         stand, h = gitsicher.haken_stand(root, gitsicher.COMMIT_HOOKS | gitsicher.PUSH_HOOKS)
         if stand == "offen":
             if antwort not in ("ja", "nein"):
-                raise NeedsConfirm(f"Dieses Projekt hat eigene Git-Hooks ({h['anzeige']}), die beim Speichern und Hochladen "
-                                   "Programme starten.", "hooks", info={"ordner": h["anzeige"], "befehle": h["zeilen"]})
+                raise NeedsConfirm(sprache.t("Dieses Projekt hat eigene Git-Hooks ({0}), die beim Speichern und Hochladen Programme "
+                                     "starten.", h['anzeige']), "hooks", info={"ordner": h["anzeige"], "befehle": h["zeilen"]})
             gitsicher.haken_antwort(h, antwort == "ja")
             stand = antwort
         return stand == "ja"
@@ -397,14 +398,14 @@ class GitHub:
             dest = dest_root / repo.get("full_name", repo["name"]).replace("/", "-")    # gleicher Name, anderer Besitzer
         if (dest / ".git").exists():
             if not self._same_repo(dest, repo["clone_url"]):
-                raise GitHubError(f"Der Ordner {dest} gehört schon zu einem anderen Repository.")
+                raise GitHubError(sprache.t("Der Ordner {0} gehört schon zu einem anderen Repository.", dest))
             try:
                 self._git(["pull", "--ff-only", "-q"], dest, timeout=300)
             except GitHubError:
                 pass   # lokale Änderungen o. Ä.: vorhandenen Stand einfach öffnen
             return dest
         if dest.exists() and any(dest.iterdir()):
-            raise GitHubError(f"Der Ordner {dest} existiert bereits und ist kein Klon dieses Repositorys.")
+            raise GitHubError(sprache.t("Der Ordner {0} existiert bereits und ist kein Klon dieses Repositorys.", dest))
         # Erst nebenan: Ein abgebrochener Klon (Zeitlimit, App beendet) gälte sonst beim nächsten Mal als fertig
         teil = dest.with_name(f".{dest.name}.teil")
         _entfernen(teil)
@@ -415,7 +416,7 @@ class GitHub:
             gitsicher.lfs_einrichten(teil)
             ersetzen(teil, dest)
         except OSError as e:
-            raise GitHubError(f"Der Ordner {dest} ließ sich nicht anlegen: {e}") from None
+            raise GitHubError(sprache.t("Der Ordner {0} ließ sich nicht anlegen: {1}", dest, e)) from None
         finally:
             _entfernen(teil)
         return dest
@@ -438,15 +439,15 @@ class GitHub:
         bei Funden wird nur nach Bestätigung (secrets_ok=True) hochgeladen."""
         root = Path(root)
         if not git_available():
-            raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
+            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win"))
         if (root / ".git").exists():
             remotes = self._git(["remote"], root).split()
             if "origin" in remotes:
                 url = self._git(["remote", "get-url", "origin"], root).strip()
-                raise GitHubError(f"Das Projekt ist schon mit einem Repository verbunden: {url}")
+                raise GitHubError(sprache.t("Das Projekt ist schon mit einem Repository verbunden: {0}", url))
         if not private and not secrets_ok:
             self._check_secrets(root, scan_secrets(root, revs=["HEAD"], token=self.token),
-                                "Bevor das Projekt öffentlich wird")
+                                sprache.t("Bevor das Projekt öffentlich wird"))
         haken = self._haken_klaeren(root, hooks) if (root / ".git").exists() else False
         if not (root / ".git").exists():     # früher nur bei privaten Repos – öffentliche scheiterten an „git add“
             try:
@@ -459,7 +460,7 @@ class GitHub:
         skipped = self._stage_all(root)
         has_staged = bool(self._git(["diff", "--cached", "--name-only"], root).strip())
         if has_staged or not self._has_commits(root):
-            self._git(["commit", "-q", "--allow-empty", "-m", "Erster Stand (von AI Code Assistant hochgeladen)"], root, hooks=haken)
+            self._git(["commit", "-q", "--allow-empty", "-m", sprache.t("Erster Stand (von AI Code Assistant hochgeladen)")], root, hooks=haken)
         repo = self.create_repo(name, private, description)
         branch = self._git(["branch", "--show-current"], root).strip() or "main"
         self._git(["remote", "add", "origin", repo["clone_url"]], root)
@@ -479,7 +480,7 @@ class GitHub:
         # Gelöschtes (d) darf mit: Es verrät nichts, und oft soll die Datei gerade deshalb aus dem Repository
         staged = self._git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d", "-z"], root).split("\0")
         skipped = [f for f in staged if f and SECRET_PATTERNS.search(f)]
-        aus = [rel + " (eigenes Git-Projekt, das Programme starten würde)" for rel, _ in gitsicher.schlechte_unterprojekte(root)]
+        aus = [rel + sprache.t(" (eigenes Git-Projekt, das Programme starten würde)") for rel, _ in gitsicher.schlechte_unterprojekte(root)]
         if skipped:      # nur nicht vormerken – „rm --cached“ löschte eine schon bekannte Datei aus dem Repository
             how = ["reset", "-q"] if self._has_commits(root) else ["rm", "--cached", "-q"]
             self._git([*how, "--", *(":(literal)" + f for f in skipped)], root)
@@ -487,11 +488,11 @@ class GitHub:
 
     def _need_repo(self, root: Path) -> str:
         if not git_available():
-            raise GitHubError("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win")
+            raise GitHubError(sprache.t("Git ist nicht installiert. Bitte Git für Windows installieren: https://git-scm.com/download/win"))
         if not (Path(root) / ".git").exists():
-            raise GitHubError("Dieses Projekt ist noch nicht mit GitHub verbunden – zuerst „Auf GitHub veröffentlichen“.")
+            raise GitHubError(sprache.t("Dieses Projekt ist noch nicht mit GitHub verbunden – zuerst „Auf GitHub veröffentlichen“."))
         if "origin" not in self._git(["remote"], root).split():
-            raise GitHubError("Dieses Projekt hat kein GitHub-Repository (Remote „origin“) – zuerst „Auf GitHub veröffentlichen“.")
+            raise GitHubError(sprache.t("Dieses Projekt hat kein GitHub-Repository (Remote „origin“) – zuerst „Auf GitHub veröffentlichen“."))
         return self._git(["branch", "--show-current"], root).strip() or "main"
 
     # ---------- Zweige & Pull-Requests ----------
@@ -553,12 +554,12 @@ class GitHub:
         """Zu einem anderen Zweig wechseln (z. B. zurück zu main) und dessen neuesten Stand holen."""
         root = Path(root)
         if not (root / ".git").exists():
-            raise GitHubError("Dieses Projekt hat noch keine Zweige (kein Git).")
+            raise GitHubError(sprache.t("Dieses Projekt hat noch keine Zweige (kein Git)."))
         if branch.startswith("-") or branch not in {b["name"] for b in self.branches(root)}:
-            raise GitHubError("Diesen Zweig gibt es nicht.")
+            raise GitHubError(sprache.t("Diesen Zweig gibt es nicht."))
         if self._git(["status", "--porcelain"], root).strip():
-            raise GitHubError("Es gibt offene Änderungen, die noch in keinem Commit stehen. Bitte zuerst hochladen "
-                              "oder rückgängig machen, dann den Zweig wechseln.")
+            raise GitHubError(sprache.t("Es gibt offene Änderungen, die noch in keinem Commit stehen. Bitte zuerst hochladen "
+                              "oder rückgängig machen, dann den Zweig wechseln."))
         self._git(["switch", "-q", branch], root)
         try:
             self._git(["pull", "--ff-only", "-q"], root, timeout=300)
@@ -574,14 +575,14 @@ class GitHub:
         root = Path(root)
         branch = self._need_repo(root)
         if not self._git(["branch", "--show-current"], root).strip():
-            raise GitHubError("Gerade ist kein Zweig ausgecheckt, sondern ein einzelner Commit. Bitte zuerst einen Zweig "
-                              "wählen oder anlegen – sonst gehörte der neue Stand zu keinem Zweig.")
+            raise GitHubError(sprache.t("Gerade ist kein Zweig ausgecheckt, sondern ein einzelner Commit. Bitte zuerst einen Zweig "
+                              "wählen oder anlegen – sonst gehörte der neue Stand zu keinem Zweig."))
         base = self.default_branch(root)
         if not secrets_ok and self.is_public(root):
             self._check_secrets(root, scan_secrets(root, files=self._pending_files(root),
                                                    revs=["HEAD", "--not", "--remotes=origin"]
                                                    if self._has_commits(root) else [], token=self.token),
-                                "Das Repository ist öffentlich")
+                                sprache.t("Das Repository ist öffentlich"))
         has_upstream = bool(gitsicher._config(root, f"branch.{branch}.merge"))
         remote = gitsicher.fern(root, branch, hochladen=True) if has_upstream else "origin"
         haken = self._haken_klaeren(root, hooks, gitsicher.adressen(root, remote, hochladen=True))
@@ -594,7 +595,7 @@ class GitHub:
         skipped = self._stage_all(root)
         files = [f for f in self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0") if f]
         if files:
-            self._git(["commit", "-q", "-m", (message or "").strip() or "Änderungen von AI Code Assistant"], root,
+            self._git(["commit", "-q", "-m", (message or "").strip() or sprache.t("Änderungen von AI Code Assistant")], root,
                       timeout=1800 if haken else 600, hooks=haken)
         if created_branch:
             has_upstream, remote = False, "origin"
@@ -602,8 +603,8 @@ class GitHub:
             self._hochladen(root, ["push", "-q", *([] if has_upstream else ["-u", "origin", branch])], remote, [branch], haken, 300)
         except GitHubError as e:
             if "rejected" in str(e) or "fetch first" in str(e) or "non-fast-forward" in str(e):
-                raise GitHubError("Auf GitHub gibt es einen neueren Stand. Bitte zuerst „Neuesten Stand holen“, "
-                                  "dann erneut hochladen. (Deine Änderungen sind lokal gespeichert.)") from None
+                raise GitHubError(sprache.t("Auf GitHub gibt es einen neueren Stand. Bitte zuerst „Neuesten Stand holen“, "
+                                  "dann erneut hochladen. (Deine Änderungen sind lokal gespeichert.)")) from None
             raise
         res = {"committed": len(files), "files": files[:50], "skipped": skipped, "branch": branch, "base": base,
                "new_branch": created_branch, "pr": None, "pr_error": None}
@@ -612,9 +613,9 @@ class GitHub:
             try:
                 res["pr"] = self.find_pr(full, branch)
                 if not res["pr"] and as_pr:
-                    title = (message or "").strip() or f"Änderungen aus {branch}"
+                    title = (message or "").strip() or sprache.t("Änderungen aus {0}", branch)
                     res["pr"] = self.create_pr(full, branch, base, title[:120],
-                                               "Von AI Code Assistant hochgeladen. Bitte prüfen, bevor du zusammenführst.")
+                                               sprache.t("Von AI Code Assistant hochgeladen. Bitte prüfen, bevor du zusammenführst."))
             except GitHubError as e:     # hochgeladen ist es trotzdem – nur der Pull-Request fehlt
                 res["pr_error"] = str(e)
         return res
@@ -629,11 +630,11 @@ class GitHub:
         except GitHubError as e:
             t = str(e)
             if "would be overwritten" in t or "uncommitted" in t:
-                raise GitHubError("Du hast lokale Änderungen an denselben Dateien. Bitte zuerst hochladen "
-                                  "oder die Änderungen rückgängig machen.") from None
+                raise GitHubError(sprache.t("Du hast lokale Änderungen an denselben Dateien. Bitte zuerst hochladen "
+                                  "oder die Änderungen rückgängig machen.")) from None
             if "Not possible to fast-forward" in t or "diverging" in t or "divergent" in t:
-                raise GitHubError("Lokal und auf GitHub gibt es unterschiedliche neue Stände. Das muss von Hand "
-                                  "zusammengeführt werden (z. B. mit „git pull“ im Terminal).") from None
+                raise GitHubError(sprache.t("Lokal und auf GitHub gibt es unterschiedliche neue Stände. Das muss von Hand "
+                                  "zusammengeführt werden (z. B. mit „git pull“ im Terminal).")) from None
             raise
         after = self._git(["rev-parse", "HEAD"], root).strip() if self._has_commits(root) else ""
         changed = []
@@ -658,9 +659,8 @@ class GitHub:
     def _check_secrets(self, root: Path, res: dict, why: str) -> None:
         if res["findings"]:
             n = len(res["findings"])
-            raise NeedsConfirm(f"{why}: mögliche Zugangsdaten gefunden – {n} Fundstelle{'' if n == 1 else 'n'} "
-                               f"({summarize_findings(res['findings'])}). "
-                               "Bitte prüfen – hochgeladen wird erst nach Bestätigung.", "secrets",
+            raise NeedsConfirm(sprache.t("{0}: mögliche Zugangsdaten gefunden – {1} Fundstelle{2} ({3}). Bitte prüfen – hochgeladen "
+                                 "wird erst nach Bestätigung.", why, n, '' if n == 1 else 'n', summarize_findings(res['findings'])), "secrets",
                                findings=res["findings"], info={"scanned_files": res["scanned_files"],
                                                                "scanned_blobs": res["scanned_blobs"]})
 
@@ -704,7 +704,7 @@ class GitHub:
     def build_status(self, full_name: str, branch: str = "") -> dict:
         """Letzter GitHub-Actions-Lauf und neuestes Release."""
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", full_name or ""):
-            raise GitHubError("Repository bitte als besitzer/name angeben.")
+            raise GitHubError(sprache.t("Repository bitte als besitzer/name angeben."))
         q = f"&branch={urllib.parse.quote(branch)}" if branch else ""
         out: dict = {"repo": full_name, "run": None, "release": None, "actions_url": f"{self.web}/{full_name}/actions",
                      "releases_url": f"{self.web}/{full_name}/releases"}
@@ -743,26 +743,26 @@ class GitHub:
         branch = self._need_repo(root)
         target = (target or "").strip().strip("/")
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", target):
-            raise GitHubError("Ziel bitte als besitzer/name angeben.")
+            raise GitHubError(sprache.t("Ziel bitte als besitzer/name angeben."))
         if not self._has_commits(root):
-            raise GitHubError("Das Projekt hat noch keinen gespeicherten Stand, der umziehen könnte.")
+            raise GitHubError(sprache.t("Das Projekt hat noch keinen gespeicherten Stand, der umziehen könnte."))
         current = self.repo_name(root)
         if current and current.lower() == target.lower():
-            raise GitHubError("Das Projekt liegt schon in diesem Repository.")
+            raise GitHubError(sprache.t("Das Projekt liegt schon in diesem Repository."))
         info = self.repo_info(target)
         if not info:
-            raise GitHubError(f"Repository {target} nicht gefunden.")
+            raise GitHubError(sprache.t("Repository {0} nicht gefunden.", target))
         if info["archived"]:
-            raise GitHubError(f"{target} ist archiviert (nur lesbar) – bitte ein anderes Ziel wählen.")
+            raise GitHubError(sprache.t("{0} ist archiviert (nur lesbar) – bitte ein anderes Ziel wählen.", target))
         if info["can_push"] is False:
-            raise GitHubError(f"Du darfst in {target} nicht hochladen.")
+            raise GitHubError(sprache.t("Du darfst in {0} nicht hochladen.", target))
         url = info["clone_url"]
         if self._git(["ls-remote", "--heads", "--tags", url], root, timeout=120).strip():
-            raise GitHubError(f"{target} ist nicht leer. Umziehen geht nur in ein leeres Repository "
-                              "(auf GitHub neu anlegen, ohne README, Lizenz oder .gitignore).")
+            raise GitHubError(sprache.t("{0} ist nicht leer. Umziehen geht nur in ein leeres Repository (auf GitHub neu anlegen, "
+                                "ohne README, Lizenz oder .gitignore).", target))
         if not info["private"] and not public_ok:
-            raise NeedsConfirm(f"{target} ist ÖFFENTLICH: Jeder kann danach den Code und die komplette Geschichte "
-                               "sehen. Bitte bestätigen.", "public", info={"target": target, "html_url": info["html_url"]})
+            raise NeedsConfirm(sprache.t("{0} ist ÖFFENTLICH: Jeder kann danach den Code und die komplette Geschichte sehen. Bitte "
+                                 "bestätigen.", target), "public", info={"target": target, "html_url": info["html_url"]})
         haken = self._haken_klaeren(root, hooks, [url])
         try:                             # neueste Stände vom alten Repo holen, damit alles mitkommt
             self._git(["fetch", "-q", "origin"], root, timeout=300)
@@ -771,7 +771,7 @@ class GitHub:
         revs = ["--branches", "--tags", "--remotes=origin"]
         if not info["private"] and not secrets_ok:
             self._check_secrets(root, scan_secrets(root, files=[], revs=revs, token=self.token),
-                                f"{target} ist öffentlich")
+                                sprache.t("{0} ist öffentlich", target))
         local = [b for b in self._git(["for-each-ref", "--format=%(refname:strip=2)", "refs/heads"], root).split() if b]
         remote = [b for b in self._git(["for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin"],
                                        root).split() if b and b != "HEAD"]
@@ -821,12 +821,12 @@ def _strip_url(url: str) -> str:
 def run_text(status: str | None, conclusion: str | None) -> str:
     """GitHub-Actions-Zustand in einfachen Worten."""
     if status and status != "completed":
-        return {"queued": "wartet", "waiting": "wartet", "pending": "wartet", "requested": "wartet",
-                "in_progress": "läuft"}.get(status, "läuft")
-    return {"success": "erfolgreich", "failure": "fehlgeschlagen", "cancelled": "abgebrochen",
-            "skipped": "übersprungen", "timed_out": "Zeitüberschreitung", "action_required": "wartet auf Freigabe",
-            "neutral": "fertig", "startup_failure": "konnte nicht starten",
-            "stale": "veraltet"}.get(conclusion or "", conclusion or "unbekannt")
+        return {"queued": sprache.t("wartet"), "waiting": sprache.t("wartet"), "pending": sprache.t("wartet"), "requested": sprache.t("wartet"),
+                "in_progress": sprache.t("läuft")}.get(status, sprache.t("läuft"))
+    return {"success": sprache.t("erfolgreich"), "failure": sprache.t("fehlgeschlagen"), "cancelled": sprache.t("abgebrochen"),
+            "skipped": sprache.t("übersprungen"), "timed_out": sprache.t("Zeitüberschreitung"), "action_required": sprache.t("wartet auf Freigabe"),
+            "neutral": sprache.t("fertig"), "startup_failure": sprache.t("konnte nicht starten"),
+            "stale": sprache.t("veraltet")}.get(conclusion or "", conclusion or sprache.t("unbekannt"))
 
 
 # ---------------------------------------------------------------- Zugangsdaten finden (B1)
@@ -859,7 +859,7 @@ def _mask(value: str) -> str:
     if v.startswith("-----BEGIN"):
         return v
     keep = 4 if len(v) > 10 else 1
-    return f"{v[:keep]}…({len(v)} Zeichen)"
+    return sprache.t("{0}…({1} Zeichen)", v[:keep], len(v))
 
 
 def _is_env_file(path: str) -> bool:
@@ -877,15 +877,15 @@ def scan_text(path: str, text: str) -> list[dict]:
         for kind, rx in SECRET_RULES:
             for m in rx.finditer(line):
                 value = m.group(m.lastindex or 0) if m.lastindex else m.group(0)
-                if kind in ("Passwort/Schlüssel im Code", "Passwort in einer Adresse") and PLACEHOLDER.match(value):
+                if kind in ("Passwort/Schlüssel im Code", sprache.t("Passwort in einer Adresse")) and PLACEHOLDER.match(value):
                     continue
-                out.append({"file": path, "line": no, "kind": kind, "preview": _mask(value)})
+                out.append({"file": path, "line": no, "kind": sprache.t(kind), "preview": _mask(value)})
                 break
         if env and not line.lstrip().startswith("#"):
             m = ENV_LINE.match(line)
             if m and m.group(2).strip("'\" ") and not PLACEHOLDER.match(m.group(2).strip("'\" ")) and \
                     not any(f["line"] == no for f in out):
-                out.append({"file": path, "line": no, "kind": ".env-Eintrag",
+                out.append({"file": path, "line": no, "kind": sprache.t(".env-Eintrag"),
                             "preview": f"{m.group(1)}={_mask(m.group(2).strip(chr(39) + chr(34)))}"})
     return out
 
@@ -969,7 +969,7 @@ def scan_secrets(root: Path, files: list[str] | None = None, revs: list[str] | N
             for sha, size in blobs:
                 path = paths[sha]
                 if SECRET_PATTERNS.search(path):
-                    hits.append((sha, {"file": path, "line": 0, "kind": "Datei mit Zugangsdaten",
+                    hits.append((sha, {"file": path, "line": 0, "kind": sprache.t("Datei mit Zugangsdaten"),
                                        "preview": path.rsplit("/", 1)[-1]}))
             # Inhalte in Paketen lesen
             want = [(s, n) for s, n in blobs if n <= MAX_SCAN_BYTES]
@@ -1007,7 +1007,7 @@ def scan_secrets(root: Path, files: list[str] | None = None, revs: list[str] | N
 def summarize_findings(findings: list[dict], n: int = 3) -> str:
     parts = [f"{f['kind']} in {f['file']}" + (f":{f['line']}" if f.get("line") else "") for f in findings[:n]]
     more = len(findings) - n
-    return ", ".join(parts) + (f" und {more} weitere" if more > 0 else "")
+    return ", ".join(parts) + (sprache.t(" und {0} weitere", more) if more > 0 else "")
 
 
 # ---------------------------------------------------------------- Lizenz (B2)
@@ -1026,19 +1026,19 @@ APACHE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d3
 
 def license_text(kind: str, name: str, year: str | int, project: str = "") -> str:
     if kind not in LICENSES:
-        raise GitHubError("Unbekannte Lizenz.")
+        raise GitHubError(sprache.t("Unbekannte Lizenz."))
     name = re.sub(r"\s+", " ", str(name or "")).strip()
     if not name:
-        raise GitHubError("Bitte den Namen des Rechteinhabers angeben (du selbst oder deine Firma).")
+        raise GitHubError(sprache.t("Bitte den Namen des Rechteinhabers angeben (du selbst oder deine Firma)."))
     if len(name) > 120 or re.search(r"[<>{}\[\]]", name):
-        raise GitHubError("Der Name enthält ungültige Zeichen.")
+        raise GitHubError(sprache.t("Der Name enthält ungültige Zeichen."))
     year = str(year or "").strip()
     if not re.fullmatch(r"(19|20)\d\d(\s*[-–]\s*(19|20)\d\d)?", year):
-        raise GitHubError("Bitte ein gültiges Jahr angeben, z. B. 2026.")
+        raise GitHubError(sprache.t("Bitte ein gültiges Jahr angeben, z. B. 2026."))
     text = (LICENSE_DIR / LICENSES[kind]["datei"]).read_text(encoding="utf-8")
     if kind == "apache":
         return text.replace("Copyright [yyyy] [name of copyright owner]", f"Copyright {year} {name}")
-    return text.replace("{jahr}", year).replace("{name}", name).replace("{projekt}", project.strip() or "Diese Software")
+    return text.replace("{jahr}", year).replace("{name}", name).replace("{projekt}", project.strip() or sprache.t("Diese Software"))
 
 
 def license_info(root: Path) -> dict:
@@ -1056,7 +1056,7 @@ def license_info(root: Path) -> dict:
                     "proprietaer" if re.search(r"(?i)propriet|alle rechte vorbehalten|all rights reserved", head) else
                     "andere")
             m = re.search(r"Copyright\s*(?:\(c\)|©)?\s*((?:19|20)\d\d(?:\s*[-–]\s*(?:19|20)\d\d)?)\s+([^\n.]+)", head)
-            return {"file": n, "kind": kind, "titel": LICENSES.get(kind, {}).get("titel", "andere Lizenz"),
+            return {"file": n, "kind": kind, "titel": sprache.t(LICENSES.get(kind, {}).get("titel", "andere Lizenz")),
                     "year": m.group(1) if m else None, "holder": m.group(2).strip() if m else None}
     return {"file": None, "kind": None}
 
@@ -1067,9 +1067,9 @@ def add_license(root: Path, kind: str, name: str, year: str | int, overwrite: bo
     text = license_text(kind, name, year, project=root.name)
     have = license_info(root)
     if have["file"] and not overwrite:
-        raise NeedsConfirm(f"Es gibt schon eine Lizenzdatei ({have['file']}, {have['titel']}). Ersetzen?",
+        raise NeedsConfirm(sprache.t("Es gibt schon eine Lizenzdatei ({0}, {1}). Ersetzen?", have['file'], have['titel']),
                            "overwrite", info=have)
     if have["file"] and have["file"] != "LICENSE":
         (root / have["file"]).unlink()
     (root / "LICENSE").write_text(text, encoding="utf-8", newline="\n")
-    return {"file": "LICENSE", "kind": kind, "titel": LICENSES[kind]["titel"], "replaced": have["file"]}
+    return {"file": "LICENSE", "kind": kind, "titel": sprache.t(LICENSES[kind]["titel"]), "replaced": have["file"]}

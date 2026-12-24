@@ -10,7 +10,7 @@ import os
 import subprocess
 import threading
 
-from . import protokoll
+from . import protokoll, sprache
 
 APP_ID = "AICodeAssistant.App"
 TIMEOUT = 30
@@ -114,15 +114,15 @@ class Melder:
     def anlass(self, ev: dict) -> str | None:
         """Überschrift der Meldung zu einem Ereignis – oder None, wenn es keine gibt."""
         if ev.get("type") == "permission":
-            return FRAGE
+            return sprache.t(FRAGE)
         if ev.get("type") != "turn_end" or ev.get("stopped") or ev.get("follow"):
             return None                         # selbst gestoppt, oder es geht gleich weiter
         if any(q["status"] == "wartet" for q in self.app.queue) and not self.app.queue_paused:
             return None                         # erst melden, wenn die ganze Warteschlange fertig ist
         if ev.get("error"):
-            return FEHLER
+            return sprache.t(FEHLER)
         cur = self.app.queue_cur
-        return REIHE if cur is not None and cur.get("nr", 1) > 1 else FERTIG
+        return sprache.t(REIHE if cur is not None and cur.get("nr", 1) > 1 else FERTIG)
 
     def ereignis(self, ev: dict):
         if ev.get("type") in ("permission", "turn_end"):

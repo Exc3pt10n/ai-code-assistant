@@ -17,7 +17,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import __version__, programmpfad, protokoll
+from . import __version__, programmpfad, protokoll, sprache
 from .config import broad_folder
 
 CODES = {"fertig": 0, "fehler": 1, "unvollstaendig": 3, "pruefung_rot": 4, "zeitgrenze": 124, "abgebrochen": 130}
@@ -25,21 +25,21 @@ MAX_TEXT = 200_000
 
 
 def optionen(ap) -> None:
-    ap.epilog = ("Rückgabewerte mit -p: 0 fertig, 1 Fehler, 2 falscher Aufruf, 3 nicht fertig geworden, 4 fertig, aber die "
-                 "Prüfung ist rot, 124 Zeitgrenze, 130 abgebrochen.")
-    g = ap.add_argument_group("ohne Oberfläche")
-    g.add_argument("-p", "--prompt", nargs="?", const="-", metavar="AUFTRAG",
-                   help="einen Auftrag ohne Oberfläche ausführen; „-“ oder ohne Text: von der Standardeingabe lesen")
-    g.add_argument("--format", choices=("text", "json"), default="text", help="Form des Ergebnisses (Standard: text)")
-    g.add_argument("--write", action="store_true", help="Dateien im Projekt ändern erlauben (Standard: nur lesen)")
-    g.add_argument("--commands", action="store_true", help="Befehle ausführen erlauben, z. B. Tests")
-    g.add_argument("--no-protection", action="store_true", help="Windows: Befehle ohne Schreibschutz ausführen "
-                   "(Standard mit --commands: sie dürfen nur im Projekt und im Temp-Ordner schreiben)")
-    g.add_argument("--model", help="anderes Modell als in der App eingestellt")
-    g.add_argument("--timeout", type=float, metavar="SEKUNDEN", help="nach dieser Zeit abbrechen")
-    g.add_argument("--max-steps", type=int, metavar="N", help="höchstens so viele Schritte des Modells")
-    g.add_argument("--log-dir", metavar="ORDNER", help="Messwerte und Verlauf dieses Laufs dort ablegen, z. B. für einen Vergleich")
-    g.add_argument("--quiet", action="store_true", help="keinen Fortschritt auf stderr zeigen")
+    ap.epilog = (sprache.t("Rückgabewerte mit -p: 0 fertig, 1 Fehler, 2 falscher Aufruf, 3 nicht fertig geworden, 4 fertig, aber die "
+                 "Prüfung ist rot, 124 Zeitgrenze, 130 abgebrochen."))
+    g = ap.add_argument_group(sprache.t("ohne Oberfläche"))
+    g.add_argument("-p", "--prompt", nargs="?", const="-", metavar=sprache.t("AUFTRAG"),
+                   help=sprache.t("einen Auftrag ohne Oberfläche ausführen; „-“ oder ohne Text: von der Standardeingabe lesen"))
+    g.add_argument("--format", choices=("text", "json"), default="text", help=sprache.t("Form des Ergebnisses (Standard: text)"))
+    g.add_argument("--write", action="store_true", help=sprache.t("Dateien im Projekt ändern erlauben (Standard: nur lesen)"))
+    g.add_argument("--commands", action="store_true", help=sprache.t("Befehle ausführen erlauben, z. B. Tests"))
+    g.add_argument("--no-protection", action="store_true", help=sprache.t("Windows: Befehle ohne Schreibschutz ausführen "
+                   "(Standard mit --commands: sie dürfen nur im Projekt und im Temp-Ordner schreiben)"))
+    g.add_argument("--model", help=sprache.t("anderes Modell als in der App eingestellt"))
+    g.add_argument("--timeout", type=float, metavar=sprache.t("SEKUNDEN"), help=sprache.t("nach dieser Zeit abbrechen"))
+    g.add_argument("--max-steps", type=int, metavar="N", help=sprache.t("höchstens so viele Schritte des Modells"))
+    g.add_argument("--log-dir", metavar=sprache.t("ORDNER"), help=sprache.t("Messwerte und Verlauf dieses Laufs dort ablegen, z. B. für einen Vergleich"))
+    g.add_argument("--quiet", action="store_true", help=sprache.t("keinen Fortschritt auf stderr zeigen"))
 
 
 def aufrufordner(args, windows: bool | None = None) -> None:
@@ -76,24 +76,24 @@ def _auftrag(args) -> str:
     text = args.prompt
     if text == "-":
         if sys.stdin is None or sys.stdin.isatty():
-            raise Falsch("Kein Auftrag: Text hinter -p angeben oder über die Standardeingabe schicken.")
+            raise Falsch(sprache.t("Kein Auftrag: Text hinter -p angeben oder über die Standardeingabe schicken."))
         text = _entziffern(sys.stdin.buffer.read(4 * MAX_TEXT + 4))
     text = text.strip()
     if not text:
-        raise Falsch("Der Auftrag ist leer.")
+        raise Falsch(sprache.t("Der Auftrag ist leer."))
     if len(text) > MAX_TEXT:
-        raise Falsch(f"Der Auftrag ist zu lang (höchstens {MAX_TEXT} Zeichen).")
+        raise Falsch(sprache.t("Der Auftrag ist zu lang (höchstens {0} Zeichen).", MAX_TEXT))
     return text
 
 
 def _projekt(args, st) -> Path:
     p = Path(args.project or os.getcwd()).expanduser()
     if not p.is_dir():
-        raise Falsch(f"Projektordner nicht gefunden: {p}")
+        raise Falsch(sprache.t("Projektordner nicht gefunden: {0}", p))
     p = p.resolve()
     art = broad_folder(p)
     if art and str(p) not in (st.get("broad_ok") or []):
-        raise Falsch(f"{p} ist als Projekt zu allgemein ({art}). Bitte mit --project einen Projektordner angeben.")
+        raise Falsch(sprache.t("{0} ist als Projekt zu allgemein ({1}). Bitte mit --project einen Projektordner angeben.", p, art))
     return p
 
 
@@ -102,13 +102,13 @@ def _ausgabe(res: dict, form: str) -> str:
         return json.dumps(res, ensure_ascii=True, indent=2)
     out = [res.get("antwort") or ""]
     if res.get("dateien"):
-        out.append("Geänderte Dateien:\n" + "\n".join(
+        out.append(sprache.t("Geänderte Dateien:\n") + "\n".join(
             f"- {f['path']} (+{f['added']} −{f['removed']})" for f in res["dateien"]))
     if res.get("abgelehnt"):
-        out.append("Nicht erlaubt (niemand konnte zustimmen):\n" + "\n".join(
+        out.append(sprache.t("Nicht erlaubt (niemand konnte zustimmen):\n") + "\n".join(
             f"- {a['schritt']}: {a['grund']}" for a in res["abgelehnt"]))
     if res.get("rueckfragen"):
-        out.append("Offene Rückfragen des Modells:\n" + "\n".join(f"- {q}" for q in res["rueckfragen"]))
+        out.append(sprache.t("Offene Rückfragen des Modells:\n") + "\n".join(f"- {q}" for q in res["rueckfragen"]))
     return "\n\n".join(x for x in out if x)
 
 
@@ -167,7 +167,7 @@ def _warten(lauf, text: str, zeitgrenze: float | None, abbruch: dict) -> dict:
         while th.is_alive():                          # kurze Wartezeiten: unter Windows unterbricht nur das den Aufruf
             th.join(0.2)
     except KeyboardInterrupt:
-        _fehlertext("Abgebrochen – laufende Befehle werden beendet …")
+        _fehlertext(sprache.t("Abgebrochen – laufende Befehle werden beendet …"))
         lauf.stoppen()
         th.join(15)
     return box.get("res") or abbruch
@@ -190,7 +190,7 @@ def _gedaechtnis(backend, st) -> None:
                 or (hardware.detect().get("model_mem") or {}).get("kind") != "vram":
             ctx = kontext.before_turn(backend, model, ctx)
         else:                                          # wie in der App: einmal messen, danach gilt der gespeicherte Wert
-            _fehlertext("Das Modell wird einmalig eingemessen, damit es genug Gedächtnis bekommt …")
+            _fehlertext(sprache.t("Das Modell wird einmalig eingemessen, damit es genug Gedächtnis bekommt …"))
             ctx = kontext.fit(backend, model, ctx)[0]
         st.values["num_ctx"] = ctx
     except Exception:  # noqa: BLE001 – dann bleibt der eingestellte Wert
@@ -206,9 +206,9 @@ def ausfuehren(args, backend=None) -> int:
     _einrichten()
     try:
         if args.timeout is not None and not args.timeout > 0:
-            raise Falsch("--timeout braucht eine Zahl größer als 0.")
+            raise Falsch(sprache.t("--timeout braucht eine Zahl größer als 0."))
         if args.max_steps is not None and args.max_steps < 1:
-            raise Falsch("--max-steps braucht eine Zahl ab 1.")
+            raise Falsch(sprache.t("--max-steps braucht eine Zahl ab 1."))
         st = LaufSettings()
         root, text = _projekt(args, st), _auftrag(args)
         log_dir = getattr(args, "log_dir", None)
@@ -217,13 +217,13 @@ def ausfuehren(args, backend=None) -> int:
             try:
                 log_dir.mkdir(parents=True, exist_ok=True)
             except OSError as e:
-                raise Falsch(f"--log-dir: Der Ordner lässt sich nicht anlegen ({e.strerror or e}).") from None
+                raise Falsch(sprache.t("--log-dir: Der Ordner lässt sich nicht anlegen ({0}).", e.strerror or e)) from None
         if args.model:
             st.values["model"] = args.model
         if not st["model"]:
-            raise Falsch("Kein Modell eingestellt. Bitte in der App eines wählen oder --model angeben.")
+            raise Falsch(sprache.t("Kein Modell eingestellt. Bitte in der App eines wählen oder --model angeben."))
     except Falsch as e:
-        _fehlertext(f"Fehler: {e}")
+        _fehlertext(sprache.t("Fehler: {0}", e))
         if args.format == "json":
             _schreiben(_ausgabe({"status": "falscher_aufruf", "ok": False, "fehler": str(e)}, "json"))
         return 2
@@ -235,7 +235,7 @@ def ausfuehren(args, backend=None) -> int:
         if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
             alt[name] = signal.signal(getattr(signal, name), signal.default_int_handler)
     if not args.quiet:
-        recht = " und ".join(["Dateien ändern"] * args.write + ["Befehle ausführen"] * args.commands) or "nur lesen"
+        recht = sprache.t(" und ").join([sprache.t("Dateien ändern")] * args.write + [sprache.t("Befehle ausführen")] * args.commands) or sprache.t("nur lesen")
         _fehlertext(f"AI Code Assistant {__version__} · {root} · {st['model']} · {recht}")
     res = {"status": "abgebrochen", "ok": False, "antwort": "", "fehler": "abgebrochen"}
     try:
@@ -254,11 +254,11 @@ def ausfuehren(args, backend=None) -> int:
             signal.signal(getattr(signal, name), h)
     res = {**res, "projekt": str(root), "rechte": {"schreiben": args.write, "befehle": args.commands}}
     _schreiben(_ausgabe(res, args.format))
-    texte = {"zeitgrenze": "Zeitgrenze erreicht – nicht fertig.", "abgebrochen": "Abgebrochen.",
-             "unvollstaendig": "Nicht fertig geworden (Schrittgrenze erreicht oder das Modell kam nicht weiter).",
-             "pruefung_rot": "Fertig, aber die Prüfung ist nicht bestanden."}
+    texte = {"zeitgrenze": sprache.t("Zeitgrenze erreicht – nicht fertig."), "abgebrochen": sprache.t("Abgebrochen."),
+             "unvollstaendig": sprache.t("Nicht fertig geworden (Schrittgrenze erreicht oder das Modell kam nicht weiter)."),
+             "pruefung_rot": sprache.t("Fertig, aber die Prüfung ist nicht bestanden.")}
     if any("Schreibschutz" in a["grund"] for a in res.get("abgelehnt") or []):
-        _fehlertext("Hinweis: Der Schreibschutz hat etwas verhindert. Mit --no-protection laufen Befehle ohne ihn.")
+        _fehlertext(sprache.t("Hinweis: Der Schreibschutz hat etwas verhindert. Mit --no-protection laufen Befehle ohne ihn."))
     if res["status"] != "fertig":
-        _fehlertext(texte.get(res["status"]) or f"Fehler: {res.get('fehler')}")
+        _fehlertext(texte.get(res["status"]) or sprache.t("Fehler: {0}", res.get('fehler')))
     return CODES.get(res["status"], 1)

@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import projekttexte
+from . import projekttexte, sprache
 from .config import data_dir
 
 PROJECT_DIR = ".aica/befehle"
@@ -118,8 +118,8 @@ def projektbefehle(root) -> list[dict]:
             continue
         out[name] = {"name": name, "quelle": "projekt", "pfad": str(f), "rel": rel, "roh": roh,
                      "frei": projekttexte.ist_frei(root, rel, roh),
-                     "ersetzt": "eigene Befehl für alle Projekte" if name in eigene else
-                     "eingebaute Befehl" if name in BUILTIN else "", **c}
+                     "ersetzt": sprache.t("eigene Befehl für alle Projekte") if name in eigene else
+                     sprache.t("eingebaute Befehl") if name in BUILTIN else "", **c}
     return list(out.values())
 
 
@@ -137,7 +137,7 @@ def all_commands(root=None) -> list[dict]:
         if c["text"]:
             seen[name] = {"name": name, "quelle": "eigene", "pfad": str(f), **c}
     for name, c in BUILTIN.items():
-        seen.setdefault(name, {"name": name, "quelle": "eingebaut", **c})
+        seen.setdefault(name, {"name": name, "quelle": "eingebaut", **sprache.tief(c, "beschreibung", "argumente", "text")})
     return sorted(seen.values(), key=lambda c: (c["quelle"] == "eingebaut", c["name"]))
 
 
@@ -155,8 +155,9 @@ def create_example(root) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     f = d / "changelog.md"
     if not f.exists():
-        f.write_text(EXAMPLE, encoding="utf-8")
-        projekttexte.freigeben(root, f"{PROJECT_DIR}/{f.name}", EXAMPLE)     # vom Nutzer in der App angelegt
+        beispiel = sprache.t(EXAMPLE)
+        f.write_text(beispiel, encoding="utf-8")
+        projekttexte.freigeben(root, f"{PROJECT_DIR}/{f.name}", beispiel)     # vom Nutzer in der App angelegt
     return f
 
 
@@ -172,11 +173,11 @@ def expand(text: str, root=None) -> dict | None:
     body = cmd["text"]
     if cmd["quelle"] == "eingebaut":
         if name == "erklaere":
-            ziel = f" {args}" if args else " den wichtigsten Teil dieses Projekts"
+            ziel = f" {args}" if args else sprache.t(" den wichtigsten Teil dieses Projekts")
         else:
-            ziel = f" für {args}" if args else " für die aktuellen Änderungen"
+            ziel = sprache.t(" für {0}", args) if args else sprache.t(" für die aktuellen Änderungen")
         prompt = body.format(ziel=ziel,
-                             hinweis=f" Hinweis zur Nachricht: {args}" if args else "")
+                             hinweis=sprache.t(" Hinweis zur Nachricht: {0}", args) if args else "")
     elif "$ARGUMENTE" in body or "$ARGUMENTS" in body:
         prompt = body.replace("$ARGUMENTE", args).replace("$ARGUMENTS", args)
     else:

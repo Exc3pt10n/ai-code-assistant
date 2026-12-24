@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from . import sprache
+
 MAX_KOMMENTARE = 30
 MAX_KOMMENTAR = 2000            # Zeichen je Kommentar
 MAX_ZEILE = 200                 # Zeichen je Zeile im Ausschnitt
@@ -15,7 +17,8 @@ MAX_AUFTRAG = 20000             # so viel nimmt auch die Warteschlange
 UMFELD = 3                      # Zeilen über und unter der kommentierten Zeile
 
 KOPF = "Kommentare zu deinen Änderungen"
-_KOPF_RE = re.compile(rf"^{KOPF} \(\d+\):$", re.M)
+KOPF_EN = "Comments on your changes"
+_KOPF_RE = re.compile(rf"^(?:{KOPF}|{KOPF_EN}) \(\d+\):$", re.M)
 _PUNKT_RE = re.compile(r"^\d+\. (?P<ort>[^\n]+):\n```\n(?P<code>.*?)\n```\n", re.M | re.S)
 _HUNK_RE = re.compile(r"^@@ -(\d+),(\d+) \+(\d+),(\d+) @@")
 
@@ -30,7 +33,7 @@ def _seite(hunk: str, k: int, alt: bool) -> tuple[list[str], int, int]:
     lines = hunk.split("\n")
     m = _HUNK_RE.match(lines[0])
     if not m or not 1 <= k < len(lines) or lines[k][:1] not in (("-",) if alt else ("+", " ")):
-        raise ValueError("Der Kommentar passt zu keiner Zeile der Änderung.")
+        raise ValueError(sprache.t("Der Kommentar passt zu keiner Zeile der Änderung."))
     out, pos = [], 0
     for i, ln in enumerate(lines[1:], 1):
         if i == k:
@@ -84,7 +87,7 @@ def _stelle(agent, k: dict) -> tuple[str, list[str], int, int]:
     umfeld, pos, erste = _seite(str(k.get("hunk") or ""), int(k.get("k", 0)), alt)
     zeile = int(k.get("line") or erste + pos)
     name = " ".join(rel.split())
-    abgelehnt = " – dieser Abschnitt wurde inzwischen abgelehnt" if k.get("gone") else ""
+    abgelehnt = sprache.t(" – dieser Abschnitt wurde inzwischen abgelehnt") if k.get("gone") else ""
     cs = agent.turn_changes.get(str(k.get("turn"))) if agent else None
     # Nur Dateien lesen, die zu dieser Änderung gehören – der Pfad kommt aus der Oberfläche
     bekannt = cs is not None and rel in cs.originals
@@ -92,9 +95,9 @@ def _stelle(agent, k: dict) -> tuple[str, list[str], int, int]:
         lines = _lines(cs.originals[rel]) if bekannt else []
         if 0 < zeile <= len(lines) and lines[zeile - 1] == umfeld[pos]:
             umfeld, pos, erste = lines, zeile - 1, 1
-        return f"{name}, gelöschte Zeile {erste + pos} (alte Fassung){abgelehnt}", umfeld, pos, erste
+        return sprache.t("{0}, gelöschte Zeile {1} (alte Fassung){2}", name, erste + pos, abgelehnt), umfeld, pos, erste
     if abgelehnt:
-        return f"{name}, frühere Zeile {erste + pos}{abgelehnt}", umfeld, pos, erste
+        return sprache.t("{0}, frühere Zeile {1}{2}", name, erste + pos, abgelehnt), umfeld, pos, erste
     if bekannt:
         try:
             p = agent.project.resolve(rel)
@@ -103,26 +106,26 @@ def _stelle(agent, k: dict) -> tuple[str, list[str], int, int]:
             lines = []
         i = finden(lines, umfeld, pos, zeile)
         if i is not None:
-            return f"{name}, Zeile {i + 1}", lines, i, 1
-    return f"{name}, frühere Zeile {erste + pos} – die Stelle sieht inzwischen anders aus", umfeld, pos, erste
+            return sprache.t("{0}, Zeile {1}", name, i + 1), lines, i, 1
+    return sprache.t("{0}, frühere Zeile {1} – die Stelle sieht inzwischen anders aus", name, erste + pos), umfeld, pos, erste
 
 
 def auftrag(agent, kommentare, grenze: int = MAX_AUFTRAG) -> str:
     """Alle Kommentare als ein Auftragstext: je Kommentar Datei, Zeile, Ausschnitt und der Text des Nutzers."""
     items = [k for k in kommentare or [] if isinstance(k, dict) and str(k.get("text") or "").strip()]
     if not items:
-        raise ValueError("Es gibt noch keinen Kommentar zum Abschicken.")
+        raise ValueError(sprache.t("Es gibt noch keinen Kommentar zum Abschicken."))
     if len(items) > MAX_KOMMENTARE:
-        raise ValueError(f"Höchstens {MAX_KOMMENTARE} Kommentare auf einmal.")
+        raise ValueError(sprache.t("Höchstens {0} Kommentare auf einmal.", MAX_KOMMENTARE))
     stellen = [(_stelle(agent, k), str(k["text"]).strip()[:MAX_KOMMENTAR]) for k in items]
     for umfeld in range(UMFELD, -1, -1):            # zu lang: lieber weniger Umfeld als abgeschnittene Kommentare
         teile = [f"{n}. {ort}:\n```\n{_ausschnitt(lines, i, erste, umfeld)}\n```\n{text}"
                  for n, ((ort, lines, i, erste), text) in enumerate(stellen, 1)]
-        out = f"{KOPF} ({len(teile)}):\n\n" + "\n\n".join(teile)
+        out = f"{sprache.t(KOPF)} ({len(teile)}):\n\n" + "\n\n".join(teile)
         if len(out) <= grenze:
             return out
-    raise ValueError("Das ist zu viel auf einmal. Bitte weniger Kommentare zusammen abschicken"
-                     + (" oder „Danach“ wählen." if grenze < MAX_AUFTRAG else "."))
+    raise ValueError(sprache.t("Das ist zu viel auf einmal. Bitte weniger Kommentare zusammen abschicken")
+                     + (sprache.t(" oder „Danach“ wählen.") if grenze < MAX_AUFTRAG else "."))
 
 
 def ohne_ausschnitte(text: str) -> str:

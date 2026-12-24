@@ -25,6 +25,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
 
+from . import sprache
+
 
 class BackendError(Exception):
     pass
@@ -70,11 +72,11 @@ def cloud_error(model: str | None, msg: str) -> str:
         return msg
     low = msg.lower()
     if any(k in low for k in ("unauthorized", "401", "sign in", "signin", "not signed", "authenticat")):
-        return ("Für Cloud-Modelle musst du in Ollama angemeldet sein: im Ollama-Programm unter Einstellungen "
-                "anmelden oder im Terminal `ollama signin` ausführen. (" + msg[:200] + ")")
+        return (sprache.t("Für Cloud-Modelle musst du in Ollama angemeldet sein: im Ollama-Programm unter Einstellungen "
+                "anmelden oder im Terminal `ollama signin` ausführen. (") + msg[:200] + ")")
     if any(k in low for k in ("429", "rate limit", "usage limit", "too many requests", "quota", "limit reached")):
-        return ("Die Nutzungsgrenze deines Ollama-Kontos für Cloud-Modelle ist erreicht. Später erneut versuchen "
-                "oder ein lokales Modell wählen. (" + msg[:200] + ")")
+        return (sprache.t("Die Nutzungsgrenze deines Ollama-Kontos für Cloud-Modelle ist erreicht. Später erneut versuchen "
+                "oder ein lokales Modell wählen. (") + msg[:200] + ")")
     return msg
 
 
@@ -134,7 +136,7 @@ def _post_stream(url: str, payload: dict, timeout: float = 600):
             raise ToolsUnsupported(body) from None
         raise BackendError(cloud_error(payload.get("model"), f"HTTP {e.code}: {body[:500]}")) from None
     except (urllib.error.URLError, OSError) as e:
-        raise BackendError(f"Modell-Server nicht erreichbar ({url}): {e}") from None
+        raise BackendError(sprache.t("Modell-Server nicht erreichbar ({0}): {1}", url, e)) from None
 
 
 def cancellable_chat(chat: Callable, model, messages, tools, num_ctx, on_token, should_stop, poll: float = 0.25):
@@ -288,9 +290,9 @@ class OllamaBackend:
             with _oeffnen(req, 60) as r:
                 r.read()
         except urllib.error.HTTPError as e:
-            raise BackendError(f"Löschen fehlgeschlagen (HTTP {e.code}): {e.read().decode('utf-8', 'replace')[:300]}") from None
+            raise BackendError(sprache.t("Löschen fehlgeschlagen (HTTP {0}): {1}", e.code, e.read().decode('utf-8', 'replace')[:300])) from None
         except (urllib.error.URLError, OSError) as e:
-            raise BackendError(f"Modell-Server nicht erreichbar: {e}") from None
+            raise BackendError(sprache.t("Modell-Server nicht erreichbar: {0}", e)) from None
         self.__dict__.get("_caps", {}).pop(model, None)
 
     def _mark_used(self, model: str):
@@ -566,13 +568,13 @@ class OpenAIBackend:
         return [{"name": m["id"], "size_gb": None} for m in data.get("data", [])]
 
     def pull(self, model, on_progress):
-        raise BackendError("Dieser Server unterstützt keine Downloads. Bitte Modell dort laden.")
+        raise BackendError(sprache.t("Dieser Server unterstützt keine Downloads. Bitte Modell dort laden."))
 
     def delete(self, model):
-        raise BackendError("Dieser Server unterstützt kein Löschen von Modellen.")
+        raise BackendError(sprache.t("Dieser Server unterstützt kein Löschen von Modellen."))
 
     def unload(self, model):
-        raise BackendError("Dieser Server unterstützt kein Entladen von Modellen.")
+        raise BackendError(sprache.t("Dieser Server unterstützt kein Entladen von Modellen."))
 
     def warmup(self, model, num_ctx=None, messages=None, tools=None):
         pass

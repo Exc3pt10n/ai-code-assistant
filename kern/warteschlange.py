@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import gitsicher, zweigname
+from . import gitsicher, sprache, zweigname
 
 FALLBACK_NAME = "AI Code Assistant"
 FALLBACK_MAIL = "ai-code-assistant@localhost"
@@ -25,7 +25,7 @@ def _git(root: Path, *args: str, timeout: int = 60) -> tuple[int, str]:
 
 
 def title(text: str) -> str:
-    first = (text or "").strip().splitlines()[0] if (text or "").strip() else "Auftrag"
+    first = (text or "").strip().splitlines()[0] if (text or "").strip() else sprache.t("Auftrag")
     return first[:80] + ("…" if len(first) > 80 else "")
 
 
@@ -33,15 +33,15 @@ def branch_ready(root: Path) -> tuple[str | None, str]:
     """(Ausgangszweig, Grund). Ausgangszweig None: ohne eigenen Zweig arbeiten, Grund sagt warum."""
     root = Path(root)
     if not (root / ".git").exists():
-        return None, "kein Git-Projekt"
+        return None, sprache.t("kein Git-Projekt")
     code, head = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
     if code or not head or head == "HEAD":
-        return None, "kein Zweig ausgecheckt (oder noch kein Commit)"
+        return None, sprache.t("kein Zweig ausgecheckt (oder noch kein Commit)")
     code, st = _git(root, "status", "--porcelain")
     if code:
-        return None, "Git-Status nicht lesbar"
+        return None, sprache.t("Git-Status nicht lesbar")
     if st.strip():
-        return None, "es gibt ungespeicherte Änderungen im Projekt"
+        return None, sprache.t("es gibt ungespeicherte Änderungen im Projekt")
     return head, ""
 
 
@@ -72,19 +72,19 @@ def finish(root: Path, base: str, branch: str, text: str) -> tuple[str | None, s
         who = []
         if _git(root, "config", "user.name")[0] or _git(root, "config", "user.email")[0]:
             who = ["-c", f"user.name={FALLBACK_NAME}", "-c", f"user.email={FALLBACK_MAIL}"]
-        code, out = _git(root, *who, "commit", "-q", "--no-verify", "-m", f"Auftrag: {title(text)}\n\n{text[:4000]}")
+        code, out = _git(root, *who, "commit", "-q", "--no-verify", "-m", sprache.t("Auftrag: {0}\n\n{1}", title(text), text[:4000]))
         if code:
-            return None, "Commit fehlgeschlagen: " + out[-300:]
+            return None, sprache.t("Commit fehlgeschlagen: ") + out[-300:]
         commit = _git(root, "rev-parse", "--short", "HEAD")[1] or None
     else:                                           # nichts mehr offen: hat das Modell selbst committet?
         code, n = _git(root, "rev-list", "--count", f"{base}..{branch}")
         if code:
-            return None, "Der Zweig ließ sich nicht prüfen: " + n[-300:]
+            return None, sprache.t("Der Zweig ließ sich nicht prüfen: ") + n[-300:]
         if n != "0":
             commit = _git(root, "rev-parse", "--short", branch)[1] or None
     code, out = _git(root, "switch", base)
     if code:
-        return commit, f"Zurück auf {base} fehlgeschlagen: " + out[-300:]
+        return commit, sprache.t("Zurück auf {0} fehlgeschlagen: ", base) + out[-300:]
     if commit is None:
         _git(root, "branch", "-D", branch)          # nichts geändert: leeren Zweig nicht liegen lassen
     return commit, ""

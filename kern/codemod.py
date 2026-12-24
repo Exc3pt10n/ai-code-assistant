@@ -13,6 +13,8 @@ import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import sprache
+
 IDENT = re.compile(r"^[A-Za-z_$][\w$]*$")
 
 CODE_EXT = {
@@ -150,14 +152,14 @@ def find_hits(text: str, name: str, ext: str) -> list[int]:
 
 def validate(old: str, new: str) -> str | None:
     if not IDENT.match(old or ""):
-        return f"„{old}“ ist kein gültiger Bezeichner"
+        return sprache.t("„{0}“ ist kein gültiger Bezeichner", old)
     if not IDENT.match(new or ""):
-        return f"„{new}“ ist kein gültiger Bezeichner"
+        return sprache.t("„{0}“ ist kein gültiger Bezeichner", new)
     if old == new:
-        return "alter und neuer Name sind gleich"
+        return sprache.t("alter und neuer Name sind gleich")
     if keyword.iskeyword(new) or new in {"class", "function", "return", "var", "let", "const", "new", "this",
                                          "func", "fn", "type", "struct", "interface", "public", "private"}:
-        return f"„{new}“ ist ein reserviertes Wort"
+        return sprache.t("„{0}“ ist ein reserviertes Wort", new)
     return None
 
 
@@ -255,7 +257,7 @@ def _norm_rel(rel: str) -> str:
             continue
         if p == "..":
             if not parts:
-                raise ValueError("Pfad außerhalb des Projekts")
+                raise ValueError(sprache.t("Pfad außerhalb des Projekts"))
             parts.pop()
         else:
             parts.append(p)
@@ -346,14 +348,14 @@ def plan_move(files, src: str, dst: str, read) -> MovePlan:
     to_dir = dst.replace("\\", "/").endswith("/")
     src, dst = _norm_rel(src), _norm_rel(dst)
     if src not in existing:
-        raise ValueError(f"{src} gibt es nicht")
+        raise ValueError(sprache.t("{0} gibt es nicht", src))
     if to_dir or ("." not in dst.rsplit("/", 1)[-1] and "." in src.rsplit("/", 1)[-1]
                              and any(f.startswith(dst + "/") for f in files)):
         dst = dst.rstrip("/") + "/" + src.rsplit("/", 1)[-1]          # Ziel ist ein Ordner
     if dst == src:
-        raise ValueError("Quelle und Ziel sind gleich")
+        raise ValueError(sprache.t("Quelle und Ziel sind gleich"))
     if dst in existing:
-        raise ValueError(f"{dst} gibt es schon")
+        raise ValueError(sprache.t("{0} gibt es schon", dst))
     src_ext, dst_ext = "." + src.rsplit(".", 1)[-1].lower(), "." + dst.rsplit(".", 1)[-1].lower()
     src_root = "src" if any(f.startswith("src/") and f.endswith(".py") for f in files) and \
         not any(f.endswith(".py") and "/" not in f for f in files) else ""
@@ -364,7 +366,7 @@ def plan_move(files, src: str, dst: str, read) -> MovePlan:
     if src_ext in (".py", ".pyw"):
         old_mod, new_mod = py_module(src, src_root), py_module(dst, src_root)
         if not old_mod or not new_mod or dst_ext not in (".py", ".pyw"):
-            raise ValueError("Ziel ist kein gültiger Python-Modulpfad (nur Buchstaben, Ziffern, _)")
+            raise ValueError(sprache.t("Ziel ist kein gültiger Python-Modulpfad (nur Buchstaben, Ziffern, _)"))
         old_name, new_name = old_mod.rsplit(".", 1)[-1], new_mod.rsplit(".", 1)[-1]
         old_parent = old_mod.rsplit(".", 1)[0] if "." in old_mod else ""
         mods = {py_module(f, src_root): f for f in files if f.endswith(".py")}
@@ -390,7 +392,7 @@ def plan_move(files, src: str, dst: str, read) -> MovePlan:
                     items = [x.strip() for x in plain.split(",") if x.strip()]
                     if target == old_parent and any(x.split()[0] == old_name for x in items):
                         if len(items) != 1:
-                            plan.notes.append(f"{rel_new}: „{m.group(0).strip()}“ bitte von Hand prüfen")
+                            plan.notes.append(sprache.t("{0}: „{1}“ bitte von Hand prüfen", rel_new, m.group(0).strip()))
                             return m.group(0)
                         alias = items[0].split()[-1] if " as " in items[0] else old_name
                         parent = new_mod.rsplit(".", 1)[0] if "." in new_mod else ""
@@ -488,7 +490,7 @@ def plan_move(files, src: str, dst: str, read) -> MovePlan:
             elif count:
                 plan.files.append(FileRename(f, before, after, count, lines))
     else:
-        plan.notes.append("Verweise in dieser Dateiart werden nicht automatisch angepasst")
+        plan.notes.append(sprache.t("Verweise in dieser Dateiart werden nicht automatisch angepasst"))
     _ = (after_move, moved)
     return plan
 
@@ -576,9 +578,9 @@ def plan_rename_param(files, function: str, old: str, new: str, read, path: str 
     Schlüsselwort-Argument (old=…) an allen Aufrufstellen im Projekt."""
     for n in (function, old, new):
         if not IDENT.match(n or "") or "$" in n or keyword.iskeyword(n):
-            raise ValueError(f"„{n}“ ist kein gültiger Name")
+            raise ValueError(sprache.t("„{0}“ ist kein gültiger Name", n))
     if old == new:
-        raise ValueError("alter und neuer Name sind gleich")
+        raise ValueError(sprache.t("alter und neuer Name sind gleich"))
     pyfiles = [f.replace("\\", "/") for f in files if f.endswith((".py", ".pyw"))]
     texts: dict[str, str] = {}
     defs = []
@@ -591,7 +593,7 @@ def plan_rename_param(files, function: str, old: str, new: str, read, path: str 
             if m.group(2) == function and (not path or f == path or f.startswith(path.rstrip("/") + "/")):
                 defs.append((f, m))
     if not defs:
-        raise ValueError(f"keine Python-Funktion „{function}“ gefunden")
+        raise ValueError(sprache.t("keine Python-Funktion „{0}“ gefunden", function))
     if len(defs) > 1:                     # gleiche Namen (z. B. Funktion und Methode): die mit dem Parameter
         def head(f, m):
             t = texts[f]
@@ -607,18 +609,17 @@ def plan_rename_param(files, function: str, old: str, new: str, read, path: str 
         if with_param:
             defs = with_param
     if len(defs) > 1:
-        raise ValueError(f"„{function}“ ist mehrfach definiert ({', '.join(sorted({d[0] for d in defs}))}) – "
-                         "Datei angeben")
+        raise ValueError(sprache.t("„{0}“ ist mehrfach definiert ({1}) – Datei angeben", function, ', '.join(sorted({d[0] for d in defs}))))
     def_path, m = defs[0]
     text = texts[def_path]
     start, end = _def_span(text, m)
     span = text[start:end]
     toks = _py_tokens(span + "\n")
     if toks is None:
-        raise ValueError(f"{def_path} lässt sich nicht lesen (Syntaxfehler?)")
+        raise ValueError(sprache.t("{0} lässt sich nicht lesen (Syntaxfehler?)", def_path))
     names = {t.string for t in toks if t.type == tokenize.NAME}
     if new in names:
-        raise ValueError(f"„{new}“ kommt in {function} schon vor")
+        raise ValueError(sprache.t("„{0}“ kommt in {1} schon vor", new, function))
     # Kopf: Parameter umbenennen; Rumpf: Verwendungen (nicht obj.old, nicht old= in fremden Aufrufen)
     offs = _line_offsets(span + "\n")
     edits: list[tuple[int, int]] = []           # (Position im span, Zeile)
@@ -650,7 +651,7 @@ def plan_rename_param(files, function: str, old: str, new: str, read, path: str 
             continue                                # Schlüsselwort-Argument eines anderen Aufrufs
         edits.append((pos, t.start[0]))
     if not found_param:
-        raise ValueError(f"„{function}“ hat keinen Parameter „{old}“")
+        raise ValueError(sprache.t("„{0}“ hat keinen Parameter „{1}“", function, old))
     first_line = text.count("\n", 0, start)
     new_span = span
     for pos, _ in sorted(edits, reverse=True):

@@ -32,7 +32,7 @@ from collections import Counter
 import urllib.request
 from pathlib import Path
 
-from . import programmpfad
+from . import programmpfad, sprache
 from .config import data_dir
 from .project import netzpfad
 
@@ -201,7 +201,7 @@ class LspClient:
             self.proc = subprocess.Popen(cmd, cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL, **kw)
         except (OSError, ValueError) as e:
-            raise LspError(f"Sprachserver startet nicht: {e}") from e
+            raise LspError(sprache.t("Sprachserver startet nicht: {0}", e)) from e
         self.alive = True
         threading.Thread(target=self._reader, daemon=True, name=f"lsp-{lang}").start()
         try:
@@ -221,7 +221,7 @@ class LspClient:
             self.notify("initialized", {})
         except (LspError, AttributeError) as e:
             self.close(force=True)
-            raise LspError(f"Sprachserver antwortet nicht: {e}") from e
+            raise LspError(sprache.t("Sprachserver antwortet nicht: {0}", e)) from e
 
     # ---------- Verbindung ----------
     def _send(self, msg: dict):
@@ -232,7 +232,7 @@ class LspClient:
                 self.proc.stdin.flush()
             except (OSError, ValueError) as e:
                 self.alive = False
-                raise LspError(f"Verbindung zum Sprachserver verloren: {e}") from e
+                raise LspError(sprache.t("Verbindung zum Sprachserver verloren: {0}", e)) from e
 
     def _reader(self):
         out = self.proc.stdout
@@ -265,7 +265,7 @@ class LspClient:
             self.alive = False
             with self._lock:
                 for slot in self._pending.values():
-                    slot[2] = "Sprachserver beendet"
+                    slot[2] = sprache.t("Sprachserver beendet")
                     slot[0].set()
             with self._diag_cv:
                 self._diag_cv.notify_all()
@@ -299,7 +299,7 @@ class LspClient:
                 slot = self._pending.get(msg["id"])
             if slot:
                 if "error" in msg:
-                    slot[2] = (msg["error"] or {}).get("message") or "Fehler"
+                    slot[2] = (msg["error"] or {}).get("message") or sprache.t("Fehler")
                 else:
                     slot[1] = msg.get("result")
                 slot[0].set()
@@ -326,7 +326,7 @@ class LspClient:
 
     def request(self, method: str, params: dict | None, timeout: float = QUERY_TIMEOUT):
         if not self.alive:
-            raise LspError("Sprachserver läuft nicht")
+            raise LspError(sprache.t("Sprachserver läuft nicht"))
         if method not in ("initialize", "shutdown") and not self._ready:
             t0 = time.monotonic()
             self.wait_ready(timeout * 0.7)
@@ -348,7 +348,7 @@ class LspClient:
                 except LspError:
                     pass
                 self.timeouts += 1
-                raise LspError(f"Zeitlimit ({timeout:.0f} s) bei {method}")
+                raise LspError(sprache.t("Zeitlimit ({0} s) bei {1}", f'{timeout:.0f}', method))
         finally:
             with self._lock:
                 self._pending.pop(rid, None)
@@ -508,10 +508,10 @@ def hinweise(root) -> list[str]:
             if pfad != r or not name:
                 continue
             _ausgelassen[(pfad, lang)] = ""
-            wie = (f"den Befehl „{_ERLAUBEN[lang]}“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“"
-                   if lang in _ERLAUBEN else "„Alles ohne Nachfrage“ wählen")
-            out.append(f"Der Sprachserver {name} bleibt für dieses Projekt aus, weil er Code aus dem Projekt ausführen würde. "
-                       f"Verwendungen sucht die App deshalb nur im Text. Erlauben: {wie}.")
+            wie = (sprache.t("den Befehl „{0}“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“", _ERLAUBEN[lang])
+                   if lang in _ERLAUBEN else sprache.t("„Alles ohne Nachfrage“ wählen"))
+            out.append(sprache.t("Der Sprachserver {0} bleibt für dieses Projekt aus, weil er Code aus dem Projekt "
+                         "ausführen würde. Verwendungen sucht die App deshalb nur im Text. Erlauben: {1}.", name, wie))
     return out
 
 
