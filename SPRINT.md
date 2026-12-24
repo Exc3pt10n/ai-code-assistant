@@ -990,8 +990,8 @@ Version auf GitHub, kurze Beschreibung im README.
 
 # Sprint 24 – „Belegt statt behauptet“
 
-Ziel: Die App sagt nicht nur „fertig“, sondern zeigt, wie gut das belegt ist. Drei Etappen, jede eine eigene Version.
-Erst eine Messung mit echtem Modell gibt die nächste Etappe frei.
+Ziel: Die App sagt nicht nur „fertig“, sondern zeigt, wie gut das belegt ist. Drei Etappen, auf Wunsch
+gemeinsam in 0.30.0. Die Messungen mit echtem Modell folgen gesammelt.
 
 ## Etappe 1: Beweisprüfung (0.30.0)
 
@@ -1006,6 +1006,26 @@ Erst eine Messung mit echtem Modell gibt die nächste Etappe frei.
 
 **Haltepunkt (offen):** Mindestens 90 % der „belegten“ Lösungen bestehen auch die verdeckten Prüfungen.
 
-## Etappe 2: Nachtschicht (0.31.0) und Etappe 3: Projekt-Eichung (0.32.0)
+## Etappe 2: Nachtschicht (0.30.0)
 
-Beginnen erst nach dem Haltepunkt.
+| # | Thema | Ergebnis |
+|---|-------|----------|
+| NS1 ✅ | Mehrere Versuche | `kern/geplant.py`: bis zu drei, jeder in frischer Kopie vom selben Commit, mit eigenem Chat |
+| NS2 ✅ | Auswahl | der erste belegte Versuch gewinnt, sonst der beste; Zweige der übrigen werden entfernt |
+| NS3 ✅ | Zeitfenster | „Einmal, in der nächsten Nacht“ mit spätestem Ende, Fortsetzen nach Neustart, PC bleibt wach (`kern/wach.py`) |
+| NS4 ✅ | Morgenbericht | alle Versuche mit Befund, Übernehmen und Verwerfen mit einem Klick |
+
+**Messung (offen):** Drei Versuche lösen mehr Aufgaben als einer. Sonst wird ein Versuch zur Voreinstellung.
+
+## Etappe 3: Projekt-Eichung (0.30.0)
+
+| # | Thema | Ergebnis |
+|---|-------|----------|
+| PE1 ✅ | Aufgaben finden | `kern/eichung.py`: Commits mit Programm und Tests, beide Stände werden ausgeführt |
+| PE2 ✅ | Auftrag | das Modell formuliert, die App streicht Lösungszeilen und ergänzt verlangte Namen, der Nutzer bestätigt |
+| PE3 ✅ | Messen | Umfang „Mein Projekt“ im Modellvergleich, ohne Git-Historie und Tests, nach Abbruch fortsetzbar |
+| PE4 ✅ | Empfehlung | Vorzeichentest über die Aufgaben, unter fünf Aufgaben keine Empfehlung |
+| PE5 ✅ | Projektprofil | Hinweis beim Öffnen, zweitbestes Modell für den zweiten Versuch der Nachtschicht |
+| PE6 ✅ | Teilen | Text ohne Code, Namen, Pfade und Aufträge |
+
+**Messung (offen):** 10 Aufgaben, 2 Modelle, 2 Durchläufe in einer Nacht.

@@ -24,7 +24,7 @@ function gpBericht(l) {
   const vs = l.versuche || [], b = GP_BELEG[l.beweis];
   const min = (s) => (s < 90 ? T`${s} s` : T`${Math.round(s / 60)} min`);
   const zeile = (v) => T`<li>Versuch ${v.nr}: ${esc(v.status)}${v.beweis && GP_BELEG[v.beweis] ? ` · ${GP_BELEG[v.beweis][1]}` : ""} · ${min(v.sekunden)} · ${esc(v.modell)}${v.nr === l.gewaehlt ? T(" · <b>ausgewählt</b>") : ""} <button class="link-btn" data-gp-sid="${esc(v.sid)}">Ansehen</button></li>`;
-  return `${b ? `<span class="qr-st ${b[0]}">${b[1]}</span>` : ""}${vs.length > 1 ? `<ul class="gp-versuche">${vs.map(zeile).join("")}</ul>` : ""}
+  return `${b ? ` <span class="qr-st ${b[0]}">${b[1]}</span>` : ""}${vs.length > 1 ? `<ul class="gp-versuche">${vs.map(zeile).join("")}</ul>` : ""}
     ${vs.length > 1 && l.branch && l.beweis !== "belegt" ? T`<div class="muted">Kein Versuch ist ganz belegt. Das ist der beste, bitte vor dem Übernehmen ansehen.</div>` : ""}
     ${l.uebernommen ? `<div>${l.uebernommen === "zusammen" ? T("In deinen Projektordner übernommen.") : T("Übernommen: Dein Projekt steht jetzt auf diesem Zweig.")}</div>` : ""}
     ${l.verworfen ? T`<div class="muted">Verworfen (letzter Commit ${esc(l.verworfen)}).</div>` : ""}`;
