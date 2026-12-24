@@ -113,17 +113,24 @@ function platzhalter(name) {
 }
 const ladeOriginal = Module._load;
 Module._load = function (anfrage, eltern, ...rest) {
+  const paket = !anfrage.startsWith(".") && !path.isAbsolute(anfrage);
+  // Manche Pakete beenden beim Laden das ganze Programm, wenn ihre Umgebung fehlt (gesehen 24.12.2026:
+  // @iobroker/adapter-core ohne js-controller). Dann ebenfalls einen Platzhalter einsetzen.
+  const beenden = process.exit;
+  if (paket) process.exit = () => { throw Object.assign(new Error(`${anfrage} beendet das Programm`), { code: "BEENDET_BEIM_LADEN" }); };
   try {
     return ladeOriginal.call(this, anfrage, eltern, ...rest);
   } catch (e) {
-    if (e && e.code === "MODULE_NOT_FOUND" && !anfrage.startsWith(".") && !path.isAbsolute(anfrage)) {
+    if (e && (e.code === "MODULE_NOT_FOUND" || e.code === "BEENDET_BEIM_LADEN") && paket) {
       if (!(anfrage in ersatzListe)) {
-        console.log(`HINWEIS Paket "${anfrage}" fehlt hier – Platzhalter eingesetzt (ersatz("${anfrage}", ...) für eigene Werte)`);
+        console.log(`HINWEIS Paket "${anfrage}" ${e.code === "MODULE_NOT_FOUND" ? "fehlt hier" : "lässt sich hier nicht laden"} – Platzhalter eingesetzt (ersatz("${anfrage}", ...) für eigene Werte)`);
         ersatzListe[anfrage] = platzhalter(anfrage);
       }
       return ersatzListe[anfrage];
     }
     throw e;
+  } finally {
+    if (paket) process.exit = beenden;
   }
 };
 // Netzwerkcode echt prüfen statt die Bibliothek nachzubilden: kleiner Server nur auf diesem Rechner.
@@ -1031,7 +1038,8 @@ def scaffold(lang: str, root: Path, changed: list[str]) -> tuple[str, str, str] 
         text, note = _py(Path(root), changed)
     elif lang == "js":
         # nur Dateien, die es noch gibt – keine Hilfsskripte des Modells („_tmp_check.js“, gesehen 18.12.2026)
-        text, note = _js([c for c in changed if (Path(root) / c).is_file() and not Path(c).name.startswith("_")])
+        text, note = _js([c for c in changed if (Path(root) / c).is_file() and not Path(c).name.startswith("_")
+                          and not is_test_like(Path(c).name)])
     elif lang == "cs":
         res = _cs(Path(root), changed)
         if not res:

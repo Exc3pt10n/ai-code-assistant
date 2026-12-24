@@ -664,6 +664,7 @@ LINT_ZWISCHEN_MAX = 20     # Sekunden: dauert eine Zwischenprüfung länger, wir
 UNLESBAR = re.compile(r"could not be parsed|(?:failed|unable) to parse|cannot parse|invalid tool call|malformed (?:tool|function)[ _]?call|"
                       r"\bpars(?:e|ing)\b.{0,60}\b(?:tool|function)?[ _]?calls?\b|missing .{0,60}\bwrapper\b", re.I)
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
+THINK_MAX = 45000        # mehr am Stück nie, auch wenn viel Gedächtnis frei ist (rund 13.000 Token, etwa 4 Minuten)
 BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
 
 
@@ -674,8 +675,10 @@ def is_big(code_lines: int, text: str) -> bool:
 def think_limit(num_ctx: int, used: int, big: bool) -> int:
     """So viele Zeichen darf das Modell vor einer Antwort nachdenken. Gesehen 23.12.2026: Beim Refactoring von 3440 Zeilen
     brach die feste Grenze jeden Plan ab, obwohl 36.000 Token frei waren. Bei großen Aufgaben deshalb ein Drittel des
-    freien Platzes (ein Token sind etwa 3,5 Zeichen); wer sich im Kreis dreht, wird trotzdem früher unterbrochen."""
-    return max(THINK_LIMIT, int((num_ctx - used) / 3 * 3.5)) if big else THINK_LIMIT
+    freien Platzes (ein Token sind etwa 3,5 Zeichen); wer sich im Kreis dreht, wird trotzdem früher unterbrochen.
+    THINK_MAX deckelt das: Bei 188.416 Token Gedächtnis wären sonst 124.000 Zeichen erlaubt, rund zehn Minuten ohne
+    sichtbare Regung (Vergleich vom 24.12.2026)."""
+    return min(THINK_MAX, max(THINK_LIMIT, int((num_ctx - used) / 3 * 3.5))) if big else THINK_LIMIT
 
 
 THINK_SHORT = 4000         # „jetzt handeln“ bei langer Unterhaltung: nur noch so viele Zeichen Überlegung
@@ -755,6 +758,22 @@ REPEAT_STOP = 8         # Notbremse: so viele übersprungene Wiederholungen
 
 def _is_test_file(rel: str) -> bool:
     return is_test_path(rel)
+
+
+# Suchpfad-Ergänzung am Anfang eines Befehls: set PATH=…;%PATH% & … | export PATH="…:$PATH" && … | $env:PATH = …; …
+_PFAD_TEIL = re.compile(r"""\s*(?:set\s+"?PATH=[^&|\n]*|export\s+PATH=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]+)|"""
+                        r"""\$env:PATH\s*\+?=\s*(?:"[^"\n]*"|'[^'\n]*'))\s*(?:&&?|;)\s*""", re.I)
+
+
+def pfad_vorsatz(cmd: str, werkzeug: str) -> str | None:
+    """Hat das Modell das Testwerkzeug in diesem Befehl aufgerufen? Dann den Teil davor, der den Suchpfad ergänzt
+    („“, wenn keiner nötig war), sonst None. Damit kann AI Code Assistant die Tests des Projekts selbst starten."""
+    vorsatz, rest = "", cmd or ""
+    while m := _PFAD_TEIL.match(rest):
+        vorsatz += m.group(0)
+        rest = rest[m.end():]
+    name = re.escape(werkzeug)
+    return vorsatz.lstrip() if re.search(r"(?:^|[&|;]\s*|\s-m\s+)" + name + r"(?:\.cmd|\.exe)?(?=\s|$)", rest, re.I) else None
 
 
 def _first_line(text: str) -> str:
@@ -3190,7 +3209,7 @@ class Agent:
                                  "_turn": tid,
                                  **({"_images": att_images} if att_images else {})})
             self.history[-1]["content"] += self._folder_rules(tid, list(at_files) + self._inlined_now)   # H2
-            self._no_runner = None
+            self._no_runner = self._runner_pfad = None
             self.toolbox.allow_test_removal = bool(re.search(
                 r"\b(lösch|entfern|remove|delete|drop)\w*\b[^.\n]{0,40}\btests?\b|"
                 r"\btests?\b[^.\n]{0,40}\b(lösch|entfern|remove|delete|drop)\w*", text, re.I))
@@ -3400,6 +3419,7 @@ class Agent:
                         prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)), big)
                     if kurz:
                         self.backend.think_budget = THINK_SHORT
+                self.backend.laufend, t_ruf = None, time.perf_counter()
                 try:
                     try:
                         res = cancellable_chat(self.backend.chat, model, self._with_images(msgs), self._tools(),
@@ -3424,6 +3444,14 @@ class Agent:
                                    sprache.t("Der Verlauf war zu lang für den Kontext des Modells – AI Code Assistant kürzt "
                                    "ältere Teile und macht weiter …")})
                         continue
+                except Cancelled:
+                    # Auch der abgebrochene Aufruf gehört in die Messwerte. Gesehen 24.12.2026: Nach der Zeitgrenze
+                    # fehlten 447 Sekunden, weil nur fertige Aufrufe gezählt wurden.
+                    offen = getattr(self.backend, "laufend", None)
+                    calls_stats.append({"prompt_tokens": None, "completion_tokens": None, "prompt_ms": None, "gen_ms": None,
+                                        "total_ms": (time.perf_counter() - t_ruf) * 1000, "prompt_chars": prompt_chars,
+                                        "thinking_chars": getattr(offen, "thinking_chars", 0), "aborted": True})
+                    raise
                 except ToolsUnsupported:
                     if self.native_tools and self.settings["tool_mode"] == "auto":
                         self._switch_to_text_mode()
@@ -3673,6 +3701,15 @@ class Agent:
                                 tools=", ".join(used), issues=self._fremd("\n".join(i.text() for i in issues)))})
                             self.emit({"type": "text_end", "turn": tid})
                             continue
+                    if (self._no_runner and self._runner_pfad is not None and edits_done
+                            and not (selftest_asked or by_tests or chat_mode)):
+                        # Das Testwerkzeug fehlte am Anfang, das Modell hat es aber gefunden oder eingerichtet: dann
+                        # gelten die Tests des Projekts statt eines Selbsttests. Gesehen 24.12.2026: „npm test“ war
+                        # grün, der Selbsttest danach kostete trotzdem elf Minuten.
+                        verify = self.project.verify_command()
+                        if verify and verify[1] == "tests":
+                            test_cmd, check_kind, by_tests = self._runner_pfad + verify[0], "tests", True
+                            self._no_runner, unverified = None, True
                     if not (selftest_asked or by_tests or chat_mode or is_question(text)) and self._selftest_lang():
                         # Hat das Modell in diesem Auftrag selbst Tests angelegt (z. B. dotnet new xunit), gelten
                         # diese als Prüfung – kein zusätzlicher Selbsttest (gesehen 18.12.2026, C0 cs_tests)
@@ -3820,6 +3857,7 @@ class Agent:
                         if not r.ok and by_tests and (miss := self._runner_missing(test_cmd, r.text)):
                             # Testwerkzeug fehlt: kein Testfehler – auf das eigene Prüfskript ausweichen
                             self._no_runner, ran = miss, test_cmd
+                            self._runner_pfad = None
                             test_cmd, check_kind, by_tests = None, None, False
                             self.emit({"type": "notice", "turn": tid, "text":
                                        sprache.t("Das Testwerkzeug „{0}“ ist auf diesem Rechner nicht installiert – AI Code Assistant prüft "
@@ -4003,6 +4041,10 @@ class Agent:
                                 re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b", cmd_txt) or \
                                 (not by_tests and "compileall" in cmd_txt)
                             self._note_progress(r.text)
+                            if self._no_runner and not self._runner_missing(self._no_runner, r.text):
+                                vorsatz = pfad_vorsatz(cmd_txt, self._no_runner)
+                                if vorsatz is not None:
+                                    self._runner_pfad = vorsatz
                             if is_test:
                                 # Nur ein Prüflauf ändert den Prüfstand – ein beliebiger anderer Befehl nicht
                                 unverified = bool(not r.ok and edits_done)
@@ -4766,7 +4808,8 @@ class Agent:
         s["calls"] = [{"in": c["prompt_tokens"], "out": c["completion_tokens"],
                        "lesen_ms": round(c["prompt_ms"] or 0), "schreiben_ms": round(c["gen_ms"] or 0),
                        "laden_ms": round(c.get("load_ms") or 0), "gesamt_ms": round(c["total_ms"] or 0),
-                       "zeichen": c["prompt_chars"], "denken_zeichen": c.get("thinking_chars") or 0} for c in calls]
+                       "zeichen": c["prompt_chars"], "denken_zeichen": c.get("thinking_chars") or 0,
+                       **({"abgebrochen": True} if c.get("aborted") else {})} for c in calls]
         gen_s = s["gen_ms"] / 1000
         s["tokens_per_s"] = round(s["completion_tokens"] / gen_s, 1) if gen_s > 0 else None
         ss = self.session_stats

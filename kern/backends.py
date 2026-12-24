@@ -473,7 +473,7 @@ class OllamaBackend:
         if thinks and not self.think:
             payload["think"] = False            # Überlegung abschalten: viel weniger Token
         t0 = time.perf_counter()
-        res = ChatResult()
+        res = self.laufend = ChatResult()      # laufend: Stand für die Messwerte, falls der Aufruf abgebrochen wird
         parts = []
         think_parts: list[str] = []
         geprueft = 0

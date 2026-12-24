@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.29.5 – 24.12.2026
+
+**Schneller fertig**
+- **Kein überflüssiger Selbsttest:** Fehlt ein Testwerkzeug wie `npm` zuerst und das Modell findet es unterwegs, prüft die App jetzt mit den Tests des Projekts. Bisher verlangte sie trotzdem noch einen eigenen Selbsttest, der viele Minuten kosten konnte.
+- **Selbsttest für JavaScript:** Pakete, die beim Laden das ganze Programm beenden, halten den Selbsttest nicht mehr auf (zum Beispiel `@iobroker/adapter-core`). Testdateien des Projekts lädt er nicht mehr mit.
+- **Langes Nachdenken:** Auch mit viel freiem Gedächtnis denkt das Modell höchstens etwa 13.000 Token am Stück nach. Danach arbeitet es mit seinen Notizen weiter.
+- **Messwerte:** Ein abgebrochener Modellaufruf steht jetzt mit seiner Dauer in den Messwerten.
+
 ## 0.29.4 – 24.12.2026
 
 **Linux (Beta)**
