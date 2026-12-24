@@ -18,12 +18,13 @@ import string
 import subprocess
 import threading
 import time
+from contextlib import nullcontext
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, eichung, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -50,7 +51,7 @@ def _seite() -> str:
 
 STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/javascript", "/en.json": "application/json",
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
-          "/meldung.js": "application/javascript", "/geplant.js": "application/javascript",
+          "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
@@ -64,7 +65,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant", "eichung"):
                 self.log.append(ev)
                 if len(self.log) > self.max_log:
                     # Zusammenfassen statt vorn abschneiden: Aus diesem Protokoll wird die Unterhaltung gespeichert
@@ -103,6 +104,17 @@ def clean_prefs(v) -> dict[str, str]:
 
 class App:
     mcp_starting = False
+    _agent = None
+
+    @property
+    def agent(self) -> "Agent | None":
+        return self._agent
+
+    @agent.setter
+    def agent(self, neu):
+        alt, self._agent = self._agent, neu
+        if alt is not None and alt is not neu and getattr(alt, "beweis", None):
+            alt.beweis.verwerfen()               # sein Befund gehört nicht in die nächste Unterhaltung
 
     def start_adresse(self, basis: str) -> str:
         """Adresse für ein Browserfenster. Befehlszeile und Verlauf können andere lesen; darum steht darin nur ein Code,
@@ -220,6 +232,7 @@ class App:
         self.pull_cancel = False
         self.fit_lock = threading.RLock()     # Modell einmessen und Auftrag starten nicht gleichzeitig
         self.lock = threading.Lock()
+        self.eichung = eichung.Eichung(self)
         self.geplant = geplant.Geplant(self)      # I2: die Uhr startet erst in __main__
         threading.Thread(target=self._detect_hw, daemon=True).start()
         threading.Thread(target=self._ensure_packages, daemon=True).start()
@@ -286,7 +299,7 @@ class App:
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
-                                                "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
+                                                "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen")},
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
@@ -326,7 +339,8 @@ class App:
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
-            "compare": {"running": self.comparing, "last": self.compare_last,
+            "eichung": self.eichung.info({m["name"] for m in models}, ((self.hardware or {}).get("gpu") or {}).get("name") or ""),
+            "compare": {"running": self.comparing and not self.eichung.laeuft, "last": self.compare_last,
                         "progress": self.compare_progress if self.comparing else None,
                         "tasks": [{"id": t["id"], "titel": sprache.t(t["titel"]), "prompt": sprache.t(t["prompt"])} for t in compare.TASKS],
                         "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
@@ -557,6 +571,8 @@ class App:
             threading.Thread(target=self._queue_after_turn, daemon=True).start()
         if ev.get("type") in ("turn_start", "turn_end"):
             self.save_session()     # beim Start erscheint die Unterhaltung sofort in der Seitenleiste
+        elif ev.get("type") == "beweis" and ev.get("status") != "läuft":
+            self.save_session()
         self.melder.ereignis(ev)
 
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
@@ -648,6 +664,7 @@ class App:
             self.agent = None
             self.indexing = True
             self.session_id = sid or sessions.new_id()
+        self.eichung.projekt_gewechselt()
         self._set_place(proj.root)
         if not is_free_dir(proj.root):
             self.settings.add_recent_project(str(proj.root))
@@ -1277,7 +1294,8 @@ class App:
         return files
 
     def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
-        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks))
+        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks,
+                                                                       befund=self._befund))
 
     def github_scan(self) -> dict:
         """Sicherheitsprüfung des ganzen Projekts: Dateien und komplette Geschichte."""
@@ -1335,6 +1353,18 @@ class App:
                 "saw earlier. Read them again before you describe or change them.]"})
         return git_info(self.project.root) or {}
 
+    def geplant_uebernehmen(self, jid: str) -> dict:
+        res = self.geplant.uebernehmen(jid)
+        job = self.geplant._job(jid)
+        if self.project and str(self.project.root) == job["project"]:       # sonst zeigte die App den alten Stand
+            git_info_reset(self.project.root)
+            self.project.refresh()
+            if self.agent and any(m.get("role") == "user" for m in self.agent.history):
+                self.agent.history.append({"role": "user", "content":
+                    "[Note: the user brought the changes of a scheduled task into the project folder. Files may differ from what "
+                    "you saw earlier. Read them again before you describe or change them.]"})
+        return res
+
     def _zweig_action(self, fn) -> dict:
         def run(gh, root):
             try:
@@ -1377,6 +1407,12 @@ class App:
 
     def git_branches(self) -> list[dict]:
         return self._git_action(lambda gh, root: gh.branches(root))
+
+    def _befund(self, dateien: list[str]) -> str:
+        """Befund der Beweisprüfung für einen neuen Pull-Request mit diesen Dateien (leer, wenn keiner passt)."""
+        from . import beweis
+        b = self.agent.beweis.letzter(dateien) if self.agent else None
+        return beweis.markdown(b) if b else ""
 
     def git_pull(self) -> dict:
         res = self._git_action(lambda gh, root: gh.pull(root))
@@ -1443,6 +1479,8 @@ class App:
         if not model or model == of:
             raise ValueError(sprache.t("Bitte ein anderes, stärkeres Modell für die Gegenprobe wählen."))
         suite = last.get("suite") or "standard"
+        if suite == "projekt" and last.get("projekt") != eichung.kennung(self.eichung.root()):
+            raise ValueError(sprache.t("Das Ergebnis gehört zu einem anderen Projekt oder zu anderen Aufgaben."))
         self.compare_start([model], repeats=1, suite=suite, cloud_ctx=compare.cross_ctx(base.get("num_ctx")),
                            only=ids, gegenprobe={"von": of, "modell": model, "basis": base})
 
@@ -1476,17 +1514,21 @@ class App:
 
         def work():
             results, error = [], None
+            marke = eichung.kennung(self.eichung.root()) if suite == "projekt" else ""
             try:
-                results = compare.run(self.backend, self.settings, models,
-                                      publish, lambda: self.compare_stop, quality=quality,
-                                      repeats=repeats, suite=suite, cloud_ctx=cloud_ctx, only=only,
-                                      gegenprobe=gegenprobe)
+                with wach.halten() if suite == "projekt" else nullcontext():
+                    results = compare.run(self.backend, self.settings, models,
+                                          publish, lambda: self.compare_stop, quality=quality,
+                                          repeats=repeats, suite=suite, cloud_ctx=cloud_ctx, only=only,
+                                          gegenprobe=gegenprobe)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
                 self.comparing = False
                 self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error, "suite": suite,
                                      "time": time.strftime("%d.%m.%Y %H:%M")}
+                if marke:
+                    self.compare_last["projekt"] = marke
                 if gegenprobe:
                     self.compare_last["gegenprobe"] = {
                         "von": gegenprobe["von"], "modell": gegenprobe["modell"],
@@ -1718,7 +1760,7 @@ def browse(path: str) -> dict:
 # oder steht nur in der Einstellungsdatei (update_api, update_repo, github_web …): Damit ließe sich sonst umleiten, woher die
 # App ihre Updates holt und wohin sie den GitHub-Schlüssel schickt.
 EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "tool_mode", "max_steps", "steps_auto",
-               "command_timeout", "auto_update", "think", "ocr", "selftest", "lint", "rule_review", "task_branch", "plan_mode",
+               "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
                "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
 
@@ -2020,6 +2062,10 @@ def make_handler(app: App):
                     app.geplant.loeschen(str(b.get("id", "")))
                 elif p == "/api/geplant/run":
                     app.geplant.jetzt(str(b.get("id", "")))
+                elif p == "/api/geplant/uebernehmen":       # Nachtschicht: Ergebnis in den Projektordner holen
+                    return self._json({"ok": True, **app.geplant_uebernehmen(str(b.get("id", "")))})
+                elif p == "/api/geplant/verwerfen":
+                    return self._json({"ok": True, **app.geplant.verwerfen(str(b.get("id", "")))})
                 elif p == "/api/geplant/stop":
                     app.geplant.stoppen()
                 elif p == "/api/steer":
@@ -2076,6 +2122,17 @@ def make_handler(app: App):
                     else:
                         res = {"ok": True, **app.agent.create_pruefungen()}
                     return self._json(res)
+                elif p in ("/api/beweis", "/api/beweis/stop"):
+                    # Sprint 24: Beweisprüfung auf Knopfdruck beginnen oder beenden
+                    if not app.agent:
+                        raise ValueError(sprache.t("Kein Projekt geöffnet"))
+                    if p.endswith("stop"):
+                        app.agent.beweis.stoppen()
+                    elif app.beschaeftigt():
+                        raise ValueError(sprache.t("Bitte warten, bis der Auftrag fertig ist."))
+                    else:
+                        app.agent.beweis.starten(str(b.get("turn", "")))
+                    return self._json({"ok": True})
                 elif p == "/api/pruefaufgabe":
                     # V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich speichern
                     from . import eigene_aufgaben
@@ -2273,6 +2330,8 @@ def make_handler(app: App):
                     if b.get("suite") == "eigene" and not compare.tasks_for("eigene"):
                         raise ValueError(sprache.t("Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf "
                                          "„Als Prüfaufgabe speichern“ klicken."))
+                    if b.get("suite") == "projekt" and not compare.tasks_for("projekt"):
+                        raise ValueError(sprache.t("Bestätige zuerst mindestens eine Aufgabe aus deinem Projekt."))
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
                                       b.get("suite") if b.get("suite") in compare.SUITES else "standard",
@@ -2281,6 +2340,21 @@ def make_handler(app: App):
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/crosscheck":
                     app.compare_crosscheck(str(b.get("model", "")), str(b.get("of", "")))
+                elif p == "/api/eichung/suchen":
+                    app.eichung.suchen()
+                elif p == "/api/eichung/stop":
+                    app.eichung.stopp = True
+                elif p == "/api/eichung/aufgabe":
+                    app.eichung.aendern(str(b.get("nr", "")), b["auftrag"] if isinstance(b.get("auftrag"), str) else None,
+                                        b["bestaetigt"] if isinstance(b.get("bestaetigt"), bool) else None)
+                elif p == "/api/eichung/loeschen":
+                    app.eichung.loeschen()
+                elif p == "/api/eichung/uebernehmen":
+                    return self._json({"ok": True, "profil": app.eichung.uebernehmen()})
+                elif p == "/api/eichung/anwenden":
+                    app.eichung.anwenden()
+                elif p == "/api/eichung/still":
+                    app.eichung.still()
                 elif p == "/api/compare/stop":
                     app.compare_stop = True
                 elif p == "/api/new_chat":

@@ -736,6 +736,17 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .result-card.bad { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
 .result-card.bad .rc-icon { color: var(--warn); }
 .result-card.info .rc-icon { color: var(--accent); }
+.result-card.beweis { align-items: flex-start; margin-top: 6px; }
+.beweis .bw-liste, .beweis .bw-stellen { list-style: none; margin: 2px 0; padding: 0; color: var(--muted); }
+.beweis .bw-liste li { padding: 1px 0; }
+.beweis .bw-liste .good::first-letter { color: var(--ok); }
+.beweis .bw-liste .warn { color: var(--warn); }
+.beweis summary { cursor: pointer; }
+.beweis .bw-stellen li { margin: 6px 0; }
+.beweis .bw-stellen code { display: block; overflow-x: auto; white-space: pre; padding: 1px 6px; font-size: 12px; }
+.beweis .bw-stellen .weg::before { content: "✓ "; color: var(--ok); }
+.beweis .bw-stellen .neu::before { content: "✗ "; color: var(--warn); }
+.beweis small { color: var(--faint); }
 @media (max-width: 640px) { .result-card { flex-wrap: wrap; } }
 
 /* Verständliche Begriffe und sichtbarer Modus (Sprint 4, U3/U4) */
@@ -1229,6 +1240,8 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .gp-card .gp-dot { margin-left: 0; }
 .gp-card .set-help .ic { width: 13px; height: 13px; vertical-align: -2px; }
 .gp-last { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
+.gp-versuche { list-style: none; margin: 4px 0; padding: 0; }
+.gp-card .card-actions { flex-wrap: wrap; }
 .gp-empty { color: var(--muted); padding: 18px 0 4px; }
 .gp-form > label { display: block; font-size: 14px; margin-top: 10px; }
 .gp-form > label .set-input { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
@@ -1251,3 +1264,16 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 /* ---------- Notizen zum Projekt ---------- */
 .nz-row textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 13.5px; }
 #nzList .mcp-head { margin-top: 6px; }
+
+/* Projekt-Eichung (eichung.js) */
+.cal-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin: 8px 0; }
+.cal-box > .explain:first-child { margin-top: 0; }
+.cal-list { max-height: 420px; overflow-y: auto; }
+.cal-task { border-top: 1px solid var(--border); padding: 6px 0; }
+.cal-head { display: flex; align-items: center; gap: 8px; }
+.cal-head label { flex: 1; min-width: 0; }
+.cal-head small { color: var(--muted); }
+.cal-text { width: 100%; box-sizing: border-box; font-size: 13px; line-height: 1.5; margin: 6px 0; resize: vertical; }
+.cal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.cal-result { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
+.cal-result p { margin: 4px 0; }

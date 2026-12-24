@@ -64,7 +64,8 @@ def merge_events(events: list[dict]) -> list[dict]:
 
 def compact_events(events: list[dict]) -> list[dict]:
     """Chat-Ereignisse zum Speichern: Text-Häppchen einer Runde zu einem Stück zusammenfassen."""
-    out = merge_events([ev for ev in events if ev.get("type") not in _SKIP])
+    out = merge_events([ev for ev in events if ev.get("type") not in _SKIP
+                        and not (ev.get("type") == "beweis" and ev.get("status") == "läuft")])
     # offene Rückfragen ohne Antwort (z. B. App während einer Rückfrage geschlossen) nicht wieder anbieten
     # Runden ohne Ende (App während der Arbeit geschlossen) als abgebrochen abschließen
     ended = {e.get("turn") for e in out if e.get("type") == "turn_end"}

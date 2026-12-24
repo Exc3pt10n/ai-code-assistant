@@ -221,6 +221,7 @@ DEFAULTS = {
     "task_branch": True,            # G1: vor der ersten Änderung auf dem Hauptzweig einen Zweig ai/… anlegen
     "rule_review": True,            # zweiter Blick: frischer Modellaufruf prüft den Code Regel für Regel
     "notizen": True,                # das Modell merkt sich je Projekt kurze Erkenntnisse (kern/notizen.py)
+    "beweis": True,                 # nach grünen Tests prüfen, ob sie die Änderung wirklich belegen (kern/beweis.py)
     "selftest": True,               # ohne Tests im Projekt: Modell prüft Änderungen mit kurzem Prüfskript
     "selftest_frame": True,         # Gerüst des Prüfskripts schreibt die App selbst (Laden, Prüfhilfe)
     "web_access": "fragen",         # Internet-Recherche: aus | fragen | erlaubt
@@ -234,6 +235,7 @@ DEFAULTS = {
     "command_timeout": 180,
     "recent_projects": [],
     "projects_dir": "",             # Ordner für neue und von GitHub geholte Projekte (leer = Standard)
+    "projektprofile": {},           # Projekt-Eichung: empfohlenes Modell je Projekt (kern/eichung.py)
     "broad_ok": [],                 # allgemeine Ordner, in denen trotzdem gearbeitet werden soll („Trotzdem hier arbeiten“)
     "auto_update": True,            # beim Start nach Updates suchen und installieren
     "update_repo": "Exc3pt10n/ai-code-assistant",

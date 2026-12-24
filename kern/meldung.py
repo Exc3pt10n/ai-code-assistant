@@ -130,9 +130,9 @@ class Melder:
             if kopf:
                 self.melden(kopf)
 
-    def melden(self, kopf: str):
+    def melden(self, kopf: str, sid: str = ""):
         if self.app.settings.get("notify_done", True) is not False and verfuegbar():
-            threading.Thread(target=self._los, args=(kopf, self.app.session_id), daemon=True).start()
+            threading.Thread(target=self._los, args=(kopf, sid or self.app.session_id), daemon=True).start()
 
     def _los(self, kopf: str, sid: str):
         try:

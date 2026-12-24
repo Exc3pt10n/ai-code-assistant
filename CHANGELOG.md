@@ -2,6 +2,31 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.0 – 24.12.2026
+
+**Belegt statt behauptet**
+- **Beweisprüfung:** Nach bestandenen Tests prüft die App im Hintergrund, ob sie die Änderung wirklich belegen. Sie führt die Tests in einer Kopie des Projekts mit dem alten Code aus: Dort müssen sie scheitern. Unter der Ergebniskarte steht dann „Belegt“, „Teilweise belegt“ oder „Nicht belegt“, mit Begründung. Das Modell ist daran nicht beteiligt.
+- **Fehlerprobe (Python unter Windows):** Die App baut in der Kopie absichtlich Fehler in die geänderten Zeilen ein und zählt, wie viele die Tests bemerken. Die Stellen, die kein Test bemerkt, lassen sich aufklappen. „Tests ergänzen“ gibt sie dem Modell als Auftrag. Ohne Fehlerprobe gibt es höchstens „Teilweise belegt“.
+- **Jetzt belegen:** Ist der Testbefehl nicht dauerhaft erlaubt, startet die Prüfung nur auf Knopfdruck. Ganz abschalten lässt sie sich unter Einstellungen → Allgemein → Prüfen.
+- **Pull-Requests:** Der Befund steht in der Beschreibung, wenn er alle hochgeladenen Dateien abdeckt und sie seitdem unverändert sind.
+- **Modellvergleich:** Er zeigt, wie oft der Befund mit der verdeckten Prüfung übereinstimmt.
+
+**Nachtschicht**
+- **Mehrere Versuche:** Ein geplanter Auftrag mit eigenem Zweig darf bis zu dreimal frisch beginnen. Der erste Versuch, dessen Tests die Änderung belegen, gewinnt. Ist keiner ganz belegt, bleibt der beste und wird so gekennzeichnet. Die Zweige der übrigen Versuche entfernt die App, ihre Chats bleiben.
+- **Einmal in der nächsten Nacht:** Neuer Zeitplan mit Beginn und spätestem Ende. Der PC bleibt währenddessen wach. Nach einem Neustart der App geht es im selben Zeitfenster weiter.
+- **Übernehmen oder verwerfen:** Beides geht am Morgen mit einem Klick unter „Geplante Aufträge“. Ohne deinen Klick ändert sich an deinem Projektordner nichts, und hochgeladen wird nie etwas.
+
+**Projekt-Eichung**
+- **Welches Modell passt zu deinem Code?** Im Modellvergleich gibt es den Umfang „Mein Projekt“. Die App sucht in deiner Git-Historie Commits mit Tests und macht daraus Aufgaben. Eine Aufgabe zählt nur, wenn ihre Tests ohne die Änderung scheitern und mit ihr bestehen.
+- **Aufträge prüfen:** Dein Modell formuliert die Aufträge, du liest und bestätigst sie. Beim Messen sieht das Modell weder die Git-Historie noch die Tests, die später bewerten.
+- **Vorsichtige Empfehlung:** Einen klaren Sieger nennt die App nur, wenn der Abstand kaum Zufall sein kann. Eine abgebrochene Messung geht mit denselben Modellen dort weiter, wo sie aufgehört hat.
+- **Projektprofil:** Die App merkt sich das empfohlene Modell und bietet es an, wenn du das Projekt öffnest. Die Nachtschicht nimmt für den zweiten Versuch das zweitbeste Modell.
+- **Ergebnis teilen:** Ein kurzer Text zum Kopieren, ohne Code, Namen, Pfade oder Aufträge aus deinem Projekt.
+
+**Behoben**
+- **Code aus deinem Projekt und Cloud-Modelle:** Bei eigenen Aufgaben fragt der Modellvergleich jetzt nach, bevor Code an die Server von Ollama geht.
+- **Englische Oberfläche:** Die Knöpfe der Ergebniskarte („Weiter verbessern“, „Test schreiben lassen“ und andere) waren noch deutsch.
+
 ## 0.29.6 – 24.12.2026
 
 **Schneller fertig**

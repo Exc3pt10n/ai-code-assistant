@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben, eigene_aufgaben, grossprojekt, sprache, verlauf
+from . import __version__, aufgaben, beweis, eichung, eigene_aufgaben, grossprojekt, sprache, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -82,6 +82,8 @@ SUITES = {
     "eigene": {"titel": "Eigene Aufgaben", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
                                                        "Prüfaufgabe speichern“. Sie bleiben auf diesem PC.",
                "zeitlimit": 600},
+    "projekt": {"titel": "Mein Projekt", "hinweis": "Aufgaben aus der Git-Historie des geöffneten Projekts. So findest du das "
+                                                    "Modell, das mit deinem Code am besten zurechtkommt.", "zeitlimit": 900},
 }
 
 
@@ -100,6 +102,8 @@ def tasks_for(suite: str = "standard") -> list[dict]:
         return grossprojekt.load()
     if suite == "eigene":
         return eigene_aufgaben.load()
+    if suite == "projekt":
+        return eichung.load()
     return [sprache.tief(t, "prompt") for t in TASKS]
 
 
@@ -255,13 +259,21 @@ def label(entry: str) -> str:
 STUMM = "der Modell-Server hat gar nicht geantwortet"
 
 SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_tokens", "tool_mode",
-                "max_steps", "command_timeout", "lint")
+                "max_steps", "command_timeout", "lint", "beweis")
+
+
+def messrahmen(settings) -> str:
+    """Einstellungen, die das Ergebnis beeinflussen: Läufe mit anderen dürfen nicht in dieselbe Eichung."""
+    return json.dumps([settings.get(k) for k in ("tool_mode", "max_steps", "max_output_tokens", "command_timeout", "lint", "beweis")])
 
 
 def run_task(backend, base_settings, model: str, task: dict, dest: Path,
              should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None,
              log_name: str | None = None, on_step: Callable[[dict], None] | None = None) -> dict:
     write_project(dest, start_files(task))
+    if task.get("pakete"):                       # Eichung: installierte Pakete des echten Projekts, als Kopie
+        from .geplant import _pakete_mitnehmen
+        _pakete_mitnehmen(Path(task["pakete"]), dest, should_stop)
     if task.get("verlauf"):
         verlauf.build_history(dest, task)          # G1: fehlerhafter Commit im Git-Verlauf
     proj = Project(str(dest))
@@ -317,6 +329,12 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         done.set()
         from . import sprachserver
         sprachserver.close_root(dest)            # Sprachserver der Aufgabe nicht weiterlaufen lassen
+    befund = None
+    if agent.beweis.offen and not timed_out.is_set() and not should_stop():
+        # Befund vor der verdeckten Prüfung bilden, damit er nichts von ihr weiß. Zählt nicht zur Zeit des Modells.
+        if on_step:
+            on_step({**prog, "label": sprache.t("Beweisprüfung")})
+        befund = beweis.pruefen(agent.beweis.offen[1], should_stop)
     end = next((e for e in reversed(events) if e.get("type") == "turn_end"), {})
     stats = end.get("stats") or {}
     answer = "\n".join(m.get("content") or "" for m in agent.history if m.get("role") == "assistant")
@@ -342,6 +360,9 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         ok, detail, score = grade_points(task, dest, answer)
     return {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": ok,
             "detail": detail, "score": round(score, 3),
+            **({"beweis": befund["status"],
+                "befund": {k: befund.get(k) for k in ("grund", "vorher", "gegenprobe", "alte_tests", "sekunden")}}
+               if befund else {}),
             "seconds": round((stats.get("total_ms") or 0) / 1000, 1),
             "calls": len(stats.get("calls") or []),
             "out_tokens": stats.get("completion_tokens") or 0,
@@ -376,6 +397,9 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
     results: list[dict] = []
     progress = {"done": 0, "total": len(models) * len(tasks) * repeats}
     think_before = getattr(backend, "think", True)
+    ganz = suite == "projekt" and not only and not quality       # nur eine vollständige Eichung zählt und lässt sich fortsetzen
+    projekt, projekt_kennung = (eichung.AKTIV, eichung.kennung(eichung.AKTIV)) if suite == "projekt" else (None, "")
+    stand = eichung.Zwischenstand(projekt, __version__, tasks, messrahmen(base_settings)) if ganz and projekt else None
     try:
         for entry in models:
             if should_stop():
@@ -384,7 +408,8 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
             if hasattr(backend, "think"):
                 backend.think = think
             results.append(_run_model(backend, base_settings, model, label(entry), root, emit, should_stop,
-                                      task_timeout, quality, repeats, tasks, suite, progress, cloud_ctx))
+                                      task_timeout, quality, repeats, tasks, suite, progress, cloud_ctx, stand))
+            results[-1]["eintrag"] = entry
     finally:
         if hasattr(backend, "think"):
             backend.think = think_before
@@ -392,15 +417,19 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         cloud = results[0] if results else {"error": "abgebrochen"}
         gegenprobe["urteil"] = verdict(gegenprobe.get("basis") or {}, cloud)
     gp_save = None if not gegenprobe else {k: v for k, v in gegenprobe.items() if k != "basis"}
+    if stand and results and not should_stop():
+        eichung.ergebnis_sichern(projekt, results, __version__)
+        stand.fertig()
     if results:
         hist = history()
         for r in results:
             r["version"] = __version__
-            r["prev"] = previous(hist, r, suite)
+            r["prev"] = previous(hist, r, suite, projekt_kennung)
         try:
             with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "version": __version__, "texte": sprache.aktuell(),
                                     **({"nur": list(only)} if only else {}),
+                                    **({"projekt": projekt_kennung} if projekt_kennung else {}),
                                     **({"gegenprobe": gp_save} if gp_save else {}),
                                     "ergebnisse": [{k: v for k, v in r.items() if k != "prev"} for r in results]},
                                    ensure_ascii=False) + "\n")
@@ -443,7 +472,7 @@ def measured() -> dict:
         return _measured_cache[1]
     out: dict = {}
     for e in history(1000):
-        if e.get("nur"):              # Teil-Läufe (Gegenprobe) sagen nichts über den ganzen Umfang
+        if e.get("nur") or e.get("umfang") == "projekt":      # Teil-Läufe und einzelne Projekte sagen nichts Allgemeines
             continue
         suite = e.get("umfang") or "standard"
         for r in e.get("ergebnisse") or []:
@@ -461,10 +490,10 @@ def measured() -> dict:
     return out
 
 
-def previous(hist: list[dict], res: dict, suite: str) -> dict | None:
+def previous(hist: list[dict], res: dict, suite: str, projekt: str = "") -> dict | None:
     """Letzter früherer Lauf mit demselben Modell, Umfang, gleicher Sprache der Aufträge und gleich vielen Durchläufen – für „+2 gelöst“."""
     for e in reversed(hist):
-        if (e.get("umfang") or "standard") != suite or e.get("nur") or (e.get("texte") or "de") != sprache.aktuell():
+        if (e.get("umfang") or "standard") != suite or (e.get("projekt") or "") != projekt or e.get("nur") or (e.get("texte") or "de") != sprache.aktuell():
             continue
         for r in e["ergebnisse"]:
             if r.get("model") == res.get("model") and (r.get("repeats") or 1) == (res.get("repeats") or 1) \
@@ -487,7 +516,7 @@ def last_result() -> dict | None:
     except ValueError:
         pass
     return {"results": e["ergebnisse"], "stopped": False, "error": None, "suite": e.get("umfang") or "standard",
-            "time": zeit, **({"gegenprobe": e["gegenprobe"]} if e.get("gegenprobe") else {})}
+            "time": zeit, **({"projekt": e["projekt"]} if e.get("projekt") else {}), **({"gegenprobe": e["gegenprobe"]} if e.get("gegenprobe") else {})}
 
 
 def failed_ids(res: dict) -> list[str]:
@@ -541,7 +570,7 @@ def _reload(backend, model: str, ctx: int) -> None:
 
 
 def _run_model(backend, base_settings, model, name, root, emit, should_stop, task_timeout, quality=False,
-               repeats=1, tasks=None, suite="standard", progress=None, cloud_ctx=None) -> dict:
+               repeats=1, tasks=None, suite="standard", progress=None, cloud_ctx=None, stand=None) -> dict:
     tasks = TASKS if tasks is None else tasks
     emit({"type": "compare", "phase": "laden", "model": name})
     t0 = time.perf_counter()
@@ -584,6 +613,11 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
             progress["done"] += 1
             emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr, **progress})
             continue
+        if stand and (tr := stand.hole(name, task["id"], run)):      # Eichung nach einem Abbruch fortsetzen
+            res["tasks"].append(tr)
+            progress["done"] += 1
+            emit({"type": "compare", "phase": "aufgabe_fertig", "model": name, **tr, **progress})
+            continue
         title = sprache.t(task["titel"]) + (sprache.t(" (Lauf {0}/{1})", run, repeats) if repeats > 1 else "")
         emit({"type": "compare", "phase": "aufgabe", "model": name, "task": title,
               "index": progress["done"] + 1, "total": progress["total"]})
@@ -602,6 +636,8 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
                     break
                 on_step({"label": sprache.t("Modell antwortet nicht – wird neu geladen")})
                 _reload(backend, model, ctx)
+            if stand and not should_stop():
+                stand.merke(name, task["id"], run, {**tr, "run": run})
         except Exception as e:  # noqa: BLE001
             tr = {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": False,
                   "detail": sprache.t("Fehler: {0}", e), "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
@@ -625,6 +661,14 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
             g["solved"] += 1 if t["ok"] else 0
             g["points"] = round(g["points"] + t.get("score", 1.0 if t["ok"] else 0.0), 2)
     res["by_lang"] = by_lang
+    stufen: dict[str, list] = {}
+    for t in res["tasks"]:                        # stimmt der Befund mit der verdeckten Prüfung überein?
+        if t.get("beweis") in ("belegt", "teilweise", "nicht"):
+            g = stufen.setdefault(t["beweis"], [0, 0])
+            g[0] += 1 if t["ok"] else 0
+            g[1] += 1
+    if stufen:
+        res["beweis"] = stufen                    # Stufe -> [davon gelöst, Anzahl]
     res["seconds"] = round(sum(t["seconds"] for t in res["tasks"]), 1)
     res["out_tokens"] = sum(t["out_tokens"] for t in res["tasks"])
     gen = [t["tps"] for t in res["tasks"] if t.get("tps")]

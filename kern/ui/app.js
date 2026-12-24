@@ -274,6 +274,7 @@ async function doRefresh(nr) {
   syncEmpty();
   renderGitHint();
   renderBroadHint();
+  renderCalHint();
   if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
 }
 
@@ -1525,6 +1526,8 @@ function settingsPart(tab) {
       <div class="set-label">Prüfen</div>
       <label class="set-toggle"><input type="checkbox" id="sSelftest" ${st.selftest !== false ? "checked" : ""}>
         <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es einen kurzen Selbsttest zu deinem Auftrag (mit Randfällen), führt ihn aus und bessert nach. Der Selbsttest wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
+      <label class="set-toggle"><input type="checkbox" id="sBeweis" ${st.beweis !== false ? "checked" : ""}>
+        <span><b>Beweisprüfung nach bestandenen Tests</b><small>Prüft im Hintergrund, ob die Tests die Änderung wirklich belegen: Sie müssen ohne die Änderung scheitern und absichtlich eingebaute Fehler bemerken. Läuft in einer Kopie und ohne Modell. Die eingebauten Fehler gibt es bisher nur für Python unter Windows.</small></span></label>
       <div class="set-line"><label for="sPlan"><b>Plan zuerst</b></label>
         <select id="sPlan" class="set-input" style="max-width:260px">
           <option value="gross" ${(st.plan_mode || "gross") === "gross" ? "selected" : ""}>bei größeren Aufträgen</option>
@@ -2078,6 +2081,7 @@ function renderSettingsTab() {
   if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
+  if ($("sBeweis")) $("sBeweis").onchange = (e) => saveSetting({ beweis: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
   document.querySelectorAll('input[name="sWeb"]').forEach((r) => (r.onchange = () => saveSetting({ web_access: r.value }, true)));
   if ($("sWebKeySave")) $("sWebKeySave").onclick = () => { const k = $("sWebKey").value.trim(); if (k) saveSetting({ web_ollama_key: k }, true); };
@@ -2288,6 +2292,7 @@ function renderCompare() {
     if (m.thinking) entries.push({ key: m.name + NOTHINK, text: m.name + T(" · ohne Nachdenken"), size: m.size_gb, variant: true });
   });
   const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
+  const calBlock = calBlocked();                    // Eichung: noch keine bestätigte Aufgabe oder die Suche läuft
   const suites = c.suites || [];
   let h = "";
   // 1. Aufgaben
@@ -2299,6 +2304,7 @@ function renderCompare() {
       <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>
       ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? T`<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
       ${cur.id === "eigene" ? ownTasksHtml(cur.tasks || []) : ""}
+      ${cur.id === "projekt" ? calHtml() : ""}
       ${cur.zeitlimit ? T`<p class="explain">${ic("info")} Zeitlimit je Aufgabe ${Math.round(cur.zeitlimit / 60)} Minuten.${cur.id === "gross" ? T(" Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt).") : ""}</p>` : ""}`;
   }
   // 2. Modelle
@@ -2325,7 +2331,7 @@ function renderCompare() {
     h += T`<h3 class="cmp-step">3. Ablauf</h3>
     <div class="cmp-opts">
       <label title="Ein einzelner Lauf ist bei kleinen Modellen oft Zufall">Durchläufe
-        <select id="cmpRepeats">${[1, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <select id="cmpRepeats">${[1, 2, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       ${cloud ? T`<label title="Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).">Gedächtnis (Cloud)
         <select id="cmpCloudCtx">${[[0, T("groß · 65.536")], [32768, T("wie 24 GB · 32.768")], [16384, T("wie 16 GB · 16.384")]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
     </div>
@@ -2339,7 +2345,7 @@ function renderCompare() {
   h += `<div class="modal-actions">${running
     ? T`<div class="cmp-progress">${cmpProgressHtml(c)}</div><button class="btn" id="cmpStop">Abbrechen</button>`
     : pull ? T`<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
-    : T`<button class="btn primary" id="cmpStart" ${ready.length ? "" : "disabled"}>Vergleich starten (${ready.length} Modell${ready.length === 1 ? "" : "e"})</button>`}</div>`;
+    : T`<button class="btn primary" id="cmpStart" ${ready.length && !calBlock ? "" : "disabled"}>Vergleich starten (${ready.length} Modell${ready.length === 1 ? "" : "e"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
     // Eine Spalte „Modell“ nur, wenn mehrere Modelle laufen; lange Fehlertexte gekürzt (voller Text beim Darüberfahren)
     const many = new Set(cmpLive.rows.map((r) => r.model)).size > 1;
@@ -2380,7 +2386,7 @@ function renderCompareResult(last) {
     · ${num(r.tps, T(" Token/s"))} · ${/[:-]cloud$/.test(r.model || "") ? T("läuft in der Cloud") : r.gpu_percent == null ? T("Grafikspeicher unbekannt") : r.gpu_percent + T(" % im Grafikspeicher")}
     · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}${(r.repeats || 1) > 1 ? T` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
   return T`<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? T(" (abgebrochen)") : ""}. Details unter der Tabelle.</p>
-    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
+    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}${beweisHtml(res)}
     <ul class="cmp-details">${details}</ul>
     <p class="explain">Ein einzelner Durchlauf ist eine Stichprobe: Modelle antworten nicht jedes Mal gleich.
       Für eine sichere Aussage den Vergleich zwei- bis dreimal laufen lassen. Ein Modell wählst du oben in der Modellauswahl.</p>`;
@@ -2404,6 +2410,14 @@ function prevHtml(res) {
       <small class="muted">gegenüber dem Lauf vom ${esc(when)}${p.version ? ` (Version ${esc(p.version)})` : ""}: ${p.solved} / ${p.attempts} gelöst</small></li>`;
   });
   return items.length ? `<ul class="cmp-prev">${items.join("")}</ul>` : "";
+}
+
+// Beweisprüfung gegen die verdeckte Prüfung: Wie oft stimmt „belegt“?
+function beweisHtml(res) {
+  const stufen = { belegt: T("belegt"), teilweise: T("teilweise belegt"), nicht: T("nicht belegt") };
+  const items = res.filter((r) => !r.error && r.beweis).map((r) => `<li><b>${esc(r.model)}</b>: ${Object.keys(stufen).filter((k) => r.beweis[k])
+    .map((k) => T`${stufen[k]}: ${r.beweis[k][0]} von ${r.beweis[k][1]} richtig gelöst`).join(" · ")}</li>`);
+  return items.length ? T`<p class="explain">Beweisprüfung, verglichen mit der verdeckten Prüfung:</p><ul class="cmp-prev">${items.join("")}</ul>` : "";
 }
 
 // Ergebnis der Aufgabensammlung: je Sprache zusammengefasst, darunter je Aufgabe
@@ -2440,7 +2454,7 @@ function renderCollectionResult(last, res) {
   const details = ok.map((r) => T`<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, T(" Token/s"))}
     · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"}${!t.ok && !t.skipped && t.score != null ? ` ${pct(t)}` : ""} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? T` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
   return T`<p class="explain">${esc(((S.compare && S.compare.suites) || []).find((x) => x.id === last.suite)?.titel || T("Aufgabensammlung"))} vom ${esc(last.time)}${last.stopped ? T(" (abgebrochen)") : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? T(" <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5).") : ""}</p>
-    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}
+    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}${beweisHtml(res)}
     <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
     <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;
 }
@@ -2523,6 +2537,7 @@ function bindOwnTasks() {
 
 function bindCompare() {
   bindOwnTasks();
+  bindCal();
   document.querySelectorAll("#cmpBox [data-cross]").forEach((b) => (b.onclick = async () => {
     const sel = document.querySelector(`#cmpBox [data-crossmodel="${b.dataset.cross}"]`);
     const model = sel ? sel.value : "";
@@ -2531,7 +2546,8 @@ function bindCompare() {
     const r = (last.results || []).find((x) => x.model === b.dataset.of);
     const n = r ? failedOf(r).length : 0;
     if (!confirm(T`${n} gescheiterte ${n === 1 ? T("Aufgabe wird") : T("Aufgaben werden")} einmal mit ${model} gelöst.` +
-      (isCloudModel(model) ? T("\n\nDabei gehen die Prüfaufgaben (Beispielcode, nicht dein Projekt) an die Server von Ollama (ollama.com).") : "") +
+      (isCloudModel(model) ? (ownCode(last.suite) ? T("\n\nDabei geht Code aus deinem Projekt an die Server von Ollama (ollama.com).")
+        : T("\n\nDabei gehen die Prüfaufgaben (Beispielcode, nicht dein Projekt) an die Server von Ollama (ollama.com).")) : "") +
       T("\n\nFortfahren?"))) return;
     cmpLive = { status: T("Gegenprobe startet …"), rows: [], suite: last.suite };
     rerenderCompare();
@@ -2549,11 +2565,13 @@ function bindCompare() {
   const cc = $("cmpCloudCtx");
   if (cc) cc.onchange = () => { cmpCloudCtx = +cc.value; };
   const su = $("cmpSuite");
-  if (su) su.onchange = () => { cmpSuite = su.value; rerenderCompare(); };
+  if (su) su.onchange = () => { cmpSuite = su.value; if (cmpSuite === "projekt") cmpRepeats = 2; rerenderCompare(); };
   const pb = $("cmpPullBtn");
   if (pb) pb.onclick = () => cmpPull($("cmpPullName").value.trim());
   const st = $("cmpStart");
   if (st) st.onclick = async () => {
+    const cloud = [...cmpSel].filter((m) => isCloudModel(m.replace(NOTHINK, "")));
+    if (cloud.length && ownCode(cmpSuite) && !confirm(T`Diese Aufgaben enthalten Code aus deinem Projekt. Er geht dabei an die Server von Ollama (ollama.com): ${cloud.map((m) => m.replace(NOTHINK, "")).join(", ")}.\n\nFortfahren?`)) return;
     cmpLive = { status: T("startet …"), rows: [], suite: cmpSuite };
     rerenderCompare();
     try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, suite: cmpSuite, cloud_ctx: cmpCloudCtx || 0, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
@@ -2866,6 +2884,9 @@ function handle(ev) {
       break;
     case "compare":
       onCompareEvent(ev);
+      break;
+    case "eichung":                              // Projekt-Eichung: eichung.js
+      onCalEvent(ev);
       break;
     case "notice_global":
       toast(ev.text, 9000);
@@ -3591,13 +3612,24 @@ function handle(ev) {
       turnCtx(ev.turn).choices = { question: ev.question, options: ev.options || [] };
       break;
     }
+    case "beweis": {
+      const t = turnCtx(ev.turn), neu = beweisCard(ev);
+      if (t.beweis) t.beweis.replaceWith(neu);
+      else if (t.rc) t.rc.after(neu);
+      else t.el.appendChild(neu);
+      t.beweis = neu;
+      if (t.rc) t.rc.querySelectorAll(".rc-beweis").forEach((b) => b.remove());
+      scrollDown();
+      break;
+    }
     case "turn_end": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
       workClose(t);
       if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
       if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
-      if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) t.el.appendChild(rc); }
+      if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) { t.el.appendChild(rc); t.rc = rc; } }
+      if (t.beweis) t.el.appendChild(t.beweis);      // Warteschlange: der Befund kam schon vor dem Ende
       if (!ev.error && t.choices) { t.el.appendChild(choiceCard(t.choices)); t.choices = null; }
       if (!ev.error && t.ruleSug && t.ruleSug.length) { t.el.appendChild(ruleSuggestCard(t.ruleSug)); t.ruleSug = null; }
       if (!ev.error && t.projSug) { t.el.appendChild(projSuggestCard(t.projSug)); t.projSug = null; }
@@ -3649,6 +3681,57 @@ const CHECK_TEXT = {
   selftest: { ok: T("Selbsttest bestanden"), bad: T("Selbsttest schlägt fehl"), name: T("Selbsttest") },
 };
 
+// Beweisprüfung (Sprint 24): Scheitern die Tests ohne die Änderung, und bemerken sie eingebaute Fehler?
+function beweisCard(b) {
+  if (b.status === "läuft") {
+    const c = el("div", "result-card info beweis", `<span class="rc-icon"><span class="step-icon run"></span></span>
+      <div class="rc-text"><b>${T("Prüft, ob die Tests die Änderung belegen …")}</b><span>${T("Läuft im Hintergrund, du kannst weiterarbeiten. Ein neuer Auftrag beendet die Prüfung.")}</span></div>
+      <div class="rc-actions"></div>`);
+    const stop = el("button", "btn small", T`${ic("stop")} Beenden`);
+    stop.onclick = () => { stop.disabled = true; api("/api/beweis/stop", {}).catch((e) => toast(e.message)); };
+    c.querySelector(".rc-actions").appendChild(stop);
+    return c;
+  }
+  if (b.status === "abgebrochen") return el("div", "notice", `${ic("info")}<span>${T("Beweisprüfung beendet, kein Befund.")}</span>`);
+  if (b.status === "unpruefbar")
+    return el("div", "notice", `${ic("info")}<span>${T("Beweisprüfung nicht möglich:")} ${esc(b.grund)}</span>`);
+  const v = b.vorher, g = b.gegenprobe, alt = b.alte_tests || [], anf = b.anforderungen || [];
+  const zeile = (ok, text) => `<li class="${ok === true ? "good" : ok === false ? "warn" : ""}">${ok === true ? "✓" : ok === false ? "✗" : "–"} ${text}</li>`;
+  const kopf = { belegt: ["ok", "check", T("Belegt")], teilweise: ["info", "info", T("Teilweise belegt")], nicht: ["bad", "alert", T("Nicht belegt")] }[b.status];
+  const n = v.rot + v.fehlt, liste = [];
+  if (n) liste.push(zeile(v.rot ? true : null, v.rot
+    ? (v.rot === 1 ? T("Ohne die Änderung scheitert eine Prüfung, mit ihr besteht sie.")
+      : T`Ohne die Änderung scheitern ${v.rot} Prüfungen, mit ihr bestehen sie.`)
+    : T("Ohne die Änderung scheitern Prüfungen nur, weil es die neue Funktion noch nicht gab. Das ist ein schwacher Beleg.")));
+  else liste.push(zeile(b.umbau ? null : false, b.umbau
+    ? T("Kein Test scheitert ohne die Änderung. Bei einem Umbau ist das zu erwarten.")
+    : T("Kein Test scheitert ohne die Änderung. Die Tests wären also auch ohne sie grün.")));
+  if (g.geprueft) liste.push(zeile(!g.offen.length ? true : b.status === "belegt" ? null : false,
+    T`Fehlerprobe: Die Tests bemerken ${g.erkannt} von ${g.geprueft} absichtlich eingebauten Fehlern.`));
+  if (g.grund) liste.push(zeile(null, `${g.geprueft ? "" : T("Ohne Fehlerprobe:") + " "}${esc(g.grund)}`));
+  if (alt.length) liste.push(zeile(null, T`Frühere Tests wurden angepasst oder entfernt. Bitte ansehen, ob das gewollt ist: ${esc(alt.slice(0, 3).join(", "))}${alt.length > 3 ? " …" : ""}`));
+  const ohne = anf.filter((a) => !a.ok);
+  if (anf.length) liste.push(zeile(!ohne.length, ohne.length
+    ? T`Ohne eigene Prüfung: ${esc(ohne.map((a) => a.text).slice(0, 3).join("; "))}${ohne.length > 3 ? " …" : ""}`
+    : T("Zu jeder Regel aus dem Auftrag gibt es eine Prüfung.")));
+  const stellen = g.offen.map((o) => `<li><b>${esc(o.datei)}:${o.zeile}</b><code class="weg">${esc(o.alt)}</code><code class="neu">${esc(o.neu)}</code></li>`).join("");
+  const c = el("div", `result-card ${kopf[0]} beweis`, `<span class="rc-icon">${ic(kopf[1])}</span>
+    <div class="rc-text"><b>${kopf[2]}</b><ul class="bw-liste">${liste.join("")}</ul>
+    ${stellen ? `<details><summary>${T("Diese Fehler bemerkt kein Test")}</summary><ul class="bw-stellen">${stellen}</ul></details>` : ""}
+    <small>${T("Der Befund bewertet die Tests. Dass der Code fehlerfrei ist, beweist er nicht.")}</small></div><div class="rc-actions"></div>`);
+  if (b.status !== "belegt" && (g.offen.length || (!n && !b.umbau))) {
+    const k = el("button", "btn small", T`${ic("check")} Tests ergänzen`);
+    k.onclick = () => {
+      if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
+      const orte = g.offen.map((o) => T`- ${o.datei}, Zeile ${o.zeile}: „${o.alt}“ statt „${o.neu}“`).join("\n");
+      sendText(orte ? T("Ergänze Tests, die diese Fehler bemerken würden. Ändere dabei nur Tests, nicht den Programmcode. Richtig ist jeweils die erste Fassung:") + "\n" + orte
+        : T("Ergänze einen Test, der ohne deine letzte Änderung scheitert und mit ihr besteht. Ändere dabei nur Tests, nicht den Programmcode."));
+    };
+    c.querySelector(".rc-actions").appendChild(k);
+  }
+  return c;
+}
+
 function resultCard(r) {
   // Ergebnis eines Auftrags in einem Satz: was ist passiert, ist es geprüft, was kann ich jetzt tun?
   if (r.mode === "chat" || (!r.changed && !r.check)) return null;
@@ -3691,8 +3774,8 @@ function resultCard(r) {
     <div class="rc-text"><b>${title}</b><span>${esc(sub)}</span>${lintLine}</div><div class="rc-actions"></div>`;
   const acts = c.querySelector(".rc-actions");
   const add = (label, icon, text, primary) => {
-    const b = el("button", "btn small" + (primary ? " primary" : ""), `${ic(icon)} ${label}`);
-    b.onclick = () => { if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist.")); sendText(text); };
+    const b = el("button", "btn small" + (primary ? " primary" : ""), `${ic(icon)} ${T(label)}`);
+    b.onclick = () => { if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist.")); sendText(T(text)); };
     acts.appendChild(b);
   };
   if (kind === "bad") add("Weiter verbessern", "retry", "weiter", true);
@@ -3701,6 +3784,17 @@ function resultCard(r) {
   else if (!what && r.limit) add("Weiter", "retry", "weiter", true);
   else if (!what && r.has_tests) add("Tests ausführen", "check", "Führe die Tests des Projekts aus und behebe Fehler aus deiner Änderung.");
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
+  if (r.beweis_angebot && r.turn) {
+    // Der Testbefehl ist nicht dauerhaft erlaubt: noch einmal ausführen nur auf Wunsch
+    const b = el("button", "btn small rc-beweis", T`${ic("check")} Jetzt belegen`);
+    b.title = T("Führt die Tests noch einmal in einer Kopie aus: mit dem alten Code und mit absichtlich eingebauten Fehlern");
+    b.onclick = async () => {
+      if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
+      b.disabled = true;
+      try { await api("/api/beweis", { turn: r.turn }); } catch (e) { b.disabled = false; toast(e.message, 6000); }
+    };
+    acts.appendChild(b);
+  }
   if (r.keep_offer && r.turn) {
     // T2: grüner Selbsttest bleibt als Prüfung im Projekt, statt gelöscht zu werden
     const b = el("button", "btn small", T`${ic("check")} Als bleibende Prüfung übernehmen`);

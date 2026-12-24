@@ -2,6 +2,31 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.0 – December 24, 2026
+
+**Proven, not just claimed**
+- **Proof check:** After the tests pass, the app checks in the background whether they really prove the change. It runs them in a copy of the project with the old code, where they must fail. Below the result card it then says “Proven”, “Partly proven” or “Not proven”, with the reasons. The model is not involved.
+- **Planted bugs (Python on Windows):** In the copy, the app deliberately plants bugs in the changed lines and counts how many the tests notice. You can expand the ones that no test notices, and “Add tests” hands them to the model as a task. Without this check, the best possible result is “Partly proven”.
+- **Prove it now:** If the test command is not permanently allowed, the check only starts when you press the button. You can turn it off completely under Settings → General → Checks.
+- **Pull requests:** The result is added to the description if it covers all uploaded files and they have not changed since.
+- **Model comparison:** It shows how often the result agrees with the hidden check.
+
+**Night shift**
+- **Several attempts:** A scheduled task with its own branch may start afresh up to three times. The first attempt whose tests prove the change wins. If none is fully proven, the best one stays and is marked as such. The app removes the branches of the other attempts and keeps their chats.
+- **Once, tomorrow night:** A new schedule with a start and a latest finish. The PC stays awake during that time. If the app restarts, the task continues within the same time window.
+- **Apply or discard:** Both take one click in the morning under “Scheduled tasks”. Without your click nothing changes in your project folder, and nothing is ever uploaded.
+
+**Project calibration**
+- **Which model suits your code?** The model comparison has a new set of tasks, “My project”. The app looks through your Git history for commits with tests and turns them into tasks. A task only counts if its tests fail without the change and pass with it.
+- **Review the tasks:** Your model writes the task texts, and you read and confirm them. During the measurement the model sees neither the Git history nor the tests used for grading.
+- **Careful recommendation:** The app only names a clear winner if the gap is unlikely to be chance. An interrupted measurement continues where it stopped if you choose the same models.
+- **Project profile:** The app remembers the recommended model and offers it when you open the project. The night shift uses the second-best model for its second attempt.
+- **Share the result:** A short text to copy, without code, names, paths or task texts from your project.
+
+**Fixed**
+- **Code from your project and cloud models:** For your own tasks, the model comparison now asks before code goes to Ollama's servers.
+- **English interface:** The buttons on the result card (“Keep improving”, “Have a test written” and others) were still in German.
+
 ## 0.29.6 – December 24, 2026
 
 **Finishes sooner**
