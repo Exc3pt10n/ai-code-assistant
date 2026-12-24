@@ -34,11 +34,18 @@ UninstallDisplayName={#AppName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=no
 CloseApplications=yes
 RestartApplications=no
 
 [Languages]
+; Deutsches Windows: Deutsch, sonst die erste Sprache (Englisch)
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+
+[CustomMessages]
+english.OrdnerBelegt=This folder already contains other files. Please choose an empty or new folder.
+german.OrdnerBelegt=In diesem Ordner liegen schon andere Dateien. Bitte einen leeren oder neuen Ordner angeben.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -68,9 +75,6 @@ Type: files; Name: "{app}\AI Code Assistant starten.bat"
 Type: dirifempty; Name: "{app}"
 
 [Code]
-const
-  OrdnerMeldung = 'In diesem Ordner liegen schon andere Dateien. Bitte einen leeren oder neuen Ordner angeben.';
-
 { Erlaubt: neuer oder leerer Ordner, eine vorhandene Installation und jeder Ordner mit dem Namen des Programms }
 function OrdnerPasst(Ordner: String): Boolean;
 var
@@ -97,7 +101,7 @@ begin
   Result := True;
   if (CurPageID = wpSelectDir) and not OrdnerPasst(WizardDirValue) then
   begin
-    SuppressibleMsgBox(OrdnerMeldung, mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('OrdnerBelegt'), mbError, MB_OK, IDOK);
     Result := False;
   end;
 end;
@@ -107,5 +111,5 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if not OrdnerPasst(ExpandConstant('{app}')) then
-    Result := OrdnerMeldung;
+    Result := CustomMessage('OrdnerBelegt');
 end;
