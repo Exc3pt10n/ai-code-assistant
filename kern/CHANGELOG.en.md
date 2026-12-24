@@ -2,6 +2,16 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.1 – December 24, 2026
+
+**PHP and WordPress**
+- **No more false errors:** With the PHP language server installed, the app reported normal WordPress functions such as `add_action` to the model as unknown. The model then fixed errors that were not there. The language server now knows WordPress. If it lacks another framework such as WooCommerce, unknown names no longer count as errors.
+- **Self-test for plugins:** The app mistook files that stop immediately without WordPress for web pages, so the model built its own test page. The self-test now loads them directly.
+
+**Fixed**
+- **Leftover helper files:** The model now gives files it only needs for testing a name that the app recognizes, so it can delete them at the end.
+- **The right test script:** If the model had written a helper file for the self-test, the app sometimes ran only that file.
+
 ## 0.30.0 – December 24, 2026
 
 **Proven, not just claimed**

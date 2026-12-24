@@ -108,10 +108,12 @@ def vorlage(agent, text: str, ergebnis: dict) -> Vorlage | None:
     if art == "tests":
         befehl = proj.detect_test_command()
     else:
-        skript = next(reversed((getattr(agent, "_selftest_src", None) or {}).items()), None)
+        quellen = getattr(agent, "_selftest_src", None) or {}
+        haupt = agent._haupt_selbsttest() if quellen else None
+        skript = (haupt, quellen[haupt]) if haupt else None
         if not skript or selbsttest.SQL_COPY in skript[1]:
             return None
-        extra = dict(getattr(agent, "_selftest_extra", None) or {})
+        extra = {**{r: t for r, t in quellen.items() if r != haupt}, **(getattr(agent, "_selftest_extra", None) or {})}
         befehl = selbsttest.command(skript[0], "python" if os.name == "nt" or not shutil.which("python3") else "python3")
     if not befehl or "abapunit" in befehl:
         return None

@@ -939,8 +939,13 @@ def php_is_page(source: str) -> bool:
     return False
 
 
+# „defined( 'ABSPATH' ) || exit;“ und „if (!defined('X')) { exit; }“: Datei läuft nur innerhalb eines Rahmenwerks
+_PHP_SPERRE = re.compile(r"""(?m)^\s*(?:if\s*\(\s*!\s*)?\\?defined\s*\(\s*['"](\w+)['"]\s*\)\s*"""
+                         r"""(?:\|\||\bor\b|\))\s*\{?\s*(?:exit|die|return)\b""", re.I)
+
+
 def _php(root: Path, changed: list[str]) -> tuple[str, str]:
-    libs, pages = [], []
+    libs, pages, gesperrt, konstanten = [], [], [], []
     for rel in changed:
         if not rel.endswith(".php") or is_test_like(Path(rel).name) or "selbsttest" in rel.lower():
             continue
@@ -948,8 +953,16 @@ def _php(root: Path, changed: list[str]) -> tuple[str, str]:
             src = (root / rel).read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             continue
-        (pages if php_is_page(src) else libs).append(rel)
+        sperre = _PHP_SPERRE.findall(src)
+        if sperre:
+            gesperrt.append(rel)
+            konstanten += [k for k in sperre if k not in konstanten]
+        else:
+            (pages if php_is_page(src) else libs).append(rel)
     head = _PHP_HELPER
+    if konstanten:
+        head += "\n// ohne diese Konstanten beenden sich die geänderten Dateien sofort\n" + "".join(
+            f"define('{k}', __DIR__ . '/');\n" for k in konstanten)
     if (root / "vendor" / "autoload.php").exists():
         head += "\nrequire_once __DIR__ . '/vendor/autoload.php';\n"
     if libs:
@@ -957,7 +970,14 @@ def _php(root: Path, changed: list[str]) -> tuple[str, str]:
     if pages:
         head += _PHP_SERVER
     note = (f"It already loads {', '.join(libs)}. " if libs else "Load the file(s) you changed with require_once. "
-            if not pages else "")
+            if not pages and not gesperrt else "")
+    if gesperrt:
+        note += (f"{', '.join(gesperrt)} only run inside a framework (e.g. WordPress), so they are NOT loaded yet; the "
+                 f"frame already defines {', '.join(konstanten)}. Below the marker, define small stand-ins for the "
+                 "framework functions and classes they use, then load them with require_once (parent classes first). "
+                 "No web page is needed. Stand-ins only repeat what you assume about the framework, so write them "
+                 "exactly like the original: apply_filters passes on the RETURN VALUE of every callback, and "
+                 "functions that look up a name return nothing for unknown names. ")
     if pages:
         note += (f"{', '.join(pages)} output a page when loaded, so they are NOT loaded – the frame runs them on "
                  "PHP's built-in web server: `[$status, $inhalt] = abrufen('seite.php?x=1')` (or "
@@ -1094,4 +1114,5 @@ PROMPT = ("[This project has no tests, so your change is not verified yet. AI Co
           "(never copied from your own code); include edge cases (empty input, boundaries, duplicates, invalid "
           "input, errors). Network code: talk to a small real server on 127.0.0.1 started in the script, never fake the network library. Do not change the frame above the marker. Then run it with run_command `{cmd}`. If a "
           "check fails, fix the program code (only change an expectation if it contradicts the task) and run it "
-          "again until everything passes. Do not delete the script – AI Code Assistant removes it afterwards.]")
+          "again until everything passes. Do not delete the script – AI Code Assistant removes it afterwards. If you need "
+          "another file only for testing, its name must start with _selbsttest_ so that it is removed too.]")

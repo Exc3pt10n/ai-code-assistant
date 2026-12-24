@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.1 – 24.12.2026
+
+**PHP und WordPress**
+- **Keine falschen Fehlermeldungen mehr:** Ist der PHP-Sprachserver installiert, meldete die App dem Modell normale WordPress-Funktionen wie `add_action` als unbekannt. Das Modell besserte dann Fehler nach, die keine waren. Jetzt kennt der Sprachserver WordPress. Fehlt ihm ein anderes Rahmenwerk wie WooCommerce, zählen unbekannte Namen nicht mehr als Fehler.
+- **Selbsttest für Plugins:** Dateien, die ohne WordPress sofort abbrechen, hielt die App für Webseiten. Das Modell baute deshalb eine eigene Testseite. Jetzt lädt der Selbsttest sie direkt.
+
+**Behoben**
+- **Liegen gebliebene Hilfsdateien:** Das Modell gibt Dateien, die es nur zum Testen braucht, jetzt einen Namen, an dem die App sie erkennt und am Ende löscht.
+- **Richtiges Prüfskript:** Hatte das Modell zum Selbsttest eine Hilfsdatei geschrieben, führte die App manchmal nur diese aus.
+
 ## 0.30.0 – 24.12.2026
 
 **Belegt statt behauptet**
