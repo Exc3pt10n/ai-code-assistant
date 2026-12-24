@@ -2,6 +2,19 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.29.6 – December 24, 2026
+
+**Finishes sooner**
+- **Tests next to an Excel add-in:** If the core and the tests are separate .NET projects next to an Office add-in, the app now checks with those tests. Previously it reported that the project has no tests and asked for a self-test.
+- **The model's own test:** If the model wrote a test script itself and passed it (JavaScript, PHP or Python), the additional self-test is skipped.
+- **Tests that failed before:** The model no longer tries to repair them at any cost. At the end, the app says which tests already failed before the change.
+- **Shorter planning:** For a limited task in a large project, the model thinks for at most about 6,000 tokens at a time. For a refactoring, the limit stays at 13,000.
+
+**Fixed**
+- **Updating tests:** If the task asks for new or updated tests, the app no longer tells the model that it must not change the tests.
+- **Python check:** It no longer leaves `__pycache__` folders in the project.
+- **German output of `dotnet test`:** The app now recognizes the names and the number of failed tests in it.
+
 ## 0.29.5 – December 24, 2026
 
 **Finishes sooner**

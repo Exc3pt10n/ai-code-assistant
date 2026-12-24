@@ -97,6 +97,15 @@ FIX_WORDS = re.compile(
     r"\b(tests?|fehler\w*|bugs?|fix(?:e[sd]?|ing|en|t)?|repar\w*|behebe?\w*|schl[äa]g\w* fehl|fail\w*|kaputt|"
     r"funktioniert nicht|error|exception|traceback)\b", re.IGNORECASE)
 
+# Der Auftrag verlangt selbst neue oder angepasste Tests („Ergänze passende Tests“). „Passe den Code an, damit die Tests
+# laufen“ gehört nicht dazu: dort bleiben die Tests, wie sie sind.
+TESTS_ANPASSEN = re.compile(
+    r"\b(?:bring\w*|pass\w*|aktualisier\w*|ergänz\w*|erweiter\w*|schreib\w*|füg\w*|update|add|extend|write|adjust|adapt)\s+"
+    r"(?:(?:auch|bitte|die|den|alle|passende[nr]?|neue[nr]?|weitere[nr]?|bestehenden?|vorhandenen?|einen?|dazu|also|please|"
+    r"the|all|new|matching|suitable|existing|some|any|a|unit)\s+){0,4}(?:unit-?)?tests?\b|"
+    r"\btests?\s+(?:(?:auch|bitte|entsprechend|mit)\s+){0,3}(?:anpassen|aktualisieren|ergänzen|erweitern|schreiben|hinzufügen)\b",
+    re.IGNORECASE)
+
 CREATE_WORDS = re.compile(
     r"\b(create|write|new|generate|make|build|erstell\w*|schreib\w*|neue?[nrs]?|anleg\w*|leg\w* an|"
     r"generier\w*|programmier\w*|bau\w*)\b", re.IGNORECASE)
@@ -672,13 +681,22 @@ def is_big(code_lines: int, text: str) -> bool:
     return code_lines >= BIG_CODE or bool(BROAD_TASK.search(text))
 
 
-def think_limit(num_ctx: int, used: int, big: bool) -> int:
+THINK_AUFGABE = 20000    # großes Projekt, aber begrenzte Aufgabe (ein Fehler, eine Ergänzung): früher anfangen
+
+
+def ist_umbau(text: str) -> bool:
+    """Umfangreicher Auftrag oder nur „mach weiter“ (dann kann es die Fortsetzung eines solchen sein)."""
+    return bool(BROAD_TASK.search(text)) or len(text.strip()) < 60
+
+
+def think_limit(num_ctx: int, used: int, big: bool, umbau: bool = True) -> int:
     """So viele Zeichen darf das Modell vor einer Antwort nachdenken. Gesehen 23.12.2026: Beim Refactoring von 3440 Zeilen
     brach die feste Grenze jeden Plan ab, obwohl 36.000 Token frei waren. Bei großen Aufgaben deshalb ein Drittel des
     freien Platzes (ein Token sind etwa 3,5 Zeichen); wer sich im Kreis dreht, wird trotzdem früher unterbrochen.
     THINK_MAX deckelt das: Bei 188.416 Token Gedächtnis wären sonst 124.000 Zeichen erlaubt, rund zehn Minuten ohne
-    sichtbare Regung (Vergleich vom 24.12.2026)."""
-    return min(THINK_MAX, max(THINK_LIMIT, int((num_ctx - used) / 3 * 3.5))) if big else THINK_LIMIT
+    sichtbare Regung (Vergleich vom 24.12.2026). Ein Fehler in einem großen Projekt ist aber kein Umbau: dort gilt
+    THINK_AUFGABE, danach geht es mit den Notizen weiter."""
+    return min(THINK_MAX if umbau else THINK_AUFGABE, max(THINK_LIMIT, int((num_ctx - used) / 3 * 3.5))) if big else THINK_LIMIT
 
 
 THINK_SHORT = 4000         # „jetzt handeln“ bei langer Unterhaltung: nur noch so viele Zeichen Überlegung
@@ -2033,6 +2051,44 @@ class Agent:
                 return True
         return False
 
+    def _nur_altlasten(self, out: str) -> list[str]:
+        """Namen der roten Tests, wenn alle davon schon vor der ersten Änderung rot waren, sonst leer. Nur wenn die Ausgabe
+        jeden roten Test nennt: Aus einer gekürzten Ausgabe lässt sich das nicht schließen."""
+        jetzt, stand = failing_tests(out, 500), self._test_score(out)
+        ok = jetzt and stand and stand[1] == len(jetzt) and set(jetzt) <= self._vorher_rot
+        return jetzt if ok else []
+
+    _EIGENER_TEST = re.compile(r"(?:^|[-_.])(?:tests?|check|pruef\w*|verify)(?:[-_.]|$)", re.I)
+    _MELDET_ROT = re.compile(r"\bexit\s*\(|process\.exit|\bassert|\bthrow\b|\braise\b", re.I)
+    _PRUEFZEILE = re.compile(r"^\s*(?:\$?\w+(?:->|::|\.))?(?:assert|check|pruefe|prüfe|expect|ok|test|verify)\w*[ (.]", re.I | re.M)
+
+    def _own_test(self) -> str | None:
+        """Prüfskript, das das Modell in diesem Auftrag selbst geschrieben und auf dem jetzigen Stand grün ausgeführt hat.
+        Dann bringt ein zusätzlicher Selbsttest wenig (gesehen 24.12.2026: noch einmal 218 Sekunden für dieselben Fälle)."""
+        for rel, orig in self.toolbox.changes.originals.items():
+            name = rel.rsplit("/", 1)[-1]
+            if orig is not None or is_selftest_name(rel) or self._is_frame_file(rel) \
+                    or not (is_test_path(rel) or self._EIGENER_TEST.search(name)):
+                continue
+            try:
+                text = self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                continue
+            if not self._MELDET_ROT.search(text) or len(self._PRUEFZEILE.findall(text)) < 3:
+                continue                        # könnte gar nicht rot werden oder prüft fast nichts
+            for cmd, stand in (getattr(self, "_code_runs", None) or {}).items():
+                teile = re.sub(r"\s2>&1", "", cmd).split("&&")
+                if stand == self._files_state(nur_code=True) and not any(re.search(r"[|;&]", t) for t in teile) \
+                        and any(self._startet(t, name) for t in teile):
+                    return rel
+        return None
+
+    @staticmethod
+    def _startet(teil: str, name: str) -> bool:
+        """Führt der Befehl genau dieses Skript aus? `php -l x.php` und `node --check x.js` prüfen nur die Schreibweise."""
+        m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
+        return bool(m) and re.split(r"[\\/]", m.group(1) or m.group(2))[-1] == name
+
     def _selftest_lang(self, files: list[str] | None = None) -> str | None:
         """Sprache des Selbsttests, wenn in dieser Runde (oder in files) Programmcode geändert wurde (sonst None)."""
         if not self.settings.get("selftest", True):
@@ -2077,6 +2133,9 @@ class Agent:
         ok, bad = re.findall(r"(?m)^\s*(\d+) passing\b", out), re.findall(r"(?m)^\s*(\d+) failing\b", out)    # mocha
         if ok or bad:
             return sum(map(int, ok)), sum(map(int, bad))
+        net = re.findall(r"(?:Failed|Fehler):\s*(\d+), (?:Passed|erfolgreich):\s*(\d+)", out)                   # dotnet test
+        if net:
+            return sum(int(g) for _, g in net), sum(int(f) for f, _ in net)
         p = re.findall(r"(\d+) passed", out)
         # „3439 errors“ zählt nur, wo pytest es schreibt: ESLint und tsc melden Fehler im Code, keine Testergebnisse
         # (gesehen 23.12.2026: „0 von 6878 Prüfungen bestanden“ bei grünen Tests)
@@ -2313,10 +2372,13 @@ class Agent:
                     sprache.t("Der Selbsttest scheitert dreimal am selben Fehler – das Modell soll den Ansatz überdenken …"))
         return None
 
-    def _files_state(self) -> str:
-        """Fingerabdruck aller in diesem Auftrag geänderten Dateien (Inhalt), inklusive Selbsttest."""
+    def _files_state(self, nur_code: bool = False) -> str:
+        """Fingerabdruck aller in diesem Auftrag geänderten Dateien (Inhalt), inklusive Selbsttest.
+        nur_code: ohne Texte wie README und Changelog, die an einem Testergebnis nichts ändern."""
         h = hashlib.sha1()
         for rel in sorted(self.toolbox.changes.originals):
+            if nur_code and rel.lower().endswith((".md", ".txt", ".rst")):
+                continue
             h.update(rel.encode("utf-8", "replace") + b"\0")
             try:
                 h.update(self.project.resolve(rel).read_bytes())
@@ -2329,7 +2391,10 @@ class Agent:
         """Erfolgreichen Befehl mit dem Stand der Dateien merken (für _cached_run)."""
         if r.ok:
             self._ok_runs = getattr(self, "_ok_runs", None) or {}
-            self._ok_runs[" ".join(str(args.get("command", "")).split())] = (self._files_state(), r)
+            cmd = " ".join(str(args.get("command", "")).split())
+            self._ok_runs[cmd] = (self._files_state(), r)
+            self._code_runs = getattr(self, "_code_runs", None) or {}
+            self._code_runs[cmd] = self._files_state(nur_code=True)
 
     def _cached_run(self, tid, cmd: str):
         """Ergebnis eines erfolgreichen Laufs genau dieses Befehls, wenn seither keine Datei geändert wurde –
@@ -2895,6 +2960,13 @@ class Agent:
             return "", False
         if r.ok:
             return f"\n\n[AI Code Assistant ran `{test_cmd}`: all tests pass.]", False
+        self._vorher_rot = set(failing_tests(r.text, 500))
+        if TESTS_ANPASSEN.search(text):
+            # Die roten Tests können mit dem Auftrag nichts zu tun haben, und „nicht die Tests ändern“ wäre hier falsch
+            # (gesehen 24.12.2026: drei Tests, die unter Windows immer rot sind, und der Auftrag „bring die Tests auf Stand“)
+            return self._fremd("\n\n[AI Code Assistant ran `" + test_cmd + "` before any change: some tests already FAIL. "
+                               "Real output:]\n" + r.text + "\n\nIf these failures belong to the task, fix the program code. If they "
+                               "have nothing to do with the task, leave them alone and mention them at the end."), True
         srcs, tests = self._failing_sources(r.text)
         inlined = self._inline_files("\n".join(srcs + tests))
         return self._fremd("\n\n[AI Code Assistant ran `" + test_cmd + "`: tests FAIL. Real output:]\n" + r.text +
@@ -3210,6 +3282,7 @@ class Agent:
                                  **({"_images": att_images} if att_images else {})})
             self.history[-1]["content"] += self._folder_rules(tid, list(at_files) + self._inlined_now)   # H2
             self._no_runner = self._runner_pfad = None
+            self._vorher_rot = set()   # Tests, die schon vor der ersten Änderung rot waren
             self.toolbox.allow_test_removal = bool(re.search(
                 r"\b(lösch|entfern|remove|delete|drop)\w*\b[^.\n]{0,40}\btests?\b|"
                 r"\btests?\b[^.\n]{0,40}\b(lösch|entfern|remove|delete|drop)\w*", text, re.I))
@@ -3221,7 +3294,7 @@ class Agent:
             if self._no_runner and check_kind == "tests":
                 test_cmd, check_kind = None, None       # Testwerkzeug fehlt → eigenes Prüfskript statt Tests
             by_tests = check_kind == "tests"
-            self._protect_tests = tests_fail
+            self._protect_tests = tests_fail and not TESTS_ANPASSEN.search(text)
             pending_note = ""
             last_test: tuple[bool, str] | None = (False, "") if tests_fail else None   # (grün?, Zusammenfassung)
             if pre:
@@ -3262,7 +3335,8 @@ class Agent:
             auto_checks = 0
             unverified = False
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
-            self._ok_runs = {}         # erfolgreiche Befehle dieses Auftrags (für _cached_run)
+            self._ok_runs, self._code_runs = {}, {}    # erfolgreiche Befehle dieses Auftrags (_cached_run, _own_test)
+            altlasten_gesagt = False
             prev = [r for r in (getattr(self, "_prev_changed", None) or []) if (self.project.root / r).exists()]
             if (TEST_BUTTON_RE.match(text) and prev and not chat_mode and not by_tests and not fast_done):
                 # Knopf „Test schreiben lassen“ ohne Projekttests: dasselbe Gerüst wie beim Selbsttest anlegen,
@@ -3416,7 +3490,7 @@ class Agent:
                     self.backend.think = False
                 if hasattr(self.backend, "think_budget"):
                     self.backend.think_budget = think_limit(int(self.settings["num_ctx"]), int(
-                        prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)), big)
+                        prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)), big, ist_umbau(self._turn_text))
                     if kurz:
                         self.backend.think_budget = THINK_SHORT
                 self.backend.laufend, t_ruf = None, time.perf_counter()
@@ -3597,10 +3671,10 @@ class Agent:
                                              "Please continue: call a tool or give the final answer."})
                         continue
                     target = None
-                    red = last_test is not None and not last_test[0]
+                    red = last_test is not None and not last_test[0] and not altlasten_gesagt
                     if (not self.toolbox.changes.originals or (tests_fail and red)) and not acted and not report_mode:
                         # Auch nach einer ersten Übernahme: bei roten Tests ist neuer Code im Chat ein neuer Versuch
-                        target = self._code_target(visible, text, wants_new, tests_fail)
+                        target = self._code_target(visible, text, wants_new, self._protect_tests)
                     repeated = (not target and not report_mode and tests_fail and red and bool(self.toolbox.changes.originals)
                                 and _code_blocks(visible) is not None)
                     if target or repeated:
@@ -3726,6 +3800,13 @@ class Agent:
                             self.emit({"type": "notice", "turn": tid, "text":
                                        sprache.t("Das Modell hat Tests angelegt – AI Code Assistant prüft mit diesen Tests.")})
                     st_lang = None if (selftest_asked or by_tests or is_question(text)) else self._selftest_lang()
+                    eigener = self._own_test() if st_lang else None
+                    if eigener:
+                        st_lang, selftest_asked, st_manual = None, True, True      # kein weiteres Prüfskript anfordern
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   sprache.t("Das Modell hat einen eigenen Test geschrieben und bestanden ({0}) – ein zusätzlicher "
+                                     "Selbsttest entfällt.", eigener)})
+                        self._verified(tid, "selftest", True, eigener)
                     hit = self._interactive_change() if st_lang else None
                     if hit:
                         # Fenster/Eingabe: ein Prüfskript sagt darüber nichts – nicht warten lassen
@@ -3893,6 +3974,19 @@ class Agent:
                             final = True
                             break
                         self._verified(tid, "tests" if by_tests else "build", False, r.summary)
+                        alt = self._nur_altlasten(r.text) if by_tests else []
+                        if alt and altlasten_gesagt:
+                            final = True               # einmal darauf hingewiesen: nicht weiter um fremde Fehler drehen
+                            break
+                        if alt:
+                            altlasten_gesagt = True
+                            self.history.append({"role": "user", "content": pending_note +
+                                                 f"[AI Code Assistant ran `{test_cmd}` after your change. The only failing tests "
+                                                 "already failed BEFORE your change: " + self._fremd(", ".join(alt[:10])) + ". "
+                                                 "If they belong to the task, fix them now. If not, do not touch them; just "
+                                                 "write your final answer and mention them.]"})
+                            pending_note = ""
+                            continue
                         if auto_checks >= 3:
                             self.history.append({"role": "user", "content": pending_note +
                                                  f"[{'Tests still failing' if by_tests else 'Build still failing'}]\n{self._fremd(r.text)}"})
@@ -3906,7 +4000,9 @@ class Agent:
                                              ("The tests FAIL after your change." if by_tests else
                                               "The project does NOT compile after your change.") +
                                              " Real output:\n" + self._fremd(r.text) +
-                                             "\nFix the program code with edit_file (not the tests)."})
+                                             ("\nFix the program code with edit_file. Change a test only where the task "
+                                              "changes the expected result." if by_tests and TESTS_ANPASSEN.search(text) else
+                                              "\nFix the program code with edit_file (not the tests).")})
                         pending_note = ""
                         continue
                     self.history.append({"role": "assistant", "content": visible})
@@ -4195,8 +4291,11 @@ class Agent:
                                sprache.t(" – diese Datei gibt es nicht. Das Modell hat sie nicht angelegt.")})
             if final and last_test is not None and not last_test[0] and test_cmd:
                 fails = failing_tests(last_test[1])
+                alt = self._nur_altlasten(last_test[1]) if by_tests else []
                 self.emit({"type": "notice", "turn": tid, "text":
-                           (sprache.t("Achtung: Die Tests schlagen noch fehl") if by_tests else
+                           sprache.t("Noch rot sind nur Tests, die schon vor der Änderung fehlschlugen: {0}. Alle anderen Tests "
+                             "sind grün.", ", ".join(alt[:4]) + (" …" if len(alt) > 4 else ""))
+                           if alt else (sprache.t("Achtung: Die Tests schlagen noch fehl") if by_tests else
                             sprache.t("Achtung: Das Projekt lässt sich noch nicht übersetzen")) +
                            (f" ({', '.join(fails[:4])})" if fails else "") +
                            sprache.t(". Schreib „weiter“, damit AI Code Assistant es noch einmal versucht.")})

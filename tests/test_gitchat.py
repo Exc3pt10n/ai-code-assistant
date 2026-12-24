@@ -247,7 +247,7 @@ def test_build_artifacts_stay_out_and_deferred_commit_takes_task_files(repo, tmp
     # Gesehen 18.12.2026 (C1, gemma4): zurückgestellter Commit nahm __pycache__/rechnung.cpython-312.pyc mit
     (repo / "notizen.txt").write_text("alte offene Notiz\n", encoding="utf-8")
     script = [("edit_file", {"path": "rechnung.py", "old_text": "return b / 1.19", "new_text": "return round(b / 1.19, 2)"}),
-              ("run_command", {"command": "python -c \"import rechnung\""}),
+              ("run_command", {"command": "python -c \"import py_compile; py_compile.compile('rechnung.py')\""}),
               ("git_commit", {"message": "Netto auf Cent runden"}), "Erledigt."]
     _agent(repo, tmp_path, script, "Runde netto auf Cent und committe die Korrektur.", selftest=False)
     assert (repo / "__pycache__").is_dir()

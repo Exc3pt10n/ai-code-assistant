@@ -1423,5 +1423,7 @@
  "{0} wird nicht geschlossen (fehlt END{1}?)": "{0} is not closed (missing END{1}?)",
  "{0} – nicht übersetzbar ({1})": "{0} – cannot be translated ({1})",
  "Die Tests schlagen fehl. Finde die Fehler und behebe sie.": "The tests fail. Find the bugs and fix them.",
- "Füge der Klasse Position ein optionales Feld rabatt_prozent hinzu (Standard 0). Der Rabatt in Prozent wird vom Nettobetrag abgezogen, die Mehrwertsteuer wird vom rabattierten Betrag berechnet. Schreib einen Test dazu.": "Add an optional field rabatt_prozent (default 0) to the class Position. The discount in percent is subtracted from the net amount, and VAT is calculated on the discounted amount. Write a test for it."
+ "Füge der Klasse Position ein optionales Feld rabatt_prozent hinzu (Standard 0). Der Rabatt in Prozent wird vom Nettobetrag abgezogen, die Mehrwertsteuer wird vom rabattierten Betrag berechnet. Schreib einen Test dazu.": "Add an optional field rabatt_prozent (default 0) to the class Position. The discount in percent is subtracted from the net amount, and VAT is calculated on the discounted amount. Write a test for it.",
+ "Das Modell hat einen eigenen Test geschrieben und bestanden ({0}) – ein zusätzlicher Selbsttest entfällt.": "The model wrote its own test and passed it ({0}) – no additional self-test is needed.",
+ "Noch rot sind nur Tests, die schon vor der Änderung fehlschlugen: {0}. Alle anderen Tests sind grün.": "The only failing tests already failed before the change: {0}. All other tests pass."
 }

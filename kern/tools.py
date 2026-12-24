@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 from collections import Counter
@@ -1995,6 +1996,8 @@ class Toolbox:
         # Kein veralteter Python-Bytecode nach schnellen Änderungen; keine Farbcodes/Interaktion
         env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
                    NO_COLOR="1", CI="1", GIT_PAGER="cat", PAGER="cat")
+        if "compileall" in command:             # sonst lägen danach __pycache__-Ordner im Projekt (gesehen 24.12.2026)
+            env["PYTHONPYCACHEPREFIX"] = os.path.join(tempfile.gettempdir(), "aica-pycache")
         self._schluessel, self._netz = "", None
         if self.settings.get("github_token"):
             if anmelden:

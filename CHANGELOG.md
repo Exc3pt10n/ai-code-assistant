@@ -2,6 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.29.6 – 24.12.2026
+
+**Schneller fertig**
+- **Tests neben einem Excel-Add-in:** Liegen Kern und Tests als eigene .NET-Projekte neben einem Office-Add-in, prüft die App jetzt mit diesen Tests. Bisher meldete sie „Keine Tests im Projekt“ und verlangte einen Selbsttest.
+- **Eigener Test des Modells:** Hat das Modell selbst ein Testskript geschrieben und bestanden (JavaScript, PHP oder Python), entfällt der zusätzliche Selbsttest.
+- **Tests, die schon vorher rot waren:** Das Modell versucht nicht mehr, sie um jeden Preis zu reparieren. Am Ende steht, welche Tests schon vor der Änderung fehlschlugen.
+- **Kürzer planen:** Bei einer begrenzten Aufgabe in einem großen Projekt denkt das Modell höchstens etwa 6.000 Token am Stück nach. Bei einem Refactoring bleibt es bei 13.000.
+
+**Behoben**
+- **Tests anpassen:** Verlangt der Auftrag neue oder angepasste Tests, sagt die App dem Modell nicht mehr, es dürfe die Tests nicht ändern.
+- **Python-Prüfung:** Sie hinterlässt keine `__pycache__`-Ordner mehr im Projekt.
+- **Deutsche Ausgabe von `dotnet test`:** Die App erkennt darin jetzt die Namen und die Zahl der fehlgeschlagenen Tests.
+
 ## 0.29.5 – 24.12.2026
 
 **Schneller fertig**

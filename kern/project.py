@@ -14,6 +14,7 @@ import hashlib
 import json
 import ntpath
 import os
+import posixpath
 import re
 import stat
 import subprocess
@@ -314,8 +315,26 @@ class Project:
         """Nur SDK-Projekte lassen sich mit `dotnet build` bauen. Alte Projekte (.NET Framework, VSTO/Office-Add-ins)
         brauchen MSBuild aus Visual Studio – `dotnet build` scheitert dort immer."""
         projs = [p for p in self.files if p.endswith(".csproj")]
-        return bool(projs) and all(re.search(r"<Project[^>]*\bSdk=", self._csproj_text(p))
-                                   and not re.search(r"OfficeTools|VSTO", self._csproj_text(p)) for p in projs)
+        return bool(projs) and all(self._dotnet_sdk(p) for p in projs)
+
+    def _dotnet_sdk(self, rel: str) -> bool:
+        text = self._csproj_text(rel)
+        return bool(re.search(r"<Project[^>]*\bSdk=", text)) and not re.search(r"OfficeTools|VSTO", text)
+
+    def _dotnet_test_projects(self) -> list[str]:
+        """Testprojekte, die sich einzeln mit `dotnet test` starten lassen, obwohl daneben ein altes Projekt liegt: sie
+        und alles, worauf sie verweisen, sind SDK-Projekte. Gesehen 24.12.2026: Neben einem Excel-Add-in liegen Kern und
+        Tests als SDK-Projekte. Die App hielt das für ein Projekt ohne Tests und verlangte einen Selbsttest."""
+        def baubar(rel: str, gesehen: set[str]) -> bool:
+            if rel in gesehen:
+                return True
+            gesehen.add(rel)
+            if not self._dotnet_sdk(rel):
+                return False
+            refs = re.findall(r"<ProjectReference[^>]*\bInclude=\"([^\"]+)\"", self._csproj_text(rel))
+            return all(baubar(posixpath.normpath(posixpath.join(posixpath.dirname(rel), r.replace("\\", "/"))), gesehen)
+                       for r in refs)
+        return sorted(p for p in self.files if p.endswith(".csproj") and self._is_dotnet_test(p) and baubar(p, set()))
 
     def _dotnet_cmd(self, verb: str, extra: str = "") -> str:
         """`dotnet test`/`dotnet build` findet ohne Ziel nur eine Projektmappe oder ein Projekt direkt im Ordner.
@@ -391,6 +410,8 @@ class Project:
                 return abapunit.command(abapunit.tools_dir())     # ABAP-Unit lokal (Transpiler, Sprint 12)
         if self._dotnet_buildable() and any(self._is_dotnet_test(p) for p in self.files if p.endswith(".csproj")):
             return self._dotnet_cmd("test")
+        if einzeln := self._dotnet_test_projects():
+            return " && ".join(f'dotnet test "{p}"' for p in einzeln)
         if self._has("composer.json") or self._has("phpunit.xml", "phpunit.xml.dist"):
             try:
                 comp = json.loads((r / "composer.json").read_text(encoding="utf-8")) if self._has("composer.json") else {}
@@ -716,7 +737,8 @@ _FAIL_PATTERNS = [
     re.compile(r"^\s*(?:●|✕|×)\s+(.+?)\s*$", re.MULTILINE),                   # Jest / Vitest
     re.compile(r"^not ok \d+ - (.+?)\s*$", re.MULTILINE),                      # node --test (TAP)
     re.compile(r"^\s*\u2716 (.+?) \(\d", re.MULTILINE),                         # node --test (spec)
-    re.compile(r"^\s*Failed (\S+) \[", re.MULTILINE),                          # dotnet test
+    re.compile(r"^\s*(?:Failed|Fehler|Fehlerhaft) (\S.*?) \[[^\]\n]*\]\s*$", re.MULTILINE),     # dotnet test (Windows: deutsch)
+    re.compile(r"^\[xUnit\.net [\d:.]+\]\s+(\S.*?) \[FAIL\]", re.MULTILINE),               # dotnet test (xUnit)
     re.compile(r"^\[ERROR\]\s+(\w[\w.$]*[.#]\w+)(?::\d+)?", re.MULTILINE),     # Maven Surefire
     re.compile(r"^\d+\) (\S+::\S+)", re.MULTILINE),                            # PHPUnit
 ]
