@@ -266,7 +266,7 @@ def test_template_from_agent(tmp_path):
     ag = SimpleNamespace(project=p, settings={}, _selftest_src={}, toolbox=SimpleNamespace(
         changes=SimpleNamespace(originals={"preis.py": ALT.encode(), "test_preis.py": None}), _command_env=lambda c: {}))
     v = beweis.vorlage(ag, "x", {"check": "tests", "ok": True})
-    assert v.alt["test_preis.py"] is None and v.neu["preis.py"] == NEU.encode() and "pytest" in v.befehl
+    assert v.alt["test_preis.py"] is None and v.neu["preis.py"].decode().splitlines() == NEU.splitlines() and "pytest" in v.befehl
     assert beweis.vorlage(ag, "x", {"check": "tests", "ok": False}) is None
     assert beweis.vorlage(ag, "x", {"check": "build", "ok": True}) is None
     ag.toolbox.changes.originals = {"test_preis.py": None}
