@@ -10,6 +10,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Weniger Text im Terminal:** Fehlt die Fensterkomponente, steht dort nur noch eine Zeile.
 - **Anleitung:** Die Installation unter Linux steht jetzt in der README. Bei jeder Änderung laufen alle Tests auch unter Linux.
 
+## 0.29.3 – 24.12.2026
+
+**Behoben**
+- **Sprache umstellen:** In den Einstellungen stand unter „Sprache“ immer „Automatisch“, auch wenn Deutsch oder Englisch gewählt war. Dadurch ließ sich „Automatisch“ nicht wieder auswählen. Jetzt steht dort die gewählte Sprache.
+
 ## 0.29.2 – 24.12.2026
 
 **Englisch**

@@ -10,6 +10,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Less text in the terminal:** If the window component is missing, only one line appears there.
 - **Instructions:** The README now explains how to install the app on Linux. All tests now also run on Linux for every change.
 
+## 0.29.3 – December 24, 2026
+
+**Fixed**
+- **Switching the language:** The settings always showed “Automatic” under “Language”, even if German or English was selected. As a result, “Automatic” could not be selected again. The settings now show the language you chose.
+
 ## 0.29.2 – December 24, 2026
 
 **English**
