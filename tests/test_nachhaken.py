@@ -161,5 +161,6 @@ def test_waiting_for_the_user_is_not_tool_time(tmp_path):
     ag.run_turn("Entferne alte Einträge")
     s = next(e["stats"] for e in reversed(events) if e.get("stats"))
     schritt = next(e for e in events if e["type"] == "step_end")
-    assert dann == [True] and s["wait_ms"] >= 750 and s["tool_ms"] < 500 and schritt["ms"] < 500
+    # tool_ms enthält auch die Sicherungspunkte (Git, unter Windows langsam), die haben mit dem Warten nichts zu tun
+    assert dann == [True] and s["wait_ms"] >= 750 and s["tool_ms"] - s["checkpoint_ms"] < 500 and schritt["ms"] < 500
     assert s["total_ms"] >= s["wait_ms"] and ag.session_stats["wait_ms"] == s["wait_ms"]
