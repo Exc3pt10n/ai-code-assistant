@@ -10,6 +10,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Unknown names are noticed at once:** If the model writes a hook, function or key in a WordPress project that does not exist there, the app says so right after the change and names the similar real ones. It also reports filters that are registered as actions. Until now such code silently did nothing, and the self-test simply recreated the invented hook.
 - **Unverified names are mentioned:** If the model cannot look up a name or a field, it is asked to say so in its answer.
 
+## 0.30.16 – December 25, 2026
+
+**Speed**
+- **No second test script, whatever the first one is called:** The app only recognized the model's own test script by names such as “test” or “check”. With another name, for example `harness.php`, it still asked for a self-test. Now every script counts that the model deleted again after checking, if it really checks the changed code and passes.
+
 ## 0.30.15 – December 25, 2026
 
 **Speed**

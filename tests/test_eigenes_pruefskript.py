@@ -66,6 +66,18 @@ def test_own_script_replaces_selftest(tmp_path, schritte, entfaellt):
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js fehlt")
+@pytest.mark.parametrize("geloescht", [True, False])
+def test_deleted_script_counts_under_any_name(tmp_path, geloescht):
+    """jso-harness.php (25.12.2026): Der Name sagt nichts, aber wer es wieder löscht, hat damit nur geprüft."""
+    neu = "jso-harness.js"
+    schritte = [GUT, _schreib(SKRIPT, neu), ("run_command", {"command": f"node {neu}"})]
+    if geloescht:
+        schritte.append(("run_command", {"command": WEG[1]["command"].replace("scratch-test.js", neu)}))
+    assert _lauf(tmp_path, schritte)[0] is geloescht
+    assert (tmp_path / "p" / neu).exists() is not geloescht
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js fehlt")
 def test_night_shift_keeps_selftest(tmp_path):
     assert _lauf(tmp_path, [GUT, _schreib(SKRIPT), START, WEG], unattended=True, lauf=True)[0] is False
 

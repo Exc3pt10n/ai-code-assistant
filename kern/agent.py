@@ -2208,7 +2208,7 @@ class Agent:
             pfad = self.project.resolve(str(args.get("path", "")))
             rel = self.project.rel(pfad)
             if self.toolbox.changes.originals.get(rel, "") is not None or is_selftest_name(rel) \
-                    or self._is_frame_file(rel) or not self._EIGENER_TEST.search(rel.rsplit("/", 1)[-1]):
+                    or self._is_frame_file(rel):
                 return
             tests[rel] = {"text": decode_text(pfad.read_bytes())[0], "lief": tests.get(rel, {}).get("lief", False)}
         except (OSError, ValueError):
@@ -2219,10 +2219,14 @@ class Agent:
         ausführen. Das dauert Sekunden, ein zweites Prüfskript vom Modell Minuten. Nicht grün: wie bisher Selbsttest."""
         if self.settings.get("unattended") and not self.settings.get("direkt"):
             return None                             # nachts zählt der Beweis mehr als die Zeit, er braucht den Selbsttest
+        # Ein Skript, das das Modell selbst wieder gelöscht hat, gehört nicht zum Ergebnis: Dann ist der Name egal
+        # (gesehen 25.12.2026: jso-harness.php). Bleibt es liegen, muss der Name nach einer Prüfung klingen.
+        tests = {r: t for r, t in self._eigene_tests.items()
+                 if self._EIGENER_TEST.search(r.rsplit("/", 1)[-1]) or not self.project.resolve(r).exists()}
         geaendert = {r.rsplit("/", 1)[-1].rsplit(".", 1)[0] for r in self.toolbox.changes.originals
-                     if r not in self._eigene_tests and self.project.resolve(r).is_file()
+                     if r not in tests and self.project.resolve(r).is_file()
                      and not r.lower().endswith((".md", ".txt", ".rst"))}
-        for rel, t in reversed(list(self._eigene_tests.items())):
+        for rel, t in reversed(list(tests.items())):
             if not t["lief"] or not self._taugt_als_test(t["text"]) \
                     or not any(re.search(rf"\b{re.escape(n)}\b", t["text"]) for n in geaendert):
                 continue                            # nie gestartet, prüft fast nichts oder nicht den geänderten Code

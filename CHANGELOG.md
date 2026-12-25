@@ -10,6 +10,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Unbekannte Namen fallen sofort auf:** Schreibt das Modell in einem WordPress-Projekt einen Hook, eine Funktion oder einen Schlüssel, den es dort nicht gibt, sagt die App das gleich nach der Änderung und nennt die ähnlichen echten Namen. Sie meldet auch Filter, die als Action eingehängt werden. Bisher lief solcher Code still ins Leere, und der Selbsttest baute den erfundenen Hook einfach nach.
 - **Ungeprüftes wird genannt:** Kann das Modell einen Namen oder ein Feld nicht nachschlagen, soll es das in der Antwort sagen.
 
+## 0.30.16 – 25.12.2026
+
+**Tempo**
+- **Kein zweites Prüfskript, egal wie das erste heißt:** Die App erkannte das eigene Prüfskript des Modells nur an Namen wie „test“ oder „check“. Hieß es anders, zum Beispiel `harness.php`, verlangte sie trotzdem einen Selbsttest. Jetzt zählt jedes Skript, das das Modell nach dem Prüfen wieder gelöscht hat, wenn es den geänderten Code wirklich prüft und besteht.
+
 ## 0.30.15 – 25.12.2026
 
 **Tempo**
