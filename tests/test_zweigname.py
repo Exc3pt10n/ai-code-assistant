@@ -1,4 +1,4 @@
-"""Zweignamen mit versteckter Signatur: nie der Name selbst, nie Text aus dem Auftrag."""
+"""Zweignamen: neutral, nie Text aus dem Auftrag."""
 import re
 import subprocess
 import sys
@@ -8,23 +8,23 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from kern.zweigname import ANSPIELUNG, NIE, THEMEN, WEICH, neu, thema  # noqa: E402
+from kern.zweigname import DING, EIGENSCHAFT, THEMEN, neu, thema  # noqa: E402
 
 
-def test_the_name_itself_never_appears():
-    enden = [""] + [f"-{t}" for t, _ in THEMEN]
-    alle = [f"{w}-{a}{e}" for w in WEICH for a in ANSPIELUNG for e in enden]
-    assert len(set(alle)) == len(alle) and len(WEICH) * len(ANSPIELUNG) >= 200
-    for n in alle:
-        assert re.fullmatch(r"[a-z]+-[a-z]+(-[a-z]+)?", n) and not NIE.search(n) and not NIE.search(n.replace("-", "")), n
-    for text in ("Sebastian Jansen: JanSeSoft-Logo tauschen", "im Januar fällig", "../../x; rm -rf ~", "", "ä" * 500):
-        assert not NIE.search(neu(text)) and re.fullmatch(r"[a-z-]{5,40}", neu(text))
+def test_names_never_contain_text_from_the_task():
+    erlaubt = {*EIGENSCHAFT, *DING, *(t for t, _ in THEMEN)}
+    assert len(set(EIGENSCHAFT)) * len(set(DING)) >= 200
+    for text in ("Erika Muster: Logo tauschen", "im Januar fällig", "../../x; rm -rf ~", "", "ä" * 500):
+        n = neu(text)
+        assert re.fullmatch(r"[a-z-]{5,40}", n) and set(n.split("-")) <= erlaubt, n
 
 
 @pytest.mark.parametrize("text, soll", [
-    ("Bitte führe ein Code Refactoring durch.", "refactoring"), ("Behebe den Fehler in der Anmeldung", "fehler"),
-    ("Behebe nur diesen Typfehler TS2769", "typen"), ("Schreib Tests für lib/a.js", "tests"), ("README ergänzen", "doku"),
-    ("Mach die Abfrage schneller", "tempo"), ("Setze x auf 2", ""), ("den neuesten Stand prüfen", "")])
+    ("Bitte führe ein Code Refactoring durch.", "refactoring"), ("Behebe den Fehler in der Anmeldung", "fix"),
+    ("Behebe nur diesen Typfehler TS2769", "types"), ("Schreib Tests für lib/a.js", "tests"), ("README ergänzen", "docs"),
+    ("Mach die Abfrage schneller", "performance"), ("Setze x auf 2", ""), ("den neuesten Stand prüfen", ""),
+    ("Fix the crash on startup", "fix"), ("Add a dark mode", "feature"), ("Make the query faster", "performance"),
+    ("Set x to 2", "")])
 def test_topic(text, soll):
     assert thema(text) == soll
     assert neu(text).count("-") == (2 if soll else 1) and neu(text).endswith(soll)
@@ -32,7 +32,7 @@ def test_topic(text, soll):
 
 def test_names_are_free_and_vary():
     vergeben = set()
-    for _ in range(len(WEICH) * len(ANSPIELUNG) + 5):          # auch wenn alle Paare vergeben sind
+    for _ in range(len(EIGENSCHAFT) * len(DING) + 5):          # auch wenn alle Paare vergeben sind
         n = neu("Refactoring", vergeben.__contains__)
         assert n not in vergeben
         vergeben.add(n)

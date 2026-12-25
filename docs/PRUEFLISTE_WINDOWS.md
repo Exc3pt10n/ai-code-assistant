@@ -9,7 +9,7 @@ Diese Punkte lassen sich nur auf einem echten Windows-Rechner mit Grafikkarte pr
 - [ ] Fenstergröße und Maximierung bleiben nach dem Neustart erhalten
 
 ## Chat und Selbsttest
-- [ ] Projekt ohne Tests (z. B. Repo `rechnungs-beispiel`): nach einer Änderung erscheint „prüft seine Änderung … Regel für Regel“
+- [ ] Projekt ohne Tests: nach einer Änderung erscheint „prüft seine Änderung … Regel für Regel“
 - [ ] Prüfskript wird danach gelöscht (kein `_selbsttest…` / `selbsttest…` im Projekt)
 - [ ] Hinweis „Das Prüfskript deckt die Regeln … noch nicht ab“ erscheint, wenn Regeln fehlen (nicht bei jedem Auftrag)
 - [ ] Befehle wie `rm datei` oder `cat datei` des Modells laufen (Schritt zeigt „adapted from: …“)

@@ -1651,5 +1651,5 @@
  "{0}: {1} von {2}": "{0}: {1} of {2}",
  "Am Zeitlimit schon richtig, das Modell war aber noch nicht fertig (zählt als nicht gelöst): {0}": "Already correct when time ran out, but the model was not done yet (counts as not solved): {0}",
  "Das sind {0} Versuche (Aufgaben × Durchläufe × Modelle){1}. Solange nimmt die App keine Aufträge an.": "That makes {0} {0|attempt|attempts} (tasks × runs × models){1}. The app accepts no other work in the meantime.",
- "Meine Sprachen": "My languages"
+ "Weitere Sprachen": "More languages"
 }

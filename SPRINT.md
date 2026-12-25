@@ -323,12 +323,12 @@ als Rückschritt-Kontrolle.
 | Q4 | Gegenprobe-Knopf | Nach einem Vergleich mit gescheiterten Aufgaben: „Mit Cloud-Modell gegenprüfen“ – dieselben Aufgaben, um Modell- von App-Fehlern zu trennen | Hauptsitzung |
 | V3 | Eigenen Auftrag als Prüfaufgabe | Nach einem gelösten Auftrag: „Als Prüfaufgabe speichern“ – Startstand, Auftrag und Prüfung landen im eigenen Umfang des Modellvergleichs | Untersitzung |
 
-**Reihenfolge:** O1 → O2 → O4 → O3 → O5 (Release 0.5.x nach jedem Schritt, du klickst mit), dann G1 → Q3 → Q4.
+**Reihenfolge:** O1 → O2 → O4 → O3 → O5 (Release 0.5.x nach jedem Schritt, jeweils durchgeklickt), dann G1 → Q3 → Q4.
 Untersitzung parallel V1 → V2 → V3.
 
 **Abnahme 0.6.0:**
 - Block A: Ein neuer Nutzer kann ohne Erklärung sagen, in welchem Ordner gearbeitet wird und ob er auf GitHub liegt.
-  Du klickst alle drei Startwege und das Projekt-Fenster durch; nichts ist abgeschnitten (auch bei Zoom 150 %).
+  Alle drei Startwege und das Projekt-Fenster durchgeklickt; nichts ist abgeschnitten (auch bei Zoom 150 %).
 - gemma4 (32.768 Token, 3 Durchläufe): schwer ≥ 14 von 15, sehr schwer ≥ 12 von 15, groß ≥ 6 von 9.
 - qwen3.5:9b: schwer und leicht ohne Rückschritt (1 Durchlauf).
 - Ohne Git, ohne Sprachserver und ohne GitHub-Konto verhält sich die App wie bisher.
@@ -387,7 +387,7 @@ Am Ende zusammenführen, durchklicken, 0.7.0.
 ## Sprint 9 – „C# und PHP“ mit Release 0.8.0
 
 Ziel: Für C# und PHP prüft die App die Arbeit des Modells genauso wie bei Python – auch in Projekten ohne Tests.
-Grundlage: deine Sprachen sind C#, PHP, ABAP, SQL und SQLScript. **Eine Version am Ende (0.8.0).**
+Grundlage: C#, PHP, ABAP, SQL und SQLScript. **Eine Version am Ende (0.8.0).**
 
 | # | Punkt | Inhalt |
 |---|-------|--------|
@@ -415,20 +415,20 @@ deshalb statisch, so gut es offline geht, und sagt ehrlich, was ungeprüft bleib
 **Stand 17.12.2026:** D1–D4 erledigt, dazu SQL-Objekte in der Projektkarte. Tests grün, auch auf Windows mit echtem
 abaplint. **0.9.0 veröffentlicht – Abnahme offen.** ABAP-Unit lokal ausführen bleibt für später (braucht Downloads).
 
-## Sprint 11 – „Sprachserver und Messaufgaben für deine Sprachen“ mit Release 0.10.0
+## Sprint 11 – „Sprachserver und Messaufgaben für weitere Sprachen“ mit Release 0.10.0
 
 | # | Punkt | Inhalt |
 |---|-------|--------|
 | E1 | Sprachserver C# und PHP | csharp-ls und intelephense über denselben Anschluss wie pyright, wenn installiert (Typfehler, Symbole) |
 | E2 | Übersicht „Sprachen“ | In den Einstellungen: welche Werkzeuge gefunden wurden (dotnet, php, node, abaplint …) und was pro Sprache geprüft wird, mit Hinweis zum Nachinstallieren |
-| E3 | Messaufgaben | Neue Aufgabengruppe „Meine Sprachen“: C#, PHP, SQL-Dialekte, ABAP (statisch bewertet). Aufgaben ohne passendes Werkzeug werden übersprungen, nicht als Fehler gezählt |
+| E3 | Messaufgaben | Neue Aufgabengruppe „Weitere Sprachen“: C#, PHP, SQL-Dialekte, ABAP (statisch bewertet). Aufgaben ohne passendes Werkzeug werden übersprungen, nicht als Fehler gezählt |
 
 **Stand:** E1–E3 umgesetzt, 0.10.0 gebaut; Abnahme offen. Eine HANA-Messaufgabe gibt es bewusst nicht: SQLScript
 lässt sich hier nur statisch prüfen, das Ergebnis wäre als Messwert wenig wert. T-SQL wird zum Bewerten nach SQLite
 übersetzt – das deckt Abfragen ab, aber keine T-SQL-Eigenheiten wie Prozeduren.
 
 **Später:** ABAP-Unit lokal ausführen (Transpiler von abaplint, braucht Download zusätzlicher Bibliotheken – erst nach
-deiner Freigabe); Go, Rust, Java auf denselben Stand bringen; TypeScript 7 (`tsc --lsp`).
+Freigabe); Go, Rust, Java auf denselben Stand bringen; TypeScript 7 (`tsc --lsp`).
 
 **Abnahme Sprint 8 (18.12.2026, Version 0.10.2, gemma4:31b-cloud bei 32.768 Token, 3 Durchläufe):**
 - schwer 14 von 15 (14,83 Punkte) ✅ · groß 9 von 9 ✅ · sehr schwer 11 von 15 (12,40 Punkte) ❌ – Ziel 12 knapp verfehlt.
@@ -439,13 +439,13 @@ deiner Freigabe); Go, Rust, Java auf denselben Stand bringen; TypeScript 7 (`tsc
   (0.11.0 nennt bei unbekannten Funktionen den SQLite-Ersatz).
 - qwen3.5:9b: Standard 3 von 3 ✅; schwer 0 von 5 (3,27 Punkte) gegenüber 1 von 5 (3,35 Punkte) vorher – ein einzelner
   Durchlauf bei 8.192 Token, Punkte praktisch gleich; vermutlich Zufall, Wiederholung offen.
-- „Meine Sprachen“ (1 Durchlauf): C#, PHP (2), ABAP, T-SQL alle richtig (T-SQL nach Bewertungsfehler-Fix in 0.10.3).
-- A1, A2, A3 von dir im Alltag geprüft; Windows-CI mit echten Sprachservern grün.
+- „Weitere Sprachen“ (1 Durchlauf): C#, PHP (2), ABAP, T-SQL alle richtig (T-SQL nach Bewertungsfehler-Fix in 0.10.3).
+- A1, A2, A3 im Alltag geprüft; Windows-CI mit echten Sprachservern grün.
 
 ## Sprint 12 – „Nicht im Kreis laufen“ mit Release 0.12.0
 
-Ziel: Bleibt das Modell hängen, merkt die App das früher, hilft gezielt – und fragt dich, statt Schritte zu
-verbrennen. Projekte ohne Tests (dein Alltag mit C#, PHP, ABAP, SQL) bekommen auf Wunsch echte, bleibende Tests.
+Ziel: Bleibt das Modell hängen, merkt die App das früher, hilft gezielt – und fragt nach, statt Schritte zu
+verbrennen. Projekte ohne Tests (häufig bei C#, PHP, ABAP, SQL) bekommen auf Wunsch echte, bleibende Tests.
 Alles bleibt hardware-unabhängig. Messgrundlage weiter gemma4:31b-cloud bei 32.768 Token, qwen3.5:9b als
 Rückschritt-Kontrolle. **Eine Version am Ende (0.12.0), keine Zwischenversionen** (außer Fehlerbehebungen).
 
@@ -455,17 +455,17 @@ Modell das Problem gesehen, aber dieselben Schritte wiederholt, bis die Kreiserk
 | # | Punkt | Inhalt |
 |---|-------|--------|
 | K1 | Kreis früh erkennen | Schlägt dieselbe Prüfung nach 3 verschiedenen Änderungen weiter fehl, zeigt die App dem Modell gezielt: welche Prüfung, erwartet gegen tatsächlich, und was sich zwischen den Versuchen geändert hat. Dazu der Auftrag, erst ein kleines Experiment zu machen (eine Zeile ausprobieren), statt die Datei neu zu schreiben. |
-| K2 | Dich fragen statt abbrechen | Hilft K1 nicht, hält die App an und fragt dich mit Auswahl (wie bei Rückfragen): „Weiter versuchen“, „Anderes Modell für diesen Schritt“ (z. B. Cloud-Modell), „Hinweis geben …“, „Stoppen, Stand behalten“. Bisher endete das mit einer Kreis-Meldung. |
+| K2 | Nachfragen statt abbrechen | Hilft K1 nicht, hält die App an und fragt mit Auswahl (wie bei Rückfragen): „Weiter versuchen“, „Anderes Modell für diesen Schritt“ (z. B. Cloud-Modell), „Hinweis geben …“, „Stoppen, Stand behalten“. Bisher endete das mit einer Kreis-Meldung. |
 | K3 | Berechtigte Rückfragen als Auswahl | Fragt das Modell nach fehlender Information („Wo liegen die Tests?“), wird daraus eine Auswahl-Karte mit passenden Antworten, z. B. „Es gibt keine Tests – schreib einen Selbsttest“, „Ich füge die Fehlermeldung ein“. |
 | T1 | Bleibende Tests anlegen | Neuer Knopf/Auftrag „Echte Tests anlegen“: C# → xUnit-Testprojekt neben dem Projekt, PHP → PHPUnit (wenn Composer da ist, sonst einfacher Test-Runner), Python → pytest, SQL → Prüfskript. Danach erkennt die App die Tests automatisch, Selbsttest entfällt. Nur auf Wunsch – nichts wird ungefragt ins Projekt gelegt. |
 | T2 | Selbsttest wird Test | Nach einem grünen Selbsttest: Angebot „Als bleibenden Test übernehmen“ – die Prüfungen wandern in das Testprojekt aus T1, statt gelöscht zu werden. |
 | U1 | Oberfläche Rest | Ergebnis-Karte ohne Doppelungen zum Prüfungs-Kasten; Modelle-Fenster: empfohlenes, schon installiertes Modell nur einmal zeigen; Tastatur-Bedienung der Karten (Tab/Enter/Esc) durchgehen. |
-| M1 | Messaufgaben „ohne Tests“ | Zwei neue Aufgaben in „Meine Sprachen“: C#- und PHP-Projekt ohne Tests mit einem Fehler, Auftrag „Der Test schlägt fehl“. Bewertet wird, ob der Fehler behoben ist und ob das Modell dabei nicht im Kreis lief. |
+| M1 | Messaufgaben „ohne Tests“ | Zwei neue Aufgaben in „Weitere Sprachen“: C#- und PHP-Projekt ohne Tests mit einem Fehler, Auftrag „Der Test schlägt fehl“. Bewertet wird, ob der Fehler behoben ist und ob das Modell dabei nicht im Kreis lief. |
 
 **A1 (freigegeben 18.12.2026):** ABAP-Unit lokal mit dem abaplint-Transpiler und open-abap-core (fest auf einen
 Stand gepinnt), nur auf Knopfdruck „ABAP-Unit einrichten“.
 
-**Stand 18.12.2026 – alles umgesetzt, Release 0.12.0, Abnahme durch dich offen:**
+**Stand 18.12.2026 – alles umgesetzt, Release 0.12.0, Abnahme offen:**
 - A1, K1, K2, K3, T1, T2, M1, U1 erledigt; 347 Tests grün (ABAP-Unit mit echtem Transpiler, C# mit echtem dotnet).
 - Abweichung T1/T2: Statt xUnit/PHPUnit/pytest nutzen die bleibenden Prüfungen das Format des Selbsttests
   (`pruefungen.py/.php/.js`, C# in `.pruefungen/`, ABAP: Testklassen-Datei). Grund: läuft ohne NuGet/Composer und
@@ -474,19 +474,19 @@ Stand gepinnt), nur auf Knopfdruck „ABAP-Unit einrichten“.
 
 **Abnahme 0.12.0:**
 - gemma4 (32.768 Token, 3 Durchläufe): schwer ≥ 14 von 15, sehr schwer ≥ 13 von 15 (sql_migration ≥ 2 von 3),
-  groß ≥ 7 von 9, Meine Sprachen alle gelöst (neu mit M1).
+  groß ≥ 7 von 9, Weitere Sprachen alle gelöst (neu mit M1).
 - qwen3.5:9b: Standard 3 von 3, schwer ≥ 1 von 5 (1 Durchlauf).
-- K2: Kein Lauf in den Messungen endet mehr mit „im Kreis“ ohne vorherige Frage an dich (im Modellvergleich,
+- K2: Kein Lauf in den Messungen endet mehr mit „im Kreis“ ohne vorherige Rückfrage (im Modellvergleich,
   wo niemand antwortet: K1 greift, die Frage entfällt).
-- T1/T2 von dir an deinen Beispielprojekten (C#, PHP) geprüft: Tests liegen danach im Projekt und laufen.
+- T1/T2 an Beispielprojekten (C#, PHP) geprüft: Tests liegen danach im Projekt und laufen.
 - Windows-CI grün, inklusive echter Sprachserver.
 
 **Reihenfolge:** K1 → K3 → K2 → T1 → T2 → M1 → U1, dann Abnahmelauf.
 
-## Sprint 13 – „Deine Sprachen ausführen“ mit Release 0.13.0
+## Sprint 13 – „Weitere Sprachen ausführen“ mit Release 0.13.0
 
 Ziel: Was heute bei T-SQL, HANA-SQL und ABAP nur statisch geprüft wird, soll so weit wie ehrlich möglich auf
-deinem PC laufen – ohne Datenbank-Server und ohne SAP-System. Bleibende Prüfungen gibt es auf Wunsch auch im
+dem eigenen PC laufen – ohne Datenbank-Server und ohne SAP-System. Bleibende Prüfungen gibt es auf Wunsch auch im
 Standardformat (xUnit, PHPUnit). Alles hardware-unabhängig, **eine Version am Ende (0.13.0)**.
 
 | # | Punkt | Inhalt |
@@ -494,22 +494,22 @@ Standardformat (xUnit, PHPUnit). Alles hardware-unabhängig, **eine Version am E
 | S1 | SQL anderer Dialekte angenähert ausführen | T-SQL, MySQL, PostgreSQL und einfaches HANA-SQL werden mit sqlglot nach SQLite übersetzt und in einer leeren Testdatenbank ausgeführt (Schema, Daten, Änderung, Abfrage) – für die SQL-Rückmeldung ans Modell und den SQL-Selbsttest. Immer als „angenähert“ gekennzeichnet; was sich nicht übersetzen lässt (Prozeduren, T-SQL-Ablaufsteuerung, SQLScript-Blöcke), wird ehrlich als „hier nicht ausführbar“ gemeldet. |
 | A2 | ABAP-Unit vollständiger | Auch Testklassen im Hauptteil der Klasse (FOR TESTING) und in Funktionsgruppen/Programmen erkennen; verständliche Meldung, wenn eine Standardklasse in open-abap fehlt; Ergebnis in der Ergebnis-Karte als „ABAP-Unit lokal“. |
 | X1 | Bleibende Prüfungen im Standardformat | Knopf „In xUnit umwandeln“ (C#) bzw. „In PHPUnit umwandeln“ (PHP, wenn Composer da ist): aus `.pruefungen`/`pruefungen.php` wird ein Testprojekt bzw. eine TestCase-Klasse, eine Prüfung je Regel. Danach erkennt die App die Tests über `dotnet test`/`phpunit`. Nur auf Wunsch. |
-| M2 | Messaufgaben ausführbar | Die T-SQL- und ABAP-Aufgaben in „Meine Sprachen“ werden zusätzlich ausgeführt bewertet (S1 bzw. ABAP-Unit), wenn die Werkzeuge da sind; sonst wie bisher statisch. |
+| M2 | Messaufgaben ausführbar | Die T-SQL- und ABAP-Aufgaben in „Weitere Sprachen“ werden zusätzlich ausgeführt bewertet (S1 bzw. ABAP-Unit), wenn die Werkzeuge da sind; sonst wie bisher statisch. |
 
 **Reihenfolge:** S1 → A2 → M2 → X1, dann Abnahmelauf.
 
-**Stand 18.12.2026 – umgesetzt, Release 0.13.0, Abnahme durch dich offen:**
+**Stand 18.12.2026 – umgesetzt, Release 0.13.0, Abnahme offen:**
 - S1, A2, M2 erledigt; X1 für C# (xUnit) erledigt, mit echtem `dotnet test` geprüft. 355 Tests grün.
 - **PHPUnit (Teil von X1) verschoben:** In dieser Umgebung kommt Composer nicht ins Netz, ich konnte PHPUnit nicht
   echt testen – ungeprüft baue ich es nicht ein. Steht unter „Später“.
 - M2: Die T-SQL-Aufgabe wurde schon vorher übersetzt ausgeführt; neu ist die ausgeführte Bewertung der ABAP-Aufgabe.
 
 **Abnahme 0.13.0:**
-- gemma4 (32.768 Token, 3 Durchläufe): Meine Sprachen alle gelöst, schwer ≥ 14 von 15 (keine Verschlechterung).
+- gemma4 (32.768 Token, 3 Durchläufe): Weitere Sprachen alle gelöst, schwer ≥ 14 von 15 (keine Verschlechterung).
 - qwen3.5:9b: Standard 3 von 3 (1 Durchlauf).
-- Von dir an einem T-SQL- und einem ABAP-Beispiel: die App zeigt echte (angenäherte) Ergebnisse statt nur
+- An einem T-SQL- und einem ABAP-Beispiel: die App zeigt echte (angenäherte) Ergebnisse statt nur
   „statisch geprüft“.
-- X1 an deinem C#-Beispiel: `dotnet test` läuft nach dem Umwandeln.
+- X1 an einem C#-Beispiel: `dotnet test` läuft nach dem Umwandeln.
 
 ## Sprint 14 – „Produktionsreif“ mit Release 0.14.0
 
@@ -528,7 +528,7 @@ Windows-Build noch rot war.
 | R4 | Einstellungen robust | Kaputte settings.json wird gesichert statt überschrieben, mit Hinweis in der App. |
 | R5 | Lizenzen und Info | THIRD-PARTY-NOTICES vollständig (sqlglot, nachgeladene Werkzeuge); „Über AI Code Assistant“ mit Version, Lizenz, Datenordner, Hinweisen. |
 | R6 | Doku für Nutzer | README neu gegliedert: Installation, Systemanforderungen, Datenschutz (was verlässt den PC), Fehlerbehebung; SECURITY.md. |
-| R7 | Code-Signatur | **Entscheidung von dir nötig:** Signierter Installer ohne SmartScreen-Warnung braucht ein Zertifikat (z. B. Azure Trusted Signing, ca. 10 $/Monat, oder ein klassisches Code-Signing-Zertifikat). Ohne Freigabe bleibt der Installer unsigniert. |
+| R7 | Code-Signatur | **Entscheidung nötig:** Signierter Installer ohne SmartScreen-Warnung braucht ein Zertifikat (z. B. Azure Trusted Signing, ca. 10 $/Monat, oder ein klassisches Code-Signing-Zertifikat). Ohne Freigabe bleibt der Installer unsigniert. |
 
 **Reihenfolge:** R1 → R2 → R3 → R4 → R5 → R6.
 
@@ -553,7 +553,7 @@ gemma4 vergaß `clearTimeout`, deepseek nicht – die App hat es erst mit einer 
 
 | # | Punkt | Inhalt |
 |---|-------|--------|
-| C0 | Alltags-Messrunde | 12–15 typische Aufgaben in deinen Sprachen (C#, PHP, SQL, JavaScript, etwas ABAP): neu schreiben, Fehler suchen und beheben, Umbau über mehrere Dateien, Tests schreiben, Code erklären, Review. Läuft über die Fernsteuerung auf deinem PC mit gemma4:31b-cloud und zum Vergleich mit deepseek-v4.1-flash. Ergebnis je Aufgabe: bestanden / nicht bestanden, Zeit, Ursache (App oder Modell). Am Anfang und am Ende des Sprints. Deine eigenen Beispielaufgaben haben Vorrang. |
+| C0 | Alltags-Messrunde | 12–15 typische Aufgaben (C#, PHP, SQL, JavaScript, etwas ABAP): neu schreiben, Fehler suchen und beheben, Umbau über mehrere Dateien, Tests schreiben, Code erklären, Review. Läuft über die Fernsteuerung auf einem PC mit gemma4:31b-cloud und zum Vergleich mit deepseek-v4.1-flash. Ergebnis je Aufgabe: bestanden / nicht bestanden, Zeit, Ursache (App oder Modell). Am Anfang und am Ende des Sprints. Echte Beispielaufgaben haben Vorrang. |
 | C1 | Git im Chat | Das Modell kann Status und Unterschiede ansehen, einen Commit mit passender Nachricht vorschlagen, einen Branch anlegen und einen Pull Request öffnen – jeweils mit Rückfrage. Baut auf dem vorhandenen Push/PR auf. |
 | C2 | Befehle mit „/“ | `/review`, `/test`, `/erklaere`, `/commit` und eigene Abläufe als Textdatei im Projekt (wie Skills). Eingabefeld mit Vorschlagsliste. |
 | C3 | Dateien mit „@“ | `@datei` im Eingabefeld fügt die Datei gezielt in den Auftrag ein, mit Vorschlagsliste aus dem Projekt. |
@@ -649,7 +649,7 @@ Ergebnis: alle App-Ursachen aus C0 sind behoben; was bleibt, liegt am Modell.
 IDE-Anbindung (siehe Später, Punkt 5).
 
 **Abnahme 0.15.0:** C0-Runde am Ende im Vergleich zum Anfang (Zahl bestandener Aufgaben je Modell, Ursachen);
-du erledigst zwei deiner eigenen Alltagsaufgaben in der App und bewertest, wie nah es sich an Claude Code anfühlt.
+zwei echte Alltagsaufgaben in der App erledigen und bewerten, wie nah es sich an Claude Code anfühlt.
 
 ## Sprint 16 – „Echte Projekte, lange Sitzungen“ mit Release 0.16.0
 
@@ -664,14 +664,14 @@ lesen. Wie in Sprint 15 trennen wir jeden Fehlschlag in **App** und **Modell**. 
 
 | # | Punkt | Inhalt |
 |---|-------|--------|
-| D0 | Messung mit deinen Aufgaben | 2–3 echte Aufgaben von dir in C#, PHP, ABAP oder SQL (dein Code, deine Wortwahl), dazu die C0-Runde als Rückfallprüfung. Läuft über die Fernsteuerung mit gemma4:31b-cloud und deepseek-v4.1-flash. Prüft auch die in 0.15.1/0.15.2 nur per Test gesicherten Teile (Hinweis nach langem Lesen, Rückfrage-Optionen als Text, Linux-Befehle unter Windows, Antwort am Schrittlimit). Am Anfang und am Ende. |
+| D0 | Messung mit echten Aufgaben | 2–3 echte Aufgaben in C#, PHP, ABAP oder SQL (echter Code, eigene Wortwahl), dazu die C0-Runde als Rückfallprüfung. Läuft über die Fernsteuerung mit gemma4:31b-cloud und deepseek-v4.1-flash. Prüft auch die in 0.15.1/0.15.2 nur per Test gesicherten Teile (Hinweis nach langem Lesen, Rückfrage-Optionen als Text, Linux-Befehle unter Windows, Antwort am Schrittlimit). Am Anfang und am Ende. |
 | D1 | Verlauf verdichten statt wegwerfen | Wird das Gedächtnis voll, fasst die App ältere Abschnitte zusammen (Auftrag, Entscheidungen, geänderte Dateien, offene Punkte), statt sie zu streichen. Dazu `/kompakt` zum Auslösen von Hand. Hinweis in der Oberfläche, wenn verdichtet wurde. Messung: lange Sitzung mit 16k Kontext, Wissen aus Auftrag 1 muss in Auftrag 5 noch da sein. |
 | D2 | GitHub-Link → Projekt | Steht im Chat ein Link zu einem GitHub-Projekt, bietet die App an, es herunterzuladen (flach, nur lesen) und als Projekt zu öffnen. Dann arbeiten Suche, Symbolsuche und Helfer wie bei eigenen Projekten, statt Webseiten in Teilen zu holen. Auch ohne GitHub-Anmeldung für öffentliche Projekte. Messung: die Keba-Frage noch einmal. |
 | D3 | Sichtbare Aufgabenliste | Bei Aufträgen mit mehreren Schritten führt das Modell eine Liste (offen / in Arbeit / erledigt), die in der Oberfläche mitläuft. Sie übersteht „weiter“ und D1. Messung: Umbau über mehrere Dateien, Liste muss am Ende stimmen. |
 | D4 | AGENTS.md und CLAUDE.md lesen | Neben `.aica/regeln.md` liest die App auch diese verbreiteten Regeldateien aus dem Projekt (mit Größengrenze) und zeigt sie in der Projektumgebung an. |
 | D5 | App-Fehler aus D0 | Alles, was D0 als App-Ursache zeigt, wird hier behoben – Vorrang vor D1–D4. |
 
-**Reihenfolge:** D0 (deine Aufgaben) → D5 (laufend) → D1 → D2 → D3 → D4 → D0 wiederholen → 0.16.0.
+**Reihenfolge:** D0 (echte Aufgaben) → D5 (laufend) → D1 → D2 → D3 → D4 → D0 wiederholen → 0.16.0.
 Zeigt D0 einen anderen Engpass, passt sich die Reihenfolge an.
 
 **D1 Stand:** fertig. Wird das Gedächtnis voll, fasst das Modell ältere Runden zusammen (Fakten des Nutzers
@@ -697,7 +697,7 @@ Antwort am Schrittlimit aus 0.15.2 auf dem PC bestätigt).
 
 **D0:** verschoben, bis echte Aufgaben anfallen (Verlauf schicken → Messrunde).
 
-**Von dir gebraucht:** 2–3 echte Aufgaben für D0 (Projektordner auf deinem PC und Auftragstext). Für einen
+**Gebraucht:** 2–3 echte Aufgaben für D0 (Projektordner und Auftragstext). Für einen
 echten Pull-Request-Test ein leeres Test-Repository; „Private vulnerability reporting“ in den
 Repository-Einstellungen einschalten.
 
@@ -968,7 +968,7 @@ Sieben unabhängige Prüfer, fünf Gegenprüfungen, sieben Korrektur-Pakete, dan
 | K17 | Refactoring einer großen Datei endet im Lesekreis (PC-Test 23.12.2026, zwei Läufe ohne Änderung) | fertig (0.28.6): `ansatz.py`, `Toolbox._gelesen`, `_im_befehl_gelesen`, `Agent._lese_kreis`; Tests: `tests/test_grosse_datei.py`; Lauf mit echtem Modell offen |
 | K16 | `/review` liest verschobenen Code, übersieht Typfehler (Bericht 23.12.2026, 13:00) | fertig (0.28.5): `verschobenes_weglassen`, `Pruefung._pruefer`, `verlauf_schreiben`; Tests: `tests/test_review.py`; Lauf mit echtem Modell offen |
 | K15 | Refactoring durch `git checkout` verworfen, doppelte Zeilenenden (Bericht 23.12.2026, 12:48) | fertig (0.28.5): `Toolbox._verwirft`, `lint_zeilenenden`; Tests: `tests/test_verwerfen.py` |
-| K14 | Zweignamen mit versteckter Signatur | fertig (0.28.5): `kern/zweigname.py`; Tests: `tests/test_zweigname.py` |
+| K14 | Eigene Namen für automatische Zweige | fertig (0.28.5): `kern/zweigname.py`; Tests: `tests/test_zweigname.py` |
 | K13 | Große Datei doppelt gelesen, Typfehler unbemerkt (Bericht 23.12.2026, 12:23) | fertig (0.28.5): `_reads_in_circles` ab dem 2. Mal, `_merk_dir`, `_tsc_projekt`, `_PAGER` in Ketten; Tests: `tests/test_grosse_datei.py`; Messung mit echtem Modell offen |
 | K12 | Neulesen des Verlaufs (Bericht 23.12.2026: 400 von 1850 s) | fertig (0.28.3): Kürzen auf 50/60 %, `TRIM_ENOUGH`, `_doppelt_gelesen`, `THINK_SHORT`; Tests: `tests/test_neulesen.py`; Messung mit echtem Modell offen |
 | K11 | Refactoring endet ohne Ergebnis (Bericht 23.12.2026, 86 Schritte) | fertig (0.28.2): `_stelle`, `_skript_note`, Schritte nach dem Kreis-Hinweis, Schlussmeldung; Tests: `tests/test_umbauskript.py`; Messung mit echtem Modell offen |

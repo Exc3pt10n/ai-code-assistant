@@ -125,7 +125,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   | Aufgabensammlung | 13 kleine Aufgaben in Python, JavaScript und SQL |
   | Schwere Aufgaben | 5 größere Aufgaben, etwa Fehler über mehrere Dateien, ein INI-Leser oder ein Zwischenspeicher mit Ablaufzeit |
   | Sehr schwere Aufgaben | 5 Aufgaben, etwa eine Schnittstelle mit allen Aufrufern ändern, einen Fehler aus dem Stacktrace finden oder eine Datenbank umstellen |
-  | Meine Sprachen | C#, PHP, T-SQL und ABAP; Aufgaben ohne passendes Werkzeug werden übersprungen |
+  | Weitere Sprachen | C#, PHP, T-SQL und ABAP; Aufgaben ohne passendes Werkzeug werden übersprungen |
   | Großes Projekt | 3 Aufgaben am echten Projekt **Pygments** (BSD-Lizenz, rund 2.800 Dateien, etwa 5 MB). Es wird beim ersten Lauf geladen und per Prüfsumme geprüft |
   | Eigene Aufgaben | deine gelösten Aufträge, gespeichert mit „Als Prüfaufgabe speichern“ |
   | Mein Projekt | Aufgaben aus der Git-Historie deines Projekts, siehe Projekt-Eichung |
@@ -181,7 +181,7 @@ weiterhin mit einem selbst erstellten Zugangsschlüssel („Stattdessen mit eine
 Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem Projektnamen oder links unten):
 
 - **Hochladen:** kurze Beschreibung eingeben, AI Code Assistant speichert die Änderungen (Commit) und lädt sie hoch. Die Zahl am Knopf (z. B. ↑2) zeigt, was noch nicht hochgeladen ist, ↓1 einen neueren Stand auf GitHub.
-- **Als Pull-Request oder direkt:** Beim Hochladen wählst du, ob die Änderung direkt auf den Hauptzweig (`main`) geht oder als **Pull-Request** auf einem eigenen Zweig (z. B. `ai/samt-toccata-fehler`). Beim Pull-Request bleibt `main` unverändert, bis du ihn auf GitHub prüfst und zusammenführst. Das Fenster zeigt dann den Zweig, einen Link zum Pull-Request und **„Zurück zu main“**. Die Wahl wird gemerkt.
+- **Als Pull-Request oder direkt:** Beim Hochladen wählst du, ob die Änderung direkt auf den Hauptzweig (`main`) geht oder als **Pull-Request** auf einem eigenen Zweig (z. B. `ai/calm-river-fix`). Beim Pull-Request bleibt `main` unverändert, bis du ihn auf GitHub prüfst und zusammenführst. Das Fenster zeigt dann den Zweig, einen Link zum Pull-Request und **„Zurück zu main“**. Die Wahl wird gemerkt.
 - **Eigener Zweig je Aufgabe:** In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig `ai/…` an, `main` bleibt unverändert. Ist der Pull-Request zusammengeführt, holt **„Aufräumen“** den neuesten Stand und löscht den erledigten Zweig auf deinem PC. Abschaltbar in den Einstellungen.
 - **Neuesten Stand holen** und **Auf GitHub ansehen**.
 - **Auf GitHub veröffentlichen**, wenn das Projekt noch kein Repository hat.
@@ -202,7 +202,7 @@ Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem
 
 Außerdem kann AI Code Assistant:
 
-- **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
+- **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` (auf Englisch `AI Code Assistant Projects`) in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
 - **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“.
 - **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles ohne Nachfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
 - **`git push` / `git pull`** über Befehle ausführen. Die Anmeldung kommt automatisch mit, der Schlüssel landet aber nie in `.git/config` oder einer anderen Projektdatei.

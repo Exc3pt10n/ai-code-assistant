@@ -138,10 +138,12 @@ class NeedsConfirm(GitHubError):
 
 def projects_dir(create: bool = True) -> Path:
     """Standardordner für heruntergeladene Repositories."""
-    p = Path.home() / "AI Code Assistant Projekte"
-    old = Path.home() / "KERN-Projekte"            # Name bis Version 0.1.4
-    if not p.exists() and old.is_dir():
-        p = old
+    namen = ["AI Code Assistant Projekte", "AI Code Assistant Projects"]
+    if sprache.aktuell() != "de":
+        namen.reverse()
+    p = Path.home() / namen[0]
+    if not p.exists():                             # schon ein Ordner da (andere Sprache, Name bis 0.1.4)? Dann bleibt es dabei
+        p = next((o for o in (Path.home() / namen[1], Path.home() / "KERN-Projekte") if o.is_dir()), p)
     if create:
         p.mkdir(parents=True, exist_ok=True)
     return p

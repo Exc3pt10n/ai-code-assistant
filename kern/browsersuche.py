@@ -22,9 +22,9 @@ import urllib.parse
 from . import sprache
 
 ENGINES = {
-    "bing": {"name": "Bing", "url": "https://www.bing.com/search?q={q}&setlang=de"},
-    "google": {"name": "Google", "url": "https://www.google.com/search?q={q}&hl=de"},
-    "duckduckgo": {"name": "DuckDuckGo", "url": "https://duckduckgo.com/?q={q}&kl=de-de"},
+    "bing": {"name": "Bing", "url": "https://www.bing.com/search?q={q}", "deutsch": "&setlang=de"},
+    "google": {"name": "Google", "url": "https://www.google.com/search?q={q}", "deutsch": "&hl=de"},
+    "duckduckgo": {"name": "DuckDuckGo", "url": "https://duckduckgo.com/?q={q}", "deutsch": "&kl=de-de"},
     "ecosia": {"name": "Ecosia", "url": "https://www.ecosia.org/search?q={q}"},
 }
 DEFAULT_ENGINE = "bing"
@@ -87,7 +87,8 @@ class BrowserSearchError(Exception):
 
 def search_url(engine: str, query: str) -> str:
     e = ENGINES.get(engine) or ENGINES[DEFAULT_ENGINE]
-    return e["url"].format(q=urllib.parse.quote_plus(query))
+    # Auf Deutsch deutsche Treffer bevorzugen; sonst entscheidet die Suchmaschine nach der Sprache des Systems
+    return e["url"].format(q=urllib.parse.quote_plus(query)) + (e.get("deutsch", "") if sprache.aktuell() == "de" else "")
 
 
 def resolve_link(url: str) -> str:

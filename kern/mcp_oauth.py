@@ -489,7 +489,7 @@ def _token_lesen(a: _Antwort) -> dict:
 
 
 # ------------------------------------------------------------------------------------------- Rückruf auf 127.0.0.1
-_SEITE = """<!doctype html><html lang="de"><meta charset="utf-8"><title>AI Code Assistant</title>
+_SEITE = """<!doctype html><html lang="%s"><meta charset="utf-8"><title>AI Code Assistant</title>
 <body style="font:16px system-ui,sans-serif;max-width:34em;margin:15vh auto;padding:0 1em"><h1 style="font-size:1.4em">%s</h1><p>%s</p>"""
 
 
@@ -527,7 +527,7 @@ class _RueckrufSeite(http.server.BaseHTTPRequestHandler):
         pass
 
     def _seite(self, code: int, titel: str, text: str):
-        body = (_SEITE % (html.escape(titel), html.escape(text))).encode("utf-8")
+        body = (_SEITE % (sprache.aktuell(), html.escape(titel), html.escape(text))).encode("utf-8")
         self.send_response(code)
         for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                      ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"),

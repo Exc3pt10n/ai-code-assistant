@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.6 – December 25, 2026
+
+**For every user, not just one**
+- **Branch names:** Branches the app creates now have neutral English names, for example `ai/calm-river-fix` instead of `ai/samt-toccata-fehler`. Branches from the queue start with `task/` instead of `aufgabe/`. Existing branches stay as they are.
+- **Model comparison:** The task set “My languages” is now called “More languages”. The tasks and your previous results are unchanged.
+- **Settings → Languages:** now also shows Java, Go and Rust.
+- **Set up tools:** PHP, .NET and ABAP Unit are only preselected if the open project needs them. This saves everyone else more than 300 MB of downloads.
+- **App in English:** Web search no longer prefers German results, and new projects go to the folder `AI Code Assistant Projects`. If you already have a folder `AI Code Assistant Projekte`, the app keeps using it.
+
 ## 0.30.5 – December 25, 2026
 
 **Metrics & comparison**

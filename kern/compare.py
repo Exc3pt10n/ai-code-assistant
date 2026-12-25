@@ -75,7 +75,7 @@ SUITES = {
     "schwer": {"titel": "Schwere Aufgaben", "hinweis": "Mehrere Dateien, genaue Vorgaben, Randfälle"},
     "sehrschwer": {"titel": "Sehr schwere Aufgaben", "hinweis": "Schnittstelle ändern und alle Aufrufer anpassen, "
                                                                 "Fehler aus Stacktrace, Refactoring mit Tests, Migration"},
-    "sprachen": {"titel": "Meine Sprachen", "hinweis": "C#, PHP (auch eine Webseite), T-SQL und ABAP, dazu je ein C#- und PHP-Projekt ohne Tests. Aufgaben ohne "
+    "sprachen": {"titel": "Weitere Sprachen", "hinweis": "C#, PHP (auch eine Webseite), T-SQL und ABAP, dazu je ein C#- und PHP-Projekt ohne Tests. Aufgaben ohne "
                                                      "passendes Werkzeug (dotnet, php, abaplint) werden übersprungen; "
                                                      "ABAP wird statisch bewertet, mit eingerichtetem ABAP-Unit zusätzlich ausgeführt", "zeitlimit": 420},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit

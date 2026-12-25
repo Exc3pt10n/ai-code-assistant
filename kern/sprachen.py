@@ -16,11 +16,15 @@ TOOLS = {
     "node": ("Node.js", "winget install OpenJS.NodeJS.LTS"),
     "dotnet": (".NET SDK", "winget install Microsoft.DotNet.SDK.10"),
     "php": ("PHP", "https://windows.php.net/download/ (Ordner mit php.exe zum Suchpfad hinzufügen)"),
+    "java": ("Java (JDK)", "winget install EclipseAdoptium.Temurin.21.JDK"),
+    "go": ("Go", "winget install GoLang.Go"),
+    "cargo": ("Rust", "winget install Rustlang.Rustup"),
     "abaplint": ("abaplint", "npm i -g @abaplint/cli"),
     "pyright": ("pyright (Sprachserver)", "npm i -g pyright"),
     "typescript-language-server": ("TypeScript-Sprachserver", "npm i -g typescript-language-server typescript@5"),
     "csharp-ls": ("csharp-ls (Sprachserver)", "dotnet tool install -g csharp-ls"),
     "intelephense": ("intelephense (Sprachserver)", "npm i -g intelephense"),
+    "gopls": ("gopls (Sprachserver)", "go install golang.org/x/tools/gopls@latest"),
 }
 if os.name != "nt":
     TOOLS.update({
@@ -28,6 +32,9 @@ if os.name != "nt":
         "node": ("Node.js", "https://nodejs.org/en/download"),
         "dotnet": (".NET SDK", "https://learn.microsoft.com/dotnet/core/install/"),
         "php": ("PHP", "https://www.php.net/downloads"),
+        "java": ("Java (JDK)", "https://adoptium.net/temurin/releases/"),
+        "go": ("Go", "https://go.dev/doc/install"),
+        "cargo": ("Rust", "https://rustup.rs/"),
     })
 
 
@@ -73,11 +80,20 @@ def overview() -> dict:
             item(sprache.t("Syntaxprüfung und gelöschte Exporte"), have["node"], "node"),
             item(sprache.t("Typfehler (Sprachserver)"), lsp_on and have["typescript-language-server"],
                  "typescript-language-server")]},
+        {"name": "Java", "items": [
+            item(sprache.t("Übersetzen und Tests ausführen (Maven oder Gradle)"), have["java"], "java")]},
         {"name": "C#", "items": [
             item(sprache.t("Übersetzen und Tests ausführen"), have["dotnet"], "dotnet"),
             item(sprache.t("Selbsttest im versteckten Hilfsprojekt"), have["dotnet"], "dotnet"),
             item(sprache.t("Gelöschte öffentliche Methoden und Klassen finden"), True),
             item(sprache.t("Typfehler (Sprachserver)"), lsp_on and have["csharp-ls"], "csharp-ls")]},
+        {"name": "Go", "items": [
+            item(sprache.t("Programme und Tests ausführen"), have["go"], "go"),
+            item(sprache.t("Prüfung nach Änderungen (go vet)"), have["go"], "go"),
+            item(sprache.t("Typfehler (Sprachserver)"), lsp_on and have["gopls"], "gopls")]},
+        {"name": "Rust", "items": [
+            item(sprache.t("Programme und Tests ausführen"), have["cargo"], "cargo"),
+            item(sprache.t("Prüfung nach Änderungen (cargo check, erst nach deiner Freigabe)"), have["cargo"], "cargo")]},
         {"name": "PHP", "items": [
             item(sprache.t("Skripte und Tests ausführen"), have["php"], "php"),
             item(sprache.t("Selbsttest, auch für Seiten (eingebauter Webserver)"), have["php"], "php"),
@@ -86,7 +102,7 @@ def overview() -> dict:
             item(sprache.t("Typfehler und unbekannte Funktionen (Sprachserver)"), lsp_on and have["intelephense"],
                  "intelephense")]},
         {"name": "SQL", "items": [
-            item("Dialekt erkennen (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)", True),
+            item(sprache.t("Dialekt erkennen (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)"), True),
             item(sprache.t("Syntaxprüfung im erkannten Dialekt"), _sqlglot()),
             item(sprache.t("Selbsttest für SQLite / portables SQL"), True),
             item(sprache.t("Abfragen in deiner Datenbank ausführen (Einstellungen → Erweiterungen)"), db)]},

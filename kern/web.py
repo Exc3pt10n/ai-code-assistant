@@ -300,7 +300,7 @@ def _json_lesbar(text: str) -> str:
 def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dict:
     url = check_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain,application/json,*/*;q=0.5",
-                                               "Accept-Language": "de,en;q=0.8"})
+                                               "Accept-Language": "de,en;q=0.8" if sprache.aktuell() == "de" else "en,*;q=0.5"})
     try:
         with _Leitung(should_stop) as leitung:
             def holen():

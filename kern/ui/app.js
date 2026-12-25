@@ -4926,7 +4926,7 @@ function modelsHtml() {
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
 
-const SUITE_SHORT = { standard: "Standard", sammlung: T("Sammlung"), schwer: T("schwer"), sehrschwer: T("sehr schwer"), sprachen: T("Meine Sprachen"), gross: T("großes Projekt") };
+const SUITE_SHORT = { standard: "Standard", sammlung: T("Sammlung"), schwer: T("schwer"), sehrschwer: T("sehr schwer"), sprachen: T("Weitere Sprachen"), gross: T("großes Projekt") };
 
 function measureLine(res) {
   return ["standard", "schwer", "sehrschwer", "sprachen", "gross", "sammlung"].filter((k) => res[k])
