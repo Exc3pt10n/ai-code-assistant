@@ -149,8 +149,10 @@ PROFILES = [
 ]
 
 # Modelle zum Herunterladen (Modellverwaltung und Modellvergleich). Größen in GB laut Ollama, soweit bekannt.
+# „fuer_gb“ = [ab, bis unter] GB Speicher, für die „Empfohlen für deinen PC“ das Modell nennt (None: nach oben offen).
+# Die Grenzen passen zu min_vram_gb in PROFILES, damit Ersteinrichtung und Fenster „Modelle“ dasselbe empfehlen.
 CATALOG = [
-    {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "recommended": True, "ctx": 16384,
+    {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "fuer_gb": [7, 22], "ctx": 16384,
      "messung": {"quelle": "gemessen", "text": "Standard 3/3 · schwer 0/5",
                  "detail": "RTX 5050 Laptop (8 GB), Gedächtnis 8.192 Token, je ein Durchlauf, Version 0.10.2"},
      "hint": "Empfohlen für Grafikkarten mit 8 GB: braucht wenig Speicher für langen Kontext. Alltägliche "
@@ -170,13 +172,13 @@ CATALOG = [
      "hint": "Großes Code-Modell, braucht mehr als 8 GB Grafikspeicher."},
     # Q3: Empfehlungen für größere Grafikkarten. „messung“ = Ergebnis des Entwicklers, auf einem PC gemessen (nicht in der Cloud).
     # „probe“ = Cloud-Fassung desselben Modells, Vorschlag für die Gegenprobe. „tier“ ordnet die Empfehlungen: Messung vor Größe.
-    {"name": "muse-glimmer-1.5:latest", "tier": 8, "gb": 19.2, "kind": "Allgemein · denkt nach", "ctx": 24576,
+    {"name": "muse-glimmer-1.5:latest", "tier": 8, "gb": 19.2, "kind": "Allgemein · denkt nach", "fuer_gb": [22, None], "ctx": 24576,
      "messung": {"quelle": "gemessen", "text": "schwer 5/5 · echtes Projekt 10/20",
                  "detail": "RX 7900 XTX (24 GB). Schwere Aufgaben: ein Durchlauf, Version 0.18.0. Echtes Projekt: 10 Aufgaben aus "
                            "more-itertools, zwei Durchläufe, im Median 88 s je Aufgabe, Version 0.30.1."},
      "hint": "Empfohlen für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090): löste in unseren Messungen am meisten und "
              "war viel schneller fertig als qwen3.8. Es waren wenige Aufgaben, der Abstand kann Zufall sein."},
-    {"name": "qwen3.8:latest", "tier": 7, "gb": 18.0, "kind": "Allgemein · denkt nach", "ctx": 24576,
+    {"name": "qwen3.8:latest", "tier": 7, "gb": 18.0, "kind": "Allgemein · denkt nach", "fuer_gb": [22, None], "ctx": 24576,
      "messung": {"quelle": "gemessen", "text": "Weitere Sprachen 15/21 · echtes Projekt 6/20",
                  "detail": "RX 7900 XTX (24 GB). Weitere Sprachen: drei Durchläufe, Version 0.17.2. Echtes Projekt: 10 Aufgaben aus "
                            "more-itertools, zwei Durchläufe, im Median 671 s je Aufgabe, 9 am Zeitlimit, Version 0.30.1."},
@@ -187,8 +189,8 @@ CATALOG = [
                  "detail": "RX 7900 XTX (24 GB), drei Durchläufe, 15 von 21 am Zeitlimit, Version 0.17.2."},
      "hint": "Für Grafikkarten mit 24 GB, aber langsam: rund 15 Token/s auf einer RX 7900 XTX. Die meisten Aufgaben "
              "endeten dort am Zeitlimit."},
-    {"name": "gemma4:26b-a4b", "tier": 6, "gb": 18.0, "min_gb": 16, "kind": "Allgemein · schnell (MoE)",
-     "ctx": 16384,
+    {"name": "gemma4:26b-a4b", "tier": 6, "gb": 18.0, "min_gb": 15, "kind": "Allgemein · schnell (MoE)",
+     "fuer_gb": [15, 22], "ctx": 16384,
      "hint": "Für Grafikkarten mit 16 GB: passt nicht ganz hinein, rechnet pro Wort aber nur mit einem kleinen "
              "Teil – darum trotzdem flüssig, wenn ein Rest im Arbeitsspeicher liegt. Noch nicht gemessen."},
     {"name": "qwen3.5:27b", "tier": 5, "gb": 17.0, "kind": "Allgemein · gründlich",
