@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.16 – December 25, 2026
+## 0.30.17 – December 25, 2026
 
 **Code search**
 - **Definition first:** When the model searches for a name, the result starts with the place where it is defined, with first and last line for functions and classes. This also works if the definition is outside the searched folder.

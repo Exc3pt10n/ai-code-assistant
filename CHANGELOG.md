@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.16 – 25.12.2026
+## 0.30.17 – 25.12.2026
 
 **Codesuche**
 - **Definition zuerst:** Sucht das Modell nach einem Namen, steht oben, wo er definiert ist, bei Funktionen und Klassen mit erster und letzter Zeile. Das gilt auch, wenn die Definition außerhalb des durchsuchten Ordners liegt.
