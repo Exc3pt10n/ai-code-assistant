@@ -583,7 +583,7 @@ def test_search_shows_backslashes_as_they_are(tmp_path):
     (root / "sub").mkdir()
     (root / "sub" / "a.py").write_text('x = r"\\d+\\w"\n', encoding="utf-8")
     tb.project.refresh()
-    assert tb.run("search", {"pattern": "x = r"}).text.strip().endswith(r'sub/a.py:1:x = r"\d+\w"')
+    assert tb.run("search", {"pattern": "x = r"}).text.strip().endswith(r'sub/a.py:1: x = r"\d+\w"')
 
 
 # ---------------------------------------------------------------- Freigaben und Sperrregeln

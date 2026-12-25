@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.16 – 25.12.2026
+
+**Codesuche**
+- **Definition zuerst:** Sucht das Modell nach einem Namen, steht oben, wo er definiert ist, bei Funktionen und Klassen mit erster und letzter Zeile. Das gilt auch, wenn die Definition außerhalb des durchsuchten Ordners liegt.
+- **Code vor Beiwerk:** Bei vielen Treffern kommen zuerst der Code, dann Tests, dann Texte und Daten. Bisher konnten Änderungslisten und Übersetzungen den Code ganz verdrängen.
+- **Nichts fällt still weg:** Passt nicht alles in die Antwort, nennt die Suche, was fehlt: im Code die Zeilennummern, sonst die Zahl der Treffer oder die Datei. Bei langen Zeilen zeigt sie die Stelle um den Treffer statt des Zeilenanfangs.
+- **Kürzer:** Der Dateiname steht nur noch einmal je Datei. Bei 63 Suchen aus dem Vergleich mit Claude Code ist die Ausgabe zusammen 40 % kürzer.
+
+**Behoben**
+- **Falscher Ordner:** Sucht das Modell in einem Ordner, den es nicht gibt, meldet die Suche das jetzt, statt „keine Treffer“ zu sagen.
+
 ## 0.30.15 – 25.12.2026
 
 **Tempo**
