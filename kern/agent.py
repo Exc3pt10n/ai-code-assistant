@@ -1007,6 +1007,11 @@ def _loose_json(s: str):
         return None
 
 
+def zeichen(m: dict) -> int:
+    """Länge einer Nachricht für das Modell, samt mitgegebener Überlegung."""
+    return len(m.get("content") or "") + len(m.get("_denken") or "")
+
+
 def clean_text(content: str) -> str:
     c = _THINK_RE.sub("", content or "")
     out, pos = [], 0
@@ -1714,6 +1719,11 @@ class Agent:
         return (f"{READ_NOTE}{rel} lines {a}-{b} were read here and dropped to save context. Read again only the lines you "
                 f"need. Functions in this part:]\n{outline}{SHORT_NOTE}") if outline else ""
 
+    def _ueberlegung(self, res) -> dict:
+        """Überlegung vor einem Werkzeugaufruf für die nächsten Schritte festhalten."""
+        text = (getattr(res, "thinking", "") or "").strip() if self.settings.get("think_keep", True) else ""
+        return {"_denken": text} if text else {}
+
     def _fit_history(self, scale: float = 1.0) -> list[dict]:
         self._sync_log()
         num_ctx = int(self.settings["num_ctx"])
@@ -1734,7 +1744,7 @@ class Agent:
 
         def laenge(m):
             if id(m) not in gemessen:
-                gemessen[id(m)] = (m, len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""))))
+                gemessen[id(m)] = (m, zeichen(m) + len(json.dumps(m.get("tool_calls", ""))))
             return gemessen[id(m)][1]
 
         def size():
@@ -1745,6 +1755,13 @@ class Agent:
         kuerzen = size() > budget
         luft = max(target, int(budget * TRIM_ENOUGH)) if target < budget else budget
         if kuerzen:
+            # 0) ältere Überlegungen weglassen: Was daraus wurde, steht in den Aufrufen und in den Dateien
+            #    Die jüngste bleibt immer, weitere nur bis zu einem Viertel des Platzes.
+            platz = budget // 4
+            for n, i in enumerate(reversed([i for i, m in enumerate(self.history) if m.get("_denken")])):
+                platz -= len(self.history[i]["_denken"])
+                if n and platz < 0:
+                    self.history[i] = {**{k: v for k, v in self.history[i].items() if k != "_denken"}, "_cut": True}
             doppelt = self._doppelt_gelesen()
             # 1) alte Werkzeug-Ergebnisse kürzen (dauerhaft, damit der Präfix danach stabil bleibt)
             tool_idx = [i for i, m in enumerate(self.history)
@@ -3496,7 +3513,7 @@ class Agent:
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Ein gestartetes Programm meldet einen Fehler – das Modell bekommt die letzten Zeilen.")})
                 msgs = [{"role": "system", "content": self.system}] + self._fit_history(fit_scale)
-                prompt_chars = sum(len(m.get("content") or "") for m in msgs)
+                prompt_chars = sum(map(zeichen, msgs))
                 filt = StreamFilter(lambda d: self.emit({"type": "text", "turn": tid, "delta": d}))
                 cut_feed, cut_check = self._make_cutter(text, wants_new)
 
@@ -4062,7 +4079,7 @@ class Agent:
                                  "before the next step.)")
                     calls = kept
                 if self.native_tools:
-                    self.history.append({"role": "assistant", "content": visible, "tool_calls": calls})
+                    self.history.append({"role": "assistant", "content": visible, "tool_calls": calls, **self._ueberlegung(res)})
                 else:
                     if calls[0].get("_sr"):
                         # SEARCH/REPLACE-Blöcke: alle ausführen, Originaltext im Verlauf behalten
@@ -4744,12 +4761,12 @@ class Agent:
         for rnd in range(HELPER_STEPS + 3):
             if self._stop:
                 raise Cancelled()
-            size = sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""), default=str))
+            size = sum(zeichen(m) + len(json.dumps(m.get("tool_calls", ""), default=str))
                        for m in msgs)
             final = rnd >= HELPER_STEPS or size > budget
             if final and rnd:
                 msgs.append({"role": "user", "content": "[Stop researching. Write your report now, without tools.]"})
-            prompt_chars = sum(len(m.get("content") or "") for m in msgs)
+            prompt_chars = sum(map(zeichen, msgs))
             try:
                 if direct and think_was is not None:
                     self.backend.think = False
@@ -4783,7 +4800,7 @@ class Agent:
                     continue
                 break
             direct = False
-            msgs.append({"role": "assistant", "content": res.content or "", "tool_calls": calls})
+            msgs.append({"role": "assistant", "content": res.content or "", "tool_calls": calls, **self._ueberlegung(res)})
             for c in calls:
                 name, a = c["name"], c.get("arguments") or {}
                 label = tool_label(name, a)

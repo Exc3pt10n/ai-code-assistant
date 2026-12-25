@@ -215,6 +215,7 @@ class LspClient:
         self._diags: dict[str, tuple[int, int | None, list]] = {}   # uri → (Zähler, Version, Meldungen)
         self._diag_cv = threading.Condition()
         self._diag_count = 0
+        self._gesendet: dict[str, int] = {}         # uri → Zähler, als die jetzige Fassung hinausging
         self._versions: dict[str, int] = {}
         self._texts: dict[str, str] = {}
         self.alive = False
@@ -409,6 +410,8 @@ class LspClient:
             return uri, self._versions[uri]
         ver = self._versions.get(uri, 0) + 1
         self._versions[uri] = ver
+        with self._diag_cv:
+            self._gesendet[uri_key(uri)] = self._diag_count      # Meldungen danach können zu dieser Fassung gehören
         if uri not in self._texts:
             ext = path.suffix.lower()
             self.notify("textDocument/didOpen", {"textDocument": {
@@ -473,7 +476,12 @@ class LspClient:
 
     def diagnostics(self, rel: str, text: str | None = None, timeout: float = DIAG_TIMEOUT) -> list[dict] | None:
         """Meldungen zum neuen Inhalt einer Datei; None, wenn der Server in der Zeit nichts schickt."""
+        # Manche Server (intelephense) nennen in ihren Meldungen keine Fassung. Ist die Antwort auf die vorige Fassung
+        # noch unterwegs, gälte sie sonst für die neue: erst abwarten. Gesehen 25.12.2026: ein Tippfehler blieb unbemerkt.
+        key = uri_key(path_to_uri((self.root / rel).resolve()))
         with self._diag_cv:
+            if (alt := self._diags.get(key)) and alt[1] is None and alt[0] <= self._gesendet.get(key, 0):
+                self._diag_cv.wait_for(lambda: self._diags[key][0] > self._gesendet[key] or not self.alive, min(3.0, timeout / 3))
             start = self._diag_count
         uri, ver = self.sync(rel, text)
         deadline = time.monotonic() + timeout
