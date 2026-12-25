@@ -8,6 +8,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Questions stay questions:** When the model answers a question with “yes” or “no”, the app no longer tells it to change something afterwards. Until now this could make it carry on unasked, for example update and push a branch. Requests such as “Can you change …?” still count as tasks.
 - **“Implement it now” only when nothing has happened:** If the model completed the task with a command, for example `git push`, the buttons “Implement it now” and “Implement a small part first” no longer appear.
 
+## 0.30.11 – December 25, 2026
+
+**Fixed**
+- **Opening a conversation:** A saved conversation now always opens at the last message, even if text and images finish loading afterwards. Until now the view often stopped a little before the end. As soon as you scroll or click in the conversation, the view stays where it is.
+
 ## 0.30.10 – December 25, 2026
 
 **Speed**

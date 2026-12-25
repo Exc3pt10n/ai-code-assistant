@@ -2733,9 +2733,14 @@ function renderEmpty() {
   $("messages").querySelectorAll(".suggestion").forEach((b) => (b.onclick = () => { $("input").value = b.textContent; send(); }));
 }
 
-function resetChat() {
+function clearChat() {
   turns.clear();
   $("messages").innerHTML = "";
+  stayAtEnd = true;
+}
+
+function resetChat() {
+  clearChat();
   if (es) { es.close(); es = null; }
   if (view === "chat") { connectEvents(); renderEmpty(); }
 }
@@ -2747,13 +2752,20 @@ function connectEvents() {
   es.onerror = () => {
     // Bei Verbindungsabbruch neu verbinden und Verlauf neu aufbauen
     es.close(); es = null;
-    setTimeout(() => { turns.clear(); $("messages").innerHTML = ""; connectEvents(); }, 1500);
+    setTimeout(() => { clearChat(); connectEvents(); }, 1500);
   };
 }
 
+// Beim Öffnen einer Unterhaltung bleibt die Ansicht am Ende, auch wenn Texte und Bilder erst später fertig werden.
+// Das endet, sobald der Nutzer im Verlauf scrollt, klickt oder eine Taste drückt.
+let stayAtEnd = true;
+const restBelow = () => { const c = $("chat"); return c.scrollHeight - c.scrollTop - c.clientHeight; };
+const updateToBottom = () => { $("toBottom").hidden = restBelow() < 240; };
+
 function scrollDown(force) {
   const c = $("chat");
-  if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 180) c.scrollTop = c.scrollHeight;
+  // Ohne Animation: Sie zielt auf das Ende von vorhin, und neuer Inhalt hängt sie ab
+  if (force || stayAtEnd || restBelow() < 180) c.scrollTo({ top: c.scrollHeight, behavior: "instant" });
 }
 
 let busySince = 0;
@@ -2940,7 +2952,7 @@ function handle(ev) {
       break;
     }
     case "project":
-      turns.clear(); $("messages").innerHTML = ""; setBusy(false); ctxLive = null; envReset(); renderCtxHint();
+      clearChat(); setBusy(false); ctxLive = null; envReset(); renderCtxHint();
       if (S) { S.project = { ...(S.project || {}), name: ev.name, path: ev.path, free: !!ev.free }; renderTop(); }
       if (view === "chat") renderEmpty();
       break;
@@ -5509,10 +5521,12 @@ $("messages").addEventListener("click", (e) => {
   const b = e.target.closest(".cb-copy");
   if (b) copyText(b.closest(".codeblock").querySelector("code").textContent, b);
 });
-$("chat").addEventListener("scroll", () => {
-  const c = $("chat");
-  $("toBottom").hidden = c.scrollHeight - c.scrollTop - c.clientHeight < 240;
-}, { passive: true });
+$("chat").addEventListener("scroll", updateToBottom, { passive: true });
+for (const e of ["wheel", "touchstart", "pointerdown", "keydown"])
+  $("chat").addEventListener(e, () => { stayAtEnd = false; }, { passive: true, capture: true });
+const chatSize = new ResizeObserver(() => { if (stayAtEnd && turns.size) scrollDown(); updateToBottom(); });   // die Startseite bleibt oben
+chatSize.observe($("chat"));
+chatSize.observe($("messages"));
 $("toBottom").onclick = () => { $("chat").scrollTo({ top: $("chat").scrollHeight, behavior: "smooth" }); };
 $("settingsBtn").onclick = () => S && openSettings();
 $("modelBtn").onclick = (e) => {
