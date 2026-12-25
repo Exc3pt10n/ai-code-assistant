@@ -730,6 +730,14 @@ def ollama_usage(vram: dict[int, float] | None = None) -> dict | None:
             "vram_gb": round(v / 2**30, 1) if v > 2**28 else None}
 
 
+def vram_je_prozess() -> dict[int, float]:
+    """Grafikspeicher je Prozess (Bytes); nur unter Windows bekannt."""
+    try:
+        return _get_pdh().extras().get("vram") or {} if IS_WINDOWS else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def disk_usage() -> dict | None:
     """Freier Platz auf dem Laufwerk, auf dem Ollama die Modelle ablegt."""
     p = Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama")

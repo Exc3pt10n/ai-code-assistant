@@ -1651,5 +1651,9 @@
  "{0}: {1} von {2}": "{0}: {1} of {2}",
  "Am Zeitlimit schon richtig, das Modell war aber noch nicht fertig (zählt als nicht gelöst): {0}": "Already correct when time ran out, but the model was not done yet (counts as not solved): {0}",
  "Das sind {0} Versuche (Aufgaben × Durchläufe × Modelle){1}. Solange nimmt die App keine Aufträge an.": "That makes {0} {0|attempt|attempts} (tasks × runs × models){1}. The app accepts no other work in the meantime.",
- "Weitere Sprachen": "More languages"
+ "Weitere Sprachen": "More languages",
+ "gerade langsam": "slow right now",
+ "Das Modell schreibt gerade viel langsamer als beim Einmessen. Meist ist der Grafikspeicher knapp, weil andere Programme ihn mitnutzen.": "The model is currently writing much more slowly than when it was measured. Usually graphics memory is short because other programs are using it too.",
+ "<label title=\"So viel Grafikspeicher bleibt beim Laden für andere Programme frei, zum Beispiel für Browser, CAD oder Spiele.\">Grafikspeicher frei lassen <select id=\"mgFrei\"><option value=\"auto\" {0}>automatisch · {1} GB</option>{2}</select></label>": "<label title=\"This much graphics memory stays free for other programs when loading, for example for a browser, CAD or games.\">Keep graphics memory free <select id=\"mgFrei\"><option value=\"auto\" {0}>automatic · {1} GB</option>{2}</select></label>",
+ " Öffnest du während eines Auftrags Programme, die viel Grafikspeicher brauchen, lass mehr frei. Das Gedächtnis wird dann kleiner, aber nicht kleiner als die Standardgröße.": " If you open programs that need a lot of graphics memory during a task, keep more free. The memory then gets smaller, but not smaller than the default size."
 }

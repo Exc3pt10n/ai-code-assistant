@@ -1145,6 +1145,7 @@ class Agent:
                               "prompt_ms": 0.0, "gen_ms": 0.0, "tool_ms": 0.0, "total_ms": 0.0,
                               "reread_chars": 0, "read_chars": 0, "prompt_chars": 0,
                               "ctx_used": 0, "ctx_max": 0, "last_tps": 0}
+        self.nach_antwort = None        # (Token, ms) nach jeder Antwort; der Server prüft damit das Tempo
 
     # ---------- Steuerung ----------
     def stop(self):
@@ -3731,6 +3732,8 @@ class Agent:
                     continue
                 if res.gen_ms and (res.completion_tokens or 0) >= 10:      # sehr kurze Antworten: zu ungenau
                     self.session_stats["last_tps"] = round(res.completion_tokens / (res.gen_ms / 1000), 1)
+                    if self.nach_antwort:                                  # kann das Gedächtnis verkleinern
+                        self.nach_antwort(res.completion_tokens, res.gen_ms)
                 self.emit({"type": "context", "used": self.session_stats["ctx_used"],
                            "max": self.session_stats["ctx_max"], "tps": self.session_stats["last_tps"],
                            "calls": len(calls_stats),
