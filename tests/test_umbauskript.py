@@ -59,7 +59,9 @@ def test_one_off_script_is_given_up_after_two_failures(tmp_path):
 
 @pytest.mark.parametrize("text, inhalt", [
     ("Schreib mir ein Skript umbau.js, das gross.js umbaut.", SKRIPT),                    # so verlangt
-    ("Bitte führe ein Code Refactoring durch.", "console.log(require('./gross.js'));\n")])  # schreibt nichts
+    ("Bitte führe ein Code Refactoring durch.", "console.log(require('./gross.js'));\n"),   # schreibt nichts
+    ("Bitte führe ein Code Refactoring durch.",                                           # Test: schreibt nur Testdaten
+     "const g = require('./gross.js');\nrequire('fs').writeFileSync('daten.txt', 'x');\nprocess.exit(1);\n")])
 def test_other_scripts_may_be_repaired(tmp_path, text, inhalt):
     ag, be, ev = agent(tmp_path, [read(1, 40), ("write_file", {"path": "umbau.js", "content": inhalt}), lauf(1), lauf(2), lauf(3), "Ende."],
                        max_steps=20)

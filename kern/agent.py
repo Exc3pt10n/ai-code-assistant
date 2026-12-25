@@ -781,6 +781,9 @@ _SCHREIBT = re.compile(r"writeFile|write_text|write_bytes|WriteAllText|Set-Conte
                        r"open\([^)\n]*['\"](?:w|r\+)", re.I)
 
 
+_LAEDT = re.compile(r"\b(?:require|include)(?:_once)?\b[^;\n]*|\b(?:import|from)\s*\(?\s*['\"][^'\"\n]*['\"]", re.I)
+
+
 def moving_on(gains: list[bool]) -> bool:
     """Geht es voran? Mindestens die Hälfte der letzten acht Schritte brachte Neues (gelesen, geändert, ausgeführt)."""
     last = gains[-8:]
@@ -2149,7 +2152,7 @@ class Agent:
             pfad = self.project.resolve(str(args.get("path", "")))
             rel = self.project.rel(pfad)
             if self.toolbox.changes.originals.get(rel, "") is not None or is_selftest_name(rel) \
-                    or self._is_frame_file(rel) or not self._EIGENER_TEST.search(rel.rsplit("/", 1)[-1]):
+                    or self._is_frame_file(rel):
                 return
             tests[rel] = {"text": decode_text(pfad.read_bytes())[0], "lief": tests.get(rel, {}).get("lief", False)}
         except (OSError, ValueError):
@@ -2158,12 +2161,16 @@ class Agent:
     def _own_test_again(self, tid, tool_stats) -> str | None:
         """Das zuletzt geschriebene eigene Prüfskript, das das Modell schon gestartet hat, auf dem jetzigen Stand selbst
         ausführen. Das dauert Sekunden, ein zweites Prüfskript vom Modell Minuten. Nicht grün: wie bisher Selbsttest."""
-        if self.settings.get("unattended"):
+        if self.settings.get("unattended") and not self.settings.get("direkt"):
             return None                             # nachts zählt der Beweis mehr als die Zeit, er braucht den Selbsttest
+        # Ein Skript, das das Modell selbst wieder gelöscht hat, gehört nicht zum Ergebnis: Dann ist der Name egal
+        # (gesehen 25.12.2026: jso-harness.php). Bleibt es liegen, muss der Name nach einer Prüfung klingen.
+        tests = {r: t for r, t in self._eigene_tests.items()
+                 if self._EIGENER_TEST.search(r.rsplit("/", 1)[-1]) or not self.project.resolve(r).exists()}
         geaendert = {r.rsplit("/", 1)[-1].rsplit(".", 1)[0] for r in self.toolbox.changes.originals
-                     if r not in self._eigene_tests and self.project.resolve(r).is_file()
+                     if r not in tests and self.project.resolve(r).is_file()
                      and not r.lower().endswith((".md", ".txt", ".rst"))}
-        for rel, t in reversed(list(self._eigene_tests.items())):
+        for rel, t in reversed(list(tests.items())):
             if not t["lief"] or not self._taugt_als_test(t["text"]) \
                     or not any(re.search(rf"\b{re.escape(n)}\b", t["text"]) for n in geaendert):
                 continue                            # nie gestartet, prüft fast nichts oder nicht den geänderten Code
@@ -2221,11 +2228,18 @@ class Agent:
         m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?(?:\s+-[dX]\s+[^\s\"]+)*\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
         return bool(m) and re.split(r"[\\/]", m.group(1) or m.group(2))[-1] == name
 
+    def _ohne_geloeschte_hilfsdateien(self) -> list[str]:
+        """Geänderte Dateien ohne die, die in diesem Auftrag neu waren und schon wieder weg sind."""
+        return [r for r, vorher in self.toolbox.changes.originals.items()
+                if vorher is not None or self.project.resolve(r).exists()]
+
     def _selftest_lang(self, files: list[str] | None = None) -> str | None:
         """Sprache des Selbsttests, wenn in dieser Runde (oder in files) Programmcode geändert wurde (sonst None)."""
         if not self.settings.get("selftest", True):
             return None
-        changed = list(self.toolbox.changes.originals) if files is None else files
+        # Hilfsdateien, die das Modell angelegt und wieder gelöscht hat, zählen nicht (gesehen 25.12.2026: Wegen einer
+        # gelöschten inspect_tmp.py verlangte die App in einem PHP-Projekt einen Selbsttest in Python).
+        changed = self._ohne_geloeschte_hilfsdateien() if files is None else files
         exts = {rel.rsplit(".", 1)[-1].lower() for rel in changed
                 if "." in rel and not is_selftest_name(rel)}
         if exts & {"py"}:
@@ -2398,6 +2412,7 @@ class Agent:
             if (_SKRIPT.search(rel) and self.toolbox.changes.originals.get(rel, b"") is None and not is_selftest_name(rel)
                     and _SCHREIBT.search(inhalt) and not re.search(r"s[ck]ript", self._turn_text, re.I)
                     and kurz.lower() not in self._turn_text.lower()):
+                inhalt = _LAEDT.sub("", inhalt)      # ein Test lädt den geänderten Code nur, er schreibt ihn nicht um
                 ziele = [f for f in self.project.files if f != rel and self.toolbox.changes.originals.get(f, b"") is not None
                          and CODE_FILE_RE.search(f) and re.search(r"['\"/\\]" + re.escape(f.rsplit("/", 1)[-1]) + r"['\"]", inhalt)]
                 if ziele:
@@ -2651,7 +2666,7 @@ class Agent:
         self._st_frame = None
         if not self.settings.get("selftest_frame", True):
             return None
-        changed = [r for r in (self.toolbox.changes.originals if changed is None else changed)
+        changed = [r for r in (self._ohne_geloeschte_hilfsdateien() if changed is None else changed)
                    if not is_selftest_name(r)]
         sc = selbsttest.scaffold(lang, self.project.root, changed)
         if not sc:
@@ -2732,8 +2747,8 @@ class Agent:
         if cs_dir.is_dir() and not any(p.suffix in (".cs", ".csproj") for p in cs_dir.glob("*")):
             shutil.rmtree(cs_dir, ignore_errors=True)
 
-    def _rule_review(self, tid, model: str, task: str, rules: list[str]) -> list[tuple[int, str]]:
-        """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext."""
+    def _rule_review(self, tid, model: str, task: str, rules: list[str], calls_stats: list) -> list[tuple[int, str]] | None:
+        """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext. None: kein Ergebnis."""
         budget = int(int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.45)
         parts = []
         for rel in self.toolbox.changes.originals:
@@ -2744,18 +2759,42 @@ class Agent:
                 parts.append(f"--- {rel}\n{src}")
         code = "\n\n".join(parts)
         if not code or len(code) > budget:
-            return []                   # zu groß für einen sauberen zweiten Blick – lieber gar nicht
+            return None                 # zu groß für einen sauberen zweiten Blick – lieber gar nicht
         prompt = REVIEW_PROMPT.format(task=task if len(task) <= 4000 else task[:2500] + "\n…\n" + task[-1500:], rules=regeln.format_rules(rules), code=code)
         self.emit({"type": "notice", "turn": tid, "text":
                    sprache.t("Zweiter Blick: AI Code Assistant lässt den Code Regel für Regel gegen den Auftrag prüfen …")})
-        try:
-            res = cancellable_chat(self.backend.chat, model, [{"role": "user", "content": prompt}], None,
-                                   int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
-        except (BackendError, ToolsUnsupported):
-            return []
-        if self._stop:
-            raise Cancelled()
-        return parse_review(res.content or "", len(rules))
+        # Der Blick soll kurz sein: wenig Überlegung, danach mit den Notizen eine Antwort ohne Nachdenken. Mit dem Budget des
+        # Auftrags (20.000 Zeichen) brach er am 25.12.2026 ohne Antwort ab und kostete 77 bis 79 Sekunden.
+        denken, grenze = getattr(self.backend, "think", None), getattr(self.backend, "think_budget", None)
+        notizen = ""
+        for versuch in range(2):
+            try:
+                if grenze:
+                    self.backend.think_budget = min(grenze, THINK_SHORT)
+                if versuch and denken is not None:
+                    self.backend.think = False
+                res = cancellable_chat(self.backend.chat, model, [{"role": "user", "content": prompt + notizen}], None,
+                                       int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
+            except (BackendError, ToolsUnsupported):
+                return None
+            finally:
+                if grenze:
+                    self.backend.think_budget = grenze
+                if versuch and denken is not None:
+                    self.backend.think = denken
+            calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
+                                "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
+                                "load_ms": res.load_ms, "prompt_chars": len(prompt) + len(notizen),
+                                "thinking_chars": getattr(res, "thinking_chars", 0), "helper": True})
+            if self._stop:
+                raise Cancelled()
+            antwort = _THINK_RE.sub("", res.content or "").strip()
+            if antwort:
+                return parse_review(antwort, len(rules))
+            gedacht = _THINK_RE.sub("", res.thinking or "").strip()
+            notizen = ("\n\n[You already thought about this and were interrupted. Your notes:]\n" + gedacht if gedacht else "") \
+                + "\n[Do not start over. Answer now, exactly one line per rule.]"
+        return None
 
     def _plan_first(self, tid, model: str):
         """Plan zuerst: das Modell schlägt nummerierte Schritte vor, du bestätigst, änderst oder lässt ihn weg."""
@@ -4099,7 +4138,7 @@ class Agent:
                             and (getattr(self, "_last_check", None) or {}).get("ok") is True
                             and self.settings.get("rule_review", True)):
                         reviewed = True
-                        found = self._rule_review(tid, model, text, rules)
+                        found = self._rule_review(tid, model, text, rules, calls_stats)
                         if found:
                             self.history.append({"role": "assistant", "content": visible})
                             self.history.append({"role": "user", "content": REVIEW_FIX_PROMPT.format(
@@ -4110,6 +4149,7 @@ class Agent:
                                        sprache.t("Zweiter Blick: {0} {1} im Code vermutlich nicht erfüllt – das Modell prüft und bessert nach …", 'Regel' if len(found) == 1 else 'Regeln', nums)})
                             continue
                         self.emit({"type": "notice", "turn": tid, "text":
+                                   sprache.t("Zweiter Blick: kein Ergebnis, diese Prüfung fehlt.") if found is None else
                                    sprache.t("Zweiter Blick: keine Regelverletzung gefunden.")})
                     if by_tests and test_cmd and edits_done and not unverified and not report_mode \
                             and self._tests_stand != self._files_state(nur_code=True):

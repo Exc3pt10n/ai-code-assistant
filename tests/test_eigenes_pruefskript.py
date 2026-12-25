@@ -66,8 +66,51 @@ def test_own_script_replaces_selftest(tmp_path, schritte, entfaellt):
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js fehlt")
+@pytest.mark.parametrize("geloescht", [True, False])
+def test_deleted_script_counts_under_any_name(tmp_path, geloescht):
+    """jso-harness.php (25.12.2026): Der Name sagt nichts, aber wer es wieder löscht, hat damit nur geprüft."""
+    neu = "jso-harness.js"
+    schritte = [GUT, _schreib(SKRIPT, neu), ("run_command", {"command": f"node {neu}"})]
+    if geloescht:
+        schritte.append(("run_command", {"command": WEG[1]["command"].replace("scratch-test.js", neu)}))
+    assert _lauf(tmp_path, schritte)[0] is geloescht
+    assert (tmp_path / "p" / neu).exists() is not geloescht
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js fehlt")
 def test_night_shift_keeps_selftest(tmp_path):
-    assert _lauf(tmp_path, [GUT, _schreib(SKRIPT), START, WEG], unattended=True)[0] is False
+    assert _lauf(tmp_path, [GUT, _schreib(SKRIPT), START, WEG], unattended=True, lauf=True)[0] is False
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js fehlt")
+def test_single_command_line_task_works_like_the_window(tmp_path, monkeypatch):
+    """Der Vergleich startet die App mit -p. Dort griff 0.30.4 nicht (gesehen 25.12.2026 in 4 von 4 Läufen)."""
+    import argparse
+
+    from kern import kommandozeile, lauf
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "daten"))
+    monkeypatch.setattr(kommandozeile, "_gedaechtnis", lambda *a: None)
+    gesehen = []
+    monkeypatch.setattr(lauf.Lauf, "ausfuehren", lambda self, *a: gesehen.append(dict(self.st.values)) or {"status": "fertig", "ok": True})
+    (tmp_path / "p").mkdir()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--project", default=str(tmp_path / "p"))
+    kommandozeile.optionen(ap)
+    kommandozeile.ausfuehren(ap.parse_args(["-p", "Hallo", "--model", "x", "--write", "--commands"]),
+                             FakeBackend([]))
+    assert gesehen[0]["unattended"] and gesehen[0]["direkt"]
+    (tmp_path / "zwei").mkdir()
+    assert _lauf(tmp_path / "zwei", [GUT, _schreib(SKRIPT), START, WEG], unattended=True, lauf=True, direkt=True)[0] is True
+
+
+def test_deleted_helper_file_does_not_choose_the_language(tmp_path):
+    """PHP-Projekt, gelöschte inspect_tmp.py: Die App verlangte einen Selbsttest in Python (gesehen 25.12.2026)."""
+    a = Agent(Project(str(tmp_path)), FakeBackend([]), settings(tmp_path, selftest=True), lambda e: None)
+    (tmp_path / "a.js").write_text("module.exports = 1;\n", encoding="utf-8")
+    a.toolbox.changes.originals.update({"inspect_tmp.py": None, "a.js": "alt"})
+    assert a._selftest_lang() == "js" and a._ohne_geloeschte_hilfsdateien() == ["a.js"]
+    (tmp_path / "inspect_tmp.py").write_text("x = 1\n", encoding="utf-8")
+    assert a._selftest_lang() == "py"
 
 
 @pytest.mark.parametrize("teil, ja", [

@@ -3777,6 +3777,43 @@ def test_rule_review_sends_model_back_once(tmp_path):
     assert not be.script
 
 
+@pytest.mark.parametrize("zweite, meldung", [("R1: OK\nR2: OK", "keine Regelverletzung"), ("", "kein Ergebnis"),
+                                             ("R2: VIOLATED – fehlt", "Regel 2 im Code")])
+def test_rule_review_thinks_briefly_and_never_invents_a_result(tmp_path, zweite, meldung):
+    """25.12.2026: Zweiter Blick dachte 77 s bis zum Limit, ohne Antwort, und die App meldete „keine Regelverletzung“."""
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    ev, stats, gesehen = [], [], []
+
+    class B(FakeBackend):
+        think, think_budget = True, 20000
+
+        def chat(self, model, messages, *a):
+            gesehen.append((self.think, self.think_budget, messages[0]["content"]))
+            res = super().chat(model, messages, *a)
+            if len(gesehen) == 1:
+                res.thinking, res.think_cut, res.thinking_chars = "Notiz zu f", True, 4001
+            return res
+    be = B(["", zweite])
+    ag = Agent(p, be, settings(tmp_path), ev.append)
+    ag.toolbox.changes.originals["rechnen.py"] = "alt"
+    found = ag._rule_review("t", "m", "Aufgabe", ["eins", "zwei"], stats)
+    assert [g[:2] for g in gesehen] == [(True, 4000), (False, 4000)] and "Notiz zu f" in gesehen[1][2]
+    assert (be.think, be.think_budget, len(stats)) == (True, 20000, 2)
+    assert found == {"keine": [], "kein ": None, "Regel": [(2, "fehlt")]}[meldung[:5]]
+
+
+def test_rule_review_without_answer_is_reported(tmp_path, monkeypatch):
+    p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
+    monkeypatch.setattr(Agent, "_rule_review", lambda *a: None)
+    be = FakeBackend([("write_file", {"path": "rechnen.py", "content": "def f(x):\n    return 2 * x\n"}), "Fertig.",
+                      ("write_file", {"path": "_selbsttest.py", "content": "from rechnen import f\n# R1\n# R2\n# R3\nassert f(3) == 6\nassert f(0) == 0\n"}),
+                      ("run_command", {"command": "python _selbsttest.py"}), "Geprüft."])
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "
+                                                 "Für 0 gibt f immer 0 zurück.")
+    texte = [e["text"] for e in events if e["type"] == "notice"]
+    assert any("kein Ergebnis" in t for t in texte) and not any("keine Regelverletzung" in t for t in texte), texte
+
+
 def test_rule_review_can_be_switched_off(tmp_path):
     p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
     task = ("Ändere f in rechnen.py. Für positive Zahlen gibt f das Doppelte zurück. "

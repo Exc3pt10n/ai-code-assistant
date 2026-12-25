@@ -2,6 +2,31 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.17 – December 25, 2026
+
+**Speed**
+- **Second look:** The rule-by-rule check often gave no answer because the model kept thinking up to the limit. That cost more than a minute. It may now think only briefly and then has to answer.
+
+**Fixed**
+- **“No rule violation found”:** The app also said this when the second look had not returned any answer. It now says that this check is missing.
+
+## 0.30.16 – December 25, 2026
+
+**Speed**
+- **No second test script, whatever the first one is called:** The app only recognized the model's own test script by names such as “test” or “check”. With another name, for example `harness.php`, it still asked for a self-test. Now every script counts that the model deleted again after checking, if it really checks the changed code and passes.
+
+## 0.30.15 – December 25, 2026
+
+**Speed**
+- **No second test script, on the command line too:** Since 0.30.4 the self-test is skipped if the model's own test script passes. Tasks started with `-p` did not benefit, they ran like the night shift. They now check the same way as in the window. Scheduled tasks and the night shift keep the self-test.
+
+**Fixed**
+- **Self-test in the wrong language:** If the model created a helper file and deleted it again, that file could decide the language of the self-test, for example Python in a PHP project. Deleted helper files no longer count.
+- **False alarm about a rewrite script:** The app no longer mistakes a test script that only loads the changed code and writes its own test data for a script that rewrites the code.
+
+**Metrics**
+- **Second look:** The time for the rule-by-rule check now appears in the metrics. It was missing until now.
+
 ## 0.30.14 – December 25, 2026
 
 **Fixed**

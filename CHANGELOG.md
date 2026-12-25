@@ -2,6 +2,31 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.17 – 25.12.2026
+
+**Tempo**
+- **Zweiter Blick:** Nach der Prüfung Regel für Regel kam oft keine Antwort, weil das Modell bis zum Limit nachdachte. Das kostete über eine Minute. Jetzt darf es dafür nur kurz überlegen und muss dann antworten.
+
+**Behoben**
+- **„Keine Regelverletzung gefunden“:** Die App meldete das auch, wenn der Zweite Blick gar keine Antwort geliefert hatte. Jetzt sagt sie, dass diese Prüfung fehlt.
+
+## 0.30.16 – 25.12.2026
+
+**Tempo**
+- **Kein zweites Prüfskript, egal wie das erste heißt:** Die App erkannte das eigene Prüfskript des Modells nur an Namen wie „test“ oder „check“. Hieß es anders, zum Beispiel `harness.php`, verlangte sie trotzdem einen Selbsttest. Jetzt zählt jedes Skript, das das Modell nach dem Prüfen wieder gelöscht hat, wenn es den geänderten Code wirklich prüft und besteht.
+
+## 0.30.15 – 25.12.2026
+
+**Tempo**
+- **Kein zweites Prüfskript, auch über die Kommandozeile:** Seit 0.30.4 entfällt der Selbsttest, wenn das eigene Prüfskript des Modells besteht. Bei Aufträgen mit `-p` griff das nicht, sie liefen wie die Nachtschicht. Jetzt prüfen sie wie im Fenster. Geplante Aufträge und die Nachtschicht behalten den Selbsttest.
+
+**Behoben**
+- **Selbsttest in der falschen Sprache:** Legte das Modell eine Hilfsdatei an und löschte sie wieder, konnte sie die Sprache des Selbsttests bestimmen, zum Beispiel Python in einem PHP-Projekt. Gelöschte Hilfsdateien zählen nicht mehr.
+- **Falscher Alarm „Umbau-Skript“:** Ein Testskript, das den geänderten Code nur lädt und eigene Testdaten schreibt, hält die App nicht mehr für ein Skript, das den Code umschreibt.
+
+**Messwerte**
+- **Zweiter Blick:** Die Zeit für die Prüfung Regel für Regel steht jetzt in den Messwerten. Bisher fehlte sie dort.
+
 ## 0.30.14 – 25.12.2026
 
 **Behoben**
