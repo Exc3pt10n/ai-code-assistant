@@ -730,6 +730,7 @@ def make_backend(settings) -> OllamaBackend | OpenAIBackend:
         return OpenAIBackend(settings["openai_url"], mt)
     be = OllamaBackend(settings["ollama_url"], mt)
     be.think = settings.get("think", True) is not False
+    be.vram_frei = settings.get("vram_frei", "auto")
     set_mmap(be, settings.get("ollama_no_mmap", "auto"))
     return be
 

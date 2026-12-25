@@ -8,6 +8,17 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Fragen bleiben Fragen:** Beantwortet das Modell eine Frage mit „Ja“ oder „Nein“, fordert die App es nicht mehr auf, danach noch etwas zu ändern. Bisher konnte es deshalb ungefragt weiterarbeiten, zum Beispiel einen Zweig aktualisieren und hochladen. Bitten wie „Kannst du … ändern?“ gelten weiter als Auftrag.
 - **„Jetzt umsetzen“ nur, wenn nichts passiert ist:** Hat das Modell den Auftrag mit einem Befehl erledigt, zum Beispiel mit `git push`, erscheinen die Knöpfe „Jetzt umsetzen“ und „Erst einen kleinen Teil umsetzen“ nicht mehr.
 
+## 0.30.10 – 25.12.2026
+
+**Tempo**
+- **Einbruch mitten in der Arbeit:** Bisher prüfte die App das Tempo nur beim Laden des Modells. Rutschte später ein Teil in den Arbeitsspeicher, blieb es langsam. Jetzt vergleicht sie jede Antwort mit dem gemessenen Tempo. Sind drei Antworten hintereinander viel zu langsam, lädt sie das Modell mit kleinerem Gedächtnis neu, und der Auftrag läuft weiter.
+- **Andere Programme nebenbei:** Vor jedem Auftrag prüft die App, wie viel Grafikspeicher andere Programme belegen (unter Windows). Ist die Karte fast voll, verkleinert sie das Gedächtnis, bevor es langsam wird. Ist wieder Platz, wächst es beim nächsten Auftrag in einem neuen oder kurzen Chat.
+- **Grafikspeicher frei lassen:** Im Fenster „Modelle“ stellst du ein, wie viel Grafikspeicher für andere Programme frei bleibt. Das hilft, wenn du während eines Auftrags zum Beispiel ein 3D-Programm oder den Browser öffnest. „Automatisch“ lässt wie bisher je nach Karte 1,2 bis 3 GB frei.
+- **Volle Grafikkarte beim Start:** Ist das Modell beim Start der App noch geladen und die Karte inzwischen fast voll, misst die App neu ein. Bisher ließ sie es so.
+
+**Behoben**
+- **Status „schnell“:** Er beruhte nur auf der Angabe von Ollama. Bricht das Tempo ein, steht dort jetzt „gerade langsam“.
+
 ## 0.30.9 – 25.12.2026
 
 **Behoben**

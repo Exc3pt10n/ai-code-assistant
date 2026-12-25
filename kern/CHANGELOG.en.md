@@ -8,6 +8,17 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Questions stay questions:** When the model answers a question with “yes” or “no”, the app no longer tells it to change something afterwards. Until now this could make it carry on unasked, for example update and push a branch. Requests such as “Can you change …?” still count as tasks.
 - **“Implement it now” only when nothing has happened:** If the model completed the task with a command, for example `git push`, the buttons “Implement it now” and “Implement a small part first” no longer appear.
 
+## 0.30.10 – December 25, 2026
+
+**Speed**
+- **Slowdown in the middle of a task:** Until now the app only checked the speed when loading the model. If part of it later slipped into system memory, it stayed slow. The app now compares every answer with the measured speed. If three answers in a row are far too slow, it reloads the model with a smaller memory, and the task continues.
+- **Other programs alongside:** Before every task the app checks how much graphics memory other programs use (on Windows). If the card is almost full, it reduces the memory before things get slow. Once there is room again, the memory grows with the next task in a new or short chat.
+- **Keep graphics memory free:** In the “Models” window you set how much graphics memory stays free for other programs. This helps if you open a 3D program or the browser during a task, for example. “Automatic” leaves 1.2 to 3 GB free depending on the card, as before.
+- **Full graphics card at startup:** If the model is still loaded when the app starts and the card has become almost full, the app measures again. Until now it left things as they were.
+
+**Fixed**
+- **Status “fast”:** It relied only on what Ollama reported. If the speed drops, it now says “slow right now”.
+
 ## 0.30.9 – December 25, 2026
 
 **Fixed**
