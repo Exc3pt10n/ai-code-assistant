@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.6 – 25.12.2026
+
+**Für alle Nutzer statt für einen**
+- **Zweignamen:** Automatisch angelegte Zweige heißen jetzt neutral und englisch, zum Beispiel `ai/calm-river-fix` statt `ai/samt-toccata-fehler`. Zweige aus der Warteschlange beginnen mit `task/` statt `aufgabe/`. Bestehende Zweige bleiben, wie sie sind.
+- **Modellvergleich:** Der Aufgabenumfang „Meine Sprachen“ heißt jetzt „Weitere Sprachen“. Aufgaben und bisherige Ergebnisse sind unverändert.
+- **Einstellungen → Sprachen:** zeigt jetzt auch Java, Go und Rust.
+- **Werkzeuge einrichten:** PHP, .NET und ABAP-Unit sind nur noch vorausgewählt, wenn das geöffnete Projekt sie braucht. Das spart anderen über 300 MB Download.
+- **App auf Englisch:** Die Websuche bevorzugt keine deutschen Treffer mehr, und neue Projekte landen im Ordner `AI Code Assistant Projects`. Gibt es schon einen Ordner `AI Code Assistant Projekte`, bleibt es bei ihm.
+
 ## 0.30.5 – 25.12.2026
 
 **Messwerte & Vergleich**

@@ -129,7 +129,7 @@ def missing_runtime(task: dict) -> str | None:
     """Warum die Aufgabe hier nicht geprüft werden kann (None = geht)."""
     if task["pruefung"]["mit"] == "node" and not node_cmd():
         return sprache.t("{0} ist nicht installiert", "node")
-    for tool in task["pruefung"].get("braucht", []):      # „Meine Sprachen“: dotnet, php, abaplint, sqlglot
+    for tool in task["pruefung"].get("braucht", []):      # „Weitere Sprachen“: dotnet, php, abaplint, sqlglot
         if tool == "sqlglot":
             try:
                 import sqlglot  # noqa: F401

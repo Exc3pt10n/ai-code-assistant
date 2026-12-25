@@ -1057,7 +1057,7 @@
  "Aufgabensammlung": "Task collection",
  "Schwere Aufgaben": "Hard tasks",
  "Sehr schwere Aufgaben": "Very hard tasks",
- "Meine Sprachen": "My languages",
+ "Weitere Sprachen": "More languages",
  "C#, PHP (auch eine Webseite), T-SQL und ABAP, dazu je ein C#- und PHP-Projekt ohne Tests. Aufgaben ohne passendes Werkzeug (dotnet, php, abaplint) werden übersprungen; ABAP wird statisch bewertet, mit eingerichtetem ABAP-Unit zusätzlich ausgeführt": "C#, PHP (including a web page), T-SQL and ABAP, plus one C# and one PHP project without tests. Tasks without a suitable tool (dotnet, php, abaplint) are skipped; ABAP is rated statically and, with ABAP Unit set up, also executed",
  "Eigene Aufgaben": "Own tasks",
  "Tests schlagen fehl ({0})": "tests fail ({0})",
@@ -1499,10 +1499,15 @@
  "schwer 5/5 · echtes Projekt 10/20": "hard 5/5 · real project 10/20",
  "RX 7900 XTX (24 GB). Schwere Aufgaben: ein Durchlauf, Version 0.18.0. Echtes Projekt: 10 Aufgaben aus more-itertools, zwei Durchläufe, im Median 88 s je Aufgabe, Version 0.30.1.": "RX 7900 XTX (24 GB). Hard tasks: one run, version 0.18.0. Real project: 10 tasks from more-itertools, two runs, median 88 s per task, version 0.30.1.",
  "Empfohlen für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090): löste in unseren Messungen am meisten und war viel schneller fertig als qwen3.8. Es waren wenige Aufgaben, der Abstand kann Zufall sein.": "Recommended for graphics cards with 24 GB (e.g. RX 7900 XTX, RTX 3090/4090): solved the most in our measurements and finished much faster than qwen3.8. There were only a few tasks, so the gap may be chance.",
- "Meine Sprachen 15/21 · echtes Projekt 6/20": "My languages 15/21 · real project 6/20",
- "RX 7900 XTX (24 GB). Meine Sprachen: drei Durchläufe, Version 0.17.2. Echtes Projekt: 10 Aufgaben aus more-itertools, zwei Durchläufe, im Median 671 s je Aufgabe, 9 am Zeitlimit, Version 0.30.1.": "RX 7900 XTX (24 GB). My languages: three runs, version 0.17.2. Real project: 10 tasks from more-itertools, two runs, median 671 s per task, 9 timed out, version 0.30.1.",
+ "Weitere Sprachen 15/21 · echtes Projekt 6/20": "More languages 15/21 · real project 6/20",
+ "RX 7900 XTX (24 GB). Weitere Sprachen: drei Durchläufe, Version 0.17.2. Echtes Projekt: 10 Aufgaben aus more-itertools, zwei Durchläufe, im Median 671 s je Aufgabe, 9 am Zeitlimit, Version 0.30.1.": "RX 7900 XTX (24 GB). More languages: three runs, version 0.17.2. Real project: 10 tasks from more-itertools, two runs, median 671 s per task, 9 timed out, version 0.30.1.",
  "Alternative für Grafikkarten mit 24 GB: gut bei C#, PHP und T-SQL, denkt aber oft sehr lange nach.": "Alternative for graphics cards with 24 GB: good at C#, PHP and T-SQL, but often thinks for a very long time.",
- "Meine Sprachen 4/21": "My languages 4/21",
+ "Weitere Sprachen 4/21": "More languages 4/21",
  "RX 7900 XTX (24 GB), drei Durchläufe, 15 von 21 am Zeitlimit, Version 0.17.2.": "RX 7900 XTX (24 GB), three runs, 15 of 21 timed out, version 0.17.2.",
- "Für Grafikkarten mit 24 GB, aber langsam: rund 15 Token/s auf einer RX 7900 XTX. Die meisten Aufgaben endeten dort am Zeitlimit.": "For graphics cards with 24 GB, but slow: about 15 tokens/s on an RX 7900 XTX. Most tasks timed out there."
+ "Für Grafikkarten mit 24 GB, aber langsam: rund 15 Token/s auf einer RX 7900 XTX. Die meisten Aufgaben endeten dort am Zeitlimit.": "For graphics cards with 24 GB, but slow: about 15 tokens/s on an RX 7900 XTX. Most tasks timed out there.",
+ "Übersetzen und Tests ausführen (Maven oder Gradle)": "Compile and run tests (Maven or Gradle)",
+ "Prüfung nach Änderungen (go vet)": "Check after changes (go vet)",
+ "Prüfung nach Änderungen (cargo check, erst nach deiner Freigabe)": "Check after changes (cargo check, only after you approve it)",
+ "gopls (Sprachserver)": "gopls (language server)",
+ "Dialekt erkennen (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)": "Detect the dialect (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)"
 }

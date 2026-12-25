@@ -124,7 +124,7 @@ only your user account can open that folder. macOS has not been tested yet.
   | Task collection | 13 small tasks in Python, JavaScript and SQL |
   | Hard tasks | 5 larger tasks, such as errors across several files, an INI reader or a cache with expiry |
   | Very hard tasks | 5 tasks, such as changing an interface with all its callers, finding an error from a stack trace or migrating a database |
-  | My languages | C#, PHP, T-SQL and ABAP; tasks without a matching tool are skipped |
+  | More languages | C#, PHP, T-SQL and ABAP; tasks without a matching tool are skipped |
   | Large project | 3 tasks in the real project **Pygments** (BSD license, about 2,800 files, about 5 MB). It is downloaded on the first run and verified by checksum |
   | Own tasks | your solved tasks, saved with “Save as check task” |
   | My project | tasks from the Git history of your project, see project calibration |
@@ -199,7 +199,7 @@ Afterwards you find everything in the **GitHub window** (button “GitHub” nex
 
 AI Code Assistant can also:
 
-- **Open repositories:** choose **“Get from GitHub …”** when picking a project. AI Code Assistant downloads the repository to `AI Code Assistant Projekte` in your user folder (or updates it there) and opens it.
+- **Open repositories:** choose **“Get from GitHub …”** when picking a project. AI Code Assistant downloads the repository to `AI Code Assistant Projects` in your user folder (or updates it there) and opens it.
 - **Work with GitHub in the chat:** e.g. “Which repos do I have?”, “What does the README of my repo xyz say?”, “Download my repo xyz”, “Create a private repo for this project”.
 - **Create new repositories and upload the project.** AI Code Assistant always asks first, even with “Everything without asking”. A `.gitignore` is created, and files such as `.env` or key files are not uploaded.
 - **Run `git push` / `git pull`** as commands. The sign-in is included automatically, but the key never ends up in `.git/config` or any other project file.

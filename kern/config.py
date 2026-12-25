@@ -177,13 +177,13 @@ CATALOG = [
      "hint": "Empfohlen für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090): löste in unseren Messungen am meisten und "
              "war viel schneller fertig als qwen3.8. Es waren wenige Aufgaben, der Abstand kann Zufall sein."},
     {"name": "qwen3.8:latest", "tier": 7, "gb": 18.0, "kind": "Allgemein · denkt nach", "ctx": 24576,
-     "messung": {"quelle": "gemessen", "text": "Meine Sprachen 15/21 · echtes Projekt 6/20",
-                 "detail": "RX 7900 XTX (24 GB). Meine Sprachen: drei Durchläufe, Version 0.17.2. Echtes Projekt: 10 Aufgaben aus "
+     "messung": {"quelle": "gemessen", "text": "Weitere Sprachen 15/21 · echtes Projekt 6/20",
+                 "detail": "RX 7900 XTX (24 GB). Weitere Sprachen: drei Durchläufe, Version 0.17.2. Echtes Projekt: 10 Aufgaben aus "
                            "more-itertools, zwei Durchläufe, im Median 671 s je Aufgabe, 9 am Zeitlimit, Version 0.30.1."},
      "hint": "Alternative für Grafikkarten mit 24 GB: gut bei C#, PHP und T-SQL, denkt aber oft sehr lange nach."},
     {"name": "gemma4:31b", "tier": 4, "gb": 20.0, "kind": "Allgemein · gründlich", "ctx": 32768,
      "probe": "gemma4:31b-cloud",
-     "messung": {"quelle": "gemessen", "text": "Meine Sprachen 4/21",
+     "messung": {"quelle": "gemessen", "text": "Weitere Sprachen 4/21",
                  "detail": "RX 7900 XTX (24 GB), drei Durchläufe, 15 von 21 am Zeitlimit, Version 0.17.2."},
      "hint": "Für Grafikkarten mit 24 GB, aber langsam: rund 15 Token/s auf einer RX 7900 XTX. Die meisten Aufgaben "
              "endeten dort am Zeitlimit."},

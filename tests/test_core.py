@@ -1588,19 +1588,19 @@ def test_push_as_pull_request_on_new_branch(tmp_path, monkeypatch):
     from kern import zweigname
     monkeypatch.setattr(zweigname.random, "shuffle", lambda x: None)
     res = gh.push_changes(a, "Fälligkeit über Feiertage", as_pr=True)
-    assert res["new_branch"] == "ai/samt-fuge" and res["branch"] == res["new_branch"]
+    assert res["new_branch"] == "ai/calm-river" and res["branch"] == res["new_branch"]
     assert res["pr"]["number"] == 7 and res["base"] == "main"
     post = [c for c in calls if c[0] == "POST"][0]
     assert post[1] == "/repos/demo/proj/pulls" and post[2]["head"] == res["branch"] and post[2]["base"] == "main"
     # Hauptzweig auf GitHub unverändert, neuer Zweig dort angekommen
     import subprocess
     remote_branches = subprocess.run(["git", "branch", "--list"], cwd=bare, capture_output=True, text=True).stdout
-    assert "ai/samt-fuge" in remote_branches
+    assert "ai/calm-river" in remote_branches
     main_file = subprocess.run(["git", "show", "main:app.py"], cwd=bare, capture_output=True, text=True).stdout
     assert main_file == "x = 1\n"
     git_info_reset(a)
     info = git_info(a)
-    assert info["branch"] == "ai/samt-fuge" and info["default_branch"] == "main"
+    assert info["branch"] == "ai/calm-river" and info["default_branch"] == "main"
     # zurück zum Hauptzweig – geht nur ohne offene Änderungen
     (a / "app.py").write_text("x = 100\n", encoding="utf-8")
     try:
@@ -2580,7 +2580,7 @@ class FakeSearchWindow:
         self.hidden += 1
 
 
-def test_browser_search_links_are_resolved_and_cleaned():
+def test_browser_search_links_are_resolved_and_cleaned(monkeypatch):
     import base64
     from kern import browsersuche as b
     bing = "https://www.bing.com/ck/a?!&&p=abc&u=a1" + base64.urlsafe_b64encode(b"https://docs.python.org/3/").decode().rstrip("=")
@@ -2595,7 +2595,10 @@ def test_browser_search_links_are_resolved_and_cleaned():
     assert [r["url"] for r in res] == ["https://docs.python.org/3/", "https://peps.python.org/pep-0557/",
                                        "https://realpython.com/x/"]
     assert res[0]["snippet"] == "Die offizielle Doku …"
+    monkeypatch.setenv("KERN_SPRACHE", "de")
     assert b.search_url("google", "a b&c") == "https://www.google.com/search?q=a+b%26c&hl=de"
+    monkeypatch.setenv("KERN_SPRACHE", "en")                        # nicht jeder sucht auf Deutsch
+    assert b.search_url("google", "a b&c") == "https://www.google.com/search?q=a+b%26c"
     assert b.search_url("gibtsnicht", "x").startswith("https://www.bing.com/")
 
 
@@ -4677,7 +4680,7 @@ def test_queue_runs_tasks_on_own_branches(tmp_path):
     rep = next(e for e in app.bus.log if e.get("type") == "queue_report")
     assert [i["status"] for i in rep["items"]] == ["fertig", "fertig"]
     b1, b2 = rep["items"][0]["branch"], rep["items"][1]["branch"]
-    assert b1.startswith("aufgabe/") and b1 != b2 and rep["items"][0]["commit"]
+    assert b1.startswith("task/") and b1 != b2 and rep["items"][0]["commit"]
     assert g("rev-parse", "--abbrev-ref", "HEAD") == "main"
     assert not (proj / "b.txt").exists() and not (proj / "c.txt").exists()   # main unverändert
     assert g("show", f"{b1}:b.txt") == "zwei" and g("show", f"{b2}:c.txt") == "drei"
@@ -5088,13 +5091,35 @@ def test_static_result_for_tsql_change(tmp_path):
 
 
 # ---------------------------------------------------------------- Sprint 11: Sprachen
+def test_tools_for_single_languages_are_only_preselected_when_the_project_needs_them(monkeypatch):
+    from kern import werkzeuge
+    monkeypatch.setattr(werkzeuge, "_have", lambda cid: False)
+    monkeypatch.setattr(werkzeuge, "WIN", True)
+    def an(files=()):
+        return {p["id"] for p in werkzeuge.plan(files) if p["checked"]}
+    assert an() == an(["app.py", "lib/a.js"]) == {"node", "sprachserver", "python", "git"}
+    assert an(["src/Lager.cs"]) - an() == {"dotnet", "csharp-ls"}
+    assert an(["index.PHP"]) - an() == {"php"} and an(["z.clas.abap"]) - an() == {"abapunit"}
+
+
+def test_projects_folder_follows_the_language_but_keeps_an_existing_one(tmp_path, monkeypatch):
+    from kern import github
+    monkeypatch.setattr(github.Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("KERN_SPRACHE", "de")
+    assert github.projects_dir(create=False).name == "AI Code Assistant Projekte"
+    monkeypatch.setenv("KERN_SPRACHE", "en")
+    assert github.projects_dir(create=False).name == "AI Code Assistant Projects"
+    (tmp_path / "AI Code Assistant Projekte").mkdir()
+    assert github.projects_dir(create=False).name == "AI Code Assistant Projekte"
+
+
 def test_languages_overview_lists_missing_tools(tmp_path, monkeypatch):
     from kern import sprachen, sprachserver, compare
     from kern.server import App, serve
     monkeypatch.setattr(sprachen, "_has", lambda name: name == "python")
     ov = sprachen.overview()
     names = [l["name"] for l in ov["languages"]]
-    assert {"Python", "C#", "PHP", "SQL", "SQLScript (SAP HANA)", "ABAP"} <= set(names)
+    assert {"Python", "Java", "C#", "Go", "Rust", "PHP", "SQL", "SQLScript (SAP HANA)", "ABAP"} <= set(names)
     tools = [m["tool"] for m in ov["missing"]]
     assert {"dotnet", "php", "node", "abaplint"} <= set(tools) and "python" not in tools
     assert len(tools) == len(set(tools)) and all(m["install"] for m in ov["missing"])

@@ -48,7 +48,7 @@ def branch_ready(root: Path) -> tuple[str | None, str]:
 def start(root: Path, base: str, text: str, nr: int) -> tuple[str | None, str]:
     """Neuen Zweig vom Ausgangszweig anlegen und auschecken: (Zweigname, Fehler)."""
     root = Path(root)
-    name = f"aufgabe/{time.strftime('%Y%m%d-%H%M')}-{nr}-{zweigname.neu(text)}"
+    name = f"task/{time.strftime('%Y%m%d-%H%M')}-{nr}-{zweigname.neu(text)}"
     code, out = _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}")
     k = 2
     base_name = name

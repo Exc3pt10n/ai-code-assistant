@@ -1,35 +1,28 @@
-"""Namen für die Git-Zweige, die AI Code Assistant selbst anlegt: `samt-toccata-refactoring`.
+"""Namen für die Git-Zweige, die AI Code Assistant selbst anlegt: `calm-river-refactoring`.
 
-Eine versteckte Signatur des Herstellers: Der erste Teil ist weich („Soft“), der zweite spielt auf Sebastian (Bach; der Heilige
-mit den Pfeilen) oder Jansen (Theos Strandbeesten, Zacharias’ Mikroskop) an. Der Name selbst steht nie darin, deshalb kommt aus
-dem Auftragstext kein Wort in den Zweignamen, nur ein Thema aus einer festen Liste."""
+Zwei neutrale englische Wörter machen den Namen eindeutig und merkbar, dahinter steht ein Thema aus einer festen Liste. Aus dem
+Auftragstext kommt kein Wort in den Zweignamen: Er wird mit hochgeladen und soll nichts verraten."""
 from __future__ import annotations
 
 import random
 import re
 from collections.abc import Callable
 
-WEICH = ("samt", "daunen", "watte", "seiden", "kaschmir", "pluesch", "feder", "wolken", "flausch", "velours", "mohair", "moos")
-ANSPIELUNG = (
-    # Johann Sebastian Bach
-    "fuge", "toccata", "kantate", "orgel", "praeludium", "kontrapunkt", "thomaner", "generalbass", "partita", "choral",
-    # der heilige Sebastian, Patron der Bogenschützen
-    "pfeil", "bogen", "koecher", "sehne", "zielscheibe", "armbrust",
-    # Theo Jansen und Zacharias Janssen
-    "strandbeest", "windlaeufer", "mikroskop", "okular")
-NIE = re.compile(r"sebast|sebas|basti|jan|soft|exc3pt", re.I)
+EIGENSCHAFT = ("calm", "bright", "swift", "quiet", "clear", "gentle", "steady", "warm", "fresh", "golden", "silver", "green")
+DING = ("river", "maple", "harbor", "meadow", "forest", "island", "valley", "canyon", "lagoon", "summit",
+        "comet", "lantern", "compass", "anchor", "bridge", "beacon", "pebble", "breeze", "sunrise", "orchard")
 THEMEN = (
-    ("refactoring", r"refa[ck]tor|umbau|aufr(?:ä|ae)um|umstruktur|vereinfach|bereinig"),
-    ("typen", r"typfehler|typpr(?:ü|ue)f|typisier|\btsc\b|\bTS\d{4}\b"),
-    ("fehler", r"fehler|\bbugs?\b|behebe|\bfix|abst(?:u|ü|ue)rz|kaputt|repar"),
+    ("refactoring", r"refa[ck]tor|umbau|aufr(?:ä|ae)um|umstruktur|vereinfach|bereinig|clean ?up|restructur|simplif"),
+    ("types", r"typfehler|typpr(?:ü|ue)f|typisier|type (?:error|check|hint)|\btsc\b|\bTS\d{4}\b"),
+    ("fix", r"fehler|\bbugs?\b|behebe|\bfix|abst(?:u|ü|ue)rz|kaputt|repar|\berrors?\b|\bcrash|\bbroken\b"),
     ("tests", r"\b(?:unit-?)?tests?\b|testf(?:ä|ae)ll"),
-    ("doku", r"\bdoku|readme|kommentar|changelog|anleitung"),
-    ("sicherheit", r"sicherheit|security|l(?:ü|ue)cke"),
-    ("tempo", r"schneller|performance|langsam|beschleunig|optimier"),
-    ("oberflaeche", r"oberfl(?:ä|ae)che|design|layout|\bui\b|\bcss\b"),
-    ("pakete", r"abh(?:ä|ae)ngigkeit|dependenc|paket|\bupdate\b|aktualisier"),
-    ("daten", r"datenbank|\bsql\b|tabelle|migration"),
-    ("neu", r"\bneue?[nrs]?\b|erstell|erzeug|erg(?:ä|ae)nz|hinzuf(?:ü|ue)g|einbau|implementier"))
+    ("docs", r"\bdoku|readme|kommentar|changelog|anleitung|\bdocs?\b|documentation|\bcomments?\b"),
+    ("security", r"sicherheit|security|l(?:ü|ue)cke|vulnerab"),
+    ("performance", r"schneller|performance|langsam|beschleunig|optimier|\bfaster\b|\bslow|speed up|optimi[sz]e"),
+    ("ui", r"oberfl(?:ä|ae)che|design|layout|\bui\b|\bcss\b"),
+    ("deps", r"abh(?:ä|ae)ngigkeit|dependenc|paket|\bupdate\b|aktualisier|\bpackages?\b|upgrade"),
+    ("data", r"datenbank|\bsql\b|tabelle|migration|database"),
+    ("feature", r"\bneue?[nrs]?\b|erstell|erzeug|erg(?:ä|ae)nz|hinzuf(?:ü|ue)g|einbau|implementier|\badd\b|\bcreate|\bimplement|\bnew\b"))
 
 
 def thema(text: str) -> str:
@@ -39,7 +32,7 @@ def thema(text: str) -> str:
 def neu(text: str = "", belegt: Callable[[str], bool] = lambda name: False) -> str:
     """Zufälliger freier Name (ohne Präfix). belegt: gibt es den Zweig schon?"""
     ende = f"-{t}" if (t := thema(text)) else ""
-    paare = [f"{w}-{a}{ende}" for w in WEICH for a in ANSPIELUNG]
+    paare = [f"{e}-{d}{ende}" for e in EIGENSCHAFT for d in DING]
     random.shuffle(paare)
     frei = next((p for p in paare if not belegt(p)), None)
     if frei:

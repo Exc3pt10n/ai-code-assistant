@@ -161,9 +161,14 @@ def _have(cid: str) -> bool:
     return False
 
 
-def plan() -> list[dict]:
-    """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt."""
+# Bausteine für einzelne Sprachen: nur vorausgewählt, wenn das geöffnete Projekt solche Dateien hat
+NUR_FUER = {"php": (".php",), "dotnet": (".cs", ".csproj", ".sln"), "csharp-ls": (".cs", ".csproj", ".sln"), "abapunit": (".abap",)}
+
+
+def plan(files=()) -> list[dict]:
+    """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt. files: Dateien des Projekts."""
     out = []
+    endungen = {Path(f).suffix.lower() for f in files}
     for cid, label, mb, win_only in COMPONENTS:
         label = sprache.t(label)
         if win_only and not WIN:
@@ -174,7 +179,7 @@ def plan() -> list[dict]:
         out.append({"id": cid, "label": label, "mb": mb, "have": have,
                     # ABAP-Unit liegt immer im Datenordner der App
                     "ours": bool(have and (cid == "abapunit" or (path and _ours(_which(path))))),
-                    "checked": not have})
+                    "checked": not have and (cid not in NUR_FUER or bool(endungen & set(NUR_FUER[cid])))})
     return out
 
 

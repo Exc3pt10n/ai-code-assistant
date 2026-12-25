@@ -54,11 +54,11 @@ def test_first_change_creates_branch_and_followups_stay(pair, tmp_path):
     a, _ = pair
     ag = agent(a, tmp_path, [READ, EDIT, "Fertig.", READ, ("edit_file", {"path": "app.py", "old_text": "x = 2", "new_text": "x = 3"}), "Fertig."])
     ag.run_turn("Setze x auf 2")
-    assert branch(a) == "ai/samt-fuge" and [e["base"] for e in made(ag)] == ["main"]
+    assert branch(a) == "ai/calm-river" and [e["base"] for e in made(ag)] == ["main"]
     assert g(a, "show", "main:app.py") == "x = 1\n" and (a / "app.py").read_text() == "x = 2\n"
-    assert sum("new git branch ai/samt-fuge" in str(m.get("content")) for m in ag.history) == 1
+    assert sum("new git branch ai/calm-river" in str(m.get("content")) for m in ag.history) == 1
     ag.run_turn("Setze x auf 3")
-    assert branch(a) == "ai/samt-fuge" and len(made(ag)) == 1
+    assert branch(a) == "ai/calm-river" and len(made(ag)) == 1
 
 
 def test_question_or_rejected_change_creates_no_branch(pair, tmp_path):
@@ -89,7 +89,7 @@ def test_without_github_everything_stays_as_before(pair, tmp_path):
     assert branch(a) == "main" and (a / "app.py").read_text() == "x = 2\n"
 
 
-@pytest.mark.parametrize("answer,want", [('["Auf den neuen Zweig mitnehmen"]', "ai/samt-fuge"),
+@pytest.mark.parametrize("answer,want", [('["Auf den neuen Zweig mitnehmen"]', "ai/calm-river"),
                                          ('["Auf main bleiben"]', "main"), ("nein", "main")])
 def test_open_changes_on_main_are_asked_about(pair, tmp_path, answer, want):
     a, _ = pair
@@ -109,7 +109,7 @@ def test_command_that_writes_files_moves_to_branch(pair, tmp_path):
     cmd = f'"{sys.executable}" -c "open(\'neu.txt\', \'w\').write(\'x\')"'
     ag = agent(a, tmp_path, [("run_command", {"command": cmd}), "Fertig."])
     ag.run_turn("Erzeuge neu.txt")
-    assert (a / "neu.txt").exists() and branch(a) == "ai/samt-fuge-neu"
+    assert (a / "neu.txt").exists() and branch(a) == "ai/calm-river-feature"
 
 
 def test_unused_branch_is_removed_again(pair, tmp_path):
@@ -122,9 +122,9 @@ def test_unused_branch_is_removed_again(pair, tmp_path):
 
 def test_name_is_unique(pair):
     a, _ = pair
-    g(a, "branch", "ai/samt-fuge-tests")
-    g(a, "update-ref", "refs/remotes/origin/ai/samt-toccata-tests", "HEAD")
-    assert zweig.start(a, "Test") == "ai/samt-kantate-tests"
+    g(a, "branch", "ai/calm-river-tests")
+    g(a, "update-ref", "refs/remotes/origin/ai/calm-maple-tests", "HEAD")
+    assert zweig.start(a, "Test") == "ai/calm-harbor-tests"
 
 
 def test_leave_saves_work_but_no_secrets(pair):
