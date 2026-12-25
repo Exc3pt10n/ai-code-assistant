@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.17 – December 25, 2026
+
+**Speed**
+- **Second look:** The rule-by-rule check often gave no answer because the model kept thinking up to the limit. That cost more than a minute. It may now think only briefly and then has to answer.
+
+**Fixed**
+- **“No rule violation found”:** The app also said this when the second look had not returned any answer. It now says that this check is missing.
+
 ## 0.30.16 – December 25, 2026
 
 **Speed**
