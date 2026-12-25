@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.20 – December 25, 2026
+
+**Speed**
+- **No second test script with PHP extensions:** If the model started its test script with an option such as `-d extension=php_gd.dll`, the app left it out when checking again. The script then failed and the app asked for a self-test, which takes several minutes. It now keeps these options.
+
 ## 0.30.17 – December 25, 2026
 
 **Speed**
