@@ -16,6 +16,14 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **App in English:** Your own results for the hard tasks were missing in the “Models” window. After switching the language, the table for the standard tasks stayed empty and task titles were still shown in the old language.
 - **Recommendation for gemma4:31b:** The text called it the strongest model, but only the cloud version had been measured. It now says that the model is slow locally.
 
+## 0.30.4 – December 25, 2026
+
+**Speed**
+- **No second check script:** In projects without tests, the model often checks its change with a small script of its own and then deletes it. The app still asked for a self-test, which took three to six minutes with PHP. It now runs the model's script itself once more on the finished code. If it passes, the self-test is skipped. Otherwise nothing changes, and the same goes for the night shift and for Python with the proof check turned on.
+
+**Fixed**
+- **PHP check:** Right after starting the app, a typo could still go unnoticed because the language server was still reading the project. The app now waits for it and also recognizes repeated reports on the old code.
+
 ## 0.30.3 – December 25, 2026
 
 **Speed**

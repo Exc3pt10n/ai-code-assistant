@@ -291,6 +291,7 @@ def test_local_model_never_uses_a_proxy(monkeypatch, ohne_proxy):
 
     def ollama(s):
         modell.append(s.path)
+        s.rfile.read(int(s.headers.get("Content-Length") or 0))     # ungelesen trennt Windows die Verbindung (10053)
         s.send_response(200)
         s.end_headers()
         s.wfile.write(b'{"version": "1", "models": []}')
