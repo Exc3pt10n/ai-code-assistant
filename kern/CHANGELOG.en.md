@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.4 – December 25, 2026
+
+**Speed**
+- **No second check script:** In projects without tests, the model often checks its change with a small script of its own and then deletes it. The app still asked for a self-test, which took three to six minutes with PHP. It now runs the model's script itself once more on the finished code. If it passes, the self-test is skipped. Otherwise nothing changes, and the same goes for the night shift and for Python with the proof check turned on.
+
 ## 0.30.3 – December 25, 2026
 
 **Speed**
