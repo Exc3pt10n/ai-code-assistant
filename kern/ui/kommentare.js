@@ -145,6 +145,7 @@ const kommentare = (() => {
     if (card.querySelector(`.file-row[data-i="${i}"]`).getAttribute("aria-expanded") !== "true") card._show(i);
     const n = card.querySelector(`[data-lk="${c.id}"]`);
     if (!n) return toast(T("Diese Zeile steht nicht mehr in der Änderungsansicht."));
+    stayAtEnd = false;
     n.scrollIntoView({ block: "center" });
     n.querySelector("button, textarea").focus();
   }

@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.11 – December 25, 2026
+
+**Fixed**
+- **Opening a conversation:** A saved conversation now always opens at the last message, even if text and images finish loading afterwards. Until now the view often stopped a little before the end. As soon as you scroll or click in the conversation, the view stays where it is.
+
 ## 0.30.10 – December 25, 2026
 
 **Speed**
