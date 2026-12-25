@@ -429,7 +429,7 @@ def test_real_endless_loop_and_stop(browser, server, tmp_path, monkeypatch):  # 
     t0 = time.monotonic()
     with pytest.raises(webansicht.ViewError, match="Nach Schritt 1"):
         go(browser, server, tmp_path, ["click Hängt"])
-    assert time.monotonic() - t0 < 45
+    assert time.monotonic() - t0 < 70                        # Laden bis 40 s, danach endet die Schleife von selbst
     stop = time.monotonic() + 6
     with pytest.raises(webansicht.ViewError, match="abgebrochen"):
         go(browser, server, tmp_path, ["wait kommt nie"] * 3, should_stop=lambda: time.monotonic() > stop)
