@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.11 – 25.12.2026
+
+**Behoben**
+- **Unterhaltung öffnen:** Eine gespeicherte Unterhaltung öffnet sich jetzt immer bei der letzten Nachricht, auch wenn Texte und Bilder erst danach fertig aufgebaut werden. Bisher blieb die Ansicht oft ein Stück davor stehen. Sobald du im Verlauf scrollst oder klickst, bleibt die Ansicht, wo sie ist.
+
 ## 0.30.9 – 25.12.2026
 
 **Behoben**
