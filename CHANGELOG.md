@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.16 – 25.12.2026
+## 0.30.17 – 25.12.2026
 
 **Neu**
 - **Nachschlagen statt erfinden:** Das Modell kann jetzt nachsehen, ob es eine Funktion, einen Hook oder einen Schlüssel aus einer Bibliothek wirklich gibt und wie man ihn benutzt. Es sucht ohne Internet in den Paketen, die für dein Projekt installiert sind (npm, Composer, Python-Umgebung, NuGet).
