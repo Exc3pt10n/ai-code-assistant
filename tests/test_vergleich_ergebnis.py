@@ -93,3 +93,16 @@ def test_models_window_uses_keys_not_translated_text():
     """measureLine griff auf T("schwer") zu: Auf Englisch fehlten die Ergebnisse der schweren Aufgaben."""
     zeile = re.search(r"function measureLine.*?\n}", (UI / "app.js").read_text(encoding="utf-8"), re.S)[0]
     assert "T(" not in zeile
+
+
+def test_recommendations_are_consistent_and_translated(monkeypatch):
+    from kern import config, sprache
+    katalog = {c["name"]: c for c in config.CATALOG}
+    gross = config.PROFILES[0]
+    assert max(config.CATALOG, key=lambda c: c["tier"])["name"] == gross["model"]      # Ersteinrichtung und Fenster „Modelle“ gleich
+    assert katalog[gross["model"]]["ctx"] == gross["num_ctx"] == config.default_ctx(gross["model"])
+    assert all(c["messung"]["quelle"] == "gemessen" for c in config.CATALOG if "messung" in c)
+    texte = [x for c in config.CATALOG for x in (c["hint"], *(c.get("messung", {}).get(k) for k in ("text", "detail"))) if x]
+    texte += [p["text"] for p in config.PROFILES]
+    fehlt = [t for t in texte if t not in sprache._texte()]
+    assert not fehlt

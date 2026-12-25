@@ -34,7 +34,7 @@ Beim ersten Start führt dich der Assistent durch drei Schritte:
 
 1. Er prüft, ob **Ollama** läuft, und zeigt sonst den Download-Link (https://ollama.com/download).
    Ollama führt das Sprachmodell auf deiner Grafikkarte aus und läuft danach unauffällig im Hintergrund.
-2. Du wählst ein Modell. Für eine Grafikkarte mit 8 GB ist **`qwen3.5:9b`** (6,6 GB) empfohlen. Der Download startet per Klick.
+2. Du wählst ein Modell. Für eine Grafikkarte mit 8 GB ist **`qwen3.5:9b`** (6,6 GB) empfohlen, für 24 GB **`muse-glimmer-1.5`** (19 GB). Der Download startet per Klick.
 3. Du wählst deinen Projektordner (oder ein Repository von GitHub).
 
 Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm selbst (siehe „Updates“).
@@ -294,7 +294,7 @@ und du entscheidest, wem du ihn schickst.
 
 ## Grenzen (ehrlich)
 
-- **Die Qualität hängt stark vom Modell ab.** Gemessen auf einem Laptop mit RTX 5050 (8 GB) und `qwen3.5:9b`: Aufgabensammlung 33 von 39 gelöst; schwere Aufgaben (mehrere Dateien, genaue Spezifikation, Randfälle) nur 3 von 15 – mit 22 GB großem `qwen3.5:35b` ebenfalls 3 von 15. Die Modelle übersehen vor allem Randfälle, die im Auftrag stehen. AI Code Assistant fängt viel ab (Selbsttest Regel für Regel, eigene Testläufe, ehrliche Meldung „Tests schlagen fehl“), kann fehlende Intelligenz aber nicht ersetzen.
+- **Die Qualität hängt stark vom Modell ab.** Gemessen auf einem Laptop mit RTX 5050 (8 GB) und `qwen3.5:9b`: Aufgabensammlung 33 von 39 gelöst; schwere Aufgaben (mehrere Dateien, genaue Spezifikation, Randfälle) nur 3 von 15 – mit 22 GB großem `qwen3.5:35b` ebenfalls 3 von 15. Auf einer RX 7900 XTX (24 GB) löste `muse-glimmer-1.5` in einem Durchlauf 5 von 5 schweren Aufgaben und 10 von 20 Versuchen an Aufgaben aus einem echten Projekt. `qwen3.8` kam dort auf 6 von 20 und brauchte je Aufgabe ein Vielfaches der Zeit. Kleine Modelle übersehen vor allem Randfälle, die im Auftrag stehen. AI Code Assistant fängt viel ab (Selbsttest Regel für Regel, eigene Testläufe, ehrliche Meldung „Tests schlagen fehl“), kann fehlende Intelligenz aber nicht ersetzen.
 - **Testdateien:** Ändert AI Code Assistant eine Testdatei, wird sie in der Änderungsübersicht markiert. Bitte prüfen, ob der Test noch das Richtige prüft.
 - Neue, schwierige Probleme löst ein großes Cloud-Modell besser.
 

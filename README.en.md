@@ -33,7 +33,7 @@ On the first start, the app guides you through three steps:
 
 1. It checks whether **Ollama** is running and otherwise shows the download link (https://ollama.com/download).
    Ollama runs the language model on your graphics card and then stays quietly in the background.
-2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended. One click starts the download.
+2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended, for 24 GB **`muse-glimmer-1.5`** (19 GB). One click starts the download.
 3. You choose your project folder (or a repository from GitHub).
 
 After that you only work in the chat. The program installs new versions itself (see “Updates”).
@@ -291,7 +291,7 @@ decide who gets it.
 
 ## Limits (honestly)
 
-- **The quality depends heavily on the model.** Measured on a laptop with an RTX 5050 (8 GB) and `qwen3.5:9b`: 33 of 39 solved in the task collection, but only 3 of 15 hard tasks (several files, exact specification, edge cases). The 22 GB `qwen3.5:35b` also solved 3 of 15. The models mainly miss edge cases that are stated in the task. AI Code Assistant catches a lot (self-test rule by rule, its own test runs, an honest “tests fail” message), but it cannot replace missing intelligence.
+- **The quality depends heavily on the model.** Measured on a laptop with an RTX 5050 (8 GB) and `qwen3.5:9b`: 33 of 39 solved in the task collection, but only 3 of 15 hard tasks (several files, exact specification, edge cases). The 22 GB `qwen3.5:35b` also solved 3 of 15. On an RX 7900 XTX (24 GB), `muse-glimmer-1.5` solved 5 of 5 hard tasks in a single run and 10 of 20 attempts at tasks from a real project. `qwen3.8` reached 6 of 20 there and took many times as long per task. Small models mainly miss edge cases that are stated in the task. AI Code Assistant catches a lot (self-test rule by rule, its own test runs, an honest “tests fail” message), but it cannot replace missing intelligence.
 - **Test files:** if AI Code Assistant changes a test file, it is marked in the change overview. Please check whether the test still checks the right thing.
 - A large cloud model is better at new, difficult problems.
 

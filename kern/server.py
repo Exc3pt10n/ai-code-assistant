@@ -310,7 +310,7 @@ class App:
             "models": models,
             "loaded": loaded,
             "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
-            "catalog": sprache.tief(CATALOG, "kind", "hint", "quelle", "text", "detail"),
+            "catalog": sprache.tief(CATALOG, "kind", "hint", "text", "detail"),
             "measured": compare.measured(),
             "queue": [{k: q.get(k) for k in ("id", "title", "status", "branch")} for q in self.queue
                       if q["status"] in ("wartet", "läuft")],

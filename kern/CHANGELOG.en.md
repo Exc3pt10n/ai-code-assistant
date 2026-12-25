@@ -14,7 +14,7 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Fixed**
 - **Cancelled comparisons:** The task during which you cancel no longer counts as a failure of the model. A cancelled run is still marked as such after a restart and is no longer used as a reference.
 - **App in English:** Your own results for the hard tasks were missing in the “Models” window. After switching the language, the table for the standard tasks stayed empty and task titles were still shown in the old language.
-- **Recommendation for gemma4:31b:** The text called it the strongest model, but only the cloud version had been measured. It now says that the model is slow locally.
+- **Model recommendations:** They now follow measurements on a PC instead of in the cloud. For 24 GB the app recommends muse-glimmer-1.5, then qwen3.8. The previously recommended gemma4:31b was too slow locally. There is no measurement for 16 GB yet, and the app says so.
 
 ## 0.30.4 – December 25, 2026
 

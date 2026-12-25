@@ -103,12 +103,11 @@ PROFILES = [
     {
         "id": "gross",
         "label": "Sehr gründlich",
-        "model": "gemma4:31b",
-        "size_gb": 20.0,
+        "model": "muse-glimmer-1.5:latest",
+        "size_gb": 19.2,
         "min_vram_gb": 22.0,
-        "num_ctx": 32768,
-        "text": "Für Grafikkarten mit 24 GB. Löst auch schwere Aufgaben über mehrere Dateien "
-                "(Cloud-Gegenprobe: schwer 14 von 15).",
+        "num_ctx": 24576,
+        "text": "Für Grafikkarten mit 24 GB. Löste in unseren Messungen auf einer RX 7900 XTX am meisten.",
     },
     {
         "id": "mittel",
@@ -152,8 +151,8 @@ PROFILES = [
 # Modelle zum Herunterladen (Modellverwaltung und Modellvergleich). Größen in GB laut Ollama, soweit bekannt.
 CATALOG = [
     {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "recommended": True, "ctx": 16384,
-     "messung": {"quelle": "gemessen", "text": "Standard 3/3 · schwer 1/5",
-                 "detail": "RTX 5050 Laptop (8 GB), Gedächtnis 8.192–16.384 Token, Version 0.4.9"},
+     "messung": {"quelle": "gemessen", "text": "Standard 3/3 · schwer 0/5",
+                 "detail": "RTX 5050 Laptop (8 GB), Gedächtnis 8.192 Token, je ein Durchlauf, Version 0.10.2"},
      "hint": "Empfohlen für Grafikkarten mit 8 GB: braucht wenig Speicher für langen Kontext. Alltägliche "
              "Aufgaben gut, bei schweren Aufgaben deutlich schwächer als große Modelle."},
     {"name": "qwen2.5-coder:7b", "tier": 2, "gb": 4.7, "kind": "Code",
@@ -169,15 +168,25 @@ CATALOG = [
      "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},
     {"name": "deepseek-coder-v2:16b", "tier": 3, "gb": 8.9, "kind": "Code",
      "hint": "Großes Code-Modell, braucht mehr als 8 GB Grafikspeicher."},
-    # Q3: Empfehlungen für größere Grafikkarten. „messung“ = Ergebnis des Entwicklers im Modellvergleich,
-    # „probe“ = Cloud-Fassung desselben Modells, mit der die Messung gemacht wurde (lokal 4-Bit: eher etwas schwächer).
-    {"name": "gemma4:31b", "tier": 7, "gb": 20.0, "kind": "Allgemein · gründlich", "ctx": 32768,
+    # Q3: Empfehlungen für größere Grafikkarten. „messung“ = Ergebnis des Entwicklers, auf einem PC gemessen (nicht in der Cloud).
+    # „probe“ = Cloud-Fassung desselben Modells, Vorschlag für die Gegenprobe. „tier“ ordnet die Empfehlungen: Messung vor Größe.
+    {"name": "muse-glimmer-1.5:latest", "tier": 8, "gb": 19.2, "kind": "Allgemein · denkt nach", "ctx": 24576,
+     "messung": {"quelle": "gemessen", "text": "schwer 5/5 · echtes Projekt 10/20",
+                 "detail": "RX 7900 XTX (24 GB). Schwere Aufgaben: ein Durchlauf, Version 0.18.0. Echtes Projekt: 10 Aufgaben aus "
+                           "more-itertools, zwei Durchläufe, im Median 88 s je Aufgabe, Version 0.30.1."},
+     "hint": "Empfohlen für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090): löste in unseren Messungen am meisten und "
+             "war viel schneller fertig als qwen3.8. Es waren wenige Aufgaben, der Abstand kann Zufall sein."},
+    {"name": "qwen3.8:latest", "tier": 7, "gb": 18.0, "kind": "Allgemein · denkt nach", "ctx": 24576,
+     "messung": {"quelle": "gemessen", "text": "Meine Sprachen 15/21 · echtes Projekt 6/20",
+                 "detail": "RX 7900 XTX (24 GB). Meine Sprachen: drei Durchläufe, Version 0.17.2. Echtes Projekt: 10 Aufgaben aus "
+                           "more-itertools, zwei Durchläufe, im Median 671 s je Aufgabe, 9 am Zeitlimit, Version 0.30.1."},
+     "hint": "Alternative für Grafikkarten mit 24 GB: gut bei C#, PHP und T-SQL, denkt aber oft sehr lange nach."},
+    {"name": "gemma4:31b", "tier": 4, "gb": 20.0, "kind": "Allgemein · gründlich", "ctx": 32768,
      "probe": "gemma4:31b-cloud",
-     "messung": {"quelle": "Cloud-Gegenprobe", "text": "schwer 14/15 · sehr schwer 12/15 · großes Projekt 5/9",
-                 "detail": "3 Durchläufe mit gemma4:31b-cloud, Gedächtnis 32.768 Token, Version 0.4.9. Lokal rechnet das Modell viel langsamer."},
-     "hint": "Für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090). Löst als Cloud-Fassung auch "
-             "schwere Aufgaben. Lokal gründlich, aber langsam: auf einer RX 7900 XTX rund 15 Token/s, dort endeten viele "
-             "Aufgaben im Modellvergleich am Zeitlimit."},
+     "messung": {"quelle": "gemessen", "text": "Meine Sprachen 4/21",
+                 "detail": "RX 7900 XTX (24 GB), drei Durchläufe, 15 von 21 am Zeitlimit, Version 0.17.2."},
+     "hint": "Für Grafikkarten mit 24 GB, aber langsam: rund 15 Token/s auf einer RX 7900 XTX. Die meisten Aufgaben "
+             "endeten dort am Zeitlimit."},
     {"name": "gemma4:26b-a4b", "tier": 6, "gb": 18.0, "min_gb": 16, "kind": "Allgemein · schnell (MoE)",
      "ctx": 16384,
      "hint": "Für Grafikkarten mit 16 GB: passt nicht ganz hinein, rechnet pro Wort aber nur mit einem kleinen "
