@@ -4776,8 +4776,6 @@ function modelTags(m) {
   if (caps.includes("thinking")) tags.push(T('<span class="tag accent" title="Kann vor der Antwort gründlich nachdenken: langsamer, aber oft besser.">gründlich</span>'));
   if (caps.includes("vision")) tags.push(T('<span class="tag good" title="Das Modell kann Screenshots und Bilder auswerten.">sieht Bilder</span>'));
   if (S.backend.name === "ollama" && caps.length && !caps.includes("tools")) tags.push(T('<span class="tag warn" title="Das Modell meldet keine Werkzeugaufrufe; AI Code Assistant nutzt dann ein Textprotokoll.">ohne Werkzeuge</span>'));
-  const cat = (S.catalog || []).find((c) => c.name === m.name);
-  if (cat && cat.recommended) tags.push(T('<span class="tag good">empfohlen</span>'));
   return tags.join("");
 }
 
@@ -4873,7 +4871,6 @@ function modelsHtml() {
         : T("Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.")}</div>`}
     </div>` : T`<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
-  // U1: ein empfohlenes Modell, das schon installiert ist, steht nur einmal da – unter „Installiert“ mit Hinweis
   const recs = S.backend.name === "ollama" ? recommendedModels() : [];
   const recNames = new Set(recs.map((c) => c.name));
   const isRec = (name) => recNames.has(name) || recNames.has(name.replace(/:latest$/, ""));
@@ -4882,7 +4879,7 @@ function modelsHtml() {
     const isCur = m.name === st.model;
     const sub = [m.params, m.quant, m.size_gb ? String(m.size_gb).replace(".", KOMMA) + " GB" : "", m.family].filter(Boolean).join(" · ");
     return `<div class="mg-row${isCur ? " current" : ""}">
-      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${isRec(m.name) && !modelTags(m).includes("empfohlen") ? T('<span class="tag good">empfohlen</span>') : ""}${modelTags(m)}${l ? T`<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
+      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${isRec(m.name) ? T('<span class="tag good">empfohlen</span>') : ""}${modelTags(m)}${l ? T`<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
         <div class="mg-sub">${esc(sub)}</div></div>
       <div class="mg-actions">
         ${isCur ? T('<span class="tag accent">aktiv</span>') : T`<button class="btn primary" data-use="${esc(m.name)}">Verwenden</button>`}
@@ -4891,10 +4888,10 @@ function modelsHtml() {
       </div></div>`;
   }).join("") : T('<div class="explain">Noch keine Modelle installiert.</div>');
 
-  const recHtml = recs.filter((c) => !modelInstalled(c.name)).map((c) => {
+  const recHtml = recs.map((c) => {
     const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
     return `<div class="mg-rec${isCur ? " current" : ""}">
-      <div class="mg-title">${esc(c.name)} ${fitText(c.gb, c.min_gb)}</div>
+      <div class="mg-title">${esc(c.name)} ${has ? T('<span class="tag good">installiert ✓</span>') : ""}${fitText(c.gb, c.min_gb)}</div>
       <div class="mg-sub">${esc(c.hint)}</div>
       ${measureHtml(c)}
       <div class="mg-rec-act">${isCur ? T('<span class="tag accent">aktiv</span>')
@@ -4903,11 +4900,13 @@ function modelsHtml() {
     </div>`;
   }).join("");
   const mem = modelMem();
+  const why = recs.length && isMeasured(recs[0]) ? T("Das beste Ergebnis unserer Messungen steht vorn.")
+    : T("Nach Größe und Bauart ausgewählt, das erste Modell ist noch nicht gemessen.");
 
   const catalog = S.backend.name === "ollama" ? (S.catalog || []).filter((c) => !recNames.has(c.name)).map((c) => {
     const has = modelInstalled(c.name);
     return `<div class="mg-row">
-      <div class="mg-info"><div class="mg-title">${esc(c.name)} ${c.recommended ? T('<span class="tag good">empfohlen</span>') : ""}<span class="tag">${esc(c.kind)}</span>${fitText(c.gb, c.min_gb)}</div>
+      <div class="mg-info"><div class="mg-title">${esc(c.name)} <span class="tag">${esc(c.kind)}</span>${fitText(c.gb, c.min_gb)}</div>
         <div class="mg-sub">${c.gb ? String(c.gb).replace(".", KOMMA) + " GB · " : ""}${esc(c.hint)}</div></div>
       <div class="mg-actions">${has ? T('<span class="tag good">installiert ✓</span>')
         : T`<button class="btn" data-pull="${esc(c.name)}" ${pulling ? "disabled" : ""}>Herunterladen</button>`}</div></div>`;
@@ -4917,10 +4916,10 @@ function modelsHtml() {
     ${active}
     ${recs.length ? T`<h3 class="form-section">Empfohlen für deinen PC</h3>
     <div class="explain" style="margin-bottom:8px">${!mem ? T("Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern.")
-      : mem.kind === "vram" ? T`Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", KOMMA)} GB Grafikspeicher) – das Beste, was flüssig läuft.`
-      : mem.kind === "unified" ? T`Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", KOMMA)} GB für Modelle nutzbar) – das Beste, was flüssig läuft.`
+      : mem.kind === "vram" ? T`Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", KOMMA)} GB Grafikspeicher). ${why}`
+      : mem.kind === "unified" ? T`Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", KOMMA)} GB für Modelle nutzbar). ${why}`
       : T("Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor noch gut laufen.")}</div>
-    ${recHtml ? `<div class="mg-recs">${recHtml}</div>` : T('<div class="explain">Die empfohlenen Modelle sind schon installiert – du findest sie unten unter „Installiert“.</div>')}
+    <div class="mg-recs">${recHtml}</div>
     <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
     <div class="mg-list">${installed}</div>
@@ -4962,15 +4961,19 @@ function measureHtml(c) {
 }
 
 function recommendedModels() {
-  // Die besten Modelle, die in den Grafikspeicher passen (höchste Stufe zuerst) – für jeden Rechner passend.
-  const m = modelMem();
+  // Welche Modelle zu welcher Speichergröße passen, steht im Katalog („fuer_gb“). Ob sie schon installiert sind, spielt
+  // keine Rolle: Sonst rückt ein schwächeres Modell nach und sieht wie die beste Wahl aus.
+  const m = modelMem() || { kind: "vram", gb: 8 };        // unbekannt: Modelle, die auf den meisten Rechnern laufen
   const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
-  // min_gb: läuft auch etwas zu groß noch flüssig (MoE-Modelle, Rest im Arbeitsspeicher)
-  const fits = cat.filter((c) => (m ? (m.kind === "ram" ? c.gb : (c.min_gb || c.gb)) <= m.gb : c.gb <= 7));
-  const pool = fits.length ? fits : cat.filter((c) => c.recommended);
-  return pool.slice().sort((a, b) => (b.tier || 0) - (a.tier || 0) || (b.recommended ? 1 : 0) - (a.recommended ? 1 : 0)
-    || (b.gb || 0) - (a.gb || 0)).slice(0, 3);
+  const best = (a, b) => (b.tier || 0) - (a.tier || 0) || b.gb - a.gb;
+  const passend = m.kind === "ram" ? [] : cat.filter((c) => c.fuer_gb && m.gb >= c.fuer_gb[0] && (c.fuer_gb[1] == null || m.gb < c.fuer_gb[1]));
+  if (passend.length) return passend.sort(best).slice(0, 3);
+  // Kleine Grafikkarte oder nur Prozessor: was hineinpasst, sonst das kleinste Modell
+  const fits = cat.filter((c) => c.gb <= m.gb).sort(best).slice(0, 3);
+  return fits.length ? fits : cat.sort((a, b) => a.gb - b.gb).slice(0, 1);
 }
+
+const isMeasured = (c) => !!(c.messung || measureLine((S.measured || {})[c.name] || {}));
 
 function openModels() {
   refresh().then(() => {

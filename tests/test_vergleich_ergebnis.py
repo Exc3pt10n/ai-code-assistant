@@ -1,6 +1,8 @@
 """Ergebnis des Modellvergleichs: abgebrochene Läufe, Zeitlimit, vorsichtige Aussage und der Text zum Teilen."""
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -106,3 +108,29 @@ def test_recommendations_are_consistent_and_translated(monkeypatch):
     texte += [p["text"] for p in config.PROFILES]
     fehlt = [t for t in texte if t not in sprache._texte()]
     assert not fehlt
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node nicht installiert")
+def test_recommended_models_for_every_card_size(monkeypatch):
+    """Installierte Modelle fielen aus „Empfohlen für deinen PC“ heraus; bei 24 GB blieb das ungemessene gemma4:26b-a4b übrig."""
+    from kern import config, hardware
+    js = (UI / "app.js").read_text(encoding="utf-8")
+    teile = [re.search(rf"^function {f}\(.*?\n}}", js, re.S | re.M)[0] for f in ("isCloudModel", "modelMem", "recommendedModels")]
+
+    def empfohlen(mem):
+        stand = {"catalog": config.CATALOG, "hardware": {"model_mem": mem}, "models": [{"name": c["name"]} for c in config.CATALOG]}
+        code = "\n".join([f"const S = {json.dumps(stand)};", *teile, "console.log(JSON.stringify(recommendedModels().map((c) => c.name)));"])
+        return json.loads(subprocess.run(["node", "-"], input=code, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+
+    gross, mittel, klein = ["muse-glimmer-1.5:latest", "qwen3.8:latest"], ["gemma4:26b-a4b", "qwen3.5:9b"], ["qwen3.5:9b"]
+    monkeypatch.setattr(hardware, "ram_gb", lambda: 32.0)
+    for gb, erwartet in ((48.0, gross), (24.0, gross), (22.0, gross), (20.0, mittel), (16.0, mittel), (15.9, mittel), (12.0, klein), (8.0, klein)):
+        assert empfohlen({"kind": "vram", "gb": gb}) == empfohlen({"kind": "unified", "gb": gb}) == erwartet, gb
+        monkeypatch.setattr(hardware, "gpu_info", lambda gb=gb: {"name": "Karte", "vram_gb": gb, "vendor": "nvidia"})
+        profil = next(p for p in config.PROFILES if p["id"] == hardware.detect()["recommended_profile"])
+        assert profil["model"] == erwartet[0], gb                  # Ersteinrichtung empfiehlt dasselbe
+    groesse = {c["name"]: c["gb"] for c in config.CATALOG}
+    for mem in ({"kind": "vram", "gb": 6.0}, {"kind": "ram", "gb": 6.0}, {"kind": "ram", "gb": 2.4}):
+        assert empfohlen(mem) and all(groesse[n] <= mem["gb"] for n in empfohlen(mem))
+    assert empfohlen({"kind": "ram", "gb": 1.2}) == ["qwen2.5-coder:3b"]      # nichts passt: das kleinste
+    assert empfohlen(None) == klein                                           # Grafikspeicher unbekannt

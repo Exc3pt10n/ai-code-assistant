@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.14 – 25.12.2026
+
+**Behoben**
+- **Empfohlen für deinen PC:** Der Bereich nennt jetzt immer das Modell, das für deine Kartengröße am besten abgeschnitten hat, auch wenn es schon installiert ist. Bisher blendete er installierte Modelle aus und zeigte das nächste aus der Liste. Bei 24 GB stand dort deshalb gemma4:26b-a4b, ein ungemessenes Modell für 16-GB-Karten, statt muse-glimmer-1.5.
+- **Kleinere Karten:** Bei 8 und 12 GB nennt der Bereich nur noch das gemessene qwen3.5:9b, bei 16 GB zusätzlich gemma4:26b-a4b mit dem Hinweis, dass es noch nicht gemessen ist. Karten, die etwas weniger als 16 GB melden, bekommen dieselbe Empfehlung wie bei der Ersteinrichtung.
+
 ## 0.30.12 – 25.12.2026
 
 **Behoben**
