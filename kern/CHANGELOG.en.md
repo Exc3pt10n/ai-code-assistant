@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.18 – December 25, 2026
+## 0.30.19 – December 25, 2026
 
 **Reliability**
 - **Nothing without a task:** If you only ask a question, the app now tells the model so explicitly. If it still wants to change files, branches or commits, the app asks you first, even with “Everything without asking”. The same goes for “Thanks” or “No, leave it”.

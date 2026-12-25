@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.18 – 25.12.2026
+## 0.30.19 – 25.12.2026
 
 **Verlässlichkeit**
 - **Nichts ohne Auftrag:** Stellst du nur eine Frage, sagt die App das dem Modell jetzt ausdrücklich. Will es trotzdem Dateien, Zweige oder Commits ändern, fragt sie dich vorher, auch bei „Alles ohne Nachfrage“. Das gilt auch für „Danke“ oder „Nein, lass das“.
