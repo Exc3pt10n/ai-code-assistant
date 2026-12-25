@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.8 – 25.12.2026
+## 0.30.10 – 25.12.2026
 
 **Tempo**
 - **Einbruch mitten in der Arbeit:** Bisher prüfte die App das Tempo nur beim Laden des Modells. Rutschte später ein Teil in den Arbeitsspeicher, blieb es langsam. Jetzt vergleicht sie jede Antwort mit dem gemessenen Tempo. Sind drei Antworten hintereinander viel zu langsam, lädt sie das Modell mit kleinerem Gedächtnis neu, und der Auftrag läuft weiter. Die zu große Größe nimmt sie eine Woche lang nicht mehr.
@@ -11,6 +11,13 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Behoben**
 - **Status „schnell“:** Er beruhte nur auf der Angabe von Ollama. Bricht das Tempo ein, steht dort jetzt „gerade langsam“.
+
+## 0.30.9 – 25.12.2026
+
+**Behoben**
+- **Kein Drängen nach einer Rückfrage:** Überspringst du eine Rückfrage des Modells und es lässt die Sache deshalb bleiben, fordert die App es nicht mehr auf, doch noch etwas zu ändern. Bisher konnte das Modell diese Aufforderung für deine Zustimmung halten und zum Beispiel Zweige löschen. Dasselbe gilt, wenn du nur Zweige oder Pull Requests aufräumen lässt.
+- **Löschen auf GitHub:** Will das Modell mit `git push` Zweige oder Tags löschen, steht das jetzt in der Rückfrage. Bisher hieß es dort nur „lädt Änderungen auf GitHub hoch“.
+- **„Behebe die Findings aus dem Review“** gilt jetzt als Auftrag zum Ändern. Bisher hielt die App das wegen des Wortes „Review“ für eine Frage und ließ keine Änderungen zu.
 
 ## 0.30.7 – 25.12.2026
 

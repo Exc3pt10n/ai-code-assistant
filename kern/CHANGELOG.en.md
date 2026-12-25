@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.8 – December 25, 2026
+## 0.30.10 – December 25, 2026
 
 **Speed**
 - **Slowdown in the middle of a task:** Until now the app only checked the speed when loading the model. If part of it later slipped into system memory, it stayed slow. The app now compares every answer with the measured speed. If three answers in a row are far too slow, it reloads the model with a smaller memory, and the task continues. It avoids the size that was too large for a week.
@@ -11,6 +11,13 @@ Newest version first. The “What's new” window in the app shows the sections 
 
 **Fixed**
 - **Status “fast”:** It relied only on what Ollama reported. If the speed drops, it now says “slow right now”.
+
+## 0.30.9 – December 25, 2026
+
+**Fixed**
+- **No pushing after a question:** If you skip a question from the model and it leaves the matter alone, the app no longer tells it to change something after all. Until now the model could take this reminder for your approval and, for example, delete branches. The same applies when you only ask it to clean up branches or pull requests.
+- **Deleting on GitHub:** When the model wants to delete branches or tags with `git push`, the confirmation now says so. Until now it only said “uploads changes to GitHub”.
+- **“Fix the findings from the review”** now counts as a request to make changes. Until now the app took it for a question because of the word “review” and did not allow any changes.
 
 ## 0.30.7 – December 25, 2026
 

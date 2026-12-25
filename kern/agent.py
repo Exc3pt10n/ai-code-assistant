@@ -146,6 +146,34 @@ NO_CHANGE = re.compile(
     re.IGNORECASE)
 
 
+# Das Modell hält automatische Hinweise der App sonst für die Zustimmung des Nutzers
+KEINE_FREIGABE = (" This is an automatic reminder from the app, not a message from the user: it does not approve "
+                  "deleting, overwriting or publishing anything.")
+
+# „Behebe die Findings aus dem Review“: ein Änderungsauftrag, auch wenn „Review“ oder „Bericht“ vorkommt (gesehen
+# 25.12.2026: die App hielt das für eine Frage und verbot dem Modell das Ändern). „Wie behebe ich …“ bleibt eine Frage.
+_BEHEBEN = r"(?:beheb\w*|beseitig\w*|korrigier\w*|reparier\w*|umsetzen|umzusetzen|fix|repair|resolve|address|implement)"
+_FUNDE = (r"(?:findings?|(?:be)?funde?n?|fehler\w*|bugs?|probleme?n?|punkte?n?|m[äa]ngel\w*|schwachstellen?|hinweise?n?|"
+          r"vorschl[äa]ge?n?|issues?|problems?|suggestions?|comments?|kommentare?n?)")
+FUNDE_BEHEBEN = re.compile(rf"\b{_BEHEBEN}\b[^.?!\n]*\b{_FUNDE}\b|\b{_FUNDE}\b[^.?!\n]*\b{_BEHEBEN}\b|"
+                           rf"\bsetze?\b[^.?!\n]*\b{_FUNDE}\b[^.?!\n]*\bum\b", re.IGNORECASE)
+_NUR_GEFRAGT = re.compile(r"\b(?:wie|warum|wieso|was|welche\w*|ob|how|why|what|which|whether|erklär\w*|explain\w*|"
+                          r"beschreib\w*|describe|zu\s+beheb\w*)\b", re.IGNORECASE)
+
+# „Kannst du überflüssige Branches löschen?“: dafür ändert das Modell keine Datei
+_GIT_DINGE = re.compile(r"\b(?:\w+-)?(?:branch(?:es|s)?|zweige?n?|stash(?:es)?|pull[ -]?requests?|worktrees?)\b", re.IGNORECASE)
+_NUR_WEG = re.compile(r"(?:delete|remove|rename|lösch|entfern|benenn)", re.IGNORECASE)
+_IM_CODE = re.compile(r"\b(?:code|if|else|switch|case|abfrage\w*|funktion\w*|function|methoden?|method|klassen?|class)\b",
+                      re.IGNORECASE)
+
+
+def is_git_cleanup(text: str) -> bool:
+    """Nur Zweige, Pull Requests oder Ähnliches löschen/umbenennen? Dann ist „keine Datei geändert“ kein Versäumnis."""
+    taten = [m.group(0) for m in ACTION_WORDS.finditer(text)]
+    return bool(taten and _GIT_DINGE.search(text) and all(_NUR_WEG.match(t) for t in taten)
+                and not CODE_FILE_RE.search(text) and not _IM_CODE.search(text))
+
+
 def is_report_request(text: str) -> bool:
     """Bericht/Analyse im Chat gewünscht (kein Code, keine Datei)?
 
@@ -156,6 +184,8 @@ def is_report_request(text: str) -> bool:
         rest = NO_CHANGE.sub(" ", plain)
         if not (CREATE_WORDS.search(rest) or ACTION_WORDS.search(rest)):
             return True
+    if any(FUNDE_BEHEBEN.search(s) and not _NUR_GEFRAGT.search(s) and not _NEGATED.search(s) for s in _SENTENCE.split(plain)):
+        return False
     if CHECK_ONLY.search(plain) and not (ACTION_WORDS.search(plain) or CREATE_WORDS.search(plain)):
         return True
     plain = re.sub(r"[\w.$]+\s*\(", " ", plain)                 # Funktions-/Methodennamen
@@ -3440,6 +3470,9 @@ class Agent:
             wants_new = bool(CREATE_WORDS.search(text))
             if report_mode:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
+            elif is_git_cleanup(text):
+                action_nudges = 99                       # Zweige löschen u. Ä.: dafür ändert sich keine Datei
+            rueckfrage = ""        # ask_user in diesem Auftrag: "offen" (übersprungen) oder "beantwortet"
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             already_there = False  # eine Datei war schon genau so, wie das Modell sie schreiben wollte
@@ -3859,6 +3892,10 @@ class Agent:
                         action_nudges = 99     # ausführliche Analyse geliefert – das war die Antwort, kein Versäumnis
                     if not tests_fail and not wants_new and _asks_for_info(visible):
                         action_nudges = 99     # fragt nach fehlender Information (z. B. „wo sind die Tests?“) – berechtigt
+                    if rueckfrage == "offen" and not tests_fail:
+                        # Frage übersprungen, das Modell ließ es deshalb bleiben: richtig so (gesehen 25.12.2026: nach
+                        # dem Nachhaken löschte es zwei nicht gemergte Zweige auf GitHub)
+                        action_nudges = 99
                     limit = 2 if (tests_fail or (ACTION_WORDS.search(text) and ANNOUNCE_WORDS.search(visible))) else 1
                     if already_there and not tests_fail:
                         action_nudges = 99     # Datei war schon so – kein Grund, eine andere Datei anzulegen
@@ -3878,8 +3915,12 @@ class Agent:
                                "Find the bug in the source file shown above and fix it now with edit_file "
                                "(old_text copied exactly)."
                                if tests_fail else
+                               "You have not changed any file yet. If the user's answer to your question calls for a "
+                               "file change, apply it now with the tools (read_file, then edit_file with old_text "
+                               "copied exactly). If the user decided against it, give the final answer." + KEINE_FREIGABE
+                               if rueckfrage else
                                "You have not changed any file yet. Do not just describe the change: apply it now "
-                               "with the tools (read_file, then edit_file with old_text copied exactly).")
+                               "with the tools (read_file, then edit_file with old_text copied exactly)." + KEINE_FREIGABE)
                         self.history.append({"role": "assistant", "content": visible})
                         self.history.append({"role": "user", "content": msg})
                         self.emit({"type": "text_end", "turn": tid})
@@ -4243,6 +4284,8 @@ class Agent:
                             r = self._run_pytest(tid, c["arguments"], lambda a: self.toolbox.run("run_command", a))
                         else:
                             r = self.toolbox.run(c["name"], c["arguments"])
+                        if c["name"] == "ask_user" and r.ok:
+                            rueckfrage = "offen" if sprache.beginnt(r.summary, "nicht beantwortet") else "beantwortet"
                         if c["name"] == "run_command" or (r.ok and c["name"] in ("edit_file", "write_file")):
                             self._merke_eigenen_test(c["name"], c["arguments"])
                         if c["name"] == "run_command":

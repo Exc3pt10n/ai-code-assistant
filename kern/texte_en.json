@@ -438,6 +438,7 @@
  "beendet ein laufendes Programm auf dem Rechner": "ends a running program on the computer",
  "überschreibt den Stand auf GitHub (git push --force)": "overwrites the version on GitHub (git push --force)",
  "lädt Änderungen auf GitHub hoch": "uploads changes to GitHub",
+ "löscht Zweige oder Tags auf GitHub": "deletes branches or tags on GitHub",
  "schreibt etwas auf GitHub": "writes something to GitHub",
  "verändert etwas auf GitHub": "changes something on GitHub",
  "benutzt den GitHub-Schlüssel": "uses the GitHub key",
