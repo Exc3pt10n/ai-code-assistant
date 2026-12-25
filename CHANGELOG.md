@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.4 – 25.12.2026
+
+**Tempo**
+- **Kein zweites Prüfskript:** Projekte ohne Tests prüft das Modell oft mit einem eigenen kleinen Skript und löscht es danach. Die App verlangte trotzdem noch einen Selbsttest, bei PHP kostete das drei bis sechs Minuten. Jetzt führt sie das Skript des Modells selbst noch einmal auf dem fertigen Stand aus. Besteht es, entfällt der Selbsttest. Sonst bleibt alles wie bisher, ebenso in der Nachtschicht und bei Python mit eingeschalteter Beweisprüfung.
+
+**Behoben**
+- **PHP-Prüfung:** Kurz nach dem Start der App konnte ein Tippfehler weiter unbemerkt bleiben, weil der Sprachserver das Projekt noch einlas. Die App wartet das jetzt ab und erkennt auch doppelte Meldungen zum alten Code.
+
 ## 0.30.3 – 25.12.2026
 
 **Tempo**

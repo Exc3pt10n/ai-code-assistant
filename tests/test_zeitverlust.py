@@ -201,14 +201,15 @@ EIGEN = ("const { f } = require('../a.js');\nlet rot = 0;\nfunction check(n, ok)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node fehlt")
-@pytest.mark.parametrize("befehl, danach, entfaellt", [
-    ("node tools/test-a.js", None, True),
-    ("node --check tools/test-a.js", None, False),                     # nur Schreibweise geprüft
-    ("node tools/test-a.js || echo egal", None, False),                 # Rot ginge verloren
-    ("node tools/test-a.js", ("a.js", "x + 1", "1 + x"), False),        # danach wieder geändert
-    ("node tools/test-a.js", ("CHANGELOG.md", "neu", "neu: f"), True),
+@pytest.mark.parametrize("befehl, danach, entfaellt, nachlauf", [
+    ("node tools/test-a.js", None, True, False),
+    ("node --check tools/test-a.js", None, False, False),               # nur Schreibweise geprüft
+    ("node tools/test-a.js || echo egal", None, True, True),            # Rot ginge verloren: Die App führt es selbst aus
+    ("node tools/test-a.js", ("a.js", "x + 1", "1 + x"), True, True),   # danach wieder geändert, besteht weiterhin
+    ("node tools/test-a.js", ("a.js", "x + 1", "x + 2"), False, True),  # danach kaputt gemacht
+    ("node tools/test-a.js", ("CHANGELOG.md", "neu", "neu: f"), True, False),
 ])
-def test_own_green_test_replaces_the_self_test(tmp_path, befehl, danach, entfaellt):
+def test_own_green_test_replaces_the_self_test(tmp_path, befehl, danach, entfaellt, nachlauf):
     p = _anlegen(tmp_path / "p", {"a.js": "exports.f = (x) => x;\n", "CHANGELOG.md": "neu\n"})
     script = [("edit_file", {"path": "a.js", "old_text": "=> x;", "new_text": "=> x + 1;"}),
               ("write_file", {"path": "tools/test-a.js", "content": EIGEN}), ("run_command", {"command": befehl})]
@@ -218,6 +219,8 @@ def test_own_green_test_replaces_the_self_test(tmp_path, befehl, danach, entfael
     hinweise = " ".join(e["text"] for e in ev if e["type"] == "notice")
     assert ("ein zusätzlicher Selbsttest entfällt" in hinweise) is entfaellt
     assert ("kurzen Selbsttest" in hinweise) is not entfaellt
+    laeufe = [e for e in ev if e["type"] == "step_start" and e["tool"] == "run_command" and 'node "tools/test-a.js"' in str(e)]
+    assert bool(laeufe) is nachlauf
 
 
 def test_syntax_check_leaves_no_files_behind(tmp_path):

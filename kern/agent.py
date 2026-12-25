@@ -2078,8 +2078,70 @@ class Agent:
         return jetzt if ok else []
 
     _EIGENER_TEST = re.compile(r"(?:^|[-_.])(?:tests?|check|pruef\w*|verify)(?:[-_.]|$)", re.I)
-    _MELDET_ROT = re.compile(r"\bexit\s*\(|process\.exit|\bassert|\bthrow\b|\braise\b", re.I)
-    _PRUEFZEILE = re.compile(r"^\s*(?:\$?\w+(?:->|::|\.))?(?:assert|check|pruefe|prüfe|expect|ok|test|verify)\w*[ (.]", re.I | re.M)
+    _MELDET_ROT = re.compile(r"\bexit\s*\(|process\.exit|(?<!\$)(?<!console\.)\bassert|\bthrow\b|\braise\b", re.I)
+    _PRUEFZEILE = re.compile(r"^\s*(?:\$?\w+(?:->|::|\.))?\$?(?:assert|check|pruefe|prüfe|expect|ok|test|verify)\w*[ (.]", re.I | re.M)
+
+    def _taugt_als_test(self, text: str) -> bool:
+        """Kann das Skript überhaupt rot werden, und prüft es mehr als eine Kleinigkeit?"""
+        return bool(self._MELDET_ROT.search(text)) and len(self._PRUEFZEILE.findall(text)) >= 3
+
+    def _merke_eigenen_test(self, name: str, args: dict) -> None:
+        """Eigene Prüfskripte des Modells mit Inhalt merken und ob es sie gestartet hat. Es löscht sie meist, bevor
+        es antwortet (gesehen 25.12.2026 in 4 von 4 Läufen, danach folgte jedes Mal ein zweites Prüfskript)."""
+        tests = self._eigene_tests
+        if name == "run_command":
+            for teil in re.split(r"[|;&\n]+", str(args.get("command", ""))):
+                for rel, t in tests.items():
+                    t["lief"] = t["lief"] or self._startet(teil, rel.rsplit("/", 1)[-1])
+            return
+        try:
+            pfad = self.project.resolve(str(args.get("path", "")))
+            rel = self.project.rel(pfad)
+            if self.toolbox.changes.originals.get(rel, "") is not None or is_selftest_name(rel) \
+                    or self._is_frame_file(rel) or not self._EIGENER_TEST.search(rel.rsplit("/", 1)[-1]):
+                return
+            tests[rel] = {"text": decode_text(pfad.read_bytes())[0], "lief": tests.get(rel, {}).get("lief", False)}
+        except (OSError, ValueError):
+            pass
+
+    def _own_test_again(self, tid, tool_stats) -> str | None:
+        """Das zuletzt geschriebene eigene Prüfskript, das das Modell schon gestartet hat, auf dem jetzigen Stand selbst
+        ausführen. Das dauert Sekunden, ein zweites Prüfskript vom Modell Minuten. Nicht grün: wie bisher Selbsttest."""
+        if self.settings.get("unattended"):
+            return None                             # nachts zählt der Beweis mehr als die Zeit, er braucht den Selbsttest
+        geaendert = {r.rsplit("/", 1)[-1].rsplit(".", 1)[0] for r in self.toolbox.changes.originals
+                     if r not in self._eigene_tests and self.project.resolve(r).is_file()
+                     and not r.lower().endswith((".md", ".txt", ".rst"))}
+        for rel, t in reversed(list(self._eigene_tests.items())):
+            if not t["lief"] or not self._taugt_als_test(t["text"]) \
+                    or not any(re.search(rf"\b{re.escape(n)}\b", t["text"]) for n in geaendert):
+                continue                            # nie gestartet, prüft fast nichts oder nicht den geänderten Code
+            if rel.endswith(".py") and self.settings.get("beweis", True):
+                continue                            # nur bei Python belegt der Selbsttest die Änderung ganz (kern/beweis.py)
+            cmd = selbsttest.command(rel, "python" if os.name == "nt" or not shutil.which("python3") else "python3")
+            if not cmd:
+                continue
+            if cmd.startswith("php "):              # sonst übergeht PHP assert() je nach Einstellung
+                cmd = "php -d zend.assertions=1 -d assert.exception=1" + cmd[3:]
+            neu, bekannt = False, rel in self.toolbox.changes.originals
+            try:
+                pfad = self.project.resolve_schreiben(rel)
+                neu = not pfad.exists()
+                if neu:
+                    if not pfad.parent.is_dir():
+                        continue
+                    pfad.write_text(t["text"], encoding="utf-8")
+                r = self._run_step(tid, "run_command", {"command": cmd}, tool_stats)
+            except (OSError, ValueError):
+                continue
+            finally:
+                if neu:                             # das Modell hatte es schon gelöscht
+                    pfad.unlink(missing_ok=True)
+                    if not bekannt:
+                        self.toolbox.changes.originals.pop(rel, None)
+            # Manche Skripte schreiben nur FAIL und enden trotzdem mit 0
+            return rel if r.ok and not re.search(r"^\W*(?:FAIL(?:ED)?|FEHLER|NOT OK)\b(?!\W*0\b)", r.text, re.M) else None
+        return None
 
     def _own_test(self) -> str | None:
         """Prüfskript, das das Modell in diesem Auftrag selbst geschrieben und auf dem jetzigen Stand grün ausgeführt hat.
@@ -2093,8 +2155,8 @@ class Agent:
                 text = self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")
             except (OSError, ValueError):
                 continue
-            if not self._MELDET_ROT.search(text) or len(self._PRUEFZEILE.findall(text)) < 3:
-                continue                        # könnte gar nicht rot werden oder prüft fast nichts
+            if not self._taugt_als_test(text):
+                continue
             for cmd, stand in (getattr(self, "_code_runs", None) or {}).items():
                 teile = re.sub(r"\s2>&1", "", cmd).split("&&")
                 if stand == self._files_state(nur_code=True) and not any(re.search(r"[|;&]", t) for t in teile) \
@@ -2105,7 +2167,7 @@ class Agent:
     @staticmethod
     def _startet(teil: str, name: str) -> bool:
         """Führt der Befehl genau dieses Skript aus? `php -l x.php` und `node --check x.js` prüfen nur die Schreibweise."""
-        m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
+        m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?(?:\s+-[dX]\s+[^\s\"]+)*\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
         return bool(m) and re.split(r"[\\/]", m.group(1) or m.group(2))[-1] == name
 
     def _selftest_lang(self, files: list[str] | None = None) -> str | None:
@@ -3374,6 +3436,7 @@ class Agent:
             auto_checks = 0
             unverified = False
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
+            self._eigene_tests = {}                    # eigene Prüfskripte des Modells: Inhalt und ob gestartet
             self._ok_runs, self._code_runs = {}, {}    # erfolgreiche Befehle dieses Auftrags (_cached_run, _own_test)
             altlasten_gesagt = False
             prev = [r for r in (getattr(self, "_prev_changed", None) or []) if (self.project.root / r).exists()]
@@ -3839,7 +3902,7 @@ class Agent:
                             self.emit({"type": "notice", "turn": tid, "text":
                                        sprache.t("Das Modell hat Tests angelegt – AI Code Assistant prüft mit diesen Tests.")})
                     st_lang = None if (selftest_asked or by_tests or is_question(text)) else self._selftest_lang()
-                    eigener = self._own_test() if st_lang else None
+                    eigener = (self._own_test() or self._own_test_again(tid, tool_stats)) if st_lang else None
                     if eigener:
                         st_lang, selftest_asked, st_manual = None, True, True      # kein weiteres Prüfskript anfordern
                         self.emit({"type": "notice", "turn": tid, "text":
@@ -4158,6 +4221,8 @@ class Agent:
                             r = self._run_pytest(tid, c["arguments"], lambda a: self.toolbox.run("run_command", a))
                         else:
                             r = self.toolbox.run(c["name"], c["arguments"])
+                        if c["name"] == "run_command" or (r.ok and c["name"] in ("edit_file", "write_file")):
+                            self._merke_eigenen_test(c["name"], c["arguments"])
                         if c["name"] == "run_command":
                             self._note_ok_run(c["arguments"], r)
                             self._branch_after_command()
