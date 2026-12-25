@@ -20,6 +20,20 @@ def strip_ansi(s: str) -> str:
     return ANSI.sub("", s).replace("\r\n", "\n")
 
 
+# ESLint (stylish): „  3012:8  error  Delete `␍`  prettier/prettier“ bzw. die Regel linebreak-style
+_NUR_ZEILENENDE = re.compile(r"^\s*\d+:\d+\s+(?:error|warning)\s+(?:(?:Delete|Insert) `?␍+`?\s+prettier/prettier|"
+                             r"Expected linebreaks to be .*\blinebreak-style)\s*$")
+ZEILENENDEN_NOTIZ = "messages that only concern line endings"
+
+
+def ohne_zeilenenden(text: str) -> tuple[str, int]:
+    """Meldungen weglassen, die nur das Zeilenende bemängeln → (Text, Anzahl). Gesehen 25.12.2026: 3020-mal „Delete ␍“
+    verdrängte die drei echten Funde aus der gekürzten Ausgabe, und das Modell stellte die ganze Datei um."""
+    lines = strip_ansi(text).split("\n")
+    rest = [ln for ln in lines if not _NUR_ZEILENENDE.match(ln)]
+    return ("\n".join(rest), len(lines) - len(rest)) if len(rest) < len(lines) else (text, 0)
+
+
 def collapse_repeats(lines: list[str]) -> list[str]:
     out: list[str] = []
     prev, count = None, 0

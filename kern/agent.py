@@ -19,6 +19,7 @@ from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwae
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
+from .compact import ZEILENENDEN_NOTIZ
 from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, PRUEFT, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
 
 CHARS_PER_TOKEN = 3.2
@@ -2278,6 +2279,11 @@ class Agent:
     _FAIL_LINE = re.compile(r"FEHLT|ERROR|Error|error:|FAIL|AssertionError|Expected|expected|erwartet|"
                             r"Traceback|Exception", re.I)
 
+    # node -e "…" / python -c "…" mit Schreibfehler: node nennt „[eval]:1“, Python „File "<string>"“
+    _KAPUTTER_EINZEILER = re.compile(r"^\[eval\]:\d+\n(?:.*\n){1,6}?SyntaxError: |"
+                                     r"^ *File \"<string>\", line \d+\n(?:(?! *File ).*\n){1,3}(?:Syntax|Indentation)Error: ", re.M)
+    _ESLINT_SUMME = re.compile(r"^✖ \d+ problems? \(|potentially fixable with the `--fix` option")
+
     @staticmethod
     def _ohne_zahlen(zeile: str) -> str:
         """Fehlerzeile ohne Zeilennummern und Zeiten: Nach einer Änderung rutscht derselbe alte Fehler auf eine andere
@@ -2298,7 +2304,11 @@ class Agent:
                 if cmd == self._fail_cmd or PRUEFT.search(cmd):
                     self._fail_lines, self._fail_cmd, self._file_edits = [], None, {}
             elif not sprache.beginnt(r.summary, "abgelehnt"):
+                if self._KAPUTTER_EINZEILER.search(text):
+                    return None              # das Experiment selbst war falsch geschrieben, das sagt nichts über die Dateien
                 zeilen = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l)]
+                if ZEILENENDEN_NOTIZ in text:                    # die Summen von ESLint zählen die Zeilenenden mit
+                    zeilen = [z for z in zeilen if ZEILENENDEN_NOTIZ not in z and not self._ESLINT_SUMME.search(z)]
                 if not self.toolbox.changes.originals:
                     self._fail_alt |= set(map(self._ohne_zahlen, zeilen))       # schon vor der ersten Änderung rot
                 elif BROAD_TASK.search(self._turn_text):         # Umbau: Diese Fehler gab es schon vorher
@@ -3601,6 +3611,15 @@ class Agent:
                         res = cancellable_chat(self.backend.chat, model, self._with_images(msgs), self._tools(),
                                                int(self.settings["num_ctx"]), on_token, cut_check)
                     except BackendError as e:
+                        # Auch ein gescheiterter Aufruf kostet Zeit. Gesehen 25.12.2026: 220 von 1235 Sekunden waren in den
+                        # Messwerten keinem Schritt zugeordnet, und der Grund stand nirgends.
+                        dauer = time.perf_counter() - t_ruf
+                        offen = getattr(self.backend, "laufend", None)
+                        calls_stats.append({"prompt_tokens": None, "completion_tokens": None, "prompt_ms": None, "gen_ms": None,
+                                            "total_ms": dauer * 1000, "prompt_chars": prompt_chars,
+                                            "thinking_chars": getattr(offen, "thinking_chars", 0), "aborted": True})
+                        from . import protokoll
+                        protokoll.error(f"Modellaufruf nach {dauer:.0f} s gescheitert: {str(e)[:300]}")
                         # Server konnte einen Werkzeugaufruf des Modells nicht lesen (vorübergehend, z. B. bei
                         # Cloud-Modellen): einfach neu fragen statt die Arbeit abzubrechen
                         if UNLESBAR.search(str(e)) and parse_retries < 2:

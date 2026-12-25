@@ -18,7 +18,7 @@ from typing import Callable
 
 from . import github as gh, sprache
 from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, programme, programmpfad
-from .compact import compact_output
+from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
 MAX_READ_LINES = 400
@@ -1302,8 +1302,15 @@ class Toolbox:
                 if stelle:
                     self.seen_files.add(rel)
                     return ToolResult(msg + stelle, sprache.t("Textstelle nicht gefunden"), ok=False)
-                msg += _closest_hint(text, old)
-                if rel not in self.seen_files or self.require_read:
+                hinweis, umgebung = _closest_hint(text, old)
+                msg += hinweis
+                if umgebung and text.count("\n") >= 250:
+                    # Große Datei: die Stelle selbst zeigen. Die Gliederung half nicht weiter, das Modell musste neu lesen
+                    # (gesehen 25.12.2026, nachdem ältere Leseergebnisse aus dem Gedächtnis gefallen waren).
+                    self.seen_files.add(rel)
+                    msg += (f"\nThe real text there (copy old_text exactly from here, without the line numbers; if this is not "
+                            f"the place you mean, use search):\n{umgebung}")
+                elif rel not in self.seen_files or self.require_read:
                     # Statt nur abzulehnen: echten Inhalt gleich mitliefern (spart eine Runde)
                     lines = text.split("\n")
                     if len(lines) <= 250:
@@ -2073,6 +2080,16 @@ class Toolbox:
                              "around it. Do it another way or tell the user.]")
         return self._ergebnis(command, original, code, status, raw, dt, extra, timeout)
 
+    def _zeilenenden_geaendert(self) -> bool:
+        """Hat eine in diesem Auftrag geänderte oder neue Datei CRLF, die es vorher nicht hatte?"""
+        for rel, orig in list(self.changes.originals.items()):
+            try:
+                if b"\r\n" in self.project.resolve(rel).read_bytes() and b"\r\n" not in (orig or b""):
+                    return True
+            except (OSError, ValueError):
+                continue
+        return False
+
     # ---------- I1: Schreibschutz außerhalb des Projekts (Option, nur Windows) ----------
     def _schutz(self, command: str):
         """(Abschottung oder None, Ablehnung oder None). Geht sie nicht, wird gefragt und nie still darauf verzichtet."""
@@ -2137,7 +2154,16 @@ class Toolbox:
         stopp = self._im_befehl_gelesen(command, raw) if code == 0 and not status else None
         if stopp:
             return stopp
-        out = compact_output(raw) + extra
+        n = 0
+        if "␍" in raw or "linebreak-style" in raw:
+            gekuerzt, n = ohne_zeilenenden(raw)
+            if n and self._zeilenenden_geaendert():
+                n = 0                                   # dann sind die Meldungen berechtigt
+        out = compact_output(gekuerzt if n else raw) + extra
+        if n:
+            out += (f"\n[AI Code Assistant left out {n} {ZEILENENDEN_NOTIZ} (CRLF). They are not caused by your edits: edit_file "
+                    "keeps the line endings a file already had, and Git on Windows usually checks files out with CRLF. Do not "
+                    "convert the files; look only at the other messages. Totals in the output still include them.]")
         head = (f"$ {command}\n" + (f"(adapted from: {original})\n" if original != command else "")
                 + f"[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n")
         summary = f"Exit {code} · {dt:.1f} s" if not status else f"{status} · {dt:.1f} s"
@@ -2730,16 +2756,19 @@ def _stelle(text: str, old: str) -> str:
             + "\n".join(f"{k + 1:>5}| {lines[k]}" for k in range(lo, hi)))
 
 
-def _closest_hint(text: str, old: str) -> str:
+def _closest_hint(text: str, old: str) -> tuple[str, str]:
+    """Ähnlichste Zeile zum Anfang von old_text und der Text rundherum (beides leer, wenn nichts ähnlich ist)."""
     first = next((x.strip() for x in old.split("\n") if x.strip()), "")
     if not first:
-        return ""
+        return "", ""
     lines = text.split("\n")
     best = difflib.get_close_matches(first, [x.strip() for x in lines], n=1, cutoff=0.6)
     if not best:
-        return ""
+        return "", ""
     idx = next(i for i, x in enumerate(lines) if x.strip() == best[0])
-    return f"Most similar line is {idx + 1}: {lines[idx].strip()[:200]!r}."
+    lo, hi = max(0, idx - 15), min(len(lines), idx + 26)
+    return (f"Most similar line is {idx + 1}: {lines[idx].strip()[:200]!r}.",
+            "\n".join(f"{k + 1:>5}| {lines[k][:400]}" for k in range(lo, hi)))
 
 
 # ---------------------------------------------------------------- Rückfragen als Auswahl
