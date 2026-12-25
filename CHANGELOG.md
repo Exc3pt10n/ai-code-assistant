@@ -13,6 +13,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - **Falscher Ordner:** Sucht das Modell in einem Ordner, den es nicht gibt, meldet die Suche das jetzt, statt „keine Treffer“ zu sagen.
 
+## 0.30.16 – 25.12.2026
+
+**Tempo**
+- **Kein zweites Prüfskript, egal wie das erste heißt:** Die App erkannte das eigene Prüfskript des Modells nur an Namen wie „test“ oder „check“. Hieß es anders, zum Beispiel `harness.php`, verlangte sie trotzdem einen Selbsttest. Jetzt zählt jedes Skript, das das Modell nach dem Prüfen wieder gelöscht hat, wenn es den geänderten Code wirklich prüft und besteht.
+
 ## 0.30.15 – 25.12.2026
 
 **Tempo**

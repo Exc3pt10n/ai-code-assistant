@@ -13,6 +13,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Fixed**
 - **Wrong folder:** If the model searches in a folder that does not exist, the search now says so instead of reporting “no matches”.
 
+## 0.30.16 – December 25, 2026
+
+**Speed**
+- **No second test script, whatever the first one is called:** The app only recognized the model's own test script by names such as “test” or “check”. With another name, for example `harness.php`, it still asked for a self-test. Now every script counts that the model deleted again after checking, if it really checks the changed code and passes.
+
 ## 0.30.15 – December 25, 2026
 
 **Speed**
