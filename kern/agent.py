@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, hook_ereignisse, hooks, lint, notizen, ocr, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, notizen, ocr, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -159,6 +159,22 @@ FUNDE_BEHEBEN = re.compile(rf"\b{_BEHEBEN}\b[^.?!\n]*\b{_FUNDE}\b|\b{_FUNDE}\b[^
                            rf"\bsetze?\b[^.?!\n]*\b{_FUNDE}\b[^.?!\n]*\bum\b", re.IGNORECASE)
 _NUR_GEFRAGT = re.compile(r"\b(?:wie|warum|wieso|was|welche\w*|ob|how|why|what|which|whether|erklär\w*|explain\w*|"
                           r"beschreib\w*|describe|zu\s+beheb\w*)\b", re.IGNORECASE)
+
+# „Wird master nach dem Merge aktualisiert?“ will eine Antwort, „Kannst du master aktualisieren?“ eine Tat (gesehen
+# 25.12.2026: nach „Ja. Geprüft: …“ hakte die App nach, und das Modell pushte ungefragt auf master)
+_BITTE = re.compile(r"\b(?:bitte|please|(?:kannst|könntest|könnten|würdest|würden|magst|willst)\s+(?:du|sie)|"
+                    r"(?:can|could|would|will)\s+you)\b|"
+                    r"^\W*(?!(?:hast|bist|weißt|meinst|denkst|glaubst|siehst|kennst|findest)\b)\w+st\s+du\b", re.IGNORECASE | re.MULTILINE)
+_JA_NEIN = re.compile(r"^\W*(?:ja|nein|jein|yes|no)\b\W", re.IGNORECASE)
+
+
+def only_asks(text: str, answer: str = "") -> bool:
+    """Reine Frage ohne Bitte um eine Änderung? Mit answer: auch, wenn nach dem Fragezeichen noch etwas steht und
+    das Modell mit Ja oder Nein geantwortet hat."""
+    if "?" not in text or _BITTE.search(text) or needs_write_access(text):
+        return False
+    return text.rstrip().endswith("?") or bool(_JA_NEIN.search(answer))
+
 
 # „Kannst du überflüssige Branches löschen?“: dafür ändert das Modell keine Datei
 _GIT_DINGE = re.compile(r"\b(?:\w+-)?(?:branch(?:es|s)?|zweige?n?|stash(?:es)?|pull[ -]?requests?|worktrees?)\b", re.IGNORECASE)
@@ -3470,8 +3486,8 @@ class Agent:
             wants_new = bool(CREATE_WORDS.search(text))
             if report_mode:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
-            elif is_git_cleanup(text):
-                action_nudges = 99                       # Zweige löschen u. Ä.: dafür ändert sich keine Datei
+            elif is_git_cleanup(text) or only_asks(text):
+                action_nudges = 99                       # Zweige löschen, reine Frage: dafür ändert sich keine Datei
             rueckfrage = ""        # ask_user in diesem Auftrag: "offen" (übersprungen) oder "beantwortet"
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
@@ -3892,6 +3908,8 @@ class Agent:
                         action_nudges = 99     # ausführliche Analyse geliefert – das war die Antwort, kein Versäumnis
                     if not tests_fail and not wants_new and _asks_for_info(visible):
                         action_nudges = 99     # fragt nach fehlender Information (z. B. „wo sind die Tests?“) – berechtigt
+                    if not tests_fail and only_asks(text, visible):
+                        action_nudges = 99               # mit „Ja“ oder „Nein“ beantwortet
                     if rueckfrage == "offen" and not tests_fail:
                         # Frage übersprungen, das Modell ließ es deshalb bleiben: richtig so (gesehen 25.12.2026: nach
                         # dem Nachhaken löschte es zwei nicht gemergte Zweige auf GitHub)
@@ -4291,6 +4309,8 @@ class Agent:
                         if c["name"] == "run_command":
                             self._note_ok_run(c["arguments"], r)
                             self._branch_after_command()
+                            if r.ok and guard.GIT_ERLEDIGT.search(str(c["arguments"].get("command", ""))):
+                                acted = True             # gepusht, gemergt …: Der Auftrag ist umgesetzt, auch ohne Edit
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
                                                   "create_pull_request"):
                             acted = True
@@ -4532,6 +4552,7 @@ class Agent:
                 tool_stats.append({"tool": "checkpoint", "ms": (time.perf_counter() - t_cp) * 1000, "ok": end is not None})
                 if end:
                     self.emit({"type": "savepoint", "turn": tid, "end": end})
+            touched = []
             if cp and ran:
                 # Befehle können Dateien verändert haben, die „Rückgängig“ nicht kennt
                 touched = checkpoint.changed(self.project.root, cp)
@@ -4599,7 +4620,7 @@ class Agent:
                              if m.get("role") == "assistant" and isinstance(m.get("content"), str)
                              and m.get("content").strip()), None)
                 ch = detect_choices(last or "")
-                if getattr(self, "_stalled", False) and not files:
+                if getattr(self, "_stalled", False) and not files and not touched:
                     # Nicht still stehen bleiben: ehrlich sagen, dass nichts umgesetzt wurde, und den Weg anbieten
                     small = int(self.settings.get("num_ctx") or 0) < 16384
                     self.emit({"type": "notice", "turn": tid, "text":

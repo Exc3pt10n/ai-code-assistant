@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.12 – December 25, 2026
+
+**Fixed**
+- **Questions stay questions:** When the model answers a question with “yes” or “no”, the app no longer tells it to change something afterwards. Until now this could make it carry on unasked, for example update and push a branch. Requests such as “Can you change …?” still count as tasks.
+- **“Implement it now” only when nothing has happened:** If the model completed the task with a command, for example `git push`, the buttons “Implement it now” and “Implement a small part first” no longer appear.
+
 ## 0.30.11 – December 25, 2026
 
 **Fixed**

@@ -107,6 +107,10 @@ ASK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(docker|podman)\s+(system\s+prune|rm|rmi|volume\s+rm)\b", _I), "löscht Container/Daten"),
 ]
 
+# Befehle, die einen Git-Auftrag erledigen. Zweig wechseln oder holen zählt nicht: das ist oft nur die Vorbereitung
+GIT_ERLEDIGT = re.compile(r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*(?:push|merge|rebase|commit|cherry-pick|revert|"
+                          r"tag\s+[^\s-]\S*|branch\s+(?:-[dDmMf]|--delete|--move|--force))(?![\w-])", _I)
+
 _DELETE_CMDS = {"rm", "del", "erase", "rd", "rmdir", "remove-item", "ri", "rimraf", "rmtree", "unlink", "shred"}
 _RECURSIVE = re.compile(r"(^|\s)(-\w*r\w*|--recursive|/s|-recurse)\b", _I)
 _ENV_HOME = re.compile(r"(^~|\$home\b|\$env:|%\w+%|\$\{?\w+\}?)", _I)

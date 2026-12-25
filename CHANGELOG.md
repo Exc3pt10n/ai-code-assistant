@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.12 – 25.12.2026
+
+**Behoben**
+- **Fragen bleiben Fragen:** Beantwortet das Modell eine Frage mit „Ja“ oder „Nein“, fordert die App es nicht mehr auf, danach noch etwas zu ändern. Bisher konnte es deshalb ungefragt weiterarbeiten, zum Beispiel einen Zweig aktualisieren und hochladen. Bitten wie „Kannst du … ändern?“ gelten weiter als Auftrag.
+- **„Jetzt umsetzen“ nur, wenn nichts passiert ist:** Hat das Modell den Auftrag mit einem Befehl erledigt, zum Beispiel mit `git push`, erscheinen die Knöpfe „Jetzt umsetzen“ und „Erst einen kleinen Teil umsetzen“ nicht mehr.
+
 ## 0.30.11 – 25.12.2026
 
 **Behoben**
