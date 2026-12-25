@@ -174,9 +174,10 @@ CATALOG = [
     {"name": "gemma4:31b", "tier": 7, "gb": 20.0, "kind": "Allgemein · gründlich", "ctx": 32768,
      "probe": "gemma4:31b-cloud",
      "messung": {"quelle": "Cloud-Gegenprobe", "text": "schwer 14/15 · sehr schwer 12/15 · großes Projekt 5/9",
-                 "detail": "3 Durchläufe mit gemma4:31b-cloud, Gedächtnis 32.768 Token, Version 0.4.9"},
-     "hint": "Für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090). Das stärkste Modell in unseren "
-             "Messungen, das noch auf einen Rechner passt. Gedächtnis 32.768 Token passt mit hinein."},
+                 "detail": "3 Durchläufe mit gemma4:31b-cloud, Gedächtnis 32.768 Token, Version 0.4.9. Lokal rechnet das Modell viel langsamer."},
+     "hint": "Für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090). Löst als Cloud-Fassung auch "
+             "schwere Aufgaben. Lokal gründlich, aber langsam: auf einer RX 7900 XTX rund 15 Token/s, dort endeten viele "
+             "Aufgaben im Modellvergleich am Zeitlimit."},
     {"name": "gemma4:26b-a4b", "tier": 6, "gb": 18.0, "min_gb": 16, "kind": "Allgemein · schnell (MoE)",
      "ctx": 16384,
      "hint": "Für Grafikkarten mit 16 GB: passt nicht ganz hinein, rechnet pro Wort aber nur mit einem kleinen "

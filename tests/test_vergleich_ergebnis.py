@@ -1,0 +1,95 @@
+"""Ergebnis des Modellvergleichs: abgebrochene Läufe, Zeitlimit, vorsichtige Aussage und der Text zum Teilen."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from kern import compare
+from test_core import CompareBackend, settings
+
+UI = Path(compare.__file__).parent / "ui"
+
+
+@pytest.fixture(autouse=True)
+def ordner(tmp_path, monkeypatch):
+    monkeypatch.setattr(compare, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(compare, "_measured_cache", None)
+    return tmp_path
+
+
+def _modell(name, geloest, versuche=6, **mehr):
+    tasks = [{"id": f"t{i}", "task": f"Geheimer Titel {i}", "sprache": "Python", "ok": i < geloest, "seconds": 10.0 + i, "run": 1,
+              "detail": r"C:\Users\ich\geheim.py"} for i in range(versuche)]
+    return {"model": name, "solved": geloest, "attempts": versuche, "repeats": 1, "tasks": tasks, "num_ctx": 24576, "gpu_percent": 100,
+            "tps": 75.5, **mehr}
+
+
+def _stand(*modelle, **mehr):
+    return {"results": list(modelle), "suite": "schwer", "stopped": False, "version": "0.30.5", "karte": "RX 7900 XTX", "zeitlimit": 420, **mehr}
+
+
+def test_cancelled_task_is_not_a_failure_of_the_model(tmp_path):
+    be = CompareBackend()
+    chat, stopp = be.chat, []
+
+    def abbrechen(*a, **k):
+        stopp.append(1)                                  # der Nutzer bricht während der ersten Aufgabe ab
+        return chat(*a, **k)
+    be.chat = abbrechen
+    r = compare.run(be, settings(tmp_path), ["schlecht"], lambda e: None, lambda: bool(stopp), task_timeout=60)[0]
+    assert [t.get("skipped") for t in r["tasks"]] == [True] and r["attempts"] == 0 and compare.failed_ids(r) == []
+    assert compare.last_result()["stopped"] is True      # auch nach einem Neustart
+    assert compare.measured() == {}
+
+
+def test_cancelled_run_is_no_reference():
+    def lauf(**mehr):
+        return {"zeit": "2026-12-22 10:00:00", "umfang": "schwer", "ergebnisse": [_modell("m", 1)], **mehr}
+    neu = _modell("m", 3)
+    assert compare.previous([lauf()], neu, "schwer")["solved"] == 1
+    assert compare.previous([lauf(abgebrochen=True)], neu, "schwer") is None
+    assert compare.previous([lauf()], _modell("m", 3, 12), "schwer") is None      # „+2 gelöst“ wären nur mehr Versuche
+
+
+def test_run_stores_what_others_need_to_judge_it(tmp_path):
+    compare.run(CompareBackend(), settings(tmp_path), ["gut"], lambda e: None, lambda: False, task_timeout=60, karte="RX 7900 XTX")
+    e = json.loads((tmp_path / "modellvergleich.jsonl").read_text(encoding="utf-8"))
+    assert e["karte"] == "RX 7900 XTX" and e["zeitlimit"] == 60 and "abgebrochen" not in e
+    last = compare.last_result()
+    assert last["karte"] == "RX 7900 XTX" and last["version"] and not last["stopped"]
+
+
+def test_statement_is_careful():
+    assert "deutlich mehr" in compare.fazit(_stand(_modell("a", 6), _modell("b", 0)))
+    assert "Kein klarer Sieger" in compare.fazit(_stand(_modell("a", 4), _modell("b", 3)))
+    assert compare.fazit(_stand(_modell("a", 6))) == ""
+    assert "geraten" in compare.fazit(_stand(_modell("a", 6), _modell("b", 0, 3)))
+    assert "geraten" in compare.fazit(_stand(_modell("a", 6), _modell("b", 0), stopped=True))
+    assert "mindestens 5" in compare.fazit(_stand(_modell("a", 3, 3), _modell("b", 0, 3)))
+
+
+def test_shared_text_has_conditions_but_nothing_private():
+    a, b = _modell("a", 2), _modell("b:cloud", 6)
+    a["tasks"][5]["detail"] = "Zeitlimit (420 s) überschritten – Stand bis dahin: OK"      # so stand es bis 0.30.4 da
+    text = compare.teilen(_stand(a, b))
+    assert "0.30.5" in text and "RX 7900 XTX" in text and "7 Minuten" in text and compare.PROJEKTSEITE in text
+    zeilen = [z for z in text.splitlines() if z.startswith("| ")][1:]
+    assert zeilen == ["| b:cloud | 6 / 6 | 0 | 12 s | 75,5 | 24.576 | Cloud |", "| a | 2 / 6 | 1 | 12 s | 75,5 | 24.576 | 100 % |"]
+    assert "geheim" not in text.lower()
+    a["tasks"][0]["sprache"] = "Firmensprache"
+    assert "Firmensprache" not in compare.teilen(_stand(a, suite="eigene"))
+
+
+def test_no_general_text_for_project_or_crosscheck():
+    assert compare.teilen(_stand(_modell("a", 2), suite="projekt")) == ""
+    assert compare.teilen(_stand(_modell("a", 2), gegenprobe={"von": "x"})) == ""
+    assert compare.anzeige(None) is None and compare.anzeige({"results": []}) == {"results": []}
+    alt = {"results": [{"model": "m", "solved": 1, "tasks": [{"task": "x", "ok": True}]}]}      # vor 0.2: ohne attempts
+    assert compare.anzeige(alt)["teilen"] == ""
+
+
+def test_models_window_uses_keys_not_translated_text():
+    """measureLine griff auf T("schwer") zu: Auf Englisch fehlten die Ergebnisse der schweren Aufgaben."""
+    zeile = re.search(r"function measureLine.*?\n}", (UI / "app.js").read_text(encoding="utf-8"), re.S)[0]
+    assert "T(" not in zeile

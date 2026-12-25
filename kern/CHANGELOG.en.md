@@ -2,6 +2,20 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.5 – December 25, 2026
+
+**Metrics & comparison**
+- **Result at a glance:** One row per model with tasks solved, time per task, writing speed and context, best first. With several models, one sentence says whether the gap is clear or may be chance.
+- **Too slow is not wrong:** Tasks where time ran out are now marked separately. The app also says how many of them were already correct.
+- **Share result:** turns the comparison into a table for Reddit, GitHub or forums, with version, graphics card and time limit. It contains no code, paths, task titles or prompts.
+- **Clearer:** “Without thinking” is next to the model instead of in a row of its own. Before you start, you see how many attempts it will be and how long each may take at most.
+- **Error report:** The tab says more precisely what the report contains and why it does not belong in public posts.
+
+**Fixed**
+- **Cancelled comparisons:** The task during which you cancel no longer counts as a failure of the model. A cancelled run is still marked as such after a restart and is no longer used as a reference.
+- **App in English:** Your own results for the hard tasks were missing in the “Models” window. After switching the language, the table for the standard tasks stayed empty and task titles were still shown in the old language.
+- **Recommendation for gemma4:31b:** The text called it the strongest model, but only the cloud version had been measured. It now says that the model is slow locally.
+
 ## 0.30.3 – December 25, 2026
 
 **Speed**

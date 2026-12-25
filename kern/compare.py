@@ -65,12 +65,14 @@ TASKS = [
 for _t in TASKS:
     _t["sprache"] = "Python"
 
+PROJEKTSEITE = "https://github.com/Exc3pt10n/ai-code-assistant"
+
 # Aufgabenumfänge, die im Modellvergleich wählbar sind
 SUITES = {
     "standard": {"titel": "3 Standardaufgaben", "hinweis": "Rechnungsprogramm in Python: Fehler beheben, "
                                                           "neue Funktion, Frage zum Code"},
-    "sammlung": {"titel": "Aufgabensammlung", "hinweis": "kleine Aufgaben in Python, JavaScript und SQL"},
-    "schwer": {"titel": "Schwere Aufgaben", "hinweis": "mehrere Dateien, genaue Spezifikationen, Randfälle"},
+    "sammlung": {"titel": "Aufgabensammlung", "hinweis": "Kleine Aufgaben, jede mit eigenem Startprojekt"},
+    "schwer": {"titel": "Schwere Aufgaben", "hinweis": "Mehrere Dateien, genaue Vorgaben, Randfälle"},
     "sehrschwer": {"titel": "Sehr schwere Aufgaben", "hinweis": "Schnittstelle ändern und alle Aufrufer anpassen, "
                                                                 "Fehler aus Stacktrace, Refactoring mit Tests, Migration"},
     "sprachen": {"titel": "Meine Sprachen", "hinweis": "C#, PHP (auch eine Webseite), T-SQL und ABAP, dazu je ein C#- und PHP-Projekt ohne Tests. Aufgaben ohne "
@@ -358,8 +360,11 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
         ok, detail, score = False, sprache.t("Abbruch: {0}", end["error"]), 0.0
     else:
         ok, detail, score = grade_points(task, dest, answer)
+    if should_stop() and not ok:                 # vom Nutzer abgebrochen: sagt nichts über das Modell
+        return {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": False,
+                "skipped": True, "detail": sprache.t("nicht gewertet – abgebrochen"), "seconds": 0, "calls": 0, "out_tokens": 0, "tps": None}
     return {"id": task["id"], "task": sprache.t(task["titel"]), "sprache": task.get("sprache", "Python"), "ok": ok,
-            "detail": detail, "score": round(score, 3),
+            "detail": detail, "score": round(score, 3), **({"zeitlimit": True} if timed_out.is_set() else {}),
             **({"beweis": befund["status"],
                 "befund": {k: befund.get(k) for k in ("grund", "vorher", "gegenprobe", "alte_tests", "sekunden")}}
                if befund else {}),
@@ -372,14 +377,15 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
 def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         should_stop: Callable[[], bool], task_timeout: float = 420, quality: bool = False,
         repeats: int = 1, suite: str = "standard", cloud_ctx: int | None = None,
-        only: list[str] | None = None, gegenprobe: dict | None = None) -> list[dict]:
+        only: list[str] | None = None, gegenprobe: dict | None = None, karte: str = "") -> list[dict]:
     """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}.
 
     quality=True: voller Kontext (auch wenn ein Teil auf dem Prozessor läuft) und Zeitlimit 3 Stunden.
     repeats: jede Aufgabe so oft – ein einzelner Lauf ist bei kleinen Modellen oft Zufall.
     suite: "standard" (3 Aufgaben am Rechnungsprogramm) oder "sammlung" (Aufgabensammlung).
     cloud_ctx: Gedächtnis für Cloud-Modelle (None = groß, CLOUD_CTX). Kleiner gewählt, zeigt ein Cloud-Lauf, was
-    dasselbe Modell lokal mit begrenztem Grafikspeicher schaffen würde."""
+    dasselbe Modell lokal mit begrenztem Grafikspeicher schaffen würde.
+    karte: Name der Grafikkarte, steht beim Ergebnis (ohne sie sagt eine Zeit niemandem etwas)."""
     suite = suite if suite in SUITES else "standard"
     tasks = tasks_for(suite)
     if only:                       # Q4: nur ausgewählte Aufgaben (Gegenprobe der gescheiterten)
@@ -424,10 +430,12 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         hist = history()
         for r in results:
             r["version"] = __version__
-            r["prev"] = previous(hist, r, suite, projekt_kennung)
+            r["prev"] = None if should_stop() else previous(hist, r, suite, projekt_kennung)
         try:
             with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "version": __version__, "texte": sprache.aktuell(),
+                                    "karte": karte, **({"zeitlimit": task_timeout} if not quality else {}),
+                                    **({"abgebrochen": True} if should_stop() else {}),
                                     **({"nur": list(only)} if only else {}),
                                     **({"projekt": projekt_kennung} if projekt_kennung else {}),
                                     **({"gegenprobe": gp_save} if gp_save else {}),
@@ -472,7 +480,7 @@ def measured() -> dict:
         return _measured_cache[1]
     out: dict = {}
     for e in history(1000):
-        if e.get("nur") or e.get("umfang") == "projekt":      # Teil-Läufe und einzelne Projekte sagen nichts Allgemeines
+        if e.get("nur") or e.get("abgebrochen") or e.get("umfang") == "projekt":      # Teil-Läufe und einzelne Projekte sagen nichts Allgemeines
             continue
         suite = e.get("umfang") or "standard"
         for r in e.get("ergebnisse") or []:
@@ -491,16 +499,18 @@ def measured() -> dict:
 
 
 def previous(hist: list[dict], res: dict, suite: str, projekt: str = "") -> dict | None:
-    """Letzter früherer Lauf mit demselben Modell, Umfang, gleicher Sprache der Aufträge und gleich vielen Durchläufen – für „+2 gelöst“."""
+    """Letzter früherer Lauf mit demselben Modell, Umfang, gleicher Sprache der Aufträge und gleich vielen Versuchen – für „+2 gelöst“."""
     for e in reversed(hist):
-        if (e.get("umfang") or "standard") != suite or (e.get("projekt") or "") != projekt or e.get("nur") or (e.get("texte") or "de") != sprache.aktuell():
+        if (e.get("umfang") or "standard") != suite or (e.get("projekt") or "") != projekt or e.get("nur") or e.get("abgebrochen") \
+                or (e.get("texte") or "de") != sprache.aktuell():
             continue
         for r in e["ergebnisse"]:
             if r.get("model") == res.get("model") and (r.get("repeats") or 1) == (res.get("repeats") or 1) \
-                    and not r.get("error") and r.get("tasks"):
+                    and bool(r.get("quality")) == bool(res.get("quality")) and not r.get("error") and r.get("tasks") \
+                    and res.get("attempts") in (None, r.get("attempts", len(r["tasks"]))):      # sonst wäre „+2 gelöst“ nur mehr Versuche
                 return {"zeit": e.get("zeit"), "version": e.get("version") or r.get("version"),
                         "solved": r.get("solved", 0), "attempts": r.get("attempts", len(r.get("tasks") or [])),
-                        "points": r.get("points"), "seconds": r.get("seconds")}
+                        "points": r.get("points"), "seconds": r.get("seconds"), "num_ctx": r.get("num_ctx")}
     return None
 
 
@@ -515,8 +525,69 @@ def last_result() -> dict | None:
         zeit = time.strftime("%d.%m.%Y %H:%M", time.strptime(zeit, "%Y-%m-%d %H:%M:%S"))
     except ValueError:
         pass
-    return {"results": e["ergebnisse"], "stopped": False, "error": None, "suite": e.get("umfang") or "standard",
-            "time": zeit, **({"projekt": e["projekt"]} if e.get("projekt") else {}), **({"gegenprobe": e["gegenprobe"]} if e.get("gegenprobe") else {})}
+    return {"results": e["ergebnisse"], "stopped": bool(e.get("abgebrochen")), "error": None, "suite": e.get("umfang") or "standard",
+            "time": zeit, "zeit": e.get("zeit") or "", **{k: e[k] for k in ("version", "karte", "zeitlimit") if e.get(k)}, **({"projekt": e["projekt"]} if e.get("projekt") else {}), **({"gegenprobe": e["gegenprobe"]} if e.get("gegenprobe") else {})}
+
+
+def am_zeitlimit(t: dict) -> bool:
+    """Endete der Lauf am Zeitlimit? Ergebnisse bis 0.30.4 sagen es nur im Text."""
+    return bool(t.get("zeitlimit")) or sprache.beginnt(t.get("detail") or "", "Zeitlimit (", "Time limit (")
+
+
+def teilen(last: dict) -> str:
+    """Ergebnis zum Weitergeben als Tabelle, mit allem, was andere zum Einordnen brauchen. Keine Aufgabentitel, Pfade oder Begründungen:
+    Bei eigenen Aufgaben stünde dort etwas aus fremden Projekten."""
+    gut = [r for r in last.get("results") or [] if not r.get("error") and r.get("attempts")]
+    if not gut or last.get("gegenprobe") or last.get("suite") == "projekt":        # „Mein Projekt“ hat einen eigenen Text (eichung.teilen)
+        return ""
+    suite = last.get("suite") or "standard"
+    alle = [t for r in gut for t in r.get("tasks") or [] if not t.get("skipped")]
+    sprachen = {t.get("sprache") or "Python" for t in alle}
+    if suite == "eigene":
+        sprachen &= set(eigene_aufgaben.SPRACHEN.values())
+    n = len({t.get("id") or t.get("task") for t in alle})
+    runs = max(r.get("repeats") or 1 for r in gut)
+    kopf = [sprache.t("Modellvergleich mit AI Code Assistant {0}", last["version"]) if last.get("version") else sprache.t("Modellvergleich mit AI Code Assistant"), "",
+            sprache.t("Umfang „{0}“: {1} Aufgaben ({2}), Durchläufe je Aufgabe: {3}. Bewertet mit automatischen Prüfungen, die das Modell nicht sieht.",
+                      sprache.t(SUITES.get(suite, SUITES["standard"])["titel"]), n, ", ".join(sorted(sprachen)) or "–", runs)]
+    if last.get("zeitlimit"):
+        kopf.append(sprache.t("Zeitlimit je Aufgabe: {0} Minuten.", round(last["zeitlimit"] / 60)))
+    if last.get("karte"):
+        kopf.append(sprache.t("Grafikkarte: {0}", last["karte"]))
+    if last.get("stopped"):
+        kopf.append(sprache.t("Der Lauf wurde abgebrochen, das Ergebnis ist unvollständig."))
+    spalten = [sprache.t(x) for x in ("Modell", "Gelöst", "Am Zeitlimit", "Zeit je Aufgabe (Median)", "Token/s", "Kontext", "Im Grafikspeicher")]
+    out = [*kopf, "", "| " + " | ".join(spalten) + " |", "|" + "---|" * len(spalten)]
+    for r in sorted(gut, key=lambda r: -r["solved"] / r["attempts"]):
+        cloud = is_cloud_model(r["model"].split(" ")[0])
+        name = r["model"] + (sprache.t(" (Qualitätstest)") if r.get("quality") else "")
+        out.append("| " + " | ".join((name.replace("|", "/"), f"{r['solved']} / {r['attempts']}", str(sum(map(am_zeitlimit, r["tasks"]))),
+                                       f"{round(eichung._sekunden(r))} s", sprache.zahl(r["tps"]) if r.get("tps") else "–",
+                                       sprache.tausend(r["num_ctx"]) if r.get("num_ctx") else "–",
+                                       "Cloud" if cloud else "–" if r.get("gpu_percent") is None else f"{r['gpu_percent']} %")) + " |")
+    urteil = fazit(last)
+    return "\n".join([*out, "", *([urteil] if urteil else []), sprache.t("Eine kleine Stichprobe mit diesem Programm auf diesem Rechner, keine allgemeine Rangliste."),
+                      PROJEKTSEITE])
+
+
+def fazit(last: dict) -> str:
+    """Vorsichtige Aussage in einem Satz, wenn mehrere Modelle vollständig gemessen wurden (Regeln wie bei der Eichung)."""
+    gut = [r for r in last.get("results") or [] if not r.get("error") and r.get("attempts")]
+    if len(gut) < 2 or last.get("gegenprobe") or last.get("suite") == "projekt":
+        return ""
+    if last.get("stopped") or len({r["attempts"] for r in gut}) > 1:
+        return sprache.t("Nicht alle Modelle haben dieselben Aufgaben bearbeitet. Ein Vergleich wäre geraten.")
+    return eichung.auswerten(gut)["text"]
+
+
+def anzeige(last: dict | None) -> dict | None:
+    """Letztes Ergebnis für die Oberfläche, mit Aussage und Text zum Teilen in der eingestellten Sprache."""
+    if not last or not last.get("results"):
+        return last
+    try:
+        return {**last, "fazit": fazit(last), "teilen": teilen(last)}
+    except (KeyError, TypeError, ValueError):            # Ergebnis einer sehr alten Version: Tabelle geht auch ohne
+        return last
 
 
 def failed_ids(res: dict) -> list[str]:
@@ -548,9 +619,9 @@ def verdict(local: dict, cloud: dict) -> list[dict]:
         if not cl or all(t.get("skipped") for t in cl) or cloud.get("error"):
             fazit, art = sprache.t("nicht geprüft – die Gegenprobe lief nicht"), "offen"
         elif n_cl:
-            fazit, art = sprache.t("lösbar – das lokale Modell ist hier zu schwach"), "modell"
+            fazit, art = sprache.t("lösbar – es liegt eher am lokalen Modell"), "modell"
         else:
-            fazit, art = sprache.t("auch das Cloud-Modell scheitert – Aufgabe oder App prüfen"), "app"
+            fazit, art = sprache.t("auch das andere Modell scheitert – vielleicht liegt es an Aufgabe oder App"), "app"
         out.append({"id": tid, "task": title, "lokal": f"{sum(1 for t in lo if t.get('ok'))}/{len(lo)}",
                     "cloud": f"{n_cl}/{len(cl)}", "fazit": fazit, "art": art,
                     "detail": (cl[0].get("detail") if cl else "") or ""})

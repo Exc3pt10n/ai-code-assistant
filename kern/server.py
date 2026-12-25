@@ -340,7 +340,7 @@ class App:
             "pulling": self.pulling,
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
             "eichung": self.eichung.info({m["name"] for m in models}, ((self.hardware or {}).get("gpu") or {}).get("name") or ""),
-            "compare": {"running": self.comparing and not self.eichung.laeuft, "last": self.compare_last,
+            "compare": {"running": self.comparing and not self.eichung.laeuft, "last": compare.anzeige(self.compare_last),
                         "progress": self.compare_progress if self.comparing else None,
                         "tasks": [{"id": t["id"], "titel": sprache.t(t["titel"]), "prompt": sprache.t(t["prompt"])} for t in compare.TASKS],
                         "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
@@ -1512,6 +1512,8 @@ class App:
                 pr.update(done=ev["done"], total=ev.get("total"))
             self.bus.publish(ev)
 
+        karte = ((self.hardware or {}).get("gpu") or {}).get("name") or ""
+
         def work():
             results, error = [], None
             marke = eichung.kennung(self.eichung.root()) if suite == "projekt" else ""
@@ -1520,13 +1522,15 @@ class App:
                     results = compare.run(self.backend, self.settings, models,
                                           publish, lambda: self.compare_stop, quality=quality,
                                           repeats=repeats, suite=suite, cloud_ctx=cloud_ctx, only=only,
-                                          gegenprobe=gegenprobe)
+                                          gegenprobe=gegenprobe, karte=karte)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
                 self.comparing = False
                 self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error, "suite": suite,
-                                     "time": time.strftime("%d.%m.%Y %H:%M")}
+                                     "time": time.strftime("%d.%m.%Y %H:%M"), "zeit": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                     "version": __version__, "karte": karte,
+                                     **({} if quality else {"zeitlimit": max(420, compare.SUITES.get(suite, {}).get("zeitlimit", 0))})}
                 if marke:
                     self.compare_last["projekt"] = marke
                 if gegenprobe:
