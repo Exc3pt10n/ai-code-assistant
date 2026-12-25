@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.21 – December 25, 2026
+
+**Fixed**
+- **Model server cannot read a tool call:** The app then sent the same request twice more and gave up at the third error. With Ollama 0.40.25 and muse-glimmer-1.5, several tasks failed this way when writing the first file. It now points out the error to the model first. If that fails too, the model writes its calls as text and the app reads them itself. Ollama 0.40.26 also reads this model's calls less strictly, so updating is worthwhile.
+
 ## 0.30.17 – December 25, 2026
 
 **Speed**
