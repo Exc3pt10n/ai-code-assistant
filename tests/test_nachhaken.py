@@ -138,3 +138,28 @@ def test_described_only_still_offers_the_buttons(tmp_path):
     ("git fetch upstream", False), ("git branch -a", False)])
 def test_which_git_commands_finish_a_task(befehl, ja):
     assert bool(guard.GIT_ERLEDIGT.search(befehl)) == ja
+
+
+# ---------- Bericht vom 25.12.2026, 14:59 Uhr: 1257 s „Werkzeugzeit“, während die Rückfrage zur Websuche offen stand ----------
+def test_question_from_the_report_is_only_a_question():
+    assert only_asks("Wenn wir jetzt per PR von dem Refactor Branch auf den Master von unserem Fork gehen, ist der dann wieder synchron?")
+
+
+def test_waiting_for_the_user_is_not_tool_time(tmp_path):
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    p = Project(str(root))
+    p.refresh()
+    events, dann = [], []
+
+    def emit(e):
+        events.append(e)
+        if e["type"] == "permission":
+            threading.Timer(0.8, lambda: dann.append(ag.answer_permission(e["id"], "skip"))).start()
+    ag = Agent(p, FakeBackend([FRAGE, "Ich ändere nichts."]), settings(tmp_path, permission_mode="alles"), emit)
+    ag.run_turn("Entferne alte Einträge")
+    s = next(e["stats"] for e in reversed(events) if e.get("stats"))
+    schritt = next(e for e in events if e["type"] == "step_end")
+    assert dann == [True] and s["wait_ms"] >= 750 and s["tool_ms"] < 500 and schritt["ms"] < 500
+    assert s["total_ms"] >= s["wait_ms"] and ag.session_stats["wait_ms"] == s["wait_ms"]
