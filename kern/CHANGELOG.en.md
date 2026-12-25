@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.17 – December 25, 2026
+## 0.30.18 – December 25, 2026
 
 **New**
 - **Looking things up instead of inventing them:** The model can now check whether a function, hook or key from a library really exists and how it is used. It searches the packages installed for your project (npm, Composer, Python environment, NuGet), without internet access.
