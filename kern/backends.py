@@ -443,7 +443,10 @@ class OllamaBackend:
         out = []
         for m in messages:
             if m["role"] == "assistant" and m.get("tool_calls"):
+                # Mit Überlegung, wie in der Anleitung von Ollama: Sonst plant das Modell nach jedem Werkzeug von vorn
+                # (gemessen 25.12.2026: bis zu zehnmal hintereinander 5.000 bis 20.000 Zeichen vor der ersten Änderung).
                 out.append({"role": "assistant", "content": m.get("content", ""),
+                            **({"thinking": m["_denken"]} if m.get("_denken") else {}),
                             "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}}
                                            for c in m["tool_calls"]]})
             elif m["role"] == "tool":

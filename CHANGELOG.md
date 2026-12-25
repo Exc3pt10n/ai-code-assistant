@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.3 – 25.12.2026
+
+**Tempo**
+- **Überlegungen bleiben erhalten:** Bisher vergaß das Modell nach jedem Schritt, was es sich überlegt hatte, und plante oft mehrmals von vorn. Jetzt bekommt es seine Überlegungen bei den nächsten Schritten wieder mit (nur mit Ollama). Wird das Gedächtnis knapp, fallen die ältesten zuerst weg.
+
 ## 0.30.2 – 25.12.2026
 
 **Behoben**

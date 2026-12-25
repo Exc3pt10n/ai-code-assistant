@@ -231,6 +231,7 @@ DEFAULTS = {
     "window": {},                   # Fenstergröße, -position und „maximiert“ vom letzten Mal                    # Text in Bildern erkennen, wenn das Modell keine Bilder sehen kann
     "ollama_no_mmap": "auto",       # E3: use_mmap=false, wenn das Modell ganz in den Grafikspeicher passt (True/False fest)
     "think": True,                  # denkende Modelle (z. B. qwen3) überlegen vor der Antwort
+    "think_keep": True,             # seine Überlegungen bekommt das Modell bei den nächsten Schritten wieder mit
     "max_output_tokens": 3000,      # Obergrenze pro Modellantwort (gegen endloses Weiterschreiben)
     "command_timeout": 180,
     "recent_projects": [],
