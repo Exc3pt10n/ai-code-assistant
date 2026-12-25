@@ -8,6 +8,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Empfohlen für deinen PC:** Der Bereich nennt jetzt immer das Modell, das für deine Kartengröße am besten abgeschnitten hat, auch wenn es schon installiert ist. Bisher blendete er installierte Modelle aus und zeigte das nächste aus der Liste. Bei 24 GB stand dort deshalb gemma4:26b-a4b, ein ungemessenes Modell für 16-GB-Karten, statt muse-glimmer-1.5.
 - **Kleinere Karten:** Bei 8 und 12 GB nennt der Bereich nur noch das gemessene qwen3.5:9b, bei 16 GB zusätzlich gemma4:26b-a4b mit dem Hinweis, dass es noch nicht gemessen ist. Karten, die etwas weniger als 16 GB melden, bekommen dieselbe Empfehlung wie bei der Ersteinrichtung.
 
+## 0.30.13 – 25.12.2026
+
+**Messwerte**
+- **Warten zählt nicht als Arbeit:** Steht eine Rückfrage offen, zum Beispiel zur Websuche, zählte die App die Zeit bis zu deiner Antwort als Werkzeugzeit. Jetzt steht sie eigens als „Warten auf deine Antwort“ in den Messwerten, und die Zeit unter der Antwort enthält sie nicht mehr.
+
 ## 0.30.12 – 25.12.2026
 
 **Behoben**

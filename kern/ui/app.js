@@ -2155,10 +2155,11 @@ function sessionStatsHtml() {
     return T`<h3>Diese Sitzung</h3><p class="explain">Noch keine Aufgaben. Nach jeder Aufgabe misst AI Code Assistant, wofür die
       Zeit gebraucht wurde (auch in <code>messungen.jsonl</code> im Datenordner).</p>`;
   }
-  const load = s.load_ms || 0;
-  const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms - load);
+  const load = s.load_ms || 0, wait = s.wait_ms || 0;
+  const other = Math.max(0, s.total_ms - s.prompt_ms - s.gen_ms - s.tool_ms - load - wait);
   const parts = [[T("Lesen (Eingabe verarbeiten)"), s.prompt_ms, "#6366f1"], [T("Schreiben (Antwort erzeugen)"), s.gen_ms, "#22c55e"],
-    [T("Werkzeuge (Suche, Tests …)"), s.tool_ms, "#f59e0b"], [T("Modell laden"), load, "#ef4444"], [T("Sonstiges"), other, "#94a3b8"]]
+    [T("Werkzeuge (Suche, Tests …)"), s.tool_ms, "#f59e0b"], [T("Modell laden"), load, "#ef4444"],
+    [T("Warten auf deine Antwort"), wait, "#0ea5e9"], [T("Sonstiges"), other, "#94a3b8"]]
     .filter((p, i) => i < 3 || p[1] > 0);
   const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
   const reread = s.read_chars ? Math.round((100 * s.reread_chars) / s.read_chars) : 0;
@@ -3694,11 +3695,12 @@ function handle(ev) {
       }
       const s = ev.stats;
       if (s) {
-        const short = [fmtMs(s.total_ms)];
+        const short = [fmtMs(s.total_ms - (s.wait_ms || 0))];     // ohne die Zeit, in der eine Rückfrage offen war
         if (s.tokens_per_s) short.push(T`${String(s.tokens_per_s).replace(".", KOMMA)} Token/s`);
         const full = [T`Gesamt ${fmtMs(s.total_ms)}`];
         if (s.model_ms) full.push(T`Modell ${fmtMs(s.model_ms)}`);
         if (s.tool_ms) full.push(T`Werkzeuge ${fmtMs(s.tool_ms)}`);
+        if (s.wait_ms > 1000) full.push(T`Warten auf deine Antwort ${fmtMs(s.wait_ms)}`);
         if (s.prompt_tokens) full.push(T`${fmtNum(s.prompt_tokens)} Token gelesen`);
         if (s.completion_tokens) full.push(T`${fmtNum(s.completion_tokens)} Token geschrieben`);
         const st = el("span", "turn-stats", short.join(" · "));

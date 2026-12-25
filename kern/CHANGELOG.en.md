@@ -8,6 +8,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Recommended for your PC:** This section now always names the model that did best for your card size, even if it is already installed. Until now it hid installed models and showed the next one on the list. With 24 GB it therefore showed gemma4:26b-a4b, an unmeasured model for 16 GB cards, instead of muse-glimmer-1.5.
 - **Smaller cards:** With 8 and 12 GB the section now only names the measured qwen3.5:9b, with 16 GB also gemma4:26b-a4b with a note that it has not been measured yet. Cards that report slightly less than 16 GB get the same recommendation as in the initial setup.
 
+## 0.30.13 – December 25, 2026
+
+**Metrics**
+- **Waiting no longer counts as work:** While a question was open, for example about a web search, the app counted the time until your answer as tool time. It now appears separately as “Waiting for your answer” in the metrics, and the time below the answer no longer includes it.
+
 ## 0.30.12 – December 25, 2026
 
 **Fixed**
