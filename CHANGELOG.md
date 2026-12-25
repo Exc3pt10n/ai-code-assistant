@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.13 – 25.12.2026
+
+**Messwerte**
+- **Warten zählt nicht als Arbeit:** Steht eine Rückfrage offen, zum Beispiel zur Websuche, zählte die App die Zeit bis zu deiner Antwort als Werkzeugzeit. Jetzt steht sie eigens als „Warten auf deine Antwort“ in den Messwerten, und die Zeit unter der Antwort enthält sie nicht mehr.
+
 ## 0.30.12 – 25.12.2026
 
 **Behoben**

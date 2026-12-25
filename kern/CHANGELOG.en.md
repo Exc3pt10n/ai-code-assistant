@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.13 – December 25, 2026
+
+**Metrics**
+- **Waiting no longer counts as work:** While a question was open, for example about a web search, the app counted the time until your answer as tool time. It now appears separately as “Waiting for your answer” in the metrics, and the time below the answer no longer includes it.
+
 ## 0.30.12 – December 25, 2026
 
 **Fixed**

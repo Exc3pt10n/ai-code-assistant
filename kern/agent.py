@@ -1157,6 +1157,7 @@ class Agent:
         self._digests = {p: e.digest for p, e in project.files.items()}
         self.busy = False
         self.turn_id = ""
+        self._wait_ms = 0.0            # so lange stand eine Rückfrage dieses Auftrags offen – das ist keine Werkzeugzeit
         self.session_stats = {"turns": 0, "prompt_tokens": 0, "completion_tokens": 0,
                               "prompt_ms": 0.0, "gen_ms": 0.0, "tool_ms": 0.0, "total_ms": 0.0,
                               "reread_chars": 0, "read_chars": 0, "prompt_chars": 0,
@@ -1191,7 +1192,9 @@ class Agent:
         if self._stop:                       # „Stopp“ genau dazwischen hat diese Frage noch nicht gesehen
             ev.set()
         self.emit({"type": "permission", "id": pid, "turn": self.turn_id, "kind": kind, **detail})
+        t0 = time.perf_counter()
         ev.wait()
+        self._wait_ms += (time.perf_counter() - t0) * 1000
         ans = self._pending.pop(pid)["answer"]
         self.emit({"type": "permission_done", "id": pid, "answer": ans})
         return ans
@@ -3268,6 +3271,7 @@ class Agent:
         self._st_frame = None                           # Selbsttest-Gerüst dieses Auftrags
         self.toolbox.frames = {}
         t_start = time.perf_counter()
+        self._wait_ms = 0.0
         calls_stats, tool_stats = [], []
         self._laufend = (tid, time.strftime("%Y-%m-%d %H:%M:%S"), calls_stats, tool_stats)      # für Berichte während der Arbeit
         hist_start = len(self.history)
@@ -4257,7 +4261,7 @@ class Agent:
                     sid = uuid.uuid4().hex[:8]
                     self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": c["name"],
                                "label": tool_label(c["name"], c["arguments"])})
-                    t0 = time.perf_counter()
+                    t0, gewartet = time.perf_counter(), self._wait_ms
                     if signatures[sig] > 2:
                         repeats += 1
                         r = ToolResult(self._repeat_note(c["name"]), sprache.t("Wiederholung übersprungen"), ok=False)
@@ -4397,7 +4401,7 @@ class Agent:
                             step_gain = True
                             if r.diff and c["name"] not in ("git_diff", "git_status", "git_log"):
                                 read_lines.clear()            # Dateien geändert: neu lesen ist sinnvoll
-                    ms = (time.perf_counter() - t0) * 1000
+                    ms = max(0.0, (time.perf_counter() - t0) * 1000 - (self._wait_ms - gewartet))
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
                                "detail": (r.detail or r.text)[:20000], "diff": r.diff[:20000], "ms": round(ms)})
@@ -5099,12 +5103,12 @@ class Agent:
     def _run_step_raw(self, tid, name, args, tool_stats):
         sid = uuid.uuid4().hex[:8]
         self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": name, "label": tool_label(name, args)})
-        t0 = time.perf_counter()
+        t0, gewartet = time.perf_counter(), self._wait_ms
         r = self.toolbox.run(name, args)
         if name == "run_command":
             self._note_progress(r.text)
             self._note_ok_run(args, r)
-        ms = (time.perf_counter() - t0) * 1000
+        ms = max(0.0, (time.perf_counter() - t0) * 1000 - (self._wait_ms - gewartet))
         tool_stats.append({"tool": name, "ms": ms, "ok": r.ok})
         self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
                    "detail": (r.detail or r.text)[:20000], "diff": r.diff[:20000], "ms": round(ms)})
@@ -5130,6 +5134,7 @@ class Agent:
             "model_ms": round(sum(c["total_ms"] or 0 for c in calls)),
             "load_ms": round(sum(c.get("load_ms") or 0 for c in calls)),
             "tool_ms": round(sum(t["ms"] for t in tools)),
+            "wait_ms": round(self._wait_ms),
             "tool_calls": sum(1 for t in tools if t["tool"] != "checkpoint"),
             "checkpoint_ms": round(sum(t["ms"] for t in tools if t["tool"] == "checkpoint")),
             "prompt_chars": sum(c["prompt_chars"] for c in calls),
@@ -5148,7 +5153,8 @@ class Agent:
         ss = self.session_stats
         ss["turns"] += 1
         ss.setdefault("load_ms", 0)
-        for k in ("prompt_tokens", "completion_tokens", "prompt_ms", "gen_ms", "tool_ms", "total_ms", "load_ms",
+        ss.setdefault("wait_ms", 0)
+        for k in ("prompt_tokens", "completion_tokens", "prompt_ms", "gen_ms", "tool_ms", "total_ms", "load_ms", "wait_ms",
                   "reread_chars", "read_chars", "prompt_chars"):
             ss[k] += s[k]
         try:
