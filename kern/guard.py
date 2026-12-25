@@ -73,9 +73,13 @@ def kills_programs(command: str) -> str | None:
 
 
 # --- immer nachfragen ----------------------------------------------------------------
+PUSH_LOESCHT = (r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*push\b[^;&|\n]*?\s"
+                r"(?:--delete\b|-d\b|--prune\b|--mirror\b|[\"']?:[^\s:])")
 ASK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bgit\s+push\b[^;&|]*(\s--force\b|\s-f\b|\s--force-with-lease\b|\s\+\S)", _I),
      "überschreibt den Stand auf GitHub (git push --force)"),
+    # Vor „lädt hoch“: Die Rückfrage muss sagen, dass etwas verschwindet
+    (re.compile(PUSH_LOESCHT, _I), "löscht Zweige oder Tags auf GitHub"),
     (re.compile(r"\bgit\s+push\b", _I), "lädt Änderungen auf GitHub hoch"),
     # H3: auch mit Optionen davor (git -C . push, git -c x=y push) und jede Antwort auf GitHub
     (re.compile(r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)+push\b", _I), "lädt Änderungen auf GitHub hoch"),

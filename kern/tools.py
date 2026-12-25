@@ -1553,7 +1553,8 @@ class Toolbox:
         answers = parse_answers(ans, len(qs))
         if answers is None:
             return ToolResult("The user did not answer the question. Continue with the most sensible assumption "
-                              "and state it in one short sentence.", sprache.t("nicht beantwortet"))
+                              "and state it in one short sentence. No answer is not a yes: do not delete, overwrite "
+                              "or publish anything you asked about.", sprache.t("nicht beantwortet"))
         lines = [f"{q['question']} → {a}" for q, a in zip(qs, answers)]
         return ToolResult("The user answered:\n" + "\n".join(lines) + "\nContinue with this decision.",
                           sprache.t("Antwort: ") + "; ".join(answers)[:120])

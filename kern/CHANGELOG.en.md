@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.9 – December 25, 2026
+
+**Fixed**
+- **No pushing after a question:** If you skip a question from the model and it leaves the matter alone, the app no longer tells it to change something after all. Until now the model could take this reminder for your approval and, for example, delete branches. The same applies when you only ask it to clean up branches or pull requests.
+- **Deleting on GitHub:** When the model wants to delete branches or tags with `git push`, the confirmation now says so. Until now it only said “uploads changes to GitHub”.
+- **“Fix the findings from the review”** now counts as a request to make changes. Until now the app took it for a question because of the word “review” and did not allow any changes.
+
 ## 0.30.7 – December 25, 2026
 
 **Fixed**
