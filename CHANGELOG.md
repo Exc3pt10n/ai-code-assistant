@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.17 – 25.12.2026
+
+**Tempo**
+- **Zweiter Blick:** Nach der Prüfung Regel für Regel kam oft keine Antwort, weil das Modell bis zum Limit nachdachte. Das kostete über eine Minute. Jetzt darf es dafür nur kurz überlegen und muss dann antworten.
+
+**Behoben**
+- **„Keine Regelverletzung gefunden“:** Die App meldete das auch, wenn der Zweite Blick gar keine Antwort geliefert hatte. Jetzt sagt sie, dass diese Prüfung fehlt.
+
 ## 0.30.16 – 25.12.2026
 
 **Tempo**
