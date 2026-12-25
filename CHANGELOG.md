@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.7 – 25.12.2026
+
+**Behoben**
+- **Zeilenenden unter Windows:** Startet das Modell selbst ESLint, meldet das Programm bei Dateien mit CRLF jede einzelne Zeile. Die App lässt diese Meldungen jetzt weg und sagt dem Modell, dass sie nicht von seinen Änderungen kommen. Bisher gingen die echten Funde darin unter, und das Modell stellte ganze Dateien um.
+- **Textstelle nicht gefunden:** In großen Dateien zeigt die App dem Modell jetzt den echten Text an der ähnlichsten Stelle statt der Gliederung der Datei. Das spart erneutes Lesen.
+- **Falscher Alarm „ohne Erfolg“:** Ein Tippfehler in einem kleinen Testbefehl des Modells gilt nicht mehr als Fehler in der Datei, die es gerade ändert.
+- **Messwerte:** Gescheiterte Modellaufrufe zählen jetzt mit ihrer Zeit mit, und der Grund steht im Fehlerbericht. Bisher fehlte diese Zeit ohne Erklärung.
+
 ## 0.30.6 – 25.12.2026
 
 **Für alle Nutzer statt für einen**

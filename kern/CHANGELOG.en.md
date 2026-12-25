@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.7 – December 25, 2026
+
+**Fixed**
+- **Line endings on Windows:** When the model runs ESLint itself, ESLint reports every single line of files with CRLF. The app now leaves these messages out and tells the model that its changes did not cause them. Until now they buried the real findings, and the model converted entire files.
+- **Text not found:** In large files, the app now shows the model the real text at the most similar place instead of an outline of the file. This saves reading it again.
+- **False alarm about repeated failed attempts:** A typo in one of the model's small test commands no longer counts as an error in the file it is changing.
+- **Metrics:** Failed model calls now count with the time they took, and the error report gives the reason. Until now this time was missing without explanation.
+
 ## 0.30.6 – December 25, 2026
 
 **For every user, not just one**
