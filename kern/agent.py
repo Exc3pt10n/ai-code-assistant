@@ -781,6 +781,9 @@ _SCHREIBT = re.compile(r"writeFile|write_text|write_bytes|WriteAllText|Set-Conte
                        r"open\([^)\n]*['\"](?:w|r\+)", re.I)
 
 
+_LAEDT = re.compile(r"\b(?:require|include)(?:_once)?\b[^;\n]*|\b(?:import|from)\s*\(?\s*['\"][^'\"\n]*['\"]", re.I)
+
+
 def moving_on(gains: list[bool]) -> bool:
     """Geht es voran? Mindestens die Hälfte der letzten acht Schritte brachte Neues (gelesen, geändert, ausgeführt)."""
     last = gains[-8:]
@@ -2158,7 +2161,7 @@ class Agent:
     def _own_test_again(self, tid, tool_stats) -> str | None:
         """Das zuletzt geschriebene eigene Prüfskript, das das Modell schon gestartet hat, auf dem jetzigen Stand selbst
         ausführen. Das dauert Sekunden, ein zweites Prüfskript vom Modell Minuten. Nicht grün: wie bisher Selbsttest."""
-        if self.settings.get("unattended"):
+        if self.settings.get("unattended") and not self.settings.get("direkt"):
             return None                             # nachts zählt der Beweis mehr als die Zeit, er braucht den Selbsttest
         geaendert = {r.rsplit("/", 1)[-1].rsplit(".", 1)[0] for r in self.toolbox.changes.originals
                      if r not in self._eigene_tests and self.project.resolve(r).is_file()
@@ -2221,11 +2224,18 @@ class Agent:
         m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?(?:\s+-[dX]\s+[^\s\"]+)*\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
         return bool(m) and re.split(r"[\\/]", m.group(1) or m.group(2))[-1] == name
 
+    def _ohne_geloeschte_hilfsdateien(self) -> list[str]:
+        """Geänderte Dateien ohne die, die in diesem Auftrag neu waren und schon wieder weg sind."""
+        return [r for r, vorher in self.toolbox.changes.originals.items()
+                if vorher is not None or self.project.resolve(r).exists()]
+
     def _selftest_lang(self, files: list[str] | None = None) -> str | None:
         """Sprache des Selbsttests, wenn in dieser Runde (oder in files) Programmcode geändert wurde (sonst None)."""
         if not self.settings.get("selftest", True):
             return None
-        changed = list(self.toolbox.changes.originals) if files is None else files
+        # Hilfsdateien, die das Modell angelegt und wieder gelöscht hat, zählen nicht (gesehen 25.12.2026: Wegen einer
+        # gelöschten inspect_tmp.py verlangte die App in einem PHP-Projekt einen Selbsttest in Python).
+        changed = self._ohne_geloeschte_hilfsdateien() if files is None else files
         exts = {rel.rsplit(".", 1)[-1].lower() for rel in changed
                 if "." in rel and not is_selftest_name(rel)}
         if exts & {"py"}:
@@ -2398,6 +2408,7 @@ class Agent:
             if (_SKRIPT.search(rel) and self.toolbox.changes.originals.get(rel, b"") is None and not is_selftest_name(rel)
                     and _SCHREIBT.search(inhalt) and not re.search(r"s[ck]ript", self._turn_text, re.I)
                     and kurz.lower() not in self._turn_text.lower()):
+                inhalt = _LAEDT.sub("", inhalt)      # ein Test lädt den geänderten Code nur, er schreibt ihn nicht um
                 ziele = [f for f in self.project.files if f != rel and self.toolbox.changes.originals.get(f, b"") is not None
                          and CODE_FILE_RE.search(f) and re.search(r"['\"/\\]" + re.escape(f.rsplit("/", 1)[-1]) + r"['\"]", inhalt)]
                 if ziele:
@@ -2651,7 +2662,7 @@ class Agent:
         self._st_frame = None
         if not self.settings.get("selftest_frame", True):
             return None
-        changed = [r for r in (self.toolbox.changes.originals if changed is None else changed)
+        changed = [r for r in (self._ohne_geloeschte_hilfsdateien() if changed is None else changed)
                    if not is_selftest_name(r)]
         sc = selbsttest.scaffold(lang, self.project.root, changed)
         if not sc:
@@ -2732,7 +2743,7 @@ class Agent:
         if cs_dir.is_dir() and not any(p.suffix in (".cs", ".csproj") for p in cs_dir.glob("*")):
             shutil.rmtree(cs_dir, ignore_errors=True)
 
-    def _rule_review(self, tid, model: str, task: str, rules: list[str]) -> list[tuple[int, str]]:
+    def _rule_review(self, tid, model: str, task: str, rules: list[str], calls_stats: list) -> list[tuple[int, str]]:
         """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext."""
         budget = int(int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.45)
         parts = []
@@ -2753,6 +2764,10 @@ class Agent:
                                    int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
         except (BackendError, ToolsUnsupported):
             return []
+        calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
+                            "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
+                            "load_ms": res.load_ms, "prompt_chars": len(prompt),
+                            "thinking_chars": getattr(res, "thinking_chars", 0), "helper": True})
         if self._stop:
             raise Cancelled()
         return parse_review(res.content or "", len(rules))
@@ -4099,7 +4114,7 @@ class Agent:
                             and (getattr(self, "_last_check", None) or {}).get("ok") is True
                             and self.settings.get("rule_review", True)):
                         reviewed = True
-                        found = self._rule_review(tid, model, text, rules)
+                        found = self._rule_review(tid, model, text, rules, calls_stats)
                         if found:
                             self.history.append({"role": "assistant", "content": visible})
                             self.history.append({"role": "user", "content": REVIEW_FIX_PROMPT.format(

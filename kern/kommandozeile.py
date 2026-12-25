@@ -229,6 +229,7 @@ def ausfuehren(args, backend=None) -> int:
         return 2
     if args.max_steps:
         st.values.update(max_steps=args.max_steps, steps_hard=True)
+    st.values["direkt"] = True                        # ein einzelner Auftrag prüft wie im Fenster, nicht wie die Nachtschicht
     werkzeuge.activate()
     alt = {}
     for name in ("SIGTERM", "SIGBREAK"):              # wie Strg+C behandeln: Befehle beenden, Ergebnis ausgeben
