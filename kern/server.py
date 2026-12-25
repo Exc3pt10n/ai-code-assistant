@@ -297,7 +297,7 @@ class App:
             "notices": list(getattr(s, "notices", [])) + geheim.hinweise(),
             "whats_new": changelog.whats_new(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
-                                                "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
+                                                "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto", "vram_frei",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen")},
@@ -309,6 +309,8 @@ class App:
             "backend": {"name": self.backend.name, **st},
             "models": models,
             "loaded": loaded,
+            "vram_auto": round(kontext.reserve(((self.hardware or {}).get("model_mem") or {}).get("gb") or 0), 1),
+            "langsam": kontext.langsam(self.backend, s["model"]),
             "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
             "catalog": sprache.tief(CATALOG, "kind", "hint", "text", "detail"),
             "measured": compare.measured(),
@@ -365,7 +367,7 @@ class App:
     def update_settings(self, values: dict):
         old_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
         old_ctx, old_model = self.settings["num_ctx"], self.settings["model"]
-        old_auto = self.settings.get("ctx_auto", True)
+        old_auto, old_frei = self.settings.get("ctx_auto", True), self.settings.get("vram_frei", "auto")
         clean = {}
         for k, v in values.items():
             if k not in EINSTELLBAR:                 # z. B. die Adresse für Updates: nur in der Datei änderbar
@@ -389,6 +391,14 @@ class App:
                 v = clean_prefs({**(self.settings.get("ui_prefs") or {}), **v})
             if k == "ollama_no_mmap" and v not in (True, False, "auto"):
                 continue
+            if k == "vram_frei" and v != "auto":
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if v != v:                           # „nan“
+                    continue
+                v = round(min(64.0, max(1.0, v)), 1)
             if k in ("num_ctx", "max_steps", "command_timeout"):
                 try:
                     v = max(1, int(v))
@@ -410,6 +420,11 @@ class App:
         if "ollama_no_mmap" in clean:
             from .backends import set_mmap
             set_mmap(self.backend, clean["ollama_no_mmap"])
+        neue_reserve = clean.get("vram_frei", old_frei) != old_frei
+        if neue_reserve:
+            self.backend.vram_frei = clean["vram_frei"]
+            kontext.reserve_geaendert(self.backend, self.settings["model"])
+            self.reserve_offen = True                # läuft gerade ein Auftrag, gilt sie ab dem nächsten
         if new_backend != old_backend:
             self.backend = make_backend(self.settings)
             if self.agent:
@@ -430,7 +445,7 @@ class App:
             if self.agent:
                 self.agent.system = None
         if self.settings["model"] and (self.settings["model"] != old_model or old_ctx != self.settings["num_ctx"]
-                                       or (clean.get("ctx_auto") and not old_auto) or new_backend != old_backend):
+                                       or (clean.get("ctx_auto") and not old_auto) or neue_reserve or new_backend != old_backend):
             threading.Thread(target=self.warmup, daemon=True).start()
 
     def warmup(self):
@@ -446,6 +461,8 @@ class App:
             agent.warmup()
         else:
             self.backend.warmup(self.settings["model"], int(self.settings["num_ctx"]))
+
+    reserve_offen = False              # vram_frei geändert, aber das geladene Modell noch nicht angepasst
 
     def _ctx_auto(self) -> bool:
         self.hw_ready.wait(20)          # beim Programmstart läuft die Erkennung noch
@@ -471,6 +488,7 @@ class App:
                     self.backend.unload(prev)        # sonst belegt das alte Modell den Platz fürs Gedächtnis
                     time.sleep(1)
                 self._warmed = model
+                self.reserve_offen = False
                 fitted, gpu = (kontext.fit if auto else fit_context)(self.backend, model, ctx)
             except Exception:  # noqa: BLE001
                 fitted, gpu = ctx, None
@@ -501,13 +519,44 @@ class App:
                 ctx = int(self.settings["num_ctx"])          # Ergebnis des Einmessens
         try:
             if kontext._loaded(self.backend, model):
-                return ctx
+                verlauf = int((getattr(self.agent, "session_stats", None) or {}).get("ctx_used") or 0)
+                if not self.reserve_offen and kontext.passt_noch(self.backend, model, ctx, verlauf):
+                    return ctx
+                self.reserve_offen = False
+                self.bus.publish({"type": "notice_global", "text": sprache.t(
+                    "Der freie Grafikspeicher hat sich geändert. Das Gedächtnis wird angepasst, der Auftrag startet "
+                    "gleich danach.")})
+                return kontext.fit(self.backend, model, ctx, neu=True)[0]
             if kontext.eingemessen(self.backend, model) or not kontext._usage():
                 return kontext.before_turn(self.backend, model, ctx)
             self.bus.publish(text)
             return kontext.fit(self.backend, model, ctx)[0]
         finally:
             self.fit_lock.release()
+
+    def tempo_pruefen(self, tokens: int, ms: float) -> None:
+        """Nach jeder Antwort: Ist das Tempo eingebrochen, das Modell mit kleinerem Gedächtnis neu laden.
+
+        Der Auftrag läuft danach weiter; der nächste Modellaufruf lädt das Modell und kürzt den Verlauf passend."""
+        try:
+            model, ctx = self.settings["model"], int(self.settings["num_ctx"])
+            if self.comparing or self.backend.name != "ollama" or is_cloud_model(model):
+                return
+            vorher = kontext.langsam(self.backend, model)
+            neu_langsam = kontext.beobachten(self.backend, model, ctx, tokens, ms)
+            if neu_langsam and self._ctx_auto():
+                with self.fit_lock:
+                    neu = kontext.verkleinern(self.backend, model, ctx)
+                if neu != ctx and self.settings["model"] == model:
+                    self.settings.update(num_ctx=neu)
+                    self.bus.publish({"type": "notice_global", "text": sprache.t(
+                        "{0} schrieb plötzlich viel langsamer, vermutlich weil der Grafikspeicher knapp wurde. Das "
+                        "Gedächtnis ist jetzt auf {1} Token verkleinert. Der nächste Schritt dauert einmalig länger.",
+                        model, sprache.tausend(neu))})
+            if vorher != kontext.langsam(self.backend, model) or neu_langsam:
+                self.bus.publish({"type": "models"})
+        except Exception as e:  # noqa: BLE001 – die Prüfung darf nie einen Auftrag abbrechen
+            protokoll.error("Tempo prüfen", e)
 
     def _melde_geladen(self, model: str):
         """Sobald das Modell geladen ist, die Anzeige auffrischen – nicht erst am Ende des Auftrags."""
@@ -577,6 +626,7 @@ class App:
 
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
+        agent.nach_antwort = self.tempo_pruefen
         if restore:
             agent.history = list(restore.get("history") or [])
             for k, v in (restore.get("stats") or {}).items():
@@ -1763,7 +1813,7 @@ def browse(path: str) -> dict:
 # Was die Oberfläche über /api/settings ändern darf. Alles andere hat eigene Wege (Konto, Freigaben, zuletzt geöffnet)
 # oder steht nur in der Einstellungsdatei (update_api, update_repo, github_web …): Damit ließe sich sonst umleiten, woher die
 # App ihre Updates holt und wohin sie den GitHub-Schlüssel schickt.
-EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "tool_mode", "max_steps", "steps_auto",
+EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "vram_frei", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
                "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}

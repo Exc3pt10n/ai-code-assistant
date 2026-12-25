@@ -1510,5 +1510,7 @@
  "Prüfung nach Änderungen (go vet)": "Check after changes (go vet)",
  "Prüfung nach Änderungen (cargo check, erst nach deiner Freigabe)": "Check after changes (cargo check, only after you approve it)",
  "gopls (Sprachserver)": "gopls (language server)",
- "Dialekt erkennen (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)": "Detect the dialect (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)"
+ "Dialekt erkennen (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)": "Detect the dialect (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)",
+ "{0} schrieb plötzlich viel langsamer, vermutlich weil der Grafikspeicher knapp wurde. Das Gedächtnis ist jetzt auf {1} Token verkleinert. Der nächste Schritt dauert einmalig länger.": "{0} suddenly wrote much more slowly, probably because graphics memory ran short. Its memory is now reduced to {1} tokens. The next step takes longer once.",
+ "Der freie Grafikspeicher hat sich geändert. Das Gedächtnis wird angepasst, der Auftrag startet gleich danach.": "The free graphics memory has changed. The model's memory is being adjusted, the task starts right after that."
 }

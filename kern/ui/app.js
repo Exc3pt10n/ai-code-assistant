@@ -345,11 +345,11 @@ function memLevel(n) {
 const MEM_TIP = T("Gedächtnis: wie viel vom Projekt und vom Gespräch das Modell gleichzeitig im Blick behält (Fachwort: Kontext). ")
   + T("Größer merkt sich mehr, braucht aber mehr Grafikspeicher.");
 function memTitle(n) { return T`${MEM_TIP} Aktuell ${fmtNum(+n)} Token.`; }
-function gpuWord(p) {
-  return p == null ? "" : p >= 100 ? T("schnell") : T("langsamer (teils im Arbeitsspeicher)");
+function gpuWord(p, langsam) {
+  return langsam ? T("gerade langsam") : p == null ? "" : p >= 100 ? T("schnell") : T("langsamer (teils im Arbeitsspeicher)");
 }
-function gpuTitle(p) {
-  return p == null ? T("Wie viel des Modells im Grafikspeicher liegt, ist unbekannt.")
+function gpuTitle(p, langsam) {
+  return langsam ? T("Das Modell schreibt gerade viel langsamer als beim Einmessen. Meist ist der Grafikspeicher knapp, weil andere Programme ihn mitnutzen.") : p == null ? T("Wie viel des Modells im Grafikspeicher liegt, ist unbekannt.")
     : T`${p} % des Modells liegen im Grafikspeicher (GPU)` + (p < 100 ? T(" – der Rest läuft über den Prozessor und ist deutlich langsamer.") : ".");
 }
 // ---- Zwei Fragen, je genau eine Stelle: „Wo?“ = Projekt-Menü oben links, „Was darf sie?“ = Auswahl am Eingabefeld
@@ -4841,6 +4841,8 @@ function modelsHtml() {
   const ctxMax = S.model_ctx_max || 65536;       // so viel kann das Modell selbst
   const ctxs = [...new Set([...CTX_CHOICES.filter((c) => c <= ctxMax), ctxMax, +st.num_ctx])].sort((a, b) => a - b);
   const pulling = S.pulling && !S.pulling.done;
+  const vramGb = ((S.hardware || {}).model_mem || {}).gb || 0, frei = st.vram_frei === undefined ? "auto" : st.vram_frei;
+  const freiWahl = [...new Set([2, 3, 4, 6, 8].filter((g) => g <= vramGb / 2).concat(frei === "auto" ? [] : [+frei]))].sort((a, b) => a - b);
   const active = st.model ? T`<div class="mg-active">
       <div class="explain">Aktives Modell</div>
       <div class="mg-name">${esc(st.model)} ${cur ? modelTags(cur) : T('<span class="tag warn">nicht installiert</span>')}</div>
@@ -4849,11 +4851,13 @@ function modelsHtml() {
         : T("Nicht geladen – wird beim nächsten Auftrag geladen.")}</div>
       <div class="mg-controls">
         <label title="${esc(MEM_TIP)}">Gedächtnis <select id="mgCtx">${canAutoCtx() ? T`<option value="auto" ${st.ctx_auto !== false ? "selected" : ""}>automatisch${st.ctx_auto !== false ? T` · ${fmtNum(+st.num_ctx)} Token` : ""}</option>` : ""}${ctxs.map((c) => T`<option value="${c}" ${c === +st.num_ctx && !(canAutoCtx() && st.ctx_auto !== false) ? "selected" : ""}>${memLevel(c)} · ${fmtNum(c)} Token</option>`).join("")}</select></label>
+        ${canAutoCtx() && st.ctx_auto !== false ? T`<label title="So viel Grafikspeicher bleibt beim Laden für andere Programme frei, zum Beispiel für Browser, CAD oder Spiele.">Grafikspeicher frei lassen <select id="mgFrei"><option value="auto" ${frei === "auto" ? "selected" : ""}>automatisch · ${de1(S.vram_auto)} GB</option>${freiWahl.map((g) => `<option value="${g}" ${g === +frei ? "selected" : ""}>${de1(g)} GB</option>`).join("")}</select></label>` : ""}
         ${cur && (cur.caps || []).includes("thinking") ? T`<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> gründlich nachdenken (langsamer, oft besser)</label>` : ""}
         ${ld ? T('<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>') : ""}
       </div>
       ${isCloudModel(st.model) ? "" : `<div class="explain" style="margin-top:6px">${canAutoCtx() && st.ctx_auto !== false
         ? T("Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt") + (S.model_ctx_max ? T` (dieses Modell kann höchstens ${fmtNum(S.model_ctx_max)} Token).` : ".")
+          + T(" Öffnest du während eines Auftrags Programme, die viel Grafikspeicher brauchen, lass mehr frei. Das Gedächtnis wird dann kleiner, aber nicht kleiner als die Standardgröße.")
         : T("Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.")}</div>`}
     </div>` : T`<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
@@ -4999,6 +5003,9 @@ function bindModels() {
   if ($("mgUnload")) $("mgUnload").onclick = () => unloadModel(S.settings.model);
   if ($("mgCtx")) $("mgCtx").onchange = async (e) => {
     try { await api("/api/settings", e.target.value === "auto" ? { ctx_auto: true } : { num_ctx: +e.target.value, ctx_auto: false }); await refresh(); rerenderModels(); } catch (er) { toast(er.message); }
+  };
+  if ($("mgFrei")) $("mgFrei").onchange = async (e) => {
+    try { await api("/api/settings", { vram_frei: e.target.value === "auto" ? "auto" : +e.target.value }); await refresh(); rerenderModels(); } catch (er) { toast(er.message); }
   };
   if ($("mgThink")) $("mgThink").onchange = async (e) => {
     try { await api("/api/settings", { think: e.target.checked }); await refresh(); } catch (er) { toast(er.message); }
@@ -5250,7 +5257,7 @@ function renderEnv(force) {
   const tps = ctxLive ? ctxLive.tps : (S.session_stats || {}).last_tps;
   const model = st.model ? T`<div class="env-name">${ic("cpu")} ${esc(st.model)}</div>
     <div class="env-grid">
-      <div class="env-k">Status</div><div class="env-v">${ld ? T`geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent))}">${gpuWord(ld.gpu_percent)}</span>` : ""}` : T("nicht geladen")}</div>
+      <div class="env-k">Status</div><div class="env-v">${ld ? T`geladen${ld.gpu_percent != null || S.langsam ? ` · <span class="${S.langsam || ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent, S.langsam))}">${gpuWord(ld.gpu_percent, S.langsam)}</span>` : ""}` : T("nicht geladen")}</div>
       <div class="env-k">Gedächtnis</div><div class="env-v" title="${esc(memTitle(ld && ld.context ? ld.context : st.num_ctx))}">${memLevel(ld && ld.context ? ld.context : st.num_ctx)} · ${fmtNum(ld && ld.context ? ld.context : st.num_ctx)} Token</div>
       ${m && (m.params || m.size_gb) ? T`<div class="env-k">Größe</div><div class="env-v">${[m.params, m.quant, m.size_gb ? de1(m.size_gb) + " GB" : ""].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
       ${tps ? T`<div class="env-k">Tempo</div><div class="env-v" title="Schreibtempo beim letzten Schritt">${de1(tps)} Token/s</div>` : ""}
