@@ -338,6 +338,7 @@ class LspClient:
                     slot[2] = (msg["error"] or {}).get("message") or sprache.t("Fehler")
                 else:
                     slot[1] = msg.get("result")
+                slot[3:] = [self._diag_count]             # bis hierhin eingegangene Meldungen sind älter als die Antwort
                 slot[0].set()
             return
         if msg.get("method") == "textDocument/publishDiagnostics":
@@ -392,6 +393,17 @@ class LspClient:
         if slot[2]:
             raise LspError(str(slot[2]))
         return slot[1]
+
+    def _marke(self) -> tuple[int, list]:
+        """Anfrage ohne Wirkung stellen, ohne zu warten. Der Server arbeitet der Reihe nach: Was er vor der Antwort
+        meldet, gehört noch zum Stand davor. Unbekannte „$/“-Anfragen muss jeder Server mit einem Fehler beantworten."""
+        slot: list = [threading.Event(), None, None]
+        with self._lock:
+            self._next += 1
+            mid = self._next
+            self._pending[mid] = slot
+        self._send({"jsonrpc": "2.0", "id": mid, "method": "$/marke", "params": {}})
+        return mid, slot
 
     def notify(self, method: str, params: dict | None):
         msg = {"jsonrpc": "2.0", "method": method}
@@ -478,12 +490,22 @@ class LspClient:
         """Meldungen zum neuen Inhalt einer Datei; None, wenn der Server in der Zeit nichts schickt."""
         # Manche Server (intelephense) nennen in ihren Meldungen keine Fassung. Ist die Antwort auf die vorige Fassung
         # noch unterwegs, gälte sie sonst für die neue: erst abwarten. Gesehen 25.12.2026: ein Tippfehler blieb unbemerkt.
+        if self.lang == "php":
+            self.wait_ready(timeout * 0.7)      # solange intelephense noch einliest, meldet es unbekannte Namen nicht
         key = uri_key(path_to_uri((self.root / rel).resolve()))
         with self._diag_cv:
             if (alt := self._diags.get(key)) and alt[1] is None and alt[0] <= self._gesendet.get(key, 0):
                 self._diag_cv.wait_for(lambda: self._diags[key][0] > self._gesendet[key] or not self.alive, min(3.0, timeout / 3))
             start = self._diag_count
+        # Nach dem Einlesen meldet intelephense dieselbe Fassung manchmal zweimal. Die zweite Meldung trifft dann erst nach
+        # dem neuen Inhalt ein (gesehen 25.12.2026) – die Marke trennt beides.
+        marke = self._marke() if alt and alt[1] is None and self.alive else None
         uri, ver = self.sync(rel, text)
+        if marke:
+            if marke[1][0].wait(min(3.0, timeout / 3)) and len(marke[1]) > 3:
+                start = marke[1][3]
+            with self._lock:
+                self._pending.pop(marke[0], None)
         deadline = time.monotonic() + timeout
         with self._diag_cv:
             while True:

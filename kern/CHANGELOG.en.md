@@ -7,6 +7,9 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Speed**
 - **No second check script:** In projects without tests, the model often checks its change with a small script of its own and then deletes it. The app still asked for a self-test, which took three to six minutes with PHP. It now runs the model's script itself once more on the finished code. If it passes, the self-test is skipped. Otherwise nothing changes, and the same goes for the night shift and for Python with the proof check turned on.
 
+**Fixed**
+- **PHP check:** Right after starting the app, a typo could still go unnoticed because the language server was still reading the project. The app now waits for it and also recognizes repeated reports on the old code.
+
 ## 0.30.3 – December 25, 2026
 
 **Speed**
