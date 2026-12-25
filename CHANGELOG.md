@@ -15,6 +15,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Abgebrochene Vergleiche:** Die Aufgabe, bei der du abbrichst, zählt nicht mehr als Fehler des Modells. Ein abgebrochener Lauf ist auch nach einem Neustart so gekennzeichnet und dient nicht mehr als Vergleichswert.
 - **App auf Englisch:** Eigene Ergebnisse der schweren Aufgaben fehlten im Fenster „Modelle“. Nach einem Wechsel der Sprache blieb die Tabelle der Standardaufgaben leer, und Aufgabentitel standen noch in der alten Sprache da.
 - **Modellempfehlungen:** Sie folgen jetzt den Messungen auf einem PC statt in der Cloud. Für 24 GB empfiehlt die App muse-glimmer-1.5, danach qwen3.8. Das bisher empfohlene gemma4:31b war lokal zu langsam. Für 16 GB gibt es noch keine Messung, das steht dabei.
+- **MCP-Server:** Beendete sich ein Server gleich beim Start, fehlte in der Fehlermeldung manchmal der Grund. Jetzt steht seine letzte Meldung zuverlässig dabei.
 
 ## 0.30.4 – 25.12.2026
 
