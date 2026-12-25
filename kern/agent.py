@@ -2398,6 +2398,12 @@ class Agent:
             self._code_runs = getattr(self, "_code_runs", None) or {}
             self._code_runs[cmd] = self._files_state(nur_code=True)
 
+    def _modell_testete(self, test_cmd: str) -> bool:
+        """Lief genau dieser Testbefehl auf dem jetzigen Stand schon grün, vom Modell gestartet?"""
+        stand, ziel = self._files_state(nur_code=True), " ".join(test_cmd.split())
+        return any(s == stand and re.sub(r"\s2>&1$", "", cmd) == ziel
+                   for cmd, s in (getattr(self, "_code_runs", None) or {}).items())
+
     def _cached_run(self, tid, cmd: str):
         """Ergebnis eines erfolgreichen Laufs genau dieses Befehls, wenn seither keine Datei geändert wurde –
         z. B. hat das Modell den Selbsttest gerade selbst grün ausgeführt. Spart einen zweiten Lauf (bei C#
@@ -3253,6 +3259,7 @@ class Agent:
                           + (f" and {len(new_files) - 20} more" if len(new_files) > 20 else "") + "]") if new_files else ""
             self._turn_text = text
             self._last_check = None
+            self._tests_stand = None                   # Stand der Dateien beim letzten gewerteten Testlauf
             att_text, att_images = self._attachment_block(tid, atts)
             chat_mode = self.settings.get("work_mode") == "chat"
             free = self.free_chat()
@@ -3939,6 +3946,16 @@ class Agent:
                             continue
                         self.emit({"type": "notice", "turn": tid, "text":
                                    sprache.t("Zweiter Blick: keine Regelverletzung gefunden.")})
+                    if by_tests and test_cmd and edits_done and not unverified and not report_mode \
+                            and self._tests_stand != self._files_state(nur_code=True):
+                        # Das Modell hat selbst getestet. Es zählt nur der ganze Testbefehl des Projekts auf dem jetzigen
+                        # Stand: „npm test | tail“ endet auch bei roten Tests ohne Fehler, „--filter“ prüft nur einen Teil.
+                        # Sonst testet die App nach. Ohne das blieb die Karte „ungeprüft“ und es entstand kein Beweis
+                        # (gesehen 25.12.2026 bei allen Projekten mit eigenen Tests).
+                        if self._modell_testete(test_cmd):
+                            self._verified(tid, "tests", True, sprache.t("Tests bestanden (vom Modell gestartet)"))
+                        else:
+                            unverified = True
                     if unverified and test_cmd and auto_checks < 3:
                         # Prüf-Sperre: AI Code Assistant testet selbst, statt der Behauptung des Modells zu glauben
                         auto_checks += 1
@@ -4517,6 +4534,8 @@ class Agent:
             fr = [f for f in self.toolbox.frames.values() if f[2] == "abap"] if kind == "selftest" else []
             if "abapunit.py" in cmd or fr:
                 local = "abap"                      # ABAP-Unit lokal nachgebildet, ohne SAP-System (A2)
+        if kind == "tests":
+            self._tests_stand = self._files_state(nur_code=True)
         if not (prev and prev["check"] in ("selftest", "manual") and kind == "build" and ok):
             self._last_check = {"check": kind, "ok": bool(ok), **({"local": local} if local else {})}
         self.emit({"type": "verified", "turn": tid, "ok": bool(ok), "kind": kind, "summary": summary,

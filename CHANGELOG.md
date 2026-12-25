@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.2 – 25.12.2026
+
+**Behoben**
+- **Tests, die das Modell selbst startet:** Hatte das Modell die Tests des Projekts selbst ausgeführt, stand auf der Ergebniskarte trotzdem, sie seien nicht gelaufen. Auch die Beweisprüfung blieb dann aus, und die Nachtschicht machte unnötig drei Versuche. Jetzt zählt der vollständige Testlauf. Hat das Modell nur einen Teil der Tests gestartet oder die Ausgabe gekürzt, testet die App selbst nach.
+
 ## 0.30.1 – 24.12.2026
 
 **PHP und WordPress**

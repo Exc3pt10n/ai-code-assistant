@@ -204,6 +204,7 @@
  "Schnittstelle ändern und alle Aufrufer anpassen, Fehler aus Stacktrace, Refactoring mit Tests, Migration": "Change an interface and adapt all callers, error from a stack trace, refactoring with tests, migration",
  "Großes Projekt": "Large project",
  "Deine eigenen, gelösten Aufträge – gespeichert mit „Als Prüfaufgabe speichern“. Sie bleiben auf diesem PC.": "Your own solved tasks – saved with “Save as check task”. They stay on this PC.",
+ "Tests bestanden (vom Modell gestartet)": "Tests passed (started by the model)",
  "Tests nicht ausführbar: {0}": "Tests could not be run: {0}",
  "Tests verändert statt Code repariert": "Tests changed instead of fixing the code",
  "alle Tests grün": "all tests passed",

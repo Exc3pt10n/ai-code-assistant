@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.2 – December 25, 2026
+
+**Fixed**
+- **Tests started by the model:** If the model had run the project's tests itself, the result card still said they had not run. The proof check was skipped as well, and the night shift made three attempts for no reason. The complete test run now counts. If the model only ran some of the tests or shortened the output, the app runs the tests itself.
+
 ## 0.30.1 – December 24, 2026
 
 **PHP and WordPress**
