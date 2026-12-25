@@ -27,9 +27,21 @@ EINBRUCH_AUFRUFE = 3    # so viele Antworten hintereinander müssen so langsam s
 KLEINER = 0.75          # Schritt nach unten, wenn das Tempo bei der Arbeit einbricht
 
 
-def reserve(total: float) -> float:
-    """Frei zu lassender Grafikspeicher (GB): Rechenpuffer von Ollama und Luft für Windows und Browser."""
+def reserve(total: float, backend=None) -> float:
+    """Frei zu lassender Grafikspeicher (GB): Rechenpuffer von Ollama und Luft für Windows und Browser.
+
+    Eine eigene Vorgabe (Einstellung vram_frei) geht vor. Gesehen 25.12.2026: Ein 3D-Druck-Programm und der Browser,
+    während eines Auftrags geöffnet, haben das Modell bei 1,4 GB Reserve aus dem Grafikspeicher gedrängt."""
+    eigen = getattr(backend, "vram_frei", None)
+    if isinstance(eigen, (int, float)) and eigen > 0:
+        return min(float(eigen), total / 2)
     return min(3.0, max(1.2, total * 0.06))      # bei sehr großen Karten nicht weiter mitwachsen
+
+
+def reserve_geaendert(backend, model: str) -> None:
+    """Neue Vorgabe: Das geladene Modell gilt nicht mehr als passend, beim nächsten fit() wird neu gerechnet."""
+    backend.__dict__.pop("_fit_last", None)
+    _record(backend, model).pop("belegt", None)
 
 
 def model_needs(backend, model: str) -> tuple[int, int] | None:
@@ -177,7 +189,7 @@ def _rechnen(backend, model: str, used: float, total: float, measured: bool) -> 
     per_token, limit = needs
     rec = _record(backend, model) if measured else {}
     real = rec.get("need")
-    free = total - used - reserve(total) - size * (1.0 if real else 1.03) / GB        # im Messwert steckt der Puffer schon
+    free = total - used - reserve(total, backend) - size * (1.0 if real else 1.03) / GB        # im Messwert steckt der Puffer schon
     ctx = fitting(free, min(per_token, real or per_token), limit)
     if rec.get("zu_gross") and time.time() - rec.get("zeit", 0) < NEU_VERSUCHEN and ctx >= rec["zu_gross"]:
         ctx = max(int(rec.get("ok") or 0), MIN_CTX)
@@ -227,7 +239,7 @@ def _probe(backend, model: str, used: float, total: float, ctx: int) -> int:
     mehr = rec["need"] * ctx / GB
     puffer = min(0.6, mehr / 2)
     per_token = max((mehr - puffer) * GB / ctx, needs[0] / 16)
-    return fitting(total - used - reserve(total) - size / GB - puffer, min(per_token, needs[0]), needs[1])
+    return fitting(total - used - reserve(total, backend) - size / GB - puffer, min(per_token, needs[0]), needs[1])
 
 
 def _platz(use) -> bool:
@@ -240,7 +252,7 @@ def _luft(backend, model: str, use: tuple[float, float]) -> bool:
     Gesehen 25.12.2026: Beim Einmessen waren 22,4 von 24 GB belegt, beim nächsten Start der App 23,2. Das Modell blieb
     trotzdem so geladen, und wenige Minuten später brach das Tempo von 93 auf 24 Token/s ein."""
     used, total = use
-    return used <= total - 0.7 * reserve(total) or used <= float(_record(backend, model).get("belegt") or 0) + 0.3
+    return used <= total - 0.7 * reserve(total, backend) or used <= float(_record(backend, model).get("belegt") or 0) + 0.3
 
 
 def _entladen(backend, model: str) -> None:
@@ -349,6 +361,8 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
                 return have, 100                         # schon passend geladen
         _entladen(backend, model)                        # erst ohne das Modell lässt sich ehrlich rechnen
     ctx, gpu = _fit_cold(backend, model, base)
+    if gpu == 100:
+        ctx, gpu = _vorgabe_einhalten(backend, model, ctx, base)
     _log(f"{model} eingestellt auf {ctx} (Grafikkarte {gpu} %), vorher {current}, Messwerte {_record(backend, model)}")
     if gpu is None:                                      # Laden nicht bestätigt: nichts daraus schließen
         return max(ctx, current), None
@@ -357,6 +371,29 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
     if use and _record(backend, model).get("ok"):
         _record(backend, model)["belegt"] = use[0]       # Vergleichswert für _luft
         _save(backend)
+    return ctx, gpu
+
+
+def _vorgabe_einhalten(backend, model: str, ctx: int, base: int) -> tuple[int, int | None]:
+    """Hat der Nutzer festgelegt, wie viel frei bleiben soll, zählt der gemessene Verbrauch nach dem Laden.
+
+    Gerechnet wird mit dem Bedarf je Token; der feste Rechenpuffer steckt darin nur anteilig. Bei kleinerem Gedächtnis
+    bliebe dadurch etwas weniger frei als gewünscht."""
+    if not isinstance(getattr(backend, "vram_frei", None), (int, float)):      # keine eigene Vorgabe
+        return ctx, 100
+    gpu = 100
+    for _ in range(3):
+        use = _usage()
+        fehlt = use[0] - (use[1] - reserve(use[1], backend)) if use else 0
+        if fehlt <= 0.1 or ctx <= base:
+            break
+        needs = model_needs(backend, model)
+        je_token = (_record(backend, model).get("need") or (needs[0] if needs else 0)) / 2      # eher zu weit als zu oft
+        if not je_token:
+            break
+        ctx = max(base, int(ctx - fehlt * GB / je_token) // RASTER * RASTER)
+        ctx, gpu = fit_context(backend, model, ctx)
+        _log(f"{model} auf {ctx} verkleinert, damit {reserve(use[1], backend)} GB frei bleiben, {_belegt()}")
     return ctx, gpu
 
 
@@ -445,7 +482,7 @@ def _wachsen(backend, model: str, leer: float, ctx: int, more: int, tps: float, 
         _measure(backend, model, leer, used, more)
         rec.update(ok=more, tps=max(tps, neu))
         je_token = max((jetzt - verbrauch + 0.1) * GB / (more - best), needs[0] / 16)      # 0,1 GB Messgenauigkeit
-        weiter = more + fitting(total - used - reserve(total), je_token, needs[1])
+        weiter = more + fitting(total - used - reserve(total, backend), je_token, needs[1])
         best, verbrauch, bekannt = more, jetzt, True
         more = min(weiter // RASTER * RASTER, best * 2, needs[1], (zu_gross or 2 ** 40) - RASTER)
         _log(f"{model} läuft mit {best}, Bedarf {je_token:.0f} Bytes je Token, als Nächstes möglich {more}")

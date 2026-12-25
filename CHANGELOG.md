@@ -6,6 +6,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Tempo**
 - **Einbruch mitten in der Arbeit:** Bisher prüfte die App das Tempo nur beim Laden des Modells. Rutschte später ein Teil in den Arbeitsspeicher, blieb es langsam. Jetzt vergleicht sie jede Antwort mit dem gemessenen Tempo. Sind drei Antworten hintereinander viel zu langsam, lädt sie das Modell mit kleinerem Gedächtnis neu, und der Auftrag läuft weiter. Die zu große Größe nimmt sie eine Woche lang nicht mehr.
+- **Grafikspeicher frei lassen:** Im Fenster „Modelle“ stellst du ein, wie viel Grafikspeicher für andere Programme frei bleibt. Das hilft, wenn du während eines Auftrags zum Beispiel ein 3D-Programm oder den Browser öffnest. „Automatisch“ lässt wie bisher je nach Karte 1,2 bis 3 GB frei.
 - **Volle Grafikkarte beim Start:** Ist das Modell beim Start der App noch geladen und die Karte inzwischen fast voll, misst die App neu ein. Bisher ließ sie es so.
 
 **Behoben**

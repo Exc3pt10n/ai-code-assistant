@@ -1,4 +1,4 @@
-"""0.30.8: Das Tempo bricht erst bei der Arbeit ein, lange nach dem Einmessen (Bericht vom 25.12.2026)."""
+"""0.30.10: Das Tempo bricht erst bei der Arbeit ein, lange nach dem Einmessen (Bericht vom 25.12.2026)."""
 import sys
 import threading
 import time
@@ -158,3 +158,42 @@ def test_agent_uses_the_new_size_from_the_next_step(proj, tmp_path):
     ag.nach_antwort = kleiner
     ag.run_turn("Wo wird der Login geprüft?")
     assert Backend.groessen[:2] == [GROSS, 86016] and gemeldet[0] == (200, 8000.0)
+
+
+def test_own_reserve_is_left_free(karte):
+    """Bambu Studio und Edge während des Auftrags geöffnet: Dafür soll sich Platz reservieren lassen."""
+    frei = {}
+    for wunsch in ("auto", 2, 4):
+        karte.vram_frei = wunsch
+        kontext.reserve_geaendert(karte, "m")
+        ctx, gpu = kontext.fit(karte, "m", GROSS)
+        assert gpu == 100 and ctx == karte.ctx
+        frei[wunsch] = 24 - karte.bedarf()
+    assert frei["auto"] >= 1.4 and frei[2] >= 1.85 and frei[4] >= 3.1 and frei["auto"] < frei[2] < frei[4]
+    assert karte.ctx == 24576                                      # nie kleiner als die Standardgröße
+    karte.vram_frei = "auto"                                       # zurück: wieder so groß wie vorher
+    kontext.reserve_geaendert(karte, "m")
+    assert kontext.fit(karte, "m", 24576)[0] == GROSS
+    assert kontext.reserve(24, karte) == pytest.approx(1.44)
+    karte.vram_frei = 60
+    assert kontext.reserve(24, karte) == 12
+
+
+def test_reserve_setting_applies_to_the_next_task(tmp_path, monkeypatch, karte):
+    from kern.server import App
+    app = _app(tmp_path, monkeypatch, karte)
+    app.agent = SimpleNamespace(busy=True, _stop=False, system="x", native_tools=True, warmup=lambda: None)
+    gestartet = []
+    monkeypatch.setattr(App, "warmup", lambda self: gestartet.append(1))
+    app.update_settings({"vram_frei": "3"})
+    time.sleep(0.05)
+    assert app.settings["vram_frei"] == karte.vram_frei == 3.0 and gestartet
+    assert karte.ctx == GROSS                                      # laufender Auftrag bleibt unberührt
+    neu = app.gedaechtnis("m", GROSS)
+    assert neu < GROSS and karte.ctx == neu and 24 - karte.bedarf() >= 2.85
+    assert app.gedaechtnis("m", neu) == neu and not app.reserve_offen
+    for falsch in ("viel", None, float("nan")):
+        app.update_settings({"vram_frei": falsch})
+        assert app.settings["vram_frei"] == 3.0
+    app.update_settings({"vram_frei": "auto"})
+    assert karte.vram_frei == "auto" and app.reserve_offen

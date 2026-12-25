@@ -6,6 +6,7 @@ Newest version first. The “What's new” window in the app shows the sections 
 
 **Speed**
 - **Slowdown in the middle of a task:** Until now the app only checked the speed when loading the model. If part of it later slipped into system memory, it stayed slow. The app now compares every answer with the measured speed. If three answers in a row are far too slow, it reloads the model with a smaller memory, and the task continues. It avoids the size that was too large for a week.
+- **Keep graphics memory free:** In the “Models” window you set how much graphics memory stays free for other programs. This helps if you open a 3D program or the browser during a task, for example. “Automatic” leaves 1.2 to 3 GB free depending on the card, as before.
 - **Full graphics card at startup:** If the model is still loaded when the app starts and the card has become almost full, the app measures again. Until now it left things as they were.
 
 **Fixed**

@@ -297,7 +297,7 @@ class App:
             "notices": list(getattr(s, "notices", [])) + geheim.hinweise(),
             "whats_new": changelog.whats_new(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
-                                                "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto",
+                                                "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto", "vram_frei",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen")},
@@ -309,6 +309,7 @@ class App:
             "backend": {"name": self.backend.name, **st},
             "models": models,
             "loaded": loaded,
+            "vram_auto": round(kontext.reserve(((self.hardware or {}).get("model_mem") or {}).get("gb") or 0), 1),
             "langsam": kontext.langsam(self.backend, s["model"]),
             "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
             "catalog": sprache.tief(CATALOG, "kind", "hint", "text", "detail"),
@@ -366,7 +367,7 @@ class App:
     def update_settings(self, values: dict):
         old_backend = (self.settings["backend"], self.settings["ollama_url"], self.settings["openai_url"])
         old_ctx, old_model = self.settings["num_ctx"], self.settings["model"]
-        old_auto = self.settings.get("ctx_auto", True)
+        old_auto, old_frei = self.settings.get("ctx_auto", True), self.settings.get("vram_frei", "auto")
         clean = {}
         for k, v in values.items():
             if k not in EINSTELLBAR:                 # z. B. die Adresse für Updates: nur in der Datei änderbar
@@ -390,6 +391,13 @@ class App:
                 v = clean_prefs({**(self.settings.get("ui_prefs") or {}), **v})
             if k == "ollama_no_mmap" and v not in (True, False, "auto"):
                 continue
+            if k == "vram_frei" and v != "auto":
+                try:
+                    v = round(min(64.0, max(1.0, float(v))), 1)
+                except (TypeError, ValueError):
+                    continue
+                if v != v:                           # „nan“
+                    continue
             if k in ("num_ctx", "max_steps", "command_timeout"):
                 try:
                     v = max(1, int(v))
@@ -411,6 +419,11 @@ class App:
         if "ollama_no_mmap" in clean:
             from .backends import set_mmap
             set_mmap(self.backend, clean["ollama_no_mmap"])
+        neue_reserve = clean.get("vram_frei", old_frei) != old_frei
+        if neue_reserve:
+            self.backend.vram_frei = clean["vram_frei"]
+            kontext.reserve_geaendert(self.backend, self.settings["model"])
+            self.reserve_offen = True                # läuft gerade ein Auftrag, gilt sie ab dem nächsten
         if new_backend != old_backend:
             self.backend = make_backend(self.settings)
             if self.agent:
@@ -431,7 +444,7 @@ class App:
             if self.agent:
                 self.agent.system = None
         if self.settings["model"] and (self.settings["model"] != old_model or old_ctx != self.settings["num_ctx"]
-                                       or (clean.get("ctx_auto") and not old_auto) or new_backend != old_backend):
+                                       or (clean.get("ctx_auto") and not old_auto) or neue_reserve or new_backend != old_backend):
             threading.Thread(target=self.warmup, daemon=True).start()
 
     def warmup(self):
@@ -447,6 +460,8 @@ class App:
             agent.warmup()
         else:
             self.backend.warmup(self.settings["model"], int(self.settings["num_ctx"]))
+
+    reserve_offen = False              # vram_frei geändert, aber das geladene Modell noch nicht angepasst
 
     def _ctx_auto(self) -> bool:
         self.hw_ready.wait(20)          # beim Programmstart läuft die Erkennung noch
@@ -472,6 +487,7 @@ class App:
                     self.backend.unload(prev)        # sonst belegt das alte Modell den Platz fürs Gedächtnis
                     time.sleep(1)
                 self._warmed = model
+                self.reserve_offen = False
                 fitted, gpu = (kontext.fit if auto else fit_context)(self.backend, model, ctx)
             except Exception:  # noqa: BLE001
                 fitted, gpu = ctx, None
@@ -502,7 +518,11 @@ class App:
                 ctx = int(self.settings["num_ctx"])          # Ergebnis des Einmessens
         try:
             if kontext._loaded(self.backend, model):
-                return ctx
+                if not self.reserve_offen:
+                    return ctx
+                self.reserve_offen = False
+                self.bus.publish(text)
+                return kontext.fit(self.backend, model, ctx)[0]
             if kontext.eingemessen(self.backend, model) or not kontext._usage():
                 return kontext.before_turn(self.backend, model, ctx)
             self.bus.publish(text)
@@ -1789,7 +1809,7 @@ def browse(path: str) -> dict:
 # Was die Oberfläche über /api/settings ändern darf. Alles andere hat eigene Wege (Konto, Freigaben, zuletzt geöffnet)
 # oder steht nur in der Einstellungsdatei (update_api, update_repo, github_web …): Damit ließe sich sonst umleiten, woher die
 # App ihre Updates holt und wohin sie den GitHub-Schlüssel schickt.
-EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "tool_mode", "max_steps", "steps_auto",
+EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "vram_frei", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
                "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
