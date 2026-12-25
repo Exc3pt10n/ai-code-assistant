@@ -309,6 +309,7 @@ class App:
             "backend": {"name": self.backend.name, **st},
             "models": models,
             "loaded": loaded,
+            "langsam": kontext.langsam(self.backend, s["model"]),
             "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
             "catalog": sprache.tief(CATALOG, "kind", "hint", "text", "detail"),
             "measured": compare.measured(),
@@ -509,6 +510,30 @@ class App:
         finally:
             self.fit_lock.release()
 
+    def tempo_pruefen(self, tokens: int, ms: float) -> None:
+        """Nach jeder Antwort: Ist das Tempo eingebrochen, das Modell mit kleinerem Gedächtnis neu laden.
+
+        Der Auftrag läuft danach weiter; der nächste Modellaufruf lädt das Modell und kürzt den Verlauf passend."""
+        try:
+            model, ctx = self.settings["model"], int(self.settings["num_ctx"])
+            if self.comparing or self.backend.name != "ollama" or is_cloud_model(model):
+                return
+            vorher = kontext.langsam(self.backend, model)
+            neu_langsam = kontext.beobachten(self.backend, model, ctx, tokens, ms)
+            if neu_langsam and self._ctx_auto():
+                with self.fit_lock:
+                    neu = kontext.verkleinern(self.backend, model, ctx)
+                if neu != ctx and self.settings["model"] == model:
+                    self.settings.update(num_ctx=neu)
+                    self.bus.publish({"type": "notice_global", "text": sprache.t(
+                        "{0} schrieb plötzlich viel langsamer, vermutlich weil der Grafikspeicher knapp wurde. Das "
+                        "Gedächtnis ist jetzt auf {1} Token verkleinert. Der nächste Schritt dauert einmalig länger.",
+                        model, sprache.tausend(neu))})
+            if vorher != kontext.langsam(self.backend, model) or neu_langsam:
+                self.bus.publish({"type": "models"})
+        except Exception as e:  # noqa: BLE001 – die Prüfung darf nie einen Auftrag abbrechen
+            protokoll.error("Tempo prüfen", e)
+
     def _melde_geladen(self, model: str):
         """Sobald das Modell geladen ist, die Anzeige auffrischen – nicht erst am Ende des Auftrags."""
         for _ in range(90):
@@ -577,6 +602,7 @@ class App:
 
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
+        agent.nach_antwort = self.tempo_pruefen
         if restore:
             agent.history = list(restore.get("history") or [])
             for k, v in (restore.get("stats") or {}).items():

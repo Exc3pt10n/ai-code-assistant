@@ -22,6 +22,9 @@ LANGSAM = 0.75          # unter diesem Anteil des Tempos liegt ein Teil nicht au
 AUSGELAGERT = 0.3       # so viele GB mehr im gemeinsamen Speicher sind noch Messrauschen
 PROBE = 2               # Stand des Einmessens; ältere Messwerte werden einmal neu ausprobiert
 NEU_VERSUCHEN = 7 * 86400     # so lange gilt „zu groß“, danach darf es noch einmal probiert werden
+EINBRUCH = 0.3          # so wenig vom gemessenen Tempo schafft ein Modell nur, wenn etwas ausgelagert ist
+EINBRUCH_AUFRUFE = 3    # so viele Antworten hintereinander müssen so langsam sein
+KLEINER = 0.75          # Schritt nach unten, wenn das Tempo bei der Arbeit einbricht
 
 
 def reserve(total: float) -> float:
@@ -231,6 +234,84 @@ def _platz(use) -> bool:
     return bool(use) and use[0] <= use[1] - 0.3          # randvoll: der Treiber lagert sonst unbemerkt aus
 
 
+def _luft(backend, model: str, use: tuple[float, float]) -> bool:
+    """Ist neben dem schon geladenen Modell noch genug frei, um es unverändert zu lassen?
+
+    Gesehen 25.12.2026: Beim Einmessen waren 22,4 von 24 GB belegt, beim nächsten Start der App 23,2. Das Modell blieb
+    trotzdem so geladen, und wenige Minuten später brach das Tempo von 93 auf 24 Token/s ein."""
+    used, total = use
+    return used <= total - 0.7 * reserve(total) or used <= float(_record(backend, model).get("belegt") or 0) + 0.3
+
+
+def _entladen(backend, model: str) -> None:
+    backend.unload(model)
+    for _ in range(20):
+        if not _loaded(backend, model):
+            break
+        time.sleep(0.25)
+
+
+def langsam(backend, model: str) -> bool:
+    """Schreibt das geladene Modell gerade viel langsamer als beim Einmessen?"""
+    live = backend.__dict__.get("_live") or {}
+    return live.get("model") == model and bool(live.get("langsam"))
+
+
+def beobachten(backend, model: str, ctx: int, tokens: int, ms: float) -> bool:
+    """Tempo einer echten Antwort mit dem beim Einmessen vergleichen. True = gerade eben eingebrochen.
+
+    Gesehen 25.12.2026 (RX 7900 XTX, muse-glimmer-1.5, 114.688 Token): eine Stunde lang 50 bis 105 Token/s, dann von
+    einem Schritt zum nächsten nur noch 24, bei fast gleichem Füllstand. Ollama meldete weiter 100 % Grafikkarte."""
+    ref = _record(backend, model).get("tps")
+    if not ref or tokens < 40 or not ms:                 # sehr kurze Antworten sind zu ungenau
+        return False
+    live = backend.__dict__.get("_live") or {}
+    if (live.get("model"), live.get("ctx")) != (model, ctx):
+        live = backend.__dict__["_live"] = {"model": model, "ctx": ctx, "werte": [], "langsam": False}
+    live["werte"] = [*live["werte"], tokens / ms * 1000][-EINBRUCH_AUFRUFE:]
+    vorher = live["langsam"]
+    live["langsam"] = len(live["werte"]) == EINBRUCH_AUFRUFE and max(live["werte"]) < EINBRUCH * ref
+    return live["langsam"] and not vorher
+
+
+def verkleinern(backend, model: str, ctx: int) -> int:
+    """Nach einem Einbruch: Modell entladen und ein kleineres Gedächtnis wählen → neues Gedächtnis.
+
+    Geladen wird es mit der nächsten Anfrage. Die alte Größe merkt sich die App als zu groß. Hat ein früheres
+    Verkleinern nichts gebracht, liegt es nicht am Gedächtnis (z. B. rechnet ein Spiel mit): Dann gilt wieder der alte
+    Wert als erprobt, und bis zum nächsten Start der App bleibt die Größe, wie sie ist."""
+    from . import hardware
+    rec, live = _record(backend, model), backend.__dict__.get("_live") or {}
+    tempo = max(live.get("werte") or [0])
+    alt = backend.__dict__.setdefault("_verkleinert", {}).get(model)
+    _log(f"{model} mit {ctx} eingebrochen: {[round(t, 1) for t in live.get('werte') or []]} statt "
+         f"{rec.get('tps') or 0:.1f} Token/s, {_belegt()}, Ollama {hardware.ollama_usage(hardware.vram_je_prozess())}")
+    if alt and alt.get("aus"):
+        return ctx
+    if alt and tempo < 1.5 * alt["tempo"]:
+        alt["aus"] = True
+        for k in ("ok", "zu_gross", "zeit"):
+            rec.pop(k, None)
+        rec.update(alt["werte"])
+        _save(backend)
+        _log(f"{model}: Verkleinern hat nichts gebracht, {ctx} bleibt")
+        return ctx
+    _entladen(backend, model)
+    time.sleep(1)                                        # der Treiber gibt den Speicher etwas verzögert frei
+    needs = model_needs(backend, model)
+    base = min(default_ctx(model), needs[1] if needs else ctx)
+    frei = estimate(backend, model)
+    neu = min(ctx, max(base, min(int(ctx * KLEINER) // RASTER * RASTER, frei or ctx)))
+    backend._verkleinert[model] = {"tempo": tempo, "werte": {k: rec[k] for k in ("ok", "zu_gross", "zeit") if k in rec}}
+    if neu < ctx:
+        rec.update(ok=neu, zu_gross=neu + RASTER, zeit=time.time())
+        _save(backend)
+    backend.__dict__.setdefault("_fit_last", {})[model] = neu
+    backend.__dict__.pop("_live", None)
+    _log(f"{model} von {ctx} auf {neu} verkleinert, frei gerechnet {frei}, {_belegt()}")
+    return neu
+
+
 def bereit(backend, warten: float = 0) -> bool:
     """Antwortet Ollama (spätestens nach `warten` Sekunden)? Ohne Antwort lässt sich nichts messen.
 
@@ -263,19 +344,19 @@ def fit(backend, model: str, current: int) -> tuple[int, int | None]:
         have, ok = int(ld["context"]), int(_record(backend, model).get("ok") or 0)
         if last.get(model) == have or base <= have <= ok < have + SCHWELLE:
             use = _usage()
-            if (use is None or _platz(use)) and gpu_share(backend, model) == 100:
+            if (use is None or _platz(use) and (have <= base or _luft(backend, model, use))) and gpu_share(backend, model) == 100:
                 _log(f"{model} ist mit {have} schon passend geladen, {_belegt()}")
                 return have, 100                         # schon passend geladen
-        backend.unload(model)                            # erst ohne das Modell lässt sich ehrlich rechnen
-        for _ in range(20):
-            if not _loaded(backend, model):
-                break
-            time.sleep(0.25)
+        _entladen(backend, model)                        # erst ohne das Modell lässt sich ehrlich rechnen
     ctx, gpu = _fit_cold(backend, model, base)
     _log(f"{model} eingestellt auf {ctx} (Grafikkarte {gpu} %), vorher {current}, Messwerte {_record(backend, model)}")
     if gpu is None:                                      # Laden nicht bestätigt: nichts daraus schließen
         return max(ctx, current), None
     last[model] = ctx
+    use = _usage()
+    if use and _record(backend, model).get("ok"):
+        _record(backend, model)["belegt"] = use[0]       # Vergleichswert für _luft
+        _save(backend)
     return ctx, gpu
 
 
@@ -343,7 +424,8 @@ def _wachsen(backend, model: str, leer: float, ctx: int, more: int, tps: float, 
     von 28.672 auf 45.056 Token nur 0,1 GB mehr – gerechnet war ein Vielfaches."""
     rec, needs, best, fehler = _record(backend, model), model_needs(backend, model), ctx, 0
     verbrauch, geteilt = _gesamt()
-    zu_gross = None
+    zu_gross = rec["zu_gross"] if rec.get("zu_gross") and time.time() - rec.get("zeit", 0) < NEU_VERSUCHEN else None
+    more = min(more, (zu_gross or 2 ** 40) - RASTER)
     for _ in range(5):
         # Beim ersten Mal lohnt jedes Stück, danach nur noch ein deutlicher Gewinn das erneute Laden
         if more < best + (max(SCHWELLE, best // 4) if bekannt else SCHWELLE) or fehler >= 2:

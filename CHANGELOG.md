@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.8 – 25.12.2026
+
+**Tempo**
+- **Einbruch mitten in der Arbeit:** Bisher prüfte die App das Tempo nur beim Laden des Modells. Rutschte später ein Teil in den Arbeitsspeicher, blieb es langsam. Jetzt vergleicht sie jede Antwort mit dem gemessenen Tempo. Sind drei Antworten hintereinander viel zu langsam, lädt sie das Modell mit kleinerem Gedächtnis neu, und der Auftrag läuft weiter. Die zu große Größe nimmt sie eine Woche lang nicht mehr.
+- **Volle Grafikkarte beim Start:** Ist das Modell beim Start der App noch geladen und die Karte inzwischen fast voll, misst die App neu ein. Bisher ließ sie es so.
+
+**Behoben**
+- **Status „schnell“:** Er beruhte nur auf der Angabe von Ollama. Bricht das Tempo ein, steht dort jetzt „gerade langsam“.
+
 ## 0.30.7 – 25.12.2026
 
 **Behoben**

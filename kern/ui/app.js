@@ -345,11 +345,11 @@ function memLevel(n) {
 const MEM_TIP = T("Gedächtnis: wie viel vom Projekt und vom Gespräch das Modell gleichzeitig im Blick behält (Fachwort: Kontext). ")
   + T("Größer merkt sich mehr, braucht aber mehr Grafikspeicher.");
 function memTitle(n) { return T`${MEM_TIP} Aktuell ${fmtNum(+n)} Token.`; }
-function gpuWord(p) {
-  return p == null ? "" : p >= 100 ? T("schnell") : T("langsamer (teils im Arbeitsspeicher)");
+function gpuWord(p, langsam) {
+  return langsam ? T("gerade langsam") : p == null ? "" : p >= 100 ? T("schnell") : T("langsamer (teils im Arbeitsspeicher)");
 }
-function gpuTitle(p) {
-  return p == null ? T("Wie viel des Modells im Grafikspeicher liegt, ist unbekannt.")
+function gpuTitle(p, langsam) {
+  return langsam ? T("Das Modell schreibt gerade viel langsamer als beim Einmessen. Meist ist der Grafikspeicher knapp, weil andere Programme ihn mitnutzen.") : p == null ? T("Wie viel des Modells im Grafikspeicher liegt, ist unbekannt.")
     : T`${p} % des Modells liegen im Grafikspeicher (GPU)` + (p < 100 ? T(" – der Rest läuft über den Prozessor und ist deutlich langsamer.") : ".");
 }
 // ---- Zwei Fragen, je genau eine Stelle: „Wo?“ = Projekt-Menü oben links, „Was darf sie?“ = Auswahl am Eingabefeld
@@ -5250,7 +5250,7 @@ function renderEnv(force) {
   const tps = ctxLive ? ctxLive.tps : (S.session_stats || {}).last_tps;
   const model = st.model ? T`<div class="env-name">${ic("cpu")} ${esc(st.model)}</div>
     <div class="env-grid">
-      <div class="env-k">Status</div><div class="env-v">${ld ? T`geladen${ld.gpu_percent != null ? ` · <span class="${ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent))}">${gpuWord(ld.gpu_percent)}</span>` : ""}` : T("nicht geladen")}</div>
+      <div class="env-k">Status</div><div class="env-v">${ld ? T`geladen${ld.gpu_percent != null || S.langsam ? ` · <span class="${S.langsam || ld.gpu_percent < 100 ? "warn" : "ok"}" title="${esc(gpuTitle(ld.gpu_percent, S.langsam))}">${gpuWord(ld.gpu_percent, S.langsam)}</span>` : ""}` : T("nicht geladen")}</div>
       <div class="env-k">Gedächtnis</div><div class="env-v" title="${esc(memTitle(ld && ld.context ? ld.context : st.num_ctx))}">${memLevel(ld && ld.context ? ld.context : st.num_ctx)} · ${fmtNum(ld && ld.context ? ld.context : st.num_ctx)} Token</div>
       ${m && (m.params || m.size_gb) ? T`<div class="env-k">Größe</div><div class="env-v">${[m.params, m.quant, m.size_gb ? de1(m.size_gb) + " GB" : ""].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
       ${tps ? T`<div class="env-k">Tempo</div><div class="env-v" title="Schreibtempo beim letzten Schritt">${de1(tps)} Token/s</div>` : ""}

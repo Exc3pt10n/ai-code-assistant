@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.8 – December 25, 2026
+
+**Speed**
+- **Slowdown in the middle of a task:** Until now the app only checked the speed when loading the model. If part of it later slipped into system memory, it stayed slow. The app now compares every answer with the measured speed. If three answers in a row are far too slow, it reloads the model with a smaller memory, and the task continues. It avoids the size that was too large for a week.
+- **Full graphics card at startup:** If the model is still loaded when the app starts and the card has become almost full, the app measures again. Until now it left things as they were.
+
+**Fixed**
+- **Status “fast”:** It relied only on what Ollama reported. If the speed drops, it now says “slow right now”.
+
 ## 0.30.7 – December 25, 2026
 
 **Fixed**
