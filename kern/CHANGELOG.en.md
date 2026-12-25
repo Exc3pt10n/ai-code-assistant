@@ -7,6 +7,9 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Speed**
 - **Thoughts are kept:** Until now, the model forgot its reasoning after every step and often planned from scratch several times. It now gets its reasoning back in the following steps (Ollama only). When memory runs low, the oldest thoughts are dropped first.
 
+**Fixed**
+- **PHP check:** If the language server answered slowly, the app took its report on the old code for the new code. A typo could go unnoticed.
+
 ## 0.30.2 – December 25, 2026
 
 **Fixed**
