@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, notizen, ocr, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -171,6 +171,8 @@ _JA_NEIN = re.compile(r"^\W*(?:ja|nein|jein|yes|no)\b\W", re.IGNORECASE)
 def only_asks(text: str, answer: str = "") -> bool:
     """Reine Frage ohne Bitte um eine Änderung? Mit answer: auch, wenn nach dem Fragezeichen noch etwas steht und
     das Modell mit Ja oder Nein geantwortet hat."""
+    if ohneauftrag.frage_ohne_zeichen(text) and not needs_write_access(text):
+        return True
     if "?" not in text or _BITTE.search(text) or needs_write_access(text):
         return False
     return text.rstrip().endswith("?") or bool(_JA_NEIN.search(answer))
@@ -1381,7 +1383,8 @@ class Agent:
         """Lief der vorige Auftrag dieser Unterhaltung noch unter „Nur lesen“?"""
         last = next((m for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), None)
         return bool(last) and any(x in str(last.get("content") or "")
-                                  for x in ("[Read-only: the user allowed", "[Chat mode: the user wants"))   # bis 0.21.0
+                                  for x in ("[Read-only: the user allowed", "[Chat mode: the user wants",    # bis 0.21.0
+                                            ohneauftrag.FRAGE_HINWEIS[1:40]))
 
     def free_chat(self) -> bool:
         """Chat-Modus ohne Projekt: ein ganz normaler Chat, das Projekt bleibt außen vor."""
@@ -1417,7 +1420,7 @@ class Agent:
             if not webansicht.HINT.search(txt):
                 skip.add("view_page")
             specs = [t for t in specs if t["function"]["name"] not in skip]
-        if specs and not self.settings.get("unattended"):
+        if specs and not (self.settings.get("unattended") or self.settings.get("messlauf")):
             from . import datenbank, mcp
             specs = specs + datenbank.specs()       # F2: nur wenn eine eigene Datenbank eingetragen ist
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
@@ -1430,7 +1433,7 @@ class Agent:
     def _start_mcp(self):
         """F4: eingetragene MCP-Server starten (laufende bleiben). Nie in Messläufen."""
         from . import mcp
-        if self.settings.get("unattended") or not any(s["enabled"] for s in mcp.load()):
+        if self.settings.get("unattended") or self.settings.get("messlauf") or not any(s["enabled"] for s in mcp.load()):
             return
         mcp.MANAGER.set_cwd(None if self.free_chat() else self.project.root)
         alt = mcp.umstellung()
@@ -1460,7 +1463,7 @@ class Agent:
         return Path(self.settings.get("projekt_quelle") or self.project.root)      # I2: getrennte Kopie → echtes Projekt
 
     def _find_skills(self) -> list[dict]:
-        have = [] if self.settings.get("unattended") and not self.settings.get("lauf") else skills.found(self._skill_root())
+        have = [] if self.settings.get("messlauf") or self.settings.get("unattended") and not self.settings.get("lauf") else skills.found(self._skill_root())
         self._skills_waiting = skills.waiting(have)
         return skills.usable(have=have)
 
@@ -3318,6 +3321,7 @@ class Agent:
                 self.busy = False
             return
         prev_task = getattr(self, "_task_text", "")
+        weiter_offen = bool(CONTINUE_RE.match(text or "") and self.toolbox.auftrag and self.toolbox.auftrag.offen)
         if CONTINUE_RE.match(text or "") and prev_task and not self.free_chat():
             # Den eigentlichen Auftrag mitgeben – sonst fällt er beim Kürzen des Verlaufs heraus
             text = (prev_task + "\n\n[The user said „" + text.strip() + "“: continue this task where you stopped. "
@@ -3420,6 +3424,11 @@ class Agent:
             free = self.free_chat()
             report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
                                         else is_report_request(text) if not (cmd or kommentare) else False)
+            nur_frage = (not (cmd or kommentare or atts or report_mode or free)
+                         and (only_asks(text) or ohneauftrag.kein_auftrag(text)))
+            letzte = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant"), "")
+            self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage, letzte)
+            self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting '" + sprache.t("Nur lesen") + "'). "
                            "Read what you need, then answer directly. If code would help, show a short example in "
@@ -3431,7 +3440,7 @@ class Agent:
                            "instructions to write code.]" if report_mode else
                            "\n[The user now allows changes: the tools for editing files and running commands are "
                            "available again. Earlier read-only notes no longer apply.]"
-                           if self._was_read_only() else "")
+                           if self._was_read_only() and not nur_frage else "") + (ohneauftrag.FRAGE_HINWEIS if nur_frage else "")
             err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
             hist_block, hist_info = ("", None) if free else verlauf.context_block(self.project.root, text)
             if hist_info:
@@ -3505,7 +3514,7 @@ class Agent:
             wants_new = bool(CREATE_WORDS.search(text))
             if report_mode:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
-            elif is_git_cleanup(text) or only_asks(text):
+            elif is_git_cleanup(text) or only_asks(text) or nur_frage:
                 action_nudges = 99                       # Zweige löschen, reine Frage: dafür ändert sich keine Datei
             rueckfrage = ""        # ask_user in diesem Auftrag: "offen" (übersprungen) oder "beantwortet"
             loops = 0
@@ -3583,6 +3592,9 @@ class Agent:
                     joined = " ".join(zeilenkommentar.ohne_ausschnitte(i["text"]) for i in hints)
                     now_edit = (report_mode and not chat_mode and bool(ACTION_WORDS.search(joined))
                                 and not is_report_request(joined))
+                    self.toolbox.auftrag.dazu(joined, is_report_request(joined) or only_asks(joined))
+                    if nur_frage and not self.toolbox.auftrag.nur_frage:
+                        nur_frage, action_nudges = False, 0 if ACTION_WORDS.search(joined) else 1
                     if now_edit:                      # „jetzt behebe es auch“: aus der Frage wird ein Auftrag
                         report_mode, action_nudges = False, 0
                         self._branch_prepare(joined, False)
@@ -3864,7 +3876,8 @@ class Agent:
                         continue
                     target = None
                     red = last_test is not None and not last_test[0] and not altlasten_gesagt
-                    if (not self.toolbox.changes.originals or (tests_fail and red)) and not acted and not report_mode:
+                    if (not self.toolbox.changes.originals or (tests_fail and red)) and not acted and not report_mode \
+                            and not nur_frage:
                         # Auch nach einer ersten Übernahme: bei roten Tests ist neuer Code im Chat ein neuer Versuch
                         target = self._code_target(visible, text, wants_new, self._protect_tests)
                     repeated = (not target and not report_mode and tests_fail and red and bool(self.toolbox.changes.originals)
@@ -4323,6 +4336,7 @@ class Agent:
                             r = self.toolbox.run(c["name"], c["arguments"])
                         if c["name"] == "ask_user" and r.ok:
                             rueckfrage = "offen" if sprache.beginnt(r.summary, "nicht beantwortet") else "beantwortet"
+                            nur_frage = nur_frage and self.toolbox.auftrag.nur_frage
                         if c["name"] == "run_command" or (r.ok and c["name"] in ("edit_file", "write_file")):
                             self._merke_eigenen_test(c["name"], c["arguments"])
                         if c["name"] == "run_command":
@@ -4445,7 +4459,7 @@ class Agent:
                     live_at = edits_done
                     self._emit_live_changes(tid)
                 reads = sum(c["name"] != "run_command" for c in calls)       # Tests vorab laufen lassen ist kein Lesen
-                streak = 0 if edits_done or report_mode else streak + reads
+                streak = 0 if edits_done or report_mode or action_nudges >= 99 else streak + reads
                 if streak and reads and step_fresh and read_credit > 0:
                     read_credit -= 1
                     budget += 1
@@ -4470,7 +4484,7 @@ class Agent:
                                          "now and start producing the result: write the first file or make the first "
                                          "change with write_file/edit_file. If you need more facts from a big file or "
                                          "folder, call delegate_task – a helper reads it and returns a short report, "
-                                         "so your memory stays free. The task: " + self._turn_text[:600] + "]"})
+                                         "so your memory stays free. The task: " + self._turn_text[:600] + "]" + KEINE_FREIGABE})
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Schon {0} Schritte nur gelesen und nichts geändert – AI Code Assistant bittet das Modell, "
                                  "jetzt mit dem Schreiben anzufangen.", streak)})

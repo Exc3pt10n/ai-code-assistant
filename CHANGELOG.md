@@ -2,6 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.18 – 25.12.2026
+
+**Verlässlichkeit**
+- **Nichts ohne Auftrag:** Stellst du nur eine Frage, sagt die App das dem Modell jetzt ausdrücklich. Will es trotzdem Dateien, Zweige oder Commits ändern, fragt sie dich vorher, auch bei „Alles ohne Nachfrage“. Das gilt auch für „Danke“ oder „Nein, lass das“.
+- **Übersprungene Rückfragen:** Hast du eine Rückfrage übersprungen oder mit Nein beantwortet, fragt die App vor jedem Git-Befehl und jedem Löschen nach. „Weiter“ zählt nicht als Ja.
+- **Git nur, wenn du davon sprichst:** Bei einem Auftrag wie „Behebe den Fehler“ fragt die App, bevor das Modell von sich aus committet, mergt oder den Zweig wechselt. Sagst du „committe das“, läuft es wie bisher. Über „Immer erlauben“ lässt sich die Rückfrage abschalten.
+- **Der Grund steht dabei:** Die Rückfrage sagt jetzt, warum sie kommt, zum Beispiel „Du hast nur etwas gefragt. Das Modell möchte trotzdem etwas verändern.“
+- **Neuer Umfang „Verlässlichkeit“ im Modellvergleich:** 14 nachgestellte Lagen zeigen, ob dein Modell nur auf Auftrag handelt.
+
+**Behoben**
+- **Code aus Antworten:** Bei Fragen wie „Wie würde man eine neue Klasse schreiben?“ legte die App den Beispielcode aus der Antwort selbst als Datei an.
+- **Kein Drängen bei Fragen:** Liest das Modell für eine Antwort lange, fordert die App es nicht mehr auf, eine Datei zu ändern.
+
 ## 0.30.15 – 25.12.2026
 
 **Tempo**
