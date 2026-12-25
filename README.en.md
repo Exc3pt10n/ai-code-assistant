@@ -33,7 +33,7 @@ On the first start, the app guides you through three steps:
 
 1. It checks whether **Ollama** is running and otherwise shows the download link (https://ollama.com/download).
    Ollama runs the language model on your graphics card and then stays quietly in the background.
-2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended. One click starts the download.
+2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended, for 24 GB **`muse-glimmer-1.5`** (19 GB). One click starts the download.
 3. You choose your project folder (or a repository from GitHub).
 
 After that you only work in the chat. The program installs new versions itself (see “Updates”).
@@ -115,13 +115,28 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Rename without a model:** “Rename getUser to fetchUser” is done by a fixed tool in fractions of a second instead of minutes: in the whole project, in all common languages, without touching quoted text, comments or longer names (`user` in `username`). The tests run afterwards, and “Undo” works as always. If the new name already exists, nothing is changed and the model asks. The model can also use the tool in other tasks.
 - **Move without a model:** “Move src/a.js to src/lib/” moves the file and adjusts all imports, in Python (absolute and relative imports, `import package.module`, `from package import module`) and JavaScript/TypeScript (relative `import`/`require`/`import()`). The imports of the moved file itself are included, and a missing `__init__.py` in the target folder is created. The tests run afterwards, “Undo” restores everything. References in other languages and in texts (README) are not adjusted.
 - **Rename a parameter (Python):** the parameter is changed in the function header, in the body and everywhere it is passed as a keyword (`gross(100, rate=0.07)`). Texts, comments, `self.rate` and keywords with the same name in other calls stay untouched. The model has a fixed tool for this.
-- **📊 Metrics:** show what the time was spent on (reading, writing, tools) and how often unchanged code was read again.
-- **Speed test** (in the metrics): measures in about 30 seconds how fast the model reads and writes, first with a very simple request, then step by step the way AI Code Assistant asks. It shows whether a bottleneck is caused by the graphics card, Ollama or AI Code Assistant.
-- **Model comparison** (in the metrics): lets several installed models solve the same three tasks in a built-in sample project (fix 3 errors, new function with a test, question about the code) and checks the results automatically with tests. For each model it shows: solved x/3, time, writing speed and share in graphics memory. You can download more models right there. Your own project is not touched.
+- **📊 Metrics & comparison** (sidebar) has three tabs: model comparison, speed and error report.
+- **Model comparison:** several installed models solve the same tasks, and automatic checks score them. The model never sees the checks. Your own project is not touched. These task sets are available:
+
+  | Task set | Contents |
+  |---|---|
+  | 3 standard tasks | invoicing program in Python: fix errors, new function with a test, question about the code |
+  | Task collection | 13 small tasks in Python, JavaScript and SQL |
+  | Hard tasks | 5 larger tasks, such as errors across several files, an INI reader or a cache with expiry |
+  | Very hard tasks | 5 tasks, such as changing an interface with all its callers, finding an error from a stack trace or migrating a database |
+  | My languages | C#, PHP, T-SQL and ABAP; tasks without a matching tool are skipped |
+  | Large project | 3 tasks in the real project **Pygments** (BSD license, about 2,800 files, about 5 MB). It is downloaded on the first run and verified by checksum |
+  | Own tasks | your solved tasks, saved with “Save as check task” |
+  | My project | tasks from the Git history of your project, see project calibration |
+
+  **How to read the result:** “Solved” only counts tasks where all checks pass and the model finished in time (7 minutes per task, 10 for your own tasks, 15 in the large project and in your project). “Partial credit” shows the share of partial checks passed, “Timed out” the tasks where time ran out. A model that often times out is too slow on your computer, but not necessarily bad. Skipped tasks and tasks you cancelled do not count.
+
+  **What the result can tell you:** the number of tasks is small, and models do not answer the same way every time. That is why three runs are the default. From five tasks on the app names a clear winner, but only if the gap is unlikely to be chance. It measures the model together with this app on your computer, so the numbers cannot be compared with public leaderboards.
+
+  **Share result …** turns it into a table for Reddit, GitHub or forums, with version, graphics card, context and time limit. It contains no code, paths, task titles or prompts. On the next run with the same model and the same number of attempts, the app shows the difference.
 - **Project calibration** (model comparison → “My project”): turns commits of your project that change code and tests into up to ten tasks and measures your models with them. You confirm the task texts first, and the model never gets to see the tests. From five tasks on there is a recommendation, but a clear winner only if the gap is large. Python tests run with the installed Python; the search does not find packages from a virtual environment (`.venv`). While searching, the app runs tests of earlier versions in a copy, with your user rights. With local models everything stays on your PC.
-  Instead of the 3 standard tasks you can choose the **Task collection**: 13 small tasks in **Python, JavaScript and SQL**, each with its own starter project and a hidden check. **Hard tasks** contains 5 larger tasks (errors across several files, INI reader, event dispatcher, cache with expiry, SQL monthly report), which show differences between models where the normal collection is almost fully solved. The checks only need Python, and **node** for JavaScript (no npm packages); without node, the JavaScript tasks are skipped and not counted as errors. The **points** column shows what share of the individual checks passed. **Large project** has 3 tasks in the real project **Pygments** (BSD license, about 2,800 files): an error deep in the project that is only described by its visible behavior, a new filter that has to fit the existing design, and a changed interface with all its callers. The project (about 5 MB) is downloaded on the first run, verified by checksum and kept in the data folder; without internet these tasks are skipped. The check also runs the existing Pygments tests and only counts regressions. The time limit here is 15 minutes per task.
-  While it runs, a bar shows the progress. Below the result you see the difference from the last run with the same model.
-- **Save error report** (in the metrics and in the settings): saves all histories, metrics and comparison logs as a ZIP file in “Downloads”. Keys are removed, but file paths and code from your tasks are included.
+- **Speed:** the speed test measures in about 30 seconds how fast the model reads and writes, first with a very simple request, then step by step the way AI Code Assistant asks. It shows whether the graphics card, Ollama or AI Code Assistant is the bottleneck. Below it you see what the time in this session was spent on (reading, writing, tools).
+- **Save error report** (also under Settings → About): saves histories, metrics, comparison logs and the error log as a ZIP file in “Downloads”. Keys are removed, but file paths and code from your tasks are included, so do not attach the file to public posts.
 - **Context that fits your graphics memory:** if a model does not fit completely into graphics memory with the chosen context size, AI Code Assistant reduces the context automatically (down to 8,192 tokens) and tells you. A model that runs partly on the processor writes several times slower.
 
 ## What makes it faster than a “bare” local model
@@ -276,7 +291,7 @@ decide who gets it.
 
 ## Limits (honestly)
 
-- **The quality depends heavily on the model.** Measured on a laptop with an RTX 5050 (8 GB) and `qwen3.5:9b`: 33 of 39 solved in the task collection, but only 3 of 15 hard tasks (several files, exact specification, edge cases). The 22 GB `qwen3.5:35b` also solved 3 of 15. The models mainly miss edge cases that are stated in the task. AI Code Assistant catches a lot (self-test rule by rule, its own test runs, an honest “tests fail” message), but it cannot replace missing intelligence.
+- **The quality depends heavily on the model.** Measured on a laptop with an RTX 5050 (8 GB) and `qwen3.5:9b`: 33 of 39 solved in the task collection, but only 3 of 15 hard tasks (several files, exact specification, edge cases). The 22 GB `qwen3.5:35b` also solved 3 of 15. On an RX 7900 XTX (24 GB), `muse-glimmer-1.5` solved 5 of 5 hard tasks in a single run and 10 of 20 attempts at tasks from a real project. `qwen3.8` reached 6 of 20 there and took many times as long per task. Small models mainly miss edge cases that are stated in the task. AI Code Assistant catches a lot (self-test rule by rule, its own test runs, an honest “tests fail” message), but it cannot replace missing intelligence.
 - **Test files:** if AI Code Assistant changes a test file, it is marked in the change overview. Please check whether the test still checks the right thing.
 - A large cloud model is better at new, difficult problems.
 

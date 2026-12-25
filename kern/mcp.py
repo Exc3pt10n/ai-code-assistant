@@ -377,6 +377,7 @@ class Client:
         self.server_info: dict = {}
         self.error = ""
         self.stderr: list[str] = []
+        self._fehlerleser: threading.Thread | None = None
         self._next = 0
         self._lock = threading.Lock()
         self._cond = threading.Condition()
@@ -398,7 +399,8 @@ class Client:
             raise McpError(sprache.t("Programm „{0}“ ließ sich nicht starten: {1}", self.conf['command'], e)) from e
         self.gestartet = True
         threading.Thread(target=self._read, daemon=True).start()
-        threading.Thread(target=self._drain, daemon=True).start()
+        self._fehlerleser = threading.Thread(target=self._drain, daemon=True)
+        self._fehlerleser.start()
         try:
             info = self.request("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
                                                "clientInfo": {"name": "AI Code Assistant", "version": __version__}},
@@ -447,6 +449,12 @@ class Client:
                 p.stdin.write(data)
                 p.stdin.flush()
             except (OSError, ValueError) as e:
+                try:
+                    p.wait(0.5)                  # Leitung zu, weil das Programm gerade endet: dann zählt seine Meldung
+                except subprocess.TimeoutExpired:
+                    pass
+                else:
+                    raise McpError(self._dead_text()) from e
                 raise McpError(sprache.t("Verbindung zum Server „{0}“ abgebrochen: {1}", self.name, e)) from e
 
     def notify(self, method: str, params: dict | None = None) -> None:
@@ -519,6 +527,8 @@ class Client:
             self.stderr = (self.stderr + [raw.decode("utf-8", "replace").rstrip()])[-30:]
 
     def _dead_text(self) -> str:
+        if self._fehlerleser:
+            self._fehlerleser.join(1)            # das Programm ist zu Ende, seine letzte Meldung vielleicht noch ungelesen
         tail = " | ".join(x for x in self.stderr[-3:] if x)
         return sprache.t("Server „{0}“ läuft nicht (mehr).", self.name) + (sprache.t(" Letzte Meldung: {0}", tail[:400]) if tail else "")
 

@@ -47,12 +47,12 @@ def run(backend, model: str, num_ctx: int, system: str | None, tools: list | Non
 
     sys_msg = [{"role": "system", "content": system}] if system else []
     steps = [
-        (sprache.t("Ollama direkt (wie dein Handtest)"),
+        (sprache.t("Ollama direkt, ohne Zusätze"),
          lambda: backend.raw("/api/generate", {"model": model, "prompt": user(), "stream": False,
                                                "keep_alive": "30m", "options": opts})),
         (sprache.t("Chat-Anfrage"), lambda: chat([{"role": "user", "content": user()}])),
         (sprache.t("+ Anweisungen ans Modell"), lambda: chat(sys_msg + [{"role": "user", "content": user()}])),
-        ("+ Werkzeugliste", lambda: chat(sys_msg + [{"role": "user", "content": user()}], True)),
+        (sprache.t("+ Werkzeugliste"), lambda: chat(sys_msg + [{"role": "user", "content": user()}], True)),
         (sprache.t("+ Streaming (genau wie im Chat)"),
          lambda: chat(sys_msg + [{"role": "user", "content": user()}], True, True)),
     ]
@@ -88,14 +88,13 @@ def verdict(res: dict) -> str:
         return sprache.t("Keine Messwerte erhalten. Läuft Ollama und ist das Modell geladen?")
     if res.get("gpu_prozent") is not None and res["gpu_prozent"] < 100:
         return (sprache.t("Das Modell liegt nur zu {0} % im Grafikspeicher. Der Rest läuft auf dem Prozessor und "
-                  "bremst stark. Abhilfe: in ⚙ die Kontextgröße verkleinern.", res['gpu_prozent']))
+                  "bremst stark. Abhilfe: in ⚙ die Kontextgröße verkleinern oder ein kleineres Modell nehmen.", res['gpu_prozent']))
     base = st[0]["lesen_tps"]
     if base < 400:
-        return (sprache.t("Schon die einfachste Anfrage liest nur {0} Token/s. Das liegt an Ollama oder am Laptop, "
-                  "nicht an AI Code Assistant. Laptop am Netzteil? Windows-Energiemodus auf „Beste Leistung“?", base))
+        return (sprache.t("Schon die einfachste Anfrage liest nur {0} Token/s. Das liegt am Modell, an Ollama oder am Rechner, "
+                  "nicht an AI Code Assistant. Ein Laptop liest am Netzteil und im Energiemodus „Beste Leistung“ oft schneller.", base))
     for s in st[1:]:
         if s["lesen_tps"] < base * 0.5:
             return (sprache.t("Bremse gefunden: Ab „{0}“ sinkt das Lesen von {1} auf {2} Token/s.", s['label'], base, s['lesen_tps']))
     return (sprache.t("Lesen überall schnell (um {0} Token/s). Die Anfragen von AI Code Assistant sind nicht die "
-              "Bremse. Bitte eine normale Aufgabe stellen und danach die Datei messungen.jsonl schicken "
-              "– sie enthält jetzt die Werte jedes einzelnen Modellaufrufs.", base))
+              "Bremse. Dauert ein Auftrag trotzdem lange, steht unter „Diese Sitzung“, wofür die Zeit gebraucht wurde.", base))

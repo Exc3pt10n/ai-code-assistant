@@ -2108,9 +2108,11 @@ let lastSpeed = null;   // letztes Testergebnis
 
 // ---- Diagnosepaket: alle Verläufe und Messwerte als eine ZIP-Datei (ohne Schlüssel)
 function diagnoseHtml() {
-  return T`<p class="explain">Alle Verläufe, Messwerte und Vergleichsprotokolle in einer ZIP-Datei – zum Weitergeben, wenn
-      etwas nicht klappt. Schlüssel und Passwörter, die die App kennt, werden entfernt; enthalten sind aber Dateipfade und Code aus deinen
-      Aufgaben. Die Datei landet im Ordner „Downloads“. Das Fehlerprotokoll der App ist enthalten.</p>
+  return T`<p class="explain">Klappt etwas nicht, legt dieser Knopf alles Nötige für die Fehlersuche als ZIP-Datei in „Downloads“ ab: Verläufe,
+      Messwerte, Vergleichsprotokolle, Einstellungen, Angaben zu deinem Rechner und das Fehlerprotokoll. Verschickt wird nichts.</p>
+    <div class="verdict"><b>Vor dem Weitergeben hineinsehen:</b> Schlüssel und Passwörter, die die App kennt, sind entfernt. Dateipfade und Code aus
+      deinen Aufgaben stehen aber drin. Häng den Bericht deshalb nicht an öffentliche Beiträge an.</div>
+    <p class="explain">Fehler melden: <a href="https://github.com/Exc3pt10n/ai-code-assistant/issues" target="_blank" rel="noopener">Issues auf GitHub</a>. Dort genügt eine Beschreibung ohne den Bericht.</p>
     <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button>
       <button class="btn ghost diag-log" title="Zeigt die Datei app.log im Explorer – technische Fehlermeldungen mit Ablauf, ohne Schlüssel">Fehlerprotokoll zeigen</button>
       <span class="diag-out muted"></span></div>`;
@@ -2181,7 +2183,8 @@ function openStats(tab) {
   let body;
   if (statsTab === "tempo") {
     body = T`<h3>Geschwindigkeitstest</h3>
-      <p class="explain">Misst in ca. 30 Sekunden, wie schnell dein Modell liest und schreibt.</p>
+      <p class="explain">Misst in etwa 30 Sekunden, wie schnell ${esc((S && S.settings.model) || T("dein Modell"))} liest und schreibt. Jede Zeile kommt den
+        Anfragen der App einen Schritt näher. Fällt eine stark ab, steckt dort die Bremse.</p>
       <div id="speedBox">${renderSpeed()}</div>
       <div class="modal-actions"><button class="btn" id="speedBtn" ${speedRows ? "disabled" : ""}>Geschwindigkeit testen</button></div>
       ${tuningHtml()}
@@ -2189,8 +2192,8 @@ function openStats(tab) {
   } else if (statsTab === "bericht") {
     body = diagnoseHtml();
   } else {
-    body = T`<p class="explain">Mehrere Modelle lösen dieselben Aufgaben, versteckte Prüfungen bewerten automatisch.
-      Dein eigenes Projekt bleibt unberührt.</p><div id="cmpBox">${renderCompare()}</div>`;
+    body = T`<p class="explain">Welches Modell taugt auf deinem Rechner zum Programmieren? Alle gewählten Modelle lösen dieselben Aufgaben.
+      Bewertet wird mit automatischen Prüfungen, die das Modell nicht sieht. Dein Projekt bleibt unverändert.</p><div id="cmpBox">${renderCompare()}</div>`;
   }
   d.innerHTML = T`<div class="drawer-head"><h2>Messwerte &amp; Vergleich</h2>
       <button class="icon-btn" id="dClose" title="Schließen (Esc)" aria-label="Schließen">✕</button></div>
@@ -2288,8 +2291,7 @@ function renderCompare() {
   const pull = S && S.pulling && !S.pulling.done ? S.pulling : null;
   const entries = [];
   installed.forEach((m) => {
-    entries.push({ key: m.name, text: m.name, size: m.size_gb, think: m.thinking });
-    if (m.thinking) entries.push({ key: m.name + NOTHINK, text: m.name + T(" · ohne Nachdenken"), size: m.size_gb, variant: true });
+    entries.push({ key: m.name, size: m.size_gb, think: m.thinking });
   });
   const ready = [...cmpSel].filter((m) => names.includes(m.replace(NOTHINK, "")));
   const calBlock = calBlocked();                    // Eichung: noch keine bestätigte Aufgabe oder die Suche läuft
@@ -2305,14 +2307,14 @@ function renderCompare() {
       ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? T`<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
       ${cur.id === "eigene" ? ownTasksHtml(cur.tasks || []) : ""}
       ${cur.id === "projekt" ? calHtml() : ""}
-      ${cur.zeitlimit ? T`<p class="explain">${ic("info")} Zeitlimit je Aufgabe ${Math.round(cur.zeitlimit / 60)} Minuten.${cur.id === "gross" ? T(" Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt).") : ""}</p>` : ""}`;
+      ${cur.id === "gross" ? T`<p class="explain">${ic("info")} Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
   }
   // 2. Modelle
   if (!running) h += T`<h3 class="cmp-step">2. Modelle</h3>`;
-  h += `<div class="cmp-models">${entries.map((e) => `<label class="cmp-model${e.variant ? " variant" : ""}">
-      <input type="checkbox" data-model="${esc(e.key)}" ${cmpSel.has(e.key) ? "checked" : ""} ${running ? "disabled" : ""}>
-      <span>${esc(e.text)}</span>${e.think ? T('<em title="Denkt vor der Antwort gründlich nach: langsamer, aber oft besser">gründlich</em>') : ""}
-      ${isCloudModel(e.key.replace(NOTHINK, "")) ? T('<small title="Läuft auf den Servern von Ollama">☁ Cloud</small>') : e.size ? `<small>${String(e.size).replace(".", KOMMA)} GB</small>` : ""}</label>`).join("")
+  const pick = (key) => `data-model="${esc(key)}" ${cmpSel.has(key) ? "checked" : ""} ${running ? "disabled" : ""}`;
+  h += `<div class="cmp-models">${entries.map((e) => `<div class="cmp-model"><label><input type="checkbox" ${pick(e.key)}> <span>${esc(e.key)}</span></label>
+      ${e.think ? T`<label class="cmp-nothink" title="Dasselbe Modell ohne Nachdenken vor der Antwort: schneller, aber oft schlechter. Beides gewählt zeigt den Unterschied."><input type="checkbox" ${pick(e.key + NOTHINK)} aria-label="${esc(e.key)} ohne Nachdenken"> ohne Nachdenken</label>` : ""}
+      ${isCloudModel(e.key) ? T('<small title="Läuft auf den Servern von Ollama">☁ Cloud</small>') : e.size ? `<small>${String(e.size).replace(".", KOMMA)} GB</small>` : ""}</div>`).join("")
       || T('<p class="explain">Noch keine Modelle installiert.</p>')}</div>`;
   if (!running) {
     h += T`<details class="cmp-more"${pull ? " open" : ""}><summary>Weiteres Modell herunterladen …</summary>
@@ -2332,7 +2334,7 @@ function renderCompare() {
     <div class="cmp-opts">
       <label title="Ein einzelner Lauf ist bei kleinen Modellen oft Zufall">Durchläufe
         <select id="cmpRepeats">${[1, 2, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-      ${cloud ? T`<label title="Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).">Gedächtnis (Cloud)
+      ${cloud ? T`<label title="Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).">Kontext (Cloud)
         <select id="cmpCloudCtx">${[[0, T("groß · 65.536")], [32768, T("wie 24 GB · 32.768")], [16384, T("wie 16 GB · 16.384")]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
     </div>
     <details class="cmp-more"${cmpQuality ? " open" : ""}><summary>Qualitätstest …</summary>
@@ -2341,6 +2343,11 @@ function renderCompare() {
       <p class="explain">Zeigt, was ein lokales Modell mit mehr Grafikspeicher lösen würde. Läuft teilweise auf dem
         Prozessor und dauert sehr lange (pro Modell bis zu einigen Stunden) – am besten über Nacht.</p>
     </details>`;
+  }
+  const cur = suites.find((x) => x.id === cmpSuite), count = cur && (cur.id === "projekt" ? cal().aufgaben.filter((t) => t.bestaetigt).length : cur.anzahl);
+  if (!running && ready.length && count) {
+    const n = count * cmpRepeats * ready.length;
+    h += T`<p class="explain" id="cmpEffort">Das sind ${n} Versuche (Aufgaben × Durchläufe × Modelle)${cmpQuality ? "" : T`, jeder höchstens ${Math.round(Math.max(420, cur.zeitlimit || 0) / 60)} Minuten`}. Solange nimmt die App keine Aufträge an.</p>`;
   }
   h += `<div class="modal-actions">${running
     ? T`<div class="cmp-progress">${cmpProgressHtml(c)}</div><button class="btn" id="cmpStop">Abbrechen</button>`
@@ -2361,35 +2368,91 @@ function renderCompare() {
   return h;
 }
 
+// Titel einer Aufgabe in der heutigen Sprache; gelöschte eigene Aufgaben behalten den gespeicherten
+function cmpTitle(t) {
+  for (const s of (S.compare && S.compare.suites) || []) {
+    const x = (s.tasks || []).find((y) => y.id === t.id);
+    if (x) return x.titel;
+  }
+  return t.task;
+}
+
+// „22.12.2026, 01:32“ oder „Dec 22, 2026, 1:32 AM“: Tag und Monat dürfen nicht verwechselt werden
+function fmtStand(zeit, uhr = true) {
+  const d = new Date(String(zeit || "").replace(" ", "T"));
+  return isNaN(d) ? String(zeit || "–") : d.toLocaleString(LOCALE, uhr ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" });
+}
+
+const cmpTimeout = (t) => !!t.zeitlimit || /^(Zeitlimit|Time limit) \(/.test(t.detail || "");
+const cmpCounted = (r) => (r.tasks || []).filter((t) => !t.skipped);
+const cmpPts = (t) => (t.score != null ? t.score : t.ok ? 1 : 0);
+const cmpSec = (v) => (v == null ? "–" : v >= 90 ? fmtDur(v) : `${Math.round(v)} s`);
+const cmpRate = (r) => (r.error || !r.attempts ? -1 : r.solved / r.attempts);
+
+function cmpMedian(xs) {
+  const a = xs.slice().sort((x, y) => x - y), m = a.length >> 1;
+  return !a.length ? null : a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+// Ergebnis: eine Zeile je Modell, die Aussage dazu, darunter aufklappbar je Sprache, je Aufgabe und das Protokoll
 function renderCompareResult(last) {
-  const res = last.results || [];
+  const res = (last.results || []).map((r) => (r.attempts == null && !r.error ? { ...r, attempts: cmpCounted(r).length } : r))
+    .sort((a, b) => cmpRate(b) - cmpRate(a));
   if (!res.length) return last.error ? T`<div class="verdict">Fehler: ${esc(last.error)}</div>` : "";
-  if (isColl(last.suite) || res.some((r) => isColl(r.suite))) return renderCollectionResult(last, res);
-  const tasks = (S.compare.tasks || []).map((t) => t.titel);
   const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", KOMMA) + suf);
-  const head = T`<tr><th>Modell</th><th>Gelöst</th>${tasks.map((t) => `<th>${esc(t)}</th>`).join("")}<th>Zeit</th></tr>`;
+  const ok = res.filter((r) => !r.error);
+  const suite = ((S.compare && S.compare.suites) || []).find((x) => x.id === (last.suite || "standard"));
+  const hasPts = ok.some((r) => r.points != null && r.points !== r.solved);
+  const hasLimit = ok.some((r) => cmpCounted(r).some(cmpTimeout));
+  const cols = 4 + hasPts + hasLimit;
+  const head = T`<tr><th>Modell</th><th>Gelöst</th>${hasPts ? T('<th title="Je Aufgabe der Anteil bestandener Teilprüfungen. Eine halb gelöste Aufgabe zählt 0,5.">Teilpunkte</th>') : ""}${hasLimit ? T('<th title="So oft lief die Zeit ab, bevor das Modell fertig war. Zählt als nicht gelöst.">Zeitlimit</th>') : ""}<th title="Median: Die Hälfte der Aufgaben ging schneller, die andere Hälfte dauerte länger.">Zeit je Aufgabe</th><th title="So schnell schreibt das Modell">Token/s</th></tr>`;
   const rows = res.map((r) => {
-    if (r.error) return `<tr><td>${esc(r.model)}</td><td colspan="${tasks.length + 2}" class="warn">${esc(r.error)}</td></tr>`;
-    const cells = tasks.map((t) => {
-      const xs = r.tasks.filter((y) => y.task === t);
-      if (!xs.length) return "<td>–</td>";
-      const ok = xs.filter((x) => x.ok).length;
-      const avg = xs.reduce((a, x) => a + (x.seconds || 0), 0) / xs.length;
-      const cls = ok === xs.length ? "good" : ok ? "" : "warn";
-      return `<td class="${cls}" title="${esc(xs.map((x) => x.detail).join(" | "))}">${xs.map((x) => (x.ok ? "✓" : "✗")).join("")}
-        <small>Ø ${num(Math.round(avg * 10) / 10, " s")}</small></td>`;
-    }).join("");
-    const att = r.attempts || r.tasks.length || tasks.length;
-    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? T(" <small>(Qualitätstest)</small>") : ""}</td><td><b>${r.solved} / ${att}</b></td>${cells}<td>${r.seconds >= 90 ? fmtDur(r.seconds) : num(r.seconds, " s")}</td></tr>`;
+    if (r.error) return `<tr><td><b>${esc(r.model)}</b></td><td colspan="${cols - 1}" class="warn">${esc(r.error)}</td></tr>`;
+    const ts = cmpCounted(r), cloud = isCloudModel((r.model || "").split(" ")[0]);
+    const where = [cloud ? T("läuft in der Cloud") : r.gpu_percent == null ? "" : r.gpu_percent + T(" % im Grafikspeicher"),
+      r.num_ctx ? T`Kontext ${fmtNum(r.num_ctx)}` : "", r.quality ? T("Qualitätstest") : ""].filter(Boolean).join(" · ");
+    return `<tr><td class="cmp-name"><b>${esc(r.model)}</b><small>${esc(where)}</small></td><td><b>${r.solved} / ${r.attempts}</b></td>${hasPts ? `<td>${num(r.points)}</td>` : ""}${hasLimit
+      ? `<td>${ts.filter(cmpTimeout).length || "–"}</td>` : ""}<td title="${esc(T`Zusammen ${cmpSec(r.seconds)}`)}">${cmpSec(cmpMedian(ts.map((t) => t.seconds || 0)))}</td><td>${num(r.tps)}</td></tr>`;
   }).join("");
-  const details = res.filter((r) => !r.error).map((r) => T`<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben
-    · ${num(r.tps, T(" Token/s"))} · ${/[:-]cloud$/.test(r.model || "") ? T("läuft in der Cloud") : r.gpu_percent == null ? T("Grafikspeicher unbekannt") : r.gpu_percent + T(" % im Grafikspeicher")}
-    · Kontext ${fmtNum(r.num_ctx)} · Laden ${num(r.load_s, " s")}<br>${r.tasks.map((t) => `${t.ok ? "✓" : "✗"} ${esc(t.task)}${(r.repeats || 1) > 1 ? T` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
-  return T`<p class="explain">Ergebnis vom ${esc(last.time)}${last.stopped ? T(" (abgebrochen)") : ""}. Details unter der Tabelle.</p>
-    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}${beweisHtml(res)}
-    <ul class="cmp-details">${details}</ul>
-    <p class="explain">Ein einzelner Durchlauf ist eine Stichprobe: Modelle antworten nicht jedes Mal gleich.
-      Für eine sichere Aussage den Vergleich zwei- bis dreimal laufen lassen. Ein Modell wählst du oben in der Modellauswahl.</p>`;
+  const late = ok.map((r) => [r, cmpCounted(r).filter((t) => !t.ok && cmpTimeout(t) && cmpPts(t) >= 1).length]).filter((x) => x[1])
+    .map(([r, n]) => T`${esc(r.model)}: ${n} von ${r.attempts}`).join(" · ");
+  const lateHtml = late ? T`<p class="explain">Am Zeitlimit schon richtig, das Modell war aber noch nicht fertig (zählt als nicht gelöst): ${late}</p>` : "";
+  const skipped = ok.some((r) => (r.tasks || []).some((t) => t.skipped)) ? T('<p class="explain">Übersprungene Aufgaben zählen nicht mit.</p>') : "";
+  const runs = Math.max(1, ...ok.map((r) => r.repeats || 1));
+  const once = runs === 1 && !last.stopped && ok.length ? T('<p class="explain">Nur ein Durchlauf: Modelle antworten nicht jedes Mal gleich. Drei Durchläufe zeigen, ob das Ergebnis hält.</p>') : "";
+  const about = [T`Durchläufe je Aufgabe: ${runs}`, last.version ? `Version ${esc(last.version)}` : "", esc(last.karte || "")].filter(Boolean).join(" · ");
+  return T`<p class="explain"><b>${esc((suite && suite.titel) || T("Modellvergleich"))}</b>, ${esc(last.zeit ? fmtStand(last.zeit) : last.time)}${last.stopped ? T(" (abgebrochen)") : ""}<br>${about}</p>
+    ${last.fazit ? `<div class="verdict">${esc(last.fazit)}</div>` : ""}
+    <div class="cmp-scroll"><table class="cmp-table cmp-main">${head}${rows}</table></div>${lateHtml}${skipped}${once}${prevHtml(res)}${beweisHtml(res)}
+    ${last.teilen ? T`<button class="btn small" id="cmpShare">Ergebnis teilen …</button>
+      <div id="cmpShareBox" hidden><p class="explain">Als Tabelle für Reddit, GitHub oder Foren. Der Text enthält weder Code noch Pfade, Aufgabentitel oder Aufträge.</p>
+      <textarea class="cal-text" rows="11" readonly aria-label="Text zum Teilen">${esc(last.teilen)}</textarea><button class="btn small" id="cmpCopy">Kopieren</button></div>` : ""}
+    ${cmpTablesHtml(ok, hasPts)}`;
+}
+
+function cmpTablesHtml(ok, hasPts) {
+  if (!ok.length) return "";
+  const lang = (t) => t.sprache || "Python", names = ok.map((r) => `<th>${esc(r.model)}</th>`).join("");
+  const all = ok.flatMap((r) => r.tasks || []), langs = [...new Set(all.map(lang))];
+  const tasks = [...new Map(all.map((t) => [t.id || t.task, t])).values()];
+  const cls = (n, of) => (n === of ? "good" : n ? "" : "warn");
+  const perLang = langs.map((l) => `<tr><td>${esc(l)}</td>${ok.map((r) => {
+    const xs = cmpCounted(r).filter((t) => lang(t) === l), n = xs.filter((t) => t.ok).length;
+    return xs.length ? `<td class="${cls(n, xs.length)}">${n} / ${xs.length}</td>` : T('<td class="muted">übersprungen</td>');
+  }).join("")}</tr>`).join("");
+  const perTask = tasks.map((t) => `<tr><td>${langs.length > 1 ? `<small>${esc(lang(t))}</small> ` : ""}${esc(cmpTitle(t))}</td>${ok.map((r) => {
+    const xs = (r.tasks || []).filter((x) => (x.id || x.task) === (t.id || t.task)), ys = xs.filter((x) => !x.skipped);
+    if (!xs.length) return "<td>–</td>";
+    if (!ys.length) return T`<td class="muted" title="${esc(xs[0].detail)}">übersprungen</td>`;
+    const n = ys.filter((x) => x.ok).length, avg = ys.reduce((a, x) => a + cmpPts(x), 0) / ys.length;
+    return `<td class="${cls(n, ys.length)}" title="${esc(ys.map((x) => x.detail).join(" | "))}">${xs.map((x) => (x.skipped ? "–" : x.ok ? "✓" : cmpTimeout(x) ? "⏱" : "✗")).join(" ")}${n < ys.length && hasPts ? ` <small>${Math.round(avg * 100)} %</small>` : ""}</td>`;
+  }).join("")}</tr>`).join("");
+  const log = ok.map((r) => T`<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · Laden ${r.load_s == null ? "–" : String(r.load_s).replace(".", KOMMA) + " s"}<br>${(r.tasks || []).map((t) =>
+    `${t.skipped ? "–" : t.ok ? "✓" : cmpTimeout(t) ? "⏱" : "✗"} ${esc(cmpTitle(t))}${(r.repeats || 1) > 1 ? T` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
+  return T`${langs.length > 1 ? T`<details class="cmp-more"><summary>Ergebnis je Sprache</summary><div class="cmp-scroll"><table class="cmp-table"><tr><th>Sprache</th>${names}</tr>${perLang}</table></div></details>` : ""}
+    <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask"><tr><th>Aufgabe</th>${names}</tr>${perTask}</table></div>
+      <p class="explain">✓ gelöst · ✗ nicht gelöst · ⏱ Zeitlimit${hasPts ? T(" · % = Anteil bestandener Teilprüfungen") : ""}</p></details>
+    <details class="cmp-more"><summary>Begründung zu jedem Lauf</summary><ul class="cmp-details">${log}</ul></details>`;
 }
 
 const isColl = (id) => !!id && id !== "standard";      // Aufgabensammlung mit versteckten Prüfungen
@@ -2405,9 +2468,9 @@ function prevHtml(res) {
     if (r.seconds && p.seconds) parts.push(T`Zeit ${Math.round((100 * (r.seconds - p.seconds)) / p.seconds) >= 0 ? "+" : "−"}${Math.abs(Math.round((100 * (r.seconds - p.seconds)) / p.seconds))} %`);
     const cls = r.solved > p.solved || (r.solved === p.solved && (r.points || 0) > (p.points || 0)) ? "good"
       : r.solved < p.solved ? "warn" : "";
-    const when = (p.zeit || "").slice(0, 16).replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3.$2.$1");
+    const ctx = p.num_ctx && r.num_ctx && p.num_ctx !== r.num_ctx ? T`, damals Kontext ${fmtNum(p.num_ctx)}` : "";
     return T`<li><b>${esc(r.model)}</b>: <span class="${cls}">${parts.join(" · ")}</span>
-      <small class="muted">gegenüber dem Lauf vom ${esc(when)}${p.version ? ` (Version ${esc(p.version)})` : ""}: ${p.solved} / ${p.attempts} gelöst</small></li>`;
+      <small class="muted">gegenüber dem Lauf vom ${esc(fmtStand(p.zeit))}${p.version ? ` (Version ${esc(p.version)})` : ""}: ${p.solved} / ${p.attempts} gelöst${ctx}</small></li>`;
   });
   return items.length ? `<ul class="cmp-prev">${items.join("")}</ul>` : "";
 }
@@ -2417,46 +2480,7 @@ function beweisHtml(res) {
   const stufen = { belegt: T("belegt"), teilweise: T("teilweise belegt"), nicht: T("nicht belegt") };
   const items = res.filter((r) => !r.error && r.beweis).map((r) => `<li><b>${esc(r.model)}</b>: ${Object.keys(stufen).filter((k) => r.beweis[k])
     .map((k) => T`${stufen[k]}: ${r.beweis[k][0]} von ${r.beweis[k][1]} richtig gelöst`).join(" · ")}</li>`);
-  return items.length ? T`<p class="explain">Beweisprüfung, verglichen mit der verdeckten Prüfung:</p><ul class="cmp-prev">${items.join("")}</ul>` : "";
-}
-
-// Ergebnis der Aufgabensammlung: je Sprache zusammengefasst, darunter je Aufgabe
-function renderCollectionResult(last, res) {
-  const num = (v, suf = "") => (v == null ? "–" : String(v).replace(".", KOMMA) + suf);
-  const langs = [...new Set(res.flatMap((r) => (r.tasks || []).map((t) => t.sprache || "Python")))];
-  const pts = (t) => (t.score != null ? t.score : t.ok ? 1 : 0);
-  const pct = (t) => `${Math.round(pts(t) * 100)} %`;
-  const hasPts = res.some((r) => r.points != null);
-  const head = T`<tr><th>Modell</th><th>Gelöst</th>${hasPts ? T('<th title="Summe der Anteile bestandener Teilprüfungen je Aufgabe">Punkte</th>') : ""}${langs.map((l) => `<th>${esc(l)}</th>`).join("")}<th>Zeit</th></tr>`;
-  const rows = res.map((r) => {
-    if (r.error) return `<tr><td>${esc(r.model)}</td><td colspan="${langs.length + 2}" class="warn">${esc(r.error)}</td></tr>`;
-    const cells = langs.map((l) => {
-      const g = (r.by_lang || {})[l];
-      if (!g) return "<td>–</td>";
-      if (!g.attempts) return T`<td class="muted">übersprungen</td>`;
-      const cls = g.solved === g.attempts ? "good" : g.solved ? "" : "warn";
-      return `<td class="${cls}">${g.solved} / ${g.attempts}${g.points != null && g.points !== g.solved ? T` <small title="Teilpunkte">(${num(g.points)})</small>` : ""}${g.skipped ? T` <small>(${g.skipped} übersprungen)</small>` : ""}</td>`;
-    }).join("");
-    return `<tr><td><b>${esc(r.model)}</b>${r.quality ? T(" <small>(Qualitätstest)</small>") : ""}</td><td><b>${r.solved} / ${r.attempts}</b></td>${hasPts ? `<td>${r.points != null ? `${num(r.points)} / ${r.attempts}` : "–"}</td>` : ""}${cells}<td>${r.seconds >= 90 ? fmtDur(r.seconds) : num(r.seconds, " s")}</td></tr>`;
-  }).join("");
-  // je Aufgabe: Zeilen = Aufgaben, Spalten = Modelle
-  const ok = res.filter((r) => !r.error);
-  const tasks = [];
-  ok.forEach((r) => r.tasks.forEach((t) => { if (!tasks.some((x) => x.id === t.id)) tasks.push({ id: t.id, titel: t.task, sprache: t.sprache || "Python" }); }));
-  const perTask = T`<tr><th>Aufgabe</th>${ok.map((r) => `<th>${esc(r.model)}</th>`).join("")}</tr>` + tasks.map((t) => `<tr><td><small>${esc(t.sprache)}</small> ${esc(t.titel)}</td>${ok.map((r) => {
-    const xs = r.tasks.filter((y) => y.id === t.id);
-    if (!xs.length) return "<td>–</td>";
-    if (xs.every((x) => x.skipped)) return T`<td class="muted" title="${esc(xs[0].detail)}">übersprungen</td>`;
-    const n = xs.filter((x) => x.ok).length, cls = n === xs.length ? "good" : n ? "" : "warn";
-    const avg = xs.filter((x) => !x.skipped).reduce((a, x) => a + pts(x), 0) / Math.max(1, xs.filter((x) => !x.skipped).length);
-    return `<td class="${cls}" title="${esc(xs.map((x) => `${pct(x)} – ${x.detail}`).join(" | "))}">${xs.map((x) => (x.skipped ? "–" : x.ok ? "✓" : "✗")).join("")}${n < xs.length && hasPts ? ` <small>Ø ${Math.round(avg * 100)} %</small>` : ""}</td>`;
-  }).join("")}</tr>`).join("");
-  const details = ok.map((r) => T`<li><b>${esc(r.model)}</b> · ${fmtNum(r.out_tokens)} Token geschrieben · ${num(r.tps, T(" Token/s"))}
-    · Kontext ${fmtNum(r.num_ctx)}<br>${r.tasks.map((t) => `${t.skipped ? "–" : t.ok ? "✓" : "✗"}${!t.ok && !t.skipped && t.score != null ? ` ${pct(t)}` : ""} ${esc(t.sprache || "")}: ${esc(t.task)}${(r.repeats || 1) > 1 ? T` (Lauf ${t.run})` : ""}: ${esc(t.detail)}`).join("<br>")}</li>`).join("");
-  return T`<p class="explain">${esc(((S.compare && S.compare.suites) || []).find((x) => x.id === last.suite)?.titel || T("Aufgabensammlung"))} vom ${esc(last.time)}${last.stopped ? T(" (abgebrochen)") : ""}. Übersprungene Aufgaben zählen nicht mit.${hasPts ? T(" <b>Punkte</b> = je Aufgabe der Anteil bestandener Teilprüfungen (eine halb gelöste Aufgabe zählt 0,5).") : ""}</p>
-    <div class="cmp-scroll"><table class="cmp-table">${head}${rows}</table></div>${prevHtml(res)}${beweisHtml(res)}
-    <details class="cmp-more" open><summary>Ergebnis je Aufgabe</summary><div class="cmp-scroll"><table class="cmp-table cmp-pertask">${perTask}</table></div></details>
-    <details class="cmp-more"><summary>Details</summary><ul class="cmp-details">${details}</ul></details>`;
+  return items.length ? T`<p class="explain">Beweisprüfung gegen die versteckte Prüfung: So viele Lösungen waren je Befund wirklich richtig.</p><ul class="cmp-prev">${items.join("")}</ul>` : "";
 }
 
 function rerenderCompare() {
@@ -2477,14 +2501,14 @@ function crossOfferHtml(last) {
     const cat = (S.catalog || []).find((c) => c.name === r.model || c.name + ":latest" === r.model);
     return cat && cat.probe && models.includes(cat.probe) ? cat.probe : strong.find((m) => m !== r.model) || "";
   };
-  return T`<div class="cmp-cross"><h3 class="cmp-step">Gegenprobe</h3>
-    <p class="explain">Liegt es am Modell oder an der Aufgabe? Ein starkes Modell löst die gescheiterten Aufgaben einmal.
-      Schafft es sie, ist das lokale Modell zu schwach; scheitert es auch, stimmt mit der Aufgabe oder der App etwas nicht.</p>
+  return T`<details class="cmp-more cmp-cross"><summary>Gegenprobe: Liegt es am Modell oder an der Aufgabe?</summary>
+    <p class="explain">Ein anderes, möglichst starkes Modell löst die gescheiterten Aufgaben einmal. Schafft es sie, liegt es eher am
+      ersten Modell. Scheitert es auch, kann es an der Aufgabe oder der App liegen. Das Ergebnis oben wird dabei ersetzt.</p>
     ${models.some(isCloudModel) ? "" : T`<p class="explain">Noch kein Cloud-Modell installiert – z. B. <code>gemma4:31b-cloud</code> unter Modelle → „Weitere Modelle herunterladen“ eingeben.</p>`}
     ${cands.map((r, i) => T`<div class="cmp-cross-row"><span><b>${esc(r.model)}</b>: ${failedOf(r).length} gescheitert</span>
       <select data-crossmodel="${i}">${strong.filter((m) => m !== r.model).map((m) => `<option ${m === pick(r) ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
-      <button class="btn" data-cross="${i}" data-of="${esc(r.model)}" ${strong.some((m) => m !== r.model) ? "" : "disabled"}>Gegenprüfen</button></div>`).join("")}
-  </div>`;
+      <button class="btn small" data-cross="${i}" data-of="${esc(r.model)}" ${strong.some((m) => m !== r.model) ? "" : "disabled"}>Gegenprüfen</button></div>`).join("")}
+  </details>`;
 }
 
 function crossVerdictHtml(last) {
@@ -2495,9 +2519,9 @@ function crossVerdictHtml(last) {
     <td class="${u.art === "app" ? "warn" : ""}" title="${esc(u.detail || "")}">${esc(u.fazit)}</td></tr>`).join("");
   const n = (k) => (g.urteil || []).filter((u) => u.art === k).length;
   return T`<p class="explain">Die gescheiterten Aufgaben von <b>${esc(g.von)}</b>, einmal gelöst mit <b>${esc(g.modell)}</b>:
-      ${n("modell")} lösbar (Modell zu schwach)${n("app") ? T`, <span class="warn">${n("app")} auch dort gescheitert – Aufgabe oder App prüfen</span>` : ""}.</p>
+      ${n("modell")} dort gelöst${n("app") ? T`, <span class="warn">${n("app")} auch dort gescheitert</span>` : ""}.</p>
     ${rows ? T`<div class="cmp-scroll"><table class="cmp-table"><tr><th>Aufgabe</th><th>${esc(g.von)}</th><th>${esc(g.modell)}</th><th>Fazit</th></tr>${rows}</table></div>` : ""}
-    <p class="explain">Ein einzelner Lauf des starken Modells ist eine Stichprobe. Teil-Läufe zählen nicht als Messung des Modells.</p>`;
+    <p class="explain">Ein einzelner Lauf ist eine Stichprobe und zählt nicht als Messung des Modells.</p>`;
 }
 
 // B4: eigene Prüfaufgaben verwalten (Umbenennen, Löschen)
@@ -2505,11 +2529,10 @@ let ownOpen = false;
 function ownTasksHtml(tasks) {
   if (!tasks.length) return T`<p class="explain">Noch keine eigenen Aufgaben. Nach einem gelösten Auftrag auf „Als Prüfaufgabe speichern“ klicken.</p>`;
   const art = (a) => a === "tests" ? T("Projekttests") : a === "selbsttest" ? T("Selbsttest") : a || "–";
-  const date = (d) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : esc(d || "–"); };
   return T`<details class="cmp-more own-tasks"${ownOpen ? " open" : ""}><summary>Eigene Aufgaben verwalten (${tasks.length})</summary>
     <div class="cmp-scroll"><table class="cmp-table"><tr><th>Titel</th><th>Gespeichert</th><th>Prüfung</th><th></th></tr>
     ${tasks.map((t) => T`<tr><td>${esc(t.titel)}${t.projekt ? ` <small>· ${esc(t.projekt)}</small>` : ""}${t.fehlt ? T`<br><small class="warn">${esc(t.fehlt)} – wird übersprungen</small>` : ""}</td>
-      <td class="cmp-time">${date(t.erstellt)}</td><td class="cmp-time">${esc(art(t.pruefung))}</td>
+      <td class="cmp-time">${esc(fmtStand(t.erstellt, false))}</td><td class="cmp-time">${esc(art(t.pruefung))}</td>
       <td class="cmp-time"><button class="btn small ghost" data-own-rename="${esc(t.id)}">Umbenennen</button>
         <button class="btn small ghost danger" data-own-delete="${esc(t.id)}">Löschen</button></td></tr>`).join("")}
     </table></div></details>`;
@@ -2558,10 +2581,15 @@ function bindCompare() {
     cb.onchange = () => { cb.checked ? cmpSel.add(cb.dataset.model) : cmpSel.delete(cb.dataset.model); rerenderCompare(); };
   });
   document.querySelectorAll("#cmpBox [data-pull]").forEach((b) => (b.onclick = () => cmpPull(b.dataset.pull)));
+  const sh = $("cmpShare");
+  if (sh) {
+    sh.onclick = () => { $("cmpShareBox").hidden = !$("cmpShareBox").hidden; };
+    $("cmpCopy").onclick = (e) => copyText(S.compare.last.teilen, e.target);
+  }
   const q = $("cmpQuality");
-  if (q) q.onchange = () => { cmpQuality = q.checked; };
+  if (q) q.onchange = () => { cmpQuality = q.checked; rerenderCompare(); };
   const rp = $("cmpRepeats");
-  if (rp) rp.onchange = () => { cmpRepeats = +rp.value; };
+  if (rp) rp.onchange = () => { cmpRepeats = +rp.value; rerenderCompare(); };
   const cc = $("cmpCloudCtx");
   if (cc) cc.onchange = () => { cmpCloudCtx = +cc.value; };
   const su = $("cmpSuite");
@@ -2636,7 +2664,7 @@ function renderSpeed() {
   let foot = "";
   if (!speedRows && lastSpeed) {
     const g = lastSpeed.gpu_prozent;
-    foot = T`<p class="explain">Grafikkarte: ${g == null ? T("unbekannt") : g + T(" % des Modells im Grafikspeicher")}
+    foot = T`<p class="explain">${esc(lastSpeed.modell || "")} · Grafikkarte: ${g == null ? T("unbekannt") : g + T(" % des Modells im Grafikspeicher")}
       · Kontext ${fmtNum(lastSpeed.num_ctx)}</p><div class="verdict">${esc(lastSpeed.urteil)}</div>`;
   }
   return T`<table><tr><th>Anfrage</th><th>Lesen (Token/s)</th><th>Schreiben (Token/s)</th></tr>${rows}</table>${foot}`;
@@ -4898,10 +4926,10 @@ function modelsHtml() {
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
 
-const SUITE_SHORT = { standard: "Standard", sammlung: T("Sammlung"), schwer: T("schwer"), sehrschwer: T("sehr schwer"), gross: T("großes Projekt") };
+const SUITE_SHORT = { standard: "Standard", sammlung: T("Sammlung"), schwer: T("schwer"), sehrschwer: T("sehr schwer"), sprachen: T("Meine Sprachen"), gross: T("großes Projekt") };
 
 function measureLine(res) {
-  return ["standard", T("schwer"), "sehrschwer", "gross", "sammlung"].filter((k) => res[k])
+  return ["standard", "schwer", "sehrschwer", "sprachen", "gross", "sammlung"].filter((k) => res[k])
     .map((k) => `${SUITE_SHORT[k]} ${res[k].solved}/${res[k].attempts}`).join(" · ");
 }
 

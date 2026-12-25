@@ -1,6 +1,7 @@
 """F4: MCP-Server über stdio – starten, Werkzeuge abfragen, Aufrufe nur mit Rückfrage."""
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,20 @@ def test_program_that_does_not_exist_gives_a_clear_error():
 
 
 def test_server_that_exits_is_reported():
+    c = mcp.Client({"name": "x", "command": sys.executable, "args": ["-c", "import sys; sys.stderr.write('Token fehlt\\n')"]})
+    with pytest.raises(mcp.McpError, match="Token fehlt"):
+        c.start(timeout=5)
+
+
+def test_last_message_is_reported_even_when_read_late(monkeypatch):
+    drain = mcp.Client._drain
+
+    def late(self):
+        p = self.proc
+        p.wait(10)
+        time.sleep(0.3)                                # Rechner ausgelastet: das Programm ist längst zu Ende
+        drain(self)
+    monkeypatch.setattr(mcp.Client, "_drain", late)
     c = mcp.Client({"name": "x", "command": sys.executable, "args": ["-c", "import sys; sys.stderr.write('Token fehlt\\n')"]})
     with pytest.raises(mcp.McpError, match="Token fehlt"):
         c.start(timeout=5)
