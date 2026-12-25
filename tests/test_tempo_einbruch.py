@@ -20,7 +20,7 @@ GROSS = 114688
 def karte(tmp_path, monkeypatch):
     monkeypatch.setenv("KERN_HOME", str(tmp_path))
     monkeypatch.setattr(kontext.time, "sleep", lambda s: None)
-    monkeypatch.setattr(hardware, "ollama_usage", lambda vram=None: None)
+    monkeypatch.setattr(hardware, "ollama_usage", lambda vram=None: {"vram_gb": round(k.bedarf() - k.andere, 1), "ram_gb": 1.0})
     k = Karte(monkeypatch, andere=1.9, datei=17.9, echt=17000, info={**INFO, "x.context_length": 2 ** 20})
     k.tempo = lambda model, ctx: 126.0
     k._records = {f"m|{int(17.9 * 2**30)}": {"need": 24214.0, "ok": GROSS, "tps": 126.0, "probe": 2}}
@@ -52,7 +52,7 @@ def test_normal_variation_is_no_alarm(karte):
     assert not any(antworten(karte, GROSS, 5, 5, 5))
 
 
-def test_smaller_size_is_kept_after_restart(karte):
+def test_smaller_size_holds_while_the_other_program_is_open(karte):
     antworten(karte, GROSS, 24, 24, 24)
     neu = kontext.verkleinern(karte, "m", GROSS)
     assert neu == 86016 and karte.ctx is None and not kontext.langsam(karte, "m")
@@ -61,9 +61,45 @@ def test_smaller_size_is_kept_after_restart(karte):
         karte.__dict__.pop("_fit_last", None)
         karte.unload("m")
         assert kontext.fit(karte, "m", neu)[0] == neu
-    rec(karte)["zeit"] = time.time() - 8 * 86400                   # nach einer Woche darf es noch einmal probieren
+    rec(karte)["voll"][2] = time.time() - 8 * 86400                # nach einer Woche darf es noch einmal probieren
     karte.unload("m")
     assert kontext.fit(karte, "m", neu)[0] > neu
+
+
+def test_day_with_other_programs(tmp_path, monkeypatch, karte):
+    """Bambu Studio auf und wieder zu: kleiner, solange es nötig ist, danach wieder groß."""
+    app = _app(tmp_path, monkeypatch, karte)
+    app.agent = SimpleNamespace(busy=True, _stop=False, system="x", session_stats={"ctx_used": 0})
+    kontext.fit(karte, "m", GROSS, neu=True)
+    karte.laden.clear()
+    assert app.gedaechtnis("m", GROSS) == GROSS and not karte.laden                      # nichts geändert: nichts laden
+    karte.andere = 3.4
+    klein = app.gedaechtnis("m", GROSS)                                                  # vor dem Auftrag, nicht erst danach
+    assert 24576 <= klein < GROSS and karte.ctx == klein and 24 - karte.bedarf() >= 1
+    karte.laden.clear()
+    assert app.gedaechtnis("m", klein) == klein and not karte.laden                      # nicht bei jedem Auftrag neu
+    karte.andere = 1.9
+    app.agent.session_stats["ctx_used"] = 40000
+    assert app.gedaechtnis("m", klein) == klein and not karte.laden                      # langer Chat: Neulesen zu teuer
+    app.agent.session_stats["ctx_used"] = 0
+    assert app.gedaechtnis("m", klein) == GROSS == karte.ctx                             # neuer Chat: wieder groß
+
+
+def test_grows_again_after_a_slowdown(karte):
+    karte.andere = 3.4
+    antworten(karte, GROSS, 24, 24, 24)
+    klein = kontext.verkleinern(karte, "m", GROSS)
+    karte.warmup("m", klein)
+    assert kontext.passt_noch(karte, "m", klein, 0)                                      # Programm noch offen
+    karte.andere = 1.9
+    assert not kontext.passt_noch(karte, "m", klein, 0)
+    assert kontext.fit(karte, "m", klein, neu=True)[0] == GROSS
+
+
+def test_unknown_usage_changes_nothing(monkeypatch, karte):
+    monkeypatch.setattr(hardware, "ollama_usage", lambda vram=None: {"vram_gb": None, "ram_gb": 1.0})
+    karte.andere = 5
+    assert kontext.passt_noch(karte, "m", GROSS, 0)
 
 
 def test_less_free_memory_shrinks_further(karte):
@@ -80,7 +116,7 @@ def test_stops_when_shrinking_does_not_help(karte):
     karte.warmup("m", neu)
     assert antworten(karte, neu, 24, 24, 24)[-1]
     assert kontext.verkleinern(karte, "m", neu) == neu and karte.ctx == neu
-    assert rec(karte)["ok"] == GROSS and "zu_gross" not in rec(karte)
+    assert rec(karte)["ok"] == GROSS and "voll" not in rec(karte)
     assert kontext.langsam(karte, "m")                             # die Anzeige sagt es trotzdem
     antworten(karte, neu, 90)
     antworten(karte, neu, 24, 24, 24)

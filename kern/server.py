@@ -393,11 +393,12 @@ class App:
                 continue
             if k == "vram_frei" and v != "auto":
                 try:
-                    v = round(min(64.0, max(1.0, float(v))), 1)
+                    v = float(v)
                 except (TypeError, ValueError):
                     continue
                 if v != v:                           # „nan“
                     continue
+                v = round(min(64.0, max(1.0, v)), 1)
             if k in ("num_ctx", "max_steps", "command_timeout"):
                 try:
                     v = max(1, int(v))
@@ -518,11 +519,14 @@ class App:
                 ctx = int(self.settings["num_ctx"])          # Ergebnis des Einmessens
         try:
             if kontext._loaded(self.backend, model):
-                if not self.reserve_offen:
+                verlauf = int((getattr(self.agent, "session_stats", None) or {}).get("ctx_used") or 0)
+                if not self.reserve_offen and kontext.passt_noch(self.backend, model, ctx, verlauf):
                     return ctx
                 self.reserve_offen = False
-                self.bus.publish(text)
-                return kontext.fit(self.backend, model, ctx)[0]
+                self.bus.publish({"type": "notice_global", "text": sprache.t(
+                    "Der freie Grafikspeicher hat sich geändert. Das Gedächtnis wird angepasst, der Auftrag startet "
+                    "gleich danach.")})
+                return kontext.fit(self.backend, model, ctx, neu=True)[0]
             if kontext.eingemessen(self.backend, model) or not kontext._usage():
                 return kontext.before_turn(self.backend, model, ctx)
             self.bus.publish(text)
