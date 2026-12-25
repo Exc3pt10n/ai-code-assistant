@@ -387,7 +387,7 @@ def test_real_endless_script_ends(browser, server, tmp_path, monkeypatch):
 
 
 def test_real_slow_part_is_not_waited_for(browser, server, tmp_path, monkeypatch):
-    monkeypatch.setattr(webansicht, "LOAD_LIMIT", 20.0)      # ausgelasteter Testrechner: 6 Sekunden reichten am 25.12.2026 nicht
+    monkeypatch.setattr(webansicht, "LOAD_LIMIT", 20.0)      # Edge braucht auf Windows-Testrechnern bis zur ersten Antwort manchmal über 6 s
     monkeypatch.setattr(webansicht, "QUIET_LIMIT", 0.5)
     server.pages["/"] = "<p>schon da<img src='/haengt'>"
     t0 = time.monotonic()
