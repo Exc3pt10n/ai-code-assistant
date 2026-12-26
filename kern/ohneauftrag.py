@@ -3,7 +3,8 @@
 Gesehen 25.12.2026: Das Modell löschte Zweige, obwohl die Rückfrage dazu übersprungen wurde, und pushte nach einer reinen
 Frage zum Stand des Forks. Der Hinweis im Prompt allein reicht nicht, deshalb entscheidet hier die App:
 
-* Reine Frage: Git-Stand und Dateien ändern sich nur nach einer Rückfrage.
+* Reine Frage oder nur eine Suche („Suche nach Logikfehlern“): Git-Stand, Dateien und installierte Pakete ändern sich nur nach
+  einer Rückfrage.
 * Rückfrage übersprungen oder mit Nein beantwortet: Git-Befehle und Löschen nur nach einer Rückfrage.
 * Sonst: Git-Befehle, die etwas verändern, laufen ohne Rückfrage nur, wenn der Auftrag davon spricht.
 
@@ -189,6 +190,56 @@ def frage_ohne_zeichen(text: str) -> bool:
     return len(text or "") < 300 and bool(_FRAGE_OHNE_ZEICHEN.match(text or "")) and not _BITTE.search(text)
 
 
+# „Suche bitte nach Logikfehlern“, „Prüfe main.js auf Fehler“: ansehen und berichten (gesehen 26.12.2026: das Modell drehte
+# daraufhin ungefragt ein Vorzeichen um und führte npm install aus)
+_SEHEN = (r"(?:durchsuch\w*|untersuch\w*|such\w*|finde?n?|(?:über)?prüfe?n?|check(?!\s*(?:in|out|ed)\b)|kontrollier\w*|schaue?n?|sieh|"
+          r"guck\w*|analysier\w*|inspizier\w*|begutacht\w*|lies|(?:zeige?n?|nenne?n?|liste?n?)\s+(?:mir|uns)|search|look|find|inspect|examine|scan|"
+          r"investigate|verify|review|analy[sz]e|audit|(?:show|list|tell)\s+(?:me|us)|read)")
+_BITTE_SEHEN = re.compile(
+    rf"^\W*(?:(?:bitte|jetzt|dann|nun|mal|noch|und|also|please|now|then|and)\s+)*{_SEHEN}\b|"
+    rf"^\W*(?:kannst|könntest|würdest|magst|can|could|would|will)\s+(?:du|you)\b[^.!\n]*\b{_SEHEN}\b", _I)
+_NOMEN = re.compile(r"\b\w{3,}ung(?:en)?\b", _I)             # „Prüfe meine Änderungen“ verlangt keine Änderung
+_VERLANGT = re.compile(
+    r"\b(?:\w*(?:änder|beheb|beseitig|korrigier|reparier|lösch|entfern|ersetz|ergänz|erweiter|implementier|optimier|verbesser|"
+    r"umbenenn|aktualisier|installier|migrier|refa[ck]tor|formatier|vereinfach|bereinig|verschieb|programmier|übersetz|konvertier)\w*|"
+    r"(?:um|ein|auf|zusammen|an)(?:zu)?(?:setz|bau|räum|pass|leg)\w*|setze?|baue?n?|füge?n?|schreibe?n?|erstelle?n?|lege?|passe?|mache?n?|"
+    r"sorge?n?|stelle?|löse?n?|räume?n?|bringe?n?|kürze?n?|nimm|wechs(?:le|eln?)|committen?|pushen?|merge[nd]?|"
+    r"soll\w*|muss|müssen|should|must|statt|anstatt|instead|künftig|immer|always|zusätzlich|sobald|"     # beschreibt Verhalten des Programms
+    r"fix(?:es)?|repair|change|implement|add|create|write|refactor|rename|update|remove|delete|replace|move|improve|optimi[sz]e|"
+    r"correct|resolve|solve|apply|install|make|convert|clean|simplify|rewrite|extract|commit(?=\s+(?:it|them|and|the))|"
+    r"push(?=\s+(?:it|them|to))|merge(?=\s+(?:it|them|into)))\b", _I)
+# Ein bestimmter Fehler, der gerade stört: „Finde den Fehler, test_x schlägt fehl“ will meist auch die Korrektur
+_SYMPTOM = re.compile(r"\bschl[äa]g\w*\b[^.\n]*\bfehl\b|fehlgeschlagen|\b(?:funktionier\w*|geht|läuft|klappt)\b[^.\n]*\bnicht\b|kaputt|"
+                      r"\bstürz\w*|absturz|abstürz\w*|\bcrash\w*|traceback|exception|\bfail(?:s|ing|ed)?\b|\bbroken\b|n't work|not work", _I)
+
+
+def nur_suchen(text: str) -> bool:
+    """Bittet der Nutzer nur, etwas zu suchen, zu prüfen oder zu zeigen, ohne eine Änderung zu verlangen?"""
+    t = re.sub(r"```.*?```|`[^`\n]*`|„[^“\n]*“|\"[^\"\n]*\"", " ", text or "", flags=re.S)
+    t = _NOMEN.sub(" ", re.sub(r"\S*[/\\]\S*|\b[\w-]+\.[A-Za-z]{1,5}\b", " datei ", t))
+    if _VERLANGT.search(t) or _SYMPTOM.search(t):
+        return False
+    return any(_BITTE_SEHEN.search(s) for s in re.split(r"\n+|(?<=[.!?;:])\s+", t))
+
+
+# Befehle, die Pakete installieren oder Dateien umschreiben. Umleitungen zählen nur außerhalb von Anführungszeichen
+_INSTALLIERT = re.compile(
+    r"\b(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:-\S+\s+)*(?:install|i|ci|add|update|upgrade|up|uninstall|remove|rm|dedupe|audit\s+fix|init)\b|"
+    r"\bpip[\d.]*(?:\.exe)?\s+(?:un)?install\b|\b(?:poetry|uv|cargo|go)\s+(?:add|remove|sync|get|install)\b|"
+    r"\bcomposer\s+(?:install|require|update|remove)\b|\bdotnet\s+(?:add|remove|new)\b|\b(?:winget|choco|scoop|apt(?:-get)?|brew)\s+(?:un)?install\b", _I)
+_SCHREIBT = re.compile(
+    r"\bsed\s+(?:-\w+\s+)*(?:-\w*i|--in-place)|\bperl\s+-\w*i|"
+    r"\b(?:set-content|add-content|out-file|new-item|move-item|rename-item|copy-item|tee-object|tee|touch|mkdir|patch)\b|"
+    r"(?:^|[|&;]\s*)(?:mv|cp|move|copy|ren|rename|md|xcopy|robocopy)\s|\bgit\s+(?:apply|restore|checkout\s+--)|\s--(?:fix|write|in-place)\b|"
+    r"(?<![<>=\-\d&])\d?>>?(?!\s*(?:&\d|/dev/null\b|nul\b|\$null\b)|=)\s*[\w.$~/\\]", _I)
+
+
+def veraendert(command: str) -> bool:
+    """Installiert der Befehl Pakete oder schreibt er Dateien um?"""
+    c = re.sub(r"\"[^\"\n]*\"|'[^'\n]*'", '""', command or "")
+    return bool(_INSTALLIERT.search(c) or _SCHREIBT.search(re.sub(r">(\s*)\"\"", r">\1datei", c)))
+
+
 def ist_nein(antwort: str) -> bool:
     return bool(_NEIN.search(antwort or ""))
 
@@ -196,8 +247,10 @@ def ist_nein(antwort: str) -> bool:
 class Auftrag:
     """Was der Nutzer in diesem Auftrag verlangt hat. Der Agent hält ihn aktuell, die Werkzeuge fragen ihn."""
 
-    def __init__(self, text: str = "", nur_frage: bool = False, vorher: str = ""):
-        self.nur_frage = nur_frage
+    def __init__(self, text: str = "", nur_frage: bool = False, vorher: str = "", suche: bool = False, nur_lesen: bool = False):
+        self.nur_frage = nur_frage        # Frage oder reine Suche: nichts ändern, ohne zu fragen
+        self.suche = suche                # davon: „Suche nach Logikfehlern“
+        self.nur_lesen = nur_lesen or nur_frage    # Hinweise der Werkzeuge drängen dann nicht zum Ändern
         self.offen = False                # letzte Rückfrage übersprungen oder mit Nein beantwortet
         self.dateien_ok = False           # Dateiänderung trotz reiner Frage vom Nutzer erlaubt
         self.bestaetigt = ""              # Rückfragen des Modells, die der Nutzer bejaht hat
@@ -208,8 +261,8 @@ class Auftrag:
     def dazu(self, text: str, ist_frage: bool) -> None:
         """Der Nutzer hat während der Arbeit etwas geschrieben."""
         self.text += "\n" + text
-        if not ist_frage and not kein_auftrag(text):
-            self.nur_frage = self.offen = False
+        if not ist_frage and not kein_auftrag(text) and not nur_suchen(text):
+            self.nur_frage = self.nur_lesen = self.offen = False
 
     def antwort(self, paare: list[tuple[str, str]] | None) -> None:
         """Antwort auf eine Rückfrage des Modells; None: übersprungen."""
@@ -217,7 +270,7 @@ class Auftrag:
         # „Meinst du den Fork oder upstream?“ klärt nur etwas, „Soll ich pushen?“ erteilt mit einem Ja den Auftrag
         for f, a in [] if self.offen else paare:
             if _TUN.search(f + " " + a):
-                self.nur_frage = False
+                self.nur_frage = self.nur_lesen = False
                 self.bestaetigt += f"\n{f.replace('?', '.')}\n{a}"
                 self.text += self.bestaetigt
 
@@ -230,14 +283,17 @@ class Auftrag:
         """Warum die App hier fragt, obwohl die Rechte es erlauben würden. "" = der Auftrag deckt es.
         Ohne command und git: eine Dateiänderung."""
         if command is None and not git:
-            return sprache.t("Du hast nur etwas gefragt. Das Modell möchte trotzdem Dateien ändern.") \
-                if self.nur_frage and not self.dateien_ok else ""
+            if not self.nur_frage or self.dateien_ok:
+                return ""
+            return sprache.t("Du hast nur um eine Suche oder Prüfung gebeten. Das Modell möchte trotzdem Dateien ändern.") if self.suche \
+                else sprache.t("Du hast nur etwas gefragt. Das Modell möchte trotzdem Dateien ändern.")
         tat = git or git_tat(command)
         weg = tat == "loescht" or command is not None and loescht_dateien(command)
         if self.offen and (tat or weg):
             return sprache.t("Du hast die Rückfrage dazu nicht beantwortet oder abgelehnt. Das Modell möchte es trotzdem tun.")
-        if self.nur_frage and (tat or weg):
-            return sprache.t("Du hast nur etwas gefragt. Das Modell möchte trotzdem etwas verändern.")
+        if self.nur_frage and (tat or weg or command is not None and not self.dateien_ok and veraendert(command)):
+            return sprache.t("Du hast nur um eine Suche oder Prüfung gebeten. Das Modell möchte trotzdem etwas verändern.") if self.suche \
+                else sprache.t("Du hast nur etwas gefragt. Das Modell möchte trotzdem etwas verändern.")
         if tat and not spricht_von_git(self.text, tat == "loescht") and not self._genannt(command):
             return sprache.t("Dein Auftrag erwähnt das nicht. Das Modell möchte es von sich aus tun.")
         return ""
@@ -251,3 +307,9 @@ NACH_ABLEHNUNG = " The user did not ask for this step. Do not try it another way
 FRAGE_HINWEIS = ("\n[This message is a question or a remark, not a task. Answer it. Look things up if needed, but do not change files, "
                  "branches, commits or anything on GitHub. If an action would make sense, offer it in one short sentence at the "
                  "end and wait for the user's decision.]")
+SUCH_HINWEIS = ("\n[The user asked you to look for or check something, not to change it. This holds even if you work on your own and "
+                "the fix looks easy. Answer with a list, most important first, one entry per finding: file and line, what goes wrong "
+                "in which case, and how sure you are. The limit of 3 short lines does not apply to this list. Before you call something a bug, check the code that uses it and look for "
+                "comments or docs that explain it; say so if it could be intended. Do not change files, branches, commits or anything on "
+                "GitHub, and do not install packages. Offer to fix the findings in one short sentence at the end and wait for the "
+                "user's decision.]")

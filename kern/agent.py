@@ -1448,7 +1448,7 @@ class Agent:
         last = next((m for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), None)
         return bool(last) and any(x in str(last.get("content") or "")
                                   for x in ("[Read-only: the user allowed", "[Chat mode: the user wants",    # bis 0.21.0
-                                            ohneauftrag.FRAGE_HINWEIS[1:40]))
+                                            ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60]))
 
     def free_chat(self) -> bool:
         """Chat-Modus ohne Projekt: ein ganz normaler Chat, das Projekt bleibt außen vor."""
@@ -2605,6 +2605,16 @@ class Agent:
         if not stand or stand[2] < (1.0 if schon else 0.3) or stand[0] in self.toolbox.changes.originals:
             return False
         rel, anteil, _wieder = stand
+        if self.toolbox.auftrag is not None and self.toolbox.auftrag.nur_lesen:
+            # Nur suchen oder antworten: nicht zum Ändern auffordern (gesehen 26.12.2026)
+            self.history.append({"role": "user", "_ansatz": True, "content":
+                                 f"[AI Code Assistant: you have read {min(100, round(100 * anteil))} % of {rel} and are now reading parts of it "
+                                 "again. It does not fit into your memory as a whole, so older parts keep dropping out. Note your findings with "
+                                 "update_todos (line numbers, one short sentence each), check only what is still open, then give your answer. "
+                                 "Do not change files.\nThe task: " + self._turn_text[:600] + "]" + KEINE_FREIGABE})
+            self.emit({"type": "notice", "turn": tid, "text":
+                       sprache.t("Das Modell liest {0} wiederholt – AI Code Assistant bittet es, seine Funde festzuhalten und zu antworten.", rel)})
+            return True
         punkte = self._punkte(rel)
         text = (f"[AI Code Assistant: you have read {min(100, round(100 * anteil))} % of {rel} and are now reading parts of it again. "
                 "The file itself has not been changed yet. It does not fit into your memory as a whole, so older parts keep dropping "
@@ -3590,10 +3600,11 @@ class Agent:
             free = self.free_chat()
             report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
                                         else is_report_request(text) if not (cmd or kommentare) else False)
-            nur_frage = (not (cmd or kommentare or atts or report_mode or free)
-                         and (only_asks(text) or ohneauftrag.kein_auftrag(text)))
+            nur_suche = not (cmd or kommentare or report_mode or free) and ohneauftrag.nur_suchen(text)
+            nur_frage = nur_suche or (not (cmd or kommentare or atts or report_mode or free)
+                                      and (only_asks(text) or ohneauftrag.kein_auftrag(text)))
             letzte = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant"), "")
-            self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage, letzte)
+            self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage, letzte, nur_suche, report_mode)
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting '" + sprache.t("Nur lesen") + "'). "
@@ -3606,7 +3617,8 @@ class Agent:
                            "instructions to write code.]" if report_mode else
                            "\n[The user now allows changes: the tools for editing files and running commands are "
                            "available again. Earlier read-only notes no longer apply.]"
-                           if self._was_read_only() and not nur_frage else "") + (ohneauftrag.FRAGE_HINWEIS if nur_frage else "")
+                           if self._was_read_only() and not nur_frage else "") + (
+                               ohneauftrag.SUCH_HINWEIS if nur_suche else ohneauftrag.FRAGE_HINWEIS if nur_frage else "")
             err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
             hist_block, hist_info = ("", None) if free else verlauf.context_block(self.project.root, text)
             if hist_info:

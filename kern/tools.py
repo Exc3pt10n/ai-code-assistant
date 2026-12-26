@@ -861,6 +861,9 @@ class Toolbox:
         if self.auftrag is not None and ohneauftrag.git_tat(command):
             self.auftrag.offen = True
 
+    def _nur_lesen(self) -> bool:
+        return self.auftrag is not None and self.auftrag.nur_lesen
+
     def _anlass(self, command: str | None = None, git: str = "") -> str:
         """Fragen, obwohl die Rechte es erlauben würden? Dann der Grund, sonst "". Ohne Zuschauer kann niemand antworten."""
         if self.auftrag is None or self.settings.get("unattended"):
@@ -1215,7 +1218,8 @@ class Toolbox:
             f"[You already read lines {s}-{e} of {rel} {'once' if oft == 1 else 'twice'} and the file has not changed. {rel} has {n} lines "
             "and does not fit into your memory as a whole, so reading it from front to back again will not help. "
             "Work piece by piece instead: pick ONE function from this outline, read only its lines (up to 120 lines "
-            "are always shown), make the change, then take the next one. Keep what you find out with update_todos.]\n"
+            f"are always shown), {'note what you find' if self._nur_lesen() else 'make the change'}, then take the next one. "
+            "Keep what you find out with update_todos.]\n"
             f"Outline of lines {s}-{e}:\n{outline}", sprache.t("Zeilen {0}–{1} schon gelesen – Gliederung gezeigt", s, e))
 
     def _im_befehl_gelesen(self, command: str, raw: str) -> ToolResult | None:
@@ -1261,8 +1265,9 @@ class Toolbox:
             return ""
         self.read_ranges[(rel, "gemerkt")] = Counter()
         return (f"\n[Memory: {rel} is too big to stay in your memory as a whole. The parts you read first will be dropped soon, "
-                "and big parts are not shown twice. Before you read on, save with update_todos what you want to change: function "
-                "name, line numbers and what to do. Then work on one function at a time.]")
+                "and big parts are not shown twice. Before you read on, save with update_todos "
+                + ("what you found so far: function name, line numbers and one short sentence.]" if self._nur_lesen() else
+                   "what you want to change: function name, line numbers and what to do. Then work on one function at a time.]"))
 
     def _used_by_note(self, rel: str) -> str:
         """Direkt abhängige Stellen (V1) – einmal je Datei und Auftrag, gedeckelt auf wenige Zeilen."""
