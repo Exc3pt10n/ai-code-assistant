@@ -724,6 +724,10 @@ UNLESBAR_MAX = 4          # so viele in einem Auftrag, auch mit gelungenen dazwi
 UNLESBAR_HINWEIS = ("[The model server could not read your last tool call, so nothing was run. Send exactly one complete tool "
                     "call, with no text before or after it. If the file is long, write a first part with write_file and add "
                     "the rest with edit_file.]")
+ABGESCHNITTEN_HINWEIS = ("[Your last answer reached the output limit before the tool call was complete, so nothing was run. Do the same "
+                         "step again, but in smaller parts: write a first part of the file with write_file and add the rest with "
+                         "edit_file, one part per call. Do not repeat your planning.]")
+PLATZ, PLATZ_MAX = 3, 6   # Obergrenze je Antwort als Vielfaches von max_output_tokens: normal, nach einer abgeschnittenen Antwort
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
 THINK_MAX = 45000        # mehr am Stück nie, auch wenn viel Gedächtnis frei ist (rund 13.000 Token, etwa 4 Minuten)
 BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
@@ -1058,6 +1062,22 @@ def parse_atem_calls(content: str, werkzeuge: dict[str, dict]) -> tuple[list[dic
         rest.append(content[pos:m.start()])
         pos = m.end()
     return calls, "".join(rest + [(content or "")[pos:]]).strip()
+
+
+def ruf_abgeschnitten(res) -> bool:
+    """Endete die Antwort an der Obergrenze mitten in einem Werkzeugaufruf?
+
+    Ollama lässt den angefangenen Aufruf still weg (ab 0.40.26). Dann hat das Modell viel mehr geschrieben, als angekommen ist."""
+    if not getattr(res, "am_limit", False):
+        return False
+    if res.tool_calls:
+        return all("_raw" in (c.get("arguments") or {}) for c in res.tool_calls)
+    text = res.content or ""
+    if any(text.rfind(auf) > text.rfind(zu) for auf, zu in (("<tool_call>", "</tool_call>"), ("<atem:invoke", "</atem:invoke>"),
+                                                            ("<<<<<<< SEARCH", ">>>>>>> REPLACE"))):
+        return True
+    rest = (res.completion_tokens or 0) - res.thinking_chars // 3
+    return rest > 500 and len(text) < 2 * rest
 
 
 def _loose_json(s: str):
@@ -3687,6 +3707,9 @@ class Agent:
             repeat_nudges = 0
             fit_scale = 1.0
             ctx_retries = parse_retries = parse_fehler = 0
+            abgeschnitten = 0          # hintereinander an der Obergrenze verlorene Werkzeugaufrufe
+            if hasattr(self.backend, "platz"):
+                self.backend.platz = PLATZ
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
@@ -3794,6 +3817,8 @@ class Agent:
                 msgs = [{"role": "system", "content": self.system}] + self._fit_history(fit_scale)
                 if parse_retries and self.native_tools:
                     msgs.append({"role": "user", "content": UNLESBAR_HINWEIS})      # nur für diesen Aufruf
+                elif abgeschnitten:
+                    msgs.append({"role": "user", "content": ABGESCHNITTEN_HINWEIS})
                 prompt_chars = sum(map(zeichen, msgs))
                 filt = StreamFilter(lambda d: self.emit({"type": "text", "turn": tid, "delta": d}),
                                     atem=not self.native_tools)
@@ -3835,6 +3860,8 @@ class Agent:
                         if UNLESBAR.search(str(e)) and parse_retries < 2:
                             parse_retries += 1
                             parse_fehler += 1
+                            if hasattr(self.backend, "platz"):      # Ollama bis 0.40.25 meldet so auch abgeschnittene Aufrufe
+                                self.backend.platz = PLATZ_MAX
                             if self.native_tools and self.settings["tool_mode"] == "auto" \
                                     and (parse_retries == 2 or parse_fehler >= UNLESBAR_MAX):
                                 self._switch_to_text_mode()
@@ -3877,7 +3904,7 @@ class Agent:
                         self.backend.think = think_before
                     if kurz:                       # gilt nur für diesen Aufruf, nicht für Helfer danach
                         self.backend.think_budget = THINK_LIMIT
-                no_think_next, kurz_gedacht = False, kurz
+                ohne_denken, no_think_next, kurz_gedacht = no_think_next, False, kurz
                 parse_retries = 0              # gezählt wird hintereinander, nicht über einen langen Auftrag hinweg
                 filt.flush()
                 self._atem_rufe(res)
@@ -3955,6 +3982,22 @@ class Agent:
                                             if tests_fail else "write the complete answer for the user."
                                             if self._last_round else "call a tool or give the answer.") + "]"})
                     continue
+                if ruf_abgeschnitten(res) and abgeschnitten < 2:
+                    # Gesehen 26.12.2026 (Ollama 0.40.26): Nach langem Nachdenken sollte das Modell ohne Nachdenken schreiben,
+                    # dabei galt ein Limit von 3000 Token. Die Datei passte nicht hinein, übrig blieb nur der Satz davor.
+                    abgeschnitten += 1
+                    if hasattr(self.backend, "platz"):
+                        self.backend.platz = PLATZ_MAX
+                    no_think_next, kurz_gedacht = ohne_denken, False          # nicht noch einmal von vorn überlegen
+                    budget = max(budget, _step + 2)
+                    from . import protokoll
+                    protokoll.error(f"Antwort nach {res.completion_tokens} Token am Limit abgeschnitten, Werkzeugaufruf unvollständig")
+                    self.emit({"type": "text_replace", "turn": tid, "text": ""})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               sprache.t("Die Antwort des Modells war zu lang und wurde abgeschnitten – AI Code Assistant gibt ihm mehr "
+                               "Platz und fragt noch einmal …")})
+                    continue
+                abgeschnitten = 0
                 im_text = [] if res.tool_calls else parse_text_tool_calls(res.content)
                 calls = res.tool_calls or self._eigene_rufe(im_text)
                 visible = clean_text(res.content)
