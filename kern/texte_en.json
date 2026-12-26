@@ -1596,5 +1596,10 @@
  "Quelltext zum Nachschlagen: {0}": "Source code for looking things up: {0}",
  "Zum Nachschlagen fehlt der Quelltext von: {0}. Ohne ihn kann das Modell Hooks und Funktionen nicht prüfen. Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.": "Source code missing for looking things up: {0}. Without it the model cannot check hooks and functions. To set it up: Settings › Languages › Set up tools.",
  "Unbekannter Name im neuen Code: {0} – das Modell schlägt nach …": "Unknown name in the new code: {0} – the model is looking it up …",
- "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem Abschluss …": "The code still contains a name that does not exist in the library ({0}) – the model checks this before finishing …"
+ "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem Abschluss …": "The code still contains a name that does not exist in the library ({0}) – the model checks this before finishing …",
+ "AI Code Assistant hält an: {0} Testläufe hintereinander endeten gleich, obwohl das Modell dazwischen etwas geändert hat. Es fasst jetzt zusammen, woran es hängt.": "AI Code Assistant is stopping: {0} test runs in a row ended the same way, although the model changed something in between. It is now summing up what is blocking it.",
+ "Tests nach {0} Versuchen unverändert rot": "Tests still failing the same way after {0} attempts",
+ "{0} Testläufe mit demselben Ergebnis trotz Änderungen – AI Code Assistant fordert das Modell auf, seine Annahme zu prüfen und einen anderen Weg zu nehmen …": "{0} test runs with the same result despite changes – AI Code Assistant asks the model to check its assumption and take a different route …",
+ "Ich habe angehalten: {0} Testläufe hintereinander hatten dasselbe Ergebnis, trotz Änderungen dazwischen.": "I have stopped: {0} test runs in a row had the same result, despite changes in between.",
+ "Weiterhin rot:": "Still failing:"
 }
