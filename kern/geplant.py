@@ -7,7 +7,7 @@ Zwei Arten:
   Hauptzweig auch. Hochgeladen wird nie etwas; ohne Änderungen verschwindet der Zweig wieder.
 
 Nachtschicht (Sprint 24): Ein Auftrag mit „zweig“ darf mehrere Versuche haben. Jeder beginnt frisch beim selben Commit; der
-erste belegte (kern/beweis.py) beendet die Reihe, sonst bleibt der beste. Die Zweige der übrigen werden gelöscht, ihre
+erste gelungene beendet die Reihe (siehe _gut), sonst bleibt der am weitesten gekommene. Die Zweige der übrigen werden gelöscht, ihre
 Chats bleiben. „einmal“ läuft in einem Zeitfenster und wird nach einem Absturz darin fortgesetzt.
 
 Es läuft immer nur ein Auftrag. Ist die App beschäftigt, wartet der geplante; verpasste Zeiten werden einmal nachgeholt.
@@ -665,7 +665,7 @@ class Geplant:
             if self._gut(v) or (v["status"] == "fehler" and not self.app.backend.status().get("running")):
                 break
         # max nimmt bei Gleichstand den früheren Versuch
-        best = max(fertige, key=lambda v: (v["status"] == "fertig", bool(v["branch"]), *beweis.rang(v["befund"])))
+        best = max(fertige, key=lambda v: (v["status"] == "fertig", bool(v["branch"]), not beweis.wirkungslos(v["befund"])))
         for v in fertige:
             if v is not best and v["branch"]:
                 try:
@@ -686,25 +686,27 @@ class Geplant:
                 lauf.agent.history.append({"role": "user", "content":
                     "[Note: the task above ran in a separate copy of the project. "
                     + (f"Its changes are only on the git branch {v['branch']}, NOT in the files you see now. " if v["branch"]
-                       else "It left no changes. " if v is best else "Its changes were discarded, another attempt was better. ")
+                       else "It left no changes. " if v is best else "Its changes were discarded, another attempt was selected. ")
                     + "Read files again before you describe or change them.]"})
             sichern()
         return {"status": best["status"], "sid": best["sid"], "text": best["text"], "branch": best["branch"], "note": best["note"],
                 "commit": best["commit"], "base": best["base"], "gewaehlt": best["nr"], "von": job.get("versuche", 1),
-                "beweis": (best["befund"] or {}).get("status"),
+                "beweis": (best["befund"] or {}).get("status"), "gelungen": self._gut(best),
                 "versuche": [{"nr": v["nr"], "sid": v["sid"], "status": sprache.t(STATUS.get(v["status"], v["status"])),
                               "beweis": (v["befund"] or {}).get("status"), "sekunden": v["sekunden"], "modell": v["modell"]}
                              for v in fertige]}
 
     @staticmethod
     def _gut(v: dict) -> bool:
-        """Kein weiterer Versuch nötig: belegt, oder es gab nichts zu ändern."""
-        return v["status"] == "fertig" and (not v["branch"] or beweis.genug(v["befund"]))
+        """Kein weiterer Versuch nötig: fertig, mit Änderung, und die Tests bestehen nicht auch ohne sie.
+
+        Weiter ging es früher, bis die Tests genug eingebaute Fehler bemerkten. In 35 Reihen an schweren Aufgaben löste das
+        keine einzige mehr und verdarb zwei (gesehen 26.12.2026)."""
+        return v["status"] == "fertig" and bool(v["branch"]) and not beweis.wirkungslos(v["befund"])
 
     @staticmethod
     def _hinweis(v: dict) -> str:
         """Was beim vorigen Versuch schiefging, in einem Satz für das Modell. Ohne seinen Code: Der nächste soll neu denken."""
-        b = v["befund"] or {}
         if v["status"] == "zeitgrenze":
             was = "it ran out of time. Work in smaller steps"
         elif v["status"] == "unvollstaendig":
@@ -713,15 +715,10 @@ class Geplant:
             was = "the project's tests still failed at the end"
         elif v["status"] == "fehler":
             was = "it stopped with an error"
-        elif b.get("status") == "nicht":
-            was = "its tests also passed without the change, so they proved nothing. Write tests that fail on the old code"
-        elif b.get("alte_tests"):
-            was = "it changed or broke existing tests. Keep them unless the task asks for it"
-        elif (b.get("gegenprobe") or {}).get("offen"):
-            was = "its tests missed obvious mistakes in " + ", ".join(sorted({o["datei"] for o in b["gegenprobe"]["offen"]})[:3]) \
-                + ". Test edge cases and exact results"
+        elif not v["branch"]:
+            was = "it ended without changing any file. Check whether the task really needs a change; if not, say so"
         else:
-            was = "nothing showed that the change works. Add tests that fail on the old code"
+            was = "its tests also passed without the change, so they show nothing. Write tests that fail on the old code"
         return (f"[Note: an earlier, separate attempt at the next task was not good enough: {was}. Its changes are gone; "
                 "you start from the original files.]")
 

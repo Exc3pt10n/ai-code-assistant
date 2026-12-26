@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.27 – 26.12.2026
+
+**Geändert**
+- **„Aussagekraft der Tests“ statt „Belegt“:** Der Befund heißt jetzt „hoch“, „mittel“ oder „gering“ und hat keinen grünen Haken mehr. In einer Messung mit schweren Aufgaben waren nur 18 von 35 „belegten“ Lösungen richtig. Der Befund bewertet die Tests. Ob das Modell den Auftrag richtig verstanden hat, zeigt er nicht. Das steht jetzt überall dabei, auch in Pull-Requests.
+- **Nachtschicht mit einem Versuch:** Neue Aufträge haben einen Versuch als Voreinstellung. In derselben Messung lösten bis zu drei Versuche nicht mehr als einer (18 statt 20 von 35) und brauchten 22 % mehr Zeit. Bestehende Aufträge behalten ihre Einstellung.
+- **Neue Regel für weitere Versuche:** Ein weiterer Versuch beginnt nur, wenn der vorige abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Sonst gilt der erste. Bisher konnte eine richtige Lösung durch eine falsche ersetzt werden, deren Tests mehr eingebaute Fehler bemerkten.
+- **Weniger strenge Stufe bei neuen Funktionen:** Gab es eine Funktion vorher noch nicht, ist die Aussagekraft erst „gering“, wenn die Tests weniger als die Hälfte der eingebauten Fehler bemerken.
+
 ## 0.30.22 – 26.12.2026
 
 **Behoben**
@@ -142,7 +150,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 ## 0.30.0 – 24.12.2026
 
-**Belegt statt behauptet**
+**Prüfung der Tests**
 - **Beweisprüfung:** Nach bestandenen Tests prüft die App im Hintergrund, ob sie die Änderung wirklich belegen. Sie führt die Tests in einer Kopie des Projekts mit dem alten Code aus: Dort müssen sie scheitern. Unter der Ergebniskarte steht dann „Belegt“, „Teilweise belegt“ oder „Nicht belegt“, mit Begründung. Das Modell ist daran nicht beteiligt.
 - **Fehlerprobe (Python unter Windows):** Die App baut in der Kopie absichtlich Fehler in die geänderten Zeilen ein und zählt, wie viele die Tests bemerken. Die Stellen, die kein Test bemerkt, lassen sich aufklappen. „Tests ergänzen“ gibt sie dem Modell als Auftrag. Ohne Fehlerprobe gibt es höchstens „Teilweise belegt“.
 - **Jetzt belegen:** Ist der Testbefehl nicht dauerhaft erlaubt, startet die Prüfung nur auf Knopfdruck. Ganz abschalten lässt sie sich unter Einstellungen → Allgemein → Prüfen.

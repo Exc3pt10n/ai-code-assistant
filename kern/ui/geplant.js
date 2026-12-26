@@ -17,15 +17,17 @@ const gpPlan = (j) => j.kind === "stunden" ? (j.hours === 1 ? T("jede Stunde") :
   : j.kind === "einmal" ? T`einmal, ${j.time} bis ${j.until} Uhr`
   : j.kind === "taeglich" ? T`täglich um ${j.time} Uhr` : T`${j.days.map((d) => GP_TAGE[d]).join(", ")} um ${j.time} Uhr`;
 
-const GP_BELEG = { belegt: ["fertig", T("Belegt")], teilweise: ["", T("Teilweise belegt")], nicht: ["fehler", T("Nicht belegt")] };
+// Bewusst ohne Farbe: Das bewertet die Tests, nicht die Lösung
+const GP_TESTS = { belegt: T("Aussagekraft der Tests: hoch"), teilweise: T("Aussagekraft der Tests: mittel"), nicht: T("Aussagekraft der Tests: gering") };
 
 // Morgenbericht: was ist herausgekommen, wie sicher ist das, was kann ich damit tun?
 function gpBericht(l) {
-  const vs = l.versuche || [], b = GP_BELEG[l.beweis];
+  const vs = l.versuche || [], b = GP_TESTS[l.beweis];
   const min = (s) => (s < 90 ? T`${s} s` : T`${Math.round(s / 60)} min`);
-  const zeile = (v) => T`<li>Versuch ${v.nr}: ${esc(v.status)}${v.beweis && GP_BELEG[v.beweis] ? ` · ${GP_BELEG[v.beweis][1]}` : ""} · ${min(v.sekunden)} · ${esc(v.modell)}${v.nr === l.gewaehlt ? T(" · <b>ausgewählt</b>") : ""} <button class="link-btn" data-gp-sid="${esc(v.sid)}">Ansehen</button></li>`;
-  return `${b ? ` <span class="qr-st ${b[0]}">${b[1]}</span>` : ""}${vs.length > 1 ? `<ul class="gp-versuche">${vs.map(zeile).join("")}</ul>` : ""}
-    ${vs.length > 1 && l.branch && l.beweis !== "belegt" ? T`<div class="muted">Kein Versuch ist ganz belegt. Das ist der beste, bitte vor dem Übernehmen ansehen.</div>` : ""}
+  const zeile = (v) => T`<li>Versuch ${v.nr}: ${esc(v.status)}${GP_TESTS[v.beweis] ? ` · ${GP_TESTS[v.beweis]}` : ""} · ${min(v.sekunden)} · ${esc(v.modell)}${v.nr === l.gewaehlt ? T(" · <b>ausgewählt</b>") : ""} <button class="link-btn" data-gp-sid="${esc(v.sid)}">Ansehen</button></li>`;
+  return `${b ? ` <span class="qr-st">${b}</span>` : ""}${vs.length > 1 ? `<ul class="gp-versuche">${vs.map(zeile).join("")}</ul>` : ""}
+    ${b ? T`<div class="muted">Das bewertet nur die Tests, nicht ob die Lösung richtig ist. Bitte vor dem Übernehmen ansehen.</div>` : ""}
+    ${vs.length > 1 && l.branch && l.gelungen === false ? T`<div class="muted">Kein Versuch ist ganz gelungen. Das ist der am weitesten gekommene.</div>` : ""}
     ${l.uebernommen ? `<div>${l.uebernommen === "zusammen" ? T("In deinen Projektordner übernommen.") : T("Übernommen: Dein Projekt steht jetzt auf diesem Zweig.")}</div>` : ""}
     ${l.verworfen ? T`<div class="muted">Verworfen (letzter Commit ${esc(l.verworfen)}).</div>` : ""}`;
 }
@@ -81,7 +83,7 @@ async function openPlanned() {
 }
 
 function gpForm(j) {
-  const v = j || { project: gp.project || gp.projects[0] || "", text: "", mode: "lesen", kind: "taeglich", time: "02:00", until: "06:00", versuche: 3, days: [0, 1, 2, 3, 4], hours: 6, enabled: true };
+  const v = j || { project: gp.project || gp.projects[0] || "", text: "", mode: "lesen", kind: "taeglich", time: "02:00", until: "06:00", versuche: 1, days: [0, 1, 2, 3, 4], hours: 6, enabled: true };
   const days = v.days && v.days.length ? v.days : [0, 1, 2, 3, 4];
   const radio = (val, t, d) => `<label class="set-option"><input type="radio" name="gpMode" value="${val}" ${v.mode === val ? "checked" : ""}><span><b>${t}</b><small>${d}</small></span></label>`;
   openModal(T`<div class="gp-form"><h2>${j ? T("Auftrag bearbeiten") : T("Neuer geplanter Auftrag")}</h2>
@@ -96,7 +98,7 @@ function gpForm(j) {
     <div class="set-help" id="gpRisk">Befehle laufen ohne Rückfrage mit deinen Benutzerrechten. Riskante Befehle, <code>git push</code> und bekannte Hochlade-Befehle werden abgelehnt. Skripte des Projekts können trotzdem auf andere Ordner und das Netz zugreifen. Unter Windows läuft alles mit dem Schreibschutz für andere Ordner. Wähle das nur für Projekte, denen du vertraust.</div>
     <div id="gpTriesBox"><div class="set-label">Versuche</div>
       <div class="gp-when"><select id="gpTries" class="set-input" aria-label="Versuche">${[1, 2, 3].map((n) => `<option value="${n}" ${n === (v.versuche || 1) ? "selected" : ""}>${n === 1 ? T("ein Versuch") : T`bis zu ${n} Versuche`}</option>`).join("")}</select></div>
-      <div class="set-help">Jeder Versuch beginnt frisch. Der erste, dessen Tests die Änderung belegen, gewinnt und beendet die Reihe. Sonst bleibt der beste. Mehr Versuche brauchen mehr Zeit, höchstens zwei Stunden je Versuch.</div></div>
+      <div class="set-help">Ein weiterer Versuch beginnt frisch, wenn der vorige abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Sonst gilt der erste. Ob eine fertige Lösung richtig ist, erkennt die App nicht. Jeder Versuch dauert höchstens zwei Stunden.</div></div>
     <div class="set-label">Wann?</div>
     <div class="gp-when"><select id="gpKind" class="set-input" aria-label="Zeitplan">
         <option value="einmal">Einmal, in der nächsten Nacht</option><option value="taeglich">Täglich</option><option value="wochentage">An bestimmten Tagen</option><option value="stunden">Alle x Stunden</option></select>
@@ -146,7 +148,7 @@ function onPlannedEvent(ev) {
   if (ev.mode === "zweig") $("messages").querySelectorAll('[data-act="undo"]').forEach((b) => { b.closest(".card, .changes")?.classList.add("gp-fern"); b.remove(); });
   const c = el("div", "card queue-report");
   c.innerHTML = T`<div class="ch-head">${ic("list")}<span class="ch-title">Geplanter Auftrag: ${esc(ev.status)}</span></div>
-    ${ev.versuche > 1 ? `<div class="explain">${ev.nr === ev.gewaehlt ? T`Versuch ${ev.nr} von ${ev.versuche}, ausgewählt als bester.` : T`Versuch ${ev.nr} von ${ev.versuche}, nicht ausgewählt. Der beste ist Versuch ${ev.gewaehlt}.`}</div>` : ""}
+    ${ev.versuche > 1 ? `<div class="explain">${ev.nr === ev.gewaehlt ? T`Versuch ${ev.nr} von ${ev.versuche}, dieser gilt.` : T`Versuch ${ev.nr} von ${ev.versuche}, nicht ausgewählt. Es gilt Versuch ${ev.gewaehlt}.`}</div>` : ""}
     <div class="explain">${ev.branch ? T`Die Änderungen liegen auf dem lokalen Zweig <code>${esc(ev.branch)}</code>${ev.commit ? ` (Commit <code>${esc(ev.commit)}</code>)` : ""}, ausgehend von <code>${esc(ev.base)}</code>. Dein Projektordner ist unverändert, hochgeladen wurde nichts. Zum Ansehen oben beim Projekt auf diesen Zweig wechseln.`
       : ev.mode === "zweig" && ev.versuche > 1 && ev.nr !== ev.gewaehlt ? T("Die Änderungen dieses Versuchs wurden verworfen.")
       : ev.mode === "zweig" ? T("Keine Änderungen – der Zweig wurde wieder entfernt.") : T("Nur gelesen, nichts geändert.")}${ev.note ? `<br>${esc(ev.note)}` : ""}</div>

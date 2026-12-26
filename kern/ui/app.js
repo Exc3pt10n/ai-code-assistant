@@ -1527,7 +1527,7 @@ function settingsPart(tab) {
       <label class="set-toggle"><input type="checkbox" id="sSelftest" ${st.selftest !== false ? "checked" : ""}>
         <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es einen kurzen Selbsttest zu deinem Auftrag (mit Randfällen), führt ihn aus und bessert nach. Der Selbsttest wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
       <label class="set-toggle"><input type="checkbox" id="sBeweis" ${st.beweis !== false ? "checked" : ""}>
-        <span><b>Beweisprüfung nach bestandenen Tests</b><small>Prüft im Hintergrund, ob die Tests die Änderung wirklich belegen: Sie müssen ohne die Änderung scheitern und absichtlich eingebaute Fehler bemerken. Läuft in einer Kopie und ohne Modell. Die eingebauten Fehler gibt es bisher nur für Python unter Windows.</small></span></label>
+        <span><b>Aussagekraft der Tests prüfen</b><small>Prüft im Hintergrund, ob die Tests ohne die Änderung scheitern und absichtlich eingebaute Fehler bemerken. Ob das Modell den Auftrag richtig verstanden hat, zeigt das nicht. Läuft in einer Kopie und ohne Modell. Die eingebauten Fehler gibt es bisher nur für Python unter Windows.</small></span></label>
       <div class="set-line"><label for="sPlan"><b>Plan zuerst</b></label>
         <select id="sPlan" class="set-input" style="max-width:260px">
           <option value="gross" ${(st.plan_mode || "gross") === "gross" ? "selected" : ""}>bei größeren Aufträgen</option>
@@ -2476,12 +2476,12 @@ function prevHtml(res) {
   return items.length ? `<ul class="cmp-prev">${items.join("")}</ul>` : "";
 }
 
-// Beweisprüfung gegen die verdeckte Prüfung: Wie oft stimmt „belegt“?
+// Aussagekraft der Tests gegen die verdeckte Prüfung: Wie viele Lösungen waren je Stufe richtig?
 function beweisHtml(res) {
-  const stufen = { belegt: T("belegt"), teilweise: T("teilweise belegt"), nicht: T("nicht belegt") };
+  const stufen = { belegt: T("hoch"), teilweise: T("mittel"), nicht: T("gering") };
   const items = res.filter((r) => !r.error && r.beweis).map((r) => `<li><b>${esc(r.model)}</b>: ${Object.keys(stufen).filter((k) => r.beweis[k])
     .map((k) => T`${stufen[k]}: ${r.beweis[k][0]} von ${r.beweis[k][1]} richtig gelöst`).join(" · ")}</li>`);
-  return items.length ? T`<p class="explain">Beweisprüfung gegen die versteckte Prüfung: So viele Lösungen waren je Befund wirklich richtig.</p><ul class="cmp-prev">${items.join("")}</ul>` : "";
+  return items.length ? T`<p class="explain">Aussagekraft der Tests: So viele Lösungen waren je Stufe nach der versteckten Prüfung wirklich richtig.</p><ul class="cmp-prev">${items.join("")}</ul>` : "";
 }
 
 function rerenderCompare() {
@@ -3723,23 +3723,24 @@ const CHECK_TEXT = {
   selftest: { ok: T("Selbsttest bestanden"), bad: T("Selbsttest schlägt fehl"), name: T("Selbsttest") },
 };
 
-// Beweisprüfung (Sprint 24): Scheitern die Tests ohne die Änderung, und bemerken sie eingebaute Fehler?
+// Aussagekraft der Tests (Sprint 24): Scheitern die Tests ohne die Änderung, und bemerken sie eingebaute Fehler?
 function beweisCard(b) {
   if (b.status === "läuft") {
     const c = el("div", "result-card info beweis", `<span class="rc-icon"><span class="step-icon run"></span></span>
-      <div class="rc-text"><b>${T("Prüft, ob die Tests die Änderung belegen …")}</b><span>${T("Läuft im Hintergrund, du kannst weiterarbeiten. Ein neuer Auftrag beendet die Prüfung.")}</span></div>
+      <div class="rc-text"><b>${T("Prüft, wie aussagekräftig die Tests sind …")}</b><span>${T("Läuft im Hintergrund, du kannst weiterarbeiten. Ein neuer Auftrag beendet die Prüfung.")}</span></div>
       <div class="rc-actions"></div>`);
-    const stop = el("button", "btn small", T`${ic("stop")} Beenden`);
+    const stop = el("button", "btn small", `${ic("stop")} ${T("Stoppen")}`);
     stop.onclick = () => { stop.disabled = true; api("/api/beweis/stop", {}).catch((e) => toast(e.message)); };
     c.querySelector(".rc-actions").appendChild(stop);
     return c;
   }
-  if (b.status === "abgebrochen") return el("div", "notice", `${ic("info")}<span>${T("Beweisprüfung beendet, kein Befund.")}</span>`);
+  if (b.status === "abgebrochen") return el("div", "notice", `${ic("info")}<span>${T("Prüfung der Tests beendet, kein Befund.")}</span>`);
   if (b.status === "unpruefbar")
-    return el("div", "notice", `${ic("info")}<span>${T("Beweisprüfung nicht möglich:")} ${esc(b.grund)}</span>`);
+    return el("div", "notice", `${ic("info")}<span>${T("Prüfung der Tests nicht möglich:")} ${esc(b.grund)}</span>`);
   const v = b.vorher, g = b.gegenprobe, alt = b.alte_tests || [], anf = b.anforderungen || [];
   const zeile = (ok, text) => `<li class="${ok === true ? "good" : ok === false ? "warn" : ""}">${ok === true ? "✓" : ok === false ? "✗" : "–"} ${text}</li>`;
-  const kopf = { belegt: ["ok", "check", T("Belegt")], teilweise: ["info", "info", T("Teilweise belegt")], nicht: ["bad", "alert", T("Nicht belegt")] }[b.status];
+  // Kein grüner Haken: „hoch“ sagt nicht, dass die Lösung stimmt
+  const kopf = { belegt: T("Aussagekraft der Tests: hoch"), teilweise: T("Aussagekraft der Tests: mittel"), nicht: T("Aussagekraft der Tests: gering") }[b.status];
   const n = v.rot + v.fehlt, liste = [];
   if (n) liste.push(zeile(v.rot ? true : null, v.rot
     ? (v.rot === 1 ? T("Ohne die Änderung scheitert eine Prüfung, mit ihr besteht sie.")
@@ -3755,14 +3756,14 @@ function beweisCard(b) {
   const ohne = anf.filter((a) => !a.ok);
   if (anf.length) liste.push(zeile(!ohne.length, ohne.length
     ? T`Ohne eigene Prüfung: ${esc(ohne.map((a) => a.text).slice(0, 3).join("; "))}${ohne.length > 3 ? " …" : ""}`
-    : T("Zu jeder Regel aus dem Auftrag gibt es eine Prüfung.")));
+    : anf.length >= 20 ? T("Das Modell nennt zu jeder der ersten 20 Regeln im Auftrag eine Prüfung.")     // MAX_RULES in kern/regeln.py
+      : T("Das Modell nennt zu jeder Regel im Auftrag eine Prüfung.")));
   const stellen = g.offen.map((o) => `<li><b>${esc(o.datei)}:${o.zeile}</b><code class="weg">${esc(o.alt)}</code><code class="neu">${esc(o.neu)}</code></li>`).join("");
-  const c = el("div", `result-card ${kopf[0]} beweis`, `<span class="rc-icon">${ic(kopf[1])}</span>
-    <div class="rc-text"><b>${kopf[2]}</b><ul class="bw-liste">${liste.join("")}</ul>
-    ${stellen ? `<details><summary>${T("Diese Fehler bemerkt kein Test")}</summary><ul class="bw-stellen">${stellen}</ul></details>` : ""}
-    <small>${T("Der Befund bewertet die Tests. Dass der Code fehlerfrei ist, beweist er nicht.")}</small></div><div class="rc-actions"></div>`);
+  const c = el("div", "result-card info beweis", `<span class="rc-icon">${ic("info")}</span>
+    <div class="rc-text"><b>${kopf}</b><span>${T("Ob der Auftrag richtig verstanden wurde, zeigt das nicht, denn meist hat das Modell die Tests selbst geschrieben.")}</span><ul class="bw-liste">${liste.join("")}</ul>
+    ${stellen ? `<details><summary>${T("Diese Fehler bemerkt kein Test")}</summary><ul class="bw-stellen">${stellen}</ul></details>` : ""}</div><div class="rc-actions"></div>`);
   if (b.status !== "belegt" && (g.offen.length || (!n && !b.umbau))) {
-    const k = el("button", "btn small", T`${ic("check")} Tests ergänzen`);
+    const k = el("button", "btn small", `${ic("check")} ${T("Tests ergänzen")}`);
     k.onclick = () => {
       if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
       const orte = g.offen.map((o) => T`- ${o.datei}, Zeile ${o.zeile}: „${o.alt}“ statt „${o.neu}“`).join("\n");
@@ -3828,7 +3829,7 @@ function resultCard(r) {
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
   if (r.beweis_angebot && r.turn) {
     // Der Testbefehl ist nicht dauerhaft erlaubt: noch einmal ausführen nur auf Wunsch
-    const b = el("button", "btn small rc-beweis", T`${ic("check")} Jetzt belegen`);
+    const b = el("button", "btn small rc-beweis", `${ic("check")} ${T("Tests prüfen")}`);
     b.title = T("Führt die Tests noch einmal in einer Kopie aus: mit dem alten Code und mit absichtlich eingebauten Fehlern");
     b.onclick = async () => {
       if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));

@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.27 – December 26, 2026
+
+**Changed**
+- **“Test strength” instead of “Proven”:** The result is now “high”, “medium” or “low” and no longer has a green check mark. In a measurement with hard tasks, only 18 of 35 “proven” solutions were correct. The result rates the tests. It does not show whether the model understood the task correctly. The app now says so everywhere, including in pull requests.
+- **Night shift with one attempt:** New tasks default to one attempt. In the same measurement, up to three attempts solved no more than one (18 instead of 20 of 35) and took 22% longer. Existing tasks keep their setting.
+- **New rule for further attempts:** Another attempt only starts if the previous one stops early, its tests fail, it changes nothing or its tests also pass without the change. Otherwise the first one counts. Until now, a correct solution could be replaced by a wrong one whose tests noticed more planted bugs.
+- **Less strict level for new functions:** If a function did not exist before, test strength is only “low” when the tests notice fewer than half of the planted bugs.
+
 ## 0.30.22 – December 26, 2026
 
 **Fixed**
@@ -142,7 +150,7 @@ Newest version first. The “What's new” window in the app shows the sections 
 
 ## 0.30.0 – December 24, 2026
 
-**Proven, not just claimed**
+**Checking the tests**
 - **Proof check:** After the tests pass, the app checks in the background whether they really prove the change. It runs them in a copy of the project with the old code, where they must fail. Below the result card it then says “Proven”, “Partly proven” or “Not proven”, with the reasons. The model is not involved.
 - **Planted bugs (Python on Windows):** In the copy, the app deliberately plants bugs in the changed lines and counts how many the tests notice. You can expand the ones that no test notices, and “Add tests” hands them to the model as a task. Without this check, the best possible result is “Partly proven”.
 - **Prove it now:** If the test command is not permanently allowed, the check only starts when you press the button. You can turn it off completely under Settings → General → Checks.
