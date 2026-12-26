@@ -1925,7 +1925,7 @@ def make_handler(app: App):
                 return self._json(hardware.live())
             if u.path == "/api/languages":
                 from . import sprachen, werkzeuge
-                return self._json({**sprachen.overview(), "tools": werkzeuge.plan(list(app.project.files) if app.project else ()), "tools_job": app.tools_job})
+                return self._json({**sprachen.overview(), "tools": werkzeuge.plan(list(app.project.files) if app.project else (), app.project.root if app.project else None), "tools_job": app.tools_job})
             if u.path == "/api/db":
                 from . import datenbank
                 have = datenbank.drivers()

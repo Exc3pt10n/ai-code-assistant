@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -40,7 +40,7 @@ Rules:
 - Change existing files with edit_file, one small step at a time, never with a script that rewrites them. Line endings (CRLF) are kept automatically.
 - Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
-- Never invent files, functions or APIs. Check with the tools first.
+- Never invent files, functions or APIs. Check with the tools first. If you had to use a name or code from memory that you could not check (hook, option key, field or code of a standard), name it in the final answer as unverified.
 - If a tool, checker or command the user asks for cannot be run (not found, not installed), say so plainly and name the real tool if you know it. Never present your own review as its result: label it "my own review, not <tool>".
 - If a decision only the user can make is missing (which variant, an unclear requirement), call ask_user with 2-4 short options (recommended first) instead of guessing or asking in prose. Do not ask what you can find out yourself.
 - Do not repeat whole files or code you wrote in your answer; the user sees your edits as diffs.
@@ -722,6 +722,14 @@ LINT_ZWISCHEN_MAX = 20     # Sekunden: dauert eine Zwischenprüfung länger, wir
 # „parse Glimmer call to edit_file: missing ATEM function_calls wrapper“ – der Auftrag endete dort nach 16 Minuten.
 UNLESBAR = re.compile(r"could not be parsed|(?:failed|unable) to parse|cannot parse|invalid tool call|malformed (?:tool|function)[ _]?call|"
                       r"\bpars(?:e|ing)\b.{0,60}\b(?:tool|function)?[ _]?calls?\b|missing .{0,60}\bwrapper\b", re.I)
+UNLESBAR_MAX = 4          # so viele in einem Auftrag, auch mit gelungenen dazwischen: Aufrufe als Text schreiben lassen
+UNLESBAR_HINWEIS = ("[The model server could not read your last tool call, so nothing was run. Send exactly one complete tool "
+                    "call, with no text before or after it. If the file is long, write a first part with write_file and add "
+                    "the rest with edit_file.]")
+ABGESCHNITTEN_HINWEIS = ("[Your last answer reached the output limit before the tool call was complete, so nothing was run. Do the same "
+                         "step again, but in smaller parts: write a first part of the file with write_file and add the rest with "
+                         "edit_file, one part per call. Do not repeat your planning.]")
+PLATZ, PLATZ_MAX = 3, 6   # Obergrenze je Antwort als Vielfaches von max_output_tokens: normal, nach einer abgeschnittenen Antwort
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
 THINK_MAX = 45000        # mehr am Stück nie, auch wenn viel Gedächtnis frei ist (rund 13.000 Token, etwa 4 Minuten)
 BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
@@ -1023,6 +1031,57 @@ def strip_bare_calls(content: str) -> str:
     return re.sub(r"```(json)?\s*```", "", "".join(out)).strip()
 
 
+_ATEM_RUF = re.compile(r'^[ \t]*(?:<atem:function_calls>\s*)?(<atem:invoke name="([^"<>\n]+)">(.*?)</atem:invoke>)'
+                       r'(?:\s*</atem:function_calls>)?', re.M | re.S)
+_ATEM_WERT = re.compile(r'\s*<atem:parameter name="([^"<>\n]+)">(.*?)</atem:parameter>\s*(?=<atem:parameter name="|\Z)', re.S)
+
+
+def parse_atem_calls(content: str, werkzeuge: dict[str, dict]) -> tuple[list[dict], str]:
+    """Aufrufe in der eigenen Schreibweise von Muse Glimmer (Aufrufe, Text ohne sie).
+
+    Im Textprotokoll reicht der Server sie ungelesen durch. Abgeschnittene, zitierte und unbekannte bleiben Text.
+    werkzeuge: Name → Angaben des Werkzeugs („properties“)."""
+    calls, rest, pos = [], [], 0
+    for m in _ATEM_RUF.finditer(content or ""):
+        name, werte = m.group(2), m.group(3)
+        if name not in werkzeuge:
+            name = name.rsplit(".", 1)[-1]           # „write_file.write_file“
+        if name not in werkzeuge or fremdtext.darin(fremdtext.zitate(content[:m.end()], True), m.start(1)) is not None:
+            continue
+        args, ende = {}, 0
+        while w := _ATEM_WERT.match(werte, ende):
+            art, wert = (werkzeuge[name].get(w.group(1)) or {}).get("type", "string"), w.group(2)
+            if art != "string":
+                try:
+                    wert = json.loads(wert)
+                except ValueError:
+                    pass
+            args[w.group(1)] = wert
+            ende = w.end()
+        if werte[ende:].strip():
+            continue
+        calls.append({"id": uuid.uuid4().hex[:8], "name": name, "arguments": args, "_roh": m.group(1)})
+        rest.append(content[pos:m.start()])
+        pos = m.end()
+    return calls, "".join(rest + [(content or "")[pos:]]).strip()
+
+
+def ruf_abgeschnitten(res) -> bool:
+    """Endete die Antwort an der Obergrenze mitten in einem Werkzeugaufruf?
+
+    Ollama lässt den angefangenen Aufruf still weg (ab 0.40.26). Dann hat das Modell viel mehr geschrieben, als angekommen ist."""
+    if not getattr(res, "am_limit", False):
+        return False
+    if res.tool_calls:
+        return all("_raw" in (c.get("arguments") or {}) for c in res.tool_calls)
+    text = res.content or ""
+    if any(text.rfind(auf) > text.rfind(zu) for auf, zu in (("<tool_call>", "</tool_call>"), ("<atem:invoke", "</atem:invoke>"),
+                                                            ("<<<<<<< SEARCH", ">>>>>>> REPLACE"))):
+        return True
+    rest = (res.completion_tokens or 0) - res.thinking_chars // 3
+    return rest > 500 and len(text) < 2 * rest
+
+
 def _loose_json(s: str):
     try:
         return json.loads(s)
@@ -1077,9 +1136,11 @@ class StreamFilter:
     """Leitet gestreamten Text weiter, blendet aber <tool_call>- und <think>-Blöcke aus."""
 
     TAGS = {"<tool_call>": "</tool_call>", "<think>": "</think>"}
+    ATEM = {"<atem:function_calls>": "</atem:function_calls>", "<atem:invoke ": "</atem:invoke>"}
 
-    def __init__(self, out: Callable[[str], None]):
+    def __init__(self, out: Callable[[str], None], atem: bool = False):
         self.out = out
+        self.tags = self.TAGS | self.ATEM if atem else self.TAGS
         self.buf = ""
         self.closing: str | None = None
 
@@ -1102,13 +1163,13 @@ class StreamFilter:
             if i > 0:
                 self.out(self.buf[:i])
                 self.buf = self.buf[i:]
-            for open_tag, close_tag in self.TAGS.items():
+            for open_tag, close_tag in self.tags.items():
                 if self.buf.startswith(open_tag):
                     self.buf = self.buf[len(open_tag):]
                     self.closing = close_tag
                     break
             else:
-                if any(t.startswith(self.buf) for t in self.TAGS):
+                if any(t.startswith(self.buf) for t in self.tags):
                     return   # möglicherweise Anfang eines Tags – auf mehr Text warten
                 self.out(self.buf[0])
                 self.buf = self.buf[1:]
@@ -1148,6 +1209,9 @@ class Agent:
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
         self._skills: list[dict] = []       # H1: nutzbare Skills, Stand der letzten Projektübersicht
         self._skills_waiting: list[str] = []
+        self._quellen: list = []            # Pakete und Quelltexte zum Nachschlagen, Stand der letzten Projektübersicht
+        self._quellen_stand: tuple = ()
+        self._namen_gesagt: set[str] = set()        # unbekannte Namen, auf die das Modell schon hingewiesen wurde
         self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
         self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
         self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
@@ -1427,6 +1491,7 @@ class Agent:
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
             specs = specs + self._notizen.specs()
         if specs:
+            specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
         return specs or None
 
@@ -1466,6 +1531,55 @@ class Agent:
         have = [] if self.settings.get("messlauf") or self.settings.get("unattended") and not self.settings.get("lauf") else skills.found(self._skill_root())
         self._skills_waiting = skills.waiting(have)
         return skills.usable(have=have)
+
+    def _find_quellen(self) -> list:
+        """Was zum Nachschlagen vorliegt. Der Modellvergleich bleibt ohne, damit alte Messwerte vergleichbar sind."""
+        self._quellen_stand = nachschlagen.stand()
+        if self.free_chat() or (self.settings.get("unattended") and not self.settings.get("lauf")):
+            return []
+        return nachschlagen.quellen(self.project.root)
+
+    def _quellen_hint(self, tid: str) -> None:
+        """Einmal je Chat: Für dieses WordPress-Projekt fehlt der Quelltext zum Nachschlagen."""
+        if self.free_chat() or self.settings.get("unattended") or self.__dict__.get("_quellen_gesagt"):
+            return
+        self._quellen_gesagt = True
+        fehlt = nachschlagen.fehlend(self.project.root)
+        if fehlt:
+            self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+                "Zum Nachschlagen fehlt der Quelltext von: {0}. Ohne ihn kann das Modell Hooks und Funktionen nicht prüfen. "
+                "Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.",
+                ", ".join("WordPress" if s == "wordpress" else s for s in fehlt))})
+
+    def _unbekannte_namen(self, nur_neue: bool = True) -> list:
+        """Neu geschriebene Hooks, Funktionen und Schlüssel, die es im Quelltext der Bibliothek nicht gibt."""
+        if not any(q.art == "wp" for q in self._quellen):
+            return []
+        aend = {}
+        for rel, orig in list(self.toolbox.changes.originals.items()):
+            if rel.lower().endswith(".php") and not is_selftest_name(rel) and not is_test_path(rel):
+                neu, alt = self._read_rel(rel), decode_text(orig)[0] if orig is not None else None
+                if neu and neu != alt:
+                    aend[rel] = (alt, neu)
+        if not aend:
+            return []
+        rest = {f: self._read_rel(f) for f in self.project.files if f.lower().endswith(".php") and f not in aend
+                and not is_selftest_name(f)}
+        try:
+            funde = nachschlagen.pruefe(aend, self._quellen, rest)
+        except (OSError, ValueError, KeyError, IndexError):      # beschädigter Index: Zusatzprüfung, darf nie stören
+            return []
+        return [f for f in funde if not (nur_neue and f.name in self._namen_gesagt)]
+
+    def _namen_note(self, tid: str) -> str:
+        """Gleich nach der Änderung sagen, welcher Name nicht stimmt, bevor weiterer Code darauf aufbaut."""
+        funde = self._unbekannte_namen()
+        if not funde:
+            return ""
+        self._namen_gesagt.update(f.name for f in funde)
+        self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+            "Unbekannter Name im neuen Code: {0} – das Modell schlägt nach …", ", ".join(f.name for f in funde[:3]))})
+        return "\n\n" + self._fremd(nachschlagen.HINWEIS.format(funde="\n".join(f.text() for f in funde[:6])))
 
     def _skill_hint(self, tid: str) -> None:
         """Einmal je Chat sagen, dass das Projekt Skills mitbringt, die noch nicht gelten."""
@@ -1523,6 +1637,7 @@ class Agent:
     def _build_system(self):
         self._system_kind = self._kind()
         self._skills = self._find_skills()
+        self._quellen = self._find_quellen()
         self._rollen.laden(self._skill_root(), self.settings)
         notiz_block = self._notizen.abschnitt(self._skill_root(), self.settings, self.history)
         skill_block = skills.prompt_block(self._skills, int(self.settings["num_ctx"]))
@@ -1567,12 +1682,14 @@ class Agent:
             map=self.project.repo_map(budget))
         if any(t["function"]["name"] == "start_program" for t in tool_specs(self.settings)):
             s = s.replace("\n\nEnvironment:", PROGRAM_RULE + "\n\nEnvironment:", 1)
+        if self._quellen:
+            s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
         s += projektregeln.prompt_block(self.project.root, self._skill_root())
         self._rules_sig = projektregeln.signature(self.project.root, self._skill_root())
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
-                                                               + self._notizen.specs()))
+                                                               + self._notizen.specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -1624,6 +1741,18 @@ class Agent:
         for c in eigene:
             c.pop("_roh", None)
         return eigene
+
+    def _atem_rufe(self, res) -> None:
+        """Textprotokoll: Schreibt das Modell seine Aufrufe in der eigenen Schreibweise, liest sie die App selbst."""
+        if self.native_tools or res.tool_calls or "<atem:invoke" not in (res.content or ""):
+            return
+        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs()
+        calls, rest = parse_atem_calls(res.content, {
+            t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {} for t in specs})
+        # Steht der Block wörtlich in einer Datei oder einem Ergebnis, hat ihn das Modell nur wiedergegeben
+        if not calls or len(self._eigene_rufe([{"_sr": True, "_roh": c.pop("_roh")} for c in calls])) < len(calls):
+            return
+        res.tool_calls, res.content = calls, rest
 
     def _ruf_im_block(self, content: str, namen: set[str]) -> bool:
         """Endet die Antwort nach höchstens ein paar Worten mit einem Codeblock, der nur einen Werkzeugaufruf enthält?"""
@@ -2138,6 +2267,9 @@ class Agent:
     _MELDET_ROT = re.compile(r"\bexit\s*\(|process\.exit|(?<!\$)(?<!console\.)\bassert|\bthrow\b|\braise\b", re.I)
     _PRUEFZEILE = re.compile(r"^\s*(?:\$?\w+(?:->|::|\.))?\$?(?:assert|check|pruefe|prüfe|expect|ok|test|verify)\w*[ (.]", re.I | re.M)
 
+    # Nur schlichte Werte ohne Anführungszeichen, sie landen wieder in einer Befehlszeile
+    _PHP_D = re.compile(r"(?<=\s)-d\s+([\w.]+=[\w.\-]+)(?=\s)")
+
     def _taugt_als_test(self, text: str) -> bool:
         """Kann das Skript überhaupt rot werden, und prüft es mehr als eine Kleinigkeit?"""
         return bool(self._MELDET_ROT.search(text)) and len(self._PRUEFZEILE.findall(text)) >= 3
@@ -2147,9 +2279,11 @@ class Agent:
         es antwortet (gesehen 25.12.2026 in 4 von 4 Läufen, danach folgte jedes Mal ein zweites Prüfskript)."""
         tests = self._eigene_tests
         if name == "run_command":
-            for teil in re.split(r"[|;&\n]+", str(args.get("command", ""))):
+            for teil in re.findall(r'(?:"[^"\n]*"|[^|;&\n])+', str(args.get("command", ""))):
                 for rel, t in tests.items():
-                    t["lief"] = t["lief"] or self._startet(teil, rel.rsplit("/", 1)[-1])
+                    if self._startet(teil, rel.rsplit("/", 1)[-1]):
+                        t["lief"] = True
+                        t["php_d"] = self._PHP_D.findall(teil)
             return
         try:
             pfad = self.project.resolve(str(args.get("path", "")))
@@ -2157,7 +2291,8 @@ class Agent:
             if self.toolbox.changes.originals.get(rel, "") is not None or is_selftest_name(rel) \
                     or self._is_frame_file(rel):
                 return
-            tests[rel] = {"text": decode_text(pfad.read_bytes())[0], "lief": tests.get(rel, {}).get("lief", False)}
+            tests[rel] = {"text": decode_text(pfad.read_bytes())[0], "lief": tests.get(rel, {}).get("lief", False),
+                          "php_d": tests.get(rel, {}).get("php_d", [])}
         except (OSError, ValueError):
             pass
 
@@ -2183,7 +2318,11 @@ class Agent:
             if not cmd:
                 continue
             if cmd.startswith("php "):              # sonst übergeht PHP assert() je nach Einstellung
-                cmd = "php -d zend.assertions=1 -d assert.exception=1" + cmd[3:]
+                # Mit den Angaben des Modells: Ohne sein `-d extension=php_gd.dll` scheiterte das bestandene Skript
+                # (gesehen 25.12.2026, 299 Sekunden für einen zweiten Selbsttest).
+                extra = "".join(f" -d {d}" for d in t.get("php_d", [])
+                                if not d.startswith(("zend.assertions=", "assert.")))
+                cmd = f"php{extra} -d zend.assertions=1 -d assert.exception=1" + cmd[3:]
             neu, bekannt = False, rel in self.toolbox.changes.originals
             try:
                 pfad = self.project.resolve_schreiben(rel)
@@ -2228,7 +2367,7 @@ class Agent:
     @staticmethod
     def _startet(teil: str, name: str) -> bool:
         """Führt der Befehl genau dieses Skript aus? `php -l x.php` und `node --check x.js` prüfen nur die Schreibweise."""
-        m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?(?:\s+-[dX]\s+[^\s\"]+)*\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
+        m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?(?:\s+-[dX]\s+(?:\"[^\"]*\"|[^\s\"])+)*\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
         return bool(m) and re.split(r"[\\/]", m.group(1) or m.group(2))[-1] == name
 
     def _ohne_geloeschte_hilfsdateien(self) -> list[str]:
@@ -2750,8 +2889,8 @@ class Agent:
         if cs_dir.is_dir() and not any(p.suffix in (".cs", ".csproj") for p in cs_dir.glob("*")):
             shutil.rmtree(cs_dir, ignore_errors=True)
 
-    def _rule_review(self, tid, model: str, task: str, rules: list[str], calls_stats: list) -> list[tuple[int, str]]:
-        """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext."""
+    def _rule_review(self, tid, model: str, task: str, rules: list[str], calls_stats: list) -> list[tuple[int, str]] | None:
+        """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext. None: kein Ergebnis."""
         budget = int(int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.45)
         parts = []
         for rel in self.toolbox.changes.originals:
@@ -2762,22 +2901,42 @@ class Agent:
                 parts.append(f"--- {rel}\n{src}")
         code = "\n\n".join(parts)
         if not code or len(code) > budget:
-            return []                   # zu groß für einen sauberen zweiten Blick – lieber gar nicht
+            return None                 # zu groß für einen sauberen zweiten Blick – lieber gar nicht
         prompt = REVIEW_PROMPT.format(task=task if len(task) <= 4000 else task[:2500] + "\n…\n" + task[-1500:], rules=regeln.format_rules(rules), code=code)
         self.emit({"type": "notice", "turn": tid, "text":
                    sprache.t("Zweiter Blick: AI Code Assistant lässt den Code Regel für Regel gegen den Auftrag prüfen …")})
-        try:
-            res = cancellable_chat(self.backend.chat, model, [{"role": "user", "content": prompt}], None,
-                                   int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
-        except (BackendError, ToolsUnsupported):
-            return []
-        calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
-                            "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
-                            "load_ms": res.load_ms, "prompt_chars": len(prompt),
-                            "thinking_chars": getattr(res, "thinking_chars", 0), "helper": True})
-        if self._stop:
-            raise Cancelled()
-        return parse_review(res.content or "", len(rules))
+        # Der Blick soll kurz sein: wenig Überlegung, danach mit den Notizen eine Antwort ohne Nachdenken. Mit dem Budget des
+        # Auftrags (20.000 Zeichen) brach er am 25.12.2026 ohne Antwort ab und kostete 77 bis 79 Sekunden.
+        denken, grenze = getattr(self.backend, "think", None), getattr(self.backend, "think_budget", None)
+        notizen = ""
+        for versuch in range(2):
+            try:
+                if grenze:
+                    self.backend.think_budget = min(grenze, THINK_SHORT)
+                if versuch and denken is not None:
+                    self.backend.think = False
+                res = cancellable_chat(self.backend.chat, model, [{"role": "user", "content": prompt + notizen}], None,
+                                       int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
+            except (BackendError, ToolsUnsupported):
+                return None
+            finally:
+                if grenze:
+                    self.backend.think_budget = grenze
+                if versuch and denken is not None:
+                    self.backend.think = denken
+            calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
+                                "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
+                                "load_ms": res.load_ms, "prompt_chars": len(prompt) + len(notizen),
+                                "thinking_chars": getattr(res, "thinking_chars", 0), "helper": True})
+            if self._stop:
+                raise Cancelled()
+            antwort = _THINK_RE.sub("", res.content or "").strip()
+            if antwort:
+                return parse_review(antwort, len(rules))
+            gedacht = _THINK_RE.sub("", res.thinking or "").strip()
+            notizen = ("\n\n[You already thought about this and were interrupted. Your notes:]\n" + gedacht if gedacht else "") \
+                + "\n[Do not start over. Answer now, exactly one line per rule.]"
+        return None
 
     def _plan_first(self, tid, model: str):
         """Plan zuerst: das Modell schlägt nummerierte Schritte vor, du bestätigst, änderst oder lässt ihn weg."""
@@ -3063,7 +3222,7 @@ class Agent:
                     state["loop"] = len(buf) - len(buf[-4000:]) + pos
                     return "cut"
             n = buf.count("```")
-            if n % 2 and self._protect_tests and "<tool_call>" not in buf:
+            if n % 2 and self._protect_tests and "<tool_call>" not in buf and "<atem:" not in buf:
                 # Ein Block für eine Testdatei beginnt – die soll ohnehin nicht geändert werden.
                 # Alles ab hier ist Schreibzeit ohne Nutzen (im echten Verlauf ~600 Token je Antwort).
                 op = buf.rfind("```")
@@ -3076,7 +3235,7 @@ class Agent:
                     line_start = buf.rfind("\n", 0, gap_start + lab) + 1
                     state["skip_at"] = max(gap_start, line_start)
                     return "cut"
-            if n < 2 or n % 2 or "<tool_call>" in buf or "<<<<<<<" in buf:
+            if n < 2 or n % 2 or "<tool_call>" in buf or "<atem:" in buf or "<<<<<<<" in buf:
                 return False
             if self.toolbox.changes.originals:
                 return False
@@ -3402,6 +3561,7 @@ class Agent:
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
                     or skills.signature(self._skills) != skills.signature(skills_now) \
+                    or self._quellen_stand != nachschlagen.stand() \
                     or self._notizen.veraltet(self._skill_root(), self.settings, self.history) \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
                         != projektregeln.signature(self.project.root, self._skill_root())):
@@ -3409,6 +3569,8 @@ class Agent:
                 # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
                 self._build_system()
             self._skill_hint(tid)
+            self._quellen_hint(tid)
+            self._namen_gesagt = set()
             self._text_hint(tid)
             self._rollen.laden(self._skill_root(), self.settings)
             rollen_hinweis = self._rollen.hinweis()
@@ -3547,6 +3709,7 @@ class Agent:
             st_manual = False          # Programm mit Fenster/Eingabe: kein Selbsttest
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
             zwischen_at, self._lint_dauer, self._lint_gesagt = -1, 0.0, set()
+            namen_gefragt = False          # vor dem Abschluss einmal nach unbekannten Namen gefragt
             lint_at, lint_rounds = -1, 0   # Linter: zuletzt geprüfter Stand, Nachbesserungen wegen Linter-Fehlern
             self._lint = None
             rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
@@ -3562,7 +3725,10 @@ class Agent:
             think_cuts = 0
             repeat_nudges = 0
             fit_scale = 1.0
-            ctx_retries = parse_retries = 0
+            ctx_retries = parse_retries = parse_fehler = 0
+            abgeschnitten = 0          # hintereinander an der Obergrenze verlorene Werkzeugaufrufe
+            if hasattr(self.backend, "platz"):
+                self.backend.platz = PLATZ
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
@@ -3671,8 +3837,13 @@ class Agent:
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Ein gestartetes Programm meldet einen Fehler – das Modell bekommt die letzten Zeilen.")})
                 msgs = [{"role": "system", "content": self.system}] + self._fit_history(fit_scale)
+                if parse_retries and self.native_tools:
+                    msgs.append({"role": "user", "content": UNLESBAR_HINWEIS})      # nur für diesen Aufruf
+                elif abgeschnitten:
+                    msgs.append({"role": "user", "content": ABGESCHNITTEN_HINWEIS})
                 prompt_chars = sum(map(zeichen, msgs))
-                filt = StreamFilter(lambda d: self.emit({"type": "text", "turn": tid, "delta": d}))
+                filt = StreamFilter(lambda d: self.emit({"type": "text", "turn": tid, "delta": d}),
+                                    atem=not self.native_tools)
                 cut_feed, cut_check = self._make_cutter(text, wants_new)
 
                 def on_token(d, _f=filt.feed, _c=cut_feed):
@@ -3705,10 +3876,23 @@ class Agent:
                                             "thinking_chars": getattr(offen, "thinking_chars", 0), "aborted": True})
                         from . import protokoll
                         protokoll.error(f"Modellaufruf nach {dauer:.0f} s gescheitert: {str(e)[:300]}")
-                        # Server konnte einen Werkzeugaufruf des Modells nicht lesen (vorübergehend, z. B. bei
-                        # Cloud-Modellen): einfach neu fragen statt die Arbeit abzubrechen
+                        # Server konnte einen Werkzeugaufruf des Modells nicht lesen: erst mit einem Hinweis neu fragen,
+                        # dann schreibt das Modell seine Aufrufe als Text, und die App liest sie selbst. Gesehen
+                        # 25.12.2026 (Ollama 0.40.25): Dieselbe Anfrage scheiterte dreimal hintereinander gleich.
                         if UNLESBAR.search(str(e)) and parse_retries < 2:
                             parse_retries += 1
+                            parse_fehler += 1
+                            if hasattr(self.backend, "platz"):      # Ollama bis 0.40.25 meldet so auch abgeschnittene Aufrufe
+                                self.backend.platz = PLATZ_MAX
+                            if self.native_tools and self.settings["tool_mode"] == "auto" \
+                                    and (parse_retries == 2 or parse_fehler >= UNLESBAR_MAX):
+                                self._switch_to_text_mode()
+                                self.emit({"type": "text_replace", "turn": tid, "text": ""})
+                                self.emit({"type": "notice", "turn": tid, "text":
+                                           sprache.t("Der Modell-Server konnte wieder einen Werkzeugaufruf nicht lesen – das Modell "
+                                           "schreibt seine Aufrufe jetzt als Text, und AI Code Assistant liest sie selbst. Eine "
+                                           "neuere Version des Modell-Servers kann den Fehler beheben.")})
+                                continue
                             self.emit({"type": "notice", "turn": tid, "text":
                                        sprache.t("Der Modell-Server konnte einen Werkzeugaufruf nicht lesen – "
                                        "AI Code Assistant fragt noch einmal …")})
@@ -3742,9 +3926,10 @@ class Agent:
                         self.backend.think = think_before
                     if kurz:                       # gilt nur für diesen Aufruf, nicht für Helfer danach
                         self.backend.think_budget = THINK_LIMIT
-                no_think_next, kurz_gedacht = False, kurz
+                ohne_denken, no_think_next, kurz_gedacht = no_think_next, False, kurz
                 parse_retries = 0              # gezählt wird hintereinander, nicht über einen langen Auftrag hinweg
                 filt.flush()
+                self._atem_rufe(res)
                 if not res.completion_tokens and (res.content or res.tool_calls):
                     # Server liefert keine Zählung → grob schätzen
                     res.completion_tokens = int((len(res.content) + len(json.dumps(res.tool_calls))) / CHARS_PER_TOKEN)
@@ -3819,6 +4004,22 @@ class Agent:
                                             if tests_fail else "write the complete answer for the user."
                                             if self._last_round else "call a tool or give the answer.") + "]"})
                     continue
+                if ruf_abgeschnitten(res) and abgeschnitten < 2:
+                    # Gesehen 26.12.2026 (Ollama 0.40.26): Nach langem Nachdenken sollte das Modell ohne Nachdenken schreiben,
+                    # dabei galt ein Limit von 3000 Token. Die Datei passte nicht hinein, übrig blieb nur der Satz davor.
+                    abgeschnitten += 1
+                    if hasattr(self.backend, "platz"):
+                        self.backend.platz = PLATZ_MAX
+                    no_think_next, kurz_gedacht = ohne_denken, False          # nicht noch einmal von vorn überlegen
+                    budget = max(budget, _step + 2)
+                    from . import protokoll
+                    protokoll.error(f"Antwort nach {res.completion_tokens} Token am Limit abgeschnitten, Werkzeugaufruf unvollständig")
+                    self.emit({"type": "text_replace", "turn": tid, "text": ""})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               sprache.t("Die Antwort des Modells war zu lang und wurde abgeschnitten – AI Code Assistant gibt ihm mehr "
+                               "Platz und fragt noch einmal …")})
+                    continue
+                abgeschnitten = 0
                 im_text = [] if res.tool_calls else parse_text_tool_calls(res.content)
                 calls = res.tool_calls or self._eigene_rufe(im_text)
                 visible = clean_text(res.content)
@@ -3851,7 +4052,8 @@ class Agent:
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
                     namen = TOOL_NAMES | ({skills.TOOL} if self._skills else set()) \
-                        | ({notizen.TOOL} if self._notizen.werkzeug else set())
+                        | ({notizen.TOOL} if self._notizen.werkzeug else set()) \
+                        | ({nachschlagen.TOOL} if self._quellen else set())
                     calls = self._eigene_rufe(parse_bare_tool_calls(res.content, namen))
                     if calls:
                         visible = strip_bare_calls(visible)
@@ -3994,6 +4196,17 @@ class Agent:
                                 tools=", ".join(used), issues=self._fremd("\n".join(i.text() for i in issues)))})
                             self.emit({"type": "text_end", "turn": tid})
                             continue
+                    if edits_done and not namen_gefragt and not report_mode and (offen := self._unbekannte_namen(nur_neue=False)):
+                        # Der Hinweis nach der Änderung blieb ohne Wirkung: vor dem Abschluss einmal nachfragen
+                        namen_gefragt = True
+                        self.history.append({"role": "assistant", "content": visible})
+                        self.history.append({"role": "user", "content": self._fremd(nachschlagen.HINWEIS.format(
+                            funde="\n".join(f.text() for f in offen[:6])))})
+                        self.emit({"type": "text_end", "turn": tid})
+                        self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+                            "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem "
+                            "Abschluss …", ", ".join(f.name for f in offen[:3]))})
+                        continue
                     if (self._no_runner and self._runner_pfad is not None and edits_done
                             and not (selftest_asked or by_tests or chat_mode)):
                         # Das Testwerkzeug fehlte am Anfang, das Modell hat es aber gefunden oder eingerichtet: dann
@@ -4043,6 +4256,8 @@ class Agent:
                             prompt += (RULES_PROMPT.format(mark=RULE_MARK[st_lang]) + "\n"
                                        + regeln.format_rules(rules))
                         edges = regeln.edge_hints(text)
+                        if self._quellen:
+                            prompt += nachschlagen.SELBSTTEST
                         if edges:
                             prompt += "\n[Also check these edge cases:\n" + "\n".join("- " + e for e in edges) + "]"
                         self.history.append({"role": "assistant", "content": visible})
@@ -4142,6 +4357,7 @@ class Agent:
                                        sprache.t("Zweiter Blick: {0} {1} im Code vermutlich nicht erfüllt – das Modell prüft und bessert nach …", 'Regel' if len(found) == 1 else 'Regeln', nums)})
                             continue
                         self.emit({"type": "notice", "turn": tid, "text":
+                                   sprache.t("Zweiter Blick: kein Ergebnis, diese Prüfung fehlt.") if found is None else
                                    sprache.t("Zweiter Blick: keine Regelverletzung gefunden.")})
                     if by_tests and test_cmd and edits_done and not unverified and not report_mode \
                             and self._tests_stand != self._files_state(nur_code=True):
@@ -4322,6 +4538,9 @@ class Agent:
                     elif c["name"] == skills.TOOL:
                         r = skills.run_tool(self._skill_root(), c["arguments"], int(self.settings["num_ctx"])) \
                             if self._skills else self.toolbox.run(c["name"], c["arguments"])
+                    elif c["name"] == nachschlagen.TOOL:
+                        r = nachschlagen.run_tool(self._quellen, c["arguments"], lambda: self._stop) \
+                            if self._quellen else self.toolbox.run(c["name"], c["arguments"])
                     elif c["name"] == notizen.TOOL and self._notizen.werkzeug:
                         r = self._notizen.ausfuehren(self._skill_root(), self.settings, c["arguments"], self.history)
                         acted = acted or bool(r.ok and notizen.WUNSCH.search(text))
@@ -4365,6 +4584,9 @@ class Agent:
                             unverified = True
                             self._plan_update(tid)
                             r = self._after_change(tid, c, r)
+                            note = self._namen_note(tid)
+                            if note:
+                                r = ToolResult(r.text + note, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                         elif c["name"] == "run_command" and not sprache.beginnt(r.summary, "abgelehnt"):
                             # Eigener Testlauf des Modells: nur ein grüner Lauf gilt als geprüft. Ein roter Lauf
                             # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
@@ -4933,7 +5155,7 @@ class Agent:
         if not self.native_tools:
             return ToolResult("delegate_task is not available with this model (no native tool calls). Use "
                               "search/read_file yourself.", sprache.t("Helfer nicht verfügbar"), ok=False)
-        specs = [t for t in tool_specs(self.settings) if t["function"]["name"] in HELPER_TOOLS]
+        specs = [t for t in tool_specs(self.settings) if t["function"]["name"] in HELPER_TOOLS] + nachschlagen.specs(self._quellen)
         num_ctx = int(self.settings["num_ctx"])
         try:
             rolle = self._rollen.auftrag(args.get("role"), num_ctx)
@@ -4992,7 +5214,10 @@ class Agent:
             for c in calls:
                 name, a = c["name"], c.get("arguments") or {}
                 label = tool_label(name, a)
-                if name not in HELPER_TOOLS:
+                if name == nachschlagen.TOOL and self._quellen:
+                    r = nachschlagen.run_tool(self._quellen, a, lambda: self._stop)
+                    out, ok = r.text, r.ok
+                elif name not in HELPER_TOOLS:
                     out = f"Not allowed for the helper: {name}. Only read-only tools."
                     ok = False
                 else:

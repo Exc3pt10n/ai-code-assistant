@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.19 – 25.12.2026
+## 0.30.26 – 26.12.2026
 
 **Verlässlichkeit**
 - **Nichts ohne Auftrag:** Stellst du nur eine Frage, sagt die App das dem Modell jetzt ausdrücklich. Will es trotzdem Dateien, Zweige oder Commits ändern, fragt sie dich vorher, auch bei „Alles ohne Nachfrage“. Das gilt auch für „Danke“ oder „Nein, lass das“.
@@ -15,6 +15,48 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - **Code aus Antworten:** Bei Fragen wie „Wie würde man eine neue Klasse schreiben?“ legte die App den Beispielcode aus der Antwort selbst als Datei an.
 - **Kein Drängen bei Fragen:** Liest das Modell für eine Antwort lange, fordert die App es nicht mehr auf, eine Datei zu ändern.
+
+## 0.30.25 – 26.12.2026
+
+**Tempo**
+- **Kein zweites Prüfskript bei PHP-Erweiterungen:** Startete das Modell sein Prüfskript mit einer Angabe wie `-d extension=php_gd.dll`, ließ die App sie beim Nachprüfen weg. Das Skript scheiterte dann, und sie verlangte einen Selbsttest, der mehrere Minuten kostet. Jetzt übernimmt sie diese Angaben.
+
+## 0.30.24 – 26.12.2026
+
+**Neu**
+- **Nachschlagen statt erfinden:** Das Modell kann jetzt nachsehen, ob es eine Funktion, einen Hook oder einen Schlüssel aus einer Bibliothek wirklich gibt und wie man ihn benutzt. Es sucht ohne Internet in den Paketen, die für dein Projekt installiert sind (npm, Composer, Python-Umgebung, NuGet).
+- **WordPress und verwendete Plugins:** Ihr Quelltext liegt nie im Projekt. Bei Plugins und Themes bietet „Werkzeuge einrichten“ ihn deshalb zum Nachschlagen an. Die App lädt ihn von wordpress.org, prüft die Prüfsummen und behält nur die PHP-Dateien. Ausgeführt wird davon nichts.
+- **Unbekannte Namen fallen sofort auf:** Schreibt das Modell in einem WordPress-Projekt einen Hook, eine Funktion oder einen Schlüssel, den es dort nicht gibt, sagt die App das gleich nach der Änderung und nennt die ähnlichen echten Namen. Sie meldet auch Filter, die als Action eingehängt werden. Bisher lief solcher Code still ins Leere, und der Selbsttest baute den erfundenen Hook einfach nach.
+- **Ungeprüftes wird genannt:** Kann das Modell einen Namen oder ein Feld nicht nachschlagen, soll es das in der Antwort sagen.
+
+## 0.30.23 – 26.12.2026
+
+**Codesuche**
+- **Definition zuerst:** Sucht das Modell nach einem Namen, steht oben, wo er definiert ist, bei Funktionen und Klassen mit erster und letzter Zeile. Das gilt auch, wenn die Definition außerhalb des durchsuchten Ordners liegt.
+- **Code vor Beiwerk:** Bei vielen Treffern kommen zuerst der Code, dann Tests, dann Texte und Daten. Bisher konnten Änderungslisten und Übersetzungen den Code ganz verdrängen.
+- **Nichts fällt still weg:** Passt nicht alles in die Antwort, nennt die Suche, was fehlt: im Code die Zeilennummern, sonst die Zahl der Treffer oder die Datei. Bei langen Zeilen zeigt sie die Stelle um den Treffer statt des Zeilenanfangs.
+- **Kürzer:** Der Dateiname steht nur noch einmal je Datei. Bei 63 Suchen aus dem Vergleich mit Claude Code ist die Ausgabe zusammen 40 % kürzer.
+
+**Behoben**
+- **Falscher Ordner:** Sucht das Modell in einem Ordner, den es nicht gibt, meldet die Suche das jetzt, statt „keine Treffer“ zu sagen.
+
+## 0.30.22 – 26.12.2026
+
+**Behoben**
+- **Lange Dateien wurden nicht geschrieben:** Dachte das Modell sehr lange nach, sollte es danach direkt schreiben und hatte dafür höchstens 3.000 Token. Eine längere Datei passte nicht hinein. Ollama bis 0.40.25 meldete dann einen unlesbaren Werkzeugaufruf, ab 0.40.26 ließ es den Aufruf still weg, und der Auftrag endete ohne Änderung. Jetzt hat das Modell dreimal so viel Platz. Reicht auch das nicht, merkt die App es, gibt noch mehr Platz und bittet um kleinere Teile.
+
+## 0.30.21 – 25.12.2026
+
+**Behoben**
+- **Modell-Server kann einen Werkzeugaufruf nicht lesen:** Die App schickte danach zweimal dieselbe Anfrage und gab beim dritten Fehler auf. Mit Ollama 0.40.25 und muse-glimmer-1.5 scheiterten so mehrere Aufträge schon beim ersten Schreiben einer Datei. Jetzt weist sie das Modell erst auf den Fehler hin. Scheitert auch das, schreibt das Modell seine Aufrufe als Text, und die App liest sie selbst. Ollama 0.40.26 liest die Aufrufe dieses Modells außerdem weniger streng, eine Aktualisierung lohnt sich.
+
+## 0.30.17 – 25.12.2026
+
+**Tempo**
+- **Zweiter Blick:** Nach der Prüfung Regel für Regel kam oft keine Antwort, weil das Modell bis zum Limit nachdachte. Das kostete über eine Minute. Jetzt darf es dafür nur kurz überlegen und muss dann antworten.
+
+**Behoben**
+- **„Keine Regelverletzung gefunden“:** Die App meldete das auch, wenn der Zweite Blick gar keine Antwort geliefert hatte. Jetzt sagt sie, dass diese Prüfung fehlt.
 
 ## 0.30.16 – 25.12.2026
 

@@ -126,6 +126,6 @@ def test_network_paths_are_refused_from_the_text_alone(tmp_path):
 def test_search_process_and_secrets(tmp_path):
     p = _projekt(tmp_path, {"a.py": "wert_12 = 1\n"})
     zeilen, hinweis = _box(p, tmp_path)._regex_search(re.compile(r"wert_\d+"), ["a.py"])
-    assert zeilen == ["a.py:1:wert_12 = 1"] and not hinweis
+    assert zeilen == [("a.py", 1, "wert_12 = 1", 0)] and not hinweis
     v = geheim.protect("ein-geheimer-wert")
     assert v.startswith(geheim.PREFIX) and "geheimer" not in v and geheim.unprotect(v) == ("ein-geheimer-wert", True)

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh, sprache
-from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, ohneauftrag, programme, programmpfad
+from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, ohneauftrag, programme, programmpfad, suche
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -59,7 +59,8 @@ TOOL_SPECS = [
         "Find where a function/class/type is declared. Very fast, use before search.",
         {"name": {"type": "string", "description": "Symbol name, e.g. 'find_by_email'"}}, ["name"]),
     _fn("search",
-        "Search text in all project files (like grep). Returns file:line: text.",
+        "Search text in all project files (like grep). Shows first where a searched name is defined (file:first-last "
+        "line), then all other matches with line numbers.",
         {"pattern": {"type": "string", "description": "Text or regular expression"},
          "path": {"type": "string", "description": "Optional sub folder or file"},
          "regex": {"type": "boolean", "description": "Treat pattern as regex (default false)"}},
@@ -314,6 +315,9 @@ def tool_label(name: str, a: dict) -> str:
     if name == "remember":
         from . import notizen
         return notizen.label(a)
+    if name == "lookup_api":
+        from . import nachschlagen
+        return nachschlagen.label(a)
     if name == "find_symbol":
         return sprache.t("Suche Definition „{0}“", a.get('name', ''))
     if name == "search":
@@ -909,6 +913,10 @@ class Toolbox:
             # Sprachserver kennt auch Namen, die keine Übersicht zeigt (Attribute, Methoden tief in Klassen …)
             hits = [(p, ln, self._line(p, ln)) for p, ln, _n in self._lsp_symbols(name)]
             via_lsp = bool(hits)
+        if not hits and name:
+            # Felder, Konstanten und Einträge jenseits der Übersicht (120 je Datei)
+            hits = [(t.rel, t.nr, t.text.strip()[:200]) for t in
+                    suche.definitionen(self.project, [name], self._treffer(name, self.project.root, False)[0])]
         if not hits:
             return ToolResult(f"No declaration named '{name}' found. Try search.", sprache.t("nichts gefunden"))
         text = "\n".join(f"{p}:{ln}: {txt}" for p, ln, txt in hits)
@@ -990,71 +998,86 @@ class Toolbox:
         if not pattern:
             raise ValueError(sprache.t("leeres Suchmuster"))
         base = self.project.resolve(path) if path else self.project.root
-        lines: list[str] = []
+        if not base.exists():
+            return ToolResult(f"Error: '{path}' does not exist in the project. Search without path or check the name.",
+                              sprache.t("nichts gefunden"), ok=False)
         auto_rx = ""
         if not regex and _LOOKS_REGEX.search(pattern):
-            # Modelle schreiben „a|b“ oder „name\(“ und meinen einen regulären Ausdruck (gesehen 21.12.2026:
+            # Modelle schreiben „a|b“ oder „name\\(“ und meinen einen regulären Ausdruck (gesehen 21.12.2026:
             # „maxGridPowerActive|maxAmperageActive“ ergab „keine Treffer“, obwohl beides im Code steht)
             try:
                 re.compile(pattern)
                 regex, auto_rx = True, "[searched as a regular expression]\n"
             except re.error:
                 pass
+        treffer, note = self._treffer(pattern, base, regex)
+        if note and not treffer:
+            return ToolResult("Error: " + note, sprache.t("Suche abgebrochen"), ok=False)
+        if not treffer:
+            return ToolResult(f"No matches for '{pattern}'" + (" (as a regular expression)." if auto_rx else "."),
+                              sprache.t("keine Treffer"))
+        text = auto_rx + suche.ausgabe(self.project, treffer, suche.gesuchte_namen(pattern, regex))
+        text += alias_note(pattern if not regex else "", [f"{t.rel}:{t.nr}:{t.text}" for t in treffer])
+        text += f"\n[{note}]" if note else ""
+        return ToolResult(text, sprache.t("{0} Treffer in {1} Dateien", len(treffer), len({t.rel for t in treffer})))
+
+    def _treffer(self, pattern: str, base: Path, regex: bool) -> tuple[list[suche.Treffer], str]:
+        """Alle Fundstellen (bis suche.MAX_TREFFER) und ein Hinweis, falls die Suche unvollständig blieb."""
         rg = programmpfad.finde("rg", self.project.root)
         if rg:
-            cmd = [rg, "-n", "-H", "--no-heading", "--color", "never", "-S", "--max-count", "30",
-                   "--max-columns", "300", "--max-columns-preview"]
+            cmd = [rg, "-n", "-H", "--column", "--no-heading", "--color", "never", "-S", "--max-count", "1000",
+                   "--max-columns", "20000", "--max-columns-preview"]
             if not regex:
                 cmd.append("-F")
             cmd += ["--", pattern, str(base)]
             try:
                 out = subprocess.run(cmd, capture_output=True, timeout=30, cwd=self.project.root,
                                      creationflags=NO_WINDOW)
-                raw = out.stdout.decode("utf-8", "replace").splitlines()
                 root = str(self.project.root) + os.sep
-                for ln in raw:                    # nur im Pfad „\\“ ersetzen – im Code gehört es zum Inhalt
-                    path, sep, rest = ln.removeprefix(root).partition(":")
-                    lines.append((path.replace(os.sep, "/") + sep + rest) if ln.startswith(root) else ln)
+                gefunden = []
+                for roh in out.stdout.split(b"\n"):
+                    m = re.match(r"(.+?):(\d+):(\d+):(.*)", roh.decode("utf-8", "replace").removeprefix(root))
+                    if m:                         # nur im Pfad „\\“ ersetzen – im Code gehört es zum Inhalt
+                        text = m[4].rstrip("\r")
+                        spalte = len(text.encode()[:int(m[3]) - 1].decode("utf-8", "ignore"))     # rg zählt Bytes
+                        gefunden.append(suche.Treffer(m[1].replace(os.sep, "/"), int(m[2]), text, spalte))
+                gefunden.sort(key=lambda t: (t.rel, t.nr))
+                return gefunden[:suche.MAX_TREFFER], self._zu_viele(len(gefunden))
             except (OSError, subprocess.SubprocessError):
-                rg = None
-        note = ""
-        if not rg:
-            flags = re.IGNORECASE if pattern.islower() else 0
+                pass
+        flags = re.IGNORECASE if pattern.islower() else 0
+        try:
+            rx = re.compile(pattern if regex else re.escape(pattern), flags)
+        except (re.error, OverflowError, RecursionError) as e:
+            raise ValueError(sprache.t("ungültiger regulärer Ausdruck: {0}", e)) from None
+        prefix = self.project.rel(base) if base != self.project.root else ""
+        rels = [r for r in sorted(self.project.files) if not prefix or r == prefix or r.startswith(prefix + "/")]
+        if regex:
+            gefunden, note = self._regex_search(rx, rels)
+            return gefunden, note or self._zu_viele(len(gefunden))
+        gefunden = []
+        for rel in rels:
             try:
-                rx = re.compile(pattern if regex else re.escape(pattern), flags)
-            except (re.error, OverflowError, RecursionError) as e:
-                raise ValueError(sprache.t("ungültiger regulärer Ausdruck: {0}", e)) from None
-            prefix = self.project.rel(base) if base != self.project.root else ""
-            rels = [r for r in sorted(self.project.files) if not prefix or r == prefix or r.startswith(prefix + "/")]
-            if regex:
-                lines, note = self._regex_search(rx, rels)
-                rels = []
-            for rel in rels:
-                try:
-                    text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    continue
-                for i, ln in enumerate(text.splitlines()):
-                    if rx.search(ln):
-                        lines.append(f"{rel}:{i + 1}:{ln.strip()[:300]}")
-                if len(lines) > 400:
-                    break
-        if note and not lines:
-            return ToolResult("Error: " + note, sprache.t("Suche abgebrochen"), ok=False)
-        if not lines:
-            return ToolResult(f"No matches for '{pattern}'" + (" (as a regular expression)." if auto_rx else "."),
-                              sprache.t("keine Treffer"))
-        files = {ln.split(":", 1)[0] for ln in lines}
-        shown = lines[:80]
-        text = auto_rx + "\n".join(shown)
-        if len(lines) > len(shown):
-            text += f"\n[… {len(lines) - len(shown)} more matches; narrow the search]"
-        text += alias_note(pattern if not regex else "", lines) + (f"\n[{note}]" if note else "")
-        return ToolResult(text, sprache.t("{0} Treffer in {1} Dateien", len(lines), len(files)))
+                text = (self.project.root / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for i, ln in enumerate(text.splitlines()):
+                m = rx.search(ln)
+                if m:
+                    gefunden.append(suche.Treffer(rel, i + 1, ln, m.start()))
+            if len(gefunden) >= suche.MAX_TREFFER:
+                break
+        return gefunden, self._zu_viele(len(gefunden))
 
-    def _regex_search(self, rx: re.Pattern, rels: list[str]) -> tuple[list[str], str]:
-        """Regulärer Ausdruck ohne ripgrep, in einem eigenen Prozess mit Zeitlimit → (Trefferzeilen, Hinweis)."""
-        auftrag = json.dumps({"ordner": str(self.project.root), "dateien": rels, "muster": rx.pattern, "flags": rx.flags})
+    @staticmethod
+    def _zu_viele(n: int) -> str:
+        return (f"The search stopped after {suche.MAX_TREFFER} matches; there may be more. Use a more exact pattern."
+                if n >= suche.MAX_TREFFER else "")
+
+    def _regex_search(self, rx: re.Pattern, rels: list[str]) -> tuple[list[suche.Treffer], str]:
+        """Regulärer Ausdruck ohne ripgrep, in einem eigenen Prozess mit Zeitlimit → (Treffer, Hinweis)."""
+        auftrag = json.dumps({"ordner": str(self.project.root), "dateien": rels, "muster": rx.pattern, "flags": rx.flags,
+                              "hoechstens": suche.MAX_TREFFER})
         skript = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suchlauf.py")
         p = subprocess.Popen([sys.executable, "-I", skript], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
@@ -1073,7 +1096,7 @@ class Toolbox:
                     break
         if p.returncode and not note:
             note = "The search program stopped unexpectedly; results may be incomplete. Try plain text."
-        return [json.loads(x) for x in out.decode().splitlines() if x.endswith('"')], note
+        return [suche.Treffer(*json.loads(x)) for x in out.decode().splitlines() if x.endswith("]")], note
 
     def t_read_file(self, path: str, start_line: int | None = None, end_line: int | None = None) -> ToolResult:
         p = self.project.resolve(path)
