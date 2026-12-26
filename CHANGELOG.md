@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.25 – 26.12.2026
+
+**Tempo**
+- **Kein zweites Prüfskript bei PHP-Erweiterungen:** Startete das Modell sein Prüfskript mit einer Angabe wie `-d extension=php_gd.dll`, ließ die App sie beim Nachprüfen weg. Das Skript scheiterte dann, und sie verlangte einen Selbsttest, der mehrere Minuten kostet. Jetzt übernimmt sie diese Angaben.
+
 ## 0.30.24 – 26.12.2026
 
 **Neu**
