@@ -10,6 +10,14 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **New rule for further attempts:** Another attempt only starts if the previous one stops early, its tests fail, it changes nothing or its tests also pass without the change. Otherwise the first one counts. Until now, a correct solution could be replaced by a wrong one whose tests noticed more planted bugs.
 - **Less strict level for new functions:** If a function did not exist before, test strength is only “low” when the tests notice fewer than half of the planted bugs.
 
+## 0.30.24 – December 26, 2026
+
+**New**
+- **Looking things up instead of inventing them:** The model can now check whether a function, hook or key from a library really exists and how it is used. It searches the packages installed for your project (npm, Composer, Python environment, NuGet), without internet access.
+- **WordPress and the plugins you use:** Their source code is never part of the project. For plugins and themes, “Set up tools” therefore offers it for looking things up. The app downloads it from wordpress.org, verifies the checksums and keeps only the PHP files. None of it is executed.
+- **Unknown names are noticed at once:** If the model writes a hook, function or key in a WordPress project that does not exist there, the app says so right after the change and names the similar real ones. It also reports filters that are registered as actions. Until now such code silently did nothing, and the self-test simply recreated the invented hook.
+- **Unverified names are mentioned:** If the model cannot look up a name or a field, it is asked to say so in its answer.
+
 ## 0.30.23 – December 26, 2026
 
 **Code search**

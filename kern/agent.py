@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, notizen, ocr, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -40,7 +40,7 @@ Rules:
 - Change existing files with edit_file, one small step at a time, never with a script that rewrites them. Line endings (CRLF) are kept automatically.
 - Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
-- Never invent files, functions or APIs. Check with the tools first.
+- Never invent files, functions or APIs. Check with the tools first. If you had to use a name or code from memory that you could not check (hook, option key, field or code of a standard), name it in the final answer as unverified.
 - If a tool, checker or command the user asks for cannot be run (not found, not installed), say so plainly and name the real tool if you know it. Never present your own review as its result: label it "my own review, not <tool>".
 - If a decision only the user can make is missing (which variant, an unclear requirement), call ask_user with 2-4 short options (recommended first) instead of guessing or asking in prose. Do not ask what you can find out yourself.
 - Do not repeat whole files or code you wrote in your answer; the user sees your edits as diffs.
@@ -1207,6 +1207,9 @@ class Agent:
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
         self._skills: list[dict] = []       # H1: nutzbare Skills, Stand der letzten Projektübersicht
         self._skills_waiting: list[str] = []
+        self._quellen: list = []            # Pakete und Quelltexte zum Nachschlagen, Stand der letzten Projektübersicht
+        self._quellen_stand: tuple = ()
+        self._namen_gesagt: set[str] = set()        # unbekannte Namen, auf die das Modell schon hingewiesen wurde
         self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
         self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
         self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
@@ -1485,6 +1488,7 @@ class Agent:
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
             specs = specs + self._notizen.specs()
         if specs:
+            specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
         return specs or None
 
@@ -1524,6 +1528,55 @@ class Agent:
         have = [] if self.settings.get("unattended") and not self.settings.get("lauf") else skills.found(self._skill_root())
         self._skills_waiting = skills.waiting(have)
         return skills.usable(have=have)
+
+    def _find_quellen(self) -> list:
+        """Was zum Nachschlagen vorliegt. Der Modellvergleich bleibt ohne, damit alte Messwerte vergleichbar sind."""
+        self._quellen_stand = nachschlagen.stand()
+        if self.free_chat() or (self.settings.get("unattended") and not self.settings.get("lauf")):
+            return []
+        return nachschlagen.quellen(self.project.root)
+
+    def _quellen_hint(self, tid: str) -> None:
+        """Einmal je Chat: Für dieses WordPress-Projekt fehlt der Quelltext zum Nachschlagen."""
+        if self.free_chat() or self.settings.get("unattended") or self.__dict__.get("_quellen_gesagt"):
+            return
+        self._quellen_gesagt = True
+        fehlt = nachschlagen.fehlend(self.project.root)
+        if fehlt:
+            self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+                "Zum Nachschlagen fehlt der Quelltext von: {0}. Ohne ihn kann das Modell Hooks und Funktionen nicht prüfen. "
+                "Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.",
+                ", ".join("WordPress" if s == "wordpress" else s for s in fehlt))})
+
+    def _unbekannte_namen(self, nur_neue: bool = True) -> list:
+        """Neu geschriebene Hooks, Funktionen und Schlüssel, die es im Quelltext der Bibliothek nicht gibt."""
+        if not any(q.art == "wp" for q in self._quellen):
+            return []
+        aend = {}
+        for rel, orig in list(self.toolbox.changes.originals.items()):
+            if rel.lower().endswith(".php") and not is_selftest_name(rel) and not is_test_path(rel):
+                neu, alt = self._read_rel(rel), decode_text(orig)[0] if orig is not None else None
+                if neu and neu != alt:
+                    aend[rel] = (alt, neu)
+        if not aend:
+            return []
+        rest = {f: self._read_rel(f) for f in self.project.files if f.lower().endswith(".php") and f not in aend
+                and not is_selftest_name(f)}
+        try:
+            funde = nachschlagen.pruefe(aend, self._quellen, rest)
+        except (OSError, ValueError, KeyError, IndexError):      # beschädigter Index: Zusatzprüfung, darf nie stören
+            return []
+        return [f for f in funde if not (nur_neue and f.name in self._namen_gesagt)]
+
+    def _namen_note(self, tid: str) -> str:
+        """Gleich nach der Änderung sagen, welcher Name nicht stimmt, bevor weiterer Code darauf aufbaut."""
+        funde = self._unbekannte_namen()
+        if not funde:
+            return ""
+        self._namen_gesagt.update(f.name for f in funde)
+        self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+            "Unbekannter Name im neuen Code: {0} – das Modell schlägt nach …", ", ".join(f.name for f in funde[:3]))})
+        return "\n\n" + self._fremd(nachschlagen.HINWEIS.format(funde="\n".join(f.text() for f in funde[:6])))
 
     def _skill_hint(self, tid: str) -> None:
         """Einmal je Chat sagen, dass das Projekt Skills mitbringt, die noch nicht gelten."""
@@ -1581,6 +1634,7 @@ class Agent:
     def _build_system(self):
         self._system_kind = self._kind()
         self._skills = self._find_skills()
+        self._quellen = self._find_quellen()
         self._rollen.laden(self._skill_root(), self.settings)
         notiz_block = self._notizen.abschnitt(self._skill_root(), self.settings, self.history)
         skill_block = skills.prompt_block(self._skills, int(self.settings["num_ctx"]))
@@ -1625,12 +1679,14 @@ class Agent:
             map=self.project.repo_map(budget))
         if any(t["function"]["name"] == "start_program" for t in tool_specs(self.settings)):
             s = s.replace("\n\nEnvironment:", PROGRAM_RULE + "\n\nEnvironment:", 1)
+        if self._quellen:
+            s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
         s += projektregeln.prompt_block(self.project.root, self._skill_root())
         self._rules_sig = projektregeln.signature(self.project.root, self._skill_root())
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
-                                                               + self._notizen.specs()))
+                                                               + self._notizen.specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -3491,6 +3547,7 @@ class Agent:
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
                     or skills.signature(self._skills) != skills.signature(skills_now) \
+                    or self._quellen_stand != nachschlagen.stand() \
                     or self._notizen.veraltet(self._skill_root(), self.settings, self.history) \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
                         != projektregeln.signature(self.project.root, self._skill_root())):
@@ -3498,6 +3555,8 @@ class Agent:
                 # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
                 self._build_system()
             self._skill_hint(tid)
+            self._quellen_hint(tid)
+            self._namen_gesagt = set()
             self._text_hint(tid)
             self._rollen.laden(self._skill_root(), self.settings)
             rollen_hinweis = self._rollen.hinweis()
@@ -3631,6 +3690,7 @@ class Agent:
             st_manual = False          # Programm mit Fenster/Eingabe: kein Selbsttest
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
             zwischen_at, self._lint_dauer, self._lint_gesagt = -1, 0.0, set()
+            namen_gefragt = False          # vor dem Abschluss einmal nach unbekannten Namen gefragt
             lint_at, lint_rounds = -1, 0   # Linter: zuletzt geprüfter Stand, Nachbesserungen wegen Linter-Fehlern
             self._lint = None
             rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
@@ -3970,7 +4030,8 @@ class Agent:
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
                     namen = TOOL_NAMES | ({skills.TOOL} if self._skills else set()) \
-                        | ({notizen.TOOL} if self._notizen.werkzeug else set())
+                        | ({notizen.TOOL} if self._notizen.werkzeug else set()) \
+                        | ({nachschlagen.TOOL} if self._quellen else set())
                     calls = self._eigene_rufe(parse_bare_tool_calls(res.content, namen))
                     if calls:
                         visible = strip_bare_calls(visible)
@@ -4112,6 +4173,17 @@ class Agent:
                                 tools=", ".join(used), issues=self._fremd("\n".join(i.text() for i in issues)))})
                             self.emit({"type": "text_end", "turn": tid})
                             continue
+                    if edits_done and not namen_gefragt and not report_mode and (offen := self._unbekannte_namen(nur_neue=False)):
+                        # Der Hinweis nach der Änderung blieb ohne Wirkung: vor dem Abschluss einmal nachfragen
+                        namen_gefragt = True
+                        self.history.append({"role": "assistant", "content": visible})
+                        self.history.append({"role": "user", "content": self._fremd(nachschlagen.HINWEIS.format(
+                            funde="\n".join(f.text() for f in offen[:6])))})
+                        self.emit({"type": "text_end", "turn": tid})
+                        self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+                            "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem "
+                            "Abschluss …", ", ".join(f.name for f in offen[:3]))})
+                        continue
                     if (self._no_runner and self._runner_pfad is not None and edits_done
                             and not (selftest_asked or by_tests or chat_mode)):
                         # Das Testwerkzeug fehlte am Anfang, das Modell hat es aber gefunden oder eingerichtet: dann
@@ -4161,6 +4233,8 @@ class Agent:
                             prompt += (RULES_PROMPT.format(mark=RULE_MARK[st_lang]) + "\n"
                                        + regeln.format_rules(rules))
                         edges = regeln.edge_hints(text)
+                        if self._quellen:
+                            prompt += nachschlagen.SELBSTTEST
                         if edges:
                             prompt += "\n[Also check these edge cases:\n" + "\n".join("- " + e for e in edges) + "]"
                         self.history.append({"role": "assistant", "content": visible})
@@ -4441,6 +4515,9 @@ class Agent:
                     elif c["name"] == skills.TOOL:
                         r = skills.run_tool(self._skill_root(), c["arguments"], int(self.settings["num_ctx"])) \
                             if self._skills else self.toolbox.run(c["name"], c["arguments"])
+                    elif c["name"] == nachschlagen.TOOL:
+                        r = nachschlagen.run_tool(self._quellen, c["arguments"], lambda: self._stop) \
+                            if self._quellen else self.toolbox.run(c["name"], c["arguments"])
                     elif c["name"] == notizen.TOOL and self._notizen.werkzeug:
                         r = self._notizen.ausfuehren(self._skill_root(), self.settings, c["arguments"], self.history)
                         acted = acted or bool(r.ok and notizen.WUNSCH.search(text))
@@ -4483,6 +4560,9 @@ class Agent:
                             unverified = True
                             self._plan_update(tid)
                             r = self._after_change(tid, c, r)
+                            note = self._namen_note(tid)
+                            if note:
+                                r = ToolResult(r.text + note, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                         elif c["name"] == "run_command" and not sprache.beginnt(r.summary, "abgelehnt"):
                             # Eigener Testlauf des Modells: nur ein grüner Lauf gilt als geprüft. Ein roter Lauf
                             # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
@@ -5051,7 +5131,7 @@ class Agent:
         if not self.native_tools:
             return ToolResult("delegate_task is not available with this model (no native tool calls). Use "
                               "search/read_file yourself.", sprache.t("Helfer nicht verfügbar"), ok=False)
-        specs = [t for t in tool_specs(self.settings) if t["function"]["name"] in HELPER_TOOLS]
+        specs = [t for t in tool_specs(self.settings) if t["function"]["name"] in HELPER_TOOLS] + nachschlagen.specs(self._quellen)
         num_ctx = int(self.settings["num_ctx"])
         try:
             rolle = self._rollen.auftrag(args.get("role"), num_ctx)
@@ -5110,7 +5190,10 @@ class Agent:
             for c in calls:
                 name, a = c["name"], c.get("arguments") or {}
                 label = tool_label(name, a)
-                if name not in HELPER_TOOLS:
+                if name == nachschlagen.TOOL and self._quellen:
+                    r = nachschlagen.run_tool(self._quellen, a, lambda: self._stop)
+                    out, ok = r.text, r.ok
+                elif name not in HELPER_TOOLS:
                     out = f"Not allowed for the helper: {name}. Only read-only tools."
                     ok = False
                 else:

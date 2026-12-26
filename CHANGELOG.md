@@ -10,6 +10,14 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Neue Regel für weitere Versuche:** Ein weiterer Versuch beginnt nur, wenn der vorige abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Sonst gilt der erste. Bisher konnte eine richtige Lösung durch eine falsche ersetzt werden, deren Tests mehr eingebaute Fehler bemerkten.
 - **Weniger strenge Stufe bei neuen Funktionen:** Gab es eine Funktion vorher noch nicht, ist die Aussagekraft erst „gering“, wenn die Tests weniger als die Hälfte der eingebauten Fehler bemerken.
 
+## 0.30.24 – 26.12.2026
+
+**Neu**
+- **Nachschlagen statt erfinden:** Das Modell kann jetzt nachsehen, ob es eine Funktion, einen Hook oder einen Schlüssel aus einer Bibliothek wirklich gibt und wie man ihn benutzt. Es sucht ohne Internet in den Paketen, die für dein Projekt installiert sind (npm, Composer, Python-Umgebung, NuGet).
+- **WordPress und verwendete Plugins:** Ihr Quelltext liegt nie im Projekt. Bei Plugins und Themes bietet „Werkzeuge einrichten“ ihn deshalb zum Nachschlagen an. Die App lädt ihn von wordpress.org, prüft die Prüfsummen und behält nur die PHP-Dateien. Ausgeführt wird davon nichts.
+- **Unbekannte Namen fallen sofort auf:** Schreibt das Modell in einem WordPress-Projekt einen Hook, eine Funktion oder einen Schlüssel, den es dort nicht gibt, sagt die App das gleich nach der Änderung und nennt die ähnlichen echten Namen. Sie meldet auch Filter, die als Action eingehängt werden. Bisher lief solcher Code still ins Leere, und der Selbsttest baute den erfundenen Hook einfach nach.
+- **Ungeprüftes wird genannt:** Kann das Modell einen Namen oder ein Feld nicht nachschlagen, soll es das in der Antwort sagen.
+
 ## 0.30.23 – 26.12.2026
 
 **Codesuche**
