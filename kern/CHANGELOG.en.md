@@ -2,10 +2,34 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.24 – December 26, 2026
+## 0.30.25 – December 26, 2026
 
 **Speed**
 - **No second test script with PHP extensions:** If the model started its test script with an option such as `-d extension=php_gd.dll`, the app left it out when checking again. The script then failed and the app asked for a self-test, which takes several minutes. It now keeps these options.
+
+## 0.30.24 – December 26, 2026
+
+**New**
+- **Looking things up instead of inventing them:** The model can now check whether a function, hook or key from a library really exists and how it is used. It searches the packages installed for your project (npm, Composer, Python environment, NuGet), without internet access.
+- **WordPress and the plugins you use:** Their source code is never part of the project. For plugins and themes, “Set up tools” therefore offers it for looking things up. The app downloads it from wordpress.org, verifies the checksums and keeps only the PHP files. None of it is executed.
+- **Unknown names are noticed at once:** If the model writes a hook, function or key in a WordPress project that does not exist there, the app says so right after the change and names the similar real ones. It also reports filters that are registered as actions. Until now such code silently did nothing, and the self-test simply recreated the invented hook.
+- **Unverified names are mentioned:** If the model cannot look up a name or a field, it is asked to say so in its answer.
+
+## 0.30.23 – December 26, 2026
+
+**Code search**
+- **Definition first:** When the model searches for a name, the result starts with the place where it is defined, with first and last line for functions and classes. This also works if the definition is outside the searched folder.
+- **Code before everything else:** With many matches, code comes first, then tests, then texts and data. Until now, change logs and translations could push the code out completely.
+- **Nothing is dropped silently:** If not everything fits, the search says what is missing: line numbers in code, otherwise the number of matches or the file. For long lines it shows the part around the match instead of the start of the line.
+- **Shorter:** The file name appears only once per file. For 63 searches from the comparison with Claude Code, the output is 40% shorter in total.
+
+**Fixed**
+- **Wrong folder:** If the model searches in a folder that does not exist, the search now says so instead of reporting “no matches”.
+
+## 0.30.22 – December 26, 2026
+
+**Fixed**
+- **Long files were not written:** After thinking for a very long time, the model was told to write right away and had at most 3,000 tokens for it. A longer file did not fit. Ollama up to 0.40.25 then reported an unreadable tool call, from 0.40.26 it silently dropped the call, and the task ended without a change. The model now has three times as much room. If that is not enough either, the app notices, gives it even more room and asks for smaller parts.
 
 ## 0.30.21 – December 25, 2026
 

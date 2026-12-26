@@ -54,6 +54,7 @@ class ChatResult:
     thinking_chars: int = 0               # Länge der Überlegung denkender Modelle (nicht angezeigt)
     thinking: str = ""                    # Überlegung selbst (für eine Notiz, falls sie abgebrochen wird)
     think_cut: bool = False               # Überlegung wegen Budget abgebrochen, noch keine Antwort
+    am_limit: bool = False                # Server hat an der Obergrenze für die Ausgabe aufgehört
 
 
 CLOUD_CTX = 65536     # Cloud-Modelle laufen auf Ollamas Servern – kein Grafikspeicher-Limit auf diesem Rechner
@@ -264,6 +265,7 @@ class OllamaBackend:
         # Zeichen (4 Minuten) ohne eine Zeile Antwort. Danach wird abgebrochen und direkt geantwortet.
         self.think_budget = 12000
         self.max_tokens = max_tokens
+        self.platz = 1                    # Vielfaches von max_tokens; Aufträge brauchen Platz für ganze Dateien
 
     def status(self) -> dict:
         try:
@@ -462,6 +464,8 @@ class OllamaBackend:
         # mit zur Obergrenze. Ohne mehr Spielraum würde die Antwort selbst abgeschnitten.
         thinks = "thinking" in self.capabilities(model)
         limit = self.max_tokens * 3 if thinks and self.think else self.max_tokens
+        # Mehr Platz für ganze Dateien, aber höchstens das halbe Gedächtnis
+        limit = max(limit, min(self.max_tokens * self.platz, num_ctx // 2))
         if thinks and self.think and self.think_budget > 12000:     # großes Budget: Platz für Überlegung und Antwort
             limit += (self.think_budget - 12000) // 3
         payload = {
@@ -530,6 +534,7 @@ class OllamaBackend:
                     res.tool_calls.append({"id": uuid.uuid4().hex[:8], "name": fn.get("name", ""),
                                            "arguments": args or {}})
                 if msg.get("done"):
+                    res.am_limit = msg.get("done_reason") == "length"
                     res.prompt_tokens = msg.get("prompt_eval_count")
                     res.completion_tokens = msg.get("eval_count")
                     if msg.get("prompt_eval_duration") is not None:
@@ -556,6 +561,7 @@ class OpenAIBackend:
     def __init__(self, url: str, max_tokens: int = 3000):
         self.url = url.rstrip("/")
         self.max_tokens = max_tokens
+        self.platz = 1
         if self.url.endswith("/v1"):
             self.url = self.url[:-3]
 
@@ -605,9 +611,16 @@ class OpenAIBackend:
                 out.append({"role": m["role"], "content": m["content"]})
         return out
 
+    def _limit(self, messages, num_ctx: int) -> int:
+        """Erst nach einer abgeschnittenen Antwort mehr: Manche Server lehnen Anfragen ab, deren Limit nicht mehr ins Gedächtnis passt."""
+        if self.platz <= 3:
+            return self.max_tokens
+        frei = num_ctx - sum(len(m.get("content") or "") for m in messages) // 2 - 256
+        return max(self.max_tokens, min(self.max_tokens * self.platz, frei))
+
     def chat(self, model, messages, tools, num_ctx, on_token, should_stop) -> ChatResult:
         payload = {"model": model or "local", "messages": self._convert(messages), "stream": True,
-                   "temperature": 0.2, "max_tokens": self.max_tokens, "stream_options": {"include_usage": True}}
+                   "temperature": 0.2, "max_tokens": self._limit(messages, num_ctx), "stream_options": {"include_usage": True}}
         if tools:
             payload["tools"] = tools
         t0 = time.perf_counter()
@@ -636,6 +649,8 @@ class OpenAIBackend:
                     res.prompt_tokens = msg["usage"].get("prompt_tokens")
                     res.completion_tokens = msg["usage"].get("completion_tokens")
                 for ch in msg.get("choices") or []:
+                    if ch.get("finish_reason") == "length":
+                        res.am_limit = True
                     d = ch.get("delta") or {}
                     if d.get("content"):
                         if first_token is None:

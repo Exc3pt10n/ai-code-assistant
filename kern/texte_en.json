@@ -79,6 +79,7 @@
  "Ein gestartetes Programm meldet einen Fehler – das Modell bekommt die letzten Zeilen.": "A started program reports an error – the model gets the last lines.",
  "Der Modell-Server konnte einen Werkzeugaufruf nicht lesen – AI Code Assistant fragt noch einmal …": "The model server could not read a tool call – AI Code Assistant asks again …",
  "Der Modell-Server konnte wieder einen Werkzeugaufruf nicht lesen – das Modell schreibt seine Aufrufe jetzt als Text, und AI Code Assistant liest sie selbst. Eine neuere Version des Modell-Servers kann den Fehler beheben.": "The model server could not read a tool call again – the model now writes its calls as text, and AI Code Assistant reads them itself. A newer version of the model server may fix the error.",
+ "Die Antwort des Modells war zu lang und wurde abgeschnitten – AI Code Assistant gibt ihm mehr Platz und fragt noch einmal …": "The model's answer was too long and got cut off – AI Code Assistant gives it more room and asks again …",
  "Der Verlauf war zu lang für den Kontext des Modells – AI Code Assistant kürzt ältere Teile und macht weiter …": "The history was too long for the model's context – AI Code Assistant shortens older parts and continues …",
  "Das Gedächtnis des Modells war randvoll und die Antwort wurde abgeschnitten – AI Code Assistant kürzt ältere Teile des Verlaufs und fragt noch einmal …": "The model's memory was completely full and the answer was cut off – AI Code Assistant shortens older parts of the history and asks again …",
  "Das Modell plant sehr lange – AI Code Assistant sichert den Plan und lässt es damit weiterarbeiten …": "The model has been planning for a long time – AI Code Assistant saves the plan and lets it continue with that …",
@@ -1514,5 +1515,18 @@
  "gopls (Sprachserver)": "gopls (language server)",
  "Dialekt erkennen (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)": "Detect the dialect (SQLite, T-SQL, MySQL, PostgreSQL, Oracle, HANA)",
  "{0} schrieb plötzlich viel langsamer, vermutlich weil der Grafikspeicher knapp wurde. Das Gedächtnis ist jetzt auf {1} Token verkleinert. Der nächste Schritt dauert einmalig länger.": "{0} suddenly wrote much more slowly, probably because graphics memory ran short. Its memory is now reduced to {1} tokens. The next step takes longer once.",
- "Der freie Grafikspeicher hat sich geändert. Das Gedächtnis wird angepasst, der Auftrag startet gleich danach.": "The free graphics memory has changed. The model's memory is being adjusted, the task starts right after that."
+ "Der freie Grafikspeicher hat sich geändert. Das Gedächtnis wird angepasst, der Auftrag startet gleich danach.": "The free graphics memory has changed. The model's memory is being adjusted, the task starts right after that.",
+ "Schlage „{0}“ nach": "Look up “{0}”",
+ "leerer Name": "empty name",
+ "gefunden in {0}": "found in {0}",
+ "gibt es nicht": "does not exist",
+ "wordpress.org nennt keine gültige Version – abgebrochen.": "wordpress.org gives no valid version – cancelled.",
+ "Lade {0} zum Nachschlagen …": "Downloading {0} for looking things up …",
+ "wordpress.org nennt keine Prüfsummen für {0} – abgebrochen.": "wordpress.org gives no checksums for {0} – cancelled.",
+ "Das Archiv von {0} ist unerwartet groß – abgebrochen.": "The archive of {0} is unexpectedly large – cancelled.",
+ "Das Archiv von {0} enthält keinen Quelltext – abgebrochen.": "The archive of {0} contains no source code – cancelled.",
+ "Quelltext zum Nachschlagen: {0}": "Source code for looking things up: {0}",
+ "Zum Nachschlagen fehlt der Quelltext von: {0}. Ohne ihn kann das Modell Hooks und Funktionen nicht prüfen. Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.": "Source code missing for looking things up: {0}. Without it the model cannot check hooks and functions. To set it up: Settings › Languages › Set up tools.",
+ "Unbekannter Name im neuen Code: {0} – das Modell schlägt nach …": "Unknown name in the new code: {0} – the model is looking it up …",
+ "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem Abschluss …": "The code still contains a name that does not exist in the library ({0}) – the model checks this before finishing …"
 }

@@ -4327,6 +4327,80 @@ def test_atem_call_copied_from_a_file_is_not_run(tmp_path):
     assert not (p / "notiz.py").exists()
 
 
+def _ollama_antwort(monkeypatch, zeilen, faehig=("thinking", "tools")):
+    """Ein Ollama, das nur diese Zeilen streamt. Liefert (Backend, gesendete Anfragen)."""
+    import io
+    from kern import backends
+    anfragen = []
+
+    def post(url, payload, *a, **k):
+        anfragen.append(payload)
+        return io.BytesIO("\n".join(map(json.dumps, zeilen)).encode())
+    monkeypatch.setattr(backends, "_post_stream", post)
+    be = backends.OllamaBackend("http://x")
+    be.capabilities = lambda m: list(faehig)
+    be.load_opts = lambda m: {}
+    return be, anfragen
+
+
+def test_answers_in_a_task_have_room_for_a_whole_file(monkeypatch):
+    be, anfragen = _ollama_antwort(monkeypatch, [{"message": {"content": "Schreibe jetzt."}}, {"done": True, "done_reason": "length", "eval_count": 3000}])
+    for denkt, platz, ctx in ((True, 1, 32768), (False, 1, 32768), (False, 3, 32768), (False, 6, 65536), (False, 3, 8192)):
+        be.think, be.platz = denkt, platz
+        res = be.chat("m", [{"role": "user", "content": "x"}], [{}], ctx, lambda t: None, lambda: False)
+        assert res.am_limit
+    assert [a["options"]["num_predict"] for a in anfragen] == [9000, 3000, 9000, 18000, 4096]
+
+
+def test_openai_servers_get_more_room_only_after_a_cut():
+    from kern.backends import OpenAIBackend
+    be, kurz = OpenAIBackend("http://x"), [{"role": "user", "content": "x"}]
+    be.platz = 3
+    assert be._limit(kurz, 32768) == 3000
+    be.platz = 6
+    assert be._limit(kurz, 65536) == 18000 and be._limit([{"content": "x" * 20000}], 16384) == 6128 and be._limit([{"content": "x" * 90000}], 16384) == 3000
+
+
+@pytest.mark.parametrize("res, verloren", [
+    (ChatResult(content="Schreibe jetzt.", completion_tokens=3000, am_limit=True), True),                       # Ollama ab 0.40.26
+    (ChatResult(content="Schreibe jetzt.", completion_tokens=9000, thinking_chars=12000, am_limit=True), True),
+    (ChatResult(content="Schreibe jetzt.", completion_tokens=3000), False),
+    (ChatResult(content="Das Programm liest Daten. " * 400, completion_tokens=3000, am_limit=True), False),      # langer Text, kein Aufruf
+    (ChatResult(content='Text ' * 2000 + '<tool_call>\n{"name": "write_file"', completion_tokens=3000, am_limit=True), True),
+    (ChatResult(tool_calls=[{"name": "write_file", "arguments": {"_raw": '{"path": "a'}}], completion_tokens=3000, am_limit=True), True),
+    (ChatResult(tool_calls=[{"name": "read_file", "arguments": {"path": "a"}}], completion_tokens=3000, am_limit=True), False)])
+def test_cut_off_tool_calls_are_noticed(res, verloren):
+    from kern.agent import ruf_abgeschnitten
+    assert ruf_abgeschnitten(res) is verloren
+
+
+@pytest.mark.parametrize("abgeschnitten, fertig", [(1, True), (2, True), (9, False)])
+def test_cut_off_file_is_asked_for_again_with_more_room(tmp_path, abgeschnitten, fertig):
+    """Wie gemessen am 26.12.2026: erst zu lange gedacht, dann ohne Nachdenken geschrieben und am Limit abgeschnitten."""
+    from kern.agent import ABGESCHNITTEN_HINWEIS, PLATZ, PLATZ_MAX
+
+    class Knapp(FakeBackend):
+        think, think_budget, platz, n = True, 12000, 1, 0
+
+        def chat(self, model, messages, *a):
+            self.n += 1
+            self.seen.append((messages[-1]["content"] == ABGESCHNITTEN_HINWEIS, self.think, self.platz))
+            if self.n == 1:
+                return ChatResult(completion_tokens=9000, gen_ms=1000, total_ms=1000, cut=True, think_cut=True, thinking="Notiz " * 90, thinking_chars=13000)
+            if self.n <= 1 + abgeschnitten:
+                return ChatResult(content="Schreibe jetzt die Datei.", prompt_tokens=100, completion_tokens=3000, gen_ms=1000, total_ms=1000, am_limit=True)
+            return super().chat(model, messages, *a)
+
+    (tmp_path / "p").mkdir()
+    be, events = Knapp([("write_file", {"path": "notiz.py", "content": "x = 1\n"})] + ["Fertig."] * 6), []
+    ag = Agent(Project(str(tmp_path / "p")), be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Lege notiz.py an")
+    assert (tmp_path / "p" / "notiz.py").exists() is fertig and events[-1]["error"] is None
+    assert be.seen[:3] == [(False, True, PLATZ), (False, False, PLATZ), (True, False, PLATZ_MAX)]      # ohne neues Nachdenken
+    assert sum("wurde abgeschnitten" in e.get("text", "") for e in events if e["type"] == "notice") == min(abgeschnitten, 2)
+    assert not any(ABGESCHNITTEN_HINWEIS in str(m.get("content")) for m in ag.history)
+
+
 def test_other_server_errors_are_not_mistaken_for_unreadable_calls():
     from kern.agent import UNLESBAR
     for t in ("model requires more system memory", "HTTP 404: model not found", "prompt is longer than the context length",

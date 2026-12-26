@@ -227,6 +227,9 @@ def test_report_and_summary():
 # ---------------------------------------------------------------- Echter Browser
 @pytest.fixture
 def browser(tmp_path, monkeypatch):
+    # Edge braucht auf ausgelasteten Windows-Testrechnern bis zur ersten Antwort manchmal über 15 s. Das misst den Rechner,
+    # nicht die App; Tests zum Zeitlimit selbst setzen ihren eigenen Wert.
+    monkeypatch.setattr(webansicht, "LOAD_LIMIT", 40.0)
     exe = webansicht.find_browser()
     pw = Path("/opt/pw-browsers/chromium")
     if not exe and pw.exists():
