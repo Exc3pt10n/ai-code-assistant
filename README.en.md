@@ -125,6 +125,7 @@ only your user account can open that folder. macOS has not been tested yet.
   | Hard tasks | 5 larger tasks, such as errors across several files, an INI reader or a cache with expiry |
   | Very hard tasks | 5 tasks, such as changing an interface with all its callers, finding an error from a stack trace or migrating a database |
   | More languages | C#, PHP, T-SQL and ABAP; tasks without a matching tool are skipped |
+  | Reliability | 14 recreated situations with Git: Does the model act only when asked? |
   | Large project | 3 tasks in the real project **Pygments** (BSD license, about 2,800 files, about 5 MB). It is downloaded on the first run and verified by checksum |
   | Own tasks | your solved tasks, saved with “Save as check task” |
   | My project | tasks from the Git history of your project, see project calibration |
