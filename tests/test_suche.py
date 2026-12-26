@@ -1,4 +1,4 @@
-"""0.30.22: Die Suche zeigt zuerst die Definition, stellt Code vor Beiwerk und verschweigt keinen Treffer."""
+"""0.30.23: Die Suche zeigt zuerst die Definition, stellt Code vor Beiwerk und verschweigt keinen Treffer."""
 import sys
 from pathlib import Path
 
