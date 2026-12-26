@@ -185,7 +185,7 @@ def test_user_answer_reaches_the_task(tmp_path):
 
 # ---------- „Suche bitte nach Logikfehlern“ (Bericht vom 26.12.2026)
 @pytest.mark.parametrize("text, ja", [
-    ("Suche bitte nach Logikfehlern im Adapter.", True), ("Finde Fehler in main.js", True), ("Prüfe den Code auf Logikfehler", True),
+    ("Suche bitte nach Logikfehlern im Adapter.", True), ("Suche bitte nach Logikfehlern im Adapter", True), ("Finde Fehler in main.js", True), ("Prüfe den Code auf Logikfehler", True),
     ("Schau mal nach Bugs", True), ("Kannst du nach Fehlern suchen?", True), ("Überprüfe meine letzten Änderungen", True),
     ("Please look for bugs in the adapter", True), ("Can you check the code for errors?", True), ("Untersuche lib/helpers.js auf Fehler.", True),
     ("Zeig mir alle Stellen, die getState aufrufen", True), ("Prüfe den letzten Commit auf Fehler", True),
@@ -202,7 +202,7 @@ def test_searching_is_not_changing(text, ja):
 
 
 @pytest.mark.parametrize("befehl, ja", [
-    ("npm install", True), ("npm ci", True), ("npm i left-pad", True), ("pip install requests", True), ("python -m pip install x", True),
+    ("npm install", True), ("npm ci", True), ("dir node_modules 2>nul & npm ci --ignore-scripts 2>&1", True), ("npm i left-pad", True), ("pip install requests", True), ("python -m pip install x", True),
     ("sed -i s/a/b/ main.js", True), ("Set-Content main.js 'x'", True), ("echo x > main.js", True), ('echo x >> "main.js"', True),
     ("npx eslint . --fix", True), ("move a.py b.py", True),
     ("npm test", False), ("npm run lint", False), ("npm ls", False), ("node -e \"if (a > b) c()\"", False), ("git log > /dev/null", False),

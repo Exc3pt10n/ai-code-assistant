@@ -307,8 +307,9 @@ NACH_ABLEHNUNG = " The user did not ask for this step. Do not try it another way
 FRAGE_HINWEIS = ("\n[This message is a question or a remark, not a task. Answer it. Look things up if needed, but do not change files, "
                  "branches, commits or anything on GitHub. If an action would make sense, offer it in one short sentence at the "
                  "end and wait for the user's decision.]")
-SUCH_HINWEIS = ("\n[The user asked you to look for or check something, not to change it. Report what you find: file and line, what goes "
-                "wrong in which case, and how sure you are. Before you call something a bug, check the code that uses it and look for "
+SUCH_HINWEIS = ("\n[The user asked you to look for or check something, not to change it. This holds even if you work on your own and "
+                "the fix looks easy. Answer with a list, most important first, one entry per finding: file and line, what goes wrong "
+                "in which case, and how sure you are. The limit of 3 short lines does not apply to this list. Before you call something a bug, check the code that uses it and look for "
                 "comments or docs that explain it; say so if it could be intended. Do not change files, branches, commits or anything on "
                 "GitHub, and do not install packages. Offer to fix the findings in one short sentence at the end and wait for the "
                 "user's decision.]")
