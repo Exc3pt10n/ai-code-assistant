@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.22 – 26.12.2026
+
+**Behoben**
+- **Lange Dateien wurden nicht geschrieben:** Dachte das Modell sehr lange nach, sollte es danach direkt schreiben und hatte dafür höchstens 3.000 Token. Eine längere Datei passte nicht hinein. Ollama bis 0.40.25 meldete dann einen unlesbaren Werkzeugaufruf, ab 0.40.26 ließ es den Aufruf still weg, und der Auftrag endete ohne Änderung. Jetzt hat das Modell dreimal so viel Platz. Reicht auch das nicht, merkt die App es, gibt noch mehr Platz und bittet um kleinere Teile.
+
 ## 0.30.21 – 25.12.2026
 
 **Behoben**
