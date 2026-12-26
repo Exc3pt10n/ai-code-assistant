@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.22 – December 26, 2026
+
+**Fixed**
+- **Long files were not written:** After thinking for a very long time, the model was told to write right away and had at most 3,000 tokens for it. A longer file did not fit. Ollama up to 0.40.25 then reported an unreadable tool call, from 0.40.26 it silently dropped the call, and the task ended without a change. The model now has three times as much room. If that is not enough either, the app notices, gives it even more room and asks for smaller parts.
+
 ## 0.30.21 – December 25, 2026
 
 **Fixed**
