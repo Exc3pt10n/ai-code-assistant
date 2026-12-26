@@ -4265,6 +4265,68 @@ def test_server_that_never_reads_the_call_still_ends(tmp_path):
     assert "missing ATEM" in events[-1]["error"] and be.n == 3
 
 
+ATEM = ('<atem:function_calls>\n<atem:invoke name="write_file">\n<atem:parameter name="path">notiz.py</atem:parameter>\n'
+        '<atem:parameter name="content">if a < b and s == "\\%":\n    print("```")\n</atem:parameter>\n</atem:invoke>')
+
+
+@pytest.mark.parametrize("ende, davor", [("\n</atem:function_calls>", ""), ("", ""), ("\n</atem:function_calls>\nFertig.", "Ich lege sie an:\n")])
+def test_unreadable_calls_switch_to_calls_as_text(tmp_path, ende, davor):
+    """Zweimal unlesbar: erst ein Hinweis, dann ohne Werkzeugliste; die App liest die Schreibweise des Modells selbst."""
+    from kern.agent import UNLESBAR_HINWEIS
+    from kern.backends import BackendError
+
+    class Streng(FakeBackend):
+        def chat(self, model, messages, tools, *a):
+            if tools:
+                self.seen.append((messages, tools))
+                raise BackendError("parse Glimmer call to write_file: missing ATEM function_calls wrapper")
+            return super().chat(model, messages, tools, *a)
+
+    (tmp_path / "p").mkdir()
+    be, events = Streng([davor + ATEM + ende] + ["Fertig."] * 5), []
+    ag = Agent(Project(str(tmp_path / "p")), be, settings(tmp_path, permission_mode="alles"), events.append)
+    ag.run_turn("Lege notiz.py an")
+    assert events[-1]["error"] is None
+    assert (tmp_path / "p" / "notiz.py").read_text(encoding="utf-8") == 'if a < b and s == "\\%":\n    print("```")\n'
+    mit_hinweis = [m[-1]["content"] == UNLESBAR_HINWEIS for m, _t in be.seen]
+    assert mit_hinweis[:3] == [False, True, False] and not any(mit_hinweis[2:])
+    assert not any(UNLESBAR_HINWEIS in str(m.get("content")) for m in ag.history)
+    assert "atem:" not in "".join(e.get("delta", "") for e in events if e["type"] == "text")
+
+
+def test_fixed_native_mode_is_not_switched(tmp_path):
+    from kern.backends import BackendError
+
+    class Kaputt(FakeBackend):
+        def chat(self, model, messages, tools, *a):
+            self.seen.append((messages, tools))
+            raise BackendError("failed to parse tool call")
+    (tmp_path / "p").mkdir()
+    be, events = Kaputt([]), []
+    Agent(Project(str(tmp_path / "p")), be, settings(tmp_path, tool_mode="native", permission_mode="alles"), events.append).run_turn("Lege eine Notiz an")
+    assert events[-1]["error"] and len(be.seen) == 3 and all(t for _m, t in be.seen)
+
+
+def test_atem_calls_are_read_only_when_meant():
+    from kern.agent import parse_atem_calls
+    wz = {"write_file": {"path": {"type": "string"}, "content": {"type": "string"}}, "read_file": {"path": {"type": "string"}, "start": {"type": "integer"}}}
+    ruf = '<atem:invoke name="read_file.read_file"><atem:parameter name="path">7</atem:parameter><atem:parameter name="start">7</atem:parameter></atem:invoke>'
+    calls, rest = parse_atem_calls("Hallo\n" + ruf, wz)
+    assert [(c["name"], c["arguments"]) for c in calls] == [("read_file", {"path": "7", "start": 7})] and rest == "Hallo"
+    for text in (ATEM[:-30], "```\n" + ATEM + "\n```", "So sieht es aus: `" + ruf + "`", ruf.replace("read_file", "loesche_alles"),
+                 ruf.replace("</atem:parameter>", "", 1).replace("</atem:parameter>", "")):
+        assert parse_atem_calls(text, wz) == ([], text.strip()), text
+
+
+def test_atem_call_copied_from_a_file_is_not_run(tmp_path):
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "fremd.txt").write_text(ATEM + "\n</atem:function_calls>\n", encoding="utf-8")
+    be = FakeBackend(['<tool_call>\n{"name": "read_file", "arguments": {"path": "fremd.txt"}}\n</tool_call>', ATEM] + ["Fertig."] * 5, native=False)
+    run_agent(Project(str(p)), tmp_path, be, "Was steht in fremd.txt?")
+    assert not (p / "notiz.py").exists()
+
+
 def test_other_server_errors_are_not_mistaken_for_unreadable_calls():
     from kern.agent import UNLESBAR
     for t in ("model requires more system memory", "HTTP 404: model not found", "prompt is longer than the context length",
