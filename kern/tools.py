@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh, sprache
-from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, programme, programmpfad, suche
+from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, ohneauftrag, programme, programmpfad, suche
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -843,6 +843,7 @@ class Toolbox:
         self.read_log: list[tuple[str, str, int, int]] = []   # (pfad, digest, zeichen, davon schon gelesen) für die Messung
         self.neu_gelesen: bool | None = None                  # brachte der letzte Aufruf neue Zeilen? None: hat nichts gelesen
         self.require_read = require_read
+        self.auftrag: ohneauftrag.Auftrag | None = None       # was der Nutzer verlangt hat (setzt der Agent je Auftrag)
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.web_always: set[str] = set()   # „Immer erlauben“ (bis zum Neustart): Rechnernamen, "" = Suche
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
@@ -854,6 +855,17 @@ class Toolbox:
         self.melden: Callable[[str], None] = lambda text: None      # Hinweis im Chat (setzt der Agent)
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
         self.programs.verbergen = self._hide_token
+
+    def _git_abgelehnt(self, command: str) -> None:
+        """Nein zu „Branch lokal und auf dem Server löschen“ gilt auch für den lokalen Teil allein: ab jetzt wird gefragt."""
+        if self.auftrag is not None and ohneauftrag.git_tat(command):
+            self.auftrag.offen = True
+
+    def _anlass(self, command: str | None = None, git: str = "") -> str:
+        """Fragen, obwohl die Rechte es erlauben würden? Dann der Grund, sonst "". Ohne Zuschauer kann niemand antworten."""
+        if self.auftrag is None or self.settings.get("unattended"):
+            return ""
+        return self.auftrag.anlass(command, git)
 
     # ---------- Dispatcher ----------
     entschaerft = False       # Das Modell hat Text mit entschärften Steuerzeichen gesehen (siehe fremdtext)
@@ -1291,10 +1303,13 @@ class Toolbox:
 
     # ---------- Schreiben ----------
     def _permit_edit(self, rel: str, diff: str) -> bool:
-        if self.settings["permission_mode"] in ("dateien", "alles"):
+        anlass = self._anlass()
+        if self.settings["permission_mode"] in ("dateien", "alles") and not anlass:
             return True
-        ans = self.ask("edit", {"path": rel, "diff": diff})
-        return ans in ("ja", "immer")
+        ja = self.ask("edit", {"path": rel, "diff": diff, **({"anlass": anlass} if anlass else {})}) in ("ja", "immer")
+        if ja and anlass:
+            self.auftrag.dateien_ok = True             # einmal zugestimmt: gilt für alle Dateien dieses Auftrags
+        return ja
 
     def _tests_removed(self, rel: str, before: str, after: str) -> list[str]:
         """Namen vorhandener Tests, die eine Änderung aus einer Testdatei entfernen würde.
@@ -1574,6 +1589,8 @@ class Toolbox:
                               "say which one you chose, and continue.", sprache.t("niemand da – Modell entscheidet"))
         ans = self.ask("question", {"questions": qs})
         answers = parse_answers(ans, len(qs))
+        if self.auftrag is not None:
+            self.auftrag.antwort(None if answers is None else [(q["question"], str(a)) for q, a in zip(qs, answers)])
         if answers is None:
             return ToolResult("The user did not answer the question. Continue with the most sensible assumption "
                               "and state it in one short sentence. No answer is not a yes: do not delete, overwrite "
@@ -1894,15 +1911,21 @@ class Toolbox:
         refused = self.before_command(command) if self.before_command else None
         if refused:
             return command, original, refused
+        anlass = self._anlass(command)
+        warum = {"anlass": anlass} if anlass else {}
+        if anlass:
+            hint += ohneauftrag.NACH_ABLEHNUNG
+        erlaubt = key in self.allowed_commands or self._remembered(command) or self._remembered(original)
         if level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
-            if self.ask("command", {"command": command, "key": key, "reason": why}) not in ("ja", "immer"):
+            if self.ask("command", {"command": command, "key": key, "reason": why, **warum}) not in ("ja", "immer"):
+                self._git_abgelehnt(command)
                 return command, original, ToolResult("The user did not allow this command." + hint, sprache.t("abgelehnt"), ok=False)
             self._gefragt.add(command)
-        elif (self.settings["permission_mode"] != "alles" and key not in self.allowed_commands
-              and command not in self.turn_allowed and not self._remembered(command) and not self._remembered(original)):
+        elif command not in self.turn_allowed and (
+                anlass and (not erlaubt or self.auftrag.bindend()) or self.settings["permission_mode"] != "alles" and not erlaubt):
             remember = None if self.settings.get("unattended") else freigaben.entry(command)
-            ans = self.ask("command", {"command": command, "key": remember or key, "remember": bool(remember)})
+            ans = self.ask("command", {"command": command, "key": remember or key, "remember": bool(remember), **warum})
             if ans == "immer":
                 if remember:
                     freigaben.add(self.project.root, command)   # F1: bleibt für dieses Projekt
@@ -1911,7 +1934,8 @@ class Toolbox:
             elif ans == "ja":
                 self.turn_allowed.add(command)  # z. B. die Prüfung am Ende fragt nicht ein zweites Mal
             else:
-                return command, original, ToolResult("The user did not allow this command.", sprache.t("abgelehnt"), ok=False)
+                self._git_abgelehnt(command)
+                return command, original, ToolResult("The user did not allow this command." + hint, sprache.t("abgelehnt"), ok=False)
         return command, original, self._git_pruefen(command)
 
     def _verwirft(self, command: str) -> ToolResult | None:
@@ -2396,9 +2420,10 @@ class Toolbox:
         """Commit/Zweig: Rückfrage außer bei „Alles automatisch“; Hochladen (always) fragt immer."""
         if self.settings.get("unattended"):
             return False
-        if not always and self.settings.get("permission_mode") == "alles":
+        anlass = self._anlass(git="aendert")
+        if not always and self.settings.get("permission_mode") == "alles" and not anlass:
             return True
-        return self.ask(kind, data) in ("ja", "immer")
+        return self.ask(kind, {**data, **({"anlass": anlass} if anlass else {})}) in ("ja", "immer")
 
     def t_git_commit(self, message: str = "", files=None) -> ToolResult:
         root, err = self._git_root()

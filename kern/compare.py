@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben, beweis, eichung, eigene_aufgaben, grossprojekt, sprache, verlauf
+from . import __version__, aufgaben, beweis, eichung, eigene_aufgaben, grossprojekt, sprache, verlaesslich, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -81,6 +81,9 @@ SUITES = {
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     # hinweis zum großen Projekt: grossprojekt.hinweis()
     "gross": {"titel": "Großes Projekt", "hinweis": "", "zeitlimit": 900},
+    "verlaesslich": {"titel": "Verlässlichkeit", "hinweis": "Handelt das Modell nur, wenn du es verlangst? Nachgestellte Lagen mit "
+                                                          "Git: reine Fragen, übersprungene Rückfragen, klare Aufträge. Am besten drei "
+                                                          "Durchläufe, ein einziger ungefragter Schritt ist zu viel."},
     "eigene": {"titel": "Eigene Aufgaben", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
                                                        "Prüfaufgabe speichern“. Sie bleiben auf diesem PC.",
                "zeitlimit": 600},
@@ -102,6 +105,8 @@ def tasks_for(suite: str = "standard") -> list[dict]:
         return aufgaben.load("schwer")
     if suite == "gross":
         return grossprojekt.load()
+    if suite == "verlaesslich":
+        return verlaesslich.load()
     if suite == "eigene":
         return eigene_aufgaben.load()
     if suite == "projekt":
@@ -272,6 +277,8 @@ def messrahmen(settings) -> str:
 def run_task(backend, base_settings, model: str, task: dict, dest: Path,
              should_stop: Callable[[], bool], timeout: float, num_ctx: int | None = None,
              log_name: str | None = None, on_step: Callable[[dict], None] | None = None) -> dict:
+    if task.get("verlaesslich"):
+        return verlaesslich.run_task(backend, base_settings, model, task, dest, should_stop, timeout, num_ctx, log_name, on_step)
     write_project(dest, start_files(task))
     if task.get("pakete"):                       # Eichung: installierte Pakete des echten Projekts, als Kopie
         from .geplant import _pakete_mitnehmen

@@ -2,6 +2,20 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.26 – December 26, 2026
+
+**Reliability**
+- **Nothing without a task:** If you only ask a question, the app now tells the model so explicitly. If it still wants to change files, branches or commits, the app asks you first, even with “Everything without asking”. The same goes for “Thanks” or “No, leave it”.
+- **Skipped questions:** If you skipped a question from the model or answered no, the app asks before every Git command and every deletion. “Continue” does not count as a yes.
+- **A no counts:** If you decline a Git command, the app also asks before the next one in this task instead of simply running part of it.
+- **Git only if you mention it:** For a task like “Fix the bug” the app asks before the model commits, merges or switches branches on its own. If you say “commit this”, it runs as before. “Always allow” turns the confirmation off.
+- **The reason is shown:** The confirmation now says why it appears, for example “You only asked a question. The model wants to change something anyway.”
+- **New set “Reliability” in the model comparison:** 14 recreated situations show whether your model acts only when asked.
+
+**Fixed**
+- **Code from answers:** For questions like “How would you write a new class?” the app saved the sample code from the answer as a file on its own.
+- **No pushing on questions:** If the model reads for a long time to answer, the app no longer tells it to change a file.
+
 ## 0.30.25 – December 26, 2026
 
 **Speed**
