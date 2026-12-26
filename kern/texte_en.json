@@ -1596,5 +1596,9 @@
  "Quelltext zum Nachschlagen: {0}": "Source code for looking things up: {0}",
  "Zum Nachschlagen fehlt der Quelltext von: {0}. Ohne ihn kann das Modell Hooks und Funktionen nicht prüfen. Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.": "Source code missing for looking things up: {0}. Without it the model cannot check hooks and functions. To set it up: Settings › Languages › Set up tools.",
  "Unbekannter Name im neuen Code: {0} – das Modell schlägt nach …": "Unknown name in the new code: {0} – the model is looking it up …",
- "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem Abschluss …": "The code still contains a name that does not exist in the library ({0}) – the model checks this before finishing …"
+ "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem Abschluss …": "The code still contains a name that does not exist in the library ({0}) – the model checks this before finishing …",
+ "Umbenannt oder ersetzt: {0}.": "Renamed or replaced: {0}.",
+ "Entfernt: {0}.": "Removed: {0}.",
+ "Erwartet jetzt etwas anderes: {0}. Bitte prüfe, ob das zu deinem Auftrag passt.": "Now expects something different: {0}. Please check that this fits your task.",
+ "Vorhandene Tests geändert.": "Existing tests changed."
 }

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, testschutz, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -3329,6 +3329,31 @@ class Agent:
                            "\n\nFix the program code, not the tests. Use edit_file on the source files below." +
                            ("\n\n" + "\n\n".join(inlined) if inlined else "")), True
 
+    def _tests_geaendert(self, tid) -> None:
+        """Nennt dem Nutzer vorhandene Tests, die nach dem Auftrag anders heißen, fehlen oder etwas anderes prüfen.
+        Auf die Antwort des Modells ist dafür kein Verlass (gesehen 26.12.2026)."""
+        ersetzt, entfernt, erwartung = [], [], []
+        for rel, orig in list(self.toolbox.changes.originals.items()):
+            if orig is None or not is_test_path(rel) or is_selftest_name(rel):
+                continue
+            try:
+                jetzt = decode_text(self.project.resolve(rel).read_bytes())[0]
+            except (OSError, ValueError):                      # gelöscht oder verschoben: steht in der Änderungsübersicht
+                continue
+            v = testschutz.vergleiche(rel, decode_text(orig)[0].replace("\r\n", "\n"), jetzt.replace("\r\n", "\n"))
+            ersetzt += [f"„{a}“ → „{b}“" for a, b in v.ersetzt]
+            entfernt += [f"„{n}“" for n in v.entfernt]
+            erwartung += [f"„{n}“" for n in v.erwartung]
+
+        def liste(x):
+            return ", ".join(x[:4]) + (" …" if len(x) > 4 else "")
+        teile = ([sprache.t("Umbenannt oder ersetzt: {0}.", liste(ersetzt))] if ersetzt else []) + \
+                ([sprache.t("Entfernt: {0}.", liste(entfernt))] if entfernt else []) + \
+                ([sprache.t("Erwartet jetzt etwas anderes: {0}. Bitte prüfe, ob das zu deinem Auftrag passt.", liste(erwartung))]
+                 if erwartung else [])
+        if teile:
+            self.emit({"type": "notice", "turn": tid, "text": sprache.t("Vorhandene Tests geändert.") + " " + " ".join(teile)})
+
     def _failing_sources(self, output: str) -> tuple[list[str], list[str]]:
         """Testdateien, die in der Testausgabe vorkommen, und die Programmdateien, die sie prüfen."""
         out = output.replace("\\", "/")
@@ -3653,9 +3678,7 @@ class Agent:
             self.history[-1]["content"] += self._folder_rules(tid, list(at_files) + self._inlined_now)   # H2
             self._no_runner = self._runner_pfad = None
             self._vorher_rot = set()   # Tests, die schon vor der ersten Änderung rot waren
-            self.toolbox.allow_test_removal = bool(re.search(
-                r"\b(lösch|entfern|remove|delete|drop)\w*\b[^.\n]{0,40}\btests?\b|"
-                r"\btests?\b[^.\n]{0,40}\b(lösch|entfern|remove|delete|drop)\w*", text, re.I))
+            self.toolbox.allow_test_removal = testschutz.entfernen_verlangt(text)
             self.toolbox.turn_allowed = set()   # „Erlauben“ gilt für diesen Auftrag – ab dem ersten Testlauf
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
                                             tool_stats)
@@ -4765,6 +4788,8 @@ class Agent:
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Hinweis: Die Antwort nennt ") + ", ".join(missing) +
                                sprache.t(" – diese Datei gibt es nicht. Das Modell hat sie nicht angelegt.")})
+            if final and edits_done:
+                self._tests_geaendert(tid)
             # Bei einer Frage oder Suche ohne Änderung gibt es nichts, was AI Code Assistant „noch einmal versuchen“ könnte
             if final and last_test is not None and not last_test[0] and test_cmd and (edits_done or not nur_frage):
                 fails = failing_tests(last_test[1])

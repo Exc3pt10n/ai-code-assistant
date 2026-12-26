@@ -175,7 +175,7 @@ _NEIN = re.compile(
     r"\b(?:nicht|nichts|keine[nrs]?)\b[^.]*$|\bbehalten\W*$", _I)
 
 
-_TUN = re.compile(r"lösch|entfern|änder|umsetz|beheb|korrigier|anleg|erstell|schreib|ergänz|aktualisier|umbenenn|aufräum|wechsel|"
+_TUN = re.compile(r"lösch|entfern|änder|umsetz|beheb|korrigier|anleg|erstell|schreib|ergänz|aktualisier|umbenenn|anpass|ersetz|adapt|adjust|aufräum|wechsel|"
                   r"delete|remove|apply|implement|change|create|update|write|fix|rename|proceed|switch|" + _GIT_TAT.pattern, _I)
 
 

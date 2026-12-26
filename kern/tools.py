@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh, sprache
-from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, ohneauftrag, programme, programmpfad, suche
+from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, ohneauftrag, programme, programmpfad, suche, testschutz
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -776,29 +776,21 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
     return command
 
 
-_TEST_DEF = re.compile(r"^[ \t]*(?:async\s+)?def\s+(test\w*)\s*\(|"
-                       r"\b(?:it|test)\s*\(\s*(['\"`])((?:(?!\2).){1,200})\2", re.M)
-
-
-def _test_names(text: str) -> list[str]:
-    """Testnamen in einer Testdatei (Python: def test_…, JavaScript/TypeScript: it('…') / test('…'))."""
-    out = []
-    for m in _TEST_DEF.finditer(text or ""):
-        n = m.group(1) or m.group(3)
-        if n and n not in out:
-            out.append(n)
-    return out
-
-
 _SAME_MSG = ("Nothing changed: {rel} already contains exactly this. Do not send it again. Next step: run the "
              "self-test or the tests to check the current state, or make a DIFFERENT change.")
 
 
-def _tests_removed_msg(rel: str, gone: list[str]) -> str:
-    names = ", ".join(gone[:5])
-    return (f"Not changed: this would remove the existing test(s) {names} from {rel}. Keep every existing test "
-            "unchanged and ADD your new test next to them (e.g. insert it after the last test of the class, "
-            "with old_text = that test's last lines and new_text = those same lines plus your new test).")
+def _tests_removed_msg(rel: str, gone: list[str], anpassen: bool) -> str:
+    names = ", ".join(f"'{n}'" for n in gone[:5]) + (f" and {len(gone) - 5} more" if len(gone) > 5 else "")
+    if anpassen:
+        return (f"Not changed: afterwards {rel} would have fewer tests than before this task; {names} would be gone. The user "
+                "asked you to adapt tests, so you may rename or replace them, but not drop any. Put the renamed or new test "
+                "into the same edit that takes the old one out.")
+    return (f"Not changed: this would remove the existing test(s) {names} from {rel}. AI Code Assistant protects existing tests "
+            "because the user did not ask to rename or replace them. Keep them and ADD your new test next to them (e.g. insert it "
+            "after the last test of the class, with old_text = that test's last lines and new_text = those same lines plus your "
+            "new test). If the behaviour the user asked for makes an existing test wrong, change only its expected values, keep "
+            "its name and tell the user in your answer that the name no longer fits.")
 
 
 def alias_note(word: str, lines: list[str]) -> str:
@@ -1316,13 +1308,39 @@ class Toolbox:
             self.auftrag.dateien_ok = True             # einmal zugestimmt: gilt für alle Dateien dieses Auftrags
         return ja
 
-    def _tests_removed(self, rel: str, before: str, after: str) -> list[str]:
-        """Namen vorhandener Tests, die eine Änderung aus einer Testdatei entfernen würde.
+    def _tests_removed(self, rel: str, before: str, after: str) -> str:
+        """Ablehnung, wenn eine Änderung vorhandene Tests entfernen würde, ohne dass der Auftrag es deckt, sonst "".
         Modelle ersetzen beim „Test ergänzen“ gern einen vorhandenen Test – das fällt sonst erst viel später auf."""
         if self.allow_test_removal or not before or not is_test_path(rel):
-            return []
-        old, new = _test_names(before), set(_test_names(after))
-        return [n for n in old if n not in new]
+            return ""
+        gone = testschutz.verschwunden(before, after)
+        anpassen = self._tests_anpassen()
+        if not gone or anpassen and not testschutz.werden_weniger(self._vor_auftrag(rel, before), after):
+            return ""
+        return _tests_removed_msg(rel, gone, anpassen)
+
+    def _tests_anpassen(self) -> bool:
+        return self.auftrag is not None and testschutz.anpassen_verlangt(self.auftrag.text)
+
+    def _vor_auftrag(self, rel: str, jetzt: str) -> str:
+        """Inhalt der Datei vor diesem Auftrag; jetzt: ihr Inhalt, falls sie noch unverändert ist."""
+        if rel not in self.changes.originals:
+            return jetzt
+        return decode_text(self.changes.originals[rel] or b"")[0].replace("\r\n", "\n")
+
+    def _expectation_note(self, rel: str, before: str, after: str) -> str:
+        """Hinweis ans Modell, wenn ein Test, den es schon vor dem Auftrag gab, durch diese Änderung etwas anderes prüft."""
+        if not is_test_path(rel):
+            return ""
+        alt = set(testschutz.namen(self._vor_auftrag(rel, before)))
+        names = [n for n in testschutz.vergleiche(rel, before, after).erwartung if n in alt]
+        if not names:
+            return ""
+        return ("\n[Note: this changes what the existing test(s) " + ", ".join(f"'{n}'" for n in names[:5]) + " check. Keep that only "
+                "if the task changes this behaviour; otherwise undo it and fix the program code. Tell the user in your answer "
+                "which expectation changed." + (" If a name no longer says what the test checks, rename the test too.]"
+                                                if self._tests_anpassen() else
+                                                " Keep the names; if one no longer fits, say so in your answer.]"))
 
     def t_edit_file(self, path: str, old_text: str, new_text: str) -> ToolResult:
         p = self.project.resolve_schreiben(path)
@@ -1386,18 +1404,19 @@ class Toolbox:
             start = text.index(old)
             updated = text[:start] + _indent_continuation(text, start, old, new) + text[start + len(old):]
         updated = _keep_file_end(text, updated)
-        if (gone := self._tests_removed(rel, text, updated)):
-            return ToolResult(_tests_removed_msg(rel, gone), sprache.t("vorhandener Test würde entfernt"), ok=False)
+        if (nein := self._tests_removed(rel, text, updated)):
+            return ToolResult(nein, sprache.t("vorhandener Test würde entfernt"), ok=False)
         if updated == text:
             return ToolResult(_SAME_MSG.format(rel=rel), sprache.t("Datei ist schon so"), ok=True)
         diff = _diff(text, updated, rel)
         if not self._permit_edit(rel, diff):
             return ToolResult("The user rejected this edit. Ask what they want instead.", sprache.t("abgelehnt"), ok=False)
+        erwartung = self._expectation_note(rel, text, updated)
         self._remember(rel)
         p.write_bytes(encode_text(raw, updated, enc))
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
-        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._callers_note(rel, diff) + self._blind_note(rel),
+        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + erwartung + self._callers_note(rel, diff) + self._blind_note(rel),
                           f"+{added} −{removed}", diff=diff)
 
     def t_rename_symbol(self, old_name: str, new_name: str, path: str = "") -> ToolResult:
@@ -1712,8 +1731,8 @@ class Toolbox:
         old, enc = decode_text(p.read_bytes()) if p.exists() else ("", "utf-8")
         if old:
             content = _keep_file_end(old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
-        if (gone := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
-            return ToolResult(_tests_removed_msg(rel, gone), sprache.t("vorhandener Test würde entfernt"), ok=False)
+        if (nein := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
+            return ToolResult(nein, sprache.t("vorhandener Test würde entfernt"), ok=False)
         frame_note = ""
         if rel in self.frames:
             from . import selbsttest
@@ -1731,6 +1750,7 @@ class Toolbox:
         if self.require_read and old and rel not in self.seen_files:
             return ToolResult(f"Error: {rel} exists. Read it with read_file first (or use edit_file).",
                               sprache.t("erst lesen"), ok=False)
+        erwartung = self._expectation_note(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
         self._remember(rel)
         p.parent.mkdir(parents=True, exist_ok=True)
         if old:                                   # Kodierung und Zeilenenden der Datei beibehalten
@@ -1739,7 +1759,7 @@ class Toolbox:
             p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)
         n = str(content).count("\n") + 1
-        return ToolResult(f"OK, wrote {rel} ({n} lines)." + frame_note + self._blind_note(rel),
+        return ToolResult(f"OK, wrote {rel} ({n} lines)." + frame_note + erwartung + self._blind_note(rel),
                           ("neu, " if not old else "") + sprache.t("{0} Zeilen", n), diff=diff)
 
     # ---------- MCP-Server (F4) ----------

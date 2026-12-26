@@ -296,7 +296,7 @@ und du entscheidest, wem du ihn schickst.
 ## Grenzen (ehrlich)
 
 - **Die Qualität hängt stark vom Modell ab.** Gemessen auf einem Laptop mit RTX 5050 (8 GB) und `qwen3.5:9b`: Aufgabensammlung 33 von 39 gelöst; schwere Aufgaben (mehrere Dateien, genaue Spezifikation, Randfälle) nur 3 von 15 – mit 22 GB großem `qwen3.5:35b` ebenfalls 3 von 15. Auf einer RX 7900 XTX (24 GB) löste `muse-glimmer-1.5` in einem Durchlauf 5 von 5 schweren Aufgaben und 10 von 20 Versuchen an Aufgaben aus einem echten Projekt. `qwen3.8` kam dort auf 6 von 20 und brauchte je Aufgabe ein Vielfaches der Zeit. Kleine Modelle übersehen vor allem Randfälle, die im Auftrag stehen. AI Code Assistant fängt viel ab (Selbsttest Regel für Regel, eigene Testläufe, ehrliche Meldung „Tests schlagen fehl“), kann fehlende Intelligenz aber nicht ersetzen.
-- **Testdateien:** Ändert AI Code Assistant eine Testdatei, wird sie in der Änderungsübersicht markiert. Bitte prüfen, ob der Test noch das Richtige prüft.
+- **Testdateien:** Ändert AI Code Assistant eine Testdatei, wird sie in der Änderungsübersicht markiert. In Python und JavaScript/TypeScript nennt der Chat außerdem vorhandene Tests, die anders heißen, fehlen oder etwas anderes erwarten. Bitte prüfen, ob der Test noch das Richtige prüft.
 - Neue, schwierige Probleme löst ein großes Cloud-Modell besser.
 
 ## Für Entwickler
@@ -314,6 +314,7 @@ kern/
   speed.py      Geschwindigkeitstest
   compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json), Verlauf über Versionen
   beweis.py     Aussagekraft der Tests: scheitern sie ohne die Änderung? (ohne Modell)
+  testschutz.py Schutz vorhandener Tests: umbenennen nur auf Wunsch, geänderte Erwartungen nennen
   eichung.py    Projekt-Eichung: Aufgaben aus der Git-Historie, Empfehlung, Projektprofil
   wach.py       Rechner wach halten, solange Nachtschicht oder Eichung läuft
   regeln.py     Regel-Checkliste und Randfall-Hinweise für den Selbsttest (ohne Modell)

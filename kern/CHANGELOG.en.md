@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.31 – December 26, 2026
+
+**Changed**
+- **Renaming tests when you ask for it:** For “Adjust the test accordingly” the app refused to rename or replace the old test. Its name then said the opposite of what it checked. This now works as long as there are no fewer tests than before. Without such a request, existing tests stay protected as before.
+- **Note about changed tests:** If an existing test was renamed, replaced or removed, or now expects something different, the chat says so at the end of the task. Until now a changed expected value could go unnoticed. Tests in Python and JavaScript/TypeScript are recognized.
+
+**Fixed**
+- **“Without deleting tests” allowed deleting them:** The protection ignored negations. “Remove the parameter and adjust the tests” also counted as permission to remove tests.
+
 ## 0.30.29 – December 26, 2026
 
 **Fixed**
