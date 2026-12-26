@@ -87,7 +87,7 @@ def test_real_write_protection_on_windows(tmp_path):
     assert not list((data_dir() / "beweis").iterdir())
 
 
-# Zehn absichtlich schlechte Fälle: keiner darf „belegt“ heißen (Abnahme von Etappe 1)
+# Zehn absichtlich schlechte Fälle: keiner darf „hoch“ heißen (Abnahme von Etappe 1)
 NEUE_FUNKTION = "def summe(a, b):\n    if a < 0:\n        return 0\n    return a + b\n"
 SCHLECHT = {
     "immer_gruen": ({"preis.py": ALT}, {"preis.py": NEU, "test_preis.py": "def test_x(): assert True\n"}),
@@ -120,6 +120,13 @@ def test_bad_tests_are_never_proven(tmp_path, fall):
     assert b["status"] == ("teilweise" if fall.startswith("alter_test") else "nicht"), b
     if fall.startswith("alter_test"):
         assert b["alte_tests"], b
+
+
+@pytest.mark.parametrize("erkannt,status", [(9, "belegt"), (8, "teilweise"), (6, "teilweise"), (5, "nicht")])
+def test_new_function_is_only_low_when_most_bugs_go_unnoticed(erkannt, status):
+    """Gesehen 26.12.2026: Sechs richtige Lösungen mit 7 oder 8 von 12 bemerkten Fehlern hießen „nicht belegt“."""
+    b = {"vorher": {"rot": 0, "fehlt": 3}, "gegenprobe": {"geprueft": 12, "erkannt": erkannt}, "alte_tests": [], "anforderungen": []}
+    assert beweis.urteil(b) == status
 
 
 def test_missing_function_is_only_weak_evidence(tmp_path):
@@ -292,7 +299,7 @@ def test_background_run_and_stop(tmp_path):
     assert befund and not h.letzter(["preis.py", "fremd.py"]) and not h.letzter([])
     json.dumps(ev)                                          # wird so gespeichert
     text = beweis.markdown(befund)
-    assert "Beweisprüfung" in text and "return" not in text
+    assert "Aussagekraft der Tests: " in text and "nicht ob der Code richtig ist" in text and "return" not in text
     (v.root / "preis.py").write_text("x = 1\n")
     assert h.letzter(["preis.py"]) is None                  # seit der Prüfung von Hand geändert
     langsam = machen(tmp_path, {"preis.py": ALT}, {"preis.py": NEU, "test_preis.py": "import time\ndef test_x(): time.sleep(60)\n"})
@@ -411,8 +418,8 @@ def test_finding_goes_into_the_pull_request(tmp_path, monkeypatch):
         return {"number": 7, "html_url": "https://github.com/demo/proj/pull/7", "title": "x"}, {}
     monkeypatch.setattr(github.GitHub, "_req", req)
     (a / "app.py").write_text("x = 99\n", encoding="utf-8")
-    github.GitHub("tok").push_changes(a, "x", as_pr=True, befund=lambda f: gefragt.append(f) or "**Beweisprüfung: Belegt**")
-    assert gefragt == [["app.py"]] and texte[0].endswith("\n\n**Beweisprüfung: Belegt**")
+    github.GitHub("tok").push_changes(a, "x", as_pr=True, befund=lambda f: gefragt.append(f) or "**Aussagekraft der Tests: hoch**")
+    assert gefragt == [["app.py"]] and texte[0].endswith("\n\n**Aussagekraft der Tests: hoch**")
 
 
 def test_windows_line_endings_in_unittest_output():

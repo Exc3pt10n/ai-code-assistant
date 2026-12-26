@@ -1,4 +1,4 @@
-"""Beweisprüfung: Belegen die Tests die Änderung wirklich? (Sprint 24, BP1–BP4)
+"""Prüfung der Tests: Wie aussagekräftig sind sie für die Änderung? (Sprint 24, BP1–BP4)
 
 Läuft nach einem Auftrag, dessen Tests oder Selbsttest grün sind, und fragt nie das Modell. In einer Kopie im Datenordner:
 1. Vorher/nachher: Die Tests laufen mit dem neuen und mit dem alten Programmcode. Am alten Stand muss etwas scheitern.
@@ -10,7 +10,9 @@ Verfälschter Code kann Schaden anrichten (umgedrehte Bedingung vor einem Lösch
 mit dem Schreibschutz aus abschottung.py, also nur unter Windows, und lässt Funktionen aus, die löschen, senden oder
 Programme starten.
 
-„Belegt“ heißt nicht fehlerfrei: Die Tests stammen oft vom selben Modell wie die Änderung."""
+Die Stufen heißen im Code belegt, teilweise und nicht, in der App „Aussagekraft der Tests: hoch, mittel, gering“. Sie
+sagen nichts darüber, ob der Code richtig ist: Die Tests schreibt meist dasselbe Modell, mit demselben Missverständnis.
+Gesehen 26.12.2026 an schweren Aufgaben: 18 von 35 „belegten“ Lösungen waren richtig, aber 6 von 6 „nicht belegten“."""
 from __future__ import annotations
 
 import ast
@@ -38,6 +40,7 @@ MAX_BYTES = 300_000_000
 ZEIT_LAUF = 120              # Sekunden für einen Testlauf
 ZEIT_GEGENPROBE = 60         # Sekunden für alle Verfälschungen zusammen
 MAX_STELLEN = 12
+ZU_WENIG = 0.5               # darunter ist die Aussagekraft gering, wenn die neue Funktion am alten Stand nur fehlte
 GENUG_ERKANNT = 0.75         # so viele Verfälschungen müssen auffallen; im Probelauf an der App waren es 43 von 60
 PAKETE = ("node_modules", "vendor")
 UMBAU = re.compile(r"\b(refa[ck]tor\w*|umbau\w*|umstrukturier\w*|aufräum\w*|umbenenn\w*|benenne?\b.*\bum|verschieb\w*|"
@@ -587,29 +590,20 @@ def urteil(b: dict, umbau: bool = False) -> str:
     gegen = None if not g["geprueft"] else g["erkannt"] >= GENUG_ERKANNT * g["geprueft"]
     if not vor["rot"] and not vor["fehlt"]:
         return "teilweise" if umbau and gegen is not False else "nicht"
-    if gegen is False and not vor["rot"]:
-        return "nicht"                              # nur „fehlte vorher“, und Fehler fallen auch nicht auf
+    if g["geprueft"] and g["erkannt"] < ZU_WENIG * g["geprueft"] and not vor["rot"]:
+        return "nicht"                              # nur „fehlte vorher“, und Fehler fallen auch kaum auf
     if gegen and not b["alte_tests"] and all(a["ok"] for a in b["anforderungen"]):
         return "belegt"
     return "teilweise"
 
 
-def genug(b: dict | None) -> bool:
-    """Mehr ist hier nicht zu holen: belegt, oder es fehlt nur die Fehlerprobe, weil es sie hier nicht gibt.
-    Ohne diese Ausnahme liefen für JavaScript oder unter Linux immer alle Versuche."""
-    if not b:
-        return False
-    return b["status"] == "belegt" or (b["status"] == "teilweise" and b["vorher"]["rot"] > 0 and not b["gegenprobe"]["geprueft"]
-                                       and not b["alte_tests"] and all(a["ok"] for a in b["anforderungen"]))
+def wirkungslos(b: dict | None) -> bool:
+    """Die Tests bestehen auch ohne die Änderung, und es war kein Umbau. Nur das zählt bei mehreren Versuchen.
 
-
-def rang(b: dict | None) -> tuple:
-    """Zum Vergleichen mehrerer Lösungen desselben Auftrags, größer ist besser. Ohne Befund: zwischen „nicht“ und „teilweise“."""
-    if not b:
-        return (1, 0, 0.0)
-    g = b["gegenprobe"]
-    return ({"belegt": 3, "teilweise": 2, "nicht": 0}.get(b["status"], 1), int(genug(b)),
-            g["erkannt"] / g["geprueft"] if g["geprueft"] else 0.0)
+    Wie viele eingebaute Fehler die Tests bemerken, sagt nichts darüber, welche Lösung richtig ist. Gesehen 26.12.2026:
+    falsche Lösungen im Schnitt 10,5 von 12, richtige 10,0; zweimal ersetzte ein falscher Versuch einen richtigen."""
+    return bool(b) and b["status"] in ("belegt", "teilweise", "nicht") and not b.get("umbau") \
+        and not b["vorher"]["rot"] and not b["vorher"]["fehlt"]
 
 
 def pruefen(v: Vorlage, stopp: Callable[[], bool] = lambda: False, schutz_fuer=None) -> dict:
@@ -628,7 +622,7 @@ def pruefen(v: Vorlage, stopp: Callable[[], bool] = lambda: False, schutz_fuer=N
         b["status"] = "abgebrochen"
     except Exception as e:  # noqa: BLE001 – ein Fehler hier darf den fertigen Auftrag nicht stören
         from . import protokoll
-        b["grund"] = sprache.t("Interner Fehler (Nr. {0}), Details im Fehlerprotokoll.", protokoll.error("Beweisprüfung", e))
+        b["grund"] = sprache.t("Interner Fehler (Nr. {0}), Details im Fehlerprotokoll.", protokoll.error("Prüfung der Tests", e))
     b["sekunden"] = round(time.perf_counter() - t0, 1)
     return b
 
@@ -672,11 +666,11 @@ def _pruefen(v: Vorlage, k: Kopie, l: Laeufer, b: dict):
 # ---------------------------------------------------------------- Texte
 def markdown(b: dict) -> str:
     """Kurzer Befund für die Beschreibung eines Pull-Requests. Ohne Programmzeilen."""
-    kopf = {"belegt": sprache.t("Belegt"), "teilweise": sprache.t("Teilweise belegt"), "nicht": sprache.t("Nicht belegt")}.get(b["status"])
+    kopf = {"belegt": sprache.t("hoch"), "teilweise": sprache.t("mittel"), "nicht": sprache.t("gering")}.get(b["status"])
     if not kopf:
         return ""
     v, g = b["vorher"], b["gegenprobe"]
-    out = [f"**{sprache.t('Beweisprüfung')}: {kopf}**", "",
+    out = [f"**{sprache.t('Aussagekraft der Tests')}: {kopf}**", "",
            "- " + (sprache.t("Selbsttest") if b["art"] == "selftest" else "Tests") + ": "
            + (sprache.t("{0} scheitern ohne die Änderung", v["rot"] + v["fehlt"]) if v["rot"] + v["fehlt"]
               else sprache.t("keiner scheitert ohne die Änderung"))]
@@ -684,6 +678,7 @@ def markdown(b: dict) -> str:
         out.append("- " + sprache.t("Fehlerprobe: {0} von {1} eingebauten Fehlern bemerkt", g["erkannt"], g["geprueft"]))
     if b["alte_tests"]:
         out.append("- " + sprache.t("Angepasste frühere Tests: {0}", len(b["alte_tests"])))
+    out += ["", sprache.t("Das bewertet nur die Tests, nicht ob der Code richtig ist. Meist hat das Modell sie selbst geschrieben.")]
     return "\n".join(out)
 
 
@@ -710,7 +705,7 @@ class Hintergrund:
             if self.laeuft():
                 raise ValueError(sprache.t("Die Prüfung läuft schon."))
             if not self.offen or (tid is not None and self.offen[0] != tid):
-                raise ValueError(sprache.t("Belegen geht nur für den letzten Auftrag in diesem Chat."))
+                raise ValueError(sprache.t("Die Tests lassen sich nur für den letzten Auftrag in diesem Chat prüfen."))
             (t, v), self.offen = self.offen, None
             self._halt.clear()
             self.emit({"type": "beweis", "turn": t, "status": "läuft"})
@@ -747,7 +742,7 @@ class Hintergrund:
 
     def letzter(self, dateien) -> dict | None:
         """Jüngster Befund, wenn er alle diese Dateien abdeckt und sie seitdem niemand geändert hat.
-        Sonst stünde in einem Pull-Request „belegt“ über Änderungen, die nie geprüft wurden."""
+        Sonst stünde in einem Pull-Request „hoch“ über Änderungen, die nie geprüft wurden."""
         v = self._vorlage
         if not self.fertig or v is None or not dateien or not set(dateien) <= set(v.neu):
             return None

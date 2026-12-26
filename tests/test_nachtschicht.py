@@ -1,4 +1,4 @@
-"""Sprint 24, Etappe 2: mehrere Versuche je geplantem Auftrag, Auswahl durch die Beweisprüfung."""
+"""Sprint 24, Etappe 2: mehrere Versuche je geplantem Auftrag, weiter nur nach einem Fehlschlag."""
 import json
 import os
 import subprocess
@@ -35,13 +35,18 @@ def urteile(monkeypatch):
     return liste
 
 
+def leer(status="nicht", **kw):
+    """Die Tests bestehen auch ohne die Änderung."""
+    return befund(status, vorher={"tests": 1, "rot": 0, "fehlt": 0, "beispiele": []}, **kw)
+
+
 def zweige(app):  # noqa: F811
     return [b for b in git(app.root, "branch", "--format=%(refname:short)").split() if b != "main"]
 
 
 # ---------------------------------------------------------------- Auswahl
-def test_first_proven_attempt_wins_and_ends_the_series(app, urteile):  # noqa: F811
-    urteile += [befund("nicht"), befund("belegt")]
+def test_empty_tests_start_another_attempt_and_the_next_one_counts(app, urteile):  # noqa: F811
+    urteile += [leer(), befund("belegt")]
     plan(app, [setze(2), "Eins.", setze(3), "Zwei.", setze(4), "Drei."], versuche=3)
     assert app.geplant.tick(NACHTS)
     last = fertig(app)
@@ -51,36 +56,42 @@ def test_first_proven_attempt_wins_and_ends_the_series(app, urteile):  # noqa: F
     assert len(git(app.root, "worktree", "list").splitlines()) == 1
     eins, zwei = (app.sessions.load(v["sid"]) for v in last["versuche"])
     assert eins["events"][-1]["gewaehlt"] == 2 and eins["events"][-1]["branch"] is None and "discarded" in eins["history"][-1]["content"]
-    assert zwei["title"].endswith("(Versuch 2)") and "proved nothing" in json.dumps(zwei["history"])
+    assert zwei["title"].endswith("(Versuch 2)") and "show nothing" in json.dumps(zwei["history"])
     assert any(e["type"] == "beweis" for e in zwei["events"]) and last["sid"] == zwei["id"]
 
 
-def test_best_attempt_stays_when_none_is_proven(app, urteile):  # noqa: F811
-    urteile += [befund("nicht"), befund("teilweise", alte_tests=["t"]), befund("nicht")]
+def test_best_attempt_stays_when_none_succeeds(app, urteile):  # noqa: F811
+    urteile += [leer(), leer(), leer()]
     plan(app, [setze(2), "Eins.", setze(3), "Zwei.", setze(4), "Drei."], versuche=3)
     assert app.geplant.tick(NACHTS)
     last = fertig(app)
-    assert last["beweis"] == "teilweise" and last["gewaehlt"] == 2 and len(last["versuche"]) == 3
-    assert git(app.root, "show", f"{last['branch']}:app.py") == "x = 3\n" and zweige(app) == [last["branch"]]
+    assert last["gewaehlt"] == 1 and last["gelungen"] is False and len(last["versuche"]) == 3
+    assert git(app.root, "show", f"{last['branch']}:app.py") == "x = 2\n" and zweige(app) == [last["branch"]]
 
 
-def test_no_more_attempts_when_nothing_better_is_possible(app, urteile):  # noqa: F811
-    leer = {"geprueft": 0, "erkannt": 0, "offen": [], "grund": "Die Fehlerprobe gibt es bisher nur für Python."}
-    urteile += [befund("teilweise", gegenprobe=leer)]
-    plan(app, [setze(2), "Eins."], versuche=3)
-    assert app.geplant.tick(NACHTS)
-    assert len(fertig(app)["versuche"]) == 1
-    app.geplant.loeschen(app.geplant.ansicht()["jobs"][0]["id"])
-    plan(app, ["Es gibt nichts zu tun."], versuche=3)                 # keine Änderung: auch kein zweiter Versuch
+@pytest.mark.parametrize("b", [
+    befund("teilweise", vorher={"tests": 1, "rot": 0, "fehlt": 1, "beispiele": []}, gegenprobe={"geprueft": 12, "erkannt": 7, "offen": [], "grund": ""}),
+    befund("nicht", vorher={"tests": 1, "rot": 0, "fehlt": 1, "beispiele": []}, gegenprobe={"geprueft": 12, "erkannt": 2, "offen": [], "grund": ""}),
+    befund("teilweise", alte_tests=["t"]),
+    leer("teilweise", umbau=True),
+    leer("unpruefbar"),
+])
+def test_first_finished_attempt_counts(app, urteile, b):  # noqa: F811
+    """Gesehen 26.12.2026: Zwei richtige erste Lösungen wurden durch falsche ersetzt, deren Tests mehr Fehler bemerkten."""
+    urteile += [b, befund("belegt")]
+    plan(app, [setze(2), "Eins.", setze(3), "Zwei."], versuche=3)
     assert app.geplant.tick(NACHTS)
     last = fertig(app)
-    assert len(last["versuche"]) == 1 and last["branch"] is None and last["status"] == "fertig"
+    assert len(last["versuche"]) == 1 and last["gelungen"] and git(app.root, "show", f"{last['branch']}:app.py") == "x = 2\n"
 
 
-def test_ranking():
-    b = [befund("belegt"), befund("teilweise"), None, befund("nicht")]
-    assert sorted(b, key=beweis.rang, reverse=True) == b
-    assert beweis.genug(b[0]) and not any(beweis.genug(x) for x in b[1:])
+def test_attempt_without_a_change_starts_another_one(app, urteile):  # noqa: F811
+    urteile += [befund("belegt")]
+    plan(app, ["Es gibt nichts zu tun.", setze(3), "Zwei."], versuche=3)
+    assert app.geplant.tick(NACHTS)
+    last = fertig(app)
+    assert last["gewaehlt"] == 2 and len(last["versuche"]) == 2 and last["gelungen"]
+    assert "without changing any file" in json.dumps(app.sessions.load(last["sid"])["history"])
 
 
 def test_commit_during_the_night_does_not_change_the_start(app, urteile, monkeypatch):  # noqa: F811
@@ -89,7 +100,7 @@ def test_commit_during_the_night_does_not_change_the_start(app, urteile, monkeyp
             (app.root / "neu.py").write_text("n = 1\n")
             git(app.root, "add", "neu.py")
             git(app.root, "commit", "-q", "-m", "nachts")
-        return befund("nicht")
+        return leer()
     monkeypatch.setattr(beweis, "pruefen", pruefen)
     plan(app, [setze(2), "Eins.", setze(3), "Zwei."], versuche=2)
     assert app.geplant.tick(NACHTS)
@@ -119,7 +130,7 @@ def test_once_runs_once_and_is_never_caught_up_late(app, urteile):  # noqa: F811
 
 
 def test_no_new_attempt_shortly_before_the_end(app, urteile):  # noqa: F811
-    urteile += [befund("nicht")]
+    urteile += [leer()]
     jid = plan(app, [setze(2), "Eins."], kind="einmal", until="06:00", versuche=3)
     app.geplant._setzen(jid, ende=time.time() + 300, am=1.0, stand=0.0)
     with app.geplant.lock:
@@ -133,7 +144,7 @@ def test_continues_after_a_hard_crash(app, urteile):  # noqa: F811
     ab = git(app.root, "rev-parse", "HEAD").strip()
     git(app.root, "branch", "ai/geplant-alt-20260303-0201")
     eins = {"nr": 1, "sid": "s1", "status": "fertig", "text": "", "branch": "ai/geplant-alt-20260303-0201", "commit": "x",
-            "base": "main", "note": "", "befund": befund("nicht"), "sekunden": 5, "modell": "m", "dateien": 1, "abgelehnt": []}
+            "base": "main", "note": "", "befund": leer(), "sekunden": 5, "modell": "m", "dateien": 1, "abgelehnt": []}
     app.geplant._setzen(jid, enabled=False, ende=time.time() + 7200, last={"start": 1, "status": "läuft", "sid": "s1", "text": ""},
                         zwischen={"neustarts": 0, "ab": ab, "versuche": [eins]})
     assert app.geplant.tick()
