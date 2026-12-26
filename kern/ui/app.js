@@ -3384,6 +3384,10 @@ function handle(ev) {
           <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       }
+      if (ev.anlass) {                       // darf es eigentlich, aber niemand hat es verlangt
+        c.classList.add("risky");
+        c.querySelector(".card-title").insertAdjacentElement("afterend", el("div", "explain", `<b>${klar(ev.anlass)}</b>`));
+      }
       c.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => api("/api/permission", { id: ev.id, answer: b.dataset.a }).catch((e) => toast(e.message))));
       workClose(t);
       t.el.appendChild(c);

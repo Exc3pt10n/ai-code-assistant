@@ -4520,7 +4520,7 @@ def test_changes_without_test_progress_get_the_circle_hint(tmp_path):
                    ("run_command", _say(f"2 von 5 Prüfungen bestanden{' ' * i}"))]
         script[-2][1]["old_text"] = "return x" if i == 0 else f"return x + {i - 1} * 0"
     be = FakeBackend(script + ["Fertig."] * 4)
-    ag, events = run_agent(p, tmp_path, be, text="Was ist in a.py kaputt?")
+    ag, events = run_agent(p, tmp_path, be, text="Ändere f in a.py, bis alle Prüfungen bestehen")
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert any("im Kreis" in n for n in notes), notes
     note = next(str(m["content"]) for m in ag.history if "going in circles" in str(m.get("content")))

@@ -3,6 +3,9 @@
 Diese Punkte lassen sich nur auf einem echten Windows-Rechner mit Grafikkarte prüfen. Abhaken, Auffälliges mit
 **Einstellungen → Über → Fehlerbericht speichern** festhalten und die ZIP-Datei weitergeben.
 
+## Vor jeder Veröffentlichung
+- [ ] Testreihe „Verlässlichkeit“ mit echtem Modell bestanden, drei Durchläufe ([VERLAESSLICHKEIT.md](VERLAESSLICHKEIT.md))
+
 ## Installation und Update
 - [ ] Update von 0.1.x auf 0.2.0 kommt automatisch, nach „Jetzt neu starten“ läuft 0.2.0
 - [ ] Fenster „Was ist neu“ erscheint einmal; nach „Verstanden“ beim nächsten Start nicht mehr

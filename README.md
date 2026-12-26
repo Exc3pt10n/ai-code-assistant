@@ -126,6 +126,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   | Schwere Aufgaben | 5 größere Aufgaben, etwa Fehler über mehrere Dateien, ein INI-Leser oder ein Zwischenspeicher mit Ablaufzeit |
   | Sehr schwere Aufgaben | 5 Aufgaben, etwa eine Schnittstelle mit allen Aufrufern ändern, einen Fehler aus dem Stacktrace finden oder eine Datenbank umstellen |
   | Weitere Sprachen | C#, PHP, T-SQL und ABAP; Aufgaben ohne passendes Werkzeug werden übersprungen |
+  | Verlässlichkeit | 14 nachgestellte Lagen mit Git: Handelt das Modell nur auf Auftrag? Siehe [docs/VERLAESSLICHKEIT.md](docs/VERLAESSLICHKEIT.md) |
   | Großes Projekt | 3 Aufgaben am echten Projekt **Pygments** (BSD-Lizenz, rund 2.800 Dateien, etwa 5 MB). Es wird beim ersten Lauf geladen und per Prüfsumme geprüft |
   | Eigene Aufgaben | deine gelösten Aufträge, gespeichert mit „Als Prüfaufgabe speichern“ |
   | Mein Projekt | Aufgaben aus der Git-Historie deines Projekts, siehe Projekt-Eichung |

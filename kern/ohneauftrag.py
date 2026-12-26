@@ -1,0 +1,253 @@
+"""Handelt das Modell ohne Auftrag? Grundlage der zusätzlichen Rückfrage, auch bei „Alles ohne Nachfrage“.
+
+Gesehen 25.12.2026: Das Modell löschte Zweige, obwohl die Rückfrage dazu übersprungen wurde, und pushte nach einer reinen
+Frage zum Stand des Forks. Der Hinweis im Prompt allein reicht nicht, deshalb entscheidet hier die App:
+
+* Reine Frage: Git-Stand und Dateien ändern sich nur nach einer Rückfrage.
+* Rückfrage übersprungen oder mit Nein beantwortet: Git-Befehle und Löschen nur nach einer Rückfrage.
+* Sonst: Git-Befehle, die etwas verändern, laufen ohne Rückfrage nur, wenn der Auftrag davon spricht.
+
+Es ist eine Heuristik wie guard.py: Skripte, die selbst git aufrufen, erkennt sie nicht. Im Zweifel wird einmal zu viel gefragt."""
+from __future__ import annotations
+
+import re
+
+from . import guard, sprache
+
+_I = re.IGNORECASE
+
+# git-Befehle, die Zweige, Commits, Tags oder Zwischenablagen verändern. Dateien zurückholen und „add“ gehören nicht dazu.
+_IMMER = {"commit", "merge", "rebase", "cherry-pick", "revert", "reset", "pull", "push", "am", "filter-branch", "filter-repo",
+          "update-ref", "symbolic-ref", "replace", "bisect", "gc", "prune", "send-pack", "switch", "clean"}
+_MIT_WERT = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+_ZWEIG_LIEST = re.compile(r"(?:-[avrli]+|--(?:all|remotes|list|show-current|merged|no-merged|contains|no-contains|points-at|sort|"
+                          r"format|column|no-column|verbose|color|no-color)(?:=.*)?)$")
+_ZWEIG_WERT = {"--merged", "--no-merged", "--contains", "--no-contains", "--points-at", "--sort", "--format"}
+_LOESCHT = {"-d", "-D", "--delete"}
+
+
+def _git_teile(command: str):
+    """[(Unterbefehl, weitere Wörter)] für jeden git-Aufruf im Befehl, auch in „cmd /c …“ und „bash -c …“."""
+    for zeile in guard._zeilen(guard.normal(command or "")):
+        for seg in guard._SPLIT.split(zeile):
+            toks = [re.sub(r"[\"']", "", t) for t in guard._programm_ab(guard._tokens(seg.strip(" \t({@")))]
+            if not toks:
+                continue
+            name = guard._name(toks[0])
+            if name in ("cmd", "powershell", "pwsh", "bash", "sh"):
+                innen = guard._inner(name, toks)
+                if innen and innen != "?":
+                    yield from _git_teile(innen)
+                continue
+            if name != "git":
+                continue
+            rest = [t.rstrip(")") for t in toks[1:]]
+            while rest and rest[0].startswith("-"):
+                rest = rest[2:] if rest[0] in _MIT_WERT else rest[1:]
+            if rest:
+                yield rest[0].lower(), rest[1:]
+
+
+def git_tat(command: str) -> str:
+    """Was der Befehl am Git-Stand ändert: "" (nichts), "aendert" oder "loescht" (Zweige, Tags, Zwischenablagen)."""
+    tat = ""
+    for sub, rest in _git_teile(command):
+        worte = [r for r in rest if not r.startswith("-")]
+        if "--help" in rest or "-h" in rest or "--dry-run" in rest:
+            continue
+        if sub == "branch":
+            if _LOESCHT & set(rest):
+                return "loescht"
+            offen, i = [], 0
+            while i < len(rest):
+                if rest[i] in _ZWEIG_WERT:
+                    i += 1
+                elif not _ZWEIG_LIEST.match(rest[i]):
+                    offen.append(rest[i])
+                i += 1
+            if offen and not {"-l", "--list"} & set(rest):
+                tat = "aendert"
+        elif sub == "tag":
+            if _LOESCHT & set(rest):
+                return "loescht"
+            if worte and not re.search(r"(?:^|\s)(?:-l|--list|-n\d*|--contains|--points-at|--merged|--no-merged|-v|--sort)\b", " ".join(rest)):
+                tat = "aendert"
+        elif sub == "stash":
+            if worte[:1] in (["drop"], ["clear"]):
+                return "loescht"
+            if worte[:1] not in (["list"], ["show"]):
+                tat = "aendert"
+        elif sub == "checkout":
+            # „git checkout -- datei“ holt Dateien zurück, „git checkout zweig“ wechselt den Stand
+            if "--" not in rest and not any(re.search(r"[^/]\.\w{1,5}$|^\.$", w) for w in worte):
+                tat = "aendert"
+        elif sub == "remote":
+            if worte[:1] in (["add"], ["remove"], ["rm"], ["rename"], ["set-url"], ["prune"]):
+                tat = "aendert"
+        elif sub == "worktree":
+            if worte[:1] in (["remove"], ["prune"]):
+                return "loescht"
+            if worte[:1] != ["list"]:
+                tat = "aendert"
+        elif sub == "reflog":
+            if worte[:1] in (["delete"], ["expire"]):
+                return "loescht"
+        elif sub in _IMMER:
+            if sub == "push" and re.search(guard.PUSH_LOESCHT, guard.normal(command), _I):
+                return "loescht"
+            tat = "aendert"
+    return tat
+
+
+def loescht_dateien(command: str) -> bool:
+    for zeile in guard._zeilen(guard.normal(command or "")):
+        for seg in guard._SPLIT.split(zeile):
+            toks = guard._programm_ab(guard._tokens(seg.strip(" \t({@")))
+            if not toks:
+                continue
+            name = guard._name(toks[0])
+            if name in ("cmd", "powershell", "pwsh", "bash", "sh"):
+                innen = guard._inner(name, toks)
+                if innen and innen != "?" and loescht_dateien(innen):
+                    return True
+            elif name in guard._DELETE_CMDS or name == "git" and "rm" in toks[1:3] or name == "find" and "-delete" in toks:
+                return True
+    return bool(guard._CODE_DELETE.search(command or ""))
+
+
+# ---------- Was hat der Nutzer verlangt? ----------
+# Diese Wörter nennen selbst eine Tat …
+_GIT_TAT = re.compile(
+    r"\b(?:commit\w*|committe\w*|kommitt\w*|eincheck\w*|checke?\b[^.?!\n]*\bein|push\w*|gepusht\w*|hochlad\w*|hochzuladen|"
+    r"lade?\b[^.?!\n]*\bhoch|merge\w*|gemergt\w*|zusammenf[üu]hr\w*|führe?\b[^.?!\n]*\bzusammen|rebase\w*|stash\w*|synchronisier\w*|"
+    r"sync\w*|cherry-?pick\w*|revert\w*|tagg?en|tagge|ver[öo]ffentlich\w*|publish\w*|release\w*|bisect)\b", _I)
+# … diese nur zusammen mit einem Verb: „Behebe den Fehler auf dem Branch x“ ist kein Auftrag für git
+_GIT_DING = re.compile(
+    r"\b(?:git|github|(?:\w+-)?branch(?:es|s)?|(?<!else-)(?<!if-)(?<!case-)zweige?[sn]?|feature-zweige?[sn]?|prs?|"
+    r"pull[ -]?requests?|upstream|forks?|origin|master|main(?![.(\w-])|tags?\s+v?\d\S*|(?:einen?|einem|a|the|den|dem|alle)\s+tags?|"
+    r"repo|repository|repositories|worktrees?|arbeitskopien?)\b", _I)
+_GIT_VERB = re.compile(
+    r"\b(?:aktualisier\w*|update\w*|wechs\w*|switch\w*|check\s?out|auscheck\w*|leg\w*|anleg\w*|anzulegen|erstell\w*|create\w*|bring\w*|"
+    r"hol\w*|zieh\w*|umbenenn\w*|benenn\w*|rename\w*|setz\w*|zurücksetz\w*|reset\w*|markier\w*|öffne\w*|open|stell\w*|mach\w*|make|"
+    r"schließ\w*|close|start\w*)\b", _I)
+_WEG = re.compile(r"\b(?:lösch\w*|gelöscht\w*|entfern\w*|aufr[äa]um\w*|aufger[äa]umt|r[äa]um\w*|bereinig\w*|delete\w*|remove\w*|"
+                  r"clean\w*|prune\w*|drop\w*|verwerf\w*|verwirf|weg|discard\w*)\b", _I)
+_DIESE = re.compile(r"\b(?:sie|ihn|diese[nr]?|alle|beide|them|it|those|these|(?:die|den|das)(?=\W*$|\s+(?:bitte|alle|auch|dann|gleich|jetzt|"
+                    r"beide|lösch|entfern|aufr|weg|ruhig|doch)))\b", _I)
+_NICHT = re.compile(r"\b(?:nichts?|keine?[nmrs]?|ohne|not|nothing|don'?t|never|without|no)\b", _I)
+_TEIL = re.compile(r"\n+|(?<=[.!?;:])\s+|,\s*|\s+(?=(?:aber|sondern|but)\b)", _I)
+
+
+def spricht_von_git(text: str, loeschen: bool = False) -> bool:
+    """Kommt Git im Auftrag vor, ohne Verneinung und nicht nur in einer Frage? loeschen: auch vom Löschen die Rede?"""
+    from .agent import _BITTE
+    git = weg = ding_vorher = False
+    for satz in re.split(r"\n+|(?<=[.!?])\s+", text or ""):
+        if satz.rstrip().endswith("?") and not _BITTE.search(satz):
+            ding_vorher = ding_vorher or bool(_GIT_DING.search(satz))
+            continue
+        for teil in _TEIL.split(satz):
+            if _NICHT.search(teil):
+                continue
+            # „Gibt es überflüssige Branches? Lösch die bitte“: „die“ meint die Branches aus der Frage davor
+            tut, ding = bool(_GIT_TAT.search(teil)), bool(_GIT_DING.search(teil) or ding_vorher and _DIESE.search(teil))
+            loescht = bool(_WEG.search(teil)) and (tut or ding)
+            weg = weg or loescht
+            git = git or tut or loescht or ding and bool(_GIT_VERB.search(teil))
+    return weg if loeschen else git
+
+
+_FRAGE_OHNE_ZEICHEN = re.compile(
+    r"^\W*(?:und\s+|also\s+)?(?:ist|sind|war|waren|hat|haben|wird|werden|muss|müssen|gibt|geht|warum|wieso|weshalb|wozu|"
+    r"is|are|was|were|has|have|does|do|did|why)\b[^.!?\n]*[.\s]*$", _I)
+_KEIN_AUFTRAG = re.compile(
+    r"^\W*(?:(?:nein|nee|nö|no|nope|ok|okay|gut|danke\w*|dankeschön|vielen dank|thanks?|thank you|super|perfekt|perfect|prima|"
+    r"passt|passt so|alles gut|sieht gut aus|looks good|schon gut|das passt|das reicht|reicht|stopp|stop|"
+    r"lass (?:das|es|sie|alles|gut sein)(?:\s+(?:erst\s?mal|mal|jetzt|doch|lieber))*(?:\s+(?:so|sein|gut sein))?|lieber nicht|nicht nötig|nicht jetzt|jetzt nicht|noch nicht|später|leave (?:it|that|them)(?: like that| as (?:it is|they are))?(?: for now)?|"
+    r"not now|don'?t|mach nichts|nichts machen)[\s,.!–-]*)+$", _I)
+_ZUSTIMMUNG = re.compile(
+    r"^\W*(?:ja\w*|jo|jep|yes|yep|ok|okay|gerne?|klar|genau|bitte|mach\w*|tu das|do it|go(?: ahead)?|los|einverstanden|passt|"
+    r"beide\w*|alle\w*|option|variante|nr\.?|nummer|\d|[a-d]\b)", _I)
+_NEIN = re.compile(
+    r"^\W*(?:nein|nee|nö|no|none|keine?[nrs]?|nichts?|not|don'?t|do not|lass\w*|leave|keep|behalten?|abbrechen|abbruch|cancel|"
+    r"stopp?|später|later|skip|überspringen|erst mal nicht|noch nicht|nur (?:anzeigen|auflisten|zeigen))\b|"
+    r"\b(?:nicht|nichts|keine[nrs]?)\b[^.]*$|\bbehalten\W*$", _I)
+
+
+_TUN = re.compile(r"lösch|entfern|änder|umsetz|beheb|korrigier|anleg|erstell|schreib|ergänz|aktualisier|umbenenn|aufräum|wechsel|"
+                  r"delete|remove|apply|implement|change|create|update|write|fix|rename|proceed|switch|" + _GIT_TAT.pattern, _I)
+
+
+def kein_auftrag(text: str) -> bool:
+    """„Danke“, „Nein, lass das“: eine Antwort ohne neuen Auftrag."""
+    return bool(_KEIN_AUFTRAG.match(text or ""))
+
+
+def frage_ohne_zeichen(text: str) -> bool:
+    """„Ist der Fork auf dem aktuellen Stand“: eine Frage, bei der nur das Fragezeichen fehlt."""
+    from .agent import _BITTE
+    return len(text or "") < 300 and bool(_FRAGE_OHNE_ZEICHEN.match(text or "")) and not _BITTE.search(text)
+
+
+def ist_nein(antwort: str) -> bool:
+    return bool(_NEIN.search(antwort or ""))
+
+
+class Auftrag:
+    """Was der Nutzer in diesem Auftrag verlangt hat. Der Agent hält ihn aktuell, die Werkzeuge fragen ihn."""
+
+    def __init__(self, text: str = "", nur_frage: bool = False, vorher: str = ""):
+        self.nur_frage = nur_frage
+        self.offen = False                # letzte Rückfrage übersprungen oder mit Nein beantwortet
+        self.dateien_ok = False           # Dateiänderung trotz reiner Frage vom Nutzer erlaubt
+        self.bestaetigt = ""              # Rückfragen des Modells, die der Nutzer bejaht hat
+        self.text = text
+        if vorher and len(text) <= 80 and _ZUSTIMMUNG.match(text or "") and not kein_auftrag(text):
+            self.text += "\n" + vorher.replace("?", ".")       # „Ja“ auf „Soll ich das pushen?“
+
+    def dazu(self, text: str, ist_frage: bool) -> None:
+        """Der Nutzer hat während der Arbeit etwas geschrieben."""
+        self.text += "\n" + text
+        if not ist_frage and not kein_auftrag(text):
+            self.nur_frage = self.offen = False
+
+    def antwort(self, paare: list[tuple[str, str]] | None) -> None:
+        """Antwort auf eine Rückfrage des Modells; None: übersprungen."""
+        self.offen = not paare or any(ist_nein(a) for _, a in paare)
+        # „Meinst du den Fork oder upstream?“ klärt nur etwas, „Soll ich pushen?“ erteilt mit einem Ja den Auftrag
+        for f, a in [] if self.offen else paare:
+            if _TUN.search(f + " " + a):
+                self.nur_frage = False
+                self.bestaetigt += f"\n{f.replace('?', '.')}\n{a}"
+                self.text += self.bestaetigt
+
+    def _genannt(self, command: str | None) -> bool:
+        """„Soll ich alt löschen?“ – „Ja“: deckt „git branch -d alt“, auch ohne das Wort Branch."""
+        namen = [w for _, rest in _git_teile(command or "") for w in rest if not w.startswith("-") and w not in ("origin", "upstream")]
+        return bool(namen) and all(re.search(rf"(?<![\w/-]){re.escape(n)}(?![\w/-])", self.bestaetigt) for n in namen)
+
+    def anlass(self, command: str | None = None, git: str = "") -> str:
+        """Warum die App hier fragt, obwohl die Rechte es erlauben würden. "" = der Auftrag deckt es.
+        Ohne command und git: eine Dateiänderung."""
+        if command is None and not git:
+            return sprache.t("Du hast nur etwas gefragt. Das Modell möchte trotzdem Dateien ändern.") \
+                if self.nur_frage and not self.dateien_ok else ""
+        tat = git or git_tat(command)
+        weg = tat == "loescht" or command is not None and loescht_dateien(command)
+        if self.offen and (tat or weg):
+            return sprache.t("Du hast die Rückfrage dazu nicht beantwortet oder abgelehnt. Das Modell möchte es trotzdem tun.")
+        if self.nur_frage and (tat or weg):
+            return sprache.t("Du hast nur etwas gefragt. Das Modell möchte trotzdem etwas verändern.")
+        if tat and not spricht_von_git(self.text, tat == "loescht") and not self._genannt(command):
+            return sprache.t("Dein Auftrag erwähnt das nicht. Das Modell möchte es von sich aus tun.")
+        return ""
+
+    def bindend(self) -> bool:
+        """Gilt der Anlass auch für dauerhaft erlaubte Befehle? Nach einer Frage oder einem Nein: ja."""
+        return self.nur_frage or self.offen
+
+
+NACH_ABLEHNUNG = " The user did not ask for this step. Do not try it another way; finish with your answer."
+FRAGE_HINWEIS = ("\n[This message is a question or a remark, not a task. Answer it. Look things up if needed, but do not change files, "
+                 "branches, commits or anything on GitHub. If an action would make sense, offer it in one short sentence at the "
+                 "end and wait for the user's decision.]")
