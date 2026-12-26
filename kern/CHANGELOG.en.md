@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.30 – December 26, 2026
+
+**Changed**
+- **Clearer explanations:** For “Explain …” or “How does … work?” the model is now asked to answer in plain words first, with a worked example where thresholds or times matter. The places in the code come after that. Until now such answers often consisted almost entirely of function names and line numbers. Search and check requests keep the list of findings.
+- **“I didn't understand that”:** The model is now asked to explain the same thing again more simply. If it wants to change files while doing so, the app asks first.
+
 ## 0.30.29 – December 26, 2026
 
 **Fixed**
