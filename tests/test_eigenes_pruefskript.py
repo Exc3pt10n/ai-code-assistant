@@ -116,7 +116,8 @@ def test_deleted_helper_file_does_not_choose_the_language(tmp_path):
 @pytest.mark.parametrize("teil, ja", [
     ('"C:\\Users\\A B\\php\\php.exe" -d zend.assertions=1 -d assert.exception=1 tmp-test.php', True),
     ("php tools/tmp-test.php", True), ("php -l tmp-test.php", False), ("node --check tmp-test.php", False),
-    ("rm tmp-test.php", False), ("php -d zend.assertions=1 -l tmp-test.php", False)])
+    ("rm tmp-test.php", False), ("php -d zend.assertions=1 -l tmp-test.php", False),
+    ('php -d extension=php_gd.dll -d error_reporting="E_ALL & ~E_DEPRECATED" tmp-test.php', True)])
 def test_start_is_recognised(teil, ja):
     assert Agent._startet(teil, "tmp-test.php") is ja
 
@@ -127,3 +128,23 @@ def test_start_is_recognised(teil, ja):
 def test_script_must_be_able_to_fail(tmp_path, text, ja):
     a = Agent(Project(str(tmp_path)), FakeBackend([]), settings(tmp_path), lambda e: None)
     assert a._taugt_als_test(text) is ja
+
+
+@pytest.mark.skipif(not shutil.which("php"), reason="PHP fehlt")
+@pytest.mark.parametrize("angabe", ["-d precision=7", '-d precision=7 -d error_reporting="E_ALL & ~E_DEPRECATED"'])
+def test_php_options_of_the_model_are_kept(tmp_path, angabe):
+    """Ohne `-d extension=php_gd.dll` scheiterte das bestandene Skript beim Nachprüfen (gesehen 25.12.2026)."""
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "rechner.php").write_text("<?php\nfunction f($x) {\n  return $x;\n}\n", encoding="utf-8")
+    skript = ("<?php\nrequire 'rechner.php';\nassert(ini_get('precision') === '7');\n"
+              "assert(f(1) === 2);\nassert(f(0) === 1);\nassert(f(-1) === 0);\n")
+    ev = []
+    a = Agent(Project(str(p)), FakeBackend([
+        ("read_file", {"path": "rechner.php"}),
+        ("edit_file", {"path": "rechner.php", "old_text": "return $x;", "new_text": "return $x + 1;"}),
+        _schreib(skript, "stub-test.php"), ("run_command", {"command": f"php {angabe} stub-test.php"}),
+        ("run_command", {"command": WEG[1]["command"].replace("scratch-test.js", "stub-test.php")})] + ["Fertig."] * 12),
+        settings(tmp_path, permission_mode="alles", selftest=True, lint=False), ev.append)
+    a.run_turn("Ändere f in rechner.php so, dass 1 dazukommt")
+    assert any("Selbsttest entfällt" in e.get("text", "") for e in ev if e.get("type") == "notice")

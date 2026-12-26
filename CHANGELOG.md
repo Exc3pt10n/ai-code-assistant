@@ -10,6 +10,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Neue Regel für weitere Versuche:** Ein weiterer Versuch beginnt nur, wenn der vorige abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Sonst gilt der erste. Bisher konnte eine richtige Lösung durch eine falsche ersetzt werden, deren Tests mehr eingebaute Fehler bemerkten.
 - **Weniger strenge Stufe bei neuen Funktionen:** Gab es eine Funktion vorher noch nicht, ist die Aussagekraft erst „gering“, wenn die Tests weniger als die Hälfte der eingebauten Fehler bemerken.
 
+## 0.30.25 – 26.12.2026
+
+**Tempo**
+- **Kein zweites Prüfskript bei PHP-Erweiterungen:** Startete das Modell sein Prüfskript mit einer Angabe wie `-d extension=php_gd.dll`, ließ die App sie beim Nachprüfen weg. Das Skript scheiterte dann, und sie verlangte einen Selbsttest, der mehrere Minuten kostet. Jetzt übernimmt sie diese Angaben.
+
 ## 0.30.24 – 26.12.2026
 
 **Neu**

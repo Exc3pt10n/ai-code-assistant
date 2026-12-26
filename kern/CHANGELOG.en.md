@@ -10,6 +10,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **New rule for further attempts:** Another attempt only starts if the previous one stops early, its tests fail, it changes nothing or its tests also pass without the change. Otherwise the first one counts. Until now, a correct solution could be replaced by a wrong one whose tests noticed more planted bugs.
 - **Less strict level for new functions:** If a function did not exist before, test strength is only “low” when the tests notice fewer than half of the planted bugs.
 
+## 0.30.25 – December 26, 2026
+
+**Speed**
+- **No second test script with PHP extensions:** If the model started its test script with an option such as `-d extension=php_gd.dll`, the app left it out when checking again. The script then failed and the app asked for a self-test, which takes several minutes. It now keeps these options.
+
 ## 0.30.24 – December 26, 2026
 
 **New**

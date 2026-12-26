@@ -2264,6 +2264,9 @@ class Agent:
     _MELDET_ROT = re.compile(r"\bexit\s*\(|process\.exit|(?<!\$)(?<!console\.)\bassert|\bthrow\b|\braise\b", re.I)
     _PRUEFZEILE = re.compile(r"^\s*(?:\$?\w+(?:->|::|\.))?\$?(?:assert|check|pruefe|prüfe|expect|ok|test|verify)\w*[ (.]", re.I | re.M)
 
+    # Nur schlichte Werte ohne Anführungszeichen, sie landen wieder in einer Befehlszeile
+    _PHP_D = re.compile(r"(?<=\s)-d\s+([\w.]+=[\w.\-]+)(?=\s)")
+
     def _taugt_als_test(self, text: str) -> bool:
         """Kann das Skript überhaupt rot werden, und prüft es mehr als eine Kleinigkeit?"""
         return bool(self._MELDET_ROT.search(text)) and len(self._PRUEFZEILE.findall(text)) >= 3
@@ -2273,9 +2276,11 @@ class Agent:
         es antwortet (gesehen 25.12.2026 in 4 von 4 Läufen, danach folgte jedes Mal ein zweites Prüfskript)."""
         tests = self._eigene_tests
         if name == "run_command":
-            for teil in re.split(r"[|;&\n]+", str(args.get("command", ""))):
+            for teil in re.findall(r'(?:"[^"\n]*"|[^|;&\n])+', str(args.get("command", ""))):
                 for rel, t in tests.items():
-                    t["lief"] = t["lief"] or self._startet(teil, rel.rsplit("/", 1)[-1])
+                    if self._startet(teil, rel.rsplit("/", 1)[-1]):
+                        t["lief"] = True
+                        t["php_d"] = self._PHP_D.findall(teil)
             return
         try:
             pfad = self.project.resolve(str(args.get("path", "")))
@@ -2283,7 +2288,8 @@ class Agent:
             if self.toolbox.changes.originals.get(rel, "") is not None or is_selftest_name(rel) \
                     or self._is_frame_file(rel):
                 return
-            tests[rel] = {"text": decode_text(pfad.read_bytes())[0], "lief": tests.get(rel, {}).get("lief", False)}
+            tests[rel] = {"text": decode_text(pfad.read_bytes())[0], "lief": tests.get(rel, {}).get("lief", False),
+                          "php_d": tests.get(rel, {}).get("php_d", [])}
         except (OSError, ValueError):
             pass
 
@@ -2309,7 +2315,11 @@ class Agent:
             if not cmd:
                 continue
             if cmd.startswith("php "):              # sonst übergeht PHP assert() je nach Einstellung
-                cmd = "php -d zend.assertions=1 -d assert.exception=1" + cmd[3:]
+                # Mit den Angaben des Modells: Ohne sein `-d extension=php_gd.dll` scheiterte das bestandene Skript
+                # (gesehen 25.12.2026, 299 Sekunden für einen zweiten Selbsttest).
+                extra = "".join(f" -d {d}" for d in t.get("php_d", [])
+                                if not d.startswith(("zend.assertions=", "assert.")))
+                cmd = f"php{extra} -d zend.assertions=1 -d assert.exception=1" + cmd[3:]
             neu, bekannt = False, rel in self.toolbox.changes.originals
             try:
                 pfad = self.project.resolve_schreiben(rel)
@@ -2354,7 +2364,7 @@ class Agent:
     @staticmethod
     def _startet(teil: str, name: str) -> bool:
         """Führt der Befehl genau dieses Skript aus? `php -l x.php` und `node --check x.js` prüfen nur die Schreibweise."""
-        m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?(?:\s+-[dX]\s+[^\s\"]+)*\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
+        m = re.match(r"\s*(?:\"[^\"]*?|\S*?)(?:php|node|python[\d.]*|py)(?:\.exe)?\"?(?:\s+-[dX]\s+(?:\"[^\"]*\"|[^\s\"])+)*\s+(?:\"([^\"]+)\"|([^\s\"-]\S*))", teil, re.I)
         return bool(m) and re.split(r"[\\/]", m.group(1) or m.group(2))[-1] == name
 
     def _ohne_geloeschte_hilfsdateien(self) -> list[str]:
