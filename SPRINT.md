@@ -1004,7 +1004,7 @@ gemeinsam in 0.30.0. Die Messungen mit echtem Modell folgen gesammelt.
 | BP5 ✅ | Anzeige | Befund unter der Ergebniskarte, „Tests ergänzen“, deutsch und englisch |
 | BP6 ✅ | Messung | Modellvergleich stellt Befund und verdeckte Prüfung gegenüber |
 
-**Haltepunkt (offen):** Mindestens 90 % der „belegten“ Lösungen bestehen auch die verdeckten Prüfungen.
+**Haltepunkt (nicht erreicht, 26.12.2026):** Mindestens 90 % der „belegten“ Lösungen sollten auch die verdeckten Prüfungen bestehen. An schweren Aufgaben waren es 18 von 35. Der Befund heißt deshalb seit 0.30.27 „Aussagekraft der Tests“.
 
 ## Etappe 2: Nachtschicht (0.30.0)
 
@@ -1015,7 +1015,7 @@ gemeinsam in 0.30.0. Die Messungen mit echtem Modell folgen gesammelt.
 | NS3 ✅ | Zeitfenster | „Einmal, in der nächsten Nacht“ mit spätestem Ende, Fortsetzen nach Neustart, PC bleibt wach (`kern/wach.py`) |
 | NS4 ✅ | Morgenbericht | alle Versuche mit Befund, Übernehmen und Verwerfen mit einem Klick |
 
-**Messung (offen):** Drei Versuche lösen mehr Aufgaben als einer. Sonst wird ein Versuch zur Voreinstellung.
+**Messung (26.12.2026):** Bis zu drei Versuche lösten 18 von 35 schweren Aufgaben, einer allein 20. Seit 0.30.27 ist ein Versuch die Voreinstellung, weitere gibt es nur nach einem Fehlschlag.
 
 ## Etappe 3: Projekt-Eichung (0.30.0)
 

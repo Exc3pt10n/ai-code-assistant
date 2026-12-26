@@ -335,7 +335,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     if agent.beweis.offen and not timed_out.is_set() and not should_stop():
         # Befund vor der verdeckten Prüfung bilden, damit er nichts von ihr weiß. Zählt nicht zur Zeit des Modells.
         if on_step:
-            on_step({**prog, "label": sprache.t("Beweisprüfung")})
+            on_step({**prog, "label": sprache.t("Prüfung der Tests")})
         befund = beweis.pruefen(agent.beweis.offen[1], should_stop)
     end = next((e for e in reversed(events) if e.get("type") == "turn_end"), {})
     stats = end.get("stats") or {}
