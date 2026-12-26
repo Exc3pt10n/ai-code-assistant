@@ -720,6 +720,10 @@ LINT_ZWISCHEN_MAX = 20     # Sekunden: dauert eine Zwischenprüfung länger, wir
 # „parse Glimmer call to edit_file: missing ATEM function_calls wrapper“ – der Auftrag endete dort nach 16 Minuten.
 UNLESBAR = re.compile(r"could not be parsed|(?:failed|unable) to parse|cannot parse|invalid tool call|malformed (?:tool|function)[ _]?call|"
                       r"\bpars(?:e|ing)\b.{0,60}\b(?:tool|function)?[ _]?calls?\b|missing .{0,60}\bwrapper\b", re.I)
+UNLESBAR_MAX = 4          # so viele in einem Auftrag, auch mit gelungenen dazwischen: Aufrufe als Text schreiben lassen
+UNLESBAR_HINWEIS = ("[The model server could not read your last tool call, so nothing was run. Send exactly one complete tool "
+                    "call, with no text before or after it. If the file is long, write a first part with write_file and add "
+                    "the rest with edit_file.]")
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
 THINK_MAX = 45000        # mehr am Stück nie, auch wenn viel Gedächtnis frei ist (rund 13.000 Token, etwa 4 Minuten)
 BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
@@ -1021,6 +1025,41 @@ def strip_bare_calls(content: str) -> str:
     return re.sub(r"```(json)?\s*```", "", "".join(out)).strip()
 
 
+_ATEM_RUF = re.compile(r'^[ \t]*(?:<atem:function_calls>\s*)?(<atem:invoke name="([^"<>\n]+)">(.*?)</atem:invoke>)'
+                       r'(?:\s*</atem:function_calls>)?', re.M | re.S)
+_ATEM_WERT = re.compile(r'\s*<atem:parameter name="([^"<>\n]+)">(.*?)</atem:parameter>\s*(?=<atem:parameter name="|\Z)', re.S)
+
+
+def parse_atem_calls(content: str, werkzeuge: dict[str, dict]) -> tuple[list[dict], str]:
+    """Aufrufe in der eigenen Schreibweise von Muse Glimmer (Aufrufe, Text ohne sie).
+
+    Im Textprotokoll reicht der Server sie ungelesen durch. Abgeschnittene, zitierte und unbekannte bleiben Text.
+    werkzeuge: Name → Angaben des Werkzeugs („properties“)."""
+    calls, rest, pos = [], [], 0
+    for m in _ATEM_RUF.finditer(content or ""):
+        name, werte = m.group(2), m.group(3)
+        if name not in werkzeuge:
+            name = name.rsplit(".", 1)[-1]           # „write_file.write_file“
+        if name not in werkzeuge or fremdtext.darin(fremdtext.zitate(content[:m.end()], True), m.start(1)) is not None:
+            continue
+        args, ende = {}, 0
+        while w := _ATEM_WERT.match(werte, ende):
+            art, wert = (werkzeuge[name].get(w.group(1)) or {}).get("type", "string"), w.group(2)
+            if art != "string":
+                try:
+                    wert = json.loads(wert)
+                except ValueError:
+                    pass
+            args[w.group(1)] = wert
+            ende = w.end()
+        if werte[ende:].strip():
+            continue
+        calls.append({"id": uuid.uuid4().hex[:8], "name": name, "arguments": args, "_roh": m.group(1)})
+        rest.append(content[pos:m.start()])
+        pos = m.end()
+    return calls, "".join(rest + [(content or "")[pos:]]).strip()
+
+
 def _loose_json(s: str):
     try:
         return json.loads(s)
@@ -1075,9 +1114,11 @@ class StreamFilter:
     """Leitet gestreamten Text weiter, blendet aber <tool_call>- und <think>-Blöcke aus."""
 
     TAGS = {"<tool_call>": "</tool_call>", "<think>": "</think>"}
+    ATEM = {"<atem:function_calls>": "</atem:function_calls>", "<atem:invoke ": "</atem:invoke>"}
 
-    def __init__(self, out: Callable[[str], None]):
+    def __init__(self, out: Callable[[str], None], atem: bool = False):
         self.out = out
+        self.tags = self.TAGS | self.ATEM if atem else self.TAGS
         self.buf = ""
         self.closing: str | None = None
 
@@ -1100,13 +1141,13 @@ class StreamFilter:
             if i > 0:
                 self.out(self.buf[:i])
                 self.buf = self.buf[i:]
-            for open_tag, close_tag in self.TAGS.items():
+            for open_tag, close_tag in self.tags.items():
                 if self.buf.startswith(open_tag):
                     self.buf = self.buf[len(open_tag):]
                     self.closing = close_tag
                     break
             else:
-                if any(t.startswith(self.buf) for t in self.TAGS):
+                if any(t.startswith(self.buf) for t in self.tags):
                     return   # möglicherweise Anfang eines Tags – auf mehr Text warten
                 self.out(self.buf[0])
                 self.buf = self.buf[1:]
@@ -1677,6 +1718,18 @@ class Agent:
         for c in eigene:
             c.pop("_roh", None)
         return eigene
+
+    def _atem_rufe(self, res) -> None:
+        """Textprotokoll: Schreibt das Modell seine Aufrufe in der eigenen Schreibweise, liest sie die App selbst."""
+        if self.native_tools or res.tool_calls or "<atem:invoke" not in (res.content or ""):
+            return
+        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs()
+        calls, rest = parse_atem_calls(res.content, {
+            t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {} for t in specs})
+        # Steht der Block wörtlich in einer Datei oder einem Ergebnis, hat ihn das Modell nur wiedergegeben
+        if not calls or len(self._eigene_rufe([{"_sr": True, "_roh": c.pop("_roh")} for c in calls])) < len(calls):
+            return
+        res.tool_calls, res.content = calls, rest
 
     def _ruf_im_block(self, content: str, namen: set[str]) -> bool:
         """Endet die Antwort nach höchstens ein paar Worten mit einem Codeblock, der nur einen Werkzeugaufruf enthält?"""
@@ -2803,8 +2856,8 @@ class Agent:
         if cs_dir.is_dir() and not any(p.suffix in (".cs", ".csproj") for p in cs_dir.glob("*")):
             shutil.rmtree(cs_dir, ignore_errors=True)
 
-    def _rule_review(self, tid, model: str, task: str, rules: list[str], calls_stats: list) -> list[tuple[int, str]]:
-        """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext."""
+    def _rule_review(self, tid, model: str, task: str, rules: list[str], calls_stats: list) -> list[tuple[int, str]] | None:
+        """Zweiter Blick auf die geänderten Programmdateien (ohne Prüfskripte), frischer Kontext. None: kein Ergebnis."""
         budget = int(int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.45)
         parts = []
         for rel in self.toolbox.changes.originals:
@@ -2815,22 +2868,42 @@ class Agent:
                 parts.append(f"--- {rel}\n{src}")
         code = "\n\n".join(parts)
         if not code or len(code) > budget:
-            return []                   # zu groß für einen sauberen zweiten Blick – lieber gar nicht
+            return None                 # zu groß für einen sauberen zweiten Blick – lieber gar nicht
         prompt = REVIEW_PROMPT.format(task=task if len(task) <= 4000 else task[:2500] + "\n…\n" + task[-1500:], rules=regeln.format_rules(rules), code=code)
         self.emit({"type": "notice", "turn": tid, "text":
                    sprache.t("Zweiter Blick: AI Code Assistant lässt den Code Regel für Regel gegen den Auftrag prüfen …")})
-        try:
-            res = cancellable_chat(self.backend.chat, model, [{"role": "user", "content": prompt}], None,
-                                   int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
-        except (BackendError, ToolsUnsupported):
-            return []
-        calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
-                            "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
-                            "load_ms": res.load_ms, "prompt_chars": len(prompt),
-                            "thinking_chars": getattr(res, "thinking_chars", 0), "helper": True})
-        if self._stop:
-            raise Cancelled()
-        return parse_review(res.content or "", len(rules))
+        # Der Blick soll kurz sein: wenig Überlegung, danach mit den Notizen eine Antwort ohne Nachdenken. Mit dem Budget des
+        # Auftrags (20.000 Zeichen) brach er am 25.12.2026 ohne Antwort ab und kostete 77 bis 79 Sekunden.
+        denken, grenze = getattr(self.backend, "think", None), getattr(self.backend, "think_budget", None)
+        notizen = ""
+        for versuch in range(2):
+            try:
+                if grenze:
+                    self.backend.think_budget = min(grenze, THINK_SHORT)
+                if versuch and denken is not None:
+                    self.backend.think = False
+                res = cancellable_chat(self.backend.chat, model, [{"role": "user", "content": prompt + notizen}], None,
+                                       int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
+            except (BackendError, ToolsUnsupported):
+                return None
+            finally:
+                if grenze:
+                    self.backend.think_budget = grenze
+                if versuch and denken is not None:
+                    self.backend.think = denken
+            calls_stats.append({"prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens,
+                                "prompt_ms": res.prompt_ms, "gen_ms": res.gen_ms, "total_ms": res.total_ms,
+                                "load_ms": res.load_ms, "prompt_chars": len(prompt) + len(notizen),
+                                "thinking_chars": getattr(res, "thinking_chars", 0), "helper": True})
+            if self._stop:
+                raise Cancelled()
+            antwort = _THINK_RE.sub("", res.content or "").strip()
+            if antwort:
+                return parse_review(antwort, len(rules))
+            gedacht = _THINK_RE.sub("", res.thinking or "").strip()
+            notizen = ("\n\n[You already thought about this and were interrupted. Your notes:]\n" + gedacht if gedacht else "") \
+                + "\n[Do not start over. Answer now, exactly one line per rule.]"
+        return None
 
     def _plan_first(self, tid, model: str):
         """Plan zuerst: das Modell schlägt nummerierte Schritte vor, du bestätigst, änderst oder lässt ihn weg."""
@@ -3116,7 +3189,7 @@ class Agent:
                     state["loop"] = len(buf) - len(buf[-4000:]) + pos
                     return "cut"
             n = buf.count("```")
-            if n % 2 and self._protect_tests and "<tool_call>" not in buf:
+            if n % 2 and self._protect_tests and "<tool_call>" not in buf and "<atem:" not in buf:
                 # Ein Block für eine Testdatei beginnt – die soll ohnehin nicht geändert werden.
                 # Alles ab hier ist Schreibzeit ohne Nutzen (im echten Verlauf ~600 Token je Antwort).
                 op = buf.rfind("```")
@@ -3129,7 +3202,7 @@ class Agent:
                     line_start = buf.rfind("\n", 0, gap_start + lab) + 1
                     state["skip_at"] = max(gap_start, line_start)
                     return "cut"
-            if n < 2 or n % 2 or "<tool_call>" in buf or "<<<<<<<" in buf:
+            if n < 2 or n % 2 or "<tool_call>" in buf or "<atem:" in buf or "<<<<<<<" in buf:
                 return False
             if self.toolbox.changes.originals:
                 return False
@@ -3613,7 +3686,7 @@ class Agent:
             think_cuts = 0
             repeat_nudges = 0
             fit_scale = 1.0
-            ctx_retries = parse_retries = 0
+            ctx_retries = parse_retries = parse_fehler = 0
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
@@ -3719,8 +3792,11 @@ class Agent:
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Ein gestartetes Programm meldet einen Fehler – das Modell bekommt die letzten Zeilen.")})
                 msgs = [{"role": "system", "content": self.system}] + self._fit_history(fit_scale)
+                if parse_retries and self.native_tools:
+                    msgs.append({"role": "user", "content": UNLESBAR_HINWEIS})      # nur für diesen Aufruf
                 prompt_chars = sum(map(zeichen, msgs))
-                filt = StreamFilter(lambda d: self.emit({"type": "text", "turn": tid, "delta": d}))
+                filt = StreamFilter(lambda d: self.emit({"type": "text", "turn": tid, "delta": d}),
+                                    atem=not self.native_tools)
                 cut_feed, cut_check = self._make_cutter(text, wants_new)
 
                 def on_token(d, _f=filt.feed, _c=cut_feed):
@@ -3753,10 +3829,21 @@ class Agent:
                                             "thinking_chars": getattr(offen, "thinking_chars", 0), "aborted": True})
                         from . import protokoll
                         protokoll.error(f"Modellaufruf nach {dauer:.0f} s gescheitert: {str(e)[:300]}")
-                        # Server konnte einen Werkzeugaufruf des Modells nicht lesen (vorübergehend, z. B. bei
-                        # Cloud-Modellen): einfach neu fragen statt die Arbeit abzubrechen
+                        # Server konnte einen Werkzeugaufruf des Modells nicht lesen: erst mit einem Hinweis neu fragen,
+                        # dann schreibt das Modell seine Aufrufe als Text, und die App liest sie selbst. Gesehen
+                        # 25.12.2026 (Ollama 0.40.25): Dieselbe Anfrage scheiterte dreimal hintereinander gleich.
                         if UNLESBAR.search(str(e)) and parse_retries < 2:
                             parse_retries += 1
+                            parse_fehler += 1
+                            if self.native_tools and self.settings["tool_mode"] == "auto" \
+                                    and (parse_retries == 2 or parse_fehler >= UNLESBAR_MAX):
+                                self._switch_to_text_mode()
+                                self.emit({"type": "text_replace", "turn": tid, "text": ""})
+                                self.emit({"type": "notice", "turn": tid, "text":
+                                           sprache.t("Der Modell-Server konnte wieder einen Werkzeugaufruf nicht lesen – das Modell "
+                                           "schreibt seine Aufrufe jetzt als Text, und AI Code Assistant liest sie selbst. Eine "
+                                           "neuere Version des Modell-Servers kann den Fehler beheben.")})
+                                continue
                             self.emit({"type": "notice", "turn": tid, "text":
                                        sprache.t("Der Modell-Server konnte einen Werkzeugaufruf nicht lesen – "
                                        "AI Code Assistant fragt noch einmal …")})
@@ -3793,6 +3880,7 @@ class Agent:
                 no_think_next, kurz_gedacht = False, kurz
                 parse_retries = 0              # gezählt wird hintereinander, nicht über einen langen Auftrag hinweg
                 filt.flush()
+                self._atem_rufe(res)
                 if not res.completion_tokens and (res.content or res.tool_calls):
                     # Server liefert keine Zählung → grob schätzen
                     res.completion_tokens = int((len(res.content) + len(json.dumps(res.tool_calls))) / CHARS_PER_TOKEN)
@@ -4203,6 +4291,7 @@ class Agent:
                                        sprache.t("Zweiter Blick: {0} {1} im Code vermutlich nicht erfüllt – das Modell prüft und bessert nach …", 'Regel' if len(found) == 1 else 'Regeln', nums)})
                             continue
                         self.emit({"type": "notice", "turn": tid, "text":
+                                   sprache.t("Zweiter Blick: kein Ergebnis, diese Prüfung fehlt.") if found is None else
                                    sprache.t("Zweiter Blick: keine Regelverletzung gefunden.")})
                     if by_tests and test_cmd and edits_done and not unverified and not report_mode \
                             and self._tests_stand != self._files_state(nur_code=True):

@@ -2,13 +2,26 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.18 – December 25, 2026
+## 0.30.23 – December 26, 2026
 
 **New**
 - **Looking things up instead of inventing them:** The model can now check whether a function, hook or key from a library really exists and how it is used. It searches the packages installed for your project (npm, Composer, Python environment, NuGet), without internet access.
 - **WordPress and the plugins you use:** Their source code is never part of the project. For plugins and themes, “Set up tools” therefore offers it for looking things up. The app downloads it from wordpress.org, verifies the checksums and keeps only the PHP files. None of it is executed.
 - **Unknown names are noticed at once:** If the model writes a hook, function or key in a WordPress project that does not exist there, the app says so right after the change and names the similar real ones. It also reports filters that are registered as actions. Until now such code silently did nothing, and the self-test simply recreated the invented hook.
 - **Unverified names are mentioned:** If the model cannot look up a name or a field, it is asked to say so in its answer.
+
+## 0.30.21 – December 25, 2026
+
+**Fixed**
+- **Model server cannot read a tool call:** The app then sent the same request twice more and gave up at the third error. With Ollama 0.40.25 and muse-glimmer-1.5, several tasks failed this way when writing the first file. It now points out the error to the model first. If that fails too, the model writes its calls as text and the app reads them itself. Ollama 0.40.26 also reads this model's calls less strictly, so updating is worthwhile.
+
+## 0.30.17 – December 25, 2026
+
+**Speed**
+- **Second look:** The rule-by-rule check often gave no answer because the model kept thinking up to the limit. That cost more than a minute. It may now think only briefly and then has to answer.
+
+**Fixed**
+- **“No rule violation found”:** The app also said this when the second look had not returned any answer. It now says that this check is missing.
 
 ## 0.30.16 – December 25, 2026
 
