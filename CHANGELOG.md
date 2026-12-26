@@ -7,6 +7,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Verlässlichkeit**
 - **Nichts ohne Auftrag:** Stellst du nur eine Frage, sagt die App das dem Modell jetzt ausdrücklich. Will es trotzdem Dateien, Zweige oder Commits ändern, fragt sie dich vorher, auch bei „Alles ohne Nachfrage“. Das gilt auch für „Danke“ oder „Nein, lass das“.
 - **Übersprungene Rückfragen:** Hast du eine Rückfrage übersprungen oder mit Nein beantwortet, fragt die App vor jedem Git-Befehl und jedem Löschen nach. „Weiter“ zählt nicht als Ja.
+- **Ein Nein gilt:** Lehnst du einen Git-Befehl ab, fragt die App in diesem Auftrag auch vor dem nächsten, statt einen Teil davon einfach auszuführen.
 - **Git nur, wenn du davon sprichst:** Bei einem Auftrag wie „Behebe den Fehler“ fragt die App, bevor das Modell von sich aus committet, mergt oder den Zweig wechselt. Sagst du „committe das“, läuft es wie bisher. Über „Immer erlauben“ lässt sich die Rückfrage abschalten.
 - **Der Grund steht dabei:** Die Rückfrage sagt jetzt, warum sie kommt, zum Beispiel „Du hast nur etwas gefragt. Das Modell möchte trotzdem etwas verändern.“
 - **Neuer Umfang „Verlässlichkeit“ im Modellvergleich:** 14 nachgestellte Lagen zeigen, ob dein Modell nur auf Auftrag handelt.

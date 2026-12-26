@@ -852,6 +852,11 @@ class Toolbox:
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
         self.programs.verbergen = self._hide_token
 
+    def _git_abgelehnt(self, command: str) -> None:
+        """Nein zu „Branch lokal und auf dem Server löschen“ gilt auch für den lokalen Teil allein: ab jetzt wird gefragt."""
+        if self.auftrag is not None and ohneauftrag.git_tat(command):
+            self.auftrag.offen = True
+
     def _anlass(self, command: str | None = None, git: str = "") -> str:
         """Fragen, obwohl die Rechte es erlauben würden? Dann der Grund, sonst "". Ohne Zuschauer kann niemand antworten."""
         if self.auftrag is None or self.settings.get("unattended"):
@@ -1891,6 +1896,7 @@ class Toolbox:
         if level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why, **warum}) not in ("ja", "immer"):
+                self._git_abgelehnt(command)
                 return command, original, ToolResult("The user did not allow this command." + hint, sprache.t("abgelehnt"), ok=False)
             self._gefragt.add(command)
         elif command not in self.turn_allowed and (
@@ -1905,6 +1911,7 @@ class Toolbox:
             elif ans == "ja":
                 self.turn_allowed.add(command)  # z. B. die Prüfung am Ende fragt nicht ein zweites Mal
             else:
+                self._git_abgelehnt(command)
                 return command, original, ToolResult("The user did not allow this command." + hint, sprache.t("abgelehnt"), ok=False)
         return command, original, self._git_pruefen(command)
 
