@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.28 – December 26, 2026
+
+**Reliability**
+- **Looking is not changing:** For “Look for logic errors” or “Check the code” the model is now asked to report what it finds. If it still wants to change files, install packages or change anything in Git, the app asks first, even with “Everything without asking”. If you name a specific failure (“test_x fails”) or ask for a fix, it runs as before.
+- **No pushing while searching:** If the model read a large file several times, the app told it to change places even if you only wanted a search. It now asks the model to note its findings and answer.
+- **Installing and rewriting by command:** After a plain question the app now also asks before `npm install` and before commands that rewrite files.
+
 ## 0.30.27 – December 26, 2026
 
 **Changed**

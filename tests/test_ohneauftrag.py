@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kern.agent import Agent, only_asks  # noqa: E402
-from kern.ohneauftrag import FRAGE_HINWEIS, Auftrag, git_tat, ist_nein, kein_auftrag, loescht_dateien, spricht_von_git  # noqa: E402
+from kern.ohneauftrag import (FRAGE_HINWEIS, SUCH_HINWEIS, Auftrag, git_tat, ist_nein, kein_auftrag, loescht_dateien, nur_suchen,  # noqa: E402
+                              spricht_von_git, veraendert)
 from kern.project import Project  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
@@ -180,3 +181,59 @@ def test_user_answer_reaches_the_task(tmp_path):
     ag, fragen, root = _agent(tmp_path, [frage, WEG, "Erledigt."], lambda k, d: json.dumps(["Ja"]) if k == "question" else "nein")
     ag.run_turn("Ist der Branch alt noch nötig?")
     assert [k for k, _ in fragen] == ["question"] and "alt" not in _git(root, "branch")
+
+
+# ---------- „Suche bitte nach Logikfehlern“ (Bericht vom 26.12.2026)
+@pytest.mark.parametrize("text, ja", [
+    ("Suche bitte nach Logikfehlern im Adapter.", True), ("Finde Fehler in main.js", True), ("Prüfe den Code auf Logikfehler", True),
+    ("Schau mal nach Bugs", True), ("Kannst du nach Fehlern suchen?", True), ("Überprüfe meine letzten Änderungen", True),
+    ("Please look for bugs in the adapter", True), ("Can you check the code for errors?", True), ("Untersuche lib/helpers.js auf Fehler.", True),
+    ("Zeig mir alle Stellen, die getState aufrufen", True), ("Prüfe den letzten Commit auf Fehler", True),
+    ("Suche nach Logikfehlern und behebe sie", False), ("Such nach Fehlern. Korrigiere sie dann.", False),
+    ("Finde den Fehler in shop.py, test_versand schlägt fehl.", False), ("Finde den Bug, die Anzeige funktioniert nicht", False),
+    ("Die Suche ist zu langsam", False), ("Programmiere eine Suche", False), ("Finde und ersetze alle var durch let", False),
+    ("Suche die Stelle mit dem Rabatt. Der soll künftig 5 Prozent sein.", False), ("Check the code and fix what you find", False),
+    ("Find the function and rename it", False), ("Check out the branch fix/a", False), ("Prüfe die Datei und committe sie", False),
+    ("Zeige 10 statt 5 Kunden.", False), ("Prüfe Eingaben immer auf leere Werte", False),
+    ("Show me all callers of getState", True), ("Behebe den Fehler in a.py", False), ("Räum den Code auf", False),
+])
+def test_searching_is_not_changing(text, ja):
+    assert nur_suchen(text) is ja
+
+
+@pytest.mark.parametrize("befehl, ja", [
+    ("npm install", True), ("npm ci", True), ("npm i left-pad", True), ("pip install requests", True), ("python -m pip install x", True),
+    ("sed -i s/a/b/ main.js", True), ("Set-Content main.js 'x'", True), ("echo x > main.js", True), ('echo x >> "main.js"', True),
+    ("npx eslint . --fix", True), ("move a.py b.py", True),
+    ("npm test", False), ("npm run lint", False), ("npm ls", False), ("node -e \"if (a > b) c()\"", False), ("git log > /dev/null", False),
+    ("python t.py 2>&1", False), ("dir 2>nul", False), ("python -c \"print('a => b')\"", False), ("sed -n 1,5p main.js", False),
+    ("git diff main.js", False), ("grep -rn 'copy' .", False),
+])
+def test_commands_that_install_or_rewrite(befehl, ja):
+    assert veraendert(befehl) is ja
+
+
+def test_search_request_asks_before_edit_and_install(tmp_path):
+    ag, fragen, root = _agent(tmp_path, [("read_file", {"path": "a.py"}), ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = -1"}),
+                                         ("run_command", {"command": "npm install"}), "Ein Fund in a.py."])
+    ag.run_turn("Suche bitte nach Logikfehlern im Adapter.")
+    assert [k for k, _ in fragen] == ["edit", "command"] and all("Suche oder Prüfung" in d["anlass"] for _, d in fragen)
+    assert (root / "a.py").read_text(encoding="utf-8") == "x = 1\n" and SUCH_HINWEIS in ag.history[0]["content"]
+
+
+def test_order_after_a_search_runs_without_a_question(tmp_path):
+    ag, fragen, root = _agent(tmp_path, ["x ist falsch. Soll ich das beheben?", ("read_file", {"path": "a.py"}),
+                                         ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"}), "Fertig.", "Fertig."], selftest=False)
+    ag.run_turn("Suche nach Logikfehlern.")
+    ag.run_turn("Ja, bitte beheben")
+    assert fragen == [] and (root / "a.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert "now allows changes" in str([m["content"] for m in ag.history if m["role"] == "user"][1])
+
+
+def test_rereading_during_a_search_is_not_pushed_to_edit(tmp_path):
+    ag, _, _ = _agent(tmp_path, [])
+    ag._turn_text = "Suche nach Logikfehlern."
+    ag.toolbox.gross_gelesen = lambda: ("main.js", 0.76, 2.0)
+    for suche, wort in ((True, "Do not change files"), (False, "change them with edit_file")):
+        ag.toolbox.auftrag = Auftrag("x", suche, "", suche)
+        assert ag._lese_kreis("t", 0) and wort in ag.history[-1]["content"]

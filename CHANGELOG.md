@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.28 – 26.12.2026
+
+**Verlässlichkeit**
+- **Suchen heißt nicht ändern:** Bei „Suche nach Logikfehlern“ oder „Prüfe den Code“ soll das Modell berichten, was es findet. Will es trotzdem Dateien ändern, Pakete installieren oder am Git-Stand etwas ändern, fragt die App vorher, auch bei „Alles ohne Nachfrage“. Nennst du einen bestimmten Fehler („test_x schlägt fehl“) oder verlangst eine Korrektur, läuft es wie bisher.
+- **Kein Drängen beim Suchen:** Las das Modell eine große Datei mehrfach, forderte die App es auf, Stellen zu ändern, auch wenn du nur suchen lassen wolltest. Jetzt bittet sie es, die Funde festzuhalten und zu antworten.
+- **Installieren und Umschreiben per Befehl:** Nach einer reinen Frage fragt die App jetzt auch vor `npm install` und vor Befehlen, die Dateien umschreiben.
+
 ## 0.30.27 – 26.12.2026
 
 **Geändert**
