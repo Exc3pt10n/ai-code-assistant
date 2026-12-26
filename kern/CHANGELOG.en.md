@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.17 – December 25, 2026
+## 0.30.22 – December 26, 2026
 
 **Code search**
 - **Definition first:** When the model searches for a name, the result starts with the place where it is defined, with first and last line for functions and classes. This also works if the definition is outside the searched folder.
@@ -12,6 +12,19 @@ Newest version first. The “What's new” window in the app shows the sections 
 
 **Fixed**
 - **Wrong folder:** If the model searches in a folder that does not exist, the search now says so instead of reporting “no matches”.
+
+## 0.30.21 – December 25, 2026
+
+**Fixed**
+- **Model server cannot read a tool call:** The app then sent the same request twice more and gave up at the third error. With Ollama 0.40.25 and muse-glimmer-1.5, several tasks failed this way when writing the first file. It now points out the error to the model first. If that fails too, the model writes its calls as text and the app reads them itself. Ollama 0.40.26 also reads this model's calls less strictly, so updating is worthwhile.
+
+## 0.30.17 – December 25, 2026
+
+**Speed**
+- **Second look:** The rule-by-rule check often gave no answer because the model kept thinking up to the limit. That cost more than a minute. It may now think only briefly and then has to answer.
+
+**Fixed**
+- **“No rule violation found”:** The app also said this when the second look had not returned any answer. It now says that this check is missing.
 
 ## 0.30.16 – December 25, 2026
 
