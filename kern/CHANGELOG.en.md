@@ -2,6 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.23 – December 26, 2026
+
+**Code search**
+- **Definition first:** When the model searches for a name, the result starts with the place where it is defined, with first and last line for functions and classes. This also works if the definition is outside the searched folder.
+- **Code before everything else:** With many matches, code comes first, then tests, then texts and data. Until now, change logs and translations could push the code out completely.
+- **Nothing is dropped silently:** If not everything fits, the search says what is missing: line numbers in code, otherwise the number of matches or the file. For long lines it shows the part around the match instead of the start of the line.
+- **Shorter:** The file name appears only once per file. For 63 searches from the comparison with Claude Code, the output is 40% shorter in total.
+
+**Fixed**
+- **Wrong folder:** If the model searches in a folder that does not exist, the search now says so instead of reporting “no matches”.
+
 ## 0.30.22 – December 26, 2026
 
 **Fixed**

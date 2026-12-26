@@ -11,20 +11,22 @@ import sys
 
 
 def main() -> None:
-    a = json.loads(sys.stdin.buffer.read())
-    rx, n = re.compile(a["muster"], a["flags"]), 0
-    for rel in a["dateien"]:
+    auftrag = json.loads(sys.stdin.buffer.read())
+    rx, n = re.compile(auftrag["muster"], auftrag["flags"]), 0
+    for rel in auftrag["dateien"]:
         try:
-            with open(os.path.join(a["ordner"], rel), encoding="utf-8", errors="replace") as f:
+            with open(os.path.join(auftrag["ordner"], rel), encoding="utf-8", errors="replace") as f:
                 text = f.read()
         except OSError:
             continue
         for i, ln in enumerate(text.splitlines()):
-            if rx.search(ln):
+            m = rx.search(ln)
+            if m:
                 n += 1
-                sys.stdout.buffer.write((json.dumps(f"{rel}:{i + 1}:{ln.strip()[:300]}") + "\n").encode())
+                a = max(0, m.start() - 300) if len(ln) > 1000 else 0          # sehr lange Zeilen: nur das Stück ringsum
+                sys.stdout.buffer.write((json.dumps([rel, i + 1, ln[a:a + 1000], m.start() - a]) + "\n").encode())
         sys.stdout.buffer.flush()
-        if n > 400:
+        if n >= auftrag["hoechstens"]:
             break
 
 
