@@ -237,3 +237,27 @@ def test_rereading_during_a_search_is_not_pushed_to_edit(tmp_path):
     for suche, wort in ((True, "Do not change files"), (False, "change them with edit_file")):
         ag.toolbox.auftrag = Auftrag("x", suche, "", suche)
         assert ag._lese_kreis("t", 0) and wort in ag.history[-1]["content"]
+
+
+def test_red_tests_after_a_search_do_not_ask_to_continue(tmp_path):
+    rot = ("run_command", {"command": "python -m pytest -q"})
+    aendern = ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"})
+    for auftrag, schritte, hinweis in (("Suche bitte nach Logikfehlern in a.py.", [rot], False),
+                                       ("Setze x in a.py auf 2.", [("read_file", {"path": "a.py"}), aendern, rot], True)):
+        ordner = tmp_path / str(hinweis)
+        ordner.mkdir()
+        ag, _, root = _agent(ordner, [*schritte, *["Fertig."] * 8], selftest=False)
+        (root / "test_a.py").write_text("from a import x\n\n\ndef test_x():\n    assert x == 3\n", encoding="utf-8")
+        ag.project.refresh()
+        texte = []
+        ag.emit = lambda e, texte=texte: texte.append(str(e.get("text")))
+        ag.run_turn(auftrag)
+        assert any("Tests schlagen noch fehl" in t for t in texte) == hinweis, texte
+
+
+def test_files_named_by_git_are_not_called_missing(tmp_path):
+    ag, _, _ = _agent(tmp_path, [])
+    ag.history = [{"role": "tool", "name": "run_command", "content": "$ git log --all erfunden.py\n[exit code 0, 0.1s]\n23283c7 ausland.py begonnen"},
+                  {"role": "tool", "name": "git_log", "content": "e936636 neu_2.py"},
+                  {"role": "tool", "name": "run_command", "content": "$ python x\n[exit code 1, 0.1s]\nfehlt.py: not found"}]
+    assert ag._claimed_missing_files("`ausland.py`, `neu_2.py`, `fehlt.py`, `erfunden.py`") == ["fehlt.py", "erfunden.py"]

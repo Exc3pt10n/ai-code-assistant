@@ -2154,6 +2154,12 @@ class Agent:
         """Dateinamen, die die Schlussantwort nennt, die es aber nicht gibt (erfundene Erfolgsmeldung)."""
         known = {p.lower().replace("\\", "/") for p in list(self.project.files) + list(self.toolbox.changes.originals)}
         known |= {p.rsplit("/", 1)[-1] for p in known}
+        # Von git genannte Dateien gibt es, nur auf einem anderen Branch oder in einem älteren Commit
+        aus_git = " ".join(m["content"].partition("[exit code")[2] or m["content"] for m in self.history
+                           if m["role"] == "tool" and isinstance(m.get("content"), str)
+                           and (str(m.get("name")).startswith("git_") or re.match(r"\$ .*\bgit\s", m["content"])))
+        known |= {n.lower().replace("\\", "/").strip("./") for n in _CLAIMED_FILE_RE.findall(aus_git)}
+        known |= {p.rsplit("/", 1)[-1] for p in known}
         out = []
         for name in dict.fromkeys(_CLAIMED_FILE_RE.findall(answer)):
             n = name.lower().replace("\\", "/").strip("./")
@@ -4759,7 +4765,8 @@ class Agent:
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Hinweis: Die Antwort nennt ") + ", ".join(missing) +
                                sprache.t(" – diese Datei gibt es nicht. Das Modell hat sie nicht angelegt.")})
-            if final and last_test is not None and not last_test[0] and test_cmd:
+            # Bei einer Frage oder Suche ohne Änderung gibt es nichts, was AI Code Assistant „noch einmal versuchen“ könnte
+            if final and last_test is not None and not last_test[0] and test_cmd and (edits_done or not nur_frage):
                 fails = failing_tests(last_test[1])
                 alt = self._nur_altlasten(last_test[1]) if by_tests else []
                 self.emit({"type": "notice", "turn": tid, "text":

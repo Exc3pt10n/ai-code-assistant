@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.29 – December 26, 2026
+
+**Fixed**
+- **Wrong prompt after a search:** After a pure search request the answer was followed by “The tests still fail. Write ‘continue’ …”, although nothing was meant to be changed. After questions and searches this note now only appears if something was actually changed.
+- **Files on other branches:** If the answer named a file that only exists on another branch, the app claimed it did not exist. Files that appeared in Git output are no longer reported.
+
 ## 0.30.28 – December 26, 2026
 
 **Reliability**

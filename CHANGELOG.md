@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.29 – 26.12.2026
+
+**Behoben**
+- **Falsche Aufforderung nach einer Suche:** Nach einem reinen Suchauftrag stand unter der Antwort „Die Tests schlagen noch fehl. Schreib ‚weiter‘ …“, obwohl nichts geändert werden sollte. Der Hinweis kommt nach Fragen und Suchen jetzt nur noch, wenn wirklich etwas geändert wurde.
+- **Dateien auf anderen Branches:** Nannte die Antwort eine Datei, die nur auf einem anderen Branch liegt, behauptete die App, es gebe sie nicht. Dateien, die in einer Git-Ausgabe vorkamen, meldet sie nicht mehr.
+
 ## 0.30.28 – 26.12.2026
 
 **Verlässlichkeit**
