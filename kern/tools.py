@@ -315,6 +315,9 @@ def tool_label(name: str, a: dict) -> str:
     if name == "remember":
         from . import notizen
         return notizen.label(a)
+    if name == "lookup_api":
+        from . import nachschlagen
+        return nachschlagen.label(a)
     if name == "find_symbol":
         return sprache.t("Suche Definition „{0}“", a.get('name', ''))
     if name == "search":

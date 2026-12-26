@@ -165,8 +165,11 @@ def _have(cid: str) -> bool:
 NUR_FUER = {"php": (".php",), "dotnet": (".cs", ".csproj", ".sln"), "csharp-ls": (".cs", ".csproj", ".sln"), "abapunit": (".abap",)}
 
 
-def plan(files=()) -> list[dict]:
-    """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt. files: Dateien des Projekts."""
+NACHSCHLAGEN = "nachschlagen:"        # Kennung mit den gewünschten Quelltexten, z. B. „nachschlagen:wordpress,woocommerce“
+
+
+def plan(files=(), root=None) -> list[dict]:
+    """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt. files, root: geöffnetes Projekt."""
     out = []
     endungen = {Path(f).suffix.lower() for f in files}
     for cid, label, mb, win_only in COMPONENTS:
@@ -180,6 +183,14 @@ def plan(files=()) -> list[dict]:
                     # ABAP-Unit liegt immer im Datenordner der App
                     "ours": bool(have and (cid == "abapunit" or (path and _ours(_which(path))))),
                     "checked": not have and (cid not in NUR_FUER or bool(endungen & set(NUR_FUER[cid])))})
+    if root is not None and ".php" in endungen:
+        from . import nachschlagen
+        soll = nachschlagen.bedarf(root)
+        if soll:                                    # nur bei Plugins und Themes für WordPress
+            fehlt = [s for s in soll if not nachschlagen.vorhanden(s)]
+            namen = ", ".join("WordPress" if s == "wordpress" else s for s in fehlt or soll)
+            out.append({"id": NACHSCHLAGEN + ",".join(fehlt or soll), "label": sprache.t("Quelltext zum Nachschlagen: {0}", namen),
+                        "mb": 30 * len(fehlt or soll), "have": not fehlt, "ours": not fehlt, "checked": bool(fehlt)})
     return out
 
 
@@ -510,7 +521,7 @@ NEEDS = {"sprachserver": "node", "abapunit": "node", "csharp-ls": "dotnet"}
 def install(ids: list[str], log=print, progress=None) -> list[dict]:
     """Bausteine der Reihe nach einrichten. Ein Fehler hält die anderen nicht auf (außer abhängige)."""
     base().mkdir(parents=True, exist_ok=True)
-    todo = [c for c in ORDER if c in set(ids)]
+    todo = [c for c in ORDER if c in set(ids)] + [c for c in ids if str(c).startswith(NACHSCHLAGEN)]
     results, failed = [], set()
     for i, cid in enumerate(todo):
         def prog(x, i=i):
@@ -523,7 +534,11 @@ def install(ids: list[str], log=print, progress=None) -> list[dict]:
             continue
         t0 = time.time()
         try:
-            text = INSTALLERS[cid](log, prog)
+            if cid.startswith(NACHSCHLAGEN):
+                from . import nachschlagen
+                text = nachschlagen.laden(cid.removeprefix(NACHSCHLAGEN).split(","), log, prog)
+            else:
+                text = INSTALLERS[cid](log, prog)
             activate()
             results.append({"id": cid, "ok": True, "text": text, "s": round(time.time() - t0)})
         except (ToolError, OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError,
