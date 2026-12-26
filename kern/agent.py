@@ -3333,14 +3333,16 @@ class Agent:
         """Nennt dem Nutzer vorhandene Tests, die nach dem Auftrag anders heißen, fehlen oder etwas anderes prüfen.
         Auf die Antwort des Modells ist dafür kein Verlass (gesehen 26.12.2026)."""
         ersetzt, entfernt, erwartung = [], [], []
-        for rel, orig in list(self.toolbox.changes.originals.items()):
-            if orig is None or not is_test_path(rel) or is_selftest_name(rel):
+        vorher = self.toolbox.tests_vorher | {r: None if o is None else decode_text(o)[0].replace("\r\n", "\n")
+                                              for r, o in self.toolbox.changes.originals.items() if is_test_path(r)}
+        for rel, orig in vorher.items():
+            if orig is None or is_selftest_name(rel):
                 continue
             try:
                 jetzt = decode_text(self.project.resolve(rel).read_bytes())[0]
             except (OSError, ValueError):                      # gelöscht oder verschoben: steht in der Änderungsübersicht
                 continue
-            v = testschutz.vergleiche(rel, decode_text(orig)[0].replace("\r\n", "\n"), jetzt.replace("\r\n", "\n"))
+            v = testschutz.vergleiche(rel, orig, jetzt.replace("\r\n", "\n"))
             ersetzt += [f"„{a}“ → „{b}“" for a, b in v.ersetzt]
             entfernt += [f"„{n}“" for n in v.entfernt]
             erwartung += [f"„{n}“" for n in v.erwartung]
@@ -3679,6 +3681,7 @@ class Agent:
             self._no_runner = self._runner_pfad = None
             self._vorher_rot = set()   # Tests, die schon vor der ersten Änderung rot waren
             self.toolbox.allow_test_removal = testschutz.entfernen_verlangt(text)
+            self.toolbox.tests_vorher = {}
             self.toolbox.turn_allowed = set()   # „Erlauben“ gilt für diesen Auftrag – ab dem ersten Testlauf
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
                                             tool_stats)
@@ -4788,7 +4791,7 @@ class Agent:
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Hinweis: Die Antwort nennt ") + ", ".join(missing) +
                                sprache.t(" – diese Datei gibt es nicht. Das Modell hat sie nicht angelegt.")})
-            if final and edits_done:
+            if final:
                 self._tests_geaendert(tid)
             # Bei einer Frage oder Suche ohne Änderung gibt es nichts, was AI Code Assistant „noch einmal versuchen“ könnte
             if final and last_test is not None and not last_test[0] and test_cmd and (edits_done or not nur_frage):

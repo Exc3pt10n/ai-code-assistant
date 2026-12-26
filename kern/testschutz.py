@@ -2,19 +2,22 @@
 
 Modelle ersetzen beim „Test ergänzen“ gern einen vorhandenen Test oder ändern den erwarteten Wert, bis er grün ist. Deshalb:
 
-* Entfernen darf das Modell Tests nur, wenn der Auftrag das verlangt.
+* Entfernen darf das Modell Tests nur, wenn der Auftrag das verlangt. Meint er bestimmte („Nimm die Sperre und die Tests dazu
+  zurück“), gehen ohne Rückfrage nur die, die er nennt oder die Code prüfen, den es nicht mehr gibt. Bei anderen fragt die App.
 * Umbenennen und Ersetzen geht, wenn der Auftrag verlangt, Tests anzupassen. Es dürfen dabei nicht weniger werden als vorher.
 * Prüft ein vorhandener Test danach etwas anderes, erfährt es der Nutzer. Verboten ist es nicht: Ändert der Auftrag das
   Verhalten, ist der neue Wert richtig, und das kann die App nicht unterscheiden.
 
 Gesehen 26.12.2026: „Passe den Test dazu an“, aber die App lehnte den neuen Namen ab. Der Test hieß danach „treats … as 0“ und
-prüfte das Gegenteil.
+prüfte das Gegenteil. Am selben Abend: „Nimm die Sperre … und die Tests dazu zurück“, abgelehnt, und das Modell löschte sie mit
+eigenen Skripten. Deshalb sieht die App auch nach Befehlen nach, ob Tests fehlen.
 
 Erkannt werden Tests in Python (def test_…) und JavaScript/TypeScript (it('…'), test('…'))."""
 from __future__ import annotations
 
 import difflib
 import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 _I = re.IGNORECASE
@@ -42,11 +45,25 @@ _ENTFERNEN = re.compile(
     rf"\b{_WEG}\w*\b(?:(?!\b(?:passe?|änder|aktualisier|benenn|ersetz|schreib|ergänz|adjust|adapt|update|change|rename|write|add)\w*)"
     r"[^.\n]){0,40}\btests?\b|"
     rf"\btests?\b(?:(?!\b(?:und|and)\s+(?:lösche?|entferne?|remove|delete|drop)\b)[^.\n]){{0,40}}\b(?:ge)?{_WEG}\w*", _I)
+_ZURUECK = re.compile(
+    # „Nimm die Sperre in main.js und die Tests dazu zurück“
+    rf"\b(?:nimm|nehmt|nehme|mache?)\s+(?:[^\n]{{0,150}}?\b(?:und|sowie|samt|mit|inklusive)\s+)?{_FUELL}{_TEST}"
+    r"(?:(?!\b(?:und|aber)\b)[^\n]){0,40}\b(?:zurück|rückgängig)\b|"
+    # „Nimm die Sperre zurück, samt der Tests“
+    rf"\b(?:zurück|rückgängig)\s+(?:und|sowie|samt|mit|inklusive)\s+{_FUELL}{_TEST}(?=\s*(?:dazu|dafür|auch|ebenfalls|ebenso)?\W*$)|"
+    rf"(?<![\w-]){_TEST}\s+(?:(?!(?:und|and|dann|then)\b)[^\s.]+\s+){{0,4}}"
+    r"(?:zurücknehmen|zurückzunehmen|zurückgenommen|rückgängig\s+(?:zu\s+)?machen|reverted|undone)\b|"
+    rf"\b(?:revert|undo|roll\s+back|take\s+back)\s+(?:[^\n]{{0,150}}?\b(?:and|with|including)\s+)?{_FUELL}{_TEST}"
+    r"(?!\s+(?:must|should|have|has|still|need|needs|pass|run)\b)", _I)
+# „Entferne foo und die Tests dazu“ meint nur bestimmte Tests, „Lösche die alten Tests“ nicht
+_BEZUG = re.compile(r"\btests?\s+(?:dazu|dafür|davon|hierzu|hierfür|for\s+(?:it|that|this|them))\b|"
+                    r"\b(?:dazugehörig|zugehörig|passend|entsprechend|corresponding|related|matching|its|their)\w*\s+(?:unit-?)?tests?\b|"
+                    r"\b(?:und|sowie|samt|and|with)\s+(?:die|den|the|deren|dessen)\s+(?:unit-?)?tests?\b", _I)
 _NICHT = re.compile(r"\b(?:nichts?(?!\s+mehr)|keine?[nmrs]?|ohne|not|don'?t|never|without|no)\b", _I)
 _TEIL = re.compile(r"\n+|(?<=[.!?;:])\s+|,\s*|\s+(?=(?:aber|sondern|but|ohne|without)\b)", _I)
 
 
-def _verlangt(text: str, muster: re.Pattern) -> bool:
+def _verlangt(text: str, trifft: Callable[[str], object]) -> bool:
     """Das letzte Wort dazu zählt: „Passe die Tests an“, später „lass die Tests doch, ändere die Tests nicht“."""
     from .agent import _BITTE
     ja = False
@@ -54,18 +71,46 @@ def _verlangt(text: str, muster: re.Pattern) -> bool:
         if satz.rstrip().endswith("?") and not _BITTE.search(satz):
             continue
         for teil in _TEIL.split(satz):
-            if muster.search(teil):
+            if trifft(teil):
                 ja = not _NICHT.search(teil)
     return ja
 
 
 def anpassen_verlangt(text: str) -> bool:
     """Sollen vorhandene Tests angepasst werden? „Schreib einen Test“ zählt nicht: Dabei bleiben die alten, wie sie sind."""
-    return _verlangt(text, _ANPASSEN)
+    return _verlangt(text, _ANPASSEN.search)
 
 
 def entfernen_verlangt(text: str) -> bool:
-    return _verlangt(text, _ENTFERNEN)
+    """Sollen Tests weg, ohne dass nur bestimmte gemeint sind?"""
+    return _verlangt(text, lambda t: _ENTFERNEN.search(t) and not _BEZUG.search(t))
+
+
+def ruecknahme_verlangt(text: str) -> bool:
+    """Sollen Tests weg, die zu etwas anderem gehören („… und die Tests dazu“)?"""
+    return _verlangt(text, lambda t: _ZURUECK.search(t) or _ENTFERNEN.search(t) and _BEZUG.search(t))
+
+
+# Funktionen und Klassen, die eine Programmdatei selbst anlegt. Bloße Aufrufe („setTimeout“) und
+# Variablen in einer Funktion zählen nicht: Die kommen auch in Tests vor, die mit dem Entfernten nichts zu tun haben.
+_DEFINITION = re.compile(r"\b(?:def|class|function|interface|enum|(?:const|let|var)(?=\s+\w+\s*=\s*(?:async\s*)?(?:function\b|\(|\w+\s*=>)))\s+(\w{4,})|"
+                         r"^[ \t]*(?:(?:async|static|public|private|protected|export|get|set)\s+)*(?!(?:while|switch|catch|function)\b)"
+                         r"(\w{4,})\s*\([^()\n]*\)\s*\{", re.M)
+
+
+def weggefallene_namen(vorher: str, nachher: str) -> set[str]:
+    da = set(re.findall(r"\w+", nachher or ""))
+    return {n for m in _DEFINITION.finditer(vorher or "") if (n := m.group(1) or m.group(2)) not in da}
+
+
+def ohne_bezug(rel: str, inhalt: str, gone: list[str], auftrag: str, weg: set[str]) -> list[str]:
+    """Welche der verschwundenen Tests nennt der Auftrag nicht, und welche prüfen auch keinen weggefallenen Code?"""
+    rumpf: dict[str, list[str]] = {}
+    for name, text in _bloecke(inhalt, _ist_python(rel)):
+        rumpf.setdefault(name, []).append(text)
+    low = auftrag.lower()
+    return [n for n in gone if not (len(n) >= 6 and re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", low))
+            and not all(weg & set(re.findall(r"\w+", t)) for t in rumpf.get(n, [""]))]
 
 
 # ---------- Was steht in einer Testdatei? ----------
@@ -92,10 +137,13 @@ _ZEICHEN_JS = re.compile(rf"(?P<egal>//[^\n]*|/\*[\s\S]*?\*/|=>)|(?P<wert>{_STRI
 _SCHWAECHT = re.compile(r"(?:pytest\.)?(?:skip|xfail)|(?:return|or|except|catch|not)$|\|\|$|!$", _I)
 
 
-def _erwartungen(text: str, python: bool) -> dict[str, list[tuple[str, ...]]]:
-    """Name → was die Tests dieses Namens erwarten (in JavaScript darf ein Name mehrfach vorkommen)."""
+def _ist_python(rel: str) -> bool:
+    return rel.lower().endswith((".py", ".pyw"))
+
+
+def _bloecke(text: str, python: bool) -> Iterator[tuple[str, str]]:
+    """(Name, Quelltext) je Test, erkannt an der Einrückung. In JavaScript darf ein Name mehrfach vorkommen."""
     zeilen = (text or "").split("\n")
-    out: dict[str, list[tuple[str, ...]]] = {}
     for m in _TEST_DEF.finditer(text or ""):
         start = text.count("\n", 0, m.start(1) if m.group(1) else m.start())
         tiefe = len(zeilen[start]) - len(zeilen[start].lstrip())
@@ -113,12 +161,17 @@ def _erwartungen(text: str, python: bool) -> dict[str, list[tuple[str, ...]]]:
             while start and zeilen[start - 1].strip() and (len(zeilen[start - 1]) - len(zeilen[start - 1].lstrip()) > tiefe
                                                            or zeilen[start - 1].lstrip()[0] in "@)]}"):
                 start -= 1
-        name = m.group(1) or m.group(3)
-        muster = _ZEICHEN_PY if python else _ZEICHEN_JS
-        werte = [z["wert"] for z in muster.finditer("\n".join(zeilen[start:ende])) if z["wert"]]
+        yield m.group(1) or m.group(3), "\n".join(zeilen[start:ende])
+
+
+def _erwartungen(text: str, python: bool) -> dict[str, list[tuple[str, ...]]]:
+    """Name → was die Tests dieses Namens erwarten."""
+    out: dict[str, list[tuple[str, ...]]] = {}
+    for name, block in _bloecke(text, python):
+        werte = [z["wert"] for z in (_ZEICHEN_PY if python else _ZEICHEN_JS).finditer(block) if z["wert"]]
         if not python:
-            titel = m.group(2) + m.group(3) + m.group(2)
-            if titel in werte:
+            titel = next((w for w in werte if w[1:-1] == name), None)
+            if titel:
                 werte.remove(titel)
         out.setdefault(name, []).append(tuple(w if w[0] in "\"'`" else w.lower() for w in werte))
     return out
@@ -141,7 +194,7 @@ class Vergleich:
 
 def vergleiche(rel: str, vorher: str, nachher: str) -> Vergleich:
     """Was ist aus den Tests geworden, die es vorher schon gab?"""
-    python = rel.lower().endswith((".py", ".pyw"))
+    python = _ist_python(rel)
     a, b, v = namen(vorher), namen(nachher), Vergleich()
     alt, neu = _erwartungen(vorher, python), _erwartungen(nachher, python)
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():

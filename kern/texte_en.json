@@ -1600,5 +1600,6 @@
  "Umbenannt oder ersetzt: {0}.": "Renamed or replaced: {0}.",
  "Entfernt: {0}.": "Removed: {0}.",
  "Erwartet jetzt etwas anderes: {0}. Bitte prüfe, ob das zu deinem Auftrag passt.": "Now expects something different: {0}. Please check that this fits your task.",
- "Vorhandene Tests geändert.": "Existing tests changed."
+ "Vorhandene Tests geändert.": "Existing tests changed.",
+ "Das entfernt Tests, die vielleicht nicht zu deinem Auftrag gehören: {0}.": "This removes tests that may not belong to your task: {0}."
 }

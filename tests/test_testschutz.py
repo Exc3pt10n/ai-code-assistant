@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kern.agent import Agent  # noqa: E402
 from kern.ohneauftrag import Auftrag  # noqa: E402
 from kern.project import Project  # noqa: E402
-from kern.testschutz import anpassen_verlangt, entfernen_verlangt, vergleiche  # noqa: E402
+from kern.testschutz import anpassen_verlangt, entfernen_verlangt, ruecknahme_verlangt, vergleiche  # noqa: E402
 from kern.tools import Toolbox  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
@@ -48,7 +48,7 @@ def test_does_the_task_ask_to_adapt_tests(text, ja):
 
 
 @pytest.mark.parametrize("text, ja", [
-    ("Lösche den Test test_alt", True), ("Entferne foo und die Tests dazu", True), ("Remove the old tests", True),
+    ("Lösche den Test test_alt", True), ("Entferne foo und die Tests dazu", False), ("Remove the old tests", True),
     ("Die Tests können gelöscht werden", True), ("Entferne keine Tests", False), ("Räum auf, ohne Tests zu löschen", False),
     ("Entferne den Parameter x und passe die Tests an", False), ("Passe den Test an und entferne foo", False), (AUFTRAG, False)])
 def test_does_the_task_ask_to_remove_tests(text, ja):
@@ -169,3 +169,94 @@ def test_user_sees_a_changed_expectation(tmp_path):
 def test_added_tests_need_no_notice(tmp_path):
     texte, _ = _lauf(tmp_path, "Ergänze einen Test", _schritt("    it('falls", "    it('neu', () => { expect(1).to.equal(1); });\n\n    it('falls"))
     assert texte == []
+
+
+SPERRE = ("Nimm die Sperre bei Speicherentladung in main.js und die Tests dazu zurück, alles andere bleibt. Ergänze die Fake-PV um einen "
+          "Speicher. Ändere main.js dabei nicht.")
+
+
+@pytest.mark.parametrize("text, ja", [
+    (SPERRE, True), ("Entferne foo und die Tests dazu", True), ("Revert the lock and its tests", True), ("Mach die Tests dazu rückgängig", True),
+    ("Nimm die Sperre zurück samt der Tests", True), ("Die Tests dazu bitte zurücknehmen", True),
+    ("Remove foo and the tests for it", True), ("Nimm die Sperre zurück und passe die Tests an", False),
+    ("Nimm die Sperre zurück, aber nicht die Tests", False), ("Nimm die Sperre zurück", False), ("Lösche die alten Tests", False),
+    ("Revert the lock, the tests must still pass", False), ("Behebe den Fehler", False)])
+def test_does_the_task_ask_to_take_tests_back(text, ja):
+    assert ruecknahme_verlangt(text) == ja and not entfernen_verlangt(SPERRE)
+
+
+PROGRAMM = "class A {\n    istEntladend() {\n        return this.x > 0;\n    }\n\n    leistung() {\n        return 1;\n    }\n}\n"
+METHODE = "    istEntladend() {\n        return this.x > 0;\n    }\n\n"
+T_WEG = "it('erkennt Entladung', () => {\n    expect(a.istEntladend()).toBe(true);\n});\n"
+T_UNKLAR = "it('stoppt am Abend', () => {\n    expect(a.leistung()).toBe(1);\n});\n"
+
+
+def _ruecknahme(tmp_path, antwort="ja", **kw):
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "main.js").write_text(PROGRAMM, encoding="utf-8")
+    (p / "main.test.js").write_text(T_WEG + T_UNKLAR, encoding="utf-8")
+    fragen = []
+
+    def ask(kind, detail):
+        fragen.append(detail)
+        return antwort
+    tb = Toolbox(Project(str(p)), settings(tmp_path, permission_mode="alles"), ask, lambda: False)
+    tb.settings.values.update(kw)
+    tb.project.refresh()
+    tb.auftrag = Auftrag(SPERRE)
+    return tb, p / "main.test.js", fragen
+
+
+def test_tests_of_removed_code_go_without_a_question(tmp_path):
+    tb, f, fragen = _ruecknahme(tmp_path)
+    assert _edit(tb, METHODE, "", "main.js").ok
+    assert _edit(tb, T_WEG, "").ok and not fragen and f.read_text() == T_UNKLAR
+
+
+def test_code_used_elsewhere_still_counts_as_there(tmp_path):
+    tb, _, fragen = _ruecknahme(tmp_path)
+    (tmp_path / "p" / "lib.js").write_text("function istEntladend() {}\n")
+    tb.project.refresh()
+    assert _edit(tb, METHODE, "", "main.js").ok and _edit(tb, T_WEG, "").ok and len(fragen) == 1
+
+
+@pytest.mark.parametrize("antwort", ["ja", "nein"])
+def test_other_tests_are_asked_about_by_name(tmp_path, antwort):
+    tb, f, fragen = _ruecknahme(tmp_path, antwort)
+    _edit(tb, METHODE, "", "main.js")
+    r = _edit(tb, T_WEG + T_UNKLAR, "// leer\n")
+    assert r.ok == (antwort == "ja") and len(fragen) == 1
+    assert "stoppt am Abend" in fragen[0]["anlass"] and "erkennt Entladung" not in fragen[0]["anlass"]
+    assert ("stoppt am Abend" in f.read_text()) == (antwort == "nein")
+
+
+def test_unattended_keeps_tests_that_are_not_clearly_meant(tmp_path):
+    tb, f, fragen = _ruecknahme(tmp_path, unattended=True)
+    r = _edit(tb, T_UNKLAR, "")
+    assert not r.ok and "nobody is there" in r.text and not fragen and "stoppt" in f.read_text()
+
+
+def _skript(tb, code):
+    (tb.project.root / "_weg.py").write_text(code, encoding="utf-8")
+    return tb.run("run_command", {"command": f'"{sys.executable}" _weg.py'})
+
+
+def test_script_that_removes_tests_is_noticed(tmp_path):
+    tb, f, _ = _ruecknahme(tmp_path)
+    r = _skript(tb, f"open('main.test.js', 'w').write({T_WEG!r})")
+    assert "[Note: this command removed" in r.text and "stoppt am Abend" in r.text and "main.test.js" in tb.tests_vorher
+    assert "[Note: this command" not in _skript(tb, "print(1)").text
+
+
+def test_script_may_remove_what_the_task_means(tmp_path):
+    tb, _, _ = _ruecknahme(tmp_path)
+    _edit(tb, METHODE, "", "main.js")
+    assert "[Note: this command" not in _skript(tb, f"open('main.test.js', 'w').write({T_UNKLAR!r})").text
+
+
+def test_user_sees_tests_removed_by_a_script(tmp_path):
+    code = "s = open('main.test.js').read()\nopen('main.test.js', 'w').write(s[:s.index('    it(\\'treats')] + '});\\n')\n"
+    texte, datei = _lauf(tmp_path, "Behebe den Fehler", ("write_file", {"path": "_weg.py", "content": code}),
+                         ("run_command", {"command": f'"{sys.executable}" _weg.py'}))
+    assert "treats" not in datei and len(texte) == 1 and "Entfernt: „treats" in texte[0]

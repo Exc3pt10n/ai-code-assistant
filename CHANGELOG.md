@@ -6,6 +6,8 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Geändert**
 - **Tests umbenennen, wenn du es verlangst:** Bei „Passe den Test dazu an“ lehnte die App ab, den alten Test umzubenennen oder zu ersetzen. Sein Name sagte danach das Gegenteil von dem, was er prüfte. Jetzt geht das, solange es am Ende nicht weniger Tests sind als vorher. Ohne diesen Auftrag bleiben vorhandene Tests wie bisher geschützt.
+- **Tests mit zurücknehmen:** „Nimm die Sperre und die Tests dazu zurück“ lehnte die App ebenfalls ab. Jetzt dürfen die Tests weg, die du nennst oder die Code prüfen, den es nicht mehr gibt. Bei allen anderen fragt sie dich und nennt sie beim Namen.
+- **Schutz auch bei Skripten:** Entfernt ein Befehl oder ein Skript vorhandene Tests, die dein Auftrag nicht meint, weist die App das Modell darauf hin, und du siehst sie am Ende im Chat. Verhindern kann sie es dort nicht.
 - **Hinweis auf geänderte Tests:** Wurde ein vorhandener Test umbenannt, ersetzt oder entfernt, oder erwartet er jetzt etwas anderes, steht das am Ende des Auftrags im Chat. Bisher konnte ein geänderter erwarteter Wert unbemerkt bleiben. Erkannt werden Tests in Python und JavaScript/TypeScript.
 
 **Behoben**

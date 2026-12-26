@@ -776,21 +776,34 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
     return command
 
 
+_TEST_ENDUNGEN = (".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")     # was testschutz lesen kann
 _SAME_MSG = ("Nothing changed: {rel} already contains exactly this. Do not send it again. Next step: run the "
              "self-test or the tests to check the current state, or make a DIFFERENT change.")
 
 
-def _tests_removed_msg(rel: str, gone: list[str], anpassen: bool) -> str:
-    names = ", ".join(f"'{n}'" for n in gone[:5]) + (f" and {len(gone) - 5} more" if len(gone) > 5 else "")
+_NICHT_UMGEHEN = " Do not remove them another way (script, shell)."
+
+
+def _tests_removed_msg(rel: str, gone: list[str], anpassen: bool, ruecknahme: bool) -> str:
+    names = _testliste(gone)
+    if ruecknahme:
+        return (f"Not changed: this would remove the existing test(s) {names} from {rel}. The user asked to take back certain "
+                "tests, but these neither appear in the request nor use code that this task removed, and nobody is there to "
+                "confirm them. Remove the program code first, then only the tests that belong to it. Name the others in your answer."
+                + _NICHT_UMGEHEN)
     if anpassen:
         return (f"Not changed: afterwards {rel} would have fewer tests than before this task; {names} would be gone. The user "
                 "asked you to adapt tests, so you may rename or replace them, but not drop any. Put the renamed or new test "
-                "into the same edit that takes the old one out.")
+                "into the same edit that takes the old one out." + _NICHT_UMGEHEN)
     return (f"Not changed: this would remove the existing test(s) {names} from {rel}. AI Code Assistant protects existing tests "
-            "because the user did not ask to rename or replace them. Keep them and ADD your new test next to them (e.g. insert it "
-            "after the last test of the class, with old_text = that test's last lines and new_text = those same lines plus your "
-            "new test). If the behaviour the user asked for makes an existing test wrong, change only its expected values, keep "
-            "its name and tell the user in your answer that the name no longer fits.")
+            "because the user did not ask to rename, replace or remove them. Keep them and ADD your new test next to them (e.g. "
+            "insert it after the last test of the class, with old_text = that test's last lines and new_text = those same lines "
+            "plus your new test). If the behaviour the user asked for makes an existing test wrong, change only its expected "
+            "values, keep its name and tell the user in your answer that the name no longer fits." + _NICHT_UMGEHEN)
+
+
+def _testliste(names: list[str]) -> str:
+    return ", ".join(f"'{n}'" for n in names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
 
 
 def alias_note(word: str, lines: list[str]) -> str:
@@ -838,6 +851,8 @@ class Toolbox:
         self.auftrag: ohneauftrag.Auftrag | None = None       # was der Nutzer verlangt hat (setzt der Agent je Auftrag)
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.web_always: set[str] = set()   # „Immer erlauben“ (bis zum Neustart): Rechnernamen, "" = Suche
+        self._teststand: dict[str, tuple] = {}      # Testdatei → ((Zeit, Größe), Inhalt) vor dem letzten Befehl
+        self.tests_vorher: dict[str, str] = {}      # Testdateien, die ein Befehl geändert hat: Inhalt davor, je Auftrag
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
         self.read_ranges: dict[tuple, Counter] = {}   # (Datei, Stand) → Zeile: wie oft gezeigt, je Auftrag
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
@@ -1299,25 +1314,94 @@ class Toolbox:
         return "\n" + note if note else ""
 
     # ---------- Schreiben ----------
-    def _permit_edit(self, rel: str, diff: str) -> bool:
-        anlass = self._anlass()
+    def _permit_edit(self, rel: str, diff: str, frage: str = "") -> bool:
+        """frage: ein Grund, der nur diese eine Änderung betrifft."""
+        ohne_auftrag = self._anlass()
+        anlass = " ".join(x for x in (ohne_auftrag, frage) if x)
         if self.settings["permission_mode"] in ("dateien", "alles") and not anlass:
             return True
         ja = self.ask("edit", {"path": rel, "diff": diff, **({"anlass": anlass} if anlass else {})}) in ("ja", "immer")
-        if ja and anlass:
+        if ja and ohne_auftrag:
             self.auftrag.dateien_ok = True             # einmal zugestimmt: gilt für alle Dateien dieses Auftrags
         return ja
 
-    def _tests_removed(self, rel: str, before: str, after: str) -> str:
-        """Ablehnung, wenn eine Änderung vorhandene Tests entfernen würde, ohne dass der Auftrag es deckt, sonst "".
+    def _tests_ungedeckt(self, rel: str, before: str, after: str) -> list[str]:
+        """Vorhandene Tests, die eine Änderung entfernt, ohne dass der Auftrag das deckt.
         Modelle ersetzen beim „Test ergänzen“ gern einen vorhandenen Test – das fällt sonst erst viel später auf."""
         if self.allow_test_removal or not before or not is_test_path(rel):
-            return ""
+            return []
         gone = testschutz.verschwunden(before, after)
-        anpassen = self._tests_anpassen()
-        if not gone or anpassen and not testschutz.werden_weniger(self._vor_auftrag(rel, before), after):
+        if not gone or self._tests_anpassen() and not testschutz.werden_weniger(self._vor_auftrag(rel, before), after):
+            return []
+        if self._tests_ruecknahme():
+            return testschutz.ohne_bezug(rel, before, gone, self.auftrag.text, self._weggefallen())
+        return gone
+
+    def _tests_removed(self, rel: str, before: str, after: str) -> tuple[str, str]:
+        """(Ablehnung ans Modell, Rückfrage an den Nutzer), beide "" wenn der Auftrag die Änderung deckt."""
+        gone = self._tests_ungedeckt(rel, before, after)
+        if not gone:
+            return "", ""
+        if self._tests_ruecknahme() and not self.settings.get("unattended"):
+            return "", sprache.t("Das entfernt Tests, die vielleicht nicht zu deinem Auftrag gehören: {0}.",
+                                 ", ".join(f"„{n}“" for n in gone[:8]) + (" …" if len(gone) > 8 else ""))
+        return _tests_removed_msg(rel, gone, self._tests_anpassen(), self._tests_ruecknahme()), ""
+
+    def _tests_ruecknahme(self) -> bool:
+        return self.auftrag is not None and testschutz.ruecknahme_verlangt(self.auftrag.text)
+
+    def _weggefallen(self) -> set[str]:
+        """Funktionen und Klassen, die dieser Auftrag aus dem Programm entfernt hat und die auch sonst nirgends mehr stehen."""
+        namen: set[str] = set()
+        for rel in self.changes.originals:
+            if not is_test_path(rel):
+                try:
+                    jetzt = decode_text(self.project.resolve(rel).read_bytes())[0]
+                except (OSError, ValueError):
+                    jetzt = ""
+                namen |= testschutz.weggefallene_namen(self._vor_auftrag(rel, ""), jetzt)
+        return {n for n in sorted(namen)[:40]
+                if not any(re.search(rf"\b{n}\b", t.text) and not is_test_path(t.rel) and not t.rel.lower().endswith((".md", ".txt", ".rst"))
+                           for t in self._treffer(n, self.project.root, False)[0])}
+
+    # ---------- Tests, die ein Befehl verändert ----------
+    _GIT_HOLT = re.compile(r"\bgit\b[^|&;\n]*\b(?:checkout|restore|switch|stash|merge|pull|reset|rebase|revert|apply|am|cherry-pick)\b", re.I)
+
+    def _teststand_merken(self) -> None:
+        """Vor einem Befehl: Inhalt der Testdateien. Gelesen wird nur, was sich seit dem letzten Befehl geändert hat."""
+        rels = [r for r in list(self.project.files) if r.lower().endswith(_TEST_ENDUNGEN) and is_test_path(r)][:300]
+        for rel in rels:
+            try:
+                p = self.project.resolve(rel)
+                st = p.stat()
+                stand = (st.st_mtime_ns, st.st_size)
+                if st.st_size <= 500_000 and self._teststand.get(rel, (None,))[0] != stand:
+                    self._teststand[rel] = (stand, decode_text(p.read_bytes())[0].replace("\r\n", "\n"))
+            except (OSError, ValueError):
+                self._teststand.pop(rel, None)
+
+    def _teststand_pruefen(self, command: str) -> str:
+        """Nach einem Befehl: Hat er Tests entfernt, die der Auftrag nicht meint? Dann ein Hinweis ans Modell, sonst ""."""
+        if self._GIT_HOLT.search(command):                # anderer Stand statt Umbau
             return ""
-        return _tests_removed_msg(rel, gone, anpassen)
+        weg: list[str] = []
+        for rel, (stand, vorher) in list(self._teststand.items()):
+            try:
+                p = self.project.resolve(rel)
+                st = p.stat()
+                if (st.st_mtime_ns, st.st_size) == stand:
+                    continue
+                jetzt = decode_text(p.read_bytes())[0].replace("\r\n", "\n")
+            except (OSError, ValueError):                 # Datei gelöscht oder verschoben: davor fragt schon run_command
+                continue
+            if jetzt != vorher:
+                self.tests_vorher.setdefault(rel, vorher)
+                weg += self._tests_ungedeckt(rel, vorher, jetzt)
+        if not weg:
+            return ""
+        return (f"\n[Note: this command removed the existing test(s) {_testliste(weg)}. AI Code Assistant protects existing tests, "
+                "also from scripts, and the user's request does not clearly cover these. Put them back, unless the user asked "
+                "for exactly these to go. Either way name them in your answer.]")
 
     def _tests_anpassen(self) -> bool:
         return self.auftrag is not None and testschutz.anpassen_verlangt(self.auftrag.text)
@@ -1404,13 +1488,14 @@ class Toolbox:
             start = text.index(old)
             updated = text[:start] + _indent_continuation(text, start, old, new) + text[start + len(old):]
         updated = _keep_file_end(text, updated)
-        if (nein := self._tests_removed(rel, text, updated)):
+        nein, frage = self._tests_removed(rel, text, updated)
+        if nein:
             return ToolResult(nein, sprache.t("vorhandener Test würde entfernt"), ok=False)
         if updated == text:
             return ToolResult(_SAME_MSG.format(rel=rel), sprache.t("Datei ist schon so"), ok=True)
         diff = _diff(text, updated, rel)
-        if not self._permit_edit(rel, diff):
-            return ToolResult("The user rejected this edit. Ask what they want instead.", sprache.t("abgelehnt"), ok=False)
+        if not self._permit_edit(rel, diff, frage):
+            return ToolResult("The user rejected this edit." + (" Keep these tests." + _NICHT_UMGEHEN if frage else "") + " Ask what they want instead.", sprache.t("abgelehnt"), ok=False)
         erwartung = self._expectation_note(rel, text, updated)
         self._remember(rel)
         p.write_bytes(encode_text(raw, updated, enc))
@@ -1731,7 +1816,8 @@ class Toolbox:
         old, enc = decode_text(p.read_bytes()) if p.exists() else ("", "utf-8")
         if old:
             content = _keep_file_end(old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
-        if (nein := self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
+        nein, frage = self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
+        if nein:
             return ToolResult(nein, sprache.t("vorhandener Test würde entfernt"), ok=False)
         frame_note = ""
         if rel in self.frames:
@@ -1745,8 +1831,8 @@ class Toolbox:
         if old and old.replace("\r\n", "\n") == str(content).replace("\r\n", "\n"):
             return ToolResult(_SAME_MSG.format(rel=rel), sprache.t("Datei ist schon so"), ok=True)
         diff = _diff(old, str(content), rel)
-        if not self._permit_edit(rel, diff):
-            return ToolResult("The user rejected writing this file.", sprache.t("abgelehnt"), ok=False)
+        if not self._permit_edit(rel, diff, frage):
+            return ToolResult("The user rejected writing this file." + (" Keep these tests." + _NICHT_UMGEHEN if frage else ""), sprache.t("abgelehnt"), ok=False)
         if self.require_read and old and rel not in self.seen_files:
             return ToolResult(f"Error: {rel} exists. Read it with read_file first (or use edit_file).",
                               sprache.t("erst lesen"), ok=False)
@@ -2137,6 +2223,7 @@ class Toolbox:
         schutz, refused = self._schutz(command)
         if refused:
             return refused
+        self._teststand_merken()
         code, status, raw, dt = self._ausfuehren(_rot_merken(command, original), argv, timeout, env, kw, schutz)
         extra = ""
         if schutz and code != 0 and not status:
@@ -2151,7 +2238,7 @@ class Toolbox:
                     extra = ("\n[Access was probably blocked by the user's write protection: commands may only write inside "
                              "the project folder and the temp folder; Git Bash and git hooks do not work. Do not try to get "
                              "around it. Do it another way or tell the user.]")
-        return self._ergebnis(command, original, code, status, raw, dt, extra, timeout)
+        return self._ergebnis(command, original, code, status, raw, dt, extra + self._teststand_pruefen(command), timeout)
 
     def _zeilenenden_geaendert(self) -> bool:
         """Hat eine in diesem Auftrag geänderte oder neue Datei CRLF, die es vorher nicht hatte?"""
