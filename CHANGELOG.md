@@ -2,10 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.20 – 25.12.2026
+## 0.30.24 – 26.12.2026
 
 **Tempo**
 - **Kein zweites Prüfskript bei PHP-Erweiterungen:** Startete das Modell sein Prüfskript mit einer Angabe wie `-d extension=php_gd.dll`, ließ die App sie beim Nachprüfen weg. Das Skript scheiterte dann, und sie verlangte einen Selbsttest, der mehrere Minuten kostet. Jetzt übernimmt sie diese Angaben.
+
+## 0.30.21 – 25.12.2026
+
+**Behoben**
+- **Modell-Server kann einen Werkzeugaufruf nicht lesen:** Die App schickte danach zweimal dieselbe Anfrage und gab beim dritten Fehler auf. Mit Ollama 0.40.25 und muse-glimmer-1.5 scheiterten so mehrere Aufträge schon beim ersten Schreiben einer Datei. Jetzt weist sie das Modell erst auf den Fehler hin. Scheitert auch das, schreibt das Modell seine Aufrufe als Text, und die App liest sie selbst. Ollama 0.40.26 liest die Aufrufe dieses Modells außerdem weniger streng, eine Aktualisierung lohnt sich.
 
 ## 0.30.17 – 25.12.2026
 
