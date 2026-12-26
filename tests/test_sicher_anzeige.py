@@ -275,8 +275,8 @@ def ohne_rg(monkeypatch):
 def test_search_without_ripgrep(root, ohne_rg):
     (root / "ü.py").write_text("Grüße = 1\nzwei = 'a|b'\n", encoding="utf-8")
     tb, _ = frage(root)
-    assert "ü.py:1:Grüße = 1" in tb.run("search", {"pattern": "gr..e", "regex": True}).text
-    assert "app.py:1:def f():" in tb.run("search", {"pattern": "def f("}).text
+    assert "ü.py:1: Grüße = 1" in tb.run("search", {"pattern": "gr..e", "regex": True}).text
+    assert "app.py:1: def f():" in tb.run("search", {"pattern": "def f("}).text
     assert "app.py:2" in tb.run("search", {"pattern": "return|nichts", "path": "app.py"}).text
     r = tb.run("search", {"pattern": "(", "regex": True})
     assert not r.ok
