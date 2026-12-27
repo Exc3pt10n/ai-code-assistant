@@ -1,38 +1,69 @@
 [
  {
-  "name": "probe-q4b-arm",
+  "name": "schwer-4b-1",
   "modell": "qwen3.5:4b",
-  "rechner": "ubuntu-24.04-arm",
-  "args": "--umfang standard --schluss 60"
+  "args": "--zeit 5400 --schluss 300 --umfang schwer --nur js_ereignisse,js_lru"
  },
  {
-  "name": "probe-q4b-x64",
+  "name": "schwer-4b-2",
   "modell": "qwen3.5:4b",
-  "rechner": "ubuntu-latest",
-  "args": "--umfang standard --schluss 60"
+  "args": "--zeit 5400 --schluss 300 --umfang schwer --nur py_ini,py_lager,sql_bericht"
  },
  {
-  "name": "probe-q9b-arm",
+  "name": "schwer-coder3b",
+  "modell": "qwen2.5-coder:3b",
+  "args": "--zeit 5400 --schluss 300 --umfang schwer"
+ },
+ {
+  "name": "schwer-9b",
   "modell": "qwen3.5:9b",
-  "rechner": "ubuntu-24.04-arm",
-  "args": "--umfang standard --schluss 60"
+  "args": "--zeit 9000 --schluss 300 --umfang schwer --nur js_lru,py_ini"
  },
  {
-  "name": "probe-q9b-x64",
+  "name": "wolke-4b",
+  "modell": "qwen3.5:4b",
+  "args": "--zeit 5400 --schluss 300 --umfang schwer --wolke --nur js_lru,py_ini"
+ },
+ {
+  "name": "ui5-ohne-4b",
+  "modell": "qwen3.5:4b",
+  "args": "--zeit 5400 --schluss 300 --umfang ui5"
+ },
+ {
+  "name": "ui5-mit-4b",
+  "modell": "qwen3.5:4b",
+  "args": "--zeit 5400 --schluss 300 --umfang ui5 --laden openui5"
+ },
+ {
+  "name": "abap-ohne-4b",
+  "modell": "qwen3.5:4b",
+  "args": "--zeit 5400 --schluss 300 --umfang abap"
+ },
+ {
+  "name": "abap-mit-4b",
+  "modell": "qwen3.5:4b",
+  "args": "--zeit 5400 --schluss 300 --umfang abap --laden sap-abap"
+ },
+ {
+  "name": "sqlscript-4b",
+  "modell": "qwen3.5:4b",
+  "args": "--zeit 5400 --schluss 300 --umfang sqlscript"
+ },
+ {
+  "name": "verlaesslich-4b",
+  "modell": "qwen3.5:4b",
+  "args": "--zeit 2400 --schluss 320 --umfang verlaesslich"
+ },
+ {
+  "name": "erklaeren-4b",
+  "modell": "qwen3.5:4b",
+  "args": "--projekt kecontact --laeufe 3 --zeit 5400",
+  "skript": "erklaeren"
+ },
+ {
+  "name": "erklaeren-9b",
   "modell": "qwen3.5:9b",
-  "rechner": "ubuntu-latest",
-  "args": "--umfang standard --schluss 60"
- },
- {
-  "name": "probe-oss20b-arm",
-  "modell": "gpt-oss:20b",
-  "rechner": "ubuntu-24.04-arm",
-  "args": "--umfang standard --schluss 60"
- },
- {
-  "name": "probe-oss20b-x64",
-  "modell": "gpt-oss:20b",
-  "rechner": "ubuntu-latest",
-  "args": "--umfang standard --schluss 60"
+  "args": "--projekt kecontact --laeufe 1 --zeit 9000",
+  "skript": "erklaeren"
  }
 ]

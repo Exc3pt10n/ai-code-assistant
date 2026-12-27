@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from kern import linux  # noqa: E402
+from kern import gitsicher, linux  # noqa: E402
 
 for strom in (sys.stdout, sys.stderr):
     strom.reconfigure(encoding="utf-8", errors="replace")
@@ -21,6 +21,9 @@ def main() -> int:
     if not ok:
         return 1
     l = linux.fuer(ordner)
+    print("Windows-Zeilenenden, im Repository LF:", len(linux.windows_zeilenenden(ordner)), "Dateien")
+    r = gitsicher.run(["ls-files", "--eol"], ordner)
+    print("  git:", r.returncode, (r.stdout + r.stderr)[:300])
     schlecht = []
 
     def schritt(name, befehl, netz=False, sekunden=600, zeilen=25):

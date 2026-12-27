@@ -13,7 +13,7 @@ from pathlib import Path
 
 hier = Path(__file__).resolve().parent
 sys.path.insert(0, str(hier.parent))
-from kern import attachments  # noqa: E402
+from kern import attachments, backends  # noqa: E402
 from kern.agent import Agent, clean_text  # noqa: E402
 from kern.backends import make_backend  # noqa: E402
 from kern.config import Settings, data_dir  # noqa: E402
@@ -35,6 +35,7 @@ def main() -> int:
     ap.add_argument("--zeit", type=float, default=3600, help="Sekunden je Frage")
     ap.add_argument("--ctx", type=int, default=16384)
     a = ap.parse_args()
+    backends._post_stream.__defaults__ = (3600,)            # ohne Grafikkarte dauert das erste Lesen länger als 600 s
     ordner, alles, schlecht = Path(a.projekt).resolve(), [], 0
     for lauf in range(1, a.laeufe + 1):
         git(ordner, "reset", "-q", "--hard")

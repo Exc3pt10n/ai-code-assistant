@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 12
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.plan) }}
     name: ${{ matrix.name }}
@@ -65,6 +65,7 @@ jobs:
       - name: Lauf
         env:
           KERN_HOME: ${{ runner.temp }}/aica
+          KERN_SPRACHE: de
         run: python messen/${{ matrix.skript || 'lauf' }}.py --modell "${{ matrix.modell }}" ${{ matrix.args }}
 
       - if: always()

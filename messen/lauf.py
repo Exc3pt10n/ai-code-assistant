@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from kern import compare, nachschlagen, werkzeuge  # noqa: E402
+from kern import backends, compare, nachschlagen, werkzeuge  # noqa: E402
 from kern.backends import make_backend  # noqa: E402
 from kern.config import Settings, data_dir  # noqa: E402
 
@@ -28,6 +28,25 @@ def tempo(modell: str) -> dict:
             "schreiben_je_s": round(d["eval_count"] / d["eval_duration"] * 1e9, 1), "laden_s": round(d["load_duration"] / 1e9, 1)}
 
 
+def langsam() -> None:
+    """Ohne Grafikkarte liest Ollama am ersten Prompt länger als die 600 s, die die App höchstens wartet."""
+    backends._post_stream.__defaults__ = (3600,)
+
+
+def zeigen(ordner: Path, zeichen: int = 1500) -> None:
+    """Die Verläufe lesbar ins Protokoll."""
+    for f in sorted(ordner.glob("*/*_verlauf.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        print(f"##[group]Verlauf {f.name}\nHinweise: {json.dumps(d.get('hinweise'), ensure_ascii=False)}")
+        for m in d.get("verlauf") or []:
+            if m.get("role") == "system":
+                continue
+            print(f"[{m.get('role')}] {str(m.get('content') or '')[:zeichen]}")
+            for c in m.get("tool_calls") or []:
+                print("  -> " + json.dumps(c.get("function", c), ensure_ascii=False)[:zeichen])
+        print("##[endgroup]", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--modell", required=True)
@@ -38,7 +57,9 @@ def main() -> None:
     ap.add_argument("--ctx", type=int, default=16384)
     ap.add_argument("--laden", default="", help="Nachschlagewerke, durch Komma getrennt")
     ap.add_argument("--schluss", type=float, default=300, help="nach so vielen Minuten keine neue Aufgabe mehr")
+    ap.add_argument("--wolke", action="store_true", help="das lokale Modell als Cloud-Modell ausgeben (messen/wolke.py)")
     a = ap.parse_args()
+    langsam()
     print("Tempo", tempo(a.modell), flush=True)
     werkzeuge.activate()
     if a.laden:
@@ -47,6 +68,10 @@ def main() -> None:
     # default_ctx() kennt nur wenige Modelle: feste Größe, damit alle Läufe dieselbe haben
     compare.default_ctx = lambda _m: a.ctx
     st.values.update(model=a.modell, num_ctx=a.ctx, ctx_auto=True)
+    if a.wolke:
+        import wolke
+        a.modell += "-cloud"
+        st.values.update(model=a.modell, ollama_url=wolke.start())
     ende = time.monotonic() + a.schluss * 60
 
     def melde(e):
@@ -57,7 +82,10 @@ def main() -> None:
         else:
             print(json.dumps(e, ensure_ascii=False, default=str)[:400], flush=True)
     res = compare.run(make_backend(st), st, [a.modell], melde, lambda: time.monotonic() > ende, a.zeit, False, a.laeufe, a.umfang,
-                      only=[x for x in a.nur.split(",") if x] or None)
+                      only=[x for x in a.nur.split(",") if x] or None, cloud_ctx=compare.VOLL if a.wolke else None)
+    if a.wolke:
+        print("Verlangtes Gedächtnis:", wolke.gesehen)
+    zeigen(data_dir() / "modellvergleich")
     (data_dir() / "ergebnis.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
 
 
