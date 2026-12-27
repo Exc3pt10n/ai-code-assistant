@@ -9,6 +9,13 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Wrong language:** When the app takes code from an answer, it now only puts it into a file of the same language. If a small model only shows its code in the chat, the app still saves it for you.
 - **Texts ended in the middle of a sentence:** If a text contained a code block itself, the app stopped the writing there. The model now finishes it.
 
+## 0.30.65 – December 27, 2026
+
+**New**
+- **Answers are easier to read:** Tables appear as tables instead of lines full of bars, even while the model is still writing. Wide tables scroll sideways. Sub-items are indented, and there are now heading levels, quotes, dividers and task lists.
+- **Colors in code:** Code blocks are colored, for example for Python, JavaScript, PHP, C#, SQL, ABAP, HTML and JSON. Code with more than 60,000 characters stays in one color.
+- **Text to copy:** If a Markdown block contains code itself, such as the text for a pull request, it stays one block. “Copy” gives you the whole text.
+
 ## 0.30.64 – December 27, 2026
 
 **Changed**

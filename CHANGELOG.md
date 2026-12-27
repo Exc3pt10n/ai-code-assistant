@@ -9,6 +9,13 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Falsche Sprache:** Übernimmt die App Code aus einer Antwort, dann nur noch in eine Datei derselben Sprache. Zeigt ein kleines Modell seinen Code nur im Chat, speichert die App ihn weiterhin für dich.
 - **Texte endeten mitten im Satz:** Enthielt ein Text selbst einen Codeblock, brach die App das Schreiben dort ab. Jetzt schreibt das Modell ihn zu Ende.
 
+## 0.30.65 – 27.12.2026
+
+**Neu**
+- **Antworten besser lesbar:** Tabellen erscheinen als Tabellen statt als Zeilen voller Striche, auch schon während das Modell schreibt. Breite Tabellen lassen sich seitlich verschieben. Unterpunkte sind eingerückt, dazu kommen Überschriften in Stufen, Zitate, Trennlinien und Aufgabenlisten.
+- **Farben im Code:** Codeblöcke sind farbig, zum Beispiel für Python, JavaScript, PHP, C#, SQL, ABAP, HTML und JSON. Code mit mehr als 60.000 Zeichen bleibt einfarbig.
+- **Texte zum Kopieren:** Enthält ein Markdown-Block selbst Code, zum Beispiel ein Text für einen Pull Request, bleibt er ein Block. „Kopieren“ liefert den ganzen Text.
+
 ## 0.30.64 – 27.12.2026
 
 **Geändert**
