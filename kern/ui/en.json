@@ -659,6 +659,7 @@
  "Zeigt, was ein lokales Modell mit mehr Grafikspeicher lösen würde. Läuft teilweise auf dem Prozessor und dauert sehr lange (pro Modell bis zu einigen Stunden) – am besten über Nacht.": "Shows what a local model could solve with more graphics memory. Runs partly on the processor and takes very long (up to several hours per model) – best overnight.",
  "Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).": "Shows what the same model would achieve on your own computer. 24/16 GB are estimates; locally the model also usually computes less precisely (4 bit).",
  "groß · 65.536": "large · 65,536",
+ "wie in der App": "same as in the app",
  "wie 24 GB · 32.768": "like 24 GB · 32,768",
  "wie 16 GB · 16.384": "like 16 GB · 16,384",
  "Bitte warten, bis der Download fertig ist.": "Please wait until the download has finished.",

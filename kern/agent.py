@@ -14,7 +14,8 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model, viel_platz
+from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
+                       geduldig_chat, is_cloud_model, schnell, viel_platz)
 from . import abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
@@ -738,10 +739,10 @@ ABGESCHNITTEN_HINWEIS = ("[Your last answer reached the output limit before the 
                          "step again, but in smaller parts: write a first part of the file with write_file and add the rest with "
                          "edit_file, one part per call. Do not repeat your planning.]")
 PLATZ, PLATZ_MAX = 3, 6   # Obergrenze je Antwort als Vielfaches von max_output_tokens: normal, nach einer abgeschnittenen Antwort
-PLATZ_CLOUD = 8           # Cloud-Modell mit großem Gedächtnis: 24.000 Token, dort kosten sie Sekunden
+PLATZ_CLOUD = 8           # Cloud-Modell: 24.000 Token, dort kosten sie Sekunden
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
 THINK_MAX = 45000        # mehr am Stück nie, auch wenn viel Gedächtnis frei ist (rund 13.000 Token, etwa 4 Minuten)
-THINK_CLOUD = 90000      # Cloud-Modell mit großem Gedächtnis: Die Grenzen oben sind für 20 bis 100 Token/s lokal gedacht
+THINK_CLOUD = 90000      # Cloud-Modell: Die Grenzen oben sind für 20 bis 100 Token/s lokal gedacht
 BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
 
 
@@ -1734,7 +1735,7 @@ class Agent:
             s = s.replace("\n\nEnvironment:", LINUX_RULE + "\n\nEnvironment:", 1)
         if self._quellen:
             s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
-        s += projektregeln.prompt_block(self.project.root, self._skill_root())
+        s += projektregeln.prompt_block(self.project.root, self._skill_root(), num_ctx)
         self._rules_sig = projektregeln.signature(self.project.root, self._skill_root())
         s += skill_block + notiz_block
         if not self.native_tools:
@@ -1742,6 +1743,16 @@ class Agent:
                                                                + self._notizen.specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
+
+    def modell_gewechselt(self):
+        """Anderes Modell gewählt: Was für das vorige galt, gilt nicht mehr.
+
+        Konnte das vorige keine Werkzeuge aufrufen, schrieb es sie als Text. Das neue probiert es wieder richtig (kann es
+        das auch nicht, wird von selbst umgeschaltet)."""
+        self.system = None
+        self._cpt = CHARS_PER_TOKEN
+        self.native_tools = self.settings["tool_mode"] != "text" and not (
+            self.settings["tool_mode"] == "auto" and self.backend.name == "openai")
 
     def request_prefix(self) -> tuple[list[dict], list | None]:
         """Der feste Anfang jeder Anfrage: Anweisungen + Werkzeugliste."""
@@ -1966,7 +1977,7 @@ class Agent:
         # Platz für die Antwort freihalten und die Werkzeugbeschreibungen mitzählen. Zeichen je Token werden
         # gemessen (Code wie C# braucht mehr Tokens je Zeichen als Prosa), nicht fest angenommen.
         cpt = getattr(self, "_cpt", CHARS_PER_TOKEN)
-        reserve = min(int(self.settings.get("max_output_tokens") or 3000) * (PLATZ_CLOUD if viel_platz(self.settings) else 1),
+        reserve = min(int(self.settings.get("max_output_tokens") or 3000) * (PLATZ_CLOUD if schnell(self.settings) else 1),
                       num_ctx // 4)
         tools_chars = len(json.dumps(self._tools() or []))
         budget = int(((num_ctx * 0.92 - reserve) * cpt) * scale) - len(self.system or "") - tools_chars - 1500
@@ -2177,7 +2188,7 @@ class Agent:
         if think_before is not None:
             self.backend.think = False
         try:
-            res = cancellable_chat(self.backend.chat, self.settings["model"],
+            res = geduldig_chat(self.backend.chat, self.settings["model"],
                                    [{"role": "system", "content": prompt},
                                     {"role": "user", "content": "Conversation to summarize:\n\n" + src}],
                                    None, num_ctx, lambda d: None, lambda: self._stop)
@@ -3020,7 +3031,8 @@ class Agent:
         code = "\n\n".join(parts)
         if not code or len(code) > budget:
             return None                 # zu groß für einen sauberen zweiten Blick – lieber gar nicht
-        prompt = REVIEW_PROMPT.format(task=task if len(task) <= 4000 else task[:2500] + "\n…\n" + task[-1500:], rules=regeln.format_rules(rules), code=code)
+        ganz = schnell(self.settings)
+        prompt = REVIEW_PROMPT.format(task=task if ganz or len(task) <= 4000 else task[:2500] + "\n…\n" + task[-1500:], rules=regeln.format_rules(rules), code=code)
         self.emit({"type": "notice", "turn": tid, "text":
                    sprache.t("Zweiter Blick: AI Code Assistant lässt den Code Regel für Regel gegen den Auftrag prüfen …")})
         # Der Blick soll kurz sein: wenig Überlegung, danach mit den Notizen eine Antwort ohne Nachdenken. Mit dem Budget des
@@ -3030,10 +3042,10 @@ class Agent:
         for versuch in range(2):
             try:
                 if grenze:
-                    self.backend.think_budget = min(grenze, THINK_SHORT)
+                    self.backend.think_budget = min(grenze, THINK_LIMIT if ganz else THINK_SHORT)
                 if versuch and denken is not None:
                     self.backend.think = False
-                res = cancellable_chat(self.backend.chat, model, [{"role": "user", "content": prompt + notizen}], None,
+                res = geduldig_chat(self.backend.chat, model, [{"role": "user", "content": prompt + notizen}], None,
                                        int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
             except (BackendError, ToolsUnsupported):
                 return None
@@ -3062,7 +3074,7 @@ class Agent:
         msgs = [{"role": "system", "content": self.system}] + self._fit_history(1.0)
         msgs[-1] = {**msgs[-1], "content": (msgs[-1].get("content") or "") + "\n\n" + PLAN_PROMPT}
         try:
-            res = cancellable_chat(self.backend.chat, model, msgs, None, int(self.settings["num_ctx"]),
+            res = geduldig_chat(self.backend.chat, model, msgs, None, int(self.settings["num_ctx"]),
                                    lambda d: None, lambda: self._stop)
         except (BackendError, ToolsUnsupported):
             return
@@ -3503,7 +3515,7 @@ class Agent:
             return "", []
         caps = self.backend.capabilities(self.settings["model"]) if hasattr(self.backend, "capabilities") else None
         sees = caps is None or not caps or "vision" in caps      # unbekannt (anderer Server) → versuchen
-        budget = int(min(60000, int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.35))
+        budget = int(min(600000 if viel_platz(self.settings) else 60000, int(self.settings["num_ctx"]) * CHARS_PER_TOKEN * 0.35))
         parts, images, blind, read = [], [], [], []
         for a in atts:
             name, kind = a["name"], a["kind"]
@@ -3906,10 +3918,10 @@ class Agent:
             think_cuts = 0
             repeat_nudges = 0
             fit_scale = 1.0
-            ctx_retries = parse_retries = parse_fehler = 0
+            ctx_retries = parse_retries = parse_fehler = aussetzer = 0
             abgeschnitten = 0          # hintereinander an der Obergrenze verlorene Werkzeugaufrufe
             if hasattr(self.backend, "platz"):
-                self.backend.platz = PLATZ_CLOUD if viel_platz(self.settings) else PLATZ
+                self.backend.platz = PLATZ_CLOUD if schnell(self.settings) else PLATZ
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
@@ -4043,8 +4055,8 @@ class Agent:
                 if hasattr(self.backend, "think_budget"):
                     self.backend.think_budget = think_limit(int(self.settings["num_ctx"]), int(
                         prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)), big, ist_umbau(self._turn_text))
-                    if viel_platz(self.settings):
-                        self.backend.think_budget = THINK_CLOUD
+                    if schnell(self.settings):       # höchstens rund ein Drittel des Gedächtnisses
+                        self.backend.think_budget = min(THINK_CLOUD, int(self.settings["num_ctx"]))
                     if kurz:
                         self.backend.think_budget = THINK_SHORT
                 self.backend.laufend, t_ruf = None, time.perf_counter()
@@ -4069,7 +4081,7 @@ class Agent:
                             parse_retries += 1
                             parse_fehler += 1
                             if hasattr(self.backend, "platz"):      # Ollama bis 0.40.25 meldet so auch abgeschnittene Aufrufe
-                                self.backend.platz = 2 * PLATZ_CLOUD if viel_platz(self.settings) else PLATZ_MAX
+                                self.backend.platz = 2 * PLATZ_CLOUD if schnell(self.settings) else PLATZ_MAX
                             if self.native_tools and self.settings["tool_mode"] == "auto" \
                                     and (parse_retries == 2 or parse_fehler >= UNLESBAR_MAX):
                                 self._switch_to_text_mode()
@@ -4082,6 +4094,18 @@ class Agent:
                             self.emit({"type": "notice", "turn": tid, "text":
                                        sprache.t("Der Modell-Server konnte einen Werkzeugaufruf nicht lesen – "
                                        "AI Code Assistant fragt noch einmal …")})
+                            continue
+                        geduld = WARTEN_ALLEIN if self.settings.get("unattended") else WARTEN
+                        if isinstance(e, Voruebergehend) and aussetzer < len(geduld):
+                            # Ein überlasteter Dienst oder eine kurz unterbrochene Leitung beendete sonst den ganzen Auftrag
+                            pause = max(geduld[aussetzer], e.warten)
+                            aussetzer += 1
+                            budget = max(budget, _step + 2)
+                            self.emit({"type": "text_replace", "turn": tid, "text": ""})
+                            self.emit({"type": "notice", "turn": tid, "text":
+                                       sprache.t("Das Cloud-Modell ist gerade nicht erreichbar – AI Code Assistant versucht es in {0} "
+                                       "Sekunden noch einmal ({1} von {2}) …", round(pause), aussetzer, len(geduld))})
+                            abwarten(pause, lambda: self._stop)
                             continue
                         # Verlauf passt doch nicht in den Kontext: stärker kürzen und noch einmal versuchen,
                         # statt die Arbeit abzubrechen
@@ -4113,6 +4137,7 @@ class Agent:
                     if kurz:                       # gilt nur für diesen Aufruf, nicht für Helfer danach
                         self.backend.think_budget = THINK_LIMIT
                 ohne_denken, no_think_next, kurz_gedacht = no_think_next, False, kurz
+                aussetzer = 0
                 parse_retries = 0              # gezählt wird hintereinander, nicht über einen langen Auftrag hinweg
                 filt.flush()
                 self._atem_rufe(res)
@@ -4199,7 +4224,7 @@ class Agent:
                     # dabei galt ein Limit von 3000 Token. Die Datei passte nicht hinein, übrig blieb nur der Satz davor.
                     abgeschnitten += 1
                     if hasattr(self.backend, "platz"):
-                        self.backend.platz = 2 * PLATZ_CLOUD if viel_platz(self.settings) else PLATZ_MAX
+                        self.backend.platz = 2 * PLATZ_CLOUD if schnell(self.settings) else PLATZ_MAX
                     no_think_next, kurz_gedacht = ohne_denken, False          # nicht noch einmal von vorn überlegen
                     budget = max(budget, _step + 2)
                     from . import protokoll
@@ -4660,7 +4685,7 @@ class Agent:
                     break
                 extra_note = ""
                 over_note = ""
-                most_calls = MAX_CALLS_CLOUD if viel_platz(self.settings) else MAX_CALLS_PER_REPLY
+                most_calls = MAX_CALLS_CLOUD if schnell(self.settings) else MAX_CALLS_PER_REPLY
                 if len(calls) > most_calls:
                     # Ausreißer: Ein Modell hat einmal 57 fast gleiche Aufrufe in einer Antwort geschickt. Doppelte
                     # weglassen, höchstens most_calls ausführen und dem Modell sagen, was passiert ist.
@@ -4899,7 +4924,9 @@ class Agent:
                     live_at = edits_done
                     self._emit_live_changes(tid)
                 reads = sum(c["name"] != "run_command" for c in calls)       # Tests vorab laufen lassen ist kein Lesen
-                streak = 0 if edits_done or report_mode or action_nudges >= 99 else streak + reads
+                # Große Modelle lesen viele Dateien in einer Antwort: Das ist ein Schritt, sonst hieße es nach drei Antworten
+                # „Schon 50 Schritte nur gelesen“. Lokal zählt jeder Zugriff, dort kostet jeder Zeit.
+                streak = 0 if edits_done or report_mode or action_nudges >= 99 else streak + (min(reads, 1) if schnell(self.settings) else reads)
                 if streak and reads and step_fresh and read_credit > 0:
                     read_credit -= 1
                     budget += 1
@@ -5427,7 +5454,7 @@ class Agent:
             try:
                 if direct and think_was is not None:
                     self.backend.think = False
-                res = cancellable_chat(self.backend.chat, self.settings["model"], msgs, None if final else specs,
+                res = geduldig_chat(self.backend.chat, self.settings["model"], msgs, None if final else specs,
                                        num_ctx, lambda d: None, lambda: self._stop)
             except ToolsUnsupported:
                 return ToolResult("delegate_task is not available with this model. Use search/read_file yourself.",

@@ -1690,5 +1690,7 @@
  " Vermutlich fehlen nur die Pakete des Projekts: „{0} install“ im Projektordner holt sie.": " Probably only the project's packages are missing: “{0} install” in the project folder gets them.",
  "XML-Views und Controller auf erfundene Controls, Eigenschaften und Ereignisse prüfen (OpenUI5 zum Nachschlagen)": "Check XML views and controllers for invented controls, properties and events (OpenUI5 for looking things up)",
  "Syntax, Klammern und Variablen prüfen, auch in AMDP-Methoden": "Check syntax, brackets and variables, also in AMDP methods",
- "Hinweise auf unbekannte SAP-Klassen, Methoden und Parameter (SAP-Standard zum Nachschlagen)": "Hints on unknown SAP classes, methods and parameters (SAP standard for looking things up)"
+ "Hinweise auf unbekannte SAP-Klassen, Methoden und Parameter (SAP-Standard zum Nachschlagen)": "Hints on unknown SAP classes, methods and parameters (SAP standard for looking things up)",
+ "Das Cloud-Modell ist gerade nicht erreichbar – AI Code Assistant versucht es in {0} Sekunden noch einmal ({1} von {2}) …": "The cloud model cannot be reached right now – AI Code Assistant tries again in {0} seconds ({1} of {2}) …",
+ "Die Verbindung zum Cloud-Modell brach mitten in der Antwort ab.": "The connection to the cloud model broke off in the middle of the answer."
 }

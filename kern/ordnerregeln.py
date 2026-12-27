@@ -13,6 +13,7 @@ from .project import IGNORE_DIRS
 from .projektregeln import OTHER_FILES, _find_other
 
 MAX_CHARS = 6000              # zusammen je Einfügung (bei kleinem Gedächtnis weniger)
+MAX_CHARS_BIG = 24000         # … bei großem Gedächtnis (ab 32.768 Token wächst es mit)
 MAX_READ = 200_000
 PATH_ARGS = ("path", "source", "target")
 TOOLS = {"read_file", "search", "edit_file", "write_file", "restore_file", "move_file", "rename_symbol",
@@ -84,7 +85,7 @@ class FolderRules:
                 new.append((rel, text))
         if not new:
             return "", []
-        left = max(1200, min(MAX_CHARS, int(num_ctx * 3 * 0.06)))
+        left = max(1200, min(MAX_CHARS_BIG, int(num_ctx * 3 * 0.06)))
         parts: list[str] = []
         for rel, text in reversed(new):              # der tiefste Ordner bekommt zuerst Platz
             if len(text) > left:

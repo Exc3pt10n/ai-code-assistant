@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from . import checkpoint, gitchat, hook_ereignisse, lint, sprache
-from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat
+from .backends import BackendError, Cancelled, ToolsUnsupported, geduldig_chat, viel_platz
 from .github import SECRET_PATTERNS, default_branch
 
 NAMEN = ("review", "security")
@@ -28,6 +28,8 @@ MAX_AUFRUFE = 2 * (MAX_SUCHE + MAX_NACHPRUEFEN)     # jeder Aufruf darf einmal w
                          # Nachprüfen ausfällt (gesehen 23.12.2026: zwei echte Fehler blieben ungeprüft)
 MAX_JE_PORTION = 8       # mehr Funde je Portion sind bei kleinen Modellen fast immer geraten
 PORTION = 12000          # Zeichen Code je Aufruf (bei kleinem Gedächtnis weniger)
+MAL_CLOUD = 5            # großes Cloud-Modell: so viel mal mehr Code je Aufruf, damit es Zusammenhänge über Dateien hinweg sieht
+DENKEN_CLOUD = 60000     # … und so viele Zeichen Überlegung je Aufruf
 UMFELD = 35              # Zeilen über und unter dem Fund beim Nachprüfen
 ANTWORT_MAX = 8000       # so viel Antwort wird gelesen; danach dreht sich das Modell meist im Kreis
 RANG = {"hoch": 0, "mittel": 1, "gering": 2}
@@ -548,7 +550,7 @@ def _aus_json(text: str, pfade: list[str]) -> list[Fund]:
     return out
 
 
-def funde_lesen(antwort: str, pfade: list[str]) -> tuple[list[Fund], bool]:
+def funde_lesen(antwort: str, pfade: list[str], hoechstens: int = MAX_JE_PORTION) -> tuple[list[Fund], bool]:
     """Antwort des Modells → (Funde, verstanden?). Liest auch Tabellen, Listen, JSON und freie Zeilen mit Ort."""
     text = re.sub(r"<think>.*?(</think>|$)", "", antwort or "", flags=re.S).strip()
     funde = _aus_json(text, pfade)
@@ -583,7 +585,7 @@ def funde_lesen(antwort: str, pfade: list[str]) -> tuple[list[Fund], bool]:
                 if len(rest) > 8:
                     funde.append(Fund(_schwere(z[:o.start()] or z), _pfad(o.group(1), pfade), int(o.group(2)), rest))
     if funde:
-        return funde[:MAX_JE_PORTION], True
+        return funde[:hoechstens], True
     return [], bool(_KEINE.search(text))
 
 
@@ -634,6 +636,8 @@ class Pruefung:
         self.args = cmd.get("args", "").split("\n\n[The user said", 1)[0]       # „weiter“ nach einem Abbruch
         self.calls, self.tools = calls_stats, tool_stats
         self.aufrufe = 0
+        self.mal = MAL_CLOUD if viel_platz(agent.settings) else 1
+        self.je_portion = MAX_JE_PORTION * (3 if self.mal > 1 else 1)
         self.zu_lang = 0                                      # so oft nacheinander kam bei der Suche nur eine Überlegung
         self.roh: list[str] = []                              # Antworten, die sich nicht auswerten ließen
         self.fehler: list[str] = []
@@ -681,15 +685,17 @@ class Pruefung:
             def zaehlen(d):
                 laenge[0] += len(d)
             try:
+                if self.mal > 1 and grenze is not None:
+                    a.backend.think_budget = DENKEN_CLOUD
                 if versuch and denken is not None:
                     a.backend.think = False
                 elif suche and grenze and self.zu_lang >= 2:
                     # Zweimal nacheinander zu lange überlegt: Der zweite Versuch bekommt ohnehin nur das Ende der
                     # Überlegung. Gemessen 23.12.2026: 351 von 505 Sekunden steckten in abgebrochenen Überlegungen.
                     a.backend.think_budget = min(grenze, NOTIZEN)
-                res = cancellable_chat(a.backend.chat, a.settings["model"], [{"role": "user", "content": prompt + notizen}], None,
-                                       int(a.settings["num_ctx"]), zaehlen,
-                                       lambda: True if a._stop else "cut" if laenge[0] > ANTWORT_MAX else False)
+                res = geduldig_chat(a.backend.chat, a.settings["model"], [{"role": "user", "content": prompt + notizen}], None,
+                                    int(a.settings["num_ctx"]), zaehlen,
+                                    lambda: True if a._stop else "cut" if laenge[0] > ANTWORT_MAX * self.mal else False)
             finally:
                 if versuch and denken is not None:
                     a.backend.think = denken
@@ -738,7 +744,7 @@ class Pruefung:
         prompt = SUCHE.format(
             sprache=sprache.name(),
             fokus=" that an attacker could use" if self.sicherheit else "",
-            worauf=LUECKEN if self.sicherheit else FEHLER, max=MAX_JE_PORTION,
+            worauf=LUECKEN if self.sicherheit else FEHLER, max=self.je_portion,
             marken=("Lines marked + are new or changed, lines marked - were removed. Report problems in the changed "
                     "lines or caused by them." if u.diff else "The number before | is the line number."),
             nutzer=f"- The user asks you to pay attention to: {text[:600]}" if text else "",
@@ -749,7 +755,7 @@ class Pruefung:
 
         def los():
             antwort = self._fragen(prompt, suche=True)
-            funde, klar = funde_lesen(antwort, pfade)
+            funde, klar = funde_lesen(antwort, pfade, self.je_portion)
             if not klar and antwort:
                 self.roh.append(antwort)
             n = len(funde)
@@ -835,7 +841,7 @@ class Pruefung:
                                     "einmal gelesen.", n))
         if u.diff:
             funktionen_ergaenzen(self.a.project, u)
-        groesse = max(2500, min(PORTION, int(int(self.a.settings["num_ctx"]) * 3.2 * 0.45)))
+        groesse = max(2500, min(PORTION * self.mal, int(int(self.a.settings["num_ctx"]) * 3.2 * 0.45)))
         teile = portionen(u.abschnitte, groesse)
         if len(teile) > MAX_SUCHE:
             def wichtig(t):
@@ -861,7 +867,7 @@ class Pruefung:
         for f in funde:
             self._vorab(f, u)
         offen = sorted((f for f in funde if f.stand == "offen"), key=lambda f: RANG[f.schwere])
-        for f in offen[:MAX_NACHPRUEFEN]:
+        for f in offen[:MAX_NACHPRUEFEN * (2 if self.mal > 1 else 1)]:
             if self.aufrufe >= MAX_AUFRUFE:
                 break
             try:

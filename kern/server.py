@@ -372,7 +372,7 @@ class App:
                 "notes": len(notizen.alle(None if is_free_dir(self.project.root) else self.project.root)),
                 "rule_files": [] if is_free_dir(self.project.root) else
                 [{"name": f["name"], "chars": f["chars"], "cut": f["cut"]}
-                 for f in projektregeln.other_files(self.project.root)],
+                 for f in projektregeln.other_files(self.project.root, int(self.settings["num_ctx"]))],
                 "hooks": 0 if is_free_dir(self.project.root) else hooks.count(self.project.root) + hook_ereignisse.anzahl(self.project.root),
                 "approvals": [] if is_free_dir(self.project.root) else freigaben.load(self.project.root),
             },
@@ -486,8 +486,8 @@ class App:
             self._cloud_gedaechtnis(fragen=False)        # fehlt die Angabe noch, holt warmup() sie im Hintergrund
         elif war_cloud and self.settings.get("num_ctx_local"):
             self.settings.update(num_ctx=int(self.settings["num_ctx_local"]), num_ctx_local=0)
-        if self.agent and war_cloud != jetzt_cloud:
-            self.agent.system = None
+        if self.agent and self.settings["model"] != old_model:
+            self.agent.modell_gewechselt()
         if self.settings["model"] and (self.settings["model"] != old_model or old_ctx != self.settings["num_ctx"]
                                        or (clean.get("ctx_auto") and not old_auto) or neue_reserve or new_backend != old_backend):
             threading.Thread(target=self.warmup, daemon=True).start()
@@ -2455,7 +2455,7 @@ def make_handler(app: App):
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
                                       b.get("suite") if b.get("suite") in compare.SUITES else "standard",
-                                      cc if cc in compare.CLOUD_CTX_CHOICES else None)
+                                      cc if cc in (*compare.CLOUD_CTX_CHOICES, compare.VOLL) else None)
                 elif p == "/api/ollama_tuning":
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/crosscheck":

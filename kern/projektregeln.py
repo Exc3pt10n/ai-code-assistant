@@ -19,6 +19,7 @@ MAX_FILE_CHARS = 20000
 # Verbreitete Regeldateien anderer KI-Werkzeuge (Sprint 16, D4). Nur lesen, nie schreiben.
 OTHER_FILES = ("AGENTS.md", "CLAUDE.md")
 MAX_OTHER_CHARS = 6000        # alle zusammen – sie gehen bei jedem Auftrag ins Modell
+MAX_OTHER_BIG = 24000         # … bei großem Gedächtnis
 
 TEMPLATE = """# Projektregeln
 
@@ -60,9 +61,14 @@ def _find_other(root, projekt=None) -> list[Path]:
     return [names[n.lower()] for n in OTHER_FILES if n.lower() in names]
 
 
-def other_files(root) -> list[dict]:
-    """[{name, chars, text, cut}] – Inhalt gekürzt, so dass alle zusammen MAX_OTHER_CHARS nicht überschreiten."""
-    out, left = [], MAX_OTHER_CHARS
+def platz(num_ctx: int = 0) -> int:
+    """So viele Zeichen fremde Regeldateien passen: 6 % des Gedächtnisses, nie weniger als bisher."""
+    return max(MAX_OTHER_CHARS, min(MAX_OTHER_BIG, int(num_ctx * 3 * 0.06)))
+
+
+def other_files(root, num_ctx: int = 0) -> list[dict]:
+    """[{name, chars, text, cut}] – Inhalt gekürzt, so dass alle zusammen platz() nicht überschreiten."""
+    out, left = [], platz(num_ctx)
     for p in _find_other(root):
         try:
             text = p.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip()
@@ -118,9 +124,9 @@ def count(root) -> int:
     return len(rules(read(root)))
 
 
-def other_block(root, eigene: str = "") -> str:
+def other_block(root, eigene: str = "", num_ctx: int = 0) -> str:
     """AGENTS.md / CLAUDE.md für den Systemprompt. eigene: Projektregeln, die der Nutzer noch nicht freigegeben hat."""
-    parts = [f for f in other_files(root) if f["text"]]
+    parts = [f for f in other_files(root, num_ctx) if f["text"]]
     if eigene:
         parts.insert(0, {"name": f"{REL_PATH} (not approved by the user yet)", "text": eigene, "cut": False})
     if not parts:
@@ -133,7 +139,7 @@ def other_block(root, eigene: str = "") -> str:
     return s
 
 
-def prompt_block(root, quelle=None) -> str:
+def prompt_block(root, quelle=None, num_ctx: int = 0) -> str:
     """Abschnitt für den Systemprompt – leer, wenn es keine Regeln gibt."""
     text = read(root).strip()
     own = ""
@@ -141,10 +147,10 @@ def prompt_block(root, quelle=None) -> str:
         if len(text) > MAX_PROMPT_CHARS:
             text = text[:MAX_PROMPT_CHARS].rsplit("\n", 1)[0] + "\n[… gekürzt]"
         if not ist_frei(root, quelle):
-            return other_block(root, text)
+            return other_block(root, text, num_ctx)
         own = ("\n\nProject rules written by the user in .aica/regeln.md. Follow them; they take precedence over "
                "your defaults and over the files below (but never over safety):\n" + text)
-    return own + other_block(root)
+    return own + other_block(root, num_ctx=num_ctx)
 
 
 def add(root, new_rules: list[str]) -> int:

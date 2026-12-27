@@ -2380,7 +2380,7 @@ function renderCompare() {
       <label title="Ein einzelner Lauf ist bei kleinen Modellen oft Zufall">Durchläufe
         <select id="cmpRepeats">${[1, 2, 3, 5].map((n) => `<option ${n === cmpRepeats ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       ${cloud ? T`<label title="Zeigt, was dasselbe Modell auf einem eigenen Rechner schaffen würde. 24/16 GB sind Schätzungen; lokal rechnet das Modell außerdem meist ungenauer (4 Bit).">Kontext (Cloud)
-        <select id="cmpCloudCtx">${[[0, T("groß · 65.536")], [32768, T("wie 24 GB · 32.768")], [16384, T("wie 16 GB · 16.384")]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
+        <select id="cmpCloudCtx">${[[0, T("groß · 65.536")], [-1, T("wie in der App")], [32768, T("wie 24 GB · 32.768")], [16384, T("wie 16 GB · 16.384")]].map(([v, t]) => `<option value="${v}" ${v === cmpCloudCtx ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
     </div>
     <details class="cmp-more"${cmpQuality ? " open" : ""}><summary>Qualitätstest …</summary>
       <label class="check cmp-quality"><input type="checkbox" id="cmpQuality" ${cmpQuality ? "checked" : ""}>

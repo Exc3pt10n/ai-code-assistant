@@ -2,6 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.48 – 27.12.2026
+
+**Neu**
+- **Die App stellt sich auf das Modell ein:** Cloud-Modelle bekommen mehr Freiraum. Sie dürfen auch dann länger nachdenken und schreiben, wenn du ihr Gedächtnis kleiner gestellt hast. Ab 131.072 Token liest `/review` fünfmal so viel Code auf einmal, angehängte Dateien werden erst viel später gekürzt, und Suchergebnisse und Befehlsausgaben sind länger. Für lokale Modelle bleiben diese Grenzen, wie sie sind.
+- **Längere Projektregeln:** `AGENTS.md`, `CLAUDE.md` und Regeln in Unterordnern kürzte die App immer auf 6.000 Zeichen. Jetzt wächst der Platz mit dem Gedächtnis auf bis zu 24.000 Zeichen, auch bei lokalen Modellen.
+- **Modellvergleich wie im Alltag:** Für Cloud-Modelle kannst du beim Gedächtnis „wie in der App“ wählen. Dann läuft der Vergleich mit derselben Größe wie deine Aufträge.
+
+**Behoben**
+- **Aussetzer der Cloud:** War ein Cloud-Modell kurz überlastet oder riss die Verbindung ab, endete der ganze Auftrag. Jetzt versucht es die App bis zu dreimal noch einmal, bei geplanten Aufträgen länger. Ist dein Kontingent aufgebraucht, sagt sie das wie bisher sofort.
+- **Halbe Antworten:** Brach die Verbindung mitten in der Antwort ab, galt der Anfang als fertige Antwort. Jetzt fragt die App noch einmal.
+- **Modellwechsel im Chat:** Konnte ein Modell keine Werkzeuge aufrufen, blieb die App manchmal auch beim nächsten Modell in der einfacheren Betriebsart. Jetzt probiert sie es bei jedem Modell neu.
+- **Zu frühes Drängen:** Las ein Cloud-Modell viele Dateien auf einmal, hieß es nach wenigen Antworten, es solle endlich mit dem Schreiben anfangen. Jetzt zählt das als ein Schritt.
+
 ## 0.30.47 – 27.12.2026
 
 **Neu**

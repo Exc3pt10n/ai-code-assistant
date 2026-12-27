@@ -83,7 +83,7 @@ def test_length_limit_prefers_the_deeper_folder(proj):
     (proj.root / "web/api/CLAUDE.md").write_text("innen\n" * 300, encoding="utf-8")
     for ctx in (4096, 8192, 65536):
         text, _ = ordnerregeln.FolderRules().note(proj, ["web/api/a.py"], [], ctx)
-        room = max(1200, min(ordnerregeln.MAX_CHARS, int(ctx * 0.18)))
+        room = max(1200, min(ordnerregeln.MAX_CHARS_BIG, int(ctx * 0.18)))
         assert len(text) < room + 900 and text.count("innen") > 150, ctx
         assert "read_file web/AGENTS.md shows the rest" in text
 
