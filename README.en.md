@@ -264,7 +264,7 @@ decide who gets it.
 - The GitHub key only goes to individual Git and `gh` network commands to GitHub, never to hooks, tests or unattended tasks.
 - Project rules and commands from `.aica` only count as your words after you approve them. If the file changes, the app asks again.
 - If the database server does not prevent changes itself, the question says so. A login with read-only rights is safest.
-- Updates only come from published releases. A release is only created once all tests on Windows have passed. Every release comes with `SHA256SUMS.txt`, which the updater uses to check every program file.
+- Updates only come from published releases. A release is only created once all tests on Windows have passed. Every release comes with `SHA256SUMS.txt`, which the updater uses to check every program file. From 0.30.56 on, the publisher's signature must match as well.
 - The AI Code Assistant server can only be reached from your own computer and is protected with a key created anew at every start. Web pages in the browser cannot control it remotely.
 - Commands run in the project folder. Without your permission (default), no command is executed.
 - **Block list:** AI Code Assistant never runs certain commands, not even with “Everything without asking”: deleting outside the project folder, formatting drives, shutting down the computer, changing the registry, running scripts from the internet directly, `sudo`. The model is then told that the command is blocked.
