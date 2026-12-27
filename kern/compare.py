@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, aufgaben, beweis, eichung, eigene_aufgaben, grossprojekt, sprache, verlaesslich, verlauf
+from . import __version__, aufgaben, beweis, eichung, eigene_aufgaben, grossprojekt, kontext, sprache, verlaesslich, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
 from .config import CATALOG, Settings, data_dir, default_ctx
@@ -106,6 +106,7 @@ NACHSCHLAGEN = ("ui5", "abap")
 
 # Gedächtnis für Cloud-Modelle im Vergleich: wie eine 16-GB- bzw. 24-GB-Karte lokal (Schätzung) oder groß
 CLOUD_CTX_CHOICES = (16384, 32768, CLOUD_CTX)
+VOLL = -1                 # so viel wie im Alltag: volle Länge des Modells oder die eigene Wahl
 
 
 def tasks_for(suite: str = "standard") -> list[dict]:
@@ -278,7 +279,7 @@ def label(entry: str) -> str:
 STUMM = "der Modell-Server hat gar nicht geantwortet"
 
 SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_tokens", "tool_mode",
-                "max_steps", "command_timeout", "lint", "beweis")
+                "max_steps", "command_timeout", "lint", "beweis", "wie_lokal")
 
 
 def messrahmen(settings) -> str:
@@ -674,7 +675,8 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
                         default_ctx(model)))
         if is_cloud_model(model):
             # läuft bei Ollama in der Cloud – kein Vorladen nötig; auf Wunsch mit dem Gedächtnis wie lokal
-            ctx = int(cloud_ctx) if cloud_ctx else max(ctx, CLOUD_CTX)
+            ctx = (kontext.cloud_ctx(backend, model, base_settings.get("ctx_cloud") or 0) if cloud_ctx == VOLL
+                   else int(cloud_ctx) if cloud_ctx else max(ctx, CLOUD_CTX))
         elif getattr(backend, "name", "") == "ollama" and not quality:
             ctx, _ = fit_context(backend, model, ctx)     # ganz in den Grafikspeicher, sonst sehr langsam
         else:
@@ -684,6 +686,9 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
                "suite": suite}
         emit({"type": "compare", "phase": "modell_fertig", "result": res})
         return res
+    # Mit fester Größe gelten auch in der Cloud die knappen Grenzen für lokale Modelle: Bei der Gegenprobe soll sich nur das
+    # Modell unterscheiden, und ältere Ergebnisse bleiben vergleichbar.
+    base_settings = {**(base_settings if isinstance(base_settings, dict) else base_settings.values), "wie_lokal": is_cloud_model(model) and cloud_ctx != VOLL}
     load_s = round(time.perf_counter() - t0, 1)
     res = {"model": name, "quality": quality, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
            "tasks": [], "suite": suite}

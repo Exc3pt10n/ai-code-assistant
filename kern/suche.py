@@ -171,7 +171,7 @@ def _klasse(rel: str) -> int:
     return 1 if is_test_path(rel) else 0
 
 
-def _verteilen(gruppen: dict[str, list[Treffer]]) -> dict[str, int]:
+def _verteilen(gruppen: dict[str, list[Treffer]], mal: int = 1) -> dict[str, int]:
     """Wie viele Treffer je Datei gezeigt werden (vom Anfang der Listen): reihum, Code zuerst, ein Viertel bleibt für
     Tests und Beiwerk."""
     zahl = dict.fromkeys(gruppen, 0)
@@ -188,7 +188,7 @@ def _verteilen(gruppen: dict[str, list[Treffer]]) -> dict[str, int]:
                         break
                     t = gruppen[rel][zahl[rel]]
                     kosten = len(ausschnitt(t.text, t.spalte)) + 8 + (0 if zahl[rel] else len(rel))
-                    if zeilen + 1 > MAX_ZEILEN * anteil or zeichen + kosten > MAX_ZEICHEN * anteil:
+                    if zeilen + 1 > MAX_ZEILEN * mal * anteil or zeichen + kosten > MAX_ZEICHEN * mal * anteil:
                         return
                     zahl[rel] += 1
                     zeilen, zeichen = zeilen + 1, zeichen + kosten
@@ -206,8 +206,8 @@ def _nummern(nummern: list[int], hoechstens: int = 25) -> str:
     return ", ".join(map(str, nummern[:hoechstens])) + (" …" if len(nummern) > hoechstens else "")
 
 
-def ausgabe(project, treffer: list[Treffer], namen: list[str]) -> str:
-    """Text für das Modell. Weggelassene Treffer werden mit Zeilennummer oder Dateiname genannt, nie verschwiegen."""
+def ausgabe(project, treffer: list[Treffer], namen: list[str], mal: int = 1) -> str:
+    """Text für das Modell, bei viel Platz mal so lang. Weggelassene Treffer werden mit Zeilennummer oder Dateiname genannt, nie verschwiegen."""
     defs = definitionen(project, namen, treffer)
     teile: list[str] = []
     if defs:
@@ -222,12 +222,12 @@ def ausgabe(project, treffer: list[Treffer], namen: list[str]) -> str:
             gruppen.setdefault(t.rel, []).append(t)
     if defs:
         teile.append("Other matches:" if gruppen else "No other matches.")
-    if len(treffer) > MAX_ZEILEN:               # es wird gekürzt: Köpfe von Funktionen und Klassen gehen vor
+    if len(treffer) > MAX_ZEILEN * mal:               # es wird gekürzt: Köpfe von Funktionen und Klassen gehen vor
         for rel, liste in gruppen.items():
             datei = project.files.get(rel)
             koepfe = {x[0] for x in (datei.outline if datei else None) or []}
             liste.sort(key=lambda t: (t.nr not in koepfe, t.nr))
-    zahl = _verteilen(gruppen)
+    zahl = _verteilen(gruppen, mal)
     for rel, liste in gruppen.items():
         n = zahl[rel]
         if not n:

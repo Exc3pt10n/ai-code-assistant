@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import socket
 import threading
 import time
@@ -30,6 +31,14 @@ from . import sprache
 
 class BackendError(Exception):
     pass
+
+
+class Voruebergehend(BackendError):
+    """Aussetzer eines Cloud-Modells (überlastet, Verbindung weg): Dieselbe Anfrage kann gleich darauf gelingen."""
+
+    def __init__(self, text: str, warten: float = 0):
+        super().__init__(text)
+        self.warten = warten              # so lange bittet der Server zu warten (Retry-After), 0 = keine Angabe
 
 
 class ToolsUnsupported(BackendError):
@@ -61,6 +70,9 @@ CLOUD_CTX = 65536     # Gedächtnis für Cloud-Modelle, solange Ollama nicht sag
 VIEL_PLATZ = 131072   # ab hier entfallen bei Cloud-Modellen die knappen Grenzen, die für lokale Modelle gedacht sind
 
 
+SCHNELL_AB = 32768    # darunter fehlt auch einem schnellen Modell der Platz für lange Überlegungen
+
+
 def is_cloud_model(name: str | None) -> bool:
     """Ollama-Cloud-Modell? Erkennbar am Namen: „kimi-k2.6:cloud“, „gpt-oss:120b-cloud“."""
     n = (name or "").strip().lower()
@@ -75,11 +87,42 @@ def viel_platz(settings) -> bool:
     return is_cloud_model(settings.get("model")) and int(settings.get("num_ctx") or 0) >= VIEL_PLATZ
 
 
+def schnell(settings) -> bool:
+    """Cloud-Modell mit brauchbarem Gedächtnis? Dann kosten Nachdenken und lange Antworten Sekunden statt Minuten.
+
+    Hängt am Tempo, nicht am Platz: Wer das Gedächtnis kleiner wählt, um Kontingent zu sparen, wird sonst doch gebremst."""
+    if settings.get("wie_lokal"):         # Modellvergleich: gleiche Bedingungen wie für ein lokales Modell
+        return False
+    return is_cloud_model(settings.get("model")) and int(settings.get("num_ctx") or 0) >= SCHNELL_AB
+
+
 def ctx_limit(info: dict) -> int | None:
     """Größtes Gedächtnis des Modells laut „model_info“. Bei Cloud-Modellen fehlen dort die meisten anderen Angaben."""
     werte = [v for k, v in (info or {}).items() if k.endswith(".context_length") and isinstance(v, (int, float)) and v > 0]
     eigen = (info or {}).get(f"{(info or {}).get('general.architecture')}.context_length")
     return int(eigen if eigen in werte else max(werte)) if werte else None
+
+
+WARTEN = (3, 10, 30)              # Sekunden vor dem zweiten, dritten und vierten Versuch bei einem Aussetzer
+WARTEN_ALLEIN = (3, 10, 30, 120, 300)     # niemand sitzt davor (geplant, Nachtschicht): länger dranbleiben
+WARTEN_MAX = 60                   # verlangt der Server mehr, ist es die Nutzungsgrenze und kein Aussetzer
+_AUSSETZER = re.compile(r"overload|unavailable|temporar|try again|bad gateway|gateway time|internal server error|\beof\b|"
+                        r"connection (?:reset|closed|aborted)|upstream|\b50[0234]\b", re.I)
+_GRENZE = re.compile(r"usage|quota|weekly|hourly|daily|session limit|limit reached|upgrade|credit|subscription", re.I)
+_NICHT_NOCHMAL = re.compile(r"pars(?:e|ing)|tool[ _]call|context (?:length|window)|too long|wrapper", re.I)
+
+
+def aussetzer(model: str | None, msg: str, code: int = 0, warten: float = 0) -> bool:
+    """Lohnt es sich, dieselbe Anfrage gleich noch einmal zu schicken? Nur bei Cloud-Modellen: Lokal hieße das neu laden.
+
+    Codes laut docs.ollama.com/api/errors: 502 nicht erreichbar, 503 überlastet, 429 auch bei aufgebrauchtem Kontingent."""
+    if not is_cloud_model(model) or _NICHT_NOCHMAL.search(msg):
+        return False
+    if code == 429:
+        return 0 < warten <= WARTEN_MAX or not warten and not _GRENZE.search(msg)
+    if code:
+        return code in (500, 502, 503, 504)
+    return bool(_AUSSETZER.search(msg)) and not _GRENZE.search(msg)
 
 
 def cloud_error(model: str | None, msg: str) -> str:
@@ -150,9 +193,45 @@ def _post_stream(url: str, payload: dict, timeout: float = 600):
         body = e.read().decode("utf-8", "replace")
         if "support" in body.lower() and "tool" in body.lower():
             raise ToolsUnsupported(body) from None
-        raise BackendError(cloud_error(payload.get("model"), f"HTTP {e.code}: {body[:500]}")) from None
-    except (urllib.error.URLError, OSError) as e:
-        raise BackendError(sprache.t("Modell-Server nicht erreichbar ({0}): {1}", url, e)) from None
+        model, text = payload.get("model"), f"HTTP {e.code}: {body[:500]}"
+        try:
+            warten = float((e.headers or {}).get("Retry-After") or 0)
+        except ValueError:                # auch ein Datum ist erlaubt
+            warten = 0
+        if aussetzer(model, body, e.code, warten):
+            raise Voruebergehend(cloud_error(model, text), warten) from None
+        raise BackendError(cloud_error(model, text)) from None
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        text = sprache.t("Modell-Server nicht erreichbar ({0}): {1}", url, e)
+        grund = getattr(e, "reason", e)
+        if is_cloud_model(payload.get("model")) and isinstance(grund, (ConnectionResetError, http.client.HTTPException)):
+            raise Voruebergehend(text) from None
+        raise BackendError(text) from None
+
+
+def abwarten(sekunden: float, should_stop) -> None:
+    """Warten, ohne „Stopp“ zu überhören."""
+    ende = time.monotonic() + sekunden
+    while (rest := ende - time.monotonic()) > 0:
+        if should_stop() is True:
+            raise Cancelled()
+        time.sleep(min(0.25, rest))
+
+
+def geduldig_chat(chat: Callable, model, messages, tools, num_ctx, on_token, should_stop):
+    """Wie cancellable_chat, übersteht aber Aussetzer eines Cloud-Modells. Für Aufrufe, die nichts in den Chat schreiben."""
+    gezeigt = [0]
+
+    def zaehlen(d):
+        gezeigt[0] += 1
+        on_token(d)
+    for warten in (*WARTEN, None):
+        try:
+            return cancellable_chat(chat, model, messages, tools, num_ctx, zaehlen, should_stop)
+        except Voruebergehend as e:
+            if warten is None or gezeigt[0]:
+                raise
+            abwarten(max(warten, e.warten), should_stop)
 
 
 def cancellable_chat(chat: Callable, model, messages, tools, num_ctx, on_token, should_stop, poll: float = 0.25):
@@ -476,6 +555,16 @@ class OllamaBackend:
                             **({"images": m["images"]} if m.get("images") else {})})
         return out
 
+    @staticmethod
+    def _zeilen(resp, model: str):
+        """Zeilen der Antwort. Reißt die Verbindung zu einem Cloud-Modell ab, ist das ein Aussetzer und kein Programmfehler."""
+        try:
+            yield from resp
+        except (ConnectionError, http.client.HTTPException) as e:
+            if not is_cloud_model(model):
+                raise
+            raise Voruebergehend(sprache.t("Die Verbindung zum Cloud-Modell brach mitten in der Antwort ab.") + f" ({e})") from None
+
     def chat(self, model: str, messages: list[dict], tools: list | None, num_ctx: int,
              on_token: Callable[[str], None], should_stop: Callable[[], bool]) -> ChatResult:
         # Denkende Modelle (z. B. qwen3) schreiben vor der Antwort eine Überlegung; die zählt bei Ollama
@@ -505,8 +594,9 @@ class OllamaBackend:
         self._mark_used(model)
         resp = _post_stream(self.url + "/api/chat", payload)
         first_token = None
+        fertig = False
         with resp:
-            for line in resp:
+            for line in self._zeilen(resp, model):
                 self.rx += 1
                 stop = should_stop()
                 if stop == "cut":
@@ -521,7 +611,7 @@ class OllamaBackend:
                     err = msg["error"]
                     if "tool" in err.lower() and "support" in err.lower():
                         raise ToolsUnsupported(err)
-                    raise BackendError(cloud_error(model, err))
+                    raise (Voruebergehend if aussetzer(model, err) else BackendError)(cloud_error(model, err))
                 m = msg.get("message") or {}
                 if m.get("thinking"):           # Überlegung (getrennt geliefert) – zählt als Schreibzeit
                     if first_token is None:
@@ -552,6 +642,7 @@ class OllamaBackend:
                     res.tool_calls.append({"id": uuid.uuid4().hex[:8], "name": fn.get("name", ""),
                                            "arguments": args or {}})
                 if msg.get("done"):
+                    fertig = True
                     res.am_limit = msg.get("done_reason") == "length"
                     res.prompt_tokens = msg.get("prompt_eval_count")
                     res.completion_tokens = msg.get("eval_count")
@@ -561,6 +652,9 @@ class OllamaBackend:
                         res.gen_ms = msg["eval_duration"] / 1e6
                     if msg.get("load_duration") is not None:
                         res.load_ms = msg["load_duration"] / 1e6
+        if not fertig and not res.cut and is_cloud_model(model):
+            # Ohne „done“ ist die Antwort laut Ollama unvollständig, auch bei HTTP 200. Sonst gälte der Anfang als ganze Antwort.
+            raise Voruebergehend(sprache.t("Die Verbindung zum Cloud-Modell brach mitten in der Antwort ab."))
         res.content = "".join(parts)
         res.thinking = "".join(think_parts)
         t1 = time.perf_counter()

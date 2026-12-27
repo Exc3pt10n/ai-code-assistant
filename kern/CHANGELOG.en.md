@@ -2,6 +2,19 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.48 – December 27, 2026
+
+**New**
+- **The app adapts to the model:** Cloud models get more freedom. They may think and write longer even if you have set their memory to a smaller size. From 131,072 tokens, `/review` reads five times as much code at once, attached files are shortened much later, and search results and command output are longer. These limits stay as they are for local models.
+- **Longer project rules:** The app always cut `AGENTS.md`, `CLAUDE.md` and rules in subfolders to 6,000 characters. The space now grows with the memory, up to 24,000 characters, for local models too.
+- **Model comparison like in everyday use:** For cloud models you can choose “same as in the app” as memory. The comparison then runs with the same size as your tasks.
+
+**Fixed**
+- **Short cloud outages:** If a cloud model was briefly overloaded or the connection dropped, the whole task ended. The app now tries again up to three times, and longer for scheduled tasks. If your quota is used up, it still tells you right away.
+- **Half answers:** If the connection broke off in the middle of an answer, the beginning was taken for the finished answer. The app now asks again.
+- **Switching models in a chat:** If a model could not call tools, the app sometimes stayed in the simpler mode for the next model too. It now tries again with every model.
+- **Pushing too early:** If a cloud model read many files at once, it was told after a few answers to finally start writing. This now counts as one step.
+
 ## 0.30.47 – December 27, 2026
 
 **New**
