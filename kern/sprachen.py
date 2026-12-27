@@ -68,6 +68,7 @@ def overview() -> dict:
     def item(text, ok, tool=None):
         return {"text": text, "ok": bool(ok), "tool": tool}
 
+    from .nachschlagen import vorhanden
     langs = [
         {"name": "Python", "items": [
             item(sprache.t("Programme und Tests ausführen"), have["python"], "python"),
@@ -80,6 +81,9 @@ def overview() -> dict:
             item(sprache.t("Syntaxprüfung und gelöschte Exporte"), have["node"], "node"),
             item(sprache.t("Typfehler (Sprachserver)"), lsp_on and have["typescript-language-server"],
                  "typescript-language-server")]},
+        {"name": "UI5", "items": [
+            item(sprache.t("XML-Views und Controller auf erfundene Controls, Eigenschaften und Ereignisse prüfen (OpenUI5 zum Nachschlagen)"),
+                 vorhanden("openui5"))]},
         {"name": "Java", "items": [
             item(sprache.t("Übersetzen und Tests ausführen (Maven oder Gradle)"), have["java"], "java")]},
         {"name": "C#", "items": [
@@ -107,13 +111,14 @@ def overview() -> dict:
             item(sprache.t("Selbsttest für SQLite / portables SQL"), True),
             item(sprache.t("Abfragen in deiner Datenbank ausführen (Einstellungen → Erweiterungen)"), db)]},
         {"name": "SQLScript (SAP HANA)", "items": [
-            item(sprache.t("Blöcke und deklarierte Variablen prüfen"), True),
+            item(sprache.t("Syntax, Klammern und Variablen prüfen, auch in AMDP-Methoden"), True),
             item(sprache.t("SELECT-Abfragen in deiner HANA-Datenbank ausführen (Einstellungen → Erweiterungen)"), hana),
             item(sprache.t("Prozeduren ausführen – nur im HANA-System"), False)]},
         {"name": "ABAP", "items": [
             item(sprache.t("Syntaxprüfung offline (abaplint)"), have["abaplint"] and have["node"], "abaplint"),
             item(sprache.t("ABAP-Unit lokal ausführen (Transpiler, ohne SAP-System)"), abapunit.ready(), "abap-unit"),
             item(sprache.t("Selbsttest für ABAP-Klassen (Testklasse wird danach gelöscht)"), abapunit.ready(), "abap-unit"),
+            item(sprache.t("Hinweise auf unbekannte SAP-Klassen, Methoden und Parameter (SAP-Standard zum Nachschlagen)"), vorhanden("sap-abap")),
             item(sprache.t("SAP-Tabellen und Funktionsbausteine – nur im SAP-System"), False)],
          "action": None if abapunit.ready() else {
              "id": "abapunit", "label": sprache.t("ABAP-Unit einrichten"),

@@ -1671,5 +1671,7 @@
  "Dafür richtet Windows zuerst WSL ein, den Linux-Teil von Microsoft. Das braucht einmal Administratorrechte und einen Neustart.": "Windows first sets up WSL for this, the Linux part from Microsoft. This needs administrator rights once and a restart.",
  "{0} Darf dieser Befehl im Linux ins Internet?": "{0} May this command access the internet from the Linux?",
  "Meist geht es darum, Pakete zu laden. Der Befehl kennt die Kopie deines Projekts und erreicht in dieser Zeit auch dein Heimnetz. Danach ist das Netz wieder zu.": "This is usually about downloading packages. The command knows the copy of your project and can also reach your home network during this time. Afterwards the network is closed again.",
- "Einmal erlauben": "Allow once"
+ "Einmal erlauben": "Allow once",
+ "Freiwillig: weitere Nachschlagewerke": "Optional: more references",
+ "Das geöffnete Projekt braucht sie nicht. In passenden Projekten und im Modellvergleich kann das Modell darin nachsehen, ob es einen Namen wirklich gibt.": "The open project does not need them. In matching projects and in the model comparison, the model can look up in them whether a name really exists."
 }

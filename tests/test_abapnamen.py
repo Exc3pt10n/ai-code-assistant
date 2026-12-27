@@ -146,7 +146,7 @@ def test_werkzeug_fuer_das_modell(lager, projekt):
 
 
 def test_nur_fuer_abap_projekte(lager, projekt, tmp_path):
-    kennung = lambda root: [t["id"] for t in werkzeuge.plan(["x"], root) if t["id"].startswith("nachschlagen:")]  # noqa: E731
+    kennung = lambda root: [t["id"] for t in werkzeuge.plan(["x"], root) if t["id"].startswith("nachschlagen:") and not t.get("optional")]  # noqa: E731
     assert n.bedarf(projekt) == [a.SLUG] and n.fehlend(projekt) == []
     (lager / "quelle.json").unlink()
     assert kennung(projekt) == [f"nachschlagen:{a.SLUG}"] and n.quellen(projekt) == []

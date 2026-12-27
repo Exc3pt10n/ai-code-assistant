@@ -165,11 +165,14 @@ def _have(cid: str) -> bool:
 NUR_FUER = {"php": (".php",), "dotnet": (".cs", ".csproj", ".sln"), "csharp-ls": (".cs", ".csproj", ".sln"), "abapunit": (".abap",)}
 
 
+# Nachschlagewerke, die auch ohne passendes Projekt angeboten werden, mit ungefährer Größe in MB (Plugins: 30)
+WERKE = {"openui5": 3, "sap-abap": 15, "schema-org": 1, "wordpress": 30}
 NACHSCHLAGEN = "nachschlagen:"        # Kennung mit den gewünschten Quelltexten, z. B. „nachschlagen:wordpress,woocommerce“
 
 
 def plan(files=(), root=None) -> list[dict]:
-    """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt. files, root: geöffnetes Projekt."""
+    """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt. files, root: geöffnetes Projekt.
+    optional: Nachschlagewerk, das dieses Projekt nicht braucht. Es wird gezeigt, aber nie vorausgewählt."""
     out = []
     endungen = {Path(f).suffix.lower() for f in files}
     for cid, label, mb, win_only in COMPONENTS:
@@ -183,14 +186,17 @@ def plan(files=(), root=None) -> list[dict]:
                     # ABAP-Unit liegt immer im Datenordner der App
                     "ours": bool(have and (cid == "abapunit" or (path and _ours(_which(path))))),
                     "checked": not have and (cid not in NUR_FUER or bool(endungen & set(NUR_FUER[cid])))})
-    if root is not None and files:
-        from . import nachschlagen
-        soll = nachschlagen.bedarf(root)
-        if soll:                                    # Plugins und Themes für WordPress, strukturierte Daten nach schema.org, UI5, ABAP
-            fehlt = [s for s in soll if not nachschlagen.vorhanden(s)]
-            namen = ", ".join(map(nachschlagen.anzeige, fehlt or soll))
-            out.append({"id": NACHSCHLAGEN + ",".join(fehlt or soll), "label": sprache.t("Zum Nachschlagen: {0}", namen),
-                        "mb": sum({"schema-org": 1, "openui5": 3, "sap-abap": 15}.get(s, 30) for s in fehlt or soll), "have": not fehlt, "ours": not fehlt, "checked": bool(fehlt)})
+    from . import nachschlagen
+    soll = nachschlagen.bedarf(root) if root is not None and files else []
+
+    def werk(slugs: list[str], da: bool, **mehr) -> dict:
+        namen = ", ".join(map(nachschlagen.anzeige, slugs))
+        return {"id": NACHSCHLAGEN + ",".join(slugs), "label": sprache.t("Zum Nachschlagen: {0}", namen),
+                "mb": sum(WERKE.get(s, 30) for s in slugs), "have": da, "ours": da, "checked": not da, **mehr}
+    if soll:                                        # Plugins und Themes für WordPress, strukturierte Daten nach schema.org, UI5, ABAP
+        fehlt = [s for s in soll if not nachschlagen.vorhanden(s)]
+        out.append(werk(fehlt or soll, not fehlt))
+    out += [{**werk([s], nachschlagen.vorhanden(s), optional=True), "checked": False} for s in WERKE if s not in soll]
     return out
 
 
