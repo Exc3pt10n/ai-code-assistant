@@ -3,6 +3,7 @@ KERN_LINUX_ECHT=1 (dann wird es vorher gebaut, etwa 500 MB Download)."""
 import io
 import os
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -157,6 +158,14 @@ def test_switches_on_only_after_successful_setup(app, monkeypatch):
     monkeypatch.setattr(linux, "entfernen", lambda: "weg")
     app.start_linux(entfernen=True)
     assert _fertig(app)["ok"] and not linux.eingerichtet(app.settings) and not app.settings.get("linux")
+
+
+def test_time_limit_holds_when_a_helper_keeps_the_output_open():
+    """docker und wslc starten Hilfsprogramme. Lebt eins weiter, darf die App nach dem Zeitlimit nicht darauf warten."""
+    kind = "import time; time.sleep(25)"
+    t0 = time.monotonic()
+    code, _ = linux._kurz([sys.executable, "-c", f"import subprocess, sys; subprocess.run([sys.executable, '-c', '{kind}'])"], 3)
+    assert code and time.monotonic() - t0 < 15
 
 
 # ---------------------------------------------------------------- Mit echtem Container

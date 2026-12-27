@@ -67,12 +67,17 @@ class Abgebrochen(Exception):
 
 # ---------------------------------------------------------------- Womit? (wslc oder Docker)
 
-def _kurz(befehl: list[str], warten: float = 60) -> tuple[int, str]:
-    try:
-        r = subprocess.run(befehl, capture_output=True, stdin=subprocess.DEVNULL, timeout=warten, creationflags=NO_WINDOW)
-        return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace").replace("\0", "").strip()
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 1, str(e)
+def _kurz(befehl: list[str], warten: float = 60, stdin=subprocess.DEVNULL) -> tuple[int, str]:
+    """Ausgabe über Dateien statt Pipes: Unter Windows wartet subprocess.run nach dem Zeitlimit sonst ohne Ende, solange ein
+    von docker oder wslc gestartetes Hilfsprogramm die Pipe noch offen hält."""
+    with tempfile.TemporaryFile() as aus, tempfile.TemporaryFile() as fehler:
+        try:
+            code = subprocess.run(befehl, stdin=stdin, stdout=aus, stderr=fehler, timeout=warten, creationflags=NO_WINDOW).returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return 1, str(e)
+        aus.seek(0)
+        fehler.seek(0)
+        return code, (aus.read() + fehler.read()).decode("utf-8", "replace").replace("\0", "").strip()
 
 
 def _gescheitert(was: str, text: str) -> str:
@@ -347,12 +352,11 @@ class Linux:
             with tempfile.TemporaryFile() as f:
                 fehlt = packen(self.ordner, neu, f)
                 f.seek(0)
-                r = subprocess.run([self.programm, "container", "cp", "-", f"{self.name}:/projekt"], stdin=f, capture_output=True,
-                                   timeout=300, creationflags=NO_WINDOW)
-            if r.returncode:
+                code, text = _kurz([self.programm, "container", "cp", "-", f"{self.name}:/projekt"], 300, f)
+            if code:
                 self.weg()
                 raise LinuxFehler(sprache.t("Das Projekt ließ sich nicht ins Linux kopieren: {0}",
-                                            _gescheitert("Projekt hineinkopieren", r.stderr.decode("utf-8", "replace"))))
+                                            _gescheitert("Projekt hineinkopieren", text)))
             self.ausgelassen += fehlt
             for n in fehlt:
                 da.pop(n)
