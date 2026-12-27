@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -269,7 +269,6 @@ _PRODUCT_NAMES = {"node.js", "vue.js", "next.js", "nuxt.js", "express.js", "reac
                   "ember.js", "backbone.js", "angular.js", "angularjs", "socket.js", "deno.js", "nest.js", "alpine.js",
                   "solid.js", "p5.js", "tensorflow.js", "moment.js", "day.js", "anime.js", "phaser.js", "asp.net",
                   "ado.net", "vb.net"}
-_FENCE_RE = re.compile(r"```([\w+#.-]*)[^\n]*\n(.*?)```", re.DOTALL)
 _FILENAME_RE = re.compile(r"(?<![\w/\\.-])([\w-]+(?:/[\w-]+)*\.[A-Za-z0-9]{1,5})\b")
 _LANG_EXT = {
     "python": ".py", "py": ".py", "javascript": ".js", "js": ".js", "typescript": ".ts", "ts": ".ts",
@@ -297,18 +296,21 @@ def _asks_for_info(answer: str) -> bool:
     return "?" in end and not _PERMISSION_Q.search(end)
 
 
-def _code_blocks(answer: str) -> tuple[str, str] | None:
+def _code_blocks(answer: str, ohne_text: bool = False) -> tuple[str, str] | None:
     """Hauptcode der Antwort: alle Blöcke der Hauptsprache (ab 3 Zeilen) aneinandergehängt.
 
     Kleine Modelle verteilen eine Datei gern auf mehrere Blöcke („Füge außerdem hinzu: …“).
     Kurze Blöcke und Shell-Befehle sind Aufruf-Beispiele, kein Dateiinhalt.
+    ohne_text: Blöcke mit Text für den Nutzer (Markdown, Fließtext) überspringen.
     """
     blocks = []
-    for m in _FENCE_RE.finditer(answer):
-        lang, code = m.group(1).lower(), m.group(2)
+    for b in antwortcode.bloecke(answer):
+        lang, code = b.lang, b.code
         n = code.strip().count("\n") + 1
         if n < 3 or _TOOLJSON_RE.search(code):
             continue   # Aufruf-Beispiel oder (kaputter) Werkzeugaufruf, kein Dateiinhalt
+        if ohne_text and antwortcode.ist_text(lang, code):
+            continue
         blocks.append((lang, code))
     if not blocks:
         return None
@@ -319,7 +321,7 @@ def _code_blocks(answer: str) -> tuple[str, str] | None:
 
 def _guess_name(answer: str, lang: str, code: str) -> str | None:
     ext = _LANG_EXT.get(lang)
-    names = [n for n in _FILENAME_RE.findall(_FENCE_RE.sub(" ", answer))
+    names = [n for n in _FILENAME_RE.findall(antwortcode.ohne_bloecke(answer))
              if not n.lower().startswith(("www.", "http"))]
     name = next((n for n in names if ext and n.lower().endswith(ext)), None)
     if name is None and not ext and names:
@@ -402,12 +404,12 @@ _KNOWN_EXT = set(_LANG_EXT.values()) | set(LANG) | {".txt", ".md", ".json", ".to
 def labelled_blocks(answer: str) -> list[tuple[str | None, str, str]]:
     """Codeblöcke mit dem Dateinamen, der direkt davor steht (z. B. „**rechnung/datum.py**:“)."""
     out, prev = [], 0
-    for m in _FENCE_RE.finditer(answer):
-        gap = answer[prev:m.start()]
+    for b in antwortcode.bloecke(answer):
+        gap = answer[prev:b.start]
         names = [n for n in _FILENAME_RE.findall(gap) if not n.lower().startswith(("www.", "http"))
                  and "." + n.rsplit(".", 1)[-1].lower() in _KNOWN_EXT]     # „z.B.“ ist kein Dateiname
-        out.append((names[-1] if names else None, m.group(1).lower(), m.group(2)))
-        prev = m.end()
+        out.append((names[-1] if names else None, b.lang, b.code))
+        prev = b.ende
     return out
 
 
@@ -3319,7 +3321,12 @@ class Agent:
           nur einzelne Funktionen (Python) → genau diese werden ausgetauscht.
         * Neue Dateien nur bei Erstell-Aufträgen, Änderungen nie bei reinen Fragen,
           Testdateien nicht, wenn die Tests repariert werden sollen (protect_tests).
+        * Text zum Lesen oder Kopieren nur, wenn der Auftrag eine Textdatei verlangt, und jeder Block nur in eine
+          Datei seiner Sprache (antwortcode).
         """
+        if antwortcode.will_nur_text(user_text):
+            return None
+        textdatei = antwortcode.will_textdatei(user_text)
         if is_question(user_text):
             if not wants_new:
                 return None
@@ -3343,7 +3350,7 @@ class Agent:
                 old = decode_text(self.project.resolve(rel).read_bytes())[0]
             except (OSError, ValueError):
                 return None
-            if _norm(old) == _norm(code):
+            if _norm(old) == _norm(code) or not antwortcode.darf_in_datei(lang, code, rel, _LANG_EXT, textdatei, old):
                 return None
             if rel.endswith(".py") or lang in ("python", "py"):
                 # Erst gezielt die gezeigten Funktionen austauschen – so bleiben Importe & Co. erhalten
@@ -3365,7 +3372,7 @@ class Agent:
                         continue
                     cur = out[rel][0] if rel in out else None
                     if cur is not None:
-                        merged = splice_python(cur, code) if rel.endswith(".py") else None
+                        merged = splice_python(cur, code) if rel.endswith(".py") and lang in ("python", "py", "") else None
                         if merged:
                             out[rel] = (merged + "\n", False)
                         continue
@@ -3373,12 +3380,13 @@ class Agent:
                     if new is not None:
                         out[rel] = (new, False)
                 elif name and wants_new and name.lower() not in lower and code.strip().count("\n") >= 2:
-                    if not any(self._same_content(f, code) for f in files):
+                    if antwortcode.darf_in_datei(lang, code, name, _LANG_EXT, textdatei) \
+                            and not any(self._same_content(f, code) for f in files):
                         out[name] = (code if code.endswith("\n") else code + "\n", True)
             if out:
                 return [(k, v[0], v[1]) for k, v in out.items()]
 
-        found = _code_blocks(answer)
+        found = _code_blocks(answer, ohne_text=not textdatei)
         if not found:
             return None
         lang, code = found
@@ -3402,8 +3410,11 @@ class Agent:
                           or LANG.get("." + m.group(0).rsplit(".", 1)[-1].lower()) == fam)]
             if len(set(a.lower() for a in asked)) == 1:
                 name = asked[0]
+            elif textdatei and antwortcode.ist_text(lang, code):
+                name = antwortcode.textdatei_name(user_text) or name
         if wants_new and name and name.lower() not in lower:
-            if not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
+            if antwortcode.darf_in_datei(lang, code, name, _LANG_EXT, textdatei) \
+                    and not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
                 return [(name, code, True)]
             return None
         if is_question(user_text) and not user_named:
@@ -3490,7 +3501,8 @@ class Agent:
                 except Exception:  # noqa: BLE001 – im Zweifel normal weiterschreiben
                     state["target"] = None
             t = state["target"]
-            if not t:
+            # Textdateien nie abkürzen: Darin sind Codeblöcke Teil des Textes, das Ende steht erst am Schluss fest
+            if not t or any(antwortcode.ist_textdatei(x[0]) for x in t):
                 return False
             # Bestehende Datei: länger warten, falls doch noch ein zweiter Codeblock folgt
             all_new = all(x[2] for x in t)
@@ -3994,6 +4006,8 @@ class Agent:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
             elif is_git_cleanup(text) or only_asks(text) or nur_frage:
                 action_nudges = 99                       # Zweige löschen, reine Frage: dafür ändert sich keine Datei
+            elif not tests_fail and antwortcode.will_nur_text(text):
+                action_nudges = 99                       # Text für den Nutzer: Die Antwort im Chat ist das Ergebnis
             rueckfrage = ""        # ask_user in diesem Auftrag: "offen" (übersprungen) oder "beantwortet"
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
@@ -4490,6 +4504,9 @@ class Agent:
                     blk = _code_blocks(visible) if not self.toolbox.changes.originals else None
                     if blk and any(self._same_content(f, blk[1]) for f in self.project.files):
                         action_nudges = 1    # Code steht schon unverändert im Projekt – nicht nachhaken
+                    if wants_new and not tests_fail and not antwortcode.will_textdatei(text) and not CODE_FILE_RE.search(text) \
+                            and (zeigt := _code_blocks(visible)) and antwortcode.ist_text(*zeigt):
+                        action_nudges = 99     # Text zum Lesen oder Kopieren geliefert – nicht zu einer Datei drängen
                     if loops:
                         # Nach einer Wiederholungsschleife nicht noch einmal nachhaken – das endet meist genauso
                         self.history.append({"role": "assistant", "content": visible})

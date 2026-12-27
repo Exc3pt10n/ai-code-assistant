@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.66 – 27.12.2026
+
+**Behoben**
+- **Text überschrieb Quelltext:** Zeigte das Modell einen Text zum Lesen oder Kopieren, zum Beispiel für einen Pull-Request, konnte die App damit eine Quelltextdatei überschreiben oder eine Datei `neu.md` anlegen. Jetzt bleibt solcher Text im Chat. In eine Datei kommt er nur, wenn du eine verlangst, etwa eine README.
+- **Falsche Sprache:** Übernimmt die App Code aus einer Antwort, dann nur noch in eine Datei derselben Sprache. Zeigt ein kleines Modell seinen Code nur im Chat, speichert die App ihn weiterhin für dich.
+- **Texte endeten mitten im Satz:** Enthielt ein Text selbst einen Codeblock, brach die App das Schreiben dort ab. Jetzt schreibt das Modell ihn zu Ende.
+
 ## 0.30.65 – 27.12.2026
 
 **Neu**
