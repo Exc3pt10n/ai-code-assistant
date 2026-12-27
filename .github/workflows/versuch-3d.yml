@@ -17,14 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: 4b-sculta, modell: "qwen3.5:4b", args: "--werkzeug sculta"}
-          - {name: 4b-openscad, modell: "qwen3.5:4b", args: "--werkzeug openscad"}
-          - {name: 4b-denken-sculta-1, modell: "qwen3.5:4b", args: "--werkzeug sculta --denken --laeufe 1"}
-          - {name: 4b-denken-sculta-2, modell: "qwen3.5:4b", args: "--werkzeug sculta --denken --laeufe 1 --ab 2"}
-          - {name: 4b-denken-openscad-1, modell: "qwen3.5:4b", args: "--werkzeug openscad --denken --laeufe 1"}
-          - {name: 4b-denken-openscad-2, modell: "qwen3.5:4b", args: "--werkzeug openscad --denken --laeufe 1 --ab 2"}
-          - {name: 9b-sculta, modell: "qwen3.5:9b", args: "--werkzeug sculta --laeufe 2"}
-          - {name: 9b-openscad, modell: "qwen3.5:9b", args: "--werkzeug openscad --laeufe 2"}
+          - {name: gptoss-sculta-1, modell: "gpt-oss:20b", args: "--werkzeug sculta --denken low --laeufe 1 --ab 1"}
+          - {name: gptoss-sculta-2, modell: "gpt-oss:20b", args: "--werkzeug sculta --denken low --laeufe 1 --ab 2"}
+          - {name: gptoss-openscad-1, modell: "gpt-oss:20b", args: "--werkzeug openscad --denken low --laeufe 1 --ab 1"}
+          - {name: gptoss-openscad-2, modell: "gpt-oss:20b", args: "--werkzeug openscad --denken low --laeufe 1 --ab 2"}
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0

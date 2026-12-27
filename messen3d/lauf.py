@@ -100,7 +100,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modell", required=True)
     ap.add_argument("--werkzeug", required=True)
-    ap.add_argument("--denken", action="store_true")
+    ap.add_argument("--denken", nargs="?", const=True, default=False, help="ohne Wert an, sonst Stufe wie low")
     ap.add_argument("--laeufe", type=int, default=3)
     ap.add_argument("--ab", type=int, default=1)
     ap.add_argument("--schluss", type=float, default=200, help="nach so vielen Minuten kein neues Teil")
