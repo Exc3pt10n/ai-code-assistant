@@ -87,7 +87,8 @@ function gpForm(j) {
   const days = v.days && v.days.length ? v.days : [0, 1, 2, 3, 4];
   const radio = (val, t, d) => `<label class="set-option"><input type="radio" name="gpMode" value="${val}" ${v.mode === val ? "checked" : ""}><span><b>${t}</b><small>${d}</small></span></label>`;
   openModal(T`<div class="gp-form"><h2>${j ? T("Auftrag bearbeiten") : T("Neuer geplanter Auftrag")}</h2>
-    <label>Was soll getan werden?<textarea class="set-input" id="gpText" rows="4" placeholder="z. B. Führe alle Tests aus und behebe, was fehlschlägt."></textarea></label>
+    <label>Was soll getan werden?<textarea class="set-input" id="gpText" rows="4" aria-describedby="gpTextErr" placeholder="z. B. Führe alle Tests aus und behebe, was fehlschlägt."></textarea></label>
+    <div class="mcp-err" id="gpTextErr" role="alert"></div>
     <label>Projektordner<input class="set-input" id="gpProject" list="gpProjects" spellcheck="false"></label>
     <datalist id="gpProjects">${gp.projects.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
     <div class="set-label">Was darf der Auftrag?</div>
@@ -123,6 +124,11 @@ function gpForm(j) {
   $("gpBack").onclick = openPlanned;
   $("gpSave").onclick = async () => {
     $("gpErr").textContent = "";
+    $("gpTextErr").textContent = "";
+    if (!$("gpText").value.trim()) {
+      $("gpTextErr").textContent = T("Bitte beschreibe, was die App tun soll.");
+      return $("gpText").focus();
+    }
     try {
       await api("/api/geplant/save", { id: j ? j.id : "", text: $("gpText").value, project: $("gpProject").value, mode: mode(),
         kind: $("gpKind").value, time: $("gpTime").value, until: $("gpUntil").value, versuche: +$("gpTries").value, hours: +$("gpHours").value,

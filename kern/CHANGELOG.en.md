@@ -2,6 +2,25 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.78 – December 27, 2026
+
+The whole interface was reviewed independently. This version fixes the clear problems found.
+
+**Improved**
+- **Read your chats without Ollama:** If everything is set up and Ollama cannot be reached right now, your chats stay visible. A bar at the top says what is missing, and things continue by themselves once Ollama runs. Before, the first-time setup covered everything.
+- **“Waiting for you”:** If a task needs your answer, the list and the window title now say so. Before, it looked like normal work.
+- **Large interface (150 to 200%):** Sidebar, environment and menus adapt, and nothing sticks out of the window. When the window gets narrow, the side panels fold away instead of covering the chat.
+- **Easier to read:** Times, hints and other secondary texts have more contrast in light and dark mode. Long paths keep the file name and line counts visible.
+- **Keyboard and screen readers:** All menus work with arrow keys and Esc, focus is no longer lost, and “Metrics & comparison” behaves like the other dialogs. Questions, results and messages are announced.
+- **Setup:** The recommended model comes first, unsuitable ones carry a note. “Get from GitHub” explains the sign-in and then continues by itself.
+- The model menu marks cloud models. Messages no longer cover the input field and the queue. “Check the tests” is now called “Check test strength”.
+
+**Fixed**
+- **No approval by accident:** If a plan or question appeared while you were typing, focus jumped to its button and the next space approved it. Now focus stays in the input field.
+- **Taken back does not mean checked:** After “Undo” or “Decline”, “Done and checked” was still shown. Now it says that the result was for the state before that, also in the environment.
+- Settings report invalid numbers and addresses right at the field instead of confirming them as saved.
+- The close button in the “Models” dialog covered other buttons. Several English questions were put together wrongly.
+
 ## 0.30.76 – December 27, 2026
 
 **Improved**

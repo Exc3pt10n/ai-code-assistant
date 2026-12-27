@@ -51,7 +51,7 @@ async function openNotizen(daten) {
     <div class="set-label">Neue Notiz</div>
     <div class="nz-row"><textarea id="nzNeu" class="set-input" rows="2" maxlength="${d.max_text}" placeholder="z. B. Tests laufen mit npm run test:js" aria-label="Neue Notiz"></textarea></div>
     <div class="set-help">${d.notizen.length} von ${d.max} Notizen, je höchstens ${d.max_text} Zeichen. Gespeichert auf diesem Rechner, nicht im Projekt.</div>
-    <div class="modal-actions">${d.notizen.length ? T`<button class="btn danger" id="nzLeeren">Alle löschen</button>` : ""}<button class="btn" id="nzAdd">Hinzufügen</button><button class="btn primary" id="nzClose">Schließen</button></div>`);
+    <div class="modal-actions">${d.notizen.length ? T`<button class="btn danger" id="nzLeeren">Alle löschen</button>` : ""}<button class="btn" id="nzClose">Schließen</button><button class="btn primary" id="nzAdd">Hinzufügen</button></div>`);
   $("modalCard").classList.add("wide");
   const senden = (was, body) => api("/api/notizen/" + was, body).then((r) => { openNotizen(r); refresh(); }).catch((e) => toast(e.message, 6000));
   $("nzClose").onclick = closeModal;
