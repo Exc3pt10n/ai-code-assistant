@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.50 – December 27, 2026
+
+**New**
+- **Cloud usage below the chat:** When you work with a cloud model, the line below the input field shows how much you have used or how much credit is left. It updates while the model works and after every task. One click shows the details.
+
+**Fixed**
+- **Purchased credit:** If your plan includes no credit, the app said “100% used” even though you had bought some. It now shows the amount that is left.
+- **Recommended models:** The line “Memory: 24,576 tokens” is gone. It was no longer right, because the app now chooses the memory to fit your graphics card.
+
 ## 0.30.48 – December 27, 2026
 
 **New**
