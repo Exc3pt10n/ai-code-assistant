@@ -375,6 +375,9 @@ class _Leser:
             self.i += 2
         self.anweisungen("BEGIN", start.zeile, ("END",))
         self.i += 1                           # END
+        if self.g() in ("PROCEDURE", "FUNCTION") and (self.da(1) is None or self.da(1).text == ";"):
+            self.melde(self.da().zeile, sprache.t("END {0} gibt es in SQLScript nicht. Der Block endet nur mit END", self.g()))
+            self.i += 1
 
     def anweisungen(self, offen: str, zeile: int, ende: tuple[str, ...]) -> None:
         """Anweisungen lesen, bis eines der Schlusswörter kommt (es bleibt stehen)."""

@@ -441,6 +441,26 @@ def lint_sql(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     return (", ".join(names), new) if names else None
 
 
+def vorher_schon(root: Path, changes: dict) -> list[Issue]:
+    """Fehler in geänderten SQLScript-Dateien, die schon vor dem Auftrag da waren und noch da sind.
+
+    `check` nennt nur neue Fehler. Sollte das Modell eine kaputte Prozedur reparieren, hieß es darum „keine neuen Probleme“,
+    obwohl ISNULL() noch darin stand (27.12.2026). Nur für die eigene SQLScript-Prüfung, sie meldet selten zu Unrecht."""
+    from . import sqldialekt, sqlscript
+    out = []
+    for rel, (old, new) in changes.items():
+        if old is None or new is None or _is_selftest(rel):
+            continue
+        if rel.lower().endswith(".abap"):
+            if not sqlscript.ist_amdp(new):
+                continue
+        elif not sqldialekt.is_sql_file(rel) or sqldialekt.detect(new, rel) != "hana":
+            continue
+        res = sqldialekt.check(new, "hana")
+        out += [Issue(res[0], rel, ln, "", msg) for ln, msg in res[1]] if res else []
+    return out[:MAX_ISSUES]
+
+
 _ABAP_CONFIG = {
     "global": {"files": "/src/**/*.*", "skipGeneratedGatewayClasses": True, "skipGeneratedPersistentClasses": True},
     # Unbekannte Z-Objekte stehen meist nur im SAP-System, nicht im Ordner – nur lokale Namen gelten als Fehler
