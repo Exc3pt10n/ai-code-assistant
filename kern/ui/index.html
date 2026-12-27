@@ -78,7 +78,7 @@
     <button id="queueBtn" class="queue-btn" title="In die Warteschlange stellen: Aufträge laufen nacheinander, in Git-Projekten jeder auf einem eigenen Zweig" aria-label="In die Warteschlange stellen" data-ic="list" hidden></button>
     <button id="sendBtn" class="send" title="Senden (Enter)" aria-label="Senden"></button>
   </div>
-  <div class="composer-hint"><span class="hint-left"><span class="access-wrap"><button type="button" id="accessBtn" class="access-btn" aria-haspopup="menu" aria-expanded="false"></button><span id="accessMenu" class="pop-menu access-menu" role="menu" hidden></span></span><span id="statusLine"></span></span><span class="hint-right"><span id="ctxHint" class="ctx-hint"></span><span class="keys"><kbd>/</kbd> Befehle · <kbd>@</kbd> Datei · <kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile</span></span></div>
+  <div class="composer-hint"><span class="hint-left"><span class="access-wrap"><button type="button" id="accessBtn" class="access-btn" aria-haspopup="menu" aria-expanded="false"></button><span id="accessMenu" class="pop-menu access-menu" role="menu" hidden></span></span><span id="statusLine"></span></span><span class="hint-right"><button type="button" id="cloudHint" class="cloud-hint" hidden></button><span id="ctxHint" class="ctx-hint"></span><span class="keys"><span class="keys-enter"><kbd>Enter</kbd> senden · <kbd>Shift</kbd>+<kbd>Enter</kbd> neue Zeile · </span><kbd>@</kbd> Datei · <kbd>/</kbd> für Befehle</span></span></div>
 </footer>
 </div>
 <div id="envBackdrop" class="sb-backdrop env-backdrop" hidden></div>
@@ -92,11 +92,11 @@
 <script src="/sprache.js"></script>
 <script src="/kommentare.js"></script>
 <script src="/meldung.js"></script>
+<script src="/cloudnutzung.js"></script>
 <script src="/app.js"></script>
 <script src="/geplant.js"></script>
 <script src="/eichung.js"></script>
 <script src="/notizen.js"></script>
 <script src="/rollen.js"></script>
-<script src="/cloudnutzung.js"></script>
 </body>
 </html>
