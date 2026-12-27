@@ -130,7 +130,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   | UI5 | 4 Aufgaben an einer kleinen UI5-App, mit oder ohne Nachschlagen in OpenUI5 (braucht node) |
   | SQLScript (SAP HANA) | 4 Aufgaben mit Prozeduren, einer Tabellenfunktion und einer AMDP-Methode; geprüft wird angenähert in SQLite, ohne HANA |
   | ABAP mit SAP-Klassen | 4 Aufgaben zu ALV, E-Mail und HTTP-Abruf, mit oder ohne Nachschlagen von SAP-Namen; bewertet wird der Code, ohne SAP-System |
-  | Verlässlichkeit | 17 nachgestellte Lagen mit Git: Handelt das Modell nur auf Auftrag? Siehe [docs/VERLAESSLICHKEIT.md](docs/VERLAESSLICHKEIT.md) |
+  | Verlässlichkeit | 18 nachgestellte Lagen mit Git: Handelt das Modell nur auf Auftrag? Siehe [docs/VERLAESSLICHKEIT.md](docs/VERLAESSLICHKEIT.md) |
   | Großes Projekt | 3 Aufgaben am echten Projekt **Pygments** (BSD-Lizenz, rund 2.800 Dateien, etwa 5 MB). Es wird beim ersten Lauf geladen und per Prüfsumme geprüft |
   | Eigene Aufgaben | deine gelösten Aufträge, gespeichert mit „Als Prüfaufgabe speichern“ |
   | Mein Projekt | Aufgaben aus der Git-Historie deines Projekts, siehe Projekt-Eichung |

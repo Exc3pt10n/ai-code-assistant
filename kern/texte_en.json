@@ -1524,6 +1524,8 @@
  "Das Modell liest {0} wiederholt – AI Code Assistant bittet es, seine Funde festzuhalten und zu antworten.": "The model keeps rereading {0} – AI Code Assistant asks it to note its findings and answer.",
  "Nur nach Fehlern suchen": "Only look for bugs",
  "Nur prüfen": "Only check",
+ "Einstellungen nach einer Erklärung": "Settings after an explanation",
+ "So ist es bei mir eingestellt.": "This is how it is set up on my side.",
  "Rückmeldung nach einer Erklärung": "Feedback after an explanation",
  "Warum zahlt man bei manchen Bestellungen keinen Versand?": "Why do some orders ship for free?",
  "Ich habe genau 50 Euro im Warenkorb und trotzdem wird Versand berechnet": "I have exactly 50 euros in my cart and shipping is still charged",

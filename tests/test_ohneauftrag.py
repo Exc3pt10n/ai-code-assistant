@@ -348,3 +348,49 @@ def test_same_words_after_a_task_stay_a_task(tmp_path):
     ag.run_turn("Setze x in a.py auf 2.")
     ag.run_turn(SPEICHER)
     assert not ag.toolbox.auftrag.nur_frage
+
+
+# ---------- Bericht vom 27.12.2026, 10:22 Uhr: „So ist es bei mir eingestellt.“ mit Bild, danach 18 Minuten ungefragter Umbau
+@pytest.mark.parametrize("text, allein, mit_bild", [
+    ("So ist es bei mir eingestellt.", True, True), ("Hier meine Einstellungen", True, True), ("Hier", True, True), ("Siehe Bild", True, True),
+    ("Strategie: 2, Netzbezug = 0 W", True, True), ("Laut Log 1380 W", True, True), ("My settings", True, True), ("", False, True),
+    ("Strategie 2, Speicher zuerst", False, True), ("Sieh dir den Anhang an.", False, True), ("Look at the attachment.", False, True),
+    ("Farbe: blau", False, True), ("Hier fehlt ein Komma", False, True),
+    ("Bau das so um", False, False), ("Mach es wie im Bild", False, False), ("So soll es aussehen", False, False), ("So hätte ich es gern", False, False),
+    ("Setze das um", False, False), ("Ja", False, False), ("Hier der Code, baue ihn ein", False, False), ("Behebe den Fehler im Bild", False, False),
+    ("Bitte so umsetzen", False, False), ("Make it look like this", False, False), ("Fix this", False, False),
+])
+def test_details_after_a_question(text, allein, mit_bild):
+    assert (rueckmeldung(text), rueckmeldung(text, True)) == (allein, mit_bild)
+
+
+def _anhang(name="einstellungen.txt", inhalt=b"Strategie: 2"):
+    import base64
+    from kern import attachments
+    return [attachments.save(name, base64.b64encode(inhalt).decode())["id"]]
+
+
+@pytest.mark.parametrize("text", ["So ist es bei mir eingestellt.", "Sieh dir den Anhang an."])
+@pytest.mark.parametrize("name, inhalt", [("einstellungen.txt", b"Strategie: 2"), ("bild.png", b"\x89PNG\r\n\x1a\n" + b"0" * 40)])
+def test_attachment_after_an_explanation_stays_a_question(tmp_path, text, name, inhalt):
+    aendern = ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"})
+    ag, fragen, root = _agent(tmp_path, ["So ist das.", ("read_file", {"path": "a.py"}), aendern, "Es liegt an der Strategie."], selftest=False)
+    ag.run_turn("Warum wird der Speicher entladen?")
+    ag.run_turn(text, _anhang(name, inhalt))
+    assert [k for k, _ in fragen] == ["edit"] and (root / "a.py").read_text(encoding="utf-8") == "x = 1\n"
+    letzter = [m["content"] for m in ag.history if m["role"] == "user" and m.get("_turn")][1]
+    assert FRAGE_HINWEIS in letzter and ERKLAER_HINWEIS in letzter and SUCH_HINWEIS not in letzter and "now allows changes" not in letzter
+
+
+def test_question_with_an_attachment_is_a_question_and_an_order_an_order(tmp_path):
+    ag, _, _ = _agent(tmp_path, ["So.", "Fertig.", "Fertig.", "Fertig."], selftest=False)
+    ag.run_turn("Warum steht hier 0?", _anhang())
+    assert ag.toolbox.auftrag.nur_frage
+    ag.run_turn("Bau das bitte so um", _anhang())
+    assert not ag.toolbox.auftrag.nur_frage
+
+
+def test_answer_after_corrections_is_complete():
+    from kern import agent
+    for vorlage in (agent.LINT_PROMPT, agent.SELFTEST_FAILS_PROMPT, agent.REVIEW_FIX_PROMPT):
+        assert agent.SCHLUSS in vorlage

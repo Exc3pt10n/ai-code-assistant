@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.44 – December 27, 2026
+
+**Fixed**
+- **Picture or settings after a question:** If you sent a picture or file after an answer, for example with “This is how it is set up on my side.”, the app took it for a task. In one report the model then rebuilt the code without being asked. Such messages now still belong to the question as long as you do not ask for a change. The same goes for values you send without an attachment and for questions that come with a picture right away.
+- **Complete answer after corrections:** When the app sent the model back because of checks or tests, the last answer was often only about those. It is now asked to start again with what you wanted to know or have.
+
 ## 0.30.41 – December 27, 2026
 
 **Fixed**
