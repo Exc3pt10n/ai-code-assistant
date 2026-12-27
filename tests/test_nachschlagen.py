@@ -202,7 +202,7 @@ def test_wrong_checksum_installs_nothing(tmp_path, monkeypatch, slug):
 
 def test_offered_only_for_wordpress_projects(lager, plugin, tmp_path):
     def eintrag(root, files):
-        return [t for t in werkzeuge.plan(files, root) if t["id"].startswith("nachschlagen:")]
+        return [t for t in werkzeuge.plan(files, root) if t["id"].startswith("nachschlagen:") and not t.get("optional")]
     assert eintrag(plugin, ["probe.php"])[0]["have"]
     (lager / "woocommerce" / "quelle.json").unlink()
     assert eintrag(plugin, ["probe.php"])[0]["id"] == "nachschlagen:woocommerce"
@@ -247,3 +247,19 @@ def test_model_comparison_stays_without_lookup(lager, plugin, tmp_path):
     a = Agent(Project(str(plugin)), FakeBackend([]), st, lambda e: None)
     a._build_system()
     assert "lookup_api" not in a.system and a._quellen == []
+
+
+def test_references_are_offered_without_a_matching_project(tmp_path, monkeypatch):
+    """Gesehen 27.12.2026: „Alle Werkzeuge sind da“, obwohl OpenUI5 und der SAP-Standard fehlten."""
+    monkeypatch.setenv("KERN_NACHSCHLAGEN", str(tmp_path / "lager"))
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "a.abap").write_text("REPORT z.", encoding="utf-8")
+    werke = lambda *a: {t["id"].split(":")[1]: t for t in werkzeuge.plan(*a) if t["id"].startswith("nachschlagen:")}  # noqa: E731
+    ohne = werke()
+    assert set(ohne) == {"openui5", "sap-abap", "schema-org", "wordpress"}
+    assert all(t["optional"] and not t["have"] and not t["checked"] for t in ohne.values())
+    mit = werke(["a.abap"], tmp_path / "p")
+    assert set(mit) == set(ohne) and mit["sap-abap"]["checked"] and "optional" not in mit["sap-abap"]
+    (tmp_path / "lager" / "openui5").mkdir(parents=True)
+    (tmp_path / "lager" / "openui5" / "quelle.json").write_text("{}", encoding="utf-8")
+    assert werke()["openui5"]["have"]

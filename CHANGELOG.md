@@ -8,6 +8,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Bild oder Einstellungen nach einer Frage:** Schicktest du nach einer Antwort ein Bild oder eine Datei mit, etwa mit „So ist es bei mir eingestellt.“, hielt die App das für einen Auftrag. In einem Bericht baute das Modell daraufhin ungefragt den Code um. Solche Nachrichten gehören jetzt noch zur Frage, solange du keine Änderung verlangst. Das gilt auch für nachgereichte Werte ohne Anhang und für Fragen, bei denen gleich ein Bild dabei ist.
 - **Vollständige Antwort nach Nachbesserungen:** Schickte die App das Modell wegen Prüfungen oder Tests noch einmal zurück, handelte die letzte Antwort oft nur noch davon. Jetzt soll sie wieder mit dem beginnen, was du wissen oder haben wolltest.
 
+## 0.30.42 – 27.12.2026
+
+**Behoben**
+- **Nachschlagewerke immer sichtbar:** Unter Einstellungen › Sprachen stand „Alle Werkzeuge sind da“, auch wenn OpenUI5 oder der SAP-Standard zum Nachschlagen fehlten. Die App bot sie nur an, wenn gerade ein passendes Projekt geöffnet war. Jetzt stehen OpenUI5, SAP-Standard, schema.org und WordPress dort immer als freiwillige Auswahl, und du kannst sie ohne passendes Projekt laden. Vorausgewählt sind sie weiterhin nur, wenn dein Projekt sie braucht.
+- **Übersicht der Sprachen:** UI5 hat eine eigene Karte, und bei ABAP siehst du, ob das Nachschlagen von SAP-Namen eingerichtet ist.
+
 ## 0.30.41 – 27.12.2026
 
 **Behoben**

@@ -747,7 +747,6 @@
  "Syntaxprüfung im erkannten Dialekt": "Syntax check in the detected dialect",
  "Selbsttest für SQLite / portables SQL": "Self-test for SQLite / portable SQL",
  "Abfragen in deiner Datenbank ausführen (Einstellungen → Erweiterungen)": "Run queries in your database (Settings → Extensions)",
- "Blöcke und deklarierte Variablen prüfen": "Check blocks and declared variables",
  "SELECT-Abfragen in deiner HANA-Datenbank ausführen (Einstellungen → Erweiterungen)": "Run SELECT queries in your HANA database (Settings → Extensions)",
  "Prozeduren ausführen – nur im HANA-System": "Run procedures – only in the HANA system",
  "Syntaxprüfung offline (abaplint)": "Offline syntax check (abaplint)",
@@ -1686,5 +1685,8 @@
  "ABAP: Liste als ALV anzeigen": "ABAP: show a list as ALV",
  "ABAP: ALV mit falschen Aufrufen": "ABAP: ALV with wrong calls",
  "ABAP: E-Mail mit Anhang senden": "ABAP: send an e-mail with attachment",
- "ABAP: Wechselkurs per HTTP abrufen": "ABAP: fetch an exchange rate by HTTP"
+ "ABAP: Wechselkurs per HTTP abrufen": "ABAP: fetch an exchange rate by HTTP",
+ "XML-Views und Controller auf erfundene Controls, Eigenschaften und Ereignisse prüfen (OpenUI5 zum Nachschlagen)": "Check XML views and controllers for invented controls, properties and events (OpenUI5 for looking things up)",
+ "Syntax, Klammern und Variablen prüfen, auch in AMDP-Methoden": "Check syntax, brackets and variables, also in AMDP methods",
+ "Hinweise auf unbekannte SAP-Klassen, Methoden und Parameter (SAP-Standard zum Nachschlagen)": "Hints on unknown SAP classes, methods and parameters (SAP standard for looking things up)"
 }
