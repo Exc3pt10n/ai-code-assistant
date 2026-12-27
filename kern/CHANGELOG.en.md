@@ -2,13 +2,24 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.32 – December 26, 2026
+## 0.30.32 – December 27, 2026
 
 **Reliability**
 - **Stopping instead of going in circles:** If four test runs end the same way although the model changed something in between, the app asks it to check its assumption and take a different route. After seven identical runs it stops. The model then sums up what it tried, what still fails and what it suspects, and you decide how to continue. For refactorings the limits are twice as high.
 - **Progress counts:** Fewer failing tests or a different error message restart the count. So does a hint from you while the task is running.
 - **Test results in a file:** If the model writes the test output to a file and reads it afterwards, the app now recognises the result there too. Until now it only saw the exit code. That is how one task went on for 50 minutes with the same result every time.
 - **Unattended:** In the night shift and when called with `-p`, the task then ends with the summary and the status “not finished”.
+
+## 0.30.31 – December 27, 2026
+
+**Changed**
+- **Renaming tests when you ask for it:** For “Adjust the test accordingly” the app refused to rename or replace the old test. Its name then said the opposite of what it checked. This now works as long as there are no fewer tests than before. Without such a request, existing tests stay protected as before.
+- **Taking tests back as well:** The app also refused “Take back the lock and its tests”. Tests that you name, or that check code which no longer exists, may now go. For all others it asks you and lists them by name.
+- **Protection with scripts too:** If a command or script removes existing tests that your task does not mean, the app tells the model, and you see them in the chat at the end. It cannot prevent it there.
+- **Note about changed tests:** If an existing test was renamed, replaced or removed, or now expects something different, the chat says so at the end of the task. Until now a changed expected value could go unnoticed. Tests in Python and JavaScript/TypeScript are recognized.
+
+**Fixed**
+- **“Without deleting tests” allowed deleting them:** The protection ignored negations. “Remove the parameter and adjust the tests” also counted as permission to remove tests.
 
 ## 0.30.30 – December 26, 2026
 
