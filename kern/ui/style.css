@@ -1429,3 +1429,11 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
   .sb-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
   .dot, .sb-running, .sb-wartet { forced-color-adjust: none; }
 }
+
+/* Andere Unterhaltung lesen, während ein Auftrag läuft (lesen.js) */
+.lese-bar > .ic { flex: none; }
+.lese-bar .btn { flex: none; }
+.w560 .lese-bar { font-size: 13px; gap: 10px; }
+.w560 .lese-bar > .ic { display: none; }
+.q-chat { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.access-btn:disabled { opacity: .55; cursor: default; }

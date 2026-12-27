@@ -1886,5 +1886,15 @@
  "Der Modell-Server antwortet nicht. Starte ihn, dann geht es hier von selbst weiter.": "The model server is not responding. Start it and things continue here by themselves.",
  "zurückgenommen": "taken back",
  "<code>{0}</code> immer erlauben (bis zum Neustart)": "Always allow <code>{0}</code> (until restart)",
- "neu": "new"
+ "neu": "new",
+ "„{0}“ wartet auf deine Antwort.": "“{0}” is waiting for your answer.",
+ "In „{0}“ läuft gerade ein Auftrag. Hier kannst du lesen, neue Aufträge kommen in die Warteschlange.": "A task is running in “{0}”. You can read here, and new tasks go into the queue.",
+ "Zur laufenden Unterhaltung": "Go to the running chat",
+ "In die Warteschlange stellen (Enter)": "Add to the queue (Enter)",
+ "Auftrag für diese Unterhaltung, startet nach dem laufenden …": "Task for this chat, starts after the current one …",
+ "in „{0}“": "in “{0}”",
+ "/watch geht hier, sobald der laufende Auftrag fertig ist.": "/watch works here as soon as the current task is finished.",
+ "Anhänge kannst du hier erst mitschicken, wenn der laufende Auftrag fertig ist.": "You can send attachments here once the current task is finished.",
+ "Ein neuer Chat geht, sobald der laufende Auftrag fertig ist. Andere Unterhaltungen kannst du schon öffnen.": "You can start a new chat as soon as the current task is finished. You can already open other chats.",
+ "in dieser Unterhaltung": "in this chat"
 }
