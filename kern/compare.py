@@ -78,6 +78,9 @@ SUITES = {
     "sprachen": {"titel": "Weitere Sprachen", "hinweis": "C#, PHP (auch eine Webseite), T-SQL und ABAP, dazu je ein C#- und PHP-Projekt ohne Tests. Aufgaben ohne "
                                                      "passendes Werkzeug (dotnet, php, abaplint) werden übersprungen; "
                                                      "ABAP wird statisch bewertet, mit eingerichtetem ABAP-Unit zusätzlich ausgeführt", "zeitlimit": 420},
+    "ui5": {"titel": "UI5", "hinweis": "Views und Controller einer kleinen UI5-App erweitern und reparieren (braucht node). Mit geladenem "
+                                       "OpenUI5 zum Nachschlagen darf das Modell nachsehen, ohne nicht: So siehst du, was es bringt.",
+            "zeitlimit": 600},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     # hinweis zum großen Projekt: grossprojekt.hinweis()
     "gross": {"titel": "Großes Projekt", "hinweis": "", "zeitlimit": 900},
@@ -99,7 +102,7 @@ CLOUD_CTX_CHOICES = (16384, 32768, CLOUD_CTX)
 def tasks_for(suite: str = "standard") -> list[dict]:
     if suite == "sammlung":
         return aufgaben.load("normal")
-    if suite in ("schwer", "sehrschwer", "sprachen"):
+    if suite in ("schwer", "sehrschwer", "sprachen", "ui5"):
         return aufgaben.load(suite)
     if suite == "schwer":
         return aufgaben.load("schwer")
@@ -290,7 +293,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     st = Settings(dest.parent / "einstellungen.json")
     for k in SETTING_KEYS:
         st.values[k] = base_settings.get(k, st.values.get(k))
-    st.values.update(model=model, permission_mode="alles", github_token="", unattended=True)
+    st.values.update(model=model, permission_mode="alles", github_token="", unattended=True, nachschlagen_messen=task.get("stufe") == "ui5")
     if num_ctx:
         st.values["num_ctx"] = num_ctx
     events: list[dict] = []
@@ -375,6 +378,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
             **({"beweis": befund["status"],
                 "befund": {k: befund.get(k) for k in ("grund", "vorher", "gegenprobe", "alte_tests", "sekunden")}}
                if befund else {}),
+            **({"nachschlagen": [q.titel for q in agent._quellen]} if task.get("stufe") == "ui5" else {}),
             "seconds": round((stats.get("total_ms") or 0) / 1000, 1),
             "calls": len(stats.get("calls") or []),
             "out_tokens": stats.get("completion_tokens") or 0,

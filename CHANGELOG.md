@@ -9,6 +9,13 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Deine Angaben gelten:** Passt der Code nicht zu dem, was du eingestellt oder gesehen hast, soll das Modell das sagen und mögliche Ursachen nennen, statt eine andere Einstellung anzunehmen.
 - **Verständlich auch nach langem Nachdenken:** Unterbricht die App eine lange Überlegung zu einer Frage, erinnert sie das Modell an die einfache Erklärung mit Zahlenbeispiel und gibt ihm weniger alte Notizen mit. Bisher forderte sie es dabei sogar auf, mit einer Änderung zu beginnen.
 
+## 0.30.34 – 27.12.2026
+
+**Neu**
+- **UI5 zum Nachschlagen:** Öffnest du eine UI5-App, kann das Modell nachsehen, welche Controls, Eigenschaften und Ereignisse es wirklich gibt. Neue Zeilen in XML-Views, Fragmenten und Controllern prüft die App selbst: Bei `<SearchInput>`, `onPress` oder `type="Primary"` nennt sie dem Modell gleich ähnliche echte Namen oder die erlaubten Werte. Sie sagt auch Bescheid, wenn ein Control neuer ist als die `minUI5Version` in deiner manifest.json. Das Nachschlagewerk wird nur auf deinen Wunsch geladen: Einstellungen › Sprachen › Werkzeuge einrichten. Es kennt OpenUI5. Teile, die es nur in SAPUI5 gibt, etwa SmartTable und Fiori Elements, prüft die App nicht.
+- **UI5-Linter:** Bringt dein Projekt `@ui5/linter` mit, laufen seine Hinweise zu veralteten Aufrufen im Modus „Alles automatisch“ nach jeder Änderung mit.
+- **Modellvergleich „UI5“:** Vier Aufgaben an einer kleinen UI5-App. Einmal ohne und einmal mit geladenem Nachschlagewerk gemessen, siehst du, was es bei deinem Modell bringt.
+
 ## 0.30.33 – 27.12.2026
 
 **Neu**

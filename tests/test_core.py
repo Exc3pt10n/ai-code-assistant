@@ -1870,10 +1870,10 @@ def test_aufgaben_collection_is_complete_and_checks_work(tmp_path):
     sprachen = aufgaben.load("sprachen")
     assert len(aufgaben.load("schwer")) >= 5 and len(aufgaben.load("sehrschwer")) >= 5
     assert len(aufgaben.load()) == (len(alle) - len(aufgaben.load("schwer"))
-                                    - len(aufgaben.load("sehrschwer")) - len(sprachen))
+                                    - len(aufgaben.load("sehrschwer")) - len(sprachen) - len(aufgaben.load("ui5")))
     assert {t["sprache"] for t in sprachen} >= {"C#", "PHP", "T-SQL", "ABAP"}
     assert all(t["pruefung"].get("braucht") for t in sprachen)       # ohne Werkzeug übersprungen
-    tasks = [t for t in alle if t not in sprachen]
+    tasks = [t for t in alle if t not in sprachen and t["stufe"] != "ui5"]
     langs = {}
     for t in tasks:
         langs[t["sprache"]] = langs.get(t["sprache"], 0) + 1

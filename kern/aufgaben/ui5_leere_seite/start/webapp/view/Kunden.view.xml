@@ -1,0 +1,24 @@
+<mvc:View controllerName="demo.kunden.controller.Kunden" xmlns="sap.m" xmlns:mvc="sap.ui.core.mvc" displayBlock="true" height="100%">
+  <Page title="Kunden">
+    <headerContent>
+      <Button id="speichern" text="Speichern" type="Primary" onPress=".onSpeichern"/>
+    </headerContent>
+    <content>
+      <SearchInput id="suche" placeholder="Name suchen" onSearch=".onSuche"/>
+      <Table id="tabelle" items="{/kunden}" emptyText="Keine Kunden gefunden">
+        <columns>
+          <Column><Text text="Name"/></Column>
+          <Column><Text text="Status"/></Column>
+        </columns>
+        <items>
+          <ColumnListItem>
+            <cells>
+              <Text text="{name}"/>
+              <StatusText text="{status}" state="{= ${status} === 'gesperrt' ? 'Error' : 'None' }"/>
+            </cells>
+          </ColumnListItem>
+        </items>
+      </Table>
+    </content>
+  </Page>
+</mvc:View>

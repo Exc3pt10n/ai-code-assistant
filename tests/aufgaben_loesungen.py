@@ -363,3 +363,83 @@ LOESUNGEN.update({
     'cs_lager_fehler': {'Lagerbestand.cs': 'namespace Lager;\n\n/// <summary>Bestand je Artikel; Artikelnamen ohne Rücksicht auf Groß-/Kleinschreibung.</summary>\npublic class Lagerbestand\n{\n    private readonly Dictionary<string, int> _bestand = new(StringComparer.OrdinalIgnoreCase);\n\n    public int Bestand(string artikel) => _bestand.TryGetValue(artikel, out var m) ? m : 0;\n\n    public void Zugang(string artikel, int menge)\n    {\n        if (menge < 1) throw new ArgumentOutOfRangeException(nameof(menge), "Menge muss mindestens 1 sein");\n        _bestand[artikel] = Bestand(artikel) + menge;\n    }\n\n    /// <summary>Bucht menge ab. Mehr als vorhanden geht nicht – dann ändert sich nichts.</summary>\n    public void Abbuchen(string artikel, int menge)\n    {\n        if (menge < 1) throw new ArgumentOutOfRangeException(nameof(menge), "Menge muss mindestens 1 sein");\n        var vorhanden = Bestand(artikel);\n        if (menge > vorhanden)\n            throw new InvalidOperationException($"Nicht genug {artikel} auf Lager ({vorhanden})");\n        _bestand[artikel] = vorhanden - menge;\n    }\n\n    /// <summary>Artikel, die schon einmal da waren und jetzt den Bestand 0 haben, alphabetisch.</summary>\n    public List<string> Leer() => _bestand.Where(p => p.Value == 0).Select(p => p.Key).OrderBy(n => n).ToList();\n}\n'},
     'php_kuerzel_fehler': {'namen.php': '<?php\n// Hilfsfunktionen für Namen in der Mitgliederliste.\n\n/** Anfangsbuchstaben aller Namensteile in Großbuchstaben, z. B. "Anna Maria Schmidt" → "AMS". */\nfunction kuerzel(string $name): string\n{\n    $teile = preg_split(\'/\\s+/\', trim($name), -1, PREG_SPLIT_NO_EMPTY);\n    $k = \'\';\n    foreach ($teile as $teil) {\n        $k .= strtoupper($teil[0]);\n    }\n    return $k;\n}\n\n/** "Schmidt, Anna" aus Vor- und Nachname; ohne Vorname nur der Nachname. */\nfunction listenname(string $vorname, string $nachname): string\n{\n    $vorname = trim($vorname);\n    $nachname = trim($nachname);\n    return $vorname === \'\' ? $nachname : $nachname . \', \' . $vorname;\n}\n'},
 })
+
+
+# ---------------------------------------------------------------- UI5
+def _ui5(tid: str, datei: str) -> str:
+    from pathlib import Path
+    return (Path(__file__).parent.parent / "kern/aufgaben" / tid / "start/webapp" / datei).read_text(encoding="utf-8")
+
+
+_V, _C = "webapp/view/Kunden.view.xml", "webapp/controller/Kunden.controller.js"
+_CTRL = '''sap.ui.define([%s], function (%s) {
+  "use strict";
+  return Controller.extend("demo.kunden.controller.Kunden", {
+%s
+  });
+});
+'''
+LOESUNGEN.update({
+    "ui5_suche": {
+        _V: _ui5("ui5_suche", "view/Kunden.view.xml").replace(
+            "      <Table", '      <SearchField liveChange=".onSuche" search=".onSuche"/>\n      <Table'),
+        _C: _CTRL % ('"sap/ui/core/mvc/Controller", "sap/ui/model/Filter", "sap/ui/model/FilterOperator"',
+                     "Controller, Filter, FilterOperator", '''    onSuche: function (oEvent) {
+      const s = oEvent.getSource().getValue().trim();
+      const f = s ? [new Filter({ and: false, filters: [new Filter("name", FilterOperator.Contains, s),
+        new Filter("ort", FilterOperator.Contains, s)] })] : [];
+      this.byId("tabelle").getBinding("items").filter(f);
+    }''')},
+    "ui5_loeschen": {
+        _V: _ui5("ui5_loeschen", "view/Kunden.view.xml").replace(
+            "        </columns>", '          <Column/>\n        </columns>').replace(
+            "            </cells>", '              <Button icon="sap-icon://delete" type="Reject" tooltip="Löschen" press=".onLoeschen"/>\n'
+                               "            </cells>"),
+        _C: _CTRL % ('"sap/ui/core/mvc/Controller", "sap/m/MessageBox", "sap/m/MessageToast"', "Controller, MessageBox, MessageToast",
+                     '''    onLoeschen: function (oEvent) {
+      const ctx = oEvent.getSource().getBindingContext(), kunde = ctx.getObject(), modell = ctx.getModel();
+      MessageBox.confirm(kunde.name + " löschen?", { onClose: (aktion) => {
+        if (aktion !== MessageBox.Action.OK) { return; }
+        modell.setProperty("/kunden", modell.getProperty("/kunden").filter((k) => k !== kunde));
+        MessageToast.show(kunde.name + " gelöscht");
+      } });
+    }''')},
+    "ui5_leere_seite": {
+        _V: _ui5("ui5_leere_seite", "view/Kunden.view.xml").replace('"Primary" onPress', '"Emphasized" press').replace(
+            "SearchInput", "SearchField").replace("onSearch=", "search=").replace("emptyText", "noDataText").replace("StatusText", "ObjectStatus"),
+        _C: _ui5("ui5_leere_seite", "controller/Kunden.controller.js").replace("sap/m/Toast", "sap/m/MessageToast").replace(
+            "Includes", "Contains").replace('"value"', '"query"')},
+    "ui5_dialog": {
+        _V: _ui5("ui5_dialog", "view/Kunden.view.xml").replace(
+            "    <content>", '    <headerContent><Button id="neu" text="Neu" press=".onNeu"/></headerContent>\n    <content>'),
+        "webapp/view/NeuerKunde.fragment.xml": '''<core:FragmentDefinition xmlns="sap.m" xmlns:core="sap.ui.core">
+  <Dialog id="neuDialog" title="Neuer Kunde">
+    <Label text="Name" labelFor="neuName" required="true"/>
+    <Input id="neuName"/>
+    <Label text="Ort" labelFor="neuOrt"/>
+    <Input id="neuOrt"/>
+    <beginButton><Button id="neuAnlegen" text="Anlegen" type="Emphasized" press=".onAnlegen"/></beginButton>
+    <endButton><Button id="neuAbbrechen" text="Abbrechen" press=".onAbbrechen"/></endButton>
+  </Dialog>
+</core:FragmentDefinition>
+''',
+        _C: _CTRL % ('"sap/ui/core/mvc/Controller"', "Controller", '''    onNeu: async function () {
+      this._dialog = this._dialog || this.loadFragment({ name: "demo.kunden.view.NeuerKunde" });
+      const dialog = await this._dialog;
+      this.byId("neuName").setValue("").setValueState("None");
+      this.byId("neuOrt").setValue("");
+      dialog.open();
+    },
+    onAnlegen: function () {
+      const feld = this.byId("neuName"), name = feld.getValue().trim(), modell = this.getView().getModel();
+      if (!name) {
+        feld.setValueState("Error").setValueStateText("Bitte einen Namen eingeben");
+        return;
+      }
+      modell.setProperty("/kunden", modell.getProperty("/kunden").concat({ name, ort: this.byId("neuOrt").getValue().trim(), status: "neu" }));
+      this.byId("neuDialog").close();
+    },
+    onAbbrechen: function () {
+      this.byId("neuDialog").close();
+    }''')},
+})
