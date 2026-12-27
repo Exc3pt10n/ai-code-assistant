@@ -43,7 +43,7 @@
   <button id="ghBtn" hidden></button>
   <div class="spacer"></div>
   <div class="model-menu-wrap">
-    <button id="modelBtn" class="chip" title="Modell wechseln">
+    <button id="modelBtn" class="chip" title="Modell wechseln" aria-haspopup="menu" aria-expanded="false">
       <span id="modelDot" class="dot"></span><span id="modelName">kein Modell</span><span class="caret" data-ic="chevron"></span>
     </button>
     <div id="modelMenu" class="model-menu" hidden></div>
@@ -51,6 +51,7 @@
   <button id="envBtn" class="icon-btn" title="Umgebung ein-/ausblenden" aria-label="Umgebung ein-/ausblenden" data-ic="panel"></button>
 </header>
 <div id="updateBar" class="update-bar" hidden></div>
+<div id="wegBar" class="update-bar weg-bar" role="status" hidden></div>
 
 <main id="main">
   <section id="setup" class="setup" hidden></section>
@@ -88,7 +89,9 @@
 <aside id="envPanel" class="envpanel" hidden></aside>
 
 <div id="modal" class="modal" hidden><div class="modal-box"><button type="button" class="modal-x" id="modalX" title="Schließen (Esc)" aria-label="Schließen">×</button><div class="modal-card" id="modalCard" role="dialog" aria-modal="true" tabindex="-1"></div></div></div>
-<div id="drawer" class="drawer" hidden></div>
+<div id="drawerBackdrop" class="sb-backdrop drawer-backdrop" hidden></div>
+<div id="drawer" class="drawer" role="dialog" aria-modal="true" aria-label="Messwerte &amp; Vergleich" tabindex="-1" hidden></div>
+<div id="ansage" class="sr-only" role="status" aria-live="polite"></div>
 <div id="toast" class="toast" hidden></div>
 <div id="branchMenu" class="pop-menu branch-menu" role="menu" hidden></div>
 <script src="/i18n.js"></script>

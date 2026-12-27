@@ -642,6 +642,7 @@ def _blatt(z: _Zip, teil: str, b: Blatt, texte: list[str], datum: set[int], basi
             formeln.clear()
             regel.clear()
             regel.update(a)
+            f.clear()
         elif e == "conditionalFormatting":
             regel.clear()
             regel.update(a)
@@ -661,11 +662,13 @@ def _blatt(z: _Zip, teil: str, b: Blatt, texte: list[str], datum: set[int], basi
                 raise _Genug
             _zelle_merken(b, tuple(pos), c, f, geteilt, matrizen, texte, datum, basis1904)
         elif e in ("formula1", "formula2", "formula"):
-            formeln.append(text.strip())
+            formeln.append(text.strip() or f.pop("text", ""))        # neuere Regeln (x14) schreiben <formula1><xm:f>…
+        elif e == "sqref":
+            regel["sqref"] = text.strip()
         elif e == "dataValidation" and formeln and len(b.regeln) < 500:
             art = regel.get("type", "")
             wie = "one of {0}" if art == "list" else "{0}" if art == "custom" else \
-                art + " " + _VERGLEICH[regel.get("operator", "between")]
+                art + " " + _VERGLEICH.get(regel.get("operator", "between"), "{0}")
             hilfe = regel.get("error") or regel.get("prompt") or ""
             b.regeln.append((regel.get("sqref", ""), "allowed input: " + wie.format(*formeln, "?") + (f' (message: "{kurz(hilfe, 200)}")' if hilfe else "")))
         elif e == "cfRule" and formeln and len(b.regeln) < 500:

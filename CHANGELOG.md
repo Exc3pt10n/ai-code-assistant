@@ -2,6 +2,46 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.79 – 28.12.2026
+
+**Verbessert**
+- **Klarere Meldungen beim Vergleich mit Excel:** Passt der Aufruf nicht zum Code, etwa weil eine Eingabe fehlt, sagt die App das dem Modell jetzt genau und nennt die passenden Zellen. Vorher hieß es nur, alle Zellen weichen ab. Bricht der Code ab, steht die Zeile mit dem Fehler dabei.
+
+## 0.30.78 – 27.12.2026
+
+Die ganze Oberfläche wurde unabhängig geprüft. Behoben ist, was dabei klar auffiel.
+
+**Verbessert**
+- **Verlauf lesbar ohne Ollama:** Ist alles eingerichtet und Ollama gerade nicht erreichbar, bleiben deine Unterhaltungen sichtbar. Oben steht, was fehlt, und es geht von selbst weiter, sobald Ollama läuft. Vorher verdeckte die Ersteinrichtung alles.
+- **„Wartet auf dich“:** Braucht ein Auftrag deine Antwort, steht das jetzt in der Liste und im Fenstertitel. Vorher sah es aus wie normales Arbeiten.
+- **Große Oberfläche (150 bis 200 %):** Seitenleiste, Umgebung und Menüs passen sich an, nichts ragt mehr aus dem Fenster. Wird das Fenster schmal, klappen die Leisten ein, statt den Chat zu verdecken.
+- **Besser lesbar:** Uhrzeiten, Hinweise und andere Nebentexte haben hell und dunkel mehr Kontrast. Bei langen Pfaden bleiben Dateiname und Zeilenzahlen sichtbar.
+- **Tastatur und Vorleseprogramme:** Alle Menüs lassen sich mit Pfeiltasten und Esc bedienen, der Fokus geht nicht mehr verloren, „Messwerte & Vergleich“ verhält sich wie die anderen Dialoge. Rückfragen, Ergebnisse und Meldungen werden angesagt.
+- **Einrichtung:** Das empfohlene Modell steht oben, ungeeignete tragen einen Hinweis. „Von GitHub holen“ erklärt die Anmeldung und macht danach von selbst weiter.
+- Das Modell-Menü kennzeichnet Cloud-Modelle. Meldungen verdecken das Eingabefeld und die Warteschlange nicht mehr. „Tests prüfen“ heißt jetzt „Aussagekraft der Tests prüfen“.
+
+**Behoben**
+- **Keine Zustimmung aus Versehen:** Erschien ein Plan oder eine Rückfrage, während du schriebst, sprang der Fokus auf den Knopf, und das nächste Leerzeichen stimmte zu. Jetzt bleibt er im Eingabefeld.
+- **Zurückgenommen heißt nicht geprüft:** Nach „Rückgängig“ oder „Ablehnen“ stand weiter „Fertig und geprüft“ da. Jetzt steht dort, dass das Ergebnis für den Stand davor galt, auch in der Umgebung.
+- Einstellungen melden ungültige Zahlen und Adressen direkt am Feld, statt sie als gespeichert zu bestätigen.
+- Das Schließen-Kreuz lag im Dialog „Modelle“ über Knöpfen. Mehrere englische Rückfragen waren falsch zusammengesetzt.
+
+## 0.30.77 – 27.12.2026
+
+**Verbessert**
+- **Pull-Requests beobachten:** Auch „Kannst du PR 12 beobachten?“, „Beobachte Pull-Request Nummer 12“ und „Beobachte PR 12 nicht mehr“ versteht die App jetzt direkt.
+- **Schutz bei Befehlen:** Er erkennt mehr Schreibweisen, die Dateien löschen oder außerhalb des Projekts schreiben, und fragt nach, bevor ein Container Zugriff auf den ganzen Rechner bekommt. Testläufe wie `npx jest shutdown` sperrt er nicht mehr.
+
+**Behoben**
+- **Nichts geht im Eingabefeld verloren:** Was du tippst oder anhängst, während die App deine Nachricht noch abschickt, bleibt stehen. Auch ein falsch geschriebenes `/watch` bleibt zum Verbessern stehen.
+- `/watch 12` über „Danach“ oder mit einem Anhang ging als Auftrag an das Modell. Jetzt startet es die Beobachtung.
+- Kamen nach einem Stopp mehrere Hinweise ins Eingabefeld zurück, standen sie in umgekehrter Reihenfolge.
+- **Darstellung:** `2 * 3 * 4` wird nicht mehr kursiv. Adressen mit Klammern, in spitzen Klammern oder in Anführungszeichen öffnen die richtige Seite.
+- **Nachrichten an andere Unterhaltungen:** Aufträge wie „Schreib einen Chat-Client“ galten als Bitte, eine Nachricht zu schicken. Das Modell hätte dann im selben Projekt ohne Rückfrage eine hinterlassen können.
+- Ein abgebrochener Modellvergleich meldet nicht mehr, er sei fertig.
+- **Excel:** Auswahllisten, deren Werte auf einem anderen Blatt stehen, liest die App jetzt mit. Eine unbekannte Eingaberegel macht nicht mehr die ganze Datei unlesbar.
+- Liegt das Projekt in einem Unterordner eines Git-Projekts, konnte unter einem Commit ein Modell stehen, das daran nicht beteiligt war.
+
 ## 0.30.76 – 27.12.2026
 
 **Verbessert**

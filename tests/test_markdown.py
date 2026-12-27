@@ -133,3 +133,25 @@ def test_nothing_freezes():
              "".join("  " * i + "- a\n" for i in range(150)), "```js\n" + "'" * n + "\\" * n + "/*" * 5000, "```html\n" + "<a " * n, "```md\n" + "\n```\nx\n" * n, "```md\n" + "```js\n" * n, "```md\n```\n" * n, "```css\n" + "a-" * n]
     for i, ms in enumerate(_node(f"{json.dumps(boese)}.map((b) => {{ const t = performance.now(); md(b); md(b, true); return performance.now() - t; }})")):
         assert ms < 3000, (i, boese[i][:20], ms)
+
+
+def test_asterisks_with_spaces_are_no_markup():
+    assert md("2 * 3 * 4 und 2 ** 3 ** 4") == "<p>2 * 3 * 4 und 2 ** 3 ** 4</p>"
+    assert md("*a b* **c** **Titel: **") == "<p><em>a b</em> <strong>c</strong> <strong>Titel: </strong></p>"
+
+
+@pytest.mark.parametrize("text, adresse", [
+    ("[x](https://a.de/B_(C))", "https://a.de/B_(C)"), ("siehe https://a.de/B_(C).", "https://a.de/B_(C)"), ("(https://a.de/b)", "https://a.de/b"),
+    ("(siehe https://a.de/B_(C)).", "https://a.de/B_(C)"), ("<https://a.de/b>", "https://a.de/b"), ("\"https://a.de/b\"", "https://a.de/b"),
+    ("https://a.de/'><b>", "https://a.de/"), ("https://a.de/?a=1&b=2, dann", "https://a.de/?a=1&amp;b=2"), ("**https://a.de/b**", "https://a.de/b")])
+def test_addresses_end_where_they_should(text, adresse):
+    h = md(text)
+    assert re.findall(r'data-url="([^"]*)"', h) == [adresse], h
+    assert "<b>" not in h
+
+
+def test_long_addresses_do_not_freeze():
+    n = 20000
+    for ms in _node(f"{json.dumps(['https://a.de/' + z * n for z in ('.', ')', '(', '()', '&', '&amp;')] + ['[x](https://a.de/' + '(' * n])}"
+                    ".map((b) => { const t = performance.now(); md(b); return performance.now() - t; })"):
+        assert ms < 1500

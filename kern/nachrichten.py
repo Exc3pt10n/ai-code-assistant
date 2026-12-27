@@ -35,11 +35,27 @@ MAX_WAHL = 8                  # so viele Ziele stehen auf der Karte zur Auswahl
 
 _lock = threading.RLock()
 
-_CHAT = (r"(?:\w*chats?|\w*unterhaltung(?:en)?|\w*sitzung(?:en)?|(?:chat[- ]?)?sessions?|conversations?|threads?)")
+# „Chat-Client“, „Session-ID“ und „thread-safe“ sind Wörter aus dem Programmieren, keine Unterhaltung
+_CHAT = r"(?:[\w-]{0,40}(?:chat|unterhaltung|sitzung)(?:s|en)?|sessions?|conversations?|threads?)(?!-?\w)"
 _SENDEN = (r"(?:schreib\w*|schick\w*|send\w*|sag\w*|teil\w*|meld\w*|gib\w*|geb\w*|weiter(?:geb|leit|reich|sag)\w*|leit\w*|"
            r"informier\w*|frag\w*|bitte?t?\s+(?:die|den|das)|antwort\w*|nachricht\s+an|tell|message\s+(?:to|the|my)|pass|forward|"
            r"inform|ask|write|let|notify|reply|answer)")
-WUNSCH = re.compile(rf"\b{_SENDEN}\b[^.!?\n]*\b{_CHAT}\b|\b{_CHAT}\b[^.!?\n]*\b{_SENDEN}\b", re.I)
+# „an die alte Unterhaltung“, „tell my login chat“, aber nicht „an die aktuelle Unterhaltung“
+_NAME_DAVOR = r"(?:(?!(?:dies|this|aktuell|current|neu|new)\w*\s)[\w„“”\"'-]+\s+){0,2}"
+# Die Unterhaltung muss der Empfänger sein: „an die Unterhaltung“, „sag dem Chat“, „die andere Sitzung“. „Schreib einen Chat“
+# oder „Sende die Session mit“ ist ein Programmierauftrag. Im Zweifel fragt die App den Nutzer vor dem Verschicken.
+_EMPFAENGER = re.compile("|".join((
+    rf"\b(?:an|bei)\s+(?:(?:die|den|das|dem|der|mein\w*)\s+{_NAME_DAVOR})?{_CHAT}",
+    rf"\b(?:beim|zum|zur)\s+{_CHAT}",
+    rf"\b(?:schreib|schick|send|sag|teil|meld|gib|geb|antwort)\w*\s+(?:(?:bitte|doch|mal|es|das|auch|dann|kurz)\s+){{0,3}}"
+    rf"(?:der|dem|meine[rm])\s+{_NAME_DAVOR}{_CHAT}",
+    rf"\b(?:informier\w*|frag\w*|bitte?t?)\s+(?:(?:bitte|doch|mal|auch|dann|kurz)\s+){{0,3}}(?:die|den|das|meine?n?)\s+{_NAME_DAVOR}{_CHAT}",
+    rf"\b(?:tell|ask|notify|inform|message)\s+(?:the|my)\s+{_NAME_DAVOR}{_CHAT}",
+    rf"\blet\s+(?:the|my)\s+{_NAME_DAVOR}{_CHAT}[^.!?\n]*\bknow\b",
+    rf"\b(?:send|pass|forward|reply|answer|message)\b[^.!?\n]*\bto\s+(?:(?:the|my)\s+{_NAME_DAVOR})?{_CHAT}",
+    rf"(?P<andere>\b(?:andere[nrms]?|other|another)\s+(?:\w+\s+)?{_CHAT})")), re.I)
+_VERB = re.compile(rf"\b{_SENDEN}\b", re.I)
+_HERKUNFT = re.compile(r"\b(?:aus|von|vom|from|für|for)\s+(?:\w+\s+)?$", re.I)      # „was in der anderen steht“: gelesen, nicht verschickt
 # Wörter, die nicht zum Namen gehören: „Projekt smartvis“, „die Sitzung Login in smartvis“
 _FUELL = re.compile(r"(?:projekte?s?|project|im|in|der|die|das|dem|den|vom|von|aus|the|of|chat|unterhaltung|sitzung|session|conversation|/|:|-|–|>)")
 # „@smartvis“ meint ein Projekt, „@smartvis#3f2a1b“ eine bestimmte Unterhaltung. Die App setzt beides bei der Auswahl nach „@“
@@ -52,7 +68,13 @@ _VERNEINT = re.compile(r"\b(?:nicht|nichts|keine?[nmrs]?|ohne|not|don'?t|never|w
 
 def gewuenscht(text: str) -> bool:
     """Bittet der Nutzer darum, einer anderen Unterhaltung etwas zu schicken?"""
-    return any(WUNSCH.search(s) or _an_unterhaltung(s) for s in _bitten(text))
+    return any(_an_empfaenger(s) or _an_unterhaltung(s) for s in _bitten(text))
+
+
+def _an_empfaenger(satz: str) -> bool:
+    if not _VERB.search(satz):
+        return False
+    return any(m["andere"] is None or not _HERKUNFT.search(satz[:m.start()]) for m in _EMPFAENGER.finditer(satz))
 
 
 def _bitten(text: str) -> list[str]:

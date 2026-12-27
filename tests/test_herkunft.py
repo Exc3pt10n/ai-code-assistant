@@ -193,3 +193,14 @@ def test_queue_and_scheduled_and_saved_branches(repo, tmp_path, monkeypatch):  #
     schreiben(ordner)
     e = geplant.kopie_abschliessen(repo, ordner, "Lege x an", k["branch"], ["qwen3:8b"])
     assert g(repo, "log", "-1", "--format=%B", e["commit"]).strip().endswith(QWEN)
+
+
+def test_project_in_a_subfolder_forgets_committed_files(repo):  # noqa: F811
+    unter = repo / "teil"
+    unter.mkdir()
+    schreiben(unter)
+    herkunft.merken(unter, {"neu.py": ["qwen3:8b"]})
+    assert herkunft.modelle(unter) == ["qwen3:8b"]
+    g(repo, "add", "-A")
+    g(repo, "commit", "-qm", "x")
+    assert herkunft.modelle(unter) == []

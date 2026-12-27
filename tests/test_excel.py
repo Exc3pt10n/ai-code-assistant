@@ -462,3 +462,11 @@ def test_read_file_leads_to_the_workbook(datei, tmp_path):
     ag, _, _ = _agent(datei.parent, tmp_path, ["ok"], "Hallo")
     assert "Formulas" in ag.toolbox.run("read_file", {"path": "preise.xlsx"}).text or \
         "formulas in 2 groups" in ag.toolbox.run("read_file", {"path": "preise.xlsx"}).text
+
+
+def test_input_rules_from_another_sheet_and_unknown_ones(tmp_path):
+    ende = ('<dataValidations><dataValidation type="whole" operator="neuartig" sqref="A2"><formula1>5</formula1></dataValidation></dataValidations>'
+            '<extLst><ext xmlns:x14="u" xmlns:xm="v"><x14:dataValidations><x14:dataValidation type="list"><x14:formula1><xm:f>Listen!$A$1:$A$3</xm:f>'
+            '</x14:formula1><xm:sqref>B2:B9</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>')
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"S": {"A1": "x", "A2": 1.0}, "Listen": {"A1": "rot"}}, blattende={"S": ende}))
+    assert m.blaetter["S"].regeln == [("A2", "allowed input: whole 5"), ("B2:B9", "allowed input: one of Listen!$A$1:$A$3")]

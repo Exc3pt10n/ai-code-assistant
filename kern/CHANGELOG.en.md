@@ -2,6 +2,46 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.79 – December 28, 2026
+
+**Improved**
+- **Clearer messages when comparing with Excel:** If the call does not fit the code, for example because an input is missing, the app now tells the model exactly that and names the right cells. Before, it only said that all cells differ. If the code stops with an error, the line with the error is shown.
+
+## 0.30.78 – December 27, 2026
+
+The whole interface was reviewed independently. This version fixes the clear problems found.
+
+**Improved**
+- **Read your chats without Ollama:** If everything is set up and Ollama cannot be reached right now, your chats stay visible. A bar at the top says what is missing, and things continue by themselves once Ollama runs. Before, the first-time setup covered everything.
+- **“Waiting for you”:** If a task needs your answer, the list and the window title now say so. Before, it looked like normal work.
+- **Large interface (150 to 200%):** Sidebar, environment and menus adapt, and nothing sticks out of the window. When the window gets narrow, the side panels fold away instead of covering the chat.
+- **Easier to read:** Times, hints and other secondary texts have more contrast in light and dark mode. Long paths keep the file name and line counts visible.
+- **Keyboard and screen readers:** All menus work with arrow keys and Esc, focus is no longer lost, and “Metrics & comparison” behaves like the other dialogs. Questions, results and messages are announced.
+- **Setup:** The recommended model comes first, unsuitable ones carry a note. “Get from GitHub” explains the sign-in and then continues by itself.
+- The model menu marks cloud models. Messages no longer cover the input field and the queue. “Check the tests” is now called “Check test strength”.
+
+**Fixed**
+- **No approval by accident:** If a plan or question appeared while you were typing, focus jumped to its button and the next space approved it. Now focus stays in the input field.
+- **Taken back does not mean checked:** After “Undo” or “Decline”, “Done and checked” was still shown. Now it says that the result was for the state before that, also in the environment.
+- Settings report invalid numbers and addresses right at the field instead of confirming them as saved.
+- The close button in the “Models” dialog covered other buttons. Several English questions were put together wrongly.
+
+## 0.30.77 – 2026-12-27
+
+**Improved**
+- **Watching pull requests:** The app now also understands "Can you watch PR 12?" and "Stop watching PR 12" directly.
+- **Command protection:** It recognizes more ways of deleting files or writing outside the project, and asks before a container gets access to the whole computer. It no longer blocks test runs such as `npx jest shutdown`.
+
+**Fixed**
+- **Nothing gets lost in the input box:** Anything you type or attach while the app is still sending your message stays there. A mistyped `/watch` also stays so you can correct it.
+- `/watch 12` sent with "Afterwards" or with an attachment went to the model as a task. It now starts watching.
+- When several hints came back to the input box after a stop, they were in reverse order.
+- **Display:** `2 * 3 * 4` no longer turns italic. Addresses with parentheses, in angle brackets or in quotes open the right page.
+- **Messages to other chats:** Tasks such as "write to the session store" could count as a request to send a message. The model could then have left one in the same project without asking.
+- A cancelled model comparison no longer reports that it finished.
+- **Excel:** The app now also reads dropdown lists whose values are on another sheet. An unknown input rule no longer makes the whole file unreadable.
+- If the project is in a subfolder of a Git project, a commit could name a model that had no part in it.
+
 ## 0.30.76 – December 27, 2026
 
 **Improved**
