@@ -249,7 +249,7 @@ AI Code Assistant remembers size, position and whether the window was maximized,
 | When | What goes out | Where to |
 |---|---|---|
 | Local model (default) | nothing – code and chat stay on the PC | – |
-| Cloud model (name ends in `-cloud`) | your task, the file sections read and command output | Ollama cloud |
+| Cloud model (name ends in `-cloud`) | your task, the file sections read and command output. In small projects, all text files. Values from `.env`, `credentials.json` and the like are replaced with `********` first | Ollama cloud |
 | Update check | only the request for the latest version | GitHub |
 | GitHub connected | what you explicitly upload or download | GitHub |
 | Web search (if turned on) | search terms and web addresses. The model writes them; they can contain parts of the project. With “Ask” you see them first. If they contain a key stored in the app, they are not sent | chosen search service |

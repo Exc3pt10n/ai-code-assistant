@@ -29,7 +29,10 @@ BLOCK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bformat(\.com)?\s+(?:/\S+\s+)*[a-z]:", _I), "Laufwerk formatieren"),
     (re.compile(r"\b(diskpart|mkfs(\.\w+)?|fdisk|parted|bcdedit)\b", _I), "Datenträger/Bootkonfiguration verändern"),
     (re.compile(r"\bdd\b[^|;&]*\bof=/dev/", _I), "direkt auf ein Gerät schreiben"),
-    (re.compile(r"\b(shutdown|reboot|poweroff|halt|restart-computer|stop-computer)\b", _I), "Rechner herunterfahren/neu starten"),
+    # als Programm, nicht als Teil eines Dateinamens („python src/shutdown.py“) oder Skriptnamens („npm run shutdown“)
+    (re.compile(r"(?<![\w./\\-])(?<!run )(?:[^\s\"']*[\\/](?:s?bin|system32)[\\/])?"
+                r"(shutdown|reboot|poweroff|halt|restart-computer|stop-computer)(?:\.exe)?(?![\w./\\:=-])", _I),
+     "Rechner herunterfahren/neu starten"),
     (re.compile(r"\breg(\.exe)?\s+(delete|add)\s+\"?hk(lm|cr|u|ey_local_machine|ey_classes_root|ey_users)", _I),
      "Windows-Registrierung verändern"),
     (re.compile(r"\b(remove-item|ri|del)\b[^|;&]*\bhk(lm|cu|cr):", _I), "Windows-Registrierung verändern"),
@@ -106,6 +109,31 @@ ASK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(drop\s+(database|table|schema)|truncate\s+table)\b", _I), "löscht Daten in einer Datenbank"),
     (re.compile(r"\b(docker|podman)\s+(system\s+prune|rm|rmi|volume\s+rm)\b", _I), "löscht Container/Daten"),
 ]
+
+# Wie ASK_RULES, aber nur auf dem Teil des Befehls, der wirklich ausgeführt wird: „grep 'terraform destroy' docs“ fragt nicht
+ASK_TUN: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*stash\s+(?:drop|clear)\b", _I),
+     "löscht zwischengespeicherte Änderungen (git stash)"),
+    (re.compile(r"\b(?:docker|podman)(?:\s+|-)compose\b[^;&|]*\sdown\b[^;&|]*\s(?:-\w*v\w*\b|--volumes\b)|"
+                r"\b(?:docker|podman)\s+(?:volume|container|image|network|builder)\s+(?:prune|rm)\b", _I), "löscht Container/Daten"),
+    (re.compile(r"\b(?:terraform|tofu|terragrunt)\b[^;&|]*\s(?:destroy|apply)\b|\bpulumi\s+(?:destroy|up)\b|"
+                r"\bkubectl\b[^;&|]*\s(?:delete|drain|apply|replace|scale)\b|\bhelm\s+(?:uninstall|delete|upgrade|rollback)\b|"
+                r"\baws\b[^;&|]*\s(?:rm|rb|(?:delete|terminate|remove)-[\w-]+)\b|\baws\s+s3\s+sync\b[^;&|]*\s--delete\b|"
+                r"\b(?:gcloud|az|gsutil|doctl)\b[^;&|]*\s(?:delete|rm|rb|destroy)\b", _I), "verändert Server oder Daten in der Cloud"),
+    (re.compile(_CMD_POS + r"(?:ssh|plink)(?:\.exe)?\s+\S", _I), "arbeitet auf einem anderen Rechner"),
+    (re.compile(r"\breg(?:\.exe)?\s+(?:add|delete|import)\b|\b(?:set|new|remove)-itemproperty\b[^;&|]*\bhkcu:|"
+                r"\bschtasks(?:\.exe)?\b[^;&|]*\s/(?:create|delete|change|run)\b|\b(?:un)?register-scheduledtask\b|"
+                r"\bcrontab\s+(?!-l\b)\S|\bnet1?(?:\.exe)?\s+(?:user|localgroup)\b[^;&|]*\s/(?:add|delete|active)\b|"
+                r"\bsc(?:\.exe)?\s+(?:create|delete|config|stop)\b|\bnetsh\b[^;&|]*\s(?:add|set|delete|reset)\b|"
+                r"\bsystemctl\s+(?:--\S+\s+)*(?:stop|disable|enable|mask|restart)\b", _I), "ändert Einstellungen des Rechners"),
+]
+
+# Programme, die ihre Angaben nur lesen, suchen oder anzeigen: Dort ist „shutdown“ ein Suchwort und kein Befehl
+_NUR_TEXT = {"grep", "egrep", "fgrep", "rg", "ag", "findstr", "select-string", "sls", "cat", "type", "get-content", "gc", "head",
+             "tail", "less", "more", "wc", "ls", "dir", "get-childitem", "echo", "write-output", "write-host", "printf", "pytest",
+             "test-path", "which", "where", "get-command", "diff"}
+_GIT_TEXT = re.compile(r"(\s(?:-\w*m|--message|-S|-G|--grep|--author))(?:\s+|=)[^\s\"']+")
+_ANFUEHRUNG = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'", re.S)
 
 # Befehle, die einen Git-Auftrag erledigen. Zweig wechseln oder holen zählt nicht: das ist oft nur die Vorbereitung
 GIT_ERLEDIGT = re.compile(r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*(?:push|merge|rebase|commit|cherry-pick|revert|"
@@ -340,12 +368,38 @@ def _zeilen(cmd: str) -> list[str]:
     return teile if sum(map(len, teile)) + cmd.count("\n") >= len(cmd) and cmd.count('"') % 2 == 0 else [cmd]
 
 
+def _was_laeuft(cmd: str, windows: bool | None = None) -> str:
+    """Der Befehl ohne Suchwörter, Texte und Dateinamen, die ein Programm nur liest: „git commit -m "…"“ → „git commit -m ""“.
+    Führt der Text selbst etwas aus ($(…), Backticks) oder geht er an eine Konsole weiter, bleibt er stehen."""
+    windows = os.name == "nt" if windows is None else windows
+    teile, out = _teile(cmd, windows), []
+    namen = []
+    for teil, _ in teile:
+        toks = _programm_ab(_tokens(teil.strip(" \t({@")))
+        namen.append((_name(toks[0]) if toks else "", toks[1:]))
+    # „echo … | sh“, „cat x | xargs …“, „… | ForEach-Object { iex $_ }“: Dann ist der Text selbst der Befehl
+    if "|" in cmd and any(n in _KONSOLE | _INTERAKTIV | {"xargs", "iex", "invoke-expression", "at", "batch"} for n, _ in namen) \
+            or re.search(r"\bxargs\b|\biex\b|\binvoke-expression\b", cmd, _I):
+        return cmd
+    for (teil, _), (name, rest) in zip(teile, namen):
+        if re.search(r"\$\(|`|<\(", teil):
+            out.append(teil)
+        elif name in _NUR_TEXT or name in ("python", "python3", "py") and rest[:2] == ["-m", "pytest"]:
+            out.append(name)
+        elif name == "git" and not re.search(r"alias\.|\bsubmodule\s+foreach\b|\bbisect\s+run\b|--exec\b|\s-x\s", teil, _I):
+            out.append(_GIT_TEXT.sub(r"\1", _ANFUEHRUNG.sub('""', teil)))
+        else:
+            out.append(teil)
+    return " ; ".join(out) if len(out) > 1 and "|" not in cmd else " | ".join(out)
+
+
 def check(command: str, root: Path, _ort: dict | None = None, windows: bool | None = None) -> tuple[str, str]:
     """Liefert ("block" | "ask" | "ok", Begründung)."""
     roh, cmd = command.strip(), normal(command.strip(), windows)
     ort = _ort if _ort is not None else {"cwd": root}
+    laeuft, laeuft_roh = _was_laeuft(cmd, windows), _was_laeuft(roh, windows)
     for rx, why in BLOCK_RULES:
-        if rx.search(cmd) or rx.search(roh):
+        if rx.search(laeuft) or rx.search(laeuft_roh):
             return "block", sprache.t(why)
     ask, hoch = None, ""
     for seg in (s for z in _zeilen(cmd) for s in _SPLIT.split(z)):
@@ -402,7 +456,17 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
     for rx, why in ASK_RULES:
         if rx.search(cmd) or rx.search(roh):
             return "ask", sprache.t(why)
-    return ("ask", hoch) if hoch else ("ok", "")
+    for rx, why in ASK_TUN:
+        if rx.search(laeuft) or rx.search(laeuft_roh):
+            return "ask", sprache.t(why)
+    if hoch:
+        return "ask", hoch
+    if _ort is None:                    # „bash -c …“ prüfen die beiden Funktionen selbst mit
+        if schreibt_aussen(command, root, (tempfile.gettempdir(),), windows=windows):
+            return "ask", sprache.t("schreibt Dateien außerhalb des Projektordners")
+        if laedt_hoch(command, windows):
+            return "ask", sprache.t("schickt Daten ins Internet")
+    return "ok", ""
 
 
 # ---------- Läufe ohne Zuschauer (lauf.py): was dort zusätzlich nicht geht ----------
@@ -428,6 +492,10 @@ def _ziele(name: str, toks: list[str]) -> list[str]:
     if name in _PS_SCHREIBT:
         nach = [rest[i + 1] for i, t in enumerate(rest[:-1]) if t.lower() in ("-filepath", "-path", "-literalpath")]
         return nach or [t for t in rest if not t.startswith("-")][:1]
+    if name in ("sed", "perl") and any(re.match(r"-[a-zA-Z]*i|--in-place", t) for t in rest):
+        skript = {i + 1 for i, t in enumerate(rest) if re.fullmatch(r"-\w*[ef]|--expression|--file", t)}
+        offen = [t for i, t in enumerate(rest) if i not in skript and not t.startswith("-")]
+        return offen if skript else offen[1:]            # ohne -e ist die erste Angabe das Skript
     if name in ("curl", "wget"):
         lang = ("-o", "--output", "--output-dir") if name == "curl" else ("-O", "-P", "--output-document", "--directory-prefix")
         return [rest[i + 1] for i, t in enumerate(rest[:-1]) if t in lang] + \

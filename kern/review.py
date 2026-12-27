@@ -693,7 +693,7 @@ class Pruefung:
                     # Zweimal nacheinander zu lange überlegt: Der zweite Versuch bekommt ohnehin nur das Ende der
                     # Überlegung. Gemessen 23.12.2026: 351 von 505 Sekunden steckten in abgebrochenen Überlegungen.
                     a.backend.think_budget = min(grenze, NOTIZEN)
-                res = geduldig_chat(a.backend.chat, a.settings["model"], [{"role": "user", "content": prompt + notizen}], None,
+                res = geduldig_chat(a._chat, a.settings["model"], [{"role": "user", "content": prompt + notizen}], None,
                                     int(a.settings["num_ctx"]), zaehlen,
                                     lambda: True if a._stop else "cut" if laenge[0] > ANTWORT_MAX * self.mal else False)
             finally:
