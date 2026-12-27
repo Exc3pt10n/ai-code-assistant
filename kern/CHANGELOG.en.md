@@ -2,6 +2,16 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.53 – December 27, 2026
+
+**Fixed**
+- **Tasks that mention a “report” or “overview”:** “The report shows wrong totals, please fix” was taken as a request for a report, and the app changed nothing. It now recognizes such sentences as a task. If the model still wants to change something after a question, the app asks you instead of refusing.
+- **Questions stay questions:** “Can you tell me where …” was taken as a task, and the model was allowed to make changes without asking. It now only answers.
+- **“Run the tests”:** When tests failed, the model was told to change the code right away. It now reports the result and waits for you.
+- **Tests that already failed before:** The app blamed them on the change, and the model looked in the wrong place. It now checks this in a copy of the old state and tells you.
+- **Correct display:** Changes that were declined or failed no longer count as “changed”.
+- **No button to implement after “Hello”:** The app no longer offers this after a greeting or a question.
+
 ## 0.30.52 – December 27, 2026
 
 **Fixed**

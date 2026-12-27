@@ -3205,11 +3205,19 @@ def test_dotnet_commands_only_for_sdk_projects_with_tests(tmp_path):
     assert p.detect_check_command() == "dotnet build -nologo -v q"
 
 
-def test_report_request_blocks_file_changes(tmp_path):
+def test_report_request_changes_files_only_after_a_yes(tmp_path):
     p = _mkproj(tmp_path / "p", {"rechnen.py": "def f(x):\n    return x\n"})
     be = FakeBackend([("write_file", {"path": "Helfer.py", "content": "x = 1\n"}),
                       "## Audit\n- f: gibt x zurück"])
-    ag, events = run_agent(p, tmp_path, be, text="Bitte wiederhole das Audit")
+    events = []
+
+    def emit(e):                        # seit 0.30.53 fragt die App hier, statt es dem Modell zu verbieten
+        events.append(e)
+        if e["type"] == "permission":
+            ag.answer_permission(e["id"], "nein")
+    ag = Agent(p, be, settings(tmp_path, permission_mode="alles"), emit)
+    ag.run_turn("Bitte wiederhole das Audit")
+    assert len([e for e in events if e["type"] == "permission"]) == 1
     assert not (p.root / "Helfer.py").exists()
     assert any("Do not create or change files" in str(m.get("content")) for m in ag.history if m["role"] == "user")
     assert not be.script

@@ -2889,7 +2889,7 @@ function workClose(t) {
   if (!w || w.done) return;
   w.done = true;
   w.box.classList.remove("running");
-  w.box.querySelector(".work-icon").innerHTML = ic("check");
+  w.box.querySelector(".work-icon").innerHTML = ic(w.failed && !w.changed.size && !w.read.size && !w.cmds ? "alert" : "check");
   if (!w.steps && !w.body.childElementCount) { w.box.remove(); t.work = null; return; }
   const parts = [];
   if (w.read.size) parts.push(T`${w.read.size} Datei${w.read.size === 1 ? "" : "en"} angesehen`);
@@ -3176,7 +3176,7 @@ function handle(ev) {
       if (tw && tw.tools && ev.step in tw.tools) {
         const tool = tw.tools[ev.step], label = s.querySelector(".step-label").textContent;
         if (!ev.ok && !base) tw.failed += 1;
-        if (CHANGE_TOOLS_UI.test(tool)) tw.changed.add(label);
+        if (CHANGE_TOOLS_UI.test(tool)) { if (ev.ok) tw.changed.add(label); }      // abgelehnt: nichts geändert
         else if (tool === "run_command") tw.cmds += 1;
         else if (READ_TOOLS.test(tool)) tw.read.add(label);
       }

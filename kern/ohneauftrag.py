@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from . import guard, sprache
+from . import absicht, guard, sprache
 
 _I = re.IGNORECASE
 
@@ -217,7 +217,7 @@ def nur_suchen(text: str) -> bool:
     """Bittet der Nutzer nur, etwas zu suchen, zu prüfen oder zu zeigen, ohne eine Änderung zu verlangen?"""
     t = re.sub(r"```.*?```|`[^`\n]*`|„[^“\n]*“|\"[^\"\n]*\"", " ", text or "", flags=re.S)
     t = _NOMEN.sub(" ", re.sub(r"\S*[/\\]\S*|\b[\w-]+\.[A-Za-z]{1,5}\b", " datei ", t))
-    if _VERLANGT.search(t) or _SYMPTOM.search(t):
+    if _VERLANGT.search(t) or _SYMPTOM.search(t) or absicht.beschreibt_programm(text):
         return False
     return any(_BITTE_SEHEN.search(s) for s in re.split(r"\n+|(?<=[.!?;:])\s+", t))
 
@@ -374,6 +374,9 @@ NACH_ABLEHNUNG = " The user did not ask for this step. Do not try it another way
 FRAGE_HINWEIS = ("\n[This message is a question or a remark, not a task. Answer it. Look things up if needed, but do not change files, "
                  "branches, commits or anything on GitHub. If an action would make sense, offer it in one short sentence at the "
                  "end and wait for the user's decision.]")
+TEST_HINWEIS = ("\n[The user wants the tests run, nothing more. Report the result: how many passed and failed, which ones failed, and the likely "
+                "cause in one short sentence each. Do not change files, even if the fix looks easy. If tests fail, offer to fix them in "
+                "one short sentence at the end and wait for the user's decision.]")
 SUCH_HINWEIS = ("\n[The user asked you to look for or check something, not to change it. This holds even if you work on your own and "
                 "the fix looks easy. Answer with a list, most important first, one entry per finding: file and line, what goes wrong "
                 "in which case, and how sure you are. The limit of 3 short lines does not apply to this list. Before you call something a bug, check the code that uses it and look for "

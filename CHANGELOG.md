@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.53 – 27.12.2026
+
+**Behoben**
+- **Aufträge mit „Bericht“ oder „Übersicht“:** „Der Bericht zeigt falsche Summen, bitte korrigieren“ galt als Bitte um einen Bericht, und die App änderte nichts. Jetzt erkennt sie solche Sätze als Auftrag. Will das Modell nach einer Frage doch etwas ändern, fragt die App dich, statt es zu verbieten.
+- **Fragen bleiben Fragen:** „Kannst du mir sagen, wo …“ galt als Auftrag, und das Modell durfte ungefragt ändern. Jetzt antwortet es nur.
+- **„Führe die Tests aus“:** Bei roten Tests sollte das Modell gleich den Code ändern. Jetzt meldet es das Ergebnis und wartet auf dich.
+- **Tests, die schon vorher rot waren:** Die App hielt sie für eine Folge der Änderung, und das Modell suchte an der falschen Stelle. Jetzt prüft sie das in einer Kopie auf dem alten Stand und sagt es dir.
+- **Richtige Anzeige:** Abgelehnte oder gescheiterte Änderungen zählen nicht mehr als „geändert“.
+- **Kein Knopf zum Umsetzen nach „Hallo“:** Nach einem Gruß oder einer Frage bietet die App das nicht mehr an.
+
 ## 0.30.52 – 27.12.2026
 
 **Behoben**

@@ -242,12 +242,13 @@ def test_rereading_during_a_search_is_not_pushed_to_edit(tmp_path):
 def test_red_tests_after_a_search_do_not_ask_to_continue(tmp_path):
     rot = ("run_command", {"command": "python -m pytest -q"})
     aendern = ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"})
-    for auftrag, schritte, hinweis in (("Suche bitte nach Logikfehlern in a.py.", [rot], False),
-                                       ("Setze x in a.py auf 2.", [("read_file", {"path": "a.py"}), aendern, rot], True)):
+    for auftrag, schritte, soll, hinweis in (("Suche bitte nach Logikfehlern in a.py.", [rot], 3, False),
+                                             # vorher grün, sonst wären es Altlasten und kein Fehler dieses Auftrags
+                                             ("Setze x in a.py auf 2.", [("read_file", {"path": "a.py"}), aendern, rot], 1, True)):
         ordner = tmp_path / str(hinweis)
         ordner.mkdir()
         ag, _, root = _agent(ordner, [*schritte, *["Fertig."] * 8], selftest=False)
-        (root / "test_a.py").write_text("from a import x\n\n\ndef test_x():\n    assert x == 3\n", encoding="utf-8")
+        (root / "test_a.py").write_text(f"from a import x\n\n\ndef test_x():\n    assert x == {soll}\n", encoding="utf-8")
         ag.project.refresh()
         texte = []
         ag.emit = lambda e, texte=texte: texte.append(str(e.get("text")))
