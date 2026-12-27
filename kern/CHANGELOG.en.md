@@ -8,6 +8,13 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Line endings in the Linux:** On Windows, Git stores text files with different line endings than in the repository. In the Linux for testing, shell scripts therefore failed, and linters reported thousands of errors that do not exist in the project. Files now get the line endings from the repository there. Your project stays as it is.
 - **Patience without a strong graphics card:** If a local model needed more than ten minutes to read a large task, the app gave up and said “Model server not reachable”. It now waits up to 30 minutes. If that is not enough either, it tells you what helps.
 
+## 0.30.51 – December 27, 2026
+
+**Fixed**
+- **Credentials stay with you:** In small projects, a cloud model also got to see files such as `.env` with the first question. The app now replaces the values from `.env`, `credentials.json`, key files and the like with `********` before anything leaves your PC, and says so in the chat. This also covers files the model reads and command output. Models on your PC or in your network see everything as before. The app does not recognise passwords that are only in the source code.
+- **Harmless commands no longer blocked:** `git commit -m "Handle server shutdown cleanly"` or `grep sudo docs` were blocked because they contained a dangerous word. Now only what really runs counts.
+- **More questions before risky commands:** Even with “Everything without asking”, the app now asks before a command writes outside the project, sends data to the internet, works on another computer, changes servers or data in the cloud, changes settings of the PC or deletes stashed changes.
+
 ## 0.30.50 – December 27, 2026
 
 **New**

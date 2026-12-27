@@ -252,7 +252,7 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 | Wann | Was geht hinaus | Wohin |
 |---|---|---|
 | Lokales Modell (Standard) | nichts – Code und Chat bleiben auf dem PC | – |
-| Cloud-Modell (Name endet auf `-cloud`) | dein Auftrag, die gelesenen Dateiausschnitte und Befehlsausgaben | Ollama-Cloud |
+| Cloud-Modell (Name endet auf `-cloud`) | dein Auftrag, die gelesenen Dateiausschnitte und Befehlsausgaben. In kleinen Projekten alle Textdateien. Werte aus `.env`, `credentials.json` und Ähnlichem werden vorher durch `********` ersetzt | Ollama-Cloud |
 | Update-Prüfung | nur die Abfrage der neuesten Version | GitHub |
 | GitHub verbunden | was du ausdrücklich hoch- oder herunterlädst | GitHub |
 | Internet-Recherche (falls eingeschaltet) | Suchbegriffe und Webadressen. Die formuliert das Modell; sie können Teile aus dem Projekt enthalten. Bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, werden sie nicht gesendet | gewählter Suchdienst |

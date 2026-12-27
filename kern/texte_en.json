@@ -1699,5 +1699,11 @@
  "Die Nutzung wurde gerade zu oft abgefragt. Versuch es in einer Minute noch einmal.": "Usage was requested too often just now. Try again in a minute.",
  "Ollama konnte die Nutzung nicht abrufen: {0}": "Ollama could not retrieve the usage: {0}",
  "Ollama hat die Nutzung in einer unbekannten Form gemeldet.": "Ollama reported the usage in an unknown format.",
- "Die Cloud-Nutzung gibt es nur mit Ollama.": "Cloud usage is only available with Ollama."
+ "Die Cloud-Nutzung gibt es nur mit Ollama.": "Cloud usage is only available with Ollama.",
+ "Zugangsdaten aus {0} bekommt das Modell nicht zu sehen: AI Code Assistant hat die Werte durch ******** ersetzt, weil die Anfrage deinen PC verlässt.": "The model does not see the credentials in {0}: AI Code Assistant replaced the values with ******** because the request leaves your PC.",
+ "würde Zugangsdaten überschreiben": "would overwrite credentials",
+ "löscht zwischengespeicherte Änderungen (git stash)": "deletes stashed changes (git stash)",
+ "verändert Server oder Daten in der Cloud": "changes servers or data in the cloud",
+ "arbeitet auf einem anderen Rechner": "works on another computer",
+ "schickt Daten ins Internet": "sends data to the internet"
 }
