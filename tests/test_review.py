@@ -399,3 +399,31 @@ def test_nach_zwei_abbruechen_wird_kuerzer_ueberlegt(gitproj, tmp_path):
     lauf(Project(str(gitproj.root)), tmp_path, be, "/review")
     assert len(grenzen) >= 4 and grenzen[:2] == [12000, 12000] and set(grenzen[2:]) == {review.NOTIZEN}
     assert be.think_budget == 12000 and be.think is True
+
+
+# ---------- Bild vom 27.12.2026: Gekürzte Zeile einer JSON-Datei als „ungültiges JSON“ gemeldet ----------
+LANG = '{\n  "a": 1,\n  "text": "' + "wort " * 200 + 'ende"\n}\n'
+
+
+def test_lange_zeile_ist_als_gekuerzt_erkennbar(proj, tmp_path):
+    (proj.root / "daten.json").write_text(LANG, encoding="utf-8")
+    zeile = LANG.splitlines()[2]
+    be = Modell("mittel | daten.json:3 | Der Text ist zu lang | Kürzen", f"URTEIL: STIMMT\nZEILE: 3\nBELEG: {review._kurz(zeile)}")
+    _, _, text = lauf(Project(str(proj.root)), tmp_path, be, "/review daten.json")
+    assert "more characters in the file]" in be.seen[0].split("=== daten.json")[1] and "never report such a line" in be.seen[0]
+    assert zeile in be.nachgeprueft[0]                       # beim Nachprüfen steht die Zeile ganz da
+    assert "**1 Fund**" in text and " …\n```" in text        # Beleg gefunden, im Bericht als gekürzt erkennbar
+
+
+def test_gueltiges_json_wird_ohne_modell_erkannt(proj, tmp_path):
+    (proj.root / "daten.json").write_text(LANG, encoding="utf-8")
+    be = Modell("hoch | daten.json:3 | Schließendes Anführungszeichen fehlt, die Datei ist ungültiges JSON | Ergänzen", "URTEIL: STIMMT")
+    _, _, text = lauf(Project(str(proj.root)), tmp_path, be, "/review daten.json")
+    assert not be.nachgeprueft and "**Keine Funde**" in text and "lässt sich als JSON einlesen" in text
+
+
+def test_wirklich_kaputtes_json_bleibt_ein_fund(proj, tmp_path):
+    (proj.root / "daten.json").write_text('{\n  "anzahl": 1\n  "b": 2\n}\n', encoding="utf-8")
+    be = Modell("hoch | daten.json:2 | Komma fehlt, ungültiges JSON | Ergänzen", 'URTEIL: STIMMT\nZEILE: 2\nBELEG: "anzahl": 1')
+    _, _, text = lauf(Project(str(proj.root)), tmp_path, be, "/review daten.json")
+    assert be.nachgeprueft and "**1 Fund**" in text
