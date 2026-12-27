@@ -464,7 +464,7 @@ label.set-text { cursor: pointer; }
 .env-file .env-fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .env-file.undone .env-fname { text-decoration: line-through; color: var(--muted); }
 .env-file .plus { color: var(--add); } .env-file .minus { color: var(--del); }
-.env-test { margin-top: 8px; font-weight: 600; } .env-test.ok { color: var(--ok); } .env-test.bad { color: var(--err); }
+.env-test { margin-top: 8px; font-weight: 600; } .env-test.ok { color: var(--ok); } .env-test.bad { color: var(--err); } .env-test.alt { color: var(--muted); }
 .env-test small { display: block; font-weight: 400; color: var(--muted); }
 .meter { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin: 3px 0 2px; }
 .meter div { height: 100%; background: var(--accent); transition: width .4s; }

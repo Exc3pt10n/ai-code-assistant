@@ -296,6 +296,34 @@ def _asks_for_info(answer: str) -> bool:
     return "?" in end and not _PERMISSION_Q.search(end)
 
 
+# „Behebe die Fehler“, und das Modell stellt fest: Da ist keiner (gesehen 27.12.2026: Die App drängte es trotzdem noch
+# einmal zum Ändern, bekam dieselbe Antwort ein zweites Mal und bot darunter „Jetzt umsetzen“ an)
+_FEHLER_WORT = r"(?:fehler|bugs?|problem\w*|fund|funde|mangel|mängel|änderung(?:en)?|anpassung(?:en)?|handlungsbedarf|korrektur(?:en)?)"
+_NICHTS_ZU_TUN = re.compile(
+    r"\b(?:nichts\s+(?:mehr\s+)?(?:zu|zum)\s+(?:beheben|ändern|tun|korrigieren|reparieren|ergänzen|entfernen|löschen|anpassen|verbessern)|"
+    rf"(?:gibt|gab|gibt\s+es|ist|sind|war|waren|besteht|finde|fand|sehe)\b[^.!?\n]{{0,40}}\bkeine?n?\s+(?:\w+\s+){{0,2}}{_FEHLER_WORT}|"
+    rf"keine?\s+(?:weiteren?\s+)?{_FEHLER_WORT}\s+(?:nötig|notwendig|erforderlich|vorhanden|gefunden)|"
+    r"nichts\s+geändert,?\s+(?:weil|da|denn)|(?:muss|musste|brauch\w*)\s+(?:hier\s+|also\s+)?nichts\s+(?:zu\s+)?(?:ge)?ändert?\w*|"
+    r"fehlalarm\w*|(?:ist|sind|war|waren)\s+(?:schon|bereits)\s+(?:\w+\s+)?(?:behoben|umgesetzt|erledigt|korrigiert|korrekt|richtig|vorhanden)|"
+    r"nothing\s+(?:left\s+)?to\s+(?:fix|change|do|correct|repair|remove)|false\s+(?:positive|alarm)s?|"
+    r"(?:there\s+(?:is|are|was|were)|found|see)\s+no\s+(?:\w+\s+){0,2}(?:bugs?|errors?|problems?|issues?|changes?)|"
+    r"no\s+(?:\w+\s+)?(?:changes?|fix(?:es)?)\s+(?:is|are|was|were)?\s*(?:needed|required|necessary)|"
+    r"(?:did\s+not|didn['’]t|have\s+not|haven['’]t)\s+changed?\s+anything,?\s+(?:because|since|as)|"
+    r"(?:is|are|was|were)\s+already\s+(?:fixed|implemented|done|correct|present))\b", re.IGNORECASE)
+# Schlägt die Antwort trotzdem etwas vor, oder nennt sie einen anderen Mangel, dann ist noch etwas offen
+_NOCH_OFFEN = re.compile(
+    r"\b(?:müssten?|sollten?|könnten?|muss\s+noch|ich\s+werde|als\s+nächstes|vorschlag|empfehle|stattdessen|"
+    r"should|could|would\s+(?:need|have)|needs?\s+to|must|i\s+will|let\s+me|suggest\w*|recommend\w*|instead)\b|\bi['’]ll\b|"
+    r"\b(?:aber|jedoch|allerdings|but|however)\b[^.!?\n]*\b(?:falsch\w*|fehlt|fehlen|fehlerhaft\w*|kaputt|noch|wrong|missing|broken|still|incorrect)\b",
+    re.IGNORECASE)
+
+
+def nichts_zu_tun(answer: str) -> bool:
+    """Stellt die Antwort fest, dass es nichts zu ändern gibt, und schlägt auch sonst nichts vor?"""
+    prosa = re.sub(r"```.*?(?:```|$)|`[^`\n]*`|„[^“\n]*“|\"[^\"\n]*\"", " x ", answer or "", flags=re.DOTALL)
+    return bool(_NICHTS_ZU_TUN.search(prosa) and not _NOCH_OFFEN.search(prosa)) and not prosa.rstrip().endswith("?")
+
+
 def _code_blocks(answer: str, ohne_text: bool = False) -> tuple[str, str] | None:
     """Hauptcode der Antwort: alle Blöcke der Hauptsprache (ab 3 Zeilen) aneinandergehängt.
 
@@ -862,6 +890,8 @@ JETZT_ANTWORTEN = ("[Step limit reached. Do not call any more tools. Answer the 
 IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
+NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
+             "read_excel", "check_excel", "db_schema", "db_query"}
 KEIN_LESEN = {"run_command", "run_in_linux", "ask_user"} | PROGRAM_TOOLS
 STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
 NEUE_FEHLER_MAX = 6     # so oft darf ein anderer roter Test an die Stelle des vorigen treten, ohne als Stillstand zu zählen
@@ -3009,6 +3039,17 @@ class Agent:
         return any(s == stand and re.sub(r"\s2>&1$", "", cmd) == ziel
                    for cmd, s in (getattr(self, "_code_runs", None) or {}).items())
 
+    def _projekttests(self, cmd: str, test_cmd: str | None, r) -> bool | None:
+        """Ergebnis der Projekttests, wenn das Modell sie ganz gestartet hat. None: etwas anderes, nur ein Teil oder nicht
+        sicher zu erkennen (Filter, anderer Ordner)."""
+        teile = [re.sub(r"\s2>&1$", "", " ".join(t.split())) for t in cmd.split("&&")]
+        if not test_cmd or " ".join(test_cmd.split()) not in teile or re.search(r"[|;\n]", cmd) \
+                or any(re.match(r"(?:cd|pushd|set-location)\b", t, re.I) for t in teile):
+            return None
+        if r.ok:
+            return not self._verdeckt_rot(cmd, r)
+        return False if len(teile) == 1 else None          # bei „a && b“ ist offen, was gescheitert ist
+
     def _cached_run(self, tid, cmd: str):
         """Ergebnis eines erfolgreichen Laufs genau dieses Befehls, wenn seither keine Datei geändert wurde –
         z. B. hat das Modell den Selbsttest gerade selbst grün ausgeführt. Spart einen zweiten Lauf (bei C#
@@ -4112,6 +4153,8 @@ class Agent:
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
             already_there = False  # eine Datei war schon genau so, wie das Modell sie schreiben wollte
+            nachgesehen = False    # hat das Modell in diesem Auftrag selbst etwas gelesen, gesucht oder ausgeführt?
+            gruen_danach = False   # Tests vom Modell grün gestartet, seit die App zuletzt rot gemessen hat
             self._stalled = False  # Änderungsauftrag, aber das Modell hat nur beschrieben
             auto_checks = 0
             unverified = False
@@ -4628,6 +4671,9 @@ class Agent:
                     limit = 2 if (tests_fail or (ACTION_WORDS.search(text) and ANNOUNCE_WORDS.search(visible))) else 1
                     if already_there and not tests_fail:
                         action_nudges = 99     # Datei war schon so – kein Grund, eine andere Datei anzulegen
+                    nichts_da = not tests_fail and not wants_new and nichts_zu_tun(visible)
+                    if nichts_da and nachgesehen:
+                        action_nudges = 99     # nachgesehen, und es gibt nichts zu ändern: Das ist das Ergebnis
                     if action_nudges < limit and not self.toolbox.changes.originals and not acted:
                         # Änderungsauftrag, aber nichts geändert: zur Umsetzung auffordern
                         # (bei fehlschlagenden Tests zweimal – dort ist klar, dass etwas zu tun ist)
@@ -4648,15 +4694,22 @@ class Agent:
                                "file change, apply it now with the tools (read_file, then edit_file with old_text "
                                "copied exactly). If the user decided against it, give the final answer." + KEINE_FREIGABE
                                if rueckfrage else
+                               "You have not changed any file yet and say that nothing needs to change, but you have not "
+                               "looked at the project in this task. Check the place now with read_file or search. If there is "
+                               "something to fix, fix it with edit_file. If not, say in one or two sentences what you checked; "
+                               "do not repeat your answer." + KEINE_FREIGABE
+                               if nichts_da else
                                "You have not changed any file yet. Do not just describe the change: apply it now "
                                "with the tools (read_file, then edit_file with old_text copied exactly)." + KEINE_FREIGABE)
                         self.history.append({"role": "assistant", "content": visible})
                         self.history.append({"role": "user", "content": msg})
                         self.emit({"type": "text_end", "turn": tid})
-                        self.emit({"type": "notice", "turn": tid, "text": sprache.t("Noch nichts geändert – AI Code Assistant setzt die Änderung jetzt um …")})
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   sprache.t("Das Modell hat noch nicht nachgesehen, ob es etwas zu ändern gibt. Es prüft das jetzt …") if nichts_da else
+                                   sprache.t("Noch nichts geändert – AI Code Assistant setzt die Änderung jetzt um …")})
                         continue
                     if (action_nudges < 99 and action_nudges >= 1 and ACTION_WORDS.search(text)
-                            and not self.toolbox.changes.originals and not acted and not tests_fail):
+                            and not self.toolbox.changes.originals and not acted and not tests_fail and not nichts_da):
                         self._stalled = True
                     if self.toolbox.changes.originals and (lint_at != edits_done or lint_offen) and self.settings.get("lint", True):
                         # Linter/Typprüfer auf die geänderten Dateien: harte Rückmeldung, bevor geprüft wird.
@@ -4862,7 +4915,9 @@ class Agent:
                                    sprache.t("Zweiter Blick: kein Ergebnis, diese Prüfung fehlt.") if found is None else
                                    sprache.t("Zweiter Blick: keine Regelverletzung gefunden.")})
                     if by_tests and test_cmd and edits_done and not unverified and not report_mode \
-                            and self._tests_stand != self._files_state(nur_code=True):
+                            and (self._tests_stand != self._files_state(nur_code=True)
+                                 # „npm install“ behebt rote Tests, ohne dass sich eine der geänderten Dateien ändert
+                                 or gruen_danach and (self._last_check or {}).get("check") == "tests" and not self._last_check["ok"]):
                         # Das Modell hat selbst getestet. Es zählt nur der ganze Testbefehl des Projekts auf dem jetzigen
                         # Stand: „npm test | tail“ endet auch bei roten Tests ohne Fehler, „--filter“ prüft nur einen Teil.
                         # Sonst testet die App nach. Ohne das blieb die Karte „ungeprüft“ und es entstand kein Beweis
@@ -4879,6 +4934,7 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    sprache.t("AI Code Assistant prüft die Änderung selbst mit den Tests …") if by_tests else
                                    sprache.t("Keine Tests gefunden – AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …")})
+                        gruen_danach = False
                         r = (None if by_tests else self._cached_run(tid, test_cmd)) or \
                             self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
                         unverified = False
@@ -5128,6 +5184,10 @@ class Agent:
                                 # Nur ein Prüflauf ändert den Prüfstand – ein beliebiger anderer Befehl nicht
                                 gruen = r.ok and not self._verdeckt_rot(cmd_txt, r)
                                 unverified = bool(not gruen and edits_done)
+                                gruen_danach = gruen
+                                stand = self._projekttests(cmd_txt, test_cmd, r) if by_tests else None
+                                if stand is not None:      # damit die Seitenleiste kein älteres Ergebnis zeigt
+                                    self.emit({"type": "testlauf", "turn": tid, "ok": stand, "kind": "tests", "summary": r.summary})
                                 last_test = (gruen, r.text)
                                 if (gruen and edits_done and zwischen_at != edits_done and not report_mode
                                         and self.settings.get("lint", True) and self._lint_dauer < LINT_ZWISCHEN_MAX):
@@ -5186,6 +5246,7 @@ class Agent:
                                 read_lines.clear()            # Dateien geändert: neu lesen ist sinnvoll
                     ms = max(0.0, (time.perf_counter() - t0) * 1000 - (self._wait_ms - gewartet))
                     tool_stats.append({"tool": c["name"], "ms": ms, "ok": r.ok})
+                    nachgesehen = nachgesehen or r.ok and c["name"] in NACHSEHEN
                     self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary,
                                "detail": (r.detail or r.text)[:20000], "diff": r.diff[:20000], "ms": round(ms)})
                     if r.event:
@@ -5470,7 +5531,8 @@ class Agent:
                                sprache.t("Das Modell hat den Auftrag nur beschrieben und keine Datei geändert.")
                                + (sprache.t(" Das Gedächtnis ist klein – für größere Aufträge in den Einstellungen "
                                   "„Gedächtnis“ auf „mittel“ stellen und einen neuen Chat beginnen.") if small else "")})
-                    ch = {"question": sprache.t("Soll AI Code Assistant es jetzt umsetzen?"),
+                    # Hat das Modell selbst etwas zur Auswahl gestellt, passt das besser als die allgemeinen Knöpfe
+                    ch = ch or {"question": sprache.t("Soll AI Code Assistant es jetzt umsetzen?"),
                           "options": [sprache.t("Jetzt umsetzen"), sprache.t("Erst einen kleinen Teil umsetzen")]}
                 if getattr(self, "_circle_stop", False) and not self.settings.get("unattended"):
                     ch = {"question": sprache.t("Das Modell kommt nicht weiter. Wie soll es weitergehen?"),

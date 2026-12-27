@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.75 – December 27, 2026
+
+**Fixed**
+- **“Implement it now” only when there is something to implement:** if the model looks and finds that nothing needs fixing, the task is done. Before, the app pushed it to make a change anyway, showed the same answer a second time and offered “Implement it now” below it. If the model itself ends with a question and options, you get buttons for those instead of the general ones.
+- **`/review` no longer reports shortened lines as errors:** the model sees very long lines in shortened form. This is now stated explicitly, and when a finding is checked, the model sees up to 4,000 characters of the line. If a finding claims that a JSON file is invalid, the app reads the file itself and drops the finding if the file is valid.
+- **Test result in the side panel:** if the model runs all of the project's tests itself, the side panel shows that result. A result from an earlier task is gray and labeled as such. If the project did not compile, it now says so instead of “Tests are failing”.
+- If failing tests turned green only because the model installed missing packages, the task's result stayed red. The app now checks again.
+
 ## 0.30.74 – December 27, 2026
 
 **Fixed**
