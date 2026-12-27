@@ -245,7 +245,7 @@ def test_lookup(lager, app):
 
 def test_offered_only_for_ui5_projects(lager, app, tmp_path):
     def kennung(root):
-        return [t["id"] for t in werkzeuge.plan(["x.js"], root) if t["id"].startswith("nachschlagen:")]
+        return [t["id"] for t in werkzeuge.plan(["x.js"], root) if t["id"].startswith("nachschlagen:") and not t.get("optional")]
     assert n.bedarf(app) == ["openui5"] and n.fehlend(app) == []
     (lager / "quelle.json").unlink()
     assert kennung(app) == ["nachschlagen:openui5"] and n.anzeige("openui5") == "OpenUI5" and n.quellen(app) == []
