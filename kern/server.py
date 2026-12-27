@@ -6,6 +6,7 @@ keine fremde Webseite im Browser über localhost Befehle auslösen.
 """
 from __future__ import annotations
 
+import functools
 import json
 import shutil
 import socket
@@ -24,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, mcp, meldung, nachrichten, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, mcp, meldung, nachrichten, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -53,7 +54,8 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
-          "/cloudnutzung.js": "application/javascript", "/nachrichten.js": "application/javascript",
+          "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
+          "/nachrichten.js": "application/javascript",
           "/markdown.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
@@ -67,7 +69,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant", "eichung"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant", "eichung", "beobachtung"):
                 self.log.append(ev)
                 if len(self.log) > self.max_log:
                     # Zusammenfassen statt vorn abschneiden: Aus diesem Protokoll wird die Unterhaltung gespeichert
@@ -102,6 +104,15 @@ def clean_prefs(v) -> dict[str, str]:
     ok = {k: x for k, x in v.items() if isinstance(k, str) and re.fullmatch(r"(aca|aica)\.[\w.]{1,40}", k)
           and isinstance(x, str) and len(x) <= 4000}
     return dict(list(ok.items())[:60])
+
+
+def _im_wechsel(fn):
+    """Für alles, was die offene Unterhaltung austauscht: Eine Meldung landet sonst zwischen Laden und Anzeigen und ginge verloren."""
+    @functools.wraps(fn)
+    def lauf(self, *a, **kw):
+        with self.wechsel:
+            return fn(self, *a, **kw)
+    return lauf
 
 
 class App:
@@ -273,6 +284,8 @@ class App:
         self.lock = threading.Lock()
         self.eichung = eichung.Eichung(self)
         self.geplant = geplant.Geplant(self)      # I2: die Uhr startet erst in __main__
+        self.beobachtung = beobachtung.Beobachtung(self)      # Pull-Requests, Uhr ebenso
+        self.wechsel = threading.RLock()          # Unterhaltung wechseln und Meldung hineinschreiben nicht gleichzeitig
         threading.Thread(target=self._detect_hw, daemon=True).start()
         threading.Thread(target=self._ensure_packages, daemon=True).start()
 
@@ -339,7 +352,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto", "ctx_cloud", "vram_frei",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft", "nachrichten")},
+                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft", "nachrichten", "pr_beobachten", "pr_beheben")},
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
@@ -423,7 +436,7 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
-            if k in ("ctx_auto", "unload_on_exit", "notify_done", "notizen", "herkunft", "nachrichten"):
+            if k in ("ctx_auto", "unload_on_exit", "notify_done", "notizen", "herkunft", "nachrichten", "pr_beobachten", "pr_beheben"):
                 v = v is not False
             if k in ("sandbox", "linux"):
                 v = v is True
@@ -671,6 +684,8 @@ class App:
     # ---------- Sitzungen ----------
     def _emit(self, ev: dict):
         self.bus.publish(ev)
+        if ev.get("type") == "github_pr":
+            self.beobachtung.nach_upload(str(ev.get("url") or ""))
         cur = self.queue_cur
         if cur is not None:
             if ev.get("type") == "turn_start" and not cur.get("turn"):
@@ -772,6 +787,29 @@ class App:
         if meta and not laufend:
             self.bus.publish({"type": "sessions"})
 
+    def ereignis_in(self, sid: str, ev: dict) -> bool | None:
+        """Ereignis in eine Unterhaltung schreiben, auch wenn eine andere offen ist → war sie offen? None: Es gibt sie nicht mehr."""
+        with self.wechsel:
+            if sid == self.session_id:
+                self.bus.publish(ev)
+                if self.agent is not None and self.agent.busy:
+                    self._zwischen_sichern()
+                elif self.agent is not None:
+                    self.save_session()
+                else:                                  # Projekt wird noch eingelesen
+                    try:
+                        self.sessions.anhaengen(sid, ev)
+                    except ValueError:
+                        pass                           # neue Unterhaltung: wird mit dem ersten Auftrag gespeichert
+                return True
+            try:
+                self.sessions.anhaengen(sid, ev)
+            except ValueError:
+                return None
+        self.bus.publish({"type": "sessions"})
+        return False
+
+    @_im_wechsel
     def open_session(self, sid: str):
         if self.beschaeftigt():
             raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist (oder stoppen)."))
@@ -809,12 +847,16 @@ class App:
         if sid == self.session_id and self.beschaeftigt():
             raise ValueError(sprache.t("Diese Unterhaltung arbeitet gerade. Bitte zuerst stoppen."))
         self.geplant.chat_frei(sid)
+        beobachtet = self.beobachtung.chat_geloescht(sid)      # zuerst, sonst schriebe eine Meldung sie neu
         self.sessions.delete(sid)
         self._post_entfernen(sid)
+        if beobachtet:
+            self.bus.publish({"type": "notice_global", "text": sprache.t("Mit der Unterhaltung endet auch die Beobachtung ihres Pull-Requests.")})
         if sid == self.session_id and self.project is not None:
             self.new_chat()
         self.bus.publish({"type": "sessions"})
 
+    @_im_wechsel
     def open_project(self, path: str, restore: dict | None = None, sid: str | None = None):
         if self.beschaeftigt():
             raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
@@ -928,6 +970,7 @@ class App:
         self.settings.update(work_mode=mode, project_mode=mode, chat_project=True,
                              **({"permission_mode": access} if write else {}))
 
+    @_im_wechsel
     def new_chat(self):
         if self.project is None:
             return
@@ -1443,6 +1486,7 @@ class App:
         self.save_session()
         return back
 
+    @_im_wechsel
     def _rewind_chat(self, events: list[dict], turn: str, fork: bool = False):
         old, keep = self.agent, zurueck.keep_events(events, turn)
         kept = set(zurueck.order(keep))
@@ -1495,8 +1539,11 @@ class App:
         return files
 
     def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
-        return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks,
-                                                                       befund=self._befund, modelle=self._modelle(root)))
+        res = self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks,
+                                                                      befund=self._befund, modelle=self._modelle(root)))
+        if as_pr and res.get("pr"):
+            self.beobachtung.nach_upload(str(res["pr"].get("html_url") or ""))
+        return res
 
     def _modelle(self, root):
         """Wer an den Dateien eines Commits gearbeitet hat; None, wenn der Hinweis darauf ausgeschaltet ist."""
@@ -1774,7 +1821,8 @@ class App:
         return bool(self.agent and self.settings.get("work_mode") == "chat" and not self.agent.free_chat()
                     and needs_write_access(zeilenkommentar.ohne_ausschnitte(text)))
 
-    def chat(self, text: str, attachment_ids: list[str] | None = None):
+    def chat(self, text: str, attachment_ids: list[str] | None = None, selbst: bool = False):
+        """selbst: Die App startet den Auftrag, nicht der Nutzer. Nachrichten anderer Unterhaltungen warten dann weiter."""
         if not self.agent:
             raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         if self.beschaeftigt():
@@ -1790,6 +1838,7 @@ class App:
             if self.beschaeftigt():
                 raise ValueError(sprache.t("AI Code Assistant arbeitet noch. Bitte warten oder stoppen."))
             self._reservieren()
+            self.agent.selbst = selbst
         threading.Thread(target=self._run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
 
@@ -1973,7 +2022,7 @@ def browse(path: str) -> dict:
 EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "ctx_cloud", "vram_frei", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
-               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft", "nachrichten"}
+               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft", "nachrichten", "pr_beobachten", "pr_beheben"}
 
 
 class ConfirmNeeded(ValueError):
@@ -2099,6 +2148,8 @@ def make_handler(app: App):
                 root = app.project.root if app.project and not is_free_dir(app.project.root) else None
                 return self._json({"servers": mcp.MANAGER.status(root), "starting": app.mcp_starting,
                                    "project": mcp.project_file(root), "open": bool(root)})
+            if u.path == "/api/beobachten":
+                return self._json(app.beobachtung.ansicht())
             if u.path == "/api/geplant":
                 return self._json(app.geplant.ansicht())
             if u.path == "/api/linux":
@@ -2473,6 +2524,8 @@ def make_handler(app: App):
                     return self._json({"ok": True, "result": app.git_task_new()})
                 elif p == "/api/pr" or p.startswith("/api/pr/"):
                     return self._json({"ok": True, **app.pr_wache.api(app, p, b)})
+                elif p.startswith("/api/beobachten/"):
+                    return self._json({"ok": True, **app.beobachtung.api(p, b)})
                 elif p == "/api/git/cleanup":
                     return self._json({"ok": True, "result": app.git_cleanup()})
                 elif p == "/api/git/pull":

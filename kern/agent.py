@@ -1246,6 +1246,7 @@ class Agent:
         self._steer_lock = threading.Lock()
         self.beweis = beweis.Hintergrund(self.emit)      # belegt grüne Aufträge nachträglich (Sprint 24)
         self.queued = False                 # Auftrag aus der Warteschlange: die regelt ihre Zweige selbst
+        self.selbst = False                 # Auftrag, den die App von selbst gestartet hat
         self._zweig: dict | None = None     # G1: Stand dieses Auftrags {base, before, branch}
         self._zweig_note = ""               # einmaliger Hinweis fürs Modell
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
@@ -3968,8 +3969,9 @@ class Agent:
             rollen_hinweis = self._rollen.hinweis()
             if rollen_hinweis:
                 self.emit({"type": "notice", "turn": tid, "text": rollen_hinweis})
-            # Nachrichten anderer Unterhaltungen. Aufträge der Warteschlange laufen auf einem eigenen Zweig und lassen sie liegen
-            post = nachrichten.wartend(self.postfach.sid()) if self.postfach and not self.queued else []
+            # Nachrichten anderer Unterhaltungen. Aufträge der Warteschlange laufen auf einem eigenen Zweig und lassen sie
+            # liegen; was die App selbst startet (rote Prüfungen beheben), ebenso: Darüber entscheidet der Nutzer
+            post = nachrichten.wartend(self.postfach.sid()) if self.postfach and not self.queued and not self.selbst else []
             if self.postfach:
                 self.postfach.beginnen()
             self._notizen.beginnen(self.history, atts or post)

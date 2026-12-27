@@ -8,6 +8,14 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **„Berichtige den Fehler“:** Die App las darin das Wort „Bericht“ und hielt den Auftrag für eine Bitte um einen Bericht. Das Modell beschrieb den Fehler dann nur. Jetzt gilt es als Auftrag zum Ändern, ebenso „Beseitige …“.
 - **Frage beantworten statt im Kreis lesen:** Las das Modell bei einer Frage immer wieder dieselbe Stelle, bat die App es um „den ersten kleinen Schritt“. Jetzt bittet sie um die Antwort.
 
+## 0.30.70 – 27.12.2026
+
+**Neu**
+- **Pull-Requests beobachten:** Schreib `/watch 12` oder „Beobachte PR 12“, und AI Code Assistant meldet sich in der Unterhaltung, wenn Prüfungen grün oder rot werden, auf eine Freigabe warten, Kommentare oder Reviews kommen, ein Konflikt entsteht oder der Pull-Request zusammengeführt oder geschlossen wird. Mit der Adresse geht das auch in fremden Repositorys. Das Beobachten braucht kein KI-Modell. „Beheben“ macht aus einer Meldung einen Auftrag; Kommentare lösen von selbst nichts aus.
+- **Rote Prüfungen selbst beheben:** Wird an deinem eigenen Pull-Request eine Prüfung rot, startet AI Code Assistant von selbst einen Auftrag, sobald alle Prüfungen fertig sind. Dafür muss die Unterhaltung auf dem Zweig des Pull-Requests offen sein, ohne offene Änderungen. Es gelten deine eingestellten Rechte, und hochgeladen wird nichts. Abschalten: Einstellungen → Git und GitHub.
+- **Liste in der Seitenleiste:** Unter „Pull-Requests“ siehst du alle beobachteten, kannst sofort prüfen lassen oder die Beobachtung beenden. Nach dem Zusammenführen oder Schließen endet sie von selbst. War die App geschlossen, meldet sie Verpasstes nach dem nächsten Start.
+- **Eigene Pull-Requests:** Legt AI Code Assistant einen Pull-Request an, beobachtet es ihn gleich. Abschalten: Einstellungen → Git und GitHub.
+
 ## 0.30.69 – 27.12.2026
 
 **Neu**

@@ -159,14 +159,27 @@ def _url(gh, url) -> str:
     return url if url.startswith(gh.web + "/") else ""
 
 
-def checks(gh, full: str, sha: str) -> tuple[list[dict], int]:
-    """(rote Prüfungen, Zahl der noch laufenden) für den Stand des Pull-Requests."""
+MAX_CHECK_PAGES = 5
+
+
+def _check_runs(gh, full: str, sha: str) -> list[dict]:
+    out: list[dict] = []
+    for page in range(1, MAX_CHECK_PAGES + 1):
+        data, _ = gh._req("GET", f"/repos/{full}/commits/{sha}/check-runs?per_page=100" + (f"&page={page}" if page > 1 else ""))
+        rows = data.get("check_runs") or [] if isinstance(data, dict) else []
+        out += rows
+        if not rows or len(out) >= int(data.get("total_count") or 0):
+            break
+    return out
+
+
+def pruefungen(gh, full: str, sha: str) -> list[dict]:
+    """Alle Prüfungen zum Stand des Pull-Requests, „stand“: rot, laeuft, wartet (auf Freigabe), abgebrochen, gruen, egal."""
     if not re.fullmatch(r"[0-9a-f]{40,64}", sha):
-        return [], 0
-    red, running = [], 0
+        return []
+    out = []
     try:
-        data, _ = gh._req("GET", f"/repos/{full}/commits/{sha}/check-runs?per_page=100")
-        runs = data.get("check_runs") or [] if isinstance(data, dict) else []
+        runs = _check_runs(gh, full, sha)
     except github.RateLimited:
         raise
     except github.GitHubError as e:
@@ -174,15 +187,15 @@ def checks(gh, full: str, sha: str) -> tuple[list[dict], int]:
             raise
         runs = _jobs(gh, full, sha)          # fein abgestufter Schlüssel ohne Zugriff auf Prüfungen
     for r in runs:
-        if r.get("status") != "completed":
-            running += 1
-        elif r.get("conclusion") in RED:
-            out = r.get("output") or {}
-            red.append({"id": f"k{int(r['id'])}", "kind": "check", "title": _line(r.get("name")) or sprache.t("Prüfung"),
-                        "text": clean("\n".join(x for x in (out.get("title"), out.get("summary")) if x)),
-                        "url": _url(gh, r.get("html_url")), "time": r.get("completed_at") or "",
-                        "job": int(r["id"]) if (r.get("app") or {}).get("slug") == "github-actions" else 0,
-                        "notes": int(out.get("annotations_count") or 0)})
+        ende = r.get("conclusion")
+        stand = ("laeuft" if r.get("status") != "completed" else "rot" if ende in RED else
+                 {"success": "gruen", "action_required": "wartet", "cancelled": "abgebrochen"}.get(ende, "egal"))
+        o = r.get("output") or {}
+        out.append({"id": f"k{int(r['id'])}", "kind": "check", "title": _line(r.get("name")) or sprache.t("Prüfung"),
+                    "text": clean("\n".join(x for x in (o.get("title"), o.get("summary")) if x)) if stand == "rot" else "",
+                    "url": _url(gh, r.get("html_url")), "time": r.get("completed_at") or "",
+                    "job": int(r["id"]) if (r.get("app") or {}).get("slug") == "github-actions" else 0,
+                    "notes": int(o.get("annotations_count") or 0), "stand": stand})
     try:                                      # ältere Dienste melden sich nur über den „Status“
         data, _ = gh._req("GET", f"/repos/{full}/commits/{sha}/status?per_page=100")
     except github.RateLimited:
@@ -192,13 +205,18 @@ def checks(gh, full: str, sha: str) -> tuple[list[dict], int]:
             raise
         data = {}
     for s in (data.get("statuses") or []) if isinstance(data, dict) else []:
-        if s.get("state") == "pending":
-            running += 1
-        elif s.get("state") in ("failure", "error"):
-            red.append({"id": f"s{int(s['id'])}", "kind": "check", "title": _line(s.get("context")) or sprache.t("Prüfung"),
-                        "text": clean(s.get("description")), "url": _url(gh, s.get("target_url")),
-                        "time": s.get("updated_at") or "", "job": 0, "notes": 0})
-    return red, running
+        out.append({"id": f"s{int(s['id'])}", "kind": "check", "title": _line(s.get("context")) or sprache.t("Prüfung"),
+                    "text": clean(s.get("description")), "url": _url(gh, s.get("target_url")),
+                    "time": s.get("updated_at") or "", "job": 0, "notes": 0,
+                    "stand": {"pending": "laeuft", "failure": "rot", "error": "rot", "success": "gruen"}.get(s.get("state"), "egal")})
+    return out
+
+
+def checks(gh, full: str, sha: str) -> tuple[list[dict], int]:
+    """(rote Prüfungen, Zahl der noch laufenden) für den Stand des Pull-Requests."""
+    alle = pruefungen(gh, full, sha)
+    return [{k: v for k, v in p.items() if k != "stand"} for p in alle if p["stand"] == "rot"], \
+        sum(p["stand"] == "laeuft" for p in alle)
 
 
 def _jobs(gh, full: str, sha: str) -> list[dict]:
@@ -211,6 +229,8 @@ def _jobs(gh, full: str, sha: str) -> list[dict]:
             elif run.get("conclusion") in RED:
                 jobs, _ = gh._req("GET", f"/repos/{full}/actions/runs/{int(run['id'])}/jobs?per_page=100")
                 out += [{**j, "app": {"slug": "github-actions"}} for j in jobs.get("jobs") or []]
+            else:
+                out.append({"id": run["id"], "name": run.get("name"), "status": "completed", "conclusion": run.get("conclusion")})
         return out
     except github.RateLimited:
         raise
@@ -220,14 +240,15 @@ def _jobs(gh, full: str, sha: str) -> list[dict]:
         raise
 
 
-def comments(gh, full: str, number: int, own: str = "") -> list[dict]:
-    """Kommentare, Kommentare an Zeilen und Reviews mit Text, die neuesten zuerst."""
+def comments(gh, full: str, number: int, own: str = "", urteile: bool = False) -> list[dict]:
+    """Kommentare, Kommentare an Zeilen und Reviews mit Text, die neuesten zuerst.
+    urteile: auch Reviews ohne Text, die zustimmen oder Änderungen verlangen."""
     out = []
 
     def add(kind: str, prefix: str, c: dict, **more):
         who = c.get("user") or {}
         text = clean(c.get("body"))
-        if text:
+        if text or (urteile and more.get("state") in ("APPROVED", "CHANGES_REQUESTED")):
             out.append({"id": f"{prefix}{int(c['id'])}", "kind": kind, "text": text, "author": _line(who.get("login"), 60) or "?",
                         "bot": who.get("type") == "Bot", "url": _url(gh, c.get("html_url")),
                         # Auf öffentlichen Projekten kann jeder schreiben: zeigen, wer nicht dazugehört
@@ -341,6 +362,20 @@ def task_data(gh, full: str, number: int, items: list[dict], limit: int = 14000)
     return "\n".join(parts)
 
 
+def auftrag(app, gh, full: str, number: int, items: list[dict]) -> dict:
+    """Aus Punkten einen Auftrag machen: Text von uns, alles Fremde im Anhang. Gestartet wird er erst durch die Oberfläche."""
+    # Anhänge bekommen höchstens ein gutes Drittel des Gedächtnisses. Bei wenig Platz lieber weniger Punkte auf einmal
+    limit = min(14000, int(app.settings["num_ctx"]))
+    fit = max(1, min(MAX_TASK, (limit - len(HEAD)) // 700))
+    rest, items = len(items) - fit, items[:fit]
+    name = f"pull-request-{number}.md"
+    text = task_data(gh, full, number, items, limit)
+    att = attachments.save(name, base64.b64encode(text.encode("utf-8")).decode("ascii"))
+    n = sum(1 for i in items if i["kind"] == "check")
+    return {"text": task_text(number, n, len(items) - n, name), "attachment": att,
+            "ids": [i["id"] for i in items], "rest": max(0, rest)}
+
+
 # ---------------------------------------------------------------- Beobachten
 class PrWache:
     """Merkt sich das letzte Ergebnis und entscheidet, wann GitHub wieder gefragt wird."""
@@ -445,13 +480,4 @@ class PrWache:
             raise ValueError(sprache.t("Unbekannter Aufruf."))
         if not items:
             raise ValueError(sprache.t("Diese Punkte gibt es nicht mehr. Bitte die Ansicht neu laden."))
-        # Anhänge bekommen höchstens ein gutes Drittel des Gedächtnisses. Bei wenig Platz lieber weniger Punkte auf einmal
-        limit = min(14000, int(app.settings["num_ctx"]))
-        fit = max(1, min(MAX_TASK, (limit - len(HEAD)) // 700))
-        rest, items = len(items) - fit, items[:fit]
-        name = f"pull-request-{d['number']}.md"
-        text = task_data(app._gh(), d["repo"], d["number"], items, limit)
-        att = attachments.save(name, base64.b64encode(text.encode("utf-8")).decode("ascii"))
-        n = sum(1 for i in items if i["kind"] == "check")
-        return {"text": task_text(d["number"], n, len(items) - n, name), "attachment": att,
-                "ids": [i["id"] for i in items], "rest": max(0, rest)}
+        return auftrag(app, app._gh(), d["repo"], d["number"], items)

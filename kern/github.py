@@ -126,6 +126,14 @@ def _limit_wait(headers) -> float:
     return 0
 
 
+class Unveraendert(GitHubError):
+    """Antwort 304 auf eine Abfrage mit „If-None-Match“. Sie zählt nicht zu den Abfragen, die GitHub je Stunde erlaubt."""
+
+    def __init__(self, headers):
+        super().__init__("304", 304)
+        self.headers = headers
+
+
 class NeedsConfirm(GitHubError):
     """Vor dem Weitermachen muss der Nutzer etwas bestätigen.
 
@@ -209,7 +217,8 @@ class GitHub:
         self.ablage = "https://uploads.github.com" if self.api == "https://api.github.com" else self.api
 
     # ---------- API ----------
-    def _req(self, method: str, path: str, body: dict | None = None, accept: str = "application/vnd.github+json"):
+    def _req(self, method: str, path: str, body: dict | None = None, accept: str = "application/vnd.github+json",
+             etag: str = ""):
         if not self.token:
             raise GitHubError(sprache.t("GitHub ist nicht verbunden (⚙ → GitHub)."))
         url = path if path.startswith("http") else self.api + path
@@ -221,12 +230,14 @@ class GitHub:
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
             "Accept": accept, **({"Authorization": f"Bearer {self.token}"} if eigen else {}), "User-Agent": "AI-Code-Assistant",
-            "X-GitHub-Api-Version": "2022-11-28", **({"Content-Type": "application/json"} if data else {})})
+            "X-GitHub-Api-Version": "2022-11-28", **({"Content-Type": "application/json"} if data else {}), **({"If-None-Match": etag} if etag else {})})
         try:
             with _oeffnen(req, timeout=30) as r:
                 raw = r.read()
                 return (json.loads(raw) if raw and "json" in (r.headers.get("Content-Type") or "") else raw), r.headers
         except urllib.error.HTTPError as e:
+            if e.code == 304 and etag:
+                raise Unveraendert(e.headers) from None
             msg = ""
             try:
                 err = json.loads(e.read().decode("utf-8", "replace"))

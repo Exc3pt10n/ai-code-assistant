@@ -1,0 +1,183 @@
+"use strict";
+// Pull-Requests beobachten: Meldungen in der Unterhaltung, Liste in der Seitenleiste. Nutzt $, api, el, esc, ic, toast … aus app.js.
+// Titel, Namen und Kommentare schreiben Fremde: immer durch esc().
+
+let beo = { liste: [], verbunden: false };
+const beoAktiv = () => beo.liste.filter((w) => !w.ende);
+
+async function beoLaden() {
+  try { beo = await api("/api/beobachten"); } catch (e) { return; }
+  beoKnopf();
+  if ($("beoBox") && !$("modal").hidden) beoListe();
+  if ($("hubPr")) { $("hubPr")._html = null; prDraw(); }
+}
+
+function beoKnopf() {
+  const n = beoAktiv().length;
+  $("watchBtn").hidden = !beo.liste.length && !((S && S.github) || {}).token_set;
+  $("watchDot").hidden = !n;
+  $("watchDot").textContent = n;
+}
+
+// Eingabe wie „/watch 12“ oder „Beobachte PR 12“ → true, wenn sie erledigt ist. Der Server entscheidet, was gemeint ist.
+async function beoBefehl(text) {
+  if (text.length > 200 || !/^\/watch(\s|$)|\b(pr|pull|beobachte|überwache|watch|monitor)\b/i.test(text)) return false;
+  let r;
+  try { r = await api("/api/beobachten/befehl", { text }); } catch (e) { toast(e.message, 8000); return true; }
+  if (!r.tun) return false;
+  if (r.tun === "liste") openWatched();
+  if (r.tun === "stop") toast(T`Pull-Request #${r.number} wird nicht mehr beobachtet.`);
+  return r.tun;
+}
+
+const beoOrt = (w) => `${esc(w.repo)}#${w.number}`;
+
+function beoStand(w) {
+  const s = w.stand || {}, ende = { merged: T("zusammengeführt"), closed: T("geschlossen"), weg: T("nicht mehr erreichbar"), beendet: T("Beobachtung beendet") };
+  if (w.ende) return ende[w.ende] || "";
+  return [s.rot ? prCount(s.rot, T("rote Prüfung"), T("rote Prüfungen")) : "",
+    s.laeuft ? T("Prüfungen laufen noch") : "",
+    s.wartet ? T("Prüfungen warten auf Freigabe") : "",
+    !s.rot && !s.laeuft && !s.wartet ? (s.gruen ? (s.abgebrochen ? T("Prüfungen beendet") : T("Prüfungen grün")) : T("noch keine Prüfungen")) : "",
+    s.konflikt ? T("Konflikt mit dem Zielzweig") : "", prCount(s.kommentare, T("Kommentar"), T("Kommentare"))].filter(Boolean).join(" · ");
+}
+
+// ---------- Meldung in der Unterhaltung
+function beoPunkt(p) {
+  const zeile = (icon, cls, text, mehr = "") => `<div class="gh-state ${cls}">${ic(icon)} <div>${text}${mehr}</div></div>`;
+  const items = () => p.items.map((i) => beoItem(i)).join("") + (p.mehr ? T`<div class="form-help">… und ${p.mehr} weitere auf GitHub</div>` : "");
+  const von = p.von ? T` von @${esc(p.von)}` : "";
+  switch (p.art) {
+    case "gruen": return p.abgebrochen ? zeile("info", "", T`Prüfungen beendet: ${p.n} grün, ${p.abgebrochen} abgebrochen.`)
+      : zeile("check", "ok", p.n === 1 ? T("Die Prüfung ist grün.") : T`Alle ${p.n} Prüfungen sind grün.`);
+    case "rot": return zeile("alert", "warn", p.n === 1 ? T("Eine Prüfung ist rot.") : T`${p.n} Prüfungen sind rot.`, p.laeuft ? T(" Andere laufen noch.") : "") + items()
+      + (p.selbst ? T`<div class="form-help">Das behebt AI Code Assistant von selbst, sobald alle Prüfungen fertig sind. Dafür muss diese Unterhaltung auf dem Zweig des Pull-Requests offen sein, ohne offene Änderungen und auf demselben Stand wie GitHub. Hochgeladen wird nichts.</div>` : "");
+    case "selbst": return zeile("info", "", T("AI Code Assistant bessert jetzt von selbst nach. Hochgeladen wird nichts: Sieh dir das Ergebnis an und lade es dann hoch."));
+    case "freigabe": return zeile("info", "", T("Prüfungen warten auf die Freigabe durch einen Betreuer des Repositorys. Erst danach laufen sie."));
+    case "kommentar": return zeile("chat", "", p.n === 1 ? T("Neuer Kommentar") : T`${p.n} neue Kommentare`) + items();
+    case "konflikt": return zeile("alert", "warn", T("Der Pull-Request lässt sich nicht mehr zusammenführen: Er steht im Konflikt mit dem Zielzweig."));
+    case "merged": return zeile("check", "ok", T`Zusammengeführt${von}. Die Beobachtung ist beendet.`);
+    case "closed": return zeile("info", "", T("Geschlossen, ohne zusammenzuführen. Die Beobachtung ist beendet."));
+    case "weg": return zeile("alert", "warn", T("GitHub findet den Pull-Request nicht mehr, oder dein Konto hat keinen Zugriff mehr. Die Beobachtung ist beendet."));
+  }
+  return "";
+}
+
+function beoItem(i) {
+  const check = i.kind === "check";
+  const note = check ? "" : [i.kind === "review" ? "Review" : "", { CHANGES_REQUESTED: T("verlangt Änderungen"), APPROVED: T("stimmt zu") }[i.state],
+    i.bot ? T("Programm") : i.outsider ? T("gehört nicht zum Projekt") : ""].filter(Boolean).join(" · ");
+  return T`<div class="pr-item${check ? " bad" : ""}">${ic(check ? "x" : "info")}<div><b>${esc(prName(i))}</b>${note ? ` <small>${esc(note)}</small>` : ""}
+      ${i.text ? `<div class="pr-text">${esc(i.text)}</div>` : ""}</div>
+    ${i.url ? `<span class="pr-acts"><a href="#" data-url="${esc(i.url)}">GitHub</a></span>` : ""}</div>`;
+}
+
+function onWatchEvent(ev) {
+  if (ev.type === "beobachtung") return beoLaden();
+  const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
+  const ids = ev.punkte.flatMap((p) => (p.items || []).filter((i) => i.kind === "check" || i.text).filter((i) => i.state !== "APPROVED").map((i) => i.id));
+  const ende = ev.punkte.some((p) => ["merged", "closed", "weg"].includes(p.art));
+  const c = el("div", "card pr-meldung");
+  c.innerHTML = T`<div class="card-title">${ic("eye")}<span>${ev.art === "start" ? T`Pull-Request #${ev.number} wird beobachtet` : T`Pull-Request #${ev.number}`}</span>
+      <time class="muted">${gpZeit(ev.zeit)}</time></div>
+    <div class="explain">${esc(ev.title)} <span class="muted">· ${esc(ev.repo)}</span></div>
+    ${ev.art === "start" ? T`<div class="explain">Stand jetzt: ${esc(beoStand(ev))}. Neues erscheint hier, solange AI Code Assistant geöffnet ist. Verpasstes kommt nach dem nächsten Start.</div>` : ""}
+    ${ev.punkte.filter((p) => ev.art !== "start" || p.art !== "gruen").map(beoPunkt).join("")}
+    <div class="card-actions">${ids.length && !ende ? T`<button type="button" class="btn small primary" data-beo="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>` : ""}
+      ${ev.url ? T`<button type="button" class="btn small" data-url="${esc(ev.url)}">${ic("external")} Auf GitHub ansehen</button>` : ""}
+      ${ev.art === "start" ? T`<button type="button" class="btn ghost small" data-beo="stop">Beobachtung beenden</button>` : ""}</div>`;
+  c.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
+  const on = (k, fn) => { const b = c.querySelector(`[data-beo="${k}"]`); if (b) b.onclick = () => fn(b); };
+  on("fix", (b) => beoFix(ev.watch, ids, b));
+  on("stop", (b) => api("/api/beobachten/stop", { id: ev.watch }).then(() => { b.remove(); toast(T`Pull-Request #${ev.number} wird nicht mehr beobachtet.`); }).catch((e) => toast(e.message)));
+  $("messages").appendChild(c);
+  scrollDown();
+}
+
+// Wie „Beheben“ in der Leiste: Der Server stellt den Auftrag zusammen, alles Fremde steht im Anhang.
+async function beoFix(id, ids, btn) {
+  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
+  const alt = btn.innerHTML;
+  btn.disabled = true; btn.textContent = T("Hole Protokoll …");
+  try {
+    const r = await api("/api/beobachten/auftrag", { id, ids });
+    if (await sendText(r.text, [r.attachment.id])) {
+      await api("/api/beobachten/gesehen", { id, ids: r.ids });
+      if (r.rest) toast(T`${r.ids.length} Punkte sind beauftragt, ${r.rest} weitere nicht. Für sie danach noch einmal „Beheben“ wählen.`, 7000);
+    }
+  } catch (e) { toast(e.message, 9000); }
+  btn.disabled = false; btn.innerHTML = alt;
+}
+
+// ---------- Liste
+function beoKarte(w) {
+  return T`<div class="mcp-card" data-beo-id="${esc(w.id)}">
+    <div class="mcp-head"><b>${beoOrt(w)}</b> <span class="muted">${esc(w.title)}</span></div>
+    <div class="set-help">${esc(beoStand(w))}</div>
+    ${w.fehler && !w.ende ? T`<div class="mcp-err">${esc(w.fehler)} Es wird weiter versucht.</div>` : ""}
+    <div class="set-help">${w.ende ? T`beendet ${gpZeit(w.ende_zeit)}` : T`zuletzt geprüft ${gpZeit(w.geprueft)}`}</div>
+    <div class="card-actions">
+      ${w.url ? T`<button class="btn small" data-act="url">Auf GitHub ansehen</button>` : ""}
+      ${w.sid ? T`<button class="btn small" data-act="chat">Unterhaltung öffnen</button>` : ""}
+      ${w.ende ? T`<button class="btn small" data-act="entfernen">Aus der Liste nehmen</button>`
+        : T`<button class="btn small" data-act="jetzt">Jetzt prüfen</button><button class="btn small danger" data-act="stop">Beobachtung beenden</button>`}
+    </div></div>`;
+}
+
+function beoListe() {
+  const box = $("beoList");
+  box.innerHTML = beo.liste.length ? beo.liste.map(beoKarte).join("") : T`<div class="gp-empty">Noch kein Pull-Request in der Liste.</div>`;
+  box.querySelectorAll("[data-beo-id]").forEach((c) => {
+    const w = beo.liste.find((x) => x.id === c.dataset.beoId);
+    c.querySelectorAll("[data-act]").forEach((b) => (b.onclick = async () => {
+      const a = b.dataset.act;
+      if (a === "url") return openUrl(w.url);
+      if (a === "chat") { closeModal(); return openSession(w.sid); }
+      b.disabled = true;
+      try { beo = await api("/api/beobachten/" + a, { id: w.id }); } catch (e) { toast(e.message, 7000); }
+      beoLaden();
+    }));
+  });
+}
+
+async function openWatched() {
+  await beoLaden();
+  openModal(T`<div id="beoBox"><h2>Beobachtete Pull-Requests</h2>
+    <div class="set-help">AI Code Assistant meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird.
+      Das Beobachten braucht kein KI-Modell, und auf GitHub wird nichts geschrieben. Es geht auch mit Pull-Requests in fremden Repositorys.</div>
+    ${beo.verbunden ? "" : T`<div class="mcp-err">GitHub ist nicht verbunden: Einstellungen → Git und GitHub.</div>`}
+    <div class="gh-connect"><input id="beoRef" class="set-input" spellcheck="false" aria-label="Nummer oder Adresse des Pull-Requests" placeholder="Nummer oder Adresse, z. B. 12">
+      <button class="btn primary" id="beoStart">Beobachten</button></div>
+    <div class="mcp-err" id="beoErr" role="alert"></div>
+    <div id="beoList"></div>
+    <div class="modal-actions"><button class="btn" id="beoClose">Schließen</button></div></div>`);
+  beoListe();
+  $("beoClose").onclick = closeModal;
+  $("beoStart").onclick = async () => {
+    const b = $("beoStart");
+    b.disabled = true; $("beoErr").textContent = "";
+    try { await beoStart($("beoRef").value); if ($("beoRef")) $("beoRef").value = ""; } catch (e) { if ($("beoErr")) $("beoErr").textContent = e.message; }
+    b.disabled = false;
+  };
+  $("beoRef").onkeydown = (e) => { if (e.key === "Enter") $("beoStart").click(); };
+}
+
+async function beoStart(ref) {
+  const r = await api("/api/beobachten/start", { ref });
+  toast(T`Pull-Request #${r.number} wird beobachtet. Meldungen erscheinen in der geöffneten Unterhaltung.`, 6000);
+  await beoLaden();
+}
+
+// Knopf im GitHub-Fenster neben dem Pull-Request des geöffneten Zweigs
+const beoZu = (pr) => pr.url && beoAktiv().find((w) => w.url === pr.url);
+const beoHubHtml = (pr) => beoZu(pr) ? T`<button type="button" class="btn ghost small" data-pr="unwatch">Beobachtung beenden</button>`
+  : T`<button type="button" class="btn ghost small" data-pr="watch" title="Neues in dieser Unterhaltung melden, auch wenn ein anderes Projekt offen ist">Beobachten</button>`;
+async function beoHub(pr, b) {
+  const w = beoZu(pr);
+  b.disabled = true;
+  try { if (w) { beo = await api("/api/beobachten/stop", { id: w.id }); await beoLaden(); } else await beoStart(pr.url || String(pr.number)); }
+  catch (e) { toast(e.message, 7000); b.disabled = false; }
+}
+
+$("watchBtn").onclick = openWatched;
+beoLaden();

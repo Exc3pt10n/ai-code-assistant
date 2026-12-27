@@ -108,6 +108,7 @@ const ICONS = {
   upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   external: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
 };
 const ic = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -232,6 +233,7 @@ async function doRefresh(nr) {
   renderTop();
   renderUpdate();
   renderSidebar();
+  beoKnopf();
   renderEnv();
   renderCtxHint();
   const st = S.settings;
@@ -1644,7 +1646,13 @@ function settingsPage(tab) {
           more: T("In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Aus: Änderungen landen direkt auf dem geöffneten Zweig.") })
         + setSwitch("sHerkunft", st.herkunft !== false, { title: T("Hinweis auf AI Code Assistant und das KI-Modell"),
           short: T("Eine Zeile unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat."),
-          more: T("Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.") }));
+          more: T("Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.") })
+        + setSwitch("sPrWatch", st.pr_beobachten !== false, { title: T("Eigene Pull-Requests beobachten"),
+          short: T("Legt AI Code Assistant einen Pull-Request an, meldet es danach Prüfungen, Kommentare und das Zusammenführen."),
+          more: T("Die Meldungen erscheinen in der Unterhaltung. Das Beobachten braucht kein KI-Modell. Andere Pull-Requests beobachtest du mit /watch und der Nummer oder Adresse.") })
+        + setSwitch("sPrFix", st.pr_beheben !== false, { title: T("Rote Prüfungen selbst beheben"),
+          short: T("Wird eine Prüfung an deinem beobachteten Pull-Request rot, startet ein Auftrag. Hochgeladen wird nichts."),
+          more: T("Nur an eigenen Pull-Requests und je hochgeladenem Stand einmal. Die Unterhaltung muss auf dem Zweig des Pull-Requests offen sein. Es gelten die Rechte, die du am Eingabefeld gewählt hast; bei „Nur lesen“ startet nichts. Kommentare lösen nie einen Auftrag aus.") }));
   }
   if (tab === "sprachen") {
     return T`<div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
@@ -2139,6 +2147,8 @@ function renderSettingsTab() {
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
+  if ($("sPrFix")) $("sPrFix").onchange = (e) => saveSetting({ pr_beheben: e.target.checked });
+  if ($("sPrWatch")) $("sPrWatch").onchange = (e) => saveSetting({ pr_beobachten: e.target.checked });
   if ($("sHerkunft")) $("sHerkunft").onchange = (e) => saveSetting({ herkunft: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
   if ($("sNachrichten")) $("sNachrichten").onchange = (e) => saveSetting({ nachrichten: e.target.checked });
@@ -2764,7 +2774,7 @@ function showChat() {
     connectEvents();
     $("input").focus();
   }
-  if (!turns.size && !$("messages").querySelector(".empty")) renderEmpty();
+  if (!turns.size && !$("messages").querySelector(".empty, .pr-meldung")) renderEmpty();
 }
 
 const SUGGEST_CHAT = [T("Erkläre mir den Aufbau dieses Projekts"), T("Wo könnten hier Bugs stecken?"),
@@ -3001,6 +3011,9 @@ function handle(ev) {
       break;
     case "geplant": case "geplant_bericht":      // I2: geplant.js
       onPlannedEvent(ev);
+      break;
+    case "beobachtung": case "pr_meldung":       // beobachten.js
+      onWatchEvent(ev);
       break;
     case "queue_report": {
       const c = el("div", "card queue-report");
@@ -4404,7 +4417,7 @@ function prHtml() {
   if (!pr) return "";
   const fresh = pr.comments.filter((c) => c.new), old = pr.comments.filter((c) => !c.new), open = prOpen(pr);
   return T`<div class="pr-head"><b>Pull-Request #${pr.number}</b> <span class="muted">${esc(pr.title)}</span>
-      <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button></div>
+      <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button>${beoHubHtml(pr)}</div>
     ${pr.checks.length ? "" : T`<div class="gh-state ${pr.running ? "" : "ok"}">${ic(pr.running ? "info" : "check")} ${pr.running ? T("Prüfungen laufen noch") : T("Keine rote Prüfung")} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
     ${pr.checks.map(prItemHtml).join("")}
     ${fresh.map(prItemHtml).join("")}${pr.new_comments > fresh.length ? T`<div class="form-help">… und ${pr.new_comments - fresh.length} weitere auf GitHub</div>` : ""}
@@ -4422,6 +4435,7 @@ function bindPr() {
   box.querySelectorAll("[data-prfix]").forEach((b) => (b.onclick = () => prFix([b.dataset.prfix], b)));
   const on = (k, fn) => { const b = box.querySelector(`[data-pr="${k}"]`); if (b) b.onclick = () => fn(b); };
   on("again", (b) => { b.disabled = true; prTick(true).then(() => { b.disabled = false; }); });
+  for (const k of ["watch", "unwatch"]) on(k, (b) => beoHub(prNow(), b));
   on("all", (b) => prFix(prOpen(prNow()).map((i) => i.id), b));
   on("read", () => prSeen([], true));
 }
@@ -4585,6 +4599,11 @@ async function queueAdd() {
 }
 
 async function send(fromKey) {
+  const eingabe = $("input").value.trim();         // „/watch 12“ geht auch, während ein Auftrag läuft
+  if ((!busy || fromKey === true) && eingabe && !pendingAtt.length && await beoBefehl(eingabe)) {
+    if ($("input").value.trim() === eingabe) { $("input").value = ""; autosize(); renderSteer(); }
+    return;
+  }
   if (busy && fromKey === true && $("input").value.trim()) return steerNow();    // G3: Enter gibt dem laufenden Auftrag den Hinweis mit
   if (busy) {
     // Enter stoppt nie (doppeltes Enter hat Aufträge sofort abgebrochen); der ■-Knopf erst nach
