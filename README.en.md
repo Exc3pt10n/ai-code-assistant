@@ -186,6 +186,7 @@ Afterwards you find everything in the **GitHub window** (button “GitHub” nex
 - **Upload:** enter a short description, AI Code Assistant saves the changes (commit) and uploads them. The number on the button (e.g. ↑2) shows what is not uploaded yet, ↓1 a newer version on GitHub.
 - **As a pull request or directly:** when uploading, you choose whether the change goes directly to the main branch (`main`) or as a **pull request** on its own branch. With a pull request, `main` stays unchanged until you review and merge it on GitHub. The window then shows the branch, a link to the pull request and **“Back to main”**. The choice is remembered.
 - **Own branch per task:** in projects with GitHub, AI Code Assistant creates a branch `ai/…` before the first change, and `main` stays unchanged. Once the pull request is merged, **“Clean up”** gets the latest version and deletes the finished branch on your PC. You can turn this off in the settings.
+- **Mention of the app and the model:** commits and pull requests a model has worked on end with a line that names the model and links to AI Code Assistant. Commits you make without the app stay unchanged. You can turn this off in the settings.
 - **Get latest version** and **View on GitHub**.
 - **Publish on GitHub** if the project has no repository yet.
 - **Security check before public uploads:** before a project becomes public (publishing as a public repo, uploading to a

@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, geheimdateien, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -5250,6 +5250,11 @@ class Agent:
                 if extra:
                     self.emit({"type": "checkpoint", "turn": tid, "id": cp, "files": touched[:60],
                                "count": len(touched), "extra": extra[:60]})
+            if not self.settings.get("lauf") and (files or touched):
+                m = [self.settings["model"]]
+                herkunft.merken(self.project.root, {**{f: m for f in (*touched, *self.toolbox.changes.originals)},
+                                                      **self.toolbox.modelle})
+            self.toolbox.modelle = {}
             stats = self._record_stats(tid, t_start, calls_stats, tool_stats)
             try:  # letzter Verlauf zur Fehlersuche (bleibt lokal)
                 self.verlauf_schreiben()

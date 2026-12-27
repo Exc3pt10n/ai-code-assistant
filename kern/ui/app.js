@@ -1140,6 +1140,7 @@ function ghProjectHtml(st, checking) {
       <label for="hubMsg">Kurze Beschreibung der Änderung</label>
       <input id="hubMsg" placeholder="z. B. Fehler bei der Fälligkeit behoben">
       ${target}
+      ${S.settings.herkunft !== false ? T`<div class="form-help">Hat ein KI-Modell daran gearbeitet, steht darunter ein Hinweis auf AI Code Assistant und das Modell. Abschalten: Einstellungen → Git und GitHub.</div>` : ""}
       <div class="card-actions"><button class="btn primary" id="hubPushNow">${ic("upload")} Jetzt hochladen</button>
         <button class="btn ghost" id="hubPushCancel">Abbrechen</button></div></div>
     <div class="card-actions" id="hubActions">
@@ -1683,7 +1684,10 @@ function settingsPage(tab) {
     return setBlock(T("Konto"), `<div class="set-pad" id="ghBox">${githubSettingsHtml()}</div>`)
       + setBlock(T("Beim Arbeiten"),
         setSwitch("sTaskBranch", st.task_branch !== false, { title: T("Eigener Zweig für jede Aufgabe"), short: T("Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst."),
-          more: T("In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Aus: Änderungen landen direkt auf dem geöffneten Zweig.") }));
+          more: T("In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Aus: Änderungen landen direkt auf dem geöffneten Zweig.") })
+        + setSwitch("sHerkunft", st.herkunft !== false, { title: T("Hinweis auf AI Code Assistant und das KI-Modell"),
+          short: T("Eine Zeile unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat."),
+          more: T("Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.") }));
   }
   if (tab === "sprachen") {
     return T`<div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
@@ -2178,6 +2182,7 @@ function renderSettingsTab() {
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
+  if ($("sHerkunft")) $("sHerkunft").onchange = (e) => saveSetting({ herkunft: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
   if ($("sNotizen")) $("sNotizen").onchange = (e) => saveSetting({ notizen: e.target.checked });
   if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });

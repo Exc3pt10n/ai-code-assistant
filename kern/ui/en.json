@@ -1764,5 +1764,9 @@
  "Konto": "Account",
  "Beim Arbeiten": "While working",
  "Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst.": "The main branch stays unchanged until you merge the pull request.",
- "In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Aus: Änderungen landen direkt auf dem geöffneten Zweig.": "In projects with GitHub, AI Code Assistant creates a branch (ai/…) before the first change. Off: changes go directly to the open branch."
+ "In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Aus: Änderungen landen direkt auf dem geöffneten Zweig.": "In projects with GitHub, AI Code Assistant creates a branch (ai/…) before the first change. Off: changes go directly to the open branch.",
+ "Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.": "Commits and pull requests a model has worked on end with a line that names the model and links to AI Code Assistant. Off: nothing is added.",
+ "Hinweis auf AI Code Assistant und das KI-Modell": "Mention AI Code Assistant and the AI model",
+ "Hat ein KI-Modell daran gearbeitet, steht darunter ein Hinweis auf AI Code Assistant und das Modell. Abschalten: Einstellungen → Git und GitHub.": "If an AI model worked on this, a line below mentions AI Code Assistant and the model. Turn it off under Settings → Git and GitHub.",
+ "Eine Zeile unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat.": "One line below commits and pull requests a model has worked on."
 }
