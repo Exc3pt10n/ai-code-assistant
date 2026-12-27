@@ -26,6 +26,9 @@ from .config import data_dir
 PROJECT_DIR = ".aica/befehle"
 NAME_RE = re.compile(r"^/([A-Za-zÄÖÜäöüß][\w-]{0,40})(?:\s+(.*))?$", re.S)
 MAX_CHARS = 8000
+# „/excel preise.xlsx als Python“: Code statt einer Liste der Regeln
+_ALS_CODE = re.compile(r"(?<!\w)(code|programm|program|function|funktion|class|klasse|python|c#|csharp|abap|java|javascript|js|typescript|ts|php|"
+                       r"go|rust|sql|sqlscript|kotlin|ruby|vb\.?net|c\+\+)(?!\w)", re.I)
 
 # Die Namen sind in beiden Sprachen englisch. /review und /security führt in einem Projekt review.py aus (feste Schritte mit Nachprüfung); der Text hier gilt
 # ohne Projekt und mit Anhängen.
@@ -70,6 +73,24 @@ BUILTIN: dict[str, dict] = {
         "modus": "antwort",
         "text": ("Erkläre{ziel} verständlich: wozu es da ist, wie es abläuft, welche Eingaben und Ergebnisse es gibt, "
                  "wer es aufruft und worauf man beim Ändern achten muss. Lies dafür den Code. Ändere keine Dateien."),
+    },
+    "excel": {
+        "beschreibung": "Geschäftsregeln aus einer Excel-Datei auslesen – jede mit ihren Zellen",
+        "argumente": "<Datei> [als Python, C#, ABAP …]",
+        "modus": "antwort",
+        "text": ("Lies die Geschäftsregeln aus der Excel-Datei{ziel} aus. Lies sie mit read_excel vollständig, alle Teile. Zellen "
+                 "einer Preis- oder Staffeltabelle liest du mit cells. Schreibe dann eine nummerierte Liste der Regeln in "
+                 "einfachen Worten für jemanden aus dem Fachbereich. Fasse Formeln zusammen, die gemeinsam eine Regel bilden. "
+                 "Zu jeder Regel gehören: was berechnet oder entschieden wird, die Bedingungen und Grenzwerte mit ihren echten "
+                 "Zahlen und die Zellen, in denen sie steht, in der Form Blatt!F5:F200. Danach zwei kurze Abschnitte: "
+                 "„Auffälligkeiten“ (Zellen, die aus der Reihe fallen, fest eingetippte Werte) und „Offene Fragen“ (was die Datei "
+                 "nicht sagt, zum Beispiel warum eine Regel gilt). Erfinde keine Gründe und keine Regeln. Ändere keine Dateien."),
+        "code": ("Setze die Geschäftsregeln aus der Excel-Datei{ziel} in Code um. Lies die Datei zuerst mit read_excel vollständig, "
+                 "alle Teile. Schreibe je Regel eine kleine Funktion mit den Eingaben als Parametern und nenne im Kommentar die "
+                 "Zellen, aus denen die Regel stammt. Sätze und Grenzwerte sind Parameter oder benannte Konstanten. Vergleiche "
+                 "danach jede Funktion mit check_excel mit den Werten aus der Datei und bessere nach, bis sie übereinstimmen. "
+                 "Lässt sich die Sprache hier nicht ausführen (zum Beispiel ABAP), sag das und nenne den Code ungeprüft. Fasse am "
+                 "Ende zusammen, welche Regeln verglichen wurden und welche nicht."),
     },
     "commit": {
         "beschreibung": "Offene Änderungen mit passender Nachricht committen",
@@ -140,7 +161,7 @@ def all_commands(root=None) -> list[dict]:
         if c["text"]:
             seen[name] = {"name": name, "quelle": "eigene", "pfad": str(f), **c}
     for name, c in BUILTIN.items():
-        seen.setdefault(name, {"name": name, "quelle": "eingebaut", **sprache.tief(c, "beschreibung", "argumente", "text")})
+        seen.setdefault(name, {"name": name, "quelle": "eingebaut", **sprache.tief(c, "beschreibung", "argumente", "text", "code")})
     return sorted(seen.values(), key=lambda c: (c["quelle"] == "eingebaut", c["name"]))
 
 
@@ -180,6 +201,10 @@ def expand(text: str, root=None) -> dict | None:
     if cmd["quelle"] == "eingebaut":
         if name == "explain":
             ziel = f" {args}" if args else sprache.t(" den wichtigsten Teil dieses Projekts")
+        elif name == "excel":
+            ziel = f" {args}" if args else ""
+            if _ALS_CODE.search(re.sub(r"\S+\.xls\w*", " ", args)):
+                body, cmd = cmd["code"], {**cmd, "modus": "aendern"}
         else:
             ziel = sprache.t(" für {0}", args) if args else sprache.t(" für die aktuellen Änderungen")
         prompt = body.format(ziel=ziel,
