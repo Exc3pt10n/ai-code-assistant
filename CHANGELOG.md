@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.36 – 27.12.2026
+
+**Neu**
+- **Linux zum Testen (freiwillig):** Das Modell kann Programme und Tests jetzt in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie `.env`, und dein Projekt bleibt unberührt. Darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es für den einzelnen Befehl erlaubst, zum Beispiel um Pakete zu laden. Python, Node und ein C-Compiler sind dabei.
+- **Einrichten mit einem Klick:** Einstellungen › Allgemein › Linux zum Testen. Fehlt WSL, der Linux-Teil von Windows, richtet Windows es ein. Das braucht einmal Administratorrechte und einen Neustart. Ein vorhandenes Docker geht auch. Dort löschst du das Linux auch wieder. Grenzen stehen in `docs/LINUX.md`.
+
 ## 0.30.35 – 27.12.2026
 
 **Behoben**

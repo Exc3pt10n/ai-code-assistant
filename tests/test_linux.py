@@ -1,0 +1,236 @@
+"""Wegwerf-Linux (kern/linux.py). Die Tests mit echtem Container laufen nur, wenn Docker das Abbild schon hat oder mit
+KERN_LINUX_ECHT=1 (dann wird es vorher gebaut, etwa 500 MB Download)."""
+import io
+import os
+import subprocess
+import tarfile
+import threading
+import time
+
+import pytest
+
+from kern import linux, server
+from kern.project import Project
+from kern.tools import Toolbox, tool_specs
+from test_core import settings
+
+AN = {"linux": True, "linux_abbild": linux.ABBILD}
+
+
+def _namen(st):
+    return {t["function"]["name"] for t in tool_specs(st)}
+
+
+def _werkzeug(tmp_path, antwort="nein", **st):
+    p = tmp_path / "projekt"
+    p.mkdir(exist_ok=True)
+    (p / "a.py").write_text("print('hallo')\n", encoding="utf-8")
+    s, fragen = settings(tmp_path), []
+    s.update(**{**AN, **st})
+    tb = Toolbox(Project(p), s, lambda art, d: fragen.append((art, d)) or antwort, lambda: False)
+    return tb, fragen
+
+
+class Nachgestellt:
+    warnung, neu, ausgelassen = "", False, [".env"]
+
+    def __init__(self, code=0, aus="ok"):
+        self.code, self.aus, self.aufrufe = code, aus, []
+
+    def befehl(self, text, sekunden, netz, stopp):
+        self.aufrufe.append((text, sekunden, netz))
+        return self.code, False, self.aus
+
+    def geaendert(self):
+        return ["neu.txt"]
+
+
+# ---------------------------------------------------------------- Wann das Modell es benutzen darf
+def test_only_offered_when_set_up_and_switched_on():
+    assert "run_in_linux" in _namen({**AN})
+    assert "run_in_linux" not in _namen({"linux": True})                                    # nie eingerichtet
+    assert "run_in_linux" not in _namen({"linux": True, "linux_abbild": "aica-linux:0"})     # Abbild einer alten Fassung
+    assert "run_in_linux" not in _namen({**AN, "linux": False})
+    for k in ({"unattended": True}, {"messlauf": True}, {"work_mode": "chat", "chat_project": True}):
+        assert "run_in_linux" not in _namen({**AN, **k})
+
+
+def test_switched_off_tool_refuses(tmp_path):
+    tb, fragen = _werkzeug(tmp_path, linux=False)
+    assert not tb.run("run_in_linux", {"command": "ls"}).ok and not fragen
+
+
+def test_command_runs_without_question_and_reports_changes(tmp_path):
+    tb, fragen = _werkzeug(tmp_path)
+    tb._linux = l = Nachgestellt()
+    r = tb.run("run_in_linux", {"command": "python3 a.py"})
+    assert r.ok and not fragen and l.aufrufe == [("python3 a.py", 180, False)]
+    assert "neu.txt" in r.text and "NOT in the project" in r.text and ".env" not in r.text
+    tb._linux = Nachgestellt(1)
+    assert ".env" in tb.run("run_in_linux", {"command": "x"}).text                           # könnte der Grund sein
+
+
+@pytest.mark.parametrize("rechte", ["fragen", "dateien", "alles"])
+def test_internet_always_asks(tmp_path, rechte):
+    tb, fragen = _werkzeug(tmp_path, permission_mode=rechte)
+    tb._linux = l = Nachgestellt()
+    r = tb.run("run_in_linux", {"command": "npm ci", "internet": True})
+    assert not r.ok and "did not allow" in r.text and not l.aufrufe
+    assert fragen == [("linux_netz", {"command": "npm ci"})]
+    tb.ask = lambda art, d: fragen.append(art) or "ja"
+    for _ in range(2):                                                                       # auch beim zweiten Mal
+        assert tb.run("run_in_linux", {"command": "npm ci", "internet": "true"}).ok
+    assert len(fragen) == 3 and l.aufrufe == [("npm ci", 180, True)] * 2
+
+
+def test_missing_engine_never_falls_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(linux, "motor", lambda: None)
+    tb, _ = _werkzeug(tmp_path)
+    monkeypatch.setattr(tb, "t_run_command", lambda **k: pytest.fail("lief auf dem PC"))
+    r = tb.run("run_in_linux", {"command": "ls"})
+    assert not r.ok and "nothing ran on the user's computer" in r.text
+
+
+def test_home_folder_is_never_copied(monkeypatch):
+    monkeypatch.setattr(linux, "motor", lambda: "docker")
+    with pytest.raises(linux.LinuxFehler):
+        linux.fuer(linux.Path.home())
+
+
+# ---------------------------------------------------------------- Kopie
+def test_copy_leaves_out_secrets_links_and_big_folders(tmp_path):
+    p = tmp_path / "p"
+    for n in ("src/a.py", ".env", ".env.local", ".env.example", "server.key", ".npmrc", "node_modules/x/i.js", ".git/config", "ä b.txt"):
+        (p / n).parent.mkdir(parents=True, exist_ok=True)
+        (p / n).write_text("x", encoding="utf-8")
+    try:
+        (p / "link").symlink_to(tmp_path)
+    except OSError:                                      # Windows ohne Entwicklermodus
+        pass
+    da, weg = linux.dateien(p)
+    assert set(da) == {"src/a.py", ".env.example", "ä b.txt"}
+    assert {".env", ".env.local", "server.key", ".npmrc", "node_modules/", ".git/"} <= set(weg)
+    f = io.BytesIO()
+    assert linux.packen(p, [*da, "gibtsnicht"], f) == ["gibtsnicht"]
+    f.seek(0)
+    with tarfile.open(fileobj=f) as tar:
+        assert {t.name for t in tar} == {"src", *da} and all(t.uid == 1000 for t in tar)
+
+
+def test_version_and_engine():
+    assert linux._version("wslc version 3.0.5.0") == (3, 0, 5) >= linux.MINDEST > linux._version("2.9.1") > linux._version("?")
+    assert linux._ist_wslc("wslc.exe") and not linux._ist_wslc("/usr/bin/docker")
+
+
+# ---------------------------------------------------------------- Einrichten in der App
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    a = server.App(settings(tmp_path))
+    monkeypatch.setattr(a, "warmup", lambda: None)
+    return a
+
+
+def _fertig(app):
+    ende = time.time() + 10
+    while app.linux_job["running"] and time.time() < ende:
+        time.sleep(0.01)
+    return app.linux_job
+
+
+def test_switches_on_only_after_successful_setup(app, monkeypatch):
+    monkeypatch.setattr(linux, "einrichten", lambda log: (False, "Neustart nötig"))
+    assert app.start_linux() and _fertig(app)["ok"] is False and not linux.an(app.settings)
+
+    def scheitert(log):
+        raise linux.LinuxFehler("nicht dicht")
+    monkeypatch.setattr(linux, "einrichten", scheitert)
+    app.start_linux()
+    assert _fertig(app)["text"] == "nicht dicht" and not linux.an(app.settings)
+
+    weiter = threading.Event()
+    monkeypatch.setattr(linux, "einrichten", lambda log: (weiter.wait(10), "bereit"))
+    assert app.start_linux() and not app.start_linux()                                       # nur einmal gleichzeitig
+    weiter.set()
+    assert _fertig(app)["ok"] and linux.an(app.settings)
+
+    monkeypatch.setattr(linux, "entfernen", lambda: "weg")
+    app.start_linux(entfernen=True)
+    assert _fertig(app)["ok"] and not linux.eingerichtet(app.settings) and not app.settings.get("linux")
+
+
+# ---------------------------------------------------------------- Mit echtem Container
+@pytest.fixture(scope="session")
+def docker():
+    d = linux.motor()
+    echt = os.environ.get("KERN_LINUX_ECHT") == "1"
+    if not d or not echt and linux._kurz([d, "image", "inspect", linux.ABBILD])[0]:
+        assert not echt, "Docker fehlt"
+        pytest.skip("Docker mit dem Abbild fehlt")
+    if echt:
+        assert linux.einrichten(print)[0]
+    return d
+
+
+@pytest.fixture
+def l(tmp_path, docker):
+    (tmp_path / "a.txt").write_text("eins", encoding="utf-8")
+    x = linux.Linux(tmp_path, docker)
+    yield x
+    x.weg()
+    assert not set(linux._LEBEND)
+
+
+def test_real_sync_and_project_stays_untouched(l):
+    assert l.befehl("cat a.txt; echo neu > b.txt; rm a.txt; echo 'ä \"q\" $HOME'")[2] == 'einsä "q" $HOME\n'
+    assert l.geaendert() == ["b.txt"]
+    assert os.listdir(l.ordner) == ["a.txt"] and (l.ordner / "a.txt").read_text() == "eins"
+    (l.ordner / "a.txt").write_text("zwei!")
+    (l.ordner / "unter").mkdir()
+    (l.ordner / "unter" / "c.txt").write_text("c")
+    assert l.befehl("cat a.txt unter/c.txt")[2] == "zwei!c"
+    (l.ordner / "unter" / "c.txt").unlink()
+    assert l.befehl("ls unter; ls b.txt")[2] == "b.txt\n"
+    assert not l.geaendert()
+
+
+def test_real_is_closed(l):
+    aus = l.befehl("id -u; grep CapEff /proc/self/status; grep NoNewPrivs /proc/self/status; ls /sys/class/net; "
+                   "timeout 3 bash -c '</dev/tcp/1.1.1.1/443' 2>/dev/null && echo offen; mount -t tmpfs x /mnt 2>/dev/null && echo mount; true")[2]
+    assert aus.split() == ["1000", "CapEff:", "0" * 16, "NoNewPrivs:", "1", "lo"]
+
+
+def test_real_background_server_survives_next_command(l):
+    l.befehl("python3 -m http.server 8000 > /tmp/log 2>&1 &")
+    assert l.befehl("curl -s --retry 9 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/a.txt")[2] == "eins"
+
+
+def test_real_timeout_keeps_linux_and_stop_discards_it(l):
+    l.befehl("touch ~/da")
+    code, abgelaufen, _ = l.befehl("echo x; sleep 60", 1)
+    assert code == 124 and abgelaufen
+    assert l.befehl("ls ~")[2] == "da\n" and not l.neu
+    with pytest.raises(linux.Abgebrochen):
+        l.befehl("sleep 60", stopp=lambda: True)
+    assert not l.name and l.befehl("ls ~")[2] == ""
+
+
+def test_real_memory_limit(l):
+    assert l.befehl("python3 -c 'x = bytearray(6 * 1024**3)'")[0] == 137
+    assert l.befehl("echo lebt")[2] == "lebt\n"
+
+
+def test_real_installed_packages_move_to_closed_linux(l):
+    """Der Befehl mit Netz läuft in einem zweiten Container; Installiertes bleibt, das Netz nicht."""
+    code, _, aus = l.befehl("ls /sys/class/net | grep -c eth; cat a.txt; mkdir -p node_modules/.bin ~/.local/bin; echo x > node_modules/x; "
+                            "ln -s ../x node_modules/.bin/x; printf '#!/bin/sh\\necho lief' > ~/.local/bin/ding; chmod +x ~/.local/bin/ding", netz=True)
+    assert code == 0 and aus == "1\neins"
+    assert l.befehl("ding; cat node_modules/.bin/x; ls /sys/class/net; touch node_modules/y ~/z && echo darf")[2] == "lief\nx\nlo\ndarf\n"
+    ids = subprocess.run([l.programm, "ps", "-q", "--filter", f"label={linux.MARKE}=1"], capture_output=True, text=True).stdout.split()
+    assert len(ids) == 1
+
+
+def test_real_ended_linux_is_replaced(l):
+    l.befehl("true")
+    subprocess.run([l.programm, "rm", "-f", l.name], capture_output=True)
+    assert l.befehl("cat a.txt")[2] == "eins" and l.neu
