@@ -2,12 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.62 – December 27, 2026
+## 0.30.65 – December 27, 2026
 
 **New**
 - **Answers are easier to read:** Tables appear as tables instead of lines full of bars, even while the model is still writing. Wide tables scroll sideways. Sub-items are indented, and there are now heading levels, quotes, dividers and task lists.
 - **Colors in code:** Code blocks are colored, for example for Python, JavaScript, PHP, C#, SQL, ABAP, HTML and JSON. Code with more than 60,000 characters stays in one color.
 - **Text to copy:** If a Markdown block contains code itself, such as the text for a pull request, it stays one block. “Copy” gives you the whole text.
+
+## 0.30.63 – December 27, 2026
+
+**New**
+- **Mention of AI Code Assistant and the AI model:** Commits and pull requests a model has worked on now end with a line that names the model and links to AI Code Assistant. If several models worked on them, all are listed. Commits you make without the app stay unchanged. To turn it off: Settings → General.
 
 ## 0.30.60 – December 27, 2026
 

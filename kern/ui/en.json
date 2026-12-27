@@ -1725,5 +1725,8 @@
  "Bewahre diesen Code sicher auf, am besten in einem Passwortmanager und nicht nur auf diesem PC. Geht der PC kaputt, stellst du damit den Schlüssel auf einem anderen wieder her. Ohne ihn bekommen deine Nutzer keine Updates mehr. Zeig ihn niemandem.": "Keep this code safe, ideally in a password manager and not only on this PC. If the PC breaks, you can restore the key on another one with it. Without it, your users will no longer get updates. Do not show it to anyone.",
  "Sicherungscode kopieren": "Copy backup code",
  "Sicherungscode kopiert.": "Backup code copied.",
- "Bitte von Hand markieren und kopieren.": "Please select and copy it by hand."
+ "Bitte von Hand markieren und kopieren.": "Please select and copy it by hand.",
+ "<b>Hinweis auf AI Code Assistant und das KI-Modell</b>": "<b>Mention AI Code Assistant and the AI model</b>",
+ "Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.": "Commits and pull requests a model has worked on end with a line that names the model and links to AI Code Assistant. Off: nothing is added.",
+ "Hat ein KI-Modell daran gearbeitet, steht darunter ein Hinweis auf AI Code Assistant und das Modell. Abschalten: Einstellungen → Allgemein.": "If an AI model worked on this, a line below mentions AI Code Assistant and the model. Turn it off under Settings → General."
 }

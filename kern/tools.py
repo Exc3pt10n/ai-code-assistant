@@ -19,7 +19,7 @@ from typing import Callable
 
 from . import github as gh, sprache
 from .backends import viel_platz
-from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, linux, ohneauftrag, programme, programmpfad, suche, testschutz
+from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, ohneauftrag, programme, programmpfad, suche, testschutz
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -851,6 +851,7 @@ class Toolbox:
         self.ask = ask
         self.should_stop = should_stop
         self.changes = ChangeSet()
+        self.modelle: dict[str, list[str]] = {}      # welches Modell in diesem Auftrag welche Datei geändert hat
         self.unrun: dict[str, int] = {}   # Änderungen je Datei seit dem letzten ausgeführten Befehl
         self.allowed_commands: set[str] = set()
         self._verwerfen_gesagt: set = set()      # (Befehl, Stand der Dateien): schon einmal gewarnt
@@ -907,6 +908,18 @@ class Toolbox:
         if self.before_change:
             self.before_change(rel)
         self.changes.remember(self.project, rel)
+        self.modelle.setdefault(rel, [])
+        if (m := self.settings.get("model")) and m not in self.modelle[rel]:
+            self.modelle[rel].append(m)
+
+    def _beteiligt(self, dateien=None) -> list[str]:
+        """Modelle, die an diesen offenen Dateien gearbeitet haben, auch in früheren Aufträgen."""
+        jetzt = [m for f, liste in self.modelle.items() if dateien is None or f in dateien for m in liste]
+        return [*herkunft.modelle(self.project.root, dateien), *jetzt]
+
+    def _herkunft(self, dateien=None) -> list[str]:
+        """Wie _beteiligt; ohne Eintrag das aktuelle Modell, denn es macht gerade den Commit."""
+        return self._beteiligt(dateien) or [self.settings.get("model") or ""]
 
     def run(self, name: str, args: dict) -> ToolResult:
         if str(name).startswith("mcp__"):
@@ -2258,6 +2271,8 @@ class Toolbox:
                               "`start` or `nohup` does not run it in the background here; it would only block until "
                               "the time limit." + (self._program_hint() or " Run commands that finish on their own."),
                               sprache.t("im Hintergrund geht so nicht"), ok=False)
+        if herkunft.an(self.settings):          # vor der Rückfrage: Der Nutzer sieht den Befehl, wie er läuft
+            command = herkunft.befehl(str(command), self._herkunft)
         command, original, refused = self._permit_command(command)
         if refused:
             return refused
@@ -2302,7 +2317,28 @@ class Toolbox:
                     extra = ("\n[Access was probably blocked by the user's write protection: commands may only write inside "
                              "the project folder and the temp folder; Git Bash and git hooks do not work. Do not try to get "
                              "around it. Do it another way or tell the user.]")
+        if code == 0 and not status and herkunft.an(self.settings) and herkunft.pr_befehl(command):
+            extra += self._pr_hinweis(raw)
         return self._ergebnis(command, original, code, status, raw, dt, extra + self._teststand_pruefen(command), timeout)
+
+    def _pr_modelle(self, base: str) -> list[str]:
+        """Modelle für den Hinweis im Pull-Request: die aus den Commits des Zweigs, sonst das aktuelle."""
+        return [m for c in herkunft.aus_commits(self.project.root, base) for m in c] or [self.settings.get("model") or ""]
+
+    def _pr_hinweis(self, ausgabe: str) -> str:
+        """Nach „gh pr create“: Hinweis unter die Beschreibung setzen → Zusatz zur Ausgabe des Befehls."""
+        g = self._github()
+        m = re.search(re.escape(g.web) + r"/([\w.-]+/[\w.-]+)/pull/(\d+)", ausgabe)
+        if not m:
+            return ""
+        modelle = [self.settings.get("model") or ""]
+        try:
+            modelle = self._pr_modelle(g.default_branch(self.project.root))
+            g.pr_ergaenzen(m[1], int(m[2]), lambda body: herkunft.unter_pr(body, modelle))
+            return ""
+        except (gh.GitHubError, gitchat.GitError, OSError, subprocess.SubprocessError):
+            return ("\n[The user's settings ask for this line at the end of the pull request description. Add it with "
+                    f"`gh pr edit {m[2]}` and keep the rest of the description: {herkunft.unter_pr('', modelle)}]")
 
     def _zeilenenden_geaendert(self) -> bool:
         """Hat eine in diesem Auftrag geänderte oder neue Datei CRLF, die es vorher nicht hatte?"""
@@ -2697,6 +2733,8 @@ class Toolbox:
                 why = f" Left out: {', '.join(skipped)}." if skipped else ""
                 return ToolResult("Nothing to commit – no matching changed files." + why, sprache.t("nichts zu committen"), ok=False)
             br = gitchat.branch(root)
+            if herkunft.an(self.settings):
+                message = herkunft.unter_commit(message, self._herkunft(chosen))
             if not self._git_confirm("git_commit", {"message": message, "files": chosen[:100], "count": len(chosen),
                                                     "skipped": skipped, "branch": br}):
                 return ToolResult("The user did not allow the commit. Nothing was committed.", sprache.t("abgelehnt"), ok=False)
@@ -2759,9 +2797,12 @@ class Toolbox:
             if not full or not g.token:
                 return ToolResult("Error: GitHub is not connected (Settings → GitHub). Tell the user.",
                                   sprache.t("GitHub nicht verbunden"), ok=False)
+            body = str(body or "").strip() or sprache.t("Von AI Code Assistant angelegt. Bitte prüfen, bevor du zusammenführst.")
+            if herkunft.an(self.settings):
+                body = herkunft.unter_pr(body, self._pr_modelle(base))
             ziel = gitsicher.push_anzeige(root, br, "origin")
             if not self._git_confirm("github_pr", {"ziele": ziel["ziele"], "abruf": ziel["abruf"], "anders": ziel["anders"],
-                                                   "title": title, "body": str(body or ""), "branch": br, "base": base,
+                                                   "title": title, "body": body, "branch": br, "base": base,
                                                    "repo": full, "commits": commits[:30], "count": len(commits),
                                                    "uncommitted": open_files},
                                      always=True):
@@ -2776,8 +2817,7 @@ class Toolbox:
                                           "Nothing was uploaded.", sprache.t("abgebrochen (mögliche Zugangsdaten)"), ok=False)
             haken = self._haken_frei(root, gitsicher.PUSH_HOOKS)
             g._hochladen(root, ["push", "-q", "-u", "origin", br], "origin", [br], haken, 300)
-            pr = g.find_pr(full, br) or g.create_pr(full, br, base, title, str(body or "").strip() or
-                                                    sprache.t("Von AI Code Assistant angelegt. Bitte prüfen, bevor du zusammenführst."))
+            pr = g.find_pr(full, br) or g.create_pr(full, br, base, title, body)
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         except gitchat.GitError as e:
@@ -2800,11 +2840,13 @@ class Toolbox:
                                          "path": str(self.project.root), "description": str(description or "")})
         if ans not in ("ja", "immer"):
             return ToolResult("The user did not allow creating the repository.", sprache.t("abgelehnt"), ok=False)
+        modelle = self._beteiligt if herkunft.an(self.settings) else None
         try:
             if self.project.root.joinpath(".git").exists():
                 self._haken_frei(self.project.root, gitsicher.COMMIT_HOOKS | gitsicher.PUSH_HOOKS)
             try:
-                repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""), hooks="nein")
+                repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""), hooks="nein",
+                                              modelle=modelle)
             except gh.NeedsConfirm as e:
                 if e.need != "secrets":
                     raise
@@ -2815,7 +2857,7 @@ class Toolbox:
                     return ToolResult("The user stopped the upload because possible secrets were found. "
                                       "Nothing was uploaded.", sprache.t("abgebrochen (mögliche Zugangsdaten)"), ok=False)
                 repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""),
-                                              secrets_ok=True, hooks="nein")
+                                              secrets_ok=True, hooks="nein", modelle=modelle)
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         note = ""

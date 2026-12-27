@@ -25,7 +25,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import beweis, gitchat, protokoll, sessions, sprache, wach, warteschlange, zweig, zweigname
+from . import beweis, gitchat, herkunft, protokoll, sessions, sprache, wach, warteschlange, zweig, zweigname
 from .config import broad_folder, data_dir, ersetzen, is_free_dir
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS
@@ -265,8 +265,9 @@ def uebernehmen(root: Path, branch: str) -> dict:
     return {"art": "zusammen", "zweig": ziel}
 
 
-def kopie_abschliessen(root: Path, ordner: Path, text: str, branch: str = "") -> dict:
-    """Änderungen als Commit auf dem Zweig sichern (nur lokal) und die Kopie entfernen → {branch, commit, note}."""
+def kopie_abschliessen(root: Path, ordner: Path, text: str, branch: str = "", modelle=None) -> dict:
+    """modelle: für den Hinweis auf App und KI-Modell unter dem Commit; None = kein Hinweis.
+    Änderungen als Commit auf dem Zweig sichern (nur lokal) und die Kopie entfernen → {branch, commit, note}."""
     note, commit = "", None
     if not zweig._exists(ordner, "HEAD") or not (ordner / ".git").is_file():
         ziel = ordner.with_name(f"{ordner.name}-rest-{secrets.token_hex(3)}")      # gehört zu keinem Projekt mehr
@@ -288,8 +289,9 @@ def kopie_abschliessen(root: Path, ordner: Path, text: str, branch: str = "") ->
             "-c", f"user.name={warteschlange.FALLBACK_NAME}", "-c", f"user.email={warteschlange.FALLBACK_MAIL}"]
         _g(ordner, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
            inp=zweig._nul(":(literal)" + f for f in files))
+        nachricht = sprache.t("Geplanter Auftrag: {0}\n\n{1}", warteschlange.title(text), text[:4000])
         _g(ordner, *who, "commit", "-q", "--no-verify", "-m",
-           sprache.t("Geplanter Auftrag: {0}\n\n{1}", warteschlange.title(text), text[:4000]))
+           nachricht if modelle is None else herkunft.unter_commit(nachricht, modelle))
     # leer: Alles auf dem Zweig gibt es schon auf einem anderen (auch wenn der Nutzer inzwischen umgeschaltet hat)
     leer = git(root, "rev-list", "--count", branch, "--not", "HEAD", f"--exclude={branch}", "--branches",
                "--remotes").strip() == "0"
@@ -772,7 +774,8 @@ class Geplant:
                 self.app.backend.think = denken
             if zweigig and k["branch"]:
                 try:
-                    e = kopie_abschliessen(root, ordner, job["text"], k["branch"])
+                    e = kopie_abschliessen(root, ordner, job["text"], k["branch"],
+                                           [st["model"]] if herkunft.an(st) else None)
                     k.update(branch=e["branch"], commit=e["commit"], note=" ".join(x for x in (k["note"], e["note"]) if x))
                 except (GitError, OSError) as e:
                     k["note"] = sprache.t("{0} Die Änderungen liegen noch in {1}: {2}", k['note'], ordner, e).strip()

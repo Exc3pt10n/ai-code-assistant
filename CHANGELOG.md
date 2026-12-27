@@ -2,12 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.62 – 27.12.2026
+## 0.30.65 – 27.12.2026
 
 **Neu**
 - **Antworten besser lesbar:** Tabellen erscheinen als Tabellen statt als Zeilen voller Striche, auch schon während das Modell schreibt. Breite Tabellen lassen sich seitlich verschieben. Unterpunkte sind eingerückt, dazu kommen Überschriften in Stufen, Zitate, Trennlinien und Aufgabenlisten.
 - **Farben im Code:** Codeblöcke sind farbig, zum Beispiel für Python, JavaScript, PHP, C#, SQL, ABAP, HTML und JSON. Code mit mehr als 60.000 Zeichen bleibt einfarbig.
 - **Texte zum Kopieren:** Enthält ein Markdown-Block selbst Code, zum Beispiel ein Text für einen Pull Request, bleibt er ein Block. „Kopieren“ liefert den ganzen Text.
+
+## 0.30.63 – 27.12.2026
+
+**Neu**
+- **Hinweis auf AI Code Assistant und das KI-Modell:** Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht jetzt eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Haben mehrere Modelle daran gearbeitet, stehen alle da. Commits, die du ohne die App machst, bleiben unverändert. Abschalten: Einstellungen → Allgemein.
 
 ## 0.30.60 – 27.12.2026
 
