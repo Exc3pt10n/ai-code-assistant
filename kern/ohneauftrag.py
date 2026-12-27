@@ -175,7 +175,7 @@ _NEIN = re.compile(
     r"\b(?:nicht|nichts|keine[nrs]?)\b[^.]*$|\bbehalten\W*$", _I)
 
 
-_TUN = re.compile(r"lösch|entfern|änder|umsetz|beheb|korrigier|anleg|erstell|schreib|ergänz|aktualisier|umbenenn|anpass|ersetz|adapt|adjust|aufräum|wechsel|"
+_TUN = re.compile(r"lösch|entfern|änder|umsetz|beheb|korrigier|berichtig|anleg|erstell|schreib|ergänz|aktualisier|umbenenn|anpass|ersetz|adapt|adjust|aufräum|wechsel|"
                   r"delete|remove|apply|implement|change|create|update|write|fix|rename|proceed|switch|" + _GIT_TAT.pattern, _I)
 
 
@@ -200,7 +200,7 @@ _BITTE_SEHEN = re.compile(
     rf"^\W*(?:kannst|könntest|würdest|magst|can|could|would|will)\s+(?:du|you)\b[^.!\n]*\b{_SEHEN}\b", _I)
 _NOMEN = re.compile(r"\b\w{3,}ung(?:en)?\b", _I)             # „Prüfe meine Änderungen“ verlangt keine Änderung
 _VERLANGT = re.compile(
-    r"\b(?:\w*(?:änder|beheb|beseitig|korrigier|reparier|lösch|entfern|ersetz|ergänz|erweiter|implementier|optimier|verbesser|"
+    r"\b(?:\w*(?:änder|beheb|beseitig|korrigier|berichtig|reparier|lösch|entfern|ersetz|ergänz|erweiter|implementier|optimier|verbesser|"
     r"umbenenn|aktualisier|installier|migrier|refa[ck]tor|formatier|vereinfach|bereinig|verschieb|programmier|übersetz|konvertier)\w*|"
     r"(?:um|ein|auf|zusammen|an)(?:zu)?(?:setz|bau|räum|pass|leg)\w*|setze?|baue?n?|füge?n?|schreibe?n?|erstelle?n?|lege?|passe?|mache?n?|"
     r"sorge?n?|stelle?|löse?n?|räume?n?|bringe?n?|kürze?n?|nimm|wechs(?:le|eln?)|committen?|pushen?|merge[nd]?|"
@@ -262,7 +262,7 @@ _RUECKMELDUNG = re.compile(
 _WUNSCH = re.compile(r"\b(?:möchte\w*|will|wollen|wollte|hätte\w*|brauch\w*|wünsch\w*|wäre\w*|würde\w*|klingt|kannst|könnt\w*|darfst|bitte|gerne?|"
                      r"einverstanden|dafür|umsetz\w*|want|need|would|could|like|please|sounds|go ahead|let'?s)\b", _I)
 _GETAN = re.compile(r"\b(?:\w*ge(?:änder|lösch|setz|stell|bau|pass|leg|mach|lös|wechsel|schrieb|räum|nomm|bracht)\w*|(?:ersetz|entfern|ergänz|erweiter|erstell|"
-                    r"aktualisier|installier|korrigier|optimier|reparier|konfigurier)t|behoben|verschoben|changed|updated|installed|replaced|removed)\b", _I)
+                    r"aktualisier|installier|korrigier|berichtig|optimier|reparier|konfigurier)t|behoben|verschoben|changed|updated|installed|replaced|removed)\b", _I)
 _IMMER_NOCH = re.compile(r"\bimmer\s+(?:noch|wieder)\b|\bnoch\s+immer\b|\b(?:an)?statt\b|\binstead\b", _I)
 
 

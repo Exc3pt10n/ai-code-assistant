@@ -14,6 +14,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - „Ab hier neu“ beim einzigen Auftrag einer Unterhaltung machte eine schon gelesene Nachricht unerreichbar. Sie wartet jetzt wieder in der Unterhaltung.
 - Ging eine Nachricht in ein anderes Projekt, erfuhr das Modell danach den vollen Titel der Unterhaltung dort. Jetzt erfährt es nur, dass sie angekommen ist.
 
+## 0.30.71 – 27.12.2026
+
+**Behoben**
+- **„Berichtige den Fehler“:** Die App las darin das Wort „Bericht“ und hielt den Auftrag für eine Bitte um einen Bericht. Das Modell beschrieb den Fehler dann nur. Jetzt gilt es als Auftrag zum Ändern, ebenso „Beseitige …“.
+- **Frage beantworten statt im Kreis lesen:** Las das Modell bei einer Frage immer wieder dieselbe Stelle, bat die App es um „den ersten kleinen Schritt“. Jetzt bittet sie um die Antwort.
+
 ## 0.30.70 – 27.12.2026
 
 **Neu**

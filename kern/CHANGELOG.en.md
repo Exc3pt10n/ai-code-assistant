@@ -14,6 +14,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 - “Restart from here” on the only task of a chat made a message that had already been read unreachable. It now waits in the chat again.
 - When a message went to another project, the model then learned the full title of the chat there. Now it only learns that the message arrived.
 
+## 0.30.71 – December 27, 2026
+
+**Fixed**
+- **German requests with “Berichtige …” (“Correct …”):** The app read the word “Bericht” (“report”) in it and took the task for a report request, so the model only described the error. It now counts as a request to change something, and so does “Beseitige …” (“Eliminate …”).
+- **Answer the question instead of reading in circles:** When the model kept reading the same place for a question, the app asked it for “the first small step”. It now asks for the answer.
+
 ## 0.30.70 – December 27, 2026
 
 **New**
