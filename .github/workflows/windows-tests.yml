@@ -84,7 +84,7 @@ jobs:
           wsl --version
           & "$env:ProgramFiles\WSL\wslc.exe" version
 
-      - name: Pipe-Probe
+      - name: Probe
         shell: bash
         run: python .github/probe.py
 

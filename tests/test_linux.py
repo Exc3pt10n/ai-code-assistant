@@ -252,6 +252,14 @@ exec {l.programm} "$@"
     assert "Ursache von wslc" in zeilen[0]
 
 
+@pytest.mark.skipif(os.environ.get("KERN_LINUX_ECHT") != "1", reason="lädt Pakete aus dem Internet")
+def test_real_npm_and_pip_packages_work_offline_afterwards(l):
+    code, _, aus = l.befehl("npm install --no-audit --no-fund is-odd && pip install -q six", netz=True)
+    assert code == 0, aus
+    code, _, aus = l.befehl("node -p \"require('is-odd')(3)\" && python3 -c 'import six; print(six.__name__)'")
+    assert code == 0 and aus == "true\nsix\n"
+
+
 def test_real_ended_linux_is_replaced(l):
     l.befehl("true")
     subprocess.run([l.programm, "container", "rm", "-f", l.name], capture_output=True)
