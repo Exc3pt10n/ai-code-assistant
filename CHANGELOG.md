@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.60 – 27.12.2026
+
+**Behoben**
+- **Nummerierte Listen:** Standen in einer Antwort Leerzeilen, Code oder Unterpunkte zwischen den Punkten, zeigte die App vor jedem Punkt „1.“. Jetzt stehen dort die Nummern, die das Modell geschrieben hat.
+- **Sternchen im Code:** In kurzen Codestellen im Text verschwanden Malzeichen, und der Teil dazwischen wurde kursiv, zum Beispiel bei `a * b * c`. Jetzt bleibt Code, wie er ist.
+
 ## 0.30.59 – 27.12.2026
 
 **Behoben**

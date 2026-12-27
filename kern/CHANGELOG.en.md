@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.60 – December 27, 2026
+
+**Fixed**
+- **Numbered lists:** If an answer had blank lines, code or sub-items between the items, the app showed “1.” in front of every item. It now shows the numbers the model wrote.
+- **Asterisks in code:** In short pieces of code within text, multiplication signs disappeared and the part between them turned italic, for example in `a * b * c`. Code now stays as it is.
+
 ## 0.30.59 – December 27, 2026
 
 **Fixed**

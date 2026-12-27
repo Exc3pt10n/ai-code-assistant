@@ -340,6 +340,42 @@ def test_ui_markdown_link_with_placeholder():
     assert 'data-url="https://a.b/c?d=1&amp;e=2"' in _node('md("[x](https://a.b/c?d=1&e=2)")')
 
 
+def _nummern(text):
+    """Die Nummern, die der Browser vor die Punkte schreibt."""
+    import re
+    nummern, zahl = [], 0
+    for start, value in re.findall(r'<ol(?: start="(\d+)")?>|<li(?: value="(\d+)")?>', _node(f"md({json.dumps(text)})").replace("<ol>", '<ol start="1">')):
+        if start:
+            zahl = int(start) - 1
+        else:
+            zahl = int(value) if value else zahl + 1
+            nummern.append(zahl)
+    return nummern
+
+
+@pytest.mark.parametrize("text, erwartet", [
+    ("1. a\n2. b\n3. c", [1, 2, 3]),
+    ("\n\n".join(f"{i}. Punkt" for i in range(1, 13)), list(range(1, 13))),      # Leerzeile zwischen den Punkten
+    ("1. a\n\n```js\nx\n```\n\n2. b\n\nText\n\n3. c", [1, 2, 3]),                  # Code und Text dazwischen
+    ("1. a\n\n1. b\n\n1. c", [1, 2, 3]),                                          # überall „1.“ geschrieben
+    ("3. a\n4. b\n7. c\n8. d", [3, 4, 7, 8]),
+    ("1. a\n2. b\n\n1. c\n2. d", [1, 2, 1, 2]),
+])
+def test_ui_markdown_keeps_list_numbers(text, erwartet):
+    assert _nummern(text) == erwartet
+
+
+def test_ui_markdown_numbers_continue_after_bullets():
+    h = _node(r'md("1. a\n   - x\n   - y\n2. b")')
+    assert h == '<ol><li>a</li></ol><ul><li>x</li><li>y</li></ul><ol start="2"><li>b</li></ol>'
+
+
+def test_ui_markdown_leaves_code_untouched():
+    assert _node('md("`a = b * c() * 1.1` und *kursiv*")') == "<p><code>a = b * c() * 1.1</code> und <em>kursiv</em></p>"
+    assert _node('md("`**kwargs` und `**x`")') == "<p><code>**kwargs</code> und <code>**x</code></p>"
+    assert _node('md("**`a.js` mit `$1 * 2`** x")') == "<p><strong><code>a.js</code> mit <code>$1 * 2</code></strong> x</p>"
+
+
 def test_crashed_search_is_not_reported_as_no_matches(root, monkeypatch):
     import kern.tools as t
     monkeypatch.setattr(t.sys, "executable", "/bin/false" if Path("/bin/false").exists() else sys.executable)

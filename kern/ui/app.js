@@ -178,7 +178,7 @@ function klarHinweise(c, ev) {
 // ------------------------------------------------------------------ Markdown (klein und sicher)
 function md(src) {
   const blocks = [];
-  let s = String(src || "").replace(/\u0000/g, "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
+  let s = String(src || "").replace(/[\u0000\u0001]/g, "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
     blocks.push(`<div class="codeblock"><div class="cb-head"><span>${esc(lang || "Code")}</span>`
       + T`<button class="cb-copy" type="button" title="Code kopieren" data-label="1">${ic("copy")} Kopieren</button></div>`
       + `<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre></div>`);
@@ -188,12 +188,14 @@ function md(src) {
   const links = (t) => t.split(/(<code>[\s\S]*?<\/code>)/).map((part, i) => i % 2 ? part : part
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)<\u0000]+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)"\u0000]+[^\s<)".,;:!?\u0000])/g, '$1<a href="#" class="ext" data-url="$2">$2</a>')).join("");
-  const inline = (t) => links(t
-    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+  // Code zuerst herausnehmen: Sternchen darin (a * b * c) sind Rechenzeichen, keine Auszeichnung
+  const inline = (t, codes = []) => links(t
+    .replace(/`([^`\n]+)`/g, (_, code) => `\u0001${codes.push(`<code>${code}</code>`) - 1}\u0001`)
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>"));
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
+    .replace(/\u0001(\d+)\u0001/g, (_, i) => codes[+i]));
   const out = [];
-  let list = null;
+  let list = null, zahl = 0, roh = 0;   // zahl: zuletzt angezeigte Nummer, roh: zuletzt geschriebene
   const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
   for (const line of s.split("\n")) {
     const blk = line.match(/^\u0000(\d+)\u0000$/);
@@ -201,8 +203,16 @@ function md(src) {
     let m;
     if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { closeList(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
     if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== "ul") { closeList(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(m[1])}</li>`); continue; }
-    if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list !== "ol") { closeList(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); continue; }
-    if (!line.trim()) { closeList(); continue; }
+    if ((m = line.match(/^\s*(\d{1,9})[.)]\s+(.*)$/))) {
+      // Es gilt die geschriebene Nummer. Nur bei „1. 1. 1.“ (in Markdown üblich) wird weitergezählt.
+      const n = +m[1], neu = list !== "ol";
+      if (neu) { closeList(); out.push(n === 1 ? "<ol>" : `<ol start="${n}">`); list = "ol"; }
+      const soll = neu || n !== roh ? n : zahl + 1;
+      out.push(`<li${neu || soll === zahl + 1 ? "" : ` value="${soll}"`}>${inline(m[2])}</li>`);
+      zahl = soll; roh = n;
+      continue;
+    }
+    if (!line.trim()) continue;   // eine Leerzeile zwischen zwei Punkten beendet die Liste nicht
     closeList();
     out.push(`<p>${inline(line)}</p>`);
   }
