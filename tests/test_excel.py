@@ -362,6 +362,51 @@ def test_python_order_gets_no_plan_question_and_no_abap_rules(datei, tmp_path):
     assert not any("ABAP rules" in str(m["content"]) for m in ag.history)
 
 
+def _preisliste(n, kopf=1):
+    """n Artikel, nachgeschlagen aus Zeile 2 bis 5; dazu ein Index/Vergleich über zwei Spalten."""
+    p = {"A1": "Artikel", "B1": "Preis"} | {f"{s}{i + 2}": w for i in range(n) for s, w in (("A", f"T{i}"), ("B", i + 0.5))}
+    a = {"A1": "Artikel", "B1": "Preis", "C1": "Doppelt"}
+    for i in range(2, 6):
+        a |= {f"A{i}": f"T{i - 2}", f"B{i}": (f"VLOOKUP(A{i},Preise!$A$2:$B${n + 1},2,FALSE)", i - 1.5),
+              f"C{i}": (f"INDEX(Preise!$B$2:$B${n + 1},MATCH(A{i},Preise!$A$2:$A${n + 1},0))*2", 2 * i - 3.0)}
+    return {"Angebot": a, "Preise": p}
+
+
+def test_small_price_lists_are_shown_in_full(tmp_path):
+    t = "\n".join(excel.bloecke(xl.lesen(schreibe(tmp_path / "a.xlsx", _preisliste(3)))))
+    assert t.count("Lookup table") == 1 and "Lookup table Preise!A2:B4, all 3 rows (Artikel | Preis):" in t
+    assert all(z in t for z in ('- "T0" | 0.5', '- "T1" | 1.5', '- "T2" | 2.5'))
+    gross = "\n".join(excel.bloecke(xl.lesen(schreibe(tmp_path / "b.xlsx", _preisliste(500)))))
+    assert "500 rows, not shown here. Read it with cells=Preise!A2:B501" in gross and "T300" not in gross
+
+
+def test_wrong_argument_names_the_right_cells(datei):
+    m = xl.lesen(datei)
+    for falsch in ("[0, 0.05]", "regeln.py:rabatt(B2:B21)", "Aufträge!E2:E21"):
+        with pytest.raises(xl.ExcelFehler) as e:
+            ev.planen(m, "Aufträge!E2:E21", {"rabatt": falsch})
+        assert 'Aufträge!B2:B21 "Menge"; Aufträge!C2:C21 "Preis"; Aufträge!D2:D21 "Rabatt"' in str(e.value), falsch
+
+
+def test_suggested_cells_really_reproduce_the_results(datei):
+    # Was die App vorschlägt, muss als Argument taugen
+    m = xl.lesen(datei)
+    orte = [x.split(' "')[0] for x in excel.eingaben(m, excel.bereich(m, "Aufträge!E2:E21"))]
+    p = ev.planen(m, "Aufträge!E2:E21", dict(zip(("menge", "preis", "rabatt"), orte)))
+    werte = [round(f["menge"] * f["preis"] * (1 - f["rabatt"]), 2) for f in p.faelle]
+    assert len(werte) == 20 and ev.auswerten(p, werte).ok and not p.nicht_uebergeben
+
+
+def test_ranges_are_named_once_after_the_first_code(datei, tmp_path):
+    ag, _, _ = _agent(datei.parent, tmp_path, [
+        ("read_excel", {"path": "preise.xlsx"}), ("write_file", {"path": "notiz.json", "content": "{}"}),
+        ("write_file", {"path": "regeln.py", "content": GUT}), ("write_file", {"path": "zwei.py", "content": GUT})]
+        + ["Fertig."] * 6, "/excel preise.xlsx als Python", max_steps=12)
+    treffer = [m for m in ag.history if m["role"] == "tool" and "one call per result range" in str(m["content"])]
+    assert len(treffer) == 1 and "regeln.py" in treffer[0]["content"], treffer
+    assert '- result Aufträge!D2:D21: Aufträge!B2:B21 "Menge"' in treffer[0]["content"]
+
+
 def test_expand_chooses_rules_or_code():
     assert befehle.expand("/excel preise.xlsx")["modus"] == "antwort"
     assert befehle.expand("/excel python.xlsx")["modus"] == "antwort"

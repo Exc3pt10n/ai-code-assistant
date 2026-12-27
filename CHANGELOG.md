@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.76 – 27.12.2026
+
+**Verbessert**
+- **Preislisten aus Excel vollständig:** Schlägt eine Formel in einer kleinen Tabelle nach, sieht das Modell bei `/excel` jetzt gleich alle Zeilen. Vorher fehlten in seinem Code Artikel. Bei großen Tabellen steht dabei, wie es sie nachliest.
+- **Vergleich mit Excel leichter:** Beim Auftrag `/excel … als Python` nennt die App dem Modell nach der ersten Codedatei, welche Zellen zu welchem Ergebnis gehören. Gibt es beim Vergleich etwas Falsches an, stehen die passenden Zellen in der Meldung.
+
+**Behoben**
+- Beim Vergleich mit Excel galt eine Rechnung wie `rabatt(B2:B21)` als Zellbereich, und der Code bekam falsche Eingaben. Jetzt lehnt die App sie ab.
+
 ## 0.30.75 – 27.12.2026
 
 **Behoben**
