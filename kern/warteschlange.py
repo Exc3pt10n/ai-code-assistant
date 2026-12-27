@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import gitsicher, sprache, zweigname
+from . import gitsicher, herkunft, sprache, zweigname
 
 FALLBACK_NAME = "AI Code Assistant"
 FALLBACK_MAIL = "ai-code-assistant@localhost"
@@ -62,7 +62,7 @@ def start(root: Path, base: str, text: str, nr: int) -> tuple[str | None, str]:
     return name, ""
 
 
-def finish(root: Path, base: str, branch: str, text: str) -> tuple[str | None, str]:
+def finish(root: Path, base: str, branch: str, text: str, modelle=None) -> tuple[str | None, str]:
     """Änderungen auf dem Auftragszweig festhalten und zurück zum Ausgangszweig: (Commit, Fehler)."""
     root = Path(root)
     commit = None
@@ -72,7 +72,10 @@ def finish(root: Path, base: str, branch: str, text: str) -> tuple[str | None, s
         who = []
         if _git(root, "config", "user.name")[0] or _git(root, "config", "user.email")[0]:
             who = ["-c", f"user.name={FALLBACK_NAME}", "-c", f"user.email={FALLBACK_MAIL}"]
-        code, out = _git(root, *who, "commit", "-q", "--no-verify", "-m", sprache.t("Auftrag: {0}\n\n{1}", title(text), text[:4000]))
+        nachricht = sprache.t("Auftrag: {0}\n\n{1}", title(text), text[:4000])
+        if modelle is not None:                     # Hinweis auf App und KI-Modell (Einstellung „herkunft“)
+            nachricht = herkunft.unter_commit(nachricht, modelle)
+        code, out = _git(root, *who, "commit", "-q", "--no-verify", "-m", nachricht)
         if code:
             return None, sprache.t("Commit fehlgeschlagen: ") + out[-300:]
         commit = _git(root, "rev-parse", "--short", "HEAD")[1] or None

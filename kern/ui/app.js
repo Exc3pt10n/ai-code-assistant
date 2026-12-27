@@ -1139,6 +1139,7 @@ function ghProjectHtml(st, checking) {
       <label for="hubMsg">Kurze Beschreibung der Änderung</label>
       <input id="hubMsg" placeholder="z. B. Fehler bei der Fälligkeit behoben">
       ${target}
+      ${S.settings.herkunft !== false ? T`<div class="form-help">Hat ein KI-Modell daran gearbeitet, steht darunter ein Hinweis auf AI Code Assistant und das Modell. Abschalten: Einstellungen → Allgemein.</div>` : ""}
       <div class="card-actions"><button class="btn primary" id="hubPushNow">${ic("upload")} Jetzt hochladen</button>
         <button class="btn ghost" id="hubPushCancel">Abbrechen</button></div></div>
     <div class="card-actions" id="hubActions">
@@ -1609,6 +1610,8 @@ function settingsPart(tab) {
         <span><b>Linter und Typprüfer nach jeder Änderung</b><small>Nutzt, was im Projekt oder auf deinem PC schon vorhanden ist (z. B. ruff, mypy, tsc, eslint, go vet, cargo check). Nur neue Fehler gehen ans Modell zurück, alte Warnungen im Projekt bleiben unberührt.</small></span></label>
       <label class="set-toggle"><input type="checkbox" id="sTaskBranch" ${st.task_branch !== false ? "checked" : ""}>
         <span><b>Eigener Zweig für jede Aufgabe</b><small>In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst. Aus: Änderungen landen direkt auf dem geöffneten Zweig.</small></span></label>
+      <label class="set-toggle"><input type="checkbox" id="sHerkunft" ${st.herkunft !== false ? "checked" : ""}>
+        <span><b>Hinweis auf AI Code Assistant und das KI-Modell</b><small>Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.</small></span></label>
       <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
         <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
       ${notizSchalter(st)}
@@ -2193,6 +2196,7 @@ function renderSettingsTab() {
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
+  if ($("sHerkunft")) $("sHerkunft").onchange = (e) => saveSetting({ herkunft: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
   if ($("sNotizen")) $("sNotizen").onchange = (e) => saveSetting({ notizen: e.target.checked });
   if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });

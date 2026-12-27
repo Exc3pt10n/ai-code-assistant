@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import gitsicher, sprache
+from . import gitsicher, herkunft, sprache
 from .config import ersetzen
 
 # Anmelden mit dem GitHub-Konto („Device Flow“): Die App zeigt einen kurzen Code, du bestätigst ihn im Browser
@@ -436,7 +436,7 @@ class GitHub:
             return True
 
     def publish(self, root: Path, name: str, private: bool = True, description: str = "",
-                secrets_ok: bool = False, hooks: str = "") -> dict:
+                secrets_ok: bool = False, hooks: str = "", modelle=None) -> dict:
         """Neues Repository anlegen und den Projektordner dorthin hochladen.
 
         Bei einem öffentlichen Repository werden vorher Dateien und Geschichte nach Zugangsdaten durchsucht;
@@ -464,7 +464,10 @@ class GitHub:
         skipped = self._stage_all(root)
         has_staged = bool(self._git(["diff", "--cached", "--name-only"], root).strip())
         if has_staged or not self._has_commits(root):
-            self._git(["commit", "-q", "--allow-empty", "-m", sprache.t("Erster Stand (von AI Code Assistant hochgeladen)")], root, hooks=haken)
+            text = sprache.t("Erster Stand (von AI Code Assistant hochgeladen)")
+            if modelle and (wer := modelle(None)):
+                text = herkunft.unter_commit(text, wer)
+            self._git(["commit", "-q", "--allow-empty", "-m", text], root, hooks=haken)
         repo = self.create_repo(name, private, description)
         branch = self._git(["branch", "--show-current"], root).strip() or "main"
         self._git(["remote", "add", "origin", repo["clone_url"]], root)
@@ -533,6 +536,13 @@ class GitHub:
         p, _ = self._req("POST", f"/repos/{full_name}/pulls", {"title": title, "head": head, "base": base, "body": body})
         return {"number": p["number"], "html_url": p["html_url"], "title": p.get("title", "")}
 
+    def pr_ergaenzen(self, full_name: str, number: int, neu) -> None:
+        """Beschreibung eines Pull-Requests ändern: neu(alter Text) → neuer Text."""
+        p, _ = self._req("GET", f"/repos/{full_name}/pulls/{number}")
+        alt = p.get("body") or ""
+        if (text := neu(alt)) != alt:
+            self._req("PATCH", f"/repos/{full_name}/pulls/{number}", {"body": text})
+
     def _new_branch_name(self, root: Path, message: str) -> str:
         from . import zweigname
         da = set(self._git(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"], root).split())
@@ -571,11 +581,12 @@ class GitHub:
             pass
 
     def push_changes(self, root: Path, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "",
-                     befund=None) -> dict:
+                     befund=None, modelle=None) -> dict:
         """Alle Änderungen als Commit speichern und zu GitHub hochladen.
 
         as_pr: auf einem eigenen Zweig hochladen und einen Pull-Request anlegen, statt direkt auf den
         Hauptzweig. Ist man schon auf einem anderen Zweig, wird dort weitergearbeitet.
+        modelle: (Dateien) → KI-Modelle, die daran gearbeitet haben; None = kein Hinweis auf App und Modell.
         Ist das Repository öffentlich, wird das Neue vorher nach Zugangsdaten durchsucht (secrets_ok: trotzdem)."""
         root = Path(root)
         branch = self._need_repo(root)
@@ -600,7 +611,10 @@ class GitHub:
         skipped = self._stage_all(root)
         files = [f for f in self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0") if f]
         if files:
-            self._git(["commit", "-q", "-m", (message or "").strip() or sprache.t("Änderungen von AI Code Assistant")], root,
+            text = (message or "").strip() or sprache.t("Änderungen von AI Code Assistant")
+            if modelle and (wer := modelle(files)):    # ohne Beitrag eines Modells steht auch nichts darunter
+                text = herkunft.unter_commit(text, wer)
+            self._git(["commit", "-q", "-m", text], root,
                       timeout=1800 if haken else 600, hooks=haken)
         if created_branch:
             has_upstream, remote = False, "origin"
@@ -621,7 +635,10 @@ class GitHub:
                     title = (message or "").strip() or sprache.t("Änderungen aus {0}", branch)
                     text = sprache.t("Von AI Code Assistant hochgeladen. Bitte prüfen, bevor du zusammenführst.")
                     extra = befund(files) if befund else ""       # Befund der Beweisprüfung (Sprint 24)
-                    res["pr"] = self.create_pr(full, branch, base, title[:120], f"{text}\n\n{extra}" if extra else text)
+                    text = f"{text}\n\n{extra}" if extra else text
+                    if modelle and (commits := herkunft.aus_commits(root, base)):
+                        text = herkunft.unter_pr(text, [m for c in commits for m in c])
+                    res["pr"] = self.create_pr(full, branch, base, title[:120], text)
             except GitHubError as e:     # hochgeladen ist es trotzdem – nur der Pull-Request fehlt
                 res["pr_error"] = str(e)
         return res
