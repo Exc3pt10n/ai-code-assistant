@@ -174,8 +174,10 @@ jobs:
           printf 'SHA-256: `%s`\n' "$SHA256" >> notes.md
           # Mit hinterlegtem Schlüssel (kern/unterschrift.py) bleibt die Version ein Entwurf, bis der Herausgeber sie auf
           # seinem Rechner unterschreibt. Ältere Entwürfe entfallen, der neue enthält ihre Änderungen.
+          # Ausnahme ist die erste Version mit Schlüssel: Die veröffentlichte App kennt ihn noch nicht, könnte also weder
+          # unterschreiben noch prüfen.
           entwurf=()
-          if python3 -c 'import sys; from kern import unterschrift; sys.exit(not unterschrift.OEFFENTLICH)'; then
+          if bash .github/scripts/als_entwurf.sh "$prev"; then
             entwurf=(--draft)
             gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | "\(.id) \(.tag_name)"' |
               while read -r id alt; do

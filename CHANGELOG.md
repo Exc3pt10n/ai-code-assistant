@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.56 – 27.12.2026
+
+**Verbessert**
+- **Updates nur mit Unterschrift:** Ab dieser Version installiert die App nur noch neue Versionen, die der Herausgeber auf seinem eigenen Rechner unterschrieben hat. Für dich ändert sich nichts, Updates kommen weiter von selbst.
+
 ## 0.30.55 – 27.12.2026
 
 **Verbessert**

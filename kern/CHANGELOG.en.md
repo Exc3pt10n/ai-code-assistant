@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.56 – December 27, 2026
+
+**Improved**
+- **Signed updates only:** From this version on, the app only installs new versions that the publisher has signed on their own computer. Nothing changes for you, updates still arrive by themselves.
+
 ## 0.30.55 – December 27, 2026
 
 **Improved**

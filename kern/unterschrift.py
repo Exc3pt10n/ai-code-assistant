@@ -4,7 +4,7 @@ Der Herausgeber unterschreibt jede Version auf seinem eigenen Rechner (`freigebe
 Unterschrift gegen die hier fest hinterlegten öffentlichen Schlüssel. Der private Schlüssel liegt weder im Repository
 noch bei GitHub.
 
-Solange `OEFFENTLICH` leer ist, installiert der Updater wie bisher allein nach den Prüfsummen. Mehrere Einträge sind
+Wäre `OEFFENTLICH` leer, zählten allein die Prüfsummen. Mehrere Einträge sind
 erlaubt, damit sich ein Schlüssel wechseln lässt: erst den neuen dazu, eine Version später den alten weg.
 
 Die Rechnung läuft nicht in gleichbleibender Zeit. Für Unterschriften am eigenen Rechner spielt das keine Rolle, für
@@ -16,7 +16,10 @@ import hashlib
 import json
 import re
 
-OEFFENTLICH: tuple[str, ...] = ()        # öffentliche Schlüssel des Herausgebers, je 64 Hex-Zeichen
+# Öffentliche Schlüssel des Herausgebers, je 64 Hex-Zeichen
+OEFFENTLICH: tuple[str, ...] = (
+    "815e322b4dcc1275b4320d4c8f9ebe8c8f46448e97d5c6fde4fed6f7957e2c2b",       # seit 0.30.56
+)
 DATEI = "SHA256SUMS.txt.sig"             # liegt dem Release neben SHA256SUMS.txt bei
 
 _P = 2 ** 255 - 19

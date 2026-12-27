@@ -2,11 +2,13 @@
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -47,8 +49,36 @@ def test_rechnung_nach_rfc_8032(privat, oeff, inhalt, erwartet):
 
 
 def test_hinterlegte_schluessel_sind_gueltig():
+    assert unterschrift.OEFFENTLICH                 # ohne Eintrag prüfte der Updater keine Unterschrift mehr
     for k in unterschrift.OEFFENTLICH:
-        assert re.fullmatch(r"[0-9a-f]{64}", k) and unterschrift._entpacken(bytes.fromhex(k))
+        assert re.fullmatch(r"[0-9a-f]{64}", k)
+        p = unterschrift._entpacken(bytes.fromhex(k))
+        assert p and unterschrift._gleich(unterschrift._mal(unterschrift._L, p), (0, 1, 1, 0))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="läuft nur im Bau-Lauf unter Linux")
+def test_bau_lauf_legt_entwurf_an_sobald_die_letzte_version_den_schluessel_kennt(tmp_path):
+    skript = Path(__file__).resolve().parents[1] / ".github/scripts/als_entwurf.sh"
+    modul = tmp_path / "kern/unterschrift.py"
+    modul.parent.mkdir()
+
+    def git(*a):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.org", *a], cwd=tmp_path, check=True, capture_output=True)
+
+    def entwurf(tag):
+        return subprocess.run(["bash", str(skript), tag], cwd=tmp_path).returncode == 0
+    git("init", "-q")
+    for tag, inhalt in (("v1", None), ("v2", "OEFFENTLICH = ()\n"), ("v3", 'OEFFENTLICH = (\n    "ab",\n)\n')):
+        (tmp_path / "x").write_text(tag)
+        if inhalt:
+            modul.write_text(inhalt)
+        git("add", ".")
+        git("commit", "-q", "-m", tag)
+        git("tag", tag)
+    assert not entwurf("v2")                        # die veröffentlichte App könnte noch nicht unterschreiben
+    assert entwurf("v3") and entwurf("") and entwurf("v9") and entwurf("v1")
+    modul.write_text("OEFFENTLICH = ()\n")
+    assert not entwurf("v3")
 
 
 # ------------------------------------------------------------------------------------------------ GitHub, nachgestellt
@@ -290,6 +320,7 @@ def test_fremder_sicherungscode(ablage, aktiv):
 
 
 def test_schluessel_liegt_nie_unverschluesselt_auf_windows(ablage, monkeypatch):
+    monkeypatch.setattr(unterschrift, "OEFFENTLICH", ())
     monkeypatch.setattr(geheim, "available", lambda: True)
     monkeypatch.setattr(geheim, "protect", lambda w: w)
     with pytest.raises(freigeben.FreigabeError, match="nicht verschlüsseln"):
