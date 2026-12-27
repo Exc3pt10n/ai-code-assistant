@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.76 – December 27, 2026
+
+**Improved**
+- **Price lists from Excel in full:** If a formula looks something up in a small table, the model now sees all rows right away with `/excel`. Before, items were missing from its code. For large tables it is told how to read them.
+- **Easier comparison with Excel:** With `/excel … as Python`, the app tells the model after the first code file which cells belong to which result. If it gives something wrong for the comparison, the message names the right cells.
+
+**Fixed**
+- When comparing with Excel, a calculation such as `discount(B2:B21)` was taken for a cell range, and the code got wrong inputs. The app now refuses it.
+
 ## 0.30.74 – December 27, 2026
 
 **Fixed**

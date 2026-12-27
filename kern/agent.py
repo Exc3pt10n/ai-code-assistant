@@ -1256,6 +1256,7 @@ class Agent:
         self._quellen_stand: tuple = ()
         self._namen_gesagt: set[str] = set()        # unbekannte Namen, auf die das Modell schon hingewiesen wurde
         self._mappen_ids: dict[str, str] = {}       # angehängte Excel-Dateien: Name -> Kennung des Anhangs
+        self._excel_plan_gesagt = False
         self._excel_an = False                      # geht es in dieser Unterhaltung um eine Excel-Datei?
         self.toolbox.mappen = self._mappen
         self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
@@ -1591,6 +1592,21 @@ class Agent:
         """Code aus einer Excel-Datei geschrieben, aber der jetzige Stand ist nicht damit verglichen."""
         stand = self.toolbox.excel_vergleich
         return bool(self.toolbox.changes.originals) and (stand is None or stand[1] != self.toolbox.excel_stand())
+
+    def _excel_fahrplan(self, c: dict) -> str:
+        """Nach der ersten Codedatei aus „/excel … als Python“: womit sich welche Funktion vergleichen lässt.
+
+        Gesehen 27.12.2026: Ein kleines Modell schrieb sich stattdessen eigene Testfälle mit falschen Erwartungen."""
+        if self._excel_plan_gesagt or not self._excel_auftrag() or self._command["modus"] == "antwort" \
+                or c["name"] not in ("write_file", "edit_file") or Path(str(c["arguments"].get("path", ""))).suffix.lower() not in LANG \
+                or not any(t["function"]["name"] == "check_excel" for t in self._excel_specs()):
+            return ""
+        plan = "\n".join(filter(None, map(excel.fahrplan, self.toolbox.excel_gelesen.values())))
+        if not plan:
+            return ""
+        self._excel_plan_gesagt = True
+        return self._fremd("\n\n[Next: compare each function with check_excel, one call per result range. Do not write your own test cases, "
+                           f"the expected values are in the file. Ranges to pass as arguments:\n{plan}]")
 
     def _excel_nachhaken(self, tid: str, visible: str) -> str:
         """Vor dem Abschluss von „/excel“: Was fehlt noch? Zählen kann die App besser als das Modell."""
@@ -4136,6 +4152,7 @@ class Agent:
             st_manual = False          # Programm mit Fenster/Eingabe: kein Selbsttest
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
             zwischen_at, self._lint_dauer, self._lint_gesagt = -1, 0.0, set()
+            self._excel_plan_gesagt = False
             excel_gefragt = False          # „/excel“: einmal nach fehlenden Regeln oder dem Vergleich gefragt
             namen_gefragt = False          # vor dem Abschluss einmal nach unbekannten Namen gefragt
             lint_offen = lint_vorher = False   # offene Meldungen, auf die das Modell noch antworten soll; alte Fehler schon genannt
@@ -5101,7 +5118,7 @@ class Agent:
                             unverified = True
                             self._plan_update(tid)
                             r = self._after_change(tid, c, r)
-                            note = self._namen_note(tid)
+                            note = (self._namen_note(tid) or "") + self._excel_fahrplan(c)
                             if note:
                                 r = ToolResult(r.text + note, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                         elif c["name"] == "run_command" and not sprache.beginnt(r.summary, "abgelehnt"):

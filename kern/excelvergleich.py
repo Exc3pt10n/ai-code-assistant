@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass, field
 
 from . import exceldatei as xl, sprache
-from .excel import bereich
+from .excel import bereich, eingaben
 from .exceldatei import Bereich, Fehlerwert, Mappe
 
 MAX_FAELLE = 2000
@@ -105,12 +105,16 @@ def planen(m: Mappe, result: str, arguments: dict) -> Plan:
     for name, text in arguments.items():
         text = str(text).strip()
         ganz = text.lower().startswith("all:")
-        r = bereich(m, text[4:] if ganz else text, "" if "!" in text else ziel.blatt)
+        try:
+            r = bereich(m, text[4:] if ganz else text, "" if "!" in text else ziel.blatt)
+        except xl.ExcelFehler as e:                  # kleine Modelle geben hier gern Rechenausdrücke oder Wertelisten an
+            raise xl.ExcelFehler(f"{e} {_hilfe(m, ziel)}") from e
         zellen = _felder(r)
         if len(zellen) > MAX_TABELLE:
             raise xl.ExcelFehler(sprache.t("Der Bereich {0} ist zu groß.", text))
         if r.blatt == ziel.blatt and not set(zellen).isdisjoint(felder):
-            raise xl.ExcelFehler(sprache.t("Das Argument „{0}“ enthält die Ergebniszellen selbst. So wäre nichts geprüft.", name))
+            raise xl.ExcelFehler(sprache.t("Das Argument „{0}“ enthält die Ergebniszellen selbst. So wäre nichts geprüft.", name)
+                                 + " " + _hilfe(m, ziel))
         w = m.blaetter[r.blatt].werte
         gleich = (r.z2 - r.z1, r.s2 - r.s1) == (ziel.z2 - ziel.z1, ziel.s2 - ziel.s1)
         if not ganz and gleich and n > 1:
@@ -151,6 +155,13 @@ def planen(m: Mappe, result: str, arguments: dict) -> Plan:
     if b.gekuerzt:
         p.zweifel.append(sprache.t("Das Blatt ist zu groß und wurde nur teilweise gelesen"))
     return p
+
+
+def _hilfe(m: Mappe, ziel: Bereich) -> str:
+    """Für das Modell: So sehen Argumente aus, und das sind die passenden Bereiche."""
+    ein = eingaben(m, ziel)
+    return ("Every argument must be a cell range of the file, not a calculation and not a list of values. The app reads the values itself, "
+            "also those of formula cells." + (f" The formulas in {ziel.text()} use: {'; '.join(ein[:10])}" if ein else ""))
 
 
 def _felder(r: Bereich) -> list[tuple[int, int]]:
