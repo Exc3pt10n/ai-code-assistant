@@ -21,6 +21,22 @@ The whole interface was reviewed independently. This version fixes the clear pro
 - Settings report invalid numbers and addresses right at the field instead of confirming them as saved.
 - The close button in the “Models” dialog covered other buttons. Several English questions were put together wrongly.
 
+## 0.30.77 – 2026-12-27
+
+**Improved**
+- **Watching pull requests:** The app now also understands "Can you watch PR 12?" and "Stop watching PR 12" directly.
+- **Command protection:** It recognizes more ways of deleting files or writing outside the project, and asks before a container gets access to the whole computer. It no longer blocks test runs such as `npx jest shutdown`.
+
+**Fixed**
+- **Nothing gets lost in the input box:** Anything you type or attach while the app is still sending your message stays there. A mistyped `/watch` also stays so you can correct it.
+- `/watch 12` sent with "Afterwards" or with an attachment went to the model as a task. It now starts watching.
+- When several hints came back to the input box after a stop, they were in reverse order.
+- **Display:** `2 * 3 * 4` no longer turns italic. Addresses with parentheses, in angle brackets or in quotes open the right page.
+- **Messages to other chats:** Tasks such as "write to the session store" could count as a request to send a message. The model could then have left one in the same project without asking.
+- A cancelled model comparison no longer reports that it finished.
+- **Excel:** The app now also reads dropdown lists whose values are on another sheet. An unknown input rule no longer makes the whole file unreadable.
+- If the project is in a subfolder of a Git project, a commit could name a model that had no part in it.
+
 ## 0.30.76 – December 27, 2026
 
 **Improved**

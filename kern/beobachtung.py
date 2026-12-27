@@ -67,12 +67,19 @@ class _Leser(github.GitHub):
 
 # ---------------------------------------------------------------- Eingaben verstehen
 _WAS = r"(?:den |das |the |my |meinen )?(?:pr|pull[ -]?requests?)"
-_REF = rf"(?:https?://\S+|{NAME}#\d+|(?:#|nr\.? ?|no\.? ?)?\d+)"
+_NR = r"(?:nr\.?|no\.?|nummer|number)"
+_REF = rf"(?:https?://\S+|{NAME}#\d+|(?:#|{_NR} ?)?\d+)"
 _SAETZE = [re.compile(p, re.I) for p in (
     rf"(?:bitte )?(?:beobachte|überwache)(?: bitte)?(?: {_WAS})?(?: (?P<ref>{_REF}))?(?: bitte)?",
     rf"(?:bitte )?behalte(?: bitte)? {_WAS}(?: (?P<ref>{_REF}))? im (?:auge|blick)",
     rf"(?:please )?(?:watch|monitor)(?: {_WAS})?(?: (?P<ref>{_REF}))?(?: please)?",
-    rf"(?:please )?keep an eye on {_WAS}(?: (?P<ref>{_REF}))?")]
+    rf"(?:please )?keep an eye on {_WAS}(?: (?P<ref>{_REF}))?",
+    rf"(?:kannst|könntest|würdest) du (?:bitte )?{_WAS}(?: (?P<ref>{_REF}))? (?:bitte )?(?:beobachten|überwachen)",
+    rf"(?:can|could) you (?:please )?(?:watch|monitor) {_WAS}(?: (?P<ref>{_REF}))?")]
+_STOPP = [re.compile(p, re.I) for p in (
+    rf"(?:bitte )?(?:beobachte|überwache)(?: bitte)? {_WAS}(?: (?P<ref>{_REF}))? (?:bitte )?nicht (?:mehr|länger|weiter)",
+    rf"(?:bitte )?hör(?:e)?(?: bitte)? auf,? {_WAS}(?: (?P<ref>{_REF}))? zu (?:beobachten|überwachen)",
+    rf"(?:please )?stop (?:watching|monitoring) {_WAS}(?: (?P<ref>{_REF}))?")]
 
 
 def verstehen(text: str, root=None) -> dict | None:
@@ -82,21 +89,28 @@ def verstehen(text: str, root=None) -> dict | None:
     if m := re.fullmatch(r"/watch(?: (.*))?", text, re.I):
         if next((c for c in befehle.all_commands(root) if c["name"] == "watch"), {}).get("quelle") != "eingebaut":
             return None                      # der Nutzer hat einen eigenen Befehl mit diesem Namen
-        rest = (m.group(1) or "").strip()
+        rest = re.sub(r"(?:^| )(?:bitte|please)$|[.!]+$", "", (m.group(1) or "").strip(), flags=re.I)
         if rest.lower() in ("list", "liste"):
             return {"tun": "liste", "ref": ""}
         if s := re.fullmatch(r"(?:stop|stopp|ende|off|aus)(?: (.*))?", rest, re.I):
             return {"tun": "stop", "ref": (s.group(1) or "").strip()}
         return {"tun": "start", "ref": rest}
-    satz = text.rstrip(".! ")
+    satz = text.rstrip(".!? ")
+    for r in _STOPP:
+        if m := r.fullmatch(satz):
+            return {"tun": "stop", "ref": _nummer(m.group("ref"))}
     for r in _SAETZE:
         m = r.fullmatch(satz)
         if m and (m.group("ref") or re.search(r"\b(?:pr|pull[ -]?request)\b", satz, re.I)):
             ref = m.group("ref") or ""
             if not re.search(r"\b(?:pr|pull)\b|#", satz, re.I):
                 return None                  # „Beobachte 12“ oder eine andere Adresse meint etwas anderes
-            return {"tun": "start", "ref": re.sub(r"^(?:nr|no)\.? ?", "", ref, flags=re.I)}
+            return {"tun": "start", "ref": _nummer(ref)}
     return None
+
+
+def _nummer(ref: str | None) -> str:
+    return re.sub(rf"^{_NR} ?", "", ref or "", flags=re.I)
 
 
 def zerlegen(ref: str, web: str = "https://github.com") -> tuple[str, int]:

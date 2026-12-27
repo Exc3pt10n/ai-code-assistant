@@ -91,8 +91,6 @@ def _lesen() -> dict:
 
 
 def _kopf(root: Path) -> str:
-    if not (Path(root) / ".git").exists():
-        return ""
     return gitchat.git(root, "rev-parse", "--verify", "-q", "HEAD", check=False).strip()
 
 

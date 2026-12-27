@@ -353,6 +353,13 @@ def test_damaged_mailbox_is_set_aside(app):
 @pytest.mark.parametrize("text,ja", [
     (BITTE, True), ("Sag dem Chat „Tests“ Bescheid", True), ("Tell the other session that the API changed", True),
     ("Teile der Unterhaltung X mit, was du geändert hast", True), (KNOPF, False), ("Work on the message from the other chat.", False),
-    ("Behebe den Login", False), ("Sag der Sitzung X, dass es nicht mehr geht", True), ("Schreib nichts an die andere Unterhaltung", False)])
+    ("Behebe den Login", False), ("Sag der Sitzung X, dass es nicht mehr geht", True), ("Schreib nichts an die andere Unterhaltung", False),
+    *[(t, True) for t in ("Schick das Ergebnis an die Unterhaltung Login-Fehler", "Send a message to the chat Login", "Frag die andere Unterhaltung, ob es geht",
+                          "Schreib eine Nachricht an den Login-Chat", "Informiere die Sitzung Build", "Let the login chat know that it works")],
+    # Programmieraufträge mit denselben Wörtern
+    *[(t, False) for t in ("Sende die Session-ID im Header mit", "Schreib einen Chat-Client in Python", "Wie schreibe ich einen Thread in Java?",
+                           "write a thread-safe queue", "Write a chat app", "Schreibe die Session in die Datenbank", "Sende eine Nachricht an die Chat-API",
+                           "Antworte in dieser Unterhaltung auf Englisch", "Write tests for the other session handler",
+                           "Schreib das Ergebnis aus der anderen Unterhaltung in eine Datei", "Let the thread sleep")]])
 def test_did_the_user_ask_for_it(text, ja):
     assert nachrichten.gewuenscht(text) is ja

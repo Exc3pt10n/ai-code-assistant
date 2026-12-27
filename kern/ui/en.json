@@ -690,6 +690,7 @@
  "{0}: Modell wird geladen …": "{0}: loading model …",
  "{0}: Kontext {1} Token · {2}": "{0}: Context {1} tokens · {2}",
  "Modellvergleich:": "Model comparison:",
+ "Modellvergleich abgebrochen": "Model comparison cancelled",
  "Modellvergleich fertig": "Model comparison finished",
  "Grafikkarte: {0} · Kontext {1}": "Graphics card: {0} · Context {1}",
  "% des Modells im Grafikspeicher": "% of the model in graphics memory",

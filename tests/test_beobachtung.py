@@ -143,7 +143,9 @@ def runde(app, uhr, sekunden=1000):
     ("/watch", "start", ""), ("/watch 12", "start", "12"), ("/WATCH a/b#3", "start", "a/b#3"), ("/watch stop 12", "stop", "12"),
     ("/watch stop", "stop", ""), ("/watch list", "liste", ""), ("Beobachte PR 12", "start", "12"), ("Bitte beobachte den Pull-Request #12.", "start", "#12"),
     ("Behalte den PR 12 im Auge", "start", "12"), ("Beobachte https://github.com/a/b/pull/3", "start", "https://github.com/a/b/pull/3"),
-    ("watch PR 12", "start", "12"), ("Please keep an eye on pull request 12", "start", "12"), ("Beobachte den PR", "start", "")])
+    ("watch PR 12", "start", "12"), ("Please keep an eye on pull request 12", "start", "12"), ("Beobachte den PR", "start", ""),
+    ("Beobachte Pull Request Nummer 12", "start", "12"), ("Kannst du PR 12 beobachten?", "start", "12"), ("/watch #12 bitte", "start", "#12"),
+    ("Beobachte PR 12 nicht mehr", "stop", "12"), ("Hör auf, PR 12 zu beobachten", "stop", "12"), ("Stop watching PR 12", "stop", "12")])
 def test_understands_clear_requests(text, tun, ref):
     assert verstehen(text) == {"tun": tun, "ref": ref}
 

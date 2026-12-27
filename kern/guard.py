@@ -42,6 +42,8 @@ BLOCK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;&]*\|\s*(sudo\s+)?"
                 r"(sh|bash|zsh|iex|invoke-expression|python3?|pwsh|powershell|cmd)\b", _I),
      "Skript aus dem Internet direkt ausführen"),
+    (re.compile(r"\b(?:(?:ba|z)?sh|source|eval)\s+(?:-\w+\s+)*[\"']?(?:<\(|\$\(|`)\s*(?:curl|wget)\b", _I),
+     "Skript aus dem Internet direkt ausführen"),
     (re.compile(r"\b(iex|invoke-expression)\b[^;&]*(downloadstring|invoke-webrequest|iwr|irm|net\.webclient)", _I),
      "Skript aus dem Internet direkt ausführen"),
     (re.compile(r"\bsudo\b", _I), "Administratorrechte (sudo)"),
@@ -120,6 +122,8 @@ ASK_TUN: list[tuple[re.Pattern, str]] = [
                 r"\bkubectl\b[^;&|]*\s(?:delete|drain|apply|replace|scale)\b|\bhelm\s+(?:uninstall|delete|upgrade|rollback)\b|"
                 r"\baws\b[^;&|]*\s(?:rm|rb|(?:delete|terminate|remove)-[\w-]+)\b|\baws\s+s3\s+sync\b[^;&|]*\s--delete\b|"
                 r"\b(?:gcloud|az|gsutil|doctl)\b[^;&|]*\s(?:delete|rm|rb|destroy)\b", _I), "verändert Server oder Daten in der Cloud"),
+    (re.compile(r"\b(?:docker|podman)\b[^;&|]*\s(?:-v|--volume)[\s=]+[\"']?(?:/|~/?|\$\{?HOME\}?/?|%userprofile%|[a-z]:[\\/]?):/", _I),
+     "gibt einem Container Zugriff auf Ordner außerhalb des Projekts"),
     (re.compile(_CMD_POS + r"(?:ssh|plink)(?:\.exe)?\s+\S", _I), "arbeitet auf einem anderen Rechner"),
     (re.compile(r"\breg(?:\.exe)?\s+(?:add|delete|import)\b|\b(?:set|new|remove)-itemproperty\b[^;&|]*\bhkcu:|"
                 r"\bschtasks(?:\.exe)?\b[^;&|]*\s/(?:create|delete|change|run)\b|\b(?:un)?register-scheduledtask\b|"
@@ -132,6 +136,9 @@ ASK_TUN: list[tuple[re.Pattern, str]] = [
 _NUR_TEXT = {"grep", "egrep", "fgrep", "rg", "ag", "findstr", "select-string", "sls", "cat", "type", "get-content", "gc", "head",
              "tail", "less", "more", "wc", "ls", "dir", "get-childitem", "echo", "write-output", "write-host", "printf", "pytest",
              "test-path", "which", "where", "get-command", "diff"}
+# Hinter einem Testlauf stehen Namen von Tests: „npx jest shutdown“
+_TESTLAUF = re.compile(r"\s*(?:(?:npx|bunx|pnpm|yarn)\s+(?:exec\s+)?)?(?:jest|vitest|mocha|phpunit)\b|"
+                       r"\s*(?:npm|pnpm|yarn|bun|go|cargo|dotnet)\s+(?:run\s+)?test\b", _I)
 _GIT_TEXT = re.compile(r"(\s(?:-\w*m|--message|-S|-G|--grep|--author))(?:\s+|=)[^\s\"']+")
 _ANFUEHRUNG = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'", re.S)
 
@@ -268,7 +275,7 @@ def normal(cmd: str, windows: bool | None = None) -> str:
 
 
 # danach folgt der eigentliche Befehl: „if exist x rd /s /q y“, „for … do del …“, „call del …“
-_DAVOR = {"if", "for", "else", "call", "do", "then", "time", "env", "xargs", "nohup"}
+_DAVOR = {"if", "for", "else", "call", "do", "then", "time", "env", "xargs", "nohup", "command", "exec"}
 
 
 def _name(t: str) -> str:
@@ -384,7 +391,8 @@ def _was_laeuft(cmd: str, windows: bool | None = None) -> str:
     for (teil, _), (name, rest) in zip(teile, namen):
         if re.search(r"\$\(|`|<\(", teil):
             out.append(teil)
-        elif name in _NUR_TEXT or name in ("python", "python3", "py") and rest[:2] == ["-m", "pytest"]:
+        elif name in _NUR_TEXT or name in ("python", "python3", "py") and rest[:2] == ["-m", "pytest"] \
+                or _TESTLAUF.match(teil):
             out.append(name)
         elif name == "git" and not re.search(r"alias\.|\bsubmodule\s+foreach\b|\bbisect\s+run\b|--exec\b|\s-x\s", teil, _I):
             out.append(_GIT_TEXT.sub(r"\1", _ANFUEHRUNG.sub('""', teil)))
@@ -410,6 +418,8 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
         kurz = _name
         name = kurz(toks[0])
         hoch = hoch or _nach_github(toks)
+        if name == "xargs" and any(kurz(t) in _DELETE_CMDS for t in toks[1:]):
+            ask = ask or sprache.t("löscht Dateien per Skript")
         if name in _DAVOR:
             ab = next((i for i, t in enumerate(toks) if kurz(t) in _DELETE_CMDS), None)
             if ab is not None:
@@ -442,7 +452,8 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
                 ask = ask or sprache.t("löscht den ganzen Projektinhalt")
             elif _RECURSIVE.search(seg):
                 ask = ask or sprache.t("löscht ganze Ordner")
-        if name == "find" and "-delete" in toks:
+        if name == "find" and ("-delete" in toks or any(t in ("-exec", "-execdir", "-ok") and kurz(n) in _DELETE_CMDS
+                                                        for t, n in zip(toks, toks[1:]))):
             orte = toks[1:next((i for i, t in enumerate(toks) if i and t.startswith("-")), 1)]
             if any(_outside(t, root, ort["cwd"]) for t in orte):
                 return "block", sprache.t("löscht Dateien außerhalb des Projektordners")
@@ -496,6 +507,11 @@ def _ziele(name: str, toks: list[str]) -> list[str]:
         skript = {i + 1 for i, t in enumerate(rest) if re.fullmatch(r"-\w*[ef]|--expression|--file", t)}
         offen = [t for i, t in enumerate(rest) if i not in skript and not t.startswith("-")]
         return offen if skript else offen[1:]            # ohne -e ist die erste Angabe das Skript
+    if name in ("tar", "bsdtar", "unzip"):
+        lang = ("-d",) if name == "unzip" else ("-C", "--directory", "--cd")
+        if name != "unzip" and not re.match(r"-?\w*x|--extract|--get", rest[0] if rest else ""):
+            return []
+        return [rest[i + 1] for i, t in enumerate(rest[:-1]) if t in lang] + [t.split("=", 1)[1] for t in rest if t.startswith("--directory=")]
     if name in ("curl", "wget"):
         lang = ("-o", "--output", "--output-dir") if name == "curl" else ("-O", "-P", "--output-document", "--directory-prefix")
         return [rest[i + 1] for i, t in enumerate(rest[:-1]) if t in lang] + \

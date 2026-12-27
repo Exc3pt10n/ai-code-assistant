@@ -23,11 +23,18 @@ function beoKnopf() {
 async function beoBefehl(text) {
   if (text.length > 200 || !/^\/watch(\s|$)|\b(pr|pull|beobachte|überwache|watch|monitor)\b/i.test(text)) return false;
   let r;
-  try { r = await api("/api/beobachten/befehl", { text }); } catch (e) { toast(e.message, 8000); return true; }
+  try { r = await api("/api/beobachten/befehl", { text }); } catch (e) { toast(e.message, 8000); return "fehler"; }
   if (!r.tun) return false;
   if (r.tun === "liste") openWatched();
   if (r.tun === "stop") toast(T`Pull-Request #${r.number} wird nicht mehr beobachtet.`);
   return r.tun;
+}
+
+// Aus dem Eingabefeld: nach einem Fehler bleibt der Text zum Verbessern stehen
+async function beoEingabe(text) {
+  const r = await beoBefehl(text);
+  if (r && r !== "fehler" && $("input").value.trim() === text) { $("input").value = ""; autosize(); renderSteer(); }
+  return !!r;
 }
 
 const beoOrt = (w) => `${esc(w.repo)}#${w.number}`;
