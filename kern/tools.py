@@ -18,7 +18,7 @@ from typing import Callable
 
 from . import github as gh, sprache
 from .backends import viel_platz
-from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, linux, ohneauftrag, programme, programmpfad, suche, testschutz
+from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, linux, ohneauftrag, programme, programmpfad, suche, testschutz
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -1479,6 +1479,8 @@ class Toolbox:
         new = _strip_artifacts(str(new_text).replace("\r\n", "\n"))
         if not old:
             raise ValueError(sprache.t("old_text ist leer"))
+        if nein := self._verdeckter_wert(rel, old + new, text):
+            return nein
         count = text.count(old)
         if count == 0:
             # Toleranz: Unterschiede bei Leerzeichen am Zeilenende / Einrückung
@@ -1852,10 +1854,21 @@ class Toolbox:
                                  "title": self._hide_token(res["title"]), "width": res["width"],
                                  "summary": webansicht.summary(res)})
 
+    @staticmethod
+    def _verdeckter_wert(rel: str, neu: str, vorher: str) -> ToolResult | None:
+        """Das Modell hat nur ******** gesehen (geheimdateien.py). Zurückgeschrieben wäre das echte Passwort weg."""
+        if geheimdateien.MASKE not in neu or not geheimdateien.ist_geheimdatei(rel) or geheimdateien.MASKE in vorher:
+            return None
+        return ToolResult(f"Error: {rel} holds secret values that are hidden from you as {geheimdateien.MASKE}. Writing that text "
+                          "would destroy the real value. Use edit_file on lines without a hidden value, or tell the user which "
+                          "line to change by hand.", sprache.t("würde Zugangsdaten überschreiben"), ok=False)
+
     def t_write_file(self, path: str, content: str) -> ToolResult:
         p = self.project.resolve_schreiben(path)
         rel = self.project.rel(p)
         old, enc = decode_text(p.read_bytes()) if p.exists() else ("", "utf-8")
+        if old and (nein := self._verdeckter_wert(rel, str(content), old)):
+            return nein
         if old:
             content = _keep_file_end(old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))
         nein, frage = self._tests_removed(rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))

@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, geheimdateien, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -1220,6 +1220,8 @@ class Agent:
         self.native_tools = settings["tool_mode"] != "text" and not (
             settings["tool_mode"] == "auto" and backend.name == "openai")
         self._stop = False
+        self._verdecker = None                     # geheimdateien.Verdecker, erst wenn ein Cloud-Modell gefragt wird
+        self._verdeckt_gesagt: set[str] = set()
         self._turn_text = ""
         self._pending: dict[str, dict] = {}
         self.rule_dismissed: set[str] = set()      # abgelehnte Regel-Vorschläge (nicht noch einmal anbieten)
@@ -1767,6 +1769,20 @@ class Agent:
             self._build_system()
         return [{"role": "system", "content": self.system}], self._tools()
 
+    def _chat(self, model, messages, *rest):
+        """backend.chat, aber ohne Zugangsdaten aus .env und Ähnlichem, wenn das Modell nicht im eigenen Netz läuft."""
+        if geheimdateien.geht_nach_aussen(model, getattr(self.backend, "url", "")):
+            if self._verdecker is None or self._verdecker.root != self.project.root:
+                self._verdecker = geheimdateien.Verdecker(self.project.root)
+            messages = self._verdecker.nachrichten(messages, list(self.project.files))
+            neu = self._verdecker.getroffen - self._verdeckt_gesagt
+            if neu:
+                self._verdeckt_gesagt |= neu
+                self.emit({"type": "notice", "turn": self.turn_id, "text":
+                           sprache.t("Zugangsdaten aus {0} bekommt das Modell nicht zu sehen: AI Code Assistant hat die Werte "
+                                     "durch ******** ersetzt, weil die Anfrage deinen PC verlässt.", ", ".join(sorted(neu)[:4]))})
+        return self.backend.chat(model, messages, *rest)
+
     def warmup(self):
         """Modell mit richtiger Kontextgröße laden und den festen Anfang schon einmal lesen lassen."""
         model = self.settings["model"]
@@ -2195,7 +2211,7 @@ class Agent:
         if think_before is not None:
             self.backend.think = False
         try:
-            res = geduldig_chat(self.backend.chat, self.settings["model"],
+            res = geduldig_chat(self._chat, self.settings["model"],
                                    [{"role": "system", "content": prompt},
                                     {"role": "user", "content": "Conversation to summarize:\n\n" + src}],
                                    None, num_ctx, lambda d: None, lambda: self._stop)
@@ -3052,7 +3068,7 @@ class Agent:
                     self.backend.think_budget = min(grenze, THINK_LIMIT if ganz else THINK_SHORT)
                 if versuch and denken is not None:
                     self.backend.think = False
-                res = geduldig_chat(self.backend.chat, model, [{"role": "user", "content": prompt + notizen}], None,
+                res = geduldig_chat(self._chat, model, [{"role": "user", "content": prompt + notizen}], None,
                                        int(self.settings["num_ctx"]), lambda d: None, lambda: self._stop)
             except (BackendError, ToolsUnsupported):
                 return None
@@ -3081,7 +3097,7 @@ class Agent:
         msgs = [{"role": "system", "content": self.system}] + self._fit_history(1.0)
         msgs[-1] = {**msgs[-1], "content": (msgs[-1].get("content") or "") + "\n\n" + PLAN_PROMPT}
         try:
-            res = geduldig_chat(self.backend.chat, model, msgs, None, int(self.settings["num_ctx"]),
+            res = geduldig_chat(self._chat, model, msgs, None, int(self.settings["num_ctx"]),
                                    lambda d: None, lambda: self._stop)
         except (BackendError, ToolsUnsupported):
             return
@@ -4070,7 +4086,7 @@ class Agent:
                 self.backend.laufend, t_ruf = None, time.perf_counter()
                 try:
                     try:
-                        res = cancellable_chat(self.backend.chat, model, self._with_images(msgs), self._tools(),
+                        res = cancellable_chat(self._chat, model, self._with_images(msgs), self._tools(),
                                                int(self.settings["num_ctx"]), on_token, cut_check)
                     except BackendError as e:
                         # Auch ein gescheiterter Aufruf kostet Zeit. Gesehen 25.12.2026: 220 von 1235 Sekunden waren in den
@@ -5462,7 +5478,7 @@ class Agent:
             try:
                 if direct and think_was is not None:
                     self.backend.think = False
-                res = geduldig_chat(self.backend.chat, self.settings["model"], msgs, None if final else specs,
+                res = geduldig_chat(self._chat, self.settings["model"], msgs, None if final else specs,
                                        num_ctx, lambda d: None, lambda: self._stop)
             except ToolsUnsupported:
                 return ToolResult("delegate_task is not available with this model. Use search/read_file yourself.",

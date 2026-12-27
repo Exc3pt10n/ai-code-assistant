@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.49 – 27.12.2026
+
+**Behoben**
+- **Zugangsdaten bleiben bei dir:** In kleinen Projekten bekam ein Cloud-Modell mit der ersten Frage auch Dateien wie `.env` zu sehen. Jetzt ersetzt die App die Werte aus `.env`, `credentials.json`, Schlüsseldateien und Ähnlichem durch `********`, bevor etwas deinen PC verlässt, und sagt es im Chat. Das gilt auch für gelesene Dateien und Befehlsausgaben. Modelle auf deinem PC oder in deinem Netz sehen alles wie bisher. Passwörter, die nur im Quelltext stehen, erkennt die App nicht.
+- **Harmlose Befehle nicht mehr gesperrt:** `git commit -m "Server shutdown sauber behandeln"` oder `grep sudo docs` waren gesperrt, weil ein gefährliches Wort darin vorkam. Jetzt zählt nur, was wirklich ausgeführt wird.
+- **Mehr Rückfragen bei riskanten Befehlen:** Auch bei „Alles ohne Nachfrage“ fragt die App jetzt, bevor ein Befehl außerhalb des Projekts schreibt, Daten ins Internet schickt, auf einem anderen Rechner arbeitet, Server oder Daten in der Cloud verändert, Einstellungen des PCs ändert oder zwischengespeicherte Änderungen löscht.
+
 ## 0.30.48 – 27.12.2026
 
 **Neu**
