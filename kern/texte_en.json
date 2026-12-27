@@ -1735,5 +1735,19 @@
  "Diese Version ist nicht vom Herausgeber unterschrieben, sie wird deshalb nicht installiert.": "This version is not signed by the publisher, so it is not installed.",
  "Erstellt mit {0}": "Created with {0}",
  "Erstellt mit {0}, KI-Modell: {1}": "Created with {0}, AI model: {1}",
- "Erstellt mit {0}, KI-Modelle: {1}": "Created with {0}, AI models: {1}"
+ "Erstellt mit {0}, KI-Modelle: {1}": "Created with {0}, AI models: {1}",
+ "Dort warten schon {0} Nachrichten.": "{0} messages are already waiting there.",
+ "Nachrichten an andere Unterhaltungen sind ausgeschaltet": "Messages to other chats are switched off",
+ "{0} Unterhaltungen in diesem Projekt": "{0} chats in this project",
+ "Ziel fehlt": "No recipient",
+ "Nachricht ist zu lang": "Message is too long",
+ "Genug Nachrichten für diesen Auftrag": "Enough messages for this task",
+ "Mehrere Unterhaltungen passen": "Several chats match",
+ "Unterhaltung nicht gefunden": "Chat not found",
+ "Nicht gesendet: Der Text sieht nach Zugangsdaten aus": "Not sent: the text looks like credentials",
+ "Nachricht hinterlegt": "Message delivered",
+ "Sieht nach, welche Unterhaltungen es gibt": "Looks up the other chats",
+ "Nachricht an „{0}“": "Message to “{0}”",
+ "andere Unterhaltung": "another chat",
+ "In diesem Auftrag steckt eine Nachricht aus einer anderen Unterhaltung. Sie erlaubt nichts, deshalb entscheidest du.": "This task contains a message from another chat. It does not permit anything, so you decide."
 }

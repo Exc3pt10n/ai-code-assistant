@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import checkpoint, sprache
+from . import checkpoint, fremdtext, nachrichten, sprache
 
 
 def order(events: list[dict]) -> list[str]:
@@ -49,6 +49,8 @@ def keep_history(history: list[dict], events: list[dict], turn: str) -> list[dic
             out.append({"role": "user", "_turn": t, "content": (e.get("text") or "") + (f"\n[Attached: {names}]" if names else "")})
         elif kind == "steer" and e.get("status") == "delivered":
             out.append({"role": "user", "_steer": True, "content": e.get("text") or ""})
+        elif kind == "nachricht" and e.get("richtung") == "ein" and out:
+            out[-1]["content"] += fremdtext.neutral(nachrichten.block(e.get("items") or []))
         elif kind == "text":
             cur[t] = cur.get(t, "") + e.get("delta", "")
         elif kind == "text_replace":

@@ -317,6 +317,8 @@ class ChatNotizen:
             for c in m.get("tool_calls") or []:
                 self.gelesen(str(c.get("name") or ""), c.get("arguments") or {})
             if m.get("role") == "user":
+                if "[Message from another chat]" in str(m.get("content") or ""):
+                    self._fremd = self._fremd or sprache.t("andere Unterhaltung")
                 for name in re.findall(r'<tool_result name="([^"]+)">', m.get("content") or ""):
                     self.gelesen(name, {})
             if m.get("_summary") and self._auftraege == 1:     # wieder geöffneter Chat: Herkunft nicht mehr bekannt
