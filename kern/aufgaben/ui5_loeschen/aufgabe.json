@@ -1,0 +1,13 @@
+{
+  "titel": "UI5: Kunden löschen mit Rückfrage",
+  "sprache": "UI5",
+  "art": "Erweiterung",
+  "stufe": "ui5",
+  "auftrag": "Ergänze in der UI5-App unter webapp/ eine vierte Spalte in der Tabelle von view/Kunden.view.xml: In jeder Zeile steht ein Button mit dem Symbol sap-icon://delete, dem Tooltip „Löschen“ und der roten Darstellung für ablehnende Aktionen. Ein Klick fragt mit einer MessageBox nach, der Name des Kunden steht im Text. Erst nach der Bestätigung verschwindet der Kunde aus dem Modell, danach meldet ein MessageToast „<Name> gelöscht“. Beim Abbrechen ändert sich nichts.",
+  "auftrag_en": "In the UI5 app under webapp/, add a fourth column to the table in view/Kunden.view.xml: every row has a button with the icon sap-icon://delete, the tooltip “Löschen” and the red style for rejecting actions. A click asks for confirmation with a MessageBox whose text contains the name of the customer. Only after confirming does the customer disappear from the model, then a MessageToast says “<name> gelöscht”. Cancelling changes nothing.",
+  "pruefung": {
+    "mit": "node",
+    "datei": "_pruefung_loeschen.js",
+    "gemeinsam": "ui5"
+  }
+}

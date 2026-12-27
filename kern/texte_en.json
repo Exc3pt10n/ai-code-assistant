@@ -1607,5 +1607,10 @@
  "Entfernt: {0}.": "Removed: {0}.",
  "Erwartet jetzt etwas anderes: {0}. Bitte prüfe, ob das zu deinem Auftrag passt.": "Now expects something different: {0}. Please check that this fits your task.",
  "Vorhandene Tests geändert.": "Existing tests changed.",
- "Das entfernt Tests, die vielleicht nicht zu deinem Auftrag gehören: {0}.": "This removes tests that may not belong to your task: {0}."
+ "Das entfernt Tests, die vielleicht nicht zu deinem Auftrag gehören: {0}.": "This removes tests that may not belong to your task: {0}.",
+ "UI5: Suchfeld über der Tabelle": "UI5: search field above the table",
+ "UI5: Kunden löschen mit Rückfrage": "UI5: delete customers with confirmation",
+ "UI5: Seite bleibt leer": "UI5: page stays empty",
+ "UI5: Dialog zum Anlegen": "UI5: dialog for creating",
+ "Views und Controller einer kleinen UI5-App erweitern und reparieren (braucht node). Mit geladenem OpenUI5 zum Nachschlagen darf das Modell nachsehen, ohne nicht: So siehst du, was es bringt.": "Extend and repair views and controllers of a small UI5 app (needs node). With OpenUI5 downloaded for looking things up, the model may look names up, without it it cannot: this shows you what it is worth."
 }

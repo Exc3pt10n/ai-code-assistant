@@ -31,6 +31,7 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | pyright | Sprachserver Python | MIT | https://github.com/microsoft/pyright |
 | typescript-language-server, typescript | Sprachserver JavaScript/TypeScript | Apache-2.0 | https://github.com/typescript-language-server/typescript-language-server |
 | schema-dts | Typen und Angaben von schema.org zum Nachschlagen | Apache-2.0 | https://github.com/google/schema-dts |
+| @openui5/types | Controls von OpenUI5 zum Nachschlagen; Namen daraus auch in den Prüfungen der UI5-Aufgaben (kern/aufgaben/_gemeinsam/ui5) | Apache-2.0 | https://github.com/UI5/openui5 |
 | csharp-ls | Sprachserver C# | MIT | https://github.com/razzmatazz/csharp-language-server |
 | intelephense | Sprachserver PHP | eigene Lizenz (Grundfunktionen frei) | https://intelephense.com/ |
 

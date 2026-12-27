@@ -186,11 +186,11 @@ def plan(files=(), root=None) -> list[dict]:
     if root is not None and files:
         from . import nachschlagen
         soll = nachschlagen.bedarf(root)
-        if soll:                                    # Plugins und Themes für WordPress, strukturierte Daten nach schema.org
+        if soll:                                    # Plugins und Themes für WordPress, strukturierte Daten nach schema.org, UI5
             fehlt = [s for s in soll if not nachschlagen.vorhanden(s)]
             namen = ", ".join(map(nachschlagen.anzeige, fehlt or soll))
             out.append({"id": NACHSCHLAGEN + ",".join(fehlt or soll), "label": sprache.t("Zum Nachschlagen: {0}", namen),
-                        "mb": sum(1 if s == "schema-org" else 30 for s in fehlt or soll), "have": not fehlt, "ours": not fehlt, "checked": bool(fehlt)})
+                        "mb": sum({"schema-org": 1, "openui5": 3}.get(s, 30) for s in fehlt or soll), "have": not fehlt, "ours": not fehlt, "checked": bool(fehlt)})
     return out
 
 
