@@ -1,0 +1,38 @@
+[
+ {
+  "name": "probe-q4b-arm",
+  "modell": "qwen3.5:4b",
+  "rechner": "ubuntu-24.04-arm",
+  "args": "--umfang standard --schluss 60"
+ },
+ {
+  "name": "probe-q4b-x64",
+  "modell": "qwen3.5:4b",
+  "rechner": "ubuntu-latest",
+  "args": "--umfang standard --schluss 60"
+ },
+ {
+  "name": "probe-q9b-arm",
+  "modell": "qwen3.5:9b",
+  "rechner": "ubuntu-24.04-arm",
+  "args": "--umfang standard --schluss 60"
+ },
+ {
+  "name": "probe-q9b-x64",
+  "modell": "qwen3.5:9b",
+  "rechner": "ubuntu-latest",
+  "args": "--umfang standard --schluss 60"
+ },
+ {
+  "name": "probe-oss20b-arm",
+  "modell": "gpt-oss:20b",
+  "rechner": "ubuntu-24.04-arm",
+  "args": "--umfang standard --schluss 60"
+ },
+ {
+  "name": "probe-oss20b-x64",
+  "modell": "gpt-oss:20b",
+  "rechner": "ubuntu-latest",
+  "args": "--umfang standard --schluss 60"
+ }
+]
