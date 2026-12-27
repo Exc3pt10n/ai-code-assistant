@@ -81,7 +81,11 @@ def _quit(app: App | None = None):
         time.sleep(30)                      # der andere Thread räumt schon auf und beendet dann alles
     try:
         if app is not None and app.agent:
+            app.queue_paused = True         # sonst beginnt beim Beenden noch der nächste Auftrag der Warteschlange
             app.agent.stop()                # laufende Antwort abbrechen, sonst hält sie das Modell fest
+            ende = time.monotonic() + 8     # der Auftrag schließt sich selbst ab: Verlauf und „Rückgängig“ bleiben erhalten
+            while getattr(app.agent, "busy", False) and time.monotonic() < ende:
+                time.sleep(0.05)
             app.agent.beweis.stoppen(5)     # Testlauf der Beweisprüfung beenden, ihre Kopie löschen
         if getattr(app, "geplant", None):
             app.geplant.beenden()           # I2: Änderungen des geplanten Auftrags noch auf seinem Zweig sichern

@@ -4227,9 +4227,21 @@ function noticeEl(text) {
 const isTestFile = (p) => /(^|\/)(tests?\/|test_[^/]*$|[^/]*_test\.\w+$|[^/]*\.(test|spec)\.\w+$)/i.test(p);
 
 function friendlyError(e) {
+  // „HTTP 500: {"error": "model requires more system memory …"}“: nur der Satz darin hilft weiter
+  const m = /^HTTP (\d+): *(\{[^]*)$/.exec(e);
+  let kern = e;
+  if (m) {
+    try { const j = JSON.parse(m[2]), x = j.error; kern = String((x && x.message) || x || m[2]); } catch (_) { kern = (/"error": *"((?:\\.|[^"\\])*)/.exec(m[2]) || [])[1] || m[2]; }
+  }
+  const rest = T` (Meldung des Modell-Servers: ${kern})`;
   if (/nicht erreichbar|Connection refused|URLError/i.test(e)) return T("Der Modell-Server antwortet nicht. Läuft Ollama noch? ") + e;
-  if (/not found|nicht gefunden/i.test(e) && /model/i.test(e)) return T("Das Modell ist nicht installiert. Bitte in den Einstellungen ein Modell wählen. ") + e;
-  return e;
+  if (/not found|nicht gefunden/i.test(kern) && /model/i.test(kern)) return T("Das Modell ist nicht installiert. Lade es unter „Modelle“ oder wähle oben ein anderes.") + rest;
+  if (/more system memory|out of memory|not enough memory|insufficient memory|unable to allocate|cudaMalloc|ErrorOutOfDeviceMemory/i.test(kern))
+    return T("Der Speicher reicht für dieses Modell nicht. Schließe andere Programme, stelle unter „Modelle“ ein kleineres Gedächtnis ein oder wähle ein kleineres Modell.") + rest;
+  if (/runner (process )?(has )?(terminated|stopped|no longer running)|llama-server|unexpected EOF/i.test(kern))
+    return T("Das Modell ist abgestürzt. Oft reicht der Speicher nicht. Versuche es noch einmal oder wähle ein kleineres Modell.") + rest;
+  if (m && +m[1] >= 500) return T("Der Modell-Server hat einen Fehler gemeldet. Versuche es noch einmal. Hilft das nicht, starte Ollama neu.") + rest;
+  return m ? T("Der Modell-Server hat die Anfrage abgelehnt.") + rest : e;
 }
 
 // ---------------------------------------------------------------- A3: Aufgaben-Warteschlange
@@ -5635,6 +5647,6 @@ $("newChatBtn").onclick = async () => {
 
 setSidebar(prefs.get(SB_KEY) !== "0" && !window.matchMedia("(max-width: 800px)").matches);
 setEnvPanel((prefs.get(ENV_KEY) ?? (ROOMY ? "1" : "0")) === "1" && !window.matchMedia("(max-width: 1100px)").matches, false);
-connectEvents();
-refresh();
+// Erst wenn auch geplant.js, eichung.js und die anderen geladen sind: refresh() ruft Funktionen daraus auf
+document.addEventListener("DOMContentLoaded", () => { connectEvents(); refresh(); });
 setInterval(() => { if (view === "chat" && !busy) refresh(); }, 15000);

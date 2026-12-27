@@ -1026,7 +1026,6 @@
  "Modell wählen, dann „Mach weiter …“ klicken.": "Choose a model, then click “Keep going …”.",
  "Angehalten – die bisherigen Änderungen bleiben, du kannst sie oben ansehen oder rückgängig machen.": "Paused – the changes so far stay; you can view or undo them above.",
  "Der Modell-Server antwortet nicht. Läuft Ollama noch?": "The model server is not responding. Is Ollama still running?",
- "Das Modell ist nicht installiert. Bitte in den Einstellungen ein Modell wählen.": "The model is not installed. Please choose a model in the settings.",
  "Aufräumen holt {0} auf den neuesten Stand und löscht den Zweig {1} auf diesem PC.": "Cleaning up brings {0} to the latest version and deletes branch {1} on this PC.",
  "Du bist noch auf dem Zweig <b>{0}</b>.": "You are still on branch <b>{0}</b>.",
  "Hier weitermachen": "Continue here",
@@ -1691,5 +1690,11 @@
  "Nutzung der Ollama-Cloud": "Ollama cloud usage",
  "Auf ollama.com öffnen": "Open on ollama.com",
  "Nutzungsseite von Ollama im Browser öffnen": "Open Ollama's usage page in the browser",
- "Cloud-Nutzung": "Cloud usage"
+ "Cloud-Nutzung": "Cloud usage",
+ " (Meldung des Modell-Servers: {0})": " (Message from the model server: {0})",
+ "Das Modell ist nicht installiert. Lade es unter „Modelle“ oder wähle oben ein anderes.": "The model is not installed. Download it under “Models” or choose another one at the top.",
+ "Der Speicher reicht für dieses Modell nicht. Schließe andere Programme, stelle unter „Modelle“ ein kleineres Gedächtnis ein oder wähle ein kleineres Modell.": "There is not enough memory for this model. Close other programs, set a smaller context size under “Models” or choose a smaller model.",
+ "Das Modell ist abgestürzt. Oft reicht der Speicher nicht. Versuche es noch einmal oder wähle ein kleineres Modell.": "The model crashed. Often there is not enough memory. Try again or choose a smaller model.",
+ "Der Modell-Server hat einen Fehler gemeldet. Versuche es noch einmal. Hilft das nicht, starte Ollama neu.": "The model server reported an error. Try again. If that does not help, restart Ollama.",
+ "Der Modell-Server hat die Anfrage abgelehnt.": "The model server rejected the request."
 }
