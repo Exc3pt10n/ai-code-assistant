@@ -2,10 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.49 – December 27, 2026
+
+**Improved**
+- **Git diffs in larger parts:** Large cloud models with 131,072 tokens or more now get up to 60,000 instead of 12,000 characters at once when they compare changes. They need fewer steps for it. Local models stay at 12,000 characters.
+
 ## 0.30.48 – December 27, 2026
 
 **New**
-- **The app adapts to the model:** Cloud models get more freedom. They may think and write longer even if you have set their memory to a smaller size. From 131,072 tokens, `/review` reads five times as much code at once, attached files are shortened much later, and search results, command output and Git diffs are longer. These limits stay as they are for local models.
+- **The app adapts to the model:** Cloud models get more freedom. They may think and write longer even if you have set their memory to a smaller size. From 131,072 tokens, `/review` reads five times as much code at once, attached files are shortened much later, and search results and command output are longer. These limits stay as they are for local models.
 - **Longer project rules:** The app always cut `AGENTS.md`, `CLAUDE.md` and rules in subfolders to 6,000 characters. The space now grows with the memory, up to 24,000 characters, for local models too.
 - **Model comparison like in everyday use:** For cloud models you can choose “same as in the app” as memory. The comparison then runs with the same size as your tasks.
 
