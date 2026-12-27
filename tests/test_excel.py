@@ -319,6 +319,19 @@ def test_command_excel_counts_missing_rules(datei, tmp_path):
     assert not any(x["type"] == "changes" for x in e)
 
 
+def test_price_table_counts_as_the_rule_of_a_lookup(tmp_path):
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"T": {"D2": ("VLOOKUP(E2,Preise!$A$2:$B$4,2,FALSE)", 1.0), "D3": ("VLOOKUP(E3,Preise!$A$2:$B$4,2,FALSE)*2", 1.0)},
+                                                "Preise": {"A2": "x", "B2": 1.0}}))
+    assert [g.erste for g in excel.fehlend(m, "Der Preis steht in Preise!A1:B4.")] == [(3, 4)]
+    assert len(excel.fehlend(m, "Der Preis hängt vom Artikel ab.")) == 2
+
+
+def test_no_part_after_the_last(datei):
+    m = xl.lesen(datei)
+    assert "no more parts" in excel.lies(m, {"num_ctx": 32768})[0]
+    assert "Aufträge" not in excel.lies(m, {"num_ctx": 32768}, part=2)[0]
+
+
 def test_command_excel_with_complete_answer_asks_nothing(datei, tmp_path):
     ag, be, e = _agent(datei.parent, tmp_path, [("read_excel", {"path": "preise.xlsx"}), "Rabatt D2:D21, Betrag E2:E21."], "/excel preise.xlsx")
     assert sum(m["role"] == "user" for m in ag.history) == 1 and any("Alle 2 Formelgruppen" in t for t in _hinweise(e))

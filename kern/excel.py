@@ -406,10 +406,13 @@ def lies(m: Mappe, settings, sheet: str = "", cells: str = "", part=1) -> tuple[
     blatt = finde_blatt(m, sheet) if sheet else None
     alle = seiten(bloecke(m, blatt), raum)
     try:
-        n = min(max(1, int(part or 1)), len(alle))
+        n = max(1, int(part or 1))
     except (TypeError, ValueError):
         n = 1
-    fuss = f"\n[Part {n} of {len(alle)}." + (f" Read on with part={n + 1}.]" if n < len(alle) else " This is the last part.]") if len(alle) > 1 else ""
+    if n > len(alle):                                # gesehen 27.12.2026: „alle Teile“ las eine kurze Mappe zweimal
+        return f"There is no part {n}: you already have everything ({len(alle)} part{'s' if len(alle) > 1 else ''}). Write your answer now.", \
+            sprache.t("kein weiterer Teil")
+    fuss = f"\n[Part {n} of {len(alle)}." + (f" Read on with part={n + 1}.]" if n < len(alle) else " This is the last part.]") if len(alle) > 1 else "\n[This is everything, there are no more parts.]"
     formeln = sum(len(b.formeln) for b in m.blaetter.values() if not blatt or b.name == blatt)
     return KOPF + alle[n - 1] + fuss, sprache.t("{0} Formeln in {1} Gruppen", formeln, len(gruppen(m, blatt))) + (
         sprache.t(", Teil {0} von {1}", n, len(alle)) if len(alle) > 1 else "")
@@ -417,6 +420,9 @@ def lies(m: Mappe, settings, sheet: str = "", cells: str = "", part=1) -> tuple[
 
 # ------------------------------------------------------------------------------------------- Antwort nachzählen
 _NENNUNG = re.compile(r"(?:('(?:[^'\n]|''){1,120}'|(?<!\w)[^\W\d][\w.]{0,60})!)?(?<![\w$])(\$?[A-Z]{1,3}\$?\d{1,7})(?:\s?[:–-]\s?(\$?[A-Z]{1,3}\$?\d{1,7}))?(?![\w(])")
+
+
+_NACHSCHLAGEN = re.compile(r"(?:VLOOKUP|HLOOKUP|XLOOKUP|LOOKUP)\([^()]*(?:\(\))?\)", re.I)
 
 
 def genannt(m: Mappe, antwort: str) -> list[Bereich]:
@@ -433,12 +439,18 @@ def genannt(m: Mappe, antwort: str) -> list[Bereich]:
 
 
 def fehlend(m: Mappe, antwort: str) -> list[Gruppe]:
-    """Formelgruppen, zu denen die Antwort keine einzige Zelle nennt."""
+    """Formelgruppen, zu denen die Antwort keine einzige Zelle nennt.
+
+    Schlägt eine Formel nur in einer Tabelle nach, genügt es, dass die Antwort diese Tabelle nennt: Dort steht die Regel."""
     da: dict[str, list[Bereich]] = {}
     for r in dict.fromkeys(genannt(m, antwort)):
         da.setdefault(r.blatt, []).append(r)
-    return [g for g in gruppen(m) if not any(
-        a.z1 <= r.z2 and r.z1 <= a.z2 and a.s1 <= r.s2 and r.s1 <= a.s2 for a in g.bereiche for r in da.get(g.blatt, ()))]
+
+    def dabei(orte) -> bool:
+        return any(a.z1 <= r.z2 and r.z1 <= a.z2 and a.s1 <= r.s2 and r.s1 <= a.s2 for a in orte for r in da.get(a.blatt, ()))
+    return [g for g in gruppen(m) if not dabei(g.bereiche) and not (
+        _NACHSCHLAGEN.fullmatch(xl.anzeige(m.blaetter[g.blatt].formel(g.erste)))
+        and dabei([r for r in m.zellbezuege(g.blatt, g.erste)[0] if not r.einzeln]))]
 
 
 def erfunden(m: Mappe, antwort: str) -> list[str]:

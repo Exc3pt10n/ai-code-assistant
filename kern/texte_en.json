@@ -1772,6 +1772,7 @@
  "Excel-Datei nicht gefunden: {0}. Vorhanden: {1}": "Excel file not found: {0}. Available: {1}",
  "{0} ist keine Excel-Datei.": "{0} is not an Excel file.",
  "Diese Funktion gibt es nicht: {0}. Erwartet wird Datei.py:funktion.": "This function does not exist: {0}. Expected: file.py:function.",
+ "kein weiterer Teil": "no further part",
  "kein Vergleich, das Programm lief nicht durch": "no comparison, the program did not finish",
  "Das Modell hat keine Excel-Datei gelesen. Die Regeln oben sind nicht belegt.": "The model did not read an Excel file. The rules above are not backed by anything.",
  "Der Code ist in seinem jetzigen Stand nicht mit den Werten aus Excel verglichen.": "The code in its current state has not been compared with the values from Excel.",
