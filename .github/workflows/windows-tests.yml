@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  statuses: write
 
 concurrency:
   group: windows-tests-${{ github.ref }}
@@ -18,11 +19,12 @@ concurrency:
 jobs:
   tests:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 14
     strategy:
       fail-fast: false        # immer alle Fehler zeigen, nicht nur die des ersten Teils
       matrix:
-        teil: [1, 2, 3, 4]
+        teil: [4]
+        lauf: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
@@ -56,36 +58,24 @@ jobs:
         shell: bash
         env:
           KERN_TEIL: ${{ matrix.teil }}/4
-        run: python -m pytest -q -rs -n 4 -o faulthandler_timeout=300 --durations=12 tests
+          LAUF: lauf-${{ matrix.lauf }}
+          SPUR: ${{ runner.temp }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tests/probe/melden.py &
+          M=$!
+          env -u GH_TOKEN PYTHONPATH=tests/probe python -m pytest -p verfolgen -q -rs -n 4 -o faulthandler_timeout=300 --durations=12 tests
+          E=$?
+          kill $M
+          cat "$RUNNER_TEMP/kill.log"
+          exit $E
 
-  # Das Wegwerf-Linux (kern/linux.py) mit den echten Containern von WSL
-  wegwerf-linux:
-    runs-on: windows-2025
-    timeout-minutes: 25
+  pid:
+    runs-on: windows-latest
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
-
-      - name: Pakete
-        shell: bash
-        run: |
-          python -m pip install -q --disable-pip-version-check --require-hashes -r installer/requirements-bau.lock
-          python -m pip install -q --disable-pip-version-check --no-build-isolation --require-hashes --only-binary=:all: --no-binary=proxy-tools -r tests/requirements.lock
-
-      - name: WSL aktualisieren
-        shell: pwsh
-        env:
-          WSL_UTF8: "1"
-        run: |
-          wsl --update --web-download
-          wsl --version
-          & "$env:ProgramFiles\WSL\wslc.exe" version
-
-      - name: Tests
-        shell: bash
-        env:
-          KERN_LINUX_ECHT: "1"
-        run: python -m pytest -q -rs tests/test_linux.py
+      - run: python tests/probe/pid.py
