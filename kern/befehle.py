@@ -89,7 +89,7 @@ BUILTIN: dict[str, dict] = {
                  "alle Teile. Schreibe je Regel eine kleine Funktion mit den Eingaben als Parametern und nenne im Kommentar die "
                  "Zellen, aus denen die Regel stammt. Sätze und Grenzwerte sind Parameter oder benannte Konstanten. Vergleiche "
                  "danach jede Funktion mit check_excel mit den Werten aus der Datei und bessere nach, bis sie übereinstimmen. "
-                 "Lässt sich die Sprache hier nicht ausführen (zum Beispiel ABAP), sag das und nenne den Code ungeprüft. Fasse am "
+                 "Lässt sich die Sprache hier nicht ausführen, sag das und nenne den Code ungeprüft. Fasse am "
                  "Ende zusammen, welche Regeln verglichen wurden und welche nicht."),
     },
     "commit": {
