@@ -354,6 +354,14 @@ def test_code_with_comparison(datei, tmp_path):
     assert any("19 von 19 Zellen stimmen" in t for t in h) and not any("nicht mit den Werten" in t for t in h), h
 
 
+def test_python_order_gets_no_plan_question_and_no_abap_rules(datei, tmp_path):
+    # Der Auftrag nennt seine Schritte selbst; eine Plan-Frage hielt ihn auf, bevor die Datei gelesen war
+    ag, be, e = _agent(datei.parent, tmp_path, [("read_excel", {"path": "preise.xlsx"})] + ["Fertig."] * 4,
+                       "/excel preise.xlsx als Python", max_steps=6, plan_mode="gross")
+    assert not [x for x in e if x["type"] == "permission" and x["kind"] == "plan"]
+    assert not any("ABAP rules" in str(m["content"]) for m in ag.history)
+
+
 def test_expand_chooses_rules_or_code():
     assert befehle.expand("/excel preise.xlsx")["modus"] == "antwort"
     assert befehle.expand("/excel python.xlsx")["modus"] == "antwort"

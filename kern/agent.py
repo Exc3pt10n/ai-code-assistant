@@ -4093,7 +4093,7 @@ class Agent:
             if not model:
                 raise BackendError(sprache.t("Kein Modell ausgewählt."))
             if not fast_done and not report_mode and not self.settings.get("unattended") \
-                    and not (kommentare and self.settings.get("plan_mode") != "immer") \
+                    and not ((kommentare or self._excel_auftrag()) and self.settings.get("plan_mode") != "immer") \
                     and wants_plan(text, self.settings.get("plan_mode") or "gross"):
                 self._plan_first(tid, model)
             signatures: dict[str, int] = {}
