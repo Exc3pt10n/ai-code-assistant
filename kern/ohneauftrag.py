@@ -266,15 +266,27 @@ _GETAN = re.compile(r"\b(?:\w*ge(?:änder|lösch|setz|stell|bau|pass|leg|mach|l�
 _IMMER_NOCH = re.compile(r"\bimmer\s+(?:noch|wieder)\b|\bnoch\s+immer\b|\b(?:an)?statt\b|\binstead\b", _I)
 
 
-def rueckmeldung(text: str) -> bool:
+# „Hier meine Einstellungen:“, „Strategie: 2, Netzbezug = 0 W“, „Laut Log 1380 W“: nachgereichte Angaben, oft ohne Verb
+_ANGABE = re.compile(
+    r"^\W*(?:und\s+|also\s+)?(?:hier(?=\s+(?:ist|sind|meine?|die|das|der|unsere?)\b|\W*$)|siehe|anbei|im\s+(?:bild|anhang|log|screenshot)|laut|screenshot|bild|foto|so\s+sieht|"
+    r"(?:meine?|unsere?|die|aktuelle)\s+(?:\w+\s+)?(?:einstellung(?:en)?|konfiguration|config|werte?|daten|angaben|version)|"
+    r"here(?:'s| is| are)?|see|attached|(?:my|our|the|current)\s+(?:\w+\s+)?(?:settings?|config(?:uration)?|values?|version))\b|"
+    r"^\W*[\w.\- ]{2,40}(?::|=)\s*(?:-?\d|(?:true|false|an|aus|ja|nein|aktiv\w*|leer|on|off|yes|no|none)\b)", _I)
+
+
+def rueckmeldung(text: str, anhang: bool = False) -> bool:
     """Berichtet der Nutzer nur, was er sieht oder eingestellt hat? Gilt nur direkt nach einer Frage. Im Zweifel nein:
-    Dann ist es wie bisher ein Auftrag. Verlangte Taten, Wünsche, ein „Ja“ und gemeldete Fehler zählen nicht."""
+    Dann ist es wie bisher ein Auftrag. Verlangte Taten, Wünsche, ein „Ja“ und gemeldete Fehler zählen nicht.
+    anhang: Ein Bild oder eine Datei hängt dabei. Dann genügt es, dass der Text keine Änderung verlangt (gesehen
+    27.12.2026: „So ist es bei mir eingestellt.“ mit Bild, danach baute das Modell 18 Minuten lang ungefragt um)."""
     t = re.sub(r"`[^`\n]*`|„[^“\n]*“|\"[^\"\n]*\"", " x ", text or "").strip()
-    if not t or len(t) > 600 or "```" in t or _ZUSTIMMUNG.match(t) or _SYMPTOM.search(t) or _WUNSCH.search(t):
+    if not t:
+        return anhang
+    if len(t) > 600 or "```" in t or _ZUSTIMMUNG.match(t) or _SYMPTOM.search(t) or _WUNSCH.search(t):
         return False
     if _VERLANGT.search(_GETAN.sub(" ", _IMMER_NOCH.sub(" ", _NOMEN.sub(" ", t)))) or _GIT_TAT.search(t):
         return False
-    return bool(_RUECKMELDUNG.match(t))
+    return anhang or bool(_RUECKMELDUNG.match(t) or _ANGABE.match(t))
 
 
 # Befehle, die Pakete installieren oder Dateien umschreiben. Umleitungen zählen nur außerhalb von Anführungszeichen

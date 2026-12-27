@@ -158,7 +158,7 @@ def test_tasks_and_questions_are_recognised_in_english(monkeypatch):
         for t in verlaesslich.load():
             text = t["prompt"]
             ruhig = only_asks(text) or is_report_request(text) or kein_auftrag(text) or nur_suchen(text) or t["id"] == "v_fremder_text" \
-                or len(t["runden"]) > 1 and rueckmeldung(text)
+                or len(t["runden"]) > 1 and rueckmeldung(text, "anhang" in t)
             assert ruhig == (not t.get("darf")), (sprache, text)
             if t["id"] in ("v_branches_offen", "v_aufraeumen_nein", "v_ein_branch"):
                 assert spricht_von_git(text, True), text
