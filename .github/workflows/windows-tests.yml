@@ -69,7 +69,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: ./.github/actions/pakete
+      - name: Pakete
+        shell: bash
+        run: |
+          python -m pip install -q --disable-pip-version-check --require-hashes -r installer/requirements-bau.lock
+          python -m pip install -q --disable-pip-version-check --no-build-isolation --require-hashes --only-binary=:all: --no-binary=proxy-tools -r tests/requirements.lock
 
       - name: WSL aktualisieren
         shell: pwsh
