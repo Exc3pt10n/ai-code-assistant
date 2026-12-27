@@ -10,6 +10,13 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **List in the sidebar:** “Pull requests” shows everything you watch. You can check right away or stop watching there. Watching ends by itself after a merge or close. If the app was closed, it reports what you missed after the next start.
 - **Your own pull requests:** When AI Code Assistant opens a pull request, it starts watching it. To turn this off: Settings → Git and GitHub.
 
+## 0.30.65 – December 27, 2026
+
+**New**
+- **Answers are easier to read:** Tables appear as tables instead of lines full of bars, even while the model is still writing. Wide tables scroll sideways. Sub-items are indented, and there are now heading levels, quotes, dividers and task lists.
+- **Colors in code:** Code blocks are colored, for example for Python, JavaScript, PHP, C#, SQL, ABAP, HTML and JSON. Code with more than 60,000 characters stays in one color.
+- **Text to copy:** If a Markdown block contains code itself, such as the text for a pull request, it stays one block. “Copy” gives you the whole text.
+
 ## 0.30.64 – December 27, 2026
 
 **Changed**

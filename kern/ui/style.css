@@ -3,6 +3,7 @@
   --accent: #5b54e8; --accent-soft: #efeefe; --ok: #15803d; --err: #c62828; --warn: #b45309;
   --code-bg: #f4f4f7; --add-bg: #e8f6ed; --add: #166534; --del-bg: #fdecec; --del: #991b1b;
   --user-bg: #efeff3;
+  --c-com: #6b6b76; --c-kw: #8b2fc9; --c-str: #1a7431; --c-num: #a8480b; --c-fn: #1d5fc4; --c-feld: #0b6e7f;
   --shadow: 0 1px 2px rgba(16,16,24,.04), 0 6px 20px rgba(16,16,24,.06);
   --shadow-lg: 0 10px 40px rgba(16,16,24,.18);
   --accent-btn: #5b54e8; color-scheme: light;
@@ -14,6 +15,7 @@
     --accent: #8f89ff; --accent-soft: #23223a; --ok: #4ade80; --err: #f87171; --warn: #fbbf24;
     --code-bg: #1d1d23; --add-bg: #12301e; --add: #86efac; --del-bg: #3a1717; --del: #fca5a5;
     --user-bg: #26262e;
+    --c-com: #8d8d9b; --c-kw: #c9a0ff; --c-str: #8fd6a0; --c-num: #f2b27a; --c-fn: #82b4ff; --c-feld: #7fd0de;
     --shadow: 0 1px 2px rgba(0,0,0,.35), 0 6px 20px rgba(0,0,0,.3);
     --shadow-lg: 0 16px 48px rgba(0,0,0,.55);
     --accent-btn: #5f58e0; color-scheme: dark;   /* dunkler als --accent, damit weiße Schrift gut lesbar bleibt */
@@ -517,7 +519,24 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-wid
 .md li { margin: 3px 0; }
 .md code { font-size: 13px; border: 1px solid var(--border); padding: 0 5px; }
 .md strong { font-weight: 650; }
-.md h1, .md h2, .md h3 { font-weight: 650; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 650; line-height: 1.35; }
+.md h1 { font-size: 20px; margin: 20px 0 8px; } .md h2 { font-size: 18px; margin: 18px 0 6px; } .md h3 { font-size: 16px; margin: 16px 0 4px; }
+.md h4, .md h5, .md h6 { font-size: 15px; margin: 14px 0 4px; } .md h5, .md h6 { color: var(--muted); }
+.md > :first-child { margin-top: 0; }
+.md li > ul, .md li > ol { margin: 2px 0; }
+.md li.haken { list-style: none; margin-left: -20px; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+.md blockquote { margin: 10px 0; padding: 1px 14px; border-left: 3px solid var(--border); color: var(--muted); }
+/* Tabellen: Breite nach Inhalt, zu breite scrollen in sich */
+.md-tabelle { overflow-x: auto; margin: 12px 0; border: 1px solid var(--border); border-radius: 10px; }
+.md-tabelle table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.5; }
+.md-tabelle th, .md-tabelle td { padding: 7px 12px; text-align: left; vertical-align: top; min-width: 90px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
+.md-tabelle th { font-weight: 650; background: var(--raised); }
+.md-tabelle tr > :last-child { border-right: 0; } .md-tabelle tbody tr:last-child td { border-bottom: 0; }
+.md-tabelle .rechts { text-align: right; font-variant-numeric: tabular-nums; } .md-tabelle .mitte { text-align: center; }
+/* Farben im Code */
+.c-com { color: var(--c-com); font-style: italic; } .c-kw { color: var(--c-kw); } .c-str { color: var(--c-str); } .c-num { color: var(--c-num); }
+.c-fn { color: var(--c-fn); } .c-feld { color: var(--c-feld); } .c-add { color: var(--add); background: var(--add-bg); } .c-del { color: var(--del); background: var(--del-bg); }
 .codeblock { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 10px 0; background: var(--code-bg); }
 .cb-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--raised); }
 .cb-copy { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; color: var(--muted); font-size: 12px; padding: 3px 8px; border-radius: 6px; }
