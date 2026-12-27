@@ -1543,7 +1543,8 @@ class Agent:
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
             specs = specs + self._notizen.specs()
-            if int(self.settings.get("num_ctx") or 0) > SMALL_CTX or nachrichten.gewuenscht(getattr(self, "_turn_text", "") or ""):
+            if int(self.settings.get("num_ctx") or 0) > SMALL_CTX or self.postfach and self.postfach.erbeten(
+                    getattr(self, "_turn_text", "") or "", self._post_ort()):
                 specs = specs + self._post_specs()
         if specs is not None:
             specs = specs + self._excel_specs()
@@ -1551,6 +1552,9 @@ class Agent:
             specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
         return specs or None
+
+    def _post_ort(self) -> dict:
+        return {"project": str(self.project.root), "free": is_free_dir(self.project.root)}
 
     def _post_specs(self) -> list[dict]:
         return self.postfach.specs(self.settings) if self.postfach else []
@@ -5051,7 +5055,7 @@ class Agent:
                         acted = acted or bool(r.ok and notizen.WUNSCH.search(text))
                     elif c["name"] == nachrichten.TOOL and self.postfach:
                         r = self.postfach.ausfuehren(
-                            c["arguments"], self.settings, {"project": str(self.project.root), "free": is_free_dir(self.project.root)},
+                            c["arguments"], self.settings, self._post_ort(),
                             self.toolbox.ask, self.toolbox.auftrag.text, self._hat_geheimnis)
                         acted = acted or bool(r.ok and r.event)
                     elif c["name"] == "open_repository":

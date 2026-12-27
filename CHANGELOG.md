@@ -2,6 +2,18 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.73 – 27.12.2026
+
+**Neu**
+- **Projekte und Unterhaltungen mit @ ansprechen:** Tippst du `@` ins Eingabefeld, stehen in der Liste neben den Dateien jetzt auch deine anderen Projekte und Unterhaltungen. Schreib zum Beispiel „Sag @webshop Bescheid, dass sich die Schnittstelle ändert“. Wählst du eine Unterhaltung, steht ihr Titel über dem Eingabefeld.
+
+**Verbessert**
+- **Nachrichten finden ihr Ziel:** Es reicht, das andere Projekt beim Namen zu nennen. Kommen mehrere Unterhaltungen infrage oder keine, wählst du das Ziel auf einer Karte aus, statt nach einer Kennung gefragt zu werden. Hat das Projekt noch keine Unterhaltung, legt AI Code Assistant nach deiner Zustimmung eine an.
+
+**Behoben**
+- „Ab hier neu“ beim einzigen Auftrag einer Unterhaltung machte eine schon gelesene Nachricht unerreichbar. Sie wartet jetzt wieder in der Unterhaltung.
+- Ging eine Nachricht in ein anderes Projekt, erfuhr das Modell danach den vollen Titel der Unterhaltung dort. Jetzt erfährt es nur, dass sie angekommen ist.
+
 ## 0.30.71 – 27.12.2026
 
 **Behoben**

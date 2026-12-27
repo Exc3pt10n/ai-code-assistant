@@ -4,7 +4,7 @@
 
 const postSchalter = (st) => setSwitch("sNachrichten", st.nachrichten !== false, { title: T("Nachrichten an andere Unterhaltungen"),
   short: T("Auf deine Bitte gibt das Modell ein Ergebnis an eine andere Unterhaltung weiter."),
-  more: T("Zum Beispiel: „Schick das Ergebnis an die Unterhaltung Login-Fehler.“ Die Nachricht wartet dort, bis du sie bearbeiten lässt; von allein startet nichts. In ein anderes Projekt geht sie erst, wenn du den Text gesehen und zugestimmt hast. Ausgeschaltet kann das Modell keine Nachrichten schicken; schon angekommene bleiben.") });
+  more: T("Zum Beispiel: „Schick das Ergebnis an die Unterhaltung Login-Fehler.“ Mit @ wählst du ein Projekt oder eine Unterhaltung aus. Die Nachricht wartet dort, bis du sie bearbeiten lässt; von allein startet nichts. In ein anderes Projekt geht sie erst, wenn du den Text gesehen und zugestimmt hast. Ausgeschaltet kann das Modell keine Nachrichten schicken; schon angekommene bleiben.") });
 
 const postText = (text) => `<div class="post-text">${klar(text)}</div>`;
 const postVon = (n) => n.projekt ? T`Aus „${esc(n.von_titel)}“ (${esc(n.projekt)})` : T`Aus „${esc(n.von_titel)}“`;
@@ -46,7 +46,42 @@ function postZeigen(ev) {
   t.el.appendChild(c);
 }
 
-const postFrage = (ev) => `<div class="card-title">${ic("send")} ${T("AI Code Assistant möchte einer anderen Unterhaltung eine Nachricht schicken")}</div>
-  <div style="margin-top:6px">${ev.fremd ? T`An „${klar(ev.titel)}“ in einem anderen Projekt: <b>${klar(ev.projekt)}</b>` : T`An „${klar(ev.titel)}“`}</div>${postText(ev.text)}
-  ${ev.fremd ? `<div class="explain">${T("Steht etwas aus diesem Projekt darin, das dort nicht hingehört, lehne ab.")}</div>` : ""}
-  <div class="card-actions"><button class="btn primary" data-a="ja">${T("Senden")}</button><button class="btn danger" data-a="nein">${T("Ablehnen")}</button></div>`;
+// Rückfrage vor dem Senden. Steht das Ziel nicht fest, wählt der Nutzer es hier aus; vorher lässt sich nichts senden.
+function postFrage(ev) {
+  const wohin = (z) => z.neu ? T("Neue Unterhaltung") : klar(z.titel);
+  const ziel = ev.ziele
+    ? `<div class="q-text">${ev.gefunden ? T`Welche Unterhaltung meinst du mit „${klar(ev.gesucht)}“?` : T`„${klar(ev.gesucht)}“ gibt es nicht. Welche Unterhaltung meinst du?`}</div>
+      <div class="q-opts" role="radiogroup" aria-label="${T("Ziel der Nachricht")}">${ev.ziele.map((z, i) => `<button type="button" class="q-opt" role="radio" aria-checked="false" data-ziel="${i}">
+        <span class="q-mark" aria-hidden="true"></span><span class="q-label">${wohin(z)}</span>
+        <span class="q-desc">${[z.projekt ? T`Projekt ${klar(z.projekt)}` : T("Dieses Projekt"), z.zeit ? timeLabel(z.zeit) : ""].filter(Boolean).join(" · ")}</span></button>`).join("")}</div>`
+    : `<div style="margin-top:6px">${ev.neu ? T`An eine neue Unterhaltung in einem anderen Projekt: <b>${klar(ev.projekt)}</b>`
+      : ev.fremd ? T`An „${klar(ev.titel)}“ in einem anderen Projekt: <b>${klar(ev.projekt)}</b>` : T`An „${klar(ev.titel)}“`}</div>`;
+  const fremd = ev.fremd || (ev.ziele || []).some((z) => z.projekt);
+  return `<div class="card-title">${ic("send")} ${T("AI Code Assistant möchte einer anderen Unterhaltung eine Nachricht schicken")}</div>
+  ${ziel}${postText(ev.text)}
+  ${fremd ? `<div class="explain">${T("Steht etwas aus diesem Projekt darin, das nicht in ein anderes gehört, lehne ab.")}</div>` : ""}
+  <div class="card-actions"><button class="btn primary" data-a="ja"${ev.ziele ? " disabled" : ""}>${T("Senden")}</button><button class="btn danger" data-a="nein">${T("Ablehnen")}</button></div>`;
+}
+
+function postWahl(c) {
+  const opts = [...c.querySelectorAll("[data-ziel]")], los = c.querySelector(".btn.primary");
+  opts.forEach((o) => (o.onclick = () => {
+    opts.forEach((x) => { x.classList.toggle("on", x === o); x.setAttribute("aria-checked", String(x === o)); });
+    los.dataset.a = `ziel:${o.dataset.ziel}`; los.disabled = false;
+  }));
+}
+
+// „@“ im Eingabefeld: andere Projekte und Unterhaltungen stehen in derselben Liste wie die Dateien
+const postVorschlag = (z) => ({ label: z.titel, path: z.ziel, badge: z.art === "projekt" ? T("Projekt") : T("Unterhaltung"),
+  desc: [z.projekt, z.zeit ? timeLabel(z.zeit) : ""].filter(Boolean).join(" · ") });
+
+// Nach der Auswahl steht im Text nur eine Kennung. Diese Zeile zeigt, welche Unterhaltung gemeint ist.
+function postZiele() {
+  const row = $("zielRow"), da = [];
+  for (const m of $("input").value.matchAll(/(?<![\p{L}\p{N}_.@/\\])@[\p{L}\p{N}_.-]+#([\p{L}\p{N}_]+)/gu)) {
+    const s = ((S && S.sessions) || []).find((x) => x.id.split("-").pop() === m[1]);
+    if (s && !da.includes(s)) da.push(s);
+  }
+  row.hidden = !da.length;
+  row.innerHTML = da.map((s) => `<div>${ic("chat")} <span>${s.free ? T`Gemeint ist „${esc(s.title)}“` : T`Gemeint ist „${esc(s.title)}“ (${esc(s.project_name)})`}</span></div>`).join("");
+}
