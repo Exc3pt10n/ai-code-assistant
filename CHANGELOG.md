@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.40 – 27.12.2026
+
+**Geändert**
+- **Nachgerechnete Beispiele:** Bei Erklärungen soll das Modell sein Zahlenbeispiel noch einmal durchrechnen, bevor es antwortet. In einem Bericht passte eine Zahl nicht zu den übrigen.
+- **Sagen, was es nicht wissen kann:** Hängt eine Ursache von Werten ab, die nicht im Projekt stehen, etwa Einstellungen im laufenden System, soll das Modell das sagen und bis zu drei Werte nennen, die du nachsehen kannst. Bisher nannte es solche Ursachen teils ungeprüft „unwahrscheinlich“.
+
 ## 0.30.39 – 27.12.2026
 
 **Neu**
