@@ -19,12 +19,12 @@ concurrency:
 jobs:
   tests:
     runs-on: windows-latest
-    timeout-minutes: 14
+    timeout-minutes: 11
     strategy:
       fail-fast: false        # immer alle Fehler zeigen, nicht nur die des ersten Teils
       matrix:
-        teil: [4]
-        lauf: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        teil: ["mit", "ohne"]
+        lauf: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
@@ -57,8 +57,9 @@ jobs:
       - name: Tests
         shell: bash
         env:
-          KERN_TEIL: ${{ matrix.teil }}/4
-          LAUF: lauf-${{ matrix.lauf }}
+          KERN_TEIL: 4/4
+          LAUF: ${{ matrix.teil }}-${{ matrix.lauf }}
+          OHNE_LINUX: ${{ matrix.teil == 'ohne' && '1' || '' }}
           SPUR: ${{ runner.temp }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -69,13 +70,3 @@ jobs:
           kill $M
           cat "$RUNNER_TEMP/kill.log"
           exit $E
-
-  pid:
-    runs-on: windows-latest
-    timeout-minutes: 14
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with:
-          python-version: "3.12"
-      - run: python tests/probe/pid.py

@@ -21,3 +21,22 @@ def run(cmd, *a, **k):
 
 
 subprocess.run = run
+
+
+def pytest_configure(config):
+    from kern import linux
+    alt = linux._kurz
+
+    def kurz(cmd, *a, **k):
+        m = os.path.join(O, "marke.txt")
+        with open(m, "a") as f:
+            f.write(f"{time.strftime('%M:%S')} > {os.path.basename(cmd[0])} {' '.join(map(str, cmd[1:2]))}\n")
+        time.sleep(4)                       # Zeit, die Marke zu melden, bevor der Befehl läuft
+        r = alt(cmd, *a, **k)
+        with open(m, "a") as f:
+            f.write(f"{time.strftime('%M:%S')} < {r[0]}\n")
+        return r
+    if os.name == "nt":
+        linux._kurz = kurz
+        if os.environ.get('OHNE_LINUX'):
+            linux.motor = lambda: None
