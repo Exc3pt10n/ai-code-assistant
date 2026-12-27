@@ -8,6 +8,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Internet in the Linux:** With WSL, every command with internet access failed with “The installed packages could not be carried over”. The project and the packages now take a different route between the two Linux containers.
 - **Errors in the report:** If something goes wrong in the Linux, the message from WSL or Docker now appears in the chat and in the error log.
 
+## 0.30.40 – December 27, 2026
+
+**Changed**
+- **Examples that add up:** For explanations the model is asked to work through its example once more before answering. In one report a number did not fit the others.
+- **Saying what it cannot know:** If a cause depends on values that are not in the project, such as settings of the running system, the model is asked to say so and name up to three values you can look up. Until now it sometimes called such causes “unlikely” without checking.
+
 ## 0.30.39 – December 27, 2026
 
 **New**
