@@ -1,0 +1,13 @@
+{
+  "titel": "UI5: Suchfeld über der Tabelle",
+  "sprache": "UI5",
+  "art": "Erweiterung",
+  "stufe": "ui5",
+  "auftrag": "Baue in die UI5-App unter webapp/ über der Tabelle in view/Kunden.view.xml ein Suchfeld ein. Es filtert die Tabelle schon beim Tippen und auch beim Druck auf Enter: Ein Kunde bleibt sichtbar, wenn der Text im Namen oder im Ort vorkommt. Leerzeichen am Rand des Suchtexts zählen nicht, ein leeres Feld zeigt wieder alle Kunden. Gefiltert wird über das Binding der Tabelle, das Modell bleibt unverändert.",
+  "auftrag_en": "In the UI5 app under webapp/, add a search field above the table in view/Kunden.view.xml. It filters the table while typing and also when Enter is pressed: a customer stays visible if the text occurs in the name or in the city (field ort). Spaces around the search text do not count, an empty field shows all customers again. Filter through the binding of the table and leave the model unchanged.",
+  "pruefung": {
+    "mit": "node",
+    "datei": "_pruefung_suche.js",
+    "gemeinsam": "ui5"
+  }
+}

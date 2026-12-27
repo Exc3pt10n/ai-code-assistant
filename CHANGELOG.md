@@ -8,6 +8,13 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Linux zum Testen (freiwillig):** Das Modell kann Programme und Tests jetzt in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie `.env`, und dein Projekt bleibt unberührt. Darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es für den einzelnen Befehl erlaubst, zum Beispiel um Pakete zu laden. Python, Node und ein C-Compiler sind dabei.
 - **Einrichten mit einem Klick:** Einstellungen › Allgemein › Linux zum Testen. Fehlt WSL, der Linux-Teil von Windows, richtet Windows es ein. Das braucht einmal Administratorrechte und einen Neustart. Ein vorhandenes Docker geht auch. Dort löschst du das Linux auch wieder. Grenzen stehen in `docs/LINUX.md`.
 
+## 0.30.34 – 27.12.2026
+
+**Neu**
+- **UI5 zum Nachschlagen:** Öffnest du eine UI5-App, kann das Modell nachsehen, welche Controls, Eigenschaften und Ereignisse es wirklich gibt. Neue Zeilen in XML-Views, Fragmenten und Controllern prüft die App selbst: Bei `<SearchInput>`, `onPress` oder `type="Primary"` nennt sie dem Modell gleich ähnliche echte Namen oder die erlaubten Werte. Sie sagt auch Bescheid, wenn ein Control neuer ist als die `minUI5Version` in deiner manifest.json. Das Nachschlagewerk wird nur auf deinen Wunsch geladen: Einstellungen › Sprachen › Werkzeuge einrichten. Es kennt OpenUI5. Teile, die es nur in SAPUI5 gibt, etwa SmartTable und Fiori Elements, prüft die App nicht.
+- **UI5-Linter:** Bringt dein Projekt `@ui5/linter` mit, laufen seine Hinweise zu veralteten Aufrufen im Modus „Alles automatisch“ nach jeder Änderung mit.
+- **Modellvergleich „UI5“:** Vier Aufgaben an einer kleinen UI5-App. Einmal ohne und einmal mit geladenem Nachschlagewerk gemessen, siehst du, was es bei deinem Modell bringt.
+
 ## 0.30.33 – 27.12.2026
 
 **Neu**

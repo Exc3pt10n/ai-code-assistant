@@ -1,0 +1,13 @@
+{
+  "titel": "UI5: Seite bleibt leer",
+  "sprache": "UI5",
+  "art": "Fehler beheben",
+  "stufe": "ui5",
+  "auftrag": "Die UI5-App unter webapp/ zeigt im Browser nur eine leere Seite. In view/Kunden.view.xml und controller/Kunden.controller.js stehen Namen, die es in UI5 nicht gibt. Finde und berichtige sie alle. Gewollt ist: Das Suchfeld filtert beim Druck auf Enter nach dem Namen, ein leeres Feld zeigt alle. Der hervorgehobene Button „Speichern“ meldet „Gespeichert“. Ohne Treffer zeigt die Tabelle „Keine Kunden gefunden“. Der Status steht bei gesperrten Kunden rot in der Tabelle. Die ids speichern, suche und tabelle bleiben.",
+  "auftrag_en": "The UI5 app under webapp/ only shows an empty page in the browser. view/Kunden.view.xml and controller/Kunden.controller.js contain names that do not exist in UI5. Find and correct all of them. Intended: the search field filters by name when Enter is pressed, an empty field shows all. The emphasized button “Speichern” reports “Gespeichert”. Without matches the table shows “Keine Kunden gefunden”. For blocked customers the status is red in the table. The ids speichern, suche and tabelle stay.",
+  "pruefung": {
+    "mit": "node",
+    "datei": "_pruefung_leere_seite.js",
+    "gemeinsam": "ui5"
+  }
+}

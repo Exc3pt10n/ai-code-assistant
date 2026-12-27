@@ -1633,5 +1633,10 @@
  "Führe im Linux aus: {0}": "Run in Linux: {0}",
  "Linux ist ausgeschaltet": "Linux is switched off",
  "abgelehnt: kein Internet im Linux": "rejected: no internet in Linux",
- "Linux geht gerade nicht: {0}": "Linux is not working right now: {0}"
+ "Linux geht gerade nicht: {0}": "Linux is not working right now: {0}",
+ "UI5: Suchfeld über der Tabelle": "UI5: search field above the table",
+ "UI5: Kunden löschen mit Rückfrage": "UI5: delete customers with confirmation",
+ "UI5: Seite bleibt leer": "UI5: page stays empty",
+ "UI5: Dialog zum Anlegen": "UI5: dialog for creating",
+ "Views und Controller einer kleinen UI5-App erweitern und reparieren (braucht node). Mit geladenem OpenUI5 zum Nachschlagen darf das Modell nachsehen, ohne nicht: So siehst du, was es bringt.": "Extend and repair views and controllers of a small UI5 app (needs node). With OpenUI5 downloaded for looking things up, the model may look names up, without it it cannot: this shows you what it is worth."
 }

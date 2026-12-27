@@ -8,6 +8,13 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Linux for testing (optional):** The model can now try out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there, without credentials such as `.env`, and your project stays untouched. That is why the app does not ask before these commands. The Linux only gets internet access if you allow it for the individual command, for example to download packages. Python, Node and a C compiler are included.
 - **Set up with one click:** Settings › General › Linux for testing. If WSL, the Linux part of Windows, is missing, Windows sets it up. This needs administrator rights once and a restart. An existing Docker works too. You can delete the Linux in the same place. The limits are described in `docs/LINUX.md` (in German).
 
+## 0.30.34 – December 27, 2026
+
+**New**
+- **Looking things up in UI5:** When you open a UI5 app, the model can check which controls, properties and events really exist. The app checks new lines in XML views, fragments and controllers itself: for `<SearchInput>`, `onPress` or `type="Primary"` it immediately tells the model similar real names or the allowed values. It also points out when a control is newer than the `minUI5Version` in your manifest.json. The reference is only downloaded if you want it: Settings › Languages › Set up tools. It covers OpenUI5. Parts that only exist in SAPUI5, such as SmartTable and Fiori Elements, are not checked.
+- **UI5 linter:** If your project includes `@ui5/linter`, its findings about deprecated calls are used after every change in the mode “Everything automatic”.
+- **Model comparison “UI5”:** Four tasks in a small UI5 app. Measured once without and once with the reference downloaded, you see what it is worth for your model.
+
 ## 0.30.33 – December 27, 2026
 
 **New**

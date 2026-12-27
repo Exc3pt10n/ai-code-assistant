@@ -1,0 +1,8 @@
+{
+  "kunden": [
+    { "name": "Bergmann GmbH", "ort": "Köln", "status": "aktiv" },
+    { "name": "Hansen KG", "ort": "Bergen", "status": "gesperrt" },
+    { "name": "Maler Lorenz", "ort": "Hamburg", "status": "aktiv" },
+    { "name": "Otto Brandt", "ort": "Essen", "status": "neu" }
+  ]
+}
