@@ -10,6 +10,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Testergebnis aus einer Datei:** Schreibt das Modell die Testausgabe in eine Datei und liest sie danach, erkennt die App das Ergebnis jetzt auch dort. Bisher sah sie nur den Exit-Code. So lief ein Auftrag 50 Minuten lang mit immer demselben Ergebnis weiter.
 - **Ohne Aufsicht:** In der Nachtschicht und beim Aufruf mit `-p` endet der Auftrag dann mit der Zusammenfassung als „nicht fertig geworden“.
 
+## 0.30.30 – 26.12.2026
+
+**Geändert**
+- **Verständlichere Erklärungen:** Bei „Erkläre mir …“ oder „Wie funktioniert …?“ soll das Modell zuerst in einfachen Worten antworten, wenn es um Schwellen oder Zeiten geht mit einem Zahlenbeispiel. Die Stellen im Code kommen danach. Bisher bestanden solche Antworten oft fast nur aus Funktionsnamen und Zeilennummern. Bei Such- und Prüfaufträgen bleibt es bei der Liste der Funde.
+- **„Das habe ich nicht verstanden“:** Darauf soll das Modell dasselbe noch einmal einfacher erklären. Will es dabei Dateien ändern, fragt die App vorher.
+
 ## 0.30.29 – 26.12.2026
 
 **Behoben**

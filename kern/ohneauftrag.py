@@ -222,6 +222,33 @@ def nur_suchen(text: str) -> bool:
     return any(_BITTE_SEHEN.search(s) for s in re.split(r"\n+|(?<=[.!?;:])\s+", t))
 
 
+# „Erkläre mir, wann …“, „Wie funktioniert …?“, „Das habe ich nicht verstanden“: der Nutzer will etwas verstehen (gesehen
+# 26.12.2026: Die Antwort war richtig, bestand aber fast nur aus Funktionsnamen und Zeilennummern)
+_ERKLAEREN = re.compile(r"\b(?:erklär\w*|erläuter\w*|beschreib(?:e|en|st)?|explain\w*|describe)\b", _I)
+_WIE_WARUM = re.compile(
+    r"^\W*(?:(?:und|also|aber|and|but|so)\s+)?(?:wie|wann|warum|wieso|weshalb|wozu|wodurch|how|when|why|was\s+(?:macht|tut|passiert|"
+    r"bedeutet|bewirkt|heißt)|what\s+(?:does|do|happens))\b(?!\s+(?:viele?|oft|lange?|groß|hoch|alt|spät|many|much|often|long|old|big)\b)", _I)
+_UNKLAR = re.compile(
+    r"\b(?:nicht|nichts|kein wort|nur bahnhof)\b[^.,?!\n]{0,20}\b(?:verstanden|kapiert)\b|\b(?:versteh|kapier)e?\s+(?:ich\b|(?:das|es|die|den|dies\w*|"
+    r"nur|immer|leider|noch|deine?|gar|kein)\b)[^.?!\n]{0,40}\b(?:nicht|nichts|bahnhof|wort)\b|\b(?:ich\s+(?:versteh|kapier)e?\s+(?:nichts?|nur bahnhof))\b|"
+    r"\b(?:don'?t|do not|didn'?t|did not)\s+(?:\w+\s+)?(?:understand|get (?:it|that|this))\b", _I)
+_FEHLER_GESUCHT = re.compile(
+    r"^\W*(?:(?:bitte|please|dann|then)\s+)*(?:such|find|(?:über)?prüf|check|kontrollier|untersuch|search|look for|review|audit|inspect|scan)\w*\b", _I)
+
+
+def will_verstehen(text: str) -> bool:
+    """Möchte der Nutzer etwas erklärt haben? Such- und Prüfaufträge zählen nicht, dort hilft eine Liste mehr."""
+    t = re.sub(r"```.*?```|`[^`\n]*`|„[^“\n]*“|\"[^\"\n]*\"", " ", text or "", flags=re.S)
+    if _FEHLER_GESUCHT.search(t):
+        return False
+    return bool(_ERKLAEREN.search(t) or _UNKLAR.search(t) or any(_WIE_WARUM.search(s) for s in re.split(r"\n+|(?<=[.!?;:])\s+", t)))
+
+
+def nicht_verstanden(text: str) -> bool:
+    """„Das habe ich nicht verstanden“: Der Nutzer will die letzte Antwort einfacher, keine Änderung."""
+    return len(text or "") < 200 and bool(_UNKLAR.search(text or "")) and not (_VERLANGT.search(text) or _SYMPTOM.search(text))
+
+
 # Befehle, die Pakete installieren oder Dateien umschreiben. Umleitungen zählen nur außerhalb von Anführungszeichen
 _INSTALLIERT = re.compile(
     r"\b(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:-\S+\s+)*(?:install|i|ci|add|update|upgrade|up|uninstall|remove|rm|dedupe|audit\s+fix|init)\b|"
@@ -313,3 +340,14 @@ SUCH_HINWEIS = ("\n[The user asked you to look for or check something, not to ch
                 "comments or docs that explain it; say so if it could be intended. Do not change files, branches, commits or anything on "
                 "GitHub, and do not install packages. Offer to fix the findings in one short sentence at the end and wait for the "
                 "user's decision.]")
+ERKLAER_HINWEIS = ("\n[The user wants to understand something. Start with the direct answer in one to three short sentences of plain "
+                   "language, as you would tell someone who has never seen this code: no function names, variable names, file names "
+                   "or line numbers in this part, and say what a technical term means. If numbers, thresholds or waiting times "
+                   "decide what happens, add one short worked example with real numbers; take them from the code or settings and "
+                   "name any value you assumed. Then, if there is more to say, the most important cases as short full sentences, one "
+                   "thought each. Put the places in the code last, under their own short heading, one per line: what happens there, "
+                   "then file and line. Before you write that something always happens or is forced, check the conditions around it "
+                   "in the code. This replaces the limit of 5 sentences or bullet points, but stay short; if one sentence answers "
+                   "the question, write only that sentence.]")
+NOCHMAL_HINWEIS = ("\n[The user did not understand your last answer. Explain the same thing again more simply, in different words and "
+                   "with an example from everyday use. Do not repeat the old wording.]")

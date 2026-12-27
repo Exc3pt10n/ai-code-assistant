@@ -10,6 +10,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Test results in a file:** If the model writes the test output to a file and reads it afterwards, the app now recognises the result there too. Until now it only saw the exit code. That is how one task went on for 50 minutes with the same result every time.
 - **Unattended:** In the night shift and when called with `-p`, the task then ends with the summary and the status “not finished”.
 
+## 0.30.30 – December 26, 2026
+
+**Changed**
+- **Clearer explanations:** For “Explain …” or “How does … work?” the model is now asked to answer in plain words first, with a worked example where thresholds or times matter. The places in the code come after that. Until now such answers often consisted almost entirely of function names and line numbers. Search and check requests keep the list of findings.
+- **“I didn't understand that”:** The model is now asked to explain the same thing again more simply. If it wants to change files while doing so, the app asks first.
+
 ## 0.30.29 – December 26, 2026
 
 **Fixed**

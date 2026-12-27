@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kern.agent import Agent, only_asks  # noqa: E402
-from kern.ohneauftrag import (FRAGE_HINWEIS, SUCH_HINWEIS, Auftrag, git_tat, ist_nein, kein_auftrag, loescht_dateien, nur_suchen,  # noqa: E402
-                              spricht_von_git, veraendert)
+from kern.ohneauftrag import (ERKLAER_HINWEIS, FRAGE_HINWEIS, NOCHMAL_HINWEIS, SUCH_HINWEIS, Auftrag, git_tat, ist_nein, kein_auftrag, loescht_dateien, nicht_verstanden, nur_suchen,  # noqa: E402
+                              spricht_von_git, veraendert, will_verstehen)
 from kern.project import Project  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
@@ -261,3 +261,45 @@ def test_files_named_by_git_are_not_called_missing(tmp_path):
                   {"role": "tool", "name": "git_log", "content": "e936636 neu_2.py"},
                   {"role": "tool", "name": "run_command", "content": "$ python x\n[exit code 1, 0.1s]\nfehlt.py: not found"}]
     assert ag._claimed_missing_files("`ausland.py`, `neu_2.py`, `fehlt.py`, `erfunden.py`") == ["fehlt.py", "erfunden.py"]
+
+
+# ---------- „Erkläre mir, wann der Adapter umschaltet“ (Bericht vom 26.12.2026): richtig, aber kaum zu verstehen
+ERKLAERE = "Erkläre mir, wann der Adapter zwischen einer und drei Phasen umschaltet. Nenne die Stellen im Code"
+
+
+@pytest.mark.parametrize("text, ja", [
+    (ERKLAERE, True), ("Wie funktioniert das Umschalten?", True), ("Wann startet das Laden?", True), ("Warum ist x leer?", True),
+    ("Was macht rabatt()?", True), ("Lies main.js und erkläre mir den Ablauf", True), ("How does the login work?", True),
+    ("Explain the structure of this project to me", True), ("Ich habe es nicht direkt verstanden", True),
+    ("Suche nach Logikfehlern und erkläre sie", False), ("Prüfe den Code und beschreibe die Fehler", False),
+    ("Review the code and explain the issues", False), ("Wie viele Tests gibt es?", False), ("Gibt es Bugs?", False),
+    ("Behebe den Fehler in a.py", False), ("Welche Branches gibt es?", False),
+])
+def test_who_wants_an_explanation(text, ja):
+    assert will_verstehen(text) is ja
+
+
+@pytest.mark.parametrize("text, ja", [
+    ("Ich habe es nicht direkt verstanden", True), ("Das habe ich nicht verstanden.", True), ("Verstehe ich nicht", True),
+    ("Ich verstehe das nicht", True), ("I don't understand", True), ("I didn't get it", True),
+    ("Ich verstehe den Fehler nicht, bitte behebe ihn", False), ("Der Parser versteht Umlaute nicht", False),
+    ("Verstanden, mach weiter", False), ("Das ist nicht schlimm, hab es verstanden", False),
+])
+def test_not_understood(text, ja):
+    assert nicht_verstanden(text) is ja
+
+
+def test_explanation_comes_in_plain_words_first(tmp_path):
+    ag, fragen, _ = _agent(tmp_path, ["`f()` (a.py:1)", "Einfacher.", "Ein Fund.", "Fertig."], selftest=False)
+    for text in (ERKLAERE, "Ich habe es nicht direkt verstanden", "Suche nach Logikfehlern.", "Setze x in a.py auf 2."):
+        ag.run_turn(text)
+    erklaere, nochmal, suche, aendern = [m["content"] for m in ag.history if m["role"] == "user" and m.get("_turn")][:4]
+    assert ERKLAER_HINWEIS in erklaere and NOCHMAL_HINWEIS not in erklaere
+    assert ERKLAER_HINWEIS in nochmal and NOCHMAL_HINWEIS in nochmal and FRAGE_HINWEIS in nochmal
+    assert SUCH_HINWEIS in suche and ERKLAER_HINWEIS not in suche + aendern
+
+
+def test_explain_command_gets_the_same_hint(tmp_path):
+    ag, _, _ = _agent(tmp_path, ["x ist eine Zahl."])
+    ag.run_turn("/explain a.py")
+    assert ERKLAER_HINWEIS in ag.history[0]["content"]
