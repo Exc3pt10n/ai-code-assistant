@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.61 – 27.12.2026
+
+**Neu**
+- **Geschäftsregeln aus Excel:** `/excel preise.xlsx` liest die Formeln einer Arbeitsmappe und erklärt die Regeln darin in einfachen Worten, jede mit ihren Zellen. Danach zählt die App nach, ob eine Formel fehlt. Die Datei liegt im Projekt oder du ziehst sie in den Chat.
+- **Als Code, verglichen mit Excel:** `/excel preise.xlsx als Python` schreibt die Regeln als Programm. Die App führt es mit den Eingaben aus der Datei aus und vergleicht die Ergebnisse mit denen, die Excel gespeichert hat. Fehlen sie, hängen sie vom heutigen Tag ab oder hat Excel die Datei nicht durchgerechnet, gilt der Vergleich nicht als bestanden.
+- **Grenzen:** Gelesen werden .xlsx und .xlsm, Makros nicht. ABAP lässt sich hier nicht ausführen und bleibt ungeprüft. Wie gut kleine Modelle verschachtelte Formeln erklären, ist noch nicht gemessen.
+
 ## 0.30.60 – 27.12.2026
 
 **Behoben**

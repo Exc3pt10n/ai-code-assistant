@@ -2242,7 +2242,7 @@ def test_attachments_are_stored_and_classified(tmp_path, monkeypatch):
     monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
     t = attachments.save("fehler.log", _b64("Traceback: ÄÖÜ\n".encode("utf-8")))
     i = attachments.save("../../evil/Bild.png", "data:image/png;base64," + _b64(PNG_1PX))
-    b = attachments.save("daten.xlsx", _b64(b"PK\x03\x04\x00\x00binary"))
+    b = attachments.save("daten.zip", _b64(b"PK\x03\x04\x00\x00binary"))
     assert (t["kind"], i["kind"], b["kind"]) == ("text", "image", "binary")
     assert i["name"] == "Bild.png" and attachments.path(i["id"]).parent.parent == attachments.root()
     assert attachments.read_text(t["id"]).startswith("Traceback: ÄÖÜ")

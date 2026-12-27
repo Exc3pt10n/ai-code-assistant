@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.61 – December 27, 2026
+
+**New**
+- **Business rules from Excel:** `/excel prices.xlsx` reads the formulas of a workbook and explains the rules in plain words, each with its cells. The app then counts whether a formula is missing. The file can be in the project, or you drag it into the chat.
+- **As code, compared with Excel:** `/excel prices.xlsx as Python` writes the rules as a program. The app runs it with the inputs from the file and compares the results with the ones Excel saved. If they are missing, depend on today's date or Excel has not calculated the file, the comparison does not count as passed.
+- **Limits:** .xlsx and .xlsm are read, macros are not. ABAP cannot run here and stays unchecked. How well small models explain nested formulas has not been measured yet.
+
 ## 0.30.60 – December 27, 2026
 
 **Fixed**
