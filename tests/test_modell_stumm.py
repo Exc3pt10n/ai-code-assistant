@@ -46,6 +46,10 @@ def stumm():
 
     threading.Thread(target=annehmen, daemon=True).start()
     yield f"http://127.0.0.1:{srv.getsockname()[1]}", offen, getrennt
+    try:
+        srv.shutdown(socket.SHUT_RDWR)     # weckt accept(): close() allein tut das unter Linux nicht, der Faden nähme später
+    except OSError:                        # Anfragen anderer Tests an und ließe sie hängen
+        pass
     srv.close()
 
 
