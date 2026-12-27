@@ -2,10 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.64 – December 27, 2026
+
+**Changed**
+- **Clearer settings:** Instead of four long pages there are now short pages sorted by topic: General, Model, Workflow, Internet, Git and GitHub, Programming languages, the extensions and “About and help”. Every setting has one short sentence, with details under “More”. The navigation, “Saved” and “Done” stay visible while scrolling, and the window keeps its size when you switch pages. Your settings stay as they are.
+
 ## 0.30.63 – December 27, 2026
 
 **New**
-- **Mention of AI Code Assistant and the AI model:** Commits and pull requests a model has worked on now end with a line that names the model and links to AI Code Assistant. If several models worked on them, all are listed. Commits you make without the app stay unchanged. To turn it off: Settings → General.
+- **Mention of AI Code Assistant and the AI model:** Commits and pull requests a model has worked on now end with a line that names the model and links to AI Code Assistant. If several models worked on them, all are listed. Commits you make without the app stay unchanged. To turn it off: Settings → Git and GitHub.
 
 ## 0.30.60 – December 27, 2026
 
