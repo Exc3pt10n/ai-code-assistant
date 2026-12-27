@@ -11,6 +11,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Purchased credit:** If your plan includes no credit, the app said “100% used” even though you had bought some. It now shows the amount that is left.
 - **Recommended models:** The line “Memory: 24,576 tokens” is gone. It was no longer right, because the app now chooses the memory to fit your graphics card.
 
+## 0.30.49 – December 27, 2026
+
+**Improved**
+- **Git diffs in larger parts:** Large cloud models with 131,072 tokens or more now get up to 60,000 instead of 12,000 characters at once when they compare changes. They need fewer steps for it. Local models stay at 12,000 characters.
+
 ## 0.30.48 – December 27, 2026
 
 **New**

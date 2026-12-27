@@ -11,6 +11,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Gekauftes Guthaben:** Enthält dein Tarif kein Guthaben, stand dort „100 % verbraucht“, obwohl du welches dazugekauft hattest. Jetzt zeigt die App den Betrag, der noch da ist.
 - **Empfohlene Modelle:** Die Angabe „Gedächtnis: 24.576 Token“ ist weg. Sie passte nicht mehr, weil die App das Gedächtnis inzwischen nach deiner Grafikkarte wählt.
 
+## 0.30.49 – 27.12.2026
+
+**Verbessert**
+- **Git-Vergleiche am Stück:** Große Cloud-Modelle ab 131.072 Token bekommen beim Vergleichen von Änderungen bis zu 60.000 statt 12.000 Zeichen auf einmal. Sie brauchen dafür weniger Schritte. Für lokale Modelle bleibt es bei 12.000 Zeichen.
+
 ## 0.30.48 – 27.12.2026
 
 **Neu**
