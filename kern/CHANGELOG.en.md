@@ -12,6 +12,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Larger memory can be selected:** For local models the list sometimes ended at 65,536 tokens even if the model can handle more. It now always goes up to the model's limit. Next to it you see up to which size it has already run at full speed on your PC.
 - **Always an answer when you ask for a search:** When asked to look for or check something, the app could stop after many steps without saying anything. The model now sums up what it has found so far.
 
+## 0.30.46 – December 27, 2026
+
+**New**
+- **See your Ollama cloud usage:** When a cloud model is active, the app shows under “Manage models” and in the model menu how much you have used and when it resets. Depending on your plan, that is session and week or your credit. One click opens Ollama's usage page in the browser. The values come from your Ollama, you do not need a key. This requires Ollama 0.40.1 or newer.
+
 ## 0.30.45 – December 27, 2026
 
 **Fixed**

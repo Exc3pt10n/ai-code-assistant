@@ -12,6 +12,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Größeres Gedächtnis auswählbar:** Bei lokalen Modellen endete die Auswahl manchmal bei 65.536 Token, auch wenn das Modell mehr kann. Jetzt reicht sie immer bis zur Grenze des Modells. Daneben steht, bis zu welcher Größe es auf deinem PC schon mit vollem Tempo lief.
 - **Immer eine Antwort bei Suchaufträgen:** Bat man die App, etwas zu suchen oder zu prüfen, konnte sie nach vielen Schritten anhalten, ohne etwas zu sagen. Jetzt fasst das Modell dann zusammen, was es bis dahin gefunden hat.
 
+## 0.30.46 – 27.12.2026
+
+**Neu**
+- **Nutzung der Ollama-Cloud sehen:** Ist ein Cloud-Modell aktiv, zeigt die App unter „Modelle verwalten“ und im Modell-Menü, wie viel du schon verbraucht hast und wann es neu beginnt. Je nach Tarif sind das Sitzung und Woche oder dein Guthaben. Ein Klick öffnet die Nutzungsseite von Ollama im Browser. Die Werte kommen von deinem Ollama, einen Schlüssel brauchst du nicht. Nötig ist Ollama 0.40.1 oder neuer.
+
 ## 0.30.45 – 27.12.2026
 
 **Behoben**

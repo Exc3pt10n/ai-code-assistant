@@ -327,6 +327,12 @@ body.sb-hidden .sidebar { display: none; }
 .mg-active { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--bg); }
 .mg-active .mg-name { font-size: 16px; font-weight: 600; }
 .mg-active .mg-controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 10px; font-size: 14px; }
+.cn { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
+.cn-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; font-size: 14px; font-weight: 600; }
+.cn-row { display: grid; grid-template-columns: 80px minmax(80px, 1fr) auto; align-items: center; gap: 0 12px; margin-top: 6px; font-size: 14px; }
+.cn-row .progress { margin: 0; }
+.cn-row.warn .progress div { background: var(--warn); }
+.cn-row small { grid-column: 2 / -1; color: var(--muted); font-size: 12px; }
 .mg-active select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 .mg-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .mg-row { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
