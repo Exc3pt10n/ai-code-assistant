@@ -740,6 +740,13 @@ ABGESCHNITTEN_HINWEIS = ("[Your last answer reached the output limit before the 
                          "edit_file, one part per call. Do not repeat your planning.]")
 PLATZ, PLATZ_MAX = 3, 6   # Obergrenze je Antwort als Vielfaches von max_output_tokens: normal, nach einer abgeschnittenen Antwort
 PLATZ_CLOUD = 8           # Cloud-Modell: 24.000 Token, dort kosten sie Sekunden
+
+
+def platz_cloud(settings) -> int:
+    """Antwortlänge für ein Cloud-Modell: höchstens das Viertel des Gedächtnisses, das _fit_history dafür freihält."""
+    return max(PLATZ, min(PLATZ_CLOUD, int(settings["num_ctx"]) // 4 // int(settings.get("max_output_tokens") or 3000)))
+
+
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
 THINK_MAX = 45000        # mehr am Stück nie, auch wenn viel Gedächtnis frei ist (rund 13.000 Token, etwa 4 Minuten)
 THINK_CLOUD = 90000      # Cloud-Modell: Die Grenzen oben sind für 20 bis 100 Token/s lokal gedacht
@@ -1977,7 +1984,7 @@ class Agent:
         # Platz für die Antwort freihalten und die Werkzeugbeschreibungen mitzählen. Zeichen je Token werden
         # gemessen (Code wie C# braucht mehr Tokens je Zeichen als Prosa), nicht fest angenommen.
         cpt = getattr(self, "_cpt", CHARS_PER_TOKEN)
-        reserve = min(int(self.settings.get("max_output_tokens") or 3000) * (PLATZ_CLOUD if schnell(self.settings) else 1),
+        reserve = min(int(self.settings.get("max_output_tokens") or 3000) * (platz_cloud(self.settings) if schnell(self.settings) else 1),
                       num_ctx // 4)
         tools_chars = len(json.dumps(self._tools() or []))
         budget = int(((num_ctx * 0.92 - reserve) * cpt) * scale) - len(self.system or "") - tools_chars - 1500
@@ -3921,7 +3928,7 @@ class Agent:
             ctx_retries = parse_retries = parse_fehler = aussetzer = 0
             abgeschnitten = 0          # hintereinander an der Obergrenze verlorene Werkzeugaufrufe
             if hasattr(self.backend, "platz"):
-                self.backend.platz = PLATZ_CLOUD if schnell(self.settings) else PLATZ
+                self.backend.platz = platz_cloud(self.settings) if schnell(self.settings) else PLATZ
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
@@ -4055,8 +4062,9 @@ class Agent:
                 if hasattr(self.backend, "think_budget"):
                     self.backend.think_budget = think_limit(int(self.settings["num_ctx"]), int(
                         prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)), big, ist_umbau(self._turn_text))
-                    if schnell(self.settings):       # höchstens rund ein Drittel des Gedächtnisses
-                        self.backend.think_budget = min(THINK_CLOUD, int(self.settings["num_ctx"]))
+                    if schnell(self.settings):       # höchstens ein Drittel des freien Gedächtnisses
+                        frei = int(self.settings["num_ctx"]) - prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)
+                        self.backend.think_budget = min(THINK_CLOUD, max(THINK_LIMIT, int(frei / 3 * 3.5)))
                     if kurz:
                         self.backend.think_budget = THINK_SHORT
                 self.backend.laufend, t_ruf = None, time.perf_counter()
@@ -4081,7 +4089,7 @@ class Agent:
                             parse_retries += 1
                             parse_fehler += 1
                             if hasattr(self.backend, "platz"):      # Ollama bis 0.40.25 meldet so auch abgeschnittene Aufrufe
-                                self.backend.platz = 2 * PLATZ_CLOUD if schnell(self.settings) else PLATZ_MAX
+                                self.backend.platz = 2 * platz_cloud(self.settings) if schnell(self.settings) else PLATZ_MAX
                             if self.native_tools and self.settings["tool_mode"] == "auto" \
                                     and (parse_retries == 2 or parse_fehler >= UNLESBAR_MAX):
                                 self._switch_to_text_mode()
@@ -4224,7 +4232,7 @@ class Agent:
                     # dabei galt ein Limit von 3000 Token. Die Datei passte nicht hinein, übrig blieb nur der Satz davor.
                     abgeschnitten += 1
                     if hasattr(self.backend, "platz"):
-                        self.backend.platz = 2 * PLATZ_CLOUD if schnell(self.settings) else PLATZ_MAX
+                        self.backend.platz = 2 * platz_cloud(self.settings) if schnell(self.settings) else PLATZ_MAX
                     no_think_next, kurz_gedacht = ohne_denken, False          # nicht noch einmal von vorn überlegen
                     budget = max(budget, _step + 2)
                     from . import protokoll

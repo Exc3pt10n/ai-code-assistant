@@ -334,7 +334,32 @@ def test_long_cloud_chat_goes_on_with_a_local_model(app, ollama):
     assert all(len(json.dumps(f["messages"], ensure_ascii=False)) / 4 < CTX[KLEIN] for f in ollama.fragen)
 
 
+@pytest.mark.parametrize("ctx", [32768, 65536, CTX[CLOUD]])
+def test_thinking_and_answer_fit_next_to_the_conversation(tmp_path, ollama, ctx):
+    ag, ev = agent(tmp_path, ollama, CLOUD, {"gross.py": "\n".join(f"wert_{i} = berechne({i})" for i in range(3000))})
+    ag.settings.values["num_ctx"] = ctx
+    werte, echt = [], ag.backend.chat
+
+    def chat(model, msgs, tools, *a):
+        werte.append((sum(len(str(m.get("content"))) for m in msgs) / 3.5, ag.backend.think_budget / 3.5, ag.backend.platz * 3000))
+        return echt(model, msgs, tools, *a)
+    ag.backend.chat = chat
+    ollama.skript = [("read_file", {"path": "gross.py", "start_line": i * 400 + 1, "end_line": i * 400 + 400}) for i in range(7)] + ["Ende."]
+    ag.run_turn("Suche bitte nach Logikfehlern in gross.py.")
+    assert not fehler(ev)
+    for belegt, denken, antwort in werte:
+        assert denken <= max(ag_mod.THINK_LIMIT / 3.5, (ctx - belegt) / 2) and antwort <= max(9000, ctx // 4)
+    assert (werte[0][1] * 3.5 >= ag_mod.THINK_CLOUD) == (ctx == CTX[CLOUD])
+
+
 # ---------- Modellvergleich ----------
+def test_fixed_memory_in_the_comparison_means_local_conditions(tmp_path, ollama, monkeypatch):
+    be, st, gesehen = OllamaBackend(ollama.url), settings(tmp_path), []
+    monkeypatch.setattr(compare, "run_task", lambda b, s, m, t, d, stop, z, ctx, **kw: gesehen.append(
+        schnell({**s, "model": m, "num_ctx": ctx})) or {"ok": True, "seconds": 0, "out_tokens": 0})
+    for wahl in (None, 32768, compare.VOLL):
+        compare._run_model(be, st, CLOUD, CLOUD, tmp_path / "v", lambda e: None, lambda: False, 5, tasks=[compare.TASKS[0]], cloud_ctx=wahl)
+    assert gesehen == [False, False, True] and "wie_lokal" in compare.SETTING_KEYS
 def test_comparison_can_use_the_same_memory_as_the_app(tmp_path, ollama):
     be, st = OllamaBackend(ollama.url), settings(tmp_path)
     for wahl, ctx in ((None, 65536), (32768, 32768), (compare.VOLL, CTX[CLOUD])):

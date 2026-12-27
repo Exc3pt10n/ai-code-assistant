@@ -1678,5 +1678,18 @@
  "Meist geht es darum, Pakete zu laden. Der Befehl kennt die Kopie deines Projekts und erreicht in dieser Zeit auch dein Heimnetz. Danach ist das Netz wieder zu.": "This is usually about downloading packages. The command knows the copy of your project and can also reach your home network during this time. Afterwards the network is closed again.",
  "Einmal erlauben": "Allow once",
  "Freiwillig: weitere Nachschlagewerke": "Optional: more references",
- "Das geöffnete Projekt braucht sie nicht. In passenden Projekten und im Modellvergleich kann das Modell darin nachsehen, ob es einen Namen wirklich gibt.": "The open project does not need them. In matching projects and in the model comparison, the model can look up in them whether a name really exists."
+ "Das geöffnete Projekt braucht sie nicht. In passenden Projekten und im Modellvergleich kann das Modell darin nachsehen, ob es einen Namen wirklich gibt.": "The open project does not need them. In matching projects and in the model comparison, the model can look up in them whether a name really exists.",
+ "Sitzung": "Session",
+ "Woche": "Week",
+ "Guthaben": "Credit",
+ "erneuert sich am {0}": "renews on {0}",
+ "beginnt neu: {0}": "resets: {0}",
+ "noch {0} von {1}": "{0} of {1} left",
+ "{0} verbraucht": "{0} used",
+ "Nutzung wird abgefragt …": "Checking usage …",
+ "Dazu gekauftes Guthaben: {0}": "Plus purchased credit: {0}",
+ "Nutzung der Ollama-Cloud": "Ollama cloud usage",
+ "Auf ollama.com öffnen": "Open on ollama.com",
+ "Nutzungsseite von Ollama im Browser öffnen": "Open Ollama's usage page in the browser",
+ "Cloud-Nutzung": "Cloud usage"
 }

@@ -279,7 +279,7 @@ def label(entry: str) -> str:
 STUMM = "der Modell-Server hat gar nicht geantwortet"
 
 SETTING_KEYS = ("backend", "ollama_url", "openai_url", "num_ctx", "max_output_tokens", "tool_mode",
-                "max_steps", "command_timeout", "lint", "beweis")
+                "max_steps", "command_timeout", "lint", "beweis", "wie_lokal")
 
 
 def messrahmen(settings) -> str:
@@ -686,6 +686,9 @@ def _run_model(backend, base_settings, model, name, root, emit, should_stop, tas
                "suite": suite}
         emit({"type": "compare", "phase": "modell_fertig", "result": res})
         return res
+    # Mit fester Größe gelten auch in der Cloud die knappen Grenzen für lokale Modelle: Bei der Gegenprobe soll sich nur das
+    # Modell unterscheiden, und ältere Ergebnisse bleiben vergleichbar.
+    base_settings = {**(base_settings if isinstance(base_settings, dict) else base_settings.values), "wie_lokal": is_cloud_model(model) and cloud_ctx != VOLL}
     load_s = round(time.perf_counter() - t0, 1)
     res = {"model": name, "quality": quality, "load_s": load_s, "gpu_percent": gpu_share(backend, model), "num_ctx": ctx,
            "tasks": [], "suite": suite}

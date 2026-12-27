@@ -91,6 +91,8 @@ def schnell(settings) -> bool:
     """Cloud-Modell mit brauchbarem Gedächtnis? Dann kosten Nachdenken und lange Antworten Sekunden statt Minuten.
 
     Hängt am Tempo, nicht am Platz: Wer das Gedächtnis kleiner wählt, um Kontingent zu sparen, wird sonst doch gebremst."""
+    if settings.get("wie_lokal"):         # Modellvergleich: gleiche Bedingungen wie für ein lokales Modell
+        return False
     return is_cloud_model(settings.get("model")) and int(settings.get("num_ctx") or 0) >= SCHNELL_AB
 
 

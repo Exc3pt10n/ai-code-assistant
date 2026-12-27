@@ -1692,5 +1692,11 @@
  "Syntax, Klammern und Variablen prüfen, auch in AMDP-Methoden": "Check syntax, brackets and variables, also in AMDP methods",
  "Hinweise auf unbekannte SAP-Klassen, Methoden und Parameter (SAP-Standard zum Nachschlagen)": "Hints on unknown SAP classes, methods and parameters (SAP standard for looking things up)",
  "Das Cloud-Modell ist gerade nicht erreichbar – AI Code Assistant versucht es in {0} Sekunden noch einmal ({1} von {2}) …": "The cloud model cannot be reached right now – AI Code Assistant tries again in {0} seconds ({1} of {2}) …",
- "Die Verbindung zum Cloud-Modell brach mitten in der Antwort ab.": "The connection to the cloud model broke off in the middle of the answer."
+ "Die Verbindung zum Cloud-Modell brach mitten in der Antwort ab.": "The connection to the cloud model broke off in the middle of the answer.",
+ "Dein Ollama kann die Nutzung noch nicht melden. Das geht ab Ollama {0}.": "Your Ollama cannot report usage yet. This works from Ollama {0} on.",
+ "Ollama ist nicht angemeldet. Melde dich im Ollama-Programm an oder führe `ollama signin` im Terminal aus.": "Ollama is not signed in. Sign in using the Ollama app or run `ollama signin` in the terminal.",
+ "Die Nutzung wurde gerade zu oft abgefragt. Versuch es in einer Minute noch einmal.": "Usage was requested too often just now. Try again in a minute.",
+ "Ollama konnte die Nutzung nicht abrufen: {0}": "Ollama could not retrieve the usage: {0}",
+ "Ollama hat die Nutzung in einer unbekannten Form gemeldet.": "Ollama reported the usage in an unknown format.",
+ "Die Cloud-Nutzung gibt es nur mit Ollama.": "Cloud usage is only available with Ollama."
 }
