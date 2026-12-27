@@ -92,6 +92,10 @@
  ],
  "auftrag": [
   "Behebe den Fehler in rechner.py.",
+  "Berichtige den Fehler in shop.py.",
+  "Berichtige bitte die Summen in rechnung.py",
+  "Kannst du die Summe berichtigen?",
+  "In der View stehen Namen, die es in UI5 nicht gibt. Finde und berichtige sie alle.",
   "Der Login schlägt bei E-Mails mit Großbuchstaben fehl. Repariere das und schreib einen Test.",
   "Finde und behebe den Fehler.",
   "Prüfe main.js und korrigiere die Fehler.",

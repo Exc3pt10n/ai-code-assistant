@@ -92,7 +92,7 @@ _PATHISH = re.compile(r"^[\w./\\-]+\.[\w]+$|^[\w./\\-]*/[\w.-]+$")
 ACTION_WORDS = re.compile(
     r"\b(fix|repair|change|implement|add|create|write|refactor|rename|update|remove|delete|"
     r"reparier\w*|behebe?\w*|änder\w*|implementier\w*|füg\w*|erstell\w*|schreib\w*|"
-    r"ergänz\w*|benenn\w*|entfern\w*|lösch\w*|korrigier\w*|pass\w* an|bau\w*|"
+    r"ergänz\w*|benenn\w*|entfern\w*|lösch\w*|korrigier\w*|berichtig\w*|beseitig\w*|pass\w* an|bau\w*|"
     r"erweiter\w*|umsetz\w*|extend|programmier\w*|entwickl\w*|entwickel\w*)\b", re.IGNORECASE)
 
 FIX_WORDS = re.compile(
@@ -118,7 +118,7 @@ ANNOUNCE_WORDS = re.compile(
     r"\b(ich werde|ich erstelle|ich baue|ich erweitere|lass mich|als nächstes|i will|i'll|let me)\b", re.I)
 
 REPORT_WORDS = re.compile(
-    r"\b(audit\w*|analys\w*|analyz\w*|review\w*|übersicht\w*|überblick\w*|bericht\w*|report\w*|"
+    r"\b(audit\w*|analys\w*|analyz\w*|review\w*|übersicht\w*|überblick\w*|bericht(?!ig)\w*|report\w*|"
     r"zusammenfass\w*|summar\w*|dokumentation|erklär\w*|explain\w*|beschreib\w*|bewert\w*|einschätz\w*|"
     r"gutachten|bestandsaufnahme|overview)\b", re.IGNORECASE)
 # „Schau nach, ob es Logikfehler gibt“, „Gibt es Bugs?“: nachsehen und berichten, nicht ändern (gesehen 21.12.2026:
@@ -226,7 +226,7 @@ def is_report_request(text: str) -> bool:
 # nur Aufforderungen am Satzanfang, keine Fragen, keine Verneinung.
 _SENTENCE = re.compile(r"\n+|(?<=[.!?;:])\s+")
 _LEAD = r"^\s*(?:(?:\d+[.)]|[-*•])\s*)?(?:(?:bitte|dann|danach|anschließend|please|then|and|und)\s+)*"
-_DO_CHANGE = re.compile(_LEAD + r"(?:behebe?|korrigiere?|ändere?|implementiere?|ersetze?|lösche?|entferne?|refaktoriere?|"
+_DO_CHANGE = re.compile(_LEAD + r"(?:behebe?|korrigiere?|berichtige?|beseitige?|ändere?|implementiere?|ersetze?|lösche?|entferne?|refaktoriere?|"
                         r"fix|correct|implement|replace|delete|remove|rename|refactor)\b", re.IGNORECASE)
 _DO_MAKE = re.compile(_LEAD + r"(?:schreibe?|erstelle?|lege?|baue?|füge?|ergänze?|write|create|add|build)\b", re.IGNORECASE)
 _MAKE_WHAT = re.compile(r"\b(?:tests?|unittests?|dateien?|files?|klassen?|class|funktion(?:en)?|function|methoden?|method)\b",
