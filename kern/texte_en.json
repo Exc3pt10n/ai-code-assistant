@@ -1732,5 +1732,8 @@
  "AICA kennt diesen Schlüssel noch nicht. Er muss erst in eine Version aufgenommen werden.": "AICA does not know this key yet. It has to be added to a version first.",
  "Dein GitHub-Konto darf hier nichts veröffentlichen.": "Your GitHub account is not allowed to publish here.",
  "Der Entwurf hat sich inzwischen geändert. Sieh ihn dir bitte noch einmal an.": "The draft has changed in the meantime. Please look at it again.",
- "Diese Version ist nicht vom Herausgeber unterschrieben, sie wird deshalb nicht installiert.": "This version is not signed by the publisher, so it is not installed."
+ "Diese Version ist nicht vom Herausgeber unterschrieben, sie wird deshalb nicht installiert.": "This version is not signed by the publisher, so it is not installed.",
+ "Erstellt mit {0}": "Created with {0}",
+ "Erstellt mit {0}, KI-Modell: {1}": "Created with {0}, AI model: {1}",
+ "Erstellt mit {0}, KI-Modelle: {1}": "Created with {0}, AI models: {1}"
 }

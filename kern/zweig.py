@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import gitchat, sprache, warteschlange, zweigname
+from . import gitchat, herkunft, sprache, warteschlange, zweigname
 from .gitchat import GitError, git
 from .github import SECRET_PATTERNS, default_branch
 
@@ -68,7 +68,7 @@ def _tracked_open(root: Path) -> bool:
     return bool(git(root, "status", "--porcelain", "--untracked-files=no").strip())
 
 
-def leave(root: Path, message: str = "") -> dict:
+def leave(root: Path, message: str = "", modelle=None) -> dict:
     """„Neu vom Hauptzweig“: offene Änderungen auf dem Aufgaben-Zweig als Commit sichern (nur lokal), dann zum
     Hauptzweig. Ein leerer Zweig verschwindet, einer mit Inhalt bleibt liegen."""
     root = Path(root)
@@ -84,7 +84,10 @@ def leave(root: Path, message: str = "") -> dict:
             "-c", f"user.name={warteschlange.FALLBACK_NAME}", "-c", f"user.email={warteschlange.FALLBACK_MAIL}"]
         git(root, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
             inp=_nul(":(literal)" + f for f in gitchat.addable(root, files)))
-        git(root, *who, "commit", "-q", "--no-verify", "-m", message or sprache.t("Zwischenstand von {0}", branch))
+        message = message or sprache.t("Zwischenstand von {0}", branch)
+        if modelle and (wer := modelle(files)):         # Hinweis auf App und KI-Modell, nur wenn ein Modell beteiligt war
+            message = herkunft.unter_commit(message, wer)
+        git(root, *who, "commit", "-q", "--no-verify", "-m", message)
     if _tracked_open(root):
         raise GitError(sprache.t("Es gibt noch offene Änderungen, die nicht gesichert werden konnten (z. B. Dateien mit "
                        "Zugangsdaten). Bitte zuerst hochladen oder rückgängig machen."))

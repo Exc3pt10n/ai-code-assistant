@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.63 – 27.12.2026
+
+**Neu**
+- **Hinweis auf AI Code Assistant und das KI-Modell:** Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht jetzt eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Haben mehrere Modelle daran gearbeitet, stehen alle da. Commits, die du ohne die App machst, bleiben unverändert. Abschalten: Einstellungen → Allgemein.
+
 ## 0.30.60 – 27.12.2026
 
 **Behoben**
