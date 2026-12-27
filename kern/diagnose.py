@@ -2,7 +2,7 @@
 
 Statt einzelne Dateien aus dem Datenordner herauszusuchen, legt ein Knopf ein Paket an, das man weitergeben
 kann. Schlüssel und Passwörter, die die App kennt (GitHub, Websuche, Datenbanken, MCP-Server), werden in allen
-Dateien unkenntlich gemacht. Sehr kurze lassen sich nicht zuverlässig ersetzen – dann steht ein Hinweis im Bericht. Dateipfade und Code aus den eigenen Projekten bleiben enthalten – darauf weist die Oberfläche hin.
+Dateien unkenntlich gemacht, ebenso Werte aus .env und Ähnlichem und was an Form oder Namen als Schlüssel zu erkennen ist. Sehr kurze lassen sich nicht zuverlässig ersetzen – dann steht ein Hinweis im Bericht. Dateipfade und Code aus den eigenen Projekten bleiben enthalten – darauf weist die Oberfläche hin.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import __version__, geheim, programmpfad, protokoll, sprache
+from . import __version__, geheim, geheimdateien, github, programmpfad, protokoll, sprache
 from .config import data_dir
 
 SECRET_KEY = re.compile(r"token|key|secret|password|passwort", re.I)
@@ -44,11 +44,29 @@ def _clean_settings(values: dict) -> tuple[dict, list[str]]:
     return out, secrets
 
 
+# Zugangsdaten, die nur in den Verläufen stehen, weil das Modell eine Datei gelesen hat: an der Form oder am Namen davor
+# erkannt. Verläufe sind JSON, teils in JSON: Vor Anführungszeichen und statt Zeilenumbrüchen steht dort „\\“.
+_FORMEN = [re.compile(r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))" + rx.pattern.removeprefix(r"\b")) for name, rx in github.SECRET_RULES
+           if "schlüssel" in name.lower() and name not in ("Privater Schlüssel", "Passwort/Schlüssel im Code")]
+_KEIN_WERT = re.compile(rf"(?i){geheimdateien._NICHTS.pattern}|[\d.]+|str(?:ing)?|bytes|any|object")
+_PEM = re.compile(r"""-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[^"']*?(?:-----END[^"'-]*-----|(?=["'])|\Z)""")
+_WORT = (r"[\w.-]{0,40}?(?:passwor[dt]|passwd|pwd|passphrase|secret|(?<!max_)token|api[_-]?key|access[_-]?key|"
+         r"private[_-]?key)[\w.-]{0,40}")
+_IN_ANFUEHRUNG = re.compile(rf"""(?i)(?P<vor>(?<![\w.-]){_WORT}\\*["']?\s{{0,3}}(?:=>|[=:])\s{{0,3}}\\*["'])(?P<wert>[^\s"'\\]{{4,}})(?=\\*["'])""")
+_IN_ZEILE = re.compile(rf"""(?im)(?P<vor>(?:^|\\n|["'|])\s{{0,20}}(?:export\s+)?{_WORT}\s{{0,3}}[=:]\s{{0,3}})"""
+                       r"""(?P<wert>[^\s"'\\(){}\[\],]{4,})(?=\s|\\|["']|$)""")
+
+
 def _redact(text: str, secrets: list[str]) -> str:
     for s in secrets:
         if len(s) >= 6:
             text = text.replace(s, "***")
-    return protokoll.redact(text)
+    text = _PEM.sub("***", protokoll.redact(text))
+    for rx in _FORMEN:
+        text = rx.sub("***", text)
+    for rx in (_IN_ANFUEHRUNG, _IN_ZEILE):
+        text = rx.sub(lambda m: m[0] if _KEIN_WERT.fullmatch(m["wert"]) else m["vor"] + "***", text)
+    return text
 
 
 def target_dir() -> Path:
@@ -68,7 +86,8 @@ def hinweis() -> str:
           "nachsehen.", protokoll.MIN_LEN)
 
 
-def build(dest: Path | None = None, extra: dict | None = None, laufend: dict | None = None) -> Path:
+def build(dest: Path | None = None, extra: dict | None = None, laufend: dict | None = None,
+          projekt: Path | None = None) -> Path:
     """Legt das Paket an und gibt seinen Pfad zurück. laufend: Zwischenstand eines Auftrags, der noch arbeitet."""
     base = data_dir()
     dest = dest or target_dir()
@@ -88,6 +107,13 @@ def build(dest: Path | None = None, extra: dict | None = None, laufend: dict | N
             protokoll.error("Fehlerbericht: Zugangsdaten lesen", e)
     for s in secrets:
         protokoll.add_secret(s)
+    if projekt:                                                # Werte aus .env und Ähnlichem des offenen Projekts
+        try:
+            for stark, _ in geheimdateien.Verdecker(projekt)._werte(()).values():
+                secrets += [f for w in sorted(stark, key=len, reverse=True) for f in dict.fromkeys(
+                    (json.dumps(json.dumps(w, ensure_ascii=False)[1:-1], ensure_ascii=False)[1:-1], json.dumps(w, ensure_ascii=False)[1:-1], w))]
+        except (OSError, ValueError) as e:
+            protokoll.error("Fehlerbericht: Zugangsdaten des Projekts lesen", e)
     info = {"version": __version__, "zeit": time.strftime("%Y-%m-%d %H:%M:%S"),
             "system": platform.platform(), "python": sys.version.split()[0], **(extra or {})}
     if hinweis():

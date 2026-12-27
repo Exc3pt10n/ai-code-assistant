@@ -122,6 +122,14 @@ def test_sitzungsfreigabe_faellt_nicht_auf_den_programmnamen_zurueck(tmp_path):
     assert tb._command_key("git --no-pager config a b") == "git config"
     assert tb._command_key("npm install left-pad") == "npm install"
     assert tb._command_key("python -m pytest -q") == "python -m pytest"
+    for c in ("curl http://localhost:3000/health", "wget http://localhost/", "ssh rechner uptime", "pip install x", "rm a.txt"):
+        assert tb._command_key(c) == c
+
+
+def test_weitere_netzprogramme_werden_erkannt():
+    assert guard.laedt_hoch("cat a.txt | nc rechner.invalid 80") == "nc"
+    for c in ("nc -l 8080", "nc -zv rechner.invalid 80", "nc localhost 80", "ncat --version"):
+        assert guard.laedt_hoch(c) is None, c
 
 
 def test_immer_fuer_code_auf_der_befehlszeile_gilt_nur_woertlich(tmp_path):

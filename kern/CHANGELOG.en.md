@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.55 – December 27, 2026
+
+**Improved**
+- **“Always allow” is more precise:** For programs that use the network, delete files or install packages, the app now remembers only the exact command shown. Tests and other project commands can still be allowed for all calls with one click.
+- **Private repositories only with your OK:** If the model wants to read or download a private GitHub repository that does not belong to the open project, the app asks once per repository, even with “Everything without asking”. One click allows all of them until restart. Unattended tasks do not wait; the app declines there.
+- **Error report with fewer credentials:** The app now also removes values from `.env` and similar files of the open project, and everything recognizable as a key or password by its form or name. Still look inside before you pass it on.
+- **Signed updates, groundwork:** The app can now check whether a new version is signed by the publisher. This will be switched on with one of the next versions. Nothing changes for you, updates still arrive by themselves.
+- **Sending data:** More network programs trigger the question that already exists for uploads.
+
 ## 0.30.54 – December 27, 2026
 
 **Fixed**

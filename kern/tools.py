@@ -246,6 +246,7 @@ TOOL_NAMES = {t["function"]["name"] for t in TOOL_SPECS}
 WEB_TOOLS = {"web_search", "web_fetch"}
 KEY_IN_WEB = ("Error: this contains a secret key stored in the app. Keys never go into web addresses or searches. "
               "Leave the key out.")
+GITHUB_NEIN = "The user did not allow access to this private repository. Continue without it and do not try another way."
 PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
 REPO_TOOLS = {"open_repository"}           # D2: fremdes GitHub-Projekt zum Lesen holen (nur freier Chat)
@@ -865,6 +866,7 @@ class Toolbox:
         self.require_read = require_read
         self.auftrag: ohneauftrag.Auftrag | None = None       # was der Nutzer verlangt hat (setzt der Agent je Auftrag)
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
+        self.gh_erlaubt: set[str] = set()   # private Repositories, denen der Nutzer zugestimmt hat; "*" = alle (bis zum Neustart)
         self.web_always: set[str] = set()   # „Immer erlauben“ (bis zum Neustart): Rechnernamen, "" = Suche
         self._teststand: dict[str, tuple] = {}      # Testdatei → ((Zeit, Größe), Inhalt) vor dem letzten Befehl
         self.tests_vorher: dict[str, str] = {}      # Testdateien, die ein Befehl geändert hat: Inhalt davor, je Auftrag
@@ -2001,8 +2003,8 @@ class Toolbox:
             return ""
         if _verkettet(command):
             return command.strip()              # „Immer“ für den Anfang gälte sonst auch für alles Angehängte
-        if freigaben.weit(command):
-            return command.strip()              # „python -c …“, „bash x.sh“, „timeout 60 …“: nur genau dieser Befehl
+        if freigaben.weit(command) or freigaben.nur_woertlich(command):
+            return command.strip()              # „python -c …“, „bash x.sh“, „curl …“: nur genau dieser Befehl
         parts = parts[:1] + parts[freigaben.ueberspringen(parts):]     # „git --no-pager diff“ wie „git diff“
         key = parts[0]
         if (freigaben.programmname(key) in freigaben.MEHRZWECK or key in ("npx", "mvn")) and len(parts) > 1:
@@ -2562,20 +2564,43 @@ class Toolbox:
             raise ValueError(sprache.t("Repository '{0}' nicht gefunden. Mit github_repos auflisten.", repo))
         return hit
 
+    def _permit_github(self, client, action: str, repo: str = "") -> bool:
+        """Private Repositories außer dem des Projekts nur nach einem Ja, einmal je Repository. repo "" = die Namensliste."""
+        name = repo.lower()
+        if "*" in self.gh_erlaubt or name in self.gh_erlaubt or repo and name == (client.repo_name(self.project.root) or "").lower():
+            return True
+        if self.settings.get("unattended"):
+            return False
+        ans = self.ask("github_private", {"action": action, "name": repo})
+        if ans in ("ja", "immer"):
+            self.gh_erlaubt.add("*" if ans == "immer" else name)
+            return True
+        return False
+
     def t_github_repos(self, filter: str = "") -> ToolResult:   # noqa: A002 – Name kommt vom Modell
+        client = self._github()
         try:
-            repos = self._github().repos()
+            repos = client.repos()
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
+        if any(r["private"] for r in repos) and not self._permit_github(client, "list"):
+            repos = [r for r in repos if not r["private"]]
+            hinweis = "\n[Private repositories are not listed: the user did not allow it. Do not ask again in this task.]"
+        else:
+            hinweis = ""
         f = str(filter or "").lower()
         repos = [r for r in repos if f in r["full_name"].lower()] if f else repos
         lines = [f"{r['full_name']} ({'private' if r['private'] else 'public'})"
                  + (f" – {r['description']}" if r["description"] else "") for r in repos[:100]]
-        return ToolResult("\n".join(lines) or "No repositories.", f"{len(repos)} Repositories")
+        return ToolResult(("\n".join(lines) or "No repositories.") + hinweis, f"{len(repos)} Repositories")
 
     def t_github_read(self, repo: str, path: str = "") -> ToolResult:
+        client, repo = self._github(), str(repo).strip()
         try:
-            res = self._github().read(str(repo).strip(), str(path or ""))
+            res = client.read(repo, str(path or ""))
+            info = client.repo_info(repo)                   # unklar gilt als privat
+            if (info is None or info["private"]) and not self._permit_github(client, "read", repo):
+                return ToolResult(GITHUB_NEIN, sprache.t("abgelehnt"), ok=False)
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         if res["type"] == "dir":
@@ -2591,6 +2616,8 @@ class Toolbox:
         client = self._github()
         try:
             hit = self._gh_repo(client, repo)
+            if hit["private"] and not self._permit_github(client, "clone", hit["full_name"]):
+                return ToolResult(GITHUB_NEIN, sprache.t("abgelehnt"), ok=False)
             dest = client.clone(hit)
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)

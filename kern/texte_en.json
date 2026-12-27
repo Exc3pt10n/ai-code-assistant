@@ -1711,5 +1711,21 @@
  "Das Modell hat keine Antwort geschrieben, auch nicht auf Nachfrage. Schick den Auftrag noch einmal oder wähle ein anderes Modell.": "The model wrote no answer, not even when asked again. Send the task again or choose another model.",
  "Die App wurde während dieses Auftrags beendet. Was bis dahin geändert wurde, ist noch da.": "The app was closed during this task. What had been changed by then is still there.",
  "AI Code Assistant führt die Tests aus …": "AI Code Assistant is running the tests …",
- "Tests rot – AI Code Assistant prüft in einer Kopie, ob sie das schon vor der Änderung waren …": "Tests failing – AI Code Assistant is checking in a copy whether they already failed before the change …"
+ "Tests rot – AI Code Assistant prüft in einer Kopie, ob sie das schon vor der Änderung waren …": "Tests failing – AI Code Assistant is checking in a copy whether they already failed before the change …",
+ "Der Freigabe-Schlüssel auf diesem Rechner ist nicht lesbar. Stelle ihn mit dem Sicherungscode wieder her.": "The release key on this computer cannot be read. Restore it with the backup code.",
+ "Windows konnte den Schlüssel nicht verschlüsseln. Er wurde nicht gespeichert.": "Windows could not encrypt the key. It was not saved.",
+ "Auf diesem Rechner gibt es schon einen Freigabe-Schlüssel.": "There is already a release key on this computer.",
+ "AICA kennt schon einen Freigabe-Schlüssel. Stelle ihn mit dem Sicherungscode wieder her.": "AICA already knows a release key. Restore it with the backup code.",
+ "Auf diesem Rechner gibt es keinen Freigabe-Schlüssel.": "There is no release key on this computer.",
+ "Der Sicherungscode ist unvollständig oder enthält einen Tippfehler.": "The backup code is incomplete or contains a typo.",
+ "Dieser Sicherungscode gehört zu einem anderen Schlüssel, den AICA nicht kennt.": "This backup code belongs to a different key that AICA does not know.",
+ "Der Entwurf nennt keinen festen Stand.": "The draft does not name a fixed commit.",
+ "Der Stand des Entwurfs gehört nicht zum Zweig {0}.": "The draft's commit does not belong to the branch {0}.",
+ "Dem Entwurf liegen keine Prüfsummen bei.": "The draft comes without checksums.",
+ "Der Entwurf passt nicht zum Quelltext auf GitHub. Gib ihn nicht frei.": "The draft does not match the source code on GitHub. Do not release it.",
+ "Das Installationsprogramm passt nicht zu den Prüfsummen. Gib den Entwurf nicht frei.": "The installer does not match the checksums. Do not release the draft.",
+ "AICA kennt diesen Schlüssel noch nicht. Er muss erst in eine Version aufgenommen werden.": "AICA does not know this key yet. It has to be added to a version first.",
+ "Dein GitHub-Konto darf hier nichts veröffentlichen.": "Your GitHub account is not allowed to publish here.",
+ "Der Entwurf hat sich inzwischen geändert. Sieh ihn dir bitte noch einmal an.": "The draft has changed in the meantime. Please look at it again.",
+ "Diese Version ist nicht vom Herausgeber unterschrieben, sie wird deshalb nicht installiert.": "This version is not signed by the publisher, so it is not installed."
 }

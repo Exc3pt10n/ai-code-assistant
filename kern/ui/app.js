@@ -864,11 +864,15 @@ function renderUpdate() {
       <button class="btn primary" id="uInstall">Installieren</button>`;
   } else if (u.status === "installing") {
     bar.innerHTML = T`<span>Update auf Version ${esc(u.latest || "")} wird installiert …</span>`;
+  } else if (u.freigabe) {                    // nur beim Herausgeber
+    bar.innerHTML = T`<span>Version <b>${esc(u.freigabe)}</b> wartet auf deine Freigabe.</span>
+      <button class="btn primary" id="uFreigabe">Ansehen</button>`;
   } else {
     return (bar.hidden = true);
   }
   bar.hidden = false;
   if ($("uRestart")) $("uRestart").onclick = restartApp;
+  if ($("uFreigabe")) $("uFreigabe").onclick = () => openSettings("updates");
   if ($("uInstall")) $("uInstall").onclick = () => api("/api/update/install", {}).catch((e) => toast(e.message));
 }
 
@@ -900,6 +904,63 @@ function updateStatusHtml() {
   if (u.status === "installed") t = T`Version ${esc(u.latest)} installiert – aktiv nach einem Neustart.`;
   if (u.message) t = esc(u.message);
   return T`<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}`;
+}
+
+// Versionen freigeben: Der Server meldet „darf“ nur, wenn das GitHub-Konto in das Update-Repository schreiben darf.
+// Alle anderen sehen hier nichts.
+async function fillFreigabe(daten) {
+  const box = $("freigabeBox");
+  let d = daten;
+  if (!d && S.update && S.update.token_set) d = await api("/api/freigabe", {}).catch(() => null);
+  if (!box || !box.isConnected) return;
+  if (!d || !d.darf) { box.innerHTML = ""; return; }
+  const e = d.entwurf, bereit = d.bekannt && e && !e.fehler;
+  const schluessel = !d.schluessel ? T`
+      <div class="set-help">${d.aktiv ? T("Auf diesem Rechner liegt kein Freigabe-Schlüssel. Stelle ihn mit deinem Sicherungscode wieder her.")
+        : T("Mit einem Schlüssel auf diesem PC unterschreibst du jede Version. AICA installiert dann nur noch Versionen, die du freigegeben hast.")}</div>
+      <div class="set-line">${d.aktiv ? "" : T`<button class="btn primary" id="fgAnlegen">Schlüssel anlegen</button>`}
+        <input class="set-input" id="fgCode" placeholder="${T("Sicherungscode")}" autocomplete="off" spellcheck="false">
+        <button class="btn" id="fgHolen">Wiederherstellen</button></div>`
+    : T`${d.fehler ? `<div class="mcp-err">${esc(d.fehler)}</div>
+        <div class="set-line"><input class="set-input" id="fgCode" placeholder="${T("Sicherungscode")}" autocomplete="off" spellcheck="false">
+        <button class="btn" id="fgHolen">${T("Wiederherstellen")}</button></div>` : T`
+      <div class="set-help">${d.bekannt ? T("Dein Schlüssel ist aktiv. AICA installiert nur Versionen, die du freigegeben hast.")
+        : T("Dein Schlüssel ist angelegt, aber noch nicht aktiv. Sichere zuerst den Sicherungscode und gib dann den öffentlichen Schlüssel weiter, damit er in die nächste Version kommt.")}</div>
+      <div class="set-line"><button class="btn" id="fgSichern">Sicherungscode zeigen</button>
+        <button class="btn" id="fgOeff">Öffentlichen Schlüssel kopieren</button></div>
+      <div id="fgCodeBox"></div>`}`;
+  const entwurf = !e ? T`<div class="set-help">Zurzeit wartet keine Version auf eine Freigabe.</div>` : T`
+      <div class="set-label">Version ${esc(e.version)} wartet</div>
+      ${e.fehler ? `<div class="mcp-err">${esc(e.fehler)}</div>` : T`
+      <div class="set-help">Der Entwurf passt zum Quelltext auf GitHub. Er enthält ${e.anzahl} Änderungen seit ${esc(e.seit)}. Gib ihn nur frei, wenn du sie alle kennst.</div>
+      <ul class="set-help">${e.aenderungen.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+      <div class="set-line"><button class="btn" id="fgAnsehen">Auf GitHub ansehen</button>
+        ${bereit ? T`<button class="btn primary" id="fgFrei">Unterschreiben und veröffentlichen</button>` : ""}</div>`}`;
+  box.innerHTML = T`<div class="mcp-card"><div class="mcp-head"><b>Versionen freigeben</b></div>${schluessel}${entwurf}</div>`;
+
+  const sende = (was, body) => api("/api/freigabe/" + was, body || {}).catch((er) => { toast(er.message); return null; });
+  const an = (id, f) => { if ($(id)) $(id).onclick = f; };
+  an("fgAnlegen", async () => { const r = await sende("anlegen"); if (r) { await fillFreigabe(r); zeigeSicherungscode(); } });
+  an("fgHolen", async () => { const r = await sende("wiederherstellen", { code: $("fgCode").value }); if (r) fillFreigabe(r); });
+  an("fgSichern", zeigeSicherungscode);
+  an("fgOeff", () => navigator.clipboard.writeText(d.oeffentlich).then(() => toast(T("Öffentlicher Schlüssel kopiert.")), () => toast(d.oeffentlich)));
+  an("fgAnsehen", () => openUrl(e.url));
+  an("fgFrei", async () => {
+    $("fgFrei").disabled = true;
+    const r = await sende("freigeben", { version: e.version, commit: e.commit, pruefwert: e.pruefwert });
+    if (r) toast(T`Version ${r.version} ist veröffentlicht.`);
+    fillFreigabe();
+  });
+}
+
+async function zeigeSicherungscode() {
+  const r = await api("/api/freigabe/sicherungscode", {}).catch((er) => { toast(er.message); return null; });
+  const box = $("fgCodeBox");
+  if (!r || !box) return;
+  box.innerHTML = T`<div class="set-help">Bewahre diesen Code sicher auf, am besten in einem Passwortmanager und nicht nur auf diesem PC. Geht der PC kaputt, stellst du damit den Schlüssel auf einem anderen wieder her. Ohne ihn bekommen deine Nutzer keine Updates mehr. Zeig ihn niemandem.</div>
+    <div class="mcp-cmd"><code style="user-select:all;overflow-wrap:anywhere">${esc(r.code)}</code></div>
+    <div class="set-line"><button class="btn" id="fgKopieren">Sicherungscode kopieren</button></div>`;
+  $("fgKopieren").onclick = () => navigator.clipboard.writeText(r.code).then(() => toast(T("Sicherungscode kopiert.")), () => toast(T("Bitte von Hand markieren und kopieren.")));
 }
 
 async function restartApp() {
@@ -1597,7 +1658,8 @@ function settingsPart(tab) {
         <span><b>Automatisch aktualisieren</b><small>Beim Start nach einer neuen Version suchen und sie installieren. Aktiv nach dem nächsten Neustart.</small></span></label>
       <div class="set-line"><button class="btn" id="sCheck">Jetzt nach Updates suchen</button><span id="updActions">${updateActionsHtml()}</span></div>
       <div class="set-help">${S.update && S.update.git ? T("Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>.")
-        : T`Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>`;
+        : T`Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>
+      <div id="freigabeBox"></div>`;
   }
   if (tab === "sprachen") {
     return T`<h3>Sprachen</h3>
@@ -2093,6 +2155,7 @@ function renderSettingsTab() {
   if ($("skillBox")) fillSkills();
   if ($("rollenBox")) fillRollen();
   if ($("dbBox")) fillDb();
+  if ($("freigabeBox")) fillFreigabe();
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
   if ($("sUrlSave")) {
@@ -2154,7 +2217,7 @@ let lastSpeed = null;   // letztes Testergebnis
 function diagnoseHtml() {
   return T`<p class="explain">Klappt etwas nicht, legt dieser Knopf alles Nötige für die Fehlersuche als ZIP-Datei in „Downloads“ ab: Verläufe,
       Messwerte, Vergleichsprotokolle, Einstellungen, Angaben zu deinem Rechner und das Fehlerprotokoll. Verschickt wird nichts.</p>
-    <div class="verdict"><b>Vor dem Weitergeben hineinsehen:</b> Schlüssel und Passwörter, die die App kennt, sind entfernt. Dateipfade und Code aus
+    <div class="verdict"><b>Vor dem Weitergeben hineinsehen:</b> Schlüssel und Passwörter, die die App kennt oder an Form und Namen erkennt, sind entfernt. Einzelne können trotzdem stehen bleiben. Dateipfade und Code aus
       deinen Aufgaben stehen aber drin. Häng den Bericht deshalb nicht an öffentliche Beiträge an.</div>
     <p class="explain">Fehler melden: <a href="https://github.com/Exc3pt10n/ai-code-assistant/issues" target="_blank" rel="noopener">Issues auf GitHub</a>. Dort genügt eine Beschreibung ohne den Bericht.</p>
     <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button>
@@ -3360,6 +3423,14 @@ function handle(ev) {
             ? T`Nur der aktuelle Stand, in deinen (leeren) Projektordner „${klar(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
             : T("Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern.")}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "github_private") {
+        const was = { list: T("die Liste deiner privaten Repositories sehen"), read: T("in einem privaten Repository lesen"), clone: T("ein privates Repository herunterladen") }[ev.action];
+        c.innerHTML = T`<div class="card-title">${ic("shield")} AI Code Assistant möchte ${was}</div>
+          ${ev.name ? `<div style="margin-top:6px"><code>${klar(ev.name)}</code></div>` : ""}
+          <div class="explain">${ev.action === "list" ? T("Das Modell bekommt die Namen und Beschreibungen. Lehnst du ab, sieht es nur die öffentlichen.") : T("Es gehört nicht zum offenen Projekt. Das Modell bekommt, was es dort liest. Stimme zu, wenn das zu deinem Auftrag passt.")}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Für alle meine Repositories erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
         const search = ev.action === "search";

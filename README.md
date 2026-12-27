@@ -142,7 +142,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   **Ergebnis teilen …** macht daraus eine Tabelle für Reddit, GitHub oder Foren, mit Version, Grafikkarte, Kontext und Zeitlimit. Code, Pfade, Aufgabentitel und Aufträge stehen nicht darin. Beim nächsten Lauf mit demselben Modell und gleich vielen Versuchen zeigt die App den Unterschied.
 - **Projekt-Eichung** (Modellvergleich → „Mein Projekt“): macht aus Commits deines Projekts, die Programm und Tests ändern, bis zu zehn Aufgaben und misst damit deine Modelle. Die Aufträge bestätigst du vorher, die Tests bekommt das Modell nicht zu sehen. Ab fünf Aufgaben gibt es eine Empfehlung, einen klaren Sieger aber nur bei deutlichem Abstand. Python-Tests laufen mit dem installierten Python, Pakete aus einer virtuellen Umgebung (`.venv`) findet die Suche nicht. Beim Suchen führt die App Tests früherer Stände in einer Kopie aus, mit deinen Benutzerrechten. Mit lokalen Modellen bleibt alles auf deinem PC.
 - **Tempo:** Der Geschwindigkeitstest misst in etwa 30 Sekunden, wie schnell das Modell liest und schreibt, erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. So zeigt sich, ob es an der Grafikkarte, an Ollama oder an AI Code Assistant hakt. Darunter steht, wofür in dieser Sitzung die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge).
-- **Fehlerbericht speichern** (auch unter Einstellungen → Über): legt Verläufe, Messwerte, Vergleichsprotokolle und das Fehlerprotokoll als ZIP-Datei in „Downloads“ ab. Schlüssel werden entfernt, Dateipfade und Code aus deinen Aufgaben bleiben enthalten. Häng die Datei deshalb nicht an öffentliche Beiträge an.
+- **Fehlerbericht speichern** (auch unter Einstellungen → Über): legt Verläufe, Messwerte, Vergleichsprotokolle und das Fehlerprotokoll als ZIP-Datei in „Downloads“ ab. Erkannte Schlüssel und Passwörter werden entfernt, Dateipfade und Code aus deinen Aufgaben bleiben enthalten. Häng die Datei deshalb nicht an öffentliche Beiträge an.
 - **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
 
 ## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
@@ -208,7 +208,7 @@ Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem
 Außerdem kann AI Code Assistant:
 
 - **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` (auf Englisch `AI Code Assistant Projects`) in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
-- **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“.
+- **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“. Vor dem Zugriff auf private Repositories, die nicht zum offenen Projekt gehören, fragt die App einmal.
 - **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles ohne Nachfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
 - **`git push` / `git pull`** über Befehle ausführen. Die Anmeldung kommt automatisch mit, der Schlüssel landet aber nie in `.git/config` oder einer anderen Projektdatei.
 
@@ -331,6 +331,7 @@ kern/
   lizenzen/     Lizenzvorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
   sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)
   updater.py    Auto-Update von GitHub
+  unterschrift.py  Unterschrift für Updates prüfen, freigeben.py: Versionen unterschreiben (nur Herausgeber)
   github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen, umziehen), Zugangsdaten-Prüfung,
                 Bau-Status, Lizenzen
   ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)

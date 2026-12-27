@@ -7,9 +7,10 @@ Ablauf:
 2. Installieren: Quellarchiv genau dieses Releases laden und nur die Programmdateien ersetzen. Einstellungen,
    Messdaten (Datenordner des Programms) und die Python-Umgebung (.venv) bleiben unberührt. Jede Datei muss zu
    den Prüfsummen passen, die der Bau-Lauf nach bestandenen Tests beigelegt hat, und die Version muss neuer sein.
-   Das schützt vor vertauschten oder von Hand angelegten Ständen, nicht vor jemandem, der Releases erstellen darf:
-   Dagegen hülfe nur eine Signatur.
-   Ist der Programmordner ein Git-Klon, wird stattdessen `git pull --ff-only` ausgeführt.
+   Ist in `unterschrift.py` ein Schlüssel des Herausgebers hinterlegt, muss dem Release außerdem seine Unterschrift
+   beiliegen. Dann reicht es nicht, Releases erstellen zu dürfen.
+   Ist der Programmordner ein Git-Klon, wird stattdessen `git pull --ff-only` ausgeführt, mit hinterlegtem Schlüssel
+   nur bis zu dem unterschriebenen Commit.
 3. Aktiv wird die neue Version nach einem Neustart (Knopf in der Oberfläche oder nächster Start).
 
 Für private Repositories braucht GitHub einen Zugangsschlüssel (Einstellung `github_token`,
@@ -30,7 +31,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import __version__, gitsicher, sprache, umleitung
+from . import __version__, gitsicher, sprache, umleitung, unterschrift
 from .config import ersetzen
 
 INSTALL_DIR = Path(__file__).resolve().parent.parent
@@ -90,19 +91,66 @@ def check(repo: str, token: str = "", api: str = "https://api.github.com", branc
             "available": parse_version(latest) > parse_version(__version__)}
 
 
-def _pruefsummen(repo: str, tag: str, token: str, api: str) -> dict[str, str] | None:
-    """Datei → SHA-256 aus dem Release. None: ein älteres Release, das noch keine Prüfsummen hat."""
+def summen_lesen(daten: bytes) -> dict[str, str]:
+    """Datei → SHA-256 aus dem Inhalt von SHA256SUMS.txt."""
+    text = daten.decode("utf-8", "replace")
+    return {m[2]: m[1].lower() for m in re.finditer(r"^([0-9a-fA-F]{64}) [ *](.+?)\r?$", text, re.M)}
+
+
+def summen_passen(summen: dict[str, str], dateien: dict[str, bytes]) -> bool:
+    """Genau dieselben Programmdateien mit genau diesem Inhalt."""
+    return {rel: h for rel, h in summen.items() if _wird_aktualisiert(rel)} == \
+        {rel: hashlib.sha256(inhalt).hexdigest() for rel, inhalt in dateien.items()}
+
+
+def _pruefsummen(repo: str, tag: str, token: str, api: str) -> tuple[dict[str, str] | None, str | None]:
+    """(Datei → SHA-256 aus dem Release, freigegebener Commit). Summen None: ein älteres Release, das noch keine hat.
+    Commit None: AICA kennt keinen Schlüssel. Fehlt die Unterschrift oder passt sie nicht, bricht das Update ab."""
+    def anhang(name: str) -> bytes | None:
+        nr = next((int(a["id"]) for a in info.get("assets") or [] if a.get("name") == name), None)
+        return None if nr is None else _request(f"{api}/repos/{repo}/releases/assets/{nr}", token, accept="application/octet-stream")
     try:
         info = json.loads(_request(f"{api}/repos/{repo}/releases/tags/{tag}", token).decode("utf-8", "replace"))
-        nr = next((int(a["id"]) for a in info.get("assets") or [] if a.get("name") == PRUEFSUMMEN), None)
+        daten = anhang(PRUEFSUMMEN)
+        beleg = anhang(unterschrift.DATEI) if unterschrift.OEFFENTLICH else None
     except (ValueError, KeyError, TypeError, AttributeError):
         raise UpdateError(sprache.t("Antwort von GitHub nicht lesbar.")) from None
-    if nr is None:
-        if parse_version(tag) < PRUEFSUMMEN_AB:
-            return None
+    if daten is None:
+        if parse_version(tag) < PRUEFSUMMEN_AB and not unterschrift.OEFFENTLICH:
+            return None, None
         raise UpdateError(sprache.t("Dieser Version liegen keine Prüfsummen bei, sie wird deshalb nicht installiert."))
-    text = _request(f"{api}/repos/{repo}/releases/assets/{nr}", token, accept="application/octet-stream").decode("utf-8", "replace")
-    return {m[2]: m[1].lower() for m in re.finditer(r"^([0-9a-fA-F]{64}) [ *](.+?)\r?$", text, re.M)}
+    commit = None
+    if unterschrift.OEFFENTLICH:
+        commit = unterschrift.freigegeben(beleg or b"", tag.lstrip("v"), daten)
+        if not commit:
+            raise UpdateError(sprache.t("Diese Version ist nicht vom Herausgeber unterschrieben, sie wird deshalb nicht installiert."))
+    return summen_lesen(daten), commit
+
+
+def programmdateien(archiv: bytes) -> dict[str, bytes]:
+    """Die Dateien aus einem Quellarchiv von GitHub, die das Update ersetzt."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(archiv))
+    except zipfile.BadZipFile:
+        raise UpdateError(sprache.t("Update-Archiv ist beschädigt.")) from None
+    files: dict[str, bytes] = {}
+    for info in zf.infolist():
+        if info.is_dir():
+            continue
+        parts = PurePosixPath(info.filename).parts[1:]        # oberster Ordner: <owner>-<repo>-<sha>/
+        if not parts or any(p in ("..", "") or p in KEEP for p in parts) or PurePosixPath(*parts).is_absolute():
+            continue
+        rel = "/".join(parts)
+        if _wird_aktualisiert(rel):
+            files[rel] = zf.read(info)
+    if "kern/__init__.py" not in files or "kern/server.py" not in files:
+        raise UpdateError(sprache.t("Update-Archiv enthält kein AI Code Assistant."))
+    return files
+
+
+def version_in(dateien: dict[str, bytes]) -> str | None:
+    m = re.search(r'__version__\s*=\s*["\']([^"\']+)', dateien["kern/__init__.py"].decode("utf-8", "replace"))
+    return m.group(1) if m else None
 
 
 def _wird_aktualisiert(rel: str) -> bool:
@@ -122,9 +170,15 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
         raise UpdateError(sprache.t("Programmordner nicht erkannt: {0}", root))
     if is_git_checkout(root):
         # vertraut: der Programmordner selbst, dessen Code läuft ohnehin gerade
-        r = gitsicher.run(["pull", "--ff-only", "-q"], root, text=True, timeout=120, vertraut=True)
-        if r.returncode:
-            raise UpdateError(sprache.t("git pull fehlgeschlagen: ") + (r.stderr or r.stdout).strip()[:300])
+        schritte = [["pull", "--ff-only", "-q"]]
+        if unterschrift.OEFFENTLICH:
+            tag, _ = latest_release(repo, token, api)
+            _, commit = _pruefsummen(repo, tag, token, api)
+            schritte = [["fetch", "-q", "origin", commit], ["merge", "--ff-only", "-q", commit]]
+        for schritt in schritte:
+            r = gitsicher.run(schritt, root, text=True, timeout=120, vertraut=True)
+            if r.returncode:
+                raise UpdateError(sprache.t("git pull fehlgeschlagen: ") + (r.stderr or r.stdout).strip()[:300])
         return {"version": _local_version(root), "changed": None}
 
     tag, release_version = latest_release(repo, token, api)
@@ -132,30 +186,12 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
     if parse_version(release_version) <= parse_version(installiert):
         raise UpdateError(sprache.t("Version {0} ist nicht neuer als die installierte ({1}).", release_version, installiert))
     data = _request(f"{api}/repos/{repo}/zipball/{tag}", token, timeout=120)
-    try:
-        zf = zipfile.ZipFile(io.BytesIO(data))
-    except zipfile.BadZipFile:
-        raise UpdateError(sprache.t("Update-Archiv ist beschädigt.")) from None
-    files: dict[str, bytes] = {}
-    for info in zf.infolist():
-        if info.is_dir():
-            continue
-        parts = PurePosixPath(info.filename).parts[1:]        # oberster Ordner: <owner>-<repo>-<sha>/
-        if not parts or any(p in ("..", "") or p in KEEP for p in parts) or PurePosixPath(*parts).is_absolute():
-            continue
-        rel = "/".join(parts)
-        if _wird_aktualisiert(rel):
-            files[rel] = zf.read(info)
-    if "kern/__init__.py" not in files or "kern/server.py" not in files:
-        raise UpdateError(sprache.t("Update-Archiv enthält kein AI Code Assistant."))
-    new_version = re.search(r'__version__\s*=\s*["\']([^"\']+)', files["kern/__init__.py"].decode("utf-8", "replace"))
-    if not new_version or new_version.group(1) != release_version:
+    files = programmdateien(data)
+    if version_in(files) != release_version:
         raise UpdateError(sprache.t("Das Archiv passt nicht zur veröffentlichten Version – Update abgebrochen."))
-    summen = _pruefsummen(repo, tag, token, api)
-    if summen is not None:
-        erwartet = {rel: h for rel, h in summen.items() if _wird_aktualisiert(rel)}
-        if erwartet != {rel: hashlib.sha256(inhalt).hexdigest() for rel, inhalt in files.items()}:
-            raise UpdateError(sprache.t("Das Archiv passt nicht zu den Prüfsummen der veröffentlichten Version – Update abgebrochen."))
+    summen, _ = _pruefsummen(repo, tag, token, api)
+    if summen is not None and not summen_passen(summen, files):
+        raise UpdateError(sprache.t("Das Archiv passt nicht zu den Prüfsummen der veröffentlichten Version – Update abgebrochen."))
 
     old_req = (root / "requirements.txt").read_bytes() if (root / "requirements.txt").exists() else b""
     # Erst alles in einen Zwischenordner schreiben, dann Datei für Datei austauschen.
@@ -196,7 +232,7 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
             py = py.with_name("python.exe")
         subprocess.run([str(py), "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
                         str(root / "requirements.txt")], cwd=root, capture_output=True, timeout=600)
-    return {"version": new_version.group(1) if new_version else "?", "changed": changed}
+    return {"version": release_version, "changed": changed}
 
 
 def _austauschen(root: Path, stage: Path, rels: list[str]) -> None:

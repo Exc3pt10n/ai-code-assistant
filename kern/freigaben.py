@@ -113,6 +113,13 @@ def weit(command: str) -> bool:
     return p in VORSCHALT or p in SHELLS or _schalter(w)[1] or p in ("git", "find") and any(_STARTET.match(x) for x in w[1:])
 
 
+def nur_woertlich(command: str) -> bool:
+    """Netz, Löschen, Installieren mit pip u. Ä.: Ein „Immer“ für den Programmnamen gälte für jedes Ziel."""
+    w = _words(str(command).strip())
+    p = programmname(w[0]) if w else ""
+    return p in _NEVER and p not in ("npx", "pnpx", "bunx") or p in ("pip", "pip3", "uv", "poetry", "pipx", "gem")
+
+
 def entry(command: str) -> str | None:
     """Was sich dauerhaft merken ließe: die ersten zwei Wörter (z. B. „dotnet test“,
     „php vendor/bin/phpunit“, „python -m pytest“), oder None, wenn der Befehl nie dauerhaft gelten darf."""
