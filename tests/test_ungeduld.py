@@ -140,3 +140,23 @@ def test_two_changes_per_attempt_are_not_four_attempts(tmp_path):
     ag, _be, notes = _lauf(tmp_path / "x", [GLEICH, GLEICH], [LIES, _aendern(0), _test(), *([zwei[0], _test(), zwei[1], _test()] * 2), "Fertig."]
                            + ["Fertig."] * 5, text)
     assert sum("ohne Erfolg" in n for n in notes) == 1, notes
+
+
+# ---------- Bericht vom 27.12.2026, 16:41 Uhr ----------
+def test_looking_into_a_test_file_is_not_a_test_run(tmp_path, monkeypatch):
+    from kern import lint
+    monkeypatch.setattr(lint, "check", lambda root, changes, **kw: (["tsc"], [lint.Issue("tsc", "a.py", 1, "X", "fehlt")]))
+    suchen = ("run_command", {"command": f'"{sys.executable}" -c "print(\'main.test.js\')"'})
+    ag, _be, _notes = _lauf(tmp_path, [GRUEN, GRUEN], [LIES, _aendern(0), suchen, ("run_command", {"command": _test(False)[1]["command"] + " test"})] + ["Fertig."] * 5, lint=True)
+    tools = [str(m["content"]) for m in ag.history if m["role"] == "tool"]
+    assert ["the tests pass" in t for t in tools] == [False, False, False, True]
+
+
+@pytest.mark.parametrize("name, mahnung", [("run_in_linux", False), ("read_file", True)])
+def test_running_commands_is_not_reading(tmp_path, monkeypatch, name, mahnung):
+    from kern.tools import Toolbox, ToolResult
+    echt, n = Toolbox.run, iter(range(1000))
+    monkeypatch.setattr(Toolbox, "run", lambda self, w, a: ToolResult(f"Ausgabe {next(n)}", "ok", True) if w == name else echt(self, w, a))
+    schritte = [(name, {"command": f"echo {i}", "path": f"d{i}.py"}) for i in range(40)]
+    ag, _be, _notes = _lauf(tmp_path, [GRUEN], schritte + ["Läuft."] * 3, "Bitte teste den Adapter in einer echten ioBroker Instanz.", max_steps=60)
+    assert any("without changing a file" in str(m["content"]) for m in ag.history) == mahnung

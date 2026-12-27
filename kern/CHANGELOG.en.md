@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.58 – December 27, 2026
+
+**Fixed**
+- **Commands are not reading:** When the model was only asked to try something out, for example in the Linux, the app told it after many commands that it had only read and changed nothing. Now only real reading counts.
+- **Looking something up is not a test:** When the model used a short command to look something up in a test file, the app told it that “the tests pass” although none had run.
+
 ## 0.30.57 – December 27, 2026
 
 **Fixed**
