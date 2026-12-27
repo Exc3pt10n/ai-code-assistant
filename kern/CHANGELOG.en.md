@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.40 – December 27, 2026
+
+**Fixed**
+- **Internet in the Linux:** With WSL, every command with internet access failed with “The installed packages could not be carried over”. The project and the packages now take a different route between the two Linux containers.
+- **Errors in the report:** If something goes wrong in the Linux, the message from WSL or Docker now appears in the chat and in the error log.
+
 ## 0.30.39 – December 27, 2026
 
 **New**

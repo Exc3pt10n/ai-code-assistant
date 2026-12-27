@@ -20,7 +20,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
-from . import programme, programmpfad, sprache
+from . import programme, programmpfad, protokoll, sprache
 from .config import broad_folder
 from .project import NO_WINDOW
 
@@ -33,6 +33,7 @@ SPEICHER = "4g"
 RUHE = 15                              # Minuten ohne Befehl, danach beendet sich der Container selbst (auch nach einem Absturz der App)
 ZEIT_MAX = 600                         # Sekunden je Befehl, muss unter RUHE bleiben
 PROJEKT_MAX = 500 * 1024 * 1024
+UMZUG_MAX = 4 * GB                     # Projektkopie samt installierten Paketen, liegt beim Umziehen kurz auf der Platte
 BEFEHL_MAX = 20000                     # Zeichen; Windows erlaubt insgesamt 32767 je Aufruf
 
 NICHT_KOPIEREN = {".git", "node_modules", ".venv", "venv", "__pycache__", ".aica", ".mypy_cache", ".pytest_cache"}
@@ -72,6 +73,13 @@ def _kurz(befehl: list[str], warten: float = 60) -> tuple[int, str]:
         return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace").replace("\0", "").strip()
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, str(e)
+
+
+def _gescheitert(was: str, text: str) -> str:
+    """Fehlertext von wslc oder Docker ins Protokoll, sonst zeigt ein Bericht nur unsere eigene Meldung. → kurz für die Anzeige"""
+    text = text.strip() or "keine Ausgabe"
+    protokoll.LOG.warning("Linux: %s: %s", was, text[-1500:])
+    return text[-300:]
 
 
 def _wsl_ordner() -> Path:
@@ -160,7 +168,7 @@ def einrichten(log: Callable[[str], None]) -> tuple[bool, str]:
         datei.write_text(CONTAINERFILE, encoding="utf-8", newline="\n")
         code, text = _kurz([programm, "build", "-t", ABBILD, "-f", str(datei), d], 3600)
     if code:
-        raise LinuxFehler(sprache.t("Das Linux ließ sich nicht laden: {0}", text[-400:]))
+        raise LinuxFehler(sprache.t("Das Linux ließ sich nicht laden: {0}", _gescheitert("Abbild bauen", text)))
     log(sprache.t("Prüft, ob das Linux abgeschottet ist …"))
     warnung = _pruefen(programm)
     return True, sprache.t("Das Linux ist bereit.") + (" " + warnung if warnung else "")
@@ -290,7 +298,7 @@ class Linux:
         code, text = _kurz([self.programm, *args], 180)
         if code:
             self._wegwerfen(name)
-            raise LinuxFehler(sprache.t("Das Linux ließ sich nicht starten: {0}", text[-300:]))
+            raise LinuxFehler(sprache.t("Das Linux ließ sich nicht starten: {0}", _gescheitert(f"Start {'mit' if netz else 'ohne'} Netz", text)))
         if _ist_wslc(self.programm):
             self._ohne_auslagern(text)
         return name
@@ -302,6 +310,8 @@ class Linux:
         skript = (f"for f in /sys/fs/cgroup/docker/{m[0]}*/memory.swap.max /sys/fs/cgroup/*/docker-{m[0]}*/memory.swap.max; do "
                   "[ -f $f ] && echo 0 > $f && read w < $f && echo grenze=$w; done") if m else ""
         aus = _kurz([self.programm, "system", "session", "run", "/bin/sh", "-c", skript])[1] if skript else ""
+        if "grenze=0" not in aus:
+            _gescheitert("Speichergrenze setzen", aus)
         self.warnung = "" if "grenze=0" in aus else sprache.t(
             "Die Speichergrenze ließ sich nicht setzen: Ein Programm mit sehr hohem Speicherbedarf kann den PC bremsen.")
 
@@ -341,30 +351,48 @@ class Linux:
                                    timeout=300, creationflags=NO_WINDOW)
             if r.returncode:
                 self.weg()
-                raise LinuxFehler(sprache.t("Das Projekt ließ sich nicht ins Linux kopieren: {0}", r.stderr.decode("utf-8", "replace")[-300:]))
+                raise LinuxFehler(sprache.t("Das Projekt ließ sich nicht ins Linux kopieren: {0}",
+                                            _gescheitert("Projekt hineinkopieren", r.stderr.decode("utf-8", "replace"))))
             self.ausgelassen += fehlt
             for n in fehlt:
                 da.pop(n)
         self.kopiert = da
 
     def _umziehen(self, von: str, nach: str) -> None:
-        """Projektkopie und Installiertes von einem Container in den anderen, ohne Umweg über die Platte des Nutzers."""
+        """Projektkopie und Installiertes von einem Container in den anderen.
+
+        Über eine Datei statt über eine Pipe: wslc fragt vor dem Hineinkopieren nach der Größe der Eingabe, und die kennt
+        eine Pipe nicht. Dann kommt nur ein Teil oder gar nichts an (gesehen 27.12.2026, wslc 3.0.5). Die Datei wird nie
+        ausgepackt und verschwindet beim Schließen."""
         for quelle, ziel in (("/projekt", "/"), ("/home/aica", "/home")):
-            a = subprocess.Popen([self.programm, "container", "cp", f"{von}:{quelle}", "-"], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
-            b = subprocess.Popen([self.programm, "container", "cp", "-", f"{nach}:{ziel}"], stdin=a.stdout,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
-            a.stdout.close()
-            try:
-                if b.wait(300) or a.wait(30):
-                    raise LinuxFehler(sprache.t("Die installierten Pakete ließen sich nicht übernehmen."))
-            except subprocess.TimeoutExpired:
-                raise LinuxFehler(sprache.t("Die installierten Pakete ließen sich nicht übernehmen.")) from None
-            finally:
-                for p in (a, b):
-                    if p.poll() is None:
-                        p.kill()
-                        p.wait()
+            with tempfile.TemporaryFile() as f:
+                self._kopieren(f"{von}:{quelle}", "-", stdin=subprocess.DEVNULL, stdout=f, groesse=f)
+                f.seek(0)
+                self._kopieren("-", f"{nach}:{ziel}", stdin=f, stdout=subprocess.DEVNULL)
+
+    def _kopieren(self, quelle: str, ziel: str, stdin, stdout, groesse=None) -> None:
+        with tempfile.TemporaryFile() as fehler:
+            p = subprocess.Popen([self.programm, "container", "cp", quelle, ziel], stdin=stdin, stdout=stdout, stderr=fehler,
+                                 creationflags=NO_WINDOW)
+            ende, grund = time.monotonic() + 300, ""
+            while not grund:
+                try:
+                    p.wait(0.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() > ende:
+                        grund = "nach 300 s abgebrochen"
+                    elif groesse and os.fstat(groesse.fileno()).st_size > UMZUG_MAX:
+                        grund = f"mehr als {UMZUG_MAX // GB} GB"
+            if grund:
+                p.kill()
+                p.wait()
+            elif p.returncode:
+                fehler.seek(0)
+                grund = fehler.read().decode("utf-8", "replace").strip() or f"Rückgabewert {p.returncode}"
+        if grund:
+            raise LinuxFehler(sprache.t("Das Kopieren zwischen den beiden Linux ist gescheitert: {0}",
+                                        _gescheitert(f"Umzug {quelle} -> {ziel}", grund)))
 
     # ---------- Befehl ----------
     def befehl(self, text: str, sekunden: int = 180, netz: bool = False,
@@ -381,7 +409,11 @@ class Linux:
             _kurz([self.programm, "exec", self.name, "touch", "/tmp/vorher"])
             ergebnis = self._ausfuehren(zweiter, text, sekunden, stopp)
             if zweiter in _LEBEND:                       # sonst hing der Befehl und der Container musste weg
-                self._umziehen(zweiter, self.name)
+                try:
+                    self._umziehen(zweiter, self.name)
+                except LinuxFehler:
+                    self.weg()                           # womöglich halb kopiert: beim nächsten Befehl frisch anfangen
+                    raise
             return ergebnis
         finally:
             self._wegwerfen(zweiter)

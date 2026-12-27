@@ -57,3 +57,35 @@ jobs:
         env:
           KERN_TEIL: ${{ matrix.teil }}/4
         run: python -m pytest -q -rs -n 4 --durations=12 tests
+
+  # Das Wegwerf-Linux (kern/linux.py) mit den echten Containern von WSL
+  wegwerf-linux:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - uses: ./.github/actions/pakete
+
+      - name: WSL aktualisieren
+        shell: pwsh
+        env:
+          WSL_UTF8: "1"
+        run: |
+          wsl --update --web-download
+          wsl --version
+          & "$env:ProgramFiles\WSL\wslc.exe" version
+
+      - name: Pipe-Probe
+        shell: bash
+        run: python .github/probe.py
+
+      - name: Tests
+        shell: bash
+        env:
+          KERN_LINUX_ECHT: "1"
+        run: python -m pytest -q -rs tests/test_linux.py

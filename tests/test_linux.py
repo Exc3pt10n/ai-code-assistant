@@ -195,9 +195,11 @@ def test_real_sync_and_project_stays_untouched(l):
 
 
 def test_real_is_closed(l):
-    aus = l.befehl("id -u; grep CapEff /proc/self/status; grep NoNewPrivs /proc/self/status; ls /sys/class/net; "
+    aus = l.befehl("id -u; grep CapEff /proc/self/status; ls /sys/class/net; "
                    "timeout 3 bash -c '</dev/tcp/1.1.1.1/443' 2>/dev/null && echo offen; mount -t tmpfs x /mnt 2>/dev/null && echo mount; true")[2]
-    assert aus.split() == ["1000", "CapEff:", "0" * 16, "NoNewPrivs:", "1", "lo"]
+    assert aus.split() == ["1000", "CapEff:", "0" * 16, "lo"]
+    if not linux._ist_wslc(l.programm):
+        assert l.befehl("grep NoNewPrivs /proc/self/status")[2].split()[1] == "1"
 
 
 def test_real_background_server_survives_next_command(l):
@@ -226,11 +228,31 @@ def test_real_installed_packages_move_to_closed_linux(l):
                             "ln -s ../x node_modules/.bin/x; printf '#!/bin/sh\\necho lief' > ~/.local/bin/ding; chmod +x ~/.local/bin/ding", netz=True)
     assert code == 0 and aus == "1\neins"
     assert l.befehl("ding; cat node_modules/.bin/x; ls /sys/class/net; touch node_modules/y ~/z && echo darf")[2] == "lief\nx\nlo\ndarf\n"
-    ids = subprocess.run([l.programm, "ps", "-q", "--filter", f"label={linux.MARKE}=1"], capture_output=True, text=True).stdout.split()
+    ids = subprocess.run([l.programm, "container", "list", "--quiet", "--filter", f"label={linux.MARKE}=1"], capture_output=True, text=True).stdout.split()
     assert len(ids) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Hülle ist ein Shell-Skript")
+def test_real_move_works_without_pipes_and_logs_errors(l, tmp_path_factory, monkeypatch):
+    """wslc 3.0.5 kopiert aus einer Pipe nur einen Teil oder nichts. So scheiterte jeder Befehl mit Internet."""
+    huelle = tmp_path_factory.mktemp("huelle") / "docker"
+    huelle.write_text(f"""#!/bin/sh
+if [ "$1 $2 $3" = "container cp -" ] && [ ! -f /proc/self/fd/0 ]; then echo "unexpected EOF" >&2; exit 1; fi
+case "$*" in *"/home/aica -") [ -e "$0.kaputt" ] && {{ echo "Ursache von wslc" >&2; exit 1; }};; esac
+exec {l.programm} "$@"
+""")
+    huelle.chmod(0o755)
+    l.programm = str(huelle)
+    assert l.befehl("echo x > ~/da", netz=True)[0] == 0 and l.befehl("cat ~/da")[2] == "x\n"
+    (huelle.parent / "docker.kaputt").touch()
+    zeilen = []
+    monkeypatch.setattr(linux.protokoll.LOG, "warning", lambda m, *a: zeilen.append(m % a))
+    with pytest.raises(linux.LinuxFehler, match="Ursache von wslc"):
+        l.befehl("true", netz=True)
+    assert "Ursache von wslc" in zeilen[0]
 
 
 def test_real_ended_linux_is_replaced(l):
     l.befehl("true")
-    subprocess.run([l.programm, "rm", "-f", l.name], capture_output=True)
+    subprocess.run([l.programm, "container", "rm", "-f", l.name], capture_output=True)
     assert l.befehl("cat a.txt")[2] == "eins" and l.neu
