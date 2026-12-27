@@ -7,6 +7,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Neu**
 - **Antworten besser lesbar:** Tabellen erscheinen als Tabellen statt als Zeilen voller Striche, auch schon während das Modell schreibt. Breite Tabellen lassen sich seitlich verschieben. Unterpunkte sind eingerückt, dazu kommen Überschriften in Stufen, Zitate, Trennlinien und Aufgabenlisten.
 - **Farben im Code:** Codeblöcke sind farbig, zum Beispiel für Python, JavaScript, PHP, C#, SQL, ABAP, HTML und JSON. Code mit mehr als 60.000 Zeichen bleibt einfarbig.
+- **Texte zum Kopieren:** Enthält ein Markdown-Block selbst Code, zum Beispiel ein Text für einen Pull Request, bleibt er ein Block. „Kopieren“ liefert den ganzen Text.
 
 ## 0.30.60 – 27.12.2026
 

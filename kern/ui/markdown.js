@@ -141,14 +141,32 @@ const markdown = (() => {
     return i > 0 && (m = z.slice(i).match(/^(`{3,})([\w+#-]+)\s*$/)) ? { vor: z.slice(0, i), ein: 0, marke: m[1], info: m[2] } : null;
   }
 
+  // Schließende Zeile eines Markdown-Blocks: Der Text darin kann selbst Codeblöcke enthalten, etwa ein PR-Text zum Kopieren.
+  // Dieselbe Regel gilt beim Speichern (kern/antwortcode.py), damit Anzeige und Datei übereinstimmen.
+  function markdownEnde(zeilen, i, zu, marke) {
+    let letzte = zeilen.length - 1, innen = 0, j = i + 1;
+    while (letzte > i && !zu(zeilen[letzte])) letzte--;
+    for (; j < zeilen.length; j++) {
+      const s = zeilen[j].trim();
+      if (!zu(s)) {
+        if (s.startsWith(marke) && zaun(s)) innen++;                 // mit Sprache: innerer Block beginnt
+      } else if (innen) innen--;
+      else if ((leer(zeilen[j - 1]) || zeilen[j - 1].trimEnd().endsWith(":")) && j > i + 1 && j + 1 < letzte && !leer(zeilen[j + 1]) && !zu(zeilen[j + 1])) innen++;
+      else break;
+    }
+    return j;
+  }
+
   // Letzte Zeile des Blocks und sein Inhalt. Fehlt die schließende Zeile, gilt auch „code```“, sonst reicht er bis zum Ende.
   function zaunInhalt(zeilen, i, z) {
     const zu = (t) => { const s = t.trim(); return s.length >= z.marke.length && s === z.marke[0].repeat(s.length); };
     const ohne = (t) => { let n = 0; while (n < z.ein && (t[n] === " " || t[n] === "\t")) n++; return t.slice(n); };
+    const istMd = /^(?:markdown|mdx?)(?:\s|$)/i.test(z.info);
     let j = i + 1;
-    while (j < zeilen.length && !zu(zeilen[j])) j++;
+    if (istMd) j = markdownEnde(zeilen, i, zu, z.marke);
+    else while (j < zeilen.length && !zu(zeilen[j])) j++;
     const code = zeilen.slice(i + 1, j);
-    if (j === zeilen.length) {
+    if (j === zeilen.length && !istMd) {
       const k = code.findIndex((t) => t.trimEnd().endsWith(z.marke));
       if (k >= 0) { j = i + 1 + k; code.length = k + 1; code[k] = code[k].trimEnd().slice(0, -z.marke.length); }
     }

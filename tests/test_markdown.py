@@ -113,10 +113,23 @@ def test_code_fences():
     assert "<code>x</code></pre></div>" in md("```js\nx", True)                                  # noch offen
 
 
+@pytest.mark.parametrize("lang", ["markdown", "md", "MDX"])
+def test_markdown_block_keeps_inner_code(lang):
+    innen = "Fehler:\n\n```\nTypeError\n```\n\n```js\na();\n```\n\nEnde."
+    h = md(f"```{lang}\n{innen}\n```\nDanach")
+    assert h.count('class="codeblock"') == 1 and f"<code>{innen}</code>" in h and h.endswith("<p>Danach</p>")
+    h = md(f"```{lang}\nText\n```\n\n```\nls\n```")
+    assert re.findall(r"<code>(.*?)</code>", h, re.S) == ["Text", "ls"]
+
+
+def test_other_blocks_end_at_the_first_fence():
+    assert re.findall(r"<code>(.*?)</code>", md("```text\na:\n```\nb\n```\nc\n```"), re.S) == ["a:", "c"]
+
+
 def test_nothing_freezes():
     n = 20000
     boese = ["|" * n, "`" * n, "*" * n, "- " * n, "> " * n, "-" * n + "x", " " * n + "x", "| a " * n, "|---" * n, "```\nx```\n" * 4000, "- a\n" * n,
              "| a |\n" * n, "| a |\n|---|\n\n" * 5000, "\n" * n, "```js x`" + "a" * n, "~" * n, "- - " * n + "x", "#" * n, "# " + " #" * n,
-             "".join("  " * i + "- a\n" for i in range(150)), "```js\n" + "'" * n + "\\" * n + "/*" * 5000, "```html\n" + "<a " * n, "```css\n" + "a-" * n]
+             "".join("  " * i + "- a\n" for i in range(150)), "```js\n" + "'" * n + "\\" * n + "/*" * 5000, "```html\n" + "<a " * n, "```md\n" + "\n```\nx\n" * n, "```md\n" + "```js\n" * n, "```md\n```\n" * n, "```css\n" + "a-" * n]
     for i, ms in enumerate(_node(f"{json.dumps(boese)}.map((b) => {{ const t = performance.now(); md(b); md(b, true); return performance.now() - t; }})")):
         assert ms < 3000, (i, boese[i][:20], ms)
