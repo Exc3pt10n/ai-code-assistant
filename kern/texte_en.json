@@ -1597,5 +1597,10 @@
  ". Er prüft nur die eigene Logik, nicht das Zusammenspiel mit WordPress": ". It only checks the code's own logic, not how it works together with WordPress",
  "Zum Nachschlagen fehlt: {0}. Ohne das kann das Modell Namen daraus nicht prüfen. Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.": "Missing for looking things up: {0}. Without it the model cannot check names from it. To set it up: Settings › Languages › Set up tools.",
  "Unbekannter Name im neuen Code: {0} – das Modell schlägt nach …": "Unknown name in the new code: {0} – the model is looking it up …",
- "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem Abschluss …": "The code still contains a name that does not exist in the library ({0}) – the model checks this before finishing …"
+ "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem Abschluss …": "The code still contains a name that does not exist in the library ({0}) – the model checks this before finishing …",
+ "Umbenannt oder ersetzt: {0}.": "Renamed or replaced: {0}.",
+ "Entfernt: {0}.": "Removed: {0}.",
+ "Erwartet jetzt etwas anderes: {0}. Bitte prüfe, ob das zu deinem Auftrag passt.": "Now expects something different: {0}. Please check that this fits your task.",
+ "Vorhandene Tests geändert.": "Existing tests changed.",
+ "Das entfernt Tests, die vielleicht nicht zu deinem Auftrag gehören: {0}.": "This removes tests that may not belong to your task: {0}."
 }
