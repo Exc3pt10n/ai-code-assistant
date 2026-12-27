@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.61 – December 27, 2026
+## 0.30.68 – December 27, 2026
 
 **Fixed**
 - **German requests with “Berichtige …” (“Correct …”):** The app read the word “Bericht” (“report”) in it and took the task for a report request, so the model only described the error. It now counts as a request to change something, and so does “Beseitige …” (“Eliminate …”).

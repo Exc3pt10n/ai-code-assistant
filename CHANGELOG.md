@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.61 – 27.12.2026
+## 0.30.68 – 27.12.2026
 
 **Behoben**
 - **„Berichtige den Fehler“:** Die App las darin das Wort „Bericht“ und hielt den Auftrag für eine Bitte um einen Bericht. Das Modell beschrieb den Fehler dann nur. Jetzt gilt es als Auftrag zum Ändern, ebenso „Beseitige …“.
