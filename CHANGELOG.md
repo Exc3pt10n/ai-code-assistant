@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.75 – 27.12.2026
+
+**Behoben**
+- **„Jetzt umsetzen“ nur, wenn es etwas umzusetzen gibt:** Stellt das Modell nach dem Nachsehen fest, dass es nichts zu beheben gibt, ist der Auftrag damit fertig. Vorher drängte die App es noch einmal zum Ändern, zeigte dieselbe Antwort ein zweites Mal und bot darunter „Jetzt umsetzen“ an. Stellt das Modell am Ende selbst eine Frage mit Auswahl, erscheinen die Knöpfe dazu statt der allgemeinen.
+- **`/review` meldet gekürzte Zeilen nicht mehr als Fehler:** Sehr lange Zeilen bekommt das Modell gekürzt zu sehen. Jetzt steht das ausdrücklich dabei, und beim Nachprüfen sieht es die Zeile bis 4.000 Zeichen. Behauptet ein Fund, eine JSON-Datei sei ungültig, liest die App die Datei selbst ein und verwirft ihn, wenn sie gültig ist.
+- **Testergebnis in der Seitenleiste:** Startet das Modell alle Tests des Projekts selbst, zeigt die Seitenleiste dieses Ergebnis. Ein Ergebnis aus einem früheren Auftrag ist grau und als solches beschriftet. Ließ sich das Projekt nicht übersetzen, steht das jetzt da statt „Tests schlagen fehl“.
+- Wurden rote Tests grün, weil das Modell nur fehlende Pakete installiert hat, blieb das Ergebnis des Auftrags rot. Jetzt prüft die App noch einmal nach.
+
 ## 0.30.74 – 27.12.2026
 
 **Behoben**

@@ -1037,6 +1037,8 @@
  "Schrittlimit erreicht.": "Step limit reached.",
  "Soll AI Code Assistant es jetzt umsetzen?": "Should AI Code Assistant implement it now?",
  "Jetzt umsetzen": "Implement it now",
+ "Das Modell hat noch nicht nachgesehen, ob es etwas zu ändern gibt. Es prüft das jetzt …": "The model has not yet looked whether anything needs to change. It is checking now …",
+ "die Datei lässt sich als JSON einlesen, sie ist gültig": "the file can be read as JSON, it is valid",
  "Erst einen kleinen Teil umsetzen": "Implement a small part first",
  "Stoppen – Stand behalten": "Stop – keep the current state",
  "Hinweis geben …": "Give a hint …",

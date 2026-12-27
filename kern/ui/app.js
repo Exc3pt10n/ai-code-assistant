@@ -5284,6 +5284,13 @@ const sysEnabled = () => !envEdit && secOpen("sys") && (envLay.u.includes("sys")
 
 function envReset() { envChanges.clear(); envLive = []; envTest = null; envTodos = []; envProgs.clear(); renderEnv(); }
 
+// Letztes Prüfergebnis, nach Art benannt. Aus einem früheren Auftrag: grau und mit Hinweis, es muss nicht mehr stimmen
+function envTestHtml(e) {
+  const what = CHECK_TEXT[e.kind || "tests"] || CHECK_TEXT.tests;
+  const small = [e.summary && esc(e.summary), e.alt && T("aus einem früheren Auftrag, seither nicht neu geprüft")].filter(Boolean).join(" · ");
+  return `<div class="env-test ${e.alt ? "alt" : e.ok ? "ok" : "bad"}">${ic(e.ok ? "check" : "x")} ${e.ok ? what.ok : what.bad}${small ? `<small>${small}</small>` : ""}</div>`;
+}
+
 function envOnEvent(ev) {
   if (ev.type === "changes_live") {
     envLive = ev.files || [];           // Zwischenstand des laufenden Auftrags; „changes“ am Ende ersetzt ihn
@@ -5298,13 +5305,14 @@ function envOnEvent(ev) {
     for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = true; }
   } else if (ev.type === "undone_zurueck") {
     for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = false; }
-  } else if (ev.type === "verified") {
-    envTest = { ok: ev.ok, summary: ev.summary };
+  } else if (ev.type === "verified" || ev.type === "testlauf") {      // von der App geprüft oder vom Modell gestartet
+    envTest = { ok: ev.ok, summary: ev.summary, kind: ev.kind };
   } else if (ev.type === "todos") {
     envTodos = ev.items || [];
   } else if (ev.type === "program") {
     if (ev.running) envProgs.set(ev.id, ev); else envProgs.delete(ev.id);
   } else if (ev.type === "queue" || ev.type === "pull" || ev.type === "turn_start" || ev.type === "turn_end") {
+    if (ev.type === "turn_start" && envTest) envTest.alt = true;          // gilt für den Auftrag davor
     if (ev.type === "turn_end") { envProgs.clear(); envLive = []; }      // gestartete Programme enden mit dem Auftrag
     // nur neu zeichnen (erst nach der Verarbeitung dieses Ereignisses)
     return void setTimeout(renderEnv);
@@ -5428,7 +5436,7 @@ function renderEnv(force) {
   const changed = `${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
       <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? T('<span class="badge">rückgängig</span>') : ""}
       ${plusMinus(f.added, f.removed)}</div>`).join("")}</div>` : T`<div class="env-help">Noch keine Dateien geändert.</div>`}
-    ${envTest ? `<div class="env-test ${envTest.ok ? "ok" : "bad"}">${envTest.ok ? ic("check") + T(" Tests bestanden") : ic("x") + T(" Tests schlagen fehl")}${envTest.summary ? `<small>${esc(envTest.summary)}</small>` : ""}</div>` : ""}`;
+    ${envTest ? envTestHtml(envTest) : ""}`;
   const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
   const plus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.added), 0), minus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.removed), 0);
   const panel = $("envPanel"), tops = [panel, ...panel.querySelectorAll(".env-col")].map((e) => e.scrollTop);
