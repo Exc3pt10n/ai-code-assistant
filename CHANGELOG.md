@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.33 – 27.12.2026
+
+**Neu**
+- **schema.org zum Nachschlagen:** Schreibt dein Projekt strukturierte Daten nach schema.org, kann das Modell jetzt nachsehen, welche Typen und Angaben es wirklich gibt. Neue Zeilen prüft die App selbst: Bei einem erfundenen Typ wie `ShippingDetails` nennt sie dem Modell gleich den richtigen (`OfferShippingDetails`) samt seinen Angaben. Im letzten Vergleich scheiterten alle vier Läufe einer Aufgabe an genau diesem Typ. Das Nachschlagewerk ist klein und wird nur auf deinen Wunsch geladen: Einstellungen › Sprachen › Werkzeuge einrichten.
+
+**Tempo**
+- **Kürzerer Selbsttest bei WordPress:** Läuft der geänderte Code nur innerhalb von WordPress, prüft der Selbsttest nur noch die eigene Logik, mit höchstens sechs Prüfungen. Nachgebaute WordPress-Funktionen wiederholen nur, was das Modell ohnehin annimmt. Das kostete im Vergleich etwa fünf Minuten je Selbsttest. Die App sagt dazu, dass das Zusammenspiel mit WordPress ungeprüft bleibt. Das gilt nur, wenn der Quelltext von WordPress zum Nachschlagen geladen ist, und nicht in der Nachtschicht.
+
 ## 0.30.32 – 27.12.2026
 
 **Verlässlichkeit**

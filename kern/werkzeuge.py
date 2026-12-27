@@ -183,14 +183,14 @@ def plan(files=(), root=None) -> list[dict]:
                     # ABAP-Unit liegt immer im Datenordner der App
                     "ours": bool(have and (cid == "abapunit" or (path and _ours(_which(path))))),
                     "checked": not have and (cid not in NUR_FUER or bool(endungen & set(NUR_FUER[cid])))})
-    if root is not None and ".php" in endungen:
+    if root is not None and files:
         from . import nachschlagen
         soll = nachschlagen.bedarf(root)
-        if soll:                                    # nur bei Plugins und Themes für WordPress
+        if soll:                                    # Plugins und Themes für WordPress, strukturierte Daten nach schema.org
             fehlt = [s for s in soll if not nachschlagen.vorhanden(s)]
-            namen = ", ".join("WordPress" if s == "wordpress" else s for s in fehlt or soll)
-            out.append({"id": NACHSCHLAGEN + ",".join(fehlt or soll), "label": sprache.t("Quelltext zum Nachschlagen: {0}", namen),
-                        "mb": 30 * len(fehlt or soll), "have": not fehlt, "ours": not fehlt, "checked": bool(fehlt)})
+            namen = ", ".join(map(nachschlagen.anzeige, fehlt or soll))
+            out.append({"id": NACHSCHLAGEN + ",".join(fehlt or soll), "label": sprache.t("Zum Nachschlagen: {0}", namen),
+                        "mb": sum(1 if s == "schema-org" else 30 for s in fehlt or soll), "have": not fehlt, "ours": not fehlt, "checked": bool(fehlt)})
     return out
 
 
