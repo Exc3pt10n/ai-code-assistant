@@ -203,8 +203,10 @@ def test_time_limit_holds_when_a_helper_keeps_the_output_open():
 # ---------------------------------------------------------------- Mit echtem Container
 @pytest.fixture(scope="session")
 def docker():
-    d = linux.motor()
     echt = os.environ.get("KERN_LINUX_ECHT") == "1"
+    if os.environ.get("GITHUB_ACTIONS") and not echt:        # dort läuft das im Job „wegwerf-linux“. Beim Fragen von wslc in den
+        pytest.skip("eigener Job wegwerf-linux")             # anderen Jobs blieben Windows-Rechner mehrmals ganz stehen (27.12.2026)
+    d = linux.motor()
     if not d or not echt and linux._kurz([d, "image", "inspect", linux.ABBILD])[0]:
         assert not echt, "Docker fehlt"
         pytest.skip("Docker mit dem Abbild fehlt")
