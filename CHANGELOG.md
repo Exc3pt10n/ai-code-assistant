@@ -2,7 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.50 – 27.12.2026
+## 0.30.53 – 27.12.2026
+
+**Behoben**
+- **Aufträge mit „Bericht“ oder „Übersicht“:** „Der Bericht zeigt falsche Summen, bitte korrigieren“ galt als Bitte um einen Bericht, und die App änderte nichts. Jetzt erkennt sie solche Sätze als Auftrag. Will das Modell nach einer Frage doch etwas ändern, fragt die App dich, statt es zu verbieten.
+- **Fragen bleiben Fragen:** „Kannst du mir sagen, wo …“ galt als Auftrag, und das Modell durfte ungefragt ändern. Jetzt antwortet es nur.
+- **„Führe die Tests aus“:** Bei roten Tests sollte das Modell gleich den Code ändern. Jetzt meldet es das Ergebnis und wartet auf dich.
+- **Tests, die schon vorher rot waren:** Die App hielt sie für eine Folge der Änderung, und das Modell suchte an der falschen Stelle. Jetzt prüft sie das in einer Kopie auf dem alten Stand und sagt es dir.
+- **Richtige Anzeige:** Abgelehnte oder gescheiterte Änderungen zählen nicht mehr als „geändert“.
+- **Kein Knopf zum Umsetzen nach „Hallo“:** Nach einem Gruß oder einer Frage bietet die App das nicht mehr an.
+
+## 0.30.52 – 27.12.2026
 
 **Behoben**
 - **App mitten im Auftrag beendet:** Bisher blieben die Änderungen in den Dateien, aber Verlauf und „Rückgängig“ waren weg. Jetzt sichert die App während der Arbeit. Beim nächsten Öffnen ist alles bis dahin noch da, und du kannst es zurücknehmen oder fortsetzen. Das gilt auch nach einem Absturz.
@@ -11,12 +21,17 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Verständliche Fehler vom Modell-Server:** Reicht der Speicher nicht, fehlt das Modell oder ist es abgestürzt, steht das jetzt in einem Satz da, mit einem Rat.
 - **Fehler beim Start:** Die Oberfläche fragte den Stand manchmal ab, bevor sie ganz geladen war. Hinweise wie „Was ist neu“ konnten dann ausbleiben.
 
-## 0.30.49 – 27.12.2026
+## 0.30.51 – 27.12.2026
 
 **Behoben**
 - **Zugangsdaten bleiben bei dir:** In kleinen Projekten bekam ein Cloud-Modell mit der ersten Frage auch Dateien wie `.env` zu sehen. Jetzt ersetzt die App die Werte aus `.env`, `credentials.json`, Schlüsseldateien und Ähnlichem durch `********`, bevor etwas deinen PC verlässt, und sagt es im Chat. Das gilt auch für gelesene Dateien und Befehlsausgaben. Modelle auf deinem PC oder in deinem Netz sehen alles wie bisher. Passwörter, die nur im Quelltext stehen, erkennt die App nicht.
 - **Harmlose Befehle nicht mehr gesperrt:** `git commit -m "Server shutdown sauber behandeln"` oder `grep sudo docs` waren gesperrt, weil ein gefährliches Wort darin vorkam. Jetzt zählt nur, was wirklich ausgeführt wird.
 - **Mehr Rückfragen bei riskanten Befehlen:** Auch bei „Alles ohne Nachfrage“ fragt die App jetzt, bevor ein Befehl außerhalb des Projekts schreibt, Daten ins Internet schickt, auf einem anderen Rechner arbeitet, Server oder Daten in der Cloud verändert, Einstellungen des PCs ändert oder zwischengespeicherte Änderungen löscht.
+
+## 0.30.49 – 27.12.2026
+
+**Verbessert**
+- **Git-Vergleiche am Stück:** Große Cloud-Modelle ab 131.072 Token bekommen beim Vergleichen von Änderungen bis zu 60.000 statt 12.000 Zeichen auf einmal. Sie brauchen dafür weniger Schritte. Für lokale Modelle bleibt es bei 12.000 Zeichen.
 
 ## 0.30.48 – 27.12.2026
 

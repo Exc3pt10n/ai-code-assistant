@@ -4,6 +4,7 @@ Anlass: Sebastian am 27.12.2026, „AICA soll mit lokalen Modellen genauso gut l
 wird nur, ob die App richtig reagiert, nicht wie gut ein Modell ist."""
 import base64
 import json
+import subprocess
 import sys
 import threading
 import time
@@ -231,6 +232,17 @@ def test_search_and_command_output_are_longer_only_in_the_cloud(tmp_path, ollama
         laenge[model] = len(ag.toolbox.t_search("treffer").text), len(lauf)
     assert laenge[GROSS][0] < 8000 and laenge[GROSS][1] < 6500
     assert laenge[CLOUD][0] > 2 * laenge[GROSS][0] and laenge[CLOUD][1] > 2 * laenge[GROSS][1]
+
+
+@pytest.mark.parametrize("model, teile", [(CLOUD, 1), (GROSS, 4)])
+def test_git_diff_comes_in_larger_parts_in_the_cloud(tmp_path, ollama, model, teile):
+    ag, _ = agent(tmp_path, ollama, model, {"a.py": "x = 1\n"})
+    root = ag.project.root
+    for c in (["init", "-q"], ["add", "."], ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "a"]):
+        subprocess.run(["git", *c], cwd=root, check=True)
+    (root / "a.py").write_text("".join(f"wert_{i:04} = berechne({i:04})\n" for i in range(1400)), encoding="utf-8")
+    text = ag.toolbox.t_git_diff().text
+    assert (f"part 1 of {teile}" in text) if teile > 1 else ("wert_1399" in text and "(part 1" not in text)
 
 
 # ---------- Aussetzer der Cloud ----------
