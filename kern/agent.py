@@ -858,6 +858,9 @@ WEB_LINK_HINT_NO_REPO = WEB_LINK_HINT.replace(
 JETZT_ANTWORTEN = ("[Step limit reached. Do not call any more tools. Answer the user's question now with what you have found so far, "
                    "and say clearly what you could not check.]")
 IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
+# Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
+# im Linux, dann „You have read 46 times without changing a file“.
+KEIN_LESEN = {"run_command", "run_in_linux", "ask_user"} | PROGRAM_TOOLS
 STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
 NEUE_FEHLER_MAX = 6     # so oft darf ein anderer roter Test an die Stelle des vorigen treten, ohne als Stillstand zu zählen
 NACHPRUEFEN = 3         # Schritte, um eine noch ungeprüfte Änderung zu testen, bevor wegen Stillstand Schluss ist
@@ -4972,7 +4975,8 @@ class Agent:
                             # bleibt offen, damit „Tests erfolgreich“ nicht ungeprüft durchgeht.
                             cmd_txt = str(c["arguments"].get("command", ""))
                             is_test = bool(test_cmd and test_cmd in cmd_txt) or \
-                                re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b", cmd_txt) or \
+                                (re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b", cmd_txt)
+                                 and stillstand.testbefehl(cmd_txt)) or \
                                 (not by_tests and "compileall" in cmd_txt)
                             self._note_progress(r.text)
                             self._stillstand_lauf(c["arguments"], r)
@@ -5074,7 +5078,7 @@ class Agent:
                 if edits_done != live_at:
                     live_at = edits_done
                     self._emit_live_changes(tid)
-                reads = sum(c["name"] != "run_command" for c in calls)       # Tests vorab laufen lassen ist kein Lesen
+                reads = sum(c["name"] not in KEIN_LESEN for c in calls)      # Tests vorab laufen lassen ist kein Lesen
                 # Große Modelle lesen viele Dateien in einer Antwort: Das ist ein Schritt, sonst hieße es nach drei Antworten
                 # „Schon 50 Schritte nur gelesen“. Lokal zählt jeder Zugriff, dort kostet jeder Zeit.
                 streak = 0 if edits_done or report_mode or action_nudges >= 99 else streak + (min(reads, 1) if schnell(self.settings) else reads)

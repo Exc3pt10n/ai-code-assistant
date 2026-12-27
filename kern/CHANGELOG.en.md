@@ -10,6 +10,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Small models:** If a model also sends line numbers when changing a file, the change no longer fails. For other wrong arguments, the app tells it which ones are allowed.
 - **“In the last 0 steps”:** When the app stops because of repetitions, it now says so correctly.
 
+## 0.30.58 – December 27, 2026
+
+**Fixed**
+- **Commands are not reading:** When the model was only asked to try something out, for example in the Linux, the app told it after many commands that it had only read and changed nothing. Now only real reading counts.
+- **Looking something up is not a test:** When the model used a short command to look something up in a test file, the app told it that “the tests pass” although none had run.
+
 ## 0.30.57 – December 27, 2026
 
 **Fixed**

@@ -10,6 +10,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Kleine Modelle:** Gibt ein Modell beim Ändern einer Datei zusätzlich Zeilennummern an, scheitert die Änderung nicht mehr. Bei anderen falschen Angaben nennt die App ihm die erlaubten.
 - **„In den letzten 0 Schritten“:** Hält die App wegen Wiederholungen an, sagt sie das jetzt richtig.
 
+## 0.30.58 – 27.12.2026
+
+**Behoben**
+- **Befehle sind kein Lesen:** Sollte das Modell nur etwas ausprobieren, zum Beispiel im Linux, ermahnte die App es nach vielen Befehlen, es habe nur gelesen und nichts geändert. Jetzt zählt dafür nur noch echtes Lesen.
+- **Nachsehen ist kein Test:** Suchte das Modell mit einem kurzen Befehl etwas in einer Testdatei, meldete die App ihm „die Tests bestehen“, obwohl keiner gelaufen war.
+
 ## 0.30.57 – 27.12.2026
 
 **Behoben**
