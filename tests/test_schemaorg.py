@@ -116,7 +116,7 @@ def test_lookup_shows_properties_with_expected_types(lager, seite):
 
 def test_offered_where_structured_data_is_written(lager, seite, tmp_path):
     def kennung(root, dateien):
-        return [t["id"] for t in werkzeuge.plan(dateien, root) if t["id"].startswith("nachschlagen:")]
+        return [t["id"] for t in werkzeuge.plan(dateien, root) if t["id"].startswith("nachschlagen:") and not t.get("optional")]
     assert n.bedarf(seite) == ["schema-org"] and n.fehlend(seite) == []
     (lager / "quelle.json").unlink()
     assert kennung(seite, ["daten.php"]) == ["nachschlagen:schema-org"] and n.quellen(seite) == []

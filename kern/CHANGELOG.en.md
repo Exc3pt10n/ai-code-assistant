@@ -8,6 +8,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Removing its own tests:** When the model took back a change, it was not allowed to delete the test for it, even if it had only written that test in the same task. In one report it therefore put the wrong change back in by a detour. It may now remove tests that were added in the current task, also after “continue”. Tests that existed before stay protected.
 - **Missing test tool:** If the project's packages were missing, for example `mocha`, the app told the model “The tests fail, fix the code”. It now says that the tests could not run and how you get the packages.
 
+## 0.30.42 – December 27, 2026
+
+**Fixed**
+- **References always visible:** Settings › Languages said "All tools are there" even when OpenUI5 or the SAP standard for looking things up was missing. The app only offered them while a matching project was open. OpenUI5, the SAP standard, schema.org and WordPress are now always listed there as an optional choice, and you can download them without a matching project. They are still only preselected if your project needs them.
+- **Overview of languages:** UI5 has its own card, and for ABAP you see whether looking up SAP names is set up.
+
 ## 0.30.41 – December 27, 2026
 
 **Fixed**

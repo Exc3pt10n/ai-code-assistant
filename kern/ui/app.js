@@ -1685,8 +1685,17 @@ function settingsPart(tab) {
 }
 
 // ---------------------------------------------------------------- Werkzeuge einrichten (E1)
+const toolRowHtml = (t) => T`<label class="tools-row"><input type="checkbox" data-tool="${esc(t.id)}" ${t.checked ? "checked" : ""}>
+      <span>${esc(t.label)}</span><span class="tools-mb">ca. ${fmtNum(t.mb)} MB</span></label>`;
+
 function toolsCardHtml(tools, job) {
-  const missing = tools.filter((t) => !t.have);
+  const missing = tools.filter((t) => !t.have && !t.optional);
+  // Nachschlagewerke, die das geöffnete Projekt nicht braucht: sichtbar und ladbar, aber nicht vorausgewählt
+  const optional = tools.filter((t) => !t.have && t.optional);
+  const mehr = optional.length ? T`<div class="set-label">Freiwillig: weitere Nachschlagewerke</div>
+    <div class="set-help">Das geöffnete Projekt braucht sie nicht. In passenden Projekten und im Modellvergleich kann das Modell darin nachsehen, ob es einen Namen wirklich gibt.</div>
+    <div class="tools-list">${optional.map(toolRowHtml).join("")}</div>` : "";
+  const go = T`<div class="tools-actions"><button class="btn primary" id="toolsGo">Einrichten</button><span class="set-help" id="toolsSum"></span></div>`;
   if (job.running) {
     const pct = Math.round((job.pct || 0) * 100);
     return T`<div class="tools-card"><b>${ic("download")} Werkzeuge werden eingerichtet …</b>
@@ -1698,15 +1707,14 @@ function toolsCardHtml(tools, job) {
   if (!missing.length) {
     const ours = tools.filter((t) => t.ours).map((t) => t.label);
     return T`<div class="tools-card done"><b>${ic("check")} Alle Werkzeuge sind da.</b>${ours.length
-      ? T`<div class="set-help">Von AI Code Assistant eingerichtet: ${esc(ours.join(", "))}.</div>` : ""}${res}</div>`;
+      ? T`<div class="set-help">Von AI Code Assistant eingerichtet: ${esc(ours.join(", "))}.</div>` : ""}${res + (mehr && mehr + go)}</div>`;
   }
   return T`<div class="tools-card"><b>${ic("download")} Werkzeuge einrichten</b>
     <div class="set-help">Damit AI Code Assistant Code prüfen und ausführen kann, fehlen noch Werkzeuge. Die App lädt sie in
       ihren Datenordner – ohne Administratorrechte, ohne Änderung an Windows, ohne Neustart – und prüft jede Datei gegen die
       Prüfsumme des Herstellers.</div>
-    <div class="tools-list">${missing.map((t) => T`<label class="tools-row"><input type="checkbox" data-tool="${esc(t.id)}" ${t.checked ? "checked" : ""}>
-      <span>${esc(t.label)}</span><span class="tools-mb">ca. ${fmtNum(t.mb)} MB</span></label>`).join("")}</div>
-    ${res}<div class="tools-actions"><button class="btn primary" id="toolsGo">Einrichten</button><span class="set-help" id="toolsSum"></span></div></div>`;
+    <div class="tools-list">${missing.map(toolRowHtml).join("")}</div>
+    ${mehr}${res}${go}</div>`;
 }
 
 function wireToolsCard(box, tools) {

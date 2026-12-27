@@ -8,6 +8,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Eigene Tests wieder entfernen:** Nahm das Modell eine Änderung zurück, durfte es den Test dazu nicht löschen, auch wenn es ihn im selben Auftrag erst geschrieben hatte. In einem Bericht baute es die falsche Änderung deshalb auf einem Umweg wieder ein. Tests, die im laufenden Auftrag dazugekommen sind, darf es jetzt entfernen, auch nach „weiter“. Tests, die es vorher schon gab, bleiben geschützt.
 - **Fehlendes Testwerkzeug:** Fehlten die Pakete des Projekts, etwa `mocha`, meldete die App dem Modell „Die Tests schlagen fehl, korrigiere den Code“. Jetzt sagt sie, dass die Tests nicht laufen konnten und wie du die Pakete holst.
 
+## 0.30.42 – 27.12.2026
+
+**Behoben**
+- **Nachschlagewerke immer sichtbar:** Unter Einstellungen › Sprachen stand „Alle Werkzeuge sind da“, auch wenn OpenUI5 oder der SAP-Standard zum Nachschlagen fehlten. Die App bot sie nur an, wenn gerade ein passendes Projekt geöffnet war. Jetzt stehen OpenUI5, SAP-Standard, schema.org und WordPress dort immer als freiwillige Auswahl, und du kannst sie ohne passendes Projekt laden. Vorausgewählt sind sie weiterhin nur, wenn dein Projekt sie braucht.
+- **Übersicht der Sprachen:** UI5 hat eine eigene Karte, und bei ABAP siehst du, ob das Nachschlagen von SAP-Namen eingerichtet ist.
+
 ## 0.30.41 – 27.12.2026
 
 **Behoben**
