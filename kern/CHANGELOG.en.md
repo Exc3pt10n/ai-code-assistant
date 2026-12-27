@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.59 – December 27, 2026
+
+**Fixed**
+- **Check results were left open:** If the model changed nothing after an error message and still called the code “correct”, the app accepted that. It now sends the model back once more. If the error remains, the end says “This is still open” instead of “The model is fixing it”.
+- **Repairing SQLScript:** If a procedure already had errors before, the app reported “no new problems” after a repair even when old errors were left. It now tells the model about those too. `END PROCEDURE` gets a clear message.
+- **Small models:** If a model also sends line numbers when changing a file, the change no longer fails. For other wrong arguments, the app tells it which ones are allowed.
+- **“In the last 0 steps”:** When the app stops because of repetitions, it now says so correctly.
+
 ## 0.30.57 – December 27, 2026
 
 **Fixed**

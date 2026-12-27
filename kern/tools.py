@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import difflib
+import inspect
 import os
 import re
 import shutil
@@ -920,10 +921,16 @@ class Toolbox:
                               sprache.t("Ungültige Argumente"), ok=False)
         if self.entschaerft and name in ("edit_file", "write_file", "search"):
             args = fremdtext.echt(args)
+        args = {k: v for k, v in args.items() if not k.startswith("_")}
+        if name == "edit_file" and "old_text" in args:      # Zeilenangaben wie bei read_file: old_text bestimmt die Stelle
+            args = {k: v for k, v in args.items() if k not in ("start_line", "end_line")}
         try:
-            return fn(**{k: v for k, v in args.items() if not k.startswith("_")})
+            return fn(**args)
         except TypeError as e:
-            return ToolResult(f"Error: wrong arguments for {name}: {e}", sprache.t("Falsche Argumente"), ok=False)
+            erlaubt = [p for p in inspect.signature(fn).parameters if not p.startswith("_")]
+            zuviel = [k for k in args if k not in erlaubt]
+            hilfe = f". Allowed: {', '.join(erlaubt)}" + (f". Leave out: {', '.join(zuviel)}" if zuviel else "")
+            return ToolResult(f"Error: wrong arguments for {name}: {e}{hilfe}", sprache.t("Falsche Argumente"), ok=False)
         except ValueError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         except OSError as e:

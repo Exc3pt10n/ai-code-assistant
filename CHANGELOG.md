@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.59 – 27.12.2026
+
+**Behoben**
+- **Meldungen der Prüfung blieben liegen:** Änderte das Modell nach einer Fehlermeldung nichts und nannte den Code trotzdem „korrekt“, nahm die App das hin. Jetzt schickt sie es noch einmal zurück. Bleibt der Fehler, steht am Ende „Das ist noch offen“ statt „Das Modell bessert nach“.
+- **SQLScript reparieren:** Standen in einer Prozedur schon vorher Fehler, meldete die App nach einer Reparatur „keine neuen Probleme“, auch wenn alte Fehler übrig waren. Jetzt nennt sie dem Modell auch diese. `END PROCEDURE` wird verständlich gemeldet.
+- **Kleine Modelle:** Gibt ein Modell beim Ändern einer Datei zusätzlich Zeilennummern an, scheitert die Änderung nicht mehr. Bei anderen falschen Angaben nennt die App ihm die erlaubten.
+- **„In den letzten 0 Schritten“:** Hält die App wegen Wiederholungen an, sagt sie das jetzt richtig.
+
 ## 0.30.57 – 27.12.2026
 
 **Behoben**

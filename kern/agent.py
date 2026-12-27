@@ -566,6 +566,11 @@ LINT_ROUNDS = 2           # so oft schickt AI Code Assistant das Modell wegen Li
 LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your change introduced these problems:\n"
                "{issues}\nFix them with edit_file – at the line shown, or in the called function if the call is what the "
                "task needs (e.g. add the missing parameter) – then give your final answer." + SCHLUSS + "]")
+LINT_UNBERUEHRT = ("[Your last answer is not accepted yet: you changed nothing after the last message, and the problems are still "
+                   "there. Do not call the code correct while they are open. If you think a message is wrong, say so and why.]\n")
+LINT_VORHER = ("[AI Code Assistant ran {tools} on the files you changed. Your change is clean, but these problems were in the file "
+               "BEFORE your change and are still there:\n{issues}\nIf the user asked you to repair this code or to make it run, fix "
+               "them now with edit_file. Otherwise leave them alone and only mention them. Then give your final answer." + SCHLUSS + "]")
 RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R", "abap": '" R'}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
@@ -3239,6 +3244,7 @@ class Agent:
                 continue
             if new is not None and new != old:
                 changes[rel] = (old, new)
+        self._lint_stand = changes
         if not changes:
             return [], []
         t0 = time.perf_counter()
@@ -4014,6 +4020,7 @@ class Agent:
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
             zwischen_at, self._lint_dauer, self._lint_gesagt = -1, 0.0, set()
             namen_gefragt = False          # vor dem Abschluss einmal nach unbekannten Namen gefragt
+            lint_offen = lint_vorher = False   # offene Meldungen, auf die das Modell noch antworten soll; alte Fehler schon genannt
             lint_at, lint_rounds = -1, 0   # Linter: zuletzt geprüfter Stand, Nachbesserungen wegen Linter-Fehlern
             self._lint = None
             rules = regeln.split_rules(text)   # Regel-Checkliste aus dem Auftrag (ohne Modell)
@@ -4529,16 +4536,31 @@ class Agent:
                     if (action_nudges < 99 and action_nudges >= 1 and ACTION_WORDS.search(text)
                             and not self.toolbox.changes.originals and not acted and not tests_fail):
                         self._stalled = True
-                    if self.toolbox.changes.originals and lint_at != edits_done and self.settings.get("lint", True):
-                        # Linter/Typprüfer auf die geänderten Dateien: harte Rückmeldung, bevor geprüft wird
+                    if self.toolbox.changes.originals and (lint_at != edits_done or lint_offen) and self.settings.get("lint", True):
+                        # Linter/Typprüfer auf die geänderten Dateien: harte Rückmeldung, bevor geprüft wird.
+                        # Gesehen 27.12.2026: Das Modell änderte nach der Meldung nichts und nannte den Code „syntaktisch korrekt“.
+                        unberuehrt = lint_at == edits_done
                         lint_at = edits_done
-                        used, issues = self._run_lint(tid)
-                        if issues and lint_rounds < LINT_ROUNDS:
+                        letzte = lint_rounds >= LINT_ROUNDS
+                        used, issues = self._run_lint(tid, "schluss" if letzte else "ende")
+                        lint_offen = bool(issues) and not letzte
+                        if lint_offen:
                             lint_rounds += 1
                             self.history.append({"role": "assistant", "content": visible})
-                            self.history.append({"role": "user", "content": LINT_PROMPT.format(
+                            self.history.append({"role": "user", "content": (LINT_UNBERUEHRT if unberuehrt else "") + LINT_PROMPT.format(
                                 tools=", ".join(used), issues=self._fremd("\n".join(i.text() for i in issues)))})
                             self.emit({"type": "text_end", "turn": tid})
+                            continue
+                        alte = [] if issues or lint_vorher or report_mode else lint.vorher_schon(self.project.root, self._lint_stand)
+                        if alte:
+                            lint_vorher = True
+                            self.history.append({"role": "assistant", "content": visible})
+                            self.history.append({"role": "user", "content": LINT_VORHER.format(
+                                tools=alte[0].tool, issues=self._fremd("\n".join(i.text() for i in alte)))})
+                            self.emit({"type": "text_end", "turn": tid})
+                            self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+                                "{0}: In der Datei stehen noch Fehler von vorher – z. B. {1}. Das Modell prüft, ob sie zum Auftrag gehören …",
+                                alte[0].tool, alte[0].text()[:120])})
                             continue
                     if edits_done and not namen_gefragt and not report_mode and (offen := self._unbekannte_namen(nur_neue=False)):
                         # Der Hinweis nach der Änderung blieb ohne Wirkung: vor dem Abschluss einmal nachfragen
@@ -5124,10 +5146,15 @@ class Agent:
                     self.history.append({"role": "user", "content": self._jetzt_antworten()})
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("In den letzten {0} Schritten kam nichts Neues heraus – AI Code Assistant bittet das Modell, mit "
-                                         "dem bisher Gefundenen zu antworten.", idle)})
+                                         "dem bisher Gefundenen zu antworten.", idle) if idle >= IDLE_STOP else
+                               sprache.t("Das Modell wiederholt sich – AI Code Assistant bittet es, mit dem bisher Gefundenen zu "
+                                         "antworten.")})
                 elif idle >= IDLE_STOP or repeats >= REPEAT_STOP:
                     self.emit({"type": "notice", "turn": tid, "text":
-                               sprache.t("AI Code Assistant hat angehalten: In den letzten {0} Schritten kam nichts Neues heraus.", idle) + self._progress_text()
+                               (sprache.t("AI Code Assistant hat angehalten: In den letzten {0} Schritten kam nichts Neues heraus.", idle)
+                                if idle >= IDLE_STOP else
+                                sprache.t("AI Code Assistant hat angehalten: Das Modell hat {0}-mal einen Schritt wiederholt, der schon "
+                                          "nichts Neues gebracht hatte.", repeats)) + self._progress_text()
                                + ("" if self.settings.get("unattended") else sprache.t(" Wie soll es weitergehen?"))})
                     self._circle_stop = True          # K2: dich fragen statt einfach aufhören
                     final = True
