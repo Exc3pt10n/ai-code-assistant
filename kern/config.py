@@ -211,6 +211,8 @@ DEFAULTS = {
     "vram_frei": "auto",            # so viele GB Grafikspeicher lässt ctx_auto für andere Programme frei ("auto" oder Zahl)
     "unload_on_exit": True,         # beim Schließen das benutzte Modell aus dem Speicher nehmen (Ollama)
     "sandbox": False,               # I1: Befehle des Modells dürfen nur im Projekt schreiben (nur Windows)
+    "linux": False,                 # Wegwerf-Linux zum Testen benutzen (kern/linux.py)
+    "linux_abbild": "",             # eingerichtetes Abbild, "" = nicht eingerichtet
     "notify_done": True,            # G6: Windows-Meldung, wenn ein Auftrag fertig ist oder eine Rückfrage wartet
     "tool_mode": "auto",            # "auto", "native", "text"
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"

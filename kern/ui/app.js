@@ -1543,6 +1543,7 @@ function settingsPart(tab) {
       ${notizSchalter(st)}
       ${S.sandbox_possible ? T`<label class="set-toggle"><input type="checkbox" id="sSandbox" ${st.sandbox ? "checked" : ""}>
         <span><b>Schutz vor Versehen: Befehle nur im Projekt schreiben lassen (Versuch)</b><small>Befehle des Modells können dann außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen. Git-Hooks, <code>git submodule</code> und Git Bash laufen damit nicht; in solchen Fällen fragt die App, ob der Befehl einmal ohne Schutz laufen darf. Bei großen Projekten dauert der erste Befehl je Auftrag einige Sekunden länger.</small></span></label>` : ""}
+      <div id="linuxBox"></div>
       ${meldung.html(st)}
       <div class="set-label">Screenshots</div>
       <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
@@ -1745,6 +1746,40 @@ function pollTools() {
       refresh();
     }
   }, 800);
+}
+
+// ---------------------------------------------------------------- Wegwerf-Linux zum Testen
+function linuxHtml(d) {
+  const j = d.job || {};
+  const msg = j.text ? `<div class="${j.ok ? "set-help" : "mcp-err"}" role="status">${esc(j.text)}</div>` : "";
+  if (j.running) return T`<div class="tools-card"><b>${ic("download")} Linux zum Testen</b>
+    <div class="set-help" role="status">${esc(j.step || T("Einen Moment …"))} Du kannst dabei weiterarbeiten.</div></div>`;
+  if (d.ready) return T`<label class="set-toggle"><input type="checkbox" id="sLinux" ${d.on ? "checked" : ""}>
+      <span><b>Programme in einem Linux testen</b><small>Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst.</small></span></label>
+    ${msg}<div class="tools-actions"><button class="btn small danger" id="linuxWeg">Linux löschen</button></div>`;
+  return T`<div class="tools-card"><b>${ic("download")} Linux zum Testen (freiwillig)</b>
+    <div class="set-help">Das Modell kann Programme und Tests dann in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Der Download ist etwa 500 MB groß, auf der Platte werden daraus rund 2 GB. ${d.wsl || d.docker ? ""
+      : T("Dafür richtet Windows zuerst WSL ein, den Linux-Teil von Microsoft. Das braucht einmal Administratorrechte und einen Neustart.")}</div>
+    ${msg}<div class="tools-actions"><button class="btn primary" id="linuxGo">Einrichten</button></div></div>`;
+}
+
+let linuxPoll = null;
+async function fillLinux() {
+  clearTimeout(linuxPoll);
+  const box = $("linuxBox");
+  let d;
+  try { d = await api("/api/linux"); } catch (e) { return; }
+  if (!box || !box.isConnected || !d.possible) return;
+  box.innerHTML = linuxHtml(d);
+  const start = async (e, art) => {
+    e.target.disabled = true;
+    try { await api("/api/linux/" + art, {}); } catch (err) { toast(err.message); }
+    fillLinux();
+  };
+  if ($("linuxGo")) $("linuxGo").onclick = (e) => start(e, "install");
+  if ($("linuxWeg")) $("linuxWeg").onclick = (e) => start(e, "remove");
+  if ($("sLinux")) $("sLinux").onchange = (e) => saveSetting({ linux: e.target.checked });
+  if (d.job.running) linuxPoll = setTimeout(fillLinux, 1000);
 }
 
 async function fillDb() {
@@ -2046,6 +2081,7 @@ function renderSettingsTab() {
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
+  if ($("linuxBox")) fillLinux();
   if ($("skillBox")) fillSkills();
   if ($("rollenBox")) fillRollen();
   if ($("dbBox")) fillDb();
@@ -3349,6 +3385,12 @@ function handle(ev) {
           <div class="explain">Diese Angaben gehen an den Server${ev.url ? T` im Netz: <code>${klar(ev.url)}</code>` : ""}. Was er damit macht (lesen, ändern, senden), bestimmt der Server.</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "linux_netz") {
+        c.innerHTML = T`<div class="card-title">${ic("search")} Darf dieser Befehl im Linux ins Internet?</div>
+          ${klarBox(ev.command)}
+          <div class="explain">Meist geht es darum, Pakete zu laden. Der Befehl kennt die Kopie deines Projekts und erreicht in dieser Zeit auch dein Heimnetz. Danach ist das Netz wieder zu.</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Einmal erlauben</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "sandbox") {
         c.classList.add("risky");

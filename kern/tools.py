@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh, sprache
-from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, ohneauftrag, programme, programmpfad, suche, testschutz
+from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, linux, ohneauftrag, programme, programmpfad, suche, testschutz
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -107,6 +107,16 @@ TOOL_SPECS = [
         "Run a shell command in the project folder (tests, build, git status ...).",
         {"command": {"type": "string"},
          "timeout": {"type": "integer", "description": "Seconds, default 180"}},
+        ["command"]),
+    _fn("run_in_linux",
+        "Run a shell command (bash) in a throwaway Debian Linux that holds a fresh copy of this project in /projekt. It has "
+        "Python, pytest, Node, npm, gcc, make and curl. Nothing in it can touch the user's computer or project: files the "
+        "command creates or changes stay in the Linux and are only listed. State (installed packages, background servers "
+        "started with `cmd > /tmp/log 2>&1 &`) stays until 15 minutes without a command. There is no internet. Only to install "
+        "packages set internet=true; the user is asked each time, so put all installs into one command.",
+        {"command": {"type": "string"},
+         "timeout": {"type": "integer", "description": "Seconds, default 180, max 600"},
+         "internet": {"type": "boolean", "description": "Only for installing packages (default false)"}},
         ["command"]),
     _fn("start_program",
         "Start a program that keeps running (window/GUI program, web server, watcher) in the background in the "
@@ -247,7 +257,7 @@ GIT_CHANGE_TOOLS = {"git_commit", "git_branch", "create_pull_request"}
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
 CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "restore_file", "run_command",
-                "github_create_repo", "github_clone"} | PROGRAM_TOOLS
+                "run_in_linux", "github_create_repo", "github_clone"} | PROGRAM_TOOLS
 
 
 _LOOKS_REGEX = re.compile(r"(?<!\\)\||\\[()\[\].*+?{}|sdwb]|\.\*|\.\+|\[[^\]]+\]")
@@ -269,6 +279,8 @@ def tool_specs(settings) -> list[dict]:
             skip |= {t["function"]["name"] for t in TOOL_SPECS} - FREE_CHAT_TOOLS
     if settings.get("work_mode") == "chat":
         skip |= GIT_CHANGE_TOOLS
+    if not linux.an(settings):
+        skip.add("run_in_linux")
     if settings.get("unattended"):
         skip.add("view_page")      # H4: Messläufe öffnen keinen Browser
         skip |= GIT_CHANGE_TOOLS   # Vergleichsläufe committen nie
@@ -341,6 +353,8 @@ def tool_label(name: str, a: dict) -> str:
         return sprache.t("Stelle {0} wieder her", a.get('path', ''))
     if name == "run_command":
         return sprache.t("Führe aus: {0}", a.get('command', ''))
+    if name == "run_in_linux":
+        return sprache.t("Führe im Linux aus: {0}", a.get('command', ''))
     if name == "start_program":
         return sprache.t("Starte Programm: {0}", a.get('command', ''))
     if name == "read_output":
@@ -862,6 +876,8 @@ class Toolbox:
         self.melden: Callable[[str], None] = lambda text: None      # Hinweis im Chat (setzt der Agent)
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
         self.programs.verbergen = self._hide_token
+        self._linux: linux.Linux | None = None       # Wegwerf-Linux dieses Projekts, startet beim ersten Befehl
+        self._linux_gewarnt = False
 
     def _git_abgelehnt(self, command: str) -> None:
         """Nein zu „Branch lokal und auf dem Server löschen“ gilt auch für den lokalen Teil allein: ab jetzt wird gefragt."""
@@ -2340,6 +2356,57 @@ class Toolbox:
         if self._schluessel not in ("", "ja") and code != 0 and gitsicher.anmelde_hinweis(raw):
             out += f"\n[This command ran without the user's GitHub login: {self._schluessel}.]"
         return ToolResult(head + out, summary, ok=(code == 0 and not status), detail=out)
+
+
+    # ---------- Wegwerf-Linux (Option) ----------
+    def t_run_in_linux(self, command: str, timeout: int | None = None, internet: bool = False) -> ToolResult:
+        """Kein Fragen vor dem Befehl selbst: Er erreicht weder den PC noch das Netz. Vor dem Internet immer, auch bei
+        „Alles ohne Nachfrage“: Der Befehl kennt das Projekt und erreicht dann auch das Heimnetz."""
+        if not linux.an(self.settings):
+            return ToolResult("Error: the Linux is not available. Use run_command.", sprache.t("Linux ist ausgeschaltet"), ok=False)
+        command, internet = str(command).strip(), internet is True or str(internet).lower() == "true"
+        if not command:
+            raise ValueError("command is empty")
+        timeout = int(timeout or 180)
+        if len(command) > linux.BEFEHL_MAX:
+            raise ValueError("command is too long. Write it to a script file in the project and run that file.")
+        if internet and self.ask("linux_netz", {"command": command}) != "ja":
+            return ToolResult("Not run: the user did not allow internet access for this command. Continue without these packages "
+                              "or use what is already there. Do not ask for the same thing again.",
+                              sprache.t("abgelehnt: kein Internet im Linux"), ok=False)
+        t0 = time.perf_counter()
+        try:
+            if self._linux is None:
+                self._linux = linux.fuer(self.project.root)
+            l = self._linux
+            code, abgelaufen, raw = l.befehl(command, timeout, internet, self.should_stop)
+            geaendert = l.geaendert()
+        except linux.Abgebrochen:
+            return ToolResult(f"$ {command}\n[stopped by the user]", sprache.t("abgebrochen"), ok=False)
+        except (linux.LinuxFehler, subprocess.SubprocessError, OSError) as e:
+            return ToolResult(f"Error: the Linux cannot be used right now: {e}\nNo result, and nothing ran on the user's computer. Do not silently switch to "
+                              "run_command for something risky; tell the user.", sprache.t("Linux geht gerade nicht: {0}", str(e)[:150]), ok=False)
+        if l.warnung and not self._linux_gewarnt:
+            self._linux_gewarnt = True
+            self.melden(l.warnung)
+        dt = time.perf_counter() - t0
+        out = compact_output(self._hide_token(raw))
+        if abgelaufen:
+            out += ("\n[The command did not finish within the time limit and was stopped. Start servers in the background: "
+                    "`cmd > /tmp/log 2>&1 &`.]")
+        elif code == 137:
+            out += f"\n[Killed. The most likely reason is the memory limit of {linux.SPEICHER.upper()}B.]"
+        if l.neu:
+            out += "\n[The previous Linux had ended, this is a fresh one: packages installed before are gone.]"
+        if geaendert:
+            out += (f"\n[Created or changed in the Linux copy only, NOT in the project: {', '.join(geaendert[:20])}"
+                    + (f" and {len(geaendert) - 20} more" if len(geaendert) > 20 else "") + ". Use write_file/edit_file if the "
+                    "project needs them.]")
+        if code and l.ausgelassen:
+            out += f"\n[Not copied into the Linux: {', '.join(l.ausgelassen[:15])}{' …' if len(l.ausgelassen) > 15 else ''}]"
+        status = sprache.t("Zeitlimit {0} s", min(timeout, linux.ZEIT_MAX)) if abgelaufen else f"Exit {code}"
+        return ToolResult(f"[Linux] $ {command}\n[exit code {code}, {dt:.1f}s]\n{out}", f"{status} · {dt:.1f} s",
+                          ok=code == 0, detail=out)
 
 
 # ---------- Hilfsfunktionen ----------
