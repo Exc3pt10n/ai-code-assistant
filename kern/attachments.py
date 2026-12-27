@@ -39,6 +39,8 @@ def _kind(name: str, data: bytes) -> str:
         return "image"
     if ext == ".pdf" or data[:5] == b"%PDF-":
         return "pdf"
+    if ext in (".xlsx", ".xlsm"):
+        return "excel"
     if len(data) <= MAX_TEXT_BYTES and b"\x00" not in data[:8192]:
         try:
             data.decode("utf-8")

@@ -7,6 +7,20 @@ Newest version first. The “What's new” window in the app shows the sections 
 **New**
 - **Messages between chats:** Say, for example, “Send the result to the chat Login error”, and the model leaves a message there. A mark appears in the sidebar; when you open the chat, you see the text and the sender and choose “Let the model work on it” or “Discard”. Nothing starts on its own, and a message never replaces your approval. It only goes to another project after you have seen the text and agreed. Anything that looks like credentials is not sent. To turn it off: Settings → Workflow.
 
+## 0.30.67 – December 27, 2026
+
+**New**
+- **Business rules from Excel:** `/excel prices.xlsx` reads the formulas of a workbook and explains the rules in plain words, each with its cells. The app then counts whether a formula is missing. The file can be in the project, or you drag it into the chat.
+- **As code, compared with Excel:** `/excel prices.xlsx as Python` writes the rules as a program. The app runs it with the inputs from the file and compares the results with the ones Excel saved. If they are missing, depend on today's date or Excel has not calculated the file, the comparison does not count as passed.
+- **Limits:** .xlsx and .xlsm are read, macros are not. ABAP cannot run here and stays unchecked. Small models have only been tried with one small workbook so far, not with large ones or nested formulas.
+
+## 0.30.66 – December 27, 2026
+
+**Fixed**
+- **Text overwrote source code:** If the model showed a text to read or copy, for example for a pull request, the app could overwrite a source file with it or create a file `neu.md`. Such text now stays in the chat. It only goes into a file if you ask for one, such as a README.
+- **Wrong language:** When the app takes code from an answer, it now only puts it into a file of the same language. If a small model only shows its code in the chat, the app still saves it for you.
+- **Texts ended in the middle of a sentence:** If a text contained a code block itself, the app stopped the writing there. The model now finishes it.
+
 ## 0.30.65 – December 27, 2026
 
 **New**

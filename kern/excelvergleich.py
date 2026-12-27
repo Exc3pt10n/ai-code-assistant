@@ -1,0 +1,311 @@
+"""Code aus Excel-Regeln mit den Werten vergleichen, die Excel gespeichert hat (`check_excel`).
+
+Die App nimmt Eingaben und erwartete Ergebnisse selbst aus der Datei, führt den Code damit aus und vergleicht. Das Modell
+liefert nur die Zuordnung (welche Zellen sind welches Argument). „Bestanden“ gibt es nur, wenn wirklich verglichen wurde:
+Zellen ohne gespeichertes Ergebnis, mit HEUTE() oder mit Bezug auf andere Dateien zählen nicht, und bei Dateien, die Excel
+seit der letzten Änderung nicht durchgerechnet hat, bleibt es bei „ohne Beleg“.
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import math
+from dataclasses import dataclass, field
+
+from . import exceldatei as xl, sprache
+from .excel import bereich
+from .exceldatei import Bereich, Fehlerwert, Mappe
+
+MAX_FAELLE = 2000
+MAX_TABELLE = 50_000                  # Zellen in einem Argument, das als ganze Tabelle übergeben wird
+MARKE = "AICA-EXCEL:"
+
+# Läuft im Python des Projekts: Funktion laden, je Fall aufrufen, Ergebnisse als eine Zeile ausgeben
+AUFRUFER = r'''import datetime, importlib.util, json, os, sys
+
+FAELLE, DATEI, FUNKTION = @ANGABEN@
+
+
+def lesen(w):
+    if isinstance(w, dict) and "$date" in w:
+        t = w["$date"]
+        return datetime.datetime.fromisoformat(t) if "T" in t else datetime.date.fromisoformat(t)
+    return [lesen(x) for x in w] if isinstance(w, list) else w
+
+
+def schreiben(w):
+    if hasattr(w, "item") and not isinstance(w, (str, bytes)):
+        w = w.item()
+    if type(w).__name__ == "Decimal" or type(w).__name__ == "Fraction":
+        return float(w)
+    if hasattr(w, "value") and hasattr(w, "name"):
+        return schreiben(w.value)
+    if isinstance(w, (datetime.date, datetime.datetime)):
+        return w.isoformat()
+    if w is None or isinstance(w, (bool, int, float, str)):
+        return w
+    return {"$other": type(w).__name__ + " " + repr(w)[:80]}
+
+
+with open(FAELLE, encoding="utf-8") as f:
+    daten = json.load(f)
+datei, name = DATEI, FUNKTION
+sys.path[:0] = [os.path.dirname(datei), os.getcwd()]
+aus, sys.stdout = sys.stdout, sys.stderr
+modul = os.path.splitext(os.path.basename(datei))[0]
+spec = importlib.util.spec_from_file_location(modul, datei)
+sys.modules[modul] = m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+f = m
+for teil in name.split("."):
+    f = getattr(f, teil)
+fest = {k: lesen(v) for k, v in daten["fixed"].items()}
+out = []
+for fall in daten["cases"]:
+    try:
+        out.append(schreiben(f(**fest, **{k: lesen(v) for k, v in fall.items()})))
+    except Exception as e:
+        out.append({"$error": (type(e).__name__ + ": " + str(e))[:200]})
+aus.write("\nAICA-EXCEL:" + json.dumps(out) + "\n")
+aus.flush()
+'''
+
+
+@dataclass
+class Plan:
+    """Was verglichen wird: je Fall eine Ergebniszelle und die Argumente dazu."""
+    mappe: Mappe
+    ziel: Bereich
+    zellen: list = field(default_factory=list)            # Ergebniszellen, die als Beleg taugen
+    faelle: list[dict] = field(default_factory=list)      # Argumente je Fall (Excel-Werte)
+    fest: dict = field(default_factory=dict)              # Argumente, die für alle Fälle gleich sind
+    art: dict = field(default_factory=dict)               # Argument -> wie es übergeben wird
+    ohne: dict = field(default_factory=dict)              # Grund -> Zellen, die nicht zählen
+    gesamt: int = 0
+    nicht_uebergeben: list[str] = field(default_factory=list)
+    zweifel: list[str] = field(default_factory=list)      # Gründe gegen die ganze Datei
+
+
+GRUND = {"formel": "typed value, no formula", "leer": "empty", "fehlt": "no saved result", "zeit": "depends on today's date or a random number",
+         "extern": "depends on another file", "gross": "too many cells behind it", "excelfehler": "Excel shows an error"}
+
+
+def planen(m: Mappe, result: str, arguments: dict) -> Plan:
+    if not isinstance(arguments, dict) or not arguments:
+        raise xl.ExcelFehler(sprache.t("Es fehlen die Argumente, zum Beispiel {0}.", '{"menge": "Blatt!D5:D200"}'))
+    ziel = bereich(m, result)
+    b = m.blaetter[ziel.blatt]
+    p = Plan(m, ziel)
+    felder = _felder(ziel)
+    n = len(felder)
+    if n > MAX_TABELLE:
+        raise xl.ExcelFehler(sprache.t("Der Bereich {0} ist zu groß.", result))
+    p.gesamt = n
+    je_fall, fest_zellen = {}, set()
+    for name, text in arguments.items():
+        text = str(text).strip()
+        ganz = text.lower().startswith("all:")
+        r = bereich(m, text[4:] if ganz else text, "" if "!" in text else ziel.blatt)
+        zellen = _felder(r)
+        if len(zellen) > MAX_TABELLE:
+            raise xl.ExcelFehler(sprache.t("Der Bereich {0} ist zu groß.", text))
+        if r.blatt == ziel.blatt and not set(zellen).isdisjoint(felder):
+            raise xl.ExcelFehler(sprache.t("Das Argument „{0}“ enthält die Ergebniszellen selbst. So wäre nichts geprüft.", name))
+        w = m.blaetter[r.blatt].werte
+        gleich = (r.z2 - r.z1, r.s2 - r.s1) == (ziel.z2 - ziel.z1, ziel.s2 - ziel.s1)
+        if not ganz and gleich and n > 1:
+            je_fall[name] = (r.blatt, zellen)
+            p.art[name] = f"one value per case from {r.text()}"
+        elif r.einzeln and not ganz:
+            p.fest[name] = w.get(zellen[0])
+            p.art[name] = f"same value for all cases from {r.text()}"
+        else:
+            breite = r.s2 - r.s1 + 1
+            werte = [w.get(x) for x in zellen]
+            p.fest[name] = werte if breite == 1 or r.z1 == r.z2 else [werte[i:i + breite] for i in range(0, len(werte), breite)]
+            p.art[name] = f"whole range {r.text()} as a list" + (" of rows" if breite > 1 and r.z1 != r.z2 else "")
+        if name not in je_fall:
+            fest_zellen |= {(r.blatt, x) for x in zellen}
+    gut = []
+    for i, pos in enumerate(felder):
+        g = _untauglich(m, ziel.blatt, pos, lambda i=i: fest_zellen | {(bl, z[i]) for bl, z in je_fall.values()})
+        if g:
+            p.ohne.setdefault(g, []).append(xl.adresse(*pos))
+        else:
+            gut.append(i)
+    if len(gut) > MAX_FAELLE:                              # gleichmäßig über den Bereich, mit Anfang und Ende
+        gut = [gut[round(k * (len(gut) - 1) / (MAX_FAELLE - 1))] for k in range(MAX_FAELLE)]
+    for i in gut:
+        p.zellen.append(felder[i])
+        p.faelle.append({name: m.blaetter[bl].werte.get(z[i]) for name, (bl, z) in je_fall.items()})
+    if gut:
+        i = gut[0]
+        rest = m.quellen(ziel.blatt, felder[i], fest_zellen | {(bl, z[i]) for bl, z in je_fall.values()})
+        # Überschriften in einem Suchbereich sind keine Eingaben
+        p.nicht_uebergeben = [f"{xl.blattname(bl)}!{xl.adresse(*q)}" for bl, q in rest
+                              if not isinstance(m.blaetter[bl].werte.get(q), str)]
+    if m.neu_rechnen:
+        p.zweifel.append(sprache.t("Ein Programm hat die Datei geschrieben, Excel hat sie seitdem nicht durchgerechnet"))
+    if m.manuell:
+        p.zweifel.append(sprache.t("Die Berechnung steht in der Datei auf „manuell“, Ergebnisse können veraltet sein"))
+    if b.gekuerzt:
+        p.zweifel.append(sprache.t("Das Blatt ist zu groß und wurde nur teilweise gelesen"))
+    return p
+
+
+def _felder(r: Bereich) -> list[tuple[int, int]]:
+    if (r.z2 - r.z1 + 1) * (r.s2 - r.s1 + 1) > 4 * MAX_TABELLE:
+        raise xl.ExcelFehler(sprache.t("Der Bereich {0} ist zu groß.", r.text()))
+    return [(z, s) for z in range(r.z1, r.z2 + 1) for s in range(r.s1, r.s2 + 1)]
+
+
+def _untauglich(m: Mappe, blatt: str, pos, bekannt) -> str:
+    """Warum diese Ergebniszelle nichts belegt, sonst ""."""
+    b = m.blaetter[blatt]
+    if pos not in b.formeln and pos not in b.matrix:
+        return "formel" if pos in b.werte else "leer"
+    if pos not in b.werte:
+        return "fehlt"
+    if isinstance(b.werte[pos], Fehlerwert):
+        return "excelfehler"
+    g = m.zweifel(blatt, pos)
+    if g:                                                  # HEUTE() in einer Zelle, die der Code als Wert bekommt, stört nicht
+        g = m.zweifel(blatt, pos, bekannt())
+    return next((x for x in ("fehlt", "zeit", "extern", "gross") if x in g), "")
+
+
+# ------------------------------------------------------------------------------------------- Ausführen
+def als_json(w, python: bool):
+    if isinstance(w, list):
+        return [als_json(x, python) for x in w]
+    if isinstance(w, float):
+        return int(w) if w.is_integer() and abs(w) < 1e15 else w
+    if isinstance(w, (datetime.date, datetime.datetime)):
+        return {"$date": w.isoformat()} if python else w.isoformat()
+    return w.text if isinstance(w, Fehlerwert) else w
+
+
+def daten(p: Plan, python: bool) -> str:
+    return json.dumps({"fixed": {k: als_json(v, python) for k, v in p.fest.items()},
+                       "cases": [{k: als_json(v, python) for k, v in f.items()} for f in p.faelle]}, ensure_ascii=False)
+
+
+def skript(faelle, quelle, funktion: str) -> str:
+    return AUFRUFER.replace("@ANGABEN@", ascii((str(faelle), str(quelle), funktion)))
+
+
+def ergebnisse(ausgabe: str, python: bool) -> list | None:
+    """Die JSON-Liste aus der Ausgabe des Programms: bei Python hinter der Marke, sonst die letzte Liste."""
+    if python:
+        stellen = [ausgabe.rfind(MARKE) + len(MARKE)] if MARKE in ausgabe else []
+    else:
+        stellen, i = [], len(ausgabe)
+        while len(stellen) < 200 and (i := ausgabe.rfind("[", 0, i)) >= 0:
+            if not ausgabe[ausgabe.rfind("\n", 0, i) + 1:i].strip():
+                stellen.append(i)
+    for i in stellen:
+        try:
+            wert, ende = json.JSONDecoder().raw_decode(ausgabe[i:].lstrip())
+        except ValueError:
+            continue
+        if isinstance(wert, list) and (python or not ausgabe[i:].lstrip()[ende:].strip()):
+            return wert
+    return None
+
+
+def gleich(excel, code) -> bool:
+    """Gleicher Wert? Zahlen auf neun Stellen (Excel rechnet mit fünfzehn), leerer Text wie nichts."""
+    if isinstance(excel, bool) or isinstance(code, bool):
+        return isinstance(excel, bool) and isinstance(code, bool) and excel == code
+    if isinstance(excel, float):
+        return isinstance(code, (int, float)) and math.isfinite(code) and math.isclose(excel, code, rel_tol=1e-9, abs_tol=1e-9)
+    if isinstance(excel, (datetime.date, datetime.datetime)):
+        return isinstance(code, str) and code.removesuffix("T00:00:00") == excel.isoformat()
+    return (code if code is not None else "") == (excel or "")
+
+
+@dataclass
+class Befund:
+    ok: bool
+    text: str            # für das Modell
+    kurz: str            # Zeile am Schritt
+    hinweis: str         # für den Nutzer
+
+
+def _code_text(w) -> str:
+    if isinstance(w, dict):
+        return w.get("$error") or "not a single value: " + str(w.get("$other", w))[:100]
+    return xl.wert_text(float(w) if isinstance(w, int) and not isinstance(w, bool) else w)
+
+
+def ausgelassen(p: Plan) -> str:
+    return "; ".join(f"{len(z)} {GRUND[g]} ({', '.join(z[:4])}{' …' if len(z) > 4 else ''})" for g, z in p.ohne.items())
+
+
+def ohne_faelle(p: Plan) -> Befund:
+    return Befund(False, "NOT COMPARED: none of the result cells can serve as proof. " + ausgelassen(p) + ". Choose formula cells with "
+                  "saved results, or pass the cells with today's date as an argument. If that is not possible, tell the user that the "
+                  "code could not be checked against the file.",
+                  sprache.t("nichts zu vergleichen"),
+                  sprache.t("Kein Vergleich mit Excel möglich: Für {0} gibt es keine verwertbaren Ergebnisse in der Datei.", p.ziel.text()))
+
+
+def auswerten(p: Plan, werte: list) -> Befund:
+    ort = p.ziel.text()
+    n = len(p.zellen)
+    if len(werte) != n:
+        return Befund(False, f"NOT COMPARED: the program returned {len(werte)} results for {n} cases. It must print one result per case, "
+                      "in the same order.", sprache.t("{0} statt {1} Ergebnisse", len(werte), n),
+                      sprache.t("Kein Vergleich mit Excel: Das Programm lieferte {0} statt {1} Ergebnisse.", len(werte), n))
+    b = p.mappe.blaetter[p.ziel.blatt]
+    falsch = [(pos, f, w) for pos, f, w in zip(p.zellen, p.faelle, werte) if not gleich(b.werte[pos], w)]
+    zeilen = []
+    gezaehlt = n + sum(len(z) for g, z in p.ohne.items() if g != "leer")
+    if falsch:
+        zeilen.append(f"DIFFERENT: {len(falsch)} of {n} compared cells differ in {ort}.")
+        for pos, f, w in falsch[:8]:
+            args = ", ".join(f"{k}={xl.wert_text(v, 30)}" for k, v in f.items())
+            zeilen.append(f"- {xl.adresse(*pos)}: Excel {xl.wert_text(b.werte[pos])}, your code {_code_text(w)}" + (f"   ({args})" if args else ""))
+        if len(falsch) > 8:
+            zeilen.append(f"  … (+{len(falsch) - 8})")
+        if all(isinstance(b.werte[q], float) and isinstance(w, (int, float)) and abs(b.werte[q] - w) < 0.0051 for q, _, w in falsch):
+            zeilen.append("All differences are tiny: check where the workbook rounds and where your code rounds.")
+        arten = {b.muster(q) if q in b.formeln else "" for q, _, _ in falsch}
+        if len(falsch) < n / 2 and len({b.muster(q) if q in b.formeln else "" for q in p.zellen}) > 1:
+            zeilen.append(f"The range contains different formulas; {len(arten)} of them are affected: "
+                          + "; ".join(f"{xl.adresse(*q)} ={xl.kurz(xl.anzeige(b.formel(q) or '?'), 120)}" for q, _, _ in falsch[:2]))
+        zeilen.append("Correct the rule in the code. Do not special-case single rows and do not copy expected values. If a cell in the "
+                      "workbook itself breaks the rule, tell the user instead of imitating it.")
+    else:
+        zeilen.append(f"{'NO PROOF' if p.zweifel else 'MATCH'}: {n} of {n} compared cells in {ort} agree.")
+    if p.zweifel:
+        zeilen.append("The saved results are not reliable: " + "; ".join(p.zweifel) + ". Never call the code checked. The user can open the "
+                      "file in Excel, let it calculate, save it and compare again.")
+    if p.ohne:
+        zeilen.append("Not compared: " + ausgelassen(p) + ".")
+    if p.gesamt > n + sum(map(len, p.ohne.values())):
+        zeilen.append(f"Compared {n} cells spread evenly over {p.gesamt}.")
+    verschieden = {json.dumps(als_json(b.werte[q], False)) for q in p.zellen}
+    schwach = n > 1 and len(verschieden) == 1
+    if not falsch and (n < 3 or schwach):
+        zeilen.append("Weak evidence: " + ("all compared results are the same value." if schwach else f"only {n} case(s).")
+                      + " Say so to the user.")
+    if p.nicht_uebergeben:
+        zeilen.append("Values from the file that your code did not get as arguments, so they must be written into the code: "
+                      + ", ".join(p.nicht_uebergeben[:12]) + (f" … (+{len(p.nicht_uebergeben) - 12})" if len(p.nicht_uebergeben) > 12 else "")
+                      + ". Prefer arguments or named constants with the cell in a comment.")
+    zeilen.append("Arguments: " + "; ".join(f"{k}: {v}" for k, v in p.art.items()))
+    if falsch:
+        kurz = sprache.t("{0} von {1} Zellen weichen ab", len(falsch), n)
+        hinweis = sprache.t("Vergleich mit Excel ({0}): {1} von {2} Zellen weichen ab.", ort, len(falsch), n)
+    else:
+        kurz = sprache.t("{0} von {1} Zellen stimmen", n, n) + (sprache.t(", aber ohne Beleg") if p.zweifel else "")
+        hinweis = sprache.t("Vergleich mit Excel ({0}): {1} von {2} Zellen stimmen.", ort, n, n)
+    if p.zweifel:
+        hinweis += " " + sprache.t("Das ist kein Beleg: {0}. Öffne die Datei in Excel, speichere sie und lass noch einmal vergleichen.",
+                                   "; ".join(p.zweifel))
+    if gezaehlt > n:
+        hinweis += " " + sprache.t("{0} Zellen ohne verwertbares Ergebnis zählen nicht mit.", gezaehlt - n)
+    if not falsch and schwach:
+        hinweis += " " + sprache.t("Alle Ergebnisse sind gleich, das belegt wenig.")
+    return Befund(not falsch and not p.zweifel, "\n".join(zeilen), kurz, hinweis)
