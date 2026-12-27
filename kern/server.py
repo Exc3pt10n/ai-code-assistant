@@ -53,7 +53,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
-          "/cloudnutzung.js": "application/javascript",
+          "/cloudnutzung.js": "application/javascript", "/markdown.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
