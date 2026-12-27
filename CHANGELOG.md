@@ -10,6 +10,14 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Tempo**
 - **Kürzerer Selbsttest bei WordPress:** Läuft der geänderte Code nur innerhalb von WordPress, prüft der Selbsttest nur noch die eigene Logik, mit höchstens sechs Prüfungen. Nachgebaute WordPress-Funktionen wiederholen nur, was das Modell ohnehin annimmt. Das kostete im Vergleich etwa fünf Minuten je Selbsttest. Die App sagt dazu, dass das Zusammenspiel mit WordPress ungeprüft bleibt. Das gilt nur, wenn der Quelltext von WordPress zum Nachschlagen geladen ist, und nicht in der Nachtschicht.
 
+## 0.30.32 – 27.12.2026
+
+**Verlässlichkeit**
+- **Anhalten statt im Kreis drehen:** Enden vier Testläufe gleich, obwohl das Modell dazwischen etwas geändert hat, fordert die App es auf, seine Annahme zu prüfen und einen anderen Weg zu nehmen. Nach sieben gleichen Läufen hält sie an. Das Modell fasst dann zusammen, was es versucht hat, was noch rot ist und was es vermutet, und du entscheidest, wie es weitergeht. Bei Umbauten gelten doppelt so viele Läufe.
+- **Fortschritt zählt:** Weniger rote Tests oder eine andere Fehlermeldung beginnen die Zählung neu. Das gilt auch, wenn du während des Auftrags einen Hinweis gibst.
+- **Testergebnis aus einer Datei:** Schreibt das Modell die Testausgabe in eine Datei und liest sie danach, erkennt die App das Ergebnis jetzt auch dort. Bisher sah sie nur den Exit-Code. So lief ein Auftrag 50 Minuten lang mit immer demselben Ergebnis weiter.
+- **Ohne Aufsicht:** In der Nachtschicht und beim Aufruf mit `-p` endet der Auftrag dann mit der Zusammenfassung als „nicht fertig geworden“.
+
 ## 0.30.31 – 27.12.2026
 
 **Geändert**

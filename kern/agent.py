@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, testschutz, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -2465,6 +2465,26 @@ class Agent:
         elif sc[1]:
             prog["stuck"] = prog.get("stuck", 0) + 1     # Prüflauf mit Fehlern, aber nicht besser als bisher
 
+    def _stillstand_lauf(self, args: dict, r) -> None:
+        """Ausgeführten Befehl für die Stillstand-Erkennung merken: Testlauf, Blick in dessen Ausgabe oder Änderung."""
+        st = getattr(self, "_stillstand", None)
+        cmd = str(args.get("command") or "")
+        if st is None or sprache.beginnt(r.summary, "abgelehnt"):
+            return
+        # Änderungen per Befehl (sed, Skripte) sieht der Fingerabdruck nicht, deshalb zählen sie mit
+        stand = f"{self._files_state(nur_code=True)}#{self._befehl_schrieb}"
+        if not st.lauf(cmd, r.text, r.ok, stand, not self.toolbox.changes.originals and not self._befehl_schrieb):
+            st.gelesen(cmd, r.text)
+            if ohneauftrag.veraendert(cmd):
+                self._befehl_schrieb += 1
+
+    def _stillstand_text(self) -> str:
+        """Zusammenfassung der App, wenn das Modell beim Anhalten keine schreibt."""
+        f = self._stillstand.fakten()
+        text = sprache.t("Ich habe angehalten: {0} Testläufe hintereinander hatten dasselbe Ergebnis, trotz Änderungen dazwischen.", f["anzahl"])
+        rest = f["namen"] or f["zeilen"][:4]
+        return text + ("\n\n" + sprache.t("Weiterhin rot:") + "\n" + "\n".join("- " + n for n in rest) if rest else "")
+
     def _progress_text(self) -> str:
         best = (getattr(self, "_prog", None) or {}).get("best")
         nichts = ""
@@ -3799,6 +3819,10 @@ class Agent:
             self._file_edits, self._fail_lines, self._k1_sent = {}, [], set()   # K1: Kreis früh erkennen
             self._fail_cmd, self._fail_alt = None, set()
             self._skripte = {}
+            self._stillstand = stillstand.Stillstand(self._turn_text, bool(BROAD_TASK.search(self._turn_text)),
+                                                     self._test_score, failing_tests)
+            self._befehl_schrieb = 0
+            halt = False                      # angehalten, das Modell schreibt nur noch die Zusammenfassung
             self._circle_stop = False
             festgefahren = False
             self._pending_commit = None       # C1: Commit erst nach der Prüfung
@@ -3834,7 +3858,8 @@ class Agent:
                     reviewed, rule_followups = False, 0
                     idle, idle_hinted, streak, read_nudged = 0, False, 0, 0
                     budget = max(budget, _step + STEP_BONUS)
-                    self._last_round = False
+                    self._last_round = halt = False
+                    self._stillstand.neu()
                 if _step >= budget:
                     if (budget and not hard and self.settings.get("steps_auto", True)
                             and (self.settings.get("lauf") or not self.settings.get("unattended"))
@@ -4121,6 +4146,15 @@ class Agent:
                     if calls:
                         visible = rest
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
+                if halt:
+                    # Keine weiteren Prüfungen und Nachforderungen: Die Zusammenfassung ist das Ende dieses Auftrags
+                    if not visible.strip():
+                        visible = self._stillstand_text()
+                        self.emit({"type": "text_replace", "turn": tid, "text": visible})
+                    self.history.append({"role": "assistant", "content": visible})
+                    self.emit({"type": "text_end", "turn": tid})
+                    self._circle_stop = final = True
+                    break
                 if not calls and not block_nudged and self._ruf_im_block(res.content, namen):
                     block_nudged = True
                     self.history.append({"role": "assistant", "content": visible})
@@ -4656,6 +4690,7 @@ class Agent:
                                 re.search(r"\b(test|pytest|unittest|jest|vitest|phpunit|mocha)\b", cmd_txt) or \
                                 (not by_tests and "compileall" in cmd_txt)
                             self._note_progress(r.text)
+                            self._stillstand_lauf(c["arguments"], r)
                             if self._no_runner and not self._runner_missing(self._no_runner, r.text):
                                 vorsatz = pfad_vorsatz(cmd_txt, self._no_runner)
                                 if vorsatz is not None:
@@ -4679,6 +4714,8 @@ class Agent:
                                     self.emit({"type": "notice", "turn": tid, "text": note[1]})
                                     if st_brake["budget"]:
                                         rule_followups = 99      # keine weiteren Nachforderungen mehr
+                    if c["name"] in ("read_file", "search"):
+                        self._stillstand.gelesen(json.dumps(c["arguments"], ensure_ascii=False), r.text)
                     self._notizen.gelesen(c["name"], c["arguments"])
                     touched = ordnerregeln.paths_of(c["name"], c["arguments"])
                     if touched and signatures[sig] <= 2:
@@ -4778,7 +4815,27 @@ class Agent:
                 idle = 0 if step_fresh else idle + 1
                 gains.append(step_gain)
                 stuck = self._prog.get("stuck", 0)
-                if (idle == IDLE_HINT or (stuck >= STUCK_HINT and edits_done)) and not idle_hinted:
+                still = None if report_mode else self._stillstand.pruefen()
+                if still == "stopp":
+                    fakten = self._stillstand.fakten()
+                    self.history.append({"role": "user", "content": stillstand.abschluss(fakten)})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               sprache.t("AI Code Assistant hält an: {0} Testläufe hintereinander endeten gleich, obwohl das Modell "
+                                         "dazwischen etwas geändert hat. Es fasst jetzt zusammen, woran es hängt.", fakten["anzahl"])})
+                    self._verified(tid, "tests", False, sprache.t("Tests nach {0} Versuchen unverändert rot", fakten["anzahl"]))
+                    self._last_round = halt = True
+                    budget = max(budget, _step + 3)          # auch an der Schrittgrenze noch zusammenfassen
+                elif still == "hinweis":
+                    fakten = self._stillstand.fakten()
+                    idle_hinted = True                       # sagt dasselbe wie der Hinweis unten, nur genauer
+                    self.history.append({"role": "user", "content": stillstand.hinweis(
+                        fakten, [f for f in self.toolbox.changes.originals if not is_selftest_name(f)], self._fremd)})
+                    if not hard:
+                        budget = max(budget, _step + 1 + STEP_BONUS)
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               sprache.t("{0} Testläufe mit demselben Ergebnis trotz Änderungen – AI Code Assistant fordert das Modell "
+                                         "auf, seine Annahme zu prüfen und einen anderen Weg zu nehmen …", fakten["anzahl"])})
+                elif (idle == IDLE_HINT or (stuck >= STUCK_HINT and edits_done)) and not idle_hinted:
                     # Erst umlenken: Stand gegenüber dem Original zeigen, kleinste Änderung verlangen
                     idle_hinted = True
                     self.history.append({"role": "user", "content": self._circle_note()})
@@ -4796,7 +4853,7 @@ class Agent:
                     self._circle_stop = True          # K2: dich fragen statt einfach aufhören
                     final = True
                     break
-            if final and self._todos_open() and not self._stop:
+            if final and self._todos_open() and not self._stop and not halt:
                 rest = self._todos_open()
                 self.emit({"type": "notice", "turn": tid, "text":
                            sprache.t("Laut Aufgabenliste noch offen ({0}): ", len(rest)) + "; ".join(i["text"] for i in rest[:4])
@@ -4811,7 +4868,7 @@ class Agent:
             if final:
                 self._tests_geaendert(tid)
             # Bei einer Frage oder Suche ohne Änderung gibt es nichts, was AI Code Assistant „noch einmal versuchen“ könnte
-            if final and last_test is not None and not last_test[0] and test_cmd and (edits_done or not nur_frage):
+            if final and last_test is not None and not last_test[0] and test_cmd and (edits_done or not nur_frage) and not halt:
                 fails = failing_tests(last_test[1])
                 alt = self._nur_altlasten(last_test[1]) if by_tests else []
                 self.emit({"type": "notice", "turn": tid, "text":
@@ -4937,7 +4994,8 @@ class Agent:
             if files:
                 self.beweis.fertig.clear()               # ein älterer Befund gilt für diesen Stand nicht mehr
             belegen = self._beweis_merken(tid, text, result) if not error and not self._stop and files else False
-            if not error and not self._stop and not any(t["tool"] == "ask_user" for t in tool_stats):
+            if not error and not self._stop and (getattr(self, "_circle_stop", False)
+                                                 or not any(t["tool"] == "ask_user" for t in tool_stats)):
                 # Kleine Modelle fragen oft im Text statt mit ask_user: Auswahl trotzdem als Knöpfe anbieten
                 last = next((m.get("content") for m in reversed(self.history[hist_start:])
                              if m.get("role") == "assistant" and isinstance(m.get("content"), str)
@@ -5429,6 +5487,7 @@ class Agent:
         r = self.toolbox.run(name, args)
         if name == "run_command":
             self._note_progress(r.text)
+            self._stillstand_lauf(args, r)
             self._note_ok_run(args, r)
         ms = max(0.0, (time.perf_counter() - t0) * 1000 - (self._wait_ms - gewartet))
         tool_stats.append({"tool": name, "ms": ms, "ok": r.ok})

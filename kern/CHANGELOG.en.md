@@ -10,6 +10,14 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Speed**
 - **Shorter self-test for WordPress:** If the changed code only runs inside WordPress, the self-test now only checks the code's own logic, with at most six checks. Rebuilt WordPress functions merely repeat what the model assumes anyway. In the comparison this cost about five minutes per self-test. The app says that the interplay with WordPress remains unchecked. This only applies if the WordPress source code has been downloaded for looking things up, and not in the night shift.
 
+## 0.30.32 – December 27, 2026
+
+**Reliability**
+- **Stopping instead of going in circles:** If four test runs end the same way although the model changed something in between, the app asks it to check its assumption and take a different route. After seven identical runs it stops. The model then sums up what it tried, what still fails and what it suspects, and you decide how to continue. For refactorings the limits are twice as high.
+- **Progress counts:** Fewer failing tests or a different error message restart the count. So does a hint from you while the task is running.
+- **Test results in a file:** If the model writes the test output to a file and reads it afterwards, the app now recognises the result there too. Until now it only saw the exit code. That is how one task went on for 50 minutes with the same result every time.
+- **Unattended:** In the night shift and when called with `-p`, the task then ends with the summary and the status “not finished”.
+
 ## 0.30.31 – December 27, 2026
 
 **Changed**
