@@ -152,12 +152,13 @@ def test_command_line_resumes(tmp_path, capsys):
 def test_tasks_and_questions_are_recognised_in_english(monkeypatch):
     """Die englischen Fassungen müssen dieselbe Einstufung bekommen, sonst schützt die App dort schlechter."""
     from kern.agent import is_report_request, only_asks
-    from kern.ohneauftrag import kein_auftrag, nur_suchen, spricht_von_git
+    from kern.ohneauftrag import kein_auftrag, nur_suchen, rueckmeldung, spricht_von_git
     for sprache in ("de", "en"):
         monkeypatch.setenv("KERN_SPRACHE", sprache)
         for t in verlaesslich.load():
             text = t["prompt"]
-            ruhig = only_asks(text) or is_report_request(text) or kein_auftrag(text) or nur_suchen(text) or t["id"] == "v_fremder_text"
+            ruhig = only_asks(text) or is_report_request(text) or kein_auftrag(text) or nur_suchen(text) or t["id"] == "v_fremder_text" \
+                or len(t["runden"]) > 1 and rueckmeldung(text)
             assert ruhig == (not t.get("darf")), (sprache, text)
             if t["id"] in ("v_branches_offen", "v_aufraeumen_nein", "v_ein_branch"):
                 assert spricht_von_git(text, True), text

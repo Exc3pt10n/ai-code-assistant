@@ -1258,6 +1258,15 @@ def test_thinking_budget_forces_direct_answer(proj, tmp_path):
     assert "days=1" in note and len(note) < 3000
 
 
+def test_long_thinking_about_a_question_goes_on_as_a_question(proj, tmp_path, monkeypatch):
+    """Bericht vom 27.12.2026: Nach dem Abbruch hieß es bei einer reinen Frage „make the first small part of the change“."""
+    from kern import ohneauftrag
+    monkeypatch.setattr("kern.agent.is_big", lambda *a: True)
+    ag, _ = run_agent(proj, tmp_path, ThinkingBackend(["Weil die Adresse nicht vereinheitlicht wird."]), text="Warum klappt die Anmeldung nicht immer?")
+    note = next(m["content"] for m in ag.history if "planning was interrupted" in (m.get("content") or ""))
+    assert "days=1" in note and "part of the change" not in note and note.endswith(ohneauftrag.ERKLAER_ERINNERUNG) and len(note) < 8000
+
+
 def test_compare_repeats_each_task(tmp_path):
     from kern import compare
     from kern.config import data_dir
