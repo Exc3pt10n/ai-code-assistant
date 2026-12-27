@@ -37,14 +37,16 @@ def _grenze(art: str, d: dict) -> dict:
 def lesen(data: dict) -> dict:
     """Antwort von Ollama vereinheitlichen. Je nach Tarif gibt es Grenzen je Sitzung und Woche oder ein Guthaben."""
     drin, werte = data["included"], []
+    gekauft = _zahl((data.get("purchased") or {}).get("balance_usd", 0))
     if "allowance_usd" in drin:
         rest, gesamt = _zahl(drin["balance_usd"]), _zahl(drin["allowance_usd"])
-        anteil = 100 * (1 - rest / gesamt) if gesamt > 0 else 100.0
-        werte.append({"art": "guthaben", "verbraucht": round(min(100.0, max(0.0, anteil)), 1), "rest_usd": rest,
-                      "gesamt_usd": gesamt, "bis": str((drin.get("period") or {}).get("until") or "")})
+        if gesamt > 0:                           # sonst enthält der Tarif kein Guthaben, nur gekauftes zählt
+            anteil = 100 * (1 - rest / gesamt)
+            werte.append({"art": "guthaben", "verbraucht": round(min(100.0, max(0.0, anteil)), 1), "rest_usd": rest,
+                          "gesamt_usd": gesamt, "bis": str((drin.get("period") or {}).get("until") or "")})
     else:
         werte = [_grenze("sitzung", drin["session"]), _grenze("woche", drin["weekly"])]
-    return {"ok": True, "werte": werte, "gekauft_usd": _zahl((data.get("purchased") or {}).get("balance_usd", 0))}
+    return {"ok": True, "werte": werte, "gekauft_usd": gekauft}
 
 
 def _fehler(e: urllib.error.HTTPError) -> str:
