@@ -2427,7 +2427,8 @@ def make_handler(app: App):
                     from . import diagnose
                     path = diagnose.build(extra={"modell": app.settings.get("model"),
                                                  "server": app.settings.get("backend")},
-                                          laufend=app.agent.zwischenstand() if app.agent else None)
+                                          laufend=app.agent.zwischenstand() if app.agent else None,
+                                          projekt=app.project.root if app.project else None)
                     diagnose.reveal(path)
                     return self._json({"ok": True, "path": str(path), "hinweis": diagnose.hinweis()})
                 elif p == "/api/commands":

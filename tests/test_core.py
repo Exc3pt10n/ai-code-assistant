@@ -931,7 +931,18 @@ def test_agent_github_tools(fake_gh, tmp_path, proj):
     asked = []
     tb = Toolbox(proj, settings(tmp_path, permission_mode="alles", github_token=TOKEN, update_api=fake_gh.api),
                  lambda kind, d: asked.append((kind, d)) or "nein", lambda: False)
-    assert "tester/lib" in tb.run("github_repos", {}).text
+    assert "tester/lib" not in tb.run("github_repos", {}).text and asked.pop()[0] == "github_private"   # privat: erst fragen
+    assert not tb.run("github_read", {"repo": "tester/lib", "path": "x.py"}).ok and asked.pop()[1]["name"] == "tester/lib"
+    assert not tb.run("github_clone", {"repo": "lib"}).ok and asked.pop()[1]["action"] == "clone"
+    fake_gh.add_repo("offen", private=False, files={"y.py": "Y = 2\n"})
+    assert "Y = 2" in tb.run("github_read", {"repo": "tester/offen", "path": "y.py"}).text and not asked     # öffentlich: ohne Frage
+    tb.ask = lambda kind, d: asked.append((kind, d)) or "ja"
+    assert "X = 1" in tb.run("github_read", {"repo": "tester/lib", "path": "x.py"}).text and len(asked) == 1
+    assert tb.run("github_read", {"repo": "tester/lib", "path": "x.py"}).ok and len(asked) == 1              # je Repository einmal
+    tb.ask = lambda kind, d: asked.append((kind, d)) or "immer"
+    assert "tester/lib" in tb.run("github_repos", {}).text and len(asked) == 2
+    asked.clear()
+    tb.ask = lambda kind, d: asked.append((kind, d)) or "nein"
     assert "X = 1" in tb.run("github_read", {"repo": "tester/lib", "path": "x.py"}).text
     r = tb.run("github_clone", {"repo": "lib"})
     assert r.ok and r.event["type"] == "open_suggestion" and Path(r.event["path"], "x.py").exists()

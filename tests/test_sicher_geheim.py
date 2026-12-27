@@ -481,6 +481,27 @@ def test_fehlerbericht_ohne_alle_bekannten_schluessel(dpapi, geheimnisse, tmp_pa
     assert "production" in inhalt and "Verbindung" in inhalt and "hinweis" not in json.loads(z.read("info.json"))
 
 
+def test_fehlerbericht_ohne_zugangsdaten_aus_gelesenen_dateien(geheimnisse, tmp_path):
+    from kern import diagnose
+    from kern.config import data_dir
+    p = tmp_path / "projekt"
+    p.mkdir()
+    (p / ".env").write_text("SMTP_LOGIN_X=\nDB_PASSWORD=Projekt-Wert-4711\n", encoding="utf-8")
+    werte = ["Env-Wert-1234", "ini-wert-77", "json-wert-88", "code-wert-99", "sk-" + "A1b2" * 8, "xoxb-" + "1234567890-abc", "glpat-" + "Ab1" * 8,
+             "AKIA" + "ABCDEFGH12345678", "RkFMU0NI"]
+    text = (f"    1| APP_PASSWORD={werte[0]}\n    2| password = {werte[1]}\n" + json.dumps({"api_key": werte[2]}) + f"\nsecret = '{werte[3]}'\n"
+            + " ".join(werte[4:8]) + f"\n-----BEGIN RSA PRIVATE KEY-----\n{werte[8]}\n-----END RSA PRIVATE KEY-----\nweiter Projekt-Wert-4711\n"
+            "max_tokens = 131072\ntoken = hole_token(nutzer)\nEnde")
+    daten_ = [{"content": text}, {"arguments": json.dumps({"content": text})}]
+    data_dir().mkdir(parents=True, exist_ok=True)
+    (data_dir() / "letzter_verlauf.json").write_text(json.dumps(daten_), encoding="utf-8")
+    inhalt = zipfile.ZipFile(diagnose.build(tmp_path / "aus", projekt=p)).read("letzter_verlauf.json").decode()
+    for w in [*werte, "Projekt-Wert-4711"]:
+        assert w not in inhalt, w
+    assert len(json.loads(inhalt)) == 2 and json.loads(json.loads(inhalt)[1]["arguments"])["content"].endswith("Ende")
+    assert "max_tokens = 131072" in inhalt and "hole_token(nutzer)" in inhalt
+
+
 def test_fehlerbericht_sagt_was_zu_kurz_ist(geheimnisse, tmp_path):
     from kern import diagnose
     db.upsert({"name": "shop", "type": "postgres", "server": "x", "user": "u", "password": "admin"})

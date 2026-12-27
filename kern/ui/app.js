@@ -2154,7 +2154,7 @@ let lastSpeed = null;   // letztes Testergebnis
 function diagnoseHtml() {
   return T`<p class="explain">Klappt etwas nicht, legt dieser Knopf alles Nötige für die Fehlersuche als ZIP-Datei in „Downloads“ ab: Verläufe,
       Messwerte, Vergleichsprotokolle, Einstellungen, Angaben zu deinem Rechner und das Fehlerprotokoll. Verschickt wird nichts.</p>
-    <div class="verdict"><b>Vor dem Weitergeben hineinsehen:</b> Schlüssel und Passwörter, die die App kennt, sind entfernt. Dateipfade und Code aus
+    <div class="verdict"><b>Vor dem Weitergeben hineinsehen:</b> Schlüssel und Passwörter, die die App kennt oder an Form und Namen erkennt, sind entfernt. Einzelne können trotzdem stehen bleiben. Dateipfade und Code aus
       deinen Aufgaben stehen aber drin. Häng den Bericht deshalb nicht an öffentliche Beiträge an.</div>
     <p class="explain">Fehler melden: <a href="https://github.com/Exc3pt10n/ai-code-assistant/issues" target="_blank" rel="noopener">Issues auf GitHub</a>. Dort genügt eine Beschreibung ohne den Bericht.</p>
     <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button>
@@ -3359,6 +3359,14 @@ function handle(ev) {
             ? T`Nur der aktuelle Stand, in deinen (leeren) Projektordner „${klar(ev.into)}“. Danach ist es dein Projekt: Das Modell kann den Code durchsuchen, lesen und – wenn du es beauftragst – ändern.`
             : T("Nur der aktuelle Stand, in den Datenordner der App. Das Modell kann den Code dann durchsuchen und lesen, aber nichts daran ändern.")}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Herunterladen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "github_private") {
+        const was = { list: T("die Liste deiner privaten Repositories sehen"), read: T("in einem privaten Repository lesen"), clone: T("ein privates Repository herunterladen") }[ev.action];
+        c.innerHTML = T`<div class="card-title">${ic("shield")} AI Code Assistant möchte ${was}</div>
+          ${ev.name ? `<div style="margin-top:6px"><code>${klar(ev.name)}</code></div>` : ""}
+          <div class="explain">${ev.action === "list" ? T("Das Modell bekommt die Namen und Beschreibungen. Lehnst du ab, sieht es nur die öffentlichen.") : T("Es gehört nicht zum offenen Projekt. Das Modell bekommt, was es dort liest. Stimme zu, wenn das zu deinem Auftrag passt.")}</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
+          <button class="btn" data-a="immer">Für alle meine Repositories erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "web") {
         const search = ev.action === "search";

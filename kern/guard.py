@@ -574,6 +574,9 @@ def laedt_hoch(command: str, windows: bool | None = None) -> str | None:
                 return h
         elif name in ("sftp", "ftp", "tftp", "lftp", "ncftpput", "scp", "pscp", "psftp"):
             return name
+        elif name in ("nc", "ncat", "netcat", "socat", "telnet") and not any(_LOKAL.match(t) for t in rest) \
+                and any(not t.startswith("-") for t in rest) and not any(re.match(r"-\w*[lz]", t) for t in rest):
+            return name                                  # -l wartet nur auf dem eigenen Rechner, -z prüft nur den Anschluss
         elif name == "rsync" and any("::" in t or re.match(r"rsync://|[^/\\:\s-][^/\\:\s]+:", t) for t in rest):
             return name
         elif name in ("curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"):

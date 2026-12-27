@@ -141,7 +141,7 @@ only your user account can open that folder. macOS has not been tested yet.
   **Share result …** turns it into a table for Reddit, GitHub or forums, with version, graphics card, context and time limit. It contains no code, paths, task titles or prompts. On the next run with the same model and the same number of attempts, the app shows the difference.
 - **Project calibration** (model comparison → “My project”): turns commits of your project that change code and tests into up to ten tasks and measures your models with them. You confirm the task texts first, and the model never gets to see the tests. From five tasks on there is a recommendation, but a clear winner only if the gap is large. Python tests run with the installed Python; the search does not find packages from a virtual environment (`.venv`). While searching, the app runs tests of earlier versions in a copy, with your user rights. With local models everything stays on your PC.
 - **Speed:** the speed test measures in about 30 seconds how fast the model reads and writes, first with a very simple request, then step by step the way AI Code Assistant asks. It shows whether the graphics card, Ollama or AI Code Assistant is the bottleneck. Below it you see what the time in this session was spent on (reading, writing, tools).
-- **Save error report** (also under Settings → About): saves histories, metrics, comparison logs and the error log as a ZIP file in “Downloads”. Keys are removed, but file paths and code from your tasks are included, so do not attach the file to public posts.
+- **Save error report** (also under Settings → About): saves histories, metrics, comparison logs and the error log as a ZIP file in “Downloads”. Recognized keys and passwords are removed, but file paths and code from your tasks are included, so do not attach the file to public posts.
 - **Context that fits your graphics memory:** if a model does not fit completely into graphics memory with the chosen context size, AI Code Assistant reduces the context automatically (down to 8,192 tokens) and tells you. A model that runs partly on the processor writes several times slower.
 
 ## What makes it faster than a “bare” local model
@@ -205,7 +205,7 @@ Afterwards you find everything in the **GitHub window** (button “GitHub” nex
 AI Code Assistant can also:
 
 - **Open repositories:** choose **“Get from GitHub …”** when picking a project. AI Code Assistant downloads the repository to `AI Code Assistant Projects` in your user folder (or updates it there) and opens it.
-- **Work with GitHub in the chat:** e.g. “Which repos do I have?”, “What does the README of my repo xyz say?”, “Download my repo xyz”, “Create a private repo for this project”.
+- **Work with GitHub in the chat:** e.g. “Which repos do I have?”, “What does the README of my repo xyz say?”, “Download my repo xyz”, “Create a private repo for this project”. The app asks once before it accesses private repositories that do not belong to the open project.
 - **Create new repositories and upload the project.** AI Code Assistant always asks first, even with “Everything without asking”. A `.gitignore` is created, and files such as `.env` or key files are not uploaded.
 - **Run `git push` / `git pull`** as commands. The sign-in is included automatically, but the key never ends up in `.git/config` or any other project file.
 
