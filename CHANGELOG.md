@@ -10,6 +10,20 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Liste in der Seitenleiste:** Unter „Pull-Requests“ siehst du alle beobachteten, kannst sofort prüfen lassen oder die Beobachtung beenden. Nach dem Zusammenführen oder Schließen endet sie von selbst. War die App geschlossen, meldet sie Verpasstes nach dem nächsten Start.
 - **Eigene Pull-Requests:** Legt AI Code Assistant einen Pull-Request an, beobachtet es ihn gleich. Abschalten: Einstellungen → Git und GitHub.
 
+## 0.30.67 – 27.12.2026
+
+**Neu**
+- **Geschäftsregeln aus Excel:** `/excel preise.xlsx` liest die Formeln einer Arbeitsmappe und erklärt die Regeln darin in einfachen Worten, jede mit ihren Zellen. Danach zählt die App nach, ob eine Formel fehlt. Die Datei liegt im Projekt oder du ziehst sie in den Chat.
+- **Als Code, verglichen mit Excel:** `/excel preise.xlsx als Python` schreibt die Regeln als Programm. Die App führt es mit den Eingaben aus der Datei aus und vergleicht die Ergebnisse mit denen, die Excel gespeichert hat. Fehlen sie, hängen sie vom heutigen Tag ab oder hat Excel die Datei nicht durchgerechnet, gilt der Vergleich nicht als bestanden.
+- **Grenzen:** Gelesen werden .xlsx und .xlsm, Makros nicht. ABAP lässt sich hier nicht ausführen und bleibt ungeprüft. Kleine Modelle sind bisher nur mit einer kleinen Mappe erprobt, nicht mit großen und verschachtelten Formeln.
+
+## 0.30.66 – 27.12.2026
+
+**Behoben**
+- **Text überschrieb Quelltext:** Zeigte das Modell einen Text zum Lesen oder Kopieren, zum Beispiel für einen Pull-Request, konnte die App damit eine Quelltextdatei überschreiben oder eine Datei `neu.md` anlegen. Jetzt bleibt solcher Text im Chat. In eine Datei kommt er nur, wenn du eine verlangst, etwa eine README.
+- **Falsche Sprache:** Übernimmt die App Code aus einer Antwort, dann nur noch in eine Datei derselben Sprache. Zeigt ein kleines Modell seinen Code nur im Chat, speichert die App ihn weiterhin für dich.
+- **Texte endeten mitten im Satz:** Enthielt ein Text selbst einen Codeblock, brach die App das Schreiben dort ab. Jetzt schreibt das Modell ihn zu Ende.
+
 ## 0.30.65 – 27.12.2026
 
 **Neu**

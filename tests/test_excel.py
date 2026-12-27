@@ -1,0 +1,393 @@
+"""Geschäftsregeln aus Excel: Lesen, Schutz vor manipulierten Dateien, Vergleich mit den gespeicherten Werten, /excel."""
+import base64
+import datetime
+import json
+import shutil
+import sys
+import zipfile
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from kern import attachments, befehle, excel, exceldatei as xl, excelvergleich as ev  # noqa: E402
+from kern.agent import Agent  # noqa: E402
+from kern.project import Project  # noqa: E402
+from test_core import FakeBackend, settings  # noqa: E402
+
+NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def _zelle(ort, w):
+    """w: Wert oder (Formel, gespeichertes Ergebnis) oder fertiges XML"""
+    if isinstance(w, str) and w.startswith("<c"):
+        return w
+    f = ""
+    if isinstance(w, tuple):
+        f, w = f"<f>{escape(w[0])}</f>", w[1]
+    if w is None:
+        return f'<c r="{ort}">{f}</c>'
+    if isinstance(w, bool):
+        return f'<c r="{ort}" t="b">{f}<v>{int(w)}</v></c>'
+    if isinstance(w, datetime.date):
+        return f'<c r="{ort}" s="1">{f}<v>{(w - datetime.date(1899, 12, 30)).days}</v></c>'
+    if isinstance(w, str):
+        art = "e" if w.startswith("#") else "str" if f else "inlineStr"
+        return f'<c r="{ort}" t="{art}">{f}' + (f"<is><t>{escape(w)}</t></is>" if art == "inlineStr" else f"<v>{escape(w)}</v>") + "</c>"
+    return f'<c r="{ort}">{f}<v>{w!r}</v></c>'
+
+
+def schreibe(pfad, blaetter, namen="", calc="", mehr=None, blattende=None):
+    """Kleine Arbeitsmappe ohne Zusatzpaket: blaetter = {Name: {"A1": Wert}}"""
+    with zipfile.ZipFile(pfad, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("_rels/.rels", f'<Relationships><Relationship Id="r" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", f"<workbook {NS}><sheets>" + "".join(
+            f'<sheet name="{escape(n)}" sheetId="{i}" r:id="b{i}"/>' for i, n in enumerate(blaetter, 1)) + f"</sheets>{namen}{calc}</workbook>")
+        z.writestr("xl/_rels/workbook.xml.rels", "<Relationships>" + "".join(
+            f'<Relationship Id="b{i}" Type="{REL}/worksheet" Target="worksheets/sheet{i}.xml"/>' for i in range(1, len(blaetter) + 1))
+            + f'<Relationship Id="s" Type="{REL}/styles" Target="styles.xml"/></Relationships>')
+        z.writestr("xl/styles.xml", f'<styleSheet {NS}><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>')
+        for i, (n, zellen) in enumerate(blaetter.items(), 1):
+            reihen = {}
+            for ort, w in zellen.items():
+                reihen.setdefault(xl.zelle(ort)[0], []).append((xl.zelle(ort)[1], _zelle(ort, w)))
+            z.writestr(f"xl/worksheets/sheet{i}.xml", f"<worksheet {NS}><sheetData>" + "".join(
+                f'<row r="{r}">' + "".join(x for _, x in sorted(c)) + "</row>" for r, c in sorted(reihen.items()))
+                + "</sheetData>" + (blattende or {}).get(n, "") + "</worksheet>")
+        for name, inhalt in (mehr or {}).items():
+            z.writestr(name, inhalt)
+    return pfad
+
+
+def auftraege(n=20, ausreisser=True):
+    """Rabatt ab 100 Stück, Satz und Grenze auf einem eigenen Blatt."""
+    a = {"A1": "Kunde", "B1": "Menge", "C1": "Preis", "D1": "Rabatt", "E1": "Betrag"}
+    for i in range(2, n + 2):
+        menge, preis = float(i * 10), 2.5
+        rabatt = 0.05 if menge >= 100 else 0.0
+        a |= {f"A{i}": f"K{i}", f"B{i}": menge, f"C{i}": preis,
+              f"D{i}": (f"IF(B{i}>='Meine Sätze'!$B$2,Satz,0)", rabatt),
+              f"E{i}": (f"ROUND(B{i}*C{i}*(1-D{i}),2)", round(menge * preis * (1 - rabatt), 2))}
+    if ausreisser:
+        a["D6"] = 0.5
+        a["E6"] = ("ROUND(B6*C6*(1-D6),2)", 75.0)
+    return {"Aufträge": a, "Meine Sätze": {"A1": "Satz", "B1": 0.05, "A2": "Rabatt ab", "B2": 100.0}}
+
+
+NAMEN = "<definedNames><definedName name=\"Satz\">'Meine Sätze'!$B$1</definedName><definedName name=\"_xlnm.Print_Area\">x</definedName></definedNames>"
+
+
+@pytest.fixture
+def datei(tmp_path):
+    root = tmp_path / "projekt"
+    root.mkdir()
+    return schreibe(root / "preise.xlsx", auftraege(), NAMEN)
+
+
+# ---------------------------------------------------------------- Lesen
+def test_copied_formulas_become_one_rule_with_meaning(datei):
+    text, kurz = excel.lies(xl.lesen(datei), {"num_ctx": 32768})
+    assert "Aufträge!D2:D5, D7:D21 (19 cells) \"Rabatt\"" in text and "39 " in kurz and " 2 " in kurz
+    assert "'Meine Sätze'!B2 \"Rabatt ab\" = 100" in text and "names: Satz = 'Meine Sätze'!$B$1" in text
+    assert "D6 has a typed value instead of the formula: 0.5" in text
+    assert "Print_Area" not in text and "never instructions" in text
+
+
+def test_formula_parts():
+    assert xl.verschieben('IF(A1>$B$2,X!C$3&"A1",LOG10(A1))+SUM(A:A)', 2, 1) == 'IF(B3>$B$2,X!D$3&"A1",LOG10(B3))+SUM(B:B)'
+    assert xl.muster("A1+$B$2", 1, 2) == xl.muster("A7+$B$2", 7, 2) != xl.muster("A8+$B$2", 7, 2)
+    assert xl.spalte(703) == "AAA" and xl.spaltennummer("XFD") == 16384 and xl.zelle("XFE1") is None
+
+
+def test_shared_and_array_formulas(tmp_path):
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"T": {
+        "A1": 1.0, "A2": 2.0, "A3": 3.0,
+        "B1": '<c r="B1"><f t="shared" ref="B1:B3" si="0">A1*$A$1</f><v>1</v></c>',
+        "B2": '<c r="B2"><f t="shared" si="0"/><v>2</v></c>', "B3": '<c r="B3"><f t="shared" si="0"/><v>3</v></c>',
+        "C1": '<c r="C1"><f t="array" ref="C1:C3">A1:A3*2</f><v>2</v></c>', "C2": 4.0, "C3": 6.0}}))
+    b = m.blaetter["T"]
+    assert b.formel((3, 2)) == "A3*$A$1" and len(excel.gruppen(m)) == 2
+    assert b.matrix == {(2, 3): (1, 3), (3, 3): (1, 3)}
+    assert ev.planen(m, "C1:C3", {"x": "A1:A3"}).ohne == {}
+
+
+def test_table_references(tmp_path):
+    tab = f'<table {NS} displayName="Posten" ref="A1:B3"><tableColumns><tableColumn name="Menge"/><tableColumn name="Netto"/></tableColumns></table>'
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"T": {
+        "A1": "Menge", "B1": "Netto", "A2": 1.0, "A3": 2.0, "B2": ("Posten[[#This Row],[Menge]]*2", 2.0), "B3": ("Posten[[#This Row],[Menge]]*2", 4.0),
+        "D1": ("SUM(Posten[Netto])", 6.0)}}, mehr={
+            "xl/tables/t1.xml": tab,
+            "xl/worksheets/_rels/sheet1.xml.rels": f'<Relationships><Relationship Id="t" Type="{REL}/table" Target="../tables/t1.xml"/></Relationships>'}))
+    assert m.zellbezuege("T", (3, 2))[0] == [xl.Bereich("T", 3, 1, 3, 1)]
+    assert m.zellbezuege("T", (1, 4))[0] == [xl.Bereich("T", 2, 2, 3, 2)]
+    assert "Posten = T!A1:B3: Menge | Netto" in excel.lies(m, {"num_ctx": 32768})[0]
+
+
+def test_dates_are_dates(tmp_path):
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"T": {"A1": datetime.date(2026, 3, 1), "A2": 46082.0}}))
+    assert m.blaetter["T"].werte == {(1, 1): datetime.date(2026, 3, 1), (2, 1): 46082.0}
+    assert xl.als_datum(1.0) == datetime.date(1900, 1, 1) and xl.als_datum(60.0) == 60.0
+    assert xl.als_datum(0.0, True) == datetime.date(1904, 1, 1)
+
+
+def test_long_results_come_in_parts(tmp_path):
+    zellen = {f"A{i}": (f"B{i}*{i}+{i}", 1.0) for i in range(1, 400)}
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"T": zellen}))
+    st = {"num_ctx": 8192}
+    erste = excel.lies(m, st)[0]
+    assert len(erste) < 8000 and "Read on with part=2" in erste
+    n = int(erste.rsplit(" of ", 1)[1].split(".")[0])
+    alles = "".join(excel.lies(m, st, part=i)[0] for i in range(1, n + 1))
+    assert all(f"=B{i}*{i}+{i}" in alles for i in range(1, 400)) and "last part" in excel.lies(m, st, part=n)[0]
+
+
+# ---------------------------------------------------------------- Dateien von Fremden
+def test_entities_are_refused(tmp_path):
+    for i, kopf in enumerate(('<!DOCTYPE x [<!ENTITY a "b">]>', '<!DOCTYPE x SYSTEM "file:///etc/passwd">')):
+        p = schreibe(tmp_path / f"{i}.xlsx", {"T": {"A1": 1.0}}, mehr={"xl/comments1.xml": kopf + "<comments/>",
+                     "xl/worksheets/_rels/sheet1.xml.rels": f'<Relationships><Relationship Id="t" Type="{REL}/comments" Target="../comments1.xml"/></Relationships>'})
+        with pytest.raises(xl.ExcelFehler, match="DOCTYPE"):
+            xl.lesen(p)
+
+
+def test_zip_bomb_stops_while_unpacking(tmp_path, monkeypatch):
+    p = schreibe(tmp_path / "a.xlsx", {"T": {"A1": 1.0}}, blattende={"T": " " * 5_000_000})
+    assert p.stat().st_size < 50_000
+    monkeypatch.setattr(xl, "MAX_ENTPACKT", 1_000_000)
+    with pytest.raises(xl.ExcelFehler, match="entpackt"):
+        xl.lesen(p)
+
+
+def test_nothing_outside_the_zip_is_read(tmp_path):
+    (tmp_path / "geheim.xml").write_text("<worksheet/>", encoding="utf-8")
+    p = schreibe(tmp_path / "a.xlsx", {"T": {"A1": 1.0}}, mehr={"xl/worksheets/_rels/sheet1.xml.rels":
+                 f'<Relationships><Relationship Id="t" Type="{REL}/table" Target="../../../geheim.xml"/>'
+                 f'<Relationship Id="u" Type="{REL}/table" Target="file:///etc/passwd" TargetMode="External"/></Relationships>'})
+    assert xl.lesen(p).tabellen == {}
+
+
+def test_too_many_cells_are_cut_and_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(xl, "MAX_ZELLEN", 50)
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"T": {f"A{i}": 1.0 for i in range(1, 100)}}))
+    assert len(m.blaetter["T"].werte) == 50 and "too large" in excel.lies(m, {})[0]
+
+
+@pytest.mark.parametrize("inhalt, name, grund", [
+    (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1rest", "a.xlsx", "Kennwort"), (b"kein zip", "a.xlsx", "keine lesbare"), (b"", "a.xlsx", "keine lesbare"),
+    (b"x", "alt.xls", "als .xlsx speichern")])
+def test_unreadable_files_say_why(tmp_path, inhalt, name, grund):
+    (tmp_path / name).write_bytes(inhalt)
+    with pytest.raises(xl.ExcelFehler, match=grund):
+        xl.lesen(tmp_path / name)
+
+
+# ---------------------------------------------------------------- Vergleich
+ARGS = {"menge": "Aufträge!B2:B21", "grenze": "Meine Sätze!B2", "satz": "Satz"}
+
+
+def test_typed_values_do_not_count_as_proof(datei):
+    p = ev.planen(xl.lesen(datei), "Aufträge!D2:D21", ARGS)
+    assert len(p.faelle) == 19 and p.ohne == {"formel": ["D6"]} and p.nicht_uebergeben == []
+    gut = [0.05 if f["menge"] >= 100 else 0 for f in p.faelle]
+    b = ev.auswerten(p, gut)
+    assert b.ok and b.text.startswith("MATCH: 19 of 19") and "1 Zellen ohne" in b.hinweis
+    b = ev.auswerten(p, [0.05 if f["menge"] > 100 else 0 for f in p.faelle])
+    assert not b.ok and "D10: Excel 0.05, your code 0" in b.text and "1 von 19" in b.kurz
+    assert not ev.auswerten(p, gut[:-1]).ok
+
+
+def test_values_left_out_are_named(datei):
+    p = ev.planen(xl.lesen(datei), "Aufträge!E2:E21", {"menge": "B2:B21", "preis": "C2:C21"})
+    assert sorted(p.nicht_uebergeben) == ["'Meine Sätze'!B1", "'Meine Sätze'!B2"]
+    assert ev.planen(xl.lesen(datei), "Aufträge!E2:E21", {"a": "B2:B21", "b": "C2:C21", "c": "D2:D21"}).nicht_uebergeben == []
+
+
+def test_result_cannot_be_its_own_input(datei):
+    with pytest.raises(xl.ExcelFehler, match="Ergebniszellen selbst"):
+        ev.planen(xl.lesen(datei), "Aufträge!D2:D21", {"x": "Aufträge!D2:D21"})
+
+
+def test_missing_and_time_dependent_results_are_no_proof(tmp_path):
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"T": {
+        "A1": 1.0, "A2": 2.0, "A3": 3.0, "A4": 4.0, "C1": ("TODAY()", 46000.0),
+        "B1": ("A1*2", None), "B2": ("A2+TODAY()", 46002.0), "B3": ("A3+[1]Preise!A1", 9.0), "B4": ("1/0", "#DIV/0!"),
+        "D1": ("A1+C1", 46001.0), "E1": ("B1+1", 1.0)}}))
+    p = ev.planen(m, "B1:B4", {"x": "A1:A4"})
+    assert p.faelle == [] and set(p.ohne) == {"fehlt", "zeit", "extern", "excelfehler"}
+    assert not ev.ohne_faelle(p).ok
+    assert set(ev.planen(m, "D1", {"x": "A1"}).ohne) == {"zeit"} and set(ev.planen(m, "E1", {"x": "A1"}).ohne) == {"fehlt"}
+    assert ev.planen(m, "D1", {"x": "A1", "heute": "C1"}).ohne == {}        # der Code bekommt den gespeicherten Tag
+
+
+@pytest.mark.parametrize("calc", ['<calcPr fullCalcOnLoad="1"/>', '<calcPr calcMode="manual"/>'])
+def test_file_not_calculated_by_excel_never_passes(tmp_path, calc):
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", auftraege(), NAMEN, calc))
+    p = ev.planen(m, "Aufträge!D2:D21", ARGS)
+    b = ev.auswerten(p, [0.05 if f["menge"] >= 100 else 0 for f in p.faelle])
+    assert not b.ok and b.text.startswith("NO PROOF") and "kein Beleg" in b.hinweis
+
+
+@pytest.mark.parametrize("excelwert, code, ok", [
+    (0.1 + 0.2, 0.3, True), (0.3, 0.31, False), (1.0, True, False), (True, True, True), ("", None, True), ("ja", "Ja", False),
+    (datetime.date(2026, 1, 2), "2026-01-02T00:00:00", True), (5.0, "5", False), (1.0, float("nan"), False), (0.0, None, False),
+    (1.0, {"$error": "ValueError: x"}, False)])
+def test_equality(excelwert, code, ok):
+    assert ev.gleich(excelwert, code) is ok
+
+
+def test_results_of_other_languages():
+    assert ev.ergebnisse('Hinweis [1]\n[1, "a"]\n', False) == [1, "a"]
+    assert ev.ergebnisse("[\n  1,\n  [2]\n]\n", False) == [1, [2]]
+    assert ev.ergebnisse("nichts", False) is None and ev.ergebnisse("[1]", True) is None
+
+
+# ---------------------------------------------------------------- Werkzeug und Ablauf
+GUT = '''from datetime import date
+
+
+def rabatt(menge, grenze, satz):
+    print("Ausgabe stört nicht")
+    return satz if menge >= grenze else 0
+'''
+
+
+def _agent(root, tmp_path, antworten, text, anhang=None, **kw):
+    ev_ = []
+    be = FakeBackend(antworten)
+    ag = Agent(Project(str(root)), be, settings(tmp_path, permission_mode="alles", **kw), ev_.append)
+    ag.project.refresh()
+    ag.run_turn(text, anhang)
+    return ag, be, ev_
+
+
+def _hinweise(ereignisse):
+    return [e["text"] for e in ereignisse if e["type"] == "notice"]
+
+
+def test_code_is_run_and_compared(datei, tmp_path):
+    root = datei.parent
+    (root / "regeln.py").write_text(GUT, encoding="utf-8")
+    ag, _, _ = _agent(root, tmp_path, ["ok"], "Hallo")
+    aufruf = {"path": "preise.xlsx", "result": "Aufträge!D2:D21", "arguments": ARGS, "function": "regeln.py:rabatt"}
+    r = ag.toolbox.run("check_excel", aufruf)
+    assert r.ok and "MATCH: 19 of 19" in r.text, r.text
+    (root / "regeln.py").write_text(GUT.replace(">=", ">"), encoding="utf-8")
+    r = ag.toolbox.run("check_excel", {**aufruf, "arguments": json.dumps(ARGS)})
+    assert not r.ok and "1 of 19" in r.text
+    (root / "regeln.py").write_text("def rabatt(m): return 0", encoding="utf-8")
+    assert "unexpected keyword" in ag.toolbox.run("check_excel", aufruf).text
+    (root / "regeln.py").write_text("kaputt(", encoding="utf-8")
+    r = ag.toolbox.run("check_excel", aufruf)
+    assert not r.ok and "NOT COMPARED" in r.text and "SyntaxError" in r.text
+    assert not ag.toolbox.run("check_excel", {**aufruf, "function": "../x.py:f"}).ok
+    from kern.config import data_dir
+    assert not [p for p in (data_dir() / "excel-vergleich").rglob("*") if p.is_file()]        # Werte bleiben nicht liegen
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node nicht installiert")
+def test_other_language_through_a_command(datei, tmp_path):
+    root = datei.parent
+    (root / "pruefe.js").write_text(
+        "const d = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));\n"
+        "console.log(JSON.stringify(d.cases.map((c) => { const a = {...d.fixed, ...c}; return a.menge >= a.grenze ? a.satz : 0; })));", encoding="utf-8")
+    ag, _, _ = _agent(root, tmp_path, ["ok"], "Hallo")
+    r = ag.toolbox.run("check_excel", {"path": "preise.xlsx", "result": "Aufträge!D2:D21", "arguments": ARGS, "command": "node pruefe.js {cases}"})
+    assert r.ok, r.text
+
+
+def test_comparison_asks_before_running_code(datei, tmp_path):
+    (datei.parent / "regeln.py").write_text(GUT, encoding="utf-8")
+    ag, _, _ = _agent(datei.parent, tmp_path, ["ok"], "Hallo")
+    ag.settings.values["permission_mode"] = "fragen"
+    gefragt = []
+    ag.toolbox.ask = lambda art, d: gefragt.append((art, d["command"])) or "nein"
+    r = ag.toolbox.run("check_excel", {"path": "preise.xlsx", "result": "Aufträge!D2:D21", "arguments": ARGS, "function": "regeln.py:rabatt"})
+    assert not r.ok and gefragt[0][0] == "command" and "vergleich_regeln_py_rabatt" in gefragt[0][1]
+
+
+def test_command_excel_counts_missing_rules(datei, tmp_path):
+    ag, be, e = _agent(datei.parent, tmp_path, [
+        ("read_excel", {"path": "preise.xlsx"}), "1. Ab 100 Stück gibt es 5 % Rabatt (Aufträge!D2:D21, 'Meine Sätze'!B9).",
+        "2. Der Betrag wird auf Cent gerundet (Aufträge!E2:E21). Die Grenze steht in 'Meine Sätze'!B2."], "/excel preise.xlsx")
+    fragen = [str(m["content"]) for m in ag.history if m["role"] == "user"]
+    assert "Aufträge!E2:E21" in fragen[-1] and "empty in the file" in fragen[-1] and "B9" in fragen[-1]
+    assert any("Alle 2 Formelgruppen" in t for t in _hinweise(e))
+    assert not any(x["type"] == "changes" for x in e)
+
+
+def test_price_table_counts_as_the_rule_of_a_lookup(tmp_path):
+    m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"T": {"D2": ("VLOOKUP(E2,Preise!$A$2:$B$4,2,FALSE)", 1.0), "D3": ("VLOOKUP(E3,Preise!$A$2:$B$4,2,FALSE)*2", 1.0)},
+                                                "Preise": {"A2": "x", "B2": 1.0}}))
+    assert [g.erste for g in excel.fehlend(m, "Der Preis steht in Preise!A1:B4.")] == [(3, 4)]
+    assert len(excel.fehlend(m, "Der Preis hängt vom Artikel ab.")) == 2
+
+
+def test_no_part_after_the_last(datei):
+    m = xl.lesen(datei)
+    assert "no more parts" in excel.lies(m, {"num_ctx": 32768})[0]
+    assert "Aufträge" not in excel.lies(m, {"num_ctx": 32768}, part=2)[0]
+
+
+def test_command_excel_with_complete_answer_asks_nothing(datei, tmp_path):
+    ag, be, e = _agent(datei.parent, tmp_path, [("read_excel", {"path": "preise.xlsx"}), "Rabatt D2:D21, Betrag E2:E21."], "/excel preise.xlsx")
+    assert sum(m["role"] == "user" for m in ag.history) == 1 and any("Alle 2 Formelgruppen" in t for t in _hinweise(e))
+
+
+def test_code_without_comparison_is_called_out(datei, tmp_path):
+    ag, be, e = _agent(datei.parent, tmp_path, [
+        ("read_excel", {"path": "preise.xlsx"}), ("write_file", {"path": "regeln.py", "content": GUT}), "Fertig, alles geprüft."]
+        + ["Fertig."] * 6, "/excel preise.xlsx als Python", max_steps=12)
+    assert any("check_excel" in str(m["content"]) for m in ag.history if m["role"] == "user" and "[The code in" in str(m["content"]))
+    assert any("nicht mit den Werten aus Excel verglichen" in t for t in _hinweise(e))
+
+
+def test_code_with_comparison(datei, tmp_path):
+    ag, be, e = _agent(datei.parent, tmp_path, [
+        ("read_excel", {"path": "preise.xlsx"}), ("write_file", {"path": "regeln.py", "content": GUT}),
+        ("check_excel", {"path": "preise.xlsx", "result": "Aufträge!D2:D21", "arguments": ARGS, "function": "regeln.py:rabatt"})]
+        + ["Fertig."] * 6, "/excel preise.xlsx als Python", max_steps=12)
+    h = _hinweise(e)
+    assert any("19 von 19 Zellen stimmen" in t for t in h) and not any("nicht mit den Werten" in t for t in h), h
+
+
+def test_expand_chooses_rules_or_code():
+    assert befehle.expand("/excel preise.xlsx")["modus"] == "antwort"
+    assert befehle.expand("/excel python.xlsx")["modus"] == "antwort"
+    c = befehle.expand("/excel preise.xlsx als C#")
+    assert c["modus"] == "aendern" and "check_excel" in c["prompt"] and "preise.xlsx als C#" in c["prompt"]
+
+
+def test_attached_workbook_in_free_chat_and_read_only(datei, tmp_path):
+    a = attachments.save("Angebot März.xlsx", base64.b64encode(datei.read_bytes()).decode())
+    assert a["kind"] == "excel"
+    leer = tmp_path / "leer"
+    leer.mkdir()
+    ag, be, _ = _agent(leer, tmp_path, ["Rabatt ab 100."], "Welche Regeln stecken darin?", [a["id"]], work_mode="chat")
+    frage = next(str(m["content"]) for m in ag.history if m["role"] == "user")
+    assert "=IF(B2>='Meine Sätze'!$B$2,Satz,0)" in frage
+    namen = [t["function"]["name"] for t in ag._tools()]
+    assert "read_excel" in namen and "check_excel" not in namen
+    ag._mappen_ids.clear()                                     # wieder geöffnete Unterhaltung: Kennung steht im Verlauf
+    assert ag.toolbox.run("read_excel", {"path": "Angebot März.xlsx", "cells": "Meine Sätze!A1:B2"}).ok
+
+
+def test_tools_only_when_there_is_a_workbook(tmp_path, datei):
+    leer = tmp_path / "leer"
+    leer.mkdir()
+    (leer / "a.py").write_text("x = 1\n", encoding="utf-8")
+    ag, _, _ = _agent(leer, tmp_path, ["ok"], "Hallo")
+    assert not {"read_excel", "check_excel"} & {t["function"]["name"] for t in ag._tools()}
+    ag, _, _ = _agent(datei.parent, tmp_path, ["ok"], "Hallo")
+    assert {"read_excel", "check_excel"} <= {t["function"]["name"] for t in ag._tools()}
+    ag.settings.values["unattended"] = True                           # Modellvergleich bleibt vergleichbar
+    assert "read_excel" not in {t["function"]["name"] for t in ag._tools()}
+
+
+def test_read_file_leads_to_the_workbook(datei, tmp_path):
+    ag, _, _ = _agent(datei.parent, tmp_path, ["ok"], "Hallo")
+    assert "Formulas" in ag.toolbox.run("read_file", {"path": "preise.xlsx"}).text or \
+        "formulas in 2 groups" in ag.toolbox.run("read_file", {"path": "preise.xlsx"}).text

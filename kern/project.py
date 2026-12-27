@@ -94,6 +94,7 @@ class Project:
         self._load_cache()
         self.is_git = (self.root / ".git").exists()
         self.indexed = False
+        self.mappen: list[str] = []       # Excel-Dateien: nicht im Index (kein Text), aber für read_excel
         self.last_index_ms = 0.0
         self.version = 0  # steigt bei jeder inhaltlichen Änderung
         self._deps = None  # Abhängigkeits-Index (V1), erst bei Bedarf
@@ -157,7 +158,10 @@ class Project:
         """Gleicht den Index mit der Platte ab. Billig, wenn sich nichts geändert hat."""
         t0 = time.perf_counter()
         changed = added = removed = 0
-        paths = [p for p in self._list_paths() if self._wanted(p)]
+        alle = self._list_paths()
+        self.mappen = sorted((p for p in alle if p.lower().endswith((".xlsx", ".xlsm"))
+                              and not p.rsplit("/", 1)[-1].startswith("~$")), key=lambda p: (p.count("/"), p))[:200]
+        paths = [p for p in alle if self._wanted(p)]
         seen = set()
         innen: dict[str, bool] = {}
         with self.lock:
