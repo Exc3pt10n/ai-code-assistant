@@ -2621,7 +2621,8 @@ class Toolbox:
         if err:
             return err
         try:
-            text = gitchat.diff(root, str(path or ""), bool(staged), str(ref or ""), part=part)
+            text = gitchat.diff(root, str(path or ""), bool(staged), str(ref or ""), part=part,
+                                limit=60000 if viel_platz(self.settings) else 12000)
         except (gitchat.GitError, TypeError, ValueError) as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         files = len(re.findall(r"^diff --git ", text, re.M))
