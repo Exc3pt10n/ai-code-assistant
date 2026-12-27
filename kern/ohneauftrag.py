@@ -370,29 +370,30 @@ SUCH_HINWEIS = ("\n[The user asked you to look for or check something, not to ch
                 "user's decision.]")
 ERKLAER_HINWEIS = ("\n[The user wants to understand something. Write the final answer in this order:\n"
                    "1. The direct answer in one to three short sentences of plain language, as you would tell someone who has never seen "
-                   "this code. No function names, variable names, file names or line numbers here. Call options by what they do, not by "
-                   "their number, and say what a technical term means.\n"
-                   "2. If amounts, thresholds or waiting times decide what happens: one short example with real numbers, for instance "
-                   "how much comes in, how much is used and what follows. Only one case, at most four short sentences. Take the numbers "
-                   "from the code or settings and name any value you assumed.\n"
-                   "3. If there is more to say: at most three further cases, the most likely or most important first, as short full sentences, "
-                   "one thought each. If the user asks why something happens, first go through every setting and condition in the code "
-                   "that can lead to what they saw, then pick these three. If you left some out, say so in one sentence.\n"
-                   "4. Last, under their own short heading, at most three places in the code, one per line: what happens there, then file and "
-                   "line.\n"
-                   "Give more cases or places only if the user asks for all of them or for a complete list.\n"
-                   "What the user says about their settings and what they saw counts as true. If the code does not fit it, do not "
-                   "assume that they chose something else: say what the code should do with their setting, that this does not fit what "
-                   "they saw, and what could cause it. Match a setting they name to the labels shown in the program. Before you write "
-                   "that something always happens or is forced, check the conditions around it in the code. This replaces the limit of "
-                   "5 sentences or bullet points, but stay short; if one sentence answers the question, write only that sentence.]")
+                   "this code. No names or line numbers from the code here. Call options by what they do, not by their number, and say "
+                   "what a technical term means.\n"
+                   "2. If amounts, thresholds or waiting times decide what happens: one short example with real numbers, one case, at most "
+                   "four short sentences. Name any value you assumed. Before you write it down, do the sums again step by step: every "
+                   "number must follow from the ones before it, and the result must show what the user asked about.\n"
+                   "3. At most three further cases, the most important first, one short full sentence each. If the user asks why something "
+                   "happens, first go through every setting and condition in the code that can lead to what they saw. If it depends on "
+                   "values you cannot see in the project (settings of the running system, measured values), say so and use these three "
+                   "for what the user should look up: which value, and what it would mean. Do not call a cause unlikely unless you "
+                   "checked it.\n"
+                   "4. Last, under their own short heading, at most three places in the code, one per line: what happens there, then file "
+                   "and line.\n"
+                   "Give more cases or places only if the user asks for all of them. What the user says they set and saw counts as true. "
+                   "If the code does not fit it, say so and what could cause it; do not assume that they chose something else. Match a "
+                   "setting they name to the labels shown in the program. Before you write that something always happens or is forced, "
+                   "check the conditions around it. This replaces the limit of 5 sentences or bullet points, but stay short; if one "
+                   "sentence answers the question, write only that sentence.]")
 NOCHMAL_HINWEIS = ("\n[The user did not understand your last answer. Explain the same thing again more simply, in different words and "
                    "with an example from everyday use. Do not repeat the old wording.]")
 RUECKMELDUNG_HINWEIS = ("\n[The user is responding to your last answer with something they set or saw. Check your last answer against it. "
                         "If it was wrong or assumed something else, say so in the first sentence, then explain what fits what they saw.]")
 # Nach einer abgebrochenen Überlegung liegt die Vorgabe oben weit zurück
 ERKLAER_ERINNERUNG = ("\n[Reminder for the final answer: plain words first, without names from the code and without option numbers; an example "
-                      "with real numbers if amounts or thresholds matter; at most three further cases and at most three places in the "
+                      "with real numbers, sums checked, if amounts or thresholds matter; at most three further cases and at most three places in the "
                       "code, those last. What the user says they set and saw counts as true.]")
 FRAGE_WEITER = ("\n[Continue from these notes, do not start over and do not weigh the same readings again. Decide on the reading that "
                 "takes the user at their word. Look up what is still missing, or write the answer. Do not change files.]")

@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.40 – December 27, 2026
+
+**Changed**
+- **Examples that add up:** For explanations the model is asked to work through its example once more before answering. In one report a number did not fit the others.
+- **Saying what it cannot know:** If a cause depends on values that are not in the project, such as settings of the running system, the model is asked to say so and name up to three values you can look up. Until now it sometimes called such causes “unlikely” without checking.
+
 ## 0.30.39 – December 27, 2026
 
 **New**
