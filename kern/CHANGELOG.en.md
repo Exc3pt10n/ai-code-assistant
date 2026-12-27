@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.52 – December 27, 2026
+
+**Fixed**
+- **App closed in the middle of a task:** So far the changes stayed in the files, but the history and “Undo” were gone. The app now saves while it works. When you open it again, everything up to that point is still there, and you can undo it or continue. This also applies after a crash.
+- **Answers that broke off:** If the connection to the model on your PC broke in the middle of a sentence, the half answer looked finished. It now says below that it is incomplete.
+- **Empty answers:** If a model writes nothing at all, the app says so and what you can do.
+- **Clear errors from the model server:** If there is not enough memory, the model is missing or it crashed, the app now says so in one sentence, with advice.
+- **Error at startup:** The interface sometimes asked for the current state before it had fully loaded. Notices such as “What’s new” could then be missing.
+
 ## 0.30.51 – December 27, 2026
 
 **Fixed**

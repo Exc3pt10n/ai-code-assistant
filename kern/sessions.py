@@ -77,6 +77,21 @@ def compact_events(events: list[dict]) -> list[dict]:
     return out
 
 
+def ohne_offene_rufe(history: list[dict]) -> list[dict]:
+    """Verlauf mitten in einem Auftrag: Werkzeugaufrufe ohne Ergebnis am Ende abschließen, sonst lehnen manche Modell-Server
+    die ganze Unterhaltung ab."""
+    out = list(history)
+    i = next((i for i in range(len(out) - 1, -1, -1) if out[i].get("role") == "assistant" and out[i].get("tool_calls")), None)
+    if i is None:
+        return out
+    da = {m.get("tool_call_id") for m in out[i + 1:] if m.get("role") == "tool"}
+    fehlt = [c for c in out[i]["tool_calls"] if c.get("id") not in da]
+    ende = next((j for j in range(i + 1, len(out)) if out[j].get("role") != "tool"), len(out))
+    out[ende:ende] = [{"role": "tool", "tool_call_id": c.get("id"), "name": c.get("name", ""),
+                       "content": "[No result: the app was closed at this step. The step may have been carried out.]"} for c in fehlt]
+    return out
+
+
 def _safe_id(sid: str) -> str:
     if not sid or not all(c.isalnum() or c == "-" for c in sid) or len(sid) > 64:
         raise ValueError(sprache.t("Ungültige Sitzung"))

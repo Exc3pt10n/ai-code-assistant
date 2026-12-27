@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.52 – 27.12.2026
+
+**Behoben**
+- **App mitten im Auftrag beendet:** Bisher blieben die Änderungen in den Dateien, aber Verlauf und „Rückgängig“ waren weg. Jetzt sichert die App während der Arbeit. Beim nächsten Öffnen ist alles bis dahin noch da, und du kannst es zurücknehmen oder fortsetzen. Das gilt auch nach einem Absturz.
+- **Abgebrochene Antworten:** Riss die Verbindung zum Modell auf deinem PC mitten im Satz ab, sah die halbe Antwort fertig aus. Jetzt steht darunter, dass sie unvollständig ist.
+- **Leere Antworten:** Schreibt ein Modell gar nichts, sagt die App das und was du tun kannst.
+- **Verständliche Fehler vom Modell-Server:** Reicht der Speicher nicht, fehlt das Modell oder ist es abgestürzt, steht das jetzt in einem Satz da, mit einem Rat.
+- **Fehler beim Start:** Die Oberfläche fragte den Stand manchmal ab, bevor sie ganz geladen war. Hinweise wie „Was ist neu“ konnten dann ausbleiben.
+
 ## 0.30.51 – 27.12.2026
 
 **Behoben**

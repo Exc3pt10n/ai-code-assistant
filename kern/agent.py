@@ -5140,6 +5140,14 @@ class Agent:
             if files:     # für „Test schreiben lassen“ in der nächsten Runde
                 self._prev_changed = [p for p in (f.get("path", "") if isinstance(f, dict) else str(f)
                                                   for f in files) if p and not is_selftest_name(p)]
+            if not error and not self._stop and not getattr(self, "_circle_stop", False) and not any(
+                    m.get("role") == "assistant" and str(m.get("content") or "").strip()
+                    for m in self.history[max((i for i, m in enumerate(self.history) if m.get("_turn") == tid), default=0):]):
+                # Sonst stünden da nur Zeit und Token, und der Nutzer wüsste nicht, ob noch etwas kommt
+                self.emit({"type": "notice", "turn": tid, "text":
+                           sprache.t("Das Modell hat nichts dazu geschrieben. Was es geändert hat, steht unten.") if files else
+                           sprache.t("Das Modell hat keine Antwort geschrieben, auch nicht auf Nachfrage. Schick den Auftrag noch "
+                                     "einmal oder wähle ein anderes Modell.")})
             result["mode"] = "chat" if self.settings.get("work_mode") == "chat" else "code"
             if getattr(self, "_lint", None):
                 result["lint"] = self._lint

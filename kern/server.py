@@ -246,6 +246,7 @@ class App:
         self.compare_stop = False
         self.queue: list[dict] = []            # A3: Aufgaben-Warteschlange
         self.queue_paused = False
+        self._zwischen: tuple = (None, 0.0)          # (Stand, Zeit) der letzten Sicherung mitten im Auftrag
         self.queue_cur: dict | None = None
         self.queue_lock = threading.RLock()
         if not self.settings.get("last_seen_version"):
@@ -682,6 +683,8 @@ class App:
             self.save_session()     # beim Start erscheint die Unterhaltung sofort in der Seitenleiste
         elif ev.get("type") == "beweis" and ev.get("status") != "läuft":
             self.save_session()
+        elif ev.get("type") in ("step_end", "savepoint"):
+            self._zwischen_sichern()
         self.melder.ereignis(ev)
 
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
@@ -700,26 +703,58 @@ class App:
                                                      verworfen=verworfen.get(turn) or {})
         return agent
 
-    def save_session(self):
+    def _zwischen_sichern(self):
+        """Mitten im Auftrag speichern: sofort, wenn eine weitere Datei geändert wurde, sonst höchstens alle 10 Sekunden.
+
+        Gesehen 27.12.2026: Wurde die App während eines Auftrags beendet, blieben die Änderungen in den Dateien, aber
+        Verlauf und „Rückgängig“ waren weg."""
+        a = self.agent
+        if a is None or not a.busy or a.settings.get("unattended"):
+            return
+        stand = (self.session_id, a.turn_id, len(a.toolbox.changes.originals))
+        if stand == self._zwischen[0] and time.monotonic() - self._zwischen[1] < 10:
+            return
+        self._zwischen = (stand, time.monotonic())
+        try:
+            self.save_session(laufend=True)
+        except Exception as e:  # noqa: BLE001 – ein Sicherungsfehler darf den Auftrag nicht abbrechen
+            protokoll.error("Zwischenstand sichern", e)
+
+    def save_session(self, laufend: bool = False):
+        """laufend: Der Auftrag ist noch nicht fertig. Gespeichert wird, was beim Öffnen gelten soll, falls die App vorher endet."""
         agent, proj = self.agent, self.project
         if agent is None or proj is None:
             return
         try:
-            undo = {t: getattr(cs, "originals", {}) for t, cs in agent.turn_changes.items()}
+            turn_changes, history = dict(agent.turn_changes), agent.history
             with self.bus.lock:
                 events = list(self.bus.log)
+            if laufend:
+                tid, cs = agent.turn_id, agent.toolbox.changes
+                history = sessions.ohne_offene_rufe(history) + [{"role": "user", "content":
+                    "[Note: the app was closed while you were working on this task. Changes made so far are still in the files. "
+                    "Check their current state before you continue.]"}]
+                if cs.originals and tid not in turn_changes:
+                    turn_changes[tid] = cs = ChangeSet(originals=dict(cs.originals), rechte=dict(cs.rechte))
+                    cs.merken(proj)
+                    files = cs.summary(proj)
+                    if files:
+                        events.append({"type": "changes", "turn": tid, "files": files})
+                events.append({"type": "notice", "turn": tid, "text":
+                               sprache.t("Die App wurde während dieses Auftrags beendet. Was bis dahin geändert wurde, ist noch da.")})
+            undo = {t: getattr(cs, "originals", {}) for t, cs in turn_changes.items()}
             meta = self.sessions.save(self.session_id, project=str(proj.root), events=events,
-                                      history=agent.history, stats=agent.session_stats,
+                                      history=history, stats=agent.session_stats,
                                       model=self.settings["model"], undo=undo,
                                       undo_mehr={t: {"nachher": cs.nachher, "danach": cs.danach, "rechte": cs.rechte}
-                                                 for t, cs in agent.turn_changes.items() if isinstance(cs, ChangeSet)},
-                                      undo_verworfen={t: cs.verworfen for t, cs in agent.turn_changes.items()
+                                                 for t, cs in turn_changes.items() if isinstance(cs, ChangeSet)},
+                                      undo_verworfen={t: cs.verworfen for t, cs in turn_changes.items()
                                                       if getattr(cs, "verworfen", None)},
                                       mode=self.settings.get("work_mode") or "code",
                                       free=is_free_dir(proj.root))
         except OSError:
             return
-        if meta:
+        if meta and not laufend:
             self.bus.publish({"type": "sessions"})
 
     def open_session(self, sid: str):
