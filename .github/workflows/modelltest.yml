@@ -40,6 +40,12 @@ jobs:
         with:
           node-version: "22"
 
+      - if: matrix.skript == 'erklaeren'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          repository: Exc3pt10n/ioBroker.kecontact
+          path: kecontact
+
       - name: Pakete
         run: |
           sudo apt-get update -q
@@ -59,7 +65,7 @@ jobs:
       - name: Lauf
         env:
           KERN_HOME: ${{ runner.temp }}/aica
-        run: python messen/lauf.py --modell "${{ matrix.modell }}" ${{ matrix.args }}
+        run: python messen/${{ matrix.skript || 'lauf' }}.py --modell "${{ matrix.modell }}" ${{ matrix.args }}
 
       - if: always()
         run: tail -5 "$RUNNER_TEMP/ollama.log"; rm -rf "$RUNNER_TEMP"/aica/nachschlagen
