@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.45 – 27.12.2026
+
+**Behoben**
+- **Linux ohne endloses Warten:** Antwortete Docker oder WSL nicht rechtzeitig, konnte die App unter Windows trotz Zeitlimit hängen bleiben. Jetzt gilt das Zeitlimit immer.
+
 ## 0.30.44 – 27.12.2026
 
 **Behoben**

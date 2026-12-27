@@ -56,7 +56,7 @@ jobs:
         shell: bash
         env:
           KERN_TEIL: ${{ matrix.teil }}/4
-        run: python -m pytest -q -rs -n 4 --durations=12 tests
+        run: python -m pytest -q -rs -n 4 -o faulthandler_timeout=300 --durations=12 tests
 
   # Das Wegwerf-Linux (kern/linux.py) mit den echten Containern von WSL
   wegwerf-linux:

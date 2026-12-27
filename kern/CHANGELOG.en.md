@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.45 – December 27, 2026
+
+**Fixed**
+- **Linux without endless waiting:** If Docker or WSL did not answer in time, the app could hang on Windows despite its time limit. The time limit now always applies.
+
 ## 0.30.44 – December 27, 2026
 
 **Fixed**
