@@ -4948,10 +4948,10 @@ function modelsHtml() {
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
 
-const SUITE_SHORT = { standard: "Standard", sammlung: T("Sammlung"), schwer: T("schwer"), sehrschwer: T("sehr schwer"), sprachen: T("Weitere Sprachen"), gross: T("großes Projekt"), ui5: "UI5" };
+const SUITE_SHORT = { standard: "Standard", sammlung: T("Sammlung"), schwer: T("schwer"), sehrschwer: T("sehr schwer"), sprachen: T("Weitere Sprachen"), gross: T("großes Projekt"), ui5: "UI5", sqlscript: "SQLScript" };
 
 function measureLine(res) {
-  return ["standard", "schwer", "sehrschwer", "sprachen", "ui5", "gross", "sammlung"].filter((k) => res[k])
+  return ["standard", "schwer", "sehrschwer", "sprachen", "ui5", "sqlscript", "gross", "sammlung"].filter((k) => res[k])
     .map((k) => `${SUITE_SHORT[k]} ${res[k].solved}/${res[k].attempts}`).join(" · ");
 }
 

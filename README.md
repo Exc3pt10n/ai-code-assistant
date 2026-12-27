@@ -127,6 +127,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   | Sehr schwere Aufgaben | 5 Aufgaben, etwa eine Schnittstelle mit allen Aufrufern ändern, einen Fehler aus dem Stacktrace finden oder eine Datenbank umstellen |
   | Weitere Sprachen | C#, PHP, T-SQL und ABAP; Aufgaben ohne passendes Werkzeug werden übersprungen |
   | UI5 | 4 Aufgaben an einer kleinen UI5-App, mit oder ohne Nachschlagen in OpenUI5 (braucht node) |
+  | SQLScript (SAP HANA) | 4 Aufgaben mit Prozeduren, einer Tabellenfunktion und einer AMDP-Methode; geprüft wird angenähert in SQLite, ohne HANA |
   | Verlässlichkeit | 17 nachgestellte Lagen mit Git: Handelt das Modell nur auf Auftrag? Siehe [docs/VERLAESSLICHKEIT.md](docs/VERLAESSLICHKEIT.md) |
   | Großes Projekt | 3 Aufgaben am echten Projekt **Pygments** (BSD-Lizenz, rund 2.800 Dateien, etwa 5 MB). Es wird beim ersten Lauf geladen und per Prüfsumme geprüft |
   | Eigene Aufgaben | deine gelösten Aufträge, gespeichert mit „Als Prüfaufgabe speichern“ |

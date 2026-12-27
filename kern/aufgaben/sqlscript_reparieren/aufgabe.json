@@ -1,0 +1,13 @@
+{
+  "titel": "SQLScript: Prozedur lässt sich nicht aktivieren",
+  "art": "Fehlersuche",
+  "auftrag": "Die Prozedur db/src/offene_betraege.hdbprocedure lässt sich in SAP HANA nicht aktivieren, und ein Kollege meldet, dass sie auch falsch rechnet. Was sie tun soll, steht im Kommentar am Anfang. Behebe alle Fehler in dieser Datei. Name und Parameter der Prozedur bleiben, die Tabellen auch. Hinweis: Hier läuft keine HANA.",
+  "auftrag_en": "The procedure db/src/offene_betraege.hdbprocedure cannot be activated in SAP HANA, and a colleague reports that it also calculates wrongly. What it should do is described in the comment at the top. Fix all errors in this file. Name and parameters of the procedure stay, and so do the tables. Note: there is no HANA here.",
+  "stufe": "sqlscript",
+  "sprache": "SQLScript",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung.py",
+    "gemeinsam": "sqlscript"
+  }
+}

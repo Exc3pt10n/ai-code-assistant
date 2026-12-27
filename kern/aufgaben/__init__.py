@@ -23,7 +23,7 @@ from pathlib import Path
 from .. import sprache
 
 HERE = Path(__file__).parent
-SPRACHEN = ("Python", "JavaScript", "SQL", "C#", "PHP", "T-SQL", "ABAP", "UI5")
+SPRACHEN = ("Python", "JavaScript", "SQL", "C#", "PHP", "T-SQL", "ABAP", "UI5", "SQLScript")
 
 
 def _read_dir(d: Path) -> dict[str, str]:
@@ -56,7 +56,7 @@ def begruendung(text: str) -> str:
 
 
 def load(stufe: str | None = "normal") -> list[dict]:
-    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen", "ui5"; None = alle), sortiert nach Sprache und
+    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen", "ui5", "sqlscript"; None = alle), sortiert nach Sprache und
     Ordnername."""
     tasks = []
     for d in sorted(HERE.iterdir()):

@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.37 – 27.12.2026
+
+**Neu**
+- **Gründlichere Prüfung für SQLScript (SAP HANA):** Nach jeder Änderung an einer HANA-Prozedur oder -Funktion prüft die App deutlich mehr als bisher: fehlende Semikolons und Klammern, vertippte Befehle wie `SELEKT`, Tabellenvariablen ohne Doppelpunkt, vergessenes GROUP BY, Schreibweisen anderer Datenbanken wie `@variable` oder `ISNULL()`, Schreibzugriffe in nur lesenden Prozeduren und Ausgaben, die nie einen Wert bekommen. Bisher sah sie nur offene Blöcke und nicht deklarierte Variablen. Ob eine Prozedur richtig rechnet, zeigt weiterhin nur eine echte HANA.
+- **SQLScript in ABAP-Klassen (AMDP):** Dieselbe Prüfung läuft jetzt auch in AMDP-Methoden. Dazu meldet die App fehlende Tabellen hinter `USING`, Parameter ohne `VALUE(...)` und ein fehlendes `if_amdp_marker_hdb`.
+- **Modellvergleich „SQLScript (SAP HANA)“:** Vier Aufgaben mit Prozeduren, einer Tabellenfunktion und einer AMDP-Methode. Die Prüfung stellt die Schritte in SQLite nach, eine HANA brauchst du dafür nicht.
+
 ## 0.30.35 – 27.12.2026
 
 **Behoben**
