@@ -452,6 +452,9 @@ _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete exa
                    "talk to it, instead of faking the network library; close it at the end. "
                    "Do not delete the script yourself – AI Code Assistant removes it afterwards. If you need another "
                    "file only for testing, its name must start with _selbsttest_ so that it is removed too.]")
+# Nach einer Nachbesserung liest der Nutzer nur die letzte Antwort (gesehen 27.12.2026: Sie handelte bloß noch von einem Test)
+SCHLUSS = (" Your final answer replaces your earlier one, so make it complete: first, in plain words, the answer to what the user "
+           "asked or wanted, then what you changed, and the result of the checks in one last sentence.")
 SELFTEST_PROMPT = {
     "abap": "[This ABAP class has no unit tests, so your change is not verified yet. Write local test classes in "
             "<class>.clas.testclasses.abap (CLASS ltcl_selbsttest DEFINITION FINAL FOR TESTING DURATION SHORT RISK "
@@ -485,7 +488,7 @@ SELFTEST_FAILS_PROMPT = ("[AI Code Assistant ran your self-test `{cmd}`: it stil
                          "Output (end):\n{out}\n"
                          "Find the failing check. Decide from the task text whether the program code or the "
                          "expectation in the script is wrong, fix that (usually the program code), and run the "
-                         "self-test again with run_command. Give the final answer only when it passes.]")
+                         "self-test again with run_command. Give the final answer only when it passes." + SCHLUSS + "]")
 INTERACTIVE_RE = re.compile(
     r"\b(?:import\s+tkinter|from\s+tkinter|import\s+turtle|matplotlib|pyplot|PyQt\d|PySide\d|import\s+pygame|"
     r"import\s+kivy|import\s+wx\b|import\s+pyautogui|import\s+curses|plt\.show|"
@@ -559,7 +562,7 @@ def wants_plan(text: str, mode: str) -> bool:
 LINT_ROUNDS = 2           # so oft schickt AI Code Assistant das Modell wegen Linter-Fehlern zurück
 LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your change introduced these problems:\n"
                "{issues}\nFix them with edit_file – at the line shown, or in the called function if the call is what the "
-               "task needs (e.g. add the missing parameter) – then give your final answer.]")
+               "task needs (e.g. add the missing parameter) – then give your final answer." + SCHLUSS + "]")
 RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R", "abap": '" R'}
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
@@ -606,7 +609,7 @@ STEER_MAX = 4000
 REVIEW_FIX_PROMPT = ("[A second reviewer read your code against the task rules and reports possible violations:\n"
                      "{found}\nCheck each one against the task text. If it is a real bug: fix the program code AND add "
                      "a check with concrete values for exactly this case to your self-test, then run the self-test "
-                     "again. If the reviewer is wrong, say so in one sentence. Then give the final answer.]")
+                     "again. If the reviewer is wrong, say so in one sentence. Then give the final answer." + SCHLUSS + "]")
 _REVIEW_LINE = re.compile(r"^\W*R\s?(\d{1,2})\W*\s*(?:VIOLATED|VERLETZT|NOT OK|FAIL\w*)\b\W*(.*)$", re.I | re.M)
 
 
@@ -3737,13 +3740,15 @@ class Agent:
             free = self.free_chat()
             report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
                                         else is_report_request(text) if not (cmd or kommentare) else False)
-            nur_suche = not (cmd or kommentare or report_mode or free) and ohneauftrag.nur_suchen(text)
-            nur_frage = nur_suche or (not (cmd or kommentare or atts or report_mode or free)
-                                      and (only_asks(text) or ohneauftrag.kein_auftrag(text) or ohneauftrag.nicht_verstanden(text)))
             letzte = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant"), "")
             vorher = self._vorige_frage() if letzte else ""
-            nachtrag = bool(vorher) and not (cmd or kommentare or atts or report_mode or free or nur_frage
-                                             or self.settings.get("unattended")) and ohneauftrag.rueckmeldung(text)
+            # Ein Anhang ohne Text (die App setzt dann diesen Satz ein) gehört nach einer Frage zur Frage
+            nur_anhang = bool(atts and vorher) and text == sprache.t("Sieh dir den Anhang an.")
+            nur_suche = not (cmd or kommentare or report_mode or free or nur_anhang) and ohneauftrag.nur_suchen(text)
+            nur_frage = nur_suche or (not (cmd or kommentare or report_mode or free)
+                                      and (only_asks(text) or ohneauftrag.kein_auftrag(text) or ohneauftrag.nicht_verstanden(text)))
+            nachtrag = bool(vorher) and not (cmd or kommentare or report_mode or free or nur_frage
+                                             or self.settings.get("unattended")) and ohneauftrag.rueckmeldung(text, bool(atts))
             nur_frage = nur_frage or nachtrag
             erklaeren = (report_mode or nur_frage) and not nur_suche and (
                 ohneauftrag.will_verstehen(text) or nachtrag and ohneauftrag.ERKLAER_HINWEIS[1:40] in vorher)
@@ -4630,7 +4635,7 @@ class Agent:
                                              " Real output:\n" + self._fremd(r.text) +
                                              ("\nFix the program code with edit_file. Change a test only where the task "
                                               "changes the expected result." if by_tests and TESTS_ANPASSEN.search(text) else
-                                              "\nFix the program code with edit_file (not the tests).")})
+                                              "\nFix the program code with edit_file (not the tests).") + SCHLUSS})
                         pending_note = ""
                         continue
                     self.history.append({"role": "assistant", "content": visible})
