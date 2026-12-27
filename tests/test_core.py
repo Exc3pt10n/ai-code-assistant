@@ -217,7 +217,12 @@ class FakeBackend:
 
 def run_agent(proj, tmp_path, backend, text="Ändere den Login, damit die E-Mail normalisiert wird", **kw):
     events = []
-    ag = Agent(proj, backend, settings(tmp_path, permission_mode="alles", **kw), events.append)
+
+    def ereignis(e):
+        events.append(e)
+        if e["type"] == "permission" and e.get("kind") == "github_private":
+            threading.Timer(0.05, ag.answer_permission, (e["id"], "ja")).start()
+    ag = Agent(proj, backend, settings(tmp_path, permission_mode="alles", **kw), ereignis)
     ag.run_turn(text)
     return ag, events
 

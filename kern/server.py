@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, eichung, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -992,13 +992,14 @@ class App:
 
     # ---------- Updates ----------
     def _set_update(self, **kw):
-        self.update = {"current": __version__, **kw}
+        self.update = {"current": __version__, "freigabe": self.update.get("freigabe"), **kw}
         self.bus.publish({"type": "update", **self.update})
 
     def start_update_check(self, install: bool | None = None):
         if self.update.get("status") in ("checking", "installing"):
             return
         threading.Thread(target=self.check_update, args=(install,), daemon=True).start()
+        threading.Thread(target=self.freigabe_suchen, daemon=True).start()
 
     def check_update(self, install: bool | None = None):
         s = self.settings
@@ -1021,6 +1022,38 @@ class App:
         if not install:
             return self._set_update(status="available", latest=info["latest"])
         self.install_update(info["latest"])
+
+    # Versionen freigeben: nur für den Herausgeber, siehe freigeben.py
+    def freigabe_suchen(self):
+        """Wartet ein Entwurf? Fragt nur auf einem Rechner, auf dem ein Freigabe-Schlüssel liegt."""
+        if not freigeben.vorhanden():
+            return
+        try:
+            version = freigeben.wartet(self._gh(), self.settings["update_repo"])
+        except github.GitHubError:
+            return
+        self.update["freigabe"] = version
+        self.bus.publish({"type": "update", **self.update})
+
+    def freigabe(self, was: str = "", b: dict | None = None) -> dict:
+        b, gh, repo = b or {}, self._gh(), self.settings["update_repo"]
+        try:
+            if was == "anlegen":
+                if not freigeben.darf(gh, repo):
+                    raise ValueError(sprache.t("Dein GitHub-Konto darf hier nichts veröffentlichen."))
+                freigeben.anlegen()
+            elif was == "wiederherstellen":
+                freigeben.wiederherstellen(str(b.get("code", "")))
+            elif was == "sicherungscode":
+                return {"code": freigeben.sicherungscode()}
+            elif was == "freigeben":
+                version = freigeben.freigeben(gh, repo, str(b.get("version")), str(b.get("commit")), str(b.get("pruefwert")))
+                self.update["freigabe"] = None
+                self.bus.publish({"type": "update", **self.update})
+                return {"version": version}
+            return freigeben.uebersicht(gh, repo)
+        except (freigeben.FreigabeError, github.GitHubError, updater.UpdateError) as e:
+            raise ValueError(str(e)) from None
 
     def install_update(self, latest: str | None = None):
         s = self.settings
@@ -2479,6 +2512,9 @@ def make_handler(app: App):
                         raise ValueError(sprache.t("Nur Web-Links können geöffnet werden."))
                     import webbrowser
                     webbrowser.open(url)
+                elif p in ("/api/freigabe", "/api/freigabe/anlegen", "/api/freigabe/wiederherstellen",
+                           "/api/freigabe/sicherungscode", "/api/freigabe/freigeben"):
+                    return self._json({"ok": True, **app.freigabe(p.removeprefix("/api/freigabe").strip("/"), b)})
                 elif p == "/api/update/check":
                     app.start_update_check(install=b.get("install"))
                 elif p == "/api/update/install":

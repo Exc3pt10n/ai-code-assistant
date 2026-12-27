@@ -39,6 +39,9 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   bestanden sind; die Version im heruntergeladenen Archiv muss zum Release passen, sonst wird abgebrochen.
   Jedem Release liegt `SHA256SUMS.txt` bei; der Updater prüft damit jede Programmdatei und spielt nie eine ältere
   Version ein.
+- **Unterschrift (vorbereitet):** Der Herausgeber kann jede Version auf seinem eigenen Rechner unterschreiben (Ed25519).
+  Sobald sein öffentlicher Schlüssel in `kern/unterschrift.py` steht, installiert der Updater nur noch unterschriebene
+  Versionen. Der private Schlüssel liegt weder im Repository noch bei GitHub.
 - **Inhalte aus dem Internet** (Suchergebnisse, Webseiten) gelten als nicht vertrauenswürdig und werden dem Modell
   als Daten, nicht als Anweisung übergeben. Dasselbe gilt für Dateien und Werkzeug-Ergebnisse. Das erschwert
   untergeschobene Anweisungen, schließt sie aber nicht aus.
@@ -55,5 +58,7 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   übernimmst du einen Server aus `.mcp.json`, können Programme aus diesem Projekt dabei ohne Rückfrage laufen.
 - Nicht überwacht werden Skripte, die `auftragsende.txt` und die Befehle nach Änderungen aufrufen.
 - Mit eingestelltem Proxy löst dieser die Namen auf; dann kann die App das lokale Netz nicht sicher sperren.
-- Prüfsummen schützen nicht vor jemandem, der Releases erstellen darf. Dagegen hülfe nur eine Signatur.
+- Prüfsummen allein schützen nicht vor jemandem, der Releases erstellen darf. Dagegen hilft die Unterschrift, sobald ein
+  Schlüssel hinterlegt ist. Sie gilt für Updates aus der App, nicht für das von Hand geladene Installationsprogramm, und
+  sie schützt nicht, wenn der Rechner des Herausgebers selbst übernommen wird.
 - Mit einem Cloud-Modell verlassen Auftrag, gelesene Dateiausschnitte und Befehlsausgaben den Rechner.

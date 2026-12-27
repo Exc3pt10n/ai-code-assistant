@@ -331,6 +331,7 @@ kern/
   lizenzen/     Lizenzvorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
   sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)
   updater.py    Auto-Update von GitHub
+  unterschrift.py  Unterschrift für Updates prüfen, freigeben.py: Versionen unterschreiben (nur Herausgeber)
   github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen, umziehen), Zugangsdaten-Prüfung,
                 Bau-Status, Lizenzen
   ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)

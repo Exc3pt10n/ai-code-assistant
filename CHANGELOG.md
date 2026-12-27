@@ -8,6 +8,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **„Immer erlauben“ gilt genauer:** Bei Programmen, die ins Netz gehen, löschen oder Pakete installieren, merkt sich die App nur noch genau den gezeigten Befehl. Tests und andere Projektbefehle erlaubst du weiter mit einem Klick für alle Aufrufe.
 - **Private Repositories nur mit deinem Ja:** Will das Modell ein privates GitHub-Repository lesen oder herunterladen, das nicht zum offenen Projekt gehört, fragt die App einmal je Repository, auch bei „Alles ohne Nachfrage“. Mit einem Klick gilt es für alle bis zum Neustart. Aufträge ohne Aufsicht warten nicht, dort lehnt die App ab.
 - **Fehlerbericht mit weniger Zugangsdaten:** Die App entfernt jetzt auch Werte aus `.env` und ähnlichen Dateien des offenen Projekts und alles, was an Form oder Namen als Schlüssel oder Passwort zu erkennen ist. Sieh trotzdem hinein, bevor du ihn weitergibst.
+- **Updates mit Unterschrift, Vorbereitung:** Die App kann jetzt prüfen, ob eine neue Version vom Herausgeber unterschrieben ist. Eingeschaltet wird das mit einer der nächsten Versionen. Für dich ändert sich nichts, Updates kommen weiter von selbst.
 - **Daten senden:** Weitere Netzprogramme lösen die Rückfrage aus, die es für das Hochladen schon gibt.
 
 ## 0.30.53 – 27.12.2026

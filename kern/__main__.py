@@ -209,6 +209,8 @@ def main(argv=None):
     app.geplant.starten()
     if not args.headless and app.settings.get("auto_update"):
         app.start_update_check()
+    else:
+        threading.Thread(target=app.freigabe_suchen, daemon=True).start()
     if app.settings.get("github_token"):
         threading.Thread(target=app.github_refresh_user, daemon=True).start()
 

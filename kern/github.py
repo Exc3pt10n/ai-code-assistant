@@ -205,13 +205,15 @@ class GitHub:
         self.token = (token or "").strip()
         self.api = api.rstrip("/")
         self.web = web.rstrip("/")
+        # Dateien zu einem Release nimmt GitHub unter einer eigenen Adresse an
+        self.ablage = "https://uploads.github.com" if self.api == "https://api.github.com" else self.api
 
     # ---------- API ----------
     def _req(self, method: str, path: str, body: dict | None = None, accept: str = "application/vnd.github+json"):
         if not self.token:
             raise GitHubError(sprache.t("GitHub ist nicht verbunden (⚙ → GitHub)."))
         url = path if path.startswith("http") else self.api + path
-        eigen = gitsicher.bei_github(url, self.api)
+        eigen = gitsicher.bei_github(url, self.api) or gitsicher.bei_github(url, self.ablage)
         if not eigen:                        # Datei-Inhalt von einem anderen GitHub-Rechner: ohne Schlüssel
             u = urllib.parse.urlsplit(url)
             if u.scheme != "https" or not re.search(r"(^|\.)(github\.com|githubusercontent\.com)$", u.hostname or ""):
