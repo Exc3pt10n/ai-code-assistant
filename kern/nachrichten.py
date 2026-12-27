@@ -7,7 +7,8 @@ Was hier gilt:
 - Eine Nachricht startet nie einen Auftrag. So können sich zwei Unterhaltungen nicht endlos schreiben.
 - Ohne Rückfrage geht sie nur ab, wenn der Nutzer darum gebeten hat und das Ziel zum selben Projekt gehört. In ein anderes
   Projekt geht sie immer erst nach einer Rückfrage mit dem ganzen Text, auch bei „Alles ohne Nachfrage“.
-- Titel aus anderen Projekten erfährt das Modell nicht: Nennt es keinen passenden, hört es nur, dass es nichts gibt.
+- Titel aus anderen Projekten erfährt das Modell nicht. Passen mehrere Ziele oder keins, wählt der Nutzer auf einer Karte.
+- Hat das genannte Projekt noch keine Unterhaltung, legt die App nach dem Ja des Nutzers eine an.
 - Zugangsdaten gehen nicht mit.
 - Beim Empfänger ist sie fremder Text: Sie steht nie im Auftragstext, aus dem die App Erlaubnisse ableitet, und das Modell
   erfährt, dass sie nicht vom Nutzer kommt (dazu ohneauftrag.Auftrag.nachricht).
@@ -30,6 +31,7 @@ MAX_TEXT = 4000
 MAX_JE_AUFTRAG = 3            # so viele Nachrichten darf das Modell je Auftrag schicken
 MAX_WARTEND = 10              # je Unterhaltung
 MAX_LISTE = 20                # so viele Unterhaltungen nennt das Werkzeug
+MAX_WAHL = 8                  # so viele Ziele stehen auf der Karte zur Auswahl
 
 _lock = threading.RLock()
 
@@ -38,12 +40,37 @@ _SENDEN = (r"(?:schreib\w*|schick\w*|send\w*|sag\w*|teil\w*|meld\w*|gib\w*|geb\w
            r"informier\w*|frag\w*|bitte?t?\s+(?:die|den|das)|antwort\w*|nachricht\s+an|tell|message\s+(?:to|the|my)|pass|forward|"
            r"inform|ask|write|let|notify|reply|answer)")
 WUNSCH = re.compile(rf"\b{_SENDEN}\b[^.!?\n]*\b{_CHAT}\b|\b{_CHAT}\b[^.!?\n]*\b{_SENDEN}\b", re.I)
+# Wörter, die nicht zum Namen gehören: „Projekt smartvis“, „die Sitzung Login in smartvis“
+_FUELL = re.compile(r"(?:projekte?s?|project|im|in|der|die|das|dem|den|vom|von|aus|the|of|chat|unterhaltung|sitzung|session|conversation|/|:|-|–|>)")
+# „@smartvis“ meint ein Projekt, „@smartvis#3f2a1b“ eine bestimmte Unterhaltung. Die App setzt beides bei der Auswahl nach „@“
+# ein; der Titel steht nicht darin, weil ihn sonst das Modell läse.
+ZIEL = re.compile(r"(?<![\w.@/\\])@([\w.\-]*\w)(?:#(\w+))?")
+_ZIEL_NAME = re.compile(r"@?([\w.\-]*\w)#(\w+)")
+_DASS = re.compile(r",?\s+(?:dass|that)\b|:", re.I)
 _VERNEINT = re.compile(r"\b(?:nicht|nichts|keine?[nmrs]?|ohne|not|don'?t|never|without|no)\b", re.I)
 
 
 def gewuenscht(text: str) -> bool:
     """Bittet der Nutzer darum, einer anderen Unterhaltung etwas zu schicken?"""
-    return any(WUNSCH.search(s) and not _VERNEINT.search(s) for s in re.split(r"\n+|(?<=[.!?])\s+", text or ""))
+    return any(WUNSCH.search(s) or _an_unterhaltung(s) for s in _bitten(text))
+
+
+def _bitten(text: str) -> list[str]:
+    """Sätze, die nichts verneinen. Was nach „dass“ oder „:“ kommt, ist der Inhalt: „Sag X, dass es nicht mehr geht“."""
+    return [s for s in re.split(r"\n+|(?<=[.!?])\s+", text or "") if not _VERNEINT.search(_DASS.split(s, maxsplit=1)[0])]
+
+
+def _an_unterhaltung(satz: str) -> bool:
+    return bool(re.search(rf"\b{_SENDEN}\b", satz, re.I)) and any(m[2] for m in ZIEL.finditer(satz))
+
+
+def kurz(name: str) -> str:
+    """Projektname, wie er nach „@“ steht: ohne Leerzeichen und Sonderzeichen."""
+    return re.sub(r"[^\w.\-]+", "-", name).strip("-.") or "projekt"
+
+
+def _endung(sid: str) -> str:
+    return sid.rsplit("-", 1)[-1]
 
 
 # ---------------------------------------------------------------- Postfach auf der Platte
@@ -131,9 +158,11 @@ SPEC = {"type": "function", "function": {
     "description":
         "Leave a message for ANOTHER chat of this app, e.g. to hand over a result. Only when the user asks for it. The other "
         "chat does not see this one, so write everything it needs into the text. It reads the message when the user opens it; "
-        "do not wait for an answer. Never send passwords or keys. Without 'text' you get the list of chats in this project.",
+        "do not wait for an answer. It can belong to another project: the app finds it by its title or project name and lets the user "
+        "choose if needed, so never ask the user for an id. Never send passwords or keys. Without 'text' you get the list of chats in "
+        "this project.",
     "parameters": {"type": "object", "properties": {
-        "chat": {"type": "string", "description": "Title (or id) of the other chat, as the user named it"},
+        "chat": {"type": "string", "description": "Title of the other chat or name of its project, exactly as the user wrote it, including @ and #"},
         "text": {"type": "string", "description": f"The message, max {MAX_TEXT} characters"}},
         "required": []}}}
 
@@ -161,6 +190,15 @@ def block(items: list[dict]) -> str:
     return "\n".join(out) + "\n[End of the messages from other chats]"
 
 
+def _ohne_projekt(name: str, projekt: str) -> str | None:
+    """Rest des genannten Namens ohne den Projektnamen; None: Das Projekt ist nicht gemeint. „eufy next“ meint eufy-next."""
+    teile = [re.escape(t) for t in re.split(r"[\s_.-]+", projekt.casefold()) if t]
+    if not teile:
+        return None
+    m = re.search(r"(?<![\w-])" + r"[\s_.-]*".join(teile) + r"(?![\w-])", name)
+    return " ".join((name[:m.start()] + " " + name[m.end():]).split()).strip(" \"'„“”»«/:,") if m else None
+
+
 def _ort(meta: dict) -> str:
     return "" if meta.get("free") else os.path.normcase(str(meta.get("project") or "")).rstrip("\\/")
 
@@ -169,9 +207,10 @@ class Postfach:
     """Sicht einer Unterhaltung auf das Postfach. Hat ein Agent keins (Helfer, Vergleich, geplante Aufträge), gibt es das
     Werkzeug nicht."""
 
-    def __init__(self, store, sid):
+    def __init__(self, store, sid, projekte=lambda: []):
         self.store = store
         self.sid = sid                     # Funktion: Kennung der Unterhaltung, zu der der Agent gehört
+        self.projekte = projekte           # Funktion: zuletzt geöffnete Projektordner
         self._anzahl = 0
 
     def beginnen(self) -> None:
@@ -181,14 +220,75 @@ class Postfach:
         an = settings.get("nachrichten", True) is not False and not settings.get("unattended") and not settings.get("messlauf")
         return [SPEC] if an else []
 
-    def _suchen(self, name: str, wahl: list[dict]) -> list[dict]:
-        name = " ".join(name.split()).strip(" \"'„“”»«").removesuffix("…").strip().casefold()
-        if not name:
+    def _orte(self, ort: dict) -> tuple[list[dict], list[dict], list[Path]]:
+        """Unterhaltungen dieses Projekts, die anderer Projekte und die Ordner der anderen Projekte."""
+        ich = self.sid()
+        alle = [m for m in self.store.list() if m.get("id") and m["id"] != ich]
+        hier = [m for m in alle if _ort(m) == _ort(ort)]
+        # Ohne Projektordner ließe sich die Unterhaltung nicht öffnen
+        fern = [m for m in alle if m not in hier and (m.get("free") or Path(str(m.get("project") or "")).is_dir())]
+        ordner = {_ort({"project": p}): Path(p) for p in [*self.projekte(), *(str(m["project"]) for m in fern if not m.get("free"))]}
+        ordner.pop(_ort(ort), None)
+        return hier, fern, [p for p in ordner.values() if p.is_dir()]
+
+    def erbeten(self, text: str, ort: dict) -> bool:
+        """Wie gewuenscht(), dazu „Sag @smartvis Bescheid“: Das zählt nur, wenn es das Projekt gibt, sonst wäre es „@Test“."""
+        if gewuenscht(text):
+            return True
+        namen = {m[1].casefold() for s in _bitten(text) if re.search(rf"\b{_SENDEN}\b", s, re.I) for m in ZIEL.finditer(s)}
+        return bool(namen) and any(kurz(p.name).casefold() in namen for p in self._orte(ort)[2])
+
+    def vorschlaege(self, q: str, ort: dict, settings) -> list[dict]:
+        """Ziele für die Liste nach „@“, nur für die Oberfläche: andere Projekte und Unterhaltungen."""
+        if not self.specs(settings):
             return []
+        q = q.casefold()
+        hier, fern, projekte = self._orte(ort)
+        namen = [p.name.casefold() for p in projekte]
+        out = [{"ziel": kurz(p.name), "titel": p.name, "projekt": p.parent.name if namen.count(p.name.casefold()) > 1 else "",
+                "zeit": None, "art": "projekt"}
+               for p in projekte if q in kurz(p.name).casefold() or q in p.name.casefold()]
+        for m in [*hier, *fern]:
+            projekt = "chat" if m.get("free") else str(m.get("project_name") or "")
+            titel = str(m.get("title") or "")
+            if q in titel.casefold() or q in kurz(titel).casefold() or q and not m.get("free") and q in kurz(projekt).casefold():
+                out.append({"ziel": f"{kurz(projekt)}#{_endung(m['id'])}", "titel": titel, "zeit": m.get("updated"), "art": "unterhaltung",
+                            "projekt": "" if m in hier else sprache.t("Ohne Projekt") if m.get("free") else projekt})
+        out.sort(key=lambda z: not z["titel"].casefold().startswith(q))
+        return out[:MAX_WAHL]
+
+    def _suchen(self, name: str, hier: list[dict], fern: list[dict], projekte: list[Path], auftrag: str = "") -> list[dict]:
+        """Mögliche Ziele, die passendsten zuerst. Der Nutzer nennt den Titel einer Unterhaltung, oft aber nur das Projekt
+        (gesehen 27.12.2026: „Sag der Sitzung smartvis Bescheid“, smartvis ist ein anderes Projekt)."""
+        roh = " ".join(name.split()).strip(" \"'„“”»«").removesuffix("…").strip().casefold()
+        if not roh:
+            return []
+        # Mit „@“ gewählt: Die Kennung legt die Unterhaltung fest, auch wenn das Modell sie beim Abschreiben weglässt
+        ziel = _ZIEL_NAME.fullmatch(roh)
+        kennungen = [ziel[2]] if ziel else [m[2].casefold() for m in ZIEL.finditer(auftrag)
+                                           if m[2] and m[1].casefold() == roh.lstrip("@")]
+        if kennungen:
+            return [m for m in [*hier, *fern] if _endung(m["id"]).casefold() in kennungen]
+        roh = roh.lstrip("@")
+
         def titel(m):
-            return " ".join(str(m.get("title") or "").split()).casefold()
-        return [m for m in wahl if m["id"].casefold() == name] or [m for m in wahl if titel(m).removesuffix("…").strip() == name] \
-            or [m for m in wahl if name in titel(m)]
+            return " ".join(str(m.get("title") or "").split()).casefold().removesuffix("…").strip()
+
+        def genau(wahl):
+            return [m for m in wahl if m["id"].casefold() == roh or titel(m) == roh]
+        if g := genau(hier):
+            return g
+        ohne = " ".join(w for w in roh.split() if not _FUELL.fullmatch(w)) or roh
+        treffer = genau(fern)
+        for p in projekte:                               # Projekt genannt: seine Unterhaltungen und eine neue
+            rest = "" if ohne == kurz(p.name).casefold() else _ohne_projekt(ohne, p.name)
+            if rest is None:
+                continue
+            dort = [m for m in fern if not m.get("free") and _ort(m) == _ort({"project": str(p)})]
+            eng = [m for m in dort if rest and rest in titel(m)]
+            treffer += eng or [*dort[:MAX_WAHL - 3], {"id": "", "neu": str(p), "project_name": p.name}]
+        treffer += [m for m in [*hier, *fern] if ohne in titel(m)]
+        return [m for i, m in enumerate(treffer) if m not in treffer[:i]]
 
     def ausfuehren(self, args, settings, ort: dict, ask, auftrag: str = "", geheim=lambda text: False):
         """`message_chat` ausführen. ort: {"project", "free"} dieser Unterhaltung; auftrag: was der Nutzer geschrieben hat."""
@@ -202,63 +302,82 @@ class Postfach:
             return nein("The user switched messages to other chats off. Tell the user; go on with the task.",
                         sprache.t("Nachrichten an andere Unterhaltungen sind ausgeschaltet"))
         ich = self.sid()
-        alle = [m for m in self.store.list() if m.get("id") and m["id"] != ich]
-        hier = [m for m in alle if _ort(m) == _ort(ort)]
+        hier, fern, projekte = self._orte(ort)
         name, text = str(args.get("chat") or "").strip(), str(args.get("text") or "").strip()
 
         def liste(von) -> str:
             return "\n".join(f"- {_zeile(m.get('title'))} (id {m['id']})" for m in von[:MAX_LISTE]) or "(none)"
         if not text:
-            return ToolResult("Other chats in this project, newest first:\n" + liste(hier) + "\nFor a chat of another project, use the "
-                              "title the user gave you.", sprache.t("{0} Unterhaltungen in diesem Projekt", len(hier)))
+            return ToolResult("Other chats in this project, newest first:\n" + liste(hier) + "\nIf the user named something else, it "
+                              "is in another project: call this tool with that name as 'chat' and the text. The app finds it.", sprache.t("{0} Unterhaltungen in diesem Projekt", len(hier)))
         if not name:
             return nein("'chat' is missing. Other chats in this project:\n" + liste(hier), sprache.t("Ziel fehlt"))
         if len(text) > MAX_TEXT:
             return nein(f"the text has {len(text)} characters, max {MAX_TEXT}. Send a shorter summary.", sprache.t("Nachricht ist zu lang"))
         if self._anzahl >= MAX_JE_AUFTRAG:
             return nein("Enough messages for this task. Finish the task.", sprache.t("Genug Nachrichten für diesen Auftrag"))
-        treffer = self._suchen(name, hier)
-        if len(treffer) > 1:
-            return nein("Several chats match. Use the id, or ask the user which one is meant:\n" + liste(treffer),
-                        sprache.t("Mehrere Unterhaltungen passen"))
-        if not treffer:
-            treffer = self._suchen(name, [m for m in alle if m not in hier])
-            if len(treffer) > 1:
-                return nein("Several chats of other projects match. Ask the user for the exact title.",
-                            sprache.t("Mehrere Unterhaltungen passen"))
-        if not treffer:
-            return nein("There is no such chat. Do not guess; ask the user. Other chats in this project:\n" + liste(hier),
-                        sprache.t("Unterhaltung nicht gefunden"))
-        ziel = treffer[0]
         if notizen.geheimnis(text) or geheim(text):
             return nein("Not sent: the text looks like it contains a password or key. Say where it is stored instead of the value.",
                         sprache.t("Nicht gesendet: Der Text sieht nach Zugangsdaten aus"))
-        if len(wartend(ziel["id"])) >= MAX_WARTEND:
-            return nein("Too many unread messages are waiting there. Tell the user.", sprache.t("Dort warten schon {0} Nachrichten.", MAX_WARTEND))
-        fremd = ziel not in hier
-        projekt = sprache.t("Ohne Projekt") if ziel.get("free") else str(ziel.get("project_name") or "")
-        if fremd or not gewuenscht(auftrag):
-            frage = {"titel": str(ziel.get("title") or ""), "projekt": projekt, "fremd": fremd, "text": text}
-            if not gewuenscht(auftrag):
+        erbeten = self.erbeten(auftrag, ort)
+        treffer = self._suchen(name, hier, fern, projekte, auftrag)
+        gefunden = bool(treffer)
+        if not treffer and erbeten:
+            treffer = [*hier, *fern]                       # nichts passt: Der Nutzer wählt selbst, statt nach Titeln zu suchen
+        if not treffer:
+            return nein("There is no such chat. Do not guess and do not ask for an id; tell the user that no chat or project with this name "
+                        "was found. Other chats in this project:\n" + liste(hier), sprache.t("Unterhaltung nicht gefunden"))
+        treffer = treffer[:MAX_WAHL]
+
+        def fremd(m) -> bool:
+            return m not in hier
+
+        def projekt(m) -> str:
+            if m.get("free"):
+                return sprache.t("Ohne Projekt")
+            p = Path(str(m.get("neu") or m.get("project") or ""))
+            gleich = any(x.name.casefold() == p.name.casefold() and _ort({"project": str(x)}) != _ort({"project": str(p)}) for x in projekte)
+            return f"{p.name} ({p.parent})" if gleich else p.name        # zwei Projekte mit demselben Namen
+        ziel = treffer[0] if len(treffer) == 1 and gefunden else None
+        if ziel is None or fremd(ziel) or not erbeten:
+            frage = {"text": text}
+            if ziel is None:
+                frage |= {"gesucht": name[:120], "gefunden": gefunden, "ziele": [
+                    {"titel": str(m.get("title") or ""), "neu": bool(m.get("neu")), "projekt": projekt(m) if fremd(m) else "",
+                     "zeit": m.get("updated")} for m in treffer]}
+            else:
+                frage |= {"titel": str(ziel.get("title") or ""), "neu": bool(ziel.get("neu")), "projekt": projekt(ziel), "fremd": fremd(ziel)}
+            if not erbeten and name.casefold() not in auftrag.casefold():
                 frage["anlass"] = sprache.t("Dein Auftrag erwähnt das nicht. Das Modell möchte es von sich aus tun.")
-            if ask("nachricht", frage) not in ("ja", "immer"):
+            antwort = str(ask("nachricht", frage))
+            wahl = re.fullmatch(r"ziel:(\d{1,2})", antwort)
+            if ziel is None and wahl and int(wahl[1]) < len(treffer):
+                ziel = treffer[int(wahl[1])]
+            elif ziel is None or antwort not in ("ja", "immer"):
                 return ToolResult("The user did not allow this message. Nothing was sent. Do not try again; go on with the task.",
                                   sprache.t("abgelehnt"), ok=False)
         eigen = next((m for m in self.store.list() if m["id"] == ich), {})
-        n = {"id": uuid.uuid4().hex[:12], "an": ziel["id"], "von": ich, "von_titel": str(eigen.get("title") or sprache.t("Neuer Chat")),
-             "projekt": (sprache.t("Ohne Projekt") if ort.get("free") else Path(str(ort.get("project") or "")).name) if fremd else "",
-             "text": text, "zeit": time.time()}
+        woanders = fremd(ziel)
+        von = sprache.t("Ohne Projekt") if ort.get("free") else Path(str(ort.get("project") or "")).name
         try:
-            if not any(m["id"] == ziel["id"] for m in self.store.list()):        # während der Rückfrage gelöscht
+            if ziel.get("neu"):
+                ziel = {**self.store.leer(ziel["neu"], sprache.t("Nachricht aus {0}", von)), "neu": ziel["neu"]}
+            elif not any(m["id"] == ziel["id"] for m in self.store.list()):        # während der Rückfrage gelöscht
                 return nein("This chat no longer exists.", sprache.t("Unterhaltung nicht gefunden"))
-            ablegen(n)
-        except (OSError, ValueError) as e:
+            ablegen({"id": uuid.uuid4().hex[:12], "an": ziel["id"], "von": ich,
+                     "von_titel": str(eigen.get("title") or sprache.t("Neuer Chat")), "projekt": von if woanders else "",
+                     "text": text, "zeit": time.time()})
+        except ValueError as e:
+            return nein("Too many messages are already waiting in that chat. Not sent; tell the user.", str(e)[:200])
+        except OSError as e:
             return nein(f"not sent: {e}", str(e)[:200])
         self._anzahl += 1
-        return ToolResult(f"The message is waiting in the chat “{_zeile(ziel.get('title'))}”. That chat reads it when the user opens it "
-                          "and lets it continue. No answer will come here on its own; finish your task.", sprache.t("Nachricht hinterlegt"),
+        # Titel aus anderen Projekten bleiben beim Nutzer
+        wo = f"a chat of another project that the user confirmed (you called it “{_zeile(name)}”)" if woanders else f"the chat “{_zeile(ziel.get('title'))}”"
+        return ToolResult(f"The message is waiting in {wo}. That chat reads it when the user opens it and lets it continue. No answer will "
+                          "come here on its own; finish your task.", sprache.t("Nachricht hinterlegt"),
                           event={"type": "nachricht", "richtung": "aus", "an": ziel["id"], "titel": str(ziel.get("title") or ""),
-                                 "projekt": projekt if fremd else "", "text": text})
+                                 "projekt": projekt(ziel) if woanders else "", "text": text})
 
 
 def label(a: dict) -> str:

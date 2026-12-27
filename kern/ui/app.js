@@ -3403,6 +3403,7 @@ function handle(ev) {
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "nachricht") {
         c.innerHTML = postFrage(ev);
+        postWahl(c);
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = T`<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? T("im Internet suchen") : T("eine Webseite lesen")}</div>
@@ -4719,6 +4720,7 @@ function autosize() {
   const t = $("input");
   t.style.height = "auto";
   t.style.height = Math.min(220, t.scrollHeight) + "px";
+  postZiele();
 }
 
 
@@ -5585,30 +5587,33 @@ async function commandSuggest() {
   suggestShow(items, (it) => { inp.value = `/${it.name} `; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); autosize(); }, foot);
 }
 
-// C3: „@datei“ – Datei gezielt mitgeben
+// C3: „@datei“ – Datei gezielt mitgeben; dazu andere Projekte und Unterhaltungen als Ziel einer Nachricht
 let fileSugT = null;
 function fileSuggest() {
   const inp = $("input");
   const before = inp.value.slice(0, inp.selectionStart);
-  const m = /(^|[\s(„"'])@([\w.\-\/\\]*)$/.exec(before);
+  const m = /(^|[\s(„"'])@([\p{L}\p{N}_.\-\/\\]*)$/u.exec(before);
   if (!m) return false;
   clearTimeout(fileSugT);
   fileSugT = setTimeout(async () => {
     let r;
     try { r = await api("/api/files/find", { q: m[2] }); } catch { return suggestHide(); }
-    if (!r.files.length) return suggestHide();
+    const ziele = (r.ziele || []).map(postVorschlag), max = ziele.length ? (m[2] ? 12 : 6) : 30;
+    if (!r.files.length && !ziele.length) return suggestHide();
     sug.sel = 0;
-    const items = r.files.map((f) => {
+    const dateien = r.files.slice(0, max).map((f) => {
       const i = f.lastIndexOf("/");
       return { label: "@" + f.slice(i + 1), desc: i > 0 ? f.slice(0, i + 1) : "", path: f };
     });
-    suggestShow(items, (it) => {
+    // Fängt ein Dateiname so an, ist wohl die Datei gemeint, sonst das Projekt oder die Unterhaltung
+    const zuerst = !ziele.length || dateien.some((d) => d.label.slice(1).toLowerCase().startsWith(m[2].toLowerCase()));
+    suggestShow(zuerst ? [...dateien, ...ziele] : [...ziele, ...dateien], (it) => {
       const start = inp.selectionStart - m[2].length - 1;
       const after = inp.value.slice(inp.selectionStart);
       inp.value = inp.value.slice(0, start) + "@" + it.path + " " + after.replace(/^\S*/, "").replace(/^ /, "");
       const pos = start + it.path.length + 2;
       inp.focus(); inp.setSelectionRange(pos, pos); autosize();
-    }, r.files.length >= 30 ? T("Weitertippen, um die Liste einzugrenzen") : "");
+    }, r.files.length >= max ? T("Weitertippen, um die Liste einzugrenzen") : "");
   }, 80);
   return true;
 }

@@ -198,6 +198,18 @@ class SessionStore:
                 idx[sid]["updated"] = d["updated"]
                 self._write_index(idx)
 
+    def leer(self, project: str, title: str, sid: str | None = None, free: bool = False) -> dict:
+        """Unterhaltung ohne Auftrag, in der eine Nachricht wartet (kern/nachrichten.py)."""
+        now = time.time()
+        meta = {"id": sid or new_id(), "title": title, "project": project, "project_name": Path(project).name or project,
+                "created": now, "updated": now, "turns": 0, "model": "", "mode": "chat" if free else "code", "free": free}
+        with self.lock:
+            self._write(meta["id"], {**meta, "events": [], "history": [], "stats": {}, "undo": {}})
+            idx = self._read_index()
+            idx[meta["id"]] = meta
+            self._write_index(idx)
+        return meta
+
     def rename(self, sid: str, title: str):
         title = " ".join(str(title or "").split())[:120]
         if not title:

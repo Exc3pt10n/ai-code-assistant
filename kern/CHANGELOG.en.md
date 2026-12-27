@@ -2,6 +2,18 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.73 – December 27, 2026
+
+**New**
+- **Address projects and chats with @:** when you type `@` in the input field, the list now shows your other projects and chats next to the files. For example, write “Tell @webshop that the interface is changing”. If you pick a chat, its title appears above the input field.
+
+**Improved**
+- **Messages find their recipient:** naming the other project is enough. If several chats match, or none, you pick the recipient on a card instead of being asked for an ID. If the project has no chat yet, AI Code Assistant creates one after you agree.
+
+**Fixed**
+- “Restart from here” on the only task of a chat made a message that had already been read unreachable. It now waits in the chat again.
+- When a message went to another project, the model then learned the full title of the chat there. Now it only learns that the message arrived.
+
 ## 0.30.70 – December 27, 2026
 
 **New**

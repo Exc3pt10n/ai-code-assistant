@@ -716,10 +716,19 @@ class App:
             protokoll.error("Postfach leeren", e)
         self.bus.publish({"type": "sessions"})
 
+    def post_verwerfen(self, nid: str) -> None:
+        sid = self.session_id
+        self._post_entfernen(sid, {nid})
+        meta = next((m for m in self.sessions.list() if m["id"] == sid), None)
+        if meta and not meta.get("turns") and not nachrichten.wartend(sid) and not self.beschaeftigt() \
+                and not self.sessions.load(sid).get("events"):
+            self.delete_session(sid)             # nur für diese Nachricht angelegt
+
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
         agent.nach_antwort = self.tempo_pruefen
-        agent.postfach = nachrichten.Postfach(self.sessions, lambda: self.session_id)
+        agent.postfach = nachrichten.Postfach(self.sessions, lambda: self.session_id,
+                                              lambda: self.settings.get("recent_projects") or [])
         if restore:
             agent.history = list(restore.get("history") or [])
             for k, v in (restore.get("stats") or {}).items():
@@ -1491,6 +1500,7 @@ class App:
         old, keep = self.agent, zurueck.keep_events(events, turn)
         kept = set(zurueck.order(keep))
         title = None
+        alt = next((m for m in self.sessions.list() if m["id"] == self.session_id), {})
         if fork:
             self.save_session()
             meta = next((m for m in self.sessions.list() if m["id"] == self.session_id), None) or {}
@@ -1511,6 +1521,8 @@ class App:
             nachrichten.zuruecklegen(self.session_id, gelesen)       # der Auftrag, der sie las, ist weg: Sie warten wieder
         except OSError as e:
             protokoll.error("Nachrichten zurücklegen", e)
+        if gelesen and not kept:                 # ohne die Unterhaltung wären sie nicht mehr zu erreichen
+            self.sessions.leer(str(self.project.root), alt.get("title") or sprache.t("Neuer Chat"), self.session_id, bool(alt.get("free")))
         self.bus.clear()
         self.bus.publish(self._place_event(self.project.root))
         self._replay({"events": keep})
@@ -2562,7 +2574,8 @@ def make_handler(app: App):
                         name = f.rsplit("/", 1)[-1].lower()
                         return (0 if name.startswith(q) else 1 if q in name else 2, "/." in "/" + f, len(f), f)
                     hits = sorted((f for f in files if q in f.lower()), key=rank)[:30]
-                    return self._json({"ok": True, "files": hits, "total": len(files)})
+                    ziele = app.agent.postfach.vorschlaege(q, app.agent._post_ort(), app.settings) if app.agent and app.agent.postfach else []
+                    return self._json({"ok": True, "files": hits, "total": len(files), "ziele": ziele})
                 elif p == "/api/commands/example":
                     from . import befehle, diagnose
                     if not app.project:
@@ -2642,7 +2655,7 @@ def make_handler(app: App):
                 elif p == "/api/session/open":
                     app.open_session(str(b.get("id", "")))
                 elif p == "/api/nachrichten/verwerfen":
-                    app._post_entfernen(app.session_id, {str(b.get("id", ""))})
+                    app.post_verwerfen(str(b.get("id", "")))
                 elif p == "/api/session/rename":
                     app.rename_session(str(b.get("id", "")), str(b.get("title", "")))
                 elif p == "/api/session/delete":
