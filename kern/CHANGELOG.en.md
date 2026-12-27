@@ -10,6 +10,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Speed**
 - **Shorter self-test for WordPress:** If the changed code only runs inside WordPress, the self-test now only checks the code's own logic, with at most six checks. Rebuilt WordPress functions merely repeat what the model assumes anyway. In the comparison this cost about five minutes per self-test. The app says that the interplay with WordPress remains unchecked. This only applies if the WordPress source code has been downloaded for looking things up, and not in the night shift.
 
+## 0.30.30 – December 26, 2026
+
+**Changed**
+- **Clearer explanations:** For “Explain …” or “How does … work?” the model is now asked to answer in plain words first, with a worked example where thresholds or times matter. The places in the code come after that. Until now such answers often consisted almost entirely of function names and line numbers. Search and check requests keep the list of findings.
+- **“I didn't understand that”:** The model is now asked to explain the same thing again more simply. If it wants to change files while doing so, the app asks first.
+
 ## 0.30.29 – December 26, 2026
 
 **Fixed**

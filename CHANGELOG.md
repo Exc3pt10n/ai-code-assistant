@@ -10,6 +10,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Tempo**
 - **Kürzerer Selbsttest bei WordPress:** Läuft der geänderte Code nur innerhalb von WordPress, prüft der Selbsttest nur noch die eigene Logik, mit höchstens sechs Prüfungen. Nachgebaute WordPress-Funktionen wiederholen nur, was das Modell ohnehin annimmt. Das kostete im Vergleich etwa fünf Minuten je Selbsttest. Die App sagt dazu, dass das Zusammenspiel mit WordPress ungeprüft bleibt. Das gilt nur, wenn der Quelltext von WordPress zum Nachschlagen geladen ist, und nicht in der Nachtschicht.
 
+## 0.30.30 – 26.12.2026
+
+**Geändert**
+- **Verständlichere Erklärungen:** Bei „Erkläre mir …“ oder „Wie funktioniert …?“ soll das Modell zuerst in einfachen Worten antworten, wenn es um Schwellen oder Zeiten geht mit einem Zahlenbeispiel. Die Stellen im Code kommen danach. Bisher bestanden solche Antworten oft fast nur aus Funktionsnamen und Zeilennummern. Bei Such- und Prüfaufträgen bleibt es bei der Liste der Funde.
+- **„Das habe ich nicht verstanden“:** Darauf soll das Modell dasselbe noch einmal einfacher erklären. Will es dabei Dateien ändern, fragt die App vorher.
+
 ## 0.30.29 – 26.12.2026
 
 **Behoben**
