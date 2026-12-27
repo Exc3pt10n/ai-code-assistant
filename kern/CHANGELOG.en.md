@@ -2,12 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.49 – December 27, 2026
+## 0.30.51 – December 27, 2026
 
 **Fixed**
 - **Credentials stay with you:** In small projects, a cloud model also got to see files such as `.env` with the first question. The app now replaces the values from `.env`, `credentials.json`, key files and the like with `********` before anything leaves your PC, and says so in the chat. This also covers files the model reads and command output. Models on your PC or in your network see everything as before. The app does not recognise passwords that are only in the source code.
 - **Harmless commands no longer blocked:** `git commit -m "Handle server shutdown cleanly"` or `grep sudo docs` were blocked because they contained a dangerous word. Now only what really runs counts.
 - **More questions before risky commands:** Even with “Everything without asking”, the app now asks before a command writes outside the project, sends data to the internet, works on another computer, changes servers or data in the cloud, changes settings of the PC or deletes stashed changes.
+
+## 0.30.49 – December 27, 2026
+
+**Improved**
+- **Git diffs in larger parts:** Large cloud models with 131,072 tokens or more now get up to 60,000 instead of 12,000 characters at once when they compare changes. They need fewer steps for it. Local models stay at 12,000 characters.
 
 ## 0.30.48 – December 27, 2026
 
