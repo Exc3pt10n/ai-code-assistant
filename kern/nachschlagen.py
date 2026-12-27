@@ -7,6 +7,7 @@ etwas zum Nachsehen, ohne Internet:
 * Pakete, die für das Projekt installiert sind (node_modules, vendor, .venv, NuGet samt .NET-Beschreibungen)
 * für WordPress-Plugins und -Themes den Quelltext von WordPress und den verwendeten Plugins. Er liegt nie im Projekt;
   die App lädt ihn auf Wunsch unter „Werkzeuge einrichten“ nach `<Datenordner>/werkzeuge/nachschlagen/`.
+* für Projekte mit strukturierten Daten die Typen und Angaben von schema.org (schemaorg.py), auf demselben Weg geladen
 
 `run_tool` beantwortet Fragen des Modells, `pruefe` sieht neu geschriebene PHP-Zeilen auf Namen durch, die es im Quelltext
 von WordPress oder dem Plugin nicht gibt. Gemeldet wird nur, wozu es einen sehr ähnlichen echten Namen gibt.
@@ -27,7 +28,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import sprache
+from . import schemaorg, sprache
 
 TOOL = "lookup_api"
 FORMAT = 1                      # Aufbau von index.json
@@ -57,7 +58,7 @@ class Quelle:
     name: str
     version: str
     ordner: Path
-    art: str                                        # js, py, php, cs oder „wp“ (Quelltext mit Index)
+    art: str                                        # js, py, php, cs, „wp“ (Quelltext mit Index) oder „schema“
     dateien: list[Path] | None = field(default=None, repr=False)
 
     @property
@@ -75,14 +76,24 @@ def basis() -> Path:
 
 
 def bedarf(root) -> list[str]:
-    """Welche Quelltexte braucht dieses Projekt? [] außerhalb von WordPress, sonst „wordpress“ und verwendete Plugins."""
+    """Was braucht dieses Projekt zum Nachschlagen? WordPress samt verwendeten Plugins, schema.org oder nichts."""
+    if root is None:
+        return []
+    return _wp_bedarf(Path(root)) + ([schemaorg.SLUG] if schemaorg.gebraucht(root) else [])
+
+
+def anzeige(slug: str) -> str:
+    return {"wordpress": "WordPress", schemaorg.SLUG: "schema.org"}.get(slug, slug)
+
+
+def _wp_bedarf(root: Path) -> list[str]:
     from .sprachserver import ist_wordpress
-    if root is None or not ist_wordpress(Path(root)):
+    if not ist_wordpress(root):
         return []
     muster = {slug: re.compile(m) for slug, m in PLUGINS.items()}
     da: set[str] = set()
     gelesen = 0
-    for p in _php_dateien(Path(root)):
+    for p in _php_dateien(root):
         gelesen += 1
         if gelesen > 800:
             break
@@ -91,7 +102,7 @@ def bedarf(root) -> list[str]:
         if kopf:
             da.update(s for s in (x.strip().lower() for x in kopf.group(1).split(",")) if _SLUG.match(s))
         da.update(slug for slug, m in muster.items() if slug not in da and m.search(text))
-    return ["wordpress", *sorted(da - {"wordpress"})]
+    return ["wordpress", *sorted(da - {"wordpress", schemaorg.SLUG})]
 
 
 def stand() -> tuple:
@@ -143,7 +154,10 @@ def laden(slugs: list[str], log=print, progress=None) -> str:
         if not _SLUG.match(slug):
             continue
         fort = lambda x, i=i: progress((i + x) / len(slugs)) if progress else None  # noqa: E731
-        fertig.append(_core_laden(log, fort) if slug == "wordpress" else _plugin_laden(slug, log, fort))
+        if slug == schemaorg.SLUG:
+            fertig.append(schemaorg.laden(basis() / slug, log, fort))
+        else:
+            fertig.append(_core_laden(log, fort) if slug == "wordpress" else _plugin_laden(slug, log, fort))
     return ", ".join(fertig)
 
 
@@ -339,7 +353,7 @@ def quellen(root) -> list[Quelle]:
     """Was liegt für dieses Projekt zum Nachschlagen auf dem PC? Nur unmittelbar eingetragene Pakete."""
     root = Path(root)
     out: list[Quelle] = []
-    for f in (_wp_quellen, _js_quellen, _php_quellen, _py_quellen, _cs_quellen):
+    for f in (_wp_quellen, _schema_quellen, _js_quellen, _php_quellen, _py_quellen, _cs_quellen):
         try:
             out += f(root)
         except (OSError, ValueError, AttributeError, TypeError):
@@ -368,11 +382,18 @@ def _wp_quellen(root: Path) -> list[Quelle]:
     if not b.is_dir():
         return []
     out = []
-    for slug in bedarf(root):
+    for slug in _wp_bedarf(root):
         if vorhanden(slug):
             d = _json(b / slug / "quelle.json")
             out.append(Quelle(str(d.get("name") or slug), str(d.get("version") or ""), b / slug, "wp"))
     return out
+
+
+def _schema_quellen(root: Path) -> list[Quelle]:
+    if not vorhanden(schemaorg.SLUG) or not schemaorg.gebraucht(root):
+        return []
+    d = basis() / schemaorg.SLUG
+    return [Quelle("schema.org", str(_json(d / "quelle.json").get("version") or ""), d, "schema")]
 
 
 def _js_quellen(root: Path) -> list[Quelle]:
@@ -502,7 +523,7 @@ def specs(da: list[Quelle]) -> list[dict]:
     return [{"type": "function", "function": {
         "name": TOOL,
         "description": "Check in the installed source code or docs whether a name from a library really exists and how it is "
-                       "used: function, class, hook, event, option key. Offline. Use it before you use such a name from "
+                       "used: function, class, hook, event, option key, schema.org type or property. Offline. Use it before you use such a name from "
                        f"memory. Available: {kurz}.",
         "parameters": {"type": "object", "properties": {
             "name": {"type": "string", "description": "One exact name, e.g. a function or hook. A part of a name lists similar ones."},
@@ -530,6 +551,8 @@ def run_tool(da: list[Quelle], args: dict, stop=lambda: False):
             break
         if q.art == "wp":
             f, a = _wp_nachsehen(q, name if name in index(q)["hooks"] else kern)
+        elif q.art == "schema":
+            f, a = schemaorg.nachsehen(q.ordner, q.titel, re.split(r"[/:.#]", kern)[-1] or kern)
         else:
             f, a, ganz = _paket_nachsehen(q, kern, zeit, stop)
             unvollstaendig |= not ganz
@@ -710,6 +733,12 @@ def _kuerzel(indexe: list[dict]) -> dict[str, int]:
 
 
 def pruefe(aenderungen: dict[str, tuple[str | None, str]], da: list[Quelle], projekt: dict[str, str]) -> list[Fund]:
+    """Neue Zeilen gegen das, was zum Nachschlagen vorliegt: schema.org und, bei PHP, WordPress samt Plugins."""
+    return _wp_pruefe(aenderungen, da, projekt) + [
+        f for q in da if q.art == "schema" for f in schemaorg.pruefe(aenderungen, q.ordner)]
+
+
+def _wp_pruefe(aenderungen: dict[str, tuple[str | None, str]], da: list[Quelle], projekt: dict[str, str]) -> list[Fund]:
     """Neue PHP-Zeilen gegen den Quelltext von WordPress und Plugins.
 
     aenderungen: Pfad → (vorher, jetzt). projekt: Pfad → Inhalt der übrigen PHP-Dateien; was das Projekt selbst

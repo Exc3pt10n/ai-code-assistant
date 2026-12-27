@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -1540,31 +1540,33 @@ class Agent:
         return nachschlagen.quellen(self.project.root)
 
     def _quellen_hint(self, tid: str) -> None:
-        """Einmal je Chat: Für dieses WordPress-Projekt fehlt der Quelltext zum Nachschlagen."""
+        """Einmal je Chat: Für dieses Projekt fehlt etwas zum Nachschlagen (WordPress, Plugins, schema.org)."""
         if self.free_chat() or self.settings.get("unattended") or self.__dict__.get("_quellen_gesagt"):
             return
         self._quellen_gesagt = True
         fehlt = nachschlagen.fehlend(self.project.root)
         if fehlt:
             self.emit({"type": "notice", "turn": tid, "text": sprache.t(
-                "Zum Nachschlagen fehlt der Quelltext von: {0}. Ohne ihn kann das Modell Hooks und Funktionen nicht prüfen. "
+                "Zum Nachschlagen fehlt: {0}. Ohne das kann das Modell Namen daraus nicht prüfen. "
                 "Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.",
-                ", ".join("WordPress" if s == "wordpress" else s for s in fehlt))})
+                ", ".join(map(nachschlagen.anzeige, fehlt)))})
 
     def _unbekannte_namen(self, nur_neue: bool = True) -> list:
-        """Neu geschriebene Hooks, Funktionen und Schlüssel, die es im Quelltext der Bibliothek nicht gibt."""
-        if not any(q.art == "wp" for q in self._quellen):
+        """Neu geschriebene Hooks, Funktionen, Schlüssel und schema.org-Typen, die es dort nicht gibt."""
+        arten = {q.art for q in self._quellen}
+        endungen = ((".php",) if "wp" in arten else ()) + (schemaorg.ENDUNGEN if "schema" in arten else ())
+        if not endungen:
             return []
         aend = {}
         for rel, orig in list(self.toolbox.changes.originals.items()):
-            if rel.lower().endswith(".php") and not is_selftest_name(rel) and not is_test_path(rel):
+            if rel.lower().endswith(endungen) and not is_selftest_name(rel) and not is_test_path(rel):
                 neu, alt = self._read_rel(rel), decode_text(orig)[0] if orig is not None else None
                 if neu and neu != alt:
                     aend[rel] = (alt, neu)
         if not aend:
             return []
         rest = {f: self._read_rel(f) for f in self.project.files if f.lower().endswith(".php") and f not in aend
-                and not is_selftest_name(f)}
+                and not is_selftest_name(f)} if "wp" in arten else {}
         try:
             funde = nachschlagen.pruefe(aend, self._quellen, rest)
         except (OSError, ValueError, KeyError, IndexError):      # beschädigter Index: Zusatzprüfung, darf nie stören
@@ -2818,7 +2820,14 @@ class Agent:
                        + ", ".join(p.command for p in started) + sprache.t(" kurz wieder (das Modell hatte es beendet).")})
         return started
 
-    def _selftest_frame(self, lang: str, changed: list[str] | None = None) -> str | None:
+    def _selftest_kurz(self, lang: str) -> bool:
+        """Nur die eigene Logik testen? Bei Code, der nur in WordPress läuft, wenn das Nachschlagewerk die Namen prüft.
+        Die Nachtschicht behält den vollen Selbsttest, dort liest niemand gleich mit."""
+        return (lang == "php" and any(q.art == "wp" for q in self._quellen)
+                and not (self.settings.get("unattended") and not self.settings.get("direkt"))
+                and selbsttest.nur_im_rahmen(self.project.root, self._ohne_geloeschte_hilfsdateien()))
+
+    def _selftest_frame(self, lang: str, changed: list[str] | None = None, kurz: bool = False) -> str | None:
         """Gerüst des Selbsttests selbst anlegen (Laden, Ausführen, Prüfhilfe) – das Modell ergänzt nur die Prüfungen.
         Liefert die Aufforderung ans Modell oder None (dann schreibt das Modell das Skript wie bisher selbst)."""
         self._st_frame = None
@@ -2865,7 +2874,7 @@ class Agent:
         self._st_frame = (name, selbsttest.MARK[lang], lang)
         self.toolbox.frames[name] = (content, selbsttest.MARK[lang], lang)
         py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
-        return selbsttest.PROMPT.format(name=name, note=note, mark=selbsttest.MARK[lang],
+        return (selbsttest.PROMPT_KURZ if kurz else selbsttest.PROMPT).format(name=name, note=note, mark=selbsttest.MARK[lang],
                                         cmd=selbsttest.command(name, py) or name)
 
     def _is_frame_file(self, rel: str) -> bool:
@@ -3708,6 +3717,7 @@ class Agent:
             auto_checks = 0
             unverified = False
             selftest_asked = False     # Selbsttest (Projekte ohne Tests) schon verlangt?
+            st_kurz = False            # nur die eigene Logik testen (Code, der nur in WordPress läuft)
             self._eigene_tests = {}                    # eigene Prüfskripte des Modells: Inhalt und ob gestartet
             self._ok_runs, self._code_runs = {}, {}    # erfolgreiche Befehle dieses Auftrags (_cached_run, _own_test)
             altlasten_gesagt = False
@@ -4269,8 +4279,11 @@ class Agent:
                         # Keine Tests im Projekt: Das Modell muss seine Änderung mit einem kurzen Prüfskript gegen
                         # die Regeln der Aufgabe testen. Das Skript löscht AI Code Assistant am Ende wieder.
                         selftest_asked = True
-                        prompt = self._selftest_frame(st_lang) or SELFTEST_PROMPT[st_lang]
-                        if rules:
+                        st_kurz = self._selftest_kurz(st_lang)
+                        prompt = self._selftest_frame(st_lang, kurz=st_kurz)
+                        if prompt is None:
+                            prompt, st_kurz = SELFTEST_PROMPT[st_lang], False
+                        if rules and not st_kurz:
                             prompt += (RULES_PROMPT.format(mark=RULE_MARK[st_lang]) + "\n"
                                        + regeln.format_rules(rules))
                         edges = regeln.edge_hints(text)
@@ -4284,7 +4297,8 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    sprache.t("Keine Tests im Projekt – das Modell prüft seine Änderung jetzt mit einem kurzen "
                                    "Selbsttest (wird danach wieder gelöscht)")
-                                   + (sprache.t(", Regel für Regel ({0} Regeln aus dem Auftrag)", len(rules)) if rules else "")
+                                   + (sprache.t(". Er prüft nur die eigene Logik, nicht das Zusammenspiel mit WordPress") if st_kurz else
+                                      sprache.t(", Regel für Regel ({0} Regeln aus dem Auftrag)", len(rules)) if rules else "")
                                    + " …"})
                         continue
                     if selftest_asked and not st_manual and not self._selftest_src and st_missing < SELFTEST_MISSING:
@@ -4345,7 +4359,7 @@ class Agent:
                             and self._last_check is None:
                         # Budget aufgebraucht, letzter Lauf rot: das muss auf der Ergebniskarte stehen
                         self._verified(tid, "selftest", False, sprache.t("Selbsttest nach {0} Läufen noch nicht bestanden", st_brake['runs']))
-                    if selftest_asked and rules and rule_followups < 2 and self._selftest_src:
+                    if selftest_asked and rules and not st_kurz and rule_followups < 2 and self._selftest_src:
                         # Regel-Checkliste: deckt das Prüfskript jede Regel des Auftrags ab?
                         lost = regeln.missing(rules, list(self._selftest_src.values()))
                         if lost:

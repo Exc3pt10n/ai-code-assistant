@@ -944,6 +944,15 @@ _PHP_SPERRE = re.compile(r"""(?m)^\s*(?:if\s*\(\s*!\s*)?\\?defined\s*\(\s*['"](\
                          r"""(?:\|\||\bor\b|\))\s*\{?\s*(?:exit|die|return)\b""", re.I)
 
 
+def nur_im_rahmen(root: Path, changed: list[str]) -> bool:
+    """Laufen alle geänderten PHP-Dateien nur innerhalb eines Rahmenwerks wie WordPress?"""
+    php = [r for r in changed if r.endswith(".php") and not is_test_like(Path(r).name) and "selbsttest" not in r.lower()]
+    try:
+        return bool(php) and all(_PHP_SPERRE.search((root / r).read_text(encoding="utf-8-sig", errors="replace")) for r in php)
+    except OSError:
+        return False
+
+
 def _php(root: Path, changed: list[str]) -> tuple[str, str]:
     libs, pages, gesperrt, konstanten = [], [], [], []
     for rel in changed:
@@ -1105,6 +1114,19 @@ def merge_into_frame(frame: str, mark: str, lang: str, new: str) -> str | None:
     return head + body + "\n" + tail
 
 
+# Code, der nur in WordPress läuft: Was das Modell dort nachbaut, wiederholt seine eigenen Annahmen. Im Vergleich vom
+# 27.12.2026 kostete der volle Selbsttest dort 266 bis 343 Sekunden und fand in vier Läufen einmal etwas, einen Randfall
+# der eigenen Logik. Darum hier nur diese.
+PROMPT_KURZ = ("[This project has no tests, so your change is not verified yet. AI Code Assistant has created the self-test "
+               "script {name} for you, the marker line is still there. {note}Keep this self-test SHORT: at most 6 checks "
+               "with pruefe(rule, check, info), only for logic of your own that can be wrong, such as calculations, conditions, "
+               "different shapes of the input (one entry or a list), empty or missing values. Do NOT check hook names, fixed "
+               "texts, version numbers or the changelog, and do not go through the task rule by rule: stand-ins cannot prove how "
+               "the framework behaves. Define only the stand-ins these checks need. Do not read files again that you "
+               "have already seen. Work out the expected values from the task text, never copy them from your own code. Use edit_file to "
+               "replace the line `{mark}` with the stand-ins and checks, do not change the frame above it. Then run it with "
+               "run_command `{cmd}`. If a check fails, fix the program code (only change an expectation if it contradicts the task) "
+               "and run it again. Do not delete the script – AI Code Assistant removes it afterwards.]")
 PROMPT = ("[This project has no tests, so your change is not verified yet. AI Code Assistant has created the "
           "self-test script {name} for you – a fresh file: checks from earlier tasks are NOT in it, the marker line is "
           "still there. {note}It has a helper pruefe(rule, check, info) – check is a condition "

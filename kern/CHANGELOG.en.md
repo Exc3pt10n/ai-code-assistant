@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.33 – December 27, 2026
+
+**New**
+- **Looking things up in schema.org:** If your project writes structured data for schema.org, the model can now check which types and properties really exist. The app checks new lines itself: for an invented type such as `ShippingDetails` it immediately tells the model the right one (`OfferShippingDetails`) and its properties. In the last comparison all four runs of one task failed because of exactly this type. The reference is small and only downloaded if you want it: Settings › Languages › Set up tools.
+
+**Speed**
+- **Shorter self-test for WordPress:** If the changed code only runs inside WordPress, the self-test now only checks the code's own logic, with at most six checks. Rebuilt WordPress functions merely repeat what the model assumes anyway. In the comparison this cost about five minutes per self-test. The app says that the interplay with WordPress remains unchecked. This only applies if the WordPress source code has been downloaded for looking things up, and not in the night shift.
+
 ## 0.30.29 – December 26, 2026
 
 **Fixed**

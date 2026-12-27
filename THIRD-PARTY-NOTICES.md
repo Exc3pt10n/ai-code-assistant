@@ -30,6 +30,7 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | Microsoft.NET.Test.Sdk | Testlauf für xUnit (über NuGet) | MIT | https://github.com/microsoft/vstest |
 | pyright | Sprachserver Python | MIT | https://github.com/microsoft/pyright |
 | typescript-language-server, typescript | Sprachserver JavaScript/TypeScript | Apache-2.0 | https://github.com/typescript-language-server/typescript-language-server |
+| schema-dts | Typen und Angaben von schema.org zum Nachschlagen | Apache-2.0 | https://github.com/google/schema-dts |
 | csharp-ls | Sprachserver C# | MIT | https://github.com/razzmatazz/csharp-language-server |
 | intelephense | Sprachserver PHP | eigene Lizenz (Grundfunktionen frei) | https://intelephense.com/ |
 
