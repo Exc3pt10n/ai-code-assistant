@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.46 – 27.12.2026
+
+**Neu**
+- **Nutzung der Ollama-Cloud sehen:** Ist ein Cloud-Modell aktiv, zeigt die App unter „Modelle verwalten“ und im Modell-Menü, wie viel du schon verbraucht hast und wann es neu beginnt. Je nach Tarif sind das Sitzung und Woche oder dein Guthaben. Ein Klick öffnet die Nutzungsseite von Ollama im Browser. Die Werte kommen von deinem Ollama, einen Schlüssel brauchst du nicht. Nötig ist Ollama 0.40.1 oder neuer.
+
 ## 0.30.45 – 27.12.2026
 
 **Behoben**

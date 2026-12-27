@@ -1689,5 +1689,11 @@
  " Vermutlich fehlen nur die Pakete des Projekts: „{0} install“ im Projektordner holt sie.": " Probably only the project's packages are missing: “{0} install” in the project folder gets them.",
  "XML-Views und Controller auf erfundene Controls, Eigenschaften und Ereignisse prüfen (OpenUI5 zum Nachschlagen)": "Check XML views and controllers for invented controls, properties and events (OpenUI5 for looking things up)",
  "Syntax, Klammern und Variablen prüfen, auch in AMDP-Methoden": "Check syntax, brackets and variables, also in AMDP methods",
- "Hinweise auf unbekannte SAP-Klassen, Methoden und Parameter (SAP-Standard zum Nachschlagen)": "Hints on unknown SAP classes, methods and parameters (SAP standard for looking things up)"
+ "Hinweise auf unbekannte SAP-Klassen, Methoden und Parameter (SAP-Standard zum Nachschlagen)": "Hints on unknown SAP classes, methods and parameters (SAP standard for looking things up)",
+ "Dein Ollama kann die Nutzung noch nicht melden. Das geht ab Ollama {0}.": "Your Ollama cannot report usage yet. This works from Ollama {0} on.",
+ "Ollama ist nicht angemeldet. Melde dich im Ollama-Programm an oder führe `ollama signin` im Terminal aus.": "Ollama is not signed in. Sign in using the Ollama app or run `ollama signin` in the terminal.",
+ "Die Nutzung wurde gerade zu oft abgefragt. Versuch es in einer Minute noch einmal.": "Usage was requested too often just now. Try again in a minute.",
+ "Ollama konnte die Nutzung nicht abrufen: {0}": "Ollama could not retrieve the usage: {0}",
+ "Ollama hat die Nutzung in einer unbekannten Form gemeldet.": "Ollama reported the usage in an unknown format.",
+ "Die Cloud-Nutzung gibt es nur mit Ollama.": "Cloud usage is only available with Ollama."
 }

@@ -4841,10 +4841,11 @@ function renderModelMenu() {
   const items = S.models.map((m) => `<button class="mm-item" data-m="${esc(m.name)}">
       <span class="mm-check">${m.name === st.model ? ic("check") : ""}</span><span>${esc(m.name)}</span>
       <small>${m.params ? esc(m.params) + " · " : ""}${m.size_gb ? String(m.size_gb).replace(".", KOMMA) + " GB" : ""}</small></button>`).join("");
-  $("modelMenu").innerHTML = T`${items || T('<div class="sb-empty">Noch kein Modell installiert.</div>')}<hr>
+  $("modelMenu").innerHTML = T`${items || T('<div class="sb-empty">Noch kein Modell installiert.</div>')}<hr>${cloudNutzung.menu()}
     <button class="mm-item" data-manage="1"><span class="mm-check">${ic("settings")}</span><span>Modelle verwalten …</span></button>`;
   $("modelMenu").querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { closePops(); switchModel(b.dataset.m); }));
   $("modelMenu").querySelector("[data-manage]").onclick = () => { closePops(); openModels(); };
+  cloudNutzung.binden();
 }
 
 async function switchModel(name) {
@@ -4926,6 +4927,7 @@ function modelsHtml() {
         ? T("Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt") + (S.model_ctx_max ? T` (dieses Modell kann höchstens ${fmtNum(S.model_ctx_max)} Token).` : ".")
           + T(" Öffnest du während eines Auftrags Programme, die viel Grafikspeicher brauchen, lass mehr frei. Das Gedächtnis wird dann kleiner, aber nicht kleiner als die Standardgröße.")
         : T("Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.")}</div>`}
+      ${cloudNutzung.html()}
     </div>` : T`<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
   const recs = S.backend.name === "ollama" ? recommendedModels() : [];
@@ -5053,6 +5055,7 @@ function bindModels() {
   const box = $("mgBox");
   if (!box) return;
   $("mgClose").onclick = closeModal;
+  cloudNutzung.binden();
   box.querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => switchModel(b.dataset.use)));
   box.querySelectorAll("[data-unload]").forEach((b) => (b.onclick = () => unloadModel(b.dataset.unload)));
   box.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
