@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.31 – 26.12.2026
+## 0.30.31 – 27.12.2026
 
 **Geändert**
 - **Tests umbenennen, wenn du es verlangst:** Bei „Passe den Test dazu an“ lehnte die App ab, den alten Test umzubenennen oder zu ersetzen. Sein Name sagte danach das Gegenteil von dem, was er prüfte. Jetzt geht das, solange es am Ende nicht weniger Tests sind als vorher. Ohne diesen Auftrag bleiben vorhandene Tests wie bisher geschützt.
@@ -12,6 +12,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Behoben**
 - **„Ohne Tests zu löschen“ erlaubte das Löschen:** Der Schutz achtete nicht auf Verneinungen. Auch „Entferne den Parameter und passe die Tests an“ galt als Erlaubnis, Tests zu entfernen.
+
+## 0.30.30 – 26.12.2026
+
+**Geändert**
+- **Verständlichere Erklärungen:** Bei „Erkläre mir …“ oder „Wie funktioniert …?“ soll das Modell zuerst in einfachen Worten antworten, wenn es um Schwellen oder Zeiten geht mit einem Zahlenbeispiel. Die Stellen im Code kommen danach. Bisher bestanden solche Antworten oft fast nur aus Funktionsnamen und Zeilennummern. Bei Such- und Prüfaufträgen bleibt es bei der Liste der Funde.
+- **„Das habe ich nicht verstanden“:** Darauf soll das Modell dasselbe noch einmal einfacher erklären. Will es dabei Dateien ändern, fragt die App vorher.
 
 ## 0.30.29 – 26.12.2026
 
