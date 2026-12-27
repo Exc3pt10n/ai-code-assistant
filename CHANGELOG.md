@@ -8,6 +8,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Nachschlagewerke immer sichtbar:** Unter Einstellungen › Sprachen stand „Alle Werkzeuge sind da“, auch wenn OpenUI5 oder der SAP-Standard zum Nachschlagen fehlten. Die App bot sie nur an, wenn gerade ein passendes Projekt geöffnet war. Jetzt stehen OpenUI5, SAP-Standard, schema.org und WordPress dort immer als freiwillige Auswahl, und du kannst sie ohne passendes Projekt laden. Vorausgewählt sind sie weiterhin nur, wenn dein Projekt sie braucht.
 - **Übersicht der Sprachen:** UI5 hat eine eigene Karte, und bei ABAP siehst du, ob das Nachschlagen von SAP-Namen eingerichtet ist.
 
+## 0.30.41 – 27.12.2026
+
+**Behoben**
+- **Internet im Linux:** Jeder Befehl mit Internet brach mit WSL ab: „Die installierten Pakete ließen sich nicht übernehmen“. Projekt und Pakete wandern jetzt auf einem anderen Weg zwischen den beiden Linux hin und her.
+- **Fehler im Bericht:** Geht im Linux etwas schief, steht die Meldung von WSL oder Docker jetzt im Chat und im Fehlerprotokoll.
+
 ## 0.30.40 – 27.12.2026
 
 **Geändert**
