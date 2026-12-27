@@ -1632,7 +1632,7 @@
  "Das Projekt ist für das Linux zu groß (mehr als {0} MB ohne node_modules und .git).": "The project is too large for the Linux (more than {0} MB without node_modules and .git).",
  "Das Linux hat die Prüfung nicht bestanden und bleibt deshalb aus: {0}": "The Linux did not pass the check and therefore stays off: {0}",
  "Das Projekt ließ sich nicht ins Linux kopieren: {0}": "The project could not be copied into the Linux: {0}",
- "Die installierten Pakete ließen sich nicht übernehmen.": "The installed packages could not be carried over.",
+ "Das Kopieren zwischen den beiden Linux ist gescheitert: {0}": "Copying between the two Linux containers failed: {0}",
  "Führe im Linux aus: {0}": "Run in Linux: {0}",
  "Linux ist ausgeschaltet": "Linux is switched off",
  "abgelehnt: kein Internet im Linux": "rejected: no internet in Linux",
