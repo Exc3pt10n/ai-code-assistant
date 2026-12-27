@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
+from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model, viel_platz
 from . import abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
@@ -573,6 +573,7 @@ RULES_MISSING_PROMPT = ("[Your self-test does not check these rules of the task 
 
 SMALL_CTX = 12288           # bis zu dieser Gedächtnisgröße wird mit Platz gegeizt
 MAX_CALLS_PER_REPLY = 8   # mehr Werkzeugaufrufe in einer Antwort werden nicht ausgeführt
+MAX_CALLS_CLOUD = 24      # große Cloud-Modelle lesen gern viele Dateien auf einmal
 # Frage im Chat ohne Projekt, die nach einem Projekt klingt → Projekte zur Auswahl anbieten
 OWN_PROJECT_REF = re.compile(
     r"\b(mein\w*|unser\w*|dies\w*|das|dem|im|my|our|this|the)\s+(\w+\s+)?(projekt|project|quellcode|repo\w*|ordner|adapter"
@@ -699,6 +700,7 @@ AUTO_FACTOR = 8         # … höchstens bis zum Achtfachen des eingestellten Li
 PLAN_BONUS_MAX = 60        # höchstens so viele weitere Schritte, solange der Plan offen ist und es vorangeht
 # C4: Helfer mit frischem Gedächtnis
 HELPER_STEPS = 12          # Werkzeugrunden, danach muss der Helfer berichten
+HELPER_STEPS_CLOUD = 30    # Helfer mit einem Cloud-Modell mit großem Gedächtnis
 HELPER_REPORT = 9000       # so viel Bericht geht höchstens an das Hauptmodell zurück (kleines Gedächtnis: weniger)
 TRIM_TARGET = 0.6          # beim Kürzen des Verlaufs bis auf diesen Anteil heruntergehen
 TRIM_TARGET_BIG = 0.5      # großes Gedächtnis (ab 65.536): Die Hälfte sind dort immer noch über 30.000 Token
@@ -736,8 +738,10 @@ ABGESCHNITTEN_HINWEIS = ("[Your last answer reached the output limit before the 
                          "step again, but in smaller parts: write a first part of the file with write_file and add the rest with "
                          "edit_file, one part per call. Do not repeat your planning.]")
 PLATZ, PLATZ_MAX = 3, 6   # Obergrenze je Antwort als Vielfaches von max_output_tokens: normal, nach einer abgeschnittenen Antwort
+PLATZ_CLOUD = 8           # Cloud-Modell mit großem Gedächtnis: 24.000 Token, dort kosten sie Sekunden
 THINK_LIMIT = 12000      # Zeichen Nachdenken je Antwort bei kleinen Aufgaben
 THINK_MAX = 45000        # mehr am Stück nie, auch wenn viel Gedächtnis frei ist (rund 13.000 Token, etwa 4 Minuten)
+THINK_CLOUD = 90000      # Cloud-Modell mit großem Gedächtnis: Die Grenzen oben sind für 20 bis 100 Token/s lokal gedacht
 BIG_CODE = 1000          # ab so vielen Codezeilen gilt ein Projekt als groß
 
 
@@ -816,6 +820,7 @@ def read_limit(code_lines: int, text: str) -> int:
 COMPACT_RE = re.compile(r"^\s*/(kompakt|compact)\s*$", re.IGNORECASE)
 SUMMARY_MARK = "[Summary of the earlier conversation – written to save context. Treat it as your own notes:]"
 SUMMARY_MAX = 6000
+SUMMARY_CLOUD = 24000      # Cloud-Modell mit großem Gedächtnis: 300 Wörter wären für so viel Verlauf zu wenig
 COMPACT_PROMPT = ("You write notes for yourself so you can continue this conversation without its full text. "
                   "Summarize the conversation the user gives you in the language the user wrote in, at most about "
                   "300 words, as short bullet points under these headings, in this order: "
@@ -835,6 +840,8 @@ WEB_LINK_HINT = ("\nIf the user's message contains a link, read it before answer
 # Ohne open_repository (Projekt mit Dateien): denselben Rat ohne das Werkzeug geben, das es dort nicht gibt
 WEB_LINK_HINT_NO_REPO = WEB_LINK_HINT.replace(
     "call open_repository and then search and read it like a project. Only if that is not possible, ", "")
+JETZT_ANTWORTEN = ("[Step limit reached. Do not call any more tools. Answer the user's question now with what you have found so far, "
+                   "and say clearly what you could not check.]")
 IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
 IDLE_STOP = 5           # … und nach so vielen aufhören
@@ -1959,7 +1966,8 @@ class Agent:
         # Platz für die Antwort freihalten und die Werkzeugbeschreibungen mitzählen. Zeichen je Token werden
         # gemessen (Code wie C# braucht mehr Tokens je Zeichen als Prosa), nicht fest angenommen.
         cpt = getattr(self, "_cpt", CHARS_PER_TOKEN)
-        reserve = min(int(self.settings.get("max_output_tokens") or 3000), num_ctx // 4)
+        reserve = min(int(self.settings.get("max_output_tokens") or 3000) * (PLATZ_CLOUD if viel_platz(self.settings) else 1),
+                      num_ctx // 4)
         tools_chars = len(json.dumps(self._tools() or []))
         budget = int(((num_ctx * 0.92 - reserve) * cpt) * scale) - len(self.system or "") - tools_chars - 1500
 
@@ -2158,6 +2166,9 @@ class Agent:
         num_ctx = int(self.settings["num_ctx"])
         cpt = getattr(self, "_cpt", CHARS_PER_TOKEN)
         limit = max(4000, int((num_ctx * 0.75 - 1200) * cpt) - len(COMPACT_PROMPT))
+        prompt, laenge = COMPACT_PROMPT, SUMMARY_MAX
+        if viel_platz(self.settings):
+            prompt, laenge = COMPACT_PROMPT.replace("300 words", "1500 words"), SUMMARY_CLOUD
         src = self._render_for_summary(old, limit)
         self.emit({"type": "notice", "turn": self.turn_id, "text":
                    sprache.t("Das Gedächtnis wird voll – AI Code Assistant fasst den älteren Teil der Unterhaltung zusammen …")
@@ -2167,7 +2178,7 @@ class Agent:
             self.backend.think = False
         try:
             res = cancellable_chat(self.backend.chat, self.settings["model"],
-                                   [{"role": "system", "content": COMPACT_PROMPT},
+                                   [{"role": "system", "content": prompt},
                                     {"role": "user", "content": "Conversation to summarize:\n\n" + src}],
                                    None, num_ctx, lambda d: None, lambda: self._stop)
             summ = clean_text(res.content or "").strip()
@@ -2182,8 +2193,8 @@ class Agent:
             self.emit({"type": "notice", "turn": self.turn_id, "text":
                        sprache.t("Zusammenfassen hat nicht geklappt – ältere Nachrichten werden wie bisher weggelassen.")})
             return False
-        if len(summ) > SUMMARY_MAX:
-            summ = summ[:SUMMARY_MAX] + " …"
+        if len(summ) > laenge:
+            summ = summ[:laenge] + " …"
         if self._todos_open():
             summ = "Task list:\n" + self._todo_text() + "\n" + summ
         self._sync_log()                       # die ungekürzten Nachrichten bleiben im Protokoll
@@ -2713,6 +2724,11 @@ class Agent:
                    sprache.t("Das Modell liest {0} wiederholt – AI Code Assistant nennt ihm ", rel)
                    + (sprache.t("Ansatzpunkte mit Zeilennummern.") if punkte else sprache.t("den Weg über einzelne Stellen."))})
         return True
+
+    def _jetzt_antworten(self) -> str:
+        """Letzte Runde bei einer Frage oder Suche: Funde aus der Aufgabenliste gehören in die Antwort."""
+        liste = "\n[Your notes from the task list:]\n" + self._todo_text() if getattr(self, "_todos", None) else ""
+        return JETZT_ANTWORTEN + liste
 
     def _circle_note(self) -> str:
         """Hinweis bei Leerlauf: Gesamtänderung gegenüber dem Original + Aufforderung zur kleinsten Änderung."""
@@ -3893,7 +3909,7 @@ class Agent:
             ctx_retries = parse_retries = parse_fehler = 0
             abgeschnitten = 0          # hintereinander an der Obergrenze verlorene Werkzeugaufrufe
             if hasattr(self.backend, "platz"):
-                self.backend.platz = PLATZ
+                self.backend.platz = PLATZ_CLOUD if viel_platz(self.settings) else PLATZ
             # Q2: Schrittbudget nach Fortschritt – Verlängerung nur, solange Tests/Selbsttest besser werden
             budget = 0 if fast_done else int(self.settings["max_steps"])
             bonus, plan_bonus, _step = 0, 0, -1
@@ -3983,14 +3999,12 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    sprache.t("Schrittlimit erreicht, aber der Auftrag ist fast fertig – AI Code Assistant gibt {0} "
                                      "Schritte für die Abschlussprüfung.", STEP_BONUS)})
-                    elif report_mode and budget and not self._last_round:
-                        # Frage/Analyse: am Schrittlimit nicht stumm aufhören, sondern mit dem Gefundenen antworten
+                    elif (report_mode or nur_frage) and budget and not self._last_round:
+                        # Frage/Analyse/Suche: am Schrittlimit nicht stumm aufhören, sondern mit dem Gefundenen antworten.
+                        # Gesehen 27.12.2026: „Suche nach Logikfehlern“ endete nach 50 Schritten ohne ein Wort.
                         self._last_round = True
                         budget += 1
-                        self.history.append({"role": "user", "content":
-                                             "[Step limit reached. Do not call any more tools. Answer the user's "
-                                             "question now with what you have found so far, and say clearly what "
-                                             "you could not check.]"})
+                        self.history.append({"role": "user", "content": self._jetzt_antworten()})
                         self.emit({"type": "notice", "turn": tid, "text":
                                    sprache.t("Schrittlimit erreicht – AI Code Assistant bittet das Modell, mit dem bisher "
                                    "Gefundenen zu antworten.")})
@@ -4029,6 +4043,8 @@ class Agent:
                 if hasattr(self.backend, "think_budget"):
                     self.backend.think_budget = think_limit(int(self.settings["num_ctx"]), int(
                         prompt_chars / getattr(self, "_cpt", CHARS_PER_TOKEN)), big, ist_umbau(self._turn_text))
+                    if viel_platz(self.settings):
+                        self.backend.think_budget = THINK_CLOUD
                     if kurz:
                         self.backend.think_budget = THINK_SHORT
                 self.backend.laufend, t_ruf = None, time.perf_counter()
@@ -4053,7 +4069,7 @@ class Agent:
                             parse_retries += 1
                             parse_fehler += 1
                             if hasattr(self.backend, "platz"):      # Ollama bis 0.40.25 meldet so auch abgeschnittene Aufrufe
-                                self.backend.platz = PLATZ_MAX
+                                self.backend.platz = 2 * PLATZ_CLOUD if viel_platz(self.settings) else PLATZ_MAX
                             if self.native_tools and self.settings["tool_mode"] == "auto" \
                                     and (parse_retries == 2 or parse_fehler >= UNLESBAR_MAX):
                                 self._switch_to_text_mode()
@@ -4183,7 +4199,7 @@ class Agent:
                     # dabei galt ein Limit von 3000 Token. Die Datei passte nicht hinein, übrig blieb nur der Satz davor.
                     abgeschnitten += 1
                     if hasattr(self.backend, "platz"):
-                        self.backend.platz = PLATZ_MAX
+                        self.backend.platz = 2 * PLATZ_CLOUD if viel_platz(self.settings) else PLATZ_MAX
                     no_think_next, kurz_gedacht = ohne_denken, False          # nicht noch einmal von vorn überlegen
                     budget = max(budget, _step + 2)
                     from . import protokoll
@@ -4644,16 +4660,17 @@ class Agent:
                     break
                 extra_note = ""
                 over_note = ""
-                if len(calls) > MAX_CALLS_PER_REPLY:
+                most_calls = MAX_CALLS_CLOUD if viel_platz(self.settings) else MAX_CALLS_PER_REPLY
+                if len(calls) > most_calls:
                     # Ausreißer: Ein Modell hat einmal 57 fast gleiche Aufrufe in einer Antwort geschickt. Doppelte
-                    # weglassen, höchstens MAX_CALLS_PER_REPLY ausführen und dem Modell sagen, was passiert ist.
+                    # weglassen, höchstens most_calls ausführen und dem Modell sagen, was passiert ist.
                     seen_calls, kept = set(), []
                     for c in calls:
                         key = c["name"] + json.dumps(c["arguments"], sort_keys=True)
                         if key not in seen_calls:
                             seen_calls.add(key)
                             kept.append(c)
-                        if len(kept) >= MAX_CALLS_PER_REPLY:
+                        if len(kept) >= most_calls:
                             break
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Das Modell hat {0} Werkzeugaufrufe in einer Antwort geschickt – AI Code Assistant führt "
@@ -4945,6 +4962,13 @@ class Agent:
                                 "die kleinste mögliche Änderung …")) if self.toolbox.changes.originals else
                                sprache.t("Das Modell wiederholt sich – AI Code Assistant bittet es, nicht weiter im Kreis zu lesen und "
                                "den ersten kleinen Schritt zu machen …")})
+                elif (idle >= IDLE_STOP or repeats >= REPEAT_STOP) and (report_mode or nur_frage) and not self._last_round:
+                    self._last_round = True
+                    budget = max(budget, _step + 2)
+                    self.history.append({"role": "user", "content": self._jetzt_antworten()})
+                    self.emit({"type": "notice", "turn": tid, "text":
+                               sprache.t("In den letzten {0} Schritten kam nichts Neues heraus – AI Code Assistant bittet das Modell, mit "
+                                         "dem bisher Gefundenen zu antworten.", idle)})
                 elif idle >= IDLE_STOP or repeats >= REPEAT_STOP:
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("AI Code Assistant hat angehalten: In den letzten {0} Schritten kam nichts Neues heraus.", idle) + self._progress_text()
@@ -5389,12 +5413,14 @@ class Agent:
         log, report, steps, nudges = [], "", 0, 0
         direct = False                 # nächster Aufruf ohne Nachdenken (wie im Hauptablauf)
         think_was = getattr(self.backend, "think", None)
-        for rnd in range(HELPER_STEPS + 3):
+        frei = viel_platz(self.settings)
+        most_steps, most_out = (HELPER_STEPS_CLOUD, 5 * HELPER_RESULT) if frei else (HELPER_STEPS, HELPER_RESULT)
+        for rnd in range(most_steps + 3):
             if self._stop:
                 raise Cancelled()
             size = sum(zeichen(m) + len(json.dumps(m.get("tool_calls", ""), default=str))
                        for m in msgs)
-            final = rnd >= HELPER_STEPS or size > budget
+            final = rnd >= most_steps or size > budget
             if final and rnd:
                 msgs.append({"role": "user", "content": "[Stop researching. Write your report now, without tools.]"})
             prompt_chars = sum(map(zeichen, msgs))
@@ -5447,13 +5473,13 @@ class Agent:
                 steps += 1
                 log.append(("✓ " if ok else "✗ ") + label)
                 self.emit({"type": "step_progress", "turn": tid, "step": sid, "text": label})
-                if len(out) > HELPER_RESULT:
-                    out = out[:HELPER_RESULT] + "\n[… cut – read a smaller line range]"
+                if len(out) > most_out:
+                    out = out[:most_out] + "\n[… cut – read a smaller line range]"
                 msgs.append({"role": "tool", "tool_call_id": c["id"], "name": name, "content": self._fremd(out)})
         if not report:
             return ToolResult("The helper found no answer. Do the research yourself.", sprache.t("Helfer ohne Ergebnis"),
                               ok=False, detail="\n".join(log))
-        room = min(HELPER_REPORT, max(3000, int(num_ctx * CHARS_PER_TOKEN * 0.07)))
+        room = min(3 * HELPER_REPORT if frei else HELPER_REPORT, max(3000, int(num_ctx * CHARS_PER_TOKEN * 0.07)))
         if len(report) > room:
             report = report[:room] + "\n[… report cut]"
         detail = sprache.t("Schritte des Helfers:\n") + ("\n".join(log) or sprache.t("(keine)")) + sprache.t("\n\nBericht:\n") + report

@@ -2,6 +2,16 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.47 – December 27, 2026
+
+**New**
+- **Full memory for cloud models:** Until now every Ollama cloud model got a fixed 65,536 tokens. The app now asks Ollama how much the model can handle and uses all of it. The model forgets less and no longer reads large files twice. Under “Models” you can also choose a smaller value, which saves quota in long conversations. The choice only applies to cloud models.
+- **More room for large cloud models:** From 131,072 tokens they may think longer, write longer files in one go and read more at once. The existing limits stay in place for local models.
+
+**Fixed**
+- **Larger memory can be selected:** For local models the list sometimes ended at 65,536 tokens even if the model can handle more. It now always goes up to the model's limit. Next to it you see up to which size it has already run at full speed on your PC.
+- **Always an answer when you ask for a search:** When asked to look for or check something, the app could stop after many steps without saying anything. The model now sums up what it has found so far.
+
 ## 0.30.46 – December 27, 2026
 
 **New**

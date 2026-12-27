@@ -208,6 +208,7 @@ DEFAULTS = {
     "model": "",
     "num_ctx": 24576,
     "ctx_auto": True,               # Gedächtnis automatisch nach dem freien Grafikspeicher (sonst fest num_ctx)
+    "ctx_cloud": 0,                 # Gedächtnis für Cloud-Modelle; 0 = so viel, wie das Modell kann
     "vram_frei": "auto",            # so viele GB Grafikspeicher lässt ctx_auto für andere Programme frei ("auto" oder Zahl)
     "unload_on_exit": True,         # beim Schließen das benutzte Modell aus dem Speicher nehmen (Ollama)
     "sandbox": False,               # I1: Befehle des Modells dürfen nur im Projekt schreiben (nur Windows)

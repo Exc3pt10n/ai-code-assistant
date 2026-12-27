@@ -217,7 +217,7 @@ The key is only stored in `settings.json` in the program's data folder and is on
 Every change is saved immediately.
 
 - **Model server:** Ollama (recommended) or any OpenAI-compatible local server (e.g. `llama-server` from llama.cpp).
-- **Model and context size:** in the model manager (🧠 Models). The context size determines how much AI Code Assistant can keep “in mind” at once; with 8 GB, 24,576 tokens is a good value.
+- **Model and context size:** in the model manager (🧠 Models). The context size determines how much AI Code Assistant can keep “in mind” at once; with 8 GB, 24,576 tokens is a good value. Cloud models automatically get as much as the model can handle.
 - **Tool calls:** *automatic* uses the model's built-in tool support. If it has none, AI Code Assistant switches to a text protocol by itself (search/replace blocks, works with every model).
 
 Tip for more context with the same graphics memory: set `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` in the Windows environment variables and restart Ollama. This roughly halves the memory needed for the context.

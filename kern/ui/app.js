@@ -4907,6 +4907,7 @@ function modelsHtml() {
   const cur = S.models.find((m) => m.name === st.model || m.name === st.model + ":latest");
   const ld = st.model ? loadedInfo(st.model) : null;
   const ctxMax = S.model_ctx_max || 65536;       // so viel kann das Modell selbst
+  const cloud = isCloudModel(st.model), autoCtx = cloud ? !st.ctx_cloud : canAutoCtx() && st.ctx_auto !== false;
   const ctxs = [...new Set([...CTX_CHOICES.filter((c) => c <= ctxMax), ctxMax, +st.num_ctx])].sort((a, b) => a - b);
   const pulling = S.pulling && !S.pulling.done;
   const vramGb = ((S.hardware || {}).model_mem || {}).gb || 0, frei = st.vram_frei === undefined ? "auto" : st.vram_frei;
@@ -4918,15 +4919,17 @@ function modelsHtml() {
         : ld ? T`<span title="${esc(gpuTitle(ld.gpu_percent))}">Geladen${ld.gpu_percent != null ? " · " + gpuWord(ld.gpu_percent) : ""}</span>${ld.context ? T` · <span title="${esc(memTitle(ld.context))}">Gedächtnis ${memLevel(ld.context)}</span>` : ""}`
         : T("Nicht geladen – wird beim nächsten Auftrag geladen.")}</div>
       <div class="mg-controls">
-        <label title="${esc(MEM_TIP)}">Gedächtnis <select id="mgCtx">${canAutoCtx() ? T`<option value="auto" ${st.ctx_auto !== false ? "selected" : ""}>automatisch${st.ctx_auto !== false ? T` · ${fmtNum(+st.num_ctx)} Token` : ""}</option>` : ""}${ctxs.map((c) => T`<option value="${c}" ${c === +st.num_ctx && !(canAutoCtx() && st.ctx_auto !== false) ? "selected" : ""}>${memLevel(c)} · ${fmtNum(c)} Token</option>`).join("")}</select></label>
+        <label title="${esc(MEM_TIP)}">Gedächtnis <select id="mgCtx">${cloud || canAutoCtx() ? T`<option value="auto" ${autoCtx ? "selected" : ""}>automatisch${autoCtx ? T` · ${fmtNum(+st.num_ctx)} Token` : ""}</option>` : ""}${ctxs.map((c) => T`<option value="${c}" ${c === +st.num_ctx && !autoCtx ? "selected" : ""}>${memLevel(c)} · ${fmtNum(c)} Token</option>`).join("")}</select></label>
         ${canAutoCtx() && st.ctx_auto !== false ? T`<label title="So viel Grafikspeicher bleibt beim Laden für andere Programme frei, zum Beispiel für Browser, CAD oder Spiele.">Grafikspeicher frei lassen <select id="mgFrei"><option value="auto" ${frei === "auto" ? "selected" : ""}>automatisch · ${de1(S.vram_auto)} GB</option>${freiWahl.map((g) => `<option value="${g}" ${g === +frei ? "selected" : ""}>${de1(g)} GB</option>`).join("")}</select></label>` : ""}
         ${cur && (cur.caps || []).includes("thinking") ? T`<label class="check"><input type="checkbox" id="mgThink" ${st.think !== false ? "checked" : ""}> gründlich nachdenken (langsamer, oft besser)</label>` : ""}
         ${ld ? T('<button class="btn" id="mgUnload">Aus dem Speicher nehmen</button>') : ""}
       </div>
-      ${isCloudModel(st.model) ? "" : `<div class="explain" style="margin-top:6px">${canAutoCtx() && st.ctx_auto !== false
+      ${cloud ? T`<div class="explain" style="margin-top:6px">Automatisch: so viel, wie das Modell kann. In langen Unterhaltungen verbraucht ein großes Gedächtnis mehr von deinem Ollama-Kontingent, weil jeder Schritt den ganzen Verlauf mitschickt. Dann hilft ein neuer Chat oder ein kleinerer Wert.</div>` : `<div class="explain" style="margin-top:6px">${autoCtx
         ? T("Automatisch: AI Code Assistant nimmt beim Laden so viel Gedächtnis, wie in den freien Grafikspeicher passt") + (S.model_ctx_max ? T` (dieses Modell kann höchstens ${fmtNum(S.model_ctx_max)} Token).` : ".")
           + T(" Öffnest du während eines Auftrags Programme, die viel Grafikspeicher brauchen, lass mehr frei. Das Gedächtnis wird dann kleiner, aber nicht kleiner als die Standardgröße.")
-        : T("Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.")}</div>`}
+        : T("Passt das Modell mit diesem Gedächtnis nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant das Gedächtnis automatisch.")
+          + (canAutoCtx() ? T(" Ein zu großer Wert kann das Modell stark bremsen, auch wenn Ollama „100 % Grafikkarte“ meldet.")
+            + (S.model_ctx_ok ? T` Auf diesem PC lief es bisher mit bis zu ${fmtNum(S.model_ctx_ok)} Token mit vollem Tempo.` : T(" Im Zweifel „automatisch“ wählen.")) : "")}</div>`}
       ${cloudNutzung.html()}
     </div>` : T`<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
@@ -5077,7 +5080,8 @@ function bindModels() {
   if ($("mgCancel")) $("mgCancel").onclick = () => api("/api/pull/cancel", {}).catch((e) => toast(e.message));
   if ($("mgUnload")) $("mgUnload").onclick = () => unloadModel(S.settings.model);
   if ($("mgCtx")) $("mgCtx").onchange = async (e) => {
-    try { await api("/api/settings", e.target.value === "auto" ? { ctx_auto: true } : { num_ctx: +e.target.value, ctx_auto: false }); await refresh(); rerenderModels(); } catch (er) { toast(er.message); }
+    const auto = e.target.value === "auto", n = auto ? 0 : +e.target.value;
+    try { await api("/api/settings", isCloudModel(S.settings.model) ? { ctx_cloud: n } : auto ? { ctx_auto: true } : { num_ctx: n, ctx_auto: false }); await refresh(); rerenderModels(); } catch (er) { toast(er.message); }
   };
   if ($("mgFrei")) $("mgFrei").onchange = async (e) => {
     try { await api("/api/settings", { vram_frei: e.target.value === "auto" ? "auto" : +e.target.value }); await refresh(); rerenderModels(); } catch (er) { toast(er.message); }

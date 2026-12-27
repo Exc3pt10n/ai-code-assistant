@@ -57,7 +57,8 @@ class ChatResult:
     am_limit: bool = False                # Server hat an der Obergrenze für die Ausgabe aufgehört
 
 
-CLOUD_CTX = 65536     # Cloud-Modelle laufen auf Ollamas Servern – kein Grafikspeicher-Limit auf diesem Rechner
+CLOUD_CTX = 65536     # Gedächtnis für Cloud-Modelle, solange Ollama nicht sagt, was das Modell kann (und im Modellvergleich)
+VIEL_PLATZ = 131072   # ab hier entfallen bei Cloud-Modellen die knappen Grenzen, die für lokale Modelle gedacht sind
 
 
 def is_cloud_model(name: str | None) -> bool:
@@ -65,6 +66,20 @@ def is_cloud_model(name: str | None) -> bool:
     n = (name or "").strip().lower()
     tag = n.split(":", 1)[1] if ":" in n else ""
     return tag == "cloud" or tag.endswith("-cloud") or n.endswith("-cloud")
+
+
+def viel_platz(settings) -> bool:
+    """Cloud-Modell mit großem Gedächtnis? Dann darf es am Stück mehr lesen, denken und schreiben.
+
+    Die festen Grenzen sind für lokale Modelle gemessen, bei denen Token Minuten kosten. Lokal gelten sie weiter."""
+    return is_cloud_model(settings.get("model")) and int(settings.get("num_ctx") or 0) >= VIEL_PLATZ
+
+
+def ctx_limit(info: dict) -> int | None:
+    """Größtes Gedächtnis des Modells laut „model_info“. Bei Cloud-Modellen fehlen dort die meisten anderen Angaben."""
+    werte = [v for k, v in (info or {}).items() if k.endswith(".context_length") and isinstance(v, (int, float)) and v > 0]
+    eigen = (info or {}).get(f"{(info or {}).get('general.architecture')}.context_length")
+    return int(eigen if eigen in werte else max(werte)) if werte else None
 
 
 def cloud_error(model: str | None, msg: str) -> str:
@@ -296,6 +311,7 @@ class OllamaBackend:
         except (urllib.error.URLError, OSError) as e:
             raise BackendError(sprache.t("Modell-Server nicht erreichbar: {0}", e)) from None
         self.__dict__.get("_caps", {}).pop(model, None)
+        self.__dict__.get("_limits", {}).pop(model, None)
 
     def _mark_used(self, model: str):
         if model and not is_cloud_model(model):
@@ -372,6 +388,8 @@ class OllamaBackend:
                 data = json.loads(resp.read().decode("utf-8"))
                 resp.close()
                 cache[model] = list(data.get("capabilities") or [])
+                if limit := ctx_limit(data.get("model_info")):
+                    self.__dict__.setdefault("_limits", {})[model] = limit
             except (BackendError, ValueError, OSError):
                 return []
         return cache[model]
