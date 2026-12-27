@@ -2,7 +2,7 @@
 
 Der Transpiler von abaplint übersetzt ABAP nach JavaScript; Node führt die Testklassen aus. Die nötigen
 Bausteine (npm-Pakete @abaplint/transpiler-cli und @abaplint/runtime, die Open-Source-Bibliothek open-abap-core)
-lädt die App einmal in ihren Datenordner – nur nach Zustimmung des Nutzers (Einstellungen → Sprachen).
+lädt die App einmal in ihren Datenordner – nur nach Zustimmung des Nutzers (Einstellungen → Programmiersprachen).
 
 Grenzen, ehrlich: open-abap bildet nur einen Teil des SAP-Standards nach (keine Datenbanktabellen des Systems,
 keine Funktionsbausteine aus dem SAP-Standard). Reine Logik in Klassen lässt sich gut prüfen.
@@ -203,7 +203,7 @@ def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
     """ABAP-Unit-Tests des Projekts ausführen. Liefert (Exit-Code, lesbare Ausgabe)."""
     root, tools = Path(root).resolve(), Path(tools)
     if not status(tools)["installed"] or not _node():
-        return 3, (sprache.t("ABAP-Unit ist noch nicht eingerichtet: Einstellungen → Sprachen → ABAP → „ABAP-Unit einrichten“. "
+        return 3, (sprache.t("ABAP-Unit ist noch nicht eingerichtet: Einstellungen → Programmiersprachen → ABAP → „ABAP-Unit einrichten“. "
                    "Bis dahin prüft AI Code Assistant ABAP nur statisch."))
     work = tools / "work" / uuid.uuid4().hex[:8]          # unter tools: Node findet dort node_modules
     try:

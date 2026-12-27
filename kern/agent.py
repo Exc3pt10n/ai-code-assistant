@@ -1601,7 +1601,7 @@ class Agent:
         if fehlt:
             self.emit({"type": "notice", "turn": tid, "text": sprache.t(
                 "Zum Nachschlagen fehlt: {0}. Ohne das kann das Modell Namen daraus nicht prüfen. "
-                "Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.",
+                "Einrichten: Einstellungen › Programmiersprachen › Werkzeuge einrichten.",
                 ", ".join(map(nachschlagen.anzeige, fehlt)))})
 
     def _unbekannte_namen(self, nur_neue: bool = True) -> list:

@@ -60,7 +60,7 @@ def fetch_into(owner: str, name: str, dest: Path) -> int:
     """E2: flach in einen (leeren) Projektordner klonen. Vorhandenes bleibt, nichts wird überschrieben.
     Liefert die Zahl der Einträge, die neu im Ordner liegen."""
     if not gitsicher.verfuegbar():
-        raise RepoError(sprache.t("Git ist nicht installiert – Einstellungen › Sprachen › Werkzeuge einrichten."))
+        raise RepoError(sprache.t("Git ist nicht installiert – Einstellungen › Programmiersprachen › Werkzeuge einrichten."))
     dest = Path(dest)
     tmp = dest.parent / f".aica-klon-{name}"
     shutil.rmtree(tmp, ignore_errors=True)
