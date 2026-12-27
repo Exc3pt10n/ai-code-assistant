@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.43 – 27.12.2026
+
+**Behoben**
+- **Eigene Tests wieder entfernen:** Nahm das Modell eine Änderung zurück, durfte es den Test dazu nicht löschen, auch wenn es ihn im selben Auftrag erst geschrieben hatte. In einem Bericht baute es die falsche Änderung deshalb auf einem Umweg wieder ein. Tests, die im laufenden Auftrag dazugekommen sind, darf es jetzt entfernen, auch nach „weiter“. Tests, die es vorher schon gab, bleiben geschützt.
+- **Fehlendes Testwerkzeug:** Fehlten die Pakete des Projekts, etwa `mocha`, meldete die App dem Modell „Die Tests schlagen fehl, korrigiere den Code“. Jetzt sagt sie, dass die Tests nicht laufen konnten und wie du die Pakete holst.
+
 ## 0.30.41 – 27.12.2026
 
 **Behoben**
