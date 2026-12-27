@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.40 – 27.12.2026
+## 0.30.41 – 27.12.2026
 
 **Behoben**
 - **Internet im Linux:** Jeder Befehl mit Internet brach mit WSL ab: „Die installierten Pakete ließen sich nicht übernehmen“. Projekt und Pakete wandern jetzt auf einem anderen Weg zwischen den beiden Linux hin und her.

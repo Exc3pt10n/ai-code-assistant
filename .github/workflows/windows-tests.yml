@@ -84,10 +84,6 @@ jobs:
           wsl --version
           & "$env:ProgramFiles\WSL\wslc.exe" version
 
-      - name: Probe
-        shell: bash
-        run: python .github/probe.py
-
       - name: Tests
         shell: bash
         env:
