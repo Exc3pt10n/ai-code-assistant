@@ -6,7 +6,7 @@ Newest version first. The “What's new” window in the app shows the sections 
 
 **Fixed**
 - **Excel rules as code:** With `/excel prices.xlsx as Python`, the model was also given rules for ABAP. It now only gets them when the task is about ABAP.
-- **No plan question before `/excel … as Python`:** The task already names its steps, so the model starts reading the file right away. If “Plan first” is set to “always”, it still asks.
+- **No plan question before `/excel … as Python`:** The task already names its steps, so the model starts reading the file right away. If “” is set to “”, it still asks.
 
 ## 0.30.73 – December 27, 2026
 

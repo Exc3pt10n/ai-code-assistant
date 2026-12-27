@@ -6,7 +6,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Behoben**
 - **Excel-Regeln als Code:** Bei `/excel preise.xlsx als Python` bekam das Modell auch Vorgaben für ABAP mit. Jetzt bekommt es sie nur noch, wenn es um ABAP geht.
-- **Keine Plan-Frage vor `/excel … als Python`:** Der Auftrag nennt seine Schritte schon selbst, darum beginnt das Modell sofort mit dem Lesen der Datei. Steht „Plan zuerst“ auf „immer“, fragt es weiterhin.
+- **Keine Plan-Frage vor `/excel … als Python`:** Der Auftrag nennt seine Schritte schon selbst, darum beginnt das Modell sofort mit dem Lesen der Datei. Steht „Plan zuerst“ auf „bei jedem Änderungsauftrag“, fragt es weiterhin.
 
 ## 0.30.73 – 27.12.2026
 
