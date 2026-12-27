@@ -373,10 +373,14 @@ ERKLAER_HINWEIS = ("\n[The user wants to understand something. Write the final a
                    "this code. No function names, variable names, file names or line numbers here. Call options by what they do, not by "
                    "their number, and say what a technical term means.\n"
                    "2. If amounts, thresholds or waiting times decide what happens: one short example with real numbers, for instance "
-                   "how much comes in, how much is used and what follows. Take them from the code or settings and name any value you "
-                   "assumed.\n"
-                   "3. If there is more to say: the most important cases as short full sentences, one thought each.\n"
-                   "4. Last, under their own short heading, the places in the code, one per line: what happens there, then file and line.\n"
+                   "how much comes in, how much is used and what follows. Only one case, at most four short sentences. Take the numbers "
+                   "from the code or settings and name any value you assumed.\n"
+                   "3. If there is more to say: at most three further cases, the most likely or most important first, as short full sentences, "
+                   "one thought each. If the user asks why something happens, first go through every setting and condition in the code "
+                   "that can lead to what they saw, then pick these three. If you left some out, say so in one sentence.\n"
+                   "4. Last, under their own short heading, at most three places in the code, one per line: what happens there, then file and "
+                   "line.\n"
+                   "Give more cases or places only if the user asks for all of them or for a complete list.\n"
                    "What the user says about their settings and what they saw counts as true. If the code does not fit it, do not "
                    "assume that they chose something else: say what the code should do with their setting, that this does not fit what "
                    "they saw, and what could cause it. Match a setting they name to the labels shown in the program. Before you write "
@@ -388,7 +392,7 @@ RUECKMELDUNG_HINWEIS = ("\n[The user is responding to your last answer with some
                         "If it was wrong or assumed something else, say so in the first sentence, then explain what fits what they saw.]")
 # Nach einer abgebrochenen Überlegung liegt die Vorgabe oben weit zurück
 ERKLAER_ERINNERUNG = ("\n[Reminder for the final answer: plain words first, without names from the code and without option numbers; an example "
-                      "with real numbers if amounts or thresholds matter; the places in the code last. What the user says they set and "
-                      "saw counts as true.]")
+                      "with real numbers if amounts or thresholds matter; at most three further cases and at most three places in the "
+                      "code, those last. What the user says they set and saw counts as true.]")
 FRAGE_WEITER = ("\n[Continue from these notes, do not start over and do not weigh the same readings again. Decide on the reading that "
                 "takes the user at their word. Look up what is still missing, or write the answer. Do not change files.]")

@@ -1,0 +1,58 @@
+# Wegwerf-Linux zum Testen
+
+Freiwillige Funktion, anfangs aus. Einrichten unter **Einstellungen › Allgemein › Linux zum Testen**. Danach hat das Modell
+das Werkzeug `run_in_linux` und soll Programme, Skripte und Tests zuerst dort ausprobieren statt auf deinem PC.
+
+## Was es braucht
+
+| | |
+|---|---|
+| Windows | WSL ab Version 3.0.5 mit seinen eingebauten Containern (`wslc`). Fehlt es, startet „Einrichten“ den Befehl `wsl --install --no-distribution`. Windows fragt nach Administratorrechten, danach ist ein Neustart nötig. |
+| Docker | Ein vorhandenes Docker mit Linux-Containern geht auch, unter Linux ist es der einzige Weg. |
+| Platz | 6 GB frei zum Einrichten. Etwa 500 MB Download, fertig rund 2 GB. |
+
+Geladen werden die offiziellen Abbilder von Python und Node (Debian) von Docker Hub und `pytest` von PyPI. Die App liefert
+nichts davon mit.
+
+## So läuft ein Befehl
+
+1. Das Projekt wird in den Container kopiert, danach nur noch, was sich geändert hat.
+2. Der Befehl läuft dort ohne Verwalterrechte und ohne Netz.
+3. Was er an Dateien anlegt oder ändert, bleibt im Linux. Das Modell bekommt nur die Namen genannt.
+
+Der Container bleibt zwischen den Befehlen bestehen, damit Installiertes und gestartete Server erhalten bleiben. Nach 15
+Minuten ohne Befehl beendet er sich selbst, auch wenn die App abgestürzt ist.
+
+**Internet** gibt es nur für einzelne Befehle, zum Beispiel `npm ci`, und nur nach Rückfrage, auch bei „Alles ohne Nachfrage“.
+Ein solcher Befehl läuft in einem zweiten Container. Das Installierte wandert danach in den ohne Netz.
+
+## Was geschützt ist
+
+- Keine Windows-Laufwerke, keine Windows-Programme, keine Grafikkarte im Container.
+- Keine Sonderrechte: Auch `root` könnte dort kein Laufwerk einbinden.
+- Höchstens 4 GB Arbeitsspeicher, 4 Prozessorkerne, 1024 Prozesse und 10 Minuten je Befehl.
+- Dateien, die nach Zugangsdaten aussehen (`.env`, Schlüssel, `.npmrc` …), werden nicht kopiert, ebenso `.git`, `node_modules`,
+  virtuelle Umgebungen und Verknüpfungen.
+- Vor dem ersten Einschalten prüft die App, ob das Linux wirklich abgeschottet ist. Sonst bleibt es aus.
+- Geht das Linux gerade nicht, meldet die App das. Sie weicht nie still auf deinen PC aus.
+
+## Grenzen
+
+- Mit erlaubtem Internet erreicht der Befehl auch dein Heimnetz und die Kopie deines Projekts. Zugangsdaten mitten im Code
+  erkennt die App beim Kopieren nicht.
+- Für den Platz auf der Festplatte gibt es keine Obergrenze.
+- Die Tests, die die App am Ende eines Auftrags selbst startet, laufen weiter auf deinem PC, weil dort die Pakete des Projekts sind.
+- PHP, .NET, Java und andere Sprachen sind nicht dabei. Programme mit Fenstern lassen sich nicht ansehen.
+- In „Nur lesen“, in der Nachtschicht und im Modellvergleich steht das Linux nicht zur Verfügung.
+- „Linux löschen“ entfernt Container und Abbild. WSL bleibt, und Reste des Downloads können im Zwischenspeicher von WSL oder
+  Docker liegen bleiben.
+
+## Messwerte
+
+Ein eigener Versuch auf Windows 11 Pro (WSL 3.0.5, 27.12.2026) bestand alle 16 Prüfungen zu Abschottung, Speichergrenze und
+Netz. Start 0,2 Sekunden, die Linux-Maschine von WSL belegte dabei 1,3 bis 2,9 GB Arbeitsspeicher.
+
+`wslc` begrenzt nur den Arbeitsspeicher, nicht das Auslagern auf die Platte (1546 MB ausgelagert bei 512 MB Grenze). Die App
+schaltet das Auslagern deshalb nach dem Start für ihren Container ab.
+
+Tests: `tests/test_linux.py`, mit echtem Container `KERN_LINUX_ECHT=1`.

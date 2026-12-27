@@ -9,6 +9,17 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **SQLScript in ABAP classes (AMDP):** The same check now also runs in AMDP methods. The app also reports tables missing after `USING`, parameters without `VALUE(...)` and a missing `if_amdp_marker_hdb`.
 - **Model comparison "SQLScript (SAP HANA)":** Four tasks with procedures, a table function and an AMDP method. The check replays the steps in SQLite, so you do not need a HANA.
 
+## 0.30.37 – December 27, 2026
+
+**Changed**
+- **Shorter explanations:** After the plain answer the model is asked to give a worked example with only one case, then at most three further cases and three places in the code, most important first. You get more only if you ask for all of them. For “Why …?” it is asked to first go through every setting that can lead to what you saw.
+
+## 0.30.36 – December 27, 2026
+
+**New**
+- **Linux for testing (optional):** The model can now try out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there, without credentials such as `.env`, and your project stays untouched. That is why the app does not ask before these commands. The Linux only gets internet access if you allow it for the individual command, for example to download packages. Python, Node and a C compiler are included.
+- **Set up with one click:** Settings › General › Linux for testing. If WSL, the Linux part of Windows, is missing, Windows sets it up. This needs administrator rights once and a restart. An existing Docker works too. You can delete the Linux in the same place. The limits are described in `docs/LINUX.md` (in German).
+
 ## 0.30.35 – December 27, 2026
 
 **Fixed**
