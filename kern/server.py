@@ -179,10 +179,46 @@ class App:
         threading.Thread(target=work, daemon=True, name="werkzeuge").start()
         return True
 
+    def start_linux(self, entfernen: bool = False) -> bool:
+        """Wegwerf-Linux einrichten oder löschen. Eingeschaltet wird es erst, wenn es die Prüfung bestanden hat."""
+        from . import linux, protokoll
+        job = self.linux_job
+        with self._start_schloss:
+            if job["running"]:
+                return False
+            job.update(running=True, step="", ok=None, text="")
+
+        def log(msg):
+            job["step"] = msg
+            protokoll.LOG.info("Linux: %s", msg)
+
+        def work():
+            try:
+                if entfernen:
+                    self.update_settings({"linux": False})
+                    text = linux.entfernen()
+                    self.settings.update(linux_abbild="")
+                    fertig = True
+                else:
+                    fertig, text = linux.einrichten(log)
+                    if fertig:
+                        self.settings.update(linux_abbild=linux.ABBILD)
+                        self.update_settings({"linux": True})
+                job.update(ok=fertig, text=text)
+                protokoll.LOG.info("Linux: %s", text)
+            except Exception as e:      # noqa: BLE001 – Fehler gehören in die Anzeige, nicht in einen toten Thread
+                protokoll.LOG.exception("Linux einrichten")
+                job.update(ok=False, text=str(e) or type(e).__name__)
+            finally:
+                job["running"] = False
+        threading.Thread(target=work, daemon=True, name="linux").start()
+        return True
+
     def __init__(self, settings: Settings | None = None):
         from . import werkzeuge
         werkzeuge.activate()             # von der App eingerichtete Werkzeuge (E1) sofort im Suchpfad
         self.tools_job = {"running": False, "step": "", "pct": 0.0, "log": [], "results": None}
+        self.linux_job = {"running": False, "step": "", "ok": None, "text": ""}
         self.settings = settings or Settings()
         if not self.settings.get("chat_project_auto"):
             # 0.17.1: bis dahin war „Projekt einbeziehen“ im Chat aus – das führte zu „kein Projekt
@@ -300,7 +336,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto", "vram_frei",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen")},
+                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen")},
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
@@ -383,7 +419,7 @@ class App:
                     continue
             if k in ("ctx_auto", "unload_on_exit", "notify_done", "notizen"):
                 v = v is not False
-            if k == "sandbox":
+            if k in ("sandbox", "linux"):
                 v = v is True
             if k == "ui_prefs":                      # nur die mitgeschickten Schlüssel ändern; null löscht
                 if not isinstance(v, dict):
@@ -430,7 +466,7 @@ class App:
             if self.agent:
                 self.agent.backend = self.backend
         if self.agent and (old_ctx != self.settings["num_ctx"] or new_backend != old_backend
-                           or "tool_mode" in clean or "web_access" in clean):
+                           or "tool_mode" in clean or "web_access" in clean or "linux" in clean):
             self.agent.system = None
             self.agent.native_tools = self.settings["tool_mode"] != "text" and not (
                 self.settings["tool_mode"] == "auto" and self.backend.name == "openai")
@@ -1816,7 +1852,7 @@ def browse(path: str) -> dict:
 EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "vram_frei", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
-               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "notizen"}
+               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen"}
 
 
 class ConfirmNeeded(ValueError):
@@ -1939,6 +1975,9 @@ def make_handler(app: App):
                                    "project": mcp.project_file(root), "open": bool(root)})
             if u.path == "/api/geplant":
                 return self._json(app.geplant.ansicht())
+            if u.path == "/api/linux":
+                from . import linux
+                return self._json({**linux.stand(app.settings), "job": app.linux_job})
             if u.path == "/api/tools/job":
                 return self._json(app.tools_job)
             if u.path == "/api/attachment":
@@ -2013,6 +2052,10 @@ def make_handler(app: App):
                     # E1: fehlende Werkzeuge in den Datenordner laden (nur auf Knopfdruck des Nutzers)
                     ids = [str(x) for x in (b.get("ids") or [])][:10]
                     if not app.start_tools_install(ids):
+                        return self._json({"ok": False, "error": sprache.t("Die Einrichtung läuft schon.")}, 409)
+                    return self._json({"ok": True})
+                elif p in ("/api/linux/install", "/api/linux/remove"):       # nur auf Knopfdruck des Nutzers
+                    if not app.start_linux(entfernen=p.endswith("remove")):
                         return self._json({"ok": False, "error": sprache.t("Die Einrichtung läuft schon.")}, 409)
                     return self._json({"ok": True})
                 elif p == "/api/abapunit/install":

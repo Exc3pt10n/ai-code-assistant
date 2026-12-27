@@ -41,6 +41,29 @@ jobs:
       - name: Tests
         run: python -m pytest -q -rs -n 4 --durations=12 tests
 
+  # Das Wegwerf-Linux (kern/linux.py) mit echtem Docker: Abbild bauen, Abschottung prüfen
+  wegwerf-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Pakete
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends unixodbc
+          python -m pip install -q --disable-pip-version-check --require-hashes -r installer/requirements-bau.lock
+          python -m pip install -q --disable-pip-version-check --no-build-isolation --require-hashes --only-binary=:all: --no-binary=proxy-tools -r tests/requirements.lock
+
+      - name: Tests
+        run: python -m pytest -q -rs tests/test_linux.py
+        env:
+          KERN_LINUX_ECHT: "1"
+
   start:
     runs-on: ubuntu-latest
     timeout-minutes: 10

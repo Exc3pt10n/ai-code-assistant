@@ -583,6 +583,9 @@ PROGRAM_HINT = re.compile(r"fenster|\bgui\b|tkinter|\bqt\b|pyqt|pyside|pygame|se
 PROGRAM_RULE = ("\n- For programs that keep running (window/GUI programs, web servers) or errors that only appear while "
                 "the program is used, start it with start_program, then check read_output (and stop_program when "
                 "done). Use run_command for everything that finishes on its own (tests, scripts, builds).")
+LINUX_RULE = ("\n- A throwaway Linux is available (run_in_linux). Prefer it over run_command for trying out programs, scripts and "
+              "tests: it cannot damage anything on the user's computer. Use run_command for what needs this computer: Windows "
+              "programs, git, packages that are already installed here. In your answer, say when something was only tested in Linux.")
 READ_NOTE = "[Already read: "       # Rest eines gekürzten Leseergebnisses
 SHORT_NOTE = "\n[… shortened to save context]"
 
@@ -1700,6 +1703,8 @@ class Agent:
             map=self.project.repo_map(budget))
         if any(t["function"]["name"] == "start_program" for t in tool_specs(self.settings)):
             s = s.replace("\n\nEnvironment:", PROGRAM_RULE + "\n\nEnvironment:", 1)
+        if any(t["function"]["name"] == "run_in_linux" for t in tool_specs(self.settings)):
+            s = s.replace("\n\nEnvironment:", LINUX_RULE + "\n\nEnvironment:", 1)
         if self._quellen:
             s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
         s += projektregeln.prompt_block(self.project.root, self._skill_root())
@@ -4673,7 +4678,7 @@ class Agent:
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
                         r = self._run_helper(tid, sid, c["arguments"], calls_stats)
-                    elif report_mode and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS):
+                    elif report_mode and c["name"] != "run_in_linux" and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS):
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "
                                        "changes or commands. Answer in the chat now.", sprache.t("Nur Antwort gewünscht – "
                                        "keine Änderung"), ok=False)

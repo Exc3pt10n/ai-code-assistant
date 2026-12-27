@@ -1659,5 +1659,17 @@
  "gerade langsam": "slow right now",
  "Das Modell schreibt gerade viel langsamer als beim Einmessen. Meist ist der Grafikspeicher knapp, weil andere Programme ihn mitnutzen.": "The model is currently writing much more slowly than when it was measured. Usually graphics memory is short because other programs are using it too.",
  "<label title=\"So viel Grafikspeicher bleibt beim Laden für andere Programme frei, zum Beispiel für Browser, CAD oder Spiele.\">Grafikspeicher frei lassen <select id=\"mgFrei\"><option value=\"auto\" {0}>automatisch · {1} GB</option>{2}</select></label>": "<label title=\"This much graphics memory stays free for other programs when loading, for example for a browser, CAD or games.\">Keep graphics memory free <select id=\"mgFrei\"><option value=\"auto\" {0}>automatic · {1} GB</option>{2}</select></label>",
- " Öffnest du während eines Auftrags Programme, die viel Grafikspeicher brauchen, lass mehr frei. Das Gedächtnis wird dann kleiner, aber nicht kleiner als die Standardgröße.": " If you open programs that need a lot of graphics memory during a task, keep more free. The memory then gets smaller, but not smaller than the default size."
+ " Öffnest du während eines Auftrags Programme, die viel Grafikspeicher brauchen, lass mehr frei. Das Gedächtnis wird dann kleiner, aber nicht kleiner als die Standardgröße.": " If you open programs that need a lot of graphics memory during a task, keep more free. The memory then gets smaller, but not smaller than the default size.",
+ "<b>{0} Linux zum Testen</b>": "<b>{0} Linux for testing</b>",
+ "<b>{0} Linux zum Testen (freiwillig)</b>": "<b>{0} Linux for testing (optional)</b>",
+ "Einen Moment …": "One moment …",
+ "{0} Du kannst dabei weiterarbeiten.": "{0} You can keep working meanwhile.",
+ "<b>Programme in einem Linux testen</b>": "<b>Test programs in a Linux</b>",
+ "Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst.": "The model tries out programs and tests in an isolated Linux. It only sees a copy of the project there, without credentials such as <code>.env</code>. Your PC and your project stay untouched, so the app does not ask before these commands. The Linux only gets internet access if you allow it each time.",
+ "Linux löschen": "Delete Linux",
+ "Das Modell kann Programme und Tests dann in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Der Download ist etwa 500 MB groß, auf der Platte werden daraus rund 2 GB. {0}": "The model can then try out programs and tests in an isolated Linux instead of directly on your PC. The download is about 500 MB, which becomes roughly 2 GB on disk. {0}",
+ "Dafür richtet Windows zuerst WSL ein, den Linux-Teil von Microsoft. Das braucht einmal Administratorrechte und einen Neustart.": "Windows first sets up WSL for this, the Linux part from Microsoft. This needs administrator rights once and a restart.",
+ "{0} Darf dieser Befehl im Linux ins Internet?": "{0} May this command access the internet from the Linux?",
+ "Meist geht es darum, Pakete zu laden. Der Befehl kennt die Kopie deines Projekts und erreicht in dieser Zeit auch dein Heimnetz. Danach ist das Netz wieder zu.": "This is usually about downloading packages. The command knows the copy of your project and can also reach your home network during this time. Afterwards the network is closed again.",
+ "Einmal erlauben": "Allow once"
 }
