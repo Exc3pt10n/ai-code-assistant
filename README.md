@@ -19,7 +19,7 @@ AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich 
 Ohne passende Grafikkarte geht es auch mit einem Cloud-Modell von Ollama (Name endet auf `-cloud`) –
 dann verlässt dein Code allerdings den Rechner (siehe „Datenschutz“).
 Optional, nur für die jeweilige Sprache: Git, Node.js, .NET SDK, PHP. Was fehlt, zeigt
-**Einstellungen → Sprachen** mit dem Installationsbefehl.
+**Einstellungen → Programmiersprachen** mit dem Installationsbefehl.
 
 ## Installation (Windows 10/11)
 
@@ -99,7 +99,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   - *Vor Änderungen fragen*: zeigt jede Änderung und jeden Befehl und wartet auf dein OK
   - *Dateien ändern*: ändert Dateien direkt und fragt vor Befehlen
   - *Alles ohne Nachfrage*: auch Befehle laufen sofort
-- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt). Außerdem bittet er das Modell, seine Änderung mit einem kurzen **Selbsttest-Skript** (`_selbsttest…`) auszuprobieren; das Skript wird danach automatisch gelöscht. Dafür zerlegt die App den Auftrag selbst (ohne Modell) in nummerierte Regeln; das Prüfskript muss jede Regel mit einem Kommentar wie `# R3` abdecken, sonst fordert die App die fehlenden Regeln gezielt nach. Abschaltbar unter Einstellungen → Allgemein → Prüfen.
+- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt). Außerdem bittet er das Modell, seine Änderung mit einem kurzen **Selbsttest-Skript** (`_selbsttest…`) auszuprobieren; das Skript wird danach automatisch gelöscht. Dafür zerlegt die App den Auftrag selbst (ohne Modell) in nummerierte Regeln; das Prüfskript muss jede Regel mit einem Kommentar wie `# R3` abdecken, sonst fordert die App die fehlenden Regeln gezielt nach. Abschaltbar unter Einstellungen → Arbeitsweise → Ergebnis prüfen.
 - **Aussagekraft der Tests:** Nach bestandenen Tests prüft die App im Hintergrund und ohne Modell, wie viel diese Tests aussagen. In einer Kopie des Projekts sollen sie mit dem alten Code scheitern und absichtlich eingebaute Fehler bemerken. Der Befund („hoch“, „mittel“, „gering“) steht unter der Ergebniskarte und in neuen Pull-Requests. Er bewertet nur die Tests. Ob das Modell den Auftrag richtig verstanden hat, zeigt er nicht, denn meist hat es die Tests selbst geschrieben: In einer Messung mit schweren Aufgaben war trotz des besten Befunds nur etwa die Hälfte der Lösungen richtig (18 von 35). Eingebaute Fehler gibt es bisher nur für Python unter Windows, weil sie einen Schreibschutz brauchen. Überall sonst endet der Befund höchstens bei „mittel“.
 
   | Sprache | Tests | Ohne Tests: Übersetzen |
@@ -113,7 +113,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   | PHP | `composer test` / `phpunit` | – |
 
   Die Werkzeuge der jeweiligen Sprache müssen auf deinem Rechner installiert sein.
-- **Screenshots und Dateien anhängen:** Büroklammer neben dem Eingabefeld, **Strg+V** (z. B. ein Screenshot aus der Zwischenablage) oder Datei ins Fenster ziehen. Textdateien wie Logs, Code oder CSV liest das Modell direkt mit. Bilder sieht nur ein Modell mit dem Merkmal **„sieht Bilder“** (🧠 Modelle). Kann dein Modell das nicht, **liest AI Code Assistant den Text aus dem Bild** (Texterkennung von Windows, dieselbe wie im Snipping Tool; ohne Zusatzinstallation, alles bleibt auf deinem Rechner) und gibt ihn dem Modell. Das reicht für Fehlermeldungen, Logs und Code auf Screenshots; Aufbau, Farben und Grafiken gehen dabei verloren. Der erkannte Text ist im Chat aufklappbar. Abschalten: ⚙ → Allgemein → „Text in Bildern erkennen“. Anhänge bleiben auf deinem Rechner (Datenordner `anhaenge/`, nach 60 Tagen gelöscht) und landen nicht im Projekt.
+- **Screenshots und Dateien anhängen:** Büroklammer neben dem Eingabefeld, **Strg+V** (z. B. ein Screenshot aus der Zwischenablage) oder Datei ins Fenster ziehen. Textdateien wie Logs, Code oder CSV liest das Modell direkt mit. Bilder sieht nur ein Modell mit dem Merkmal **„sieht Bilder“** (🧠 Modelle). Kann dein Modell das nicht, **liest AI Code Assistant den Text aus dem Bild** (Texterkennung von Windows, dieselbe wie im Snipping Tool; ohne Zusatzinstallation, alles bleibt auf deinem Rechner) und gibt ihn dem Modell. Das reicht für Fehlermeldungen, Logs und Code auf Screenshots; Aufbau, Farben und Grafiken gehen dabei verloren. Der erkannte Text ist im Chat aufklappbar. Abschalten: ⚙ → Arbeitsweise → „Text in Bildern erkennen“. Anhänge bleiben auf deinem Rechner (Datenordner `anhaenge/`, nach 60 Tagen gelöscht) und landen nicht im Projekt.
 - **Umbenennen ohne Modell:** „Benenne `getUser` in `fetchUser` um“ (oder „Rename getUser to fetchUser“) erledigt ein festes Werkzeug in Sekundenbruchteilen statt Minuten: im ganzen Projekt, in allen gängigen Sprachen, ohne Texte in Anführungszeichen, Kommentare oder längere Namen (`user` in `username`) anzufassen. Danach laufen die Tests, und wie immer gibt es „Rückgängig“. Gibt es den neuen Namen schon, wird nichts geändert und das Modell fragt nach. Bei anderen Aufträgen kann das Modell das Werkzeug ebenfalls benutzen.
 - **Verschieben ohne Modell:** „Verschiebe `app/util.py` nach `lib/helpers.py`“ (oder „Move src/a.js to src/lib/“) verschiebt die Datei und passt alle Importe an – in Python (absolute und relative Importe, `import paket.modul`, `from paket import modul`) und JavaScript/TypeScript (relative `import`/`require`/`import()`). Die Importe der verschobenen Datei selbst werden mitgerechnet, ein fehlendes `__init__.py` im Zielordner wird angelegt. Danach laufen die Tests, „Rückgängig“ stellt alles wieder her. Verweise in anderen Sprachen und in Texten (README) werden nicht angepasst.
 - **Parameter umbenennen ohne Modell (Python):** „Benenne den Parameter `satz` der Funktion `brutto` in `steuersatz` um“ ändert den Parameter im Funktionskopf, im Rumpf und überall dort, wo er als Schlüsselwort übergeben wird (`brutto(100, satz=0.07)`). Texte, Kommentare, `self.satz` und gleichnamige Schlüsselwörter anderer Aufrufe bleiben unberührt. Gibt es mehrere Funktionen dieses Namens, wird die genommen, die den Parameter hat. Bei „Repariere den Fehler“ führt AI Code Assistant die Tests zuerst selbst aus und gibt dem Modell die Fehlermeldung samt den geprüften Programmdateien mit (z. B. `CalcTest.java` → `Calc.java`, `calc.test.ts` → `calc.ts`).
@@ -142,7 +142,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   **Ergebnis teilen …** macht daraus eine Tabelle für Reddit, GitHub oder Foren, mit Version, Grafikkarte, Kontext und Zeitlimit. Code, Pfade, Aufgabentitel und Aufträge stehen nicht darin. Beim nächsten Lauf mit demselben Modell und gleich vielen Versuchen zeigt die App den Unterschied.
 - **Projekt-Eichung** (Modellvergleich → „Mein Projekt“): macht aus Commits deines Projekts, die Programm und Tests ändern, bis zu zehn Aufgaben und misst damit deine Modelle. Die Aufträge bestätigst du vorher, die Tests bekommt das Modell nicht zu sehen. Ab fünf Aufgaben gibt es eine Empfehlung, einen klaren Sieger aber nur bei deutlichem Abstand. Python-Tests laufen mit dem installierten Python, Pakete aus einer virtuellen Umgebung (`.venv`) findet die Suche nicht. Beim Suchen führt die App Tests früherer Stände in einer Kopie aus, mit deinen Benutzerrechten. Mit lokalen Modellen bleibt alles auf deinem PC.
 - **Tempo:** Der Geschwindigkeitstest misst in etwa 30 Sekunden, wie schnell das Modell liest und schreibt, erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. So zeigt sich, ob es an der Grafikkarte, an Ollama oder an AI Code Assistant hakt. Darunter steht, wofür in dieser Sitzung die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge).
-- **Fehlerbericht speichern** (auch unter Einstellungen → Über): legt Verläufe, Messwerte, Vergleichsprotokolle und das Fehlerprotokoll als ZIP-Datei in „Downloads“ ab. Erkannte Schlüssel und Passwörter werden entfernt, Dateipfade und Code aus deinen Aufgaben bleiben enthalten. Häng die Datei deshalb nicht an öffentliche Beiträge an.
+- **Fehlerbericht speichern** (auch unter Einstellungen → Über und Hilfe): legt Verläufe, Messwerte, Vergleichsprotokolle und das Fehlerprotokoll als ZIP-Datei in „Downloads“ ab. Erkannte Schlüssel und Passwörter werden entfernt, Dateipfade und Code aus deinen Aufgaben bleiben enthalten. Häng die Datei deshalb nicht an öffentliche Beiträge an.
 - **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
 
 ## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
@@ -173,7 +173,7 @@ Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein G
 
 ## GitHub
 
-Unter ⚙ → **GitHub** verbindest du dein Konto:
+Unter ⚙ → **Git und GitHub** verbindest du dein Konto:
 
 1. **„Mit GitHub anmelden“** klicken. GitHub öffnet sich im Browser, AI Code Assistant zeigt einen kurzen Code
    (er liegt auch schon in der Zwischenablage).
@@ -217,7 +217,7 @@ Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wir
 
 ## Einstellungen (⚙)
 
-Die Einstellungen sind in Abschnitte gegliedert (Allgemein, Modell-Server, GitHub, Updates, Erweitert, Über). Jede Änderung wird sofort gespeichert. Unter „Über“ steht der Pfad zum Datenordner.
+Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Skills, Helfer-Rollen, Datenbank, MCP-Server) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
 - **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
@@ -227,7 +227,7 @@ Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvari
 
 ## Internet-Recherche
 
-Das Modell kann im Internet suchen (`web_search`) und Webseiten lesen (`web_fetch`), z. B. für Bibliotheks-Dokumentation, Fehlermeldungen oder aktuelle Versionen. Einstellbar unter ⚙ → Allgemein → Internet-Recherche:
+Das Modell kann im Internet suchen (`web_search`) und Webseiten lesen (`web_fetch`), z. B. für Bibliotheks-Dokumentation, Fehlermeldungen oder aktuelle Versionen. Einstellbar unter ⚙ → Internet:
 
 | Stufe | Verhalten |
 |---|---|
@@ -235,8 +235,8 @@ Das Modell kann im Internet suchen (`web_search`) und Webseiten lesen (`web_fetc
 | Nachfragen (Standard) | Vor jeder Suche und jedem Seitenabruf erscheint eine Karte mit dem Suchbegriff bzw. der Adresse: Erlauben, Immer erlauben (bis zum Neustart), Ablehnen. |
 | Erlaubt | Ohne Rückfrage. |
 
-- **Suchdienst (Standard, kostenlos): lokales Browserfenster.** AI Code Assistant öffnet ein unsichtbares Fenster mit der Edge-Engine (WebView2, ist in Windows enthalten), lädt dort die Ergebnisseite der gewählten Suchmaschine und liest die Treffer heraus. Wählbar unter ⚙ → Allgemein → Suchmaschine: **Bing** (Standard), Google, DuckDuckGo, Ecosia. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster „Websuche“ zum Bestätigen und verschwindet danach wieder (bis zu 3 Minuten Zeit). Das Fenster hat ein eigenes Profil im Datenordner (`browser/`), damit die Cookie-Abfrage nur einmal kommt. Klemmt das Fenster, sucht AI Code Assistant direkt bei DuckDuckGo.
-- **Ehrlicher Hinweis:** Die Nutzungsbedingungen von Google und Bing erlauben automatische Abfragen eigentlich nicht. Bei gelegentlichen Suchen eines einzelnen Nutzers fällt das kaum auf, ist aber eine Grauzone. Sauber sind ein eigener **SearXNG-Server** (⚙ → Erweitert) oder die **Ollama-Websuche** (kostenpflichtiges Kontingent, Schlüssel unter ollama.com → Settings → Keys). Ist eines davon eingetragen, wird es vor dem Browserfenster genutzt.
+- **Suchdienst (Standard, kostenlos): lokales Browserfenster.** AI Code Assistant öffnet ein unsichtbares Fenster mit der Edge-Engine (WebView2, ist in Windows enthalten), lädt dort die Ergebnisseite der gewählten Suchmaschine und liest die Treffer heraus. Wählbar unter ⚙ → Internet → Suchmaschine: **Bing** (Standard), Google, DuckDuckGo, Ecosia. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster „Websuche“ zum Bestätigen und verschwindet danach wieder (bis zu 3 Minuten Zeit). Das Fenster hat ein eigenes Profil im Datenordner (`browser/`), damit die Cookie-Abfrage nur einmal kommt. Klemmt das Fenster, sucht AI Code Assistant direkt bei DuckDuckGo.
+- **Ehrlicher Hinweis:** Die Nutzungsbedingungen von Google und Bing erlauben automatische Abfragen eigentlich nicht. Bei gelegentlichen Suchen eines einzelnen Nutzers fällt das kaum auf, ist aber eine Grauzone. Sauber sind ein eigener **SearXNG-Server** (⚙ → Internet) oder die **Ollama-Websuche** (kostenpflichtiges Kontingent, Schlüssel unter ollama.com → Settings → Keys). Ist eines davon eingetragen, wird es vor dem Browserfenster genutzt.
 - Das Browserfenster gibt es nur im App-Fenster (pywebview). Im Browser-Modus wird direkt bei DuckDuckGo gesucht.
 - **Sicherheit:** Adressen im lokalen Netz (z. B. `127.0.0.1`, `192.168.…`, auch über Weiterleitungen) sind gesperrt. Webinhalte gibt AI Code Assistant dem Modell ausdrücklich als Daten, nicht als Anweisungen. Seiten werden auf 20 000 Zeichen gekürzt, PDFs werden nicht gelesen. Mit eingestelltem Proxy löst dieser die Namen auf; dann kann die App das lokale Netz nicht sicher sperren.
 - Links in Antworten lassen sich anklicken und öffnen sich im normalen Browser.
@@ -290,12 +290,12 @@ und du entscheidest, wem du ihn schickst.
 | Problem | Lösung |
 |---|---|
 | „Der Computer wurde durch Windows geschützt“ | **Weitere Informationen → Trotzdem ausführen**. Das Installationsprogramm ist nicht digital signiert. |
-| „Modell-Server nicht erreichbar“ | Ollama starten (Startmenü) oder in **Einstellungen → Erweitert → Modell-Server** die Adresse prüfen. |
-| Antworten sehr langsam | Modell zu groß für den Grafikspeicher. Ein kleineres Modell oder weniger Kontext wählen; **Einstellungen → Modelle** zeigt, was passt. |
+| „Modell-Server nicht erreichbar“ | Ollama starten (Startmenü) oder in **Einstellungen → Modell → Modell-Server** die Adresse prüfen. |
+| Antworten sehr langsam | Modell zu groß für den Grafikspeicher. Ein kleineres Modell oder weniger Kontext wählen; **Modelle** in der Seitenleiste zeigt, was passt. |
 | Assistent dreht sich im Kreis | Er fragt nach einigen Versuchen selbst nach. Sonst: Auftrag genauer formulieren oder ein stärkeres Modell wählen. |
-| Eine Sprache wird „nicht geprüft“ | **Einstellungen → Sprachen** zeigt das fehlende Werkzeug und den Installationsbefehl. |
-| Fehlermeldung mit „Nr. …“ | Die Nummer steht im Fehlerprotokoll: **Einstellungen → Erweitert → Fehlerprotokoll zeigen**. |
-| Etwas anderes geht schief | **Einstellungen → Erweitert → Fehlerbericht speichern** und den Bericht (ZIP) weitergeben. Schlüssel sind entfernt, **Dateipfade und Codeausschnitte aus deinen Aufgaben aber enthalten** – vorher hineinschauen, wenn das Projekt vertraulich ist. |
+| Eine Sprache wird „nicht geprüft“ | **Einstellungen → Programmiersprachen** zeigt das fehlende Werkzeug und den Installationsbefehl. |
+| Fehlermeldung mit „Nr. …“ | Die Nummer steht im Fehlerprotokoll: **Einstellungen → Über und Hilfe → Fehlerprotokoll zeigen**. |
+| Etwas anderes geht schief | **Einstellungen → Über und Hilfe → Fehlerbericht speichern** und den Bericht (ZIP) weitergeben. Schlüssel sind entfernt, **Dateipfade und Codeausschnitte aus deinen Aufgaben aber enthalten** – vorher hineinschauen, wenn das Projekt vertraulich ist. |
 
 ## Grenzen (ehrlich)
 

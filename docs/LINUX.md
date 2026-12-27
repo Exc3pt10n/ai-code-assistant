@@ -1,6 +1,6 @@
 # Wegwerf-Linux zum Testen
 
-Freiwillige Funktion, anfangs aus. Einrichten unter **Einstellungen › Allgemein › Linux zum Testen**. Danach hat das Modell
+Freiwillige Funktion, anfangs aus. Einrichten unter **Einstellungen › Arbeitsweise › Linux zum Testen**. Danach hat das Modell
 das Werkzeug `run_in_linux` und soll Programme, Skripte und Tests zuerst dort ausprobieren statt auf deinem PC.
 
 ## Was es braucht

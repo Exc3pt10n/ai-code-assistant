@@ -454,7 +454,7 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
             res = parse_ddg(doc)
             if not res and ("anomaly" in doc.lower() or "challenge" in doc.lower()):
                 raise SearchBlocked(sprache.t("DuckDuckGo blockiert gerade automatische Suchanfragen. Im App-Fenster unter Windows "
-                                    "sucht AI Code Assistant stattdessen im Browserfenster (⚙ → Allgemein → "
+                                    "sucht AI Code Assistant stattdessen im Browserfenster (⚙ → Internet → "
                                     "Suchmaschine)."))
             who = "DuckDuckGo"
     except WebError:
@@ -463,7 +463,7 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
         reason = _error_text(e)
         if ollama_key and not searxng_url:
             if e.code in (401, 403):
-                raise WebError(sprache.t("Die Ollama-Websuche lehnt den Schlüssel ab (⚙ → Allgemein → Internet)")
+                raise WebError(sprache.t("Die Ollama-Websuche lehnt den Schlüssel ab (⚙ → Internet)")
                                + (f": {reason}" if reason else "")) from None
             if e.code == 402:
                 raise WebError(sprache.t("Ollama lehnt die Websuche ab: Für dein Konto ist gerade kein Suchkontingent frei "
