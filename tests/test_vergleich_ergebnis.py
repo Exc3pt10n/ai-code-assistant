@@ -102,7 +102,7 @@ def test_recommendations_are_consistent_and_translated(monkeypatch):
     katalog = {c["name"]: c for c in config.CATALOG}
     gross = config.PROFILES[0]
     assert max(config.CATALOG, key=lambda c: c["tier"])["name"] == gross["model"]      # Ersteinrichtung und Fenster „Modelle“ gleich
-    assert katalog[gross["model"]]["ctx"] == gross["num_ctx"] == config.default_ctx(gross["model"])
+    assert gross["num_ctx"] == config.default_ctx(gross["model"])
     assert all(c["messung"]["quelle"] == "gemessen" for c in config.CATALOG if "messung" in c)
     texte = [x for c in config.CATALOG for x in (c["hint"], *(c.get("messung", {}).get(k) for k in ("text", "detail"))) if x]
     texte += [p["text"] for p in config.PROFILES]

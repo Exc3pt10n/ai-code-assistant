@@ -52,8 +52,13 @@ def test_session_and_week_are_shown_as_used(ollama):
 def test_credit_plan():
     w, = cloudnutzung.lesen(GUTHABEN)["werte"]
     assert (w["art"], w["verbraucht"], w["rest_usd"], w["gesamt_usd"]) == ("guthaben", 27.5, 72.5, 100)
-    leer = {"included": {**GUTHABEN["included"], "balance_usd": 0, "allowance_usd": 0}, "purchased": {"balance_usd": 0}}
-    assert cloudnutzung.lesen(leer)["werte"][0]["verbraucht"] == 100
+
+
+def test_plan_without_credit_shows_only_purchased_credit():
+    """Echter Fall vom 27.12.2026: 0 von 0 $ im Tarif, 5,56 $ gekauft – das ist nicht „100 % verbraucht“."""
+    r = cloudnutzung.lesen({"included": {**GUTHABEN["included"], "balance_usd": 0, "allowance_usd": 0},
+                            "purchased": {"balance_usd": 5.56}})
+    assert r == {"ok": True, "werte": [], "gekauft_usd": 5.56}
 
 
 def test_asks_at_most_once_a_minute(ollama, monkeypatch):
