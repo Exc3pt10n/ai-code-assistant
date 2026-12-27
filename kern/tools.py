@@ -333,6 +333,9 @@ def tool_label(name: str, a: dict) -> str:
     if name == "remember":
         from . import notizen
         return notizen.label(a)
+    if name == "message_chat":
+        from . import nachrichten
+        return nachrichten.label(a)
     if name == "lookup_api":
         from . import nachschlagen
         return nachschlagen.label(a)

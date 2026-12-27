@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.69 – 27.12.2026
+
+**Neu**
+- **Nachrichten zwischen Unterhaltungen:** Sag zum Beispiel „Schick das Ergebnis an die Unterhaltung Login-Fehler“, und das Modell hinterlegt dort eine Nachricht. In der Seitenleiste erscheint ein Zeichen; öffnest du die Unterhaltung, siehst du Text und Absender und wählst „Bearbeiten lassen“ oder „Verwerfen“. Von allein startet nichts, und eine Nachricht ersetzt keine deiner Freigaben. In ein anderes Projekt geht sie nur, wenn du den Text gesehen und zugestimmt hast. Was nach Zugangsdaten aussieht, wird nicht gesendet. Abschalten: Einstellungen → Arbeitsweise.
+
 ## 0.30.67 – 27.12.2026
 
 **Neu**

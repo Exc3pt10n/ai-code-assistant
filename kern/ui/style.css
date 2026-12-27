@@ -1357,3 +1357,17 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .cal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .cal-result { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
 .cal-result p { margin: 4px 0; }
+
+/* Nachrichten zwischen Unterhaltungen */
+.sb-post { flex: none; min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent-btn); color: #fff; font-size: 11px; line-height: 17px; text-align: center; }
+.post-text { margin-top: 6px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; }
+.post-card .card-title + .post-text { padding-left: 10px; border-left: 2px solid var(--border); }
+.post-card .post-text + .card-title { margin-top: 12px; }
+.post-list { max-height: 34vh; overflow: auto; }
+.post-item + .post-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.post-von { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.post-von .q-x { margin-left: auto; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; }
+.post-von .q-x:hover { color: var(--err); }
+.post-acts { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.post-acts .set-help { flex: 1; margin: 0; }
+.post-acts .btn { flex: none; }
