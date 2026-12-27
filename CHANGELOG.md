@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.49 – 27.12.2026
+
+**Verbessert**
+- **Git-Vergleiche am Stück:** Große Cloud-Modelle ab 131.072 Token bekommen beim Vergleichen von Änderungen bis zu 60.000 statt 12.000 Zeichen auf einmal. Sie brauchen dafür weniger Schritte. Für lokale Modelle bleibt es bei 12.000 Zeichen.
+
 ## 0.30.48 – 27.12.2026
 
 **Neu**

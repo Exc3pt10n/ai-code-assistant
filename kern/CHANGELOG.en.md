@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.49 – December 27, 2026
+
+**Improved**
+- **Git diffs in larger parts:** Large cloud models with 131,072 tokens or more now get up to 60,000 instead of 12,000 characters at once when they compare changes. They need fewer steps for it. Local models stay at 12,000 characters.
+
 ## 0.30.48 – December 27, 2026
 
 **New**
