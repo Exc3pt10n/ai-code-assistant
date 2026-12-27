@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.37 – 27.12.2026
+## 0.30.38 – 27.12.2026
 
 **Neu**
 - **Gründlichere Prüfung für SQLScript (SAP HANA):** Nach jeder Änderung an einer HANA-Prozedur oder -Funktion prüft die App deutlich mehr als bisher: fehlende Semikolons und Klammern, vertippte Befehle wie `SELEKT`, Tabellenvariablen ohne Doppelpunkt, vergessenes GROUP BY, Schreibweisen anderer Datenbanken wie `@variable` oder `ISNULL()`, Schreibzugriffe in nur lesenden Prozeduren und Ausgaben, die nie einen Wert bekommen. Bisher sah sie nur offene Blöcke und nicht deklarierte Variablen. Ob eine Prozedur richtig rechnet, zeigt weiterhin nur eine echte HANA.
