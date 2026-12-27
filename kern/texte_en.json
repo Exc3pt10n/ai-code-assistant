@@ -1675,5 +1675,14 @@
  "Klammer {0} ohne passende offene Klammer": "Bracket {0} without a matching opening bracket",
  "dem Ende": "the end",
  "AMDP-Parameter {0} muss als Wert übergeben werden: VALUE({0})": "AMDP parameter {0} must be passed by value: VALUE({0})",
- "Prozeduren, eine Tabellenfunktion und eine AMDP-Methode in einer ABAP-Klasse. Eine HANA ist nicht nötig: Die Prüfung stellt die Schritte in SQLite nach, das ist eine Annäherung.": "Procedures, a table function and an AMDP method in an ABAP class. No HANA is needed: the check replays the steps in SQLite, which is an approximation."
+ "Prozeduren, eine Tabellenfunktion und eine AMDP-Methode in einer ABAP-Klasse. Eine HANA ist nicht nötig: Die Prüfung stellt die Schritte in SQLite nach, das ist eine Annäherung.": "Procedures, a table function and an AMDP method in an ABAP class. No HANA is needed: the check replays the steps in SQLite, which is an approximation.",
+ "nicht nachprüfbar": "cannot be confirmed",
+ "SAP-Standard (ABAP)": "SAP standard (ABAP)",
+ "SAP-Name nicht nachprüfbar: {0} – das Modell sieht noch einmal hin …": "SAP name cannot be confirmed: {0} – the model takes another look …",
+ "ABAP mit SAP-Klassen": "ABAP with SAP classes",
+ "ALV-Liste, E-Mail und HTTP-Abruf mit den Klassen von SAP. Mit geladenem SAP-Standard zum Nachschlagen darf das Modell nachsehen, ohne nicht. Ein SAP-System ist nicht nötig: Bewertet wird der Code, ausgeführt wird er nicht.": "ALV list, e-mail and HTTP request with SAP's classes. With the SAP standard downloaded for looking things up, the model may look names up, without it it cannot. You do not need an SAP system: the code is graded, not run.",
+ "ABAP: Liste als ALV anzeigen": "ABAP: show a list as ALV",
+ "ABAP: ALV mit falschen Aufrufen": "ABAP: ALV with wrong calls",
+ "ABAP: E-Mail mit Anhang senden": "ABAP: send an e-mail with attachment",
+ "ABAP: Wechselkurs per HTTP abrufen": "ABAP: fetch an exchange rate by HTTP"
 }

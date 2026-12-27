@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.39 – 27.12.2026
+
+**Neu**
+- **SAP-Namen zum Nachschlagen (ABAP):** Öffnest du ein ABAP-Projekt, kann das Modell nachsehen, ob es eine SAP-Klasse, Methode, Tabelle oder CDS-View gibt, welche Parameter eine Methode hat und welchen Nachfolger SAP nennt. Neue Zeilen vergleicht die App selbst und weist das Modell auf Namen hin, die sie nicht findet, etwa `set_zebra` statt `set_striped_pattern`, oder auf `EXPORTING`, wo `IMPORTING` stehen muss. Das Nachschlagewerk wird nur auf deinen Wunsch geladen: Einstellungen › Sprachen › Werkzeuge einrichten.
+- **Nur Hinweise:** Ohne SAP-System sind die freien Quellen unvollständig. Darum sagt die App nicht „falsch“, sondern „nicht nachprüfbar“, und das Modell soll dir nennen, was offen bleibt. Methoden und Parameter kennt sie für gut 600 Klassen und Interfaces, darunter ALV, E-Mail und HTTP.
+- **Modellvergleich „ABAP mit SAP-Klassen“:** Vier Aufgaben zu ALV, E-Mail und HTTP-Abruf. Einmal ohne und einmal mit geladenem Nachschlagewerk gemessen, siehst du, was es bei deinem Modell bringt. Bewertet wird der Code, ausgeführt wird er nicht.
+
 ## 0.30.38 – 27.12.2026
 
 **Neu**

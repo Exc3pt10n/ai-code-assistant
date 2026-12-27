@@ -32,6 +32,8 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | typescript-language-server, typescript | Sprachserver JavaScript/TypeScript | Apache-2.0 | https://github.com/typescript-language-server/typescript-language-server |
 | schema-dts | Typen und Angaben von schema.org zum Nachschlagen | Apache-2.0 | https://github.com/google/schema-dts |
 | @openui5/types | Controls von OpenUI5 zum Nachschlagen; Namen daraus auch in den Prüfungen der UI5-Aufgaben (kern/aufgaben/_gemeinsam/ui5) | Apache-2.0 | https://github.com/UI5/openui5 |
+| abap-atc-cr-cv-s4hc (fester Stand f5ca7597) | Objektliste von SAP zum Nachschlagen (ABAP); Klassennamen daraus auch in den Prüfungen der ABAP-Aufgaben (kern/aufgaben/_gemeinsam/abap) | Apache-2.0 | https://github.com/SAP/abap-atc-cr-cv-s4hc |
+| open-abap-core (84cd297e), open-abap-gui (afe95913), abaplint/deps (a3620e7a) | Methoden und Parameter von SAP-Klassen zum Nachschlagen (ABAP); ein Auszug auch in den Prüfungen der ABAP-Aufgaben | MIT | https://github.com/open-abap, https://github.com/abaplint/deps |
 | csharp-ls | Sprachserver C# | MIT | https://github.com/razzmatazz/csharp-language-server |
 | intelephense | Sprachserver PHP | eigene Lizenz (Grundfunktionen frei) | https://intelephense.com/ |
 

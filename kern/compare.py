@@ -84,6 +84,9 @@ SUITES = {
     "sqlscript": {"titel": "SQLScript (SAP HANA)", "hinweis": "Prozeduren, eine Tabellenfunktion und eine AMDP-Methode in einer ABAP-Klasse. "
                                                               "Eine HANA ist nicht nötig: Die Prüfung stellt die Schritte in SQLite nach, das "
                                                               "ist eine Annäherung.", "zeitlimit": 420},
+    "abap": {"titel": "ABAP mit SAP-Klassen", "hinweis": "ALV-Liste, E-Mail und HTTP-Abruf mit den Klassen von SAP. Mit geladenem SAP-Standard "
+                                                         "zum Nachschlagen darf das Modell nachsehen, ohne nicht. Ein SAP-System ist nicht nötig: "
+                                                         "Bewertet wird der Code, ausgeführt wird er nicht.", "zeitlimit": 420},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     # hinweis zum großen Projekt: grossprojekt.hinweis()
     "gross": {"titel": "Großes Projekt", "hinweis": "", "zeitlimit": 900},
@@ -98,6 +101,9 @@ SUITES = {
 }
 
 
+# In diesen Umfängen darf das Modell nachschlagen, wenn die Quelle geladen ist. Überall sonst gelten für alle dieselben Bedingungen
+NACHSCHLAGEN = ("ui5", "abap")
+
 # Gedächtnis für Cloud-Modelle im Vergleich: wie eine 16-GB- bzw. 24-GB-Karte lokal (Schätzung) oder groß
 CLOUD_CTX_CHOICES = (16384, 32768, CLOUD_CTX)
 
@@ -105,7 +111,7 @@ CLOUD_CTX_CHOICES = (16384, 32768, CLOUD_CTX)
 def tasks_for(suite: str = "standard") -> list[dict]:
     if suite == "sammlung":
         return aufgaben.load("normal")
-    if suite in ("schwer", "sehrschwer", "sprachen", "ui5", "sqlscript"):
+    if suite in ("schwer", "sehrschwer", "sprachen", "ui5", "sqlscript", "abap"):
         return aufgaben.load(suite)
     if suite == "schwer":
         return aufgaben.load("schwer")
@@ -296,7 +302,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
     st = Settings(dest.parent / "einstellungen.json")
     for k in SETTING_KEYS:
         st.values[k] = base_settings.get(k, st.values.get(k))
-    st.values.update(model=model, permission_mode="alles", github_token="", unattended=True, nachschlagen_messen=task.get("stufe") == "ui5")
+    st.values.update(model=model, permission_mode="alles", github_token="", unattended=True, nachschlagen_messen=task.get("stufe") in NACHSCHLAGEN)
     if num_ctx:
         st.values["num_ctx"] = num_ctx
     events: list[dict] = []
@@ -381,7 +387,7 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
             **({"beweis": befund["status"],
                 "befund": {k: befund.get(k) for k in ("grund", "vorher", "gegenprobe", "alte_tests", "sekunden")}}
                if befund else {}),
-            **({"nachschlagen": [q.titel for q in agent._quellen]} if task.get("stufe") == "ui5" else {}),
+            **({"nachschlagen": [q.titel for q in agent._quellen]} if task.get("stufe") in NACHSCHLAGEN else {}),
             "seconds": round((stats.get("total_ms") or 0) / 1000, 1),
             "calls": len(stats.get("calls") or []),
             "out_tokens": stats.get("completion_tokens") or 0,

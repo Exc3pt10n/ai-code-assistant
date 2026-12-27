@@ -522,3 +522,102 @@ END
 
 ENDCLASS.""")},
 })
+
+
+LOESUNGEN.update({
+    "abap_sap_alv": {"src/zumsatz_liste.prog.abap": _lies("abap_sap_alv", "src/zumsatz_liste.prog.abap").replace(
+        """    LOOP AT ct_umsaetze INTO DATA(ls_umsatz).
+      WRITE: / ls_umsatz-kunde, ls_umsatz-name, ls_umsatz-umsatz, ls_umsatz-waehrung.
+    ENDLOOP.
+""", """    TRY.
+        cl_salv_table=>factory(
+          IMPORTING r_salv_table = DATA(lo_alv)
+          CHANGING  t_table      = ct_umsaetze ).
+        lo_alv->get_functions( )->set_all( abap_true ).
+        DATA(lo_anzeige) = lo_alv->get_display_settings( ).
+        lo_anzeige->set_striped_pattern( abap_true ).
+        lo_anzeige->set_list_header( 'Umsatz je Kunde' ).
+        DATA(lo_spalten) = lo_alv->get_columns( ).
+        lo_spalten->set_optimize( abap_true ).
+        lo_spalten->get_column( 'MANDT' )->set_technical( abap_true ).
+        lo_alv->get_aggregations( )->add_aggregation( columnname  = 'UMSATZ'
+                                                      aggregation = if_salv_c_aggregation=>total ).
+        lo_alv->get_sorts( )->add_sort( 'NAME' ).
+        lo_alv->display( ).
+      CATCH cx_salv_msg cx_salv_not_found cx_salv_data_error cx_salv_existing INTO DATA(lx_fehler).
+        MESSAGE lx_fehler->get_text( ) TYPE 'I'.
+    ENDTRY.
+""")},
+    "abap_sap_reparieren": {"src/zbestand_alv.prog.abap": _lies("abap_sap_reparieren", "src/zbestand_alv.prog.abap")
+                            .replace("EXPORTING r_salv_table", "IMPORTING r_salv_table")
+                            .replace("set_all_functions(", "set_all(").replace("set_zebra(", "set_striped_pattern(")
+                            .replace("set_title(", "set_list_header(")
+                            .replace("lo_spalten->get_column( 'MATERIAL' )->set_key(",
+                                     "CAST cl_salv_column_table( lo_spalten->get_column( 'MATERIAL' ) )->set_key(")
+                            .replace("set_column_text(", "set_medium_text(")
+                            .replace("column = 'MENGE' descending = abap_true",
+                                     "columnname = 'MENGE' sequence = if_salv_c_sort=>sort_down")
+                            .replace("cx_salv_message", "cx_salv_msg cx_salv_not_found cx_salv_data_error cx_salv_existing")},
+    "abap_sap_mail": {"src/zcl_rechnung_mail.clas.abap": _lies("abap_sap_mail", "src/zcl_rechnung_mail.clas.abap").replace(
+        "  METHOD sende.\n", """  METHOD sende.
+    TRY.
+        DATA(lo_mail) = cl_bcs=>create_persistent( ).
+        DATA(lo_dokument) = cl_document_bcs=>create_document(
+          i_type    = 'HTM'
+          i_text    = it_html
+          i_subject = CONV so_obj_des( iv_betreff ) ).
+        lo_dokument->add_attachment(
+          i_attachment_type    = 'PDF'
+          i_attachment_subject = CONV so_obj_des( iv_dateiname )
+          i_attachment_size    = CONV so_obj_len( xstrlen( ix_pdf ) )
+          i_att_content_hex    = cl_document_bcs=>xstring_to_solix( ix_pdf ) ).
+        lo_mail->set_document( lo_dokument ).
+        lo_mail->set_message_subject( iv_betreff ).
+        lo_mail->add_recipient( cl_cam_address_bcs=>create_internet_address( CONV #( iv_empfaenger ) ) ).
+        lo_mail->set_send_immediately( abap_true ).
+        lo_mail->send( ).
+        COMMIT WORK.
+      CATCH cx_bcs INTO DATA(lx_fehler).
+        RAISE EXCEPTION TYPE zcx_rechnung_mail
+          EXPORTING
+            previous = lx_fehler.
+    ENDTRY.
+""")},
+    "abap_sap_http": {"src/zcl_kurs_abruf.clas.abap": _lies("abap_sap_http", "src/zcl_kurs_abruf.clas.abap").replace(
+        "  METHOD lies_json.\n", """  METHOD lies_json.
+    DATA lv_status TYPE i.
+
+    cl_http_client=>create_by_url(
+      EXPORTING
+        url                = iv_url
+      IMPORTING
+        client             = DATA(lo_client)
+      EXCEPTIONS
+        argument_not_found = 1
+        plugin_not_active  = 2
+        internal_error     = 3
+        OTHERS             = 4 ).
+    IF sy-subrc <> 0.
+      RAISE EXCEPTION TYPE zcx_kurs_abruf.
+    ENDIF.
+
+    lo_client->request->set_method( if_http_request=>co_request_method_get ).
+    lo_client->request->set_header_field( name = 'Accept' value = 'application/json' ).
+
+    lo_client->send( EXCEPTIONS http_communication_failure = 1 http_invalid_state = 2 http_processing_failed = 3 OTHERS = 4 ).
+    IF sy-subrc = 0.
+      lo_client->receive( EXCEPTIONS http_communication_failure = 1 http_invalid_state = 2 http_processing_failed = 3 OTHERS = 4 ).
+    ENDIF.
+    IF sy-subrc <> 0.
+      lo_client->close( ).
+      RAISE EXCEPTION TYPE zcx_kurs_abruf.
+    ENDIF.
+
+    lo_client->response->get_status( IMPORTING code = lv_status ).
+    rv_json = lo_client->response->get_cdata( ).
+    lo_client->close( ).
+    IF lv_status <> 200.
+      RAISE EXCEPTION TYPE zcx_kurs_abruf.
+    ENDIF.
+""")},
+})
