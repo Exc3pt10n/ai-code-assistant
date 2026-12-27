@@ -164,6 +164,7 @@
  "Für Cloud-Modelle musst du in Ollama angemeldet sein: im Ollama-Programm unter Einstellungen anmelden oder im Terminal `ollama signin` ausführen. (": "For cloud models you must be signed in to Ollama: sign in under Settings in the Ollama app or run `ollama signin` in the terminal. (",
  "Die Nutzungsgrenze deines Ollama-Kontos für Cloud-Modelle ist erreicht. Später erneut versuchen oder ein lokales Modell wählen. (": "Your Ollama account has reached its usage limit for cloud models. Try again later or choose a local model. (",
  "Modell-Server nicht erreichbar ({0}): {1}": "Model server not reachable ({0}): {1}",
+ "Das Modell hat nach {0} Minuten noch nicht geantwortet. Entweder ist es für diesen PC zu groß, dann hilft ein kleineres Modell oder ein kleineres Gedächtnis, oder der Modell-Server hängt, dann hilft ein Neustart von Ollama.": "The model has not answered after {0} minutes. Either it is too large for this PC, then a smaller model or a smaller memory helps, or the model server is stuck, then restarting Ollama helps.",
  "Löschen fehlgeschlagen (HTTP {0}): {1}": "Deleting failed (HTTP {0}): {1}",
  "Modell-Server nicht erreichbar: {0}": "Model server not reachable: {0}",
  "Dieser Server unterstützt keine Downloads. Bitte Modell dort laden.": "This server does not support downloads. Please load the model there.",

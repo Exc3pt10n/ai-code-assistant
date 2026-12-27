@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.54 – 27.12.2026
+
+**Behoben**
+- **Zeilenenden im Linux:** Unter Windows speichert Git Textdateien mit anderen Zeilenenden als im Repository. Im Linux zum Testen scheiterten deshalb Shell-Skripte, und Prüfprogramme meldeten tausende Fehler, die es im Projekt nicht gibt. Jetzt bekommen die Dateien dort die Zeilenenden aus dem Repository. Dein Projekt bleibt, wie es ist.
+- **Geduld ohne starke Grafikkarte:** Brauchte ein lokales Modell länger als zehn Minuten, um einen großen Auftrag zu lesen, brach die App ab und meldete „Modell-Server nicht erreichbar“. Jetzt wartet sie bis zu 30 Minuten. Reicht auch das nicht, sagt sie, was hilft.
+
 ## 0.30.53 – 27.12.2026
 
 **Behoben**

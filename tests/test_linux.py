@@ -118,6 +118,38 @@ def test_copy_leaves_out_secrets_links_and_big_folders(tmp_path):
         assert {t.name for t in tar} == {"src", *da} and all(t.uid == 1000 for t in tar)
 
 
+def test_windows_line_endings_become_lf_only_where_git_keeps_lf(tmp_path):
+    def git(*a):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false", *a], cwd=tmp_path, check=True,
+                       capture_output=True)
+    git("init", "-q")
+    (tmp_path / ".gitattributes").write_bytes(b"*.bat text eol=crlf\n")
+    (tmp_path / "ä b.sh").write_bytes(b"echo 1\necho 2\n")
+    (tmp_path / "start.bat").write_bytes(b"echo 1\r\n")
+    (tmp_path / "alt.txt").write_bytes(b"im Repository mit CRLF\r\n")
+    (tmp_path / "bild.bin").write_bytes(b"\x00\r\n\x01")
+    git("add", "-A")
+    git("commit", "-q", "-m", "x")
+    (tmp_path / "ä b.sh").write_bytes(b"echo 1\r\necho 3\r\n")       # so legt Git für Windows die Datei hin
+    (tmp_path / "neu.txt").write_bytes(b"noch nicht in Git\r\n")
+    lf = linux.windows_zeilenenden(tmp_path)
+    assert lf == {"ä b.sh"}
+    f = io.BytesIO()
+    assert linux.packen(tmp_path, linux.dateien(tmp_path)[0], f, lf) == []
+    f.seek(0)
+    with tarfile.open(fileobj=f) as tar:
+        inhalt = {t.name: tar.extractfile(t).read() for t in tar if t.isfile()}
+    assert inhalt["ä b.sh"] == b"echo 1\necho 3\n"
+    for n in ("start.bat", "alt.txt", "bild.bin", "neu.txt"):
+        assert inhalt[n] == (tmp_path / n).read_bytes(), n
+    assert (tmp_path / "ä b.sh").read_bytes().count(b"\r\n") == 2        # das Projekt selbst bleibt, wie es ist
+
+
+def test_line_endings_without_git(tmp_path):
+    (tmp_path / "a.txt").write_bytes(b"x\r\n")
+    assert linux.windows_zeilenenden(tmp_path) == set()
+
+
 def test_version_and_engine():
     assert linux._version("wslc version 3.0.5.0") == (3, 0, 5) >= linux.MINDEST > linux._version("2.9.1") > linux._version("?")
     assert linux._ist_wslc("wslc.exe") and not linux._ist_wslc("/usr/bin/docker")
@@ -171,8 +203,10 @@ def test_time_limit_holds_when_a_helper_keeps_the_output_open():
 # ---------------------------------------------------------------- Mit echtem Container
 @pytest.fixture(scope="session")
 def docker():
-    d = linux.motor()
     echt = os.environ.get("KERN_LINUX_ECHT") == "1"
+    if os.environ.get("GITHUB_ACTIONS") and not echt:        # dort läuft das im Job „wegwerf-linux“. Beim Fragen von wslc in den
+        pytest.skip("eigener Job wegwerf-linux")             # anderen Jobs blieben Windows-Rechner mehrmals ganz stehen (27.12.2026)
+    d = linux.motor()
     if not d or not echt and linux._kurz([d, "image", "inspect", linux.ABBILD])[0]:
         assert not echt, "Docker fehlt"
         pytest.skip("Docker mit dem Abbild fehlt")

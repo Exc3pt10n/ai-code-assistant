@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.54 – December 27, 2026
+
+**Fixed**
+- **Line endings in the Linux:** On Windows, Git stores text files with different line endings than in the repository. In the Linux for testing, shell scripts therefore failed, and linters reported thousands of errors that do not exist in the project. Files now get the line endings from the repository there. Your project stays as it is.
+- **Patience without a strong graphics card:** If a local model needed more than ten minutes to read a large task, the app gave up and said “Model server not reachable”. It now waits up to 30 minutes. If that is not enough either, it tells you what helps.
+
 ## 0.30.53 – December 27, 2026
 
 **Fixed**

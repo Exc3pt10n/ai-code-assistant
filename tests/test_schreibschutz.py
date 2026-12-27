@@ -133,7 +133,8 @@ def test_real_task_writes_only_in_the_project(tmp_path, monkeypatch):
                           "Fertig."])
         ag = Agent(Project(str(p)), be, settings(tmp_path, permission_mode="alles", sandbox=True, selftest=False), ev.append)
         echt = ag.toolbox.ask
-        ag.toolbox.ask = lambda kind, d: "nein" if kind == "sandbox" else echt(kind, d)
+        # Vor dem Schreiben nach draußen fragt schon der Befehlsschutz. Auch nach einem Ja hält der Schreibschutz dicht
+        ag.toolbox.ask = lambda kind, d: {"sandbox": "nein", "command": "ja"}.get(kind) or echt(kind, d)
         ag.run_turn("Lege die Datei innen.txt an")
         assert (p / "innen.txt").exists() and not (ort / "aussen.txt").exists(), ev
         assert (p / "prog.txt").exists(), ev
