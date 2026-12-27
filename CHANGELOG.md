@@ -8,6 +8,25 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Zeilenenden im Linux:** Unter Windows speichert Git Textdateien mit anderen Zeilenenden als im Repository. Im Linux zum Testen scheiterten deshalb Shell-Skripte, und Prüfprogramme meldeten tausende Fehler, die es im Projekt nicht gibt. Jetzt bekommen die Dateien dort die Zeilenenden aus dem Repository. Dein Projekt bleibt, wie es ist.
 - **Geduld ohne starke Grafikkarte:** Brauchte ein lokales Modell länger als zehn Minuten, um einen großen Auftrag zu lesen, brach die App ab und meldete „Modell-Server nicht erreichbar“. Jetzt wartet sie bis zu 30 Minuten. Reicht auch das nicht, sagt sie, was hilft.
 
+## 0.30.53 – 27.12.2026
+
+**Behoben**
+- **Aufträge mit „Bericht“ oder „Übersicht“:** „Der Bericht zeigt falsche Summen, bitte korrigieren“ galt als Bitte um einen Bericht, und die App änderte nichts. Jetzt erkennt sie solche Sätze als Auftrag. Will das Modell nach einer Frage doch etwas ändern, fragt die App dich, statt es zu verbieten.
+- **Fragen bleiben Fragen:** „Kannst du mir sagen, wo …“ galt als Auftrag, und das Modell durfte ungefragt ändern. Jetzt antwortet es nur.
+- **„Führe die Tests aus“:** Bei roten Tests sollte das Modell gleich den Code ändern. Jetzt meldet es das Ergebnis und wartet auf dich.
+- **Tests, die schon vorher rot waren:** Die App hielt sie für eine Folge der Änderung, und das Modell suchte an der falschen Stelle. Jetzt prüft sie das in einer Kopie auf dem alten Stand und sagt es dir.
+- **Richtige Anzeige:** Abgelehnte oder gescheiterte Änderungen zählen nicht mehr als „geändert“.
+- **Kein Knopf zum Umsetzen nach „Hallo“:** Nach einem Gruß oder einer Frage bietet die App das nicht mehr an.
+
+## 0.30.52 – 27.12.2026
+
+**Behoben**
+- **App mitten im Auftrag beendet:** Bisher blieben die Änderungen in den Dateien, aber Verlauf und „Rückgängig“ waren weg. Jetzt sichert die App während der Arbeit. Beim nächsten Öffnen ist alles bis dahin noch da, und du kannst es zurücknehmen oder fortsetzen. Das gilt auch nach einem Absturz.
+- **Abgebrochene Antworten:** Riss die Verbindung zum Modell auf deinem PC mitten im Satz ab, sah die halbe Antwort fertig aus. Jetzt steht darunter, dass sie unvollständig ist.
+- **Leere Antworten:** Schreibt ein Modell gar nichts, sagt die App das und was du tun kannst.
+- **Verständliche Fehler vom Modell-Server:** Reicht der Speicher nicht, fehlt das Modell oder ist es abgestürzt, steht das jetzt in einem Satz da, mit einem Rat.
+- **Fehler beim Start:** Die Oberfläche fragte den Stand manchmal ab, bevor sie ganz geladen war. Hinweise wie „Was ist neu“ konnten dann ausbleiben.
+
 ## 0.30.51 – 27.12.2026
 
 **Behoben**

@@ -8,6 +8,25 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Line endings in the Linux:** On Windows, Git stores text files with different line endings than in the repository. In the Linux for testing, shell scripts therefore failed, and linters reported thousands of errors that do not exist in the project. Files now get the line endings from the repository there. Your project stays as it is.
 - **Patience without a strong graphics card:** If a local model needed more than ten minutes to read a large task, the app gave up and said “Model server not reachable”. It now waits up to 30 minutes. If that is not enough either, it tells you what helps.
 
+## 0.30.53 – December 27, 2026
+
+**Fixed**
+- **Tasks that mention a “report” or “overview”:** “The report shows wrong totals, please fix” was taken as a request for a report, and the app changed nothing. It now recognizes such sentences as a task. If the model still wants to change something after a question, the app asks you instead of refusing.
+- **Questions stay questions:** “Can you tell me where …” was taken as a task, and the model was allowed to make changes without asking. It now only answers.
+- **“Run the tests”:** When tests failed, the model was told to change the code right away. It now reports the result and waits for you.
+- **Tests that already failed before:** The app blamed them on the change, and the model looked in the wrong place. It now checks this in a copy of the old state and tells you.
+- **Correct display:** Changes that were declined or failed no longer count as “changed”.
+- **No button to implement after “Hello”:** The app no longer offers this after a greeting or a question.
+
+## 0.30.52 – December 27, 2026
+
+**Fixed**
+- **App closed in the middle of a task:** So far the changes stayed in the files, but the history and “Undo” were gone. The app now saves while it works. When you open it again, everything up to that point is still there, and you can undo it or continue. This also applies after a crash.
+- **Answers that broke off:** If the connection to the model on your PC broke in the middle of a sentence, the half answer looked finished. It now says below that it is incomplete.
+- **Empty answers:** If a model writes nothing at all, the app says so and what you can do.
+- **Clear errors from the model server:** If there is not enough memory, the model is missing or it crashed, the app now says so in one sentence, with advice.
+- **Error at startup:** The interface sometimes asked for the current state before it had fully loaded. Notices such as “What’s new” could then be missing.
+
 ## 0.30.51 – December 27, 2026
 
 **Fixed**

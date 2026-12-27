@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, geheimdateien, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, geheimdateien, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -172,7 +172,7 @@ _JA_NEIN = re.compile(r"^\W*(?:ja|nein|jein|yes|no)\b\W", re.IGNORECASE)
 def only_asks(text: str, answer: str = "") -> bool:
     """Reine Frage ohne Bitte um eine Änderung? Mit answer: auch, wenn nach dem Fragezeichen noch etwas steht und
     das Modell mit Ja oder Nein geantwortet hat."""
-    if ohneauftrag.frage_ohne_zeichen(text) and not needs_write_access(text):
+    if ohneauftrag.frage_ohne_zeichen(text) and not needs_write_access(text) or absicht.nur_auskunft(text):
         return True
     if "?" not in text or _BITTE.search(text) or needs_write_access(text):
         return False
@@ -205,8 +205,10 @@ def is_report_request(text: str) -> bool:
             return True
     if any(FUNDE_BEHEBEN.search(s) and not _NUR_GEFRAGT.search(s) and not _NEGATED.search(s) for s in _SENTENCE.split(plain)):
         return False
-    if CHECK_ONLY.search(plain) and not (ACTION_WORDS.search(plain) or CREATE_WORDS.search(plain)):
+    if CHECK_ONLY.search(plain) and not (ACTION_WORDS.search(plain) or CREATE_WORDS.search(plain) or absicht.und_dann(plain)):
         return True
+    if absicht.baut_ein(plain) or not absicht.bittet_um_bericht(plain, REPORT_WORDS):                                  # „Füge der Rechnung eine Zusammenfassung hinzu“
+        return False
     plain = re.sub(r"[\w.$]+\s*\(", " ", plain)                 # Funktions-/Methodennamen
     plain = re.sub(r"[\w./\\-]+\.[A-Za-z]{1,5}\b", " ", plain)  # Dateinamen samt Ordner („berichte/monat.py“)
     rep = REPORT_WORDS.search(plain)
@@ -1476,12 +1478,12 @@ class Agent:
         last = next((m for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), None)
         return bool(last) and any(x in str(last.get("content") or "")
                                   for x in ("[Read-only: the user allowed", "[Chat mode: the user wants",    # bis 0.21.0
-                                            ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60]))
+                                            ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60], ohneauftrag.TEST_HINWEIS[1:50]))
 
     def _vorige_frage(self) -> str:
         """Der vorige Auftrag dieser Unterhaltung samt Hinweisen, wenn er nur eine Antwort verlangte, sonst ""."""
         last = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), "")
-        return last if any(x in last for x in (ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60],
+        return last if any(x in last for x in (ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60], ohneauftrag.TEST_HINWEIS[1:50],
                                                "[This is a request for an answer in the chat")) else ""
 
     def free_chat(self) -> bool:
@@ -2365,6 +2367,31 @@ class Agent:
             if self._TEST_CASE_RE.search(text):
                 return True
         return False
+
+    def _stand_davor_testen(self, tid) -> None:
+        """Rot nach der Änderung, und niemand weiß, ob das vorher schon so war: die Tests einmal in einer Kopie auf dem alten
+        Stand laufen lassen (gesehen 27.12.2026: Nach einer Änderung an der README sollte das Modell fremde Fehler beheben)."""
+        if self._vorher_bekannt:
+            return
+        self._vorher_bekannt = True
+        proj, alt = self.project, dict(self.toolbox.changes.originals)
+        befehl = proj.detect_test_command()
+        if not alt or not befehl or "abapunit" in befehl:
+            return
+        self.emit({"type": "notice", "turn": tid, "text":
+                   sprache.t("Tests rot – AI Code Assistant prüft in einer Kopie, ob sie das schon vor der Änderung waren …")})
+        try:
+            neu = {rel: p.read_bytes() if (p := proj.root / rel).is_file() else None for rel in alt}
+            v = beweis.Vorlage(root=proj.root, alt=alt, neu=neu, dateien=proj._list_paths(), art="tests", befehl=befehl,
+                               env=self.toolbox._command_env(befehl),
+                               schutz=self.settings.get("sandbox") is True and beweis._schutz_da())
+            with beweis.Kopie(v, lambda: self._stop) as k:
+                k.stand(False, False)
+                lauf = beweis.Laeufer(k, lambda: self._stop).lauf(k.schutz() if v.schutz else None, nur=[])
+            if not lauf.ok and not lauf.zeit_um:
+                self._vorher_rot = set(failing_tests(lauf.text, 500))
+        except (beweis.Unpruefbar, beweis.Gestoppt, OSError):
+            pass                                   # dann gilt wie bisher: Das Modell soll es sich ansehen
 
     def _nur_altlasten(self, out: str) -> list[str]:
         """Namen der roten Tests, wenn alle davon schon vor der ersten Änderung rot waren, sonst leer. Nur wenn die Ausgabe
@@ -3459,7 +3486,9 @@ class Agent:
         # Zweig- und Dateinamen wie fix/netto-runden sind kein Fehlerauftrag (gesehen 18.12.2026, C1)
         if not test_cmd or not FIX_WORDS.search(re.sub(r"\S+/\S+", " ", text)) or is_question(text):
             return "", False
-        self.emit({"type": "notice", "turn": tid, "text": sprache.t("AI Code Assistant führt zuerst die Tests aus …")})
+        nur_melden = self.toolbox.auftrag is not None and self.toolbox.auftrag.nur_frage
+        self.emit({"type": "notice", "turn": tid, "text": sprache.t("AI Code Assistant führt die Tests aus …") if nur_melden else
+                   sprache.t("AI Code Assistant führt zuerst die Tests aus …")})
         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
         if sprache.beginnt(r.summary, "abgelehnt"):
             return "", False
@@ -3470,9 +3499,13 @@ class Agent:
                          "AI Code Assistant prüft stattdessen mit einem eigenen Prüfskript.", miss) + self._pakete_hinweis(test_cmd)})
             self._no_runner_cmd = test_cmd
             return "", False
+        self._vorher_bekannt = True
         if r.ok:
             return f"\n\n[AI Code Assistant ran `{test_cmd}`: all tests pass.]", False
         self._vorher_rot = set(failing_tests(r.text, 500))
+        if nur_melden:      # „Führe die Tests aus.“ (gesehen 27.12.2026: Die App verlangte vom Modell, den Fehler gleich zu beheben)
+            return self._fremd("\n\n[AI Code Assistant ran `" + test_cmd + "`: some tests FAIL. The user has not asked for a fix. "
+                               "Real output:]\n" + r.text), False
         if TESTS_ANPASSEN.search(text):
             # Die roten Tests können mit dem Auftrag nichts zu tun haben, und „nicht die Tests ändern“ wäre hier falsch
             # (gesehen 24.12.2026: drei Tests, die unter Windows immer rot sind, und der Auftrag „bring die Tests auf Stand“)
@@ -3800,10 +3833,11 @@ class Agent:
                                       and (only_asks(text) or ohneauftrag.kein_auftrag(text) or ohneauftrag.nicht_verstanden(text)))
             nachtrag = bool(vorher) and not (cmd or kommentare or report_mode or free or nur_frage
                                              or self.settings.get("unattended")) and ohneauftrag.rueckmeldung(text, bool(atts))
-            nur_frage = nur_frage or nachtrag
+            tests_nur = not (cmd or kommentare or report_mode or free or nur_suche) and absicht.nur_tests(text)
+            nur_frage = nur_frage or nachtrag or tests_nur
             erklaeren = (report_mode or nur_frage) and not nur_suche and (
                 ohneauftrag.will_verstehen(text) or nachtrag and ohneauftrag.ERKLAER_HINWEIS[1:40] in vorher)
-            self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage, letzte, nur_suche, report_mode)
+            self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage or report_mode and not (chat_mode or cmd), letzte, nur_suche, report_mode)
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting '" + sprache.t("Nur lesen") + "'). "
@@ -3817,7 +3851,8 @@ class Agent:
                            "\n[The user now allows changes: the tools for editing files and running commands are "
                            "available again. Earlier read-only notes no longer apply.]"
                            if self._was_read_only() and not nur_frage else "") + (
-                               ohneauftrag.SUCH_HINWEIS if nur_suche else ohneauftrag.FRAGE_HINWEIS if nur_frage else "")
+                               ohneauftrag.SUCH_HINWEIS if nur_suche else ohneauftrag.TEST_HINWEIS if tests_nur
+                               else ohneauftrag.FRAGE_HINWEIS if nur_frage else "")
             if erklaeren:
                 report_note += ohneauftrag.ERKLAER_HINWEIS + (
                     ohneauftrag.NOCHMAL_HINWEIS if letzte and ohneauftrag.nicht_verstanden(text) else "")
@@ -3851,6 +3886,7 @@ class Agent:
             self.history[-1]["content"] += self._folder_rules(tid, list(at_files) + self._inlined_now)   # H2
             self._no_runner = self._runner_pfad = self._no_runner_cmd = None
             self._vorher_rot = set()   # Tests, die schon vor der ersten Änderung rot waren
+            self._vorher_bekannt = False       # liefen die Tests schon auf dem Stand vor dem Auftrag?
             self.toolbox.allow_test_removal = testschutz.entfernen_verlangt(text)
             self.toolbox.tests_vorher = {}
             self.toolbox.turn_allowed = set()   # „Erlauben“ gilt für diesen Auftrag – ab dem ersten Testlauf
@@ -4672,6 +4708,8 @@ class Agent:
                             final = True
                             break
                         self._verified(tid, "tests" if by_tests else "build", False, r.summary)
+                        if by_tests:
+                            self._stand_davor_testen(tid)
                         alt = self._nur_altlasten(r.text) if by_tests else []
                         if alt and altlasten_gesagt:
                             final = True               # einmal darauf hingewiesen: nicht weiter um fremde Fehler drehen
@@ -4697,6 +4735,9 @@ class Agent:
                         self.history.append({"role": "user", "content": pending_note +
                                              ("The tests FAIL after your change." if by_tests else
                                               "The project does NOT compile after your change.") +
+                                             (" These already failed BEFORE your change and are not your concern unless the task is "
+                                              "about them: " + self._fremd(", ".join(sorted(schon)[:10])) + "." if by_tests and
+                                              (schon := self._vorher_rot & set(failing_tests(r.text, 500))) and not tests_fail else "") +
                                              " Real output:\n" + self._fremd(r.text) +
                                              ("\nFix the program code with edit_file. Change a test only where the task "
                                               "changes the expected result." if by_tests and TESTS_ANPASSEN.search(text) else
@@ -4802,7 +4843,9 @@ class Agent:
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
                         r = self._run_helper(tid, sid, c["arguments"], calls_stats)
-                    elif report_mode and c["name"] != "run_in_linux" and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS):
+                    elif report_mode and c["name"] != "run_in_linux" and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS) \
+                            and not (c["name"] in ("edit_file", "write_file") and self.toolbox.auftrag.nur_frage
+                                     and not self.settings.get("unattended")):     # dort fragt die App den Nutzer
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "
                                        "changes or commands. Answer in the chat now.", sprache.t("Nur Antwort gewünscht – "
                                        "keine Änderung"), ok=False)
@@ -4834,6 +4877,7 @@ class Agent:
                         if r.ok and not sprache.beginnt(r.summary, "Datei ist schon so") and \
                                 c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file"):
                             edits_done += 1
+                            report_mode = report_mode and chat_mode    # der Nutzer hat zugestimmt: doch ein Auftrag, also auch prüfen
                             geaendert_at = _step
                             unverified = True
                             self._plan_update(tid)
@@ -5140,6 +5184,14 @@ class Agent:
             if files:     # für „Test schreiben lassen“ in der nächsten Runde
                 self._prev_changed = [p for p in (f.get("path", "") if isinstance(f, dict) else str(f)
                                                   for f in files) if p and not is_selftest_name(p)]
+            if not error and not self._stop and not getattr(self, "_circle_stop", False) and not any(
+                    m.get("role") == "assistant" and str(m.get("content") or "").strip()
+                    for m in self.history[max((i for i, m in enumerate(self.history) if m.get("_turn") == tid), default=0):]):
+                # Sonst stünden da nur Zeit und Token, und der Nutzer wüsste nicht, ob noch etwas kommt
+                self.emit({"type": "notice", "turn": tid, "text":
+                           sprache.t("Das Modell hat nichts dazu geschrieben. Was es geändert hat, steht unten.") if files else
+                           sprache.t("Das Modell hat keine Antwort geschrieben, auch nicht auf Nachfrage. Schick den Auftrag noch "
+                                     "einmal oder wähle ein anderes Modell.")})
             result["mode"] = "chat" if self.settings.get("work_mode") == "chat" else "code"
             if getattr(self, "_lint", None):
                 result["lint"] = self._lint
@@ -5190,7 +5242,7 @@ class Agent:
                           "actions": [{"label": sprache.t("Anderes Modell wählen …"), "act": "model"},
                                       {"label": sprache.t("Stoppen – Stand behalten"), "act": "stop"}],
                           "own_label": sprache.t("Hinweis geben …")}
-                elif not ch and not files and last and _asks_for_info(last) \
+                elif not ch and not files and last and _asks_for_info(last) and not self.toolbox.auftrag.nur_lesen \
                         and self.settings.get("work_mode", "code") != "chat":
                     ch = self._info_choices(text, last)          # K3: berechtigte Rückfrage als Auswahl
                 if ch:

@@ -125,6 +125,10 @@ def aussetzer(model: str | None, msg: str, code: int = 0, warten: float = 0) -> 
     return bool(_AUSSETZER.search(msg)) and not _GRENZE.search(msg)
 
 
+def abgerissen() -> str:
+    return sprache.t("Die Verbindung zum Modell-Server brach mitten in der Antwort ab. Die Antwort oben ist unvollständig.")
+
+
 def cloud_error(model: str | None, msg: str) -> str:
     """Fehler eines Cloud-Modells verständlich machen (Anmeldung, Nutzungsgrenze)."""
     if not is_cloud_model(model):
@@ -209,7 +213,7 @@ def _post_stream(url: str, payload: dict, timeout: float = GEDULD):
     except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         text = sprache.t("Modell-Server nicht erreichbar ({0}): {1}", url, e)
         grund = getattr(e, "reason", e)
-        if isinstance(grund, TimeoutError) and timeout >= GEDULD:
+        if isinstance(grund, TimeoutError) and timeout >= GEDULD and not is_cloud_model(payload.get("model")):
             raise BackendError(sprache.t("Das Modell hat nach {0} Minuten noch nicht geantwortet. Entweder ist es für diesen PC zu groß, "
                                          "dann hilft ein kleineres Modell oder ein kleineres Gedächtnis, oder der Modell-Server hängt, "
                                          "dann hilft ein Neustart von Ollama.", round(timeout / 60))) from None
@@ -571,7 +575,7 @@ class OllamaBackend:
             yield from resp
         except (ConnectionError, http.client.HTTPException) as e:
             if not is_cloud_model(model):
-                raise
+                raise BackendError(abgerissen() + f" ({e})") from None
             raise Voruebergehend(sprache.t("Die Verbindung zum Cloud-Modell brach mitten in der Antwort ab.") + f" ({e})") from None
 
     def chat(self, model: str, messages: list[dict], tools: list | None, num_ctx: int,
@@ -661,8 +665,10 @@ class OllamaBackend:
                         res.gen_ms = msg["eval_duration"] / 1e6
                     if msg.get("load_duration") is not None:
                         res.load_ms = msg["load_duration"] / 1e6
-        if not fertig and not res.cut and is_cloud_model(model):
+        if not fertig and not res.cut:
             # Ohne „done“ ist die Antwort laut Ollama unvollständig, auch bei HTTP 200. Sonst gälte der Anfang als ganze Antwort.
+            if not is_cloud_model(model):            # lokal ist meist Ollama beendet worden: nicht von selbst neu fragen
+                raise BackendError(abgerissen())
             raise Voruebergehend(sprache.t("Die Verbindung zum Cloud-Modell brach mitten in der Antwort ab."))
         res.content = "".join(parts)
         res.thinking = "".join(think_parts)
@@ -749,9 +755,10 @@ class OpenAIBackend:
         res = ChatResult()
         parts = []
         calls: dict[int, dict] = {}
+        fertig = False
         resp = _post_stream(self.url + "/v1/chat/completions", payload, GEDULD if is_cloud_model(model) else GEDULD_LOKAL)
         with resp:
-            for raw in resp:
+            for raw in OllamaBackend._zeilen(resp, model):
                 self.rx += 1
                 stop = should_stop()
                 if stop == "cut":
@@ -764,12 +771,14 @@ class OpenAIBackend:
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
+                    fertig = True
                     break
                 msg = json.loads(data)
                 if msg.get("usage"):
                     res.prompt_tokens = msg["usage"].get("prompt_tokens")
                     res.completion_tokens = msg["usage"].get("completion_tokens")
                 for ch in msg.get("choices") or []:
+                    fertig = fertig or bool(ch.get("finish_reason"))
                     if ch.get("finish_reason") == "length":
                         res.am_limit = True
                     d = ch.get("delta") or {}
@@ -784,6 +793,8 @@ class OpenAIBackend:
                         fn = tc.get("function") or {}
                         c["name"] += fn.get("name") or ""
                         c["args"] += fn.get("arguments") or ""
+        if not fertig and not res.cut:
+            raise BackendError(abgerissen())
         for c in calls.values():
             try:
                 args = json.loads(c["args"]) if c["args"] else {}
