@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.35 – December 27, 2026
+
+**Fixed**
+- **Feedback after an explanation:** If you only wrote what you see or have set after an answer (“I chose strategy 2 and the battery was still discharged”), the app took it for a task and allowed the model to make changes. It now stays a question, and the model is asked to check its last answer against it. If you ask for a change, it runs as before.
+- **What you say counts:** If the code does not fit what you set or saw, the model is asked to say so and name possible causes instead of assuming a different setting.
+- **Clear even after long thinking:** When the app interrupts long thinking about a question, it reminds the model of the plain explanation with a worked example and passes on fewer old notes. Until now it even asked the model to start with a change.
+
 ## 0.30.33 – December 27, 2026
 
 **New**

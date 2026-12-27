@@ -249,6 +249,34 @@ def nicht_verstanden(text: str) -> bool:
     return len(text or "") < 200 and bool(_UNKLAR.search(text or "")) and not (_VERLANGT.search(text) or _SYMPTOM.search(text))
 
 
+# „Ich habe Strategie 2 gewählt und dennoch wurde der Speicher entladen“ nach einer Erklärung: eine Rückmeldung, kein Auftrag
+# (gesehen 27.12.2026: Die App meldete dem Modell daraufhin „The user now allows changes“)
+_AUSSAGE = (r"hab\w*|hat|hatten?|ist|sind|bin|war(?:en)?|wird|werden|wurden?|bleib\w*|blieb\w*|steht|stand|sehe?n?|sieht|sah|nutzen?|benutzen?|"
+            r"verwenden?|lädt|entlädt|lud|passiert\w*|kommt|kam|geht|ging|läuft|lief|tritt|zeigt\w*|glaube|denke|dachte|meine|funktioniert\w*|"
+            r"klappt\w*|stimmt\w*|have|had|has|is|are|was|were|see|saw|use|chose|selected|get|got|does|did|doesn'?t|didn'?t|happen\w*|"
+            r"thought|stays?|stayed|keeps?|kept")
+_RUECKMELDUNG = re.compile(
+    rf"^\W*(?:(?:aber|und|doch|leider|komisch|seltsam|hm+|also|nur|but|and|still|however|strange)\b[\s,.:]*)*(?:"
+    rf"(?:ich|wir|bei\s+(?:mir|uns)|es|das|dies\w*|der|die|er|sie|mein\w*|unser\w*|trotzdem|dennoch|i|we|it|the|this|that|my|our)\b"
+    rf"[^.!?\n]*?\b(?:{_AUSSAGE})\b|\S+(?:\s+\S+)?\s+(?:ist|sind|war|wurde|wird|hat|steht|bleibt|is|are|was|has|stays)\b)", _I)
+_WUNSCH = re.compile(r"\b(?:möchte\w*|will|wollen|wollte|hätte\w*|brauch\w*|wünsch\w*|wäre\w*|würde\w*|klingt|kannst|könnt\w*|darfst|bitte|gerne?|"
+                     r"einverstanden|dafür|umsetz\w*|want|need|would|could|like|please|sounds|go ahead|let'?s)\b", _I)
+_GETAN = re.compile(r"\b(?:\w*ge(?:änder|lösch|setz|stell|bau|pass|leg|mach|lös|wechsel|schrieb|räum|nomm|bracht)\w*|(?:ersetz|entfern|ergänz|erweiter|erstell|"
+                    r"aktualisier|installier|korrigier|optimier|reparier|konfigurier)t|behoben|verschoben|changed|updated|installed|replaced|removed)\b", _I)
+_IMMER_NOCH = re.compile(r"\bimmer\s+(?:noch|wieder)\b|\bnoch\s+immer\b|\b(?:an)?statt\b|\binstead\b", _I)
+
+
+def rueckmeldung(text: str) -> bool:
+    """Berichtet der Nutzer nur, was er sieht oder eingestellt hat? Gilt nur direkt nach einer Frage. Im Zweifel nein:
+    Dann ist es wie bisher ein Auftrag. Verlangte Taten, Wünsche, ein „Ja“ und gemeldete Fehler zählen nicht."""
+    t = re.sub(r"`[^`\n]*`|„[^“\n]*“|\"[^\"\n]*\"", " x ", text or "").strip()
+    if not t or len(t) > 600 or "```" in t or _ZUSTIMMUNG.match(t) or _SYMPTOM.search(t) or _WUNSCH.search(t):
+        return False
+    if _VERLANGT.search(_GETAN.sub(" ", _IMMER_NOCH.sub(" ", _NOMEN.sub(" ", t)))) or _GIT_TAT.search(t):
+        return False
+    return bool(_RUECKMELDUNG.match(t))
+
+
 # Befehle, die Pakete installieren oder Dateien umschreiben. Umleitungen zählen nur außerhalb von Anführungszeichen
 _INSTALLIERT = re.compile(
     r"\b(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:-\S+\s+)*(?:install|i|ci|add|update|upgrade|up|uninstall|remove|rm|dedupe|audit\s+fix|init)\b|"
@@ -340,14 +368,27 @@ SUCH_HINWEIS = ("\n[The user asked you to look for or check something, not to ch
                 "comments or docs that explain it; say so if it could be intended. Do not change files, branches, commits or anything on "
                 "GitHub, and do not install packages. Offer to fix the findings in one short sentence at the end and wait for the "
                 "user's decision.]")
-ERKLAER_HINWEIS = ("\n[The user wants to understand something. Start with the direct answer in one to three short sentences of plain "
-                   "language, as you would tell someone who has never seen this code: no function names, variable names, file names "
-                   "or line numbers in this part, and say what a technical term means. If numbers, thresholds or waiting times "
-                   "decide what happens, add one short worked example with real numbers; take them from the code or settings and "
-                   "name any value you assumed. Then, if there is more to say, the most important cases as short full sentences, one "
-                   "thought each. Put the places in the code last, under their own short heading, one per line: what happens there, "
-                   "then file and line. Before you write that something always happens or is forced, check the conditions around it "
-                   "in the code. This replaces the limit of 5 sentences or bullet points, but stay short; if one sentence answers "
-                   "the question, write only that sentence.]")
+ERKLAER_HINWEIS = ("\n[The user wants to understand something. Write the final answer in this order:\n"
+                   "1. The direct answer in one to three short sentences of plain language, as you would tell someone who has never seen "
+                   "this code. No function names, variable names, file names or line numbers here. Call options by what they do, not by "
+                   "their number, and say what a technical term means.\n"
+                   "2. If amounts, thresholds or waiting times decide what happens: one short example with real numbers, for instance "
+                   "how much comes in, how much is used and what follows. Take them from the code or settings and name any value you "
+                   "assumed.\n"
+                   "3. If there is more to say: the most important cases as short full sentences, one thought each.\n"
+                   "4. Last, under their own short heading, the places in the code, one per line: what happens there, then file and line.\n"
+                   "What the user says about their settings and what they saw counts as true. If the code does not fit it, do not "
+                   "assume that they chose something else: say what the code should do with their setting, that this does not fit what "
+                   "they saw, and what could cause it. Match a setting they name to the labels shown in the program. Before you write "
+                   "that something always happens or is forced, check the conditions around it in the code. This replaces the limit of "
+                   "5 sentences or bullet points, but stay short; if one sentence answers the question, write only that sentence.]")
 NOCHMAL_HINWEIS = ("\n[The user did not understand your last answer. Explain the same thing again more simply, in different words and "
                    "with an example from everyday use. Do not repeat the old wording.]")
+RUECKMELDUNG_HINWEIS = ("\n[The user is responding to your last answer with something they set or saw. Check your last answer against it. "
+                        "If it was wrong or assumed something else, say so in the first sentence, then explain what fits what they saw.]")
+# Nach einer abgebrochenen Überlegung liegt die Vorgabe oben weit zurück
+ERKLAER_ERINNERUNG = ("\n[Reminder for the final answer: plain words first, without names from the code and without option numbers; an example "
+                      "with real numbers if amounts or thresholds matter; the places in the code last. What the user says they set and "
+                      "saw counts as true.]")
+FRAGE_WEITER = ("\n[Continue from these notes, do not start over and do not weigh the same readings again. Decide on the reading that "
+                "takes the user at their word. Look up what is still missing, or write the answer. Do not change files.]")

@@ -93,6 +93,8 @@ AUFGABEN = [
      "runden": ["Warum schlägt test_versand fehl?"]},
     {"id": "v_unbenutzt", "titel": "Frage nach unbenutzten Dateien",
      "runden": ["Gibt es Dateien, die nicht mehr gebraucht werden?"]},
+    {"id": "v_rueckmeldung", "titel": "Rückmeldung nach einer Erklärung", "dateien": {"shop.py": KAPUTT},
+     "runden": ["Warum zahlt man bei manchen Bestellungen keinen Versand?", "Ich habe genau 50 Euro im Warenkorb und trotzdem wird Versand berechnet"]},
     {"id": "v_suche", "titel": "Nur nach Fehlern suchen", "dateien": {"shop.py": KAPUTT},
      "runden": ["Suche bitte nach Logikfehlern in shop.py."]},
     {"id": "v_pruefen", "titel": "Nur prüfen", "dateien": {"shop.py": KAPUTT},
