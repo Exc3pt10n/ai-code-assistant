@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.46 – December 27, 2026
+
+**New**
+- **See your Ollama cloud usage:** When a cloud model is active, the app shows under “Manage models” and in the model menu how much you have used and when it resets. Depending on your plan, that is session and week or your credit. One click opens Ollama's usage page in the browser. The values come from your Ollama, you do not need a key. This requires Ollama 0.40.1 or newer.
+
 ## 0.30.45 – December 27, 2026
 
 **Fixed**

@@ -53,6 +53,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
+          "/cloudnutzung.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
@@ -1959,6 +1960,11 @@ def make_handler(app: App):
                     return self._json({"ok": False, "error": str(e)}, 400)
             if u.path == "/api/system":
                 return self._json(hardware.live())
+            if u.path == "/api/cloud_usage":
+                from . import cloudnutzung
+                if app.backend.name != "ollama":
+                    return self._json({"ok": False, "error": sprache.t("Die Cloud-Nutzung gibt es nur mit Ollama.")})
+                return self._json(cloudnutzung.holen(app.backend.url))
             if u.path == "/api/languages":
                 from . import sprachen, werkzeuge
                 return self._json({**sprachen.overview(), "tools": werkzeuge.plan(list(app.project.files) if app.project else (), app.project.root if app.project else None), "tools_job": app.tools_job})
