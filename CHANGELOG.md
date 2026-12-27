@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.37 – 27.12.2026
+
+**Geändert**
+- **Kürzere Erklärungen:** Nach der einfachen Antwort soll das Modell ein Zahlenbeispiel mit nur einem Fall geben, dazu höchstens drei weitere Fälle und drei Stellen im Code, das Wichtigste zuerst. Mehr kommt nur, wenn du nach allen fragst. Bei „Warum …?“ soll es vorher alle Einstellungen durchgehen, die zu deiner Beobachtung führen können.
+
 ## 0.30.35 – 27.12.2026
 
 **Behoben**

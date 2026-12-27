@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.37 – December 27, 2026
+
+**Changed**
+- **Shorter explanations:** After the plain answer the model is asked to give a worked example with only one case, then at most three further cases and three places in the code, most important first. You get more only if you ask for all of them. For “Why …?” it is asked to first go through every setting that can lead to what you saw.
+
 ## 0.30.35 – December 27, 2026
 
 **Fixed**
