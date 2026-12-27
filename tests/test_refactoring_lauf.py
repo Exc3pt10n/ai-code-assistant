@@ -95,7 +95,7 @@ NODE_ROT = "[eval]:1\nthrow new Error('f(2) expected 4')\n^\n\nError: f(2) expec
 def test_alarm_only_for_errors_about_the_code(tmp_path, ausgabe, alarm):
     _a, _ev, tools = _lauf(tmp_path, [("read_file", {"path": "a.py"}), _aendern(0), LINT, *map(_aendern, range(1, 5))],
                            {"a.py": "w = 0\r\n", "lint.py": _drucker(ausgabe)})
-    mit = [t for t in tools if "still not right" in t]
+    mit = [t for t in tools if "ONE small experiment" in t]
     assert len(mit) == alarm and all("␍" not in t and "potentially fixable" not in t for t in mit)
 
 

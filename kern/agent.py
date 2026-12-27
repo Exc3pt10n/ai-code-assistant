@@ -854,6 +854,8 @@ JETZT_ANTWORTEN = ("[Step limit reached. Do not call any more tools. Answer the 
                    "and say clearly what you could not check.]")
 IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
+NEUE_FEHLER_MAX = 6     # so oft darf ein anderer roter Test an die Stelle des vorigen treten, ohne als Stillstand zu zählen
+NACHPRUEFEN = 3         # Schritte, um eine noch ungeprüfte Änderung zu testen, bevor wegen Stillstand Schluss ist
 IDLE_STOP = 5           # … und nach so vielen aufhören
 REPEAT_STOP = 8         # Notbremse: so viele übersprungene Wiederholungen
 
@@ -2580,7 +2582,11 @@ class Agent:
         return None
 
     def _note_progress(self, out: str) -> None:
-        """Bester Prüfstand dieses Auftrags; „at“ = Schritt der letzten Verbesserung (für Q2)."""
+        """Bester Prüfstand dieses Auftrags; „at“ = Schritt der letzten Verbesserung (für Q2).
+
+        „stuck“ zählt rote Läufe ohne Fortschritt seit dem letzten grünen Stand. Gesehen 27.12.2026: Vor dem Umbau war alles
+        grün, besser ging es also nie. Rote Läufe aus zwei verschiedenen, jeweils gelösten Teilen zählten zusammen, und der
+        Auftrag endete eine Prüfung vor dem Ziel."""
         prog = getattr(self, "_prog", None)
         sc = self._test_score(out)
         if prog is None or sc is None:
@@ -2590,9 +2596,40 @@ class Agent:
             if best is not None:
                 prog["at"] = getattr(self, "_cur_step", -1)
             prog["best"] = sc
-            prog["stuck"] = 0
-        elif sc[1]:
-            prog["stuck"] = prog.get("stuck", 0) + 1     # Prüflauf mit Fehlern, aber nicht besser als bisher
+        serie = prog.get("serie")                         # rote Läufe seit dem letzten grünen Stand
+        if not sc[1]:
+            if serie is None or sc[0] >= serie["best"][0]:    # eine einzelne grüne Testdatei sagt nichts über die übrigen
+                prog["serie"], prog["stuck"] = None, 0
+            return
+        prog["rot_at"] = getattr(self, "_cur_step", -1)
+        stand = f"{self._files_state(nur_code=True)}#{getattr(self, '_befehl_schrieb', 0)}"
+        zeilen = {self._ohne_zahlen(z) for z in out.splitlines() if z.strip()}
+        fehler = {self._ohne_zahlen(z) for z in out.splitlines() if self._FAIL_LINE.search(z)}
+        if serie is None:
+            prog["serie"], prog["stuck"] = {"best": sc, "stand": stand, "zeilen": zeilen, "fehler": fehler, "letzte": fehler, "neue": 0, "blick": False}, 0
+            return
+        if sc[0] > serie["best"][0] or (sc[0] == serie["best"][0] and sc[1] < serie["best"][1]):
+            serie["best"], serie["neue"], prog["stuck"] = sc, 0, 0
+        elif stand == serie["stand"] and not serie["blick"] and zeilen - serie["zeilen"]:
+            serie["blick"] = True                         # derselbe Stand, nur genauer hingesehen
+        elif stand != serie["stand"] and sc == serie["best"] and serie["neue"] < NEUE_FEHLER_MAX \
+                and serie["letzte"] - fehler and fehler - serie["fehler"]:
+            serie["neue"] += 1                            # der alte Fehler ist weg, der nächste kommt zum Vorschein
+        else:
+            prog["stuck"] = prog.get("stuck", 0) + 1      # rot und nicht besser als bisher
+        if stand != serie["stand"]:
+            serie["stand"], serie["blick"] = stand, False
+        serie["zeilen"] |= zeilen
+        serie["fehler"], serie["letzte"] = serie["fehler"] | fehler, fehler
+
+    _VERKETTET = re.compile(r"[|;\n]|&(?!\d)")
+    _ROTE_SUMME = re.compile(r"^\s*[1-9]\d* failing\b|^\W*Tests:?\s+[1-9]\d* failed\b|^=*\s*[1-9]\d* failed\b.* in \d|^FAILED \((?:failures|errors)=|"
+                             r"\bFailed:\s*[1-9]\d*, Passed:", re.M)
+
+    def _verdeckt_rot(self, cmd: str, r) -> bool:
+        """Meldet der Befehl Erfolg, obwohl Tests rot sind? Bei „npm test | findstr failing“ gilt der Exit-Code des Filters
+        (gesehen 27.12.2026: „1 failing“, und die App sagte „the tests pass“)."""
+        return bool(r.ok and self._VERKETTET.search(cmd) and PRUEFT.search(cmd) and self._ROTE_SUMME.search(r.text or ""))
 
     def _stillstand_lauf(self, args: dict, r) -> None:
         """Ausgeführten Befehl für die Stillstand-Erkennung merken: Testlauf, Blick in dessen Ausgabe oder Änderung."""
@@ -2654,8 +2691,12 @@ class Agent:
         return re.sub(r"\s+", " ", re.sub(r"\d+", "0", zeile)).strip()
 
     def _k1_note(self, c: dict, r) -> str | None:
-        """K1: Nach 4 Änderungen an derselben Datei, ohne dass eine Prüfung grün wurde, einmal pro Datei: zeigen, was
+        """K1: Beim 4. Versuch an derselben Datei, ohne dass eine Prüfung grün wurde, einmal pro Datei: zeigen, was
         noch fehlschlägt (erwartet/tatsächlich), und ein kleines Experiment statt einer weiteren Neufassung verlangen.
+
+        Ein Versuch sind alle Änderungen bis zur nächsten roten Prüfung. Gesehen 27.12.2026: Zwei Versuche aus je zwei
+        Änderungen, der zweite hatte den Fehler gerade behoben, und das Modell bekam „still not right“. Vier Änderungen
+        nach der letzten Prüfung zählen auch, dann rät es.
 
         Nur mit Beleg: Gesehen 23.12.2026, zwei Umbauten mit lauter gelungenen Schritten und grünen Tests – das Modell
         bekam trotzdem „still not right“, dazu zwei alte Fehler aus einer anderen Datei."""
@@ -2663,13 +2704,14 @@ class Agent:
         text = r.text or ""
         if name == "run_command":
             cmd = str(c["arguments"].get("command") or "")
-            if r.ok:
+            if r.ok and not self._verdeckt_rot(cmd, r):
                 if cmd == self._fail_cmd or PRUEFT.search(cmd):
                     self._fail_lines, self._fail_cmd, self._file_edits = [], None, {}
             elif not sprache.beginnt(r.summary, "abgelehnt"):
                 if self._KAPUTTER_EINZEILER.search(text):
                     return None              # das Experiment selbst war falsch geschrieben, das sagt nichts über die Dateien
-                zeilen = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l)]
+                eigene = (SELFTEST_RETHINK_PROMPT + "\n" + SELFTEST_BUDGET_PROMPT).splitlines()      # Hinweise der App selbst
+                zeilen = [l.strip() for l in text.splitlines() if self._FAIL_LINE.search(l) and l not in eigene]
                 if ZEILENENDEN_NOTIZ in text:                    # die Summen von ESLint zählen die Zeilenenden mit
                     zeilen = [z for z in zeilen if ZEILENENDEN_NOTIZ not in z and not self._ESLINT_SUMME.search(z)]
                 if not self.toolbox.changes.originals:
@@ -2677,6 +2719,7 @@ class Agent:
                 elif BROAD_TASK.search(self._turn_text):         # Umbau: Diese Fehler gab es schon vorher
                     zeilen = [z for z in zeilen if self._ohne_zahlen(z) not in self._fail_alt]
                 self._fail_lines, self._fail_cmd = zeilen[-8:], cmd
+                self._k1_neue_pruefung()
             return None
         if name not in ("edit_file", "write_file") or not r.ok or sprache.beginnt(r.summary, "Datei ist schon so"):
             return None
@@ -2686,19 +2729,28 @@ class Agent:
         if "REAL result now" in text:        # SQL-Probe der App: ihr Ergebnis ist der aktuelle Prüfstand
             self._fail_lines = [l.strip() for l in text.split("REAL result now", 1)[1].splitlines()
                                 if l.strip()][:14]
-        self._file_edits[rel] = self._file_edits.get(rel, 0) + 1
-        if self._file_edits[rel] < 4 or rel in self._k1_sent or not self._fail_lines:
+            self._k1_neue_pruefung()
+        st = self._file_edits.setdefault(rel, {"versuche": 0, "seit": 0})
+        st["seit"] += 1                              # Änderungen seit der letzten roten Prüfung
+        if st["seit"] == 1:
+            st["versuche"] += 1
+        if max(st["versuche"], st["seit"]) < 4 or rel in self._k1_sent or not self._fail_lines:
             return None
         if BROAD_TASK.search(self._turn_text) and set(map(self._ohne_zahlen, self._fail_lines)) <= self._fail_alt:
             return None                                  # nur Fehler von vorher
         self._k1_sent.add(rel)
         shown = ("\nWhat is still wrong (last check):\n" + "\n".join("  " + l for l in self._fail_lines)
                  if self._fail_lines else "")
-        return (f"[AI Code Assistant: this is your {self._file_edits[rel]}th change to {rel} and it is still not "
-                f"right.{shown}\nStop rewriting the file. First do ONE small experiment with run_command that tests "
+        kopf = (f"this is your {st['versuche']}th attempt at {rel}, and the check was still red before this change." if st["versuche"] >= 4 else
+                f"this is your {st['seit']}th change to {rel} since the last check, and that check was red.")
+        return (f"[AI Code Assistant: {kopf}{shown}\nIf you are sure that this is fixed now, run the check. Otherwise stop rewriting the file. First do ONE small experiment with run_command that tests "
                 "only the expression you are unsure about, with the concrete input from the failing check "
                 "(e.g. python -c \"...\", node -e \"...\", or a one-line SELECT in sqlite3 via python -c). Compare its "
                 "output with the expected value, then change only that expression.]")
+
+    def _k1_neue_pruefung(self) -> None:
+        for st in self._file_edits.values():
+            st["seit"] = 0
 
     def _skript_note(self, c: dict, r) -> str | None:
         """Schreibt das Modell statt kleiner Änderungen ein Skript, das vorhandene Dateien umbaut, und scheitert es zweimal:
@@ -2859,7 +2911,7 @@ class Agent:
 
     def _note_ok_run(self, args: dict, r) -> None:
         """Erfolgreichen Befehl mit dem Stand der Dateien merken (für _cached_run)."""
-        if r.ok:
+        if r.ok and not self._verdeckt_rot(str(args.get("command", "")), r):
             self._ok_runs = getattr(self, "_ok_runs", None) or {}
             cmd = " ".join(str(args.get("command", "")).split())
             self._ok_runs[cmd] = (self._files_state(), r)
@@ -3999,7 +4051,7 @@ class Agent:
             self._befehl_schrieb = 0
             halt = False                      # angehalten, das Modell schreibt nur noch die Zusammenfassung
             self._circle_stop = False
-            festgefahren = False
+            festgefahren = nachgeprueft = False
             self._pending_commit = None       # C1: Commit erst nach der Prüfung
             # Q1: Leerlauf = Schritte, deren Ergebnisse alle schon bekannt waren (nichts Neues erfahren/geändert)
             seen_results: set[str] = set()
@@ -4070,6 +4122,14 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    sprache.t("Schrittlimit erreicht, aber der Auftrag ist fast fertig – AI Code Assistant gibt {0} "
                                      "Schritte für die Abschlussprüfung.", STEP_BONUS)})
+                    elif (budget and not hard and not nachgeprueft and idle < IDLE_HINT and self._prog.get("stuck", 0) >= STUCK_HINT
+                          and geaendert_at > self._prog.get("rot_at", -1)):
+                        # Das letzte rote Ergebnis ist älter als die letzte Änderung: erst prüfen, dann urteilen
+                        nachgeprueft = True
+                        budget += NACHPRUEFEN
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   sprache.t("Die letzte Änderung ist noch nicht geprüft – AI Code Assistant gibt {0} Schritte dafür, "
+                                     "bevor es anhält.", NACHPRUEFEN)})
                     elif (report_mode or nur_frage) and budget and not self._last_round:
                         # Frage/Analyse/Suche: am Schrittlimit nicht stumm aufhören, sondern mit dem Gefundenen antworten.
                         # Gesehen 27.12.2026: „Suche nach Logikfehlern“ endete nach 50 Schritten ohne ein Wort.
@@ -4906,15 +4966,16 @@ class Agent:
                                 unverified = unverified or bool(edits_done)
                             if is_test:
                                 # Nur ein Prüflauf ändert den Prüfstand – ein beliebiger anderer Befehl nicht
-                                unverified = bool(not r.ok and edits_done)
-                                last_test = (r.ok, r.text)
-                                if (r.ok and edits_done and zwischen_at != edits_done and not report_mode
+                                gruen = r.ok and not self._verdeckt_rot(cmd_txt, r)
+                                unverified = bool(not gruen and edits_done)
+                                last_test = (gruen, r.text)
+                                if (gruen and edits_done and zwischen_at != edits_done and not report_mode
                                         and self.settings.get("lint", True) and self._lint_dauer < LINT_ZWISCHEN_MAX):
                                     zwischen_at = edits_done
                                     note = self._lint_zwischen(tid)
                                     if note:
                                         r = ToolResult(r.text + note, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
-                                if r.ok and not by_tests and edits_done and self._undefined_names():
+                                if gruen and not by_tests and edits_done and self._undefined_names():
                                     unverified = True      # Übersetzen allein findet fehlende Importe nicht
                             if selftest_asked and any(is_selftest_name(tok) for tok in re.split(r"[\s\"']+", cmd_txt)):
                                 note = self._selftest_brake(st_brake, r)

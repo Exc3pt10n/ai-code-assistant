@@ -74,6 +74,7 @@
  "Schritt {0}: Es geht voran, AI Code Assistant arbeitet weiter (höchstens bis Schritt {1}).": "Step {0}: Making progress, AI Code Assistant keeps working (at most until step {1}).",
  "Schrittlimit erreicht, aber die Prüfungen werden gerade besser – AI Code Assistant gibt {0} weitere Schritte.": "Step limit reached, but the checks are just getting better – AI Code Assistant allows {0} more steps.",
  "Schrittlimit erreicht, aber der Plan ist noch nicht fertig ({0} offen) – AI Code Assistant gibt {1} weitere Schritte.": "Step limit reached, but the plan is not finished yet ({0} open) – AI Code Assistant allows {1} more steps.",
+ "Die letzte Änderung ist noch nicht geprüft – AI Code Assistant gibt {0} Schritte dafür, bevor es anhält.": "The last change has not been checked yet – AI Code Assistant allows {0} steps for that before it stops.",
  "Schrittlimit erreicht, aber der Auftrag ist fast fertig – AI Code Assistant gibt {0} Schritte für die Abschlussprüfung.": "Step limit reached, but the task is almost finished – AI Code Assistant allows {0} steps for the final check.",
  "Schrittlimit erreicht – AI Code Assistant bittet das Modell, mit dem bisher Gefundenen zu antworten.": "Step limit reached – AI Code Assistant asks the model to answer with what it has found so far.",
  "Ein gestartetes Programm meldet einen Fehler – das Modell bekommt die letzten Zeilen.": "A started program reports an error – the model gets the last lines.",

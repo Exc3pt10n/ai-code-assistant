@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.57 – December 27, 2026
+
+**Fixed**
+- **Stopped too early:** In longer refactorings, the app added up all failed test runs, even from parts that had long been green again. It then said “The model is going in circles” and ended the task although it was making progress. Counting now starts over after every green state, and a new failure in place of the old one counts as progress. If the same test keeps failing, the app still stops.
+- **Check first, then stop:** If the last change has not been tested yet, the model gets a few more steps for that.
+- **Failed tests behind a filter:** When the model piped the test output through a filter, the app told it that “the tests pass” although some had failed. It now reads the result from the output.
+
 ## 0.30.56 – December 27, 2026
 
 **Improved**
