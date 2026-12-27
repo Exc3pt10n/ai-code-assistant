@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.66 – December 27, 2026
+
+**Fixed**
+- **Text overwrote source code:** If the model showed a text to read or copy, for example for a pull request, the app could overwrite a source file with it or create a file `neu.md`. Such text now stays in the chat. It only goes into a file if you ask for one, such as a README.
+- **Wrong language:** When the app takes code from an answer, it now only puts it into a file of the same language. If a small model only shows its code in the chat, the app still saves it for you.
+- **Texts ended in the middle of a sentence:** If a text contained a code block itself, the app stopped the writing there. The model now finishes it.
+
 ## 0.30.63 – December 27, 2026
 
 **New**
