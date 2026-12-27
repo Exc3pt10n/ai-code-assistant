@@ -36,7 +36,7 @@ def main() -> int:
     try:
         schritt("npm ci (mit Internet)", "npm ci --no-audit --no-fund", netz=True)
         schritt("Tests des Adapters (ohne Netz)", "npm run test:js 2>&1 | tail -15; exit ${PIPESTATUS[0]}")
-        schritt("Paketprüfung (ohne Netz)", "npm run test:package 2>&1 | tail -8; exit ${PIPESTATUS[0]}")
+        schritt("Paketprüfung (lädt ein Schema)", "npm run test:package 2>&1 | tail -8; exit ${PIPESTATUS[0]}", netz=True)
         schritt("Lint (ohne Netz)", "npm run lint 2>&1 | tail -8; exit ${PIPESTATUS[0]}")
         for f in (Path(__file__).parent / "kecontact").glob("*.js"):
             shutil.copy(f, ordner / "test" / f.name)          # wie eine Datei, die das Modell anlegt

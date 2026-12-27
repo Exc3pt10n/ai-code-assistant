@@ -20,7 +20,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
-from . import programme, programmpfad, protokoll, sprache
+from . import gitsicher, programme, programmpfad, protokoll, sprache
 from .config import broad_folder
 from .project import NO_WINDOW
 
@@ -239,8 +239,31 @@ def dateien(ordner: Path) -> tuple[dict[str, tuple[int, int]], list[str]]:
     return da, ausgelassen
 
 
-def packen(ordner: Path, namen, ziel) -> list[str]:
-    """Dateien als tar nach `ziel` schreiben. → nicht lesbare Dateien"""
+def windows_zeilenenden(ordner: Path) -> set[str]:
+    """Dateien, die nur auf diesem PC Windows-Zeilenenden haben: Git für Windows setzt sie beim Auschecken, im Repository steht LF.
+
+    Im Linux gäbe es dort LF. Mit CRLF scheitern Shell-Skripte, und Linter melden jede Zeile (gesehen 27.12.2026: prettier in
+    ioBroker.kecontact, 3624 Fehler, die es im Projekt nicht gibt)."""
+    try:
+        r = gitsicher.run(["ls-files", "--eol", "-z"], ordner, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    if r.returncode:
+        return set()
+    out = set()
+    for z in _text(r.stdout).split("\0"):
+        info, _, name = z.partition("\t")                       # „i/lf w/crlf attr/text=auto eol=crlf“
+        if info.startswith("i/lf") and "w/crlf" in info and "eol=crlf" not in info:
+            out.add(name)
+    return out
+
+
+def _text(x) -> str:
+    return x.decode("utf-8", "replace") if isinstance(x, bytes) else x or ""
+
+
+def packen(ordner: Path, namen, ziel, lf=frozenset()) -> list[str]:
+    """Dateien als tar nach `ziel` schreiben, die in `lf` mit Linux-Zeilenenden. → nicht lesbare Dateien"""
     fehlt, ordner_da = [], set()
 
     def kopf(name, art, groesse=0, zeit=0.0):
@@ -255,6 +278,8 @@ def packen(ordner: Path, namen, ziel) -> list[str]:
             except OSError:                              # zum Beispiel von einem anderen Programm gesperrt
                 fehlt.append(name)
                 continue
+            if name in lf:
+                inhalt = inhalt.replace(b"\r\n", b"\n")
             for eltern in reversed(Path(name).parents[:-1]):
                 e = eltern.as_posix()
                 if e not in ordner_da:
@@ -350,7 +375,7 @@ class Linux:
             _kurz([self.programm, "exec", "-w", "/projekt", self.name, "rm", "-f", "--", *weg[i:i + 50]])
         if neu:
             with tempfile.TemporaryFile() as f:
-                fehlt = packen(self.ordner, neu, f)
+                fehlt = packen(self.ordner, neu, f, windows_zeilenenden(self.ordner))
                 f.seek(0)
                 code, text = _kurz([self.programm, "container", "cp", "-", f"{self.name}:/projekt"], 300, f)
             if code:
