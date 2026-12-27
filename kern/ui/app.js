@@ -108,6 +108,7 @@ const ICONS = {
   upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   external: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
 };
 const ic = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -227,10 +228,12 @@ async function doRefresh(nr) {
   renderQueue();
   kommentare.render();
   renderTaskRow();
+  renderPost();
   prTick();
   renderTop();
   renderUpdate();
   renderSidebar();
+  beoKnopf();
   renderEnv();
   renderCtxHint();
   const st = S.settings;
@@ -1595,6 +1598,7 @@ function settingsPage(tab) {
         setSelect("sPlan", st.plan_mode || "gross", [["gross", T("bei größeren Aufträgen")], ["immer", T("bei jedem Änderungsauftrag")], ["nie", T("nie")]],
           { title: T("Plan zuerst"), short: T("Vor der Arbeit schlägt das Modell einen nummerierten Plan vor. Du kannst „Los“ sagen, ihn ändern oder ohne Plan weitermachen.") })
         + notizSchalter(st)
+        + postSchalter(st)
         + setSwitch("sOcr", st.ocr !== false, { title: T("Text in Bildern erkennen"), short: T("Für Modelle, die selbst keine Bilder sehen."),
           more: T("Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.") }))
       + setBlock(T("Ergebnis prüfen"),
@@ -1642,7 +1646,13 @@ function settingsPage(tab) {
           more: T("In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Aus: Änderungen landen direkt auf dem geöffneten Zweig.") })
         + setSwitch("sHerkunft", st.herkunft !== false, { title: T("Hinweis auf AI Code Assistant und das KI-Modell"),
           short: T("Eine Zeile unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat."),
-          more: T("Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.") }));
+          more: T("Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.") })
+        + setSwitch("sPrWatch", st.pr_beobachten !== false, { title: T("Eigene Pull-Requests beobachten"),
+          short: T("Legt AI Code Assistant einen Pull-Request an, meldet es danach Prüfungen, Kommentare und das Zusammenführen."),
+          more: T("Die Meldungen erscheinen in der Unterhaltung. Das Beobachten braucht kein KI-Modell. Andere Pull-Requests beobachtest du mit /watch und der Nummer oder Adresse.") })
+        + setSwitch("sPrFix", st.pr_beheben !== false, { title: T("Rote Prüfungen selbst beheben"),
+          short: T("Wird eine Prüfung an deinem beobachteten Pull-Request rot, startet ein Auftrag. Hochgeladen wird nichts."),
+          more: T("Nur an eigenen Pull-Requests und je hochgeladenem Stand einmal. Die Unterhaltung muss auf dem Zweig des Pull-Requests offen sein. Es gelten die Rechte, die du am Eingabefeld gewählt hast; bei „Nur lesen“ startet nichts. Kommentare lösen nie einen Auftrag aus.") }));
   }
   if (tab === "sprachen") {
     return T`<div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
@@ -2137,8 +2147,11 @@ function renderSettingsTab() {
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
+  if ($("sPrFix")) $("sPrFix").onchange = (e) => saveSetting({ pr_beheben: e.target.checked });
+  if ($("sPrWatch")) $("sPrWatch").onchange = (e) => saveSetting({ pr_beobachten: e.target.checked });
   if ($("sHerkunft")) $("sHerkunft").onchange = (e) => saveSetting({ herkunft: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
+  if ($("sNachrichten")) $("sNachrichten").onchange = (e) => saveSetting({ nachrichten: e.target.checked });
   if ($("sNotizen")) $("sNotizen").onchange = (e) => saveSetting({ notizen: e.target.checked });
   if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
@@ -2761,7 +2774,7 @@ function showChat() {
     connectEvents();
     $("input").focus();
   }
-  if (!turns.size && !$("messages").querySelector(".empty")) renderEmpty();
+  if (!turns.size && !$("messages").querySelector(".empty, .pr-meldung")) renderEmpty();
 }
 
 const SUGGEST_CHAT = [T("Erkläre mir den Aufbau dieses Projekts"), T("Wo könnten hier Bugs stecken?"),
@@ -2839,7 +2852,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? T("Stoppen") : T("Senden (Enter)");
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPrRow(); renderSteer(); kommentare.render(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); renderSteer(); kommentare.render(); }
 }
 
 function turnCtx(id) {
@@ -2998,6 +3011,9 @@ function handle(ev) {
       break;
     case "geplant": case "geplant_bericht":      // I2: geplant.js
       onPlannedEvent(ev);
+      break;
+    case "beobachtung": case "pr_meldung":       // beobachten.js
+      onWatchEvent(ev);
       break;
     case "queue_report": {
       const c = el("div", "card queue-report");
@@ -3385,6 +3401,9 @@ function handle(ev) {
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Für alle meine Repositories erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "nachricht") {
+        c.innerHTML = postFrage(ev);
+        postWahl(c);
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = T`<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? T("im Internet suchen") : T("eine Webseite lesen")}</div>
@@ -3716,6 +3735,9 @@ function handle(ev) {
       scrollDown();
       break;
     }
+    case "nachricht":                                // nachrichten.js
+      postZeigen(ev);
+      break;
     case "notiz":                                    // notizen.js
       notizZeigen(ev);
       break;
@@ -4396,7 +4418,7 @@ function prHtml() {
   if (!pr) return "";
   const fresh = pr.comments.filter((c) => c.new), old = pr.comments.filter((c) => !c.new), open = prOpen(pr);
   return T`<div class="pr-head"><b>Pull-Request #${pr.number}</b> <span class="muted">${esc(pr.title)}</span>
-      <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button></div>
+      <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button>${beoHubHtml(pr)}</div>
     ${pr.checks.length ? "" : T`<div class="gh-state ${pr.running ? "" : "ok"}">${ic(pr.running ? "info" : "check")} ${pr.running ? T("Prüfungen laufen noch") : T("Keine rote Prüfung")} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
     ${pr.checks.map(prItemHtml).join("")}
     ${fresh.map(prItemHtml).join("")}${pr.new_comments > fresh.length ? T`<div class="form-help">… und ${pr.new_comments - fresh.length} weitere auf GitHub</div>` : ""}
@@ -4414,6 +4436,7 @@ function bindPr() {
   box.querySelectorAll("[data-prfix]").forEach((b) => (b.onclick = () => prFix([b.dataset.prfix], b)));
   const on = (k, fn) => { const b = box.querySelector(`[data-pr="${k}"]`); if (b) b.onclick = () => fn(b); };
   on("again", (b) => { b.disabled = true; prTick(true).then(() => { b.disabled = false; }); });
+  for (const k of ["watch", "unwatch"]) on(k, (b) => beoHub(prNow(), b));
   on("all", (b) => prFix(prOpen(prNow()).map((i) => i.id), b));
   on("read", () => prSeen([], true));
 }
@@ -4577,6 +4600,11 @@ async function queueAdd() {
 }
 
 async function send(fromKey) {
+  const eingabe = $("input").value.trim();         // „/watch 12“ geht auch, während ein Auftrag läuft
+  if ((!busy || fromKey === true) && eingabe && !pendingAtt.length && await beoBefehl(eingabe)) {
+    if ($("input").value.trim() === eingabe) { $("input").value = ""; autosize(); renderSteer(); }
+    return;
+  }
   if (busy && fromKey === true && $("input").value.trim()) return steerNow();    // G3: Enter gibt dem laufenden Auftrag den Hinweis mit
   if (busy) {
     // Enter stoppt nie (doppeltes Enter hat Aufträge sofort abgebrochen); der ■-Knopf erst nach
@@ -4692,6 +4720,7 @@ function autosize() {
   const t = $("input");
   t.style.height = "auto";
   t.style.height = Math.min(220, t.scrollHeight) + "px";
+  postZiele();
 }
 
 
@@ -4763,7 +4792,7 @@ function renderSidebar() {
       + show.map((x) => {
         const on = x.id === S.session_id;
         return T`<div class="sb-item${on ? " active" : ""}" data-id="${esc(x.id)}">
-          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span><span class="sb-time">${esc(timeLabel(x.updated))}</span></button>
+          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>${x.post ? `<span class="sb-post" title="${T("Neue Nachricht aus einer anderen Unterhaltung")}">${x.post}</span>` : ""}<span class="sb-time">${esc(timeLabel(x.updated))}</span></button>
           <button class="sb-more" title="Mehr: umbenennen, löschen …" aria-label="Weitere Aktionen für „${esc(x.title)}“" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
       }).join("")
       + (rest > 0 ? T`<button class="sb-rest" data-more="${n}">${rest} weitere anzeigen</button>` : "");
@@ -4839,7 +4868,7 @@ let sessionsTimer = 0;
 function onSessionsEvent() {
   clearTimeout(sessionsTimer);
   sessionsTimer = setTimeout(async () => {
-    try { const st = await api("/api/state"); S = st; renderSidebar(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
+    try { const st = await api("/api/state"); S = st; renderSidebar(); renderPost(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
   }, 150);
 }
 
@@ -5558,30 +5587,33 @@ async function commandSuggest() {
   suggestShow(items, (it) => { inp.value = `/${it.name} `; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); autosize(); }, foot);
 }
 
-// C3: „@datei“ – Datei gezielt mitgeben
+// C3: „@datei“ – Datei gezielt mitgeben; dazu andere Projekte und Unterhaltungen als Ziel einer Nachricht
 let fileSugT = null;
 function fileSuggest() {
   const inp = $("input");
   const before = inp.value.slice(0, inp.selectionStart);
-  const m = /(^|[\s(„"'])@([\w.\-\/\\]*)$/.exec(before);
+  const m = /(^|[\s(„"'])@([\p{L}\p{N}_.\-\/\\]*)$/u.exec(before);
   if (!m) return false;
   clearTimeout(fileSugT);
   fileSugT = setTimeout(async () => {
     let r;
     try { r = await api("/api/files/find", { q: m[2] }); } catch { return suggestHide(); }
-    if (!r.files.length) return suggestHide();
+    const ziele = (r.ziele || []).map(postVorschlag), max = ziele.length ? (m[2] ? 12 : 6) : 30;
+    if (!r.files.length && !ziele.length) return suggestHide();
     sug.sel = 0;
-    const items = r.files.map((f) => {
+    const dateien = r.files.slice(0, max).map((f) => {
       const i = f.lastIndexOf("/");
       return { label: "@" + f.slice(i + 1), desc: i > 0 ? f.slice(0, i + 1) : "", path: f };
     });
-    suggestShow(items, (it) => {
+    // Fängt ein Dateiname so an, ist wohl die Datei gemeint, sonst das Projekt oder die Unterhaltung
+    const zuerst = !ziele.length || dateien.some((d) => d.label.slice(1).toLowerCase().startsWith(m[2].toLowerCase()));
+    suggestShow(zuerst ? [...dateien, ...ziele] : [...ziele, ...dateien], (it) => {
       const start = inp.selectionStart - m[2].length - 1;
       const after = inp.value.slice(inp.selectionStart);
       inp.value = inp.value.slice(0, start) + "@" + it.path + " " + after.replace(/^\S*/, "").replace(/^ /, "");
       const pos = start + it.path.length + 2;
       inp.focus(); inp.setSelectionRange(pos, pos); autosize();
-    }, r.files.length >= 30 ? T("Weitertippen, um die Liste einzugrenzen") : "");
+    }, r.files.length >= max ? T("Weitertippen, um die Liste einzugrenzen") : "");
   }, 80);
   return true;
 }

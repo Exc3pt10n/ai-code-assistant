@@ -100,6 +100,12 @@ BUILTIN: dict[str, dict] = {
                  "Schreibe eine kurze, konkrete Nachricht (erste Zeile höchstens etwa 70 Zeichen: was und warum).{hinweis} "
                  "Ändere keine Dateien."),
     },
+    "watch": {
+        "beschreibung": "Pull-Request beobachten und hier melden, was sich tut",
+        "argumente": "[Nummer oder Adresse, „stop“ oder „list“]",
+        "modus": "intern",
+        "text": "(wird von AI Code Assistant selbst ausgeführt)",
+    },
 }
 
 # Deutsche Namen bis 0.28: laufen weiter (Gewohnheit, gespeicherte geplante Aufträge), stehen aber nicht in der Liste.

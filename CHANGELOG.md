@@ -2,6 +2,43 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.74 – 27.12.2026
+
+**Behoben**
+- **Excel-Regeln als Code:** Bei `/excel preise.xlsx als Python` bekam das Modell auch Vorgaben für ABAP mit. Jetzt bekommt es sie nur noch, wenn es um ABAP geht.
+- **Keine Plan-Frage vor `/excel … als Python`:** Der Auftrag nennt seine Schritte schon selbst, darum beginnt das Modell sofort mit dem Lesen der Datei. Steht „Plan zuerst“ auf „immer“, fragt es weiterhin.
+
+## 0.30.73 – 27.12.2026
+
+**Neu**
+- **Projekte und Unterhaltungen mit @ ansprechen:** Tippst du `@` ins Eingabefeld, stehen in der Liste neben den Dateien jetzt auch deine anderen Projekte und Unterhaltungen. Schreib zum Beispiel „Sag @webshop Bescheid, dass sich die Schnittstelle ändert“. Wählst du eine Unterhaltung, steht ihr Titel über dem Eingabefeld.
+
+**Verbessert**
+- **Nachrichten finden ihr Ziel:** Es reicht, das andere Projekt beim Namen zu nennen. Kommen mehrere Unterhaltungen infrage oder keine, wählst du das Ziel auf einer Karte aus, statt nach einer Kennung gefragt zu werden. Hat das Projekt noch keine Unterhaltung, legt AI Code Assistant nach deiner Zustimmung eine an.
+
+**Behoben**
+- „Ab hier neu“ beim einzigen Auftrag einer Unterhaltung machte eine schon gelesene Nachricht unerreichbar. Sie wartet jetzt wieder in der Unterhaltung.
+- Ging eine Nachricht in ein anderes Projekt, erfuhr das Modell danach den vollen Titel der Unterhaltung dort. Jetzt erfährt es nur, dass sie angekommen ist.
+
+## 0.30.71 – 27.12.2026
+
+**Behoben**
+- **„Berichtige den Fehler“:** Die App las darin das Wort „Bericht“ und hielt den Auftrag für eine Bitte um einen Bericht. Das Modell beschrieb den Fehler dann nur. Jetzt gilt es als Auftrag zum Ändern, ebenso „Beseitige …“.
+- **Frage beantworten statt im Kreis lesen:** Las das Modell bei einer Frage immer wieder dieselbe Stelle, bat die App es um „den ersten kleinen Schritt“. Jetzt bittet sie um die Antwort.
+
+## 0.30.70 – 27.12.2026
+
+**Neu**
+- **Pull-Requests beobachten:** Schreib `/watch 12` oder „Beobachte PR 12“, und AI Code Assistant meldet sich in der Unterhaltung, wenn Prüfungen grün oder rot werden, auf eine Freigabe warten, Kommentare oder Reviews kommen, ein Konflikt entsteht oder der Pull-Request zusammengeführt oder geschlossen wird. Mit der Adresse geht das auch in fremden Repositorys. Das Beobachten braucht kein KI-Modell. „Beheben“ macht aus einer Meldung einen Auftrag; Kommentare lösen von selbst nichts aus.
+- **Rote Prüfungen selbst beheben:** Wird an deinem eigenen Pull-Request eine Prüfung rot, startet AI Code Assistant von selbst einen Auftrag, sobald alle Prüfungen fertig sind. Dafür muss die Unterhaltung auf dem Zweig des Pull-Requests offen sein, ohne offene Änderungen. Es gelten deine eingestellten Rechte, und hochgeladen wird nichts. Abschalten: Einstellungen → Git und GitHub.
+- **Liste in der Seitenleiste:** Unter „Pull-Requests“ siehst du alle beobachteten, kannst sofort prüfen lassen oder die Beobachtung beenden. Nach dem Zusammenführen oder Schließen endet sie von selbst. War die App geschlossen, meldet sie Verpasstes nach dem nächsten Start.
+- **Eigene Pull-Requests:** Legt AI Code Assistant einen Pull-Request an, beobachtet es ihn gleich. Abschalten: Einstellungen → Git und GitHub.
+
+## 0.30.69 – 27.12.2026
+
+**Neu**
+- **Nachrichten zwischen Unterhaltungen:** Sag zum Beispiel „Schick das Ergebnis an die Unterhaltung Login-Fehler“, und das Modell hinterlegt dort eine Nachricht. In der Seitenleiste erscheint ein Zeichen; öffnest du die Unterhaltung, siehst du Text und Absender und wählst „Bearbeiten lassen“ oder „Verwerfen“. Von allein startet nichts, und eine Nachricht ersetzt keine deiner Freigaben. In ein anderes Projekt geht sie nur, wenn du den Text gesehen und zugestimmt hast. Was nach Zugangsdaten aussieht, wird nicht gesendet. Abschalten: Einstellungen → Arbeitsweise.
+
 ## 0.30.67 – 27.12.2026
 
 **Neu**

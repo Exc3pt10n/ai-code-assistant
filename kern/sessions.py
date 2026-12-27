@@ -19,7 +19,7 @@ from . import sprache
 from .config import data_dir, ersetzen
 
 # Ereignisse, die nicht zum Chat gehören (global oder nur für den Augenblick)
-_SKIP = {"index", "pull", "speed", "update", "compare", "notice_global", "project", "sessions", "geplant"}
+_SKIP = {"index", "pull", "speed", "update", "compare", "notice_global", "project", "sessions", "geplant", "beobachtung"}
 PROGRAM_LINES = 400             # so viele Zeilen je Programm zeigt auch die Oberfläche
 MAX_UNDO_BYTES = 4_000_000      # Originale pro Sitzung höchstens so groß (sonst kein Rückgängig nach Neustart)
 
@@ -164,13 +164,15 @@ class SessionStore:
              mode: str = "code", free: bool = False):
         events = compact_events(events)
         turns = sum(1 for e in events if e.get("type") == "turn_start")
-        if not turns:
+        pr = next((e for e in events if e.get("type") == "pr_meldung"), None)
+        if not turns and not pr:
             return None                     # leere Unterhaltung nicht speichern
         with self.lock:
             idx = self._read_index()
             old = idx.get(sid, {})
             now = time.time()
-            first = next((e.get("text", "") for e in events if e.get("type") == "turn_start"), "")
+            first = next((e.get("text", "") for e in events if e.get("type") == "turn_start"),
+                         f"PR #{pr['number']}: {pr['title']}" if pr else "")
             meta = {"id": sid, "title": title or old.get("title") or title_from(first),
                     "project": project, "project_name": Path(project).name or project,
                     "created": old.get("created") or now, "updated": now, "turns": turns, "model": model,
@@ -183,6 +185,30 @@ class SessionStore:
             idx[sid] = meta
             self._write_index(idx)
             return meta
+
+    def anhaengen(self, sid: str, ev: dict):
+        """Ein Ereignis an eine Unterhaltung anfügen, die gerade nicht offen ist."""
+        with self.lock:
+            d = self.load(sid)
+            d["events"] = [*(d.get("events") or []), ev]
+            d["updated"] = time.time()
+            self._write(sid, d)
+            idx = self._read_index()
+            if sid in idx:
+                idx[sid]["updated"] = d["updated"]
+                self._write_index(idx)
+
+    def leer(self, project: str, title: str, sid: str | None = None, free: bool = False) -> dict:
+        """Unterhaltung ohne Auftrag, in der eine Nachricht wartet (kern/nachrichten.py)."""
+        now = time.time()
+        meta = {"id": sid or new_id(), "title": title, "project": project, "project_name": Path(project).name or project,
+                "created": now, "updated": now, "turns": 0, "model": "", "mode": "chat" if free else "code", "free": free}
+        with self.lock:
+            self._write(meta["id"], {**meta, "events": [], "history": [], "stats": {}, "undo": {}})
+            idx = self._read_index()
+            idx[meta["id"]] = meta
+            self._write_index(idx)
+        return meta
 
     def rename(self, sid: str, title: str):
         title = " ".join(str(title or "").split())[:120]

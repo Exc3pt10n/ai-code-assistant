@@ -2,6 +2,43 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.74 – December 27, 2026
+
+**Fixed**
+- **Excel rules as code:** With `/excel prices.xlsx as Python`, the model was also given rules for ABAP. It now only gets them when the task is about ABAP.
+- **No plan question before `/excel … as Python`:** The task already names its steps, so the model starts reading the file right away. If “Plan first” is set to “always”, it still asks.
+
+## 0.30.73 – December 27, 2026
+
+**New**
+- **Address projects and chats with @:** when you type `@` in the input field, the list now shows your other projects and chats next to the files. For example, write “Tell @webshop that the interface is changing”. If you pick a chat, its title appears above the input field.
+
+**Improved**
+- **Messages find their recipient:** naming the other project is enough. If several chats match, or none, you pick the recipient on a card instead of being asked for an ID. If the project has no chat yet, AI Code Assistant creates one after you agree.
+
+**Fixed**
+- “Restart from here” on the only task of a chat made a message that had already been read unreachable. It now waits in the chat again.
+- When a message went to another project, the model then learned the full title of the chat there. Now it only learns that the message arrived.
+
+## 0.30.71 – December 27, 2026
+
+**Fixed**
+- **German requests with “Berichtige …” (“Correct …”):** The app read the word “Bericht” (“report”) in it and took the task for a report request, so the model only described the error. It now counts as a request to change something, and so does “Beseitige …” (“Eliminate …”).
+- **Answer the question instead of reading in circles:** When the model kept reading the same place for a question, the app asked it for “the first small step”. It now asks for the answer.
+
+## 0.30.70 – December 27, 2026
+
+**New**
+- **Watch pull requests:** Type `/watch 12` or “Watch PR 12”, and AI Code Assistant posts in the conversation when checks pass or fail or wait for approval, when comments or reviews arrive, when a conflict appears, or when the pull request is merged or closed. With the address this also works in other people's repositories. Watching needs no AI model. “Fix” turns a message into a task; comments never trigger anything on their own.
+- **Fix failed checks automatically:** When a check on your own pull request fails, AI Code Assistant starts a task by itself once all checks have finished. For that, the conversation must be open on the branch of the pull request, with no uncommitted changes. Your chosen permissions apply, and nothing is uploaded. To turn this off: Settings → Git and GitHub.
+- **List in the sidebar:** “Pull requests” shows everything you watch. You can check right away or stop watching there. Watching ends by itself after a merge or close. If the app was closed, it reports what you missed after the next start.
+- **Your own pull requests:** When AI Code Assistant opens a pull request, it starts watching it. To turn this off: Settings → Git and GitHub.
+
+## 0.30.69 – December 27, 2026
+
+**New**
+- **Messages between chats:** Say, for example, “Send the result to the chat Login error”, and the model leaves a message there. A mark appears in the sidebar; when you open the chat, you see the text and the sender and choose “Let the model work on it” or “Discard”. Nothing starts on its own, and a message never replaces your approval. It only goes to another project after you have seen the text and agreed. Anything that looks like credentials is not sent. To turn it off: Settings → Workflow.
+
 ## 0.30.67 – December 27, 2026
 
 **New**
