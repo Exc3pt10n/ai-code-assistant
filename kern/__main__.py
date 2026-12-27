@@ -207,6 +207,7 @@ def main(argv=None):
         beweis.aufraeumen()                  # Kopien, die nach einem Absturz liegen blieben
     threading.Thread(target=reste, daemon=True).start()
     app.geplant.starten()
+    app.beobachtung.starten()
     if not args.headless and app.settings.get("auto_update"):
         app.start_update_check()
     else:

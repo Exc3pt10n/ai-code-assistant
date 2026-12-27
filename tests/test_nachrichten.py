@@ -1,6 +1,7 @@
 """Nachrichten zwischen Unterhaltungen: senden, warten, zustellen – und was sie nicht dürfen."""
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -202,6 +203,26 @@ def test_queue_leaves_messages_alone(app):
     oeffnen(app, "ziel").queued = True
     turn(app, "Ergänze eine Zeile")
     assert len(nachrichten.wartend("ziel")) == 1
+
+
+def test_task_started_by_the_app_leaves_messages_alone(app):
+    chat(app, "ziel", "Login-Fehler")
+    oeffnen(app, "ziel")
+    nachricht("ziel")
+
+    def auftrag(text, **k):
+        app.backend.script[:] = ["Fertig."]
+        app.chat(text, **k)
+        for _ in range(500):
+            if not app.beschaeftigt():
+                return
+            time.sleep(0.02)
+        raise AssertionError("Auftrag endet nicht")
+    app.settings.update(model="demo")
+    auftrag("Behebe die rote Prüfung.", selbst=True)
+    assert nachrichten.wartend("ziel") and nachrichten.KOPF not in str(app.agent.history)
+    auftrag("Was gibt es Neues?")                     # der Nutzer schreibt selbst: jetzt liest das Modell sie mit
+    assert not nachrichten.wartend("ziel") and nachrichten.KOPF in str(app.agent.history)
 
 
 def test_rewind_puts_the_message_back_and_delete_removes_it(app):
