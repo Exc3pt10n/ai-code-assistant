@@ -8,6 +8,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Bild oder Einstellungen nach einer Frage:** Schicktest du nach einer Antwort ein Bild oder eine Datei mit, etwa mit „So ist es bei mir eingestellt.“, hielt die App das für einen Auftrag. In einem Bericht baute das Modell daraufhin ungefragt den Code um. Solche Nachrichten gehören jetzt noch zur Frage, solange du keine Änderung verlangst. Das gilt auch für nachgereichte Werte ohne Anhang und für Fragen, bei denen gleich ein Bild dabei ist.
 - **Vollständige Antwort nach Nachbesserungen:** Schickte die App das Modell wegen Prüfungen oder Tests noch einmal zurück, handelte die letzte Antwort oft nur noch davon. Jetzt soll sie wieder mit dem beginnen, was du wissen oder haben wolltest.
 
+## 0.30.43 – 27.12.2026
+
+**Behoben**
+- **Eigene Tests wieder entfernen:** Nahm das Modell eine Änderung zurück, durfte es den Test dazu nicht löschen, auch wenn es ihn im selben Auftrag erst geschrieben hatte. In einem Bericht baute es die falsche Änderung deshalb auf einem Umweg wieder ein. Tests, die im laufenden Auftrag dazugekommen sind, darf es jetzt entfernen, auch nach „weiter“. Tests, die es vorher schon gab, bleiben geschützt.
+- **Fehlendes Testwerkzeug:** Fehlten die Pakete des Projekts, etwa `mocha`, meldete die App dem Modell „Die Tests schlagen fehl, korrigiere den Code“. Jetzt sagt sie, dass die Tests nicht laufen konnten und wie du die Pakete holst.
+
 ## 0.30.42 – 27.12.2026
 
 **Behoben**
