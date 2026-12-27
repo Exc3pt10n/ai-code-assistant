@@ -2816,6 +2816,7 @@ function scrollDown(force) {
 let busySince = 0;
 function setBusy(b) {
   if (b && !busy) busySince = Date.now();
+  if (!b && busy) cloudNutzung.nachAuftrag();
   busy = b;
   const btn = $("sendBtn");
   btn.classList.toggle("stop", b);
@@ -5037,9 +5038,8 @@ function measureHtml(c) {
   if (own && measureLine(own)) { src = T("gemessen auf deinem PC"); line = measureLine(own); }
   else if (probe && measureLine(probe)) { src = T("deine Cloud-Gegenprobe"); line = measureLine(probe); title = T`Gemessen mit ${c.probe}; lokal (4-Bit) eher etwas schwächer.`; }
   else if (c.messung) { src = c.messung.quelle === "gemessen" ? T("Messung des Entwicklers") : T("Cloud-Gegenprobe des Entwicklers"); line = c.messung.text; title = c.messung.detail || ""; }
-  const ctx = c.ctx ? T`Gedächtnis: ${fmtNum(c.ctx)} Token` : "";
-  if (!line && !ctx) return "";
-  return `<div class="mg-measure" title="${esc(title)}">${line ? `<span class="tag">${esc(src)}</span> ${esc(line)}` : T('<span class="tag">noch nicht gemessen</span>')}</div>${ctx ? `<div class="mg-measure muted-num">${ctx}</div>` : ""}`;
+  if (!line) return "";
+  return `<div class="mg-measure" title="${esc(title)}"><span class="tag">${esc(src)}</span> ${esc(line)}</div>`;
 }
 
 function recommendedModels() {
@@ -5472,6 +5472,7 @@ function ctxState() {
 function renderCtxHint() {
   const h = $("ctxHint");
   if (!h) return;
+  if (S) cloudNutzung.takt();
   const cx = ctxState();
   if (!cx.used) { h.textContent = ""; h.className = "ctx-hint"; return; }
   const pct = Math.round(cx.pct);
@@ -5624,6 +5625,7 @@ $("modelBtn").onclick = (e) => {
   if (open) { renderModelMenu(); $("modelMenu").hidden = false; }
 };
 $("modelsBtn").onclick = () => S && openModels();
+$("cloudHint").onclick = () => S && openModels();
 function envGhHtml() {
   const st = ghStatus();
   if (!st.connected) return T`<button class="btn small" data-gh>GitHub verbinden</button>`;

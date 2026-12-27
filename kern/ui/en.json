@@ -1205,7 +1205,6 @@
  "Gemessen mit {0}; lokal (4-Bit) eher etwas schwächer.": "Measured with {0}; locally (4-bit) probably slightly weaker.",
  "Messung des Entwicklers": "Developer's measurement",
  "Cloud-Gegenprobe des Entwicklers": "Developer's cloud cross-check",
- "Gedächtnis: {0} Token": "Memory: {0} tokens",
  "{0} löschen?{1} Du kannst es später wieder herunterladen.": "Delete {0}?{1} You can download it again later.",
  "Das gibt {0} GB frei.": "This frees {0} GB.",
  "{0} gelöscht.": "{0} deleted.",
@@ -1514,10 +1513,8 @@
  "Auftrag an AI Code Assistant": "Task for AI Code Assistant",
  "In die Warteschlange stellen: Aufträge laufen nacheinander, in Git-Projekten jeder auf einem eigenen Zweig": "Add to the queue: tasks run one after another, in Git projects each on its own branch",
  "In die Warteschlange stellen": "Add to queue",
- "Befehle ·": "commands ·",
  "Datei ·": "file ·",
  "senden ·": "send ·",
- "neue Zeile": "new line",
  "Messwerte & Vergleich": "Metrics & comparison",
  "Automatisch (wie Windows)": "Automatic (same as Windows)",
  "Sprache": "Language",
@@ -1702,5 +1699,9 @@
  "Der Speicher reicht für dieses Modell nicht. Schließe andere Programme, stelle unter „Modelle“ ein kleineres Gedächtnis ein oder wähle ein kleineres Modell.": "There is not enough memory for this model. Close other programs, set a smaller context size under “Models” or choose a smaller model.",
  "Das Modell ist abgestürzt. Oft reicht der Speicher nicht. Versuche es noch einmal oder wähle ein kleineres Modell.": "The model crashed. Often there is not enough memory. Try again or choose a smaller model.",
  "Der Modell-Server hat einen Fehler gemeldet. Versuche es noch einmal. Hilft das nicht, starte Ollama neu.": "The model server reported an error. Try again. If that does not help, restart Ollama.",
- "Der Modell-Server hat die Anfrage abgelehnt.": "The model server rejected the request."
+ "Der Modell-Server hat die Anfrage abgelehnt.": "The model server rejected the request.",
+ "So viel Guthaben hast du noch: {0}": "Credit you have left: {0}",
+ "Klicken für Einzelheiten": "Click for details",
+ "neue Zeile ·": "new line \u00b7",
+ "für Befehle": "for commands"
 }

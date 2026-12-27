@@ -36,6 +36,15 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Harmlose Befehle nicht mehr gesperrt:** `git commit -m "Server shutdown sauber behandeln"` oder `grep sudo docs` waren gesperrt, weil ein gefährliches Wort darin vorkam. Jetzt zählt nur, was wirklich ausgeführt wird.
 - **Mehr Rückfragen bei riskanten Befehlen:** Auch bei „Alles ohne Nachfrage“ fragt die App jetzt, bevor ein Befehl außerhalb des Projekts schreibt, Daten ins Internet schickt, auf einem anderen Rechner arbeitet, Server oder Daten in der Cloud verändert, Einstellungen des PCs ändert oder zwischengespeicherte Änderungen löscht.
 
+## 0.30.50 – 27.12.2026
+
+**Neu**
+- **Cloud-Nutzung unter dem Chat:** Arbeitest du mit einem Cloud-Modell, steht unter dem Eingabefeld, wie viel du verbraucht hast oder wie viel Guthaben noch da ist. Die Angabe frischt sich während der Arbeit und nach jedem Auftrag auf. Ein Klick zeigt die Einzelheiten.
+
+**Behoben**
+- **Gekauftes Guthaben:** Enthält dein Tarif kein Guthaben, stand dort „100 % verbraucht“, obwohl du welches dazugekauft hattest. Jetzt zeigt die App den Betrag, der noch da ist.
+- **Empfohlene Modelle:** Die Angabe „Gedächtnis: 24.576 Token“ ist weg. Sie passte nicht mehr, weil die App das Gedächtnis inzwischen nach deiner Grafikkarte wählt.
+
 ## 0.30.49 – 27.12.2026
 
 **Verbessert**
