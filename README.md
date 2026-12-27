@@ -220,7 +220,7 @@ Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wir
 Die Einstellungen sind in Abschnitte gegliedert (Allgemein, Modell-Server, GitHub, Updates, Erweitert, Über). Jede Änderung wird sofort gespeichert. Unter „Über“ steht der Pfad zum Datenordner.
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
-- **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert.
+- **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
 - **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet AI Code Assistant selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).
 
 Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvariablen `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` setzen und Ollama neu starten. Das halbiert den Speicherbedarf des Kontexts ungefähr.

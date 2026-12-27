@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__, abschottung, attachments, changelog, checkpoint, compare, eichung, freigaben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
-from .backends import CLOUD_CTX, BackendError, Cancelled, fit_context, is_cloud_model, make_backend
+from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from . import kontext
 from .config import CATALOG, MANY_FILES, PROFILES, Settings, broad_folder, data_dir, default_ctx, free_dir, is_free_dir
 from .project import Project, git_info, git_info_reset, git_karte
@@ -333,7 +333,7 @@ class App:
             "notices": list(getattr(s, "notices", [])) + geheim.hinweise(),
             "whats_new": changelog.whats_new(seen, __version__) if seen != __version__ else [],
             "settings": {k: s.get(k) for k in ("backend", "ollama_url", "openai_url", "model", "num_ctx",
-                                                "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto", "vram_frei",
+                                                "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto", "ctx_cloud", "vram_frei",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
                                                 "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen")},
@@ -348,6 +348,8 @@ class App:
             "vram_auto": round(kontext.reserve(((self.hardware or {}).get("model_mem") or {}).get("gb") or 0), 1),
             "langsam": kontext.langsam(self.backend, s["model"]),
             "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
+            "model_ctx_ok": kontext.gemessen(self.backend, s["model"]) if s["model"] in {m["name"] for m in models}
+                            and not is_cloud_model(s["model"]) else None,
             "catalog": sprache.tief(CATALOG, "kind", "hint", "text", "detail"),
             "measured": compare.measured(),
             "queue": [{k: q.get(k) for k in ("id", "title", "status", "branch")} for q in self.queue
@@ -440,6 +442,11 @@ class App:
                     v = max(1, int(v))
                 except (TypeError, ValueError):
                     continue
+            if k == "ctx_cloud":
+                try:
+                    v = max(4096, int(v)) if int(v) > 0 else 0
+                except (TypeError, ValueError):
+                    continue
             clean[k] = v
         # Neues Modell ohne eigene Kontextangabe: wieder beim vollen Kontext anfangen. Sonst bliebe ein
         # Kontext, der für ein größeres Modell verkleinert wurde, auch beim kleineren hängen.
@@ -470,24 +477,28 @@ class App:
             self.agent.system = None
             self.agent.native_tools = self.settings["tool_mode"] != "text" and not (
                 self.settings["tool_mode"] == "auto" and self.backend.name == "openai")
-        if self.settings["model"] != old_model and is_cloud_model(self.settings["model"]) != is_cloud_model(old_model):
-            # Cloud-Modelle haben keinen lokalen Speicher als Grenze: großer Kontext. Zurück zu einem lokalen
-            # Modell gilt wieder der vorherige Wert.
-            if is_cloud_model(self.settings["model"]):
-                self.settings.update(num_ctx_local=self.settings["num_ctx"],
-                                     num_ctx=max(int(self.settings["num_ctx"]), CLOUD_CTX))
-            elif self.settings.get("num_ctx_local"):
-                self.settings.update(num_ctx=int(self.settings["num_ctx_local"]), num_ctx_local=0)
-            if self.agent:
-                self.agent.system = None
+        # Cloud-Modelle haben keinen lokalen Speicher als Grenze: Es zählt, was das Modell kann. Zurück zu einem
+        # lokalen Modell gilt wieder der vorherige Wert.
+        war_cloud, jetzt_cloud = is_cloud_model(old_model), is_cloud_model(self.settings["model"])
+        if jetzt_cloud:
+            if not war_cloud:
+                self.settings.update(num_ctx_local=old_ctx)
+            self._cloud_gedaechtnis(fragen=False)        # fehlt die Angabe noch, holt warmup() sie im Hintergrund
+        elif war_cloud and self.settings.get("num_ctx_local"):
+            self.settings.update(num_ctx=int(self.settings["num_ctx_local"]), num_ctx_local=0)
+        if self.agent and war_cloud != jetzt_cloud:
+            self.agent.system = None
         if self.settings["model"] and (self.settings["model"] != old_model or old_ctx != self.settings["num_ctx"]
                                        or (clean.get("ctx_auto") and not old_auto) or neue_reserve or new_backend != old_backend):
             threading.Thread(target=self.warmup, daemon=True).start()
 
     def warmup(self):
         """Modell mit der eingestellten Kontextgröße laden (sonst lädt Ollama beim ersten Auftrag neu)."""
-        if not self.settings["model"] or is_cloud_model(self.settings["model"]):
-            return                 # Cloud-Modell: nichts vorzuladen (jede Anfrage zählt gegen das Kontingent)
+        if not self.settings["model"]:
+            return
+        if is_cloud_model(self.settings["model"]):
+            self._cloud_gedaechtnis()
+            return                 # nichts vorzuladen (jede Anfrage an das Modell zählt gegen das Kontingent)
         if self.backend.name == "ollama":
             kontext.bereit(self.backend, 90)     # nach dem Hochfahren ist Ollama oft später fertig als die App
         with self.fit_lock:                # ein Auftrag, der gerade startet, wartet das Einmessen ab
@@ -497,6 +508,16 @@ class App:
             agent.warmup()
         else:
             self.backend.warmup(self.settings["model"], int(self.settings["num_ctx"]))
+
+    def _cloud_gedaechtnis(self, fragen: bool = True) -> None:
+        """Gedächtnis des gewählten Cloud-Modells einstellen: volle Länge des Modells oder die eigene Wahl."""
+        model = self.settings["model"]
+        neu = kontext.cloud_ctx(self.backend, model, self.settings.get("ctx_cloud") or 0, fragen)
+        if neu != int(self.settings["num_ctx"]) and self.settings["model"] == model:
+            self.settings.update(num_ctx=neu)
+            if self.agent:
+                self.agent.system = None
+            self.bus.publish({"type": "models"})
 
     reserve_offen = False              # vram_frei geändert, aber das geladene Modell noch nicht angepasst
 
@@ -544,7 +565,9 @@ class App:
 
         Wird es gerade eingemessen, wird darauf gewartet; ist es noch nie eingemessen, geschieht das jetzt. Sonst liefe
         der ganze Auftrag mit dem kleinen, vorsichtig gerechneten Wert (gesehen 22.12.2026, direkt nach dem Update)."""
-        if is_cloud_model(model) or not self._ctx_auto():
+        if is_cloud_model(model):
+            return kontext.cloud_ctx(self.backend, model, self.settings.get("ctx_cloud") or 0)
+        if not self._ctx_auto():
             return ctx
         text = {"type": "notice_global", "text": sprache.t("Das Modell wird eingemessen, damit es genug Gedächtnis bekommt. "
                                                  "Der Auftrag startet gleich danach.")}
@@ -1849,7 +1872,7 @@ def browse(path: str) -> dict:
 # Was die Oberfläche über /api/settings ändern darf. Alles andere hat eigene Wege (Konto, Freigaben, zuletzt geöffnet)
 # oder steht nur in der Einstellungsdatei (update_api, update_repo, github_web …): Damit ließe sich sonst umleiten, woher die
 # App ihre Updates holt und wohin sie den GitHub-Schlüssel schickt.
-EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "vram_frei", "tool_mode", "max_steps", "steps_auto",
+EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "ctx_cloud", "vram_frei", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
                "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen"}

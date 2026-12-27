@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import github as gh, sprache
+from .backends import viel_platz
 from . import ansatz, freigaben, fremdtext, gitchat, gitsicher, guard, linux, ohneauftrag, programme, programmpfad, suche, testschutz
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
@@ -1171,7 +1172,10 @@ class Toolbox:
         musste die Lücken nachlesen – zehn Zugriffe auf main.js, bevor es anfangen konnte."""
         room = int(self.settings.get("num_ctx") or 0) * 3 // 5          # rund 3 Zeichen je Token
         count = 0
-        for ln in lines[s - 1:s - 1 + MAX_READ_LINES_BIG]:
+        most = MAX_READ_LINES_BIG
+        if viel_platz(self.settings):                                    # 3.000 Zeilen am Stück statt in Teilen
+            most = max(most, int(self.settings["num_ctx"]) // 50)
+        for ln in lines[s - 1:s - 1 + most]:
             room -= len(ln) + 8                                          # Zeilennummer
             if room < 0:
                 break

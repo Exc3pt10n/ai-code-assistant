@@ -509,6 +509,7 @@
  "Geänderte Dateien:\n": "Changed files:\n",
  "Offene Rückfragen des Modells:\n": "Open questions from the model:\n",
  "Das Modell wird einmalig eingemessen, damit es genug Gedächtnis bekommt …": "The model is being measured once so that it gets enough memory …",
+ "In den letzten {0} Schritten kam nichts Neues heraus – AI Code Assistant bittet das Modell, mit dem bisher Gefundenen zu antworten.": "Nothing new came up in the last {0} steps – AI Code Assistant asks the model to answer with what it has found so far.",
  "--timeout braucht eine Zahl größer als 0.": "--timeout needs a number greater than 0.",
  "--max-steps braucht eine Zahl ab 1.": "--max-steps needs a number from 1.",
  "--log-dir: Der Ordner lässt sich nicht anlegen ({0}).": "--log-dir: the folder cannot be created ({0}).",

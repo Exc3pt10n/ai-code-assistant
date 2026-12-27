@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import time
 
-from .backends import BackendError, _post_stream, fit_context, gpu_share, is_cloud_model
+from .backends import CLOUD_CTX, BackendError, _post_stream, fit_context, gpu_share, is_cloud_model
 from .config import default_ctx
 
 GB = 2**30
@@ -69,8 +69,30 @@ def needs_text(backend, model: str) -> str:
 
 def known_limit(backend, model: str) -> int | None:
     """Größtes Gedächtnis des Modells, falls schon abgefragt – fragt selbst nicht nach."""
-    needs = backend.__dict__.get("_needs", {}).get(model)
-    return needs[1] if needs else None
+    limits, needs = backend.__dict__.get("_limits", {}), backend.__dict__.get("_needs", {}).get(model)
+    return limits.get(model) or limits.get(f"{model}:latest") or (needs[1] if needs else None)
+
+
+def cloud_ctx(backend, model: str, wunsch: int = 0, fragen: bool = True) -> int:
+    """Gedächtnis für ein Cloud-Modell: so viel, wie das Modell kann, oder die eigene Wahl (Einstellung ctx_cloud).
+
+    Gesehen 27.12.2026: Alle Cloud-Modelle bekamen fest 65.536 Token. deepseek-v4.1-flash verlor dadurch zweimal, was es
+    gelesen hatte, und las fast die Hälfte doppelt."""
+    limit = known_limit(backend, model)
+    if not limit and fragen and hasattr(backend, "capabilities"):
+        backend.capabilities(model)                      # holt die Angaben von Ollama; kostet kein Kontingent
+        limit = known_limit(backend, model)
+    wunsch = int(wunsch or 0)
+    return min(wunsch, limit or wunsch) if wunsch > 0 else limit or CLOUD_CTX
+
+
+def gemessen(backend, model: str) -> int | None:
+    """Größtes Gedächtnis, das auf diesem Rechner nachweislich mit vollem Tempo lief; None = noch nicht gemessen."""
+    try:
+        _record(backend, "")                             # lädt die gespeicherten Messwerte
+        return int(backend._records.get(_key(backend, model), {}).get("ok") or 0) or None
+    except (AttributeError, TypeError, ValueError):
+        return None
 
 
 def needs_from_info(info: dict) -> tuple[int, int] | None:

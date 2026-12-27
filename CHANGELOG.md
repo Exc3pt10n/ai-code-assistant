@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.47 – 27.12.2026
+
+**Neu**
+- **Volles Gedächtnis bei Cloud-Modellen:** Bisher bekam jedes Cloud-Modell von Ollama fest 65.536 Token. Jetzt fragt die App Ollama, wie viel das Modell kann, und nutzt das ganz. Es vergisst dadurch weniger und liest große Dateien nicht mehr doppelt. Unter „Modelle“ kannst du auch einen kleineren Wert wählen, das schont in langen Unterhaltungen dein Kontingent. Die Wahl gilt nur für Cloud-Modelle.
+- **Mehr Spielraum für große Cloud-Modelle:** Ab 131.072 Token dürfen sie länger nachdenken, längere Dateien am Stück schreiben und mehr auf einmal lesen. Für lokale Modelle bleiben die bisherigen Grenzen.
+
+**Behoben**
+- **Größeres Gedächtnis auswählbar:** Bei lokalen Modellen endete die Auswahl manchmal bei 65.536 Token, auch wenn das Modell mehr kann. Jetzt reicht sie immer bis zur Grenze des Modells. Daneben steht, bis zu welcher Größe es auf deinem PC schon mit vollem Tempo lief.
+- **Immer eine Antwort bei Suchaufträgen:** Bat man die App, etwas zu suchen oder zu prüfen, konnte sie nach vielen Schritten anhalten, ohne etwas zu sagen. Jetzt fasst das Modell dann zusammen, was es bis dahin gefunden hat.
+
 ## 0.30.45 – 27.12.2026
 
 **Behoben**
