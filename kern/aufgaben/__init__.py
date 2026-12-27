@@ -56,7 +56,7 @@ def begruendung(text: str) -> str:
 
 
 def load(stufe: str | None = "normal") -> list[dict]:
-    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen", "ui5", "sqlscript"; None = alle), sortiert nach Sprache und
+    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen", "ui5", "sqlscript", "abap"; None = alle), sortiert nach Sprache und
     Ordnername."""
     tasks = []
     for d in sorted(HERE.iterdir()):
@@ -81,7 +81,8 @@ def start_files(task: dict) -> dict[str, str]:
 
 def check_files(task: dict) -> dict[str, str]:
     gemeinsam = task["pruefung"].get("gemeinsam")          # Hilfsdateien, die mehrere Aufgaben brauchen
-    return {**(_read_dir(HERE / "_gemeinsam" / gemeinsam) if gemeinsam else {}), **_read_dir(Path(task["ordner"]) / "pruefung")}
+    leser = {"_abapleser.py": (HERE.parent / "abapleser.py").read_text(encoding="utf-8")} if gemeinsam == "abap" else {}
+    return {**(_read_dir(HERE / "_gemeinsam" / gemeinsam) if gemeinsam else {}), **leser, **_read_dir(Path(task["ordner"]) / "pruefung")}
 
 
 def node_cmd() -> str | None:

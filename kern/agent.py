@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -1566,14 +1566,17 @@ class Agent:
                 ", ".join(map(nachschlagen.anzeige, fehlt)))})
 
     def _unbekannte_namen(self, nur_neue: bool = True) -> list:
-        """Neu geschriebene Hooks, Funktionen, Schlüssel, schema.org-Typen und UI5-Controls, die es dort nicht gibt."""
+        """Neu geschriebene Hooks, Funktionen, Schlüssel, schema.org-Typen, UI5-Controls und SAP-Namen, die dort nicht stehen."""
         quellen = list(self._quellen)
         if not any(q.art == "ui5" for q in quellen) and not self._ohne_quellen() \
                 and any(r.lower().endswith(ui5.XML) for r in list(self.toolbox.changes.originals)):
             quellen += nachschlagen.ui5_quellen(self.project.root)      # neue App: Am Anfang war der Ordner noch leer
+        if not any(q.art == "abap" for q in quellen) and not self._ohne_quellen() \
+                and any(r.lower().endswith(".abap") for r in list(self.toolbox.changes.originals)):
+            quellen += nachschlagen.abap_quellen(self.project.root)
         arten = {q.art for q in quellen}
         endungen = ((".php",) if "wp" in arten else ()) + (schemaorg.ENDUNGEN if "schema" in arten else ()) \
-            + (ui5.ENDUNGEN if "ui5" in arten else ())
+            + (ui5.ENDUNGEN if "ui5" in arten else ()) + ((".abap",) if "abap" in arten else ())
         if not endungen:
             return []
         aend = {}
@@ -1590,7 +1593,8 @@ class Agent:
             funde = nachschlagen.pruefe(aend, quellen, rest, self.project.root)
         except (OSError, ValueError, KeyError, IndexError):      # beschädigter Index: Zusatzprüfung, darf nie stören
             return []
-        return [f for f in funde if not (nur_neue and f.name in self._namen_gesagt)]
+        # Vor dem Abschluss (nur_neue=False) zählt nur, was sicher falsch ist, kein Hinweis aus einer unvollständigen Liste
+        return [f for f in funde if (f.name not in self._namen_gesagt if nur_neue else not f.weich)]
 
     def _namen_note(self, tid: str) -> str:
         """Gleich nach der Änderung sagen, welcher Name nicht stimmt, bevor weiterer Code darauf aufbaut."""
@@ -1598,9 +1602,17 @@ class Agent:
         if not funde:
             return ""
         self._namen_gesagt.update(f.name for f in funde)
-        self.emit({"type": "notice", "turn": tid, "text": sprache.t(
-            "Unbekannter Name im neuen Code: {0} – das Modell schlägt nach …", ", ".join(f.name for f in funde[:3]))})
-        return "\n\n" + self._fremd(nachschlagen.HINWEIS.format(funde="\n".join(f.text() for f in funde[:6])))
+        hart, weich = [f for f in funde if not f.weich], [f for f in funde if f.weich]
+        out = ""
+        if hart:
+            self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+                "Unbekannter Name im neuen Code: {0} – das Modell schlägt nach …", ", ".join(f.name for f in hart[:3]))})
+            out += "\n\n" + self._fremd(nachschlagen.HINWEIS.format(funde="\n".join(f.text() for f in hart[:6])))
+        if weich:
+            self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+                "SAP-Name nicht nachprüfbar: {0} – das Modell sieht noch einmal hin …", ", ".join(f.name for f in weich[:3]))})
+            out += "\n\n" + self._fremd(abapnamen.HINWEIS.format(funde="\n".join(f.text() for f in weich[:6])))
+        return out
 
     def _skill_hint(self, tid: str) -> None:
         """Einmal je Chat sagen, dass das Projekt Skills mitbringt, die noch nicht gelten."""

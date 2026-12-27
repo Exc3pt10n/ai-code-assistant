@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.39 – December 27, 2026
+
+**New**
+- **Look up SAP names (ABAP):** When you open an ABAP project, the model can check whether an SAP class, method, table or CDS view exists, which parameters a method has and which successor SAP names. The app compares new lines itself and points the model to names it does not find, such as `set_zebra` instead of `set_striped_pattern`, or to `EXPORTING` where `IMPORTING` belongs. The reference is only downloaded if you want it: Settings › Languages › Set up tools.
+- **Hints only:** Without an SAP system the open sources are incomplete. That is why the app does not say "wrong" but "cannot be confirmed", and the model is asked to tell you what stays open. It knows methods and parameters for more than 600 classes and interfaces, including ALV, e-mail and HTTP.
+- **Model comparison "ABAP with SAP classes":** Four tasks on ALV, e-mail and HTTP requests. Measured once without and once with the reference downloaded, you see what it is worth for your model. The code is graded, not run.
+
 ## 0.30.38 – December 27, 2026
 
 **New**

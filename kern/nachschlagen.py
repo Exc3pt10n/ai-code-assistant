@@ -29,7 +29,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import schemaorg, sprache, ui5
+from . import abapnamen, schemaorg, sprache, ui5
 
 TOOL = "lookup_api"
 FORMAT = 1                      # Aufbau von index.json
@@ -59,7 +59,7 @@ class Quelle:
     name: str
     version: str
     ordner: Path
-    art: str                                        # js, py, php, cs, „wp“ (Quelltext mit Index), „schema“ oder „ui5“
+    art: str                                        # js, py, php, cs, „wp“ (Quelltext mit Index), „schema“, „ui5“ oder „abap“
     dateien: list[Path] | None = field(default=None, repr=False)
 
     @property
@@ -77,14 +77,15 @@ def basis() -> Path:
 
 
 def bedarf(root) -> list[str]:
-    """Was braucht dieses Projekt zum Nachschlagen? WordPress samt verwendeten Plugins, schema.org, OpenUI5 oder nichts."""
+    """Was braucht dieses Projekt zum Nachschlagen? WordPress samt verwendeten Plugins, schema.org, OpenUI5, SAP-Standard oder nichts."""
     if root is None:
         return []
-    return _wp_bedarf(Path(root)) + [m.SLUG for m in (schemaorg, ui5) if m.gebraucht(root)]
+    return _wp_bedarf(Path(root)) + [m.SLUG for m in (schemaorg, ui5, abapnamen) if m.gebraucht(root)]
 
 
 def anzeige(slug: str) -> str:
-    return {"wordpress": "WordPress", schemaorg.SLUG: "schema.org", ui5.SLUG: "OpenUI5"}.get(slug, slug)
+    return {"wordpress": "WordPress", schemaorg.SLUG: "schema.org", ui5.SLUG: "OpenUI5",
+            abapnamen.SLUG: sprache.t("SAP-Standard (ABAP)")}.get(slug, slug)
 
 
 def _wp_bedarf(root: Path) -> list[str]:
@@ -103,7 +104,7 @@ def _wp_bedarf(root: Path) -> list[str]:
         if kopf:
             da.update(s for s in (x.strip().lower() for x in kopf.group(1).split(",")) if _SLUG.match(s))
         da.update(slug for slug, m in muster.items() if slug not in da and m.search(text))
-    return ["wordpress", *sorted(da - {"wordpress", schemaorg.SLUG, ui5.SLUG})]
+    return ["wordpress", *sorted(da - {"wordpress", schemaorg.SLUG, ui5.SLUG, abapnamen.SLUG})]
 
 
 def stand() -> tuple:
@@ -155,8 +156,8 @@ def laden(slugs: list[str], log=print, progress=None) -> str:
         if not _SLUG.match(slug):
             continue
         fort = lambda x, i=i: progress((i + x) / len(slugs)) if progress else None  # noqa: E731
-        if slug in (schemaorg.SLUG, ui5.SLUG):
-            fertig.append((schemaorg if slug == schemaorg.SLUG else ui5).laden(basis() / slug, log, fort))
+        if eigen := next((m for m in (schemaorg, ui5, abapnamen) if m.SLUG == slug), None):
+            fertig.append(eigen.laden(basis() / slug, log, fort))
         else:
             fertig.append(_core_laden(log, fort) if slug == "wordpress" else _plugin_laden(slug, log, fort))
     return ", ".join(fertig)
@@ -354,7 +355,7 @@ def quellen(root) -> list[Quelle]:
     """Was liegt für dieses Projekt zum Nachschlagen auf dem PC? Nur unmittelbar eingetragene Pakete."""
     root = Path(root)
     out: list[Quelle] = []
-    for f in (_wp_quellen, _schema_quellen, ui5_quellen, _js_quellen, _php_quellen, _py_quellen, _cs_quellen):
+    for f in (_wp_quellen, _schema_quellen, ui5_quellen, abap_quellen, _js_quellen, _php_quellen, _py_quellen, _cs_quellen):
         try:
             out += f(root)
         except (OSError, ValueError, AttributeError, TypeError):
@@ -402,6 +403,13 @@ def ui5_quellen(root: Path) -> list[Quelle]:
         return []
     d = basis() / ui5.SLUG
     return [Quelle("OpenUI5", str(_json(d / "quelle.json").get("version") or ""), d, "ui5")]
+
+
+def abap_quellen(root: Path) -> list[Quelle]:
+    if not vorhanden(abapnamen.SLUG) or not abapnamen.gebraucht(root):
+        return []
+    d = basis() / abapnamen.SLUG
+    return [Quelle("SAP standard (ABAP)", str(_json(d / "quelle.json").get("version") or ""), d, "abap")]
 
 
 def _js_quellen(root: Path) -> list[Quelle]:
@@ -532,7 +540,8 @@ def specs(da: list[Quelle]) -> list[dict]:
         "name": TOOL,
         "description": "Check in the installed source code or docs whether a name from a library really exists and how it is "
                        "used: function, class, hook, event, option key, schema.org type or property, UI5 control with its "
-                       "properties and events. Offline. Use it before you use such a name from "
+                       "properties and events, SAP class with its methods and parameters (cl_salv_table=>factory), SAP table or CDS "
+                       "view. Offline. Use it before you use such a name from "
                        f"memory. Available: {kurz}.",
         "parameters": {"type": "object", "properties": {
             "name": {"type": "string", "description": "One exact name, e.g. a function or hook. A part of a name lists similar ones."},
@@ -564,6 +573,8 @@ def run_tool(da: list[Quelle], args: dict, stop=lambda: False):
             f, a = schemaorg.nachsehen(q.ordner, q.titel, re.split(r"[/:.#]", kern)[-1] or kern)
         elif q.art == "ui5":
             f, a = ui5.nachsehen(q.ordner, q.titel, name)
+        elif q.art == "abap":
+            f, a = abapnamen.nachsehen(q.ordner, q.titel, name)
         else:
             f, a, ganz = _paket_nachsehen(q, kern, zeit, stop)
             unvollstaendig |= not ganz
@@ -578,6 +589,10 @@ def run_tool(da: list[Quelle], args: dict, stop=lambda: False):
         mehr = f"\n\nSimilar names: {'; '.join(ahn[:6])}" if ahn else ""
         return ToolResult(text + mehr + grenze, sprache.t("gefunden in {0}", ", ".join(dict.fromkeys(
             x.split("]", 1)[0].lstrip("[") for x in funde))[:120]))
+    if any(q.art == "abap" for q in aktiv):
+        nah = "\nSimilar names that do exist: " + "; ".join(ahn[:12]) if ahn else ""
+        return ToolResult(f"'{name}' is not in: {wo}. {abapnamen.UNVOLLSTAENDIG}{nah}\nPrefer a listed name if it does the same. If you "
+                          "keep this one, say in your final answer that it is unconfirmed.", sprache.t("nicht nachprüfbar"))
     text = f"'{name}' does NOT exist in: {wo}." if not unvollstaendig else f"'{name}' was not found in the part searched of: {wo}."
     if ahn:
         text += "\nSimilar names that do exist: " + "; ".join(ahn[:12])
@@ -702,6 +717,7 @@ class Fund:
     line: int
     name: str
     msg: str
+    weich: bool = False                             # nur ein Hinweis: Die Quelle ist unvollständig
 
     def text(self) -> str:
         return f"{self.path}:{self.line}: {self.msg}"
@@ -744,10 +760,11 @@ def _kuerzel(indexe: list[dict]) -> dict[str, int]:
 
 
 def pruefe(aenderungen: dict[str, tuple[str | None, str]], da: list[Quelle], projekt: dict[str, str], root=None) -> list[Fund]:
-    """Neue Zeilen gegen das, was zum Nachschlagen vorliegt: schema.org, OpenUI5 und, bei PHP, WordPress samt Plugins."""
+    """Neue Zeilen gegen das, was zum Nachschlagen vorliegt: schema.org, OpenUI5, SAP-Standard und, bei PHP, WordPress samt Plugins."""
     return _wp_pruefe(aenderungen, da, projekt) + [
         f for q in da if q.art == "schema" for f in schemaorg.pruefe(aenderungen, q.ordner)] + [
-        f for q in da if q.art == "ui5" for f in ui5.pruefe(aenderungen, q.ordner, root)]
+        f for q in da if q.art == "ui5" for f in ui5.pruefe(aenderungen, q.ordner, root)] + [
+        f for q in da if q.art == "abap" for f in abapnamen.pruefe(aenderungen, q.ordner, root)]
 
 
 def _wp_pruefe(aenderungen: dict[str, tuple[str | None, str]], da: list[Quelle], projekt: dict[str, str]) -> list[Fund]:

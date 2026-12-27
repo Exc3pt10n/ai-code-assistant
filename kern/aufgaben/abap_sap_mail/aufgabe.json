@@ -1,0 +1,13 @@
+{
+  "titel": "ABAP: E-Mail mit Anhang senden",
+  "sprache": "ABAP",
+  "art": "Erweiterung",
+  "stufe": "abap",
+  "auftrag": "In src/zcl_rechnung_mail.clas.abap fehlt der Inhalt der Methode SENDE. Sie verschickt eine E-Mail mit den BCS-Klassen (CL_BCS): Betreff aus iv_betreff, HTML-Text aus it_html, Empfänger iv_empfaenger und die Datei ix_pdf als PDF-Anhang mit dem Namen iv_dateiname. Der Empfänger bekommt die Mail sofort, ohne auf den Sendeauftrag zu warten. Zum Schluss COMMIT WORK. Ausnahmen der BCS-Klassen werden als zcx_rechnung_mail mit previous weitergegeben. Die Signatur bleibt. Hier läuft kein SAP-System, bewertet wird der Code.",
+  "auftrag_en": "In src/zcl_rechnung_mail.clas.abap the body of the method SENDE is missing. It sends an e-mail with the BCS classes (CL_BCS): subject from iv_betreff, HTML text from it_html, recipient iv_empfaenger and the file ix_pdf as a PDF attachment named iv_dateiname. The mail is sent immediately, without waiting for the send job. COMMIT WORK at the end. Exceptions of the BCS classes are passed on as zcx_rechnung_mail with previous. The signature stays. There is no SAP system here, the code itself is graded.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung.py",
+    "gemeinsam": "abap"
+  }
+}

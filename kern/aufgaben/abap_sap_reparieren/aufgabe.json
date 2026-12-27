@@ -1,0 +1,13 @@
+{
+  "titel": "ABAP: ALV mit falschen Aufrufen",
+  "sprache": "ABAP",
+  "art": "Fehlerbehebung",
+  "stufe": "abap",
+  "auftrag": "Der Report src/zbestand_alv.prog.abap lässt sich im SAP-System nicht aktivieren: Mehrere Aufrufe der SALV-Klassen benutzen Methoden, Parameter, Ausnahmen oder Klassen, die es so nicht gibt. Berichtige sie. Was der Report zeigen soll, steht in den Kommentaren: Symbolleiste mit allen Funktionen, Streifenmuster, Überschrift, MATERIAL als Schlüsselspalte, MENGE mit eigener Überschrift, absteigend nach MENGE sortiert, Doppelklick zeigt das Material. Der Aufbau des Reports bleibt. Hier läuft kein SAP-System, bewertet wird der Code.",
+  "auftrag_en": "The report src/zbestand_alv.prog.abap cannot be activated in the SAP system: several calls of the SALV classes use methods, parameters, exceptions or classes that do not exist like that. Correct them. The comments (in German) say what the report should show: toolbar with all functions, striped rows, title, MATERIAL as key column, MENGE with its own heading, sorted by MENGE descending, double click shows the material. Keep the structure of the report. There is no SAP system here, the code itself is graded.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung.py",
+    "gemeinsam": "abap"
+  }
+}

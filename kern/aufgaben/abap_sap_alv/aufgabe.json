@@ -1,0 +1,13 @@
+{
+  "titel": "ABAP: Liste als ALV anzeigen",
+  "sprache": "ABAP",
+  "art": "Erweiterung",
+  "stufe": "abap",
+  "auftrag": "Der Report src/zumsatz_liste.prog.abap gibt die Umsätze mit WRITE aus. Stelle die Methode ZEIGE auf eine ALV-Tabelle mit CL_SALV_TABLE um: alle Standardfunktionen der Symbolleiste, Zeilen im Streifenmuster, Überschrift „Umsatz je Kunde“, Spaltenbreiten optimiert. Die Spalte MANDT ist als technische Spalte ausgeblendet, UMSATZ wird summiert, sortiert wird nach NAME. Fange die Ausnahmen der SALV-Klassen ab und gib ihren Text als Meldung vom Typ I aus. WRITE entfällt, LIES bleibt unverändert. Hier läuft kein SAP-System, bewertet wird der Code.",
+  "auftrag_en": "The report src/zumsatz_liste.prog.abap prints the sales with WRITE. Change the method ZEIGE to an ALV table with CL_SALV_TABLE: all standard toolbar functions, striped rows, the title \"Umsatz je Kunde\", optimized column widths. The column MANDT is hidden as a technical column, UMSATZ is totalled, rows are sorted by NAME. Catch the exceptions of the SALV classes and show their text as a message of type I. WRITE goes away, LIES stays unchanged. There is no SAP system here, the code itself is graded.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung.py",
+    "gemeinsam": "abap"
+  }
+}

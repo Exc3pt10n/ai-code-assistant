@@ -1,0 +1,13 @@
+{
+  "titel": "ABAP: Wechselkurs per HTTP abrufen",
+  "sprache": "ABAP",
+  "art": "Erweiterung",
+  "stufe": "abap",
+  "auftrag": "In src/zcl_kurs_abruf.clas.abap fehlt der Inhalt der Methode LIES_JSON. Sie ruft iv_url mit CL_HTTP_CLIENT per GET ab, schickt den Kopf „Accept“ mit dem Wert application/json mit und gibt den Text der Antwort zurück. Schlägt das Anlegen, Senden oder Empfangen fehl oder ist der Statuscode nicht 200, löst sie zcx_kurs_abruf aus. Die Verbindung wird in jedem Fall geschlossen, sobald sie angelegt ist. Die Signatur bleibt. Hier läuft kein SAP-System, bewertet wird der Code.",
+  "auftrag_en": "In src/zcl_kurs_abruf.clas.abap the body of the method LIES_JSON is missing. It fetches iv_url with CL_HTTP_CLIENT by GET, sends the header \"Accept\" with the value application/json and returns the text of the response. If creating, sending or receiving fails or the status code is not 200, it raises zcx_kurs_abruf. Once created, the connection is closed in every case. The signature stays. There is no SAP system here, the code itself is graded.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung.py",
+    "gemeinsam": "abap"
+  }
+}
