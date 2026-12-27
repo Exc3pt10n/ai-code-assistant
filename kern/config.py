@@ -236,6 +236,8 @@ DEFAULTS = {
     "plan_mode": "gross",           # Plan zuerst: „gross“ (größere Aufträge), „immer“ oder „nie“
     "task_branch": True,            # G1: vor der ersten Änderung auf dem Hauptzweig einen Zweig ai/… anlegen
     "herkunft": True,               # unter Commits und Pull-Requests steht, dass AICA und welches Modell geholfen hat
+    "pr_beobachten": True,          # Pull-Requests, die AICA anlegt, gleich beobachten (kern/beobachtung.py)
+    "pr_beheben": True,             # rote Prüfungen an eigenen beobachteten Pull-Requests selbst beheben, ohne hochzuladen
     "rule_review": True,            # zweiter Blick: frischer Modellaufruf prüft den Code Regel für Regel
     "notizen": True,                # das Modell merkt sich je Projekt kurze Erkenntnisse (kern/notizen.py)
     "beweis": True,                 # nach grünen Tests prüfen, wie aussagekräftig sie sind (kern/beweis.py)

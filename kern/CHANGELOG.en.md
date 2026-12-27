@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.70 – December 27, 2026
+
+**New**
+- **Watch pull requests:** Type `/watch 12` or “Watch PR 12”, and AI Code Assistant posts in the conversation when checks pass or fail or wait for approval, when comments or reviews arrive, when a conflict appears, or when the pull request is merged or closed. With the address this also works in other people's repositories. Watching needs no AI model. “Fix” turns a message into a task; comments never trigger anything on their own.
+- **Fix failed checks automatically:** When a check on your own pull request fails, AI Code Assistant starts a task by itself once all checks have finished. For that, the conversation must be open on the branch of the pull request, with no uncommitted changes. Your chosen permissions apply, and nothing is uploaded. To turn this off: Settings → Git and GitHub.
+- **List in the sidebar:** “Pull requests” shows everything you watch. You can check right away or stop watching there. Watching ends by itself after a merge or close. If the app was closed, it reports what you missed after the next start.
+- **Your own pull requests:** When AI Code Assistant opens a pull request, it starts watching it. To turn this off: Settings → Git and GitHub.
+
 ## 0.30.64 – December 27, 2026
 
 **Changed**
