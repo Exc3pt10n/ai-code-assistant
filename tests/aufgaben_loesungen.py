@@ -443,3 +443,82 @@ LOESUNGEN.update({
       this.byId("neuDialog").close();
     }''')},
 })
+
+
+# ---------------------------------------------------------------- SQLScript
+def _lies(tid: str, datei: str) -> str:
+    from pathlib import Path
+    return (Path(__file__).parent.parent / "kern/aufgaben" / tid / "start" / datei).read_text(encoding="utf-8")
+
+
+LOESUNGEN.update({
+    "sqlscript_umsatz": {"db/src/umsatz_je_kunde.hdbprocedure": """PROCEDURE UMSATZ_JE_KUNDE (
+  IN IV_JAHR INTEGER,
+  IN IV_MINDESTUMSATZ DECIMAL(15,2),
+  OUT ET_UMSATZ TABLE (KUNDE_ID INTEGER, NAME NVARCHAR(80), REGION NVARCHAR(20), UMSATZ DECIMAL(15,2), RANG INTEGER)
+)
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+READS SQL DATA AS
+BEGIN
+  lt_summe = SELECT KUNDE_ID, SUM(BETRAG) AS UMSATZ
+    FROM BESTELLUNGEN
+    WHERE YEAR(DATUM) = :iv_jahr AND STATUS <> 'STORNO'
+    GROUP BY KUNDE_ID
+    HAVING SUM(BETRAG) >= :iv_mindestumsatz;
+
+  et_umsatz = SELECT K.ID AS KUNDE_ID, K.NAME, IFNULL(K.REGION, 'unbekannt') AS REGION, S.UMSATZ,
+                     RANK() OVER (ORDER BY S.UMSATZ DESC) AS RANG
+    FROM :lt_summe AS S
+    INNER JOIN KUNDEN AS K ON K.ID = S.KUNDE_ID;
+END
+"""},
+    "sqlscript_reparieren": {"db/src/offene_betraege.hdbprocedure": _lies("sqlscript_reparieren",
+                                                                         "db/src/offene_betraege.hdbprocedure")
+                             .replace("    lv_tage = 30;\n", "    lv_tage = 30;\n  END IF;\n")
+                             .replace("DATEDIFF(DAY, DATUM, :iv_stichtag) > :lv_tage", "DAYS_BETWEEN(DATUM, :iv_stichtag) >= :lv_tage")
+                             .replace("ISNULL(", "IFNULL(").replace("JOIN lt_offen", "JOIN :lt_offen")
+                             .replace("GROUP BY K.ID, K.NAME;", "GROUP BY K.ID, K.NAME, K.REGION;")
+                             .replace("SELECT SUM(OFFEN) INTO", "SELECT IFNULL(SUM(OFFEN), 0) INTO")},
+    "sqlscript_bestand": {"db/src/bestandsverlauf.hdbfunction": """FUNCTION BESTANDSVERLAUF (
+  IV_ARTIKEL NVARCHAR(20), IV_VON DATE, IV_BIS DATE
+)
+RETURNS TABLE (TAG DATE, ZUGANG INTEGER, ABGANG INTEGER, BESTAND INTEGER)
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER AS
+BEGIN
+  lt_tage = SELECT TAG, SUM(CASE WHEN ART = 'Z' THEN MENGE ELSE 0 END) AS ZUGANG,
+                   SUM(CASE WHEN ART = 'A' THEN MENGE ELSE 0 END) AS ABGANG
+    FROM LAGERBEWEGUNGEN
+    WHERE ARTIKEL = :iv_artikel AND TAG <= :iv_bis
+    GROUP BY TAG;
+  lt_verlauf = SELECT TAG, ZUGANG, ABGANG, SUM(ZUGANG - ABGANG) OVER (ORDER BY TAG) AS BESTAND FROM :lt_tage;
+  RETURN SELECT TAG, ZUGANG, ABGANG, BESTAND FROM :lt_verlauf WHERE TAG >= :iv_von;
+END
+"""},
+    "sqlscript_amdp": {"src/zcl_rechnungen_amdp.clas.abap": _lies("sqlscript_amdp", "src/zcl_rechnungen_amdp.clas.abap")
+                       .replace("        VALUE(et_offen) TYPE tt_offen.\n", """        VALUE(et_offen) TYPE tt_offen.
+
+    METHODS ueberfaellig
+      IMPORTING
+        VALUE(iv_mandt)    TYPE mandt
+        VALUE(iv_stichtag) TYPE d
+      EXPORTING
+        VALUE(et_faellig)  TYPE tt_faellig.
+""").replace("  ENDMETHOD.\n\nENDCLASS.", """  ENDMETHOD.
+
+  METHOD ueberfaellig BY DATABASE PROCEDURE FOR HDB
+                      LANGUAGE SQLSCRIPT
+                      OPTIONS READ-ONLY
+                      USING zrechnungen zkunden.
+    lt_summe = SELECT kunde, SUM( betrag ) AS betrag, COUNT( * ) AS anzahl
+                 FROM zrechnungen
+                WHERE mandt = :iv_mandt AND bezahlt = '' AND faellig_am < :iv_stichtag
+                GROUP BY kunde;
+    et_faellig = SELECT s.kunde, IFNULL( k.name, '' ) AS name, s.betrag, s.anzahl
+                   FROM :lt_summe AS s
+                   LEFT OUTER JOIN zkunden AS k ON k.mandt = :iv_mandt AND k.kunde = s.kunde;
+  ENDMETHOD.
+
+ENDCLASS.""")},
+})

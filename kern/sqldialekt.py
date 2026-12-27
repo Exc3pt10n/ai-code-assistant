@@ -4,7 +4,7 @@ SQL ist nicht gleich SQL: Eine T-SQL-Prozedur läuft nicht in SQLite, eine HANA-
 in HANA. Die App erkennt den Dialekt aus den Dateien, sagt ihn dem Modell und prüft die Syntax passend:
 
 * sqlglot (mitgeliefert, reines Python) für SQLite, T-SQL, MySQL, PostgreSQL, Oracle …
-* eine eigene, vorsichtige Prüfung für SQLScript (HANA): Blöcke und deklarierte Variablen.
+* eine eigene, vorsichtige Prüfung für SQLScript (HANA), siehe sqlscript.py.
 
 Gemeldet werden nur Fehler, die durch die Änderung neu sind – sqlglot kennt nicht jede Besonderheit jedes
 Dialekts, ein „Fehler“ in unverändertem Code ist eher eine Lücke des Parsers als ein Fehler im Code.
@@ -118,80 +118,10 @@ def sqlglot_errors(text: str, dialect: str | None) -> list[tuple[int, str]] | No
 
 # ---------------------------------------------------------------- SQLScript (HANA)
 
-_SS_STRIP_STR = re.compile(r"'(?:''|[^'])*'")
-_SS_STRIP_QID = re.compile(r'"(?:""|[^"])*"')
-
-
-def _ss_clean(text: str) -> list[str]:
-    """Kommentare und Zeichenketten entfernen, Zeilen bleiben erhalten (für Zeilennummern)."""
-    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text or "", flags=re.S)
-    lines = []
-    for ln in text.split("\n"):
-        ln = re.sub(r"--.*$", "", ln)
-        ln = _SS_STRIP_STR.sub("''", ln)
-        lines.append(_SS_STRIP_QID.sub('"x"', ln))
-    return lines
-
-
-_SS_OPEN = [("BEGIN", re.compile(r"\bbegin\b(?!\s+(?:autonomous\s+)?transaction)", re.I)),
-            ("IF", re.compile(r"(?<!\bend\s)(?<!\bend)\bif\b(?!\s+(?:not\s+)?exists\b)", re.I)),
-            ("FOR", re.compile(r"(?<!\bend\s)\bfor\b(?=[^;]*\bdo\b)", re.I)),
-            ("WHILE", re.compile(r"(?<!\bend\s)\bwhile\b", re.I)),
-            ("CASE", re.compile(r"\bcase\b", re.I))]
-_SS_CLOSE = re.compile(r"\bend\s+(if|for|while|case)\b|\bend\b", re.I)
-_SS_DECL = re.compile(r"\bdeclare\s+(\w+)", re.I)
-_SS_PARAM = re.compile(r"\b(?:in|out|inout)\s+(\w+)\s", re.I)
-_SS_ASSIGN = re.compile(r"(?:^|;|\bbegin\b|\bthen\b|\belse\b|\bdo\b)\s*(\w+)\s*(?:\[[^\]]*\])?\s*=(?!=)", re.I)
-_SS_LOOPVAR = re.compile(r"\bfor\s+(\w+)\s+(?:as|in)\b", re.I)
-_SS_CURSOR = re.compile(r"\bcursor\s+(\w+)", re.I)
-_SS_INTO = re.compile(r"\binto\s+((?:\w+\s*,\s*)*\w+)", re.I)
-_SS_USE = re.compile(r"(?<![:\w]):(\w+)")
-
-
 def sqlscript_errors(text: str) -> list[tuple[int, str]]:
-    """Vorsichtige Prüfung von SQLScript: offene/überzählige Blöcke und benutzte :variablen ohne Deklaration."""
-    lines = _ss_clean(text)
-    out: list[tuple[int, str]] = []
-    stack: list[tuple[str, int]] = []
-    for no, ln in enumerate(lines, 1):
-        events = []
-        for kind, rx in _SS_OPEN:
-            for m in rx.finditer(ln):
-                if kind == "IF" and re.search(r"\b(?:else|end)\s*$", ln[:m.start()], re.I):
-                    continue                      # ELSE IF / END IF
-                events.append((m.start(), "open", kind))
-        for m in _SS_CLOSE.finditer(ln):
-            events.append((m.start(), "close", (m.group(1) or "").upper()))
-        for _pos, what, kind in sorted(events):
-            if what == "open":
-                stack.append((kind, no))
-                continue
-            want = kind or None
-            if not stack:
-                out.append((no, sprache.t("END{0} ohne passenden Anfang", ' ' + want if want else '')))
-                continue
-            top, _start = stack[-1]
-            if want and top != want:
-                out.append((no, sprache.t("END {0}, aber offen ist noch {1} aus Zeile {2}", want, top, _start)))
-            if not want and top not in ("BEGIN", "CASE"):
-                out.append((no, sprache.t("END, aber offen ist noch {0} aus Zeile {1} (fehlt END {0}?)", top, _start)))
-            stack.pop()
-    for kind, start in stack:
-        out.append((start, sprache.t("{0} wird nicht geschlossen (fehlt END{1}?)", kind,
-                                     '' if kind in ('BEGIN', 'CASE') else ' ' + kind)))
-    body = "\n".join(lines)
-    known = {n.lower() for rx in (_SS_DECL, _SS_PARAM, _SS_ASSIGN, _SS_LOOPVAR, _SS_CURSOR)
-             for n in rx.findall(body)}
-    for m in _SS_INTO.finditer(body):
-        known |= {n.strip().lower() for n in m.group(1).split(",")}
-    reported = set()
-    for no, ln in enumerate(lines, 1):
-        for m in _SS_USE.finditer(ln):
-            name = m.group(1).lower()
-            if name not in known and name not in reported and not name.isdigit():
-                reported.add(name)
-                out.append((no, sprache.t(":{0} wird benutzt, ist aber nirgends deklariert (DECLARE, Parameter oder Zuweisung)", m.group(1))))
-    return sorted(out)[:10]
+    """Prüfung von SQLScript, auch wenn der Text AMDP-Methoden enthält (siehe sqlscript.py)."""
+    from . import sqlscript
+    return sqlscript.pruefe_amdp(text) if sqlscript.ist_amdp(text) else sqlscript.pruefe(text)
 
 
 def check(text: str, dialect: str | None) -> tuple[str, list[tuple[int, str]]] | None:

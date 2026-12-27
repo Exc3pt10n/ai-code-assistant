@@ -1,0 +1,32 @@
+PROCEDURE OFFENE_BETRAEGE (
+  IN IV_STICHTAG DATE,
+  IN IV_TAGE INTEGER,
+  OUT ET_OFFEN TABLE (KUNDE_ID INTEGER, NAME NVARCHAR(80), REGION NVARCHAR(20), OFFEN DECIMAL(15,2), ANZAHL INTEGER),
+  OUT EV_SUMME DECIMAL(15,2)
+)
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+READS SQL DATA AS
+BEGIN
+  -- Offene Bestellungen (STATUS = OFFEN) je Kunde, die am Stichtag mindestens IV_TAGE Tage alt sind.
+  -- Ist IV_TAGE kleiner als 0 oder NULL, gelten 30 Tage.
+  -- REGION ist 'unbekannt', wenn sie fehlt. Kunden ohne solche Bestellung erscheinen nicht.
+  -- EV_SUMME ist die Summe über alle Kunden, ohne Treffer 0.
+  DECLARE lv_tage INTEGER = :iv_tage;
+
+  IF :lv_tage < 0 OR :lv_tage IS NULL THEN
+    lv_tage = 30;
+
+  lt_offen = SELECT KUNDE_ID, BETRAG
+    FROM BESTELLUNGEN
+    WHERE STATUS = 'OFFEN'
+      AND DATEDIFF(DAY, DATUM, :iv_stichtag) > :lv_tage;
+
+  et_offen = SELECT K.ID AS KUNDE_ID, K.NAME, ISNULL(K.REGION, 'unbekannt') AS REGION,
+                    SUM(O.BETRAG) AS OFFEN, COUNT(*) AS ANZAHL
+    FROM KUNDEN AS K
+    INNER JOIN lt_offen AS O ON O.KUNDE_ID = K.ID
+    GROUP BY K.ID, K.NAME;
+
+  SELECT SUM(OFFEN) INTO ev_summe FROM :et_offen;
+END

@@ -1,0 +1,13 @@
+{
+  "titel": "AMDP: überfällige Rechnungen",
+  "art": "ABAP-Klasse mit SQLScript",
+  "auftrag": "Erweitere die ABAP-Klasse in src/zcl_rechnungen_amdp.clas.abap um die öffentliche AMDP-Methode UEBERFAELLIG (BY DATABASE PROCEDURE, SQLScript, nur lesend). Parameter: IMPORTING iv_mandt TYPE mandt, iv_stichtag TYPE d und EXPORTING et_faellig TYPE tt_faellig, den Tabellentyp gibt es schon. Sie liefert je Kunde (Spalte kunde) aus der Tabelle ZRECHNUNGEN die Summe der Beträge (betrag) und die Anzahl aller Rechnungen im Mandanten iv_mandt, die nicht bezahlt sind (bezahlt ist leer) und deren Fälligkeit (faellig_am, Format JJJJMMTT) vor dem Stichtag liegt. Den Namen des Kunden liefert die Tabelle ZKUNDEN (Spalten mandt, kunde, name). Fehlt der Kunde dort, bleibt der Name eine leere Zeichenkette. Die Methode OFFENE bleibt unverändert. Hinweis: Hier läuft kein SAP-System.",
+  "auftrag_en": "Extend the ABAP class in src/zcl_rechnungen_amdp.clas.abap with the public AMDP method UEBERFAELLIG (BY DATABASE PROCEDURE, SQLScript, read-only). Parameters: IMPORTING iv_mandt TYPE mandt, iv_stichtag TYPE d and EXPORTING et_faellig TYPE tt_faellig, the table type already exists. For each customer (column kunde) it returns, from the table ZRECHNUNGEN, the sum of the amounts (betrag) and the number (anzahl) of all invoices in client iv_mandt that are not paid (bezahlt is empty) and whose due date (faellig_am, format YYYYMMDD) is before the key date iv_stichtag. The customer name comes from the table ZKUNDEN (columns mandt, kunde, name). If the customer is missing there, the name stays an empty string. The method OFFENE stays unchanged. Note: there is no SAP system here.",
+  "stufe": "sqlscript",
+  "sprache": "SQLScript",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung.py",
+    "gemeinsam": "sqlscript"
+  }
+}

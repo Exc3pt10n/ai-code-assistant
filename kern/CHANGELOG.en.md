@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.38 – December 27, 2026
+
+**New**
+- **More thorough check for SQLScript (SAP HANA):** After every change to a HANA procedure or function, the app now checks much more than before: missing semicolons and brackets, mistyped keywords such as `SELEKT`, table variables without a colon, a forgotten GROUP BY, syntax of other databases such as `@variable` or `ISNULL()`, writes in read-only procedures, and outputs that never get a value. Until now it only saw open blocks and undeclared variables. Whether a procedure calculates correctly is still something only a real HANA can show.
+- **SQLScript in ABAP classes (AMDP):** The same check now also runs in AMDP methods. The app also reports tables missing after `USING`, parameters without `VALUE(...)` and a missing `if_amdp_marker_hdb`.
+- **Model comparison "SQLScript (SAP HANA)":** Four tasks with procedures, a table function and an AMDP method. The check replays the steps in SQLite, so you do not need a HANA.
+
 ## 0.30.37 – December 27, 2026
 
 **Changed**

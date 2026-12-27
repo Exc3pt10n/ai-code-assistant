@@ -1,0 +1,13 @@
+{
+  "titel": "SQLScript: Lagerbestand als Tabellenfunktion",
+  "art": "Neue Funktion",
+  "auftrag": "Lege im HDI-Container unter db/src die Tabellenfunktion BESTANDSVERLAUF in db/src/bestandsverlauf.hdbfunction an, in SQLScript mit SQL SECURITY INVOKER. Parameter: IV_ARTIKEL NVARCHAR(20), IV_VON DATE, IV_BIS DATE. Rückgabe: TABLE (TAG DATE, ZUGANG INTEGER, ABGANG INTEGER, BESTAND INTEGER). Die Tabelle LAGERBEWEGUNGEN (lagerbewegungen.hdbtable) enthält je Bewegung eine positive MENGE und die ART „Z“ für Zugang oder „A“ für Abgang. Die Funktion liefert je Tag mit mindestens einer Bewegung des Artikels zwischen IV_VON und IV_BIS (beide Tage zählen mit) eine Zeile: Summe der Zugänge, Summe der Abgänge (beide positiv, sonst 0) und den Bestand am Ende des Tages. Der Bestand berücksichtigt auch alle Bewegungen vor IV_VON. Kein Cursor und keine Schleife. Hinweis: Hier läuft keine HANA.",
+  "auftrag_en": "In the HDI container under db/src, create the table function BESTANDSVERLAUF in db/src/bestandsverlauf.hdbfunction, in SQLScript with SQL SECURITY INVOKER. Parameters: IV_ARTIKEL NVARCHAR(20), IV_VON DATE, IV_BIS DATE. Returns: TABLE (TAG DATE, ZUGANG INTEGER, ABGANG INTEGER, BESTAND INTEGER). The table LAGERBEWEGUNGEN (lagerbewegungen.hdbtable) holds a positive MENGE per movement and the ART „Z“ for goods received or „A“ for goods issued. The function returns one row per day with at least one movement of the article between IV_VON and IV_BIS (both days included): sum received, sum issued (both positive, otherwise 0) and the stock at the end of that day. The stock also takes all movements before IV_VON into account. No cursor and no loop. Note: there is no HANA here.",
+  "stufe": "sqlscript",
+  "sprache": "SQLScript",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung.py",
+    "gemeinsam": "sqlscript"
+  }
+}

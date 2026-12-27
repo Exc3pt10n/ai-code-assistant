@@ -81,6 +81,9 @@ SUITES = {
     "ui5": {"titel": "UI5", "hinweis": "Views und Controller einer kleinen UI5-App erweitern und reparieren (braucht node). Mit geladenem "
                                        "OpenUI5 zum Nachschlagen darf das Modell nachsehen, ohne nicht: So siehst du, was es bringt.",
             "zeitlimit": 600},
+    "sqlscript": {"titel": "SQLScript (SAP HANA)", "hinweis": "Prozeduren, eine Tabellenfunktion und eine AMDP-Methode in einer ABAP-Klasse. "
+                                                              "Eine HANA ist nicht nötig: Die Prüfung stellt die Schritte in SQLite nach, das "
+                                                              "ist eine Annäherung.", "zeitlimit": 420},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     # hinweis zum großen Projekt: grossprojekt.hinweis()
     "gross": {"titel": "Großes Projekt", "hinweis": "", "zeitlimit": 900},
@@ -102,7 +105,7 @@ CLOUD_CTX_CHOICES = (16384, 32768, CLOUD_CTX)
 def tasks_for(suite: str = "standard") -> list[dict]:
     if suite == "sammlung":
         return aufgaben.load("normal")
-    if suite in ("schwer", "sehrschwer", "sprachen", "ui5"):
+    if suite in ("schwer", "sehrschwer", "sprachen", "ui5", "sqlscript"):
         return aufgaben.load(suite)
     if suite == "schwer":
         return aufgaben.load("schwer")

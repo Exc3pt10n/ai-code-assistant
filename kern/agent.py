@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -2249,6 +2249,16 @@ class Agent:
                 runnable = True
         return [] if runnable else list(dict.fromkeys(langs))
 
+    def _hat_amdp(self, files) -> bool:
+        """Enthält eine der ABAP-Dateien SQLScript? Höchstens 60 Dateien lesen, große Projekte sollen nicht warten."""
+        for rel in [f for f in files if f.lower().endswith(".abap")][:60]:
+            try:
+                if sqlscript.ist_amdp(self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")[:200000]):
+                    return True
+            except (OSError, ValueError):
+                continue
+        return False
+
     def _language_note(self) -> str:
         """SQL-Dialekt und ABAP-Hinweis für die Systemanweisung (Sprint 10, D1)."""
         files = list(self.project.files)
@@ -2258,12 +2268,16 @@ class Agent:
             if d:
                 out += (f" SQL dialect of this project: {sqldialekt.NAMES[d]} – write SQL for exactly this dialect "
                         "(its data types, functions and procedure syntax).")
+                if d == "hana":
+                    out += sqlscript.HINWEIS
         if any(f.lower().endswith(".abap") for f in files):
             out += (" ABAP-Unit tests run locally (abaplint transpiler with open-abap, no SAP system): test classes "
                     "go into <class>.clas.testclasses.abap; SAP tables and standard function modules are not "
                     "available there." if abapunit.ready() else
                     " ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
                     "that activates without errors.")
+            if self._hat_amdp(files):
+                out += sqlscript.HINWEIS_AMDP + ("" if sqlscript.HINWEIS in out else sqlscript.HINWEIS)
         if any(f.lower().endswith(ui5.XML) for f in files):
             out += ui5.HINWEIS
         return out

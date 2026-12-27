@@ -1,0 +1,13 @@
+{
+  "titel": "SQLScript: Umsatz je Kunde",
+  "art": "Neue Prozedur",
+  "auftrag": "Das Projekt ist ein HDI-Container für SAP HANA, die Tabellen KUNDEN und BESTELLUNGEN stehen unter db/src. Lege die Prozedur UMSATZ_JE_KUNDE in db/src/umsatz_je_kunde.hdbprocedure an, in SQLScript, SQL SECURITY INVOKER und nur lesend (READS SQL DATA). Parameter: IN IV_JAHR INTEGER, IN IV_MINDESTUMSATZ DECIMAL(15,2), OUT ET_UMSATZ als TABLE (KUNDE_ID INTEGER, NAME NVARCHAR(80), REGION NVARCHAR(20), UMSATZ DECIMAL(15,2), RANG INTEGER). Der Umsatz ist die Summe von BETRAG aller Bestellungen im Jahr IV_JAHR, deren STATUS nicht STORNO ist. Es erscheinen nur Kunden mit einem Umsatz von mindestens IV_MINDESTUMSATZ. Fehlt die Region, steht dort „unbekannt“. RANG ist 1 für den höchsten Umsatz, bei gleichem Umsatz gilt derselbe Rang und danach bleibt eine Lücke (1, 1, 3). Kein Cursor und kein dynamisches SQL. Hinweis: Hier läuft keine HANA.",
+  "auftrag_en": "The project is an HDI container for SAP HANA, the tables KUNDEN and BESTELLUNGEN are under db/src. Create the procedure UMSATZ_JE_KUNDE in db/src/umsatz_je_kunde.hdbprocedure, in SQLScript, SQL SECURITY INVOKER and read-only (READS SQL DATA). Parameters: IN IV_JAHR INTEGER, IN IV_MINDESTUMSATZ DECIMAL(15,2), OUT ET_UMSATZ as TABLE (KUNDE_ID INTEGER, NAME NVARCHAR(80), REGION NVARCHAR(20), UMSATZ DECIMAL(15,2), RANG INTEGER). UMSATZ (revenue) is the sum of BETRAG of all orders in the year IV_JAHR whose STATUS is not STORNO. Only customers with a revenue of at least IV_MINDESTUMSATZ appear. If the region is missing, it says „unbekannt“. RANG is 1 for the highest revenue; equal revenue gets the same rank, followed by a gap (1, 1, 3). No cursor and no dynamic SQL. Note: there is no HANA here.",
+  "stufe": "sqlscript",
+  "sprache": "SQLScript",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung.py",
+    "gemeinsam": "sqlscript"
+  }
+}

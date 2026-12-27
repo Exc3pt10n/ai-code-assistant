@@ -407,17 +407,19 @@ def lint_dotnet(root: Path, changes: dict, trust_project: bool = False) -> tuple
 
 
 def lint_sql(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
-    """SQL-Syntax im erkannten Dialekt (sqlglot) bzw. SQLScript-Prüfung für HANA (Sprint 10, D2).
+    """SQL-Syntax im erkannten Dialekt (sqlglot) bzw. SQLScript-Prüfung für HANA, auch in AMDP-Methoden
+    von ABAP-Klassen (Sprint 10, D2).
     Nur neue Fehler – der Parser kennt nicht jede Besonderheit, alter Code soll keinen Alarm auslösen."""
-    from . import sqldialekt
-    files = [r for r in changes if sqldialekt.is_sql_file(r) and changes[r][1] is not None and not _is_selftest(r)]
+    from . import sqldialekt, sqlscript
+    files = [r for r in changes if changes[r][1] is not None and not _is_selftest(r)
+             and (sqldialekt.is_sql_file(r) or r.lower().endswith(".abap") and sqlscript.ist_amdp(changes[r][1]))]
     if not files:
         return None
     proj = None
     names, new = [], []
     for rel in files:
         old, text = changes[rel]
-        d = sqldialekt.detect(text, rel)
+        d = "hana" if rel.lower().endswith(".abap") else sqldialekt.detect(text, rel)
         if d is None:
             if proj is None:
                 proj = sqldialekt.project_dialect(root, list(_sources(root, (".sql",) + sqldialekt.HANA_EXT, 80))
