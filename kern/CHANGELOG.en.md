@@ -9,6 +9,15 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Harmless commands no longer blocked:** `git commit -m "Handle server shutdown cleanly"` or `grep sudo docs` were blocked because they contained a dangerous word. Now only what really runs counts.
 - **More questions before risky commands:** Even with “Everything without asking”, the app now asks before a command writes outside the project, sends data to the internet, works on another computer, changes servers or data in the cloud, changes settings of the PC or deletes stashed changes.
 
+## 0.30.50 – December 27, 2026
+
+**New**
+- **Cloud usage below the chat:** When you work with a cloud model, the line below the input field shows how much you have used or how much credit is left. It updates while the model works and after every task. One click shows the details.
+
+**Fixed**
+- **Purchased credit:** If your plan includes no credit, the app said “100% used” even though you had bought some. It now shows the amount that is left.
+- **Recommended models:** The line “Memory: 24,576 tokens” is gone. It was no longer right, because the app now chooses the memory to fit your graphics card.
+
 ## 0.30.49 – December 27, 2026
 
 **Improved**
