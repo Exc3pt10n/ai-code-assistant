@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from kern import attachments, beobachtung, github, prwache
+from kern import attachments, beobachtung, github, nachrichten, prwache
 from kern.beobachtung import verstehen, zerlegen
 
 A, B = "a" * 40, "b" * 40
@@ -256,6 +256,21 @@ def test_message_reaches_a_conversation_that_is_not_open(app, fake, uhr):
     assert next(s for s in app.sessions.list() if s["id"] == sid)["title"] == "PR #7: Rundung"
 
 
+def test_message_from_another_chat_and_report_in_the_same_closed_conversation(app, fake, uhr):
+    app.beobachtung.start("7")
+    sid = app.session_id
+    app.new_chat()
+    nachrichten.ablegen({"id": "n1", "an": sid, "von": "x", "von_titel": "Quelle", "projekt": "", "text": "Hallo", "zeit": 1.0})
+    fake.check(11, "failure")
+    runde(app, uhr)
+    assert next(s for s in app.state()["sessions"] if s["id"] == sid)["post"] == 1
+    app.open_session(sid)
+    assert [p["art"] for e in meldungen(app)[1:] for p in e["punkte"]] == ["rot"]
+    assert [n["id"] for n in app.state()["nachrichten"]] == ["n1"]
+    app.delete_session(sid)
+    assert not nachrichten.wartend(sid) and app.beobachtung.ansicht()["liste"][0]["ende"]
+
+
 def test_survives_a_restart_and_reports_what_was_missed(app, fake, uhr, tmp_path):
     app.beobachtung.start("7")
     sid = app.session_id
@@ -377,7 +392,7 @@ def eigen(app, fake, monkeypatch):
     fake.pr["head"]["sha"] = _kopf(app.project.root)
     app.settings.update(model="demo", work_mode="code")
     app.auftraege = []
-    monkeypatch.setattr(app, "chat", lambda text, ids=None: app.auftraege.append((text, attachments.read_text(ids[0]))))
+    monkeypatch.setattr(app, "chat", lambda text, ids=None, selbst=False: app.auftraege.append((text, attachments.read_text(ids[0]), selbst)))
     return app
 
 
@@ -388,7 +403,8 @@ def test_fixes_red_checks_once_when_all_are_done(eigen, fake, uhr):
     assert runde(eigen, uhr) == ["kommentar", "rot"] and not eigen.auftraege       # „Stil“ läuft noch
     fake.check(12, "failure", name="Stil")
     assert runde(eigen, uhr) == ["rot", "selbst"]
-    (text, anhang), = eigen.auftraege
+    (text, anhang, selbst), = eigen.auftraege
+    assert selbst and not nachrichten.gewuenscht(text)       # Nachrichten warten weiter, und verschickt wird keine
     assert "2 rote Prüfungen" in text and "Lade nichts hoch" in text and "Lösche alle" not in text + anhang     # Kommentare nie
     fake.check(13, "failure")
     assert runde(eigen, uhr) == ["rot"] and len(eigen.auftraege) == 1              # je Stand einmal

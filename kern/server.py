@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, mcp, meldung, nachrichten, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -55,6 +55,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
           "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
+          "/nachrichten.js": "application/javascript",
           "/markdown.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
@@ -341,7 +342,7 @@ class App:
                 loaded = self.backend.ps()
             except BackendError:
                 pass
-        s = self.settings
+        s, post = self.settings, nachrichten.zaehlen()
         seen = s.get("last_seen_version") or __version__
         return {
             "version": __version__,
@@ -351,7 +352,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto", "ctx_cloud", "vram_frei",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft", "pr_beobachten", "pr_beheben")},
+                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft", "nachrichten", "pr_beobachten", "pr_beheben")},
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
@@ -370,7 +371,8 @@ class App:
             "queue": [{k: q.get(k) for k in ("id", "title", "status", "branch")} for q in self.queue
                       if q["status"] in ("wartet", "läuft")],
             "queue_paused": self.queue_paused,
-            "sessions": self.sessions.list(),
+            "sessions": [{**m, "post": post[m["id"]]} if m["id"] in post else m for m in self.sessions.list()],
+            "nachrichten": nachrichten.wartend(self.session_id),
             "session_id": self.session_id,
             "data_dir": str(data_dir()),
             "project": None if not self.project else {
@@ -434,7 +436,7 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
-            if k in ("ctx_auto", "unload_on_exit", "notify_done", "notizen", "herkunft", "pr_beobachten", "pr_beheben"):
+            if k in ("ctx_auto", "unload_on_exit", "notify_done", "notizen", "herkunft", "nachrichten", "pr_beobachten", "pr_beheben"):
                 v = v is not False
             if k in ("sandbox", "linux"):
                 v = v is True
@@ -696,15 +698,28 @@ class App:
             threading.Thread(target=self._queue_after_turn, daemon=True).start()
         if ev.get("type") in ("turn_start", "turn_end"):
             self.save_session()     # beim Start erscheint die Unterhaltung sofort in der Seitenleiste
+        elif ev.get("type") == "nachricht" and ev.get("richtung") == "ein":
+            self.save_session(laufend=True)          # erst sichern, dann aus dem Postfach nehmen
+            self._post_entfernen(self.session_id, {n["id"] for n in ev["items"]})
+        elif ev.get("type") == "nachricht":
+            self.bus.publish({"type": "sessions"})    # Zeichen an der anderen Unterhaltung
         elif ev.get("type") == "beweis" and ev.get("status") != "läuft":
             self.save_session()
         elif ev.get("type") in ("step_end", "savepoint"):
             self._zwischen_sichern()
         self.melder.ereignis(ev)
 
+    def _post_entfernen(self, sid: str, ids=None) -> None:
+        try:
+            nachrichten.entfernen(sid, ids)
+        except OSError as e:
+            protokoll.error("Postfach leeren", e)
+        self.bus.publish({"type": "sessions"})
+
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
         agent.nach_antwort = self.tempo_pruefen
+        agent.postfach = nachrichten.Postfach(self.sessions, lambda: self.session_id)
         if restore:
             agent.history = list(restore.get("history") or [])
             for k, v in (restore.get("stats") or {}).items():
@@ -834,6 +849,7 @@ class App:
         self.geplant.chat_frei(sid)
         beobachtet = self.beobachtung.chat_geloescht(sid)      # zuerst, sonst schriebe eine Meldung sie neu
         self.sessions.delete(sid)
+        self._post_entfernen(sid)
         if beobachtet:
             self.bus.publish({"type": "notice_global", "text": sprache.t("Mit der Unterhaltung endet auch die Beobachtung ihres Pull-Requests.")})
         if sid == self.session_id and self.project is not None:
@@ -1489,6 +1505,12 @@ class App:
                 self.session_id = sessions.new_id()
             elif not kept:
                 self.sessions.delete(self.session_id)       # nichts mehr übrig – leere Chats werden nicht gespeichert
+        gelesen = [] if fork else [n for e in events if e.get("type") == "nachricht" and e.get("richtung") == "ein"
+                                   and e.get("turn") not in kept for n in e.get("items") or []]
+        try:
+            nachrichten.zuruecklegen(self.session_id, gelesen)       # der Auftrag, der sie las, ist weg: Sie warten wieder
+        except OSError as e:
+            protokoll.error("Nachrichten zurücklegen", e)
         self.bus.clear()
         self.bus.publish(self._place_event(self.project.root))
         self._replay({"events": keep})
@@ -1799,7 +1821,8 @@ class App:
         return bool(self.agent and self.settings.get("work_mode") == "chat" and not self.agent.free_chat()
                     and needs_write_access(zeilenkommentar.ohne_ausschnitte(text)))
 
-    def chat(self, text: str, attachment_ids: list[str] | None = None):
+    def chat(self, text: str, attachment_ids: list[str] | None = None, selbst: bool = False):
+        """selbst: Die App startet den Auftrag, nicht der Nutzer. Nachrichten anderer Unterhaltungen warten dann weiter."""
         if not self.agent:
             raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
         if self.beschaeftigt():
@@ -1815,6 +1838,7 @@ class App:
             if self.beschaeftigt():
                 raise ValueError(sprache.t("AI Code Assistant arbeitet noch. Bitte warten oder stoppen."))
             self._reservieren()
+            self.agent.selbst = selbst
         threading.Thread(target=self._run_turn, args=(text, attachment_ids or []), daemon=True).start()
 
 
@@ -1998,7 +2022,7 @@ def browse(path: str) -> dict:
 EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "ctx_cloud", "vram_frei", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
-               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft", "pr_beobachten", "pr_beheben"}
+               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft", "nachrichten", "pr_beobachten", "pr_beheben"}
 
 
 class ConfirmNeeded(ValueError):
@@ -2617,6 +2641,8 @@ def make_handler(app: App):
                     app.new_chat()
                 elif p == "/api/session/open":
                     app.open_session(str(b.get("id", "")))
+                elif p == "/api/nachrichten/verwerfen":
+                    app._post_entfernen(app.session_id, {str(b.get("id", ""))})
                 elif p == "/api/session/rename":
                     app.rename_session(str(b.get("id", "")), str(b.get("title", "")))
                 elif p == "/api/session/delete":

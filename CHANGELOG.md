@@ -10,6 +10,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Liste in der Seitenleiste:** Unter „Pull-Requests“ siehst du alle beobachteten, kannst sofort prüfen lassen oder die Beobachtung beenden. Nach dem Zusammenführen oder Schließen endet sie von selbst. War die App geschlossen, meldet sie Verpasstes nach dem nächsten Start.
 - **Eigene Pull-Requests:** Legt AI Code Assistant einen Pull-Request an, beobachtet es ihn gleich. Abschalten: Einstellungen → Git und GitHub.
 
+## 0.30.69 – 27.12.2026
+
+**Neu**
+- **Nachrichten zwischen Unterhaltungen:** Sag zum Beispiel „Schick das Ergebnis an die Unterhaltung Login-Fehler“, und das Modell hinterlegt dort eine Nachricht. In der Seitenleiste erscheint ein Zeichen; öffnest du die Unterhaltung, siehst du Text und Absender und wählst „Bearbeiten lassen“ oder „Verwerfen“. Von allein startet nichts, und eine Nachricht ersetzt keine deiner Freigaben. In ein anderes Projekt geht sie nur, wenn du den Text gesehen und zugestimmt hast. Was nach Zugangsdaten aussieht, wird nicht gesendet. Abschalten: Einstellungen → Arbeitsweise.
+
 ## 0.30.67 – 27.12.2026
 
 **Neu**

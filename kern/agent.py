@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -1246,6 +1246,7 @@ class Agent:
         self._steer_lock = threading.Lock()
         self.beweis = beweis.Hintergrund(self.emit)      # belegt grüne Aufträge nachträglich (Sprint 24)
         self.queued = False                 # Auftrag aus der Warteschlange: die regelt ihre Zweige selbst
+        self.selbst = False                 # Auftrag, den die App von selbst gestartet hat
         self._zweig: dict | None = None     # G1: Stand dieses Auftrags {base, before, branch}
         self._zweig_note = ""               # einmaliger Hinweis fürs Modell
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
@@ -1258,6 +1259,7 @@ class Agent:
         self._excel_an = False                      # geht es in dieser Unterhaltung um eine Excel-Datei?
         self.toolbox.mappen = self._mappen
         self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
+        self.postfach: nachrichten.Postfach | None = None     # Nachrichten anderer Unterhaltungen (setzt der Server)
         self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
         self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
         self.toolbox.sees_images = self._sees_images
@@ -1541,12 +1543,17 @@ class Agent:
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
             specs = specs + self._notizen.specs()
+            if int(self.settings.get("num_ctx") or 0) > SMALL_CTX or nachrichten.gewuenscht(getattr(self, "_turn_text", "") or ""):
+                specs = specs + self._post_specs()
         if specs is not None:
             specs = specs + self._excel_specs()
         if specs:
             specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
         return specs or None
+
+    def _post_specs(self) -> list[dict]:
+        return self.postfach.specs(self.settings) if self.postfach else []
 
     # ---------- Excel ----------
     def _mappen(self) -> dict[str, Path]:
@@ -1780,7 +1787,7 @@ class Agent:
             if getattr(self, "_repo", None):
                 s += self._repo_note()
             if not self.native_tools and (tool_specs(self.settings) or self._excel_specs()):
-                s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills) + self._excel_specs()))
+                s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills) + self._post_specs() + self._excel_specs()))
             self.system = s
             self._map_files = set(self.project.files)
             return
@@ -1821,7 +1828,7 @@ class Agent:
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
-                                                               + self._notizen.specs() + self._excel_specs() + nachschlagen.specs(self._quellen)))
+                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -1879,6 +1886,12 @@ class Agent:
                 conv.append(m)
         self.history = conv
 
+    def _hat_geheimnis(self, text: str) -> bool:
+        """Steht ein Wert aus .env und ähnlichen Dateien dieses Projekts im Text?"""
+        if self.free_chat():
+            return False
+        return geheimdateien.Verdecker(self.project.root).nachrichten([{"content": text}], self.project.files)[0]["content"] != text
+
     # ---------- Fremder Text ----------
     def _fremd(self, text: str) -> str:
         """Dateiinhalte und Werkzeug-Ergebnisse können keine neue Nachricht vortäuschen (umkehrbar, siehe fremdtext)."""
@@ -1902,7 +1915,7 @@ class Agent:
         """Textprotokoll: Schreibt das Modell seine Aufrufe in der eigenen Schreibweise, liest sie die App selbst."""
         if self.native_tools or res.tool_calls or "<atem:invoke" not in (res.content or ""):
             return
-        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._excel_specs()
+        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs()
         calls, rest = parse_atem_calls(res.content, {
             t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {} for t in specs})
         # Steht der Block wörtlich in einer Datei oder einem Ergebnis, hat ihn das Modell nur wiedergegeben
@@ -3858,7 +3871,8 @@ class Agent:
                 self.busy = False
             return
         prev_task = getattr(self, "_task_text", "")
-        weiter_offen = bool(CONTINUE_RE.match(text or "") and self.toolbox.auftrag and self.toolbox.auftrag.offen)
+        ist_weiter = bool(CONTINUE_RE.match(text or ""))
+        weiter_offen = bool(ist_weiter and self.toolbox.auftrag and self.toolbox.auftrag.offen)
         if CONTINUE_RE.match(text or "") and prev_task and not self.free_chat():
             # Den eigentlichen Auftrag mitgeben – sonst fällt er beim Kürzen des Verlaufs heraus
             text = (prev_task + "\n\n[The user said „" + text.strip() + "“: continue this task where you stopped. "
@@ -3955,7 +3969,12 @@ class Agent:
             rollen_hinweis = self._rollen.hinweis()
             if rollen_hinweis:
                 self.emit({"type": "notice", "turn": tid, "text": rollen_hinweis})
-            self._notizen.beginnen(self.history, atts)
+            # Nachrichten anderer Unterhaltungen. Aufträge der Warteschlange laufen auf einem eigenen Zweig und lassen sie
+            # liegen; was die App selbst startet (rote Prüfungen beheben), ebenso: Darüber entscheidet der Nutzer
+            post = nachrichten.wartend(self.postfach.sid()) if self.postfach and not self.queued and not self.selbst else []
+            if self.postfach:
+                self.postfach.beginnen()
+            self._notizen.beginnen(self.history, atts or post)
             noted = getattr(self, "_noted_files", set()) & set(self.project.files)
             new_files = [] if self.free_chat() else sorted(set(self.project.files) - self._map_files - noted)
             self._noted_files = noted | set(new_files)
@@ -3982,7 +4001,9 @@ class Agent:
             nur_frage = nur_frage or nachtrag or tests_nur
             erklaeren = (report_mode or nur_frage) and not nur_suche and (
                 ohneauftrag.will_verstehen(text) or nachtrag and ohneauftrag.ERKLAER_HINWEIS[1:40] in vorher)
+            war_nachricht = ist_weiter and self.toolbox.auftrag is not None and self.toolbox.auftrag.nachricht
             self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage or report_mode and not (chat_mode or cmd), letzte, nur_suche, report_mode)
+            self.toolbox.auftrag.nachricht = bool(post) or war_nachricht
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting '" + sprache.t("Nur lesen") + "'). "
@@ -4024,11 +4045,13 @@ class Agent:
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
             self._inlined_now = []
             self.history.append({"role": "user", "content": voll + kommentare + skill_block + self._fremd(
-                                     att_text + at_block + err_block + hist_block + ("" if free else self._context_hint(text)))
+                                     nachrichten.block(post) + att_text + at_block + err_block + hist_block + ("" if free else self._context_hint(text)))
                                  + files_note + report_note,
                                  "_turn": tid,
                                  **({"_mappen": m} if (m := {a["name"]: a["id"] for a in atts if a["kind"] == "excel"}) else {}),
                                  **({"_images": att_images} if att_images else {})})
+            if post:                                   # erst jetzt: Der Server speichert den Verlauf und leert dann das Postfach
+                self.emit({"type": "nachricht", "turn": tid, "richtung": "ein", "items": post})
             self.history[-1]["content"] += self._folder_rules(tid, list(at_files) + self._inlined_now)   # H2
             self._no_runner = self._runner_pfad = self._no_runner_cmd = None
             self._vorher_rot = set()   # Tests, die schon vor der ersten Änderung rot waren
@@ -4486,6 +4509,7 @@ class Agent:
                 if not calls:
                     namen = TOOL_NAMES | {t["function"]["name"] for t in self._excel_specs()} | ({skills.TOOL} if self._skills else set()) \
                         | ({notizen.TOOL} if self._notizen.werkzeug else set()) \
+                        | ({nachrichten.TOOL} if self._post_specs() else set()) \
                         | ({nachschlagen.TOOL} if self._quellen else set())
                     calls = self._eigene_rufe(parse_bare_tool_calls(res.content, namen))
                     if calls:
@@ -5025,6 +5049,11 @@ class Agent:
                     elif c["name"] == notizen.TOOL and self._notizen.werkzeug:
                         r = self._notizen.ausfuehren(self._skill_root(), self.settings, c["arguments"], self.history)
                         acted = acted or bool(r.ok and notizen.WUNSCH.search(text))
+                    elif c["name"] == nachrichten.TOOL and self.postfach:
+                        r = self.postfach.ausfuehren(
+                            c["arguments"], self.settings, {"project": str(self.project.root), "free": is_free_dir(self.project.root)},
+                            self.toolbox.ask, self.toolbox.auftrag.text, self._hat_geheimnis)
+                        acted = acted or bool(r.ok and r.event)
                     elif c["name"] == "open_repository":
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":

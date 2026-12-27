@@ -10,6 +10,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **List in the sidebar:** “Pull requests” shows everything you watch. You can check right away or stop watching there. Watching ends by itself after a merge or close. If the app was closed, it reports what you missed after the next start.
 - **Your own pull requests:** When AI Code Assistant opens a pull request, it starts watching it. To turn this off: Settings → Git and GitHub.
 
+## 0.30.69 – December 27, 2026
+
+**New**
+- **Messages between chats:** Say, for example, “Send the result to the chat Login error”, and the model leaves a message there. A mark appears in the sidebar; when you open the chat, you see the text and the sender and choose “Let the model work on it” or “Discard”. Nothing starts on its own, and a message never replaces your approval. It only goes to another project after you have seen the text and agreed. Anything that looks like credentials is not sent. To turn it off: Settings → Workflow.
+
 ## 0.30.67 – December 27, 2026
 
 **New**

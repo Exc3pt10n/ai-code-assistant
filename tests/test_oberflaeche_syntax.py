@@ -20,7 +20,7 @@ def test_script_is_valid(datei):
 
 def test_every_setting_on_the_settings_pages_is_saved():
     """Ein Schalter ohne Handler sieht bedienbar aus, speichert aber nichts."""
-    js = "".join((UI / n).read_text(encoding="utf-8") for n in ("app.js", "notizen.js", "meldung.js"))
+    js = "".join((UI / n).read_text(encoding="utf-8") for n in ("app.js", "notizen.js", "meldung.js", "nachrichten.js"))
     ids = set(re.findall(r'set(?:Switch|Select)\("(\w+)"', js)) | set(re.findall(r'<input id="(s[A-Z]\w+)"', js))
     assert len(ids) > 15
     handler = set(re.findall(r'\$\("(\w+)"\)\.on(?:change|keydown)\b', js)) | {"sWebKey"}     # Schlüssel: eigener Knopf

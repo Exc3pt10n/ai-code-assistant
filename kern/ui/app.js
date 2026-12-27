@@ -228,6 +228,7 @@ async function doRefresh(nr) {
   renderQueue();
   kommentare.render();
   renderTaskRow();
+  renderPost();
   prTick();
   renderTop();
   renderUpdate();
@@ -1597,6 +1598,7 @@ function settingsPage(tab) {
         setSelect("sPlan", st.plan_mode || "gross", [["gross", T("bei größeren Aufträgen")], ["immer", T("bei jedem Änderungsauftrag")], ["nie", T("nie")]],
           { title: T("Plan zuerst"), short: T("Vor der Arbeit schlägt das Modell einen nummerierten Plan vor. Du kannst „Los“ sagen, ihn ändern oder ohne Plan weitermachen.") })
         + notizSchalter(st)
+        + postSchalter(st)
         + setSwitch("sOcr", st.ocr !== false, { title: T("Text in Bildern erkennen"), short: T("Für Modelle, die selbst keine Bilder sehen."),
           more: T("Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.") }))
       + setBlock(T("Ergebnis prüfen"),
@@ -2149,6 +2151,7 @@ function renderSettingsTab() {
   if ($("sPrWatch")) $("sPrWatch").onchange = (e) => saveSetting({ pr_beobachten: e.target.checked });
   if ($("sHerkunft")) $("sHerkunft").onchange = (e) => saveSetting({ herkunft: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
+  if ($("sNachrichten")) $("sNachrichten").onchange = (e) => saveSetting({ nachrichten: e.target.checked });
   if ($("sNotizen")) $("sNotizen").onchange = (e) => saveSetting({ notizen: e.target.checked });
   if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });
   if ($("sReview")) $("sReview").onchange = (e) => saveSetting({ rule_review: e.target.checked });
@@ -2849,7 +2852,7 @@ function setBusy(b) {
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? T("Stoppen") : T("Senden (Enter)");
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPrRow(); renderSteer(); kommentare.render(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); renderSteer(); kommentare.render(); }
 }
 
 function turnCtx(id) {
@@ -3398,6 +3401,8 @@ function handle(ev) {
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Für alle meine Repositories erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "nachricht") {
+        c.innerHTML = postFrage(ev);
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = T`<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? T("im Internet suchen") : T("eine Webseite lesen")}</div>
@@ -3729,6 +3734,9 @@ function handle(ev) {
       scrollDown();
       break;
     }
+    case "nachricht":                                // nachrichten.js
+      postZeigen(ev);
+      break;
     case "notiz":                                    // notizen.js
       notizZeigen(ev);
       break;
@@ -4782,7 +4790,7 @@ function renderSidebar() {
       + show.map((x) => {
         const on = x.id === S.session_id;
         return T`<div class="sb-item${on ? " active" : ""}" data-id="${esc(x.id)}">
-          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span><span class="sb-time">${esc(timeLabel(x.updated))}</span></button>
+          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>${x.post ? `<span class="sb-post" title="${T("Neue Nachricht aus einer anderen Unterhaltung")}">${x.post}</span>` : ""}<span class="sb-time">${esc(timeLabel(x.updated))}</span></button>
           <button class="sb-more" title="Mehr: umbenennen, löschen …" aria-label="Weitere Aktionen für „${esc(x.title)}“" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
       }).join("")
       + (rest > 0 ? T`<button class="sb-rest" data-more="${n}">${rest} weitere anzeigen</button>` : "");
@@ -4858,7 +4866,7 @@ let sessionsTimer = 0;
 function onSessionsEvent() {
   clearTimeout(sessionsTimer);
   sessionsTimer = setTimeout(async () => {
-    try { const st = await api("/api/state"); S = st; renderSidebar(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
+    try { const st = await api("/api/state"); S = st; renderSidebar(); renderPost(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
   }, 150);
 }
 

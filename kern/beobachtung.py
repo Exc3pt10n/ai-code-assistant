@@ -571,7 +571,7 @@ class Beobachtung:
                 self._liefern(w, {"art": "stand", "stand": w["stand"], "punkte": [{"art": "selbst"}]})
                 self._speichern()
                 try:
-                    self.app.chat(res["text"], [res["attachment"]["id"]])
+                    self.app.chat(res["text"], [res["attachment"]["id"]], selbst=True)
                     prwache.mark(w["repo"], w["number"], res["ids"])
                 except ValueError as e:                    # „Beheben“ in der Meldung davor geht weiterhin
                     self.app.bus.publish({"type": "notice_global", "text": str(e)})
