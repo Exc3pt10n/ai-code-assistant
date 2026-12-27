@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.54 – 27.12.2026
+## 0.30.55 – 27.12.2026
 
 **Verbessert**
 - **„Immer erlauben“ gilt genauer:** Bei Programmen, die ins Netz gehen, löschen oder Pakete installieren, merkt sich die App nur noch genau den gezeigten Befehl. Tests und andere Projektbefehle erlaubst du weiter mit einem Klick für alle Aufrufe.
@@ -10,6 +10,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Fehlerbericht mit weniger Zugangsdaten:** Die App entfernt jetzt auch Werte aus `.env` und ähnlichen Dateien des offenen Projekts und alles, was an Form oder Namen als Schlüssel oder Passwort zu erkennen ist. Sieh trotzdem hinein, bevor du ihn weitergibst.
 - **Updates mit Unterschrift, Vorbereitung:** Die App kann jetzt prüfen, ob eine neue Version vom Herausgeber unterschrieben ist. Eingeschaltet wird das mit einer der nächsten Versionen. Für dich ändert sich nichts, Updates kommen weiter von selbst.
 - **Daten senden:** Weitere Netzprogramme lösen die Rückfrage aus, die es für das Hochladen schon gibt.
+
+## 0.30.54 – 27.12.2026
+
+**Behoben**
+- **Zeilenenden im Linux:** Unter Windows speichert Git Textdateien mit anderen Zeilenenden als im Repository. Im Linux zum Testen scheiterten deshalb Shell-Skripte, und Prüfprogramme meldeten tausende Fehler, die es im Projekt nicht gibt. Jetzt bekommen die Dateien dort die Zeilenenden aus dem Repository. Dein Projekt bleibt, wie es ist.
+- **Geduld ohne starke Grafikkarte:** Brauchte ein lokales Modell länger als zehn Minuten, um einen großen Auftrag zu lesen, brach die App ab und meldete „Modell-Server nicht erreichbar“. Jetzt wartet sie bis zu 30 Minuten. Reicht auch das nicht, sagt sie, was hilft.
 
 ## 0.30.53 – 27.12.2026
 

@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.54 – December 27, 2026
+## 0.30.55 – December 27, 2026
 
 **Improved**
 - **“Always allow” is more precise:** For programs that use the network, delete files or install packages, the app now remembers only the exact command shown. Tests and other project commands can still be allowed for all calls with one click.
@@ -10,6 +10,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Error report with fewer credentials:** The app now also removes values from `.env` and similar files of the open project, and everything recognizable as a key or password by its form or name. Still look inside before you pass it on.
 - **Signed updates, groundwork:** The app can now check whether a new version is signed by the publisher. This will be switched on with one of the next versions. Nothing changes for you, updates still arrive by themselves.
 - **Sending data:** More network programs trigger the question that already exists for uploads.
+
+## 0.30.54 – December 27, 2026
+
+**Fixed**
+- **Line endings in the Linux:** On Windows, Git stores text files with different line endings than in the repository. In the Linux for testing, shell scripts therefore failed, and linters reported thousands of errors that do not exist in the project. Files now get the line endings from the repository there. Your project stays as it is.
+- **Patience without a strong graphics card:** If a local model needed more than ten minutes to read a large task, the app gave up and said “Model server not reachable”. It now waits up to 30 minutes. If that is not enough either, it tells you what helps.
 
 ## 0.30.53 – December 27, 2026
 
