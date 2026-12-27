@@ -22,7 +22,7 @@ UMBAU = "Mach ein Refactoring von a.py"
 def _lauf(tmp_path, schritte, text=UMBAU, dateien=None, **mehr):
     root = tmp_path / "p"
     root.mkdir()
-    for n, t in (dateien or {"a.py": "w = 0\n"}).items():
+    for n, t in ({"lauf.py": "print('ok')\n"} | (dateien or {"a.py": "w = 0\n"})).items():
         (root / n).write_text(t, encoding="utf-8")
     p = Project(str(root))
     p.refresh()
@@ -41,7 +41,7 @@ def _py(code):
 
 
 ROT = _py("raise SystemExit('test: ERROR main.test.js alt')")
-GRUEN = _py("print('test ok')")
+GRUEN = ("run_command", {"command": f'"{sys.executable}" lauf.py test'})
 LIES = ("read_file", {"path": "a.py"})
 
 
