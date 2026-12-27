@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kern import lint, sqlscript  # noqa: E402
-from kern.agent import Agent  # noqa: E402
+from kern.agent import Agent, is_report_request  # noqa: E402
 from kern.tools import Toolbox  # noqa: E402
 from test_core import FakeBackend, _mkproj, settings  # noqa: E402
 
@@ -87,3 +87,21 @@ def test_repeated_calls_are_not_called_zero_steps(tmp_path):
     lesen = ("read_file", {"path": "a.py"})
     _ag, notes, _f = _lauf(tmp_path, {"a.py": "w = 0\n"}, [lesen] * 40, "Ändere a.py: w soll 1 sein")
     assert not any("letzten 0 Schritten" in n for n in notes), notes
+
+
+def test_berichtige_is_not_a_report(tmp_path):
+    """„Finde und berichtige sie alle“: Das Wort „Bericht“ steckt darin, das Modell beschrieb die Fehler nur und durfte aufhören."""
+    analyse = "Ich habe die Dateien geprüft. " + "In a.py steht ein falscher Wert, der berichtigt werden muss. " * 10 + "Soll ich das korrigieren?"
+    ag, notes, _f = _lauf(tmp_path, {"a.py": "w = 0\n"}, [analyse, ("edit_file", {"path": "a.py", "old_text": "w = 0", "new_text": "w = 1"})],
+                          "In a.py steht ein falscher Wert. Finde und berichtige ihn.")
+    assert any("Noch nichts geändert" in n for n in notes), notes
+    assert (ag.project.root / "a.py").read_text(encoding="utf-8") == "w = 1\n"
+    assert not is_report_request("Berichtige den Fehler in shop.py.") and is_report_request("Schreib mir einen Bericht über das Projekt.")
+
+
+def test_question_in_circles_is_asked_for_the_answer(tmp_path):
+    """Ein 4B-Modell las bei einer Frage immer wieder dieselben Zeilen und wurde um „den ersten kleinen Schritt“ gebeten."""
+    lesen = ("read_file", {"path": "a.py"})
+    ag, notes, _f = _lauf(tmp_path, {"a.py": "w = 0\n"}, [lesen] * 6 + ["w ist 0."], "Was steht in a.py?")
+    assert any("mit dem bisher Gefundenen" in n for n in notes) and not any("ersten kleinen Schritt" in n for n in notes), notes
+    assert ag.history[-1]["content"].startswith("w ist 0")

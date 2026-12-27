@@ -39,7 +39,7 @@ _GRUSS = re.compile(
     r"(?:(?:zusammen|aica|there|dir|again|(?:das|es|jetzt|nun|that|it)\s[^.!?\n]*\b(?:funktioniert|geklappt|klappt|geht|läuft|works|worked)\b(?:\s+(?:jetzt|nun|wieder|now))?)\W*)?$", _I)
 
 # ---------- Verlangt der Satz eine Tat? ----------
-_TAT_STAMM = (r"änder|beheb|behoben|beseitig|korrigier|reparier|lösch|entfern|ersetz|ergänz|erweiter|implementier|optimier|verbesser|umbenenn|aktualisier|installier|"
+_TAT_STAMM = (r"änder|beheb|behoben|beseitig|korrigier|berichtig|reparier|lösch|entfern|ersetz|ergänz|erweiter|implementier|optimier|verbesser|umbenenn|aktualisier|installier|"
               r"migrier|refa[ck]tor|formatier|vereinfach|bereinig|verschieb|programmier|übersetz|konvertier|umbau|einbau|umsetz|einfüg|hinzufüg|anleg|anpass|"
               r"aufräum|aufteil|umstell|entwickl|entwickel|generier")
 _TAT_EN = (r"fix|repair|change|implement|add|create|write|refactor|rename|update|remove|delete|replace|move|improve|optimi[sz]e|correct|resolve|solve|apply|"
@@ -165,7 +165,7 @@ def und_dann(text: str) -> bool:
     return False
 
 
-_NUR_AENDERN = re.compile(_VOR + r"(?:ändere?|korrigiere?|behebe?|repariere?|verbessere?|aktualisiere?|ergänze?|erweitere?|entferne?|lösche?|ersetze?|"
+_NUR_AENDERN = re.compile(_VOR + r"(?:ändere?|korrigiere?|berichtige?|beseitige?|behebe?|repariere?|verbessere?|aktualisiere?|ergänze?|erweitere?|entferne?|lösche?|ersetze?|"
                           r"change|fix|correct|improve|update|extend|remove|delete|replace)\b", _I)
 
 
