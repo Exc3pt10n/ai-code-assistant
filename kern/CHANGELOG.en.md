@@ -7,6 +7,13 @@ Newest version first. The “What's new” window in the app shows the sections 
 **New**
 - **Messages between chats:** Say, for example, “Send the result to the chat Login error”, and the model leaves a message there. A mark appears in the sidebar; when you open the chat, you see the text and the sender and choose “Let the model work on it” or “Discard”. Nothing starts on its own, and a message never replaces your approval. It only goes to another project after you have seen the text and agreed. Anything that looks like credentials is not sent. To turn it off: Settings → Workflow.
 
+## 0.30.65 – December 27, 2026
+
+**New**
+- **Answers are easier to read:** Tables appear as tables instead of lines full of bars, even while the model is still writing. Wide tables scroll sideways. Sub-items are indented, and there are now heading levels, quotes, dividers and task lists.
+- **Colors in code:** Code blocks are colored, for example for Python, JavaScript, PHP, C#, SQL, ABAP, HTML and JSON. Code with more than 60,000 characters stays in one color.
+- **Text to copy:** If a Markdown block contains code itself, such as the text for a pull request, it stays one block. “Copy” gives you the whole text.
+
 ## 0.30.64 – December 27, 2026
 
 **Changed**

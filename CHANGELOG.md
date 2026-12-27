@@ -7,6 +7,13 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Neu**
 - **Nachrichten zwischen Unterhaltungen:** Sag zum Beispiel „Schick das Ergebnis an die Unterhaltung Login-Fehler“, und das Modell hinterlegt dort eine Nachricht. In der Seitenleiste erscheint ein Zeichen; öffnest du die Unterhaltung, siehst du Text und Absender und wählst „Bearbeiten lassen“ oder „Verwerfen“. Von allein startet nichts, und eine Nachricht ersetzt keine deiner Freigaben. In ein anderes Projekt geht sie nur, wenn du den Text gesehen und zugestimmt hast. Was nach Zugangsdaten aussieht, wird nicht gesendet. Abschalten: Einstellungen → Arbeitsweise.
 
+## 0.30.65 – 27.12.2026
+
+**Neu**
+- **Antworten besser lesbar:** Tabellen erscheinen als Tabellen statt als Zeilen voller Striche, auch schon während das Modell schreibt. Breite Tabellen lassen sich seitlich verschieben. Unterpunkte sind eingerückt, dazu kommen Überschriften in Stufen, Zitate, Trennlinien und Aufgabenlisten.
+- **Farben im Code:** Codeblöcke sind farbig, zum Beispiel für Python, JavaScript, PHP, C#, SQL, ABAP, HTML und JSON. Code mit mehr als 60.000 Zeichen bleibt einfarbig.
+- **Texte zum Kopieren:** Enthält ein Markdown-Block selbst Code, zum Beispiel ein Text für einen Pull Request, bleibt er ein Block. „Kopieren“ liefert den ganzen Text.
+
 ## 0.30.64 – 27.12.2026
 
 **Geändert**
