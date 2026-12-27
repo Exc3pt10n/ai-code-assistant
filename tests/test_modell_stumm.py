@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from kern import aufgaben, compare, werkzeuge
-from kern.backends import Cancelled, OllamaBackend, cancellable_chat
+from kern import aufgaben, backends, compare, werkzeuge
+from kern.backends import BackendError, Cancelled, OllamaBackend, cancellable_chat
 from kern.config import Settings
 
 
@@ -51,6 +51,17 @@ def stumm():
     except OSError:                        # Anfragen anderer Tests an und ließe sie hängen
         pass
     srv.close()
+
+
+@pytest.mark.parametrize("modell, lang", [("qwen3.5:4b", True), ("glm:cloud", False)])
+def test_slow_local_model_gets_more_time_and_a_clear_message(stumm, monkeypatch, modell, lang):
+    """Ohne Grafikkarte dauert schon das Lesen des Auftrags länger als zehn Minuten (gemessen 27.12.2026)."""
+    monkeypatch.setattr(backends, "GEDULD", 0.3)
+    monkeypatch.setattr(backends, "GEDULD_LOKAL", 1.5)
+    t0 = time.monotonic()
+    with pytest.raises(BackendError, match="kleineres Modell"):
+        OllamaBackend(stumm[0]).chat(modell, [{"role": "user", "content": "x"}], None, 4096, lambda _: None, lambda: False)
+    assert (time.monotonic() - t0 > 1.2) is lang
 
 
 def test_cancel_closes_connection_of_silent_server(stumm):

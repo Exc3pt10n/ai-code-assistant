@@ -16,7 +16,8 @@ nichts davon mit.
 
 ## So läuft ein Befehl
 
-1. Das Projekt wird in den Container kopiert, danach nur noch, was sich geändert hat.
+1. Das Projekt wird in den Container kopiert, danach nur noch, was sich geändert hat. Textdateien, die Git nur unter Windows mit
+   Windows-Zeilenenden ablegt, kommen mit den Zeilenenden aus dem Repository an.
 2. Der Befehl läuft dort ohne Verwalterrechte und ohne Netz.
 3. Was er an Dateien anlegt oder ändert, bleibt im Linux. Das Modell bekommt nur die Namen genannt.
 

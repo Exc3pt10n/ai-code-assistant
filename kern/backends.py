@@ -184,7 +184,12 @@ def _oeffnen(req, timeout: float):
     return urllib.request.build_opener(_Http, _Https, *proxy).open(req, timeout=timeout)
 
 
-def _post_stream(url: str, payload: dict, timeout: float = 600):
+# So lange darf bis zum ersten Zeichen der Antwort vergehen. Ohne starke Grafikkarte liest ein lokales Modell einen vollen Prompt
+# mit gut 20 Token/s (gemessen 27.12.2026, 4 Prozessorkerne, qwen3.5:4b): 16.000 Token brauchen dann über 11 Minuten.
+GEDULD, GEDULD_LOKAL = 600, 1800
+
+
+def _post_stream(url: str, payload: dict, timeout: float = GEDULD):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     try:
@@ -204,6 +209,10 @@ def _post_stream(url: str, payload: dict, timeout: float = 600):
     except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         text = sprache.t("Modell-Server nicht erreichbar ({0}): {1}", url, e)
         grund = getattr(e, "reason", e)
+        if isinstance(grund, TimeoutError) and timeout >= GEDULD:
+            raise BackendError(sprache.t("Das Modell hat nach {0} Minuten noch nicht geantwortet. Entweder ist es für diesen PC zu groß, "
+                                         "dann hilft ein kleineres Modell oder ein kleineres Gedächtnis, oder der Modell-Server hängt, "
+                                         "dann hilft ein Neustart von Ollama.", round(timeout / 60))) from None
         if is_cloud_model(payload.get("model")) and isinstance(grund, (ConnectionResetError, http.client.HTTPException)):
             raise Voruebergehend(text) from None
         raise BackendError(text) from None
@@ -592,7 +601,7 @@ class OllamaBackend:
         think_parts: list[str] = []
         geprueft = 0
         self._mark_used(model)
-        resp = _post_stream(self.url + "/api/chat", payload)
+        resp = _post_stream(self.url + "/api/chat", payload, GEDULD if is_cloud_model(model) else GEDULD_LOKAL)
         first_token = None
         fertig = False
         with resp:
@@ -740,7 +749,7 @@ class OpenAIBackend:
         res = ChatResult()
         parts = []
         calls: dict[int, dict] = {}
-        resp = _post_stream(self.url + "/v1/chat/completions", payload)
+        resp = _post_stream(self.url + "/v1/chat/completions", payload, GEDULD if is_cloud_model(model) else GEDULD_LOKAL)
         with resp:
             for raw in resp:
                 self.rx += 1
