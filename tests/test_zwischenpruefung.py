@@ -52,7 +52,7 @@ LIES = ("read_file", {"path": "a.py"})
     ([LIES, _aendern(0), ROT, *map(_aendern, range(1, 5))], True)])                               # neu rot
 def test_no_alarm_without_a_failing_check(tmp_path, schritte, alarm):
     _a, notes, tools = _lauf(tmp_path, schritte, lint=False)
-    assert any("ohne Erfolg" in n for n in notes) == alarm == any("still not right" in t for t in tools)
+    assert any("ohne Erfolg" in n for n in notes) == alarm == any("ONE small experiment" in t for t in tools)
 
 
 def _pruefer(monkeypatch, antworten):
@@ -126,7 +126,7 @@ def test_old_errors_on_other_lines_are_not_new(tmp_path, neu, alarm):
     zweiter = ("run_command", {"command": nachher[1]["command"].replace("lint.py", "lint2.py")})
     _a, notes, tools = _lauf(tmp_path, [LIES, vorher, _aendern(0), zweiter, *map(_aendern, range(1, 5))], dateien=dateien, lint=False)
     assert any("ohne Erfolg" in n for n in notes) == alarm
-    mit = [t for t in tools if "still not right" in t]
+    mit = [t for t in tools if "ONE small experiment" in t]
     assert len(mit) == alarm and (not alarm or ("wert is not defined" in mit[0] and "Delete" not in mit[0]))
 
 

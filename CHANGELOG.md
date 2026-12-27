@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.56 – 27.12.2026
+
+**Behoben**
+- **Zu früh angehalten:** Bei längeren Umbauten zählte die App alle roten Testläufe zusammen, auch aus Teilen, die längst wieder grün waren. Dann hieß es „Das Modell dreht sich im Kreis“, und der Auftrag endete, obwohl es voranging. Jetzt beginnt die Zählung nach jedem grünen Stand neu, und ein neuer Fehler anstelle des alten gilt als Fortschritt. Bleibt derselbe Test rot, hält die App weiter an.
+- **Erst prüfen, dann anhalten:** Ist die letzte Änderung noch nicht getestet, bekommt das Modell dafür noch ein paar Schritte.
+- **Rote Tests hinter einem Filter:** Leitete das Modell die Testausgabe durch einen Filter, meldete die App ihm „die Tests bestehen“, obwohl welche rot waren. Jetzt liest sie das Ergebnis aus der Ausgabe.
+
 ## 0.30.55 – 27.12.2026
 
 **Verbessert**
