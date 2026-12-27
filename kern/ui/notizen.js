@@ -2,8 +2,9 @@
 // Notizen zum Projekt: Hinweis im Chat, wenn sich das Modell etwas gemerkt hat, und der Dialog zum Ansehen und Ändern.
 // Nutzt $, api, el, esc, ic, toast … aus app.js erst zur Laufzeit.
 
-const notizSchalter = (st) => T`<label class="set-toggle"><input type="checkbox" id="sNotizen" ${st.notizen !== false ? "checked" : ""}>
-  <span><b>Notizen zum Projekt</b><small>Das Modell merkt sich je Projekt kurze Erkenntnisse, zum Beispiel welcher Testbefehl funktioniert, und kennt sie im nächsten Chat. Du siehst jede neue Notiz im Chat und findest alle unter „Projekt“ in der Umgebung. Ausgeschaltet wird nichts gespeichert und nichts mitgegeben; vorhandene Notizen bleiben liegen.</small></span></label>`;
+const notizSchalter = (st) => setSwitch("sNotizen", st.notizen !== false, { title: T("Notizen zum Projekt"),
+  short: T("Das Modell merkt sich kurze Erkenntnisse und kennt sie im nächsten Chat."),
+  more: T("Das Modell merkt sich je Projekt kurze Erkenntnisse, zum Beispiel welcher Testbefehl funktioniert, und kennt sie im nächsten Chat. Du siehst jede neue Notiz im Chat und findest alle unter „Projekt“ in der Umgebung. Ausgeschaltet wird nichts gespeichert und nichts mitgegeben; vorhandene Notizen bleiben liegen.") });
 
 const notizDatum = (d) => (/^\d{4}-\d\d-\d\d$/.test(d) ? d.split("-").reverse().join(".") : T("ohne Datum"));
 
@@ -45,7 +46,7 @@ async function openNotizen(daten) {
   openModal(T`<h2>Notizen zum Projekt</h2>
     <div class="set-help" style="margin-bottom:8px">Kurze Erkenntnisse zu <b>${esc(S.project ? S.project.name : "")}</b>, die das Modell im nächsten Chat wieder kennt.
       Änderungen gelten ab dem nächsten Chat. Bitte keine Zugangsdaten eintragen. Feste Vorgaben gehören in die Projektregeln.</div>
-    ${an ? "" : T`<div class="mcp-err">Notizen sind ausgeschaltet (Einstellungen › Allgemein). Das Modell sieht sie nicht.</div>`}
+    ${an ? "" : T`<div class="mcp-err">Notizen sind ausgeschaltet (Einstellungen › Arbeitsweise). Das Modell sieht sie nicht.</div>`}
     <div id="nzList">${d.notizen.map(zeile).join("") || T`<div class="set-help">Noch keine Notizen.</div>`}</div>
     <div class="set-label">Neue Notiz</div>
     <div class="nz-row"><textarea id="nzNeu" class="set-input" rows="2" maxlength="${d.max_text}" placeholder="z. B. Tests laufen mit npm run test:js" aria-label="Neue Notiz"></textarea></div>
