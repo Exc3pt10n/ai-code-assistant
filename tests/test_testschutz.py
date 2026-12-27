@@ -260,3 +260,74 @@ def test_user_sees_tests_removed_by_a_script(tmp_path):
     texte, datei = _lauf(tmp_path, "Behebe den Fehler", ("write_file", {"path": "_weg.py", "content": code}),
                          ("run_command", {"command": f'"{sys.executable}" _weg.py'}))
     assert "treats" not in datei and len(texte) == 1 and "Entfernt: „treats" in texte[0]
+
+
+EIGEN = "    it('neu', () => {\n        expect(f()).to.equal(1);\n    });\n\n"
+
+
+def test_own_tests_of_this_task_may_go_again(tmp_path):
+    tb, f = _box(tmp_path, "Behebe den Fehler")
+    assert _edit(tb, "    it('falls", EIGEN + "    it('falls").ok
+    r = _edit(tb, EIGEN, "")
+    assert r.ok and "which you added in this task" in r.text and f.read_text() == JS
+    # zusammen mit einem vorhandenen Test geht es weiter nicht
+    assert _edit(tb, "    it('falls", EIGEN + "    it('falls").ok
+    r = tb.run("write_file", {"path": "main.test.js", "content": "// leer\n"})
+    assert not r.ok and "treats" in r.text and "'neu'" not in r.text
+
+
+@pytest.mark.parametrize("zweiter, weg", [("weiter", True), ("Behebe noch einen Fehler", False)])
+def test_own_tests_after_continue(tmp_path, zweiter, weg):
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "main.test.js").write_text(JS, encoding="utf-8")
+    be = FakeBackend([_schritt("    it('falls", EIGEN + "    it('falls"), "Fertig."] + ["Fertig."] * 8)
+    ag = Agent(Project(str(p)), be, settings(tmp_path, permission_mode="alles"), lambda e: None)
+    ag.run_turn("Behebe den Fehler")
+    assert "it('neu'" in (p / "main.test.js").read_text()
+    be.script[:] = [_schritt(EIGEN, ""), "Fertig."] + ["Fertig."] * 8
+    ag.run_turn(zweiter)
+    assert ("it('neu'" not in (p / "main.test.js").read_text()) == weg
+
+
+NPM = """
+> iobroker.kecontact@3.9.0 test
+> npm run test:js && npm run test:package
+
+> iobroker.kecontact@3.9.0 test:js
+> mocha --config test/mocharc.custom.json "*.test.js"
+
+"""
+
+
+@pytest.mark.parametrize("ausgabe, fehlt", [
+    (NPM + 'Der Befehl "mocha" ist entweder falsch geschrieben oder\nkonnte nicht gefunden werden.\n', "mocha"),
+    (NPM + "'mocha' is not recognized as an internal or external command,\noperable program or batch file.\n", "mocha"),
+    (NPM + "sh: 1: mocha: not found\n", "mocha"), (NPM + "sh: mocha: command not found\n", "mocha"),
+    (NPM + "  1 failing\n  AssertionError: expected 1 to equal 2\n", None),
+    (NPM + "  1) startet git\n     sh: 1: git: not found\n", None)])
+def test_tool_started_by_npm_is_missing(ausgabe, fehlt):
+    assert Agent._runner_missing("npm test", ausgabe) == fehlt
+
+
+def test_missing_packages_are_not_a_fault_in_the_code(tmp_path):
+    """Nachgestellt nach dem Bericht vom 27.12.2026; danach holt das Modell die Pakete, und die Tests des Projekts gelten wieder."""
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "a.js").write_text("module.exports = 1;\n", encoding="utf-8")
+    (p / "npm.py").write_text("import os, sys\nprint('> p@1.0.0 test\\n> mocha x\\n')\nif os.path.exists('da'):\n    sys.exit(0)\n"
+                              "print(\"'mocha' is not recognized as an internal or external command\")\nsys.exit(1)\n", encoding="utf-8")
+    proj = Project(str(p))
+    proj.detect_test_command = lambda: "npm test"
+    proj.verify_command = lambda: ("npm test", "tests")
+    events = []
+    ag = Agent(proj, FakeBackend([("edit_file", {"path": "a.js", "old_text": "1", "new_text": "2"}), "Fertig.",
+                                  ("write_file", {"path": "da", "content": "x"}), ("run_command", {"command": "npm test"}), "Fertig."]
+                                 + ["Fertig."] * 6), settings(tmp_path, permission_mode="alles"), events.append)
+    echt = ag.toolbox._ausfuehren
+    ag.toolbox._ausfuehren = lambda c, *a: echt(c.replace("npm test", f'"{sys.executable}" npm.py'), *a)
+    ag.run_turn("Ändere a.js auf 2")
+    nutzer = "\n".join(str(m["content"]) for m in ag.history if m["role"] == "user")
+    assert "is not installed on this computer" in nutzer and "tests FAIL" not in nutzer
+    assert any("npm install" in e.get("text", "") for e in events if e["type"] == "notice")
+    assert [e["ok"] for e in events if e["type"] == "verified"][-1:] == [True] and "all tests passed" in nutzer

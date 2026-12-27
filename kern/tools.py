@@ -867,6 +867,7 @@ class Toolbox:
         self.web_always: set[str] = set()   # „Immer erlauben“ (bis zum Neustart): Rechnernamen, "" = Suche
         self._teststand: dict[str, tuple] = {}      # Testdatei → ((Zeit, Größe), Inhalt) vor dem letzten Befehl
         self.tests_vorher: dict[str, str] = {}      # Testdateien, die ein Befehl geändert hat: Inhalt davor, je Auftrag
+        self.eigene_tests: dict[str, set[str]] = {}     # Testdatei → Tests, die vor einem „weiter“ dazukamen
         self.allow_test_removal = False     # Nutzer will ausdrücklich Tests löschen (setzt der Agent je Auftrag)
         self.read_ranges: dict[tuple, Counter] = {}   # (Datei, Stand) → Zeile: wie oft gezeigt, je Auftrag
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
@@ -1346,7 +1347,8 @@ class Toolbox:
         Modelle ersetzen beim „Test ergänzen“ gern einen vorhandenen Test – das fällt sonst erst viel später auf."""
         if self.allow_test_removal or not before or not is_test_path(rel):
             return []
-        gone = testschutz.verschwunden(before, after)
+        schon_da = self._tests_schon_da(rel, before)
+        gone = [n for n in testschutz.verschwunden(before, after) if n in schon_da]
         if not gone or self._tests_anpassen() and not testschutz.werden_weniger(self._vor_auftrag(rel, before), after):
             return []
         if self._tests_ruecknahme():
@@ -1424,19 +1426,39 @@ class Toolbox:
 
     def _vor_auftrag(self, rel: str, jetzt: str) -> str:
         """Inhalt der Datei vor diesem Auftrag; jetzt: ihr Inhalt, falls sie noch unverändert ist."""
+        if rel in self.tests_vorher and rel not in self.changes.originals:
+            return self.tests_vorher[rel]                 # nur ein Befehl hat sie bisher geändert
         if rel not in self.changes.originals:
             return jetzt
         return decode_text(self.changes.originals[rel] or b"")[0].replace("\r\n", "\n")
+
+    def _tests_schon_da(self, rel: str, jetzt: str) -> set[str]:
+        """Tests, die es vor dem Auftrag gab. Was das Modell selbst ergänzt hat, darf es auch wieder entfernen: Sonst hält es an
+        einer falschen Änderung fest, nur damit der eigene Test grün bleibt (gesehen 27.12.2026)."""
+        return set(testschutz.namen(self._vor_auftrag(rel, jetzt))) - self.eigene_tests.get(rel, set())
+
+    def eigene_tests_merken(self) -> None:
+        """Am Ende eines Auftrags: Welche Tests kamen neu dazu? Nach „weiter“ gelten sie noch als eigene."""
+        for rel in {*self.changes.originals, *self.tests_vorher}:
+            if is_test_path(rel):
+                try:
+                    jetzt = decode_text(self.project.resolve(rel).read_bytes())[0]
+                except (OSError, ValueError):
+                    continue
+                self.eigene_tests.setdefault(rel, set()).update(set(testschutz.namen(jetzt)) - set(testschutz.namen(self._vor_auftrag(rel, ""))))
 
     def _expectation_note(self, rel: str, before: str, after: str) -> str:
         """Hinweis ans Modell, wenn ein Test, den es schon vor dem Auftrag gab, durch diese Änderung etwas anderes prüft."""
         if not is_test_path(rel):
             return ""
-        alt = set(testschutz.namen(self._vor_auftrag(rel, before)))
+        alt = self._tests_schon_da(rel, before)
+        eigene = [n for n in testschutz.verschwunden(before, after) if n not in alt]
+        hinweis = (f"\n[Note: this removes {_testliste(eigene)}, which you added in this task. That is fine if you also took back what "
+                   "it checks. Do not drop a test just because it fails.]") if eigene and testschutz.werden_weniger(before, after) else ""
         names = [n for n in testschutz.vergleiche(rel, before, after).erwartung if n in alt]
         if not names:
-            return ""
-        return ("\n[Note: this changes what the existing test(s) " + ", ".join(f"'{n}'" for n in names[:5]) + " check. Keep that only "
+            return hinweis
+        return hinweis + ("\n[Note: this changes what the existing test(s) " + ", ".join(f"'{n}'" for n in names[:5]) + " check. Keep that only "
                 "if the task changes this behaviour; otherwise undo it and fix the program code. Tell the user in your answer "
                 "which expectation changed." + (" If a name no longer says what the test checks, rename the test too.]"
                                                 if self._tests_anpassen() else

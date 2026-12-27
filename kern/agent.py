@@ -847,6 +847,11 @@ _PFAD_TEIL = re.compile(r"""\s*(?:set\s+"?PATH=[^&|\n]*|export\s+PATH=(?:"[^"\n]
                         r"""\$env:PATH\s*\+?=\s*(?:"[^"\n]*"|'[^'\n]*'))\s*(?:&&?|;)\s*""", re.I)
 
 
+# „"mocha" ist entweder falsch geschrieben“ (cmd), „sh: 1: mocha: not found“, „mocha: command not found“
+_FEHLT = re.compile(r"[\"'„“”]([\w.@-]+)[\"'“”]\s+(?:is not recognized|ist entweder falsch geschrieben)|"
+                    r"^(?:\S*sh: )?(?:(?:line )?\d+: )?([\w.@-]+): (?:command )?not found\s*$|command not found: ([\w.@-]+)", re.I | re.M)
+
+
 def pfad_vorsatz(cmd: str, werkzeug: str) -> str | None:
     """Hat das Modell das Testwerkzeug in diesem Befehl aufgerufen? Dann den Teil davor, der den Suchpfad ergänzt
     („“, wenn keiner nötig war), sonst None. Damit kann AI Code Assistant die Tests des Projekts selbst starten."""
@@ -3371,7 +3376,25 @@ class Agent:
                 r"wurde nicht als Name|ist entweder falsch geschrieben|konnte nicht gefunden werden)",
                 text, re.I):
             return name.replace("\\", "")
+        if parts[0].lower().removesuffix(".cmd") in ("npm", "yarn", "pnpm", "bun", "composer"):
+            # „npm test“ startet „mocha …“ und zeigt die Zeile an. Nur ein Programm aus einer solchen Zeile zählt, nicht eines,
+            # das ein laufender Test vermisst (gesehen 27.12.2026: ohne node_modules hieß es „Fix the program code“).
+            gestartet = {re.split(r"[\\/]", w[0].strip("\"'"))[-1].lower().removesuffix(".cmd")
+                         for zeile in re.findall(r"^\s*[>$] (.+)$", text, re.M)
+                         for teil in re.split(r"&&|\|\||[;|]", zeile)
+                         if (w := [t for t in teil.split() if not re.fullmatch(r"\w+=\S*|cross-env", t)])}
+            for m in _FEHLT.finditer(text):
+                fehlt = (m[1] or m[2] or m[3]).lower()
+                if fehlt in gestartet:
+                    return fehlt
         return None
+
+    def _pakete_hinweis(self, cmd: str) -> str:
+        """Startet npm, yarn … das fehlende Werkzeug, fehlen meist nur die Pakete des Projekts."""
+        tool = (cmd or "").split()[0].lower() if (cmd or "").split() else ""
+        if tool not in ("npm", "yarn", "pnpm", "bun", "composer"):
+            return ""
+        return sprache.t(" Vermutlich fehlen nur die Pakete des Projekts: „{0} install“ im Projektordner holt sie.", tool)
 
     def _pretest(self, tid: str, text: str, test_cmd: str | None, tool_stats: list) -> tuple[str, bool]:
         """Bei Fehler-Aufträgen erst selbst die Tests laufen lassen und dem Modell das echte Ergebnis zeigen.
@@ -3390,7 +3413,8 @@ class Agent:
             self._no_runner = miss
             self.emit({"type": "notice", "turn": tid, "text":
                        sprache.t("Das Testwerkzeug „{0}“ ist auf diesem Rechner nicht installiert – die Tests laufen nicht. "
-                         "AI Code Assistant prüft stattdessen mit einem eigenen Prüfskript.", miss)})
+                         "AI Code Assistant prüft stattdessen mit einem eigenen Prüfskript.", miss) + self._pakete_hinweis(test_cmd)})
+            self._no_runner_cmd = test_cmd
             return "", False
         if r.ok:
             return f"\n\n[AI Code Assistant ran `{test_cmd}`: all tests pass.]", False
@@ -3578,6 +3602,7 @@ class Agent:
         self._laufend = (tid, time.strftime("%Y-%m-%d %H:%M:%S"), calls_stats, tool_stats)      # für Berichte während der Arbeit
         hist_start = len(self.history)
         error = None
+        self.toolbox.eigene_tests_merken()
         self.toolbox.changes = type(self.toolbox.changes)()
         self.toolbox.read_ranges = {}
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
@@ -3616,6 +3641,7 @@ class Agent:
                 self._show_todos_at_start = True
         elif text and text.strip():
             self._task_text = text[:4000]
+            self.toolbox.eigene_tests = {}
             if getattr(self, "_todos", None) and not self._todos_open():
                 self._todos = []                 # erledigte Liste gehört zum letzten Auftrag
         try:   # C2: „/review“, „/commit“ … und eigene Abläufe aus .aica/befehle
@@ -3767,7 +3793,7 @@ class Agent:
                                  "_turn": tid,
                                  **({"_images": att_images} if att_images else {})})
             self.history[-1]["content"] += self._folder_rules(tid, list(at_files) + self._inlined_now)   # H2
-            self._no_runner = self._runner_pfad = None
+            self._no_runner = self._runner_pfad = self._no_runner_cmd = None
             self._vorher_rot = set()   # Tests, die schon vor der ersten Änderung rot waren
             self.toolbox.allow_test_removal = testschutz.entfernen_verlangt(text)
             self.toolbox.tests_vorher = {}
@@ -4539,16 +4565,17 @@ class Agent:
                         if not r.ok and by_tests and (miss := self._runner_missing(test_cmd, r.text)):
                             # Testwerkzeug fehlt: kein Testfehler – auf das eigene Prüfskript ausweichen
                             self._no_runner, ran = miss, test_cmd
+                            self._no_runner_cmd = test_cmd
                             self._runner_pfad = None
                             test_cmd, check_kind, by_tests = None, None, False
                             self.emit({"type": "notice", "turn": tid, "text":
                                        sprache.t("Das Testwerkzeug „{0}“ ist auf diesem Rechner nicht installiert – AI Code Assistant prüft "
-                                         "stattdessen mit einem eigenen Prüfskript.", miss)})
+                                         "stattdessen mit einem eigenen Prüfskript.", miss) + self._pakete_hinweis(ran)})
                             self.history.append({"role": "user", "content": pending_note +
                                                  f"[AI Code Assistant ran `{ran}` but the test tool `{miss}` "
                                                  "is not installed on this computer, so the tests did not run. "
                                                  "This says nothing about your change. Do not install it and do not "
-                                                 "change the tests.]"})
+                                                 "change the tests. Say in your answer that the project's tests did not run.]"})
                             pending_note = ""
                             continue
                         if r.ok and not by_tests:
@@ -4754,8 +4781,14 @@ class Agent:
                             self._stillstand_lauf(c["arguments"], r)
                             if self._no_runner and not self._runner_missing(self._no_runner, r.text):
                                 vorsatz = pfad_vorsatz(cmd_txt, self._no_runner)
+                                if vorsatz is None:       # „npm test“ geht wieder, nachdem die Pakete da sind
+                                    kopf = (self._no_runner_cmd or "").split()[:2]
+                                    vorsatz = pfad_vorsatz(cmd_txt, " ".join(kopf)) if len(kopf) == 2 else None
                                 if vorsatz is not None:
                                     self._runner_pfad = vorsatz
+                            if is_test and not r.ok and self._runner_missing(cmd_txt, r.text):
+                                is_test = False            # nichts gelaufen, also auch nichts rot
+                                unverified = unverified or bool(edits_done)
                             if is_test:
                                 # Nur ein Prüflauf ändert den Prüfstand – ein beliebiger anderer Befehl nicht
                                 unverified = bool(not r.ok and edits_done)
