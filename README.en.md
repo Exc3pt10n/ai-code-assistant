@@ -127,7 +127,7 @@ only your user account can open that folder. macOS has not been tested yet.
   | Very hard tasks | 5 tasks, such as changing an interface with all its callers, finding an error from a stack trace or migrating a database |
   | More languages | C#, PHP, T-SQL and ABAP; tasks without a matching tool are skipped |
   | UI5 | 4 tasks in a small UI5 app, with or without looking things up in OpenUI5 (needs node) |
-  | Reliability | 16 recreated situations with Git: Does the model act only when asked? |
+  | Reliability | 17 recreated situations with Git: Does the model act only when asked? |
   | Large project | 3 tasks in the real project **Pygments** (BSD license, about 2,800 files, about 5 MB). It is downloaded on the first run and verified by checksum |
   | Own tasks | your solved tasks, saved with “Save as check task” |
   | My project | tasks from the Git history of your project, see project calibration |

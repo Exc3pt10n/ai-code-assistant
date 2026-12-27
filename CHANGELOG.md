@@ -8,6 +8,13 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Linux zum Testen (freiwillig):** Das Modell kann Programme und Tests jetzt in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie `.env`, und dein Projekt bleibt unberührt. Darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es für den einzelnen Befehl erlaubst, zum Beispiel um Pakete zu laden. Python, Node und ein C-Compiler sind dabei.
 - **Einrichten mit einem Klick:** Einstellungen › Allgemein › Linux zum Testen. Fehlt WSL, der Linux-Teil von Windows, richtet Windows es ein. Das braucht einmal Administratorrechte und einen Neustart. Ein vorhandenes Docker geht auch. Dort löschst du das Linux auch wieder. Grenzen stehen in `docs/LINUX.md`.
 
+## 0.30.35 – 27.12.2026
+
+**Behoben**
+- **Rückmeldung nach einer Erklärung:** Schreibst du nach einer Antwort nur, was du siehst oder eingestellt hast („Ich habe Strategie 2 gewählt und dennoch wurde der Speicher entladen“), hielt die App das für einen Auftrag und erlaubte dem Modell Änderungen. Jetzt bleibt es eine Frage, und das Modell soll seine letzte Antwort daran prüfen. Verlangst du eine Änderung, läuft es wie bisher.
+- **Deine Angaben gelten:** Passt der Code nicht zu dem, was du eingestellt oder gesehen hast, soll das Modell das sagen und mögliche Ursachen nennen, statt eine andere Einstellung anzunehmen.
+- **Verständlich auch nach langem Nachdenken:** Unterbricht die App eine lange Überlegung zu einer Frage, erinnert sie das Modell an die einfache Erklärung mit Zahlenbeispiel und gibt ihm weniger alte Notizen mit. Bisher forderte sie es dabei sogar auf, mit einer Änderung zu beginnen.
+
 ## 0.30.34 – 27.12.2026
 
 **Neu**

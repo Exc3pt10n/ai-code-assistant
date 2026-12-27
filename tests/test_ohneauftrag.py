@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kern.agent import Agent, only_asks  # noqa: E402
-from kern.ohneauftrag import (ERKLAER_HINWEIS, FRAGE_HINWEIS, NOCHMAL_HINWEIS, SUCH_HINWEIS, Auftrag, git_tat, ist_nein, kein_auftrag, loescht_dateien, nicht_verstanden, nur_suchen,  # noqa: E402
-                              spricht_von_git, veraendert, will_verstehen)
+from kern.ohneauftrag import (ERKLAER_HINWEIS, FRAGE_HINWEIS, NOCHMAL_HINWEIS, RUECKMELDUNG_HINWEIS, SUCH_HINWEIS, Auftrag, git_tat, ist_nein, kein_auftrag, loescht_dateien, nicht_verstanden, nur_suchen,  # noqa: E402
+                              rueckmeldung, spricht_von_git, veraendert, will_verstehen)
 from kern.project import Project  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
@@ -303,3 +303,48 @@ def test_explain_command_gets_the_same_hint(tmp_path):
     ag, _, _ = _agent(tmp_path, ["x ist eine Zahl."])
     ag.run_turn("/explain a.py")
     assert ERKLAER_HINWEIS in ag.history[0]["content"]
+
+
+# ---------- Bericht vom 27.12.2026: Rückmeldung nach einer Erklärung galt als Auftrag mit Schreibrechten
+SPEICHER = "Ich habe Strategie 2 gewählt und dennoch wurde der PV-Speicher entladen"
+
+
+@pytest.mark.parametrize("text, ja", [
+    (SPEICHER, True), ("Der Speicher wird aber immer noch entladen", True), ("Ich habe die Einstellung geändert, trotzdem lädt es weiter", True),
+    ("Strategie 2 ist eingestellt", True), ("Bei mir steht da 0", True), ("I chose strategy 2 but the battery was still discharged", True),
+    ("Aber das Auto lädt trotzdem weiter. Der Speicher war danach leer.", True),
+    ("Ja, mach das", False), ("Ja", False), ("Das wäre gut", False), ("Das klingt gut", False), ("Das kannst du so machen", False),
+    ("Ich möchte das anders haben", False), ("Der Speicher soll nicht entladen werden", False), ("Das ist falsch, ändere es", False),
+    ("Ich habe x geändert, jetzt pass die Tests an", False), ("Der Test schlägt fehl", False), ("Behebe das", False),
+    ("Setze x in a.py auf 2.", False), ("Option 2", False), ("Das ist fertig, committe es", False), ("Die Farbe ist zu hell, mach sie dunkler", False),
+    ("Programmiere eine Suche", False), ("Neue Spalte für den Preis", False), ("Fix it", False), ("It is wrong, please fix it", False),
+])
+def test_feedback_is_not_a_task(text, ja):
+    assert rueckmeldung(text) is ja
+
+
+def test_feedback_after_an_explanation_stays_a_question(tmp_path):
+    aendern = ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"})
+    ag, fragen, root = _agent(tmp_path, ["So ist das.", ("read_file", {"path": "a.py"}), aendern, "Stimmt, das passt nicht."], selftest=False)
+    ag.run_turn("Warum wird der Speicher entladen?")
+    ag.run_turn(SPEICHER)
+    assert [k for k, _ in fragen] == ["edit"] and (root / "a.py").read_text(encoding="utf-8") == "x = 1\n"
+    text = [m["content"] for m in ag.history if m["role"] == "user" and m.get("_turn")][1]
+    assert FRAGE_HINWEIS in text and ERKLAER_HINWEIS in text and RUECKMELDUNG_HINWEIS in text and "now allows changes" not in text
+
+
+def test_order_after_feedback_runs_without_a_question(tmp_path):
+    aendern = ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"})
+    ag, fragen, root = _agent(tmp_path, ["So.", "Stimmt.", ("read_file", {"path": "a.py"}), aendern, "Fertig.", "Fertig."], selftest=False)
+    for text in ("Warum wird der Speicher entladen?", SPEICHER, "Dann ändere das bitte"):
+        ag.run_turn(text)
+    assert fragen == [] and (root / "a.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert "now allows changes" in [m["content"] for m in ag.history if m["role"] == "user" and m.get("_turn")][2]
+
+
+def test_same_words_after_a_task_stay_a_task(tmp_path):
+    ag, _, _ = _agent(tmp_path, [("read_file", {"path": "a.py"}), ("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"}),
+                                 *["Fertig."] * 8], selftest=False)
+    ag.run_turn("Setze x in a.py auf 2.")
+    ag.run_turn(SPEICHER)
+    assert not ag.toolbox.auftrag.nur_frage

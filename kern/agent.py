@@ -1453,6 +1453,12 @@ class Agent:
                                   for x in ("[Read-only: the user allowed", "[Chat mode: the user wants",    # bis 0.21.0
                                             ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60]))
 
+    def _vorige_frage(self) -> str:
+        """Der vorige Auftrag dieser Unterhaltung samt Hinweisen, wenn er nur eine Antwort verlangte, sonst ""."""
+        last = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), "")
+        return last if any(x in last for x in (ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60],
+                                               "[This is a request for an answer in the chat")) else ""
+
     def free_chat(self) -> bool:
         """Chat-Modus ohne Projekt: ein ganz normaler Chat, das Projekt bleibt außen vor."""
         return self.settings.get("work_mode") == "chat" and (
@@ -3683,6 +3689,12 @@ class Agent:
             nur_frage = nur_suche or (not (cmd or kommentare or atts or report_mode or free)
                                       and (only_asks(text) or ohneauftrag.kein_auftrag(text) or ohneauftrag.nicht_verstanden(text)))
             letzte = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant"), "")
+            vorher = self._vorige_frage() if letzte else ""
+            nachtrag = bool(vorher) and not (cmd or kommentare or atts or report_mode or free or nur_frage
+                                             or self.settings.get("unattended")) and ohneauftrag.rueckmeldung(text)
+            nur_frage = nur_frage or nachtrag
+            erklaeren = (report_mode or nur_frage) and not nur_suche and (
+                ohneauftrag.will_verstehen(text) or nachtrag and ohneauftrag.ERKLAER_HINWEIS[1:40] in vorher)
             self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage, letzte, nur_suche, report_mode)
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
@@ -3698,9 +3710,11 @@ class Agent:
                            "available again. Earlier read-only notes no longer apply.]"
                            if self._was_read_only() and not nur_frage else "") + (
                                ohneauftrag.SUCH_HINWEIS if nur_suche else ohneauftrag.FRAGE_HINWEIS if nur_frage else "")
-            if (report_mode or nur_frage) and not nur_suche and ohneauftrag.will_verstehen(text):
+            if erklaeren:
                 report_note += ohneauftrag.ERKLAER_HINWEIS + (
                     ohneauftrag.NOCHMAL_HINWEIS if letzte and ohneauftrag.nicht_verstanden(text) else "")
+            if nachtrag:
+                report_note += ohneauftrag.RUECKMELDUNG_HINWEIS
             err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
             hist_block, hist_info = ("", None) if free else verlauf.context_block(self.project.root, text)
             if hist_info:
@@ -4084,15 +4098,19 @@ class Agent:
                     no_think_next = not weiter
                     budget = max(budget, _step + 2)      # sonst fehlt am Limit genau der Schritt für die Antwort
                     notes = _THINK_RE.sub("", res.thinking or "")
-                    notes = ohne_wiederholung(notes)[-think_notes(int(self.settings["num_ctx"]), big):]
+                    lesend = self.toolbox.auftrag.nur_lesen
+                    erinnern = ohneauftrag.ERKLAER_ERINNERUNG if erklaeren and lesend else ""
+                    # Bei einer Erklärung nur das Ende: Volle Notizen laden dazu ein, dieselben Lesarten noch einmal abzuwägen
+                    notes = ohne_wiederholung(notes)[-think_notes(int(self.settings["num_ctx"]), big and not erinnern):]
                     if weiter:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    sprache.t("Das Modell plant sehr lange – AI Code Assistant sichert den Plan und lässt es damit weiterarbeiten …")})
                         self.history.append({"role": "user", "content":
                                              "[Your planning was interrupted here because it got very long. Your notes so far:]\n" + notes +
-                                             "\n[Continue from these notes, do not start over. Go step by step: read what is still "
-                                             "missing, or make the first small part of the change. You can keep planning between "
-                                             "the steps.]"})
+                                             (ohneauftrag.FRAGE_WEITER + erinnern if lesend else
+                                              "\n[Continue from these notes, do not start over. Go step by step: read what is still "
+                                              "missing, or make the first small part of the change. You can keep planning between "
+                                              "the steps.]")})
                         continue
                     self.emit({"type": "notice", "turn": tid, "text":
                                sprache.t("Das Modell denkt sehr lange nach – AI Code Assistant bittet es jetzt um eine direkte Antwort …")})
@@ -4101,7 +4119,7 @@ class Agent:
                                          "\n[Now act immediately without further thinking: "
                                          + ("fix the bugs with edit_file (old_text copied exactly)."
                                             if tests_fail else "write the complete answer for the user."
-                                            if self._last_round else "call a tool or give the answer.") + "]"})
+                                            if self._last_round else "call a tool or give the answer.") + "]" + erinnern})
                     continue
                 if ruf_abgeschnitten(res) and abgeschnitten < 2:
                     # Gesehen 26.12.2026 (Ollama 0.40.26): Nach langem Nachdenken sollte das Modell ohne Nachdenken schreiben,
