@@ -8,6 +8,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Nachschlagewerke immer sichtbar:** Unter Einstellungen › Sprachen stand „Alle Werkzeuge sind da“, auch wenn OpenUI5 oder der SAP-Standard zum Nachschlagen fehlten. Die App bot sie nur an, wenn gerade ein passendes Projekt geöffnet war. Jetzt stehen OpenUI5, SAP-Standard, schema.org und WordPress dort immer als freiwillige Auswahl, und du kannst sie ohne passendes Projekt laden. Vorausgewählt sind sie weiterhin nur, wenn dein Projekt sie braucht.
 - **Übersicht der Sprachen:** UI5 hat eine eigene Karte, und bei ABAP siehst du, ob das Nachschlagen von SAP-Namen eingerichtet ist.
 
+## 0.30.40 – 27.12.2026
+
+**Geändert**
+- **Nachgerechnete Beispiele:** Bei Erklärungen soll das Modell sein Zahlenbeispiel noch einmal durchrechnen, bevor es antwortet. In einem Bericht passte eine Zahl nicht zu den übrigen.
+- **Sagen, was es nicht wissen kann:** Hängt eine Ursache von Werten ab, die nicht im Projekt stehen, etwa Einstellungen im laufenden System, soll das Modell das sagen und bis zu drei Werte nennen, die du nachsehen kannst. Bisher nannte es solche Ursachen teils ungeprüft „unwahrscheinlich“.
+
 ## 0.30.39 – 27.12.2026
 
 **Neu**

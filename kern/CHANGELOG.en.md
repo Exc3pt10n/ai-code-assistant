@@ -8,6 +8,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **References always visible:** Settings › Languages said "All tools are there" even when OpenUI5 or the SAP standard for looking things up was missing. The app only offered them while a matching project was open. OpenUI5, the SAP standard, schema.org and WordPress are now always listed there as an optional choice, and you can download them without a matching project. They are still only preselected if your project needs them.
 - **Overview of languages:** UI5 has its own card, and for ABAP you see whether looking up SAP names is set up.
 
+## 0.30.40 – December 27, 2026
+
+**Changed**
+- **Examples that add up:** For explanations the model is asked to work through its example once more before answering. In one report a number did not fit the others.
+- **Saying what it cannot know:** If a cause depends on values that are not in the project, such as settings of the running system, the model is asked to say so and name up to three values you can look up. Until now it sometimes called such causes “unlikely” without checking.
+
 ## 0.30.39 – December 27, 2026
 
 **New**
