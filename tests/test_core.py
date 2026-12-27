@@ -837,8 +837,9 @@ def _fake_github(tmp_path, version, extra_files=None, token=None):
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
-def test_update_check_and_install(tmp_path):
-    from kern import updater
+def test_update_check_and_install(tmp_path, monkeypatch):
+    from kern import unterschrift, updater
+    monkeypatch.setattr(unterschrift, "OEFFENTLICH", ())        # Unterschrift: siehe test_unterschrift.py
     import shutil as _sh
     src = Path(__file__).resolve().parent.parent
     root = tmp_path / "install"

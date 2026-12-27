@@ -590,7 +590,8 @@ def test_datenordner_nur_fuer_den_benutzer(tmp_path, monkeypatch):
 # ------------------------------------------------------------------------------------------- Update
 def _release(tmp_path, monkeypatch, version, installiert="0.27.2", summen=True, aendern=None):
     """Ein nachgebildetes Release; liefert den Programmordner mit der installierten Version."""
-    from kern import updater
+    from kern import unterschrift, updater
+    monkeypatch.setattr(unterschrift, "OEFFENTLICH", ())        # hier geht es um die Prüfsummen, siehe test_unterschrift.py
     dateien = {"kern/__init__.py": f'__version__ = "{version}"\n', "kern/server.py": "neu\n", "requirements.txt": "sqlglot>=25\n",
                "README.md": "neu\n"}
     puffer = io.BytesIO()

@@ -266,7 +266,7 @@ und du entscheidest, wem du ihn schickst.
 - Der GitHub-Schlüssel geht nur an einzelne Git- und `gh`-Netzbefehle zu GitHub, nie an Hooks, Tests oder Aufträge ohne Zuschauer.
 - Projektregeln und Befehle aus `.aica` gelten erst nach deiner Freigabe als deine Worte. Ändert sich die Datei, fragt die App erneut.
 - Verhindert der Datenbankserver Änderungen nicht selbst, sagt die Rückfrage das. Am sichersten ist eine Anmeldung, die nur lesen darf.
-- Updates kommen nur aus veröffentlichten Releases. Ein Release entsteht erst, wenn alle Tests unter Windows bestanden sind. Jedem Release liegt `SHA256SUMS.txt` bei, der Updater prüft damit jede Programmdatei.
+- Updates kommen nur aus veröffentlichten Releases. Ein Release entsteht erst, wenn alle Tests unter Windows bestanden sind. Jedem Release liegt `SHA256SUMS.txt` bei, der Updater prüft damit jede Programmdatei. Ab 0.30.56 muss außerdem die Unterschrift des Herausgebers stimmen.
 - Der AI Code Assistant-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
 - Befehle laufen im Projektordner. Ohne deine Erlaubnis (Standard) wird kein Befehl ausgeführt.
 - **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles ohne Nachfrage“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“.

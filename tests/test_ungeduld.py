@@ -1,4 +1,4 @@
-"""0.30.56: Nicht anhalten, solange es vorangeht (Bericht vom 27.12.2026, 16:15 Uhr).
+"""0.30.57: Nicht anhalten, solange es vorangeht (Bericht vom 27.12.2026, 16:15 Uhr).
 
 Refactoring von kecontact: vorher alles grün, zwei Teile, in jedem ein paar rote Tests, jedes Mal behoben. Die App zählte
 alle roten Läufe zusammen, sprach von „im Kreis“ und hielt nach 79 Schritten an, als der letzte Fehler gerade behoben war."""
