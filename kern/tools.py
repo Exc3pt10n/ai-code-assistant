@@ -19,7 +19,7 @@ from typing import Callable
 
 from . import github as gh, sprache
 from .backends import viel_platz
-from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, linux, ohneauftrag, programme, programmpfad, suche, testschutz
+from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, ohneauftrag, programme, programmpfad, suche, testschutz
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -260,7 +260,7 @@ GIT_CHANGE_TOOLS = {"git_commit", "git_branch", "create_pull_request"}
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
 CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "restore_file", "run_command",
-                "run_in_linux", "github_create_repo", "github_clone"} | PROGRAM_TOOLS
+                "run_in_linux", "github_create_repo", "github_clone", "check_excel"} | PROGRAM_TOOLS
 
 
 _LOOKS_REGEX = re.compile(r"(?<!\\)\||\\[()\[\].*+?{}|sdwb]|\.\*|\.\+|\[[^\]]+\]")
@@ -313,6 +313,9 @@ def tool_label(name: str, a: dict) -> str:
     if name == "db_query":
         q = " ".join(str(a.get("sql", "")).split())
         return sprache.t("Datenbank abfragen: ") + (q[:80] + "…" if len(q) > 80 else q)
+    if name in ("read_excel", "check_excel"):
+        from . import excel
+        return excel.label(name, a)
     if name == "load_skill":
         return sprache.t("Skills ansehen") if not a.get("name") else sprache.t("Lade Skill „{0}“", a['name']) + (
             f": {a['file']}" if a.get("file") else "")
@@ -330,6 +333,9 @@ def tool_label(name: str, a: dict) -> str:
     if name == "remember":
         from . import notizen
         return notizen.label(a)
+    if name == "message_chat":
+        from . import nachrichten
+        return nachrichten.label(a)
     if name == "lookup_api":
         from . import nachschlagen
         return nachschlagen.label(a)
@@ -851,6 +857,7 @@ class Toolbox:
         self.ask = ask
         self.should_stop = should_stop
         self.changes = ChangeSet()
+        self.modelle: dict[str, list[str]] = {}      # welches Modell in diesem Auftrag welche Datei geändert hat
         self.unrun: dict[str, int] = {}   # Änderungen je Datei seit dem letzten ausgeführten Befehl
         self.allowed_commands: set[str] = set()
         self._verwerfen_gesagt: set = set()      # (Befehl, Stand der Dateien): schon einmal gewarnt
@@ -877,6 +884,9 @@ class Toolbox:
         self.deps_shown: set[str] = set()   # Dateien, zu denen „Used by“ schon gezeigt wurde (einmal je Auftrag)
         self.allowed_pages: set[str] = set()    # H4: „Immer erlauben“ je lokaler Adresse bis zum Neustart
         self.sees_images = lambda: False        # H4: sieht das Modell Bilder? (setzt der Agent)
+        self.mappen = lambda: {}                # Excel-Dateien aus Anhängen: Name -> Pfad (setzt der Agent)
+        self.excel_gelesen: dict[str, object] = {}     # in diesem Auftrag gelesene Arbeitsmappen
+        self.excel_vergleich: tuple[bool, str] | None = None    # letzter Vergleich: (bestanden, Stand der Dateien)
         self.schutz_nein: set[str] = set()      # I1: Befehle, die nicht ohne Schreibschutz laufen sollen (je Auftrag)
         self.melden: Callable[[str], None] = lambda text: None      # Hinweis im Chat (setzt der Agent)
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
@@ -907,13 +917,25 @@ class Toolbox:
         if self.before_change:
             self.before_change(rel)
         self.changes.remember(self.project, rel)
+        self.modelle.setdefault(rel, [])
+        if (m := self.settings.get("model")) and m not in self.modelle[rel]:
+            self.modelle[rel].append(m)
+
+    def _beteiligt(self, dateien=None) -> list[str]:
+        """Modelle, die an diesen offenen Dateien gearbeitet haben, auch in früheren Aufträgen."""
+        jetzt = [m for f, liste in self.modelle.items() if dateien is None or f in dateien for m in liste]
+        return [*herkunft.modelle(self.project.root, dateien), *jetzt]
+
+    def _herkunft(self, dateien=None) -> list[str]:
+        """Wie _beteiligt; ohne Eintrag das aktuelle Modell, denn es macht gerade den Commit."""
+        return self._beteiligt(dateien) or [self.settings.get("model") or ""]
 
     def run(self, name: str, args: dict) -> ToolResult:
         if str(name).startswith("mcp__"):
             return self.t_mcp(name, args if isinstance(args, dict) else {})
-        from . import datenbank
+        from . import datenbank, excel
         fn = getattr(self, "t_" + name, None)
-        if fn is None or name not in TOOL_NAMES and name not in datenbank.TOOLS:
+        if fn is None or name not in TOOL_NAMES and name not in datenbank.TOOLS + excel.TOOLS:
             return ToolResult(f"Error: unknown tool '{name}'. Available: {', '.join(sorted(TOOL_NAMES))}",
                               sprache.t("Unbekanntes Werkzeug"), ok=False)
         if "_raw" in args:
@@ -1141,6 +1163,8 @@ class Toolbox:
             hits = [f for f in self.project.files if f.endswith("/" + path.split("/")[-1]) or f == path]
             hint = f" Did you mean: {', '.join(hits[:5])}?" if hits else ""
             raise ValueError(sprache.t("Datei nicht gefunden: {0}.{1}", path, hint))
+        if p.suffix.lower() in (".xlsx", ".xlsm"):
+            return self.t_read_excel(path)
         data = p.read_bytes()
         text = decode_text(data)[0]
         all_lines = text.splitlines()
@@ -1964,6 +1988,96 @@ class Toolbox:
                           sprache.t("1 Zeile") if len(rows) == 1 and not more else
                           sprache.t("{0}{1} Zeilen", len(rows), "+" if more else ""), detail=text)
 
+    # ---------- Excel ----------
+    def _mappe(self, path: str):
+        """Arbeitsmappe aus einem Anhang oder dem Projekt."""
+        from . import excel, exceldatei
+        name = str(path or "").strip().lstrip("@")
+        anhaenge = self.mappen()
+        if not name and len(anhaenge) + len(self.project.mappen) == 1:
+            name = [*anhaenge, *self.project.mappen][0]
+        p = anhaenge.get(name)
+        if p is None:
+            p = self.project.resolve(name) if name else None
+            if p is None or not p.is_file():
+                gleich = [n for n in [*anhaenge, *self.project.mappen] if n.rsplit("/", 1)[-1].lower() == name.rsplit("/", 1)[-1].lower()]
+                if len(gleich) != 1:
+                    da = ", ".join([*anhaenge, *self.project.mappen][:10])
+                    raise ValueError(sprache.t("Excel-Datei nicht gefunden: {0}. Vorhanden: {1}", name or "?", da or "-"))
+                name = gleich[0]
+                p = anhaenge.get(name) or self.project.resolve(name)
+        if p.suffix.lower() not in exceldatei.ENDUNGEN + exceldatei.ANDERE:
+            raise ValueError(sprache.t("{0} ist keine Excel-Datei.", name))
+        m = excel.laden(p, name)
+        self.excel_gelesen[name] = m
+        return m
+
+    def t_read_excel(self, path: str = "", sheet: str = "", cells: str = "", part: int = 1) -> ToolResult:
+        from . import excel
+        return ToolResult(*excel.lies(self._mappe(path), self.settings, sheet or "", cells or "", part))
+
+    def t_check_excel(self, path: str = "", result: str = "", arguments=None, function: str = "", command: str = "") -> ToolResult:
+        from . import excelvergleich as ev
+        from .config import data_dir, privat_schreiben
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except ValueError:
+                arguments = None
+        plan = ev.planen(self._mappe(path), result, arguments)
+        self.excel_vergleich = None
+        if not plan.faelle:
+            return self._excel_befund(ev.ohne_faelle(plan))
+        datei, _, name = str(function or "").strip().replace("::", ":").rpartition(":")
+        python = bool(datei)
+        if python:
+            quelle = self.project.resolve(datei)
+            if not quelle.is_file() or not re.fullmatch(r"[^\W\d]\w*(\.[^\W\d]\w*)?", name):
+                raise ValueError(sprache.t("Diese Funktion gibt es nicht: {0}. Erwartet wird Datei.py:funktion.", function))
+        elif "{cases}" not in str(command or ""):
+            return ToolResult("Error: give function='file.py:name' for Python, or a command that contains {cases}.",
+                              sprache.t("Falsche Argumente"), ok=False)
+        ordner = data_dir() / "excel-vergleich" / _digest(str(self.project.root).encode())[:12]
+        ordner.mkdir(parents=True, exist_ok=True)
+        faelle = ordner / "faelle.json"
+        # Datei und Funktion stehen im Skript selbst: „Immer erlauben“ gilt so nur für genau diese Funktion
+        skript = ordner / f"vergleich_{re.sub(r'[^0-9A-Za-z]+', '_', datei)}_{name}_{_digest(function.encode())[:6]}.py"
+        if python:
+            py = "python" if os.name == "nt" or not shutil.which("python3") else "python3"
+            command = f'{py} "{skript}"'
+        else:
+            command = re.sub(r"[\"']?\{cases\}[\"']?", lambda _: f'"{faelle}"', str(command))
+        try:
+            privat_schreiben(faelle, ev.daten(plan, python))
+            if python:
+                privat_schreiben(skript, ev.skript(faelle, quelle, name))
+            command, _, refused = self._permit_command(command)
+            if refused:
+                return refused
+            schutz, refused = self._schutz(command)
+            if refused:
+                return refused
+            self.unrun.clear()
+            kw = {"creationflags": NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+            code, status, raw, _ = self._ausfuehren(command, None, int(self.settings["command_timeout"]), self._command_env(command), kw, schutz)
+        finally:
+            for f in (faelle, skript):
+                f.unlink(missing_ok=True)
+        werte = None if status else ev.ergebnisse(raw, python)
+        if werte is None:
+            aus = self._verdichten(self._hide_token(raw))
+            return ToolResult(f"NOT COMPARED: the program did not deliver results (exit code {code}{', ' + status if status else ''}).\n{aus}",
+                              sprache.t("kein Vergleich, das Programm lief nicht durch"), ok=False, detail=aus)
+        return self._excel_befund(ev.auswerten(plan, werte))
+
+    def _excel_befund(self, b) -> ToolResult:
+        self.excel_vergleich = (b.ok, self.excel_stand())
+        return ToolResult(b.text, b.kurz, ok=b.ok, event={"type": "notice", "text": b.hinweis})
+
+    def excel_stand(self) -> str:
+        """Prüfsumme der in diesem Auftrag geänderten Dateien: Gilt der letzte Vergleich noch?"""
+        return repr(sorted((rel, ChangeSet._stand(self.project, rel)) for rel in list(self.changes.originals)))
+
     def t_mcp(self, name: str, args: dict) -> ToolResult:
         from . import mcp
         if self.settings.get("unattended"):
@@ -2258,6 +2372,8 @@ class Toolbox:
                               "`start` or `nohup` does not run it in the background here; it would only block until "
                               "the time limit." + (self._program_hint() or " Run commands that finish on their own."),
                               sprache.t("im Hintergrund geht so nicht"), ok=False)
+        if herkunft.an(self.settings):          # vor der Rückfrage: Der Nutzer sieht den Befehl, wie er läuft
+            command = herkunft.befehl(str(command), self._herkunft)
         command, original, refused = self._permit_command(command)
         if refused:
             return refused
@@ -2302,7 +2418,28 @@ class Toolbox:
                     extra = ("\n[Access was probably blocked by the user's write protection: commands may only write inside "
                              "the project folder and the temp folder; Git Bash and git hooks do not work. Do not try to get "
                              "around it. Do it another way or tell the user.]")
+        if code == 0 and not status and herkunft.an(self.settings) and herkunft.pr_befehl(command):
+            extra += self._pr_hinweis(raw)
         return self._ergebnis(command, original, code, status, raw, dt, extra + self._teststand_pruefen(command), timeout)
+
+    def _pr_modelle(self, base: str) -> list[str]:
+        """Modelle für den Hinweis im Pull-Request: die aus den Commits des Zweigs, sonst das aktuelle."""
+        return [m for c in herkunft.aus_commits(self.project.root, base) for m in c] or [self.settings.get("model") or ""]
+
+    def _pr_hinweis(self, ausgabe: str) -> str:
+        """Nach „gh pr create“: Hinweis unter die Beschreibung setzen → Zusatz zur Ausgabe des Befehls."""
+        g = self._github()
+        m = re.search(re.escape(g.web) + r"/([\w.-]+/[\w.-]+)/pull/(\d+)", ausgabe)
+        if not m:
+            return ""
+        modelle = [self.settings.get("model") or ""]
+        try:
+            modelle = self._pr_modelle(g.default_branch(self.project.root))
+            g.pr_ergaenzen(m[1], int(m[2]), lambda body: herkunft.unter_pr(body, modelle))
+            return ""
+        except (gh.GitHubError, gitchat.GitError, OSError, subprocess.SubprocessError):
+            return ("\n[The user's settings ask for this line at the end of the pull request description. Add it with "
+                    f"`gh pr edit {m[2]}` and keep the rest of the description: {herkunft.unter_pr('', modelle)}]")
 
     def _zeilenenden_geaendert(self) -> bool:
         """Hat eine in diesem Auftrag geänderte oder neue Datei CRLF, die es vorher nicht hatte?"""
@@ -2697,6 +2834,8 @@ class Toolbox:
                 why = f" Left out: {', '.join(skipped)}." if skipped else ""
                 return ToolResult("Nothing to commit – no matching changed files." + why, sprache.t("nichts zu committen"), ok=False)
             br = gitchat.branch(root)
+            if herkunft.an(self.settings):
+                message = herkunft.unter_commit(message, self._herkunft(chosen))
             if not self._git_confirm("git_commit", {"message": message, "files": chosen[:100], "count": len(chosen),
                                                     "skipped": skipped, "branch": br}):
                 return ToolResult("The user did not allow the commit. Nothing was committed.", sprache.t("abgelehnt"), ok=False)
@@ -2759,9 +2898,12 @@ class Toolbox:
             if not full or not g.token:
                 return ToolResult("Error: GitHub is not connected (Settings → GitHub). Tell the user.",
                                   sprache.t("GitHub nicht verbunden"), ok=False)
+            body = str(body or "").strip() or sprache.t("Von AI Code Assistant angelegt. Bitte prüfen, bevor du zusammenführst.")
+            if herkunft.an(self.settings):
+                body = herkunft.unter_pr(body, self._pr_modelle(base))
             ziel = gitsicher.push_anzeige(root, br, "origin")
             if not self._git_confirm("github_pr", {"ziele": ziel["ziele"], "abruf": ziel["abruf"], "anders": ziel["anders"],
-                                                   "title": title, "body": str(body or ""), "branch": br, "base": base,
+                                                   "title": title, "body": body, "branch": br, "base": base,
                                                    "repo": full, "commits": commits[:30], "count": len(commits),
                                                    "uncommitted": open_files},
                                      always=True):
@@ -2776,8 +2918,7 @@ class Toolbox:
                                           "Nothing was uploaded.", sprache.t("abgebrochen (mögliche Zugangsdaten)"), ok=False)
             haken = self._haken_frei(root, gitsicher.PUSH_HOOKS)
             g._hochladen(root, ["push", "-q", "-u", "origin", br], "origin", [br], haken, 300)
-            pr = g.find_pr(full, br) or g.create_pr(full, br, base, title, str(body or "").strip() or
-                                                    sprache.t("Von AI Code Assistant angelegt. Bitte prüfen, bevor du zusammenführst."))
+            pr = g.find_pr(full, br) or g.create_pr(full, br, base, title, body)
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         except gitchat.GitError as e:
@@ -2800,11 +2941,13 @@ class Toolbox:
                                          "path": str(self.project.root), "description": str(description or "")})
         if ans not in ("ja", "immer"):
             return ToolResult("The user did not allow creating the repository.", sprache.t("abgelehnt"), ok=False)
+        modelle = self._beteiligt if herkunft.an(self.settings) else None
         try:
             if self.project.root.joinpath(".git").exists():
                 self._haken_frei(self.project.root, gitsicher.COMMIT_HOOKS | gitsicher.PUSH_HOOKS)
             try:
-                repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""), hooks="nein")
+                repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""), hooks="nein",
+                                              modelle=modelle)
             except gh.NeedsConfirm as e:
                 if e.need != "secrets":
                     raise
@@ -2815,7 +2958,7 @@ class Toolbox:
                     return ToolResult("The user stopped the upload because possible secrets were found. "
                                       "Nothing was uploaded.", sprache.t("abgebrochen (mögliche Zugangsdaten)"), ok=False)
                 repo = self._github().publish(self.project.root, str(name), bool(private), str(description or ""),
-                                              secrets_ok=True, hooks="nein")
+                                              secrets_ok=True, hooks="nein", modelle=modelle)
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         note = ""

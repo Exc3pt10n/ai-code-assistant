@@ -6,6 +6,43 @@ Newest version first. The “What's new” window in the app shows the sections 
 
 **Fixed**
 - **German requests with “Berichtige …” (“Correct …”):** The app read the word “Bericht” (“report”) in it and took the task for a report request, so the model only described the error. It now counts as a request to change something, and so does “Beseitige …” (“Eliminate …”).
+- **Answer the question instead of reading in circles:** When the model kept reading the same place for a question, the app asked it for “the first small step”. It now asks for the answer.
+
+## 0.30.69 – December 27, 2026
+
+**New**
+- **Messages between chats:** Say, for example, “Send the result to the chat Login error”, and the model leaves a message there. A mark appears in the sidebar; when you open the chat, you see the text and the sender and choose “Let the model work on it” or “Discard”. Nothing starts on its own, and a message never replaces your approval. It only goes to another project after you have seen the text and agreed. Anything that looks like credentials is not sent. To turn it off: Settings → Workflow.
+
+## 0.30.67 – December 27, 2026
+
+**New**
+- **Business rules from Excel:** `/excel prices.xlsx` reads the formulas of a workbook and explains the rules in plain words, each with its cells. The app then counts whether a formula is missing. The file can be in the project, or you drag it into the chat.
+- **As code, compared with Excel:** `/excel prices.xlsx as Python` writes the rules as a program. The app runs it with the inputs from the file and compares the results with the ones Excel saved. If they are missing, depend on today's date or Excel has not calculated the file, the comparison does not count as passed.
+- **Limits:** .xlsx and .xlsm are read, macros are not. ABAP cannot run here and stays unchecked. Small models have only been tried with one small workbook so far, not with large ones or nested formulas.
+
+## 0.30.66 – December 27, 2026
+
+**Fixed**
+- **Text overwrote source code:** If the model showed a text to read or copy, for example for a pull request, the app could overwrite a source file with it or create a file `neu.md`. Such text now stays in the chat. It only goes into a file if you ask for one, such as a README.
+- **Wrong language:** When the app takes code from an answer, it now only puts it into a file of the same language. If a small model only shows its code in the chat, the app still saves it for you.
+- **Texts ended in the middle of a sentence:** If a text contained a code block itself, the app stopped the writing there. The model now finishes it.
+
+## 0.30.65 – December 27, 2026
+
+**New**
+- **Answers are easier to read:** Tables appear as tables instead of lines full of bars, even while the model is still writing. Wide tables scroll sideways. Sub-items are indented, and there are now heading levels, quotes, dividers and task lists.
+- **Colors in code:** Code blocks are colored, for example for Python, JavaScript, PHP, C#, SQL, ABAP, HTML and JSON. Code with more than 60,000 characters stays in one color.
+- **Text to copy:** If a Markdown block contains code itself, such as the text for a pull request, it stays one block. “Copy” gives you the whole text.
+
+## 0.30.64 – December 27, 2026
+
+**Changed**
+- **Clearer settings:** Instead of four long pages there are now short pages sorted by topic: General, Model, Workflow, Internet, Git and GitHub, Programming languages, the extensions and “About and help”. Every setting has one short sentence, with details under “More”. The navigation, “Saved” and “Done” stay visible while scrolling, and the window keeps its size when you switch pages. Your settings stay as they are.
+
+## 0.30.63 – December 27, 2026
+
+**New**
+- **Mention of AI Code Assistant and the AI model:** Commits and pull requests a model has worked on now end with a line that names the model and links to AI Code Assistant. If several models worked on them, all are listed. Commits you make without the app stay unchanged. To turn it off: Settings → Git and GitHub.
 
 ## 0.30.60 – December 27, 2026
 

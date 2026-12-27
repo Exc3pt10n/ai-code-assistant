@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, geheimdateien, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -269,7 +269,6 @@ _PRODUCT_NAMES = {"node.js", "vue.js", "next.js", "nuxt.js", "express.js", "reac
                   "ember.js", "backbone.js", "angular.js", "angularjs", "socket.js", "deno.js", "nest.js", "alpine.js",
                   "solid.js", "p5.js", "tensorflow.js", "moment.js", "day.js", "anime.js", "phaser.js", "asp.net",
                   "ado.net", "vb.net"}
-_FENCE_RE = re.compile(r"```([\w+#.-]*)[^\n]*\n(.*?)```", re.DOTALL)
 _FILENAME_RE = re.compile(r"(?<![\w/\\.-])([\w-]+(?:/[\w-]+)*\.[A-Za-z0-9]{1,5})\b")
 _LANG_EXT = {
     "python": ".py", "py": ".py", "javascript": ".js", "js": ".js", "typescript": ".ts", "ts": ".ts",
@@ -297,18 +296,21 @@ def _asks_for_info(answer: str) -> bool:
     return "?" in end and not _PERMISSION_Q.search(end)
 
 
-def _code_blocks(answer: str) -> tuple[str, str] | None:
+def _code_blocks(answer: str, ohne_text: bool = False) -> tuple[str, str] | None:
     """Hauptcode der Antwort: alle Blöcke der Hauptsprache (ab 3 Zeilen) aneinandergehängt.
 
     Kleine Modelle verteilen eine Datei gern auf mehrere Blöcke („Füge außerdem hinzu: …“).
     Kurze Blöcke und Shell-Befehle sind Aufruf-Beispiele, kein Dateiinhalt.
+    ohne_text: Blöcke mit Text für den Nutzer (Markdown, Fließtext) überspringen.
     """
     blocks = []
-    for m in _FENCE_RE.finditer(answer):
-        lang, code = m.group(1).lower(), m.group(2)
+    for b in antwortcode.bloecke(answer):
+        lang, code = b.lang, b.code
         n = code.strip().count("\n") + 1
         if n < 3 or _TOOLJSON_RE.search(code):
             continue   # Aufruf-Beispiel oder (kaputter) Werkzeugaufruf, kein Dateiinhalt
+        if ohne_text and antwortcode.ist_text(lang, code):
+            continue
         blocks.append((lang, code))
     if not blocks:
         return None
@@ -319,7 +321,7 @@ def _code_blocks(answer: str) -> tuple[str, str] | None:
 
 def _guess_name(answer: str, lang: str, code: str) -> str | None:
     ext = _LANG_EXT.get(lang)
-    names = [n for n in _FILENAME_RE.findall(_FENCE_RE.sub(" ", answer))
+    names = [n for n in _FILENAME_RE.findall(antwortcode.ohne_bloecke(answer))
              if not n.lower().startswith(("www.", "http"))]
     name = next((n for n in names if ext and n.lower().endswith(ext)), None)
     if name is None and not ext and names:
@@ -402,12 +404,12 @@ _KNOWN_EXT = set(_LANG_EXT.values()) | set(LANG) | {".txt", ".md", ".json", ".to
 def labelled_blocks(answer: str) -> list[tuple[str | None, str, str]]:
     """Codeblöcke mit dem Dateinamen, der direkt davor steht (z. B. „**rechnung/datum.py**:“)."""
     out, prev = [], 0
-    for m in _FENCE_RE.finditer(answer):
-        gap = answer[prev:m.start()]
+    for b in antwortcode.bloecke(answer):
+        gap = answer[prev:b.start]
         names = [n for n in _FILENAME_RE.findall(gap) if not n.lower().startswith(("www.", "http"))
                  and "." + n.rsplit(".", 1)[-1].lower() in _KNOWN_EXT]     # „z.B.“ ist kein Dateiname
-        out.append((names[-1] if names else None, m.group(1).lower(), m.group(2)))
-        prev = m.end()
+        out.append((names[-1] if names else None, b.lang, b.code))
+        prev = b.ende
     return out
 
 
@@ -1252,7 +1254,11 @@ class Agent:
         self._quellen: list = []            # Pakete und Quelltexte zum Nachschlagen, Stand der letzten Projektübersicht
         self._quellen_stand: tuple = ()
         self._namen_gesagt: set[str] = set()        # unbekannte Namen, auf die das Modell schon hingewiesen wurde
+        self._mappen_ids: dict[str, str] = {}       # angehängte Excel-Dateien: Name -> Kennung des Anhangs
+        self._excel_an = False                      # geht es in dieser Unterhaltung um eine Excel-Datei?
+        self.toolbox.mappen = self._mappen
         self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
+        self.postfach: nachrichten.Postfach | None = None     # Nachrichten anderer Unterhaltungen (setzt der Server)
         self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
         self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
         self.toolbox.sees_images = self._sees_images
@@ -1536,10 +1542,70 @@ class Agent:
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
             specs = specs + self._notizen.specs()
+            if int(self.settings.get("num_ctx") or 0) > SMALL_CTX or nachrichten.gewuenscht(getattr(self, "_turn_text", "") or ""):
+                specs = specs + self._post_specs()
+        if specs is not None:
+            specs = specs + self._excel_specs()
         if specs:
             specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
         return specs or None
+
+    def _post_specs(self) -> list[dict]:
+        return self.postfach.specs(self.settings) if self.postfach else []
+
+    # ---------- Excel ----------
+    def _mappen(self) -> dict[str, Path]:
+        """Angehängte Arbeitsmappen dieser Unterhaltung, auch nach dem Wiederöffnen."""
+        for m in self.history:
+            for name, aid in (m.get("_mappen") or {}).items():
+                self._mappen_ids.setdefault(name, aid)
+        return {name: p for name, aid in self._mappen_ids.items() if (p := attachments.path(aid))}
+
+    def _excel_specs(self) -> list[dict]:
+        if self.settings.get("messlauf") or self.settings.get("unattended") and not self.settings.get("lauf"):
+            return []
+        anhaenge = list(self._mappen())
+        # Kleines Gedächtnis: erst, wenn es in dieser Unterhaltung um Excel geht
+        self._excel_an = bool(self._excel_an or anhaenge or excel.HINT.search(self._turn_text or ""))
+        if int(self.settings.get("num_ctx") or 0) <= SMALL_CTX and not self._excel_an:
+            return []
+        frei = self.free_chat()
+        return excel.specs(anhaenge + ([] if frei else self.project.mappen), not frei and self.settings.get("work_mode") != "chat")
+
+    def _excel_auftrag(self) -> bool:
+        cmd = getattr(self, "_command", None)
+        return bool(cmd and cmd["name"] == "excel" and cmd["quelle"] == "eingebaut")
+
+    def _excel_antwort(self, tid: str, visible: str) -> str:
+        """Alles, was das Modell in diesem Auftrag geschrieben hat."""
+        ab = max((i for i, m in enumerate(self.history) if m.get("_turn") == tid), default=0)
+        return "\n".join([str(m.get("content") or "") for m in self.history[ab:] if m.get("role") == "assistant"] + [visible])
+
+    def _excel_ungeprueft(self) -> bool:
+        """Code aus einer Excel-Datei geschrieben, aber der jetzige Stand ist nicht damit verglichen."""
+        stand = self.toolbox.excel_vergleich
+        return bool(self.toolbox.changes.originals) and (stand is None or stand[1] != self.toolbox.excel_stand())
+
+    def _excel_nachhaken(self, tid: str, visible: str) -> str:
+        """Vor dem Abschluss von „/excel“: Was fehlt noch? Zählen kann die App besser als das Modell."""
+        if self._command["modus"] == "antwort":
+            return "\n\n".join(filter(None, (excel.nachtrag(m, self._excel_antwort(tid, visible)) for m in self.toolbox.excel_gelesen.values())))
+        if self._excel_ungeprueft():
+            return ("[The code in its current state has not been compared with the Excel file. Do it now with check_excel for each "
+                    "function. If this language cannot run here, say clearly that the code is unchecked.]")
+        return ""
+
+    def _excel_bilanz(self, tid: str) -> None:
+        if self._command["modus"] == "antwort":
+            texte = [excel.bilanz(m, self._excel_antwort(tid, "")) for m in self.toolbox.excel_gelesen.values()] or [
+                sprache.t("Das Modell hat keine Excel-Datei gelesen. Die Regeln oben sind nicht belegt.")]
+        elif self._excel_ungeprueft():
+            texte = [sprache.t("Der Code ist in seinem jetzigen Stand nicht mit den Werten aus Excel verglichen.")]
+        else:
+            return
+        for t in texte:
+            self.emit({"type": "notice", "turn": tid, "text": t})
 
     def _start_mcp(self):
         """F4: eingetragene MCP-Server starten (laufende bleiben). Nie in Messläufen."""
@@ -1599,7 +1665,7 @@ class Agent:
         if fehlt:
             self.emit({"type": "notice", "turn": tid, "text": sprache.t(
                 "Zum Nachschlagen fehlt: {0}. Ohne das kann das Modell Namen daraus nicht prüfen. "
-                "Einrichten: Einstellungen › Sprachen › Werkzeuge einrichten.",
+                "Einrichten: Einstellungen › Programmiersprachen › Werkzeuge einrichten.",
                 ", ".join(map(nachschlagen.anzeige, fehlt)))})
 
     def _unbekannte_namen(self, nur_neue: bool = True) -> list:
@@ -1719,8 +1785,8 @@ class Agent:
             s += skill_block
             if getattr(self, "_repo", None):
                 s += self._repo_note()
-            if not self.native_tools and tool_specs(self.settings):
-                s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)))
+            if not self.native_tools and (tool_specs(self.settings) or self._excel_specs()):
+                s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills) + self._post_specs() + self._excel_specs()))
             self.system = s
             self._map_files = set(self.project.files)
             return
@@ -1761,7 +1827,7 @@ class Agent:
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
-                                                               + self._notizen.specs() + nachschlagen.specs(self._quellen)))
+                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -1819,6 +1885,12 @@ class Agent:
                 conv.append(m)
         self.history = conv
 
+    def _hat_geheimnis(self, text: str) -> bool:
+        """Steht ein Wert aus .env und ähnlichen Dateien dieses Projekts im Text?"""
+        if self.free_chat():
+            return False
+        return geheimdateien.Verdecker(self.project.root).nachrichten([{"content": text}], self.project.files)[0]["content"] != text
+
     # ---------- Fremder Text ----------
     def _fremd(self, text: str) -> str:
         """Dateiinhalte und Werkzeug-Ergebnisse können keine neue Nachricht vortäuschen (umkehrbar, siehe fremdtext)."""
@@ -1842,7 +1914,7 @@ class Agent:
         """Textprotokoll: Schreibt das Modell seine Aufrufe in der eigenen Schreibweise, liest sie die App selbst."""
         if self.native_tools or res.tool_calls or "<atem:invoke" not in (res.content or ""):
             return
-        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs()
+        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs()
         calls, rest = parse_atem_calls(res.content, {
             t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {} for t in specs})
         # Steht der Block wörtlich in einer Datei oder einem Ergebnis, hat ihn das Modell nur wiedergegeben
@@ -3319,7 +3391,12 @@ class Agent:
           nur einzelne Funktionen (Python) → genau diese werden ausgetauscht.
         * Neue Dateien nur bei Erstell-Aufträgen, Änderungen nie bei reinen Fragen,
           Testdateien nicht, wenn die Tests repariert werden sollen (protect_tests).
+        * Text zum Lesen oder Kopieren nur, wenn der Auftrag eine Textdatei verlangt, und jeder Block nur in eine
+          Datei seiner Sprache (antwortcode).
         """
+        if antwortcode.will_nur_text(user_text):
+            return None
+        textdatei = antwortcode.will_textdatei(user_text)
         if is_question(user_text):
             if not wants_new:
                 return None
@@ -3343,7 +3420,7 @@ class Agent:
                 old = decode_text(self.project.resolve(rel).read_bytes())[0]
             except (OSError, ValueError):
                 return None
-            if _norm(old) == _norm(code):
+            if _norm(old) == _norm(code) or not antwortcode.darf_in_datei(lang, code, rel, _LANG_EXT, textdatei, old):
                 return None
             if rel.endswith(".py") or lang in ("python", "py"):
                 # Erst gezielt die gezeigten Funktionen austauschen – so bleiben Importe & Co. erhalten
@@ -3365,7 +3442,7 @@ class Agent:
                         continue
                     cur = out[rel][0] if rel in out else None
                     if cur is not None:
-                        merged = splice_python(cur, code) if rel.endswith(".py") else None
+                        merged = splice_python(cur, code) if rel.endswith(".py") and lang in ("python", "py", "") else None
                         if merged:
                             out[rel] = (merged + "\n", False)
                         continue
@@ -3373,12 +3450,13 @@ class Agent:
                     if new is not None:
                         out[rel] = (new, False)
                 elif name and wants_new and name.lower() not in lower and code.strip().count("\n") >= 2:
-                    if not any(self._same_content(f, code) for f in files):
+                    if antwortcode.darf_in_datei(lang, code, name, _LANG_EXT, textdatei) \
+                            and not any(self._same_content(f, code) for f in files):
                         out[name] = (code if code.endswith("\n") else code + "\n", True)
             if out:
                 return [(k, v[0], v[1]) for k, v in out.items()]
 
-        found = _code_blocks(answer)
+        found = _code_blocks(answer, ohne_text=not textdatei)
         if not found:
             return None
         lang, code = found
@@ -3402,8 +3480,11 @@ class Agent:
                           or LANG.get("." + m.group(0).rsplit(".", 1)[-1].lower()) == fam)]
             if len(set(a.lower() for a in asked)) == 1:
                 name = asked[0]
+            elif textdatei and antwortcode.ist_text(lang, code):
+                name = antwortcode.textdatei_name(user_text) or name
         if wants_new and name and name.lower() not in lower:
-            if not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
+            if antwortcode.darf_in_datei(lang, code, name, _LANG_EXT, textdatei) \
+                    and not any(self._same_content(f, code) for f in files):   # keine Kopie einer vorhandenen Datei
                 return [(name, code, True)]
             return None
         if is_question(user_text) and not user_named:
@@ -3490,7 +3571,8 @@ class Agent:
                 except Exception:  # noqa: BLE001 – im Zweifel normal weiterschreiben
                     state["target"] = None
             t = state["target"]
-            if not t:
+            # Textdateien nie abkürzen: Darin sind Codeblöcke Teil des Textes, das Ende steht erst am Schluss fest
+            if not t or any(antwortcode.ist_textdatei(x[0]) for x in t):
                 return False
             # Bestehende Datei: länger warten, falls doch noch ein zweiter Codeblock folgt
             all_new = all(x[2] for x in t)
@@ -3660,6 +3742,15 @@ class Agent:
                         blind.append(name)
                         parts.append(f"[The user attached the image {name}, but you cannot see images. If it matters, "
                                      "say so briefly and ask the user to describe it or paste the text.]")
+            elif kind == "excel":
+                try:
+                    teile = excel.seiten(excel.bloecke(self.toolbox._mappe(name)), excel.platz(self.settings))
+                    parts.append(f"[Attached Excel file: {name}. Read more with read_excel(path=\"{name}\").]\n{excel.KOPF}{teile[0]}"
+                                 + (f"\n[Part 1 of {len(teile)}. Read on with part=2.]" if len(teile) > 1 else ""))
+                except (ValueError, OSError) as e:
+                    parts.append(f"[Attached Excel file: {name}. It cannot be read: {e} Tell the user.]")
+            elif name.lower().endswith(exceldatei.ANDERE):
+                parts.append(f"[Attached file: {name}. Only .xlsx and .xlsm can be read. Ask the user to save it as .xlsx in Excel.]")
             else:
                 parts.append(f"[Attached file: {name} ({a['size']} bytes, {kind}) – its content cannot be read as "
                              "text. Ask the user for a text version if you need it.]")
@@ -3755,6 +3846,7 @@ class Agent:
         self.toolbox.read_ranges = {}
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.read_log = []
+        self.toolbox.excel_gelesen, self.toolbox.excel_vergleich = {}, None
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
         shown = text
         self._compact_failed = False
@@ -3778,7 +3870,8 @@ class Agent:
                 self.busy = False
             return
         prev_task = getattr(self, "_task_text", "")
-        weiter_offen = bool(CONTINUE_RE.match(text or "") and self.toolbox.auftrag and self.toolbox.auftrag.offen)
+        ist_weiter = bool(CONTINUE_RE.match(text or ""))
+        weiter_offen = bool(ist_weiter and self.toolbox.auftrag and self.toolbox.auftrag.offen)
         if CONTINUE_RE.match(text or "") and prev_task and not self.free_chat():
             # Den eigentlichen Auftrag mitgeben – sonst fällt er beim Kürzen des Verlaufs heraus
             text = (prev_task + "\n\n[The user said „" + text.strip() + "“: continue this task where you stopped. "
@@ -3852,7 +3945,10 @@ class Agent:
             now_files = set(self.project.files)
             map_files = getattr(self, "_map_files", set())
             skills_now = self._find_skills()
-            if self.system is None or not map_files <= now_files \
+            self._mappen_ids.update({a["name"]: a["id"] for a in atts if a["kind"] == "excel"})
+            self._turn_text = text
+            excel_da = [] if self.native_tools else [t["function"]["description"] for t in self._excel_specs()]
+            if self.system is None or not map_files <= now_files or excel_da != getattr(self, "_excel_text", []) \
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
                     or skills.signature(self._skills) != skills.signature(skills_now) \
@@ -3862,6 +3958,7 @@ class Agent:
                         != projektregeln.signature(self.project.root, self._skill_root())):
                 # Dateien gelöscht, Übersicht war leer oder neuer Chat → Projektübersicht neu (kostet einmal ~1 s).
                 # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
+                self._excel_text = excel_da
                 self._build_system()
             self._skill_hint(tid)
             self._quellen_hint(tid)
@@ -3871,7 +3968,11 @@ class Agent:
             rollen_hinweis = self._rollen.hinweis()
             if rollen_hinweis:
                 self.emit({"type": "notice", "turn": tid, "text": rollen_hinweis})
-            self._notizen.beginnen(self.history, atts)
+            # Nachrichten anderer Unterhaltungen. Aufträge der Warteschlange laufen auf einem eigenen Zweig und lassen sie liegen
+            post = nachrichten.wartend(self.postfach.sid()) if self.postfach and not self.queued else []
+            if self.postfach:
+                self.postfach.beginnen()
+            self._notizen.beginnen(self.history, atts or post)
             noted = getattr(self, "_noted_files", set()) & set(self.project.files)
             new_files = [] if self.free_chat() else sorted(set(self.project.files) - self._map_files - noted)
             self._noted_files = noted | set(new_files)
@@ -3898,7 +3999,9 @@ class Agent:
             nur_frage = nur_frage or nachtrag or tests_nur
             erklaeren = (report_mode or nur_frage) and not nur_suche and (
                 ohneauftrag.will_verstehen(text) or nachtrag and ohneauftrag.ERKLAER_HINWEIS[1:40] in vorher)
+            war_nachricht = ist_weiter and self.toolbox.auftrag is not None and self.toolbox.auftrag.nachricht
             self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage or report_mode and not (chat_mode or cmd), letzte, nur_suche, report_mode)
+            self.toolbox.auftrag.nachricht = bool(post) or war_nachricht
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting '" + sprache.t("Nur lesen") + "'). "
@@ -3940,10 +4043,13 @@ class Agent:
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
             self._inlined_now = []
             self.history.append({"role": "user", "content": voll + kommentare + skill_block + self._fremd(
-                                     att_text + at_block + err_block + hist_block + ("" if free else self._context_hint(text)))
+                                     nachrichten.block(post) + att_text + at_block + err_block + hist_block + ("" if free else self._context_hint(text)))
                                  + files_note + report_note,
                                  "_turn": tid,
+                                 **({"_mappen": m} if (m := {a["name"]: a["id"] for a in atts if a["kind"] == "excel"}) else {}),
                                  **({"_images": att_images} if att_images else {})})
+            if post:                                   # erst jetzt: Der Server speichert den Verlauf und leert dann das Postfach
+                self.emit({"type": "nachricht", "turn": tid, "richtung": "ein", "items": post})
             self.history[-1]["content"] += self._folder_rules(tid, list(at_files) + self._inlined_now)   # H2
             self._no_runner = self._runner_pfad = self._no_runner_cmd = None
             self._vorher_rot = set()   # Tests, die schon vor der ersten Änderung rot waren
@@ -3994,6 +4100,8 @@ class Agent:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
             elif is_git_cleanup(text) or only_asks(text) or nur_frage:
                 action_nudges = 99                       # Zweige löschen, reine Frage: dafür ändert sich keine Datei
+            elif not tests_fail and antwortcode.will_nur_text(text):
+                action_nudges = 99                       # Text für den Nutzer: Die Antwort im Chat ist das Ergebnis
             rueckfrage = ""        # ask_user in diesem Auftrag: "offen" (übersprungen) oder "beantwortet"
             loops = 0
             acted = False          # etwas außerhalb der Dateien getan (z. B. GitHub-Repo angelegt)
@@ -4022,6 +4130,7 @@ class Agent:
             st_manual = False          # Programm mit Fenster/Eingabe: kein Selbsttest
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
             zwischen_at, self._lint_dauer, self._lint_gesagt = -1, 0.0, set()
+            excel_gefragt = False          # „/excel“: einmal nach fehlenden Regeln oder dem Vergleich gefragt
             namen_gefragt = False          # vor dem Abschluss einmal nach unbekannten Namen gefragt
             lint_offen = lint_vorher = False   # offene Meldungen, auf die das Modell noch antworten soll; alte Fehler schon genannt
             lint_at, lint_rounds = -1, 0   # Linter: zuletzt geprüfter Stand, Nachbesserungen wegen Linter-Fehlern
@@ -4396,8 +4505,9 @@ class Agent:
                         visible = strip_search_replace(visible)
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
-                    namen = TOOL_NAMES | ({skills.TOOL} if self._skills else set()) \
+                    namen = TOOL_NAMES | {t["function"]["name"] for t in self._excel_specs()} | ({skills.TOOL} if self._skills else set()) \
                         | ({notizen.TOOL} if self._notizen.werkzeug else set()) \
+                        | ({nachrichten.TOOL} if self._post_specs() else set()) \
                         | ({nachschlagen.TOOL} if self._quellen else set())
                     calls = self._eigene_rufe(parse_bare_tool_calls(res.content, namen))
                     if calls:
@@ -4490,6 +4600,9 @@ class Agent:
                     blk = _code_blocks(visible) if not self.toolbox.changes.originals else None
                     if blk and any(self._same_content(f, blk[1]) for f in self.project.files):
                         action_nudges = 1    # Code steht schon unverändert im Projekt – nicht nachhaken
+                    if wants_new and not tests_fail and not antwortcode.will_textdatei(text) and not CODE_FILE_RE.search(text) \
+                            and (zeigt := _code_blocks(visible)) and antwortcode.ist_text(*zeigt):
+                        action_nudges = 99     # Text zum Lesen oder Kopieren geliefert – nicht zu einer Datei drängen
                     if loops:
                         # Nach einer Wiederholungsschleife nicht noch einmal nachhaken – das endet meist genauso
                         self.history.append({"role": "assistant", "content": visible})
@@ -4565,6 +4678,16 @@ class Agent:
                                 "{0}: In der Datei stehen noch Fehler von vorher – z. B. {1}. Das Modell prüft, ob sie zum Auftrag gehören …",
                                 alte[0].tool, alte[0].text()[:120])})
                             continue
+                    if self._excel_auftrag() and not excel_gefragt and (offen := self._excel_nachhaken(tid, visible)):
+                        excel_gefragt = True
+                        self.history.append({"role": "assistant", "content": visible})
+                        self.history.append({"role": "user", "content": self._fremd(offen)})
+                        self.emit({"type": "text_end", "turn": tid})
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   sprache.t("AI Code Assistant hat die Antwort mit der Excel-Datei verglichen, es fehlt noch etwas. Das Modell ergänzt es …")
+                                   if self._command["modus"] == "antwort" else
+                                   sprache.t("Der Code ist noch nicht mit den Werten aus Excel verglichen. Das Modell holt das nach …")})
+                        continue
                     if edits_done and not namen_gefragt and not report_mode and (offen := self._unbekannte_namen(nur_neue=False)):
                         # Der Hinweis nach der Änderung blieb ohne Wirkung: vor dem Abschluss einmal nachfragen
                         namen_gefragt = True
@@ -4924,6 +5047,11 @@ class Agent:
                     elif c["name"] == notizen.TOOL and self._notizen.werkzeug:
                         r = self._notizen.ausfuehren(self._skill_root(), self.settings, c["arguments"], self.history)
                         acted = acted or bool(r.ok and notizen.WUNSCH.search(text))
+                    elif c["name"] == nachrichten.TOOL and self.postfach:
+                        r = self.postfach.ausfuehren(
+                            c["arguments"], self.settings, {"project": str(self.project.root), "free": is_free_dir(self.project.root)},
+                            self.toolbox.ask, self.toolbox.auftrag.text, self._hat_geheimnis)
+                        acted = acted or bool(r.ok and r.event)
                     elif c["name"] == "open_repository":
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
@@ -5136,12 +5264,15 @@ class Agent:
                 elif (idle == IDLE_HINT or (stuck >= STUCK_HINT and edits_done)) and not idle_hinted:
                     # Erst umlenken: Stand gegenüber dem Original zeigen, kleinste Änderung verlangen
                     idle_hinted = True
-                    self.history.append({"role": "user", "content": self._circle_note()})
+                    auskunft = (report_mode or nur_frage) and not self.toolbox.changes.originals
+                    self.history.append({"role": "user", "content": self._jetzt_antworten() if auskunft else self._circle_note()})
                     if not hard:                      # sonst endet der Auftrag, bevor das Modell den Hinweis gelesen hat
                         budget = max(budget, _step + 1 + STEP_BONUS)
                     self.emit({"type": "notice", "turn": tid, "text":
                                (sprache.t("Das Modell dreht sich im Kreis – AI Code Assistant zeigt ihm, was es bisher geändert hat, und verlangt "
                                 "die kleinste mögliche Änderung …")) if self.toolbox.changes.originals else
+                               sprache.t("Das Modell wiederholt sich – AI Code Assistant bittet es, mit dem bisher Gefundenen zu "
+                                         "antworten.") if auskunft else
                                sprache.t("Das Modell wiederholt sich – AI Code Assistant bittet es, nicht weiter im Kreis zu lesen und "
                                "den ersten kleinen Schritt zu machen …")})
                 elif (idle >= IDLE_STOP or repeats >= REPEAT_STOP) and (report_mode or nur_frage) and not self._last_round:
@@ -5177,6 +5308,8 @@ class Agent:
                                sprache.t(" – diese Datei gibt es nicht. Das Modell hat sie nicht angelegt.")})
             if final:
                 self._tests_geaendert(tid)
+            if final and self._excel_auftrag() and not self._stop:
+                self._excel_bilanz(tid)
             # Bei einer Frage oder Suche ohne Änderung gibt es nichts, was AI Code Assistant „noch einmal versuchen“ könnte
             if final and last_test is not None and not last_test[0] and test_cmd and (edits_done or not nur_frage) and not halt:
                 fails = failing_tests(last_test[1])
@@ -5250,6 +5383,11 @@ class Agent:
                 if extra:
                     self.emit({"type": "checkpoint", "turn": tid, "id": cp, "files": touched[:60],
                                "count": len(touched), "extra": extra[:60]})
+            if not self.settings.get("lauf") and (files or touched):
+                m = [self.settings["model"]]
+                herkunft.merken(self.project.root, {**{f: m for f in (*touched, *self.toolbox.changes.originals)},
+                                                      **self.toolbox.modelle})
+            self.toolbox.modelle = {}
             stats = self._record_stats(tid, t_start, calls_stats, tool_stats)
             try:  # letzter Verlauf zur Fehlersuche (bleibt lokal)
                 self.verlauf_schreiben()

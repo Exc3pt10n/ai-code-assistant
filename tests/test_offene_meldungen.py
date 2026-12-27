@@ -97,3 +97,11 @@ def test_berichtige_is_not_a_report(tmp_path):
     assert any("Noch nichts geändert" in n for n in notes), notes
     assert (ag.project.root / "a.py").read_text(encoding="utf-8") == "w = 1\n"
     assert not is_report_request("Berichtige den Fehler in shop.py.") and is_report_request("Schreib mir einen Bericht über das Projekt.")
+
+
+def test_question_in_circles_is_asked_for_the_answer(tmp_path):
+    """Ein 4B-Modell las bei einer Frage immer wieder dieselben Zeilen und wurde um „den ersten kleinen Schritt“ gebeten."""
+    lesen = ("read_file", {"path": "a.py"})
+    ag, notes, _f = _lauf(tmp_path, {"a.py": "w = 0\n"}, [lesen] * 6 + ["w ist 0."], "Was steht in a.py?")
+    assert any("mit dem bisher Gefundenen" in n for n in notes) and not any("ersten kleinen Schritt" in n for n in notes), notes
+    assert ag.history[-1]["content"].startswith("w ist 0")

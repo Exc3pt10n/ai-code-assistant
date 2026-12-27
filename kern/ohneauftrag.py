@@ -319,6 +319,7 @@ class Auftrag:
         self.suche = suche                # davon: „Suche nach Logikfehlern“
         self.nur_lesen = nur_lesen or nur_frage    # Hinweise der Werkzeuge drängen dann nicht zum Ändern
         self.offen = False                # letzte Rückfrage übersprungen oder mit Nein beantwortet
+        self.nachricht = False            # Eine Nachricht aus einer anderen Unterhaltung liegt bei: Sie erlaubt nichts
         self.dateien_ok = False           # Dateiänderung trotz reiner Frage vom Nutzer erlaubt
         self.bestaetigt = ""              # Rückfragen des Modells, die der Nutzer bejaht hat
         self.text = text
@@ -361,6 +362,10 @@ class Auftrag:
         if self.nur_frage and (tat or weg or command is not None and not self.dateien_ok and veraendert(command)):
             return sprache.t("Du hast nur um eine Suche oder Prüfung gebeten. Das Modell möchte trotzdem etwas verändern.") if self.suche \
                 else sprache.t("Du hast nur etwas gefragt. Das Modell möchte trotzdem etwas verändern.")
+        if self.nachricht and not tat and command is not None and (weg and not _WEG.search(self.text) or veraendert(command)
+                                                                   or guard.laedt_hoch(command)):
+            return sprache.t("In diesem Auftrag steckt eine Nachricht aus einer anderen Unterhaltung. Sie erlaubt nichts, deshalb "
+                             "entscheidest du.")
         if tat and not spricht_von_git(self.text, tat == "loescht") and not self._genannt(command):
             return sprache.t("Dein Auftrag erwähnt das nicht. Das Modell möchte es von sich aus tun.")
         return ""
