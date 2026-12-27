@@ -23,7 +23,7 @@ from pathlib import Path
 from .. import sprache
 
 HERE = Path(__file__).parent
-SPRACHEN = ("Python", "JavaScript", "SQL", "C#", "PHP", "T-SQL", "ABAP")
+SPRACHEN = ("Python", "JavaScript", "SQL", "C#", "PHP", "T-SQL", "ABAP", "UI5")
 
 
 def _read_dir(d: Path) -> dict[str, str]:
@@ -56,7 +56,7 @@ def begruendung(text: str) -> str:
 
 
 def load(stufe: str | None = "normal") -> list[dict]:
-    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen"; None = alle), sortiert nach Sprache und
+    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen", "ui5"; None = alle), sortiert nach Sprache und
     Ordnername."""
     tasks = []
     for d in sorted(HERE.iterdir()):
@@ -80,7 +80,8 @@ def start_files(task: dict) -> dict[str, str]:
 
 
 def check_files(task: dict) -> dict[str, str]:
-    return _read_dir(Path(task["ordner"]) / "pruefung")
+    gemeinsam = task["pruefung"].get("gemeinsam")          # Hilfsdateien, die mehrere Aufgaben brauchen
+    return {**(_read_dir(HERE / "_gemeinsam" / gemeinsam) if gemeinsam else {}), **_read_dir(Path(task["ordner"]) / "pruefung")}
 
 
 def node_cmd() -> str | None:

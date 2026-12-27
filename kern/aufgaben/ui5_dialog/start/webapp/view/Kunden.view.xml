@@ -1,0 +1,22 @@
+<mvc:View controllerName="demo.kunden.controller.Kunden" xmlns="sap.m" xmlns:mvc="sap.ui.core.mvc" displayBlock="true" height="100%">
+  <Page title="Kunden">
+    <content>
+      <Table id="tabelle" items="{/kunden}">
+        <columns>
+          <Column><Text text="Name"/></Column>
+          <Column><Text text="Ort"/></Column>
+          <Column><Text text="Status"/></Column>
+        </columns>
+        <items>
+          <ColumnListItem>
+            <cells>
+              <Text text="{name}"/>
+              <Text text="{ort}"/>
+              <Text text="{status}"/>
+            </cells>
+          </ColumnListItem>
+        </items>
+      </Table>
+    </content>
+  </Page>
+</mvc:View>

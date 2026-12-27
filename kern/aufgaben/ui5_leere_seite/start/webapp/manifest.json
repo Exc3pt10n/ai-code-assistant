@@ -1,0 +1,9 @@
+{
+  "_version": "1.60.0",
+  "sap.app": { "id": "demo.kunden", "type": "application", "title": "Kunden", "applicationVersion": { "version": "1.0.0" } },
+  "sap.ui5": {
+    "rootView": { "viewName": "demo.kunden.view.Kunden", "type": "XML", "id": "kunden" },
+    "dependencies": { "minUI5Version": "1.120.0", "libs": { "sap.ui.core": {}, "sap.m": {}, "sap.ui.layout": {} } },
+    "models": { "": { "type": "sap.ui.model.json.JSONModel", "uri": "model/kunden.json" } }
+  }
+}

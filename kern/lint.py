@@ -637,6 +637,27 @@ def lint_eslint(root: Path, changes: dict, lines: dict, trust_project: bool = Fa
     return "eslint", [i for i in issues if _in_changes(i, lines) and not _altes_zeilenende(i, changes)]
 
 
+def lint_ui5(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
+    """UI5-Linter von SAP: veraltete Aufrufe und globale Zugriffe. Nur wenn das Projekt ihn selbst mitbringt: Er installiert
+    @sapui5/types mit, und dessen Lizenz (SAP Developer License) soll die App niemandem ungefragt auf den PC holen."""
+    from . import ui5
+    files = [r for r in changes if r.lower().endswith(ui5.ENDUNGEN) and changes[r][1] is not None]
+    exe = root / "node_modules" / ".bin" / ("ui5lint.cmd" if os.name == "nt" else "ui5lint")
+    if not trust_project or not files or not exe.is_file():
+        return None
+    out = _run([str(exe), "--format", "json", *files], root, timeout=TIMEOUT * 2)
+    if out is None:
+        return None
+    try:
+        data = json.loads(out[out.index("["):out.rindex("]") + 1])
+    except ValueError:
+        return None
+    issues = [Issue("ui5lint", _rel(root, f.get("filePath") or ""), int(m.get("line") or 0), m.get("ruleId") or "",
+                    " ".join(str(m.get("message") or "").split()))
+              for f in data for m in f.get("messages") or [] if m.get("severity") == 2]
+    return "ui5lint", [i for i in issues if _in_changes(i, lines)]
+
+
 # ---------------------------------------------------------------- Go / Rust
 _GO_RE = re.compile(r"^(?:vet: )?(?:\./)?(.+?\.go):(\d+)(?::\d+)?: (.*)$")
 
@@ -1034,7 +1055,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     t = trust_project
     for res in (lint_zeilenenden(changes), lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
                 lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
-                lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
+                lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t), lint_ui5(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),
                 lint_php(root, changes),
                 lint_dotnet(root, changes, t), lint_sql(root, changes), lint_abap(root, changes, t), lint_abap_files(root, changes),

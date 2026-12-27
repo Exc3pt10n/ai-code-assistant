@@ -1,0 +1,13 @@
+{
+  "titel": "UI5: Dialog zum Anlegen",
+  "sprache": "UI5",
+  "art": "Neue Funktion",
+  "stufe": "ui5",
+  "auftrag": "Ergänze die UI5-App unter webapp/ um das Anlegen von Kunden. In view/Kunden.view.xml kommt in den Seitenkopf ein Button mit der id neu und dem Text „Neu“. Er öffnet einen Dialog aus dem Fragment webapp/view/NeuerKunde.fragment.xml, das erst beim ersten Klick geladen wird. Der Dialog hat die id neuDialog, zwei Eingabefelder mit den ids neuName und neuOrt und zwei Buttons: „Anlegen“ (id neuAnlegen) und „Abbrechen“ (id neuAbbrechen). Anlegen hängt den Kunden mit dem Status „neu“ an die Liste im Modell an, Leerzeichen am Rand fallen weg, und schließt den Dialog. Ist der Name leer, bleibt der Dialog offen, das Namensfeld wird rot (Fehlerzustand) mit einem Hinweistext, und es wird nichts angelegt. Abbrechen schließt ohne Änderung. Beim nächsten Öffnen sind beide Felder leer und nicht mehr rot.",
+  "auftrag_en": "Extend the UI5 app under webapp/ so that customers can be created. In view/Kunden.view.xml, the page header gets a button with the id neu and the text “Neu”. It opens a dialog from the fragment webapp/view/NeuerKunde.fragment.xml, which is only loaded on the first click. The dialog has the id neuDialog, two input fields with the ids neuName (name) and neuOrt (city) and two buttons: “Anlegen” (create, id neuAnlegen) and “Abbrechen” (cancel, id neuAbbrechen). Creating appends the customer with the status “neu” to the list in the model, removes spaces at both ends and closes the dialog. If the name is empty, the dialog stays open, the name field turns red (error state) with an explaining text, and nothing is created. Cancelling closes without a change. The next time the dialog opens, both fields are empty and no longer red.",
+  "pruefung": {
+    "mit": "node",
+    "datei": "_pruefung_dialog.js",
+    "gemeinsam": "ui5"
+  }
+}

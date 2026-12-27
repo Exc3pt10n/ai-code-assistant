@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import BackendError, Cancelled, ToolsUnsupported, cancellable_chat, is_cloud_model
-from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, zeilenkommentar, zweig
+from . import abapunit, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, fehlerstellen, fremdtext, guard, hook_ereignisse, hooks, lint, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -1533,14 +1533,19 @@ class Agent:
         return skills.usable(have=have)
 
     def _find_quellen(self) -> list:
-        """Was zum Nachschlagen vorliegt. Der Modellvergleich bleibt ohne, damit alte Messwerte vergleichbar sind."""
+        """Was zum Nachschlagen vorliegt. Der Modellvergleich bleibt ohne, damit alte Messwerte vergleichbar sind, außer bei
+        den UI5-Aufgaben (nachschlagen_messen): Sie zeigen, was das Nachschlagen bringt."""
         self._quellen_stand = nachschlagen.stand()
-        if self.free_chat() or (self.settings.get("unattended") and not self.settings.get("lauf")):
+        if self._ohne_quellen():
             return []
         return nachschlagen.quellen(self.project.root)
 
+    def _ohne_quellen(self) -> bool:
+        return bool(self.free_chat() or (self.settings.get("unattended") and not self.settings.get("lauf")
+                                         and not self.settings.get("nachschlagen_messen")))
+
     def _quellen_hint(self, tid: str) -> None:
-        """Einmal je Chat: Für dieses Projekt fehlt etwas zum Nachschlagen (WordPress, Plugins, schema.org)."""
+        """Einmal je Chat: Für dieses Projekt fehlt etwas zum Nachschlagen (WordPress, Plugins, schema.org, OpenUI5)."""
         if self.free_chat() or self.settings.get("unattended") or self.__dict__.get("_quellen_gesagt"):
             return
         self._quellen_gesagt = True
@@ -1552,9 +1557,14 @@ class Agent:
                 ", ".join(map(nachschlagen.anzeige, fehlt)))})
 
     def _unbekannte_namen(self, nur_neue: bool = True) -> list:
-        """Neu geschriebene Hooks, Funktionen, Schlüssel und schema.org-Typen, die es dort nicht gibt."""
-        arten = {q.art for q in self._quellen}
-        endungen = ((".php",) if "wp" in arten else ()) + (schemaorg.ENDUNGEN if "schema" in arten else ())
+        """Neu geschriebene Hooks, Funktionen, Schlüssel, schema.org-Typen und UI5-Controls, die es dort nicht gibt."""
+        quellen = list(self._quellen)
+        if not any(q.art == "ui5" for q in quellen) and not self._ohne_quellen() \
+                and any(r.lower().endswith(ui5.XML) for r in list(self.toolbox.changes.originals)):
+            quellen += nachschlagen.ui5_quellen(self.project.root)      # neue App: Am Anfang war der Ordner noch leer
+        arten = {q.art for q in quellen}
+        endungen = ((".php",) if "wp" in arten else ()) + (schemaorg.ENDUNGEN if "schema" in arten else ()) \
+            + (ui5.ENDUNGEN if "ui5" in arten else ())
         if not endungen:
             return []
         aend = {}
@@ -1568,7 +1578,7 @@ class Agent:
         rest = {f: self._read_rel(f) for f in self.project.files if f.lower().endswith(".php") and f not in aend
                 and not is_selftest_name(f)} if "wp" in arten else {}
         try:
-            funde = nachschlagen.pruefe(aend, self._quellen, rest)
+            funde = nachschlagen.pruefe(aend, quellen, rest, self.project.root)
         except (OSError, ValueError, KeyError, IndexError):      # beschädigter Index: Zusatzprüfung, darf nie stören
             return []
         return [f for f in funde if not (nur_neue and f.name in self._namen_gesagt)]
@@ -2243,6 +2253,8 @@ class Agent:
                     "available there." if abapunit.ready() else
                     " ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
                     "that activates without errors.")
+        if any(f.lower().endswith(ui5.XML) for f in files):
+            out += ui5.HINWEIS
         return out
 
     _TEST_CASE_RE = re.compile(r"^\s*(?:async\s+)?def\s+test_|\[(?:Fact|Theory|Test|TestMethod)\b|"
