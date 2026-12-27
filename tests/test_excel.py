@@ -279,7 +279,8 @@ def test_code_is_run_and_compared(datei, tmp_path):
     r = ag.toolbox.run("check_excel", {**aufruf, "arguments": json.dumps(ARGS)})
     assert not r.ok and "1 of 19" in r.text
     (root / "regeln.py").write_text("def rabatt(m): return 0", encoding="utf-8")
-    assert "unexpected keyword" in ag.toolbox.run("check_excel", aufruf).text
+    r = ag.toolbox.run("check_excel", aufruf)
+    assert not r.ok and "no value for m; unknown " in r.text and "no value was checked" in r.text and "DIFFERENT" not in r.text
     (root / "regeln.py").write_text("kaputt(", encoding="utf-8")
     r = ag.toolbox.run("check_excel", aufruf)
     assert not r.ok and "NOT COMPARED" in r.text and "SyntaxError" in r.text
@@ -395,6 +396,23 @@ def test_suggested_cells_really_reproduce_the_results(datei):
     p = ev.planen(m, "Aufträge!E2:E21", dict(zip(("menge", "preis", "rabatt"), orte)))
     werte = [round(f["menge"] * f["preis"] * (1 - f["rabatt"]), 2) for f in p.faelle]
     assert len(werte) == 20 and ev.auswerten(p, werte).ok and not p.nicht_uebergeben
+
+
+def test_call_problems_are_not_reported_as_wrong_values(datei, tmp_path):
+    root = datei.parent
+    ag, _, _ = _agent(root, tmp_path, ["ok"], "Hallo")
+    aufruf = {"path": "preise.xlsx", "result": "Aufträge!E2:E21", "function": "regeln.py:betrag",
+              "arguments": {"menge": "Aufträge!B2:B21", "rabatt": "Aufträge!D2:D21"}}
+    (root / "regeln.py").write_text("def betrag(menge, preis, rabatt):\n    return 0\n", encoding="utf-8")
+    r = ag.toolbox.run("check_excel", aufruf)
+    assert not r.ok and "betrag(menge, preis, rabatt) was called with the arguments menge, rabatt: no value for preis" in r.text
+    assert 'Aufträge!C2:C21 "Preis"' in r.text and ag.toolbox.excel_vergleich is None      # zählt nicht als Vergleich
+    (root / "regeln.py").write_text("def preis(a):\n    return 1\n\n\ndef summe(menge, rabatt):\n    return menge * preis()\n", encoding="utf-8")
+    r = ag.toolbox.run("check_excel", aufruf)
+    assert not r.ok and "has no function betrag. It has: preis, summe" in r.text
+    r = ag.toolbox.run("check_excel", {**aufruf, "function": "regeln.py:summe"})
+    assert not r.ok and "same error in all 20 cases" in r.text and "(line 6: return menge * preis())" in r.text
+    assert "- E2: Excel" not in r.text and "bricht" in r.summary
 
 
 def test_ranges_are_named_once_after_the_first_code(datei, tmp_path):

@@ -2068,6 +2068,8 @@ class Toolbox:
             aus = self._verdichten(self._hide_token(raw))
             return ToolResult(f"NOT COMPARED: the program did not deliver results (exit code {code}{', ' + status if status else ''}).\n{aus}",
                               sprache.t("kein Vergleich, das Programm lief nicht durch"), ok=False, detail=aus)
+        if isinstance(werte, dict):
+            return ToolResult(ev.falscher_aufruf(plan, str(werte["$call"])), sprache.t("kein Vergleich, der Aufruf passt nicht zum Code"), ok=False)
         return self._excel_befund(ev.auswerten(plan, werte))
 
     def _excel_befund(self, b) -> ToolResult:

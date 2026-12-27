@@ -21,7 +21,7 @@ MAX_TABELLE = 50_000                  # Zellen in einem Argument, das als ganze 
 MARKE = "AICA-EXCEL:"
 
 # Läuft im Python des Projekts: Funktion laden, je Fall aufrufen, Ergebnisse als eine Zeile ausgeben
-AUFRUFER = r'''import datetime, importlib.util, json, os, sys
+AUFRUFER = r'''import datetime, importlib.util, inspect, json, os, sys, traceback
 
 FAELLE, DATEI, FUNKTION = @ANGABEN@
 
@@ -47,6 +47,17 @@ def schreiben(w):
     return {"$other": type(w).__name__ + " " + repr(w)[:80]}
 
 
+def ausgeben(wert):
+    aus.write("\nAICA-EXCEL:" + json.dumps(wert) + "\n")
+    aus.flush()
+
+
+def fehler(e):
+    stellen = [t for t in traceback.extract_tb(e.__traceback__) if os.path.abspath(t.filename) == os.path.abspath(DATEI)]
+    ort = " (line %d: %s)" % (stellen[-1].lineno, (stellen[-1].line or "")[:80]) if stellen else ""
+    return {"$error": (type(e).__name__ + ": " + str(e))[:200] + ort}
+
+
 with open(FAELLE, encoding="utf-8") as f:
     daten = json.load(f)
 datei, name = DATEI, FUNKTION
@@ -58,16 +69,34 @@ sys.modules[modul] = m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 f = m
 for teil in name.split("."):
-    f = getattr(f, teil)
+    f = getattr(f, teil, None)
+if f is None:
+    da = [k for k, v in vars(m).items() if inspect.isfunction(v) and v.__module__ == modul]
+    ausgeben({"$call": "%s has no function %s. It has: %s" % (os.path.basename(datei), name, ", ".join(da[:30]) or "no functions")})
+    sys.exit()
 fest = {k: lesen(v) for k, v in daten["fixed"].items()}
+try:
+    form = inspect.signature(f)
+except (TypeError, ValueError):
+    form = None
+if form:
+    namen = {**fest, **daten["cases"][0]}
+    try:
+        form.bind(**namen)
+    except TypeError as e:
+        frei = any(p.kind == p.VAR_KEYWORD for p in form.parameters.values())
+        fremd = [] if frei else [k for k in namen if k not in form.parameters]
+        fehlt = [k for k, p in form.parameters.items() if p.default is p.empty and k not in namen and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+        grund = "; ".join(["no value for " + ", ".join(fehlt)] * bool(fehlt) + ["unknown " + ", ".join(fremd)] * bool(fremd)) or str(e)
+        ausgeben({"$call": "%s%s was called with the arguments %s: %s" % (name, form, ", ".join(namen), grund)})
+        sys.exit()
 out = []
 for fall in daten["cases"]:
     try:
         out.append(schreiben(f(**fest, **{k: lesen(v) for k, v in fall.items()})))
     except Exception as e:
-        out.append({"$error": (type(e).__name__ + ": " + str(e))[:200]})
-aus.write("\nAICA-EXCEL:" + json.dumps(out) + "\n")
-aus.flush()
+        out.append(fehler(e))
+ausgeben(out)
 '''
 
 
@@ -205,8 +234,10 @@ def skript(faelle, quelle, funktion: str) -> str:
     return AUFRUFER.replace("@ANGABEN@", ascii((str(faelle), str(quelle), funktion)))
 
 
-def ergebnisse(ausgabe: str, python: bool) -> list | None:
-    """Die JSON-Liste aus der Ausgabe des Programms: bei Python hinter der Marke, sonst die letzte Liste."""
+def ergebnisse(ausgabe: str, python: bool) -> list | dict | None:
+    """Die JSON-Liste aus der Ausgabe des Programms: bei Python hinter der Marke, sonst die letzte Liste.
+
+    Passte schon der Aufruf nicht zur Python-Funktion, kommt {"$call": Grund}."""
     if python:
         stellen = [ausgabe.rfind(MARKE) + len(MARKE)] if MARKE in ausgabe else []
     else:
@@ -219,6 +250,8 @@ def ergebnisse(ausgabe: str, python: bool) -> list | None:
             wert, ende = json.JSONDecoder().raw_decode(ausgabe[i:].lstrip())
         except ValueError:
             continue
+        if python and isinstance(wert, dict) and "$call" in wert:
+            return wert
         if isinstance(wert, list) and (python or not ausgabe[i:].lstrip()[ende:].strip()):
             return wert
     return None
@@ -249,6 +282,13 @@ def _code_text(w) -> str:
     return xl.wert_text(float(w) if isinstance(w, int) and not isinstance(w, bool) else w)
 
 
+def falscher_aufruf(p: Plan, grund: str) -> str:
+    """Gesehen 27.12.2026: „40 of 40 differ“ ließ ein kleines Modell eine Stunde an der Rechnung suchen, dabei fehlte ein Parameter."""
+    return (f"NOT COMPARED: the call does not fit the code, no value was checked yet. {grund[:600]}.\n"
+            "'arguments' needs one entry for every parameter, named exactly like the parameter. Best let the function take the "
+            f"inputs of the formula as parameters. {_hilfe(p.mappe, p.ziel)}")
+
+
 def ausgelassen(p: Plan) -> str:
     return "; ".join(f"{len(z)} {GRUND[g]} ({', '.join(z[:4])}{' …' if len(z) > 4 else ''})" for g, z in p.ohne.items())
 
@@ -272,7 +312,12 @@ def auswerten(p: Plan, werte: list) -> Befund:
     falsch = [(pos, f, w) for pos, f, w in zip(p.zellen, p.faelle, werte) if not gleich(b.werte[pos], w)]
     zeilen = []
     gezaehlt = n + sum(len(z) for g, z in p.ohne.items() if g != "leer")
-    if falsch:
+    abbrueche = {w["$error"] for _, _, w in falsch if isinstance(w, dict) and "$error" in w}
+    abbruch = len(falsch) == n and len(abbrueche) == 1 and all(isinstance(w, dict) and "$error" in w for _, _, w in falsch)
+    if abbruch:
+        zeilen.append(f"DIFFERENT: your code stops with the same error in all {n} cases, so no value was compared in {ort}. Fix this error "
+                      f"first: {abbrueche.pop()}")
+    elif falsch:
         zeilen.append(f"DIFFERENT: {len(falsch)} of {n} compared cells differ in {ort}.")
         for pos, f, w in falsch[:8]:
             args = ", ".join(f"{k}={xl.wert_text(v, 30)}" for k, v in f.items())
@@ -306,7 +351,10 @@ def auswerten(p: Plan, werte: list) -> Befund:
                       + ", ".join(p.nicht_uebergeben[:12]) + (f" … (+{len(p.nicht_uebergeben) - 12})" if len(p.nicht_uebergeben) > 12 else "")
                       + ". Prefer arguments or named constants with the cell in a comment.")
     zeilen.append("Arguments: " + "; ".join(f"{k}: {v}" for k, v in p.art.items()))
-    if falsch:
+    if abbruch:
+        kurz = sprache.t("der Code bricht ab")
+        hinweis = sprache.t("Kein Vergleich mit Excel ({0}): Der Code bricht in allen {1} Fällen mit einem Fehler ab.", ort, n)
+    elif falsch:
         kurz = sprache.t("{0} von {1} Zellen weichen ab", len(falsch), n)
         hinweis = sprache.t("Vergleich mit Excel ({0}): {1} von {2} Zellen weichen ab.", ort, len(falsch), n)
     else:
