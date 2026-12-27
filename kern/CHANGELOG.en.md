@@ -7,6 +7,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Fixed**
 - **Linux without endless waiting:** If Docker or WSL did not answer in time, the app could hang on Windows despite its time limit. The time limit now always applies.
 
+## 0.30.43 – December 27, 2026
+
+**Fixed**
+- **Removing its own tests:** When the model took back a change, it was not allowed to delete the test for it, even if it had only written that test in the same task. In one report it therefore put the wrong change back in by a detour. It may now remove tests that were added in the current task, also after “continue”. Tests that existed before stay protected.
+- **Missing test tool:** If the project's packages were missing, for example `mocha`, the app told the model “The tests fail, fix the code”. It now says that the tests could not run and how you get the packages.
+
 ## 0.30.42 – December 27, 2026
 
 **Fixed**
