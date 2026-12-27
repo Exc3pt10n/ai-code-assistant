@@ -2,12 +2,36 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.61 – 27.12.2026
+## 0.30.67 – 27.12.2026
 
 **Neu**
 - **Geschäftsregeln aus Excel:** `/excel preise.xlsx` liest die Formeln einer Arbeitsmappe und erklärt die Regeln darin in einfachen Worten, jede mit ihren Zellen. Danach zählt die App nach, ob eine Formel fehlt. Die Datei liegt im Projekt oder du ziehst sie in den Chat.
 - **Als Code, verglichen mit Excel:** `/excel preise.xlsx als Python` schreibt die Regeln als Programm. Die App führt es mit den Eingaben aus der Datei aus und vergleicht die Ergebnisse mit denen, die Excel gespeichert hat. Fehlen sie, hängen sie vom heutigen Tag ab oder hat Excel die Datei nicht durchgerechnet, gilt der Vergleich nicht als bestanden.
-- **Grenzen:** Gelesen werden .xlsx und .xlsm, Makros nicht. ABAP lässt sich hier nicht ausführen und bleibt ungeprüft. Wie gut kleine Modelle verschachtelte Formeln erklären, ist noch nicht gemessen.
+- **Grenzen:** Gelesen werden .xlsx und .xlsm, Makros nicht. ABAP lässt sich hier nicht ausführen und bleibt ungeprüft. Kleine Modelle sind bisher nur mit einer kleinen Mappe erprobt, nicht mit großen und verschachtelten Formeln.
+
+## 0.30.66 – 27.12.2026
+
+**Behoben**
+- **Text überschrieb Quelltext:** Zeigte das Modell einen Text zum Lesen oder Kopieren, zum Beispiel für einen Pull-Request, konnte die App damit eine Quelltextdatei überschreiben oder eine Datei `neu.md` anlegen. Jetzt bleibt solcher Text im Chat. In eine Datei kommt er nur, wenn du eine verlangst, etwa eine README.
+- **Falsche Sprache:** Übernimmt die App Code aus einer Antwort, dann nur noch in eine Datei derselben Sprache. Zeigt ein kleines Modell seinen Code nur im Chat, speichert die App ihn weiterhin für dich.
+- **Texte endeten mitten im Satz:** Enthielt ein Text selbst einen Codeblock, brach die App das Schreiben dort ab. Jetzt schreibt das Modell ihn zu Ende.
+
+## 0.30.65 – 27.12.2026
+
+**Neu**
+- **Antworten besser lesbar:** Tabellen erscheinen als Tabellen statt als Zeilen voller Striche, auch schon während das Modell schreibt. Breite Tabellen lassen sich seitlich verschieben. Unterpunkte sind eingerückt, dazu kommen Überschriften in Stufen, Zitate, Trennlinien und Aufgabenlisten.
+- **Farben im Code:** Codeblöcke sind farbig, zum Beispiel für Python, JavaScript, PHP, C#, SQL, ABAP, HTML und JSON. Code mit mehr als 60.000 Zeichen bleibt einfarbig.
+- **Texte zum Kopieren:** Enthält ein Markdown-Block selbst Code, zum Beispiel ein Text für einen Pull Request, bleibt er ein Block. „Kopieren“ liefert den ganzen Text.
+
+## 0.30.64 – 27.12.2026
+
+**Geändert**
+- **Einstellungen übersichtlicher:** Statt vier langer Seiten gibt es jetzt kurze, nach Thema geordnete Seiten: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, die Erweiterungen und „Über und Hilfe“. Jede Einstellung hat einen kurzen Satz, Einzelheiten stehen unter „Mehr dazu“. Die Navigation, „Gespeichert“ und „Fertig“ bleiben beim Scrollen sichtbar, und das Fenster behält beim Wechseln seine Größe. Deine Einstellungen bleiben, wie sie sind.
+
+## 0.30.63 – 27.12.2026
+
+**Neu**
+- **Hinweis auf AI Code Assistant und das KI-Modell:** Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht jetzt eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Haben mehrere Modelle daran gearbeitet, stehen alle da. Commits, die du ohne die App machst, bleiben unverändert. Abschalten: Einstellungen → Git und GitHub.
 
 ## 0.30.60 – 27.12.2026
 

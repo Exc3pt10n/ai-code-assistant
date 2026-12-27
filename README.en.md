@@ -18,7 +18,7 @@ AI Code Assistant is a chat assistant for your software projects, similar to Cla
 
 Without a suitable graphics card you can use an Ollama cloud model (its name ends in `-cloud`), but then your code
 leaves your computer (see “Privacy”).
-Optional, only for the respective language: Git, Node.js, .NET SDK, PHP. **Settings → Languages** shows what is missing
+Optional, only for the respective language: Git, Node.js, .NET SDK, PHP. **Settings → Programming languages** shows what is missing
 and the command to install it.
 
 ## Installation (Windows 10/11)
@@ -99,7 +99,7 @@ only your user account can open that folder. macOS has not been tested yet.
   - *Ask before changes*: shows every change and every command and waits for your OK
   - *Edit files*: changes files directly and asks before running commands
   - *Everything without asking*: commands run immediately too
-- **Self-check:** if AI Code Assistant changed something and there are tests, it runs them **itself** before it reports “done”. If they fail, the model gets the real result and fixes the problem. If there are no tests, it checks whether the project compiles; for Python also whether all names used are defined or imported (this catches the common “forgot the import” error). It also asks the model to try its change with a short **self-test script** (`_selbsttest…`), which is deleted automatically afterwards. For this, the app itself (without a model) splits the task into numbered rules. The script must cover every rule with a comment such as `# R3`, otherwise the app asks for the missing ones. You can turn this off under Settings → General → Checks.
+- **Self-check:** if AI Code Assistant changed something and there are tests, it runs them **itself** before it reports “done”. If they fail, the model gets the real result and fixes the problem. If there are no tests, it checks whether the project compiles; for Python also whether all names used are defined or imported (this catches the common “forgot the import” error). It also asks the model to try its change with a short **self-test script** (`_selbsttest…`), which is deleted automatically afterwards. For this, the app itself (without a model) splits the task into numbered rules. The script must cover every rule with a comment such as `# R3`, otherwise the app asks for the missing ones. You can turn this off under Settings → Workflow → Checking the result.
 - **Test strength:** after the tests pass, the app checks in the background, without a model, how much those tests tell you. In a copy of the project they should fail with the old code and notice deliberately planted bugs. The result (“high”, “medium”, “low”) appears below the result card and in new pull requests. It rates only the tests. It does not show whether the model understood the task correctly, because the model usually wrote the tests itself: in a measurement with hard tasks, only about half of the solutions with the best result were correct (18 of 35). Planted bugs are only available for Python on Windows so far because they need write protection. Everywhere else, the best possible result is “medium”.
 
   | Language | Tests | Without tests: compile |
@@ -113,7 +113,7 @@ only your user account can open that folder. macOS has not been tested yet.
   | PHP | `composer test` / `phpunit` | – |
 
   The tools for the respective language must be installed on your computer.
-- **Attach screenshots and files:** paper clip next to the input field, **Ctrl+V** (e.g. a screenshot from the clipboard) or drag a file into the window. The model reads text files such as logs, code or CSV directly. Only a model with the property **“sees images”** (🧠 Models) can see images. If yours cannot, **AI Code Assistant reads the text from the image** (Windows text recognition, the same as in the Snipping Tool; nothing extra to install, everything stays on your computer) and passes it to the model. That is enough for error messages, logs and code on screenshots; layout, colors and graphics are lost. You can unfold the recognized text in the chat. To turn it off: ⚙ → General → “Recognize text in images”. Attachments stay on your computer (data folder `anhaenge/`, deleted after 60 days) and do not end up in the project.
+- **Attach screenshots and files:** paper clip next to the input field, **Ctrl+V** (e.g. a screenshot from the clipboard) or drag a file into the window. The model reads text files such as logs, code or CSV directly. Only a model with the property **“sees images”** (🧠 Models) can see images. If yours cannot, **AI Code Assistant reads the text from the image** (Windows text recognition, the same as in the Snipping Tool; nothing extra to install, everything stays on your computer) and passes it to the model. That is enough for error messages, logs and code on screenshots; layout, colors and graphics are lost. You can unfold the recognized text in the chat. To turn it off: ⚙ → Workflow → “Recognize text in images”. Attachments stay on your computer (data folder `anhaenge/`, deleted after 60 days) and do not end up in the project.
 - **Rename without a model:** “Rename getUser to fetchUser” is done by a fixed tool in fractions of a second instead of minutes: in the whole project, in all common languages, without touching quoted text, comments or longer names (`user` in `username`). The tests run afterwards, and “Undo” works as always. If the new name already exists, nothing is changed and the model asks. The model can also use the tool in other tasks.
 - **Move without a model:** “Move src/a.js to src/lib/” moves the file and adjusts all imports, in Python (absolute and relative imports, `import package.module`, `from package import module`) and JavaScript/TypeScript (relative `import`/`require`/`import()`). The imports of the moved file itself are included, and a missing `__init__.py` in the target folder is created. The tests run afterwards, “Undo” restores everything. References in other languages and in texts (README) are not adjusted.
 - **Rename a parameter (Python):** the parameter is changed in the function header, in the body and everywhere it is passed as a keyword (`gross(100, rate=0.07)`). Texts, comments, `self.rate` and keywords with the same name in other calls stay untouched. The model has a fixed tool for this.
@@ -142,7 +142,7 @@ only your user account can open that folder. macOS has not been tested yet.
   **Share result …** turns it into a table for Reddit, GitHub or forums, with version, graphics card, context and time limit. It contains no code, paths, task titles or prompts. On the next run with the same model and the same number of attempts, the app shows the difference.
 - **Project calibration** (model comparison → “My project”): turns commits of your project that change code and tests into up to ten tasks and measures your models with them. You confirm the task texts first, and the model never gets to see the tests. From five tasks on there is a recommendation, but a clear winner only if the gap is large. Python tests run with the installed Python; the search does not find packages from a virtual environment (`.venv`). While searching, the app runs tests of earlier versions in a copy, with your user rights. With local models everything stays on your PC.
 - **Speed:** the speed test measures in about 30 seconds how fast the model reads and writes, first with a very simple request, then step by step the way AI Code Assistant asks. It shows whether the graphics card, Ollama or AI Code Assistant is the bottleneck. Below it you see what the time in this session was spent on (reading, writing, tools).
-- **Save error report** (also under Settings → About): saves histories, metrics, comparison logs and the error log as a ZIP file in “Downloads”. Recognized keys and passwords are removed, but file paths and code from your tasks are included, so do not attach the file to public posts.
+- **Save error report** (also under Settings → About and help): saves histories, metrics, comparison logs and the error log as a ZIP file in “Downloads”. Recognized keys and passwords are removed, but file paths and code from your tasks are included, so do not attach the file to public posts.
 - **Context that fits your graphics memory:** if a model does not fit completely into graphics memory with the chosen context size, AI Code Assistant reduces the context automatically (down to 8,192 tokens) and tells you. A model that runs partly on the processor writes several times slower.
 
 ## What makes it faster than a “bare” local model
@@ -172,7 +172,7 @@ You can turn off automatic updates in ⚙. If the program folder is a Git clone,
 
 ## GitHub
 
-Connect your account under ⚙ → **GitHub**:
+Connect your account under ⚙ → **Git and GitHub**:
 
 1. Click **“Sign in with GitHub”**. GitHub opens in the browser and AI Code Assistant shows a short code
    (it is already in the clipboard).
@@ -187,6 +187,7 @@ Afterwards you find everything in the **GitHub window** (button “GitHub” nex
 - **Upload:** enter a short description, AI Code Assistant saves the changes (commit) and uploads them. The number on the button (e.g. ↑2) shows what is not uploaded yet, ↓1 a newer version on GitHub.
 - **As a pull request or directly:** when uploading, you choose whether the change goes directly to the main branch (`main`) or as a **pull request** on its own branch. With a pull request, `main` stays unchanged until you review and merge it on GitHub. The window then shows the branch, a link to the pull request and **“Back to main”**. The choice is remembered.
 - **Own branch per task:** in projects with GitHub, AI Code Assistant creates a branch `ai/…` before the first change, and `main` stays unchanged. Once the pull request is merged, **“Clean up”** gets the latest version and deletes the finished branch on your PC. You can turn this off in the settings.
+- **Mention of the app and the model:** commits and pull requests a model has worked on end with a line that names the model and links to AI Code Assistant. Commits you make without the app stay unchanged. You can turn this off in the settings.
 - **Get latest version** and **View on GitHub**.
 - **Publish on GitHub** if the project has no repository yet.
 - **Security check before public uploads:** before a project becomes public (publishing as a public repo, uploading to a
@@ -225,7 +226,7 @@ Tip for more context with the same graphics memory: set `OLLAMA_FLASH_ATTENTION=
 
 ## Web search
 
-The model can search the internet (`web_search`) and read web pages (`web_fetch`), e.g. for library documentation, error messages or current versions. Set it under ⚙ → General → Web search:
+The model can search the internet (`web_search`) and read web pages (`web_fetch`), e.g. for library documentation, error messages or current versions. Set it under ⚙ → Internet:
 
 | Level | Behavior |
 |---|---|
@@ -233,8 +234,8 @@ The model can search the internet (`web_search`) and read web pages (`web_fetch`
 | Ask (default) | Before every search and every page, a card shows the search term or address: Allow, Always allow (until restart), Decline. |
 | Allowed | Without asking. |
 
-- **Search service (default, free): local browser window.** AI Code Assistant opens an invisible window with the Edge engine (WebView2, part of Windows), loads the results page of the chosen search engine there and reads the results. Choose under ⚙ → General → Search engine: **Bing** (default), Google, DuckDuckGo, Ecosia. If the search engine asks “Are you human?” or about cookies, the window “Websuche” appears for you to confirm and disappears afterwards (you have up to 3 minutes). The window has its own profile in the data folder (`browser/`), so the cookie question only comes once. If the window gets stuck, AI Code Assistant searches DuckDuckGo directly.
-- **To be honest:** the terms of use of Google and Bing do not really allow automated queries. For occasional searches by a single user this hardly matters, but it is a gray area. Your own **SearXNG server** (⚙ → Advanced) or the **Ollama web search** (paid quota, key at ollama.com → Settings → Keys) are clean options. If one of them is set up, it is used before the browser window.
+- **Search service (default, free): local browser window.** AI Code Assistant opens an invisible window with the Edge engine (WebView2, part of Windows), loads the results page of the chosen search engine there and reads the results. Choose under ⚙ → Internet → Search engine: **Bing** (default), Google, DuckDuckGo, Ecosia. If the search engine asks “Are you human?” or about cookies, the window “Websuche” appears for you to confirm and disappears afterwards (you have up to 3 minutes). The window has its own profile in the data folder (`browser/`), so the cookie question only comes once. If the window gets stuck, AI Code Assistant searches DuckDuckGo directly.
+- **To be honest:** the terms of use of Google and Bing do not really allow automated queries. For occasional searches by a single user this hardly matters, but it is a gray area. Your own **SearXNG server** (⚙ → Internet) or the **Ollama web search** (paid quota, key at ollama.com → Settings → Keys) are clean options. If one of them is set up, it is used before the browser window.
 - The browser window only exists in the app window (pywebview). In browser mode, DuckDuckGo is searched directly.
 - **Security:** addresses on the local network (e.g. `127.0.0.1`, `192.168.…`, also via redirects) are blocked. AI Code Assistant passes web content to the model explicitly as data, not as instructions. Pages are cut to 20,000 characters, PDFs are not read. If a proxy is set, it resolves the names, and the app then cannot reliably block the local network.
 - Links in answers can be clicked and open in your normal browser.
@@ -288,12 +289,12 @@ decide who gets it.
 | Problem | Solution |
 |---|---|
 | “Windows protected your PC” | **More info → Run anyway**. The installer is not digitally signed. |
-| “Model server not reachable” | Start Ollama (Start menu) or check the address in **Settings → Advanced → Model server**. |
+| “Model server not reachable” | Start Ollama (Start menu) or check the address in **Settings → Model → Model server**. |
 | Answers are very slow | The model is too large for the graphics memory. Choose a smaller model or less context; **Models** shows what fits. |
 | The assistant goes round in circles | It asks you after a few attempts. Otherwise describe the task more precisely or choose a stronger model. |
-| A language is “not checked” | **Settings → Languages** shows the missing tool and the command to install it. |
-| Error message with “No. …” | The number is in the error log: **Settings → Advanced → Show error log**. |
-| Something else goes wrong | **Settings → Advanced → Save error report** and pass on the report (ZIP). Keys are removed, but **file paths and code snippets from your tasks are included**, so look inside first if the project is confidential. |
+| A language is “not checked” | **Settings → Programming languages** shows the missing tool and the command to install it. |
+| Error message with “No. …” | The number is in the error log: **Settings → About and help → Show error log**. |
+| Something else goes wrong | **Settings → About and help → Save error report** and pass on the report (ZIP). Keys are removed, but **file paths and code snippets from your tasks are included**, so look inside first if the project is confidential. |
 
 ## Limits (honestly)
 

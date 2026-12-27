@@ -1,7 +1,7 @@
 # Prüfliste für Windows (Release 0.2.0)
 
 Diese Punkte lassen sich nur auf einem echten Windows-Rechner mit Grafikkarte prüfen. Abhaken, Auffälliges mit
-**Einstellungen → Über → Fehlerbericht speichern** festhalten und die ZIP-Datei weitergeben.
+**Einstellungen → Über und Hilfe → Fehlerbericht speichern** festhalten und die ZIP-Datei weitergeben.
 
 ## Vor jeder Veröffentlichung
 - [ ] Testreihe „Verlässlichkeit“ mit echtem Modell bestanden, drei Durchläufe ([VERLAESSLICHKEIT.md](VERLAESSLICHKEIT.md))

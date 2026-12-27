@@ -2,8 +2,7 @@
 // Eigene Helfer-Rollen in den Einstellungen: Übersicht mit An/Aus und Freigabe, wie bei den Skills.
 // Nutzt $, api, esc, toast und skillText aus app.js erst zur Laufzeit.
 
-const rollenTeil = () => T`<h3>Helfer-Rollen</h3>
-  <div class="set-help">Für Suchen und Analysen kann das Modell einen Helfer mit eigenem Gedächtnis losschicken. Eine Rolle gibt ihm einen
+const rollenTeil = () => T`<div class="set-help">Für Suchen und Analysen kann das Modell einen Helfer mit eigenem Gedächtnis losschicken. Eine Rolle gibt ihm einen
     festen Auftrag, zum Beispiel „auf Sicherheitslücken prüfen“: eine Markdown-Datei mit <code>name</code>, <code>description</code> und dem Auftrag darunter.
     Das Modell wählt eine passende Rolle selbst, oder du nennst sie im Auftrag. Helfer lesen nur und laufen nacheinander.
     Rollen aus einem Projekt gelten erst, wenn du sie freigegeben hast – nach jeder Änderung erneut.</div>

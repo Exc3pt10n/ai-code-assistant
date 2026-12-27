@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, mcp, meldung, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -53,7 +53,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
-          "/cloudnutzung.js": "application/javascript",
+          "/cloudnutzung.js": "application/javascript", "/markdown.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
@@ -338,7 +338,7 @@ class App:
                                                 "tool_mode", "permission_mode", "max_steps", "steps_auto", "ctx_auto", "ctx_cloud", "vram_frei",
                                                 "command_timeout", "recent_projects", "auto_update", "think",
                                                 "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode", "web_access", "web_searxng_url", "web_engine",
-                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen")},
+                                                "ui_zoom", "work_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft")},
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
@@ -421,7 +421,7 @@ class App:
                     v = round(min(2.0, max(0.5, float(v))), 2)
                 except (TypeError, ValueError):
                     continue
-            if k in ("ctx_auto", "unload_on_exit", "notify_done", "notizen"):
+            if k in ("ctx_auto", "unload_on_exit", "notify_done", "notizen", "herkunft"):
                 v = v is not False
             if k in ("sandbox", "linux"):
                 v = v is True
@@ -1230,7 +1230,8 @@ class App:
         if self.beschaeftigt():
             raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         try:
-            repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok, hooks=hooks)
+            repo = self._gh().publish(self.project.root, name, private, description, secrets_ok=secrets_ok, hooks=hooks,
+                                      modelle=self._modelle(self.project.root))
         except github.NeedsConfirm as e:
             raise ConfirmNeeded(e) from None
         except github.GitHubError as e:
@@ -1473,7 +1474,11 @@ class App:
 
     def git_push(self, message: str, as_pr: bool = False, secrets_ok: bool = False, hooks: str = "") -> dict:
         return self._git_action(lambda gh, root: gh.push_changes(root, message, as_pr, secrets_ok=secrets_ok, hooks=hooks,
-                                                                       befund=self._befund))
+                                                                       befund=self._befund, modelle=self._modelle(root)))
+
+    def _modelle(self, root):
+        """Wer an den Dateien eines Commits gearbeitet hat; None, wenn der Hinweis darauf ausgeschaltet ist."""
+        return (lambda dateien: herkunft.modelle(root, dateien)) if herkunft.an(self.settings) else None
 
     def github_scan(self) -> dict:
         """Sicherheitsprüfung des ganzen Projekts: Dateien und komplette Geschichte."""
@@ -1565,7 +1570,7 @@ class App:
 
     def git_task_new(self) -> dict:
         """G1: neue Aufgabe vom Hauptzweig aus; der bisherige Zweig wird lokal gesichert."""
-        res = self._zweig_action(lambda gh, root: zweig.leave(root))
+        res = self._zweig_action(lambda gh, root: zweig.leave(root, modelle=self._modelle(root)))
         self._branch_note(res["base"])
         return res
 
@@ -1885,7 +1890,9 @@ class App:
         item["status"] = "gestoppt" if ev.get("stopped") else "fehler" if ev.get("error") else "fertig"
         item.update(error=ev.get("error"), check=res.get("check"), ok=res.get("ok"), changed=res.get("changed", 0))
         if item.get("branch"):
-            commit, err = warteschlange.finish(Path(item["root"]), item["base"], item["branch"], item["text"])
+            commit, err = warteschlange.finish(Path(item["root"]), item["base"], item["branch"], item["text"],
+                                               (herkunft.modelle(Path(item["root"])) or [self.settings["model"]])
+                                               if herkunft.an(self.settings) else None)
             item["commit"] = commit
             if not commit and not err:
                 item["branch"] = None                  # ohne Änderungen: Zweig wieder gelöscht
@@ -1944,7 +1951,7 @@ def browse(path: str) -> dict:
 EINSTELLBAR = {"backend", "ollama_url", "openai_url", "model", "num_ctx", "ctx_auto", "ctx_cloud", "vram_frei", "tool_mode", "max_steps", "steps_auto",
                "command_timeout", "auto_update", "think", "ocr", "selftest", "beweis", "lint", "rule_review", "task_branch", "plan_mode",
                "web_access", "web_searxng_url", "web_engine", "web_ollama_key", "ui_zoom", "ui_prefs", "work_mode",
-               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen"}
+               "permission_mode", "chat_project", "language", "ollama_no_mmap", "unload_on_exit", "notify_done", "sandbox", "linux", "notizen", "herkunft"}
 
 
 class ConfirmNeeded(ValueError):

@@ -315,9 +315,11 @@ def _node(ausdruck):
     js = (UI / "app.js").read_text(encoding="utf-8")
     teile = [re.search(m, js, re.S | re.M).group() for m in
              (r"^const esc = .*?;$", r"^const ICONS = \{.*?^\};$", r"^const ic = .*?;$",
-              r"^// -+ Rückfragen zeigen alles.*?^// -+ Ende Rückfragen$", r"^function md\(src\).*?^\}$", r"^function diffHtml\(.*?^\}$")]
+              r"^// -+ Rückfragen zeigen alles.*?^// -+ Ende Rückfragen$", r"^function diffHtml\(.*?^\}$")]
     teile.insert(0, f"const T = require({json.dumps(str(UI / 'i18n.js'))}).i18nMachen(null), LOCALE = 'de-DE', KOMMA = ',';")
-    r = subprocess.run([node, "-e", "\n".join(teile) + f"\nconsole.log(JSON.stringify({ausdruck}))"], capture_output=True,
+    teile.append((UI / "markdown.js").read_text(encoding="utf-8"))
+    # über die Eingabe, nicht als Argument: Windows erlaubt nur 32.767 Zeichen je Befehl
+    r = subprocess.run([node, "-"], input="\n".join(teile) + f"\nconsole.log(JSON.stringify({ausdruck}))", capture_output=True,
                        text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr[-800:]
     return json.loads(r.stdout)
@@ -367,7 +369,7 @@ def test_ui_markdown_keeps_list_numbers(text, erwartet):
 
 def test_ui_markdown_numbers_continue_after_bullets():
     h = _node(r'md("1. a\n   - x\n   - y\n2. b")')
-    assert h == '<ol><li>a</li></ol><ul><li>x</li><li>y</li></ul><ol start="2"><li>b</li></ol>'
+    assert h == '<ol><li>a<ul><li>x</li><li>y</li></ul></li><li>b</li></ol>'
 
 
 def test_ui_markdown_leaves_code_untouched():

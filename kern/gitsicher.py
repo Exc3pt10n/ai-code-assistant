@@ -57,7 +57,7 @@ _HTTP_OK = re.compile(r"\.(?:postbuffer|lowspeedlimit|lowspeedtime|version|maxre
                       r"useragent)$")
 _LFS_FILTER = re.compile(r"git[- ]lfs (?:clean|smudge(?: --skip)?|filter-process(?: --skip)?)(?: (?:-- )?\"?%f\"?)?")
 # nur für Befehle, die das Modell selbst eintippt: Die App schaltet das mit --no-ext-diff und --no-textconv ab
-_STARTET_BEFEHL = re.compile(r"^(?:diff\.external|diff\..*\.(?:command|textconv)|merge\..*\.driver)$", re.S)
+_STARTET_BEFEHL = re.compile(r"^(?:diff\.external|diff\..*\.(?:command|textconv)|merge\..*\.driver|trailer\..*\.(?:command|cmd))$", re.S)
 _UNC = re.compile(r"[\\/]{2}")
 _EINBINDEN = re.compile(r"include(?:if\..*)?\.path", re.S)
 

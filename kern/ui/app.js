@@ -107,6 +107,7 @@ const ICONS = {
   repo: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h6"/>',
   upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   external: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
 };
 const ic = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -174,51 +175,6 @@ function klarHinweise(c, ev) {
   });
 }
 // ------------------------------------------------------------------ Ende Rückfragen
-
-// ------------------------------------------------------------------ Markdown (klein und sicher)
-function md(src) {
-  const blocks = [];
-  let s = String(src || "").replace(/[\u0000\u0001]/g, "").replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
-    blocks.push(`<div class="codeblock"><div class="cb-head"><span>${esc(lang || "Code")}</span>`
-      + T`<button class="cb-copy" type="button" title="Code kopieren" data-label="1">${ic("copy")} Kopieren</button></div>`
-      + `<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre></div>`);
-    return `\u0000${blocks.length - 1}\u0000`;
-  });
-  s = esc(s);
-  const links = (t) => t.split(/(<code>[\s\S]*?<\/code>)/).map((part, i) => i % 2 ? part : part
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)<\u0000]+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)"\u0000]+[^\s<)".,;:!?\u0000])/g, '$1<a href="#" class="ext" data-url="$2">$2</a>')).join("");
-  // Code zuerst herausnehmen: Sternchen darin (a * b * c) sind Rechenzeichen, keine Auszeichnung
-  const inline = (t, codes = []) => links(t
-    .replace(/`([^`\n]+)`/g, (_, code) => `\u0001${codes.push(`<code>${code}</code>`) - 1}\u0001`)
-    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
-    .replace(/\u0001(\d+)\u0001/g, (_, i) => codes[+i]));
-  const out = [];
-  let list = null, zahl = 0, roh = 0;   // zahl: zuletzt angezeigte Nummer, roh: zuletzt geschriebene
-  const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
-  for (const line of s.split("\n")) {
-    const blk = line.match(/^\u0000(\d+)\u0000$/);
-    if (blk) { closeList(); out.push(blocks[+blk[1]]); continue; }
-    let m;
-    if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { closeList(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
-    if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== "ul") { closeList(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(m[1])}</li>`); continue; }
-    if ((m = line.match(/^\s*(\d{1,9})[.)]\s+(.*)$/))) {
-      // Es gilt die geschriebene Nummer. Nur bei „1. 1. 1.“ (in Markdown üblich) wird weitergezählt.
-      const n = +m[1], neu = list !== "ol";
-      if (neu) { closeList(); out.push(n === 1 ? "<ol>" : `<ol start="${n}">`); list = "ol"; }
-      const soll = neu || n !== roh ? n : zahl + 1;
-      out.push(`<li${neu || soll === zahl + 1 ? "" : ` value="${soll}"`}>${inline(m[2])}</li>`);
-      zahl = soll; roh = n;
-      continue;
-    }
-    if (!line.trim()) continue;   // eine Leerzeile zwischen zwei Punkten beendet die Liste nicht
-    closeList();
-    out.push(`<p>${inline(line)}</p>`);
-  }
-  closeList();
-  return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
-}
 
 function diffHtml(diff, zeig = esc) {
   return `<div class="diff">${String(diff || "").split("\n").map((l) => {
@@ -1139,6 +1095,7 @@ function ghProjectHtml(st, checking) {
       <label for="hubMsg">Kurze Beschreibung der Änderung</label>
       <input id="hubMsg" placeholder="z. B. Fehler bei der Fälligkeit behoben">
       ${target}
+      ${S.settings.herkunft !== false ? T`<div class="form-help">Hat ein KI-Modell daran gearbeitet, steht darunter ein Hinweis auf AI Code Assistant und das Modell. Abschalten: Einstellungen → Git und GitHub.</div>` : ""}
       <div class="card-actions"><button class="btn primary" id="hubPushNow">${ic("upload")} Jetzt hochladen</button>
         <button class="btn ghost" id="hubPushCancel">Abbrechen</button></div></div>
     <div class="card-actions" id="hubActions">
@@ -1527,7 +1484,7 @@ function showGithubCreated(url, skipped, turn) {
 
 async function githubPicker() {
   if (!S.github || !S.github.connected) {
-    toast(T("Zum Holen von GitHub einmal mit deinem GitHub-Konto anmelden (Einstellungen → GitHub)."));
+    toast(T("Zum Holen von GitHub einmal mit deinem GitHub-Konto anmelden (Einstellungen → Git und GitHub)."));
     return openSettings("github");
   }
   openModal(T`<h2>Von GitHub öffnen</h2>
@@ -1537,7 +1494,7 @@ async function githubPicker() {
       (gibt es ihn schon, wird er aktualisiert) und geöffnet. <a href="#" id="ghDestChange">Anderen Ort wählen</a></div>
     <div id="ghHint" class="form-help gh-hint" ${S.github.limited_token ? "" : "hidden"}>Private Repos fehlen?
       Dein GitHub-Schlüssel darf nur öffentliche oder einzelne ausgewählte Repos sehen.
-      Erstelle einen neuen Schlüssel (Häkchen bei „repo“ ist schon gesetzt) und kopiere ihn. Dann unter Einstellungen → GitHub
+      Erstelle einen neuen Schlüssel (Häkchen bei „repo“ ist schon gesetzt) und kopiere ihn. Dann unter Einstellungen → Git und GitHub
       auf „Trennen“ klicken und den neuen Schlüssel einfügen.
       <button class="btn small" id="ghNewToken">Neuen Schlüssel bei GitHub erstellen</button></div>
     <div class="modal-actions"><button class="btn" id="ghCancel">Abbrechen</button></div>`);
@@ -1566,194 +1523,172 @@ async function githubPicker() {
   $("ghFilter").focus();
 }
 
-// Zwei Seiten statt sechs: das Häufige unter „Allgemein“, das Technische unter „Erweitert“
-const SETTINGS_TABS = [["allgemein", T("Allgemein")], ["sprachen", T("Sprachen")], ["erweiterungen", T("Erweiterungen")], ["erweitert", T("Erweitert")]];
-const SETTINGS_PARTS = { allgemein: ["allgemein", "github", "updates"], sprachen: ["sprachen"], erweiterungen: ["skills", "rollen", "datenbank", "mcp"], erweitert: ["server", "erweitert", "info"] };
+// Seiten der Einstellungen, in Gruppen für die Navigation. Texte in der App nennen diese Namen („Einstellungen → Modell“).
+const SETTINGS_NAV = [
+  ["", [["allgemein", T("Allgemein"), "settings"], ["modell", T("Modell"), "cpu"], ["arbeitsweise", T("Arbeitsweise"), "list"],
+    ["internet", T("Internet"), "globe"], ["github", T("Git und GitHub"), "branch"], ["sprachen", T("Programmiersprachen"), "code"]]],
+  [T("Erweiterungen"), [["skills", T("Skills"), "file"], ["rollen", T("Helfer-Rollen"), "search"], ["datenbank", T("Datenbank"), "database"], ["mcp", T("MCP-Server"), "plug"]]],
+  ["", [["info", T("Über und Hilfe"), "info"]]],
+];
+const SETTINGS_PAGES = SETTINGS_NAV.flatMap(([, pages]) => pages);
+const SETTINGS_JUMP = { updates: "allgemein", server: "modell" };   // Abschnitte, zu denen andere Stellen der App springen
 let settingsJump = "";
 let settingsTab = "allgemein";
 
+// Eine Zeile: links Name und kurzer Satz, rechts das Bedienelement, Einzelheiten zum Aufklappen. Alle Texte kommen übersetzt an.
+const setRow = ({ id = "", title, short = "", more = "", control }) => `<div class="set-row">
+    <${id ? `label for="${id}"` : "div"} class="set-text"><b>${title}</b>${short ? `<small>${short}</small>` : ""}</${id ? "label" : "div"}>
+    <div class="set-ctl">${control}</div>${more ? T`<details class="set-more"><summary>Mehr dazu</summary><div>${more}</div></details>` : ""}</div>`;
+const setSwitch = (id, on, row, off = false) => setRow({ id, ...row,
+  control: `<input type="checkbox" role="switch" class="switch" id="${id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}>` });
+const setSelect = (id, value, options, row) => setRow({ id, ...row, control: `<select id="${id}" class="set-input">${options.map(([v, t]) =>
+  `<option value="${v}" ${v === value ? "selected" : ""}>${t}</option>`).join("")}</select>` });
+const setBlock = (title, rows, id = "") => `<section class="set-block"${id ? ` id="setp-${id}"` : ""}>${title ? `<h4 class="set-label">${title}</h4>` : ""}<div class="set-group">${rows}</div></section>`;
+const setChoice = (name, value, options) => `<div class="set-options">${options.map(([v, t, d]) =>
+  `<label class="set-option"><input type="radio" name="${name}" value="${v}" ${v === value ? "checked" : ""}><span><b>${t}</b><small>${d}</small></span></label>`).join("")}</div>`;
 
-function settingsSection(group) {
-  return (SETTINGS_PARTS[group] || [group]).map((p) => `<section class="set-part" id="setp-${p}">${settingsPart(p)}</section>`).join("");
-}
-
-function settingsPart(tab) {
+function settingsPage(tab) {
   const st = S.settings;
   if (tab === "allgemein") {
-    return T`<h3>Allgemein</h3>
-      <div class="set-label">Modell</div>
-      <div class="set-line"><span><b>${esc(st.model || T("keins ausgewählt"))}</b> · <span title="${esc(memTitle(st.num_ctx))}">Gedächtnis ${memLevel(st.num_ctx)} <small class="muted-num">(${fmtNum(st.num_ctx)} Token)</small></span>${st.think === false ? T(" · schnell statt gründlich") : ""}</span>
-        <button class="btn" id="sModels">Modelle verwalten …</button></div>
-      <div class="set-help">Modell, Gedächtnis und gründliches Nachdenken stellst du in der Modellverwaltung ein.</div>
-      <div class="set-label">Sprache</div>
-      <div class="set-line"><select id="sLanguage" class="set-input" aria-label="Sprache">
-        <option value="auto">Automatisch (wie Windows)</option><option value="de">Deutsch</option><option value="en">English</option></select></div>
-      <div class="set-label">Größe der Oberfläche</div>
-      <div class="set-line"><span><b id="sZoomVal">${Math.round(uiZoom * 100)} %</b></span>
-        <span><button class="btn" id="sZoomOut" title="Kleiner (Strg + Minus)">−</button>
-        <button class="btn" id="sZoomIn" title="Größer (Strg + Plus)">+</button>
-        <button class="btn" id="sZoomReset">100 %</button></span></div>
-      <div class="set-help">Überall: <b>Strg + Mausrad</b>, <b>Strg + Plus/Minus</b>, <b>Strg + 0</b> setzt zurück. Die Größe bleibt gespeichert.</div>
-      <div class="set-label">Prüfen</div>
-      <label class="set-toggle"><input type="checkbox" id="sSelftest" ${st.selftest !== false ? "checked" : ""}>
-        <span><b>Selbsttest, wenn das Projekt keine Tests hat</b><small>Bevor das Modell „fertig“ meldet, schreibt es einen kurzen Selbsttest zu deinem Auftrag (mit Randfällen), führt ihn aus und bessert nach. Der Selbsttest wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.</small></span></label>
-      <label class="set-toggle"><input type="checkbox" id="sBeweis" ${st.beweis !== false ? "checked" : ""}>
-        <span><b>Aussagekraft der Tests prüfen</b><small>Prüft im Hintergrund, ob die Tests ohne die Änderung scheitern und absichtlich eingebaute Fehler bemerken. Ob das Modell den Auftrag richtig verstanden hat, zeigt das nicht. Läuft in einer Kopie und ohne Modell. Die eingebauten Fehler gibt es bisher nur für Python unter Windows.</small></span></label>
-      <div class="set-line"><label for="sPlan"><b>Plan zuerst</b></label>
-        <select id="sPlan" class="set-input" style="max-width:260px">
-          <option value="gross" ${(st.plan_mode || "gross") === "gross" ? "selected" : ""}>bei größeren Aufträgen</option>
-          <option value="immer" ${st.plan_mode === "immer" ? "selected" : ""}>bei jedem Änderungsauftrag</option>
-          <option value="nie" ${st.plan_mode === "nie" ? "selected" : ""}>nie</option></select></div>
-      <div class="set-help" style="margin-bottom:8px">Vor größeren Aufträgen schlägt das Modell einen nummerierten Plan vor. Du kannst „Los“ sagen, ihn ändern oder ohne Plan weitermachen.</div>
-      <label class="set-toggle"><input type="checkbox" id="sLint" ${st.lint !== false ? "checked" : ""}>
-        <span><b>Linter und Typprüfer nach jeder Änderung</b><small>Nutzt, was im Projekt oder auf deinem PC schon vorhanden ist (z. B. ruff, mypy, tsc, eslint, go vet, cargo check). Nur neue Fehler gehen ans Modell zurück, alte Warnungen im Projekt bleiben unberührt.</small></span></label>
-      <label class="set-toggle"><input type="checkbox" id="sTaskBranch" ${st.task_branch !== false ? "checked" : ""}>
-        <span><b>Eigener Zweig für jede Aufgabe</b><small>In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst. Aus: Änderungen landen direkt auf dem geöffneten Zweig.</small></span></label>
-      <label class="set-toggle"><input type="checkbox" id="sReview" ${st.rule_review !== false ? "checked" : ""}>
-        <span><b>Zweiter Blick auf die Regeln</b><small>Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.</small></span></label>
-      ${notizSchalter(st)}
-      ${S.sandbox_possible ? T`<label class="set-toggle"><input type="checkbox" id="sSandbox" ${st.sandbox ? "checked" : ""}>
-        <span><b>Schutz vor Versehen: Befehle nur im Projekt schreiben lassen (Versuch)</b><small>Befehle des Modells können dann außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen. Git-Hooks, <code>git submodule</code> und Git Bash laufen damit nicht; in solchen Fällen fragt die App, ob der Befehl einmal ohne Schutz laufen darf. Bei großen Projekten dauert der erste Befehl je Auftrag einige Sekunden länger.</small></span></label>` : ""}
-      <div id="linuxBox"></div>
-      ${meldung.html(st)}
-      <div class="set-label">Screenshots</div>
-      <label class="set-toggle"><input type="checkbox" id="sOcr" ${st.ocr !== false ? "checked" : ""}>
-        <span><b>Text in Bildern erkennen</b><small>Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.</small></span></label>
-      <div class="set-label">Internet-Recherche</div>
-      <div class="set-options">
-        ${[["aus", T("Aus"), T("Das Modell arbeitet nur mit deinem Projekt.")],
-           ["fragen", T("Nachfragen (empfohlen)"), T("Vor jeder Suche und jedem Seitenabruf siehst du, was abgerufen wird.")],
-           ["erlaubt", T("Erlaubt"), T("Suchen und Seiten lesen ohne Rückfrage.")]].map(([v, t, d]) =>
-          `<label class="set-option${(st.web_access || "fragen") === v ? " on" : ""}"><input type="radio" name="sWeb" value="${v}" ${(st.web_access || "fragen") === v ? "checked" : ""}>
-            <span><b>${t}</b><small>${d}</small></span></label>`).join("")}
-      </div>
-      <div class="set-help">Ins Internet gehen nur Suchbegriffe und Adressen. Die formuliert das Modell; bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, sendet die App sie nicht. Adressen im lokalen Netz sind gesperrt.</div>
-      <div class="set-label" style="margin-top:12px">Suchdienst</div>
-      <div class="set-help">${S.web && S.web.key_set ? T("● Ollama-Websuche ist eingerichtet und wird zuerst genutzt.") : T("Ohne Schlüssel sucht AI Code Assistant lokal: in einem unsichtbaren Browserfenster (Edge-Engine) mit der gewählten Suchmaschine – kostenlos, ohne Anmeldung. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster kurz zum Bestätigen.")}</div>
-      <div class="set-line" style="margin-top:6px"><label for="sEngine">Suchmaschine</label>
-        <select id="sEngine">${[["bing", T("Bing (Standard)")], ["google", "Google"], ["duckduckgo", "DuckDuckGo"], ["ecosia", "Ecosia"], ["aus", T("Kein Browserfenster (DuckDuckGo direkt)")]].map(([v, t]) =>
-          `<option value="${v}" ${(st.web_engine || "bing") === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-      ${S.web && S.web.browser === false ? T`<div class="set-help">Das Browserfenster gibt es nur im App-Fenster unter Windows. Hier wird direkt bei DuckDuckGo gesucht.</div>` : ""}
-      <div class="set-help">Hinweis: Die Suchmaschinen erlauben automatische Abfragen in ihren Nutzungsbedingungen eigentlich nicht. Bei gelegentlichen Suchen fällt das kaum auf; für viele Suchen ist ein eigener SearXNG-Server (Erweitert) oder ein Ollama-Schlüssel die saubere Lösung.</div>
-      <div class="set-label" style="margin-top:12px">Ollama-Websuche (optional, kostenpflichtig)</div>
-      <div class="gh-connect" style="margin-top:6px">${S.web && S.web.key_set
-        ? T`<button class="btn" id="sWebKeyDel">Schlüssel entfernen</button>`
-        : T`<input id="sWebKey" type="password" autocomplete="off" placeholder="Ollama-API-Schlüssel">
-           <button class="btn primary" id="sWebKeySave">Speichern</button>
-           <button class="btn" id="sWebKeyGet">Schlüssel erstellen …</button>`}</div>`;
+    return setBlock(T("Darstellung"),
+        setSelect("sLanguage", st.language || "auto", [["auto", T("Automatisch (wie Windows)")], ["de", "Deutsch"], ["en", "English"]],
+          { title: T("Sprache der Oberfläche") })
+        + setRow({ title: T("Größe der Oberfläche"), short: T("Geht überall auch mit <b>Strg + Mausrad</b>."),
+          control: T`<button class="btn" id="sZoomOut" title="Kleiner (Strg + Minus)" aria-label="Kleiner">−</button><b id="sZoomVal" class="set-zoom">${Math.round(uiZoom * 100)} %</b>
+            <button class="btn" id="sZoomIn" title="Größer (Strg + Plus)" aria-label="Größer">+</button><button class="btn" id="sZoomReset" title="Normale Größe (Strg + 0)">Zurücksetzen</button>` }))
+      + setBlock(T("Meldungen"), meldung.html(st))
+      + setBlock(T("Updates"),
+        setRow({ title: "AI Code Assistant", short: `<span id="updBox">${updateStatusHtml()}</span>`,
+          control: T`<span id="updActions">${updateActionsHtml()}</span><button class="btn" id="sCheck">Jetzt nach Updates suchen</button>`,
+          more: S.update && S.update.git ? T("Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>.")
+            : T`Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.` })
+        + setSwitch("sAuto", st.auto_update, { title: T("Automatisch aktualisieren"),
+          short: T("Beim Start nach einer neuen Version suchen und sie installieren. Aktiv nach dem nächsten Neustart.") }), "updates")
+      + '<div id="freigabeBox"></div>';
   }
-  if (tab === "server") {
-    const run = S.backend.running;
-    return T`<h3>Modell-Server</h3>
-      <div class="set-status ${run ? "ok" : "err"}">${run ? T`● Verbunden${S.backend.version ? ` · Ollama ${esc(S.backend.version)}` : ""}` : T("● Nicht erreichbar")}</div>
-      <div class="set-options">
-        <label class="set-option${st.backend === "ollama" ? " on" : ""}"><input type="radio" name="sBackend" value="ollama" ${st.backend === "ollama" ? "checked" : ""}>
-          <span><b>Ollama</b><small>Empfohlen. Läuft im Hintergrund und lädt Modelle auf Knopfdruck.</small></span></label>
-        <label class="set-option${st.backend === "openai" ? " on" : ""}"><input type="radio" name="sBackend" value="openai" ${st.backend === "openai" ? "checked" : ""}>
-          <span><b>Anderer lokaler Server</b><small>OpenAI-kompatibel, z. B. llama-server aus llama.cpp oder LM Studio.</small></span></label>
-      </div>
-      <div class="set-label">Adresse</div>
-      <div class="set-line"><input id="sUrl" class="set-input" aria-label="Adresse des Modell-Servers" value="${esc(st.backend === "ollama" ? st.ollama_url : st.openai_url)}">
-        <button class="btn" id="sUrlSave">Übernehmen</button></div>
-      ${st.backend === "ollama" ? T`<div class="set-help">Standard: http://127.0.0.1:11434</div>
-        <label class="set-toggle"><input type="checkbox" id="sUnload" ${st.unload_on_exit !== false ? "checked" : ""}>
-        <span><b>Modell beim Schließen entladen</b><small>Gibt Grafik- und Arbeitsspeicher sofort frei. Aus: Ollama behält das Modell noch 30 Minuten, der nächste Start geht dann schneller.</small></span></label>
-        <div class="set-label">Speichersparmodus</div><div id="sTune">${tuningHtml() || T('<div class="set-help">Nur unter Windows verfügbar.</div>')}</div>` : ""}`;
+  if (tab === "modell") {
+    const run = S.backend.running, ollama = st.backend === "ollama";
+    return setBlock(T("Aktives Modell"),
+        setRow({ title: esc(st.model || T("keins ausgewählt")),
+          short: T`<span title="${esc(memTitle(st.num_ctx))}">Gedächtnis ${memLevel(st.num_ctx)} (${fmtNum(st.num_ctx)} Token)</span>${st.think === false ? T(" · schnell statt gründlich") : ""}`,
+          control: T`<button class="btn" id="sModels">Modelle verwalten …</button>` })
+        + (ollama ? setSwitch("sUnload", st.unload_on_exit !== false, { title: T("Modell beim Schließen entladen"),
+          short: T("Gibt Grafik- und Arbeitsspeicher sofort frei. Aus: Ollama behält das Modell noch 30 Minuten, der nächste Start geht dann schneller.") }) : ""))
+      + setBlock(T("Modell-Server"), T`<div class="set-pad"><div class="set-status ${run ? "ok" : "err"}">${run ? T`● Verbunden${S.backend.version ? ` · Ollama ${esc(S.backend.version)}` : ""}` : T("● Nicht erreichbar")}</div>
+        ${setChoice("sBackend", st.backend, [["ollama", "Ollama", T("Empfohlen. Läuft im Hintergrund und lädt Modelle auf Knopfdruck.")],
+          ["openai", T("Anderer lokaler Server"), T("OpenAI-kompatibel, z. B. llama-server aus llama.cpp oder LM Studio.")]])}
+        <label class="set-sub" for="sUrl">Adresse</label>
+        <div class="set-line"><input id="sUrl" class="set-input" value="${esc(ollama ? st.ollama_url : st.openai_url)}">
+          <button class="btn" id="sUrlSave">Übernehmen</button></div>
+        ${ollama ? T`<div class="set-help">Standard: http://127.0.0.1:11434</div>` : ""}</div>`, "server")
+      + setBlock(T("Feineinstellungen"),
+        setSelect("sTools", st.tool_mode, [["auto", T("automatisch (empfohlen)")], ["native", T("immer eingebaut")], ["text", T("immer als Text")]],
+          { title: T("Werkzeug-Aufrufe"), short: T("Wie das Modell Dateien liest und Befehle startet. „Immer als Text“ geht mit jedem Modell.") })
+        + (ollama ? setSelect("sMmap", st.ollama_no_mmap === true ? "aus" : st.ollama_no_mmap === false ? "an" : "auto",
+          [["auto", T("automatisch (empfohlen)")], ["aus", T("nie zusätzlich")], ["an", T("immer (Ollama-Standard)")]],
+          { title: T("Modelldatei im Arbeitsspeicher"), short: T("Gilt ab dem nächsten Laden des Modells."),
+            more: T("Automatisch: Passt das Modell ganz in den Grafikspeicher, hält Ollama die Modelldatei nicht zusätzlich im Arbeitsspeicher. Gemessen mit einem 31B-Modell auf 24 GB: 1,9 statt 18,4 GB Arbeitsspeicher, Laden 10 statt 19 Sekunden, Antworten gleich schnell.") })
+          + `<div class="set-pad" id="sTune"><b>${T("Speichersparmodus")}</b>${tuningHtml() || T('<div class="set-help">Nur unter Windows verfügbar.</div>')}</div>` : ""));
   }
-  if (tab === "github") return `<h3>GitHub</h3><div id="ghBox">${githubSettingsHtml()}</div>`;
-  if (tab === "updates") {
-    return T`<h3>Updates</h3>
-      <div class="set-help" id="updBox">${updateStatusHtml()}</div>
-      <label class="set-toggle"><input type="checkbox" id="sAuto" ${st.auto_update ? "checked" : ""}>
-        <span><b>Automatisch aktualisieren</b><small>Beim Start nach einer neuen Version suchen und sie installieren. Aktiv nach dem nächsten Neustart.</small></span></label>
-      <div class="set-line"><button class="btn" id="sCheck">Jetzt nach Updates suchen</button><span id="updActions">${updateActionsHtml()}</span></div>
-      <div class="set-help">${S.update && S.update.git ? T("Der Programmordner ist ein Git-Klon: Updates kommen per <code>git pull</code>.")
-        : T`Updates kommen von GitHub aus <code>${esc(S.update ? S.update.repo : "")}</code>.`}</div>
-      <div id="freigabeBox"></div>`;
+  if (tab === "arbeitsweise") {
+    return setBlock(T("Ablauf"),
+        setSelect("sPlan", st.plan_mode || "gross", [["gross", T("bei größeren Aufträgen")], ["immer", T("bei jedem Änderungsauftrag")], ["nie", T("nie")]],
+          { title: T("Plan zuerst"), short: T("Vor der Arbeit schlägt das Modell einen nummerierten Plan vor. Du kannst „Los“ sagen, ihn ändern oder ohne Plan weitermachen.") })
+        + notizSchalter(st)
+        + setSwitch("sOcr", st.ocr !== false, { title: T("Text in Bildern erkennen"), short: T("Für Modelle, die selbst keine Bilder sehen."),
+          more: T("Kann das Modell keine Bilder sehen, liest AI Code Assistant den Text aus angehängten Screenshots (Texterkennung von Windows, alles bleibt auf deinem Rechner) und gibt ihn dem Modell.") }))
+      + setBlock(T("Ergebnis prüfen"),
+        setSwitch("sLint", st.lint !== false, { title: T("Linter und Typprüfer nach jeder Änderung"), short: T("Neue Fehler gehen gleich ans Modell zurück."),
+          more: T("Nutzt, was im Projekt oder auf deinem PC schon vorhanden ist (z. B. ruff, mypy, tsc, eslint, go vet, cargo check). Nur neue Fehler gehen ans Modell zurück, alte Warnungen im Projekt bleiben unberührt.") })
+        + setSwitch("sSelftest", st.selftest !== false, { title: T("Selbsttest, wenn das Projekt keine Tests hat"), short: T("Das Modell probiert sein Ergebnis aus, bevor es „fertig“ meldet."),
+          more: T("Bevor das Modell „fertig“ meldet, schreibt es einen kurzen Selbsttest zu deinem Auftrag (mit Randfällen), führt ihn aus und bessert nach. Der Selbsttest wird danach gelöscht. Dauert etwas länger, findet aber viele Fehler.") })
+        + setSwitch("sReview", st.rule_review !== false, { title: T("Zweiter Blick auf die Regeln"), short: T("Das Modell vergleicht den fertigen Code noch einmal mit deinem Auftrag."),
+          more: T("Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal mit frischem Kopf und prüft ihn Regel für Regel gegen den Auftrag. Findet es eine Lücke, bessert es nach. Kostet einen zusätzlichen Modellaufruf.") })
+        + setSwitch("sBeweis", st.beweis !== false, { title: T("Aussagekraft der Tests prüfen"), short: T("Kontrolliert im Hintergrund, ob die Tests Fehler überhaupt bemerken."),
+          more: T("Prüft im Hintergrund, ob die Tests ohne die Änderung scheitern und absichtlich eingebaute Fehler bemerken. Ob das Modell den Auftrag richtig verstanden hat, zeigt das nicht. Läuft in einer Kopie und ohne Modell. Die eingebauten Fehler gibt es bisher nur für Python unter Windows.") }))
+      + setBlock(T("Schutz für deinen PC"), (S.sandbox_possible ? setSwitch("sSandbox", st.sandbox, { title: T("Befehle nur im Projekt schreiben lassen (Versuch)"),
+          short: T("Befehle des Modells können dann außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen."),
+          more: T("Git-Hooks, <code>git submodule</code> und Git Bash laufen damit nicht; in solchen Fällen fragt die App, ob der Befehl einmal ohne Schutz laufen darf. Bei großen Projekten dauert der erste Befehl je Auftrag einige Sekunden länger.") }) : "")
+        + '<div id="linuxBox"></div>')
+      + setBlock(T("Grenzen"),
+        setRow({ id: "sSteps", title: T("Max. Schritte pro Aufgabe"), control: `<input id="sSteps" class="set-input" type="number" min="1" max="200" value="${st.max_steps}">` })
+        + setSwitch("sStepsAuto", st.steps_auto !== false, { title: T("Bei Fortschritt von selbst weiterarbeiten"),
+          short: T("Höchstens bis zum Achtfachen der Schritte. Dreht sich das Modell im Kreis, hört es auf und fragt dich.") })
+        + setRow({ id: "sTimeout", title: T("Zeitlimit für Befehle"), short: T("z. B. für Tests; länger laufende Befehle werden abgebrochen."),
+          control: T`<input id="sTimeout" class="set-input" type="number" min="5" max="3600" value="${st.command_timeout}"> Sekunden` }));
+  }
+  if (tab === "internet") {
+    const key = S.web && S.web.key_set;
+    return setBlock(T("Internet-Recherche"), `<div class="set-pad">${setChoice("sWeb", st.web_access || "fragen",
+        [["aus", T("Aus"), T("Das Modell arbeitet nur mit deinem Projekt.")],
+          ["fragen", T("Nachfragen (empfohlen)"), T("Vor jeder Suche und jedem Seitenabruf siehst du, was abgerufen wird.")],
+          ["erlaubt", T("Erlaubt"), T("Suchen und Seiten lesen ohne Rückfrage.")]])}
+        <div class="set-help">${T("Ins Internet gehen nur Suchbegriffe und Adressen. Die formuliert das Modell; bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, sendet die App sie nicht. Adressen im lokalen Netz sind gesperrt.")}</div></div>`)
+      + setBlock(T("Suchdienst"),
+        setSelect("sEngine", st.web_engine || "bing", [["bing", T("Bing (Standard)")], ["google", "Google"], ["duckduckgo", "DuckDuckGo"], ["ecosia", "Ecosia"], ["aus", T("DuckDuckGo ohne Browserfenster")]],
+          { title: T("Suchmaschine"), short: S.web && S.web.browser === false ? T("Das Browserfenster gibt es nur im App-Fenster unter Windows. Hier wird direkt bei DuckDuckGo gesucht.") : T("Kostenlos und ohne Anmeldung, in einem unsichtbaren Browserfenster."),
+            more: T("Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster kurz zum Bestätigen. Die Suchmaschinen erlauben automatische Abfragen in ihren Nutzungsbedingungen eigentlich nicht. Bei gelegentlichen Suchen fällt das kaum auf; für viele Suchen ist ein eigener SearXNG-Server oder ein Ollama-Schlüssel die saubere Lösung.") })
+        + setRow({ id: "sSearx", title: T("Eigene SearXNG-Suche"), short: T("Optional. Wird vor allen anderen Suchdiensten benutzt."),
+          control: T`<input id="sSearx" class="set-input" placeholder="z. B. http://192.168.1.10:8888" value="${esc(st.web_searxng_url || "")}">` })
+        + setRow({ id: key ? "" : "sWebKey", title: T("Ollama-Websuche"), short: key ? T("● Eingerichtet. Wird vor der Suchmaschine benutzt.") : T("Optional und kostenpflichtig, braucht einen Schlüssel von Ollama."),
+          control: key ? T`<button class="btn" id="sWebKeyDel">Schlüssel entfernen</button>`
+            : T`<input id="sWebKey" class="set-input" type="password" autocomplete="off" placeholder="Ollama-API-Schlüssel">
+              <button class="btn" id="sWebKeySave">Speichern</button><button class="btn ghost" id="sWebKeyGet">Schlüssel erstellen …</button>` }));
+  }
+  if (tab === "github") {
+    return setBlock(T("Konto"), `<div class="set-pad" id="ghBox">${githubSettingsHtml()}</div>`)
+      + setBlock(T("Beim Arbeiten"),
+        setSwitch("sTaskBranch", st.task_branch !== false, { title: T("Eigener Zweig für jede Aufgabe"), short: T("Der Hauptzweig bleibt unverändert, bis du den Pull-Request zusammenführst."),
+          more: T("In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig an (ai/…). Aus: Änderungen landen direkt auf dem geöffneten Zweig.") })
+        + setSwitch("sHerkunft", st.herkunft !== false, { title: T("Hinweis auf AI Code Assistant und das KI-Modell"),
+          short: T("Eine Zeile unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat."),
+          more: T("Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Aus: Es steht nichts darunter.") }));
   }
   if (tab === "sprachen") {
-    return T`<h3>Sprachen</h3>
-      <div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
+    return T`<div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
         Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
       <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
   }
   if (tab === "skills") {
-    return T`<h3>Skills</h3>
-      <div class="set-help">Ein Skill ist ein Ordner mit einer Anleitung (<code>SKILL.md</code>). Das Modell sieht Name und
+    return T`<div class="set-help">Ein Skill ist ein Ordner mit einer Anleitung (<code>SKILL.md</code>). Das Modell sieht Name und
         Beschreibung und lädt den Rest nur, wenn er zur Aufgabe passt. Mit <code>/name</code> rufst du ihn selbst auf.
         Skills aus einem Projekt gelten erst, wenn du sie freigegeben hast – nach jeder Änderung erneut.</div>
       <div id="skillBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "rollen") return rollenTeil();        // rollen.js
   if (tab === "datenbank") {
-    return T`<h3>Eigene Datenbank</h3>
-      <div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
+    return T`<div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
         und du wirst <b>vor jedem Zugriff gefragt</b>, auch bei „Alles ohne Nachfrage“. Am sichersten ist ein
         Datenbank-Benutzer, der nur lesen darf. Gelesene Zeilen stehen danach in der Unterhaltung und bei einem
         Cloud-Modell auch beim Anbieter – nimm für den Anfang eine Testdatenbank.</div>
       <div id="dbBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "mcp") {
-    return T`<h3>MCP-Server</h3>
-      <div class="set-help">Über das Model Context Protocol bekommt das Modell Werkzeuge anderer Programme – z. B. Jira,
+    return T`<div class="set-help">Über das Model Context Protocol bekommt das Modell Werkzeuge anderer Programme – z. B. Jira,
         eine Datenbank oder interne Dienste. AI Code Assistant startet sie auf diesem Rechner oder verbindet sich mit einem Server im Netz und fragt
         <b>vor jedem Aufruf</b> nach, auch bei „Alles ohne Nachfrage“. Trage nur Server ein, denen du vertraust.</div>
       <div id="mcpBox"><div class="set-help">Wird geladen …</div></div>`;
   }
-  if (tab === "erweitert") {
-    return T`<h3>Feineinstellungen</h3>
-      <div class="set-help" style="margin-bottom:10px">Die Standardwerte passen für die meisten Fälle.</div>
-      <div class="set-grid">
-        <label for="sTools">Werkzeug-Aufrufe</label>
-        <div><select id="sTools" class="set-input">
-          <option value="auto">automatisch (empfohlen)</option><option value="native">immer die eingebaute Werkzeug-Unterstützung</option>
-          <option value="text">immer Textprotokoll (geht mit jedem Modell)</option></select></div>
-        ${st.backend === "ollama" ? T`<label for="sMmap">Modelldatei im Arbeitsspeicher</label>
-        <div><select id="sMmap" class="set-input">
-          <option value="auto">automatisch (empfohlen)</option>
-          <option value="aus">nie zusätzlich einblenden (use_mmap aus)</option>
-          <option value="an">immer einblenden (Ollama-Standard)</option></select>
-          <div class="set-help">Automatisch: Passt das Modell ganz in den Grafikspeicher, hält Ollama die Modelldatei nicht
-            zusätzlich im Arbeitsspeicher. Gemessen mit einem 31B-Modell auf 24 GB: 1,9 statt 18,4 GB Arbeitsspeicher,
-            Laden 10 statt 19 Sekunden, Antworten gleich schnell. Gilt ab dem nächsten Laden des Modells.</div></div>` : ""}
-        <label for="sSteps">Max. Schritte pro Aufgabe</label>
-        <div><input id="sSteps" class="set-input" type="number" min="1" max="200" value="${st.max_steps}">
-          <label class="check" style="margin-top:6px"><input type="checkbox" id="sStepsAuto" ${st.steps_auto !== false ? "checked" : ""}> Bei Fortschritt von selbst weiterarbeiten</label>
-          <div class="set-help">Solange jeder Abschnitt etwas Neues bringt, macht AI Code Assistant weiter, höchstens bis zum Achtfachen.
-            Dreht sich das Modell im Kreis, hört es auf und fragt dich.</div></div>
-        <label for="sTimeout">Zeitlimit für Befehle</label>
-        <div><input id="sTimeout" class="set-input" type="number" min="5" max="3600" value="${st.command_timeout}"> Sekunden
-          <div class="set-help">z. B. für Tests; länger laufende Befehle werden abgebrochen.</div></div>
-        <label for="sSearx">Eigene SearXNG-Suche</label>
-        <div><input id="sSearx" class="set-input" placeholder="z. B. http://192.168.1.10:8888" value="${esc(st.web_searxng_url || "")}">
-          <div class="set-help">Optional. Wird vor allen anderen Suchdiensten benutzt.</div></div>
-      </div>`;
-  }
   const hw = S.hardware || {};
-  return T`<h3>Über AI Code Assistant</h3>
-    <div class="set-grid">
+  return setBlock("", T`<div class="set-pad"><div class="set-grid">
       <span>Version</span><span>${esc(S.version)}</span>
       <span>Grafikkarte</span><span>${hw.gpu ? `${esc(hw.gpu.name)} · ${hw.gpu.integrated ? T("im Prozessor") : hw.gpu.unified ? T("gemeinsamer Speicher") : String(hw.gpu.vram_gb).replace(".", KOMMA) + " GB"}` : T("nicht erkannt")}</span>
       <span>Arbeitsspeicher</span><span>${hw.ram_gb ? String(hw.ram_gb).replace(".", KOMMA) + " GB" : "–"}</span>
       <span>Unterhaltungen</span><span>${fmtNum((S.sessions || []).length)}</span>
       <span>Datenordner</span><span><code class="set-path">${esc(S.data_dir || "")}</code>
-        <button class="btn" id="sCopyDir" style="margin-left:6px;padding:2px 8px;font-size:12px">Kopieren</button></span>
+        <button class="btn small" id="sCopyDir">Kopieren</button></span>
     </div>
-    <div class="set-help" style="margin-top:10px">Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>),
+    <div class="set-help">Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>),
       Messwerte (<code>messungen.jsonl</code>), der Modellvergleich und das Fehlerprotokoll (<code>logs</code>).
-      Alles bleibt auf deinem Rechner. Schlüssel und Passwörter liegen unter Windows verschlüsselt darin.</div>
-    <div class="set-label">Lizenz</div>
-    <div class="set-help">© 2026 Sebastian Jansen. Open Source unter der Apache-Lizenz 2.0 – Einzelheiten in der Lizenzdatei.
+      Alles bleibt auf deinem Rechner. Schlüssel und Passwörter liegen unter Windows verschlüsselt darin.</div></div>`)
+    + setBlock(T("Fehlerbericht"), `<div class="set-pad">${diagnoseHtml()}</div>`)
+    + setBlock(T("Tastenkürzel"), `<div class="set-pad set-grid set-keys">${[["Enter", T("Senden")], [T("Shift+Enter"), T("Neue Zeile")], [T("Strg+N"), T("Neuer Chat")],
+      ["Esc", T("Dialog schließen")], [T("Strg+Mausrad"), T("Oberfläche größer/kleiner")], [T("Strg+0"), T("Normale Größe")], [T("Strg+Umschalt+M"), T("Code/Chat umschalten")]]
+      .map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`)
+    + setBlock(T("Lizenz"), T`<div class="set-pad"><div class="set-help">© 2026 Sebastian Jansen. Open Source unter der Apache-Lizenz 2.0 – Einzelheiten in der Lizenzdatei.
       Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.</div>
-    <div class="diag-row"><button class="btn ghost" data-notice="license">Lizenz zeigen</button>
-      <button class="btn ghost" data-notice="third">Bestandteile Dritter</button></div>
-    <div class="set-label">Fehlerbericht</div>
-    ${diagnoseHtml()}
-    <div class="set-label">Tastenkürzel</div>
-    <div class="set-grid"><span>Enter</span><span>Senden</span><span>Shift+Enter</span><span>Neue Zeile</span>
-      <span>Strg+N</span><span>Neuer Chat</span><span>Esc</span><span>Dialog schließen</span>
-      <span>Strg+Mausrad</span><span>Oberfläche größer/kleiner</span><span>Strg+0</span><span>Normale Größe</span>
-      <span>Strg+Umschalt+M</span><span>Code/Chat umschalten</span></div>`;
+      <div class="diag-row"><button class="btn small" data-notice="license">Lizenz zeigen</button>
+        <button class="btn small" data-notice="third">Bestandteile Dritter</button></div></div>`);
 }
 
 // ---------------------------------------------------------------- Werkzeuge einrichten (E1)
@@ -1832,15 +1767,16 @@ function pollTools() {
 function linuxHtml(d) {
   const j = d.job || {};
   const msg = j.text ? `<div class="${j.ok ? "set-help" : "mcp-err"}" role="status">${esc(j.text)}</div>` : "";
-  if (j.running) return T`<div class="tools-card"><b>${ic("download")} Linux zum Testen</b>
-    <div class="set-help" role="status">${esc(j.step || T("Einen Moment …"))} Du kannst dabei weiterarbeiten.</div></div>`;
-  if (d.ready) return T`<label class="set-toggle"><input type="checkbox" id="sLinux" ${d.on ? "checked" : ""}>
-      <span><b>Programme in einem Linux testen</b><small>Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst.</small></span></label>
-    ${msg}<div class="tools-actions"><button class="btn small danger" id="linuxWeg">Linux löschen</button></div>`;
-  return T`<div class="tools-card"><b>${ic("download")} Linux zum Testen (freiwillig)</b>
-    <div class="set-help">Das Modell kann Programme und Tests dann in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Der Download ist etwa 500 MB groß, auf der Platte werden daraus rund 2 GB. ${d.wsl || d.docker ? ""
-      : T("Dafür richtet Windows zuerst WSL ein, den Linux-Teil von Microsoft. Das braucht einmal Administratorrechte und einen Neustart.")}</div>
-    ${msg}<div class="tools-actions"><button class="btn primary" id="linuxGo">Einrichten</button></div></div>`;
+  if (j.running) return setRow({ title: T("Linux zum Testen"), short: T`<span role="status">${esc(j.step || T("Einen Moment …"))} Du kannst dabei weiterarbeiten.</span>`, control: "" });
+  if (d.ready) return setSwitch("sLinux", d.on, { title: T("Programme in einem Linux testen"),
+      short: T("Das Modell arbeitet dort nur mit einer Kopie. Dein PC und dein Projekt bleiben unberührt."),
+      more: T("Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst.") })
+    + `<div class="set-pad">${msg}${T`<button class="btn small danger" id="linuxWeg">Linux löschen</button>`}</div>`;
+  return setRow({ title: T("Linux zum Testen (freiwillig)"),
+      short: T`Das Modell kann Programme und Tests dann in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Der Download ist etwa 500 MB groß, auf der Platte werden daraus rund 2 GB. ${d.wsl || d.docker ? ""
+        : T("Dafür richtet Windows zuerst WSL ein, den Linux-Teil von Microsoft. Das braucht einmal Administratorrechte und einen Neustart.")}`,
+      control: T`<button class="btn" id="linuxGo">Einrichten</button>` })
+    + (msg && `<div class="set-pad">${msg}</div>`);
 }
 
 let linuxPoll = null;
@@ -2126,18 +2062,22 @@ async function fillLanguages() {
 
 function openSettings(tab) {
   if (typeof tab === "string") {
-    // alte Seitennamen (z. B. „github“) führen zur Seite, die diesen Abschnitt enthält
-    const group = Object.keys(SETTINGS_PARTS).find((g) => g === tab || SETTINGS_PARTS[g].includes(tab)) || "allgemein";
-    settingsTab = group;
-    settingsJump = group === tab ? "" : tab;
+    settingsTab = SETTINGS_JUMP[tab] || (SETTINGS_PAGES.some(([k]) => k === tab) ? tab : "allgemein");
+    settingsJump = SETTINGS_JUMP[tab] ? tab : "";
   }
   $("drawer").hidden = true;
+  const show = (k) => { settingsTab = k; renderSettingsTab(); $("setBody").scrollTop = 0; };
   openModal(T`<div class="settings">
-    <nav class="set-nav"><h2>Einstellungen</h2>${SETTINGS_TABS.map(([k, t]) => `<button data-tab="${k}">${esc(t)}</button>`).join("")}</nav>
-    <div class="set-body"><div id="setBody"></div>
-      <div class="modal-actions set-foot"><span class="set-saved" id="setSaved"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
-  $("modalCard").classList.add("wide");
-  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { settingsTab = b.dataset.tab; renderSettingsTab(); $("modalCard").scrollTop = 0; }));
+    <nav class="set-nav" aria-label="Einstellungen"><h2>Einstellungen</h2>${SETTINGS_NAV.map(([name, pages]) =>
+      `<div class="set-navgroup">${name ? `<div class="set-navhead">${name}</div>` : ""}${pages.map(([k, t, icon]) => `<button type="button" data-tab="${k}">${ic(icon)}<span>${t}</span></button>`).join("")}</div>`).join("")}
+      <select id="setPick" aria-label="Bereich">${SETTINGS_NAV.map(([name, pages]) => {
+        const o = pages.map(([k, t]) => `<option value="${k}">${t}</option>`).join("");
+        return name ? `<optgroup label="${name}">${o}</optgroup>` : o;
+      }).join("")}</select></nav>
+    <div class="set-main"><h3 id="setTitle"></h3><div id="setBody"></div>
+      <div class="set-foot"><span class="set-saved" id="setSaved" role="status"></span><button class="btn" id="sClose">Fertig</button></div></div></div>`);
+  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+  $("setPick").onchange = (e) => show(e.target.value);
   $("sClose").onclick = closeModal;
   renderSettingsTab();
 }
@@ -2155,8 +2095,13 @@ async function saveSetting(values, rerender = false) {
 function renderSettingsTab() {
   const body = $("setBody");
   if (!body) return;
-  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === settingsTab));
-  body.innerHTML = settingsSection(settingsTab);
+  $("modalCard").querySelectorAll("[data-tab]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.tab === settingsTab);
+    if (b.dataset.tab === settingsTab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  $("setPick").value = settingsTab;
+  $("setTitle").textContent = SETTINGS_PAGES.find(([k]) => k === settingsTab)[1];
+  body.innerHTML = settingsPage(settingsTab);
   if (settingsJump) { const t = $("setp-" + settingsJump); settingsJump = ""; if (t) requestAnimationFrame(() => t.scrollIntoView({ block: "start" })); }
   body.querySelectorAll('input[name="sBackend"]').forEach((r) => (r.onchange = () => saveSetting({ backend: r.value }, true)));
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
@@ -2187,12 +2132,12 @@ function renderSettingsTab() {
     $("sZoomReset").onclick = () => setZoom(1);
   }
   if ($("sLanguage")) {
-    $("sLanguage").value = S.settings.language || "auto";
     $("sLanguage").onchange = async (e) => { await saveSetting({ language: e.target.value }); location.reload(); };   // feste Texte entstehen beim Laden
   }
   if ($("sPlan")) $("sPlan").onchange = (e) => saveSetting({ plan_mode: e.target.value });
   if ($("sLint")) $("sLint").onchange = (e) => saveSetting({ lint: e.target.checked });
   if ($("sTaskBranch")) $("sTaskBranch").onchange = (e) => saveSetting({ task_branch: e.target.checked });
+  if ($("sHerkunft")) $("sHerkunft").onchange = (e) => saveSetting({ herkunft: e.target.checked });
   if ($("sNotify")) $("sNotify").onchange = (e) => saveSetting({ notify_done: e.target.checked });
   if ($("sNotizen")) $("sNotizen").onchange = (e) => saveSetting({ notizen: e.target.checked });
   if ($("sSandbox")) $("sSandbox").onchange = (e) => saveSetting({ sandbox: e.target.checked });
@@ -2200,7 +2145,7 @@ function renderSettingsTab() {
   if ($("sSelftest")) $("sSelftest").onchange = (e) => saveSetting({ selftest: e.target.checked });
   if ($("sBeweis")) $("sBeweis").onchange = (e) => saveSetting({ beweis: e.target.checked });
   if ($("sOcr")) $("sOcr").onchange = (e) => saveSetting({ ocr: e.target.checked });
-  document.querySelectorAll('input[name="sWeb"]').forEach((r) => (r.onchange = () => saveSetting({ web_access: r.value }, true)));
+  document.querySelectorAll('input[name="sWeb"]').forEach((r) => (r.onchange = () => saveSetting({ web_access: r.value })));
   if ($("sWebKeySave")) $("sWebKeySave").onclick = () => { const k = $("sWebKey").value.trim(); if (k) saveSetting({ web_ollama_key: k }, true); };
   if ($("sWebKeyDel")) $("sWebKeyDel").onclick = () => saveSetting({ web_ollama_key: "" }, true);
   if ($("sWebKeyGet")) $("sWebKeyGet").onclick = () => openUrl("https://ollama.com/settings/keys");
@@ -2208,10 +2153,8 @@ function renderSettingsTab() {
   if ($("sSearx")) $("sSearx").onchange = (e) => saveSetting({ web_searxng_url: e.target.value.trim() });
   if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
   bindUpdateActions();
-  if ($("sTools")) { $("sTools").value = S.settings.tool_mode; $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value }); }
+  if ($("sTools")) $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value });
   if ($("sMmap")) {
-    const m = S.settings.ollama_no_mmap;
-    $("sMmap").value = m === true ? "aus" : m === false ? "an" : "auto";
     $("sMmap").onchange = (e) => saveSetting({ ollama_no_mmap: { auto: "auto", aus: true, an: false }[e.target.value] });
   }
   if ($("sStepsAuto")) $("sStepsAuto").onchange = (e) => saveSetting({ steps_auto: e.target.checked });
@@ -3188,7 +3131,7 @@ function handle(ev) {
       const t = turnCtx(ev.turn);
       if (!t.text) { workClose(t); t.text = el("div", "md"); t.textRaw = ""; t.el.appendChild(t.text); }
       t.textRaw += ev.delta;
-      if (!t.raf) t.raf = requestAnimationFrame(() => { t.raf = 0; if (t.text) t.text.innerHTML = md(t.textRaw); scrollDown(); });
+      if (!t.raf) t.raf = requestAnimationFrame(() => { t.raf = 0; if (t.text) t.text.innerHTML = md(t.textRaw, true); scrollDown(); });
       setThinking(t, false);
       break;
     }
