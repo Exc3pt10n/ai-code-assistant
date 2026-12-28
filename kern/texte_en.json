@@ -854,6 +854,7 @@
  "{0} auf {1} · {2} Datei{3}": "{0} on {1} · {2} {2|file|files}",
  "{0} (von {1})": "{0} (from {1})",
  "Titel fehlt": "Title missing",
+ "Verweis auf die Issues fehlt noch": "Reference to the issues still missing",
  "auf {0} – erst einen Zweig anlegen": "on {0} – create a branch first",
  "keine neuen Commits": "no new commits",
  "GitHub nicht verbunden": "GitHub not connected",

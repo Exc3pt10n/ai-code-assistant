@@ -50,6 +50,24 @@ def stop_everything():
             pass
 
 
+def entziffern(roh: bytes, tabelle: str = "oem" if os.name == "nt" else "") -> str:
+    """Ausgabe eines Befehls als Text. Programme schreiben meist UTF-8, cmd.exe selbst aber in der Zeichentabelle der Konsole:
+    Aus „übernommen“ wurde „�bernommen“ (gesehen 28.12.2026). Entschieden wird je Zeile, beides kann gemischt vorkommen."""
+    try:
+        return roh.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    if not tabelle:
+        return roh.decode("utf-8", "replace")
+
+    def zeile(z: bytes) -> str:
+        try:
+            return z.decode("utf-8")
+        except UnicodeDecodeError:              # mit gültigen UTF-8-Zeichen daneben ist nur eines abgeschnitten
+            return z.decode("utf-8" if re.search(rb"[\xc3-\xf4][\x80-\xbf]", z) else tabelle, "replace")
+    return "\n".join(map(zeile, roh.split(b"\n")))
+
+
 class Ausgabe:
     """Ausgabe eines Befehls laufend mitlesen. Als ein Stück gelesen ging alles verloren, wenn ein Kindprozess
     weiterlief (Build-Server) – und eine endlose Ausgabe füllte den Speicher. Anfang und Ende bleiben erhalten."""
@@ -253,14 +271,14 @@ class ProgramManager:
                 partial += chunk
                 *lines, partial = partial.split(b"\n")
                 for ln in lines:
-                    prog._add(self.verbergen(ln.rstrip(b"\r").decode("utf-8", "replace")))
+                    prog._add(self.verbergen(entziffern(ln.rstrip(b"\r"))))
                 if len(partial) > MAX_LINE * 4:          # Fortschrittsbalken ohne Zeilenende
-                    prog._add(self.verbergen(partial.decode("utf-8", "replace")))
+                    prog._add(self.verbergen(entziffern(partial)))
                     partial = b""
         except (OSError, ValueError):
             pass
         if partial.strip():
-            prog._add(self.verbergen(partial.rstrip(b"\r").decode("utf-8", "replace")))
+            prog._add(self.verbergen(entziffern(partial.rstrip(b"\r"))))
         prog.done.set()
 
     def _watch(self, prog: Program):
