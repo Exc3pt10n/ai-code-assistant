@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.38.0 – 28.12.2026
+
+**Neu**
+- **VSTO als Plugin:** AICA kennt sich jetzt mit Add-ins für Excel, Word, Outlook und PowerPoint aus, die mit den Visual Studio Tools for Office gebaut sind. Nach einer Änderung übersetzt es sie mit dem MSBuild aus Visual Studio, ohne das Add-in zu signieren oder in Office einzutragen. Dafür muss in Visual Studio die Office-Entwicklung installiert sein.
+- **Fehler, die der Compiler nicht meldet:** Bei solchen Add-ins erkennt AICA neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt, nicht öffentlich ist oder die falschen Angaben hat. Office meldet das nicht, der Knopf tut einfach nichts.
+
+**Behoben**
+- **C#-Prüfung bei Office-Add-ins:** AICA startete dort nach Änderungen `dotnet build`, das solche Projekte nicht bauen kann, und zeigte die Prüfung trotzdem als erledigt an. Außerdem verlangte es einen Selbsttest, der dort nie laufen konnte.
+
 ## 0.35.0 – 28.12.2026
 
 **Neu**

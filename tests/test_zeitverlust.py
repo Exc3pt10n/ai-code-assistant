@@ -39,7 +39,7 @@ def _projekt(tmp_path, gruen=True):
     skript.chmod(0o755)
     proj = Project(str(p))
     proj.detect_test_command = lambda: "pruefer test"
-    proj.verify_command = lambda: ("pruefer test", "tests")
+    proj.verify_command = lambda *_: ("pruefer test", "tests")
     return proj, f'export PATH="{bin_}:$PATH" && '
 
 
@@ -135,7 +135,9 @@ def _verweis(ziel):
     return f'<PackageReference Include="xunit" />\n<ProjectReference Include="..\\{ziel}\\{ziel}.csproj" />\n'
 
 
-def test_tests_next_to_an_excel_addin_are_found(tmp_path):
+def test_tests_next_to_an_excel_addin_are_found(tmp_path, monkeypatch):
+    from kern.plugins.vsto import addin
+    monkeypatch.setattr(addin, "msbuild", lambda: None)
     p = _anlegen(tmp_path / "a", {"X.sln": "", "X/X.csproj": VSTO, "X.Core/X.Core.csproj": SDK.format(""),
                                   "X.Tests/X.Tests.csproj": SDK.format(_verweis("X.Core"))})
     assert p.verify_command() == ('dotnet test "X.Tests/X.Tests.csproj"', "tests")

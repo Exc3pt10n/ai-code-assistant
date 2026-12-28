@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .schnittstelle import App, Lage, Nachschlagewerk, Plugin, Pruefung, Werkzeug, lies_datei
 
-ORDNER = ("iobroker", "sap")
+ORDNER = ("iobroker", "sap", "vsto")
 
 
 @lru_cache(maxsize=1)
@@ -133,6 +133,11 @@ def pruefer(root: Path, changes: dict, zeilen: dict, vertraut: bool, weg=frozens
             nachher = stand(neu)
             out.setdefault(name, []).extend(lint._new_only(nachher, stand(alt)) if nachher else [])
     return list(out.items())
+
+
+def pruefbefehl(root, settings) -> str | None:
+    """Befehl zum Übersetzen, wenn das Projekt keine Tests hat und der Kern keinen kennt."""
+    return next((b for p in aktive(root, settings, "pruefbefehl") if (b := p.pruefbefehl(Path(root)))), None)
 
 
 def nach_hochladen(kasten, pull_request: bool) -> list[tuple[str, str]]:
