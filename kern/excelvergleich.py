@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import re
 from dataclasses import dataclass, field
 
 from . import exceldatei as xl, sprache
@@ -274,6 +275,7 @@ class Befund:
     text: str            # für das Modell
     kurz: str            # Zeile am Schritt
     hinweis: str         # für den Nutzer
+    falsch: bool = False  # verglichen, und es stimmt nicht (statt: nichts zu vergleichen oder kein Beleg)
 
 
 def _code_text(w) -> str:
@@ -301,6 +303,20 @@ def ohne_faelle(p: Plan) -> Befund:
                   sprache.t("Kein Vergleich mit Excel möglich: Für {0} gibt es keine verwertbaren Ergebnisse in der Datei.", p.ziel.text()))
 
 
+_RUNDEN = re.compile(r"\bROUND\(.*,\s*(\d{1,2})\)", re.I | re.S)
+
+
+def _nur_gerundet(b, falsch: list) -> int:
+    """Weicht alles um genau eine letzte Stelle ab, die ROUND in Excel lässt? Dann die Zahl der Stellen, sonst 0.
+
+    Gesehen 27.12.2026: 2150,625 wird in Excel 2150,63, in Python 2150,62. Das Modell hielt das für unvermeidbar."""
+    stellen = {int(m[1]) if (m := _RUNDEN.search(b.formel(q) or "")) else 0 for q, _, _ in falsch}
+    if len(stellen) != 1 or not (n := stellen.pop()):
+        return 0
+    return n if all(isinstance(b.werte[q], float) and isinstance(w, (int, float)) and not isinstance(w, bool)
+                    and abs(b.werte[q] - w) < 1.01 * 10 ** -n for q, _, w in falsch) else 0
+
+
 def auswerten(p: Plan, werte: list) -> Befund:
     ort = p.ziel.text()
     n = len(p.zellen)
@@ -326,6 +342,11 @@ def auswerten(p: Plan, werte: list) -> Befund:
             zeilen.append(f"  … (+{len(falsch) - 8})")
         if all(isinstance(b.werte[q], float) and isinstance(w, (int, float)) and abs(b.werte[q] - w) < 0.0051 for q, _, w in falsch):
             zeilen.append("All differences are tiny: check where the workbook rounds and where your code rounds.")
+        elif stellen := _nur_gerundet(b, falsch):
+            zeilen.append(f"Only the rounding differs. Excel's ROUND rounds halves away from zero and ignores binary noise after 15 digits, "
+                          f"round() in Python and similar functions do not. This is an error in the code, fix it. In Python: "
+                          f"float(Decimal(f\"{{x:.15g}}\").quantize(Decimal(\"1e-{stellen}\"), ROUND_HALF_UP)) with "
+                          "'from decimal import Decimal, ROUND_HALF_UP'.")
         arten = {b.muster(q) if q in b.formeln else "" for q, _, _ in falsch}
         if len(falsch) < n / 2 and len({b.muster(q) if q in b.formeln else "" for q in p.zellen}) > 1:
             zeilen.append(f"The range contains different formulas; {len(arten)} of them are affected: "
@@ -367,4 +388,4 @@ def auswerten(p: Plan, werte: list) -> Befund:
         hinweis += " " + sprache.t("{0} Zellen ohne verwertbares Ergebnis zählen nicht mit.", gezaehlt - n)
     if not falsch and schwach:
         hinweis += " " + sprache.t("Alle Ergebnisse sind gleich, das belegt wenig.")
-    return Befund(not falsch and not p.zweifel, "\n".join(zeilen), kurz, hinweis)
+    return Befund(not falsch and not p.zweifel, "\n".join(zeilen), kurz, hinweis, bool(falsch))

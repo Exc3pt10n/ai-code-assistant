@@ -6,6 +6,8 @@ Newest version first. The “What's new” window in the app shows the sections 
 
 **Improved**
 - **Clearer messages when comparing with Excel:** If the call does not fit the code, for example because an input is missing, the app now tells the model exactly that and names the right cells. Before, it only said that all cells differ. If the code stops with an error, the line with the error is shown.
+- **No extra self-test after the comparison:** Once the code from `/excel … as Python` has been compared with Excel, the model no longer writes its own test. In one trial that took more than an hour. If a result is missing or does not match yet, the app asks once and names it for you at the end. After a fix, it repeats earlier comparisons itself.
+- **Rounding like Excel:** If a result only differs in rounding, the app tells the model how Excel rounds and how to reproduce it.
 
 ## 0.30.78 – December 27, 2026
 

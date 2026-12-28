@@ -341,9 +341,15 @@ def eingaben(m: Mappe, ziel: Bereich) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def fahrplan(m: Mappe) -> str:
+def unverglichen(m: Mappe, ziele: list[Bereich]) -> list[Gruppe]:
+    """Formelgruppen, von denen keine einzige Zelle in einem der verglichenen Bereiche liegt."""
+    return [g for g in gruppen(m) if not any(a.blatt == r.blatt and a.z1 <= r.z2 and r.z1 <= a.z2 and a.s1 <= r.s2 and r.s1 <= a.s2
+                                             for a in g.bereiche for r in ziele)]
+
+
+def fahrplan(m: Mappe, nur: list[Gruppe] | None = None) -> str:
     """Welche Ergebnisse lassen sich womit vergleichen? Eine Zeile je Formelgruppe."""
-    zeilen, alle = [], gruppen(m)
+    zeilen, alle = [], gruppen(m) if nur is None else nur
     for g in alle[:12]:
         z, s = [p[0] for p in g.zellen], [p[1] for p in g.zellen]
         ziel = Bereich(g.blatt, min(z), min(s), max(z), max(s))

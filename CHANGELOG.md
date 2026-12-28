@@ -6,6 +6,8 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Verbessert**
 - **Klarere Meldungen beim Vergleich mit Excel:** Passt der Aufruf nicht zum Code, etwa weil eine Eingabe fehlt, sagt die App das dem Modell jetzt genau und nennt die passenden Zellen. Vorher hieß es nur, alle Zellen weichen ab. Bricht der Code ab, steht die Zeile mit dem Fehler dabei.
+- **Kein zusätzlicher Selbsttest nach dem Vergleich:** Ist der Code aus `/excel … als Python` mit Excel verglichen, schreibt das Modell keinen eigenen Test mehr. In einem Versuch dauerte der über eine Stunde. Fehlt ein Ergebnis oder stimmt es noch nicht, fragt die App einmal nach und nennt es dir am Ende. Nach einer Korrektur wiederholt sie frühere Vergleiche selbst.
+- **Runden wie Excel:** Weicht ein Ergebnis nur beim Runden ab, erklärt die App dem Modell, wie Excel rundet und wie es das nachbaut.
 
 ## 0.30.78 – 27.12.2026
 

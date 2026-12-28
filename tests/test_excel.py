@@ -355,6 +355,66 @@ def test_code_with_comparison(datei, tmp_path):
     assert any("19 von 19 Zellen stimmen" in t for t in h) and not any("nicht mit den Werten" in t for t in h), h
 
 
+BETRAG = """
+from decimal import Decimal, ROUND_HALF_UP
+
+
+def betrag(menge, preis, rabatt):
+    return float(Decimal(f"{menge * preis * (1 - rabatt):.15g}").quantize(Decimal("1e-2"), ROUND_HALF_UP))
+"""
+RUF_D = ("check_excel", {"path": "preise.xlsx", "result": "Aufträge!D2:D21", "arguments": ARGS, "function": "regeln.py:rabatt"})
+RUF_E = ("check_excel", {"path": "preise.xlsx", "result": "Aufträge!E2:E21", "function": "regeln.py:betrag",
+                         "arguments": {"menge": "Aufträge!B2:B21", "preis": "Aufträge!C2:C21", "rabatt": "Aufträge!D2:D21"}})
+
+
+def _karte(e):
+    return next(x["result"] for x in reversed(e) if x["type"] == "turn_end")
+
+
+def test_complete_comparison_replaces_the_self_test(datei, tmp_path):
+    ag, be, e = _agent(datei.parent, tmp_path, [
+        ("read_excel", {"path": "preise.xlsx"}), ("write_file", {"path": "regeln.py", "content": GUT + BETRAG}), RUF_D, RUF_E]
+        + ["Fertig."] * 6, "/excel preise.xlsx als Python", max_steps=14, selftest=True)
+    assert _karte(e)["check"] == "excel" and _karte(e)["ok"] is True, _karte(e)
+    assert not any("Selbsttest" in t or "Nicht mit Excel" in t for t in _hinweise(e)), _hinweise(e)
+
+
+def test_open_comparisons_are_asked_for_and_named(datei, tmp_path):
+    falsch = GUT + "\n\ndef betrag(menge, preis, rabatt):\n    return menge * preis\n"
+    lauf = [("read_excel", {"path": "preise.xlsx"}), ("write_file", {"path": "regeln.py", "content": falsch}), RUF_D]
+    ag, _, e = _agent(datei.parent, tmp_path, lauf + ["Fertig."] * 6, "/excel preise.xlsx als Python", max_steps=14, selftest=True)
+    assert any("have not been compared with Excel yet:\n- result Aufträge!E2:E21" in str(m["content"]) for m in ag.history if m["role"] == "user")
+    assert "Nicht mit Excel verglichen: Aufträge!E2:E21." in _hinweise(e) and _karte(e)["check"] != "excel"
+    (datei.parent / "regeln.py").unlink()
+    ag, _, e = _agent(datei.parent, tmp_path, lauf + [RUF_E] + ["Fertig."] * 6, "/excel preise.xlsx als Python", max_steps=14, selftest=True)
+    assert any("still differ from Excel: Aufträge!E2:E21" in str(m["content"]) for m in ag.history if m["role"] == "user")
+    assert _karte(e)["check"] == "excel" and _karte(e)["ok"] is False
+    assert "Diese Ergebnisse weichen noch von Excel ab: Aufträge!E2:E21." in _hinweise(e)
+
+
+def test_earlier_comparisons_are_repeated_after_a_change(datei, tmp_path):
+    # Die Korrektur am Betrag macht den schon verglichenen Rabatt kaputt: Der alte Erfolg darf nicht stehen bleiben
+    ag, _, e = _agent(datei.parent, tmp_path, [
+        ("read_excel", {"path": "preise.xlsx"}), ("write_file", {"path": "regeln.py", "content": GUT + BETRAG}), RUF_D,
+        ("write_file", {"path": "regeln.py", "content": GUT.replace(">=", ">") + BETRAG}), RUF_E]
+        + ["Fertig."] * 6, "/excel preise.xlsx als Python", max_steps=14, selftest=True)
+    assert _karte(e)["ok"] is False and any("weichen noch von Excel ab: Aufträge!D2:D21" in t for t in _hinweise(e)), _hinweise(e)
+
+
+def test_rounding_like_excel_is_explained(tmp_path):
+    def werte(f):
+        return [f(x["menge"] * x["preis"]) for x in p.faelle]
+    a = {"A1": "Menge", "B1": "Preis", "C1": "Betrag"}
+    for i, (menge, preis, betrag) in enumerate([(1.0, 0.125, 0.13), (1.0, 0.375, 0.38), (3.0, 0.375, 1.13), (2.0, 1.0, 2.0)], 2):
+        a |= {f"A{i}": menge, f"B{i}": preis, f"C{i}": (f"ROUND(A{i}*B{i},2)", betrag)}
+    p = ev.planen(xl.lesen(schreibe(tmp_path / "r.xlsx", {"T": a})), "T!C2:C5", {"menge": "T!A2:A5", "preis": "T!B2:B5"})
+    b = ev.auswerten(p, werte(lambda x: round(x, 2)))
+    assert not b.ok and "Only the rounding differs" in b.text and 'quantize(Decimal("1e-2"), ROUND_HALF_UP)' in b.text
+    from decimal import Decimal, ROUND_HALF_UP
+    assert ev.auswerten(p, werte(lambda x: float(Decimal(f"{x:.15g}").quantize(Decimal("1e-2"), ROUND_HALF_UP)))).ok       # der Rat stimmt
+    assert "Only the rounding" not in ev.auswerten(p, werte(lambda x: x + 1)).text
+
+
 def test_python_order_gets_no_plan_question_and_no_abap_rules(datei, tmp_path):
     # Der Auftrag nennt seine Schritte selbst; eine Plan-Frage hielt ihn auf, bevor die Datei gelesen war
     ag, be, e = _agent(datei.parent, tmp_path, [("read_excel", {"path": "preise.xlsx"})] + ["Fertig."] * 4,
