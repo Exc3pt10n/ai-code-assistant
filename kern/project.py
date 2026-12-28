@@ -98,6 +98,7 @@ class Project:
         self.last_index_ms = 0.0
         self.version = 0  # steigt bei jeder inhaltlichen Änderung
         self._deps = None  # Abhängigkeits-Index (V1), erst bei Bedarf
+        self.plugins_aus = frozenset  # () → ausgeschaltete Plugins; der Agent setzt hier die Einstellung ein
 
     # ---------- Cache ----------
     def _load_cache(self):
@@ -415,10 +416,9 @@ class Project:
             return f"{self._maven()} -q test"
         if self._has("build.gradle", "build.gradle.kts") and java_tests:
             return f"{self._gradle()} test"
-        if any(p.lower().endswith(".abap") for p in self.files):
-            from . import abapunit
-            if abapunit.ready() and abapunit.has_tests(r):
-                return abapunit.command(abapunit.tools_dir())     # ABAP-Unit lokal (Transpiler, Sprint 12)
+        from . import plugins
+        if vom_plugin := plugins.testbefehl(r, self.files, self.plugins_aus()):
+            return vom_plugin
         if self._dotnet_buildable() and any(self._is_dotnet_test(p) for p in self.files if p.endswith(".csproj")):
             return self._dotnet_cmd("test")
         if einzeln := self._dotnet_test_projects():

@@ -11,7 +11,7 @@ import inspect
 from functools import lru_cache
 from pathlib import Path
 
-from .schnittstelle import App, Lage, Nachschlagewerk, Plugin, Pruefung, Werkzeug, lies_datei
+from .schnittstelle import App, Baustein, Lage, Nachschlagewerk, Plugin, Pruefung, Testwerk, Werkzeug, lies_datei
 
 ORDNER = ("iobroker", "sap")
 
@@ -91,6 +91,43 @@ def sprachregeln(settings, dateien: list[str], lies, sql_dialekt: str | None) ->
     return "".join(p.sprachregeln(dateien, lies, sql_dialekt) for p in angeschaltet(aus(settings)))
 
 
+def auftragsregeln(settings, dateien: list[str], text: str) -> list[str]:
+    return [r for p in angeschaltet(aus(settings)) if (r := p.auftragsregeln(dateien, text))]
+
+
+# ---------------------------------------------------------------- Tests und Programme
+def testwerke(weg=frozenset()) -> list[Testwerk]:
+    return [t for p in angeschaltet(weg) for t in p.testwerke]
+
+
+def testwerk(sprache: str) -> Testwerk | None:
+    return next((t for t in testwerke() if t.sprache == sprache), None)
+
+
+def testwerk_von(befehl: str | None) -> Testwerk | None:
+    """Gehört dieser Testbefehl einem Plugin?"""
+    return next((t for t in testwerke() if t.programm in (befehl or "")), None)
+
+
+def testbefehl(root: Path, dateien, weg=frozenset()) -> str | None:
+    for t in testwerke(weg):
+        if any(d.lower().endswith(t.endung) for d in dateien) and t.bereit() and t.hat_tests(root):
+            return t.befehl()
+    return None
+
+
+def bausteine(weg=frozenset()) -> list[Baustein]:
+    return [b for p in angeschaltet(weg) for b in p.bausteine]
+
+
+def sprachzeilen(da, punkt, weg=frozenset()) -> list[dict]:
+    return [z for p in angeschaltet(weg) for z in p.sprachzeilen(da, punkt)]
+
+
+def messumgebung() -> dict[str, str]:
+    return {k: v for p in alle() for k, v in p.messumgebung().items()}
+
+
 # ---------------------------------------------------------------- Nachschlagen
 def werke(weg=frozenset()) -> list[Nachschlagewerk]:
     return [w for p in angeschaltet(weg) for w in p.werke]
@@ -122,7 +159,14 @@ def pruefer(root: Path, changes: dict, zeilen: dict, vertraut: bool, weg=frozens
     out: dict[str, list] = {}
     da = {rel: v for rel, v in changes.items() if v[1] is not None}
     for p in angeschaltet(weg):
-        if (r := p.pruefprogramm(Pruefung(root, tuple(da), vertraut))) is not None:
+        lauf = Pruefung(root, tuple(da), vertraut)
+        for vergleich in p.vergleiche:
+            if (r := vergleich(lauf, {rel: v[1] for rel, v in da.items()})) is None:
+                continue
+            vorher = {rel: v[0] for rel, v in da.items() if v[0] is not None}
+            alt = vergleich(lauf, vorher) if r[1] and vorher else None
+            out[r[0]] = lint._new_only([lint.Issue(r[0], *f) for f in r[1]], [lint.Issue(r[0], *f) for f in alt[1]] if alt else [])
+        if (r := p.pruefprogramm(lauf)) is not None:
             out[r[0]] = [i for f in r[1] if lint._in_changes(i := lint.Issue(r[0], *f), zeilen)]
         for rel, (alt, neu) in da.items():
             if lint._is_selftest(rel) or not (name := p.dateipruefung(root, rel, neu)):

@@ -7,7 +7,7 @@ lädt die App einmal in ihren Datenordner – nur nach Zustimmung des Nutzers (E
 Grenzen, ehrlich: open-abap bildet nur einen Teil des SAP-Standards nach (keine Datenbanktabellen des Systems,
 keine Funktionsbausteine aus dem SAP-Standard). Reine Logik in Klassen lässt sich gut prüfen.
 
-Die Datei läuft auch als eigenständiges Skript (nur Standardbibliothek), so wie ein Testbefehl:
+Die Datei läuft auch als eigenes Programm, denn sie ist der Testbefehl:
     python abapunit.py --tools <Werkzeugordner>
 im Projektordner. Exit-Code 0 = alle Tests bestanden, 1 = Test fehlgeschlagen, 2 = Übersetzung gescheitert,
 3 = ABAP-Unit nicht eingerichtet.
@@ -27,7 +27,11 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from . import sprache
+if __package__:
+    from ... import sprache
+else:                                        # als Testbefehl gestartet: Das Paket liegt drei Ordner höher
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from kern import sprache
 
 VERSION = "2.15.3"                                           # @abaplint/transpiler-cli und @abaplint/runtime
 OAC_REPO = "https://github.com/open-abap/open-abap-core"
@@ -40,7 +44,7 @@ TIMEOUT = 300
 
 def tools_dir() -> Path:
     """Werkzeugordner im Datenordner der App (nur aus der App heraus aufrufen)."""
-    from .config import data_dir
+    from ...config import data_dir
     return data_dir() / "werkzeuge" / "abap-unit"
 
 
@@ -63,7 +67,7 @@ def _npm() -> str | None:
 
 def _git_da() -> bool:
     try:
-        from .gitsicher import verfuegbar
+        from ...gitsicher import verfuegbar
     except ImportError:                      # als eigenes Programm gestartet (siehe command): wird dort nicht gebraucht
         return False
     return verfuegbar()
@@ -216,7 +220,8 @@ def run(root: Path, tools: Path, timeout: int = TIMEOUT) -> tuple[int, str]:
         if not n:
             return 0, sprache.t("Keine ABAP-Dateien gefunden.")
         renamed = _globals_to_local(work / "src")
-        lib = ({"folder": str(_lib(tools).resolve()), "files": "/src/**"} if (_lib(tools) / "src").is_dir()
+        # Der Transpiler hängt „folder“ an seinen Arbeitsordner an: Ein ganzer Pfad liefe ins Leere (gesehen 28.12.2026)
+        lib = ({"folder": os.path.relpath(_lib(tools), work).replace(os.sep, "/"), "files": "/src/**"} if (_lib(tools) / "src").is_dir()
                else {"url": OAC_REPO, "ref": OAC_COMMIT})
         cfg = {"input_folder": "src", "input_filter": [], "output_folder": "out", "libs": [lib],
                "write_unit_tests": True, "write_source_map": False,

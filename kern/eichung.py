@@ -25,7 +25,7 @@ from math import comb
 from pathlib import Path
 from typing import Callable
 
-from . import beweis, eigene_aufgaben, geplant, gitchat, protokoll, sprache
+from . import beweis, eigene_aufgaben, geplant, gitchat, plugins, protokoll, sprache
 from .config import data_dir, ersetzen
 from .gitchat import GitError, git
 from .project import Project, is_test_path
@@ -216,7 +216,7 @@ def _pruefe(root: Path, baum: Path, c: dict) -> dict | None:
     proj = Project(str(baum))
     proj.refresh()
     befehl = proj.detect_test_command()
-    if not befehl or "abapunit" in befehl:
+    if not befehl or plugins.testwerk_von(befehl):
         return None
     for t in c["tests"]:
         try:
