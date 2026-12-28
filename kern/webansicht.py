@@ -440,8 +440,14 @@ class Browser:
                             "diesem PC die Fernsteuerung des Browsers.")) from None
         except OSError:
             as_root = hasattr(os, "geteuid") and os.geteuid() == 0
+            try:
+                gesperrt = "no usable sandbox" in log.read_text(encoding="utf-8", errors="replace").lower()
+            except OSError:
+                gesperrt = False
             raise ViewError(sprache.t("Der Browser hat sich beim Start gleich wieder beendet")
                             + (sprache.t(" – er läuft nicht als Benutzer „root“.") if as_root else
+                               sprache.t(". Dieses Linux verbietet ihm seinen Schutzbereich (Sandbox). Mit Google Chrome oder dem "
+                                         "Chromium deiner Distribution geht es meist.") if gesperrt else
                                sprache.t(". Vielleicht ist er veraltet: Bitte einmal aktualisieren."))) from None
 
     # ---- Befehle und Ereignisse (alles in einem Thread) ----

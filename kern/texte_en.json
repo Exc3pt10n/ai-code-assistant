@@ -912,6 +912,7 @@
  "Der Browser ließ sich nicht starten: {0}": "The browser could not be started: {0}",
  "Der Browser hat nicht rechtzeitig geantwortet. Vielleicht verbietet eine Richtlinie auf diesem PC die Fernsteuerung des Browsers.": "The browser did not respond in time. Perhaps a policy on this PC forbids controlling the browser remotely.",
  " – er läuft nicht als Benutzer „root“.": " – it does not run as the user “root”.",
+ ". Dieses Linux verbietet ihm seinen Schutzbereich (Sandbox). Mit Google Chrome oder dem Chromium deiner Distribution geht es meist.": ". This Linux does not allow its sandbox. It usually works with Google Chrome or the Chromium from your distribution.",
  ". Vielleicht ist er veraltet: Bitte einmal aktualisieren.": ". It may be outdated: please update it.",
  "Der Browser meldet: {0}": "The browser reports: {0}",
  "Diese Adresse ist nicht erlaubt.": "This address is not allowed.",

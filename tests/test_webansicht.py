@@ -430,3 +430,13 @@ def test_browser_that_does_not_start(tmp_path, monkeypatch):
     exe = shutil.which("whoami")
     with pytest.raises(webansicht.ViewError, match="gleich wieder beendet"):
         webansicht.view((tmp_path / "x.html").as_uri(), tmp_path, exe=exe)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Skript als Browser gibt es nur unter Linux und macOS")
+def test_browser_blocked_by_the_system_names_the_sandbox(tmp_path):
+    exe = tmp_path / "browser"
+    exe.write_text("#!/bin/sh\necho 'FATAL: No usable sandbox! If you are running on Ubuntu 23.10+ ...'\nexit 1\n")
+    exe.chmod(0o755)
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    with pytest.raises(webansicht.ViewError, match="root" if root else "Sandbox"):
+        webansicht.view((tmp_path / "x.html").as_uri(), tmp_path, exe=str(exe))

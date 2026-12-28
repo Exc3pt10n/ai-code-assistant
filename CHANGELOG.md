@@ -7,6 +7,8 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - **`/precheck` und `/submit` am falschen Ort:** In einem Projekt ohne ioBroker-Adapter, bei ausgeschaltetem Plugin und in geplanten Aufträgen bekam das Modell den Befehl als gewöhnlichen Text und antwortete irgendetwas. Jetzt sagt AICA, warum der Befehl dort nicht geht.
 - **„Was ist neu“ nach mehreren Versionen:** Das Fenster zeigte nur die letzten drei Abschnitte. Hast du mehrere Versionen übersprungen, stehen jetzt bis zu zwölf darin.
+- **Test-Linux beim Schließen:** Der Container des Test-Linux wird jetzt mit der App beendet. Bisher lief er danach noch bis zu 15 Minuten weiter.
+- **Browser startet unter Linux nicht:** Sperrt das System den Schutzbereich (Sandbox) des Browsers, nennt AICA das jetzt als Grund. Bisher hieß es, der Browser sei vielleicht veraltet.
 - **Kleinigkeiten in der Anzeige:** Hinweise der Prüfung brechen nicht mehr mitten im Wort ab. Bei langen Prüfergebnissen steht der Haken rechts unter „Umgebung“ wieder in derselben Zeile wie der Text. Die Plugins heißen kurz „Web“ und „VSTO (Office)“, auch auf Englisch.
 
 ## 0.42.0 – 29.12.2026
