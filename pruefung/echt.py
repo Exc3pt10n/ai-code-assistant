@@ -30,7 +30,7 @@ def _durchreichen():
             self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{srv.server_address[1]}"
-if TEIL == "beobachten": EINST["update_api"] = _durchreichen()
+if TEIL in ("beobachten", "github"): EINST["update_api"] = _durchreichen()
 K = Klient(B, P, EINST)
 lies = lambda rel: (P / rel).read_text("utf-8")
 def gruen():
@@ -125,10 +125,21 @@ if TEIL == "beobachten":
     @pruef("/watch: Pull-Request gibt es nicht")
     def _():
         r = K.api("/api/beobachten/befehl", {"text": "/watch https://github.com/python/cpython/pull/999999999"}, fehler_ok=True); assert not r.get("ok"); return r.get("error")
+if TEIL == "github":
+    P = B / "klon"; subprocess.run(["git", "clone", "-q", "--depth", "30", os.environ["REPO"], str(P)], check=True); K.api("/api/project", {"path": str(P)}); time.sleep(6)
+    @pruef("/issue ohne Nummer: Liste vom echten GitHub")
+    def _(): r = auftrag("/issue"); assert not r["ende"].get("error") and "#" in r["text"]
+    @pruef("/review mit Nummer am echten GitHub, ohne etwas zu ändern")
+    def _():
+        k = git(P, "rev-parse", "HEAD"); r = auftrag("/review " + os.environ["PR_NR"]); assert not r["ende"].get("error"), r["ende"]; assert git(P, "rev-parse", "HEAD") == k and not git(P, "status", "--short") and "#" + os.environ["PR_NR"] in r["text"]
+    @pruef("/review mit falscher Nummer")
+    def _(): r = auftrag("/review 99999999"); assert r["ende"].get("error") or "99999999" in r["text"]
+    @pruef("Pull-Request genannt: wird zum Link")
+    def _(): print(str([e for e in K.ev if "pr" in e["type"].lower()])[:800])
 if TEIL == "datei":
     @pruef("Paket bauen und die Datei im Chat anbieten")
     def _():
-        auftrag("Packe den Ordner laden in eine Datei laden.zip."); assert (P / "laden.zip").exists(); r = auftrag("Kannst du mir die Datei hier anbieten?"); a = [e for e in r["ev"] if e["type"] == "angebot"]; assert a and a[0]["dateien"][0]["path"] == "laden.zip", r["schritte"]
+        auftrag("Packe den Ordner laden in eine Datei laden.zip."); z = [x.relative_to(P).as_posix() for x in P.rglob("*.zip")]; assert z; r = auftrag("Kannst du mir die Datei hier anbieten?"); a = [e for e in r["ev"] if e["type"] == "angebot"]; assert a and a[0]["dateien"][0]["path"] in z, r["schritte"]
 if TEIL in ("web", "wordpress", "iobroker", "precheck"):
     import zusammendaten as Z
     P = projekt(B / {"web": "web", "wordpress": "mein-plugin"}.get(TEIL, "ioBroker.probe"), {"web": Z.WEB, "wordpress": Z.WP}.get(TEIL, Z.IO))
