@@ -153,8 +153,8 @@ const kommentare = (() => {
   // Sammelleiste über dem Eingabefeld
   function render() {
     const row = $("commentRow"), list = done();
-    row.hidden = !list.length;
-    if (!list.length) { row.innerHTML = ""; return; }
+    row.hidden = lesen || !list.length;                // beim Lesen bleiben sie gesammelt, bis hier wieder gearbeitet wird
+    if (row.hidden) { row.innerHTML = ""; return; }
     row.innerHTML = T`<div class="q-head">${ic("chat")}<span>${list.length === 1 ? T("1 Kommentar") : T`${list.length} Kommentare`} gesammelt</span>
         <span class="lk-send">${busy
           ? T`<button type="button" class="btn primary small" data-lk-send="steer" title="Das Modell bekommt die Kommentare vor seinem nächsten Schritt">Jetzt mitgeben</button>

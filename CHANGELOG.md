@@ -7,6 +7,18 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Verbessert**
 - **Schutz bei Befehlen:** Die App fragt jetzt auch bei „Alles ohne Nachfrage“ nach, wenn ein Befehl erst beim Ausführen lesbar wird, wenn git dabei ein fremdes Programm starten soll oder wenn eine Internetadresse den Inhalt einer Datei oder ein Geheimnis enthält.
 
+## 0.30.80 – 28.12.2026
+
+**Neu**
+- **Andere Unterhaltungen lesen, während ein Auftrag läuft:** Klick sie links einfach an. Der Auftrag läuft weiter. Eine Leiste oben sagt, wo gearbeitet wird und ob dort eine Antwort von dir fehlt, und bringt dich zurück.
+- **Dort schon den nächsten Auftrag geben:** Er kommt in die Warteschlange und startet in dieser Unterhaltung, sobald der laufende fertig ist, auch in einem anderen Projekt oder ohne Projekt. Läuft nichts mehr, geht in der geöffneten Unterhaltung alles wieder wie gewohnt.
+
+**Verbessert**
+- Die Warteschlange zeigt bei jedem Auftrag, zu welcher Unterhaltung er gehört.
+
+**Behoben**
+- Wartende Aufträge einer angehaltenen Warteschlange verschwanden ohne Hinweis, wenn du eine andere Unterhaltung geöffnet hast. Jetzt bleiben sie.
+
 ## 0.30.79 – 28.12.2026
 
 **Verbessert**
