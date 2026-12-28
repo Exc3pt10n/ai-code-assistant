@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -4129,6 +4129,11 @@ class Agent:
                 cmd = skills.expand(text, self._skill_root())        # H1: Skill mit „/name“
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
             cmd = None
+        if cmd is None and not atts and not self.free_chat():
+            if getattr(self, "pr_funde", None) and prpruefung.posten_verlangt(text):
+                return review.auftrag(self, tid, shown, {"name": "review", "quelle": "eingebaut"}, lambda: prpruefung.posten(self))
+            if (satz := prpruefung.verstehen(text)) and not self.settings.get("unattended"):        # „Prüfe PR 12“
+                cmd = c if review.passt(c := befehle.expand(satz, self._skill_root())) else None
         if review.passt(cmd) and not atts and not self.free_chat():
             return review.auftrag(self, tid, shown, cmd)      # H5: feste Schritte ohne Werkzeuge
         if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "impact":

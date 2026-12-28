@@ -41,7 +41,7 @@ BUILTIN: dict[str, dict] = {
     },
     "review": {
         "beschreibung": "Änderungen prüfen wie ein Reviewer – jeder Fund wird am Code nachgeprüft",
-        "argumente": "[Datei, Ordner oder Zweig]",
+        "argumente": "[Datei, Ordner, Zweig oder Nummer eines Pull-Requests]",
         "modus": "antwort",
         "text": ("Mach ein Code-Review{ziel}. Sieh dir die Änderungen mit git_status und git_diff an (ohne Git: lies die "
                  "betroffenen Dateien). Suche nach echten Fehlern, nicht behandelten Randfällen, Sicherheitsproblemen "
@@ -50,7 +50,7 @@ BUILTIN: dict[str, dict] = {
     },
     "security": {
         "beschreibung": "Nach Sicherheitslücken suchen – jeder Fund wird am Code nachgeprüft",
-        "argumente": "[Datei, Ordner, Zweig oder „all“]",
+        "argumente": "[Datei, Ordner, Zweig, Pull-Request oder „all“]",
         "modus": "antwort",
         "text": ("Prüfe den Code auf Sicherheitslücken{ziel}. Sieh dir die Änderungen mit git_status und git_diff an (ohne "
                  "Git: lies die betroffenen Dateien). Achte auf eingeschleuste Befehle (SQL, Shell, HTML, Pfade), fehlende "

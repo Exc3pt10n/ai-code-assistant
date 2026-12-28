@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.31.0 – December 28, 2026
+
+**New**
+- **Review pull requests:** `/review 674` or “Review PR 674” reviews exactly this pull request on GitHub, also one by somebody else. Your folder and branch stay as they are. `/security 674` looks for security vulnerabilities in it. The report also names failed checks and conflicts.
+- **Publish findings:** “Post the findings on GitHub” puts the confirmed findings as comments on the lines. You see the whole text first and confirm it. The pull request is never approved or rejected this way.
+
 ## 0.30.99 – December 28, 2026
 
 **New**
