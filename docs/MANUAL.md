@@ -1,6 +1,6 @@
 # Manual
 
-[← Back to the start page](../README.en.md) · [Deutsch](ANLEITUNG.md) · **English**
+[← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
 What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 

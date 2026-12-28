@@ -1,105 +1,104 @@
 <div align="center">
 
-<img src="kern/ui/logo.svg" width="88" alt="Logo von AI Code Assistant">
+<img src="kern/ui/logo.svg" width="88" alt="AI Code Assistant logo">
 
 # AI Code Assistant
 
-**Der Programmier-Assistent, der auf deinem eigenen PC läuft.**<br>
-Du beschreibst die Aufgabe. Die App liest den Code, ändert Dateien, führt die Tests aus und zeigt dir jede Änderung.
+**The coding assistant that runs on your own PC.**<br>
+You describe the task. The app reads the code, edits files, runs the tests and shows you every change.
 
-[![Version](https://img.shields.io/github/v/release/Exc3pt10n/ai-code-assistant?label=Version&color=4f46e5)](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest)
-[![Tests unter Linux](https://github.com/Exc3pt10n/ai-code-assistant/actions/workflows/linux-tests.yml/badge.svg?branch=main)](https://github.com/Exc3pt10n/ai-code-assistant/actions/workflows/linux-tests.yml)
-![Windows 10/11, Linux Beta](https://img.shields.io/badge/Windows%2010%2F11-Linux%20(Beta)-4f46e5)
-[![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-4f46e5)](LICENSE)
+[![Version](https://img.shields.io/github/v/release/Exc3pt10n/ai-code-assistant?label=version&color=4f46e5)](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest)
+[![Linux tests](https://github.com/Exc3pt10n/ai-code-assistant/actions/workflows/linux-tests.yml/badge.svg?branch=main)](https://github.com/Exc3pt10n/ai-code-assistant/actions/workflows/linux-tests.yml)
+![Windows 10/11, Linux beta](https://img.shields.io/badge/Windows%2010%2F11-Linux%20(beta)-4f46e5)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-4f46e5)](LICENSE)
 
-**Deutsch** · [English](README.en.md)
+**English** · [Deutsch](README.de.md)
 
-### [⬇ Für Windows herunterladen](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest)
+### [⬇ Download for Windows](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest)
 
-[Installation](#installation) · [Welches Modell?](#welches-modell) · [Grenzen](#grenzen) · [Anleitung](docs/ANLEITUNG.md) · [Was ist neu](CHANGELOG.md)
+[Installation](#installation) · [Which model?](#which-model) · [Limits](#limits) · [Manual](docs/MANUAL.md) · [What's new](kern/CHANGELOG.en.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/hero-de-dark.webp">
-  <img src="docs/bilder/hero-de-light.webp" width="880" alt="Ein Auftrag im Chat: Die App hat einen Fehler behoben, zeigt die geänderten Zeilen und meldet bestandene Tests.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/hero-en-dark.webp">
+  <img src="docs/bilder/hero-en-light.webp" width="880" alt="A task in the chat: the app has fixed a bug, shows the changed lines and reports that the tests passed.">
 </picture>
 
-*Aufgenommen in der App mit einem Beispielprojekt. Die Antworten des Modells sind für die Bilder nachgestellt.*
+*Captured in the app with a sample project. The model's replies are scripted for the screenshots.*
 
 </div>
 
-## Warum AI Code Assistant?
+## Why AI Code Assistant?
 
-- 🔒 **Dein Code bleibt bei dir.** Mit einem lokalen Modell verlassen Code und Chat den PC nicht. Es gibt keine Telemetrie.
-- ✅ **Prüft selbst nach.** Nach einer Änderung laufen Tests oder Übersetzer. Schlagen sie fehl, bessert das Modell nach.
-- ↩️ **Alles umkehrbar.** Vor jeder Aufgabe wird der Stand gesichert. Ein Klick macht die Änderungen rückgängig.
-- 🎮 **Passt zu deiner Grafikkarte.** Die App empfiehlt ein Modell, lädt es herunter und stellt die Kontextgröße passend ein.
+- 🔒 **Your code stays with you.** With a local model, code and chat never leave your PC. There is no telemetry.
+- ✅ **It checks its own work.** After a change it runs your tests or the compiler. If they fail, the model tries again.
+- ↩️ **Everything can be undone.** The state is saved before every task. One click reverts the changes.
+- 🎮 **It fits your graphics card.** The app recommends a model, downloads it and picks a suitable context size.
 
-## Du entscheidest, was passiert
+## You decide what happens
 
-Vier Stufen, umschaltbar direkt am Eingabefeld: nur lesen, vor Änderungen fragen, Dateien ändern oder alles ohne Nachfrage.
-Besonders gefährliche Befehle, die die App erkennt, führt sie nie aus, und riskante fragt sie immer nach.
+Four levels, switchable right at the input field: read only, ask before changes, edit files, or everything without asking.
+Especially dangerous commands that the app recognizes are never run, and risky ones always need your OK.
 
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/ask-de-dark.webp">
-  <img src="docs/bilder/ask-de-light.webp" width="680" alt="Die App zeigt eine geplante Änderung und wartet auf die Knöpfe Ändern oder Ablehnen.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/ask-en-dark.webp">
+  <img src="docs/bilder/ask-en-light.webp" width="680" alt="The app shows a planned change and waits for Change or Decline.">
 </picture>
 </div>
 
-## Umbenennen ohne Modell
+## Rename without a model
 
-Für Umbenennen und Verschieben braucht es kein Sprachmodell. Das erledigen feste Werkzeuge im ganzen Projekt, danach laufen die Tests.
+Renaming and moving don't need a language model. Fixed tools do it across the whole project, then the tests run.
 
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/rename-de-dark.webp">
-  <img src="docs/bilder/rename-de-light.webp" width="680" alt="Eine Funktion wurde an acht Stellen in drei Dateien umbenannt, ohne Modell.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/rename-en-dark.webp">
+  <img src="docs/bilder/rename-en-light.webp" width="680" alt="A function was renamed in eight places across three files, without a model.">
 </picture>
 </div>
 
-## Miss selbst, welches Modell taugt
+## Measure which model is any good
 
-Lass deine Modelle auf deinem PC dieselben Aufgaben lösen, auf Wunsch auch Aufgaben aus der Git-Historie deines eigenen Projekts.
-Automatische Prüfungen, die das Modell nicht sieht, bewerten das Ergebnis.
+Let your models solve the same tasks on your PC, including tasks taken from your own project's Git history if you like.
+Automatic checks that the model never sees score the results.
 
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/compare-de-dark.webp">
-  <img src="docs/bilder/compare-de-light.webp" width="480" alt="Fenster Messwerte und Vergleich mit Auswahl von Aufgaben und Modellen.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/compare-en-dark.webp">
+  <img src="docs/bilder/compare-en-light.webp" width="480" alt="The Metrics and comparison panel with a choice of tasks and models.">
 </picture>
 </div>
 
-## Was noch drin ist
+## What else is inside
 
-| Bereich | Was es kann |
+| Area | What it does |
 |---|---|
-| 🐙 **Git und GitHub** | Eigener Zweig je Aufgabe, Pull-Requests anlegen und beobachten |
-| 🔍 **Prüfen** | `/review` für Änderungen, `/security` für Sicherheitslücken |
-| 🔗 **Auswirkungen** | `/impact getUser` zeigt ohne Modell, was an einer Funktion hängt |
-| 🌙 **Geplante Aufträge** | Regelmäßig oder nachts, auf einem eigenen Zweig |
-| 🖼️ **Bilder und Dateien** | Screenshots, Logs und Code in den Chat ziehen |
-| 📊 **Excel** | `/excel` erklärt Formeln und Makros als Regeln oder schreibt sie als Python |
-| 🏢 **SAP** | ABAP-Unit ohne SAP-System, SQLScript angenähert, Nachschlagen von SAP-Namen |
-| 🧩 **Erweiterbar** | Skills, MCP-Server, eigene Helfer-Rollen, `AGENTS.md` und `CLAUDE.md` |
-| ⌨️ **Ohne Oberfläche** | `aica.cmd -p "Auftrag"` für Skripte |
+| 🐙 **Git and GitHub** | A branch per task, create and watch pull requests |
+| 🔍 **Reviews** | `/review` for changes, `/security` for vulnerabilities |
+| 🔗 **Impact** | `/impact getUser` shows what depends on a function, without a model |
+| 🌙 **Scheduled tasks** | Regularly or overnight, on a separate branch |
+| 🖼️ **Images and files** | Drag screenshots, logs and code into the chat |
+| 📊 **Excel** | `/excel` explains formulas and macros as rules or writes them as Python |
+| 🏢 **SAP** | ABAP Unit without an SAP system, approximated SQLScript, SAP name lookup |
+| 🧩 **Extensible** | Skills, MCP servers, your own helper roles, `AGENTS.md` and `CLAUDE.md` |
+| ⌨️ **Headless** | `aica.cmd -p "task"` for scripts |
 
-Automatische Tests laufen für Python, JavaScript/TypeScript, Go, Rust, Java, C# und PHP. Alle Funktionen stehen in der **[Anleitung](docs/ANLEITUNG.md)**.
+Automatic test runs cover Python, JavaScript/TypeScript, Go, Rust, Java, C# and PHP. The **[manual](docs/MANUAL.md)** lists every feature.
 
 ## Installation
 
 ### Windows 10/11
 
-1. [Neueste Version öffnen](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest) und `AI-Code-Assistant-Setup-….exe` herunterladen.
-2. Doppelklicken und installieren. Administratorrechte und Python sind nicht nötig.
-3. Starten. Der Assistent hilft bei [Ollama](https://ollama.com/download), Modell und Projektordner.
+1. [Open the latest version](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest) and download `AI-Code-Assistant-Setup-….exe`.
+2. Double-click and install. No administrator rights and no Python needed.
+3. Start it. The app walks you through [Ollama](https://ollama.com/download), the model and your project folder.
 
 > [!NOTE]
-> Das Programm ist nicht digital signiert. Meldet Windows „Der Computer wurde durch Windows geschützt“,
-> geht es mit **Weitere Informationen → Trotzdem ausführen** weiter.
+> The program is not digitally signed. If Windows says “Windows protected your PC”, continue with **More info → Run anyway**.
 
-### Linux (Beta)
+### Linux (beta)
 
-Du brauchst Python 3.10 oder neuer und [Ollama](https://ollama.com/download).
+You need Python 3.10 or newer and [Ollama](https://ollama.com/download).
 
 ```bash
 sudo apt install git python3-venv unixodbc    # Debian/Ubuntu
@@ -108,34 +107,35 @@ cd ai-code-assistant
 ./start.sh
 ```
 
-Einige Funktionen gibt es [nur unter Windows](docs/ANLEITUNG.md#installation-unter-linux-beta). macOS ist noch nicht getestet.
+Some features are [Windows only](docs/MANUAL.md#installation-on-linux-beta). macOS has not been tested yet.
 
-## Welches Modell?
+## Which model?
 
-| Grafikspeicher | Empfehlung der App | Größe | Gemessen |
+| Graphics memory | The app recommends | Size | Measured |
 |---|---|---|---|
-| 24 GB | `muse-glimmer-1.5` | 19 GB | 5 von 5 schweren Aufgaben, 10 von 20 Versuchen an einem echten Projekt |
-| 8 GB | `qwen3.5:9b` | 6,6 GB | 33 von 39 kleinen Aufgaben, 3 von 15 schweren |
-| keine Grafikkarte | `qwen3.5:4b` | 3,3 GB | 2 von 3 einfachen Aufgaben, 0 von 5 schweren, viele Minuten je Aufgabe |
+| 24 GB | `muse-glimmer-1.5` | 19 GB | 5 of 5 hard tasks, 10 of 20 attempts on a real project |
+| 8 GB | `qwen3.5:9b` | 6.6 GB | 33 of 39 small tasks, 3 of 15 hard ones |
+| no graphics card | `qwen3.5:4b` | 3.3 GB | 2 of 3 simple tasks, 0 of 5 hard ones, many minutes per task |
 
-*Eigene Messungen des Entwicklers mit wenigen Aufgaben, nicht mit öffentlichen Ranglisten vergleichbar. 24 GB: RX 7900 XTX, schwere Aufgaben in einem Durchlauf. 8 GB: Laptop mit RTX 5050.*
+*The developer's own measurements with few tasks, not comparable to public leaderboards. 24 GB: RX 7900 XTX, hard tasks in a single run. 8 GB: laptop with an RTX 5050.*
 
-Empfohlen sind 32 GB Arbeitsspeicher, mindestens 16 GB. Du kannst auch Cloud-Modelle von Ollama nutzen, dann verlässt dein Code aber den PC.
+32 GB of RAM is recommended, 16 GB is the minimum. You can also use Ollama's cloud models, but then your code leaves your PC.
 
-## Grenzen
+## Limits
 
-- **Die Qualität hängt stark vom Modell ab.** Kleine Modelle übersehen vor allem Randfälle. Bei neuen, schwierigen Problemen ist ein großes Cloud-Modell besser.
-- **Bestandene Tests sind kein Beweis.** Meist hat das Modell sie selbst geschrieben. Sieh dir Änderungen an, bevor du sie übernimmst.
-- **Die Schutzregeln sind keine Abschottung.** Sie fangen typische Fehlgriffe ab. Bei fremden Projekten bleib bei „Vor Änderungen fragen“.
+- **Quality depends heavily on the model.** Small models mostly miss edge cases. For new, difficult problems a large cloud model is better.
+- **Passing tests are not proof.** The model usually wrote them itself. Look at the changes before you accept them.
+- **The safety rules are not a sandbox.** They catch typical mistakes. For projects you don't know, stay on “Ask before changes”.
 
-## Mehr lesen
+## Read more
 
-[Anleitung](docs/ANLEITUNG.md) · [Was sich geändert hat](CHANGELOG.md) · [Was geplant ist](ROADMAP.md) · [Vergleich mit Claude Code und Codex](docs/VERGLEICH.md) · [Datenschutz](docs/ANLEITUNG.md#datenschutz-und-sicherheit) · [Sicherheitslücke melden](SECURITY.md) · [Für Entwickler](docs/ANLEITUNG.md#für-entwickler)
+[Manual](docs/MANUAL.md) · [What has changed](kern/CHANGELOG.en.md) · [Privacy](docs/MANUAL.md#privacy-and-security) · [Report a vulnerability](SECURITY.md) · [For developers](docs/MANUAL.md#for-developers)<br>
+In German: [Roadmap](ROADMAP.md) · [Comparison with Claude Code and Codex](docs/VERGLEICH.md)
 
-Fehler gefunden oder eine Idee? Öffne ein [Issue](https://github.com/Exc3pt10n/ai-code-assistant/issues).
+Found a bug or have an idea? Open an [issue](https://github.com/Exc3pt10n/ai-code-assistant/issues).
 
-## Lizenz
+## License
 
-[AGPL-3.0](LICENSE), Copyright (C) 2026 Sebastian Jansen. Die Nutzung ist frei, privat und in der Firma. Code, den die App in deinen
-Projekten schreibt, fällt nicht unter diese Lizenz. Für den Einbau in ein nicht offenes Produkt gibt es eine kostenpflichtige Firmenlizenz.
-[Einzelheiten](docs/ANLEITUNG.md#lizenz) · [Fremdkomponenten](THIRD-PARTY-NOTICES.md)
+[AGPL-3.0](LICENSE), Copyright (C) 2026 Sebastian Jansen. Free to use, privately and at work. Code the app writes in your projects is
+not covered by this license. A paid commercial license is available for building the app into a product that is not open.
+[Details](docs/MANUAL.md#license) · [Third-party components](THIRD-PARTY-NOTICES.md)

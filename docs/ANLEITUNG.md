@@ -1,6 +1,6 @@
 # Anleitung
 
-[← Zur Startseite](../README.md) · **Deutsch** · [English](MANUAL.md)
+[← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
 Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](PRUEFLISTE_WINDOWS.md) · Vergleich: [docs/VERGLEICH.md](VERGLEICH.md)
 
