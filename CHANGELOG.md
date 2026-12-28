@@ -7,6 +7,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - **Screenshots vergrößern:** Ein Klick auf einen Screenshot öffnet ihn jetzt groß, im Chat und schon vor dem Absenden am Eingabefeld. Passt das Bild nicht ganz ins Fenster, zeigt ein zweiter Klick die Originalgröße, sehr hohe Bilder lassen sich scrollen. Das gilt auch für Fotos angesehener Webseiten.
 
+## 0.30.95 – 28.12.2026
+
+**Neu**
+- **Pull-Requests als Link:** Nennt AI Code Assistant einen Pull-Request, etwa „PR 12“, „PRs #12 und #13“ oder eine Nummer in einer Tabelle mit der Spalte „PR“, öffnet ein Klick ihn auf GitHub. Das gilt auch für ältere Unterhaltungen und für Meldungen der App.
+- **Das richtige Repository:** Es zählt das Repository des Projekts oder das, um das es im Auftrag geht. Kommen mehrere in Frage, bleibt die Nummer normaler Text.
+
 ## 0.30.94 – 28.12.2026
 
 **Behoben**
