@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.81 – 28.12.2026
+
+**Verbessert**
+- **Schutz bei Befehlen:** Die App fragt jetzt auch bei „Alles ohne Nachfrage“ nach, wenn ein Befehl erst beim Ausführen lesbar wird, wenn git dabei ein fremdes Programm starten soll oder wenn eine Internetadresse den Inhalt einer Datei oder ein Geheimnis enthält.
+
 ## 0.30.80 – 28.12.2026
 
 **Neu**

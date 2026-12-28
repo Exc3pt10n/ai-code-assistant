@@ -132,6 +132,17 @@ ASK_TUN: list[tuple[re.Pattern, str]] = [
                 r"\bsystemctl\s+(?:--\S+\s+)*(?:stop|disable|enable|mask|restart)\b", _I), "ändert Einstellungen des Rechners"),
 ]
 
+# Text, der erst beim Ausführen zum Befehl wird: „echo … | base64 -d | sh“, „eval "$(…)"“
+_VERSTECKT = re.compile(r"\b(?:base64|openssl|xxd)\b[^;&|]{0,300}\s(?:-d|-D|-r|--decode|enc)\b[^;&]{0,300}\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|python3?|node|perl)\b|"
+                        r"\beval\b[^;&]{0,300}(?:\$\(|`|\bbase64\b)", _I)
+# Einstellungen, mit denen git ein beliebiges Programm startet. „core.pager=cat“ ist harmlos und üblich
+_GIT_STARTET = re.compile(r"(?:^|\s)(?:-c\s*|--config-env[=\s])[\"']?(?:core\.(?:pager|editor|sshcommand|hookspath|fsmonitor|askpass|gitproxy)|"
+                          r"sequence\.editor|gpg\.(?:\w+\.)?program|diff\.external|credential\.\S*helper|protocol\.ext\.\w+|"
+                          r"\w+\.\S*(?:cmd|command|textconv|clean|smudge|process|driver)|pager\.\w+)="
+                          r"(?!(?:cat|true|false|less|:)?[\"']?(?:\s|$))|"
+                          r"\s(?:--upload-pack|--receive-pack|--exec-path|--exec)=|\bext::|"
+                          r"\bGIT_(?:SSH(?:_COMMAND)?|PAGER|EDITOR|SEQUENCE_EDITOR|EXTERNAL_DIFF|ASKPASS|PROXY_COMMAND)=(?!(?:cat|true|:)?(?:\s|$))", _I)
+
 # Programme, die ihre Angaben nur lesen, suchen oder anzeigen: Dort ist „shutdown“ ein Suchwort und kein Befehl
 _NUR_TEXT = {"grep", "egrep", "fgrep", "rg", "ag", "findstr", "select-string", "sls", "cat", "type", "get-content", "gc", "head",
              "tail", "less", "more", "wc", "ls", "dir", "get-childitem", "echo", "write-output", "write-host", "printf", "pytest",
@@ -472,6 +483,10 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
             return "ask", sprache.t(why)
     if hoch:
         return "ask", hoch
+    if _VERSTECKT.search(laeuft) or _VERSTECKT.search(laeuft_roh):
+        return "ask", sprache.t("führt einen verschlüsselt angegebenen Befehl aus")
+    if re.search(r"\bgit\b", laeuft, _I) and any(_GIT_STARTET.search(t) for t in (cmd, roh)):
+        return "ask", sprache.t("lässt git ein anderes Programm starten")
     if _ort is None:                    # „bash -c …“ prüfen die beiden Funktionen selbst mit
         if schreibt_aussen(command, root, (tempfile.gettempdir(),), windows=windows):
             return "ask", sprache.t("schreibt Dateien außerhalb des Projektordners")
@@ -559,6 +574,12 @@ _SENDET = re.compile(r"(?i)^--?(?:upload-file|form(?:-string|-escape)?|data(?:-\
                      r"|infile|body|config)(?:$|[=:])")
 
 
+# In der Adresse oder in den Angaben steckt der Inhalt einer Datei, eine Befehlsausgabe oder ein Geheimnis
+_BEFEHL_DARIN = re.compile(r"\$\((?!\()|`[^`]+`")
+_GEFUELLT = re.compile(r"(?:^|[\s;&])\$?(\w+)\s*=\s*[\"']?(?:\$\((?!\()|`|get-content\b|gc\b|cat\b)", _I)       # X=$(cat .env); curl …/$X
+_GEHEIMNIS = re.compile(r"(?:\$\{?(?:env:)?|%)\w*(?:key|token|secret|passw|pwd_|credential)\w*", _I)
+
+
 def _curl_sendet(rest: list[str]) -> bool:
     for i, t in enumerate(rest):
         nach = rest[i + 1] if i + 1 < len(rest) else ""
@@ -576,9 +597,15 @@ def _curl_sendet(rest: list[str]) -> bool:
     return False
 
 
+def _woerter(teil: str) -> list[str]:
+    """Wörter, bei denen „$(cat .env)“ mit Leerzeichen zusammenbleibt."""
+    return [w.strip("\"'") for w in re.findall(r"(?:\$\([^()]*\)|`[^`]*`|\"[^\"]*\"|'[^']*'|[^\s\"'`])+", teil)]
+
+
 def laedt_hoch(command: str, windows: bool | None = None) -> str | None:
     """Schickt ein bekanntes Programm (curl, wget, scp, sftp, rsync, ftp …) Daten ins Netz? Eigener Rechner zählt nicht."""
     windows = os.name == "nt" if windows is None else windows
+    gefuellt = _GEFUELLT.findall(command)
     for teil, _ in _teile(normal(command, windows), windows):
         toks = _programm_ab(_tokens(teil.strip(" \t({@")))
         if not toks:
@@ -597,8 +624,13 @@ def laedt_hoch(command: str, windows: bool | None = None) -> str | None:
             return name
         elif name in ("curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"):
             adr = [t for t in rest if re.match(r"\w+://", t) or _LOKAL.match(t)]
+            fremd = not (adr and all(_LOKAL.match(a) for a in adr))
+            if fremd and (_BEFEHL_DARIN.search(teil) or re.search(r"\bxargs\b", teil, _I) or any(
+                    re.match(r"\w+://", t) and (_GEHEIMNIS.search(t) or any(re.search(rf"\$\{{?{v}\b", t) for v in gefuellt))
+                    for t in _woerter(teil))):
+                return name
             if (_curl_sendet(rest) if name in ("curl", "wget") else any(
                     _SENDET.match(t) or t.lower() == "-method" and rest[i + 1:i + 2] and rest[i + 1].upper() not in ("GET", "HEAD")
-                    or t.lower() == "-form" for i, t in enumerate(rest))) and not (adr and all(_LOKAL.match(a) for a in adr)):
+                    or t.lower() == "-form" for i, t in enumerate(rest))) and fremd:
                 return name
     return None
