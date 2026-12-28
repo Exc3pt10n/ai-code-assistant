@@ -463,6 +463,21 @@ def test_undo_waits_for_the_running_task(app):
         httpd.shutdown()
 
 
+def test_interim_difference_only_for_files_of_the_running_task(app):
+    """Klick auf eine Datei in der Umgebung, während der Auftrag läuft."""
+    root = app.project.root
+    (root / "neu.py").write_bytes(b"x = 2\n")
+    (root / "geheim.txt").write_text("nicht angefasst\n", encoding="utf-8")
+    app.agent.turn_id, app.agent.toolbox.changes = "t1", tools.ChangeSet(originals={"neu.py": b"x = 1\n"})
+    f = app.zwischen_diff("t1", "neu.py")
+    assert (f["added"], f["removed"]) == (1, 1) and "-x = 1\n+x = 2" in f["diff"]
+    for turn, path in (("t0", "neu.py"), ("t1", "geheim.txt"), ("t1", "../a")):
+        with pytest.raises(ValueError):
+            app.zwischen_diff(turn, path)
+    (root / "neu.py").write_bytes(b"x = 1\n")
+    assert app.zwischen_diff("t1", "neu.py")["diff"] == ""
+
+
 # ---------------------------------------------------------------- Befehle und ihre Ausgabe
 def kasten(tmp_path, antwort="ja", **kw):
     root = tmp_path / "projekt"
