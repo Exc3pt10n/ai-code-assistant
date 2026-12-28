@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import plugins, sprache
+from .programme import entziffern
 from .project import netzpfad
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -68,8 +69,12 @@ def _exe(root: Path, name: str, trust_project: bool = False) -> str | None:
     return shutil.which(name)
 
 
-def _run(cmd: list[str], cwd: Path, stdin: str | None = None, timeout: int = TIMEOUT) -> str | None:
+def _run(cmd: list[str], cwd: Path, stdin: str | None = None, timeout: int = TIMEOUT, konsole: bool = False) -> str | None:
+    """konsole: Das Programm schreibt in der Zeichentabelle der Konsole statt in UTF-8 (sonst fehlen Umlaute, auch in Pfaden)."""
     try:
+        if konsole:
+            r = subprocess.run(cmd, cwd=str(cwd), stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+            return entziffern(r.stdout + b"\n" + r.stderr)
         r = subprocess.run(cmd, cwd=str(cwd), input=stdin, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout, creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -403,7 +408,7 @@ _CS_API = {"CS0103", "CS0117", "CS1061", "CS0246", "CS0234", "CS1501", "CS7036",
 def lint_dotnet(root: Path, changes: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     """C#: Übersetzungsfehler aus `dotnet build` (Sprint 9, C3). Nur im Modus „Alles automatisch“ – ein Build führt
     Schritte aus der Projektdatei aus."""
-    from .selbsttest import _cs_project
+    from .selbsttest import _cs_project, nur_visual_studio
     files = [r for r in changes if r.lower().endswith(".cs") and changes[r][1] is not None and not _is_selftest(r)]
     exe = shutil.which("dotnet") if files and trust_project else None
     if not exe:
@@ -411,15 +416,15 @@ def lint_dotnet(root: Path, changes: dict, trust_project: bool = False) -> tuple
     projects = []
     for rel in files:
         proj = _cs_project(root, rel)
-        if proj and proj not in projects:
+        if proj and proj not in projects and not nur_visual_studio(root, [rel]):
             projects.append(proj)
     if not projects:
         return None
     issues, seen = [], set()
     for proj in projects[:2]:
         out = _run([exe, "build", str(proj), "-nologo", "-v", "q", "-clp:NoSummary"], proj.parent, timeout=240)
-        if out is None:
-            return None
+        if out is None or not _CS_ERR.search(out) and re.search(r": error (?!CS)[A-Z]+\d+", out):
+            return None                         # gar nicht bis zum Übersetzen gekommen, z. B. MSB4019: kein „geprüft“ melden
         for m in _CS_ERR.finditer(out):
             rel = _rel(root, m.group(1))
             if not os.path.isabs(m.group(1)):

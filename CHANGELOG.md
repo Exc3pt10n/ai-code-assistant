@@ -8,6 +8,15 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Vorprüfung für das ioBroker-Repository (`/precheck`):** AICA lädt die offizielle Prüfanleitung und geht deinen Adapter Abschnitt für Abschnitt durch. Jeder Fund wird am Code nachgeprüft. Am Ende stehen die Funde im Chat und ein Bericht in der Form, die das Repository verlangt. Nach dem Beheben sieht `/precheck fast` nur die früheren Funde noch einmal an. Einen Objekt-Export prüfst du mit, indem du seinen Pfad anhängst. Ein großes Modell findet mehr und irrt sich seltener.
 - **Aufnahme beantragen (`/submit`):** AICA sieht nach, ob dein Adapter als Nächstes nach „latest“ oder nach „stable“ kann, prüft die Voraussetzungen und nennt, was noch fehlt. Passt alles, siehst du den fertigen Antrag im vollen Text. Erst nach deinem Ja öffnet AICA den Pull-Request.
 
+## 0.36.0 – 28.12.2026
+
+**Neu**
+- **VSTO als Plugin:** AICA kennt sich jetzt mit Add-ins für Excel, Word, Outlook und PowerPoint aus, die mit den Visual Studio Tools for Office gebaut sind. Nach einer Änderung übersetzt es sie mit dem MSBuild aus Visual Studio, ohne das Add-in zu signieren oder in Office einzutragen. Dafür muss in Visual Studio die Office-Entwicklung installiert sein.
+- **Fehler, die der Compiler nicht meldet:** Bei solchen Add-ins erkennt AICA neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt, nicht öffentlich ist oder die falschen Angaben hat. Office meldet das nicht, der Knopf tut einfach nichts.
+
+**Behoben**
+- **C#-Prüfung bei Office-Add-ins:** AICA startete dort nach Änderungen `dotnet build`, das solche Projekte nicht bauen kann, und zeigte die Prüfung trotzdem als erledigt an. Außerdem verlangte es einen Selbsttest, der dort nie laufen konnte.
+
 ## 0.35.0 – 28.12.2026
 
 **Neu**

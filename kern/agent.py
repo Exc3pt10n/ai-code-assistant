@@ -1917,7 +1917,7 @@ class Agent:
         num_ctx = int(self.settings["num_ctx"])
         budget = int(min(20000, num_ctx * 0.22 * CHARS_PER_TOKEN))
         test = self.project.detect_test_command()
-        check = None if test else self.project.detect_check_command()
+        check = None if test else self.project.detect_check_command(self.settings)
         s = SYSTEM_PROMPT.format(
             sprache=sprache.name(), os=platform.system(), name=self.project.root.name,
             tests=(f"Test command: `{test}`." if test else
@@ -2758,7 +2758,7 @@ class Agent:
             return "py"
         if exts & {"js", "cjs", "mjs"}:
             return "js"
-        if exts & {"cs"} and shutil.which("dotnet"):
+        if exts & {"cs"} and shutil.which("dotnet") and not selbsttest.nur_visual_studio(self.project.root, changed):
             return "cs"
         if exts & {"php"} and shutil.which("php"):
             return "php"
@@ -4331,7 +4331,7 @@ class Agent:
             self.toolbox.turn_allowed = set()   # „Erlauben“ gilt für diesen Auftrag – ab dem ersten Testlauf
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
                                             tool_stats)
-            verify = self.project.verify_command()
+            verify = self.project.verify_command(self.settings)
             test_cmd, check_kind = verify if verify and not chat_mode else (None, None)
             if self._no_runner and check_kind == "tests":
                 test_cmd, check_kind = None, None       # Testwerkzeug fehlt → eigenes Prüfskript statt Tests
@@ -5024,7 +5024,7 @@ class Agent:
                         # Das Testwerkzeug fehlte am Anfang, das Modell hat es aber gefunden oder eingerichtet: dann
                         # gelten die Tests des Projekts statt eines Selbsttests. Gesehen 24.12.2026: „npm test“ war
                         # grün, der Selbsttest danach kostete trotzdem elf Minuten.
-                        verify = self.project.verify_command()
+                        verify = self.project.verify_command(self.settings)
                         if verify and verify[1] == "tests":
                             test_cmd, check_kind, by_tests = self._runner_pfad + verify[0], "tests", True
                             self._no_runner, unverified = None, True
@@ -5036,7 +5036,7 @@ class Agent:
                             self.project.refresh()
                         except Exception:  # noqa: BLE001 – Einlesen ist nur ein Versuch
                             pass
-                        verify = self.project.verify_command()
+                        verify = self.project.verify_command(self.settings)
                         if verify and verify[1] == "tests" and not self._no_runner \
                                 and self._new_real_tests(before_files):
                             test_cmd, check_kind, by_tests = verify[0], "tests", True
@@ -5767,7 +5767,7 @@ class Agent:
             result["changed"] = len(files or [])
             if files and not result.get("check"):       # ungeprüft: den wahren Grund nennen
                 result["limit"] = getattr(self, "_hit_limit", False)
-                result["has_tests"] = (self.project.verify_command() or ("", ""))[1] == "tests"
+                result["has_tests"] = (self.project.verify_command(self.settings) or ("", ""))[1] == "tests"
             if files:     # für „Test schreiben lassen“ in der nächsten Runde
                 self._prev_changed = [p for p in (f.get("path", "") if isinstance(f, dict) else str(f)
                                                   for f in files) if p and not is_selftest_name(p)]

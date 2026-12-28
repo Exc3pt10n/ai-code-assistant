@@ -80,6 +80,11 @@ def netzpfad(pfad, root=None) -> bool:
     return p != r and not p.startswith(r.rstrip("\\") + "\\")
 
 
+def braucht_visual_studio(csproj: str) -> bool:
+    """Projektdatei, an der `dotnet build` immer scheitert: Office-Add-ins (MSB4019) und COM-Verweise (MSB4803)."""
+    return bool(re.search(r"OfficeTools|VSTO|<COMReference\b", csproj))
+
+
 class Project:
     def __init__(self, root: str):
         self.root = Path(root).resolve()
@@ -330,7 +335,7 @@ class Project:
 
     def _dotnet_sdk(self, rel: str) -> bool:
         text = self._csproj_text(rel)
-        return bool(re.search(r"<Project[^>]*\bSdk=", text)) and not re.search(r"OfficeTools|VSTO", text)
+        return bool(re.search(r"<Project[^>]*\bSdk=", text)) and not braucht_visual_studio(text)
 
     def _dotnet_test_projects(self) -> list[str]:
         """Testprojekte, die sich einzeln mit `dotnet test` starten lassen, obwohl daneben ein altes Projekt liegt: sie
@@ -464,8 +469,9 @@ class Project:
                 continue
         return False
 
-    def detect_check_command(self) -> str | None:
-        """Übersetzen ohne Tests – die Selbstprüfung für Projekte ohne Tests (findet Syntax- und Typfehler)."""
+    def detect_check_command(self, settings=None) -> str | None:
+        """Übersetzen ohne Tests – die Selbstprüfung für Projekte ohne Tests (findet Syntax- und Typfehler).
+        settings: sagen, welche Plugins ausgeschaltet sind."""
         if self._has("tsconfig.json"):
             return "npx --no-install tsc --noEmit"
         if self._has("Cargo.toml"):
@@ -478,16 +484,19 @@ class Project:
             return f"{self._gradle()} classes"
         if self._dotnet_buildable():
             return self._dotnet_cmd("build", " -nologo -v q")
+        from . import plugins                          # erst hier: Die Plugins laden Teile des Kerns
+        if befehl := plugins.pruefbefehl(self.root, settings if settings is not None else {}):
+            return befehl
         if any(p.endswith(".py") for p in self.files):
             return 'python -m compileall -q -x "(venv|node_modules|\\.git)" .'
         return None
 
-    def verify_command(self) -> tuple[str, str] | None:
+    def verify_command(self, settings=None) -> tuple[str, str] | None:
         """(Befehl, Art) für die Selbstprüfung nach Änderungen: Tests, sonst Übersetzen."""
         t = self.detect_test_command()
         if t:
             return t, "tests"
-        c = self.detect_check_command()
+        c = self.detect_check_command(settings)
         return (c, "build") if c else None
 
     def related_sources(self, test_paths: list[str], limit: int = 6) -> list[str]:

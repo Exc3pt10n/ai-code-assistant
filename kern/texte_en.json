@@ -2126,5 +2126,10 @@
  "SQLScript nach jeder Änderung prüfen, auch in AMDP-Methoden von ABAP-Klassen": "Check SQLScript after every change, also in AMDP methods of ABAP classes",
  "Erfundene UI5-Controls, Eigenschaften und Ereignisse erkennen (braucht OpenUI5 zum Nachschlagen)": "Spot invented UI5 controls, properties and events (needs OpenUI5 for lookup)",
  "Den UI5-Linter mitlaufen lassen, wenn das Projekt ihn mitbringt": "Run the UI5 linter if the project brings it along",
- "Dem Modell die Regeln für SQLScript, AMDP und UI5 nennen": "Tell the model the rules for SQLScript, AMDP and UI5"
+ "Dem Modell die Regeln für SQLScript, AMDP und UI5 nennen": "Tell the model the rules for SQLScript, AMDP and UI5",
+ "Für Add-ins in Excel, Word, Outlook und PowerPoint, die mit den Visual Studio Tools for Office gebaut sind.": "For add-ins in Excel, Word, Outlook and PowerPoint built with the Visual Studio Tools for Office.",
+ "Mit dem MSBuild aus Visual Studio übersetzen, ohne das Add-in in Office einzutragen (braucht die Office-Entwicklung in Visual Studio)": "Compile with MSBuild from Visual Studio without registering the add-in in Office (needs the Office development workload in Visual Studio)",
+ "Neue Dateien erkennen, die in der Projektdatei fehlen und darum nie übersetzt würden": "Spot new files that are missing from the project file and would therefore never be compiled",
+ "Menüband aus XML prüfen: fehlende oder falsch gebaute Methoden, bei denen ein Knopf sonst still nichts tut": "Check ribbon XML: missing or wrongly built methods that would otherwise leave a button silently doing nothing",
+ "Dem Modell die Regeln für VSTO nennen, zum Beispiel zu C#-Fassung und Office-Objekten": "Tell the model the rules for VSTO, for example on the C# version and Office objects"
 }
