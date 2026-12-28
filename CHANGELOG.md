@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.37.2 – 28.12.2026
+
+**Geändert**
+- **ioBroker-Repository-Checker nur noch auf Wunsch:** Bisher startete er nach jedem Hochladen und hielt den Auftrag minutenlang auf, weil er auf die gerade gestarteten Prüfungen bei GitHub wartet. Jetzt startest du ihn, wenn du ihn brauchst („Starte den Repository-Checker“), zum Beispiel vor einer Veröffentlichung. Laufen auf GitHub noch Prüfungen, sagt AICA das sofort, statt zu warten. Versionen, Übersetzungen und JSON der Adapter-Dateien prüft AICA weiter nach jeder Änderung.
+
+**Behoben**
+- **Name doppelt im Changelog:** Beim Eintragen einer Adapter-Version stand der Autor manchmal zweimal vor einer Zeile.
+
 ## 0.37.0 – 28.12.2026
 
 **Neu**

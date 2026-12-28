@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.37.2 – December 28, 2026
+
+**Changed**
+- **ioBroker repository checker only on request:** it used to start after every upload and held up the task for minutes, because it waits for the checks that GitHub has just started. Now you start it when you need it (“start the repository checker”), for example before a release. If checks are still running on GitHub, AICA says so right away instead of waiting. Versions, translations and JSON of the adapter files are still checked after every change.
+
+**Fixed**
+- **Name twice in the changelog:** when entering an adapter version, the author sometimes appeared twice in front of a line.
+
 ## 0.37.0 – December 28, 2026
 
 **New**
