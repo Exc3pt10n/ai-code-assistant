@@ -283,6 +283,33 @@ def _json_antwort(roh: bytes):
         raise WebError(sprache.t("Die Antwort ist zu tief verschachtelt")) from None
 
 
+_GH_LINK = re.compile(r"_url$|^(?:_links|node_id|gravatar_id|reactions|permissions|performed_via_github_app)$")
+_GH_BEHALTEN = {"html_url", "download_url", "browser_download_url", "clone_url"}
+GH_HINWEIS = "[AI Code Assistant left out link, id and permission fields that GitHub adds to every entry.]\n"
+
+
+def _github_kurz(d):
+    """Antwort der GitHub-API ohne Beiwerk. Gesehen 28.12.2026: Fünf Abfragen von Prüfungen und Issues füllten 370.000 von
+    660.000 Zeichen einer Unterhaltung, fast alles davon Links, und jeder weitere Schritt schickte sie wieder mit."""
+    if isinstance(d, list):
+        return [_github_kurz(x) for x in d]
+    if not isinstance(d, dict):
+        return d
+    if "login" in d and "node_id" in d and "avatar_url" in d and "created_at" not in d:
+        return d["login"]                                   # Person nur mit Namen, ein ganzes Profil bleibt
+    if "slug" in d and "client_id" in d and "permissions" in d:
+        return d["slug"]                                    # GitHub-App an jeder Prüfung
+    return {k: _github_kurz(v) for k, v in d.items()
+            if not (_GH_LINK.search(k) and k not in _GH_BEHALTEN) and not (k == "url" and "html_url" in d)}
+
+
+def _github_json(text: str) -> str:
+    try:
+        return GH_HINWEIS + _json_lesbar(json.dumps(_github_kurz(json.loads(text)), ensure_ascii=False))
+    except (ValueError, RecursionError):
+        return _json_lesbar(text)
+
+
 def _json_lesbar(text: str) -> str:
     """JSON mit Zeilenumbrüchen. Sehr tief verschachteltes bleibt, wie es ist: Es würde sonst hundertfach größer."""
     teile, platz = [], 4 * len(text) + 2000
@@ -330,7 +357,7 @@ def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dic
     if "html" in ctype or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
         title, text = html_to_text(text)
     elif "json" in ctype:
-        text = _json_lesbar(text)
+        text = (_github_json if urllib.parse.urlparse(final).hostname == "api.github.com" else _json_lesbar)(text)
     short = len(text) > max_chars
     return {"url": final, "title": title, "text": text[:max_chars], "shortened": short}
 

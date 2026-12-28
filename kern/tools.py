@@ -699,6 +699,14 @@ SERVER_START = re.compile(
     r"symfony\s+serve\b)", re.IGNORECASE)
 
 
+def _zweiter_befehl(code: str, quote: str) -> bool:
+    """Endet der Code schon vor dem letzten Anführungszeichen und folgt ein weiterer Befehl? Gesehen 28.12.2026: Der zweite
+    Befehl landete als Text im ersten („SyntaxError: Unexpected string“)."""
+    frei = [m.start() for m in re.finditer(r"(?<!\\)" + quote, code)]
+    return any(i % 2 == 0 and re.match(r"\s*(?:&&?|\|\|?|;)\s*(?:[\w./\\:-]+\s+[^\s=,)\]]|[\w./\\-]+\s*(?:[&|;]|$))", code[p + 1:])
+               for i, p in enumerate(frei)) and len(frei) % 2 == 0
+
+
 def inline_script(command: str, windows: bool | None = None) -> list[str] | None:
     """`python -c "…mehrzeilig…"` / `node -e "…"` direkt als Argumentliste starten. Die Windows-Shell führt
     sonst nur die erste Zeile aus – und meldet trotzdem Erfolg. Unter Windows auch einzeilig, wenn der Code
@@ -711,6 +719,8 @@ def inline_script(command: str, windows: bool | None = None) -> list[str] | None
     exe, flag, quote, code = m.groups()
     if "\n" not in command and not (windows and re.search(r"[<>|&^%]", code)):
         return None
+    if _zweiter_befehl(code, quote):
+        return None                                     # `node -e "a" & node -e "b"`: zwei Befehle, das trennt die Shell
     if quote == '"':
         code = code.replace('\\"', '"')
     return [exe, flag, code]

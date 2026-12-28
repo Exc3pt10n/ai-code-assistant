@@ -16,8 +16,9 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, kleinfehler, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
+from .github import SECRET_PATTERNS as GEHEIM_MUSTER
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
 from .compact import ZEILENENDEN_NOTIZ
@@ -732,6 +733,12 @@ def splice_python(old: str, snippet: str) -> str | None:
     return "\n".join(olines)
 
 
+# Braucht den Commit, der sonst erst am Ende des Auftrags käme: hochladen, oder den Zweig wechseln (er landete im falschen)
+_GIT_VOR = r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*"
+_HOCHLADEN = re.compile(_GIT_VOR + r"push(?![\w-])|\bgh(?:\.exe)?\s+pr\s+create\b", re.I)
+_ZWEIGWECHSEL = re.compile(_GIT_VOR + r"(?:switch(?![\w-])|checkout\s+-[bB]\b)", re.I)
+_CHECKOUT = re.compile(_GIT_VOR + r"checkout\s+([^\s&|;-][^\s&|;]*)\s*(?=$|[&|;])", re.I)
+_SELBST_COMMITTET = re.compile(_GIT_VOR + r"commit(?![\w-])", re.I)
 _PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
 
 
@@ -5252,11 +5259,18 @@ class Agent:
                     if c["name"] == "read_file" and sig in read_msgs and not any(m is read_msgs[sig] for m in self.history):
                         signatures[sig] = 0        # Inhalt wurde zum Platzsparen gekürzt: neu lesen ist berechtigt
                     signatures[sig] = signatures.get(sig, 0) + 1
+                    vorab, vorab_note = None, ""
+                    if self._pending_commit and not report_mode and signatures[sig] <= 2 and (art := self._braucht_commit(c)):
+                        pruefung, vorab, vorab_note = self._commit_vorziehen(tid, test_cmd, by_tests, tool_stats, art)
+                        if pruefung is not None:
+                            last_test, unverified, gruen_danach = pruefung, not pruefung[0], pruefung[0]
                     sid = uuid.uuid4().hex[:8]
                     self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": c["name"],
                                "label": tool_label(c["name"], c["arguments"])})
                     t0, gewartet = time.perf_counter(), self._wait_ms
-                    if signatures[sig] > 2:
+                    if vorab is not None:
+                        r = vorab
+                    elif signatures[sig] > 2:
                         repeats += 1
                         r = ToolResult(self._repeat_note(c["name"]), sprache.t("Wiederholung übersprungen"), ok=False)
                     elif (c["name"] == "write_file" and getattr(self, "_st_frame", None)
@@ -5277,8 +5291,10 @@ class Agent:
                                 if not is_selftest_name(rel) and not self._is_frame_file(rel))
                         acted = True
                         r = ToolResult("Noted. AI Code Assistant makes this commit automatically after the change has "
-                                       "been checked (tests or self-test). Do not call git_commit again; finish the "
-                                       "task now.", sprache.t("Commit folgt nach der Prüfung"))
+                                       "been checked (tests or self-test). Do not call git_commit again and do not wait "
+                                       "for it. If the user also wants a push or a pull request, call `git push` "
+                                       "(run_command) or create_pull_request now: the app then checks and commits first. "
+                                       "Otherwise finish the task now.", sprache.t("Commit folgt nach der Prüfung"))
                     elif c["name"] == "update_todos":
                         r = self._update_todos(tid, c["arguments"])
                     elif c["name"] == skills.TOOL:
@@ -5400,6 +5416,8 @@ class Agent:
                         folder_rules = self._folder_rules(tid, touched, touched[0] if c["name"] == "read_file" else "")
                         if folder_rules:
                             r = ToolResult(r.text + folder_rules, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
+                    if vorab_note:
+                        r = ToolResult(vorab_note + "\n" + r.text, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                     if self._zweig_note:
                         r = ToolResult(r.text + self._zweig_note, r.summary, r.ok, r.detail, r.diff, r.event)
                         self._zweig_note = ""
@@ -5576,6 +5594,8 @@ class Agent:
                             sprache.t("Achtung: Das Projekt lässt sich noch nicht übersetzen")) +
                            (f" ({', '.join(fails[:4])})" if fails else "") +
                            sprache.t(". Schreib „weiter“, damit AI Code Assistant es noch einmal versucht.")})
+            if self._pending_commit and self._schon_committet():
+                self._pending_commit = None           # das Modell hat selbst committet: nichts mehr zu tun
             if self._pending_commit:
                 pc, self._pending_commit = self._pending_commit, None
                 red = ((self._last_check or {}).get("ok") is False
@@ -6272,6 +6292,76 @@ class Agent:
             return False
         return any(not is_selftest_name(rel) and not self._is_frame_file(rel)
                    for rel in self.toolbox.changes.originals)
+
+    def _schon_committet(self) -> bool:
+        """Ist von den vorgemerkten Dateien nichts mehr offen?"""
+        try:
+            return not any(gitchat.commit_plan(self.project.root, self._pending_commit.get("files"), GEHEIM_MUSTER))
+        except (gitchat.GitError, OSError):
+            return False
+
+    def _braucht_commit(self, c: dict) -> str:
+        """Setzt dieser Aufruf den zurückgestellten Commit voraus? "hoch" (hochladen), "zweig" (Zweig wechseln) oder ""."""
+        if c["name"] == "create_pull_request":
+            return "hoch"
+        if c["name"] == "git_commit":                  # zweiter Commit mit anderen Dateien: der erste ginge sonst verloren
+            neu, alt = c["arguments"].get("files"), self._pending_commit.get("files")
+            neu = [neu] if isinstance(neu, str) else neu
+            return "zweig" if neu and alt and not {str(f).replace("\\", "/") for f in neu} & \
+                {str(f).replace("\\", "/") for f in ([alt] if isinstance(alt, str) else alt)} else ""
+        if c["name"] == "git_branch":
+            return "zweig"
+        if c["name"] != "run_command":
+            return ""
+        cmd = str(c["arguments"].get("command", ""))
+        if _SELBST_COMMITTET.search(cmd):
+            return ""
+        if _HOCHLADEN.search(cmd):
+            return "hoch"
+        if _ZWEIGWECHSEL.search(cmd):
+            return "zweig"
+        for m in _CHECKOUT.finditer(cmd):               # „git checkout main“, aber nicht „git checkout datei.py“
+            if not (self.project.root / m[1]).exists():
+                return "zweig"
+        return ""
+
+    def _commit_vorziehen(self, tid, test_cmd, by_tests, tool_stats, art: str):
+        """Zurückgestellten Commit jetzt prüfen und ausführen → ((grün?, Ausgabe) oder None, Ablehnung oder None, Hinweis).
+
+        Gesehen 28.12.2026: Der Commit kam erst nach der letzten Antwort. Das Modell konnte darum im selben Auftrag weder
+        hochladen noch einen Pull-Request öffnen, wartete 90 Sekunden vergeblich und committete dann an der Prüfung vorbei."""
+        if self._schon_committet():
+            self._pending_commit = None
+            return None, None, ""
+        pruefung, note = None, ""
+        rot = (self._last_check or {}).get("ok") is False
+        if test_cmd:
+            rot = False
+            if not (self._modell_testete(test_cmd) or self._cached_run(tid, test_cmd)):
+                self.emit({"type": "notice", "turn": tid, "text":
+                           sprache.t("Vor dem Commit prüft AI Code Assistant die Änderung …")})
+                t = self._tests_fahren(tid, test_cmd, by_tests, tool_stats)
+                if sprache.beginnt(t.summary, "abgelehnt") or not t.ok and by_tests and self._runner_missing(test_cmd, t.text):
+                    note = " The tests did not run, say so in your answer."
+                else:
+                    pruefung, rot = (t.ok, t.text), not t.ok
+                    self._verified(tid, "tests" if by_tests else "build", t.ok, t.summary)
+        elif not rot:
+            note = " The project has no tests, so the change is untested. Say so in your answer."
+        if rot:
+            if art != "hoch":
+                return pruefung, None, "[AI Code Assistant did not commit your change yet: the check is red.]"
+            return pruefung, ToolResult(
+                "Not run: AI Code Assistant checked your change before the commit and the check is red. Nothing was committed or "
+                "uploaded. Fix the program code, then try again. If the failures are not caused by your change, tell the user."
+                + ("\n" + self._fremd(pruefung[1]) if pruefung else ""),
+                sprache.t("nicht hochgeladen – die Prüfung ist rot"), ok=False), ""
+        pc, self._pending_commit = self._pending_commit, None
+        r = self._run_step(tid, "git_commit", pc, tool_stats)
+        if not r.ok and art == "hoch":
+            return pruefung, ToolResult("Not run: the commit before it did not work, so nothing was uploaded. " + r.text,
+                                        sprache.t("nicht hochgeladen – der Commit fehlt"), ok=False), ""
+        return pruefung, None, f"[AI Code Assistant committed your change first: {r.text}{note}]"
 
     def _run_step(self, tid, name, args, tool_stats):
         if name == "run_command" and _PYTEST_CMD.search(str(args.get("command", ""))):
