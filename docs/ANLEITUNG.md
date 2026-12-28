@@ -97,7 +97,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Linux zum Testen (freiwillig):** Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts und kommt nur ins Internet, wenn du es jedes Mal erlaubst. Einrichten mit einem Klick in den Einstellungen; Windows braucht dafür WSL, vorhandenes Docker geht auch. Grenzen: [docs/LINUX.md](LINUX.md).
 - **Während der Arbeit eingreifen:** Schreib einfach weiter. **Enter** („Jetzt mitgeben“) gibt dem Modell den Hinweis vor seinem nächsten Schritt, **„Danach“** macht daraus einen eigenen Auftrag im Anschluss.
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
-- **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.
+- **Änderungen:** Am Ende steht ein Kasten mit einer Zeile je Punkt: Ergebnis, geänderte Dateien, Aussagekraft der Tests. Ein Klick auf die Zeile zeigt die Einzelheiten. Dort kannst du die Änderungen **ansehen** oder **rückgängig machen**.
 - **Projekt wählen:** Oben links. Das Menü zeigt deine letzten Projekte, „Ohne Projekt“ (einfach chatten, die App sieht keine Dateien), „Ordner öffnen“, „Von GitHub holen“ und „Neues leeres Projekt“.
 - **Was darf die App?** Das wählst du direkt am Eingabefeld, auch mitten in einer Unterhaltung:
   - *Nur lesen*: beantwortet Fragen zum Projekt und ändert nichts (Strg+Umschalt+M schaltet um)

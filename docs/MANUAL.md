@@ -96,7 +96,7 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Linux for testing (optional):** the model tries out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there and only gets internet access if you allow it each time. Set it up with one click in the settings; Windows needs WSL for this, an existing Docker works too. Limits (in German): [docs/LINUX.md](LINUX.md).
 - **Step in while it works:** just keep writing. **Enter** (“Pass on now”) gives the model your hint before its next step, **“Afterwards”** makes it a separate task that follows.
 - **Steps:** below every answer you see what AI Code Assistant did (searched, read, changed, ran). Click a step for details.
-- **Changes:** at the end a card lists all changed files. There you can **view** or **undo** them.
+- **Changes:** at the end there is one box with one line per item: result, changed files, test strength. Click a line for the details. There you can **view** or **undo** the changes.
 - **Choose a project:** at the top left. The menu shows your recent projects, “No project” (just chat, the app sees no files), “Open folder”, “Get from GitHub” and “New empty project”.
 - **What may the app do?** You choose this right at the input field, even in the middle of a conversation:
   - *Read only*: answers questions about the project and changes nothing (Ctrl+Shift+M toggles it)
