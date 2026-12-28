@@ -5300,11 +5300,7 @@ function recommendedModels() {
   const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
   const best = (a, b) => (b.tier || 0) - (a.tier || 0) || b.gb - a.gb;
   const feld = m.kind === "ram" ? "fuer_ram" : "fuer_gb";
-  const passend = cat.filter((c) => c[feld] && m.gb >= c[feld][0] && (c[feld][1] == null || m.gb < c[feld][1]));
-  if (passend.length) return passend.sort(best).slice(0, 3);
-  // Kleine Grafikkarte: was hineinpasst, sonst das kleinste Modell
-  const fits = cat.filter((c) => c.gb <= m.gb).sort(best).slice(0, 3);
-  return fits.length ? fits : cat.sort((a, b) => a.gb - b.gb).slice(0, 1);
+  return cat.filter((c) => c[feld] && m.gb >= c[feld][0] && (c[feld][1] == null || m.gb < c[feld][1])).sort(best).slice(0, 3);
 }
 
 const isMeasured = (c) => !!(c.messung || measureLine((S.measured || {})[c.name] || {}));

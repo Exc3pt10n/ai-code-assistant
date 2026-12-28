@@ -5,7 +5,7 @@ Newest version first. The “What's new” window in the app shows the sections 
 ## 0.30.82 – December 28, 2026
 
 **Fixed**
-- **Same recommendation without a graphics card:** The setup and the “Models” window named different models. Now both recommend qwen3.5:4b from about 11 GB of RAM, and qwen2.5-coder:1.5b below that. qwen3.5:4b has been measured without a graphics card: it solved two of three simple tasks, but took 7 to 20 minutes per task. The app now says so.
+- **Same recommendation in the setup and “Models”:** Without a graphics card and with cards below 7 GB, the two named different models. Without a graphics card, both now recommend qwen3.5:4b from about 11 GB of RAM, and qwen2.5-coder:1.5b below that. qwen3.5:4b has been measured without a graphics card: it solved two of three simple tasks, but took 7 to 20 minutes per task. The app now says so. For cards with 4 to 6 GB both name qwen2.5-coder:3b, below that qwen2.5-coder:1.5b. That is the more cautious choice, but not measured on such cards yet.
 
 ## 0.30.81 – December 28, 2026
 

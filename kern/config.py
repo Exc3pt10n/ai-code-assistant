@@ -135,7 +135,8 @@ PROFILES = [
         "size_gb": 1.9,
         "min_vram_gb": 4.0,
         "num_ctx": 32768,
-        "text": "Etwa doppelt so schnell, etwas weniger gründlich.",
+        "text": "Für Grafikkarten mit 4 bis 6 GB: etwa doppelt so schnell, etwas weniger gründlich. "
+                "Auf solchen Karten noch nicht gemessen.",
     },
     {
         "id": "prozessor",
@@ -172,15 +173,16 @@ CATALOG = [
      "hint": "Bewährtes Code-Modell, bisheriger Standard. Schnell, aber bei neuem Code schwächer."},
     {"name": "qwen3:8b", "tier": 2, "gb": 5.2, "kind": "Allgemein · denkt nach",
      "hint": "Gründlicher bei neuem Code, denkt aber lange nach. Braucht viel Speicher für langen Kontext."},
-    {"name": "qwen2.5-coder:3b", "tier": 1, "gb": 1.9, "kind": "Code",
-     "hint": "Klein und etwa doppelt so schnell, aber deutlich weniger gründlich."},
+    {"name": "qwen2.5-coder:3b", "tier": 1, "gb": 1.9, "kind": "Code", "fuer_gb": [4, 7],
+     "hint": "Empfohlen für Grafikkarten mit 4 bis 6 GB: klein und etwa doppelt so schnell, aber deutlich weniger gründlich. "
+             "Auf solchen Karten noch nicht gemessen."},
     {"name": "qwen3.5:4b", "tier": 1, "gb": 3.3, "kind": "Allgemein · denkt nach", "fuer_ram": [3.3, None],
      "messung": {"quelle": "gemessen", "text": "Standard 2/3 · schwer 0/5",
                  "detail": "4 Prozessorkerne ohne Grafikkarte, 16 GB Arbeitsspeicher, Gedächtnis 16.384 Token, je ein Durchlauf, "
                            "Version 0.30.50. Einfache Aufgaben 7 bis 20 Minuten, schwere endeten nach 90 Minuten am Zeitlimit."},
      "hint": "Empfohlen ohne Grafikkarte ab etwa 11 GB Arbeitsspeicher: schafft einfache Aufgaben und Fragen, braucht dafür aber "
              "viele Minuten. Für schwere Aufgaben zu schwach."},
-    {"name": "qwen2.5-coder:1.5b", "tier": 0, "gb": 1.0, "kind": "Code", "fuer_ram": [0, 3.3],
+    {"name": "qwen2.5-coder:1.5b", "tier": 0, "gb": 1.0, "kind": "Code", "fuer_gb": [0, 4], "fuer_ram": [0, 3.3],
      "hint": "Kleinstes Modell für Rechner mit wenig Speicher. Nur für kurze Fragen und kleine Änderungen, noch nicht gemessen."},
     {"name": "codegemma:7b", "tier": 1, "gb": 5.0, "kind": "Code", "hint": "Alternative von Google."},
     {"name": "qwen2.5-coder:14b", "tier": 3, "gb": 9.0, "kind": "Code",

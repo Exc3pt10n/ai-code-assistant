@@ -124,13 +124,14 @@ def test_recommended_models_for_every_card_size(monkeypatch):
 
     gross, mittel, klein = ["muse-glimmer-1.5:latest", "qwen3.8:latest"], ["gemma4:26b-a4b", "qwen3.5:9b"], ["qwen3.5:9b"]
     monkeypatch.setattr(hardware, "ram_gb", lambda: 32.0)
-    for gb, erwartet in ((48.0, gross), (24.0, gross), (22.0, gross), (20.0, mittel), (16.0, mittel), (15.9, mittel), (12.0, klein), (8.0, klein)):
+    for gb, erwartet in ((48.0, gross), (24.0, gross), (22.0, gross), (20.0, mittel), (16.0, mittel), (15.9, mittel), (12.0, klein), (8.0, klein),
+                         (7.0, klein), (6.9, ["qwen2.5-coder:3b"]), (6.0, ["qwen2.5-coder:3b"]), (4.0, ["qwen2.5-coder:3b"]),
+                         (3.9, ["qwen2.5-coder:1.5b"]), (2.0, ["qwen2.5-coder:1.5b"])):
         assert empfohlen({"kind": "vram", "gb": gb}) == empfohlen({"kind": "unified", "gb": gb}) == erwartet, gb
         monkeypatch.setattr(hardware, "gpu_info", lambda gb=gb: {"name": "Karte", "vram_gb": gb, "vendor": "nvidia"})
         profil = next(p for p in config.PROFILES if p["id"] == hardware.detect()["recommended_profile"])
         assert profil["model"] == erwartet[0], gb                  # Ersteinrichtung empfiehlt dasselbe
     groesse = {c["name"]: c["gb"] for c in config.CATALOG}
-    assert empfohlen({"kind": "vram", "gb": 6.0}) and all(groesse[n] <= 6.0 for n in empfohlen({"kind": "vram", "gb": 6.0}))
     # Ohne Grafikkarte empfahl die Einrichtung qwen2.5-coder:1.5b, das Fenster „Modelle“ qwen3:8b
     monkeypatch.setattr(hardware, "gpu_info", lambda: None)
     for ram, erwartet in ((64.0, "qwen3.5:4b"), (16.0, "qwen3.5:4b"), (15.6, "qwen3.5:4b"), (12.0, "qwen3.5:4b"), (8.0, "qwen2.5-coder:1.5b"),
