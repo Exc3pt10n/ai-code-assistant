@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.35.0 – 28.12.2026
+## 0.36.0 – 28.12.2026
 
 **Neu**
 - **Vorprüfung für das ioBroker-Repository (`/precheck`):** AICA lädt die offizielle Prüfanleitung und geht deinen Adapter Abschnitt für Abschnitt durch. Jeder Fund wird am Code nachgeprüft. Am Ende stehen die Funde im Chat und ein Bericht in der Form, die das Repository verlangt. Nach dem Beheben sieht `/precheck fast` nur die früheren Funde noch einmal an. Einen Objekt-Export prüfst du mit, indem du seinen Pfad anhängst. Ein großes Modell findet mehr und irrt sich seltener.
