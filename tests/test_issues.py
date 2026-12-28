@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kern import befehle, issues  # noqa: E402
 from kern import github as gh  # noqa: E402
 from kern.agent import Agent  # noqa: E402
+from kern.ohneauftrag import Auftrag  # noqa: E402
 from kern.project import Project  # noqa: E402
 from kern.tools import Toolbox, tool_specs  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
@@ -275,3 +276,35 @@ def test_tool_shows_the_state_of_a_pull_request(netz):
                            "/repos/n/r/pulls/6/comments": [], "/repos/n/r/pulls/6/reviews": []})
     text = issues.daten(issues.lesen(gh.GitHub("t"), "n/r", 6))
     assert "1 failed" in text and "| windows" in text and "conflicts" in text and "Changed files: 2" in text
+
+
+# ---------------------------------------------------------------- Rückfragen trotz „Alles ohne Nachfrage“
+def _fragt(tb, fragen):
+    """(fragt vor dem Internet, fragt vor dem Pull-Request)"""
+    fragen.clear()
+    tb._permit_web("fetch", "https://example.org/x")
+    return bool(fragen), not tb.auftrag.hochladen_verlangt(pr=True)
+
+
+def test_foreign_text_brings_the_questions_back(netz, tmp_path):
+    (tmp_path / "p").mkdir()
+    fragen = []
+    tb = Toolbox(Project(tmp_path / "p"), settings(tmp_path, permission_mode="alles", web_access="fragen", github_token="t"),
+                 lambda k, d: fragen.append((k, d)) or "nein", lambda: False)
+    for args in ({"number": 5}, {}):
+        tb.auftrag = Auftrag("Sieh dir das Issue an, behebe es und erstelle einen PR")
+        assert _fragt(tb, fragen) == (False, False)             # vor dem Lesen gilt dein Auftrag
+        assert tb.run("github_issue", args).ok
+        assert _fragt(tb, fragen) == (True, True), args
+
+
+def test_issue_task_and_its_continuation_keep_asking(repo, tmp_path):
+    root, _ = repo
+    ag, _, be = lauf(root, tmp_path, [LESEN, "Erst mal gelesen."], "/issue 5", web_access="fragen")
+    assert ag.toolbox.auftrag.von_github
+    be.script = [LESEN, "Weiter geht es."]
+    ag.run_turn("weiter")
+    assert ag.toolbox.auftrag.von_github
+    be.script = ["Gern."]
+    ag.run_turn("Erkläre mir preis.py")
+    assert not ag.toolbox.auftrag.von_github                    # eine neue Aufgabe ohne Issue

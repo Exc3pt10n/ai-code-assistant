@@ -4254,9 +4254,13 @@ class Agent:
             nur_frage = nur_frage or nachtrag or tests_nur
             erklaeren = (report_mode or nur_frage) and not nur_suche and (
                 ohneauftrag.will_verstehen(text) or nachtrag and ohneauftrag.ERKLAER_HINWEIS[1:40] in vorher)
-            war_nachricht = ist_weiter and self.toolbox.auftrag is not None and self.toolbox.auftrag.nachricht
+            alt = self.toolbox.auftrag if ist_weiter else None
+            war_nachricht, war_github = (alt.nachricht, alt.von_github) if alt is not None else (False, False)
             self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage or report_mode and not (chat_mode or cmd), letzte, nur_suche, report_mode)
             self.toolbox.auftrag.nachricht = bool(post) or war_nachricht
+            ist_issue = bool(cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "issue")
+            self.toolbox.auftrag.von_github = ist_issue or war_github
+            self.toolbox.auftrag.fremd = bool(cmd or kommentare)
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting '" + sprache.t("Nur lesen") + "'). "
@@ -4322,7 +4326,6 @@ class Agent:
             if self._no_runner and check_kind == "tests":
                 test_cmd, check_kind = None, None       # Testwerkzeug fehlt → eigenes Prüfskript statt Tests
             by_tests = check_kind == "tests"
-            ist_issue = bool(cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "issue")
             if ist_issue:
                 tests_fail = False                  # Schon vorher rote Tests haben mit dem Issue meist nichts zu tun
             self._protect_tests = tests_fail and not TESTS_ANPASSEN.search(text)

@@ -11,6 +11,7 @@ Frage zum Stand des Forks. Der Hinweis im Prompt allein reicht nicht, deshalb en
 Es ist eine Heuristik wie guard.py: Skripte, die selbst git aufrufen, erkennt sie nicht. Im Zweifel wird einmal zu viel gefragt."""
 from __future__ import annotations
 
+import os
 import re
 
 from . import absicht, guard, sprache
@@ -158,6 +159,42 @@ def spricht_von_git(text: str, loeschen: bool = False) -> bool:
     return weg if loeschen else git
 
 
+# ---------- Hat der Nutzer das Hochladen selbst verlangt? ----------
+# Enger als spricht_von_git: Danach lädt AICA bei „Alles ohne Nachfrage“ hoch, ohne zu fragen (Entscheidung Sebastian 28.12.2026).
+# „Push-Benachrichtigungen“, „Bilder hochladen“ und „die PRs“ zählen deshalb nicht.
+_PUSH = re.compile(
+    r"(?<![\w.\-/])(?:push(?:e|en|t|st)?|gepusht|(?:hoch|zu)pushen)\b(?!\.\w|[\-(]|/(?!com)|\s+(?:\w*(?:benachrichtig|nachricht)\w*|notif\w*|messages?|buttons?|"
+    r"services?|dienst\w*|api|events?|tokens?)\b)|"
+    r"\blade?\s+(?:(?:bitte|jetzt|dann|das|es|sie|alles|die|den|deine|meine|unsere|alle|neuen?|letzten?|änderung(?:en)?|anpassung(?:en)?|commits?|"
+    r"branch|zweig|stand|auf|zu|nach|github|danach|auch|noch|gleich|und)\s+)*hoch\b|"
+    r"\b(?:änderung(?:en)?|anpassung(?:en)?|commits?|branch|zweig|github)\s+(?:(?:bitte|jetzt|dann|auch|gleich|auf|zu|nach|github)\s+)*hochladen\b|"
+    r"\bupload\s+(?:(?:the|your|my|all|these)\s+)?(?:changes|commits?|branch)\b", _I)
+_PR = r"(?:prs?|pr's|pull[ -]?requests?)\b(?!\s*#?\d)"
+_PR_DAVOR = (r"(?:(?:bitte|jetzt|dann|danach|auch|gleich|dafür|dazu|daraus|davon|damit|mir|uns|einen?|zwei|drei|den|neuen?|passenden?|"
+             r"please|then|a|an|new|two|draft|it|for|me|us)\s+)*")
+_PR_NEU = re.compile(
+    rf"\b(?:erstelle?n?|erzeuge?n?|öffne?n?|eröffne?n?|mache?|stelle?n?|lege?|create|open|make|submit)\s+{_PR_DAVOR}{_PR}|"
+    rf"\b(?:einen?|zwei|neuen?|den|a|new)\s+(?:neuen?\s+)?{_PR}\s+(?:(?:dafür|dazu|daraus|bitte|dann|auf|an)\s+)*"
+    r"(?:erstellen|erzeugen|öffnen|eröffnen|aufmachen|anlegen|stellen)\b", _I)
+_ERST_FRAGEN = re.compile(r"\b(?:frag\w*|ask|erst\s+(?:wenn|nach\w*)|später|sobald|wenn|falls|bevor|bis|if|when|once|until|unless|before|after|later|wait|warte\w*)\b", _I)
+_JA = re.compile(r"^\W*(?:ja\w*|jo|jep|yes|yep|gerne?|klar|genau|bitte|mach\s+das|tu das|do it|go ahead|einverstanden|ok|okay)\b", _I)
+_ODER = re.compile(r"\b(?:oder|or)\b", _I)
+
+
+def verlangt_hochladen(text: str, pr: bool = False) -> bool:
+    """Sagt der Nutzer selbst, dass hochgeladen werden soll? pr: dass ein Pull-Request entstehen soll (schließt Hochladen ein)."""
+    from .agent import _BITTE
+    t = re.sub(r"```.*?```|`[^`\n]*`|„[^“\n]*“|\"[^\"\n]*\"", " x ", (text or "").split("\n\n[", 1)[0], flags=re.S)
+    ja = False
+    for satz in re.split(r"\n+|(?<=[.!?])\s+", t):
+        nennt = bool(_PR_NEU.search(satz) or not pr and _PUSH.search(satz))
+        if re.search(r"\b(?:push\w*|gepusht|hoch|hochlad\w*|upload\w*|prs?|pull[ -]?requests?)\b", satz, _I) and _NICHT.search(satz):
+            return False                     # „Pushe noch nichts“, „ohne zu pushen“ gilt für den ganzen Auftrag
+        if nennt and not _ERST_FRAGEN.search(satz) and not (satz.rstrip().endswith("?") and not _BITTE.search(satz)):
+            ja = True
+    return ja and not absicht.beschreibt_programm(t)
+
+
 _FRAGE_OHNE_ZEICHEN = re.compile(
     r"^\W*(?:und\s+|also\s+)?(?:ist|sind|war|waren|hat|haben|wird|werden|muss|müssen|gibt|geht|warum|wieso|weshalb|wozu|"
     r"is|are|was|were|has|have|does|do|did|why)\b[^.!?\n]*[.\s]*$", _I)
@@ -297,7 +334,7 @@ _INSTALLIERT = re.compile(
 _SCHREIBT = re.compile(
     r"\bsed\s+(?:-\w+\s+)*(?:-\w*i|--in-place)|\bperl\s+-\w*i|"
     r"\b(?:set-content|add-content|out-file|new-item|move-item|rename-item|copy-item|tee-object|tee|touch|mkdir|patch)\b|"
-    r"(?:^|[|&;]\s*)(?:mv|cp|move|copy|ren|rename|md|xcopy|robocopy)\s|\bgit\s+(?:apply|restore|checkout\s+--)|\s--(?:fix|write|in-place)\b|"
+    r"(?:^|[|&;]\s*)(?:mv|cp|move|copy|ren|rename|md|xcopy|robocopy)\s|\bgit\s+(?:apply|restore|checkout\s+--)|\s--(?:fix|write|in-place)\b(?!-)|"
     r"(?<![<>=\-\d&])\d?>>?(?!\s*(?:&\d|/dev/null\b|nul\b|\$null\b)|=)\s*[\w.$~/\\]", _I)
 
 
@@ -305,6 +342,38 @@ def veraendert(command: str) -> bool:
     """Installiert der Befehl Pakete oder schreibt er Dateien um?"""
     c = re.sub(r"\"[^\"\n]*\"|'[^'\n]*'", '""', command or "")
     return bool(_INSTALLIERT.search(c) or _SCHREIBT.search(re.sub(r">(\s*)\"\"", r">\1datei", c)))
+
+
+_IN_DATEI = re.compile(r"(?<![<>=\-\d&])1?>\s*([A-Za-z0-9_][\w.\-]*)(?=\s|$)")
+_INS_LEERE = re.compile(r"\d?>\s*(?:&\d|/dev/null\b|nul\b|\$null\b)", _I)
+
+
+def ohne_zwischendatei(command: str, root, windows: bool | None = None) -> str:
+    """„git show HEAD:a.js > alt.txt & findstr x alt.txt & del alt.txt“: Die Datei gab es vorher nicht, und derselbe Befehl
+    räumt sie wieder weg. Liefert den Befehl ohne Anlegen und Löschen dieser Datei, sonst unverändert (gesehen 27.12.2026:
+    drei Rückfragen in einem Prüfauftrag, bei denen am Ende nichts verändert war)."""
+    windows = os.name == "nt" if windows is None else windows
+    neu, offen, angelegt = [], set(), False
+    for teil, maske in guard._teile(command, windows):
+        toks = guard._programm_ab(guard._tokens(_INS_LEERE.sub(" ", teil).strip(" \t({@")))
+        name = guard._name(toks[0]) if toks else ""
+        if name in ("cd", "chdir", "pushd", "popd", "set-location", "sl") or name in guard._KONSOLE:
+            return command                               # anderer Ordner: nicht zu sagen, welche Datei gemeint ist
+        if name in ("del", "erase", "rm"):
+            schalter = [t for t in toks[1:] if t.startswith(("-", "/"))]
+            ziele = [t for t in toks[1:] if t not in schalter]
+            if ziele and set(ziele) <= offen and all(s.lower() in ("/q", "/f", "-f") for s in schalter):
+                offen -= set(ziele)
+                continue
+        funde = list(_IN_DATEI.finditer(maske))
+        for m in reversed(funde):
+            if os.path.lexists(os.path.join(str(root), m[1])):
+                return command                           # vorhandene Datei: Sie würde überschrieben
+            offen.add(m[1])
+            angelegt = True
+            teil = teil[:m.start()] + " " + teil[m.end():]
+        neu.append(teil)
+    return " & ".join(neu) if angelegt and not offen else command
 
 
 def ist_nein(antwort: str) -> bool:
@@ -320,15 +389,23 @@ class Auftrag:
         self.nur_lesen = nur_lesen or nur_frage    # Hinweise der Werkzeuge drängen dann nicht zum Ändern
         self.offen = False                # letzte Rückfrage übersprungen oder mit Nein beantwortet
         self.nachricht = False            # Eine Nachricht aus einer anderen Unterhaltung liegt bei: Sie erlaubt nichts
+        self.von_github = False           # Issues oder Pull-Requests von GitHub liegen bei: Den Text schreiben Fremde
         self.dateien_ok = False           # Dateiänderung trotz reiner Frage vom Nutzer erlaubt
         self.bestaetigt = ""              # Rückfragen des Modells, die der Nutzer bejaht hat
         self.text = text
+        self.fremd = False                # Der Text stammt nicht (nur) vom Nutzer, z. B. aus Kommentaren: erlaubt kein Hochladen
+        self.eigene = [text]              # Worte des Nutzers und von ihm bejahte Fragen
+        if vorher and len(text) <= 80:
+            fragen = [s for s in re.split(r"\n+|(?<=[.!?])\s+", vorher) if s.rstrip().endswith("?")]
+            if len(fragen) == 1:
+                self._bejaht(fragen[0], text)
         if vorher and len(text) <= 80 and _ZUSTIMMUNG.match(text or "") and not kein_auftrag(text):
             self.text += "\n" + vorher.replace("?", ".")       # „Ja“ auf „Soll ich das pushen?“
 
     def dazu(self, text: str, ist_frage: bool) -> None:
         """Der Nutzer hat während der Arbeit etwas geschrieben."""
         self.text += "\n" + text
+        self.eigene.append(text)
         if not ist_frage and not kein_auftrag(text) and not nur_suchen(text):
             self.nur_frage = self.nur_lesen = self.offen = False
 
@@ -337,17 +414,36 @@ class Auftrag:
         self.offen = not paare or any(ist_nein(a) for _, a in paare)
         # „Meinst du den Fork oder upstream?“ klärt nur etwas, „Soll ich pushen?“ erteilt mit einem Ja den Auftrag
         for f, a in [] if self.offen else paare:
+            self.eigene.append(a)
+            self._bejaht(f, a)
             if _TUN.search(f + " " + a):
                 self.nur_frage = self.nur_lesen = False
                 self.bestaetigt += f"\n{f.replace('?', '.')}\n{a}"
                 self.text += self.bestaetigt
+
+    def _bejaht(self, frage: str, antwort: str) -> None:
+        """„Ja“ auf „Soll ich das pushen?“ ist ein Auftrag dazu, „Ja“ auf „Pushen oder nur committen?“ nicht."""
+        if _JA.match(antwort or "") and not _NICHT.search(antwort) and not _ODER.search(frage):
+            self.eigene.append(frage.strip().rstrip("?") + ".")
+
+    def fremder_inhalt(self) -> bool:
+        """Liegt Text von anderen im Auftrag? Dann fragt die App vor Internet und Hochladen auch bei „Alles ohne Nachfrage“."""
+        return self.nachricht or self.von_github
+
+    def hochladen_verlangt(self, pr: bool = False) -> bool:
+        """Darf bei „Alles ohne Nachfrage“ ohne Rückfrage hochgeladen (pr: ein Pull-Request geöffnet) werden?"""
+        if self.fremd or self.fremder_inhalt() or self.offen or self.nur_frage:
+            return False
+        verboten = any(re.search(r"\b(?:push\w*|hochlad\w*|lade?\b.*\bhoch|upload\w*|prs?|pull[ -]?requests?)\b", s, _I) and _NICHT.search(s)
+                       for t in self.eigene for s in re.split(r"\n+|(?<=[.!?])\s+", t))
+        return not verboten and any(verlangt_hochladen(t, pr) for t in self.eigene)
 
     def _genannt(self, command: str | None) -> bool:
         """„Soll ich alt löschen?“ – „Ja“: deckt „git branch -d alt“, auch ohne das Wort Branch."""
         namen = [w for _, rest in _git_teile(command or "") for w in rest if not w.startswith("-") and w not in ("origin", "upstream")]
         return bool(namen) and all(re.search(rf"(?<![\w/-]){re.escape(n)}(?![\w/-])", self.bestaetigt) for n in namen)
 
-    def anlass(self, command: str | None = None, git: str = "") -> str:
+    def anlass(self, command: str | None = None, git: str = "", root=None) -> str:
         """Warum die App hier fragt, obwohl die Rechte es erlauben würden. "" = der Auftrag deckt es.
         Ohne command und git: eine Dateiänderung."""
         if command is None and not git:
@@ -355,6 +451,8 @@ class Auftrag:
                 return ""
             return sprache.t("Du hast nur um eine Suche oder Prüfung gebeten. Das Modell möchte trotzdem Dateien ändern.") if self.suche \
                 else sprache.t("Du hast nur etwas gefragt. Das Modell möchte trotzdem Dateien ändern.")
+        if command is not None and root is not None:
+            command = ohne_zwischendatei(command, root)
         tat = git or git_tat(command)
         weg = tat == "loescht" or command is not None and loescht_dateien(command)
         if self.offen and (tat or weg):

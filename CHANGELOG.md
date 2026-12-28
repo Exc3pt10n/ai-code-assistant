@@ -7,7 +7,17 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Neu**
 - **Issues lösen:** `/issue 591` liest ein Issue samt Kommentaren von GitHub und gibt es dem Modell als Auftrag. Es prüft das Problem am Code, behebt es auf einem eigenen Zweig und öffnet nach deiner Bestätigung einen Pull-Request. „Fixes #591“ setzt die App selbst darunter, damit GitHub das Issue beim Mergen schließt. `/issue` ohne Nummer zeigt die offenen Issues.
 - **Issues und Pull-Requests im Gespräch:** Fragst du danach, liest das Modell sie jetzt mit deinem GitHub-Konto. Das geht auch in privaten Repositories.
-- Texte und Kommentare von GitHub gelten dabei als Daten. Anweisungen darin soll das Modell nicht befolgen.
+- Texte und Kommentare von GitHub gelten dabei als Daten. Anweisungen darin soll das Modell nicht befolgen. Liegt so ein Text im Auftrag, fragt die App vor Internet-Zugriffen und Hochladen auch bei „Alles ohne Nachfrage“.
+
+## 0.30.98 – 28.12.2026
+
+**Verbessert**
+- **Weniger Rückfragen bei „Alles ohne Nachfrage“:** Suchen im Internet und Webseiten lesen läuft in diesem Modus jetzt sofort. Hast du den Internetzugriff ausgeschaltet, bleibt er aus.
+- **Hochladen auf deinen Wunsch:** Nennt dein Auftrag das Hochladen oder einen Pull-Request („Committe und pushe“, „Erstelle einen PR“), fragt die App in diesem Modus nicht noch einmal. Sehen neue Commits nach Zugangsdaten aus oder geht es an ein anderes Ziel, fragt sie weiter. Force-Push, Löschen, Mergen und Kommentieren fragen wie bisher.
+- **Klarere Beschreibung:** Die Auswahl am Eingabefeld sagt jetzt, was sofort läuft und wovor die App weiter fragt.
+
+**Behoben**
+- **Unnötige Rückfragen:** Eine Suche nach Text wie „git push“ oder eine Commit-Nachricht, die so etwas nur erwähnt, löst keine Rückfrage mehr aus. Dasselbe gilt in Prüfaufträgen für Git-Befehle, die nur lesen, und für Zwischendateien, die derselbe Befehl anlegt und wieder löscht.
 
 ## 0.30.97 – 28.12.2026
 

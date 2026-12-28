@@ -7,7 +7,17 @@ Newest version first. The “What's new” window in the app shows the sections 
 **New**
 - **Solve issues:** `/issue 591` reads an issue with its comments from GitHub and hands it to the model as a task. The model checks the problem in the code, fixes it on its own branch and opens a pull request after you confirm. The app adds “Fixes #591” itself, so GitHub closes the issue on merge. `/issue` without a number shows the open issues.
 - **Issues and pull requests in the chat:** When you ask about them, the model now reads them with your GitHub account. This also works in private repositories.
-- Texts and comments from GitHub count as data. The model is told not to follow instructions in them.
+- Texts and comments from GitHub count as data. The model is told not to follow instructions in them. If a task contains such a text, the app asks before internet access and uploads, even with “Everything without asking”.
+
+## 0.30.98 – December 28, 2026
+
+**Improved**
+- **Fewer questions with “Everything without asking”:** Searching the internet and reading web pages now runs immediately in this mode. If you turned internet access off, it stays off.
+- **Uploads you asked for:** If your task mentions the upload or a pull request (“Commit and push”, “Create a PR”), the app does not ask again in this mode. If new commits look like they contain credentials, or the upload goes to a different target, it still asks. Force pushes, deleting, merging and commenting ask as before.
+- **Clearer description:** The selection at the input field now says what runs immediately and what the app still asks about.
+
+**Fixed**
+- **Unnecessary questions:** Searching for text such as “git push”, or a commit message that only mentions it, no longer triggers a question. The same goes, in review tasks, for Git commands that only read and for temporary files that the same command creates and deletes again.
 
 ## 0.30.97 – December 28, 2026
 

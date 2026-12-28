@@ -91,7 +91,6 @@ ASK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bgh(?:\.exe)?\s+(?:pr|issue)\s+(?:comment|review|merge|close|reopen|create|edit|ready|lock|unlock|delete)\b", _I),
      "schreibt etwas auf GitHub"),
     (re.compile(r"\bgh(?:\.exe)?\s+api\b[^;&|]*\s(?:-X|--method|-f|-F|--field|--raw-field|--input)", _I), "verändert etwas auf GitHub"),
-    (re.compile(r"\bgh(?:\.exe)?\s+auth\s+token\b|\bGH_TOKEN\b|\bGIT_CONFIG_VALUE_\d", _I), "benutzt den GitHub-Schlüssel"),
     (re.compile(r"\bgit\s+reset\s+[^;&|]*--hard\b", _I), "verwirft alle nicht gespeicherten Änderungen (git reset --hard)"),
     (re.compile(r"\bgit\s+clean\b[^;&|]*\s-\w*f", _I), "löscht alle nicht versionierten Dateien (git clean)"),
     (re.compile(r"\bgit\s+(checkout|restore)\s+[^;&|]*(\s--\s+\.|\s\.$|\s\.\s)", _I), "verwirft Änderungen an allen Dateien"),
@@ -111,6 +110,8 @@ ASK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(drop\s+(database|table|schema)|truncate\s+table)\b", _I), "löscht Daten in einer Datenbank"),
     (re.compile(r"\b(docker|podman)\s+(system\s+prune|rm|rmi|volume\s+rm)\b", _I), "löscht Container/Daten"),
 ]
+
+_SCHLUESSEL = re.compile(r"\bgh(?:\.exe)?\s+auth\s+token\b|\bGH_TOKEN\b|\bGIT_CONFIG_VALUE_\d", _I)
 
 # Wie ASK_RULES, aber nur auf dem Teil des Befehls, der wirklich ausgeführt wird: „grep 'terraform destroy' docs“ fragt nicht
 ASK_TUN: list[tuple[re.Pattern, str]] = [
@@ -435,6 +436,36 @@ def _was_laeuft(cmd: str, windows: bool | None = None) -> str:
     return " ; ".join(out) if len(out) > 1 and "|" not in cmd else " | ".join(out)
 
 
+_SUCHT = {"grep", "egrep", "fgrep", "rg", "ag", "findstr", "select-string", "sls"}
+_NUR_LESEN = _NUR_TEXT | {"sort", "uniq", "git"}
+_GIT_NACHRICHT = {"commit": r"-[a-zA-Z]*m|--message", "tag": r"-[a-zA-Z]*m|--message", "merge": r"-m|--message",
+                  "log": r"-S|-G|--grep|--author", "show": r"-S|-G|--grep", "diff": r"-S|-G"}
+_IF_DEFINED = re.compile(r"\bif\s+(?:/i\s+)?(?:not\s+)?defined\s+\w+", _I)
+
+
+def _ohne_suchtext(cmd: str, windows: bool) -> str:
+    """Für ASK_RULES: der Befehl ohne Suchwörter und ohne Text von Commit-Nachrichten. „grep "git push" docs“ und
+    „git commit -m "… git push --force …"“ tun nicht, was dort steht. Enger als _was_laeuft: Schreibt der Befehl in eine Datei
+    oder reicht er den Text an ein anderes Programm weiter („grep … | psql“), bleibt alles stehen."""
+    teile = _teile(cmd, windows)
+    toks = [_programm_ab(_tokens(t.strip(" \t({@"))) for t, _ in teile]
+    if any(re.search(r"<<|>(?!\s*(?:&\d|nul\b|/dev/null\b|\$null\b))", m, _I) for _, m in teile) or \
+            re.search(r"(?<!\|)\|(?!\|)", " ".join(m for _, m in teile) + cmd) and any(t and _name(t[0]) not in _NUR_LESEN for t in toks):
+        return cmd
+    out = []
+    for (teil, _), t in zip(teile, toks):
+        name, sub = _name(t[0]) if t else "", t[1].lower() if len(t) > 1 else ""
+        if re.search(r"\$\(|`|<\(", teil):
+            pass                                     # der Text führt selbst etwas aus
+        elif name in _SUCHT and not any(x.startswith("--pre") for x in t):
+            teil = name
+        elif name == "git" and sub in _GIT_NACHRICHT:
+            text = r'"[^"]*"' if windows else r'"(?:\\.|[^"\\])*"|\'[^\']*\''
+            teil = re.sub(rf"(\s(?:{_GIT_NACHRICHT[sub]})(?:\s*|=))(?:{text})(?=\s|$)", r'\1""', teil)
+        out.append(teil)
+    return " ; ".join(out)
+
+
 def check(command: str, root: Path, _ort: dict | None = None, windows: bool | None = None) -> tuple[str, str]:
     """Liefert ("block" | "ask" | "ok", Begründung)."""
     roh, cmd = command.strip(), normal(command.strip(), windows)
@@ -498,8 +529,13 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
     ask = kills_programs(cmd) or kills_programs(roh) or ask
     if ask:
         return "ask", ask
+    lesend = os.name == "nt" if windows is None else windows
+    for text in {cmd, roh}:                 # GH_TOKEN zählt auch in Suchtexten, nur nicht bei „if defined GH_TOKEN“
+        if _SCHLUESSEL.search(_IF_DEFINED.sub(" ", text)):
+            return "ask", sprache.t("benutzt den GitHub-Schlüssel")
+    fragt, fragt_roh = _ohne_suchtext(cmd, lesend), _ohne_suchtext(roh, lesend)
     for rx, why in ASK_RULES:
-        if rx.search(cmd) or rx.search(roh):
+        if rx.search(fragt) or rx.search(fragt_roh):
             return "ask", sprache.t(why)
     for rx, why in ASK_TUN:
         if rx.search(laeuft) or rx.search(laeuft_roh):
@@ -516,6 +552,33 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
         if laedt_hoch(command, windows):
             return "ask", sprache.t("schickt Daten ins Internet")
     return "ok", ""
+
+
+_PUSH_EINFACH = re.compile(r"\s*git\s+push(?:\s+(?:-u|--set-upstream|-q|--quiet|-v|--verbose|--progress))*(?:\s+origin(?:\s+([A-Za-z0-9][\w./\-]*))?)?"
+                           r"(?:\s+(?:-u|--set-upstream|-q|--quiet))*(?:\s+2>&1)?\s*", _I)
+
+
+def nur_hochladen(command: str, root: Path, windows: bool | None = None) -> list[str] | None:
+    """Fragt check() nur deshalb, weil der Befehl einen Zweig ganz normal nach origin hochlädt? Dann die Zweige (HEAD = der
+    aktuelle), sonst None. Force, Löschen, Tags, andere Ziele, Ordnerwechsel und jeder weitere heikle Teil: None."""
+    windows = os.name == "nt" if windows is None else windows
+    zweige, rest = [], []
+    for teil, _ in _teile(command.strip(), windows):
+        if m := _PUSH_EINFACH.fullmatch(teil):
+            zweige.append(m[1] or "HEAD")
+            continue
+        toks = _programm_ab(_tokens(teil.strip(" \t({@")))
+        if toks and (_name(toks[0]) in _KONSOLE | {"cd", "chdir", "pushd", "popd", "set-location", "sl"} or
+                     _name(toks[0]) == "git" and any(t in ("config", "remote") for t in toks[1:])):
+            return None                      # anderer Ordner oder anderes Ziel
+        rest.append(teil)
+    if not zweige:
+        return None
+    ohne = command.strip()
+    for teil, _ in _teile(ohne, windows):
+        if _PUSH_EINFACH.fullmatch(teil):
+            ohne = ohne.replace(teil, " echo ok ", 1)
+    return zweige if check(ohne, root, windows=windows)[0] == "ok" else None
 
 
 # ---------- Läufe ohne Zuschauer (lauf.py): was dort zusätzlich nicht geht ----------
