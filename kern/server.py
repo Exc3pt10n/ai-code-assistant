@@ -2694,7 +2694,7 @@ def make_handler(app: App):
                     from . import diagnose
                     # Die Lizenz aus kern/: LICENSE im Programmordner kann nach einem Update noch die alte sein,
                     # denn Fassungen bis 0.29.0 ersetzen dort nur den Programmcode
-                    name = "kern/lizenzen/Apache-2.0.txt" if b.get("which") == "license" else "THIRD-PARTY-NOTICES.md"
+                    name = "kern/lizenzen/AGPL-3.0.txt" if b.get("which") == "license" else "THIRD-PARTY-NOTICES.md"
                     f = Path(__file__).resolve().parent.parent / name
                     if not f.exists():
                         raise ValueError(sprache.t("{0} fehlt im Programmordner.", name))

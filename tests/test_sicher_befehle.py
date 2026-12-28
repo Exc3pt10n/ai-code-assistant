@@ -96,7 +96,7 @@ def test_welche_programme_befehle_annehmen():
 def test_dauerhafte_freigabe_nur_wenn_der_eintrag_etwas_sagt():
     gut = {"git --no-pager diff": "git diff", "python3 -u x.py": "python3 x.py", "py -3 -m pytest": "py -m pytest",
            "npm --silent test": "npm test", "pytest -q": "pytest -q", "tsc --noEmit": "tsc --noEmit", "dotnet test": "dotnet test",
-           "npm run build": "npm run build", "find . -name x": "find .", "php -l a.php": "php -l", "node --test": "node --test",
+           "npm run build": "npm run build", "find . -name x": "find . -name x", "php -l a.php": "php -l", "node --test": "node --test",
            "git log --oneline": "git log", r".\gradlew test": r".\gradlew test"}
     for c, e in gut.items():
         assert freigaben.entry(c) == e, c
@@ -119,7 +119,7 @@ def test_sitzungsfreigabe_faellt_nicht_auf_den_programmnamen_zurueck(tmp_path):
     for c in ("timeout 60 pytest", "node --require ./a.js b.js", 'python -c "print(1)"', "bash x.sh", "bash --version",
               "node -e 1", "php -r 1", "find . -delete"):
         assert tb._command_key(c) == c
-    assert tb._command_key("git --no-pager config a b") == "git config"
+    assert tb._command_key("git --no-pager config a b") == "git --no-pager config a b"
     assert tb._command_key("npm install left-pad") == "npm install"
     assert tb._command_key("python -m pytest -q") == "python -m pytest"
     for c in ("curl http://localhost:3000/health", "wget http://localhost/", "ssh rechner uptime", "pip install x", "rm a.txt"):
@@ -479,3 +479,14 @@ def test_aica_cmd_sucht_nichts_im_ordner_des_aufrufers():
 ])
 def test_level_follows_what_really_runs(tmp_path, stufe, befehl):
     assert guard.check(befehl, tmp_path)[0] == stufe
+
+
+def test_git_verwirft_arbeit_in_jeder_schreibweise(tmp_path):
+    for c in ("git reset --hard", "git -C . reset --hard", "git --no-pager reset --hard HEAD~1", "git reset --har", "git clean -fdx", "git -C . clean -fdx",
+              "git clean --force -d -x", "git clean -f -enode", "git checkout -f", "git checkout --force main", "git -c a.b=c checkout -- .",
+              "git restore .", "git switch --discard-changes main", "git -C . branch -D zweig", "git branch --delete --force zweig",
+              "git --no-pager rebase main", "cd a && git -C b reset --hard"):
+        assert guard.check(c, tmp_path)[0] == "ask", c
+    for c in ("git clean -n", "git checkout main", "git checkout -b fix-f", "git checkout a.py", "git reset HEAD a.py",
+              "git reset --soft HEAD~1", "git branch -d zweig", "git branch", "git status", "git log --oneline"):
+        assert guard.check(c, tmp_path)[0] != "ask", c

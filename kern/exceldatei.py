@@ -244,6 +244,7 @@ class Mappe:
     manuell: bool = False                            # Berechnung steht auf „manuell“
     neu_rechnen: bool = False                        # ein Programm hat die Datei geschrieben, Excel rechnet erst beim Öffnen
     _zustand: dict = field(default_factory=dict)
+    _besucht: set = field(default_factory=set)       # Namen, denen `bezuege` in dieser Formel schon gefolgt ist
     _gruppen: list | None = None
     _prozeduren: list | None = None
 
@@ -253,6 +254,8 @@ class Mappe:
     # ---------- Verweise ----------
     def bezuege(self, formel: str, blatt: str, pos=(0, 0), tiefe: int = 0) -> tuple[list[Bereich], set[str]]:
         """Bereiche, die eine Formel liest, und Gründe, warum das nicht alles oder nicht verlässlich ist."""
+        if tiefe == 0:
+            self._besucht = set()
         out: list[Bereich] = []
         gruende: set[str] = set()
         for m in _TEIL.finditer(formel):
@@ -268,7 +271,7 @@ class Mappe:
                     gruende.add("zeit")
                 elif f in DYNAMISCH:
                     gruende.add("dynamisch")
-                elif (f.lower(), "") in self.namen and tiefe < 8:      # eigene Funktion (LAMBDA) unter einem Namen
+                elif (f.lower(), "") in self.namen and tiefe < 100:      # eigene Funktion (LAMBDA) unter einem Namen
                     self._dazu(self.namen[(f.lower(), "")][1], blatt, pos, tiefe, out, gruende)
             elif m["tabelle"]:
                 b = self._tabellenbezug(m["tabelle"], blatt, pos)
@@ -282,13 +285,17 @@ class Mappe:
                     gruende.add("extern")
                     continue
                 d = self.name_auf(m["name"], fremd or blatt)
-                if d and tiefe < 8:
+                if d and tiefe < 100:
                     self._dazu(d[1], blatt, pos, tiefe, out, gruende)
                 elif not d and m["name"].lower() in self.tabellen:
                     out.append(self._daten(self.tabellen[m["name"].lower()]))
         return list(dict.fromkeys(out)), gruende
 
     def _dazu(self, formel, blatt, pos, tiefe, out, gruende):
+        # Jeden Namen je Auswertung nur einmal verfolgen: Verweisen Namen mehrfach aufeinander, wüchse der Aufwand sonst exponentiell
+        if (formel, blatt) in self._besucht:
+            return
+        self._besucht.add((formel, blatt))
         b, g = self.bezuege(formel, blatt, pos, tiefe + 1)
         out += b
         gruende |= g
