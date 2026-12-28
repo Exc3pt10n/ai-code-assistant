@@ -58,10 +58,11 @@ def test_slow_local_model_gets_more_time_and_a_clear_message(stumm, monkeypatch,
     """Ohne Grafikkarte dauert schon das Lesen des Auftrags länger als zehn Minuten (gemessen 27.12.2026)."""
     monkeypatch.setattr(backends, "GEDULD", 0.3)
     monkeypatch.setattr(backends, "GEDULD_LOKAL", 1.5)
-    t0 = time.monotonic()
+    fristen, senden = [], backends._post_stream        # die Frist selbst prüfen: gestoppte Zeit schwankt auf ausgelasteten Rechnern
+    monkeypatch.setattr(backends, "_post_stream", lambda url, daten, frist: fristen.append(frist) or senden(url, daten, frist))
     with pytest.raises(BackendError, match=text):
         OllamaBackend(stumm[0]).chat(modell, [{"role": "user", "content": "x"}], None, 4096, lambda _: None, lambda: False)
-    assert (time.monotonic() - t0 > 1.2) is (modell == "qwen3.5:4b")
+    assert fristen == [1.5 if modell == "qwen3.5:4b" else 0.3]
 
 
 def test_cancel_closes_connection_of_silent_server(stumm):
