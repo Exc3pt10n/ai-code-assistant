@@ -1758,8 +1758,10 @@ class App:
             if full and br and br != (info.get("default_branch") or "main") and gh.token:
                 try:
                     info["pr"] = gh.find_pr(full, br)
-                    info["merged"] = None if info["pr"] else gh.merged_pr(full, br)
-                except github.GitHubError:
+                    pr = None if info["pr"] else gh.merged_pr(full, br)
+                    # Aufräumen nur anbieten, wenn es auch geht: Auf dem Zweig kann schon die nächste Arbeit liegen
+                    info["merged"] = pr if pr and pr["base"] == info.get("default_branch") and zweig.erledigt(root, pr) else None
+                except (github.GitHubError, zweig.GitError):
                     info["pr"] = info["merged"] = None
             return info
         return self._git_action(run)

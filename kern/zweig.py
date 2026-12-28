@@ -102,6 +102,13 @@ def _nul(items) -> bytes:
     return "\0".join(items).encode("utf-8")
 
 
+def erledigt(root: Path, pr: dict) -> bool:
+    """Steckt alles, was auf dem geöffneten Zweig committet ist, im zusammengeführten Pull-Request?"""
+    head, sha = git(root, "rev-parse", "HEAD").strip(), str(pr.get("sha") or "")
+    return head == sha or bool(re.fullmatch(r"[0-9a-f]{40,64}", sha) and _exists(root, sha + "^{commit}")
+                               and git(root, "merge-base", head, sha, check=False).strip() == head)
+
+
 def cleanup(root: Path, branch: str, pr: dict, pull) -> dict:
     """Nach dem Zusammenführen: Hauptzweig holen und den erledigten Zweig löschen. pr: {number, sha, base}."""
     root = Path(root)
@@ -112,9 +119,7 @@ def cleanup(root: Path, branch: str, pr: dict, pull) -> dict:
         raise GitError(sprache.t("Der Pull-Request wurde nicht in {0} zusammengeführt. Der Zweig bleibt erhalten.", base))
     if changed(root) or _tracked_open(root):
         raise GitError(sprache.t("Es gibt noch offene Änderungen auf diesem Zweig. Bitte zuerst hochladen oder rückgängig machen."))
-    head, sha = git(root, "rev-parse", "HEAD").strip(), str(pr.get("sha") or "")
-    if head != sha and not (re.fullmatch(r"[0-9a-f]{40,64}", sha) and _exists(root, sha + "^{commit}")
-                            and git(root, "merge-base", head, sha, check=False).strip() == head):
+    if not erledigt(root, pr):
         raise GitError(sprache.t("Auf diesem Zweig liegen Commits, die nicht Teil des zusammengeführten Pull-Requests sind. "
                        "Der Zweig bleibt erhalten."))
     git(root, "switch", "-q", base)

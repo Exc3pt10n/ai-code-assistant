@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.31.6 – December 28, 2026
+
+**Fixed**
+- **“Clean up” at the wrong time:** if a pull request was merged and you kept working on the same branch, the app still offered to clean up, even when the next pull request was already open there. The offer now only appears once the whole branch has been merged. Nothing could get lost: a click was already refused before.
+
 ## 0.31.5 – December 28, 2026
 
 **Improved**
