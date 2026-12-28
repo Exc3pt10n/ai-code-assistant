@@ -256,7 +256,7 @@ def test_old_findings_and_other_projects_stay_quiet(tmp_path):
 def test_tools_only_for_adapters(tmp_path):
     root = _adapter(tmp_path)
     s = settings(tmp_path)
-    assert [t["function"]["name"] for t in iobroker.specs(root, s)] == list(iobroker.TOOLS)
+    assert [t["function"]["name"] for t in iobroker.specs(root, s)] == ["adapter_version", "adapter_check"]
     assert iobroker.specs(tmp_path, s) == []
     assert iobroker.specs(root, settings(tmp_path, work_mode="chat")) == []
 

@@ -27,6 +27,19 @@ Minuten ohne Befehl beendet er sich selbst, auch wenn die App abgestürzt ist.
 **Internet** gibt es nur für einzelne Befehle, zum Beispiel `npm ci`, und nur nach Rückfrage, auch bei „Alles ohne Nachfrage“.
 Ein solcher Befehl läuft in einem zweiten Container. Das Installierte wandert danach in den ohne Netz.
 
+## ioBroker-Adapter
+
+Ist das Projekt ein ioBroker-Adapter, hat das Modell zusätzlich `iobroker_run`. Es baut das Paket wie für npm (`npm pack`), installiert
+es mit `js-controller` und Admin (mit Rückfrage wegen des Internets), richtet ioBroker ohne Netz frisch ein und startet eine Instanz.
+Danach stehen Zustand, Protokoll, Datenpunkte und ein Bild der Einstellungsseite im Chat, und ioBroker wird wieder beendet.
+
+- Das Bild macht ein unsichtbarer Browser auf deinem PC (Edge, Chrome …) mit den Sperren von „Webseite ansehen“. Er erreicht den Admin
+  über einen Tunnel, den die App auf 127.0.0.1 öffnet und nach dem Bild schließt. In dieser Zeit könnte auch ein anderes Programm auf
+  deinem PC diesen Test-Admin öffnen. Der Container selbst bekommt kein Netz.
+- Geräte und Cloud-Dienste sind nicht erreichbar. Verbindungsfehler dazu im Protokoll sind normal. Ein nachgestelltes Gerät kann das
+  Modell mit `run_in_linux` starten und dem Adapter über dessen Einstellungen nennen.
+- Verschlüsselte Einstellungen wie Passwörter lassen sich nicht vorgeben. Die Tests des Adapters laufen dabei nicht mit.
+
 ## Was geschützt ist
 
 - Keine Windows-Laufwerke, keine Windows-Programme, keine Grafikkarte im Container.

@@ -11,13 +11,13 @@ import json
 import re
 from pathlib import Path
 
-from . import gitchat, sprache
+from . import gitchat, linux, sprache
 
 SPRACHEN = ("en", "de", "ru", "pt", "nl", "fr", "it", "es", "pl", "uk", "zh-cn")
 MAX_NEWS = 7                    # mehr kürzt der ioBroker-Repository-Builder (Meldung W1032 des Checkers)
 MAX_PRS = 20                    # so viele offene Pull-Requests werden nach ihrer Version gefragt
 CHECKER = "@iobroker/repochecker@latest"
-TOOLS = ("adapter_version", "adapter_check")
+TOOLS = ("adapter_version", "adapter_check", "iobroker_run")
 REGEL = ("\nThis project is an ioBroker adapter. When a version has to be raised or a changelog entry added, call adapter_version once: "
          "it changes package.json, package-lock.json, io-package.json (news in 11 languages) and the README changelog together. "
          "Do not edit these places by hand. After an upload the app runs the ioBroker repository checker itself.")
@@ -50,6 +50,7 @@ def ist_adapter(root) -> bool:
 def specs(root, settings) -> list[dict]:
     if settings.get("work_mode") == "chat" or settings.get("unattended") or not ist_adapter(root):
         return []
+    from . import iobroker_lauf
     from .tools import _fn
     return [
         _fn("adapter_version",
@@ -65,10 +66,13 @@ def specs(root, settings) -> list[dict]:
         _fn("adapter_check",
             "ioBroker adapter: run the official ioBroker repository checker for the current branch. It checks what is on GitHub, "
             "so upload first. The app already does this after every upload; call it only when the user asks for it.",
-            {}, [])]
+            {}, [])] + ([iobroker_lauf.spec()] if linux.an(settings) else [])
 
 
 def label(name: str, a: dict) -> str:
+    if name == "iobroker_run":
+        from . import iobroker_lauf
+        return iobroker_lauf.label()
     if name == "adapter_version":
         return sprache.t("Adapter-Version eintragen: {0}", a.get("version", ""))
     return sprache.t("ioBroker-Repository-Checker")
