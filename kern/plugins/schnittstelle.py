@@ -57,10 +57,10 @@ class Pruefung:
         exe = self.root / "node_modules" / ".bin" / (name + (".cmd" if os.name == "nt" else ""))
         return str(exe) if self.vertraut and exe.is_file() else None
 
-    def starte(self, befehl: list[str], sekunden: int) -> str | None:
-        """Ausgabe des Programms, None = lief nicht."""
+    def starte(self, befehl: list[str], sekunden: int, konsole: bool = False) -> str | None:
+        """Ausgabe des Programms, None = lief nicht. konsole: Es schreibt in der Zeichentabelle der Konsole statt in UTF-8."""
         from .. import lint
-        return lint._run(befehl, self.root, timeout=sekunden)
+        return lint._run(befehl, self.root, timeout=sekunden, konsole=konsole)
 
     def rel(self, pfad: str) -> str:
         """Pfad aus der Ausgabe eines Programms, bezogen auf das Projekt."""
@@ -115,6 +115,10 @@ class Plugin:
 
     def pruefprogramm(self, pruefung: Pruefung) -> tuple[str, list[tuple[str, int, str, str]]] | None:
         """(Programmname, Probleme als (Datei, Zeile, Regel, Text)); die App meldet nur geänderte Zeilen. None = lief nicht."""
+        return None
+
+    def pruefbefehl(self, root: Path) -> str | None:
+        """Befehl, der das Projekt nur übersetzt. Die App startet ihn nach Änderungen, wenn es keine Tests gibt, mit den üblichen Rückfragen."""
         return None
 
     def betrifft(self, rel: str) -> bool:

@@ -10,6 +10,15 @@ Newest version first. The “What's new” window in the app shows the sections 
   - **Check after every change:** Unescaped output and SQL queries, forms and Ajax calls without a nonce and REST routes without a permission check are reported at once. So are different versions in the plugin header and `readme.txt`, wrong text domains and missing block files.
   - **Rules for the model:** depending on the project for plugins, themes, child themes, blocks or whole websites.
 
+## 0.36.0 – December 28, 2026
+
+**New**
+- **VSTO as a plugin:** AICA now knows add-ins for Excel, Word, Outlook and PowerPoint built with the Visual Studio Tools for Office. After a change it compiles them with MSBuild from Visual Studio, without signing the add-in or registering it in Office. This needs the Office development workload in Visual Studio.
+- **Mistakes the compiler does not report:** in such add-ins AICA spots new files that are missing from the project file, and ribbon buttons whose method is missing, not public or has the wrong parameters. Office does not report this, the button simply does nothing.
+
+**Fixed**
+- **C# check for Office add-ins:** after changes AICA started `dotnet build` there, which cannot build such projects, and still showed the check as done. It also asked for a self-test that could never run there.
+
 ## 0.35.0 – December 28, 2026
 
 **New**

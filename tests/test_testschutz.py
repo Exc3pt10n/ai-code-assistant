@@ -319,7 +319,7 @@ def test_missing_packages_are_not_a_fault_in_the_code(tmp_path):
                               "print(\"'mocha' is not recognized as an internal or external command\")\nsys.exit(1)\n", encoding="utf-8")
     proj = Project(str(p))
     proj.detect_test_command = lambda: "npm test"
-    proj.verify_command = lambda: ("npm test", "tests")
+    proj.verify_command = lambda *_: ("npm test", "tests")
     events = []
     ag = Agent(proj, FakeBackend([("edit_file", {"path": "a.js", "old_text": "1", "new_text": "2"}), "Fertig.",
                                   ("write_file", {"path": "da", "content": "x"}), ("run_command", {"command": "npm test"}), "Fertig."]
