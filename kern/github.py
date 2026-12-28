@@ -27,6 +27,7 @@ from .config import ersetzen
 # bei GitHub. Die Client-ID der OAuth-App ist öffentlich (kein Geheimnis); ein Client-Secret braucht dieser Weg nicht.
 OAUTH_CLIENT_ID = "Ov23liq02aRWug10l9Aq"
 OAUTH_SCOPES = "repo workflow"
+FORK_VERSUCHE, FORK_PAUSE = 10, 3        # so lange (in Sekunden) darf ein neuer Fork brauchen
 TOKEN_URL = ("https://github.com/settings/tokens/new?scopes=repo,workflow&description=AI%20Code%20Assistant")
 # Dateien, die beim ersten Hochladen eines Projekts nie mitgehen sollen
 SECRET_PATTERNS = re.compile(
@@ -546,6 +547,36 @@ class GitHub:
     def create_pr(self, full_name: str, head: str, base: str, title: str, body: str = "") -> dict:
         p, _ = self._req("POST", f"/repos/{full_name}/pulls", {"title": title, "head": head, "base": base, "body": body})
         return {"number": p["number"], "html_url": p["html_url"], "title": p.get("title", "")}
+
+    def vorschlagen(self, full_name: str, datei: str, neu: str, basis: tuple[str, str], zweig: str, titel: str, text: str = "",
+                    kommentar: str = "") -> dict:
+        """Pull-Request an ein fremdes Repository: Fork (falls nötig), Zweig genau ab dem Commit basis[1], eine Datei, Pull-Request.
+        kommentar kommt danach dazu; klappt nur er nicht, steht das unter „ohne_kommentar“."""
+        ich = self.user()["login"]
+        fork = full_name
+        if full_name.split("/")[0].lower() != ich.lower():
+            fork = self._req("POST", f"/repos/{full_name}/forks", {"default_branch_only": True})[0]["full_name"]
+        ref = {"ref": f"refs/heads/{zweig}", "sha": basis[1]}
+        for versuch in range(FORK_VERSUCHE):
+            try:
+                self._req("POST", f"/repos/{fork}/git/refs", ref)
+                break
+            except GitHubError as e:                    # ein neuer Fork braucht einige Sekunden, bis er benutzbar ist
+                if e.status not in (404, 409, 422) or versuch == FORK_VERSUCHE - 1:
+                    raise
+                if e.status == 422 and "exists" in str(e):
+                    raise
+                time.sleep(FORK_PAUSE)
+        pfad = f"/repos/{fork}/contents/{urllib.parse.quote(datei)}"
+        alt, _ = self._req("GET", f"{pfad}?ref={urllib.parse.quote(zweig)}")
+        self._req("PUT", pfad, {"message": titel, "branch": zweig, "sha": alt["sha"], "content": base64.b64encode(neu.encode("utf-8")).decode()})
+        pr = self.create_pr(full_name, f"{fork.split('/')[0]}:{zweig}", basis[0], titel, text)
+        if kommentar:
+            try:
+                self.kommentieren(full_name, pr["number"], kommentar)
+            except GitHubError as e:
+                pr["ohne_kommentar"] = str(e)
+        return pr
 
     def pr_ergaenzen(self, full_name: str, number: int, neu) -> None:
         """Beschreibung eines Pull-Requests ändern: neu(alter Text) → neuer Text."""
