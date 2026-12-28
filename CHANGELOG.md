@@ -2,6 +2,22 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.77 – 27.12.2026
+
+**Verbessert**
+- **Pull-Requests beobachten:** Auch „Kannst du PR 12 beobachten?“, „Beobachte Pull-Request Nummer 12“ und „Beobachte PR 12 nicht mehr“ versteht die App jetzt direkt.
+- **Schutz bei Befehlen:** Er erkennt mehr Schreibweisen, die Dateien löschen oder außerhalb des Projekts schreiben, und fragt nach, bevor ein Container Zugriff auf den ganzen Rechner bekommt. Testläufe wie `npx jest shutdown` sperrt er nicht mehr.
+
+**Behoben**
+- **Nichts geht im Eingabefeld verloren:** Was du tippst oder anhängst, während die App deine Nachricht noch abschickt, bleibt stehen. Auch ein falsch geschriebenes `/watch` bleibt zum Verbessern stehen.
+- `/watch 12` über „Danach“ oder mit einem Anhang ging als Auftrag an das Modell. Jetzt startet es die Beobachtung.
+- Kamen nach einem Stopp mehrere Hinweise ins Eingabefeld zurück, standen sie in umgekehrter Reihenfolge.
+- **Darstellung:** `2 * 3 * 4` wird nicht mehr kursiv. Adressen mit Klammern, in spitzen Klammern oder in Anführungszeichen öffnen die richtige Seite.
+- **Nachrichten an andere Unterhaltungen:** Aufträge wie „Schreib einen Chat-Client“ galten als Bitte, eine Nachricht zu schicken. Das Modell hätte dann im selben Projekt ohne Rückfrage eine hinterlassen können.
+- Ein abgebrochener Modellvergleich meldet nicht mehr, er sei fertig.
+- **Excel:** Auswahllisten, deren Werte auf einem anderen Blatt stehen, liest die App jetzt mit. Eine unbekannte Eingaberegel macht nicht mehr die ganze Datei unlesbar.
+- Liegt das Projekt in einem Unterordner eines Git-Projekts, konnte unter einem Commit ein Modell stehen, das daran nicht beteiligt war.
+
 ## 0.30.76 – 27.12.2026
 
 **Verbessert**

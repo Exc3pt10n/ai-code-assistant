@@ -114,6 +114,20 @@ const markdown = (() => {
     return out;
   }
 
+  // Adresse mitten im Text. Klammern gehören dazu, wenn sie aufgehen (…/wiki/A_(B)), Satzzeichen am Ende nicht.
+  function nackterLink(ganz, vor, t) {
+    const url = t.split(/&(?:lt|gt|quot|#39);/, 1)[0];
+    let zu = 0, ende = url.length;
+    for (const c of url) zu += c === ")" ? 1 : c === "(" ? -1 : 0;
+    for (; ende > 0; ende--) {
+      if (url.slice(ende - 5, ende) === "&amp;") ende -= 4;
+      else if (url[ende - 1] === ")" && zu > 0) zu--;
+      else if (!".,;:!?".includes(url[ende - 1])) break;
+    }
+    const u = url.slice(0, ende);
+    return /^https?:\/\/./.test(u) ? `${vor}<a href="#" class="ext" data-url="${u}">${u}</a>${t.slice(ende)}` : ganz;
+  }
+
   // Code zuerst herausnehmen: Sternchen darin (a * b * c) sind Rechenzeichen, keine Auszeichnung
   function inline(text) {
     const codes = [];
@@ -123,12 +137,12 @@ const markdown = (() => {
       return `\u0001${codes.push(`<code>${esc(n > 1 ? roh.trim() : roh)}</code>`) - 1}\u0001`;
     }).join("");
     return t
-      .replace(/\*\*\*([^*\n]+)\*\*\*/g, "<strong><em>$1</em></strong>")
-      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
+      .replace(/\*\*\*(?!\s)([^*\n]+)\*\*\*/g, "<strong><em>$1</em></strong>")
+      .replace(/\*\*(?!\s)([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[\s(])\*(?!\s)([^*\n]*[^*\s])\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
       .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
-      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)<\u0001]+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
-      .replace(/(^|[\s(])(https?:\/\/[^\s<)"\u0001]+[^\s<)".,;:!?\u0001])/g, '$1<a href="#" class="ext" data-url="$2">$2</a>')
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()<\u0001]|\([^\s()<\u0001]*\))+)\)/g, '<a href="#" class="ext" data-url="$2" title="$2">$1</a>')
+      .replace(/(^|[\s(]|&(?:lt|quot|#39);|<(?:strong|em)>)(https?:\/\/[^\s<"\u0001]+)/g, nackterLink)
       .replace(/\u0001(\d+)\u0001/g, (_, i) => codes[+i]);
   }
 

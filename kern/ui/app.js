@@ -2723,7 +2723,7 @@ async function onCompareEvent(ev) {
     cmpLive = null;
     await refresh();
     if (ev.error) toast(T("Modellvergleich: ") + ev.error, 8000);
-    else toast(T("Modellvergleich fertig"), 4000);
+    else toast(ev.stopped ? T("Modellvergleich abgebrochen") : T("Modellvergleich fertig"), 4000);
   }
   rerenderCompare();
 }
@@ -4581,9 +4581,12 @@ async function steerNow() {
   renderSteer();
 }
 
+let zurueck = "";                                  // zuletzt zurückgekommene Hinweise: der nächste gehört dahinter
 function steerBack(text) {
-  const inp = $("input");
-  inp.value = inp.value.trim() ? `${text}\n${inp.value}` : text;
+  const inp = $("input"), vorn = zurueck && inp.value.startsWith(zurueck) ? zurueck : "";
+  const rest = inp.value.slice(vorn.length).replace(/^\n/, "");
+  zurueck = vorn ? `${vorn}\n${text}` : text;
+  inp.value = rest.trim() ? `${zurueck}\n${rest}` : zurueck;
   autosize(); renderSteer();
 }
 
@@ -4591,20 +4594,19 @@ async function queueAdd() {
   const inp = $("input");
   const text = inp.value.trim();
   if (!text) { toast(T("Erst den Auftrag eingeben, dann in die Warteschlange stellen.")); inp.focus(); return; }
+  if (await beoEingabe(text)) return;              // „/watch 12“ ist kein Auftrag für das Modell
   if (pendingAtt.length) { toast(T("Anhänge gehen nicht mit der Warteschlange – bitte direkt senden.")); return; }
   try {
     const r = await api("/api/queue/add", { text });
-    inp.value = ""; autosize(); renderSteer();
+    if (inp.value.trim() === text) inp.value = "";
+    autosize(); renderSteer();
     if (busy) toast(T`In die Warteschlange gestellt (${r.item.title}). Er startet, sobald der laufende Auftrag fertig ist.`);
   } catch (e) { toast(e.message); }
 }
 
 async function send(fromKey) {
   const eingabe = $("input").value.trim();         // „/watch 12“ geht auch, während ein Auftrag läuft
-  if ((!busy || fromKey === true) && eingabe && !pendingAtt.length && await beoBefehl(eingabe)) {
-    if ($("input").value.trim() === eingabe) { $("input").value = ""; autosize(); renderSteer(); }
-    return;
-  }
+  if ((!busy || fromKey === true) && eingabe && (!pendingAtt.length || /^\/watch(\s|$)/i.test(eingabe)) && await beoEingabe(eingabe)) return;
   if (busy && fromKey === true && $("input").value.trim()) return steerNow();    // G3: Enter gibt dem laufenden Auftrag den Hinweis mit
   if (busy) {
     // Enter stoppt nie (doppeltes Enter hat Aufträge sofort abgebrochen); der ■-Knopf erst nach
@@ -4618,7 +4620,11 @@ async function send(fromKey) {
   if (pendingAtt.some((a) => a.uploading)) { toast(T("Der Anhang wird noch hochgeladen …")); return; }
   const ids = pendingAtt.filter((a) => a.id).map((a) => a.id);
   if (!text && !ids.length) return;
-  if (await sendText(text, ids)) { inp.value = ""; autosize(); renderSteer(); pendingAtt = []; renderAtt(); }
+  if (await sendText(text, ids)) {                 // was inzwischen dazukam, bleibt stehen
+    if (inp.value.trim() === text) inp.value = "";
+    autosize(); renderSteer();
+    pendingAtt = pendingAtt.filter((a) => !ids.includes(a.id)); renderAtt();
+  }
 }
 
 // Chat ohne Projekt, aber die Frage klingt nach einem: gleich die passenden Projekte anbieten
