@@ -8,6 +8,14 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Vorprüfung für das ioBroker-Repository (`/precheck`):** AICA lädt die offizielle Prüfanleitung und geht deinen Adapter Abschnitt für Abschnitt durch. Jeder Fund wird am Code nachgeprüft. Am Ende stehen die Funde im Chat und ein Bericht in der Form, die das Repository verlangt. Nach dem Beheben sieht `/precheck fast` nur die früheren Funde noch einmal an. Einen Objekt-Export prüfst du mit, indem du seinen Pfad anhängst. Ein großes Modell findet mehr und irrt sich seltener.
 - **Aufnahme beantragen (`/submit`):** AICA sieht nach, ob dein Adapter als Nächstes nach „latest“ oder nach „stable“ kann, prüft die Voraussetzungen und nennt, was noch fehlt. Passt alles, siehst du den fertigen Antrag im vollen Text. Erst nach deinem Ja öffnet AICA den Pull-Request.
 
+## 0.37.0 – 28.12.2026
+
+**Neu**
+- **ABAP gehört jetzt zum SAP-Plugin:** Syntaxprüfung, ABAP-Unit, das Nachschlagen von SAP-Namen und die Regeln für ABAP richten sich nach demselben Schalter wie SQLScript und UI5 (Einstellungen › Plugins). Eingeschaltet arbeiten sie wie bisher. Eine Datei, deren Name nicht zur Klasse darin passt, meldet AICA nur noch, wenn das Problem neu ist.
+
+**Behoben**
+- **ABAP-Unit ohne SAP-System lief nicht:** Der Testlauf brach beim Start ab, und das sah aus wie ein fehlgeschlagener Test. Außerdem fand er die geladene Bibliothek open-abap-core nicht. Beides geht jetzt. Neu einrichten musst du nichts.
+
 ## 0.36.0 – 28.12.2026
 
 **Neu**

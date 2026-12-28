@@ -179,9 +179,8 @@ def grade_ex(task: dict, dest: Path, python_cmd: list[str], no_window: int = 0) 
         # Startet eine Prüfung selbst Python, braucht sie denselben Vorspann (sonst ModuleNotFoundError)
         env["AICA_PYTHON"] = json.dumps(python_cmd)
         try:                                   # ABAP: zusätzlich ausgeführt bewerten, wenn ABAP-Unit da ist (M2)
-            from .. import abapunit
-            if abapunit.ready():
-                env["AICA_ABAPUNIT"] = abapunit.command(abapunit.tools_dir())
+            from .. import plugins
+            env.update(plugins.messumgebung())
         except Exception:
             pass
         r = subprocess.run(cmd, cwd=str(dest), capture_output=True, text=True, timeout=limit, encoding="utf-8",

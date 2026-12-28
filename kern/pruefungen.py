@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import selbsttest, sprache
+from . import plugins, selbsttest, sprache
 
 PERM = {"py": "pruefungen.py", "sql": "pruefungen.py", "js": "pruefungen.js", "php": "pruefungen.php",
         "cs": ".pruefungen/Pruefungen.cs"}
@@ -19,8 +19,7 @@ _HEAD_OLD = re.compile(r"Selbsttest – Gerüst von AI Code Assistant( für (\w+
 # Beginn des Abschlussblocks (Zusammenfassung + Rückgabewert) je Sprache
 _END_START = re.compile(r"^(if _anzahl == 0:|if \(anzahl === 0\) \{|if \(anzahl == 0\)|"
                         r"if \(\$GLOBALS\['anzahl'\] === 0\) \{)\s*$", re.M)
-_SRC_EXT = {"py": (".py",), "js": (".js", ".cjs"), "php": (".php",), "cs": (".cs",), "sql": (".sql",),
-            "abap": (".clas.abap",)}
+_SRC_EXT = {"py": (".py",), "js": (".js", ".cjs"), "php": (".php",), "cs": (".cs",), "sql": (".sql",)}
 
 
 def existing(root: Path) -> list[str]:
@@ -50,8 +49,8 @@ def _permanent(text: str, run: str) -> str:
 
 
 def _run_hint(lang: str, rel: str) -> str:
-    if lang == "abap":
-        return "ABAP-Unit (Strg+Umsch+F10 in Eclipse/ADT)"
+    if tw := plugins.testwerk(lang):
+        return tw.ausfuehren
     if lang == "cs":
         return f"dotnet run --project {CS_PROJ}"
     return f'{ {"py": "python", "sql": "python", "js": "node", "php": "php"}[lang]} {rel}'
@@ -90,7 +89,7 @@ def merge(old: str, new: str, lang: str) -> str:
 def keep(root: Path, lang: str, rel: str, content: str, extra: dict[str, str] | None = None) -> list[str]:
     """T2: einen grünen Selbsttest als bleibende Prüfung ins Projekt übernehmen. Gibt die geschriebenen Dateien zurück."""
     root = Path(root)
-    if lang == "abap":
+    if plugins.testwerk(lang):
         (root / rel).write_text(_permanent(content, _run_hint(lang, rel)), encoding="utf-8")
         return [rel]
     target = PERM.get(lang)
@@ -115,8 +114,12 @@ def keep(root: Path, lang: str, rel: str, content: str, extra: dict[str, str] | 
     return written
 
 
+def _endungen(weg=frozenset()) -> dict[str, tuple[str, ...]]:
+    return {**_SRC_EXT, **{t.sprache: (t.quelle,) for t in plugins.testwerke(weg)}}
+
+
 def _sources(root: Path, files: list[str], lang: str) -> list[str]:
-    ext = _SRC_EXT[lang]
+    ext = _endungen()[lang]
     out = []
     for f in files:
         name = f.rsplit("/", 1)[-1]
@@ -129,36 +132,31 @@ def _sources(root: Path, files: list[str], lang: str) -> list[str]:
     return out[:12]
 
 
-def language(files: list[str]) -> str | None:
+def language(files: list[str], weg=frozenset()) -> str | None:
     """Hauptsprache eines Projekts ohne Tests – die mit den meisten Quelldateien."""
     count = {}
-    for lang, ext in _SRC_EXT.items():
+    for lang, ext in _endungen(weg).items():
         count[lang] = sum(1 for f in files if f.lower().endswith(ext))
     best = max(count, key=lambda k: count[k])
     return best if count[best] else None
 
 
-def create(root: Path, files: list[str], lang: str | None = None) -> dict:
+def create(root: Path, files: list[str], lang: str | None = None, weg=frozenset()) -> dict:
     """T1: Prüfdatei anlegen (noch ohne Prüfungen). Gibt {lang, files, task} zurück; task ist der Auftrag ans Modell."""
     root = Path(root)
-    lang = lang or language(files)
+    lang = lang or language(files, weg)
     if not lang:
         raise ValueError(sprache.t("Keine Quelldateien gefunden, für die AI Code Assistant Prüfungen anlegen kann."))
     src = _sources(root, files, lang)
-    if lang == "abap":
+    if tw := plugins.testwerk(lang):
         written = []
         for f in src:
-            t = selbsttest.abap_target(root, [f])
-            if t:
-                (root / t[1]).write_text(_permanent(selbsttest.abap_frame(t[0]), _run_hint("abap", t[1])),
-                                         encoding="utf-8")
-                written.append(t[1])
+            if g := tw.geruest(root, [f]):
+                (root / g[0]).write_text(_permanent(g[1], tw.ausfuehren), encoding="utf-8")
+                written.append(g[0])
         if not written:
-            raise ValueError(sprache.t("Alle ABAP-Klassen haben schon Testklassen."))
-        return {"lang": lang, "files": written, "task": (
-            sprache.t("Schreibe ABAP-Unit-Tests in {0}: eine Testmethode je Regel, mit "
-              "cl_abap_unit_assert=>assert_equals und konkreten Beispielen, auch Grenzfällen. Ändere den "
-              "Programmcode nicht, nur die Testklassen. Führe die Tests danach aus.", ', '.join(written)))}
+            raise ValueError(tw.schon_da())
+        return {"lang": lang, "files": written, "task": tw.bleibend(", ".join(written))}
     if lang in ("py", "js") and any("/" in f for f in src):
         src = [f for f in src if "/" not in f] or src        # Gerüst lädt nur Module im Projektordner direkt
     target = PERM[lang]

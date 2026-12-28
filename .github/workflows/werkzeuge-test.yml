@@ -5,7 +5,7 @@ name: Werkzeuge unter Windows
 on:
   push:
     branches: [sprint17, "fix-*"]
-    paths: ["kern/werkzeuge.py", "kern/server.py", "kern/aufgaben/__init__.py", "kern/abapunit.py", ".github/workflows/werkzeuge-test.yml"]
+    paths: ["kern/werkzeuge.py", "kern/server.py", "kern/aufgaben/__init__.py", "kern/plugins/sap/abapunit.py", ".github/workflows/werkzeuge-test.yml"]
   workflow_dispatch:
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
           import json, os, shutil, sys
           sys.path.insert(0, os.getcwd())
           from kern import werkzeuge
-          ids = [c[0] for c in werkzeuge.COMPONENTS]
+          ids = [p['id'] for p in werkzeuge.plan() if not p.get('optional')]
           res = werkzeuge.install(ids, log=lambda m: print('  |', str(m)[:300]))
           for r in res: print('ERGEBNIS', json.dumps(r, ensure_ascii=False))
           werkzeuge.activate()
@@ -71,6 +71,13 @@ jobs:
               assert r.returncode == 0
           r = subprocess.run([shutil.which("php"), "-r", php], capture_output=True, text=True)
           assert "kein-" not in r.stdout, r.stdout
+
+      - name: ABAP-Unit mit den geladenen Bausteinen
+        shell: pwsh
+        env:
+          KERN_HOME: ${{ runner.temp }}\kernhome
+          ABAPUNIT_TOOLS: ${{ runner.temp }}\kernhome\werkzeuge\abap-unit
+        run: python -m pytest -q -rs tests/test_core.py -k "abapunit or a2_global"
 
       - name: Einrichten wie über den Knopf in der App
         shell: python

@@ -5290,11 +5290,11 @@ def test_lint_sql_reports_only_new_errors(tmp_path):
 
 
 def test_abap_file_names_for_abaplint():
-    from kern import lint
-    assert lint._abap_name("src/zcl_x.clas.abap", "") == "zcl_x.clas.abap"
-    assert lint._abap_name("zbericht.abap", "REPORT zbericht.\nWRITE 1.") == "zbericht.prog.abap"
-    assert lint._abap_name("klasse.abap", "CLASS zcl_rechner DEFINITION PUBLIC.\nENDCLASS.") == "zcl_rechner.clas.abap"
-    assert lint._abap_name("x.abap", "CLASS lcl_a DEFINITION DEFERRED.\nREPORT zx.") == "zx.prog.abap"
+    from kern.plugins.sap import abap
+    assert abap.dateiname("src/zcl_x.clas.abap", "") == "zcl_x.clas.abap"
+    assert abap.dateiname("zbericht.abap", "REPORT zbericht.\nWRITE 1.") == "zbericht.prog.abap"
+    assert abap.dateiname("klasse.abap", "CLASS zcl_rechner DEFINITION PUBLIC.\nENDCLASS.") == "zcl_rechner.clas.abap"
+    assert abap.dateiname("x.abap", "CLASS lcl_a DEFINITION DEFERRED.\nREPORT zx.") == "zx.prog.abap"
 
 
 def test_lint_abap_with_abaplint(tmp_path):
@@ -5304,8 +5304,8 @@ def test_lint_abap_with_abaplint(tmp_path):
         pytest.skip("abaplint nicht installiert")
     old = "REPORT zfehler.\nDATA lv_a TYPE i.\nlv_a = 5.\nWRITE lv_a.\n"
     new = "REPORT zfehler.\nDATA lv_a TYPE i.\nlv_b = 5.\nWRITE lv_a.\nDATA(lo) = zcl_im_system=>create( ).\n"
-    name, issues = lint.lint_abap(tmp_path, {"zfehler.abap": (old, new)})
-    assert name == "abaplint" and [i.line for i in issues] == [3] and "lv_b" in issues[0].msg   # Z-Objekte erlaubt
+    namen, issues = lint.check(tmp_path, {"zfehler.abap": (old, new)}, lsp=False)
+    assert "abaplint" in namen and [i.line for i in issues] == [3] and "lv_b" in issues[0].msg   # Z-Objekte erlaubt
 
 
 def test_static_result_for_tsql_change(tmp_path):
@@ -5387,21 +5387,26 @@ def test_removed_function_mentioned_only_in_comment_is_not_reported(tmp_path):
 
 def test_abap_test_class_in_wrong_file_is_reported(tmp_path):
     from kern import lint
+
+    def pruefe(rel, text, alt=None):
+        namen, funde = lint.check(tmp_path, {rel: (alt, text)}, lsp=False)
+        return "ABAP-Dateien" in namen, [i.msg for i in funde if i.tool == "ABAP-Dateien"]
     good = "CLASS zcl_rabatt DEFINITION PUBLIC FINAL CREATE PUBLIC.\nENDCLASS.\n"
-    assert lint.lint_abap_files(tmp_path, {"zcl_rabatt.clas.abap": (None, good)}) == ("ABAP-Dateien", [])
+    assert pruefe("zcl_rabatt.clas.abap", good) == (True, [])
     bad = "CLASS ltcl_rabatt_test DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.\nENDCLASS.\n"
-    _, issues = lint.lint_abap_files(tmp_path, {"zcl_rabatt_test.clas.abap": (None, bad)})
-    assert len(issues) == 1 and "zcl_rabatt.clas.testclasses.abap" in issues[0].msg
-    assert lint.lint_abap_files(tmp_path, {"zcl_rabatt.clas.testclasses.abap": (None, bad)}) is None
-    assert lint.lint_abap_files(tmp_path, {"zreport.abap": (None, "REPORT zreport.\n")}) is None
+    _, texte = pruefe("zcl_rabatt_test.clas.abap", bad)
+    assert len(texte) == 1 and "zcl_rabatt.clas.testclasses.abap" in texte[0]
+    assert pruefe("zcl_rabatt_test.clas.abap", bad + "\n", bad) == (True, [])        # stand schon vorher so da
+    assert pruefe("zcl_rabatt.clas.testclasses.abap", bad)[0] is False
+    assert pruefe("zreport.abap", "REPORT zreport.\n")[0] is False
 
 
 def test_abap_class_project_gets_class_rules(tmp_path):
-    from kern import agent as agmod
+    from kern.plugins.sap import abap
     p = _mkproj(tmp_path / "p", {"zcl_rabatt.clas.abap": "CLASS zcl_rabatt DEFINITION PUBLIC.\nENDCLASS.\n"})
     ag = Agent(p, FakeBackend([]), settings(tmp_path), lambda e: None)
     ctx = ag._context_hint("Ab 500 soll es 10 % Rabatt geben")
-    assert agmod.ABAP_CLASS_HINTS in ctx and "REPORT statement first" not in ctx
+    assert abap.KLASSENREGELN in ctx and "REPORT statement first" not in ctx
     p2 = _mkproj(tmp_path / "q", {"zreport.abap": "REPORT zreport.\n"})
     ctx = Agent(p2, FakeBackend([]), settings(tmp_path), lambda e: None)._context_hint("Füge ALV hinzu")
     assert "REPORT statement first" in ctx
@@ -5594,7 +5599,7 @@ def test_no_change_nudge_when_model_asks_for_missing_info(proj, tmp_path):
 
 
 def test_abapunit_report_and_detection(tmp_path, monkeypatch):
-    from kern import abapunit, selbsttest
+    from kern.plugins.sap import abap, abapunit
     code, text = abapunit._report([
         {"class_name": "ZCL_R", "testclass_name": "LTCL", "method_name": "A", "status": "SUCCESS"},
         {"class_name": "ZCL_R", "testclass_name": "LTCL", "method_name": "B", "status": "FAILED",
@@ -5603,12 +5608,12 @@ def test_abapunit_report_and_detection(tmp_path, monkeypatch):
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "zcl_r.clas.abap").write_text("CLASS zcl_r DEFINITION PUBLIC. ENDCLASS.", encoding="utf-8")
     assert not abapunit.has_tests(tmp_path)
-    assert selbsttest.abap_target(tmp_path, ["src/zcl_r.clas.abap"]) == ("zcl_r", "src/zcl_r.clas.testclasses.abap")
-    name, frame, cls = selbsttest.scaffold("abap", tmp_path, ["src/zcl_r.clas.abap"])
-    assert name.endswith(".testclasses.abap") and "FOR TESTING" in frame and cls == "zcl_r"
+    assert abap.testziel(tmp_path, ["src/zcl_r.clas.abap"]) == ("zcl_r", "src/zcl_r.clas.testclasses.abap")
+    name, frame, auftrag = abap.TESTWERK.geruest(tmp_path, ["src/zcl_r.clas.abap"])
+    assert name.endswith(".testclasses.abap") and "FOR TESTING" in frame and "zcl_r=>method" in auftrag
     (tmp_path / "src" / "zcl_r.clas.testclasses.abap").write_text(frame, encoding="utf-8")
     assert abapunit.has_tests(tmp_path)
-    assert selbsttest.abap_target(tmp_path, ["src/zcl_r.clas.abap"]) is None     # hat schon Testklassen
+    assert abap.testziel(tmp_path, ["src/zcl_r.clas.abap"]) is None     # hat schon Testklassen
     code, text = abapunit.run(tmp_path, tmp_path / "keine-werkzeuge")
     assert code == 3 and "einrichten" in text
     # Testbefehl nur, wenn ABAP-Unit eingerichtet ist
@@ -5616,12 +5621,20 @@ def test_abapunit_report_and_detection(tmp_path, monkeypatch):
     monkeypatch.setattr(abapunit, "ready", lambda: False)
     assert p.detect_test_command() is None
     monkeypatch.setattr(abapunit, "ready", lambda: True)
-    assert "abapunit.py" in p.detect_test_command()
+    befehl = p.detect_test_command()
+    assert "abapunit.py" in befehl
+    p.plugins_aus = lambda: frozenset({"sap"})
+    assert p.detect_test_command() is None
+    # Der Testbefehl muss als eigenes Programm laufen (gesehen 28.12.2026: ImportError, ABAP-Unit ließ sich nie starten)
+    env = {**os.environ, "KERN_SPRACHE": "de"}
+    env.pop("PYTHONPATH", None)
+    r = subprocess.run(abapunit.command(tmp_path / "keine-werkzeuge"), shell=True, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", env=env)
+    assert r.returncode == 3 and "ABAP-Unit einrichten" in r.stdout, r.stderr
 
 
 @pytest.mark.skipif(not os.environ.get("ABAPUNIT_TOOLS"), reason="ABAP-Unit-Werkzeuge nicht eingerichtet")
 def test_abapunit_real_run(tmp_path):
-    from kern import abapunit
+    from kern.plugins.sap import abapunit
     src = tmp_path / "src"; src.mkdir()
     (src / "zcl_r.clas.abap").write_text(
         "CLASS zcl_r DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n"
@@ -5635,6 +5648,8 @@ def test_abapunit_real_run(tmp_path):
         "  ENDMETHOD.\nENDCLASS.\n", encoding="utf-8")
     code, text = abapunit.run(tmp_path, Path(os.environ["ABAPUNIT_TOOLS"]))
     assert code == 1 and "OK    ZCL_R → LTCL->GUT" in text and "Expected '5', got '4'" in text
+    r = subprocess.run(abapunit.command(Path(os.environ["ABAPUNIT_TOOLS"])), shell=True, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 1 and r.stdout.strip() == text, r.stderr           # so startet es die App
 
 
 def test_k1_experiment_after_four_changes_to_same_file(tmp_path):
@@ -5914,7 +5929,7 @@ _ABAP_GT = ("CLASS zcl_r_test DEFINITION PUBLIC FINAL CREATE PUBLIC FOR TESTING 
 
 
 def test_a2_global_test_class_becomes_local(tmp_path):
-    from kern import abapunit
+    from kern.plugins.sap import abapunit
     src = tmp_path / "src"; src.mkdir()
     (src / "zcl_r.clas.abap").write_text(_ABAP_R, encoding="utf-8")
     (src / "zcl_r_test.clas.abap").write_text(_ABAP_GT, encoding="utf-8")
@@ -5932,7 +5947,7 @@ def test_a2_global_test_class_becomes_local(tmp_path):
 
 
 def test_a2_missing_standard_class_explained():
-    from kern import abapunit
+    from kern.plugins.sap import abapunit
     t = abapunit._explain("ABAP-Unit lief nicht durch:\nError: Void type: CL_SALV_TABLE")
     assert "CL_SALV_TABLE gibt es in der lokalen Nachbildung" in t and "Test-Double" in t
     assert abapunit._explain("Error: Void type: ZCL_EIGEN") == "Error: Void type: ZCL_EIGEN"
@@ -5940,7 +5955,7 @@ def test_a2_missing_standard_class_explained():
 
 @pytest.mark.skipif(not os.environ.get("ABAPUNIT_TOOLS"), reason="ABAP-Unit-Werkzeuge nicht eingerichtet")
 def test_a2_global_test_class_real_run(tmp_path):
-    from kern import abapunit
+    from kern.plugins.sap import abapunit
     (tmp_path / "zcl_r.clas.abap").write_text(_ABAP_R, encoding="utf-8")
     (tmp_path / "zcl_r_test.clas.abap").write_text(_ABAP_GT, encoding="utf-8")
     code, text = abapunit.run(tmp_path, Path(os.environ["ABAPUNIT_TOOLS"]))
@@ -5950,7 +5965,8 @@ def test_a2_global_test_class_real_run(tmp_path):
 @pytest.mark.skipif(not os.environ.get("ABAPUNIT_TOOLS") or not shutil.which("abaplint"),
                     reason="ABAP-Unit-Werkzeuge oder abaplint fehlen")
 def test_m2_abap_task_graded_with_abapunit(tmp_path):
-    from kern import abapunit, aufgaben
+    from kern import aufgaben
+    from kern.plugins.sap import abapunit
     from aufgaben_loesungen import LOESUNGEN
     t = next(t for t in aufgaben.load("sprachen") if t["id"] == "abap_mwst")
     for rel, content in LOESUNGEN["abap_mwst"].items():

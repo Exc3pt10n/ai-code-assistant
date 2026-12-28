@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -251,20 +251,6 @@ def needs_write_access(text: str) -> bool:
     return False
 
 
-ABAP_RE = re.compile(r"\b(abap|alv|sap)\b", re.IGNORECASE)
-ABAP_CLASS_HINTS = """ABAP rules for classes (abapGit files; the code must compile in a real SAP system):
-- zcl_x.clas.abap holds exactly the global class: CLASS zcl_x DEFINITION PUBLIC ... ENDCLASS. CLASS zcl_x IMPLEMENTATION ... ENDCLASS. No REPORT, no START-OF-SELECTION.
-- ABAP Unit tests for zcl_x go into zcl_x.clas.testclasses.abap as local classes: CLASS ltcl_x DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS. Never create a new zcl_x_test.clas.abap for them.
-- Tests: cl_abap_unit_assert=>assert_equals( act = ... exp = ... ), cl_abap_unit_assert=>fail( ). Cover the limits (just below, exactly at, above) and the error case.
-- Invalid input: raise a fitting existing exception (e.g. cx_parameter_invalid_range) or the project's own exception class, and declare it in the method signature with RAISING.
-- Only real SAP APIs. Strings: templates |Text { lv_var }| or &&. Boolean: abap_bool, xsdbool( )."""
-ABAP_HINTS = """ABAP rules (the code must compile in a real SAP system; prefer short, correct code over long code):
-- REPORT statement first, then PARAMETERS / SELECT-OPTIONS, then local classes (CLASS lcl_app DEFINITION ... ENDCLASS, CLASS lcl_app IMPLEMENTATION ... ENDCLASS), then START-OF-SELECTION. NEW lcl_app( )->run( ).
-- Only real SAP APIs. ALV: cl_salv_table=>factory( IMPORTING r_salv_table = DATA(lo_alv) CHANGING t_table = <lt_data> ); filter/sort/export via lo_alv->get_functions( )->set_all( abap_true ); lo_alv->display( ). Catch cx_salv_msg. Never invent classes such as CL_ABAP_ALV_*.
-- Any table at runtime: CREATE DATA lr_data TYPE STANDARD TABLE OF (p_tab). ASSIGN lr_data->* TO <lt_data>. SELECT * FROM (p_tab) WHERE (p_where) INTO TABLE @<lt_data> UP TO @p_max ROWS. Catch cx_sy_dynamic_osql_error. Check existence in DD02L and authority with function VIEW_AUTHORITY_CHECK.
-- Strings: templates |Text { lv_var }| or &&, never ||. DATA initial values with VALUE (DEFAULT only for PARAMETERS). Boolean: abap_bool, xsdbool( ).
-- Selection screen blocks: SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-001. ... SELECTION-SCREEN END OF BLOCK b1.
-- MESSAGE ID sy-msgid TYPE sy-msgty NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4. No FORM/PERFORM inside classes. One program per file."""
 _CLAIMED_FILE_RE = re.compile(r"`?([\w./\\-]+\.(?:abap|py|js|ts|ps1|vba|bas|sql|java|cs|go|rs|cpp|html|css))(?![\w.-])`?",
                               re.IGNORECASE)   # (?!…): „x.csv“ ist nicht „x.cs“
 # Produktnamen, die wie Dateien aussehen („Node.js ≥ 22“) – keine Dateien des Projekts
@@ -492,9 +478,6 @@ _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete exa
 SCHLUSS = (" Your final answer replaces your earlier one, so make it complete: first, in plain words, the answer to what the user "
            "asked or wanted, then what you changed, and the result of the checks in one last sentence.")
 SELFTEST_PROMPT = {
-    "abap": "[This ABAP class has no unit tests, so your change is not verified yet. Write local test classes in "
-            "<class>.clas.testclasses.abap (CLASS ltcl_selbsttest DEFINITION FINAL FOR TESTING DURATION SHORT RISK "
-            "LEVEL HARMLESS, one test method per rule, cl_abap_unit_assert=>assert_equals)" + _SELFTEST_RULES,
     "py": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
           "_selbsttest.py in the project folder (plain asserts, no pytest)" + _SELFTEST_RULES,
     "js": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
@@ -608,7 +591,19 @@ VERHALTEN_PROMPT = ("[AI Code Assistant called the old and the new version of th
 LINT_VORHER = ("[AI Code Assistant ran {tools} on the files you changed. Your change is clean, but these problems were in the file "
                "BEFORE your change and are still there:\n{issues}\nIf the user asked you to repair this code or to make it run, fix "
                "them now with edit_file. Otherwise leave them alone and only mention them. Then give your final answer." + SCHLUSS + "]")
-RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R", "abap": '" R'}
+RULE_MARK = {"py": "# R", "sql": "# R", "js": "// R", "cs": "// R", "php": "// R"}
+
+
+def _rule_mark(lang: str) -> str:
+    tw = plugins.testwerk(lang)
+    return tw.regelzeichen if tw else RULE_MARK.get(lang, "# R")
+
+
+def _selftest_prompt(lang: str) -> str:
+    tw = plugins.testwerk(lang)
+    return tw.ohne_geruest + _SELFTEST_RULES if tw else SELFTEST_PROMPT[lang]
+
+
 RULES_PROMPT = ("\n[Rules of the task, numbered by AI Code Assistant. Your self-test must check EVERY rule with "
                 "at least one concrete example. Put a comment with the rule number above each check, e.g. "
                 "{mark}3. AI Code Assistant checks that every number appears.]")
@@ -1272,6 +1267,7 @@ class Agent:
         self.project = project
         self.backend = backend
         self.settings = settings
+        project.plugins_aus = lambda: plugins.aus(settings)
         self.emit = emit
         self.log_dir = None        # anderer Ordner für die beiden Messdateien (Aufruf ohne Oberfläche mit --log-dir)
         self.write_logs = True      # messungen.jsonl / letzter_verlauf.json (aus beim Modellvergleich)
@@ -1520,7 +1516,7 @@ class Agent:
     def create_pruefungen(self) -> dict:
         """T1: Gerüst für bleibende Prüfungen anlegen; gibt den Auftrag zurück, der es füllt."""
         from . import pruefungen
-        res = pruefungen.create(self.project.root, list(self.project.files))
+        res = pruefungen.create(self.project.root, list(self.project.files), weg=plugins.aus(self.settings))
         self.project.refresh()
         return res
 
@@ -1798,12 +1794,9 @@ class Agent:
         for w in [] if self._ohne_quellen() else plugins.werke(plugins.aus(self.settings)):
             if not any(q.werk is w for q in quellen) and any(r.lower().endswith(w.anlass) for r in list(self.toolbox.changes.originals)):
                 quellen += nachschlagen.werk_quelle(w, self.project.root)      # neues Projekt: Am Anfang war der Ordner noch leer
-        if not any(q.art == "abap" for q in quellen) and not self._ohne_quellen() \
-                and any(r.lower().endswith(".abap") for r in list(self.toolbox.changes.originals)):
-            quellen += nachschlagen.abap_quellen(self.project.root)
         arten = {q.art for q in quellen}
         endungen = ((".php",) if "wp" in arten else ()) + (schemaorg.ENDUNGEN if "schema" in arten else ()) \
-            + tuple(x for q in quellen if q.werk for x in q.werk.endungen) + ((".abap",) if "abap" in arten else ())
+            + tuple(x for q in quellen if q.werk for x in q.werk.endungen)
         if not endungen:
             return []
         aend = {}
@@ -1837,8 +1830,9 @@ class Agent:
             out += "\n\n" + self._fremd(nachschlagen.HINWEIS.format(funde="\n".join(f.text() for f in hart[:6])))
         if weich:
             self.emit({"type": "notice", "turn": tid, "text": sprache.t(
-                "SAP-Name nicht nachprüfbar: {0} – das Modell sieht noch einmal hin …", ", ".join(f.name for f in weich[:3]))})
-            out += "\n\n" + self._fremd(abapnamen.HINWEIS.format(funde="\n".join(f.text() for f in weich[:6])))
+                "Name nicht nachprüfbar: {0} – das Modell sieht noch einmal hin …", ", ".join(f.name for f in weich[:3]))})
+            hinweis = next((w.hinweis for w in plugins.werke() if w.hinweis and weich[0].path.lower().endswith(w.endungen)), nachschlagen.HINWEIS)
+            out += "\n\n" + self._fremd(hinweis.format(funde="\n".join(f.text() for f in weich[:6])))
         return out
 
     def _skill_hint(self, tid: str) -> None:
@@ -2111,13 +2105,7 @@ class Agent:
         if hits:
             parts.append("Possibly relevant declarations:\n" + "\n".join(hits))
         parts += self._inline_files(text, fremd)
-        abap = [p.lower() for p in self.project.files if p.lower().endswith(".abap")]
-        if ABAP_RE.search(text) or abap:
-            # Klassen-Projekt (abapGit: *.clas.abap) bekommt Klassen-Regeln, sonst die Report-Regeln
-            classes = any(re.search(r"\.(clas|intf)(\.\w+)?\.abap$", p) for p in abap)
-            reports = any(re.search(r"\.prog\.abap$", p) or not re.search(r"\.\w+\.abap$", p) for p in abap)
-            parts.append(ABAP_CLASS_HINTS if classes and not reports else
-                         ABAP_HINTS + "\n\n" + ABAP_CLASS_HINTS if classes else ABAP_HINTS)
+        parts += plugins.auftragsregeln(self.settings, list(self.project.files), text)
         return ("\n\n[auto context]\n" + "\n\n".join(parts)) if parts else ""
 
     def _inline_files(self, text: str, fremd: str = "") -> list[str]:
@@ -2560,7 +2548,7 @@ class Agent:
         return [] if runnable else list(dict.fromkeys(langs))
 
     def _language_note(self) -> str:
-        """SQL-Dialekt, ABAP-Hinweis und Sprachregeln der Plugins für die Systemanweisung (Sprint 10, D1)."""
+        """SQL-Dialekt und Sprachregeln der Plugins für die Systemanweisung (Sprint 10, D1)."""
         files = list(self.project.files)
         out, d = "", None
         if any(sqldialekt.is_sql_file(f) for f in files):
@@ -2568,12 +2556,6 @@ class Agent:
             if d:
                 out += (f" SQL dialect of this project: {sqldialekt.NAMES[d]} – write SQL for exactly this dialect "
                         "(its data types, functions and procedure syntax).")
-        if any(f.lower().endswith(".abap") for f in files):
-            out += (" ABAP-Unit tests run locally (abaplint transpiler with open-abap, no SAP system): test classes "
-                    "go into <class>.clas.testclasses.abap; SAP tables and standard function modules are not "
-                    "available there." if abapunit.ready() else
-                    " ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
-                    "that activates without errors.")
 
         def lies(rel: str) -> str | None:
             try:
@@ -2609,7 +2591,7 @@ class Agent:
         self._vorher_bekannt = True
         proj, alt = self.project, dict(self.toolbox.changes.originals)
         befehl = proj.detect_test_command()
-        if not alt or not befehl or "abapunit" in befehl:
+        if not alt or not befehl or plugins.testwerk_von(befehl):
             return
         self.emit({"type": "notice", "turn": tid, "text":
                    sprache.t("Tests rot – AI Code Assistant prüft in einer Kopie, ob sie das schon vor der Änderung waren …")})
@@ -2762,9 +2744,10 @@ class Agent:
             return "cs"
         if exts & {"php"} and shutil.which("php"):
             return "php"
-        if exts & {"abap"} and abapunit.ready() and selbsttest.abap_target(
-                self.project.root, [r for r in changed if not is_selftest_name(r)]):
-            return "abap"                     # ABAP-Klasse ohne Testklassen: ABAP-Unit lokal (Sprint 12, A1)
+        code = [r.replace("\\", "/") for r in changed if not is_selftest_name(r)]
+        for tw in plugins.testwerke(plugins.aus(self.settings)):
+            if tw.endung.lstrip(".") in exts and tw.bereit() and tw.geruest(self.project.root, code):
+                return tw.sprache
         if exts & {"sql"}:
             # Der Selbsttest läuft mit SQLite; T-SQL, MySQL, PostgreSQL, Oracle angenähert übersetzt (Sprint 13, S1).
             # SQLScript (HANA) lässt sich so nicht ausführen.
@@ -3283,11 +3266,12 @@ class Agent:
             return None
         changed = [r for r in (self._ohne_geloeschte_hilfsdateien() if changed is None else changed)
                    if not is_selftest_name(r)]
-        sc = selbsttest.scaffold(lang, self.project.root, changed)
+        tw = plugins.testwerk(lang)
+        sc = tw.geruest(self.project.root, [c.replace("\\", "/") for c in changed]) if tw else selbsttest.scaffold(lang, self.project.root, changed)
         if not sc:
             return None
         name, content, note = sc
-        if lang == "abap":
+        if tw:
             try:
                 path = self.project.resolve_schreiben(name)
                 if path.exists():
@@ -3297,10 +3281,9 @@ class Agent:
                 return None
             self.toolbox.changes.originals.setdefault(name, None)
             self.toolbox.seen_files.add(name)
-            self.toolbox.frames[name] = (content, selbsttest.ABAP_MARK, "abap")
-            self._st_frame = (name, selbsttest.ABAP_MARK, "abap")
-            return selbsttest.PROMPT_ABAP.format(name=name, cls=note,
-                                                 cmd=abapunit.command(abapunit.tools_dir()))
+            self._st_frame = (name, tw.marke, lang)
+            self.toolbox.frames[name] = (content, tw.marke, lang)
+            return note
         try:
             path = self.project.resolve_schreiben(name)
             if path.exists():
@@ -3326,7 +3309,7 @@ class Agent:
                                         cmd=selbsttest.command(name, py) or name)
 
     def _is_frame_file(self, rel: str) -> bool:
-        """Gerüst-Datei des Selbsttests dieses Auftrags (ABAP: Testklassen-Datei mit Klassennamen)?"""
+        """Gerüst-Datei des Selbsttests dieses Auftrags (bei Plugins heißt sie wie der Code)?"""
         try:
             return self.project.rel(self.project.resolve(rel)) in self.toolbox.frames
         except (OSError, ValueError):
@@ -3345,9 +3328,9 @@ class Agent:
     def _remove_selftests(self):
         """Prüfskripte des Selbsttests wieder entfernen – sie gehören nicht zum Projekt."""
         for rel, orig in list(self.toolbox.changes.originals.items()):
-            # nur selbst angelegte Dateien (ABAP: die Testklassen-Datei des Selbsttests heißt wie die Klasse)
+            # nur selbst angelegte Dateien (bei Plugins heißt die Testdatei wie der Code)
             if orig is None and (is_selftest_name(rel) or (rel in self.toolbox.frames
-                                                           and self.toolbox.frames[rel][2] == "abap")):
+                                                           and plugins.testwerk(self.toolbox.frames[rel][2]))):
                 try:
                     self.project.resolve_schreiben(rel).unlink(missing_ok=True)
                 except (OSError, ValueError):
@@ -5074,9 +5057,9 @@ class Agent:
                         st_kurz = self._selftest_kurz(st_lang)
                         prompt = self._selftest_frame(st_lang, kurz=st_kurz)
                         if prompt is None:
-                            prompt, st_kurz = SELFTEST_PROMPT[st_lang], False
+                            prompt, st_kurz = _selftest_prompt(st_lang), False
                         if rules and not st_kurz:
-                            prompt += (RULES_PROMPT.format(mark=RULE_MARK[st_lang]) + "\n"
+                            prompt += (RULES_PROMPT.format(mark=_rule_mark(st_lang)) + "\n"
                                        + regeln.format_rules(rules))
                         edges = regeln.edge_hints(text)
                         if self._quellen:
@@ -5156,7 +5139,7 @@ class Agent:
                         lost = regeln.missing(rules, list(self._selftest_src.values()))
                         if lost:
                             rule_followups += 1
-                            mark = RULE_MARK.get(self._selftest_lang() or "py", "# R")
+                            mark = _rule_mark(self._selftest_lang() or "py")
                             self.history.append({"role": "assistant", "content": visible})
                             self.history.append({"role": "user", "content": RULES_MISSING_PROMPT.format(
                                 rules="\n".join(f"R{i}: {rules[i - 1]}" for i in lost),
@@ -5893,9 +5876,9 @@ class Agent:
         local = None
         if kind in ("tests", "selftest"):
             cmd = (self.project.detect_test_command() or "") if kind == "tests" else ""
-            fr = [f for f in self.toolbox.frames.values() if f[2] == "abap"] if kind == "selftest" else []
-            if "abapunit.py" in cmd or fr:
-                local = "abap"                      # ABAP-Unit lokal nachgebildet, ohne SAP-System (A2)
+            fr = [tw for f in self.toolbox.frames.values() if (tw := plugins.testwerk(f[2]))] if kind == "selftest" else []
+            if tw := plugins.testwerk_von(cmd) or next(iter(fr), None):
+                local = tw.sprache                  # Programm eines Plugins, z. B. ABAP-Unit ohne SAP-System (A2)
         if kind == "tests":
             self._tests_stand = self._files_state(nur_code=True)
         if not (prev and prev["check"] in ("selftest", "manual", "excel") and kind == "build" and ok):

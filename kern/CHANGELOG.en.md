@@ -8,6 +8,14 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Pre-review for the ioBroker repository (`/precheck`):** AICA loads the official review guide and goes through your adapter section by section. Every finding is double-checked against the code. At the end you see the findings in the chat and get a report in the form the repository asks for. After fixing, `/precheck fast` only looks at the earlier findings again. To check an object export as well, add its path. A large model finds more and is wrong less often.
 - **Request the listing (`/submit`):** AICA looks up whether your adapter can go to "latest" or "stable" next, checks the requirements and names what is missing. If everything fits, you see the finished request in full. AICA only opens the pull request after you say yes.
 
+## 0.37.0 – December 28, 2026
+
+**New**
+- **ABAP is now part of the SAP plugin:** the syntax check, ABAP Unit, the lookup of SAP names and the rules for ABAP follow the same switch as SQLScript and UI5 (Settings › Plugins). Turned on, they work as before. A file whose name does not match the class inside is only reported when the problem is new.
+
+**Fixed**
+- **ABAP Unit without an SAP system did not run:** the test run stopped right at the start, which looked like a failed test. It also could not find the downloaded library open-abap-core. Both work now. You do not have to set anything up again.
+
 ## 0.36.0 – December 28, 2026
 
 **New**

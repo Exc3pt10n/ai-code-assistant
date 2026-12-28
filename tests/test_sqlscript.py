@@ -110,10 +110,11 @@ def test_amdp_kommentare_und_interface():
 
 def test_lint_auch_in_abap_klassen(tmp_path):
     kaputt = KLASSE.replace("FROM :lt_summe", "FROM lt_summe")
-    (name, funde), = plugins.pruefer(tmp_path, {"zcl_x.clas.abap": (KLASSE, kaputt)}, {}, False)
+    pruefe = lambda rel, *v: dict(plugins.pruefer(tmp_path, {rel: v}, {}, False)).get("SQLScript-Prüfung")  # noqa: E731
+    funde = pruefe("zcl_x.clas.abap", KLASSE, kaputt)
     assert [f.path for f in funde] == ["zcl_x.clas.abap"] and "lt_summe" in funde[0].msg
-    assert plugins.pruefer(tmp_path, {"zcl_x.clas.abap": (kaputt, kaputt + "\n")}, {}, False)[0][1] == []          # alter Fehler
-    assert plugins.pruefer(tmp_path, {"zcl_y.clas.abap": (None, "CLASS zcl_y DEFINITION.\nENDCLASS.\n")}, {}, False) == []
+    assert pruefe("zcl_x.clas.abap", kaputt, kaputt + "\n") == []          # alter Fehler
+    assert pruefe("zcl_y.clas.abap", None, "CLASS zcl_y DEFINITION.\nENDCLASS.\n") is None
 
 
 @pytest.mark.parametrize("datei, text, sql, amdp", [
