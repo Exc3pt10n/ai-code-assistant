@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.91 – December 28, 2026
+
+**Fixed**
+- **False errors after outside changes:** If a file had changed outside the app, for example by switching branches or in an editor, the type check sometimes reported errors that did not exist. The app then even took back correct fixes. Now the check always knows the current state.
+- **Long wait with TypeScript:** If the code had no errors, the type check waited several seconds each time and then switched itself off for the session. Now the result comes at once.
+
 ## 0.30.90 – December 28, 2026
 
 **New**

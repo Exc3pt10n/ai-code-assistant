@@ -220,7 +220,9 @@ class LspClient:
         self._diag_count = 0
         self._gesendet: dict[str, int] = {}         # uri → Zähler, als die jetzige Fassung hinausging
         self._versions: dict[str, int] = {}
-        self._texts: dict[str, str] = {}
+        self._texts: dict[str, str | None] = {}     # was der Server kennt; None: bei nächster Gelegenheit neu schicken
+        self._gemeldet: dict[str, tuple | None] = {}    # Datei → Stand der Platte, von dem der Server weiß
+        self._seit = time.time()                    # ältere Dateien liest der Server selbst in ihrem jetzigen Stand
         self.alive = False
         self.last_used = time.monotonic()
         self._last_msg = time.monotonic()
@@ -437,6 +439,42 @@ class LspClient:
         self._texts[uri] = text
         return uri, ver
 
+    def melden(self, dateien) -> None:
+        """Dem Server sagen, welche Dateien sich auf der Platte geändert haben. pyright merkt das nicht selbst: Nach einem
+        `git checkout` oder einer Änderung im Editor meldete es Fehler, die keine waren (gesehen 28.12.2026)."""
+        neu = []
+        for rel in dateien:
+            if lang_of(rel) != self.lang:
+                continue
+            p = (self.root / rel).resolve()
+            try:
+                st = p.stat()
+                stand = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                stand = None
+            if rel in self._gemeldet and self._gemeldet[rel] == stand:
+                continue
+            if rel not in self._gemeldet and stand and max(st.st_mtime, st.st_ctime) < self._seit:
+                self._gemeldet[rel] = stand
+                continue
+            art = 3 if stand is None else 2 if self._gemeldet.get(rel) else 1
+            self._gemeldet[rel] = stand
+            neu.append((rel, path_to_uri(p), art))
+        if not neu:
+            return
+        for rel, uri, art in neu:
+            if uri in self._texts:
+                if art == 3:
+                    self._texts.pop(uri)
+                    self.notify("textDocument/didClose", {"textDocument": {"uri": uri}})
+                else:
+                    self.sync(rel)
+        self.notify("workspace/didChangeWatchedFiles", {"changes": [{"uri": u, "type": a} for _r, u, a in neu]})
+        # Meldungen zu den übrigen offenen Dateien können sich dadurch geändert haben: beim nächsten Mal neu anfordern
+        with self._diag_cv:
+            for uri in self._texts:
+                self._texts[uri] = None
+
     def _rel(self, uri: str) -> str | None:
         try:
             p = uri_to_path(uri)
@@ -465,7 +503,7 @@ class LspClient:
 
     def _pos(self, rel: str, line: int, col: int) -> dict:
         uri, _ = self.sync(rel)
-        text = self._texts.get(uri, "").split("\n")
+        text = (self._texts.get(uri) or "").split("\n")
         ln = text[line - 1] if 0 < line <= len(text) else ""
         return {"textDocument": {"uri": uri}, "position": {"line": line - 1, "character": utf16_col(ln, col)}}
 
@@ -491,6 +529,8 @@ class LspClient:
 
     def diagnostics(self, rel: str, text: str | None = None, timeout: float = DIAG_TIMEOUT) -> list[dict] | None:
         """Meldungen zum neuen Inhalt einer Datei; None, wenn der Server in der Zeit nichts schickt."""
+        if self.lang == "ts" and "typescript.tsserverRequest" in self.befehle():
+            return self._ts_diagnosen(rel, text, timeout)
         # Manche Server (intelephense) nennen in ihren Meldungen keine Fassung. Ist die Antwort auf die vorige Fassung
         # noch unterwegs, gälte sie sonst für die neue: erst abwarten. Gesehen 25.12.2026: ein Tippfehler blieb unbemerkt.
         if self.lang == "php":
@@ -521,6 +561,25 @@ class LspClient:
                 if left <= 0 or not self.alive:
                     return None
                 self._diag_cv.wait(left)
+
+    def befehle(self) -> list[str]:
+        return ((self.capabilities or {}).get("executeCommandProvider") or {}).get("commands") or []
+
+    def _ts_diagnosen(self, rel: str, text: str | None, timeout: float) -> list[dict] | None:
+        """TypeScript direkt fragen statt auf Meldungen zu warten: Bleiben sie gleich, schickt der Server keine neuen. Bei
+        fehlerfreiem Code lief so jedes Mal das Zeitlimit ab, und danach galt der Server als kaputt (gesehen 28.12.2026)."""
+        self.sync(rel, text)
+        datei, ende, out = str((self.root / rel).resolve()), time.monotonic() + timeout, []
+        for frage in ("syntacticDiagnosticsSync", "semanticDiagnosticsSync"):
+            antwort = self.request("workspace/executeCommand", {"command": "typescript.tsserverRequest", "arguments": [
+                frage, {"file": datei}]}, max(1.0, ende - time.monotonic()))
+            if not isinstance(antwort, dict) or not antwort.get("success"):
+                return None
+            for d in antwort.get("body") or []:
+                von, bis = ({"line": d[k]["line"] - 1, "character": d[k]["offset"] - 1} for k in ("start", "end"))
+                out.append({"range": {"start": von, "end": bis}, "code": d.get("code"), "message": d.get("text", ""),
+                            "severity": {"error": 1, "warning": 2}.get(d.get("category"), 4)})
+        return out
 
     # ---------- Ende ----------
     def close(self, force: bool = False):
@@ -725,17 +784,15 @@ def references(root, rel: str, name: str, line: int | None = None, text: str | N
 
 
 def nachziehen(root, dateien: list[str]) -> None:
-    """Dateien, die ein laufender Server offen hat, auf den Stand der Platte bringen."""
+    """Laufenden Servern sagen, dass sich diese Dateien auf der Platte geändert haben (auch neue und gelöschte)."""
     root = Path(root).resolve()
     with _reg_lock:
         laufende = [c for (r, _lang), c in _clients.items() if r == str(root) and c.alive]
     for c in laufende:
-        for rel in dateien:
-            if lang_of(rel) == c.lang and path_to_uri((c.root / rel).resolve()) in c._texts:
-                try:
-                    c.sync(rel)
-                except (LspError, OSError):
-                    break
+        try:
+            c.melden(dateien)
+        except (LspError, OSError):
+            continue
 
 
 @contextlib.contextmanager
@@ -743,8 +800,7 @@ def ts_umbau(root, rel: str, text: str, trust_project: bool = False):
     """Fragt den TypeScript-Server nach Umbauten an `rel`. Liefert eine Funktion (Befehl, Angaben) → Antwort oder None,
     wenn kein Server da ist. Er rechnet nur, geschrieben wird nichts."""
     c = get(root, "ts", trust_project) if enabled() and lang_of(rel) == "ts" else None
-    befehle = ((c.capabilities or {}).get("executeCommandProvider") or {}).get("commands") or [] if c else []
-    if "typescript.tsserverRequest" not in befehle:
+    if c is None or "typescript.tsserverRequest" not in c.befehle():
         yield None
         return
     datei = str((c.root / rel).resolve())
@@ -877,6 +933,9 @@ def type_errors(root, changes: dict, lines: dict, timeout: float = DIAG_TIMEOUT,
     used: list[str] = []
     out: list[tuple] = []
     fremd = False                        # fehlten dem PHP-Server schon vor der Änderung Namen?
+    # Alle Änderungen zuerst melden: Benutzt b.py eine neue Funktion aus a.py, darf die Reihenfolge der Dateien nichts ausmachen
+    if len(changes) > 1:
+        nachziehen(root, list(changes))
     for rel, (old, new) in changes.items():
         lang = lang_of(rel)
         if new is None or not lang or lang == "rs":            # rust-analyzer prüft erst beim Speichern (cargo)

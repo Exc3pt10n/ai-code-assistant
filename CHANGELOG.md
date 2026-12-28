@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.91 – 28.12.2026
+
+**Behoben**
+- **Falsche Fehler nach Änderungen von außen:** Hatte sich eine Datei außerhalb der App geändert, etwa durch einen Zweigwechsel oder im Editor, meldete die Typprüfung manchmal Fehler, die es nicht gab. Die App nahm dann sogar richtige Korrekturen zurück. Jetzt kennt die Prüfung immer den aktuellen Stand.
+- **Lange Wartezeit bei TypeScript:** War der Code fehlerfrei, wartete die Typprüfung jedes Mal mehrere Sekunden und schaltete sich danach für die Sitzung ab. Jetzt kommt das Ergebnis sofort.
+
 ## 0.30.90 – 28.12.2026
 
 **Neu**
