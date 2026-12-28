@@ -1781,7 +1781,9 @@ function settingsPage(tab) {
     + setBlock(T("Tastenkürzel"), `<div class="set-pad set-grid set-keys">${[["Enter", T("Senden")], [T("Shift+Enter"), T("Neue Zeile")], [T("Strg+N"), T("Neuer Chat")],
       ["Esc", T("Dialog schließen")], [T("Strg+Mausrad"), T("Oberfläche größer/kleiner")], [T("Strg+0"), T("Normale Größe")], [T("Strg+Umschalt+M"), T("Code/Chat umschalten")]]
       .map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`)
-    + setBlock(T("Lizenz"), T`<div class="set-pad"><div class="set-help">© 2026 Sebastian Jansen. Open Source unter der Apache-Lizenz 2.0 – Einzelheiten in der Lizenzdatei.
+    + setBlock(T("Lizenz"), T`<div class="set-pad"><div class="set-help">© 2026 Sebastian Jansen. Open Source unter der GNU AGPL, Version 3. Du darfst die App unter dieser Lizenz weitergeben, ohne Gewährleistung.
+      Für den Einbau in nicht offene Produkte gibt es eine kostenpflichtige Firmenlizenz.
+      <a href="https://github.com/Exc3pt10n/ai-code-assistant" target="_blank" rel="noopener">Quelltext und Einzelheiten auf GitHub</a>.
       Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.</div>
       <div class="diag-row"><button class="btn small" data-notice="license">Lizenz zeigen</button>
         <button class="btn small" data-notice="third">Bestandteile Dritter</button></div></div>`);

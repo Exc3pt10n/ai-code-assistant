@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.85 – December 28, 2026
+
+**License**
+- **New license:** From this version, AI Code Assistant is released under the **GNU AGPL, version 3** instead of the Apache License 2.0. The app stays open source, and you may still use it freely, privately and inside a company. Anyone who distributes it, or offers a modified version over a network, must provide the source code under the same license.
+- **Commercial license:** Building the app into a product that is not open requires a paid license.
+- **Your code stays yours:** What the app writes in your projects is not covered by its license.
+- **Earlier versions:** Everything released under the Apache License 2.0 up to 0.30.84 stays under that license.
+- **Third-party components:** The list now also names Microsoft's runtime libraries and the correct license of proxy_tools.
+
 ## 0.30.83 – December 28, 2026
 
 **New**
