@@ -33,3 +33,43 @@ def test_every_jump_into_the_settings_has_a_page():
     bekannt = set(re.findall(r'\["(\w+)", T\(', seiten[1])) | set(re.findall(r"(\w+):", seiten[2]))
     ziele = set(re.findall(r'openSettings\("(\w+)"\)', js))
     assert ziele and not ziele - bekannt, ziele - bekannt
+
+
+def _farben(css, dunkel):
+    bloecke = re.findall(r":root \{(.*?)\n\s*\}", css, re.S)[:2]
+    farben = dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6})", bloecke[0]))
+    return farben | dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6})", bloecke[1])) if dunkel else farben
+
+
+def _kontrast(a, b):
+    def hell(c):
+        w = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, bl = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in w]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+    x, y = sorted((hell(a), hell(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+@pytest.mark.parametrize("dunkel", [False, True], ids=["hell", "dunkel"])
+def test_text_colours_are_readable(dunkel):
+    """WCAG AA: auch Nebentexte (Uhrzeit, Hinweise) brauchen mindestens 4,5:1 auf jedem Untergrund."""
+    f = _farben((UI / "style.css").read_text(encoding="utf-8"), dunkel)
+    zu_schwach = {(t, g): round(_kontrast(f[t], f[g]), 2) for t in ("text", "muted", "faint", "warn", "err", "ok")
+                  for g in ("bg", "panel", "raised") if _kontrast(f[t], f[g]) < 4.5}
+    assert not zu_schwach, zu_schwach
+
+
+def test_layout_follows_the_size_of_the_interface():
+    """Media-Queries kennen die eingestellte Größe der Oberfläche nicht: Bei 200 % bräche das Fenster."""
+    css, js = (UI / "style.css").read_text(encoding="utf-8"), (UI / "app.js").read_text(encoding="utf-8")
+    assert not re.search(r"@media[^{]*(?:min|max)-width", css) and "matchMedia" not in js
+    stufen = set(re.search(r"for \(const px of \[([\d, ]+)\]\) c\.toggle", js)[1].split(", "))
+    assert set(re.findall(r"\.w(\d{3,4})\b", css)) <= stufen
+
+
+def test_new_cards_take_the_focus_only_through_the_guard():
+    """Wer gerade tippt, darf mit dem nächsten Leerzeichen keinen Plan bestätigen: Nur kartenFokus setzt den Fokus."""
+    js = (UI / "app.js").read_text(encoding="utf-8")
+    for name in ("questionCard", "planCard", "choiceCard"):
+        rumpf = re.search(rf"\nfunction {name}\(.*?\n\}}\n", js, re.S)[0]
+        assert "kartenFokus(c, " in rumpf and not re.search(r"setTimeout\([^\n]*focus", rumpf), name

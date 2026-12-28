@@ -137,7 +137,7 @@ class SessionStore:
     def list(self, limit: int = 300) -> list[dict]:
         with self.lock:
             idx = self._read_index()
-        items = sorted(idx.values(), key=lambda m: m.get("updated") or 0, reverse=True)
+        items = sorted(reversed(idx.values()), key=lambda m: m.get("updated") or 0, reverse=True)     # gleiche Zeit: später angelegte zuerst
         return items[:limit]
 
     # ---------- einzelne Sitzungen ----------
