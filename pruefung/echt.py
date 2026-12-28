@@ -1,5 +1,5 @@
 """Abläufe mit echtem Modell: python pruefung/echt.py TEIL MODELL ZEIT_JE_AUFTRAG"""
-import json, os, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent)); sys.stdout.reconfigure(encoding="utf-8")
 from klient import Klient, git, projekt, pruef, schluss, Fehler
@@ -11,6 +11,26 @@ EINST = {"model": MODELL, "ollama_url": "http://127.0.0.1:11434", "auto_update":
          "language": "de", "num_ctx": 16384, "ctx_auto": False, "task_branch": False}
 if os.environ.get("GH_LESEN"):
     EINST["github_token"] = os.environ["GH_LESEN"]
+def _durchreichen():
+    """Echtes GitHub, nur /user ist nachgestellt: Der Schlüssel eines Laufs gehört keinem Nutzer und darf das nicht fragen."""
+    import http.server, urllib.request, urllib.error
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            if self.path == "/user": code, kopf, b = 200, {}, b'{"login": "probe"}'
+            else:
+                r = urllib.request.Request("https://api.github.com" + self.path, headers={k: v for k, v in self.headers.items() if k.lower() in ("authorization", "accept", "user-agent", "if-none-match", "x-github-api-version")})
+                try: x = urllib.request.urlopen(r, timeout=30)
+                except urllib.error.HTTPError as e: x = e
+                code, kopf, b = x.status if hasattr(x, "status") else x.code, x.headers, x.read()
+            print("   GITHUB", code, self.path[:110], flush=True)
+            self.send_response(code)
+            for k in ("Content-Type", "ETag", "X-RateLimit-Remaining", "X-RateLimit-Reset", "Link"):
+                if kopf.get(k): self.send_header(k, kopf[k])
+            self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_address[1]}"
+if TEIL == "beobachten": EINST["update_api"] = _durchreichen()
 K = Klient(B, P, EINST)
 lies = lambda rel: (P / rel).read_text("utf-8")
 def gruen():

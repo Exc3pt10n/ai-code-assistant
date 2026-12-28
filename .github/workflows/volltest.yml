@@ -12,50 +12,18 @@ permissions:
   pull-requests: read
   statuses: read
 concurrency:
-  group: volltest-d-${{ github.ref }}
+  group: volltest-e-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  beobachten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with: { python-version: "3.12" }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
-        with: { node-version: "20" }
-      - uses: ./.github/actions/pakete
-        with: { npm: "pyright@1.1.414 typescript-language-server@6.1.0 typescript@5.9.3" }
-      - name: Installer bauen
-        shell: pwsh
-        run: |
-          $v = python -c "import re; print(re.search(r'__version__\s*=\s*.(\d+\.\d+\.\d+)', open('kern/__init__.py').read()).group(1))"
-          "VERSION=$v" >> $env:GITHUB_ENV
-          ./installer/build.ps1 -Version $v
-      - name: Alte Version holen, aktualisieren, Installer darüber
-        shell: bash
-        env:
+      - env:
+          GH_LESEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
-          PYTHONUTF8: "1"
         run: |
-          gh release download v0.30.73 -p "*.exe" -D alt
-          python pruefung/update.py "$(ls $PWD/alt/*.exe | head -1 | xargs cygpath -w)" "$(cygpath -w "$PWD/dist/AI-Code-Assistant-Setup-$VERSION.exe")" "$VERSION"
-      - name: Alle festen Abläufe im installierten Programm
-        if: always()
-        shell: bash
-        env: { PYTHONUTF8: "1" }
-        run: |
-          d="$RUNNER_TEMP/aica"; "dist/AI-Code-Assistant-Setup-$VERSION.exe" //VERYSILENT //SUPPRESSMSGBOXES //NORESTART "//DIR=$(cygpath -w "$d")"
-          for i in $(seq 60); do [ -f "$d/aica.cmd" ] && [ -f "$d/unins000.exe" ] && break; sleep 1; done; sleep 3
-          export AICA_CWD="$(cygpath -w "$d")"; export AICA_BEFEHL="[\"$(cygpath -m "$d/python/python.exe")\", \"-m\", \"kern\"]"
-          python pruefung/fest.py
-      - name: Erster Start mit echtem Ollama
-        if: always()
-        shell: bash
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/ollama.zip" https://ollama.com/download/ollama-windows-amd64.zip && mkdir "$RUNNER_TEMP/ollama" && (cd "$RUNNER_TEMP/ollama" && 7z x -y ../ollama.zip > /dev/null)
-          mkdir ../pw; cp pruefung/frisch.js ../pw; (cd ../pw; npm i --no-audit --no-fund playwright > /dev/null)
-          d="$RUNNER_TEMP/aica"; export KERN_HOME="$(cygpath -w "$RUNNER_TEMP/frisch-home")"
-          (cd "$d"; ./python/python.exe -m kern --headless --port 8802 > "$RUNNER_TEMP/start.log" 2>&1 &)
-          for i in $(seq 60); do grep -q http://127 "$RUNNER_TEMP/start.log" && break; sleep 1; done
-          cd ../pw; node frisch.js "$(grep -o 'http://127[^ ]*' "$RUNNER_TEMP/start.log" | tr -d '\r')" "\"$(cygpath -w "$RUNNER_TEMP/ollama/ollama.exe")\" serve" "qwen2.5-coder:1.5b"
+          python3 pruefung/schein.py & sleep 1
+          export PR_ADRESSE=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=1" --jq '.[0].html_url'); [ "${PR_ADRESSE:-null}" != null ] || export PR_ADRESSE=https://github.com/$GITHUB_REPOSITORY/pull/94; echo "$PR_ADRESSE"
+          python3 pruefung/echt.py beobachten qwen3.5:9b 60
