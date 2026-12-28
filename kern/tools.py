@@ -78,11 +78,13 @@ TOOL_SPECS = [
         {"path": {"type": "string"}, "old_text": {"type": "string"}, "new_text": {"type": "string"}},
         ["path", "old_text", "new_text"]),
     _fn("rename_symbol",
-        "Rename a function, method, class, variable or constant everywhere in the project in one step "
-        "(code-aware: strings, comments and longer names stay unchanged). Use this instead of many edit_file "
-        "calls for renames.",
+        "Rename a function, method, class, variable or constant everywhere in the project in one step. Only the meant "
+        "one changes: other things with the same name, strings and comments stay, unclear places are listed. Use this "
+        "instead of many edit_file calls for renames.",
         {"old_name": {"type": "string"}, "new_name": {"type": "string"},
-         "path": {"type": "string", "description": "Optional: only this file or folder"}},
+         "path": {"type": "string", "description": "Optional: file that declares it, if several things have this name"},
+         "line": {"type": "integer", "description": "Optional: line of the declaration in path"},
+         "all_same_name": {"type": "boolean", "description": "Optional: rename everything with this name (in path)"}},
         ["old_name", "new_name"]),
     _fn("rename_parameter",
         "Python: rename a parameter of a function in its definition, its body and as keyword argument "
@@ -896,6 +898,9 @@ class Toolbox:
         self.programs.verbergen = self._hide_token
         self._linux: linux.Linux | None = None       # Wegwerf-Linux dieses Projekts, startet beim ersten Befehl
         self._linux_gewarnt = False
+        self.halb_umbenannt: dict[tuple[str, str], str] = {}    # (alt, neu) → Datei, in der das Modell den Namen von Hand änderte
+        self.rename_wahl: list[tuple[str, str, int, str]] = []  # letztes Umbenennen war mehrdeutig: (Art, Datei, Zeile, Text)
+        self.rename_rest = ""                                   # was das letzte Umbenennen offen ließ, für den Nutzer
 
     def _git_abgelehnt(self, command: str) -> None:
         """Nein zu „Branch lokal und auf dem Server löschen“ gilt auch für den lokalen Teil allein: ab jetzt wird gefragt."""
@@ -1586,32 +1591,83 @@ class Toolbox:
         p.write_bytes(encode_text(raw, updated, enc))
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
-        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + erwartung + self._callers_note(rel, diff) + self._blind_note(rel),
+        hinweis = self._von_hand_umbenannt(rel, text, updated) or self._callers_note(rel, diff)
+        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + erwartung + hinweis + self._blind_note(rel),
                           f"+{added} −{removed}", diff=diff)
 
-    def t_rename_symbol(self, old_name: str, new_name: str, path: str = "") -> ToolResult:
-        from . import codemod
+    def _rename_server(self, lang: str):
+        """Laufender Sprachserver zum Umbenennen oder None."""
+        if not lang or not self._lsp_on():
+            return None
+        from . import sprachserver
+        try:
+            return sprachserver.get(self.project.root, lang, self._trust_lang(lang))
+        except Exception:  # noqa: BLE001 – ohne Server geht es nach dem Namen weiter
+            return None
+
+    def t_rename_symbol(self, old_name: str, new_name: str, path: str = "", line: int | None = None,
+                        all_same_name: bool = False) -> ToolResult:
+        from . import codemod, umbenennen
+        self.rename_wahl, self.rename_rest = [], ""
         old, new = str(old_name).strip(), str(new_name).strip()
         err = codemod.validate(old, new)
         if err:
             raise ValueError(err)
         if path:
-            self.project.resolve_schreiben(path)          # wirft bei Pfaden außerhalb des Projekts
+            path = self.project.rel(self.project.resolve_schreiben(path))     # wirft bei Pfaden außerhalb des Projekts
+        try:
+            line = int(line) if line not in (None, "") else None
+        except (TypeError, ValueError):
+            line = None
         encs: dict[str, tuple[str, str]] = {}
+        jetzt: dict[str, str] = {}
+        halb = self.halb_umbenannt.get((old, new))
+        if halb and not path:
+            path = halb
 
-        def read(p):
-            raw, enc = decode_text(p.read_bytes())
-            encs[self.project.rel(p)] = (enc, raw)
-            return raw.replace("\r\n", "\n")
-        plan = codemod.plan_rename(self.project.root, list(self.project.files), old, new, path, read)
-        if not plan.files:
-            return ToolResult(f"No occurrences of '{old}' in code" + (f" under {path}" if path else "") +
-                              " (strings and comments are not renamed). Check the spelling with find_symbol.",
-                              sprache.t("nicht gefunden"), ok=False)
+        def read(rel):
+            raw, enc = decode_text((self.project.root / rel).read_bytes())
+            text = raw.replace("\r\n", "\n")
+            encs[rel], jetzt[rel] = (enc, raw), text
+            if halb and new in text:                     # die Deklaration heißt schon neu: auf dem alten Stand rechnen
+                for pos in reversed(codemod.find_hits(text, new, (self.project.root / rel).suffix.lower())):
+                    text = text[:pos] + old + text[pos + len(new):]
+            return text
+        e = umbenennen.planen(self.project.root, list(self.project.files), old, new, read, path, line,
+                              str(all_same_name).lower() == "true", self._rename_server)
+        stellen = "\n".join(f"  {d.rel}:{d.zeile}: {d.text}" for d in e.deklarationen[:12])
+        if e.grund == "keine":
+            return ToolResult(f"Not renamed: no declaration of '{old}' found" + (f" in {path}" if path else "") +
+                              (f". It is declared here:\n{stellen}" if stellen else ". Strings and comments do not count, and names "
+                               "from libraries cannot be renamed. Check the spelling with find_symbol, or give path and line of "
+                               "the declaration."), sprache.t("nicht gefunden"), ok=False)
+        if e.grund == "bibliothek":
+            return ToolResult(f"Not renamed: '{old}' overrides a method of {e.bibliothek}, which comes from a library and calls it by "
+                              f"this name. Renaming would switch it off:\n{stellen}",
+                              sprache.t("überschreibt eine Methode von {0}", e.bibliothek), ok=False)
+        if e.grund in ("mehrdeutig", "ohne_server"):
+            mit_server = e.grund == "mehrdeutig" and any(
+                (c := self._rename_server(umbenennen.SERVER_SPRACHE.get(umbenennen.familie(d.rel), ""))) is not None
+                and (c.capabilities or {}).get("renameProvider") for d in e.deklarationen[:1])
+            self.rename_wahl = [("genau" if mit_server else "alle", d.rel, d.zeile, d.text) for d in e.deklarationen]
+            rat = ("Call rename_symbol again with path and line of the one you mean." if mit_server else
+                   "The app cannot tell here which call belongs to which of them. If only one is meant, change its places with "
+                   "edit_file.") + " If they all mean the same thing (interface and implementations), use all_same_name: true."
+            return ToolResult(f"Nothing renamed: '{old}' is declared {len(e.deklarationen)} times, and these may be different things:\n"
+                              f"{stellen}" + (f"\n  … and {len(e.deklarationen) - 12} more" if len(e.deklarationen) > 12 else "") +
+                              f"\n{rat}", sprache.t("„{0}“ gibt es {1}-mal", old, len(e.deklarationen)), ok=False)
+        plan = e.plan
         if plan.collisions:
             return ToolResult(f"Not renamed: '{new}' already exists in {', '.join(plan.collisions[:5])}. "
                               "Renaming would mix two different things. Choose another name or ask the user.",
                               sprache.t("„{0}“ gibt es schon", new), ok=False)
+        if halb:
+            for f in plan.files:
+                f.before = jetzt[f.path]
+                f.count = len(codemod.find_hits(f.before, old, (self.project.root / f.path).suffix.lower()))
+            plan.files = [f for f in plan.files if f.before != f.after]
+            if not plan.files:
+                return ToolResult(f"'{old}' is already called '{new}' everywhere.", sprache.t("schon erledigt"))
         diffs = [_diff(f.before, f.after, f.path) for f in plan.files]
         diff = "\n".join(diffs)
         if not self._permit_edit(sprache.t("{0} Dateien", len(plan.files)), diff):
@@ -1620,10 +1676,72 @@ class Toolbox:
             self._remember(f.path)
             enc, raw = encs.get(f.path, ("utf-8", ""))
             self.project.resolve_schreiben(f.path).write_bytes(encode_text(raw, f.after, enc))
+        self.halb_umbenannt.pop((old, new), None)
+        self._server_stand([f.path for f in plan.files])
         listing = "\n".join(sprache.t("  {0}: {1}× (Zeile {2}{3})", f.path, f.count, ', '.join(map(str, f.lines[:8])), ' …' if len(f.lines) > 8 else '') for f in plan.files)
+
+        def orte(liste, n=8):
+            return "\n".join(f"  {r}:{z}: {txt}" for r, z, txt in liste[:n]) + (f"\n  … and {len(liste) - n} more" if len(liste) > n else "")
+        notiz = ""
+        if e.offen:
+            notiz += (f"\n[NOT changed: '{old}' at {len(e.offen)} more places, unclear whether they mean the same thing. Look at them and "
+                      f"change the ones that do with edit_file:\n{orte(e.offen)}]")
+        if e.texte:
+            notiz += (f"\n[NOT changed: '{old}' in quotes at {len(e.texte)} places. Change them only if the name is looked up by this "
+                      f"text:\n{orte(e.texte)}]")
+        if e.andere:
+            notiz += f"\n[{e.andere} other places named '{old}' belong to something else and stay as they are.]"
+        if e.bibliothek:
+            notiz += (f"\n[The class inherits from {e.bibliothek}, which is not part of the project. If '{old}' overrides one of its "
+                      "methods, undo this with restore_file.]")
+        if e.sprachen:
+            notiz += f"\n[Files in other languages that use the same name, not changed: {', '.join(e.sprachen[:8])}]"
+        rest = [f"{r}:{z}" for r, z, _ in e.offen + (e.texte if len(e.texte) <= 6 else [])]
+        if rest:
+            self.rename_rest = sprache.t("Nicht geändert, weil unklar ist, ob sie dazugehören: {0}.",
+                                         ", ".join(rest[:6]) + (" …" if len(rest) > 6 else ""))
+        if e.bibliothek:
+            self.rename_rest = (self.rename_rest + " " + sprache.t(
+                "Die Klasse erbt von {0} aus einer Bibliothek. Falls diese die Methode unter dem alten Namen aufruft, nimm das Umbenennen zurück.",
+                e.bibliothek)).strip()
         return ToolResult(f"OK, renamed '{old}' to '{new}': {plan.total} places in {len(plan.files)} files.\n"
-                          f"{listing}\n{diff[-3000:]}",
-                          sprache.t("{0} Stellen in {1} Dateien", plan.total, len(plan.files)), diff=diff, detail=listing)
+                          f"{listing}{notiz}\n{diff[-3000:]}",
+                          sprache.t("{0} Stellen in {1} Dateien", plan.total, len(plan.files)), diff=diff,
+                          detail=listing + ("\n" + self.rename_rest if self.rename_rest else ""))
+
+    def _server_stand(self, dateien: list[str]) -> None:
+        """Laufenden Sprachservern den neuen Inhalt geschriebener Dateien nennen; sie sehen sonst weiter den alten."""
+        from . import sprachserver
+        try:
+            sprachserver.nachziehen(self.project.root, dateien)
+        except Exception:  # noqa: BLE001 – betrifft nur Zusatzauskünfte
+            pass
+
+    def _von_hand_umbenannt(self, rel: str, vorher: str, nachher: str) -> str:
+        """Das Modell hat eine Funktion per edit_file umbenannt: die übrigen Stellen nennen und anbieten, sie nachzuziehen."""
+        from . import codemod, umbenennen
+        paar = umbenennen.von_hand(rel, vorher, nachher)
+        if not paar:
+            return ""
+        alt, neu = paar
+        fam, stellen = umbenennen.familie(rel), []
+        with self.project.lock:
+            andere = [f for f in self.project.files if f != rel and umbenennen.familie(f) == fam]
+        for f in [rel, *andere]:
+            try:
+                text = nachher if f == rel else decode_text((self.project.root / f).read_bytes())[0].replace("\r\n", "\n")
+            except OSError:
+                continue
+            ext = "." + f.rsplit(".", 1)[-1].lower()
+            if f != rel and neu in text and codemod.find_hits(text, neu, ext):
+                return ""                              # den neuen Namen gibt es woanders schon
+            stellen += [f"{f}:{text.count(chr(10), 0, p) + 1}" for p in codemod.find_hits(text, alt, ext)]
+        if not stellen:
+            return ""
+        self.halb_umbenannt[(alt, neu)] = rel
+        return (f"\n[You renamed {alt} to {neu} here, but '{alt}' is still used at {len(stellen)} places: {', '.join(stellen[:8])}"
+                f"{' …' if len(stellen) > 8 else ''}. Do not edit them one by one: call rename_symbol with old_name \"{alt}\" and "
+                f"new_name \"{neu}\", it updates the places that belong to it in one step.]")
 
     def t_rename_parameter(self, function: str, old_name: str, new_name: str, path: str = "") -> ToolResult:
         from . import codemod

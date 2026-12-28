@@ -67,7 +67,7 @@ jobs:
         shell: bash
         env:
           KERN_LSP_ECHT: "1"
-        run: python -m pytest -q -rs tests/test_sprachserver_echt.py
+        run: python -m pytest -q -rs tests/test_sprachserver_echt.py tests/test_umbenennen.py
 
       - name: ABAP-Unit lokal (Transpiler) gegen echtes ABAP
         shell: bash

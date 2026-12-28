@@ -202,7 +202,8 @@ def test_typescript_server_nimmt_das_eigene_typescript(tmp_path, server_attrappe
     assert opt["tsserver"]["path"] == str(ts) and opt["disableAutomaticTypingAcquisition"] is True
     assert not Path(cwd).is_relative_to(p.root)
     d = sprachserver.get(p.root, "ts", trust_project=True)                 # anderer Modus: Server neu starten
-    assert d is not c and json.loads(server_attrappe.marke.read_text())[0] is None
+    opt = json.loads(server_attrappe.marke.read_text())[0]
+    assert d is not c and "tsserver" not in opt and "disableAutomaticTypingAcquisition" not in opt
     assert sprachserver.get(p.root, "ts") is not d
 
 

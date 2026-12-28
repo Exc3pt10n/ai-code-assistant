@@ -3955,6 +3955,7 @@ class Agent:
         self.toolbox.changes = type(self.toolbox.changes)()
         self.toolbox.read_ranges = {}
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
+        self.toolbox.halb_umbenannt = {}
         self.toolbox.read_log = []
         self.toolbox.excel_gelesen, self.toolbox.excel_vergleich, self.toolbox.excel_vergleiche = {}, None, {}
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
@@ -5697,6 +5698,11 @@ class Agent:
         Liefert (erledigt?, (grün?, Ausgabe) der Prüfung oder None). Klappt es nicht, macht das Modell weiter."""
         old, new = rn
         r = self._run_step(tid, "rename_symbol", {"old_name": old, "new_name": new}, tool_stats)
+        if not r.ok and (args := self._rename_frage(old)) is not None:
+            if not args:
+                self._say(tid, sprache.t("Gut, ich benenne „{0}“ nicht um.", old))
+                return True, None
+            r = self._run_step(tid, "rename_symbol", {"old_name": old, "new_name": new, **args}, tool_stats)
         if not r.ok:
             if sprache.beginnt(r.summary, "abgelehnt"):
                 self._say(tid, sprache.t("Gut, ich benenne „{0}“ nicht um.", old))
@@ -5705,6 +5711,8 @@ class Agent:
             return False, None
         self.project.refresh()
         msg = sprache.t("„{0}“ heißt jetzt „{1}“: {2} geändert – direkt per Umbenennen-Werkzeug, ohne Modell.", old, new, r.summary)
+        if self.toolbox.rename_rest:
+            msg += " " + self.toolbox.rename_rest
         result = None
         if test_cmd:
             self.emit({"type": "notice", "turn": tid, "text":
@@ -5718,6 +5726,24 @@ class Agent:
                     msg += sprache.t(" Die Tests laufen weiter durch.") if by_tests else sprache.t(" Das Projekt lässt sich übersetzen.")
         self._say(tid, msg)
         return True, result
+
+    def _rename_frage(self, old: str) -> dict | None:
+        """Mehrere Bezeichner heißen so: den Nutzer fragen, welcher gemeint ist. {} = keiner, None = das Modell übernimmt."""
+        wahl = self.toolbox.rename_wahl
+        genau = [w for w in wahl if w[0] == "genau"]
+        if not wahl or self.settings.get("unattended") or len(genau) > 3:
+            return None
+        nichts, alle = sprache.t("Nichts umbenennen"), sprache.t("Alle mit diesem Namen")
+        optionen = {f"{rel}:{zeile}": (text[:120], {"path": rel, "line": zeile}) for _, rel, zeile, text in genau}
+        optionen[alle] = (sprache.t("Ändert jede Stelle mit diesem Namen, auch wenn sie etwas anderes meint."), {"all_same_name": True})
+        if len(optionen) < 4:
+            optionen[nichts] = (", ".join(f"{rel}:{z}" for _, rel, z, _t in wahl[:4]) if not genau else "", {})
+        antwort = parse_answers(self.toolbox.ask("question", {"questions": [
+            {"question": sprache.t("„{0}“ gibt es {1}-mal im Projekt. Was soll ich umbenennen?", old, len(wahl)),
+             "options": [{"label": k, "description": v[0]} for k, v in optionen.items()], "multi": False}]}), 1)
+        if antwort is None:
+            return {}
+        return optionen[antwort[0]][1] if antwort[0] in optionen else None
 
     def _fast_tool(self, tid, tool, args, done, declined, test_cmd, by_tests, tool_stats):
         """Fester Ablauf ohne Modell: Werkzeug ausführen, selbst prüfen, Ergebnis sagen."""

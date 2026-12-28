@@ -1850,5 +1850,15 @@
  "Die Makros dieser Datei ließen sich nicht lesen, Regeln darin fehlen.": "The macros in this file could not be read, rules in them are missing.",
  "Regeln aus diesen Makros lassen sich nicht mit Excel vergleichen, die Datei speichert dafür keine Ergebnisse: {0}.": "Rules from these macros cannot be compared with Excel because the file stores no results for them: {0}.",
  "Keine veröffentlichte Version trägt deine Unterschrift. AICA kann deshalb nicht zeigen, was sich seither geändert hat.": "No published version carries your signature. AICA therefore cannot show what has changed since.",
- "Der Entwurf baut nicht auf der letzten freigegebenen Version auf. Gib ihn nicht frei.": "The draft is not based on the last approved version. Do not approve it."
+ "Der Entwurf baut nicht auf der letzten freigegebenen Version auf. Gib ihn nicht frei.": "The draft is not based on the last approved version. Do not approve it.",
+ "„{0}“ gibt es {1}-mal": "“{0}” exists {1} times",
+ "Nicht geändert, weil unklar ist, ob sie dazugehören: {0}.": "Not changed because it is unclear whether they belong to it: {0}.",
+ "Nichts umbenennen": "Rename nothing",
+ "Alle mit diesem Namen": "Everything with this name",
+ "Ändert jede Stelle mit diesem Namen, auch wenn sie etwas anderes meint.": "Changes every place with this name, even if it means something else.",
+ "„{0}“ gibt es {1}-mal im Projekt. Was soll ich umbenennen?": "“{0}” exists {1} times in the project. What should I rename?",
+ "schon erledigt": "already done",
+ "überschreibt eine Methode von {0}": "overrides a method of {0}",
+ "„{0}“ hat in Python eine feste Bedeutung": "“{0}” has a fixed meaning in Python",
+ "Die Klasse erbt von {0} aus einer Bibliothek. Falls diese die Methode unter dem alten Namen aufruft, nimm das Umbenennen zurück.": "The class inherits from {0}, which comes from a library. If that library calls the method by its old name, undo the rename."
 }
