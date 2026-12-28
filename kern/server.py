@@ -2690,7 +2690,7 @@ def make_handler(app: App):
                     diagnose.reveal(path)
                     return self._json({"ok": True, "path": str(path), "hinweis": diagnose.hinweis()})
                 elif p == "/api/commands":
-                    from . import befehle, plugins
+                    from . import befehle
                     root = app.project.root if app.project and not (app.agent and app.agent.free_chat()) else None
                     alle = befehle.all_commands(root) + skills.commands(root)
                     alle += [c for c in plugins.befehle(root, app.settings) if c["name"] not in {x["name"] for x in alle}]
