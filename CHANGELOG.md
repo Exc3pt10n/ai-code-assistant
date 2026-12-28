@@ -10,6 +10,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - **Name doppelt im Changelog:** Beim Eintragen einer Adapter-Version stand der Autor manchmal zweimal vor einer Zeile.
 
+## 0.37.1 – 28.12.2026
+
+**Behoben**
+- **Mehrere Karten zu denselben Prüfungen:** Beim Beobachten eines Pull-Requests kam für jede weitere rote Prüfung eine neue Karte, jede mit eigenem „Beheben“ und ohne Gesamtzahl. Jetzt gibt es je Stand des Pull-Requests eine Karte. Sie nennt alle roten Prüfungen und ändert sich mit. Dieselbe Prüfung in mehreren Varianten, zum Beispiel für verschiedene Node-Versionen, steht in einer Zeile.
+- **„nichts offen“ trotz roter Prüfungen:** Rechts unter „Umgebung“ konnte der Stand des Pull-Requests bis zu zwei Minuten hinter der Karte liegen. Beide zeigen jetzt dasselbe. Gibt es noch gar keine Prüfungen, steht dort „noch keine Prüfungen“.
+
 ## 0.37.0 – 28.12.2026
 
 **Neu**
