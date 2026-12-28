@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.87 – 28.12.2026
+
+**Neu**
+- **Kleine Fehler behebt die App selbst:** Vergisst das Modell in Python einen Import und gibt es dafür genau eine Quelle, trägt ihn die App ein, noch bevor Tests laufen. Bei TypeScript geht das am Ende des Auftrags über den Sprachserver, bei JavaScript nur mit ESLint und tsconfig oder jsconfig im Projekt. Bisher brauchte das Modell dafür eine eigene Runde.
+- **Aufräumen am Ende:** Hat die Änderung in Python einen Import überflüssig gemacht, entfernt ihn die App. War eine Datei vorher nach den Regeln des Projekts formatiert (ruff, black, prettier, ESLint), ist sie es danach wieder. Prettier und ESLint aus dem Projektordner laufen nur mit „Alles ohne Nachfrage“.
+- **Im Zweifel nichts:** Gibt es mehrere mögliche Quellen, bleibt es wie bisher beim Modell. Nach jeder Korrektur prüft die App noch einmal und nimmt sie zurück, wenn dadurch etwas Neues rot wird. Was sie behoben hat, steht im Chat, und „Rückgängig“ umfasst es.
+
 ## 0.30.86 – 28.12.2026
 
 **Verbessert**

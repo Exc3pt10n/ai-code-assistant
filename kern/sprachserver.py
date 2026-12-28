@@ -737,6 +737,62 @@ def nachziehen(root, dateien: list[str]) -> None:
                     break
 
 
+_WOHER = re.compile(r"""\bfrom\s+["']([^"']+)["']|\brequire\(\s*["']([^"']+)["']|\bfrom\s+"([^"]+)"$|import ["']([^"']+)["']$""")
+
+
+def import_vorschlag(root, rel: str, text: str, name: str, trust_project: bool = False) -> tuple[str | None, str]:
+    """(Text mit dem fehlenden Import, Quelle), wenn der TypeScript-Server genau eine Quelle für den Namen kennt, sonst
+    (None, ""). `text` ist der jetzige Inhalt der Datei."""
+    if not enabled() or lang_of(rel) != "ts" or not (c := get(root, "ts", trust_project)):
+        return None, ""
+    zeilen = text.split("\n")
+    stelle = next(((z, m.start()) for z, zeile in enumerate(zeilen)
+                   for m in [re.search(rf"(?<![\w$.'\"/]){re.escape(name)}(?![\w$'\"])", zeile)]
+                   if m and not zeile.lstrip().startswith(("//", "*", "/*"))), None)
+    if stelle is None:
+        return None, ""
+    z, s = stelle
+    bereich = {"start": {"line": z, "character": utf16_col(zeilen[z], s)},
+               "end": {"line": z, "character": utf16_col(zeilen[z], s + len(name))}}
+    try:
+        uri, _ = c.sync(rel, text)
+        antwort = c.request("textDocument/codeAction", {
+            "textDocument": {"uri": uri}, "range": bereich,
+            "context": {"only": ["quickfix"], "diagnostics": [
+                {"range": bereich, "code": 2304, "source": "typescript", "severity": 1, "message": f"Cannot find name '{name}'."}]}},
+            QUERY_TIMEOUT)
+        c.sync(rel)
+    except (LspError, OSError):
+        _failed(c)
+        return None, ""
+    vorschlaege = []
+    for a in antwort or []:
+        argumente = ((a.get("command") or {}).get("arguments") or [{}]) if isinstance(a.get("command"), dict) else [{}]
+        if ((argumente[0] or {}).get("action") or {}).get("fixName") == "import":
+            vorschlaege.append(a)
+    if len(vorschlaege) != 1:
+        return None, ""
+    titel = str(vorschlaege[0].get("title") or "")
+    aenderungen = (vorschlaege[0].get("edit") or {}).get("documentChanges") or []
+    if len(aenderungen) != 1 or uri_key((aenderungen[0].get("textDocument") or {}).get("uri", "")) != uri_key(uri):
+        return None, ""
+    anfang = [0]
+    for zeile in zeilen:
+        anfang.append(anfang[-1] + len(zeile) + 1)
+
+    def pos(p: dict) -> int:
+        if p["line"] >= len(zeilen):
+            return len(text)
+        zeile = zeilen[p["line"]].encode("utf-16-le")[:2 * p["character"]].decode("utf-16-le", "ignore")
+        return min(anfang[p["line"]] + len(zeile), len(text))
+    edits = sorted(((pos(e["range"]["start"]), pos(e["range"]["end"]), e.get("newText", "").replace("\r\n", "\n"))
+                    for e in aenderungen[0].get("edits") or []), reverse=True)
+    for a, b, neu in edits:
+        text = text[:a] + neu + text[b:]
+    woher = _WOHER.search(titel)
+    return text, next((g for g in woher.groups() if g), "") if woher else titel
+
+
 def workspace_symbols(root, langs: list[str], name: str, timeout: float = QUERY_TIMEOUT,
                       trust_project: bool = False) -> list[tuple[str, int, str]]:
     out: list[tuple[str, int, str]] = []

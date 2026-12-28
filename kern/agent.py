@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, kleinfehler, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -3414,9 +3414,11 @@ class Agent:
         with open((self.log_dir or data_dir()) / "letzter_verlauf.json", "w", encoding="utf-8") as f:
             json.dump([{"role": "system", "content": self.system}] + self.full_log(), f, ensure_ascii=False, indent=1)
 
-    def _run_lint(self, tid, wann: str = "ende"):
-        """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken.
-        wann: „ende“ (das Modell bessert nach), „zwischen“ (nur Probleme melden) oder „schluss“ (es arbeitet nicht mehr)."""
+    _klein_neu = False          # hat die App selbst etwas behoben, das noch kein Testlauf geprüft hat?
+    _klein_notiz = ""           # und das dem Modell noch niemand gesagt hat
+
+    def _geaendert(self) -> dict[str, tuple[str | None, str]]:
+        """In diesem Auftrag geänderte Dateien: Pfad → (alter Inhalt oder None, neuer Inhalt)."""
         changes = {}
         for rel, orig in list(self.toolbox.changes.originals.items()):
             if is_selftest_name(rel):
@@ -3429,14 +3431,81 @@ class Agent:
                 continue
             if new is not None and new != old:
                 changes[rel] = (old, new)
+        return changes
+
+    def _kleinfehler(self, tid, changes: dict, pruefen, aufraeumen: bool):
+        """Prüfen, eindeutige Kleinigkeiten selbst beheben und noch einmal prüfen. Wird dadurch etwas Neues rot, kommt der
+        alte Stand zurück. Liefert das Ergebnis von `pruefen` zum Stand auf der Platte; `changes` wird mitgeführt.
+        aufraeumen: auch überflüssige Importe und Format – erst am Ende, vorher braucht das Modell den Import vielleicht noch."""
+        used, issues = pruefen(changes)
+        root, trust = self.project.root, self.toolbox._trust_project()
+        gemacht: list[tuple[str, str]] = []
+        schritte = [lambda i: kleinfehler.python(root, changes, aufraeumen),
+                    lambda i: kleinfehler.typescript(root, changes, i, trust)]
+        if aufraeumen:
+            schritte += [lambda i: kleinfehler.meldungen_beheben(changes, i)] * 2 + [lambda i: kleinfehler.formatieren(root, changes, trust)]
+        for schritt in schritte:
+            try:
+                plan = schritt(issues)
+                if not plan or not self.toolbox.kleinfehler_schreiben(plan.texte):
+                    continue
+            except Exception as e:  # noqa: BLE001 – eine Zugabe: der Auftrag geht ohne sie weiter
+                protokoll.error("Kleine Fehler beheben", e)
+                continue
+            davor = {rel: changes[rel] for rel in plan.texte}
+            for rel in plan.texte:
+                changes[rel] = (changes[rel][0], decode_text(self.project.resolve(rel).read_bytes())[0])
+            danach = pruefen(changes)
+            if lint._new_only(danach[1], issues):
+                self.toolbox.kleinfehler_schreiben({rel: neu for rel, (_alt, neu) in davor.items()}, zurueck=True)
+                changes.update(davor)
+                continue
+            used, issues = danach
+            gemacht += [w for w in plan.was if w not in gemacht]
+        if gemacht:
+            self._klein_neu = True
+            self.emit({"type": "notice", "turn": tid, "text": sprache.t(
+                "Selbst behoben, ohne das Modell: {0}.", "; ".join(f"{rel}: {was}" for rel, was in gemacht[:6])
+                + (" …" if len(gemacht) > 6 else ""))})
+            self._klein_notiz += ("[AI Code Assistant already fixed small things in your files itself, do not redo them: "
+                                  + self._fremd("; ".join(f"{rel}: {was}" for rel, was in gemacht[:12])) + "]\n")
+        return used, issues
+
+    def _klein_text(self) -> str:
+        """Was die App selbst behoben hat und das Modell noch nicht weiß."""
+        text, self._klein_notiz = self._klein_notiz, ""
+        return text
+
+    def _importe_vor_tests(self, tid, befehl: str) -> str:
+        """Vor einem Testlauf fehlende Python-Importe ergänzen: Sonst ist er rot, und das Modell braucht eine Runde dafür."""
+        if not self.settings.get("lint", True) or not stillstand.testbefehl(befehl):
+            return ""
+        changes = {r: v for r, v in self._geaendert().items() if r.endswith(".py")}
+        if not changes or not self._undefined_names():
+            return ""
+
+        def pruefen(stand: dict):
+            name, funde = lint.lint_calls(self.project.root, stand)
+            return [name], funde
+        self._kleinfehler(tid, changes, pruefen, aufraeumen=False)
+        return self._klein_text()
+
+    def _run_lint(self, tid, wann: str = "ende"):
+        """Vorhandene Linter/Typprüfer auf die in diesem Auftrag geänderten Dateien; Ergebnis für die Karte merken.
+        wann: „ende“ (das Modell bessert nach), „zwischen“ (nur Probleme melden) oder „schluss“ (es arbeitet nicht mehr)."""
+        changes = self._geaendert()
         self._lint_stand = changes
         if not changes:
             return [], []
         t0 = time.perf_counter()
         hinweise: list[str] = []
-        used, issues = lint.check(self.project.root, changes, lsp=bool(self.settings.get("language_server", True)),
-                                  trust_project=self.toolbox._trust_project(),
-                                  erlaubt=self.toolbox._erlaubte_pruefer(), hinweise=hinweise)
+
+        def pruefen(stand: dict):
+            return lint.check(self.project.root, stand, lsp=bool(self.settings.get("language_server", True)),
+                              trust_project=self.toolbox._trust_project(),
+                              erlaubt=self.toolbox._erlaubte_pruefer(), hinweise=hinweise, hoechstens=lint.MAX_BEHEBEN)
+        used, issues = self._kleinfehler(tid, changes, pruefen, aufraeumen=wann != "zwischen")
+        issues = issues[:lint.MAX_ISSUES]
         self._pruefer_hinweise(tid, hinweise)
         if not used:
             return [], []
@@ -3461,11 +3530,12 @@ class Agent:
         used, issues = self._run_lint(tid, "zwischen")
         self._lint_dauer = time.perf_counter() - t0
         neu = {(i.path, i.msg) for i in issues}
+        klein = "\n\n" + k.rstrip() if (k := self._klein_text()) else ""
         if not neu - self._lint_gesagt:
             self._lint_gesagt = neu
-            return ""
+            return klein
         self._lint_gesagt = neu
-        return self._fremd(f"\n\n[AI Code Assistant: the tests pass, but {', '.join(used)} found problems that your changes "
+        return klein + self._fremd(f"\n\n[AI Code Assistant: the tests pass, but {', '.join(used)} found problems that your changes "
                            "introduced. Fix them before you go on with the next step (unless the step you are doing right now "
                            "resolves them):\n" + "\n".join(i.text() for i in issues) + "]")
 
@@ -3956,6 +4026,7 @@ class Agent:
         self.toolbox.read_ranges = {}
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.halb_umbenannt = {}
+        self.toolbox.klein_abgelehnt = set()
         self.toolbox.read_log = []
         self.toolbox.excel_gelesen, self.toolbox.excel_vergleich, self.toolbox.excel_vergleiche = {}, None, {}
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
@@ -4244,6 +4315,7 @@ class Agent:
             st_manual = False          # Programm mit Fenster/Eingabe: kein Selbsttest
             st_missing = 0             # wie oft das fehlende Prüfskript erneut angefordert wurde
             zwischen_at, self._lint_dauer, self._lint_gesagt = -1, 0.0, set()
+            self._klein_neu, self._klein_notiz = False, ""
             self._excel_plan_gesagt = False
             excel_gefragt = False          # „/excel“: einmal nach fehlenden Regeln oder dem Vergleich gefragt
             namen_gefragt = False          # vor dem Abschluss einmal nach unbekannten Namen gefragt
@@ -4426,7 +4498,6 @@ class Agent:
                         calls_stats.append({"prompt_tokens": None, "completion_tokens": None, "prompt_ms": None, "gen_ms": None,
                                             "total_ms": dauer * 1000, "prompt_chars": prompt_chars,
                                             "thinking_chars": getattr(offen, "thinking_chars", 0), "aborted": True})
-                        from . import protokoll
                         protokoll.error(f"Modellaufruf nach {dauer:.0f} s gescheitert: {str(e)[:300]}")
                         # Server konnte einen Werkzeugaufruf des Modells nicht lesen: erst mit einem Hinweis neu fragen,
                         # dann schreibt das Modell seine Aufrufe als Text, und die App liest sie selbst. Gesehen
@@ -4581,7 +4652,6 @@ class Agent:
                         self.backend.platz = 2 * platz_cloud(self.settings) if schnell(self.settings) else PLATZ_MAX
                     no_think_next, kurz_gedacht = ohne_denken, False          # nicht noch einmal von vorn überlegen
                     budget = max(budget, _step + 2)
-                    from . import protokoll
                     protokoll.error(f"Antwort nach {res.completion_tokens} Token am Limit abgeschnitten, Werkzeugaufruf unvollständig")
                     self.emit({"type": "text_replace", "turn": tid, "text": ""})
                     self.emit({"type": "notice", "turn": tid, "text":
@@ -4785,10 +4855,12 @@ class Agent:
                         letzte = lint_rounds >= LINT_ROUNDS
                         used, issues = self._run_lint(tid, "schluss" if letzte else "ende")
                         lint_offen = bool(issues) and not letzte
+                        if self._klein_neu:            # die App hat selbst etwas geändert: Der letzte Testlauf gilt nicht mehr
+                            self._klein_neu, unverified = False, True
                         if lint_offen:
                             lint_rounds += 1
                             self.history.append({"role": "assistant", "content": visible})
-                            self.history.append({"role": "user", "content": (LINT_UNBERUEHRT if unberuehrt else "") + LINT_PROMPT.format(
+                            self.history.append({"role": "user", "content": self._klein_text() + (LINT_UNBERUEHRT if unberuehrt else "") + LINT_PROMPT.format(
                                 tools=", ".join(used), issues=self._fremd("\n".join(i.text() for i in issues)))})
                             self.emit({"type": "text_end", "turn": tid})
                             continue
@@ -4803,6 +4875,7 @@ class Agent:
                                 "{0}: In der Datei stehen noch Fehler von vorher – z. B. {1}. Das Modell prüft, ob sie zum Auftrag gehören …",
                                 alte[0].tool, alte[0].text()[:120])})
                             continue
+                    pending_note += self._klein_text()
                     if self._excel_auftrag() and self._command["modus"] != "antwort":
                         self._excel_auffrischen(tid, tool_stats)
                     if self._excel_auftrag() and not excel_gefragt and (offen := self._excel_nachhaken(tid, visible)):
@@ -5203,10 +5276,15 @@ class Agent:
                                        "changes or commands. Answer in the chat now.", sprache.t("Nur Antwort gewünscht – "
                                        "keine Änderung"), ok=False)
                     else:
+                        klein = self._importe_vor_tests(tid, str(c["arguments"].get("command", ""))) \
+                            if c["name"] == "run_command" and edits_done and not report_mode else ""
                         if c["name"] == "run_command" and _PYTEST_CMD.search(str(c["arguments"].get("command", ""))):
                             r = self._run_pytest(tid, c["arguments"], lambda a: self.toolbox.run("run_command", a))
                         else:
                             r = self.toolbox.run(c["name"], c["arguments"])
+                        if klein:
+                            self._klein_neu = False        # der Testlauf eben hat die Korrektur schon mitgeprüft
+                            r = ToolResult(r.text + "\n\n" + klein.rstrip(), r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                         if c["name"] == "ask_user" and r.ok:
                             rueckfrage = "offen" if sprache.beginnt(r.summary, "nicht beantwortet") else "beantwortet"
                             nur_frage = nur_frage and self.toolbox.auftrag.nur_frage
@@ -5271,6 +5349,8 @@ class Agent:
                                         and self.settings.get("lint", True) and self._lint_dauer < LINT_ZWISCHEN_MAX):
                                     zwischen_at = edits_done
                                     note = self._lint_zwischen(tid)
+                                    if self._klein_neu:
+                                        self._klein_neu, unverified = False, True
                                     if note:
                                         r = ToolResult(r.text + note, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                                 if gruen and not by_tests and edits_done and self._undefined_names():
@@ -5493,7 +5573,6 @@ class Agent:
         except BackendError as e:
             error = str(e)
         except Exception as e:  # noqa: BLE001 – Fehler sichtbar machen statt abstürzen
-            from . import protokoll
             ref = protokoll.error("Fehler im Auftrag", e)
             error = sprache.t("Interner Fehler: {0}: {1} (Nr. {2}, Details im Fehlerprotokoll unter Messwerte & "
                       "Vergleich → Fehlerbericht)", type(e).__name__, e, ref)
@@ -5662,7 +5741,6 @@ class Agent:
         try:
             v = beweis.vorlage(self, text, result)
         except Exception as e:  # noqa: BLE001 – die Prüfung ist Zugabe und darf den Auftrag nicht stören
-            from . import protokoll
             protokoll.error("Beweisprüfung vorbereiten", e)
             return False
         self.beweis.merken(tid, v)

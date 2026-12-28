@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import tempfile
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import sprache
@@ -31,6 +31,7 @@ from .project import netzpfad
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TIMEOUT = 90          # Sekunden je Werkzeug
 MAX_ISSUES = 20       # mehr hilft dem Modell nicht
+MAX_BEHEBEN = 500     # so viele sieht sich die App an, wenn sie Kleinigkeiten selbst behebt
 
 # Ohne eigene ruff-Einstellung im Projekt: nur Regeln, die fast sicher Fehler sind (Syntax, undefinierte Namen,
 # doppelte Definitionen, Vergleiche mit Literalen) – keine Stilregeln
@@ -44,6 +45,7 @@ class Issue:
     line: int
     code: str
     msg: str
+    fix: tuple[tuple[int, int, str], ...] = field(default=(), compare=False)   # Korrektur des Prüfers: (von, bis, neuer Text)
 
     def text(self) -> str:
         return f"{self.path}:{self.line}: {self.code + ' ' if self.code else ''}{self.msg}"
@@ -73,6 +75,16 @@ def _run(cmd: list[str], cwd: Path, stdin: str | None = None, timeout: int = TIM
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     return (r.stdout or "") + ("\n" + r.stderr if r.stderr else "")
+
+
+def ausgabe(cmd: list[str], cwd: Path, stdin: str, timeout: int = TIMEOUT) -> str | None:
+    """Standardausgabe eines Formatierers (Zeilenenden \\n); None, wenn er nicht läuft oder einen Fehler meldet."""
+    try:
+        r = subprocess.run(cmd, cwd=str(cwd), input=stdin.encode("utf-8"), capture_output=True, timeout=timeout,
+                           creationflags=NO_WINDOW)
+        return r.stdout.decode("utf-8").replace("\r\n", "\n") if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
 
 
 def _rel(root: Path, p: str) -> str:
@@ -132,6 +144,21 @@ def _ruff_config(root: Path) -> bool:
         return False
 
 
+def _ruff_fix(d: dict, text: str) -> tuple[tuple[int, int, str], ...]:
+    """Sichere Korrektur einer ruff-Meldung als Stellen im Text (ruff zählt Zeilen und Zeichen ab 1)."""
+    fix = d.get("fix") or {}
+    if fix.get("applicability") != "safe":
+        return ()
+    anfang = [0]
+    for z in text.split("\n"):
+        anfang.append(anfang[-1] + len(z) + 1)
+    try:
+        return tuple((*(min(anfang[e[k]["row"] - 1] + e[k]["column"] - 1, len(text)) for k in ("location", "end_location")),
+                      e["content"]) for e in fix["edits"])
+    except (KeyError, IndexError, TypeError):
+        return ()
+
+
 def _ruff_one(exe: str, root: Path, rel: str, text: str, own: bool) -> list[Issue] | None:
     cmd = [exe, "check", "--output-format", "json", "--no-cache", "--exit-zero", "--stdin-filename", rel]
     if not own:
@@ -144,7 +171,7 @@ def _ruff_one(exe: str, root: Path, rel: str, text: str, own: bool) -> list[Issu
     except ValueError:
         return None
     return [Issue("ruff", rel, int((d.get("location") or {}).get("row") or 0), d.get("code") or "",
-                  " ".join(str(d.get("message") or "").split())) for d in data]
+                  " ".join(str(d.get("message") or "").split()), _ruff_fix(d, text)) for d in data]
 
 
 def lint_ruff(root: Path, changes: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
@@ -639,6 +666,18 @@ def _altes_zeilenende(issue: Issue, changes: dict) -> bool:
     return bool(old and new) and ("\r\n" in old) == ("\r\n" in new)
 
 
+def _eslint_fix(m: dict, text: str) -> tuple[tuple[int, int, str], ...]:
+    """Korrektur einer eslint-Meldung. eslint zählt UTF-16-Einheiten; mit Zeichen außerhalb davon wird nichts übernommen."""
+    fix = m.get("fix")
+    try:
+        if not fix or text.startswith("\ufeff") or any(ord(c) > 0xFFFF for c in text):
+            return ()
+        a, b = fix["range"]
+        return ((int(a), int(b), str(fix["text"])),)
+    except (KeyError, TypeError, ValueError):
+        return ()
+
+
 def lint_eslint(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
     files = [r for r in changes if r.endswith(_JS_EXT + (".ts", ".tsx", ".jsx")) and changes[r][1] is not None]
     if not trust_project or not files or not any((root / c).is_file() for c in _ESLINT_CONF):
@@ -653,8 +692,8 @@ def lint_eslint(root: Path, changes: dict, lines: dict, trust_project: bool = Fa
         data = json.loads(out[out.index("["):out.rindex("]") + 1])
     except ValueError:
         return None
-    issues = [Issue("eslint", _rel(root, f.get("filePath") or ""), int(m.get("line") or 0), m.get("ruleId") or "",
-                    " ".join(str(m.get("message") or "").split()))
+    issues = [Issue("eslint", rel := _rel(root, f.get("filePath") or ""), int(m.get("line") or 0), m.get("ruleId") or "",
+                    " ".join(str(m.get("message") or "").split()), _eslint_fix(m, (changes.get(rel) or ("", ""))[1] or ""))
               for f in data for m in f.get("messages") or [] if m.get("severity") == 2]
     return "eslint", [i for i in issues if _in_changes(i, lines) and not _altes_zeilenende(i, changes)]
 
