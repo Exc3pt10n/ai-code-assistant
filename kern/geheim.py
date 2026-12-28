@@ -24,7 +24,7 @@ NAME = re.compile(r"(?i)(?:.*[^a-z])?(?:key|auth|credentials?)|.*(?:pass|pwd|sec
 _ANGABE = re.compile(rf"(?i)(?<![\w.-])({_NAME}\s*[=:]\s*)(\{{[^}}]*\}}|[^;]+)")
 _SCHALTER = re.compile(rf"(?i)-{{1,2}}{_NAME}|--?(?:key|auth|bearer)")
 _FORM = re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|sk-[\w-]{20,}|xox[abprs]-[\w-]{10,}|"
-                   r"(?<=bearer )[\w.~+/=-]{8,}|(?<=://)[^/\s:@]+:[^/\s@]+(?=@)", re.IGNORECASE)
+                   r"(?<=bearer )[\w.~+/=-]{8,}|(?<=://)[^/\s:@]*:[^/\s@]+(?=@)", re.IGNORECASE)
 
 
 def available() -> bool:

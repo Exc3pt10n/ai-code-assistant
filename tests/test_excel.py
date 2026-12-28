@@ -533,3 +533,15 @@ def test_input_rules_from_another_sheet_and_unknown_ones(tmp_path):
             '</x14:formula1><xm:sqref>B2:B9</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>')
     m = xl.lesen(schreibe(tmp_path / "a.xlsx", {"S": {"A1": "x", "A2": 1.0}, "Listen": {"A1": "rot"}}, blattende={"S": ende}))
     assert m.blaetter["S"].regeln == [("A2", "allowed input: whole 5"), ("B2:B9", "allowed input: one of Listen!$A$1:$A$3")]
+
+
+def test_names_that_refer_to_each_other_many_times():
+    """Jeder Name nennt den nächsten vierzigmal: Ohne Merkliste wüchse der Aufwand exponentiell."""
+    m = xl.Mappe("a")
+    m.blaetter["T"] = xl.Blatt("T")
+    m.namen = {(f"name_{i}_x", ""): (f"name_{i}_x", "+".join([f"name_{i + 1}_x"] * 40)) for i in range(60)}
+    m.namen[("name_60_x", "")] = ("name_60_x", "T!A1")
+    m.namen[("name_30_x", "")] = ("name_30_x", "name_31_x+name_0_x")       # auch im Kreis
+    bereiche, gruende = m.bezuege("name_0_x", "T")
+    assert [(b.blatt, b.z1, b.s1) for b in bereiche] == [("T", 1, 1)] and not gruende
+    assert m.bezuege("name_0_x", "T")[0] == bereiche                       # die Merkliste gilt nur je Formel

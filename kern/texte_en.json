@@ -1848,5 +1848,7 @@
  "Makros mit Rechnungen oder Entscheidungen: Alle {0} kommen vor.": "Macros with calculations or decisions: all {0} are covered.",
  "Makros mit Rechnungen oder Entscheidungen: {0} von {1} kommen vor. Es fehlen: {2}": "Macros with calculations or decisions: {0} of {1} are covered. Missing: {2}",
  "Die Makros dieser Datei ließen sich nicht lesen, Regeln darin fehlen.": "The macros in this file could not be read, rules in them are missing.",
- "Regeln aus diesen Makros lassen sich nicht mit Excel vergleichen, die Datei speichert dafür keine Ergebnisse: {0}.": "Rules from these macros cannot be compared with Excel because the file stores no results for them: {0}."
+ "Regeln aus diesen Makros lassen sich nicht mit Excel vergleichen, die Datei speichert dafür keine Ergebnisse: {0}.": "Rules from these macros cannot be compared with Excel because the file stores no results for them: {0}.",
+ "Keine veröffentlichte Version trägt deine Unterschrift. AICA kann deshalb nicht zeigen, was sich seither geändert hat.": "No published version carries your signature. AICA therefore cannot show what has changed since.",
+ "Der Entwurf baut nicht auf der letzten freigegebenen Version auf. Gib ihn nicht frei.": "The draft is not based on the last approved version. Do not approve it."
 }

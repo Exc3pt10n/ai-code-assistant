@@ -39,9 +39,9 @@ async function openNotizen(daten) {
   const an = S.settings.notizen !== false;
   const zeile = (n) => T`<div class="mcp-card" data-notiz="${n.id}">
       <div class="nz-row"><textarea class="set-input" rows="2" maxlength="${d.max_text}" aria-label="Notiz ${n.id}">${esc(n.text)}</textarea></div>
-      <div class="mcp-head"><span class="set-help">${notizDatum(n.datum)} · ${n.von === "nutzer" ? T("von dir") : T("vom Modell")}</span>
+      <div class="mcp-head"><span class="set-help">${notizDatum(n.datum)} · ${n.von === "nutzer" ? T("von dir") : n.ok || n.wartet ? T("vom Modell") : T("vom Modell, gilt nicht in geplanten Läufen")}</span>
         ${n.wartet ? T`<span class="mcp-state"><span class="warn">wartet auf deine Zustimmung</span></span>` : ""}
-        <span class="mcp-acts">${n.wartet ? T`<button class="btn small primary" data-nz="annehmen">Übernehmen</button>` : ""}<button class="btn small" data-nz="speichern" disabled>Speichern</button><button class="btn small danger" data-nz="loeschen">${n.wartet ? T("Verwerfen") : T("Löschen")}</button></span></div>
+        <span class="mcp-acts">${n.wartet || n.von !== "nutzer" && !n.ok ? T`<button class="btn small${n.wartet ? " primary" : ""}" data-nz="annehmen">Übernehmen</button>` : ""}<button class="btn small" data-nz="speichern" disabled>Speichern</button><button class="btn small danger" data-nz="loeschen">${n.wartet ? T("Verwerfen") : T("Löschen")}</button></span></div>
       ${n.wartet ? `<div class="set-help">${esc(n.wartet)}${n.ersetzt ? T` Ersetzt Notiz ${n.ersetzt}.` : ""}</div>` : ""}</div>`;
   openModal(T`<h2>Notizen zum Projekt</h2>
     <div class="set-help" style="margin-bottom:8px">Kurze Erkenntnisse zu <b>${esc(S.project ? S.project.name : "")}</b>, die das Modell im nächsten Chat wieder kennt.

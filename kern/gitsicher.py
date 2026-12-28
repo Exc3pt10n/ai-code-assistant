@@ -21,6 +21,7 @@ import re
 import shlex
 import subprocess
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -51,7 +52,7 @@ _UMLENKUNG = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "G
 # B: startet Programme oder lenkt Verbindungen um und lässt sich nicht folgenlos abschalten
 _STARTET = re.compile(r"""^(?:include(?:if\..*)?\.path|core\.(?:sshcommand|gitproxy)|filter\..*\.(?:clean|smudge|process)
     |gpg(?:\..*)?\.(?:program|defaultkeycommand)|credential(?:\..*)?\.helper|remote\..*\.(?:uploadpack|receivepack|vcs|proxy)
-    |protocol\..*|hook\..*|gc\.recentobjectshook
+    |protocol\..*|hook\..*|gc\.recentobjectshook|alias\.lfs(?:\..*)?
     |lfs\.(?:.*\.)?(?:standalonetransferagent|customtransfer\..*|extension\..*))$""", re.X | re.S)
 _HTTP_OK = re.compile(r"\.(?:postbuffer|lowspeedlimit|lowspeedtime|version|maxrequests|minsessions|sslversion|emptyauth|"
                       r"useragent)$")
@@ -155,12 +156,21 @@ def _gueltig(g: Path) -> bool:
     return (g / "HEAD").exists() and ((g / "objects").is_dir() or (g / "commondir").is_file())
 
 
-def git_orte(root: Path) -> list[tuple[Path, Path | str]]:
-    """Alle .git, die git von hier aus benutzen könnte: aufwärts bis zum ersten, das vollständig aussieht."""
+def ist_speicher(d: Path) -> bool:
+    """Ist der Ordner selbst ein Git-Speicher (ohne .git darin)?"""
+    return _git_dateien(Path(d)) is None and _gueltig(Path(d))
+
+
+def git_orte(root: Path, speicher: bool = False) -> list[tuple[Path, Path | str]]:
+    """Alle .git, die git von hier aus benutzen könnte: aufwärts bis zum ersten, das vollständig aussieht.
+    speicher: auch Ordner, die selbst ein Git-Speicher sind. Die Aufrufe der App lehnen sie ab (safe.bareRepository)."""
     out = []
     start = Path(root).resolve()
     for d in (start, *start.parents):
         g = _git_dateien(d)
+        if speicher and (g is None or g != "netz" and not _gueltig(g)) and _gueltig(d):
+            out += [(d, g)] if g else []
+            g = d
         if g is None:
             continue
         out.append((d, g))
@@ -227,7 +237,7 @@ def _ansehen(d: Path, g: Path | str, gemeinsam: Path | None) -> dict | None:
             for k, v in alle:
                 if _bedenklich(k, v, d, g):
                     funde.append((k, v))
-                elif _STARTET_BEFEHL.match(k) and v.strip() not in ("", "true", ":"):
+                elif _STARTET_BEFEHL.match(k) and v.strip() not in ("", "true", ":") or k.startswith("alias.") and v.lstrip().startswith("!"):
                     befehl.append((k, v))
         for n in ("alternates", "http-alternates"):
             try:
@@ -248,10 +258,7 @@ def pruefen(root: Path, befehl: bool = False) -> list[dict]:
     if not verfuegbar():
         return []
     out = []
-    orte = git_orte(root)
-    if befehl and not orte and (Path(root) / "HEAD").is_file() and (Path(root) / "objects").is_dir():
-        orte = [(Path(root).resolve(), Path(root).resolve())]        # Ordner, der selbst wie ein Git-Speicher aussieht
-    for d, g in orte:
+    for d, g in git_orte(root, speicher=befehl):
         e = _ansehen(d, g, None if g == "netz" else _gemeinsam(g))
         if e and (e["eintraege"] or befehl):
             out.append(e)
@@ -500,13 +507,26 @@ _AUSLOESER = {"commit": COMMIT_HOOKS, "push": PUSH_HOOKS, "switch": {"post-check
               "rebase": COMMIT_HOOKS | {"pre-rebase", "post-rewrite", "post-checkout"},
               "am": COMMIT_HOOKS | {"applypatch-msg", "pre-applypatch", "post-applypatch"},
               "cherry-pick": COMMIT_HOOKS, "revert": COMMIT_HOOKS}
-_LFS_ZEILE = re.compile(r"#.*|\s*|command -v git-lfs .*'git-lfs' was not found.*exit 2; ?\}|git lfs (?:pre-push|post-checkout|"
-                        r"post-commit|post-merge) \"\$@\"")
+# Nur der Wortlaut, den Git LFS selbst anlegt. In den Meldungstexten ist nichts erlaubt, was die Shell auswerten würde
+_LFS_ZEILE = re.compile(r"""(?!\#!)\#.*|[ \t]*|git\ lfs\ (?:pre-push|post-checkout|post-commit|post-merge)\ "\$@"
+    |command\ -v\ git-lfs\ >/dev/null\ 2>&1\ \|\|\ \{\ (?:echo|printf)\ >&2(?:\ "(?:[^"$`\\]|\\n)*")+;\ exit\ 2;\ ?\}""", re.X)
+_SHEBANG = re.compile(r"#! ?/(?:usr/)?bin/(?:env )?(?:ba|da)?sh(?: -e)?[ \t]*")
 _haken_nein: set[str] = set()                              # bis zum Neustart ohne Hooks
 
 
+def _shellzeilen(text: str) -> list[str]:
+    """Zeilen, wie die Shell sie sieht. str.splitlines() trennt auch an Zeichen, die für sie mitten in der Zeile stehen."""
+    return [z.removesuffix("\r") for z in text.split("\n")]
+
+
 def _lfs_haken(text: str) -> bool:
-    return "git lfs " in text and all(_LFS_ZEILE.fullmatch(z) for z in text.splitlines())
+    erste, *rest = _shellzeilen(text)
+    return "git lfs " in text and bool(_SHEBANG.fullmatch(erste)) and all(_LFS_ZEILE.fullmatch(z) for z in rest)
+
+
+def _sichtbar(text: str) -> str:
+    """Steuerzeichen und unsichtbare Zeichen ausschreiben: Die Karte muss alles zeigen, was laufen würde."""
+    return "".join(c if c.isprintable() or c in "\n\t" else f"\\x{ord(c):02x}" for c in "\n".join(_shellzeilen(text)))
 
 
 def haken(root: Path) -> dict | None:
@@ -548,14 +568,16 @@ def haken(root: Path) -> dict | None:
     for p, b in dateien:
         h.update(b"\0" + str(p).encode("utf-8", "replace") + b"\0" + hashlib.sha256(b).digest())
         if p.name in _HOOKS:
-            text = b.decode("utf-8", "replace").strip()
-            wirksam = [z.strip() for z in text.splitlines() if z.strip() and not z.strip().startswith("#")]
-            einfach = len(wirksam) <= 1 and (not text.startswith("#!")
-                                             or re.match(r"#! ?/(?:usr/)?bin/(?:env )?(?:ba|da)?sh(?: -e)?\s*(?:\n|\Z)", text))
+            text = _sichtbar(b.decode("utf-8", "replace")).strip(" \t\n")
+            alle = [z.strip(" \t") for z in text.split("\n") if z.strip(" \t")]
+            wirksam = [z for z in alle if not z.startswith("#")]
+            # Nur Kommentare davor weglassen: Danach könnten sie zu einer fortgesetzten Zeile oder einem Text gehören
+            einfach = len(wirksam) <= 1 and wirksam == alle[len(alle) - len(wirksam):] and (
+                not text.startswith("#!") or _SHEBANG.fullmatch(alle[0]))
             if not (einfach and wirksam and re.fullmatch(r'\. "\$\(dirname (?:-- )?"\$0"\)/h"', wirksam[0])):  # Verweis von husky
                 zeigen.append(f"{p.name}: {''.join(wirksam)}" if einfach else f"{p.name}:\n{text}")
         else:
-            zeigen.append(f"{p.name}:\n" + b.decode("utf-8", "replace").strip())
+            zeigen.append(f"{p.name}:\n" + _sichtbar(b.decode("utf-8", "replace")).strip(" \t\n"))
     try:
         ordner.resolve().relative_to(d.resolve())
         innen = True
@@ -720,9 +742,19 @@ def lfs_einrichten(root: Path) -> None:
 
 # ---------------------------------------------------------------- git-Befehle, die das Modell eintippt
 _GIT_WORT = re.compile(r"(?:^|[\s;&|(\"'`\\/])(?:git|gh)(?:\.exe)?[\"']?(?=\s|$)", re.I)
+_GIT_ALLEIN = re.compile(r"(?:^|[\s;&|(\"'`/\\])git(?:\.exe)?[\"']?(?=\s+(?!-(?:h|v|-help|-version|-exec-path)\b)\S)", re.I)
 _GIT_SUB = re.compile(r"(?:^|[\s;&|(\"'`\\/])git(?:\.exe)?[\"']?((?:\s+(?:-C|-c|--git-dir|--work-tree)[\s=]+(?:\"[^\"]*\"|\S+)"
                       r"|\s+--?[\w-]+(?:=\S+)?)*)\s+[\"']?([a-z][a-z-]*)", re.I)
 _ORT = re.compile(r"(?:\s-C\s+|--work-tree[=\s]+|(?:^|[;&|]\s*)cd\s+(?:/d\s+)?)(\"[^\"]*\"|'[^']*'|[^\s;&|]+)", re.I)
+# Wechselt der Befehl den Ordner oder nennt er git einen anderen? Auch in Klammern, „bash -c“ und Schreibweisen, die _ORT nicht liest
+_WECHSEL = re.compile(r"(?<![\w.-])(?:cd|chdir|pushd|sl|set-location|push-location)(?![\w.-])|\s-C(?=[\s=\"'])|--(?:git-dir|work-tree|chdir)\b|"
+                      r"\bGIT_(?:DIR|WORK_TREE|COMMON_DIR)\b", re.I)
+_OHNE_HOOKS = {"status", "diff", "log", "show", "add", "stash", "branch", "tag", "fetch", "clone", "init", "config", "remote", "rev-parse",
+               "rev-list", "ls-files", "ls-tree", "ls-remote", "cat-file", "blame", "grep", "describe", "reflog", "shortlog", "restore",
+               "reset", "rm", "mv", "clean", "apply", "archive", "bisect", "submodule", "symbolic-ref", "for-each-ref", "merge-base",
+               "check-ignore", "check-attr", "show-ref", "diff-tree", "diff-index", "diff-files", "format-patch", "lfs", "help", "version",
+               "gc", "fsck", "prune", "notes", "sparse-checkout", "update-index", "write-tree", "hash-object", "count-objects", "var",
+               "range-diff", "name-rev", "whatchanged", "difftool", "mergetool", "maintenance", "bundle", "send-pack"}
 _GH_LESEN = {"pr": {"list", "view", "status", "checks", "diff", "checkout"}, "issue": {"list", "view", "status"},
              "repo": {"view", "list", "clone"}, "run": {"list", "view", "watch", "download"}, "workflow": {"list", "view"},
              "release": {"list", "view", "download"}, "search": None, "status": None}
@@ -736,19 +768,38 @@ def ist_git_befehl(command: str) -> bool:
     return bool(_GIT_WORT.search(command or ""))
 
 
+def eingebettete(root: Path, command: str = "", frist: float = 3.0) -> list[Path]:
+    """Ordner im Projekt mit eigenem .git und solche, die selbst ein Git-Speicher sind."""
+    out, ende = [], time.monotonic() + frist
+    for dp, dirs, _files in os.walk(root):
+        d = Path(dp)
+        if d != Path(root) and ((d / ".git").exists() or _gueltig(d)):
+            out.append(d)
+        dirs[:] = [x for x in dirs if not ist_git_teil(x) and (x not in ("node_modules", ".venv", "venv") or x in command)]
+        if time.monotonic() > ende:
+            break
+    return out
+
+
 def befehl_orte(command: str, root: Path) -> list[Path]:
-    """Projektordner und alles, wohin der Befehl mit „-C“ oder „cd“ wechselt."""
+    """Projektordner und alles, wohin der Befehl mit „-C“ oder „cd“ wechselt. Ist das Ziel nicht sicher zu lesen, zählen alle
+    Git-Projekte darin."""
     out = [Path(root)]
+    klar = 0
     for m in _ORT.finditer(command):
         t = m.group(1).strip("\"'")
         if _UNC.match(t):
             continue
         try:
             p = (Path(root) / t).resolve()
+            klar += p.is_dir()
             if p.is_dir() and p not in out:
                 out.append(p)
         except (OSError, ValueError):
             pass
+    wechsel = len(_WECHSEL.findall(command))
+    if wechsel > 1 or wechsel > klar:
+        out += [p for p in eingebettete(Path(root).resolve(), command) if p not in out]
     return out
 
 
@@ -766,8 +817,13 @@ def befehl_funde(command: str, root: Path) -> list[dict]:
 def befehl_hooks(command: str) -> set[str]:
     """Welche Hooks dieser Befehl auslösen kann."""
     out: set[str] = set()
+    n = 0
     for m in _GIT_SUB.finditer(command or ""):
-        out |= _AUSLOESER.get(m.group(2).lower(), set())
+        n, sub = n + 1, m.group(2).lower()
+        # unbekannt: Das kann ein eigener Kurzname sein („git ci“)
+        out |= _AUSLOESER.get(sub, set() if sub in _OHNE_HOOKS else _HOOKS)
+    if n < len(_GIT_ALLEIN.findall(command or "")):        # der Unterbefehl ist nicht zu erkennen
+        out |= _HOOKS
     return out
 
 
@@ -859,12 +915,15 @@ def _editor_im_projekt(root: Path) -> bool:
     return False
 
 
-def befehl_umgebung(env: dict, root: Path, hooks_aus: bool = False) -> dict:
+def befehl_umgebung(env: dict, root: Path, hooks_aus: bool = False, getippt: bool = False) -> dict:
     """Schutz für alle Befehle: git darf darin kein Programm aus der Einstellung „fsmonitor“ starten und keinen Editor,
-    den das Projekt vorgibt."""
+    den das Projekt vorgibt. getippt: Der Befehl ruft selbst git auf. Dann gelten Ordner, die nur wie ein Git-Speicher aussehen,
+    nicht als Projekt; Testläufen bleibt das erlaubt."""
     paare = [("core.fsmonitor", "false"), ("diff.submodule", "short"), ("status.submoduleSummary", "false")]
     if "GIT_EDITOR" not in env and verfuegbar() and _editor_im_projekt(root):
         env.update(GIT_EDITOR=":", GIT_SEQUENCE_EDITOR=":")
+    if getippt:
+        paare.append(("safe.bareRepository", "explicit"))
     if hooks_aus:
         paare.append(("core.hooksPath", leer().as_posix()))
     _config_env(env, paare)
