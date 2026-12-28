@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 
-from . import abapunit, sprache, sprachserver
+from . import plugins, sprache, sprachserver
 
 # Werkzeug → (Anzeigename, Installationsbefehl oder Hinweis)
 TOOLS = {
@@ -57,13 +57,13 @@ def _sqlglot() -> bool:
         return False
 
 
-def overview() -> dict:
+def overview(plugins_aus=frozenset()) -> dict:
     """Je Sprache: was geprüft wird (✓ vorhanden / – fehlt) und welche Werkzeuge nachinstalliert werden können."""
     have = {t: _has(t) for t in TOOLS}
     lsp_on = sprachserver.enabled()
     from . import datenbank
     types = {e["type"] for e in datenbank.enabled()}
-    db, hana = bool(types), "hana" in types
+    db = bool(types)
 
     def item(text, ok, tool=None):
         return {"text": text, "ok": bool(ok), "tool": tool}
@@ -110,22 +110,8 @@ def overview() -> dict:
             item(sprache.t("Syntaxprüfung im erkannten Dialekt"), _sqlglot()),
             item(sprache.t("Selbsttest für SQLite / portables SQL"), True),
             item(sprache.t("Abfragen in deiner Datenbank ausführen (Einstellungen → Erweiterungen)"), db)]},
-        {"name": "SQLScript (SAP HANA)", "items": [
-            item(sprache.t("Syntax, Klammern und Variablen prüfen, auch in AMDP-Methoden"), True),
-            item(sprache.t("SELECT-Abfragen in deiner HANA-Datenbank ausführen (Einstellungen → Erweiterungen)"), hana),
-            item(sprache.t("Prozeduren ausführen – nur im HANA-System"), False)]},
-        {"name": "ABAP", "items": [
-            item(sprache.t("Syntaxprüfung offline (abaplint)"), have["abaplint"] and have["node"], "abaplint"),
-            item(sprache.t("ABAP-Unit lokal ausführen (Transpiler, ohne SAP-System)"), abapunit.ready(), "abap-unit"),
-            item(sprache.t("Selbsttest für ABAP-Klassen (Testklasse wird danach gelöscht)"), abapunit.ready(), "abap-unit"),
-            item(sprache.t("Hinweise auf unbekannte SAP-Klassen, Methoden und Parameter (SAP-Standard zum Nachschlagen)"), vorhanden("sap-abap")),
-            item(sprache.t("SAP-Tabellen und Funktionsbausteine – nur im SAP-System"), False)],
-         "action": None if abapunit.ready() else {
-             "id": "abapunit", "label": sprache.t("ABAP-Unit einrichten"),
-             "help": sprache.t("Lädt einmalig den Transpiler von abaplint (npm) und die Open-Source-Bibliothek open-abap-core "
-                     "von GitHub (zusammen etwa 20 MB) in den Datenordner der App. Braucht Node.js.")
-                     + ("" if have["node"] else sprache.t(" Node.js fehlt noch – zuerst installieren."))}},
     ]
+    langs += plugins.sprachzeilen(lambda name: have[name], item, plugins_aus)
     missing = []
     for lang in langs:
         for it in lang["items"]:

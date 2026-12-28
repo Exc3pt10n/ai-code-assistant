@@ -35,6 +35,46 @@ class Nachschlagewerk:
     laden: Callable                         # laden(ordner, log, fortschritt) → „Name Version“; legt dort quelle.json mit name und version an
     nachsehen: Callable                     # nachsehen(ordner, titel, name) → (Funde als Text, ähnliche Namen als (Name, Ort))
     pruefe: Callable                        # pruefe({Datei: (vorher, jetzt)}, ordner, root) → [nachschlagen.Fund], nur zu neuen Zeilen
+    titel: str = ""                         # Name für das Modell, wenn er anders lautet
+    anzeige: Callable | None = None         # () → übersetzter Name für die Oberfläche statt name
+    # Nur bei Quellen, in denen Namen fehlen können: `pruefe` liefert dann Funde mit weich=True, und die App nennt nichts „erfunden“
+    unvollstaendig: str = ""                # englischer Satz für das Modell, wenn ein Name nicht darin steht
+    hinweis: str = ""                       # englischer Text zu Funden in neuem Code, mit {funde}
+
+
+@dataclass(frozen=True)
+class Testwerk:
+    """Tests in einer Sprache, die ein Programm des Plugins ausführt. Hat das Projekt keine, legt die App für den Selbsttest eine
+    Testdatei neben dem Code an und löscht sie danach wieder."""
+    sprache: str                            # Kennung, auch für die Oberfläche
+    endung: str                             # Dateien dieser Sprache
+    programm: str                           # Dateiname des Programms, daran erkennt die App den Befehl wieder
+    bereit: Callable                        # () → bool, ist alles eingerichtet?
+    hat_tests: Callable                     # hat_tests(root) → bool
+    befehl: Callable                        # () → Testbefehl für den Projektordner
+    # Selbsttest
+    testdatei: str                          # Endung der Testdateien
+    quelle: str                             # Endung der Dateien, zu denen eine Testdatei gehört
+    marke: str                              # Zeile im Gerüst, an der die Prüfungen stehen sollen
+    regelzeichen: str                       # Kommentar vor einer Regelnummer, z. B. „# R“
+    geruest: Callable                       # geruest(root, geänderte Dateien) → (Testdatei, Inhalt, englischer Auftrag) oder None
+    ohne_geruest: str                       # englischer Auftrag, wenn das Modell die Testdatei ganz selbst schreibt
+    # Bleibende Prüfungen
+    ausfuehren: str                         # so startet man die Tests von Hand
+    bleibend: Callable                      # bleibend(Dateinamen) → übersetzter Auftrag
+    schon_da: Callable                      # () → übersetzte Meldung: Alle haben schon Tests
+
+
+@dataclass(frozen=True)
+class Baustein:
+    """Programm, das die App unter „Werkzeuge einrichten“ in ihren Datenordner lädt."""
+    id: str
+    name: str                               # deutsch, wird übersetzt
+    mb: int
+    endungen: tuple[str, ...]               # vorausgewählt, wenn das Projekt solche Dateien hat
+    braucht: str                            # Baustein der App, der vorher da sein muss, z. B. „node“
+    da: Callable                            # () → bool
+    laden: Callable                         # laden(log) → (gelungen, übersetzte Meldung)
 
 
 @dataclass(frozen=True)
@@ -57,10 +97,21 @@ class Pruefung:
         exe = self.root / "node_modules" / ".bin" / (name + (".cmd" if os.name == "nt" else ""))
         return str(exe) if self.vertraut and exe.is_file() else None
 
-    def starte(self, befehl: list[str], sekunden: int, konsole: bool = False) -> str | None:
-        """Ausgabe des Programms, None = lief nicht. konsole: Es schreibt in der Zeichentabelle der Konsole statt in UTF-8."""
+    def programm(self, name: str) -> str | None:
+        """Pfad eines Programms vom PC, bei vertrauten Projekten zuerst aus dem Projektordner."""
         from .. import lint
-        return lint._run(befehl, self.root, timeout=sekunden, konsole=konsole)
+        return lint._exe(self.root, name, self.vertraut)
+
+    def starte(self, befehl: list[str], sekunden: int, ordner: Path | None = None, konsole: bool = False) -> str | None:
+        """Ausgabe des Programms, None = lief nicht. ordner: statt des Projektordners.
+        konsole: Es schreibt in der Zeichentabelle der Konsole statt in UTF-8."""
+        from .. import lint
+        return lint._run(befehl, ordner or self.root, timeout=sekunden, konsole=konsole)
+
+    def uebrige(self, endungen: tuple[str, ...], hoechstens: int) -> dict[str, str]:
+        """Texte der Projektdateien mit diesen Endungen, die nicht geändert wurden."""
+        from .. import lint
+        return {r: t for r, t in lint._sources(self.root, endungen, hoechstens).items() if r not in self.dateien}
 
     def rel(self, pfad: str) -> str:
         """Pfad aus der Ausgabe eines Programms, bezogen auf das Projekt."""
@@ -73,6 +124,11 @@ class Plugin:
     name = ""                               # Eigenname, wird nicht übersetzt
     werkzeuge: tuple[Werkzeug, ...] = ()
     werke: tuple[Nachschlagewerk, ...] = ()
+    testwerke: tuple[Testwerk, ...] = ()
+    bausteine: tuple[Baustein, ...] = ()
+    # Programme, die auch den alten Stand brauchen: je (Pruefung, Texte der geänderten Dateien) → (Name, Probleme als (Datei, Zeile,
+    # Regel, Text)) oder None. Die App ruft sie für den Stand nach und, wenn es Probleme gibt, vor der Änderung auf und meldet, was neu ist.
+    vergleiche: tuple[Callable, ...] = ()
 
     def beschreibung(self) -> str:
         """Ein Satz für die Einstellungen: Wofür ist es, und wann ist es dabei?"""
@@ -103,8 +159,20 @@ class Plugin:
         gefragt. sql_dialekt: von der App erkannt, z. B. „hana“."""
         return ""
 
-    # Prüfen: `befunde` für Zusammenhänge zwischen Dateien, `dateipruefung` für eine Datei allein, `pruefprogramm` für fremde Programme.
-    # Die beiden letzten laufen auch, wenn `passt` (noch) nicht zutrifft.
+    def auftragsregeln(self, dateien: list[str], text: str) -> str:
+        """Englische Regeln zu einem Auftrag, nach Dateiliste und Text. `passt` wird nicht gefragt."""
+        return ""
+
+    def sprachzeilen(self, da: Callable[[str], bool], punkt: Callable[..., dict]) -> list[dict]:
+        """Einträge für Einstellungen › Programmiersprachen: {"name", "items": [punkt(Text, geht es?, Programm)], "action"?}."""
+        return []
+
+    def messumgebung(self) -> dict[str, str]:
+        """Umgebungsvariablen für die Prüfskripte der Messaufgaben."""
+        return {}
+
+    # Prüfen: `befunde` für Zusammenhänge zwischen Dateien, `dateipruefung` für eine Datei allein, `pruefprogramm` und
+    # `vergleiche` für fremde Programme. Bis auf `befunde` läuft alles auch, wenn `passt` (noch) nicht zutrifft.
     def dateipruefung(self, root: Path | None, rel: str, text: str) -> str | None:
         """Übersetzter Name der Prüfung, wenn `dateifehler` diese Datei prüfen kann. root None: nur nach der Datei selbst urteilen."""
         return None
