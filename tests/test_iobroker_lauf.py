@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import linux, plugins, webansicht  # noqa: E402
+from kern import linux, plugins, tunnel, webansicht  # noqa: E402
 from kern.plugins.iobroker import lauf  # noqa: E402
 from kern.project import Project  # noqa: E402
 from kern.tools import Toolbox  # noqa: E402
@@ -233,7 +233,7 @@ def test_tunnel_passes_bytes_and_closes():
     """Echo statt Container: große Daten kommen vollständig an, nach dem Schließen ist der Zugang zu."""
     class L:
         programm, name = "x", "y"
-    t = lauf.Tunnel(L())
+    t = tunnel.Tunnel(L(), 8081)
     t.befehl = [sys.executable, "-c", "import os\nwhile d := os.read(0, 65536):\n  while d: d = d[os.write(1, d):]"]
     daten = os.urandom(700_000)
     with t:

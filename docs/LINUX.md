@@ -40,6 +40,23 @@ Danach stehen Zustand, Protokoll, Datenpunkte und ein Bild der Einstellungsseite
   Modell mit `run_in_linux` starten und dem Adapter über dessen Einstellungen nennen.
 - Verschlüsselte Einstellungen wie Passwörter lassen sich nicht vorgeben. Die Tests des Adapters laufen dabei nicht mit.
 
+## WordPress
+
+Enthält das Projekt ein Plugin oder Theme, hat das Modell zusätzlich `wordpress_run`. PHP und MySQL gibt es im Linux nicht. Beides
+ersetzt WordPress Playground: PHP als WebAssembly in Node, dazu SQLite. Beim ersten Mal lädt die App nach Rückfrage Playground von npm,
+WordPress und das offizielle Plugin Check von wordpress.org und WP-CLI von GitHub, dazu die Plugins unter „Requires Plugins“ und das
+Eltern-Theme. Nichts davon liegt AICA bei.
+
+Danach läuft alles ohne Netz: frische Datenbank, aktivieren, Plugin Check, Seiten als Administrator öffnen, PHP-Meldungen lesen, ein Bild
+machen, deaktivieren und die Aufräumroutine für das Deinstallieren starten. Das Modell kann einen Testbeitrag mit Shortcode oder Block
+anlegen und eigenen PHP-Code in WordPress ausführen. Kopiert wird, was auch im Paket läge: ohne versteckte Dateien und ohne das, was
+`.distignore` nennt.
+
+- SQLite ist nicht MySQL: Eigene Tabellen und besondere SQL-Befehle können sich anders verhalten.
+- Externe Dienste sind nicht erreichbar, ebenso Übersetzungen und Updates von wordpress.org.
+- PHP ist 8.3 oder neuer, wenn das Plugin es verlangt. Blöcke müssen vorher gebaut sein (`npm run build`).
+- Für das Bild gilt dasselbe wie bei ioBroker.
+
 ## Was geschützt ist
 
 - Keine Windows-Laufwerke, keine Windows-Programme, keine Grafikkarte im Container.
@@ -56,7 +73,7 @@ Danach stehen Zustand, Protokoll, Datenpunkte und ein Bild der Einstellungsseite
   erkennt die App beim Kopieren nicht.
 - Für den Platz auf der Festplatte gibt es keine Obergrenze.
 - Die Tests, die die App am Ende eines Auftrags selbst startet, laufen weiter auf deinem PC, weil dort die Pakete des Projekts sind.
-- PHP, .NET, Java und andere Sprachen sind nicht dabei. Programme mit Fenstern lassen sich nicht ansehen.
+- PHP (außer für WordPress, siehe oben), .NET, Java und andere Sprachen sind nicht dabei. Programme mit Fenstern lassen sich nicht ansehen.
 - In „Nur lesen“, in der Nachtschicht und im Modellvergleich steht das Linux nicht zur Verfügung.
 - „Linux löschen“ entfernt Container und Abbild. WSL bleibt, und Reste des Downloads können im Zwischenspeicher von WSL oder
   Docker liegen bleiben.
