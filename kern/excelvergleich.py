@@ -89,7 +89,8 @@ if form:
         fremd = [] if frei else [k for k in namen if k not in form.parameters]
         fehlt = [k for k, p in form.parameters.items() if p.default is p.empty and k not in namen and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
         grund = "; ".join(["no value for " + ", ".join(fehlt)] * bool(fehlt) + ["unknown " + ", ".join(fremd)] * bool(fremd)) or str(e)
-        ausgeben({"$call": "%s%s was called with the arguments %s: %s" % (name, form, ", ".join(namen), grund)})
+        ausgeben({"$call": "%s%s was called with the arguments %s: %s" % (name, form, ", ".join(namen), grund),
+                  "extra": fremd if not fehlt else [], "rest": [k for k in namen if k not in fremd]})
         sys.exit()
 out = []
 for fall in daten["cases"]:
@@ -284,9 +285,17 @@ def _code_text(w) -> str:
     return xl.wert_text(float(w) if isinstance(w, int) and not isinstance(w, bool) else w)
 
 
-def falscher_aufruf(p: Plan, grund: str) -> str:
+def falscher_aufruf(p: Plan, antwort: dict) -> str:
     """Gesehen 27.12.2026: „40 of 40 differ“ ließ ein kleines Modell eine Stunde an der Rechnung suchen, dabei fehlte ein Parameter."""
-    return (f"NOT COMPARED: the call does not fit the code, no value was checked yet. {grund[:600]}.\n"
+    grund = str(antwort["$call"])[:600]
+    extra, rest = ([k for k in antwort.get(x) or [] if k in {*p.fest, *(p.faelle[0] if p.faelle else ())}] for x in ("extra", "rest"))
+    if extra and rest:
+        # Gesehen 28.12.2026: Der Code war richtig und hatte die Sätze als Konstanten. Statt sie im Aufruf wegzulassen, baute das
+        # Modell die Funktion eine Stunde lang um, bis sie falsch war.
+        return (f"NOT COMPARED: the call has too many arguments, no value was checked yet. {grund}.\nDo not change the code for this. Call "
+                f"check_excel again with the same path, result and function, and in 'arguments' only: {', '.join(rest)}. Leave out "
+                f"{', '.join(extra)}: values that are constants in the code are not passed.")
+    return (f"NOT COMPARED: the call does not fit the code, no value was checked yet. {grund}.\n"
             "'arguments' needs one entry for every parameter, named exactly like the parameter. Best let the function take the "
             f"inputs of the formula as parameters. {_hilfe(p.mappe, p.ziel)}")
 

@@ -467,6 +467,9 @@ def test_call_problems_are_not_reported_as_wrong_values(datei, tmp_path):
     r = ag.toolbox.run("check_excel", aufruf)
     assert not r.ok and "betrag(menge, preis, rabatt) was called with the arguments menge, rabatt: no value for preis" in r.text
     assert 'Aufträge!C2:C21 "Preis"' in r.text and ag.toolbox.excel_vergleich is None      # zählt nicht als Vergleich
+    (root / "regeln.py").write_text("def betrag(menge):\n    return 0\n", encoding="utf-8")       # Rabatt steht als Konstante im Code
+    r = ag.toolbox.run("check_excel", aufruf)
+    assert not r.ok and "in 'arguments' only: menge. Leave out rabatt" in r.text and "Do not change the code" in r.text
     (root / "regeln.py").write_text("def preis(a):\n    return 1\n\n\ndef summe(menge, rabatt):\n    return menge * preis()\n", encoding="utf-8")
     r = ag.toolbox.run("check_excel", aufruf)
     assert not r.ok and "has no function betrag. It has: preis, summe" in r.text
