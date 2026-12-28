@@ -182,6 +182,14 @@ def test_role_facts(lage):
     assert "deprecated" in vorpruefung.rollen_lesen(ROLLEN)["indicator.reachable"]
 
 
+def test_roles_in_tests_and_samples_are_no_facts(lage):
+    for rel in ("src/lib/a.test.ts", "src/lib/fixtures/b.ts", "src/lib/c.ts"):
+        (lage.root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (lage.root / rel).write_text(f"const x = {{role: 'level.{Path(rel).name[0]}'}};\n", encoding="utf-8")
+    f = vorpruefung.rollen_fakten(lage.root, vorpruefung.rollen_lesen(ROLLEN))
+    assert "level.c (" in f and "level.a" not in f and "level.b" not in f
+
+
 def test_object_dump(lage):
     (lage.root / "demo.0.json").write_text("{}", encoding="utf-8")
     lage.netz["checker"] = '@@objekte{"n": 5, "e": [{"code": "E1001", "message": "a"}, {"code": "E1001", "message": "b"}], "w": []}'

@@ -20,7 +20,7 @@ GRUPPE = 12_000                 # Zeichen der Anleitung je Aufruf, bei kleinem G
 UMFELD = 35
 NAECHSTE = 3                    # so viele Stellen eines Funds sieht der zweite Durchgang
 SCHNELL = {"schnell", "fast", "quick"}
-_AUS = re.compile(r"(^|/)(build|dist|node_modules|test|tests|spec|__tests__)/|\.min\.js$|\.d\.ts$")
+_AUS = re.compile(r"(^|/)(build|dist|node_modules|test|tests|spec|__tests__|fixtures|__mocks__)/|\.(min|test|spec)\.[jt]s$|\.d\.ts$")
 _ORT = re.compile(r"`?([\w./@+-]+\.\w+)`?(?::(\d+))?")
 
 PRUEFEN = """You review the ioBroker adapter "{name}" in this project against one part of the official review guide.
@@ -102,7 +102,7 @@ def rollen_fakten(root: Path, rollen: dict[str, str]) -> str:
     def wo(r: str) -> str:
         return rollen.get(r) or ("allowed as a sub-role" if r.startswith(offen) else "NOT in the official list")
     return ("Facts from the app, already checked against the current official role list (stateroles.md). Roles written in the code, with the "
-            "section of the list they belong to:\n" + "\n".join(f"- {r} ({ort}): {wo(r)}" for r, ort in sorted(da.items())[:120]))
+            "section of the list they belong to. The adapter may set them on its own objects or only look for them in foreign ones, which is no failure:\n" + "\n".join(f"- {r} ({ort}): {wo(r)}" for r, ort in sorted(da.items())[:120]))
 
 
 # ---------------------------------------------------------------- Objekt-Export, ohne Modell
@@ -354,8 +354,8 @@ def _nachpruefung(ab: Ablauf, name: str, alte: list[Fund]):
 def _antwort(name, version, gut, funde, hinweise, status, pfad: Path, ausgefallen) -> str:
     t = [sprache.t("## Vorprüfung von {0} {1}", name, version)]
     n = len(funde)
-    t.append(sprache.t("**{0} {1} zu beheben**, {2} Prüfpunkte in Ordnung, {3} Hinweise.", n, sprache.t("Fund") if n == 1 else sprache.t("Funde"),
-                       len(set(gut)), len(hinweise)) if n else sprache.t("**Keine offenen Funde**, {0} Prüfpunkte in Ordnung, {1} Hinweise.", len(set(gut)), len(hinweise)))
+    t.append(sprache.t("**{0} {1} zu beheben**, {2} Prüfpunkte in Ordnung, Hinweise: {3}.", n, sprache.t("Fund") if n == 1 else sprache.t("Funde"),
+                       len(set(gut)), len(hinweise)) if n else sprache.t("**Keine offenen Funde**, {0} Prüfpunkte in Ordnung, Hinweise: {1}.", len(set(gut)), len(hinweise)))
     if status:
         t.append(sprache.t("Von den früheren Funden sind {0} erledigt und {1} offen.", sum(s != "offen" for s in status.values()),
                            sum(s == "offen" for s in status.values())))
