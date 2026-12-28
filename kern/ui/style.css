@@ -713,9 +713,7 @@ main { position: relative; }
 /* ---------- Sicherheit ---------- */
 .card.permission.risky { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); }
 .card.permission.risky .card-title { color: var(--warn); }
-.card.checkpoint .ch-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .card.checkpoint { padding: 0; overflow: hidden; }
-.card.checkpoint .cp-body { padding: 8px 14px 10px; }
 .card.checkpoint .explain { margin-top: 6px; }
 
 .gh-branch { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; margin: 6px 0 8px; border-radius: 10px;
@@ -826,7 +824,6 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .result-card.bad { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
 .result-card.bad .rc-icon { color: var(--warn); }
 .result-card.info .rc-icon { color: var(--accent); }
-.result-card.beweis { align-items: flex-start; margin-top: 6px; }
 .beweis .bw-liste, .beweis .bw-stellen { list-style: none; margin: 2px 0; padding: 0; color: var(--muted); }
 .beweis .bw-liste li { padding: 1px 0; }
 .beweis .bw-liste .good::first-letter { color: var(--ok); }
@@ -837,6 +834,41 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .beweis .bw-stellen .weg::before { content: "✓ "; color: var(--ok); }
 .beweis .bw-stellen .neu::before { content: "✗ "; color: var(--warn); }
 .beweis small { color: var(--faint); }
+
+/* Abschluss eines Auftrags: ein Kasten, eine Zeile je Punkt, Einzelheiten auf Klick. Die Trennlinien sind die Lücken. */
+.abschluss { display: flex; flex-direction: column; gap: 1px; margin: 12px 0 6px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--border); overflow: hidden; font-size: 13.5px; }
+.abschluss:has(> .result-card.ok:not([hidden])) { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+.abschluss:has(> .result-card.bad:not([hidden])) { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
+.abschluss > * { margin: 0; border: 0; border-radius: 0; background: var(--panel); }
+.abschluss > .card.changes { margin: 0; }
+.abschluss > .result-card { gap: 4px 10px; padding: 7px 8px 7px 14px; background: var(--panel); }
+.abschluss > .notice, .abschluss > .rewound { margin: 0; padding: 7px 14px; }
+.abschluss .rc-icon .ic { width: 16px; height: 16px; }
+.abschluss .rc-text { display: block; }
+.abschluss .rc-text b { margin-right: 6px; }
+.abschluss .rc-lint { margin-left: 6px; white-space: nowrap; }
+.abschluss .card-actions { flex: none; }
+.abschluss .card-actions .btn { white-space: nowrap; }
+.abschluss .rc-actions { margin-left: auto; }
+.abschluss .ch-head { padding: 3px 8px 3px 14px; border: 0; background: none; font-size: inherit; }
+.ab-auf { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ab-auf > * { flex: none; }
+.ab-auf .ch-title { flex: 0 1 auto; min-width: 0; font-weight: 500; }
+.ab-auf .ch-namen { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ch-num { font: 12.5px var(--mono); }
+.abschluss .chev { flex: none; width: 16px; height: 16px; color: var(--muted); transform: rotate(-90deg); transition: transform .15s; }
+.beweis summary > .chev { margin-top: 2px; }
+.ab-auf[aria-expanded="true"] .chev, .beweis details[open] > summary > .chev, .abschluss .file-row[aria-expanded="true"] .chev { transform: none; }
+.abschluss .card.changes .files { padding: 0 4px 4px; }
+.abschluss .cp-body { padding: 0 14px 8px 40px; }
+.abschluss .cp-done { margin: 0; padding: 0 14px 8px 40px; }
+.beweis details.rc-text > summary { display: flex; align-items: flex-start; gap: 10px; list-style: none; }
+.beweis details.rc-text > summary::-webkit-details-marker { display: none; }
+.beweis .bw-kurz { margin-left: 6px; }
+.abschluss > .beweis { align-items: flex-start; }
+.beweis .bw-kopf { color: var(--text) !important; font-weight: 500; }
+.beweis .bw-mehr { padding: 4px 0 2px 26px; }
 
 /* Verständliche Begriffe und sichtbarer Modus (Sprint 4, U3/U4) */
 .muted-num { color: var(--faint); font-size: 12px; font-weight: normal; }
@@ -926,7 +958,6 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .choice-card .ch-q { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
 .choice-card .ch-opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .choice-card .btn.chosen { outline: 2px solid var(--accent); }
-.rc-text .rc-lint { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
 
 /* ---------------------------------------------------------------- Plan zuerst */
 .plan-steps { margin: 8px 0 4px; padding-left: 22px; }

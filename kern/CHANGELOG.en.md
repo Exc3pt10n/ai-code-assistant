@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.31.4 – December 28, 2026
+
+**Improved**
+- **Summary after a task:** instead of four cards below each other there is one box with one line per item. The result is at the top, followed by the changed files, the files changed by commands and the test strength. Click a line for the details. Anything you should look at is visible while collapsed, such as a changed test file or bugs no test notices.
+
+**Fixed**
+- **Rejecting a section:** if a task had only added or only removed lines, the numbers were wrong after “Reject”, and the file kept showing the old state.
+
 ## 0.31.3 – December 28, 2026
 
 **Improved**

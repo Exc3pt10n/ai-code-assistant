@@ -1,4 +1,5 @@
 """Ein Syntaxfehler in einem Skript der Oberfläche macht die ganze App unbenutzbar – das muss vor dem Release auffallen."""
+import json
 import re
 import shutil
 import subprocess
@@ -73,3 +74,19 @@ def test_new_cards_take_the_focus_only_through_the_guard():
     for name in ("questionCard", "planCard", "choiceCard"):
         rumpf = re.search(rf"\nfunction {name}\(.*?\n\}}\n", js, re.S)[0]
         assert "kartenFokus(c, " in rumpf and not re.search(r"setTimeout\([^\n]*focus", rumpf), name
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node nicht installiert")
+def test_collapsed_test_finding_still_names_what_to_look_at():
+    """Der Befund ist zugeklappt: Was man sich ansehen sollte, muss trotzdem in der sichtbaren Zeile stehen."""
+    js = (UI / "app.js").read_text(encoding="utf-8")
+    code = ("const T = (s, ...w) => s.raw ? s.reduce((a, x, i) => a + w[i - 1] + x) : s, esc = (s) => s, ic = () => '';\n"
+            "const el = (t, k, html) => ({html, querySelector: () => ({appendChild() {}})});\n"
+            + js[js.index("function beweisCard"):js.index("function resultCard")]
+            + "const zeile = (b) => beweisCard({vorher: {rot: 0, fehlt: 0}, gegenprobe: {geprueft: 5, erkannt: 5, offen: []}, ...b}).html.match(/<summary>.*?<\\/summary>/s)[0];\n"
+              "console.log(JSON.stringify([zeile({status: 'nicht', gegenprobe: {geprueft: 5, erkannt: 3, offen: [{}, {}]}, anforderungen: [{text: 'x', ok: false}]}),"
+              " zeile({status: 'teilweise', vorher: {rot: 1, fehlt: 0}, alte_tests: ['test_a.py']}), zeile({status: 'belegt', vorher: {rot: 1, fehlt: 0}})]))")
+    gering, mittel, hoch = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    assert "kein Test scheitert ohne die Änderung" in gering and "2 von 5 eingebauten Fehlern nicht bemerkt" in gering and "nicht jede Regel" in gering
+    assert "mittel" in mittel and "frühere Tests angepasst oder entfernt" in mittel
+    assert "hoch" in hoch and "bw-kurz" not in hoch

@@ -3673,15 +3673,24 @@ function handle(ev) {
       const c = el("div", "card");
       c.id = "changes-" + ev.turn;
       c.classList.add("changes");
-      c.innerHTML = T`<div class="ch-head">${ic("file")}<span class="ch-title">${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} geändert</span>
-          ${plusMinus(add, rem)}
-          <span class="card-actions"><button class="btn ghost" data-act="show">Alle anzeigen</button>
+      const tests = ev.files.some((f) => isTestFile(f.path));
+      c.innerHTML = T`<div class="ch-head"><button type="button" class="ab-auf" aria-expanded="false">${ic("chevron", "chev")}<span class="ch-title">${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} geändert</span>
+          <span class="ch-num">${plusMinus(add, rem)}</span>
+          ${tests ? T('<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>') : ""}
+          <span class="ch-namen">${esc(ev.files.map((f) => f.path.split("/").pop()).join(", "))}</span></button>
+          <span class="card-actions"><button class="btn ghost" data-act="show" hidden>Alle anzeigen</button>
           <button class="btn ghost danger" data-act="undo" title="Alle Änderungen dieses Auftrags zurücknehmen">${ic("undo")} Rückgängig</button></span></div>
-        <div class="files">${ev.files.map((f, i) => `<button type="button" class="file-row" data-i="${i}" aria-expanded="false">${ic("chevron", "chev")}${pfadHtml(f.path)}
+        <div class="files" hidden>${ev.files.map((f, i) => `<button type="button" class="file-row" data-i="${i}" aria-expanded="false">${ic("chevron", "chev")}${pfadHtml(f.path)}
           ${f.created ? T('<span class="badge">neu</span>') : ""}${f.deleted ? T('<span class="badge">gelöscht</span>') : ""}
           ${isTestFile(f.path) ? T('<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>') : ""}
           <span class="fr-num">${plusMinus(f.added, f.removed)}</span></button>`).join("")}</div>`;
+      const liste = (auf) => {
+        c.querySelector(".ab-auf").setAttribute("aria-expanded", auf);
+        c.querySelector(".files").hidden = !auf;
+        c.querySelector('[data-act="show"]').hidden = !auf || ev.files.length < 2;
+      };
       const showDiff = (i) => {
+        liste(true);                         // auch der Sprung aus einem Kommentar klappt die Liste auf
         const row = c.querySelector(`.file-row[data-i="${i}"]`);
         const nx = row.nextElementSibling;
         if (nx && nx.classList.contains("step-detail")) { row.setAttribute("aria-expanded", "false"); return nx.remove(); }
@@ -3713,6 +3722,11 @@ function handle(ev) {
       c._show = showDiff;
       c._acc = new Set();   // angenommene Abschnitte (nur Anzeige)
       c.querySelectorAll(".file-row").forEach((r) => (r.onclick = () => showDiff(+r.dataset.i)));
+      c.querySelector(".ab-auf").onclick = () => {
+        const auf = c.querySelector(".files").hidden;
+        liste(auf);
+        if (auf && ev.files.length === 1 && c.querySelector(".file-row").getAttribute("aria-expanded") !== "true") showDiff(0);   // eine Datei: gleich der Unterschied
+      };
       c.querySelector('[data-act="show"]').onclick = (e) => {
         const open = c.querySelectorAll('.file-row[aria-expanded="true"]').length === ev.files.length;
         ev.files.forEach((_, i) => { const r = c.querySelector(`.file-row[data-i="${i}"]`); if ((r.getAttribute("aria-expanded") === "true") === open) showDiff(i); });
@@ -3727,7 +3741,7 @@ function handle(ev) {
         } catch (e) { toast(e.message, 7000); }
       };
       workClose(t);
-      t.el.appendChild(c);
+      abschluss(t, c);
       break;
     }
     case "hunk_rejected": {
@@ -3742,9 +3756,7 @@ function handle(ev) {
       row.querySelector(".fr-num").innerHTML = `${plusMinus(ev.file.added, ev.file.removed)}`;
       if (ev.file.reverted) row.classList.add("reverted");
       const add = c._files.reduce((a, f) => a + f.added, 0), rem = c._files.reduce((a, f) => a + f.removed, 0);
-      const hd = c.querySelector(".ch-head");
-      hd.querySelector(":scope > .plus").textContent = "+" + add;
-      hd.querySelector(":scope > .minus").textContent = "−" + rem;
+      c.querySelector(".ch-num").innerHTML = plusMinus(add, rem);
       c.classList.toggle("undone", c._files.every((f) => f.reverted));
       c.querySelector('[data-act="undo"]').hidden = c.classList.contains("undone");
       if (row.getAttribute("aria-expanded") === "true") {      // neu aufbauen; der Knopf mit dem Fokus fällt dabei weg
@@ -3788,10 +3800,15 @@ function handle(ev) {
       const c = el("div", "card checkpoint");
       c.id = "cp-" + ev.id;
       const n = ev.count;
-      c.innerHTML = T`<div class="ch-head"><span class="ch-title">${ic("shield")} Befehle haben ${ev.extra.length} weitere Datei${ev.extra.length === 1 ? "" : "en"} verändert</span>
+      c.innerHTML = T`<div class="ch-head"><button type="button" class="ab-auf" aria-expanded="false">${ic("chevron", "chev")}<span class="ch-title">Befehle haben ${ev.extra.length} weitere Datei${ev.extra.length === 1 ? "" : "en"} verändert</span></button>
           <span class="card-actions"><button class="btn ghost small" data-cp>${ic("undo")} Stand vor dieser Aufgabe</button></span></div>
-        <div class="cp-body"><details class="env-details"><summary>Welche Dateien?</summary>${ev.extra.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}</details>
+        <div class="cp-body" hidden>${ev.extra.map((f) => `<div class="env-file">${esc(f)}</div>`).join("")}
         <div class="explain">„Stand vor dieser Aufgabe“ setzt die ${n} Datei${n === 1 ? "" : "en"} zurück, die dieser Auftrag geändert hat – auch die, die das Modell selbst geändert hat. Alles andere bleibt.</div></div>`;
+      c.querySelector(".ab-auf").onclick = (e) => {
+        const b = c.querySelector(".cp-body");
+        b.hidden = !b.hidden;
+        e.currentTarget.setAttribute("aria-expanded", !b.hidden);
+      };
       c.querySelector("[data-cp]").onclick = async (e) => {
         if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
         const b = e.currentTarget; b.disabled = true;
@@ -3806,7 +3823,7 @@ function handle(ev) {
         b.disabled = false;
       };
       workClose(t);
-      t.el.appendChild(c);
+      abschluss(t, c);
       break;
     }
     case "checkpoint_restored": {
@@ -3816,7 +3833,7 @@ function handle(ev) {
         c.dataset.sicher = ev.sicher || "";
         c.querySelectorAll("[data-cp]").forEach((b) => (b.hidden = true));
         ergebnisAlt(ev.turn);
-        (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", T`<div class="explain cp-done">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
+        c.insertAdjacentHTML("beforeend", T`<div class="explain cp-done">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
       }
       break;
     }
@@ -3928,8 +3945,7 @@ function handle(ev) {
     case "beweis": {
       const t = turnCtx(ev.turn), neu = beweisCard(ev);
       if (t.beweis) t.beweis.replaceWith(neu);
-      else if (t.rc) t.rc.after(neu);
-      else t.el.appendChild(neu);
+      else abschluss(t, neu);
       t.beweis = neu;
       if (t.rc) t.rc.querySelectorAll(".rc-beweis").forEach((b) => b.remove());
       scrollDown();
@@ -3941,8 +3957,8 @@ function handle(ev) {
       workClose(t);
       if (t.text) { zeigeAntwort(t); t.text = null; }
       if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
-      if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) { t.el.appendChild(rc); t.rc = rc; } }
-      if (t.beweis) t.el.appendChild(t.beweis);      // Warteschlange: der Befund kam schon vor dem Ende
+      if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) { abschluss(t, rc, true); t.rc = rc; } }
+      if (t.ab && t.ab !== t.el.lastElementChild) t.el.appendChild(t.ab);      // Warteschlange: der Befund kam schon vor dem Ende
       if (!ev.error && t.choices) { t.el.appendChild(choiceCard(t.choices)); t.choices = null; }
       if (!ev.error && t.ruleSug && t.ruleSug.length) { t.el.appendChild(ruleSuggestCard(t.ruleSug)); t.ruleSug = null; }
       if (!ev.error && t.projSug) { t.el.appendChild(projSuggestCard(t.projSug)); t.projSug = null; }
@@ -4000,11 +4016,17 @@ const CHECK_TEXT = {
   selftest: { ok: T("Selbsttest bestanden"), bad: T("Selbsttest schlägt fehl"), name: T("Selbsttest") },
 };
 
+// Alles nach dem Auftrag steht in einem Kasten, eine Zeile je Punkt: Ergebnis, Änderungen, Dateien aus Befehlen, Aussagekraft der Tests
+function abschluss(t, zeile, vorn) {
+  if (!t.ab) t.el.appendChild(t.ab = el("div", "abschluss"));
+  if (vorn) t.ab.prepend(zeile); else t.ab.appendChild(zeile);
+}
+
 // Aussagekraft der Tests (Sprint 24): Scheitern die Tests ohne die Änderung, und bemerken sie eingebaute Fehler?
 function beweisCard(b) {
   if (b.status === "läuft") {
     const c = el("div", "result-card info beweis", `<span class="rc-icon"><span class="step-icon run"></span></span>
-      <div class="rc-text"><b>${T("Prüft, wie aussagekräftig die Tests sind …")}</b><span>${T("Läuft im Hintergrund, du kannst weiterarbeiten. Ein neuer Auftrag beendet die Prüfung.")}</span></div>
+      <div class="rc-text" title="${T("Läuft im Hintergrund, du kannst weiterarbeiten. Ein neuer Auftrag beendet die Prüfung.")}">${T("Prüft, wie aussagekräftig die Tests sind …")}</div>
       <div class="rc-actions"></div>`);
     const stop = el("button", "btn small", `${ic("stop")} ${T("Stoppen")}`);
     stop.onclick = () => { stop.disabled = true; api("/api/beweis/stop", {}).catch((e) => toast(e.message)); };
@@ -4036,9 +4058,15 @@ function beweisCard(b) {
     : anf.length >= 20 ? T("Das Modell nennt zu jeder der ersten 20 Regeln im Auftrag eine Prüfung.")     // MAX_RULES in kern/regeln.py
       : T("Das Modell nennt zu jeder Regel im Auftrag eine Prüfung.")));
   const stellen = g.offen.map((o) => `<li><b>${esc(o.datei)}:${o.zeile}</b><code class="weg">${esc(o.alt)}</code><code class="neu">${esc(o.neu)}</code></li>`).join("");
-  const c = el("div", "result-card info beweis", `<span class="rc-icon">${ic("info")}</span>
-    <div class="rc-text"><b>${kopf}</b><span>${T("Ob der Auftrag richtig verstanden wurde, zeigt das nicht, denn meist hat das Modell die Tests selbst geschrieben.")}</span><ul class="bw-liste">${liste.join("")}</ul>
-    ${stellen ? `<details><summary>${T("Diese Fehler bemerkt kein Test")}</summary><ul class="bw-stellen">${stellen}</ul></details>` : ""}</div><div class="rc-actions"></div>`);
+  // Zugeklappt bleibt sichtbar, was man sich ansehen sollte
+  const kurz = [];
+  if (!n && !b.umbau) kurz.push(T("kein Test scheitert ohne die Änderung"));
+  if (g.offen.length) kurz.push(T`${g.geprueft - g.erkannt} von ${g.geprueft} eingebauten Fehlern nicht bemerkt`);
+  if (alt.length) kurz.push(T("frühere Tests angepasst oder entfernt"));
+  if (ohne.length) kurz.push(T("nicht jede Regel hat eine Prüfung"));
+  const c = el("div", "result-card info beweis", `<details class="rc-text"><summary>${ic("chevron", "chev")}<span><span class="bw-kopf">${kopf}</span>${kurz.length ? ` <span class="bw-kurz">${kurz.join(" · ")}</span>` : ""}</span></summary>
+    <div class="bw-mehr"><span>${T("Ob der Auftrag richtig verstanden wurde, zeigt das nicht, denn meist hat das Modell die Tests selbst geschrieben.")}</span><ul class="bw-liste">${liste.join("")}</ul>
+    ${stellen ? `<details><summary>${T("Diese Fehler bemerkt kein Test")}</summary><ul class="bw-stellen">${stellen}</ul></details>` : ""}</div></details><div class="rc-actions"></div>`);
   if (b.status !== "belegt" && (g.offen.length || (!n && !b.umbau))) {
     const k = el("button", "btn small", `${ic("check")} ${T("Tests ergänzen")}`);
     k.onclick = () => {
@@ -4088,10 +4116,10 @@ function resultCard(r) {
       : T("Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.");
   }
   const c = el("div", `result-card ${kind}`);
-  const lintLine = r.lint ? `<span class="rc-lint">${r.lint.ok ? "✓" : "⚠"} Linter (${esc(r.lint.tools.join(", "))}): ${r.lint.ok
+  const lintLine = r.lint ? `<span class="rc-lint" title="${esc(r.lint.tools.join(", "))}">${r.lint.ok ? "✓" : "⚠"} Linter: ${r.lint.ok
     ? T("keine neuen Probleme") : T`${r.lint.count} Problem${r.lint.count === 1 ? "" : "e"} noch offen`}</span>` : "";
   c.innerHTML = `<span class="rc-icon">${ic(kind === "ok" ? "check" : kind === "bad" ? "alert" : "info")}</span>
-    <div class="rc-text"><b>${title}</b><span>${esc(sub)}</span>${lintLine}</div><div class="rc-actions"></div>`;
+    <div class="rc-text"><b>${title}</b> <span>${esc(sub)}</span> ${lintLine}</div><div class="rc-actions"></div>`;
   const acts = c.querySelector(".rc-actions");
   const add = (label, icon, text, primary) => {
     const b = el("button", "btn small" + (primary ? " primary" : ""), `${ic(icon)} ${T(label)}`);
@@ -4141,7 +4169,7 @@ function resultCard(r) {
   }
   if (r.pruefaufgabe && r.turn) {
     // V3: gelösten Auftrag als eigene Prüfaufgabe für den Modellvergleich aufheben
-    const b = el("button", "btn small", T`${ic("check")} Als Prüfaufgabe speichern`);
+    const b = el("button", "btn small ghost", T`${ic("plus")} Als Prüfaufgabe speichern`);
     b.title = T("Startstand, Auftrag und Prüfung werden im Modellvergleich unter „Eigene Aufgaben“ gespeichert (bleibt auf diesem PC)");
     b.onclick = async () => {
       if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
