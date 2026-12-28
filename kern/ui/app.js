@@ -1158,7 +1158,7 @@ function ghProjectHtml(st, checking) {
   const branchBox = st.onFeature ? T`<div class="gh-branch">${ic("branch")} <div>Du arbeitest auf dem Zweig <b>${esc(st.branch)}</b>, nicht auf ${esc(st.base)}.
       ${hubPr ? T`<div><a href="#" data-url="${esc(hubPr.html_url)}">Pull-Request #${hubPr.number} ansehen</a> – dort prüfen und zusammenführen.</div>` : ""}</div>
       <button class="btn small" id="hubSwitch">Zurück zu ${esc(st.base)}</button></div>` : "";
-  const merged = st.onFeature && hubMerged && hubMerged.key === taskKey() ? hubMerged.pr : null;
+  const merged = st.onFeature && !hubPr ? mergedNow(hubMerged) : null;
   const mergedBox = merged ? T`<div class="gh-branch">${ic("check")} <div>Pull-Request #${merged.number} ist zusammengeführt.</div>
       <button class="btn small primary" id="hubCleanup">Aufräumen</button></div>` : "";
   const target = st.onFeature
@@ -1458,7 +1458,7 @@ async function openProjectPanel(action) {
   loadGhOverview();
   if (action === "push" && $("hubPush") && !$("hubPush").disabled) $("hubPush").click();
   if (hubChecking) {
-    try { const r = await api("/api/git/fetch", {}); hubPr = r.git.pr || null; hubMerged = r.git.merged ? { key: taskKey(), pr: r.git.merged } : null; } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
+    try { const r = await api("/api/git/fetch", {}); hubPr = r.git.pr || null; hubMerged = mergedFrom(r.git); } catch (e) { /* offline o. Ä.: Stand ohne Abgleich zeigen */ }
     hubChecking = false;
     await refresh();
     if ($("hubBox") && !$("hubBox").querySelector(".gh-ask") && !ghFormOpen()) renderGithubHub();
@@ -4533,6 +4533,13 @@ function friendlyError(e) {
 let taskMerged = null, taskCheck = { key: "", at: 0 }, taskKeep = "", taskRefresh = 0;
 const chatEmpty = () => !$("messages").querySelector(".msg-user");
 const taskKey = () => `${S.project.path}|${S.project.git.branch}`;
+// „Zusammengeführt“ gilt nur für den Commit, zu dem GitHub gefragt wurde: Danach kann auf dem Zweig weitergearbeitet worden sein
+const mergeKey = (g = S.project.git) => `${S.project.path}|${g.branch}|${(g.last || {}).hash || ""}`;
+const mergedFrom = (g) => (g.merged ? { key: mergeKey(g), pr: g.merged } : null);
+function mergedNow(m) {
+  const offen = prNow();
+  return m && m.key === mergeKey() && !(offen && offen.number !== m.pr.number) ? m.pr : null;
+}
 const onTaskBranch = () => !!(S && S.project && !S.project.free && S.project.git && /^ai\//.test(S.project.git.branch || ""));
 
 function renderTaskRow() {
@@ -4540,7 +4547,7 @@ function renderTaskRow() {
   if (!onTaskBranch() || busy) { row.hidden = true; return; }
   if (chatEmpty()) checkMerged();
   const g = S.project.git, key = taskKey(), base = g.default_branch || "main";
-  const pr = taskMerged && taskMerged.key === key ? taskMerged.pr : null;
+  const pr = mergedNow(taskMerged);
   if (!pr && (!chatEmpty() || taskKeep === key)) { row.hidden = true; return; }
   row.innerHTML = pr
     ? T`${ic("check")}<div>Pull-Request #${pr.number} ist zusammengeführt.<small>Aufräumen holt ${esc(base)} auf den neuesten Stand und löscht den Zweig ${esc(g.branch)} auf diesem PC.</small></div>
@@ -4578,12 +4585,12 @@ async function cleanupBranch() {
 // Ist der Pull-Request inzwischen zusammengeführt? Höchstens alle 2 Minuten bei GitHub nachsehen
 async function checkMerged() {
   if (!onTaskBranch() || busy || !(S.github || {}).connected) return;
-  const key = taskKey();
+  const key = mergeKey();
   if (taskCheck.key === key && Date.now() - taskCheck.at < 120000) return;
   taskCheck = { key, at: Date.now() };
   try {
     const r = await api("/api/git/fetch", {});
-    taskMerged = r.git.merged ? { key, pr: r.git.merged } : null;
+    taskMerged = mergedFrom(r.git);
     renderTaskRow();
   } catch (e) { /* offline: beim nächsten Mal */ }
 }
@@ -4614,6 +4621,7 @@ async function prTick(force) {
 
 function prDraw() {
   renderPrRow();
+  if (taskMerged && !mergedNow(taskMerged)) renderTaskRow();       // inzwischen ist ein neuer Pull-Request offen
   renderEnv();
   const box = $("hubPr"), html = prHtml();
   if (box && box._html !== html) { box.innerHTML = html; bindPr(); }

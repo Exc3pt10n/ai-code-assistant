@@ -1,4 +1,7 @@
 """Sprint 19, G1 + G2: eigener Zweig je Aufgabe, Aufräumen nach dem Zusammenführen."""
+import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -193,3 +196,86 @@ def test_merged_pr_needs_a_merge(monkeypatch):
     assert gh.merged_pr("o/r", "ai/x") is None
     prs.append({**prs[0], "number": 2, "merged_at": "2026-12-22T10:00:00Z"})
     assert gh.merged_pr("o/r", "ai/x") == {"number": 2, "html_url": "u", "title": "", "sha": "a", "base": "main"}
+
+
+class GitHubStand:
+    """GitHub, wie es der Zweig nach dem Zusammenführen sieht: #1 ist zusammengeführt, offen ist nur, was in `offen` steht."""
+    token, offen = "t", None
+
+    def __init__(self, pr):
+        self.pr = {"html_url": "u", "title": "", **pr}
+
+    def repo_name(self, root):
+        return "o/r"
+
+    def fetch(self, root):
+        g(root, "fetch", "-q")
+
+    def pull(self, root):
+        g(root, "pull", "-q", "--ff-only")
+
+    def find_pr(self, full, br):
+        return self.offen
+
+    def merged_pr(self, full, br):
+        return self.pr
+
+
+@pytest.fixture
+def app(pair, tmp_path, monkeypatch):
+    from kern import server
+    a, b = pair
+    gh = GitHubStand(_merged(a, b))
+    app = server.App(settings(tmp_path, auto_update=False))
+    app.project = Project(str(a))
+    monkeypatch.setattr(app, "_gh", lambda: gh)
+    app.stand = gh
+    return app
+
+
+def test_cleanup_is_offered_only_when_everything_is_merged(app):
+    """Gesehen 28.12.2026: #19 war zusammengeführt, auf demselben Zweig war #20 offen, „Aufräumen“ stand trotzdem da."""
+    a = app.project.root
+    assert app.git_fetch()["merged"]["number"] == 1
+    app.stand.pr["base"] = "develop"
+    assert app.git_fetch()["merged"] is None
+    app.stand.pr["base"] = "main"
+    (a / "app.py").write_text("x = 6\n", encoding="utf-8")
+    g(a, "commit", "-qam", "später")
+    assert app.git_fetch()["merged"] is None                      # noch ohne neuen Pull-Request
+    app.stand.offen = {"number": 2, "html_url": "u", "title": ""}
+    r = app.git_fetch()
+    assert r["merged"] is None and r["pr"]["number"] == 2
+
+
+def test_click_on_a_stale_offer_deletes_nothing(app):
+    a = app.project.root
+    (a / "app.py").write_text("x = 6\n", encoding="utf-8")
+    g(a, "commit", "-qam", "später")
+    head = g(a, "rev-parse", "HEAD")
+    for offen in ({"number": 2, "html_url": "u", "title": ""}, None):
+        app.stand.offen = offen
+        with pytest.raises(ValueError):
+            app.git_cleanup()
+        assert branch(a) == "ai/eins" and g(a, "rev-parse", "HEAD") == head
+
+
+def test_offer_disappears_with_new_commit_or_open_pr():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node nicht installiert")
+    js = (Path(__file__).resolve().parent.parent / "kern" / "ui" / "app.js").read_text(encoding="utf-8")
+    js = js[js.index("const mergeKey = "):js.index("const onTaskBranch = ")]
+    r = subprocess.run([node, "-"], input="""
+let offen = null; const prNow = () => offen;
+const S = { project: { path: "p", git: { branch: "ai/x", last: { hash: "a" } } } };
+""" + js + """
+const m = mergedFrom({ ...S.project.git, merged: { number: 19 } }), aus = [];
+const zeigt = () => aus.push(!!mergedNow(m));
+zeigt(); offen = { number: 19 }; zeigt(); offen = { number: 20 }; zeigt();
+offen = null; S.project.git = { branch: "ai/x", last: { hash: "b" } }; zeigt();
+aus.push(!!mergedNow(mergedFrom(S.project.git)));
+console.log(JSON.stringify(aus));
+""", capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr[-800:]
+    assert json.loads(r.stdout) == [True, True, False, False, False]

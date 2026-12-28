@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.31.6 – 28.12.2026
+
+**Behoben**
+- **„Aufräumen“ zur falschen Zeit:** War ein Pull-Request zusammengeführt und du hast auf demselben Zweig weitergearbeitet, bot die App das Aufräumen weiter an, auch wenn dort schon der nächste Pull-Request offen war. Das Angebot erscheint jetzt nur noch, wenn der ganze Zweig zusammengeführt ist. Verloren gehen konnte dabei nichts: Ein Klick wurde schon bisher abgelehnt.
+
 ## 0.31.5 – 28.12.2026
 
 **Verbessert**
