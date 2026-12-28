@@ -27,6 +27,7 @@ let view = "";           // "setup" | "chat"
 let es = null;           // EventSource
 const turns = new Map(); // turn-id -> {el, body, text, textRaw, steps, thinking}
 let busy = false;
+let uiZoom = 1;          // Größe der Oberfläche, siehe applyZoom
 let setupTimer = null;
 
 // ------------------------------------------------------------------ API
@@ -57,12 +58,31 @@ const prefs = {
   },
 };
 
+// Lange Pfade: der Ordner wird gekürzt, der Dateiname bleibt lesbar
+function pfadHtml(p) {
+  const i = p.lastIndexOf("/") + 1;
+  return `<span class="path" title="${esc(p)}">${i ? `<span class="p-dir">${esc(p.slice(0, i))}</span>` : ""}<span class="p-name">${esc(p.slice(i))}</span></span>`;
+}
 function toast(msg, ms = 3200) {
   const t = $("toast");
   t.textContent = msg;
   t.hidden = false;
+  toastPlatz();
+  ansagen(msg);
   clearTimeout(toast._t);
   toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+
+// Über dem ganzen Eingabebereich und mittig zum Chat; ist ein Dialog offen, unten in der Fenstermitte
+function toastPlatz() {
+  const t = $("toast"), c = $("composer"), m = $("main").getBoundingClientRect(), frei = $("modal").hidden && $("drawer").hidden;
+  t.style.left = `${(frei ? m.left + m.width / 2 : window.innerWidth / 2) / uiZoom}px`;
+  t.style.bottom = `${(frei && !c.hidden ? window.innerHeight - c.getBoundingClientRect().top : 16) / uiZoom + 8}px`;
+}
+// Für Vorleseprogramme; beim Aufbau eines Verlaufs zählt nur das Letzte
+function ansagen(text) {
+  clearTimeout(ansagen._t);
+  ansagen._t = setTimeout(() => { $("ansage").textContent = text; }, 200);
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -238,13 +258,31 @@ async function doRefresh(nr) {
   renderCtxHint();
   const st = S.settings;
   const modelOk = st.model && (S.backend.name !== "ollama" || S.models.some((m) => m.name === st.model || m.name === st.model + ":latest"));
-  const needSetup = !S.backend.running || !modelOk || !S.project;
+  const weg = !S.backend.running && !!st.model && !!S.project;       // schon eingerichtet, nur gerade nicht erreichbar
+  const needSetup = !weg && (!S.backend.running || !modelOk || !S.project);
   if (needSetup) showSetup(); else showChat();
+  renderWeg(weg);
   syncEmpty();
   renderGitHint();
   renderBroadHint();
   renderCalHint();
   if (S.whats_new && S.whats_new.length && !whatsNewShown) showWhatsNew();
+}
+
+// Modell-Server nicht erreichbar: Die Unterhaltungen bleiben lesbar, eine Leiste sagt, was fehlt
+let wegTimer = 0;
+function renderWeg(weg) {
+  const box = $("wegBar"), ollama = S.backend.name === "ollama";
+  clearTimeout(wegTimer);
+  if (weg) wegTimer = setTimeout(refresh, 5000);
+  if (box.hidden === !weg) return;
+  box.hidden = !weg;
+  if (!weg) return;
+  box.innerHTML = T`${ic("alert")}<span>${ollama ? T("Ollama antwortet nicht. Starte es, dann geht es hier von selbst weiter.")
+    : T("Der Modell-Server antwortet nicht. Starte ihn, dann geht es hier von selbst weiter.")}</span>
+    <button type="button" class="btn small" id="wegNeu">Erneut versuchen</button><button type="button" class="btn small" id="wegEin">Einstellungen</button>`;
+  $("wegNeu").onclick = () => refresh().then(() => { if (!$("wegBar").hidden) toast(T("Noch nicht erreichbar.")); });
+  $("wegEin").onclick = () => openSettings("server");
 }
 
 // ---- „Was ist neu“: einmal nach einem Update, Abschnitte aus CHANGELOG.md
@@ -262,7 +300,7 @@ function showWhatsNew() {
 }
 
 // ---- Größe der Oberfläche: Strg + Mausrad, Strg + Plus/Minus, Strg + 0 (wirkt auf alles, wird gespeichert)
-let uiZoom = 1, zoomSaveT = null, zoomPending = false;
+let zoomSaveT = null, zoomPending = false;
 const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 function applyZoom(z) {
   if (zoomPending) return;                              // gerade selbst geändert: Server-Stand noch alt
@@ -271,7 +309,23 @@ function applyZoom(z) {
   uiZoom = z;
   document.documentElement.style.zoom = String(z);
   document.documentElement.style.setProperty("--ui-zoom", String(z));
+  breiten();
 }
+// Umbrüche nach der wirksamen Breite: Bei 200 % ist ein Fenster mit 1280 Pixeln so eng wie eins mit 640.
+// Media-Queries kennen nur das Fenster, deshalb tragen <html> und die Eingabe Klassen (style.css: .w800, .h560, .eng).
+const eng = (px) => window.innerWidth / uiZoom <= px;
+let warEng = null;
+function breiten() {
+  const c = document.documentElement.classList;
+  for (const px of [1100, 860, 800, 700, 640, 560]) c.toggle("w" + px, eng(px));
+  c.toggle("h560", window.innerHeight / uiZoom <= 560);
+  const jetzt = { sb: eng(800), env: eng(1100) };
+  // Beim Schmalziehen einklappen statt den Chat zu verdecken, beim Aufziehen wieder wie gewählt
+  if (warEng && warEng.sb !== jetzt.sb) setSidebar(!jetzt.sb && prefs.get(SB_KEY) !== "0");
+  if (warEng && warEng.env !== jetzt.env) setEnvPanel(!jetzt.env && envGewollt(), false);
+  warEng = jetzt;
+}
+window.addEventListener("resize", breiten);
 function setZoom(z) {
   z = Math.min(2, Math.max(0.5, Math.round(z * 100) / 100));
   if (z === uiZoom) return;
@@ -336,7 +390,8 @@ const pathName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || String
 function renderTop() {
   const st = S.settings;
   $("modelName").textContent = st.model ? st.model : T("kein Modell");
-  $("modelDot").className = "dot " + (busy ? "busy" : S.backend.running ? (st.model ? "ok" : "") : "err");
+  $("modelDot").title = busy ? wartet ? T("Wartet auf dich") : T("Arbeitet") : S.backend.running ? "" : T("Nicht erreichbar");
+  $("modelDot").className = "dot " + (busy ? wartet ? "wartet" : "busy" : S.backend.running ? (st.model ? "ok" : "") : "err");
   const real = inProject();
   const pb = $("projectBtn");
   pb.hidden = false;
@@ -372,7 +427,7 @@ function openAccessMenu() {
   const p = m.querySelector("[data-pick]"); if (p) p.onclick = (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
   m.hidden = false;
   $("accessBtn").setAttribute("aria-expanded", "true");
-  (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus();
+  popAuf($("accessBtn"), m);
 }
 
 async function setAccess(a) {
@@ -411,7 +466,7 @@ function openProjMenu() {
   on("[data-branch]", () => openBranchMenu($("projectBtn")));
   m.hidden = false;
   $("projectBtn").setAttribute("aria-expanded", "true");
-  (m.querySelector(".pm-item.on") || m.querySelector("button")).focus();
+  popAuf($("projectBtn"), m);
 }
 
 // Git-Zweig wechseln: aus dem Projektmenü oder rechts in der Umgebung
@@ -434,7 +489,7 @@ async function openBranchMenu(anchor) {
   const z = m.offsetWidth ? m.getBoundingClientRect().width / m.offsetWidth : 1;      // Zoom der Oberfläche
   m.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - m.getBoundingClientRect().width - 12)) / z}px`;
   m.style.top = `${Math.max(8, Math.min(r.bottom + 4, window.innerHeight - m.getBoundingClientRect().height - 12)) / z}px`;
-  (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus();
+  popAuf(anchor, m);
 }
 let switching = false;
 async function switchBranch(name) {
@@ -448,6 +503,10 @@ async function switchBranch(name) {
   } catch (e) { toast(e.message, 8000); }
   switching = false;
 }
+
+// Geht ein Menü mit Esc zu, steht der Fokus wieder auf seinem Knopf
+let popVon = null;
+const popAuf = (knopf, menue) => { popVon = knopf; (menue.querySelector('[aria-checked="true"], .on') || menue.querySelector("button:not([disabled])"))?.focus({ preventScroll: true }); };
 
 $("projectBtn").onclick = (e) => {
   e.stopPropagation();
@@ -464,7 +523,7 @@ $("accessBtn").onclick = (e) => {
 };
 // Pfeiltasten in den Menüs
 document.addEventListener("keydown", (e) => {
-  const m = e.target.closest && e.target.closest(".pop-menu");
+  const m = e.target.closest && e.target.closest(".pop-menu, .model-menu, .sb-pop");
   if (m && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
     e.preventDefault();
     const all = [...m.querySelectorAll("button:not([disabled])")], i = all.indexOf(e.target.closest("button"));
@@ -510,18 +569,19 @@ function showSetup() {
   } else if (step === 2) {
     const hw = S.hardware;
     const hwText = hw ? [hw.gpu ? (hw.gpu.integrated ? T`${hw.gpu.name} (Grafik im Prozessor)` : hw.gpu.unified
-      ? T`${hw.gpu.name} · gemeinsamer Speicher` : T`${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", KOMMA)} GB Grafikspeicher`) : T("keine Grafikkarte erkannt"),
+      ? T`${hw.gpu.name} · gemeinsamer Speicher` : T`${hw.gpu.name} · ${String(hw.gpu.vram_gb).replace(".", KOMMA)} GB Grafikspeicher`) : T("Keine Grafikkarte erkannt"),
       hw.ram_gb ? T`${String(hw.ram_gb).replace(".", KOMMA)} GB Arbeitsspeicher` : ""].filter(Boolean).join(" · ") : T("Hardware wird erkannt …");
     const installed = S.models.map((m) => m.name);
     const pulling = S.pulling && !S.pulling.done ? S.pulling : null;
-    body = T`<div class="hw">Erkannt: ${esc(hwText)}</div>${hw && hw.gpu_note ? `<div class="env-help">${esc(hw.gpu_note)}</div>` : ""}
-      <div class="profiles">${S.profiles.map((p) => {
+    body = T`<div class="hw">${hw && !hw.gpu ? "" : T("Erkannt:") + " "}${esc(hwText)}</div>${hw && hw.gpu_note ? `<div class="env-help">${esc(hw.gpu_note)}</div>` : ""}
+      <div class="profiles">${[...S.profiles].sort((a, b) => (hw ? (b.id === hw.recommended_profile) - (a.id === hw.recommended_profile) : 0)).map((p) => {
         const has = installed.includes(p.model) || installed.includes(p.model + ":latest");
         const rec = hw && hw.recommended_profile === p.id;
-        return `<button class="profile" data-model="${esc(p.model)}" ${pulling ? "disabled" : ""}>
+        return `<button class="profile${rec ? " rec" : ""}" data-model="${esc(p.model)}" ${pulling ? "disabled" : ""}>
           <div class="p-title">${esc(p.label)} ${rec ? T('<span class="badge">empfohlen</span>') : ""}</div>
           <div class="p-meta">${esc(p.text)}</div>
           <div class="p-meta"><code>${esc(p.model)}</code> · ${has ? T("installiert ✓") : `${String(p.size_gb).replace(".", KOMMA)} GB Download`}</div>
+          ${rec || !hw ? "" : `<div class="p-meta">${fitText(p.size_gb)}</div>`}
         </button>`;
       }).join("")}</div>
       ${pulling ? T`<div class="card"><div class="card-title">Lade ${esc(pulling.model)} …</div>
@@ -747,7 +807,7 @@ async function folderBrowser(path = "", pick = openProject) {
   try { d = await api("/api/browse?path=" + encodeURIComponent(path)); } catch (e) { return toast(e.message); }
   const asProject = pick === openProject;
   openModal(T`<h2>${asProject ? T("Projektordner wählen") : T("Ordner wählen")}</h2>
-    <div class="browser-path"><input id="bpPath" value="${esc(d.path)}" placeholder="Pfad eingeben">
+    <div class="browser-path"><input id="bpPath" aria-label="Pfad des Ordners" value="${esc(d.path)}" placeholder="Pfad eingeben">
       <button class="btn" id="bpGo">Öffnen</button></div>
     <div class="dir-list">
       ${d.parent !== null ? T`<button data-dir="${esc(d.parent)}">⬆ <span>übergeordneter Ordner</span></button>` : ""}
@@ -780,7 +840,11 @@ function closeModal() {
   if ($("modal").hidden) return;
   $("modal").hidden = true;
   $("modalCard").classList.remove("wide", "shot");
-  if (modalFrom && modalFrom.isConnected) modalFrom.focus({ preventScroll: true });
+  if (toast._warnung) $("toast").hidden = true;         // „Noch nicht gespeichert“ gilt nicht mehr
+  toast._warnung = false;
+  // Aus einem Menü geöffnet: Der Eintrag ist weg, sein Knopf nicht
+  const ziel = [modalFrom, popVon, $("input")].find((x) => x && x !== document.body && x.isConnected && x.getClientRects().length);
+  if (ziel) ziel.focus({ preventScroll: true });
   modalFrom = null;
 }
 // Esc, × und Klick daneben: geschriebenen Text nicht beim ersten Mal wegwerfen
@@ -790,6 +854,7 @@ function dismissModal() {
   if (dirty && Date.now() - modalWarned > 4000) {
     modalWarned = Date.now();
     toast(T("Noch nicht gespeichert. Zum Verwerfen noch einmal schließen."));
+    toast._warnung = true;
     return false;
   }
   modalWarned = 0;
@@ -798,16 +863,30 @@ function dismissModal() {
 }
 $("modal").addEventListener("mousedown", (e) => { if (!e.target.closest(".modal-box")) dismissModal(); });
 $("modalX").onclick = dismissModal;
-$("modal").addEventListener("keydown", (e) => {      // Tab bleibt im Dialog
+const fokusHalten = (box) => (e) => {      // Tab bleibt im Dialog
   if (e.key !== "Tab") return;
-  const f = [...$("modal").querySelectorAll("button, a[href], input, select, textarea, summary, [tabindex='0']")]
+  const f = [...$(box).querySelectorAll("button, a[href], input, select, textarea, summary, [tabindex='0']")]
     .filter((x) => !x.disabled && x.getClientRects().length);
   if (!f.length) return;
   const a = document.activeElement, first = f[0], last = f[f.length - 1];
-  if (e.shiftKey ? a === first || a === $("modalCard") : a === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
-});
+  if (e.shiftKey ? a === first || a === $("modalCard") || a === $("drawer") : a === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+};
+$("modal").addEventListener("keydown", fokusHalten("modal"));
+$("drawer").addEventListener("keydown", fokusHalten("drawer"));
+let drawerFrom = null;
+function closeDrawer() {
+  if ($("drawer").hidden) return;
+  $("drawer").hidden = $("drawerBackdrop").hidden = true;
+  if (drawerFrom && drawerFrom.isConnected) drawerFrom.focus({ preventScroll: true });
+}
+$("drawerBackdrop").onclick = closeDrawer;
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { if (!dismissModal()) return; closePops(); $("drawer").hidden = true; }
+  if (e.key === "Escape") {
+    const offen = [...document.querySelectorAll(".pop-menu, .model-menu, .sb-pop")].some((m) => !m.hidden);
+    if (offen) { closePops(); if (popVon && popVon.isConnected) popVon.focus({ preventScroll: true }); return; }
+    if (!$("modal").hidden) return void dismissModal();
+    closeDrawer();
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); $("newChatBtn").click(); }
 });
 document.addEventListener("click", (e) => {
@@ -1407,7 +1486,7 @@ function githubSettingsHtml() {
       <li><button class="btn" id="ghToken">Schlüssel bei GitHub erstellen</button>
         <span class="form-help">öffnet GitHub mit den passenden Rechten (<i>repo</i>). Unten auf „Generate token“ klicken.</span></li>
       <li>Schlüssel kopieren und hier einfügen:
-        <div class="gh-connect"><input id="ghTokenInput" type="password" autocomplete="off" placeholder="ghp_… oder github_pat_…">
+        <div class="gh-connect"><input id="ghTokenInput" aria-label="GitHub-Schlüssel" type="password" autocomplete="off" placeholder="ghp_… oder github_pat_…">
         <button class="btn primary" id="ghConnect">Verbinden</button></div></li>
     </ol>
     <div class="form-help">Der Schlüssel bleibt auf deinem Rechner (Datenordner des Programms) und wird nur an GitHub geschickt.</div>`;
@@ -1485,13 +1564,19 @@ function showGithubCreated(url, skipped, turn) {
   scrollDown(true);
 }
 
+let holenNachAnmeldung = 0;           // angemeldet wird, um ein Projekt zu holen: danach geht es damit weiter
 async function githubPicker() {
   if (!S.github || !S.github.connected) {
-    toast(T("Zum Holen von GitHub einmal mit deinem GitHub-Konto anmelden (Einstellungen → Git und GitHub)."));
-    return openSettings("github");
+    openModal(T`<h2>Von GitHub öffnen</h2>
+      <p>Dafür meldest du dich einmal mit deinem GitHub-Konto an. Danach wählst du hier das Projekt aus.</p>
+      <div class="modal-actions"><button class="btn" id="ghpNein">Abbrechen</button><button class="btn primary" id="ghpJa">Bei GitHub anmelden …</button></div>`);
+    $("ghpNein").onclick = closeModal;
+    $("ghpJa").onclick = () => { holenNachAnmeldung = Date.now(); openSettings("github"); };
+    $("ghpJa").focus();
+    return;
   }
   openModal(T`<h2>Von GitHub öffnen</h2>
-    <input id="ghFilter" class="gh-filter" placeholder="Suchen …">
+    <input id="ghFilter" aria-label="Repositories durchsuchen" class="gh-filter" placeholder="Suchen …">
     <div id="ghList" class="recent gh-list"><div class="explain">Lade Repositories …</div></div>
     <div class="form-help">Wird als Ordner auf diesem PC angelegt in <code>${esc(S.projects_dir || S.github.projects_dir)}</code>
       (gibt es ihn schon, wird er aktualisiert) und geöffnet. <a href="#" id="ghDestChange">Anderen Ort wählen</a></div>
@@ -2075,7 +2160,7 @@ function openSettings(tab) {
     settingsTab = SETTINGS_JUMP[tab] || (SETTINGS_PAGES.some(([k]) => k === tab) ? tab : "allgemein");
     settingsJump = SETTINGS_JUMP[tab] ? tab : "";
   }
-  $("drawer").hidden = true;
+  closeDrawer();
   const show = (k) => { settingsTab = k; renderSettingsTab(); $("setBody").scrollTop = 0; };
   openModal(T`<div class="settings">
     <nav class="set-nav" aria-label="Einstellungen"><h2>Einstellungen</h2>${SETTINGS_NAV.map(([name, pages]) =>
@@ -2091,6 +2176,26 @@ function openSettings(tab) {
   $("sClose").onclick = closeModal;
   renderSettingsTab();
 }
+
+// Speichert nur gültige Werte; sonst steht der Grund direkt unter dem Feld
+function pruefeFeld(inp, grund) {
+  const box = inp.closest(".set-row, .set-pad");
+  box.querySelector(".set-fehler")?.remove();
+  inp.toggleAttribute("aria-invalid", !!grund);
+  if (grund) {
+    box.appendChild(el("div", "set-fehler", esc(grund))).id = inp.id + "Fehler";
+    inp.setAttribute("aria-describedby", inp.id + "Fehler");
+    ansagen(grund);
+  }
+  return !grund;
+}
+const zahlGueltig = (inp) => pruefeFeld(inp, inp.value !== "" && inp.checkValidity() ? "" : T`Nicht gespeichert: Bitte eine ganze Zahl von ${inp.min} bis ${inp.max} eintragen.`);
+const adresseGueltig = (inp, leer) => {
+  const v = inp.value.trim();
+  let ok = !v && leer;
+  try { ok = ok || /^https?:$/.test(new URL(v).protocol); } catch { /* keine Adresse */ }
+  return pruefeFeld(inp, ok ? "" : T("Nicht gespeichert: Bitte eine vollständige Adresse eintragen, die mit http:// oder https:// beginnt."));
+};
 
 async function saveSetting(values, rerender = false) {
   try {
@@ -2124,7 +2229,7 @@ function renderSettingsTab() {
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
   if ($("sUrlSave")) {
-    const save = () => saveSetting(S.settings.backend === "ollama" ? { ollama_url: $("sUrl").value.trim() } : { openai_url: $("sUrl").value.trim() }, true);
+    const save = () => adresseGueltig($("sUrl")) && saveSetting(S.settings.backend === "ollama" ? { ollama_url: $("sUrl").value.trim() } : { openai_url: $("sUrl").value.trim() }, true);
     $("sUrlSave").onclick = save;
     $("sUrl").onkeydown = (e) => { if (e.key === "Enter") save(); };
   }
@@ -2163,7 +2268,7 @@ function renderSettingsTab() {
   if ($("sWebKeyDel")) $("sWebKeyDel").onclick = () => saveSetting({ web_ollama_key: "" }, true);
   if ($("sWebKeyGet")) $("sWebKeyGet").onclick = () => openUrl("https://ollama.com/settings/keys");
   if ($("sEngine")) $("sEngine").onchange = (e) => saveSetting({ web_engine: e.target.value });
-  if ($("sSearx")) $("sSearx").onchange = (e) => saveSetting({ web_searxng_url: e.target.value.trim() });
+  if ($("sSearx")) $("sSearx").onchange = (e) => adresseGueltig(e.target, true) && saveSetting({ web_searxng_url: e.target.value.trim() });
   if ($("sCheck")) $("sCheck").onclick = () => api("/api/update/check", {}).catch((e) => toast(e.message));
   bindUpdateActions();
   if ($("sTools")) $("sTools").onchange = (e) => saveSetting({ tool_mode: e.target.value });
@@ -2171,8 +2276,8 @@ function renderSettingsTab() {
     $("sMmap").onchange = (e) => saveSetting({ ollama_no_mmap: { auto: "auto", aus: true, an: false }[e.target.value] });
   }
   if ($("sStepsAuto")) $("sStepsAuto").onchange = (e) => saveSetting({ steps_auto: e.target.checked });
-  if ($("sSteps")) $("sSteps").onchange = (e) => saveSetting({ max_steps: +e.target.value });
-  if ($("sTimeout")) $("sTimeout").onchange = (e) => saveSetting({ command_timeout: +e.target.value });
+  if ($("sSteps")) $("sSteps").onchange = (e) => zahlGueltig(e.target) && saveSetting({ max_steps: +e.target.value });
+  if ($("sTimeout")) $("sTimeout").onchange = (e) => zahlGueltig(e.target) && saveSetting({ command_timeout: +e.target.value });
   if ($("sCopyDir")) $("sCopyDir").onclick = () => navigator.clipboard.writeText(S.data_dir || "").then(() => toast(T("Pfad kopiert.")), () => toast(S.data_dir));
 }
 
@@ -2271,10 +2376,12 @@ function openStats(tab) {
   }
   d.innerHTML = T`<div class="drawer-head"><h2>Messwerte &amp; Vergleich</h2>
       <button class="icon-btn" id="dClose" title="Schließen (Esc)" aria-label="Schließen">✕</button></div>
-    <nav class="drawer-tabs">${STATS_TABS.map(([k, t]) => `<button data-stab="${k}" class="${k === statsTab ? "on" : ""}">${esc(t)}</button>`).join("")}</nav>
+    <nav class="drawer-tabs" aria-label="Bereich">${STATS_TABS.map(([k, t]) => `<button data-stab="${k}" class="${k === statsTab ? "on" : ""}"${k === statsTab ? ' aria-current="true"' : ""}>${esc(t)}</button>`).join("")}</nav>
     <div class="drawer-body">${body}</div>`;
-  d.hidden = false;
-  $("dClose").onclick = () => (d.hidden = true);
+  if (d.hidden) drawerFrom = document.activeElement;
+  d.hidden = $("drawerBackdrop").hidden = false;
+  if (!d.contains(document.activeElement)) d.focus({ preventScroll: true });
+  $("dClose").onclick = closeDrawer;
   d.querySelectorAll("[data-stab]").forEach((b) => (b.onclick = () => { openStats(b.dataset.stab); d.scrollTop = 0; }));
   if (statsTab === "tempo") { $("speedBtn").onclick = runSpeedtest; bindTuning(); }
   else if (statsTab === "bericht") bindDiagnose();
@@ -2376,7 +2483,7 @@ function renderCompare() {
     const cur = suites.find((x) => x.id === cmpSuite) || suites[0];
     const langs = (x) => Object.entries(x.sprachen || {}).map(([k, n]) => `${n} ${k}`).join(", ");
     h += T`<h3 class="cmp-step">1. Aufgaben</h3>
-      <select id="cmpSuite" class="cmp-wide">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select>
+      <select id="cmpSuite" aria-label="Aufgaben" class="cmp-wide">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select>
       <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>
       ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? T`<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
       ${cur.id === "eigene" ? ownTasksHtml(cur.tasks || []) : ""}
@@ -2396,7 +2503,7 @@ function renderCompare() {
         Grafikspeicher, laufen teilweise auf dem Prozessor – deutlich langsamer.</p>
       <div class="cmp-sugg">${sugg.map((g) => `<button class="chip" data-pull="${esc(g.name)}" title="${esc(g.hint)}">
         ${esc(g.name)} · ${g.gb ? String(g.gb).replace(".", KOMMA) + " GB" : T("Größe unbekannt")}</button>`).join("")}</div>
-      <div class="cmp-pullrow"><input id="cmpPullName" placeholder="Modellname, z. B. qwen3:8b">
+      <div class="cmp-pullrow"><input id="cmpPullName" aria-label="Modellname" placeholder="Modellname, z. B. qwen3:8b">
         <button class="btn" id="cmpPullBtn" ${pull ? "disabled" : ""}>Herunterladen</button></div>
       ${pull ? `<p class="explain" id="cmpPullText">${esc(pull.model)}: ${esc(pull.status)}${pull.total ? T` · ${fmtGB(pull.completed)} von ${fmtGB(pull.total)}` : ""}</p>` : ""}
     </details>`;
@@ -2834,7 +2941,7 @@ function connectEvents() {
 // Das endet, sobald der Nutzer im Verlauf scrollt, klickt oder eine Taste drückt.
 let stayAtEnd = true;
 const restBelow = () => { const c = $("chat"); return c.scrollHeight - c.scrollTop - c.clientHeight; };
-const updateToBottom = () => { $("toBottom").hidden = restBelow() < 240; };
+const updateToBottom = () => { $("toBottom").hidden = !turns.size || restBelow() < 240; };
 
 function scrollDown(force) {
   const c = $("chat");
@@ -2847,12 +2954,30 @@ function setBusy(b) {
   if (b && !busy) busySince = Date.now();
   if (!b && busy) cloudNutzung.nachAuftrag();
   busy = b;
+  frageZustand();
   const btn = $("sendBtn");
   btn.classList.toggle("stop", b);
   btn.innerHTML = ic(b ? "stop" : "send");
   btn.title = b ? T("Stoppen") : T("Senden (Enter)");
   btn.setAttribute("aria-label", btn.title);
   if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); renderSteer(); kommentare.render(); }
+}
+
+// Ein laufender Auftrag arbeitet entweder oder er wartet auf eine Antwort. Das zeigen Liste, Modell-Punkt und Fenstertitel.
+let wartet = false;
+function frageZustand() {
+  const neu = busy && !!$("messages").querySelector(".card.permission:not(.done)");
+  if (neu === wartet) return;
+  wartet = neu;
+  document.title = (wartet ? T("Wartet auf dich") + " – " : "") + "AI Code Assistant";
+  if (S) { renderTop(); renderSidebar(); }
+}
+function frageDa(c) {
+  const titel = c.querySelector(".card-title")?.textContent.trim() || "";
+  c.setAttribute("role", "group");
+  c.setAttribute("aria-label", titel);
+  ansagen(T`Rückfrage: ${titel}`);
+  frageZustand();
 }
 
 function turnCtx(id) {
@@ -2989,6 +3114,7 @@ function handle(ev) {
       refresh().then(() => {
         if ($("ghBox")) { $("ghBox").innerHTML = githubSettingsHtml(); bindGithubSettings(); }
         if ($("hubBox")) renderGithubHub();
+        if (ev.state === "done" && Date.now() - holenNachAnmeldung < 900000 && !busy) { holenNachAnmeldung = 0; githubPicker(); }
       });
       break;
     case "update":
@@ -3301,6 +3427,7 @@ function handle(ev) {
         workClose(t);
         t.el.appendChild(c);
         klarHinweise(c, ev);
+        frageDa(c);
         scrollDown(true);
         break;
       }
@@ -3309,6 +3436,7 @@ function handle(ev) {
         workClose(t);
         t.el.appendChild(c);
         klarHinweise(c, ev);
+        frageDa(c);
         scrollDown(true);
         break;
       }
@@ -3407,10 +3535,10 @@ function handle(ev) {
       } else if (ev.kind === "web") {
         const search = ev.action === "search";
         c.innerHTML = T`<div class="card-title">${ic("globe")} AI Code Assistant möchte ${search ? T("im Internet suchen") : T("eine Webseite lesen")}</div>
-          <div style="margin-top:6px">${search ? `„${klar(ev.what)}“` : `<code>${klar(ev.what)}</code>`}</div>
+          <div style="margin-top:6px">${search ? T`„${klar(ev.what)}“` : `<code>${klar(ev.what)}</code>`}</div>
           <div class="explain">${search ? T("Nur dieser Suchbegriff geht an die Suchmaschine. Das Modell hat ihn formuliert: Steht etwas aus deinem Projekt darin, das nicht hinaus soll, lehne ab.") : T("Die Seite wird abgerufen und dem Modell als Text gegeben. Der Server sieht dabei die ganze Adresse.")}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">${search ? T("Suchen") : `<code>${klar(ev.host)}</code>`} immer erlauben (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${search ? T("Suchen immer erlauben (bis zum Neustart)") : T`<code>${klar(ev.host)}</code> immer erlauben (bis zum Neustart)`}</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "page") {
         c.innerHTML = T`<div class="card-title">${ic("globe")} AI Code Assistant möchte eine Seite ${ev.steps ? T("bedienen") : T("ansehen")}</div>
@@ -3420,7 +3548,7 @@ function handle(ev) {
           <div class="explain">Die Seite öffnet sich kurz in einem unsichtbaren Browser mit leerem Profil. Ihre Skripte laufen dabei. Internet und Dateien außerhalb des Projekts sind gesperrt. ${ev.cloud
             ? T("<b>Du nutzt ein Cloud-Modell: Text, Fehler und Foto gehen an den Anbieter.</b>") : T("Text und Fehler gehen an dein Modell, das Foto nur, wenn es Bilder sieht.")}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-          <button class="btn" data-a="immer">${ev.steps ? T("Bedienen immer") : T("Immer")} erlauben für „${klar(ev.scope)}“ (bis zum Neustart)</button>
+          <button class="btn" data-a="immer">${ev.steps ? T`Bedienen für „${klar(ev.scope)}“ immer erlauben (bis zum Neustart)` : T`Ansehen für „${klar(ev.scope)}“ immer erlauben (bis zum Neustart)`}</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "db") {
         const q = ev.what === "query";
@@ -3486,10 +3614,12 @@ function handle(ev) {
       workClose(t);
       t.el.appendChild(c);
       klarHinweise(c, ev);
+      frageDa(c);
       scrollDown(true);
       break;
     }
     case "permission_done": {
+      setTimeout(frageZustand);
       const c = document.getElementById("perm-" + ev.id);
       if (c && c.dataset.kind === "question") { questionDone(c, ev.answer); break; }
       if (c && c.dataset.kind === "plan") { planDone(c, ev.answer); break; }
@@ -3506,7 +3636,8 @@ function handle(ev) {
         }
         break;
       }
-      if (c) { const a = c.querySelector(".card-actions"); if (a) a.outerHTML = `<div class="explain" style="margin-top:8px">${ev.answer === "nein" ? T("Abgelehnt") : T("Erlaubt")}</div>`; }
+      if (c) c.classList.add("done");
+      if (c) { const a = c.querySelector(".card-actions"); if (a && a.contains(document.activeElement)) $("input").focus({ preventScroll: true }); if (a) a.outerHTML = `<div class="explain" style="margin-top:8px">${ev.answer === "nein" ? T("Abgelehnt") : T("Erlaubt")}</div>`; }
       break;
     }
     case "changes": {
@@ -3519,8 +3650,8 @@ function handle(ev) {
           ${plusMinus(add, rem)}
           <span class="card-actions"><button class="btn ghost" data-act="show">Alle anzeigen</button>
           <button class="btn ghost danger" data-act="undo" title="Alle Änderungen dieses Auftrags zurücknehmen">${ic("undo")} Rückgängig</button></span></div>
-        <div class="files">${ev.files.map((f, i) => `<button type="button" class="file-row" data-i="${i}" aria-expanded="false">${ic("chevron", "chev")}<span class="path">${esc(f.path)}</span>
-          ${f.created ? '<span class="badge">neu</span>' : ""}${f.deleted ? T('<span class="badge">gelöscht</span>') : ""}
+        <div class="files">${ev.files.map((f, i) => `<button type="button" class="file-row" data-i="${i}" aria-expanded="false">${ic("chevron", "chev")}${pfadHtml(f.path)}
+          ${f.created ? T('<span class="badge">neu</span>') : ""}${f.deleted ? T('<span class="badge">gelöscht</span>') : ""}
           ${isTestFile(f.path) ? T('<span class="badge warn" title="AI Code Assistant hat eine Testdatei geändert – bitte prüfen, ob der Test noch das Richtige prüft.">Testdatei</span>') : ""}
           <span class="fr-num">${plusMinus(f.added, f.removed)}</span></button>`).join("")}</div>`;
       const showDiff = (i) => {
@@ -3573,6 +3704,7 @@ function handle(ev) {
       break;
     }
     case "hunk_rejected": {
+      setTimeout(() => ergebnisAlt(ev.turn));
       kommentare.abgelehnt(ev);
       const c = document.getElementById("changes-" + ev.turn);
       if (!c || !c._files) break;
@@ -3586,7 +3718,13 @@ function handle(ev) {
       const hd = c.querySelector(".ch-head");
       hd.querySelector(":scope > .plus").textContent = "+" + add;
       hd.querySelector(":scope > .minus").textContent = "−" + rem;
-      if (row.getAttribute("aria-expanded") === "true") { c._show(i); c._show(i); }   // neu aufbauen
+      c.classList.toggle("undone", c._files.every((f) => f.reverted));
+      c.querySelector('[data-act="undo"]').hidden = c.classList.contains("undone");
+      if (row.getAttribute("aria-expanded") === "true") {      // neu aufbauen; der Knopf mit dem Fokus fällt dabei weg
+        const da = row.nextElementSibling.contains(document.activeElement) || document.activeElement === document.body;
+        c._show(i); c._show(i);
+        if (da) row.focus({ preventScroll: true });
+      }
       break;
     }
     case "undone": {
@@ -3594,7 +3732,10 @@ function handle(ev) {
       if (!c) break;
       const rest = (ev.fehler || []).length;                       // teilweise: „Rückgängig“ bleibt für einen neuen Versuch
       c.classList.toggle("undone", !rest);
+      const da = c.contains(document.activeElement);
       c.querySelector(".card-actions").hidden = !rest;
+      diffsNeu(c);
+      ergebnisAlt(ev.turn);
       document.getElementById("undo-" + ev.turn)?.remove();
       const n = el("div", "explain rewound"); n.id = "undo-" + ev.turn;
       n.innerHTML = `<span>${ic("undo")} ${rest ? T`${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"} zurückgesetzt, nicht möglich bei: ${esc(ev.fehler.join("; "))}` : T("Rückgängig gemacht – Dateien wiederhergestellt.")}</span>${ev.zurueck ? T(' <button type="button" class="btn ghost small">Doch wiederherstellen</button>') : ""}`;
@@ -3605,12 +3746,14 @@ function handle(ev) {
         try { await api("/api/undo/zurueck", { turn: ev.turn }); refresh(); } catch (e) { b.disabled = false; toast(e.message, 7000); }
       };
       c.after(n);
+      if (da) b?.focus({ preventScroll: true });
       break;
     }
     case "undone_zurueck": {
       const n = document.getElementById("undo-" + ev.turn), c = document.getElementById("changes-" + ev.turn);
       if (n) n.innerHTML = T`<span>${ic("undo")} Rückgängig aufgehoben, ${ev.files.length} Datei${ev.files.length === 1 ? " ist" : "en sind"} wieder da.${(ev.fehler || []).length ? T` Nicht wiederhergestellt: ${esc(ev.fehler.join("; "))}` : ""}</span>`;
-      if (c) { c.classList.remove("undone"); c.querySelector(".card-actions").hidden = false; }
+      if (c) { c.classList.remove("undone"); c.querySelector(".card-actions").hidden = false; diffsNeu(c); }
+      ergebnisAlt(ev.turn, false);
       break;
     }
     case "checkpoint": {
@@ -3645,6 +3788,7 @@ function handle(ev) {
         c.classList.add("undone");
         c.dataset.sicher = ev.sicher || "";
         c.querySelectorAll("[data-cp]").forEach((b) => (b.hidden = true));
+        ergebnisAlt(ev.turn);
         (c.querySelector(".cp-body") || c).insertAdjacentHTML("beforeend", T`<div class="explain cp-done">Auf den Stand vor dieser Aufgabe zurückgesetzt (${ev.files.length} Datei${ev.files.length === 1 ? "" : "en"}).</div>`);
       }
       break;
@@ -3720,7 +3864,7 @@ function handle(ev) {
       const t = turnCtx(ev.turn);
       const box = el("div", "err-locs");
       box.innerHTML = T`<span class="el-head">${ic("alert")} Fehlerstelle${ev.items.length === 1 ? "" : "n"} im Projekt:</span>
-        ${ev.items.map((it, i) => T`<button type="button" class="el-chip" data-i="${i}" aria-expanded="false" title="Code an dieser Stelle zeigen">${esc(it.path)}:${it.line}</button>`).join("")}
+        ${ev.items.map((it, i) => T`<button type="button" class="el-chip" data-i="${i}" aria-expanded="false" title="Code an dieser Stelle zeigen">${pfadHtml(it.path)}:${it.line}</button>`).join("")}
         <pre class="el-code" hidden></pre>`;
       const pre = box.querySelector(".el-code");
       box.querySelectorAll(".el-chip").forEach((b) => (b.onclick = () => {
@@ -3775,6 +3919,8 @@ function handle(ev) {
       if (!ev.error && t.choices) { t.el.appendChild(choiceCard(t.choices)); t.choices = null; }
       if (!ev.error && t.ruleSug && t.ruleSug.length) { t.el.appendChild(ruleSuggestCard(t.ruleSug)); t.ruleSug = null; }
       if (!ev.error && t.projSug) { t.el.appendChild(projSuggestCard(t.projSug)); t.projSug = null; }
+      ansagen(ev.error ? ev.error === "abgebrochen" ? T("Gestoppt") : friendlyError(ev.error)
+        : t.rc ? t.rc.querySelector("b").textContent : T("Antwort fertig"));
       if (ev.error) t.el.appendChild(ev.error === "abgebrochen"
         ? el("div", "notice", T`${ic("stop")}<span>Gestoppt</span>`)
         : el("div", "error", `${ic("alert")}<span>${esc(friendlyError(ev.error))}</span>`));
@@ -3930,7 +4076,7 @@ function resultCard(r) {
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
   if (r.beweis_angebot && r.turn) {
     // Der Testbefehl ist nicht dauerhaft erlaubt: noch einmal ausführen nur auf Wunsch
-    const b = el("button", "btn small rc-beweis", `${ic("check")} ${T("Tests prüfen")}`);
+    const b = el("button", "btn small rc-beweis", `${ic("search")} ${T("Aussagekraft der Tests prüfen")}`);
     b.title = T("Führt die Tests noch einmal in einer Kopie aus: mit dem alten Code und mit absichtlich eingebauten Fehlern");
     b.onclick = async () => {
       if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
@@ -3981,6 +4127,26 @@ function resultCard(r) {
   }
   return c;
 }
+
+// Änderungen zurückgenommen: Die Prüfung galt dem Stand davor. „alt = false“: wiederhergestellt, sie gilt wieder.
+function ergebnisAlt(turn, alt = true) {
+  const t = turns.get(turn);
+  if (!t) return;
+  if (t.beweis) t.beweis.hidden = alt;
+  if (!t.rc) return;
+  t.rcNeu?.remove();
+  t.rcNeu = null;
+  t.rc.hidden = alt;
+  if (!alt) return;
+  const c = document.getElementById("changes-" + turn), ganz = !c || c.classList.contains("undone");
+  t.rcNeu = el("div", "result-card info", `<span class="rc-icon">${ic("undo")}</span><div class="rc-text"><b>${ganz ? T("Änderungen zurückgenommen") : T("Zum Teil zurückgenommen")}</b>
+    <span>${ganz ? T("Das Prüfergebnis galt für den Stand davor.") : T("Das Prüfergebnis galt für den Stand davor. Lass die Tests noch einmal laufen, wenn du sicher sein willst.")}</span></div>`);
+  t.rc.after(t.rcNeu);
+}
+// Offene Abschnitte neu aufbauen: mit oder ohne „Annehmen“ und „Ablehnen“
+const diffsNeu = (c) => c._files.forEach((f, i) => {
+  if (c.querySelector(`.file-row[data-i="${i}"]`).getAttribute("aria-expanded") === "true") { c._show(i); c._show(i); }
+});
 
 async function makePermanentChecks() {
   // T1: Prüfdatei anlegen, dann das Modell die Prüfungen schreiben lassen
@@ -4050,7 +4216,7 @@ function questionCard(c, ev) {
   if (sendBtn) sendBtn.onclick = () => answer(JSON.stringify(collect()));
   c.querySelector("[data-q-skip]").onclick = () => answer("skip");
   cardKeys(c, () => answer("skip"));
-  setTimeout(() => { const f = c.querySelector(".q-opt") || c.querySelector(".q-own"); if (f) f.focus({ preventScroll: true }); }, 50);
+  kartenFokus(c, () => c.querySelector(".q-opt") || c.querySelector(".q-own"));
 }
 
 function planCard(c, ev) {
@@ -4085,7 +4251,7 @@ function planCard(c, ev) {
     };
     acts.querySelector('[data-p="ohne"]').onclick = () => answer(T("ohne"));
   };
-  setTimeout(() => { const f = c.querySelector('[data-p="los"]'); if (f) f.focus({ preventScroll: true }); }, 50);
+  kartenFokus(c, () => c.querySelector('[data-p="los"]'));
 }
 
 function planDone(c, ans) {
@@ -4189,7 +4355,7 @@ async function openRules() {
     <div class="set-help" style="margin-bottom:8px">Gelten bei jedem Auftrag in <b>${esc(S.project ? S.project.name : "")}</b>. Kurz halten, eine Regel pro Zeile mit „- “ davor – z. B. Befehle, Namenskonventionen oder Verbote. Gespeichert in <code>${esc(r.path)}</code> im Projekt (kann mit ins Git).</div>
     ${r.wartet ? T`<div class="set-help" style="margin-bottom:8px"><span class="warn">Wartet auf deine Freigabe.</span> Diese Regeln stehen im Projektordner, du hast sie hier aber noch nicht bestätigt. Bis dahin liest das Modell sie nur als Hinweise ohne Vorrang. Lies sie durch; mit „Speichern und freigeben“ gelten sie als deine.</div>` : ""}
     <textarea id="rulesText" class="rules-edit" rows="14" spellcheck="false" aria-label="Projektregeln">${esc(r.text)}</textarea>
-    <div class="card-actions"><button class="btn primary" id="rulesSave">${r.wartet ? T("Speichern und freigeben") : T("Speichern")}</button><button class="btn ghost" id="rulesCancel">Abbrechen</button></div>`);
+    <div class="modal-actions"><button class="btn" id="rulesCancel">Abbrechen</button><button class="btn primary" id="rulesSave">${r.wartet ? T("Speichern und freigeben") : T("Speichern")}</button></div>`);
   $("modalCard").classList.add("wide");
   const ta = $("rulesText");
   ta.focus();
@@ -4211,7 +4377,7 @@ async function openHooks() {
     ${part("hooksText", T("Nach jeder Änderung"), T("Zum Beispiel ein Formatierer oder Linter. Eine Zeile pro Befehl: <code>Dateimuster: Befehl</code>, <code>{datei}</code> ist die geänderte Datei. Meldet der Befehl einen Fehler, behebt ihn das Modell."), r)}
     ${part("hooksVor", T("Vor einem Befehl"), T("Prüft, was das Modell ausführen will: <code>Muster: Prüfbefehl</code>, z. B. <code>git push*: python pruefe.py</code>. Endet die Prüfung nicht mit 0, läuft der Befehl nicht und das Modell bekommt die Ausgabe als Begründung."), r.vor)}
     ${part("hooksEnde", T("Bei Auftragsende"), T("<code>geändert: Befehl</code> läuft nur, wenn Dateien geändert wurden, <code>immer: Befehl</code> nach jedem Auftrag. Nicht nach „Stopp“."), r.ende)}
-    <div class="card-actions modal-foot"><button class="btn primary" id="hooksSave">Speichern</button><button class="btn ghost" id="hooksCancel">Abbrechen</button></div>`);
+    <div class="modal-actions modal-foot"><button class="btn" id="hooksCancel">Abbrechen</button><button class="btn primary" id="hooksSave">Speichern</button></div>`);
   $("modalCard").classList.add("wide");
   $("hooksText").focus();
   $("hooksCancel").onclick = closeModal;
@@ -4239,6 +4405,20 @@ function cardKeys(c, onEsc) {
   });
 }
 
+// Neue Karte: ihr Knopf bekommt den Fokus nur, wenn gerade niemand schreibt. Wer dann doch lostippt, landet im
+// Eingabefeld, statt mit dem nächsten Leerzeichen den Knopf auszulösen.
+let getippt = 0;
+$("input").addEventListener("keydown", () => { getippt = Date.now(); });
+function kartenFokus(c, finden) {
+  c.addEventListener("keydown", (e) => {
+    if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.closest("button")) $("input").focus();
+  });
+  setTimeout(() => {
+    const a = document.activeElement, frei = a === document.body || a === $("input") && !a.value.trim() && Date.now() - getippt > 1500;
+    if (frei) finden()?.focus({ preventScroll: true });
+  }, 50);
+}
+
 function choiceCard(ch) {
   const c = el("div", "choice-card");
   // Die Frage steht direkt darüber in der Antwort – hier nur die Knöpfe
@@ -4260,8 +4440,7 @@ function choiceCard(ch) {
   c.querySelector("[data-own]").onclick = () => { $("input").focus(); };
   cardKeys(c, () => $("input").focus());
   // Nur wenn gerade nichts getippt wird: erster Vorschlag hat den Fokus, Enter wählt ihn
-  setTimeout(() => { if (!$("input").value.trim() && document.activeElement === $("input") || document.activeElement === document.body)
-    { const f = c.querySelector("[data-i]"); if (f) f.focus({ preventScroll: true }); } }, 50);
+  kartenFokus(c, () => c.querySelector("[data-i]"));
   return c;
 }
 
@@ -4736,7 +4915,7 @@ let sbFilter = "";
 
 function sidebarHidden() { return document.body.classList.contains("sb-hidden"); }
 function setSidebar(show) {
-  const narrow = window.matchMedia("(max-width: 800px)").matches;
+  const narrow = eng(800);
   document.body.classList.toggle("sb-hidden", !show);
   $("sbOpen").hidden = show;
   $("sbBackdrop").hidden = !(show && narrow);
@@ -4785,6 +4964,8 @@ function renderSidebar() {
       : (e) => { e.stopPropagation(); closePops(); openProjMenu(); };
     return;
   }
+  // Neu gezeichnet wird oft, der Fokus soll dabei auf derselben Zeile bleiben
+  const akt = list.contains(document.activeElement) ? document.activeElement : null, zeile = akt && akt.closest("[data-id]"), art = akt && akt.classList[0];
   const names = groups.map((g) => g.name.toLowerCase());
   const here = (g) => !!S.project && (g.free ? !!S.project.free : !S.project.free && samePath(g.path, S.project.path));
   list.innerHTML = groups.map((g, n) => {
@@ -4798,7 +4979,7 @@ function renderSidebar() {
       + show.map((x) => {
         const on = x.id === S.session_id;
         return T`<div class="sb-item${on ? " active" : ""}" data-id="${esc(x.id)}">
-          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? '<span class="sb-running"></span>' : ""}${esc(x.title)}</span>${x.post ? `<span class="sb-post" title="${T("Neue Nachricht aus einer anderen Unterhaltung")}">${x.post}</span>` : ""}<span class="sb-time">${esc(timeLabel(x.updated))}</span></button>
+          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? `<span class="${wartet ? "sb-wartet" : "sb-running"}" title="${wartet ? T("Wartet auf dich") : T("Arbeitet")}"></span>` : ""}${esc(x.title)}</span>${x.post ? `<span class="sb-post" title="${T("Neue Nachricht aus einer anderen Unterhaltung")}">${x.post}</span>` : ""}<span class="sb-time${on && wartet ? " warn" : ""}">${on && wartet ? T("wartet auf dich") : esc(timeLabel(x.updated))}</span></button>
           <button class="sb-more" title="Mehr: umbenennen, löschen …" aria-label="Weitere Aktionen für „${esc(x.title)}“" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
       }).join("")
       + (rest > 0 ? T`<button class="sb-rest" data-more="${n}">${rest} weitere anzeigen</button>` : "");
@@ -4821,6 +5002,7 @@ function renderSidebar() {
     if (here(g)) return $("newChatBtn").click();
     return g.free ? startFreeChat() : openProject(g.path);
   }));
+  if (zeile && !zeile.isConnected) list.querySelector(`[data-id="${CSS.escape(zeile.dataset.id)}"] .${art === "sb-more" ? art : "sb-open"}`)?.focus({ preventScroll: true });
   list.querySelectorAll(".sb-item[data-id]").forEach((it) => {
     const id = it.dataset.id;
     it.querySelector(".sb-open").onclick = () => openSession(id);
@@ -4831,7 +5013,7 @@ function renderSidebar() {
 function closePops() {
   document.querySelectorAll(".sb-pop").forEach((p) => p.remove());
   document.querySelectorAll('.sb-more[aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
-  for (const [m, b] of [["modelMenu"], ["projMenu", "projectBtn"], ["accessMenu", "accessBtn"], ["branchMenu"]]) {
+  for (const [m, b] of [["modelMenu", "modelBtn"], ["projMenu", "projectBtn"], ["accessMenu", "accessBtn"], ["branchMenu"]]) {
     $(m).hidden = true;
     if (b) $(b).setAttribute("aria-expanded", "false");
   }
@@ -4843,19 +5025,23 @@ function sessionMenu(item, id) {
   if (open) return;
   const x = (S.sessions || []).find((s) => s.id === id);
   const pop = el("div", "sb-pop");
-  pop.innerHTML = T`<button data-a="rename">Umbenennen</button><button data-a="delete" class="danger">Löschen</button>`;
+  pop.setAttribute("role", "menu");
+  pop.innerHTML = T`<button role="menuitem" data-a="rename">Umbenennen</button><button role="menuitem" data-a="delete" class="danger">Löschen</button>`;
   item.appendChild(pop);
+  pop.scrollIntoView({ block: "nearest" });
+  popAuf(item.querySelector(".sb-more"), pop);
+  const zurueck = () => ($("sbList").querySelector(`[data-id="${CSS.escape(id)}"] .sb-open`) || $("newChatBtn")).focus({ preventScroll: true });
   item.querySelector(".sb-more").setAttribute("aria-expanded", "true");
   pop.querySelector('[data-a="rename"]').onclick = async () => {
     closePops();
     const t = prompt(T("Neuer Name der Unterhaltung:"), x ? x.title : "");
     if (!t) return;
-    try { await api("/api/session/rename", { id, title: t }); await refresh(); } catch (e) { toast(e.message); }
+    try { await api("/api/session/rename", { id, title: t }); await refresh(); zurueck(); } catch (e) { toast(e.message); }
   };
   pop.querySelector('[data-a="delete"]').onclick = async () => {
     closePops();
     if (!confirm(T`Unterhaltung „${x ? x.title : ""}“ löschen? Deine Projektdateien bleiben unverändert.`)) return;
-    try { await api("/api/session/delete", { id }); await refresh(); } catch (e) { toast(e.message); }
+    try { await api("/api/session/delete", { id }); await refresh(); zurueck(); } catch (e) { toast(e.message); }
   };
 }
 
@@ -4865,7 +5051,7 @@ async function openSession(id) {
   try {
     await api("/api/session/open", { id });
     closeModal();
-    if (window.matchMedia("(max-width: 800px)").matches) setSidebar(false);
+    if (eng(800)) setSidebar(false);
     await refresh();
   } catch (e) { toast(e.message, 6000); }
 }
@@ -4910,9 +5096,9 @@ function modelTags(m) {
 
 function renderModelMenu() {
   const st = S.settings;
-  const items = S.models.map((m) => `<button class="mm-item" data-m="${esc(m.name)}">
-      <span class="mm-check">${m.name === st.model ? ic("check") : ""}</span><span>${esc(m.name)}</span>
-      <small>${m.params ? esc(m.params) + " · " : ""}${m.size_gb ? String(m.size_gb).replace(".", KOMMA) + " GB" : ""}</small></button>`).join("");
+  const items = S.models.map((m) => `<button class="mm-item${m.name === st.model ? " on" : ""}" data-m="${esc(m.name)}">
+      <span class="mm-check">${m.name === st.model ? ic("check") : ""}</span><span class="mm-name" title="${esc(m.name)}">${esc(m.name)}</span>
+      <small>${[m.params && esc(m.params), isCloudModel(m.name) ? "☁ Cloud" : m.size_gb && String(m.size_gb).replace(".", KOMMA) + " GB"].filter(Boolean).join(" · ")}</small></button>`).join("");
   $("modelMenu").innerHTML = T`${items || T('<div class="sb-empty">Noch kein Modell installiert.</div>')}<hr>${cloudNutzung.menu()}
     <button class="mm-item" data-manage="1"><span class="mm-check">${ic("settings")}</span><span>Modelle verwalten …</span></button>`;
   $("modelMenu").querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { closePops(); switchModel(b.dataset.m); }));
@@ -5060,7 +5246,7 @@ function modelsHtml() {
     ${S.backend.name === "ollama" ? T`
     <details class="mg-more"><summary>Weitere Modelle herunterladen</summary>
       ${recs.length ? "" : `<div id="mgPull">${pullHtml()}</div>`}
-      <div class="mg-pullrow"><input id="mgName" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
+      <div class="mg-pullrow"><input id="mgName" aria-label="Modellname" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
         <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
       <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
       <div class="mg-list">${catalog}</div>
@@ -5218,7 +5404,7 @@ function envOpen() { return !$("envPanel").hidden; }
 function setEnvPanel(show, save = true) {
   envEdit = false;
   $("envPanel").hidden = !show;
-  $("envBackdrop").hidden = !(show && window.matchMedia("(max-width: 1100px)").matches);
+  $("envBackdrop").hidden = !(show && eng(1100));
   document.body.classList.toggle("env-open", show);
   $("envBtn").classList.toggle("on", show);
   if (save) prefs.set(ENV_KEY, show ? "1" : "0");       // nur eine echte Wahl merken, nicht den App-Start
@@ -5229,6 +5415,7 @@ function setEnvPanel(show, save = true) {
 const EXT_KEY = "aca.envext";
 // Ohne eigene Wahl: beide Spalten offen, wenn neben dem Chat genug Platz ist
 const ROOMY = window.innerWidth >= 1690;
+const envGewollt = () => (prefs.get(ENV_KEY) ?? (ROOMY ? "1" : "0")) === "1";
 const extOpen = () => (prefs.get(EXT_KEY) ?? (ROOMY ? "1" : "0")) === "1";
 function setExt(show) {
   prefs.set(EXT_KEY, show ? "1" : "0");
@@ -5293,7 +5480,7 @@ function envReset() { envChanges.clear(); envLive = []; envTest = null; envTodos
 // Letztes Prüfergebnis, nach Art benannt. Aus einem früheren Auftrag: grau und mit Hinweis, es muss nicht mehr stimmen
 function envTestHtml(e) {
   const what = CHECK_TEXT[e.kind || "tests"] || CHECK_TEXT.tests;
-  const small = [e.summary && esc(e.summary), e.alt && T("aus einem früheren Auftrag, seither nicht neu geprüft")].filter(Boolean).join(" · ");
+  const small = [e.summary && esc(e.summary), e.alt && (e.alt === "zurueck" ? T("galt vor dem Zurücknehmen") : T("aus einem früheren Auftrag, seither nicht neu geprüft"))].filter(Boolean).join(" · ");
   return `<div class="env-test ${e.alt ? "alt" : e.ok ? "ok" : "bad"}">${ic(e.ok ? "check" : "x")} ${e.ok ? what.ok : what.bad}${small ? `<small>${small}</small>` : ""}</div>`;
 }
 
@@ -5307,7 +5494,16 @@ function envOnEvent(ev) {
       envChanges.set(f.path, { added: o.added + f.added, removed: o.removed + f.removed,
         created: o.created || f.created, deleted: f.deleted, undone: false });
     }
-  } else if (ev.type === "undone") {
+  } else if (ev.type === "hunk_rejected") {
+    const o = envChanges.get(ev.path), c = document.getElementById("changes-" + ev.turn), f = c && c._files && c._files.find((x) => x.path === ev.path);
+    if (o && f) {
+      o.added = Math.max(0, o.added + ev.file.added - f.added);
+      o.removed = Math.max(0, o.removed + ev.file.removed - f.removed);
+      if (!o.added && !o.removed) o.undone = true;
+    }
+    if (envTest) envTest.alt = "zurueck";
+  } else if (ev.type === "undone" || ev.type === "checkpoint_restored") {
+    if (envTest) envTest.alt = "zurueck";
     for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = true; }
   } else if (ev.type === "undone_zurueck") {
     for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = false; }
@@ -5394,7 +5590,7 @@ function renderEnv(force) {
   } else if (p) {
     const g = p.git;
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
-      <div class="env-path" title="${esc(p.path)}">${esc(p.path)}</div>
+      <div class="env-path" title="${esc(p.path)}"><bdi dir="ltr">${esc(p.path)}</bdi></div>
       <div class="env-grid">
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? T("wird geprüft …") : g ? T`<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? T` · <span class="warn">wird gerade geändert</span>` : g.changed ? T` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : T(" · sauber")}${g.default_branch && g.branch && g.branch !== g.default_branch ? T`<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? T`ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : T`kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
@@ -5440,7 +5636,7 @@ function renderEnv(force) {
       <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
       <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
   const changed = `${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
-      <span class="env-fname">${esc(path)}</span>${f.created ? '<span class="badge">neu</span>' : ""}${f.undone ? T('<span class="badge">rückgängig</span>') : ""}
+      <span class="env-fname">${esc(path)}</span>${f.created ? T('<span class="badge">neu</span>') : ""}${f.undone ? T('<span class="badge">rückgängig</span>') : ""}
       ${plusMinus(f.added, f.removed)}</div>`).join("")}</div>` : T`<div class="env-help">Noch keine Dateien geändert.</div>`}
     ${envTest ? envTestHtml(envTest) : ""}`;
   const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
@@ -5451,7 +5647,7 @@ function renderEnv(force) {
     plan: () => envSection("plan", "Plan", envTodos.length ? T`${doneN} von ${envTodos.length}` : T("keiner"), planHtml, envTodos.length ? "" : T("Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab.")),
     bg: () => envSection("bg", T("Hintergrund"), bg.length ? String(bg.length) : T("nichts aktiv"), () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
       bg.length ? "" : T("Laufende Programme, wartende Aufträge und Downloads erscheinen hier.")),
-    files: () => envSection("files", T("Änderungen"), files.length ? T`${files.length} Datei${files.length === 1 ? "" : "en"} ${plusMinus(plus, minus)}` : envTest ? "" : T("keine"), () => changed,
+    files: () => envSection("files", T("Änderungen"), files.length && files.every(([, f]) => f.undone) ? T("zurückgenommen") : files.length ? T`${files.length} Datei${files.length === 1 ? "" : "en"} ${plusMinus(plus, minus)}` : envTest ? "" : T("keine"), () => changed,
       files.length || envTest ? "" : T("Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis.")),
     chat: () => envSection("chat", T("Gedächtnis"), cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : T("leer"), () => chat),
     proj: () => envSection("proj", T("Projekt"), p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : T("ohne"), () => proj),
@@ -5549,7 +5745,7 @@ function suggestShow(items, pick, footer) {
   sug.items = items; sug.pick = pick; sug.sel = Math.min(sug.sel, Math.max(0, items.length - 1));
   box.innerHTML = items.map((it, i) => `<div class="sug-row${i === sug.sel ? " sel" : ""}" role="option" data-i="${i}" aria-selected="${i === sug.sel}">
       <span class="sug-name">${esc(it.label)}</span>${it.hint ? `<span class="sug-args">${esc(it.hint)}</span>` : ""}
-      <span class="sug-desc">${esc(it.desc || "")}</span>${it.badge ? `<span class="sug-badge">${esc(it.badge)}</span>` : ""}</div>`).join("")
+      <span class="sug-desc" title="${esc(it.desc || "")}">${esc(it.desc || "")}</span>${it.badge ? `<span class="sug-badge">${esc(it.badge)}</span>` : ""}</div>`).join("")
     + (footer ? `<div class="sug-foot">${footer}</div>` : "");
   box.hidden = false;
   box.querySelectorAll(".sug-row").forEach((r) => {
@@ -5663,7 +5859,7 @@ fillIcons();
 setBusy(false);
 $("envBackdrop").onclick = () => setEnvPanel(false);
 window.addEventListener("resize", () => {
-  $("envBackdrop").hidden = !(envOpen() && window.matchMedia("(max-width: 1100px)").matches);
+  $("envBackdrop").hidden = !(envOpen() && eng(1100));
 });
 $("messages").addEventListener("click", (e) => {
   const a = e.target.closest("a[data-url]");
@@ -5684,7 +5880,12 @@ $("modelBtn").onclick = (e) => {
   if (!S) return;
   const open = $("modelMenu").hidden;
   closePops();
-  if (open) { renderModelMenu(); $("modelMenu").hidden = false; }
+  if (open) {
+    renderModelMenu();
+    $("modelMenu").hidden = false;
+    $("modelBtn").setAttribute("aria-expanded", "true");
+    popAuf($("modelBtn"), $("modelMenu"));
+  }
 };
 $("modelsBtn").onclick = () => S && openModels();
 $("cloudHint").onclick = () => S && openModels();
@@ -5713,12 +5914,19 @@ $("statsBtn").onclick = () => refresh().then(openStats);
 $("newChatBtn").onclick = async () => {
   if (busy) return toast(T("Bitte zuerst stoppen."));
   if (!S) return;
+  if (view === "setup") {        // ohne Modell oder Projekt gibt es noch keinen Chat: sagen, was fehlt
+    toast(!S.backend.running ? T("Zuerst muss der Modell-Server laufen. Die Schritte stehen hier.") : !S.settings.model ? T("Wähle zuerst ein Modell aus.") : T("Wähle zuerst ein Projekt aus oder chatte ohne Projekt."));
+    if (S.backend.running && S.settings.model && !S.project) openProjMenu();
+    return;
+  }
   if (!S.project) return openProjMenu();
   try { await api("/api/new_chat", {}); resetChat(); await refresh(); $("input").focus(); } catch (e) { toast(e.message); }
 };
 
-setSidebar(prefs.get(SB_KEY) !== "0" && !window.matchMedia("(max-width: 800px)").matches);
-setEnvPanel((prefs.get(ENV_KEY) ?? (ROOMY ? "1" : "0")) === "1" && !window.matchMedia("(max-width: 1100px)").matches, false);
+setSidebar(prefs.get(SB_KEY) !== "0" && !eng(800));
+setEnvPanel(envGewollt() && !eng(1100), false);
+breiten();
+new ResizeObserver(() => $("composer").classList.toggle("eng", $("composer").offsetWidth < 760)).observe($("composer"));
 // Erst wenn auch geplant.js, eichung.js und die anderen geladen sind: refresh() ruft Funktionen daraus auf
 document.addEventListener("DOMContentLoaded", () => { connectEvents(); refresh(); });
 setInterval(() => { if (view === "chat" && !busy) refresh(); }, 15000);

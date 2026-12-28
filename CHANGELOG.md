@@ -2,6 +2,25 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.78 – 27.12.2026
+
+Die ganze Oberfläche wurde unabhängig geprüft. Behoben ist, was dabei klar auffiel.
+
+**Verbessert**
+- **Verlauf lesbar ohne Ollama:** Ist alles eingerichtet und Ollama gerade nicht erreichbar, bleiben deine Unterhaltungen sichtbar. Oben steht, was fehlt, und es geht von selbst weiter, sobald Ollama läuft. Vorher verdeckte die Ersteinrichtung alles.
+- **„Wartet auf dich“:** Braucht ein Auftrag deine Antwort, steht das jetzt in der Liste und im Fenstertitel. Vorher sah es aus wie normales Arbeiten.
+- **Große Oberfläche (150 bis 200 %):** Seitenleiste, Umgebung und Menüs passen sich an, nichts ragt mehr aus dem Fenster. Wird das Fenster schmal, klappen die Leisten ein, statt den Chat zu verdecken.
+- **Besser lesbar:** Uhrzeiten, Hinweise und andere Nebentexte haben hell und dunkel mehr Kontrast. Bei langen Pfaden bleiben Dateiname und Zeilenzahlen sichtbar.
+- **Tastatur und Vorleseprogramme:** Alle Menüs lassen sich mit Pfeiltasten und Esc bedienen, der Fokus geht nicht mehr verloren, „Messwerte & Vergleich“ verhält sich wie die anderen Dialoge. Rückfragen, Ergebnisse und Meldungen werden angesagt.
+- **Einrichtung:** Das empfohlene Modell steht oben, ungeeignete tragen einen Hinweis. „Von GitHub holen“ erklärt die Anmeldung und macht danach von selbst weiter.
+- Das Modell-Menü kennzeichnet Cloud-Modelle. Meldungen verdecken das Eingabefeld und die Warteschlange nicht mehr. „Tests prüfen“ heißt jetzt „Aussagekraft der Tests prüfen“.
+
+**Behoben**
+- **Keine Zustimmung aus Versehen:** Erschien ein Plan oder eine Rückfrage, während du schriebst, sprang der Fokus auf den Knopf, und das nächste Leerzeichen stimmte zu. Jetzt bleibt er im Eingabefeld.
+- **Zurückgenommen heißt nicht geprüft:** Nach „Rückgängig“ oder „Ablehnen“ stand weiter „Fertig und geprüft“ da. Jetzt steht dort, dass das Ergebnis für den Stand davor galt, auch in der Umgebung.
+- Einstellungen melden ungültige Zahlen und Adressen direkt am Feld, statt sie als gespeichert zu bestätigen.
+- Das Schließen-Kreuz lag im Dialog „Modelle“ über Knöpfen. Mehrere englische Rückfragen waren falsch zusammengesetzt.
+
 ## 0.30.77 – 27.12.2026
 
 **Verbessert**

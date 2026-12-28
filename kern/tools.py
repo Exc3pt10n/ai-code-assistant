@@ -2531,7 +2531,7 @@ class Toolbox:
                     "convert the files; look only at the other messages. Totals in the output still include them.]")
         head = (f"$ {command}\n" + (f"(adapted from: {original})\n" if original != command else "")
                 + f"[exit code {code}{', ' + status if status else ''}, {dt:.1f}s]\n")
-        summary = f"Exit {code} · {dt:.1f} s" if not status else f"{status} · {dt:.1f} s"
+        summary = f"Exit {code} · {sprache.zahl(f'{dt:.1f}')} s" if not status else f"{status} · {sprache.zahl(f'{dt:.1f}')} s"
         if status and status != "abgebrochen":
             out += "\n[The command did not finish within the time limit and was stopped.]" + self._program_hint()
         helper = re.search(r"module '([\w.]+)' has no attribute '(pruefe|wirft|wert|tabelle|aufbauen|abfrage)'", out)
@@ -2594,7 +2594,7 @@ class Toolbox:
         if code and l.ausgelassen:
             out += f"\n[Not copied into the Linux: {', '.join(l.ausgelassen[:15])}{' …' if len(l.ausgelassen) > 15 else ''}]"
         status = sprache.t("Zeitlimit {0} s", min(timeout, linux.ZEIT_MAX)) if abgelaufen else f"Exit {code}"
-        return ToolResult(f"[Linux] $ {command}\n[exit code {code}, {dt:.1f}s]\n{out}", f"{status} · {dt:.1f} s",
+        return ToolResult(f"[Linux] $ {command}\n[exit code {code}, {dt:.1f}s]\n{out}", f"{status} · {sprache.zahl(f'{dt:.1f}')} s",
                           ok=code == 0, detail=out)
 
 
