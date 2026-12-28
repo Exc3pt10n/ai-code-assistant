@@ -5264,15 +5264,15 @@ def test_sql_syntax_check_per_dialect():
 
 
 def test_sqlscript_check_finds_blocks_and_undeclared_variables():
-    from kern import sqldialekt as d
+    from kern.plugins.sap import sqlscript
     ok = ("PROCEDURE p (IN iv_jahr INTEGER, OUT ot TABLE (k NVARCHAR(10)))\nLANGUAGE SQLSCRIPT AS\nBEGIN\n"
           "  DECLARE lv_min INTEGER := 0;\n  lt = SELECT k FROM t WHERE jahr = :iv_jahr;\n"
           "  IF :lv_min > 0 THEN\n    lt = SELECT * FROM :lt;\n  ELSEIF :lv_min < 0 THEN\n    lv_min = 1;\n  END IF;\n"
           "  FOR i IN 1..3 DO\n    lv_min = :lv_min + :i;\n  END FOR;\n"
           "  ot = SELECT CASE WHEN k = 'a' THEN 'x' ELSE 'y' END AS k FROM :lt WHERE NOT EXISTS (SELECT 1 FROM t);\nEND")
-    assert d.sqlscript_errors(ok) == []
+    assert sqlscript.fehler(ok) == []
     bad = ok.replace("  END IF;\n", "").replace(":lv_min + :i", ":lv_mni + :i")
-    msgs = [m for _, m in d.sqlscript_errors(bad)]
+    msgs = [m for _, m in sqlscript.fehler(bad)]
     assert any("fehlt END IF" in m for m in msgs) and any(":lv_mni" in m for m in msgs)
 
 
@@ -5283,8 +5283,8 @@ def test_lint_sql_reports_only_new_errors(tmp_path):
     res = lint.lint_sql(tmp_path, {"a.sql": (old, "SELECT name,\nFROM kunden WHERE;\n")})
     assert res and res[1] and res[1][0].path == "a.sql"
     assert lint.lint_sql(tmp_path, {"a.sql": ("SELECT FROM WHERE;", "SELECT FROM WHERE;\n-- x")})[1] == []
-    res = lint.lint_sql(tmp_path, {"p.hdbprocedure": (None, "PROCEDURE p AS BEGIN\n IF 1 = 1 THEN\n x = 1;\nEND")})
-    assert res[0] == "SQLScript-Prüfung" and any("END IF" in i.msg for i in res[1])
+    res = lint.check(tmp_path, {"p.hdbprocedure": (None, "PROCEDURE p AS BEGIN\n IF 1 = 1 THEN\n x = 1;\nEND")})
+    assert "SQLScript-Prüfung" in res[0] and any("END IF" in i.msg for i in res[1])
 
 
 def test_abap_file_names_for_abaplint():

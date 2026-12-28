@@ -11,7 +11,7 @@ import difflib
 import re
 from typing import NamedTuple
 
-from . import sprache
+from ... import sprache
 
 HINWEIS = (" SQLScript rules: read variables and table variables with a colon (:lv_x, FROM :lt_x), assign without one; "
            "end every statement with a semicolon, also END IF; and END FOR;; write ELSEIF, not ELSE IF; there is no @ "
@@ -767,6 +767,11 @@ class _Leser:
 
 def _fertig(fehler: list[tuple[int, str]]) -> list[tuple[int, str]]:
     return sorted(dict.fromkeys(fehler))[:10]
+
+
+def fehler(text: str) -> list[tuple[int, str]]:
+    """SQLScript prüfen, auch wenn der Text AMDP-Methoden enthält."""
+    return pruefe_amdp(text) if ist_amdp(text) else pruefe(text)
 
 
 def pruefe(text: str) -> list[tuple[int, str]]:

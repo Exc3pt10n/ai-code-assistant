@@ -7,7 +7,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import lint, sqlscript  # noqa: E402
+from kern import lint  # noqa: E402
+from kern.plugins.sap import sqlscript  # noqa: E402
 from kern.agent import Agent, is_report_request  # noqa: E402
 from kern.tools import Toolbox  # noqa: E402
 from test_core import FakeBackend, _mkproj, settings  # noqa: E402
@@ -62,10 +63,10 @@ def test_old_sqlscript_errors_are_named_once(tmp_path):
 
 
 def test_old_errors_only_for_sqlscript(tmp_path):
-    assert lint.vorher_schon(tmp_path, {NAME: (ALT, ALT + "\n")})
-    assert not lint.vorher_schon(tmp_path, {NAME: (GUT, GUT + "\n")})
-    assert not lint.vorher_schon(tmp_path, {NAME: (None, ALT)})                 # neue Datei: das nennt schon check
-    assert not lint.vorher_schon(tmp_path, {"a.py": ("x = (\n", "y = (\n")})
+    assert lint.vorher_schon({NAME: (ALT, ALT + "\n")})
+    assert not lint.vorher_schon({NAME: (GUT, GUT + "\n")})
+    assert not lint.vorher_schon({NAME: (None, ALT)})                 # neue Datei: das nennt schon check
+    assert not lint.vorher_schon({"a.py": ("x = (\n", "y = (\n")})
 
 
 @pytest.mark.parametrize("art", ["PROCEDURE", "FUNCTION"])

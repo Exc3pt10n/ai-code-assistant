@@ -169,11 +169,11 @@ NUR_FUER = {"php": (".php",), "dotnet": (".cs", ".csproj", ".sln"), "csharp-ls":
 
 
 # Nachschlagewerke, die auch ohne passendes Projekt angeboten werden, mit ungefährer Größe in MB (Plugins: 30)
-WERKE = {"openui5": 3, "sap-abap": 15, "schema-org": 1, "wordpress": 30}
+WERKE = {"sap-abap": 15, "schema-org": 1, "wordpress": 30}
 NACHSCHLAGEN = "nachschlagen:"        # Kennung mit den gewünschten Quelltexten, z. B. „nachschlagen:wordpress,woocommerce“
 
 
-def plan(files=(), root=None) -> list[dict]:
+def plan(files=(), root=None, plugins_aus=frozenset()) -> list[dict]:
     """Je Baustein: vorhanden? (und ob aus dem Datenordner der App), Größe, vorausgewählt. files, root: geöffnetes Projekt.
     optional: Nachschlagewerk, das dieses Projekt nicht braucht. Es wird gezeigt, aber nie vorausgewählt."""
     out = []
@@ -189,17 +189,18 @@ def plan(files=(), root=None) -> list[dict]:
                     # ABAP-Unit liegt immer im Datenordner der App
                     "ours": bool(have and (cid == "abapunit" or (path and _ours(_which(path))))),
                     "checked": not have and (cid not in NUR_FUER or bool(endungen & set(NUR_FUER[cid])))})
-    from . import nachschlagen
-    soll = nachschlagen.bedarf(root) if root is not None and files else []
+    from . import nachschlagen, plugins
+    werke = {w.slug: w.mb for w in plugins.werke()} | WERKE
+    soll = nachschlagen.bedarf(root, plugins_aus) if root is not None and files else []
 
     def werk(slugs: list[str], da: bool, **mehr) -> dict:
         namen = ", ".join(map(nachschlagen.anzeige, slugs))
         return {"id": NACHSCHLAGEN + ",".join(slugs), "label": sprache.t("Zum Nachschlagen: {0}", namen),
-                "mb": sum(WERKE.get(s, 30) for s in slugs), "have": da, "ours": da, "checked": not da, **mehr}
+                "mb": sum(werke.get(s, 30) for s in slugs), "have": da, "ours": da, "checked": not da, **mehr}
     if soll:                                        # Plugins und Themes für WordPress, strukturierte Daten nach schema.org, UI5, ABAP
         fehlt = [s for s in soll if not nachschlagen.vorhanden(s)]
         out.append(werk(fehlt or soll, not fehlt))
-    out += [{**werk([s], nachschlagen.vorhanden(s), optional=True), "checked": False} for s in WERKE if s not in soll]
+    out += [{**werk([s], nachschlagen.vorhanden(s), optional=True), "checked": False} for s in werke if s not in soll]
     return out
 
 

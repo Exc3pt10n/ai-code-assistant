@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kern import lint, plugins  # noqa: E402
-from kern.plugins.schnittstelle import App, Lage  # noqa: E402
+from kern.plugins.schnittstelle import App, Lage, Pruefung  # noqa: E402
 from kern.project import Project  # noqa: E402
 from kern.tools import TOOL_NAMES, Toolbox  # noqa: E402
 from test_core import FakeBackend, run_agent, settings  # noqa: E402
@@ -37,6 +37,8 @@ def test_every_folder_is_a_complete_plugin():
 def test_core_names_no_plugin():
     """Neue Eingriffe bitte als Methode in schnittstelle.Plugin, nicht als Sonderfall im Kern."""
     muster = re.compile("|".join([rf"plugins\.{o}\b|plugins import {o}\b" for o in plugins.ORDNER] + [rf"[\"']{re.escape(n)}[\"']" for n in plugins.namen()]))
+    module = {f.stem for f in (KERN / "plugins").glob("*/*.py")} - {"__init__"}
+    muster = re.compile(muster.pattern + rf"|^\s*from \.(?:\w+)? import .*\b(?:{'|'.join(module - {f.stem for f in KERN.glob('*.py')})})\b")
     funde = [f"{f.name}:{i}" for f in KERN.glob("*.py") for i, z in enumerate(f.read_text(encoding="utf-8").splitlines(), 1) if muster.search(z)]
     assert not funde
 
@@ -107,6 +109,47 @@ def test_switched_off_plugin_takes_no_part(tmp_path):
     assert not r.ok and "unknown tool" in r.text and _stand(root) == vorher and not plugins.nach_hochladen(tb, True)
     # Messläufe bleiben vergleichbar: Prüfungen aller Plugins, unabhängig vom Schalter
     assert plugins.aus({"messlauf": True, "plugins_aus": ["iobroker"]}) == frozenset()
+
+
+def test_sap_switch_covers_checks_rules_and_lookup(tmp_path, monkeypatch):
+    from kern import nachschlagen, werkzeuge
+    from kern.agent import Agent
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "p.hdbprocedure").write_text("PROCEDURE p AS BEGIN END", encoding="utf-8")
+    (root / "A.view.xml").write_text('<mvc:View xmlns="sap.m" xmlns:mvc="sap.ui.core.mvc"/>', encoding="utf-8")
+    lager = tmp_path / "lager" / "openui5"
+    lager.mkdir(parents=True)
+    (lager / "quelle.json").write_text('{"version": "1"}', encoding="utf-8")
+    monkeypatch.setenv("KERN_NACHSCHLAGEN", str(lager.parent))
+    alt, neu = "PROCEDURE p AS BEGIN\nEND", "PROCEDURE p AS BEGIN\n IF 1 = 1 THEN\n x = 1;\nEND"
+    s = settings(tmp_path)
+    p = Project(str(root))
+    p.refresh()
+    for an in (True, False):
+        s.update(plugins_aus=[] if an else ["sap"])
+        weg = plugins.aus(s)
+        a = Agent(p, FakeBackend([]), s, lambda e: None)
+        assert ("SQLScript rules" in a._language_note() and "UI5 rules" in a._language_note()) is an and "SAP HANA" in a._language_note()
+        assert bool(a._find_quellen()) is an and (nachschlagen.bedarf(root, weg) == ["openui5"]) is an
+        assert any(t["id"] == "nachschlagen:openui5" and not t.get("optional") for t in werkzeuge.plan(["x"], root, weg)) is an
+        namen, funde = lint.check(root, {"p.hdbprocedure": (alt, neu)}, plugins_aus=weg)
+        assert ("SQLScript-Prüfung" in namen and bool(funde)) is an and bool(lint.vorher_schon({"p.hdbprocedure": (neu, neu + "\n")}, weg)) is an
+
+
+@pytest.mark.parametrize("datei, text, passt", [
+    ("a.hdbview", "", True), ("a.sql", "CREATE COLUMN TABLE t (id INT);", True), ("a.sql", "SELECT 1;", False), ("z.prog.abap", "REPORT z.", False),
+    ("manifest.json", '{"sap.ui5": {}}', True)])
+def test_sap_projects_are_recognized(tmp_path, datei, text, passt):
+    (tmp_path / datei).write_text(text, encoding="utf-8")
+    assert next(p for p in plugins.alle() if p.id == "sap").passt(tmp_path) is passt
+
+
+def test_checks_from_the_project_folder_need_trust(tmp_path):
+    exe = tmp_path / "node_modules" / ".bin" / ("x.cmd" if sys.platform == "win32" else "x")
+    exe.parent.mkdir(parents=True)
+    exe.write_text("", encoding="utf-8")
+    assert Pruefung(tmp_path, (), False).projektprogramm("x") is None and Pruefung(tmp_path, (), True).projektprogramm("x") == str(exe)
 
 
 @pytest.mark.parametrize("aus", [[], ["iobroker"]])

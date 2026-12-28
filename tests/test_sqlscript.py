@@ -8,8 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from aufgaben_loesungen import LOESUNGEN  # noqa: E402
-from kern import aufgaben, compare, lint, sqldialekt, sqlscript as s  # noqa: E402
+from kern import aufgaben, compare, plugins  # noqa: E402
 from kern.agent import Agent  # noqa: E402
+from kern.plugins.sap import sqlscript as s  # noqa: E402
 from kern.project import Project  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
@@ -109,10 +110,10 @@ def test_amdp_kommentare_und_interface():
 
 def test_lint_auch_in_abap_klassen(tmp_path):
     kaputt = KLASSE.replace("FROM :lt_summe", "FROM lt_summe")
-    name, funde = lint.lint_sql(tmp_path, {"zcl_x.clas.abap": (KLASSE, kaputt)})
+    (name, funde), = plugins.pruefer(tmp_path, {"zcl_x.clas.abap": (KLASSE, kaputt)}, {}, False)
     assert [f.path for f in funde] == ["zcl_x.clas.abap"] and "lt_summe" in funde[0].msg
-    assert lint.lint_sql(tmp_path, {"zcl_x.clas.abap": (kaputt, kaputt + "\n")})[1] == []          # alter Fehler
-    assert lint.lint_sql(tmp_path, {"zcl_y.clas.abap": (None, "CLASS zcl_y DEFINITION.\nENDCLASS.\n")}) is None
+    assert plugins.pruefer(tmp_path, {"zcl_x.clas.abap": (kaputt, kaputt + "\n")}, {}, False)[0][1] == []          # alter Fehler
+    assert plugins.pruefer(tmp_path, {"zcl_y.clas.abap": (None, "CLASS zcl_y DEFINITION.\nENDCLASS.\n")}, {}, False) == []
 
 
 @pytest.mark.parametrize("datei, text, sql, amdp", [
@@ -145,7 +146,7 @@ def bewerte(tmp_path, tid, *ersetzen):
 @pytest.mark.parametrize("tid", sorted(AUFGABEN))
 def test_musterloesungen_ohne_meldung(tid):
     for rel, text in LOESUNGEN[tid].items():
-        assert sqldialekt.sqlscript_errors(text) == [], rel
+        assert s.fehler(text) == [], rel
 
 
 def test_kaputte_prozedur_wird_erkannt():

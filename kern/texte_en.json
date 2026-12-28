@@ -2057,5 +2057,10 @@
  "Neue Version samt Neuerungen in elf Sprachen und Changelog in einem Schritt eintragen": "Enter a new version with news in eleven languages and changelog in one step",
  "Nach jeder Änderung Versionen, Übersetzungen und JSON der Adapter-Dateien prüfen": "Check versions, translations and JSON of the adapter files after every change",
  "Nach dem Hochladen den ioBroker-Repository-Checker starten": "Start the ioBroker repository checker after an upload",
- "Den Adapter in einem echten ioBroker starten (braucht das Linux zum Testen)": "Start the adapter in a real ioBroker (needs the Linux for testing)"
+ "Den Adapter in einem echten ioBroker starten (braucht das Linux zum Testen)": "Start the adapter in a real ioBroker (needs the Linux for testing)",
+ "Für SQLScript (SAP HANA) und UI5. ABAP prüft AICA vorerst unabhängig davon.": "For SQLScript (SAP HANA) and UI5. For now, AICA checks ABAP independently of it.",
+ "SQLScript nach jeder Änderung prüfen, auch in AMDP-Methoden von ABAP-Klassen": "Check SQLScript after every change, also in AMDP methods of ABAP classes",
+ "Erfundene UI5-Controls, Eigenschaften und Ereignisse erkennen (braucht OpenUI5 zum Nachschlagen)": "Spot invented UI5 controls, properties and events (needs OpenUI5 for lookup)",
+ "Den UI5-Linter mitlaufen lassen, wenn das Projekt ihn mitbringt": "Run the UI5 linter if the project brings it along",
+ "Dem Modell die Regeln für SQLScript, AMDP und UI5 nennen": "Tell the model the rules for SQLScript, AMDP and UI5"
 }

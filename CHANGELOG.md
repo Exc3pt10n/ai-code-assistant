@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.35.0 – 28.12.2026
+
+**Neu**
+- **SAP als Plugin:** Die Prüfungen und Regeln für SQLScript (auch in AMDP-Methoden) und UI5 stehen jetzt als Plugin „SAP“ unter Einstellungen › Plugins und lassen sich dort abschalten. Eingeschaltet arbeiten sie wie bisher. ABAP folgt mit der nächsten Version und läuft bis dahin unabhängig vom Schalter weiter.
+
 ## 0.34.0 – 28.12.2026
 
 **Neu**

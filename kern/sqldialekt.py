@@ -4,7 +4,7 @@ SQL ist nicht gleich SQL: Eine T-SQL-Prozedur läuft nicht in SQLite, eine HANA-
 in HANA. Die App erkennt den Dialekt aus den Dateien, sagt ihn dem Modell und prüft die Syntax passend:
 
 * sqlglot (mitgeliefert, reines Python) für SQLite, T-SQL, MySQL, PostgreSQL, Oracle …
-* eine eigene, vorsichtige Prüfung für SQLScript (HANA), siehe sqlscript.py.
+* SQLScript (HANA) erkennt dieses Modul nur, geprüft wird es im SAP-Plugin.
 
 Gemeldet werden nur Fehler, die durch die Änderung neu sind – sqlglot kennt nicht jede Besonderheit jedes
 Dialekts, ein „Fehler“ in unverändertem Code ist eher eine Lücke des Parsers als ein Fehler im Code.
@@ -116,18 +116,8 @@ def sqlglot_errors(text: str, dialect: str | None) -> list[tuple[int, str]] | No
     return []
 
 
-# ---------------------------------------------------------------- SQLScript (HANA)
-
-def sqlscript_errors(text: str) -> list[tuple[int, str]]:
-    """Prüfung von SQLScript, auch wenn der Text AMDP-Methoden enthält (siehe sqlscript.py)."""
-    from . import sqlscript
-    return sqlscript.pruefe_amdp(text) if sqlscript.ist_amdp(text) else sqlscript.pruefe(text)
-
-
 def check(text: str, dialect: str | None) -> tuple[str, list[tuple[int, str]]] | None:
     """(Werkzeugname, Fehler) für einen SQL-Text im Dialekt; None, wenn nicht prüfbar."""
-    if dialect == "hana":
-        return sprache.t("SQLScript-Prüfung"), sqlscript_errors(text)
     res = sqlglot_errors(text, dialect)
     return None if res is None else (f"SQL-Syntax ({NAMES.get(dialect or 'sqlite', dialect)})", res)
 
