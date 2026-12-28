@@ -123,6 +123,14 @@ def smartvis(app, tmp_path):
     return p
 
 
+def test_newest_chat_comes_first_even_in_the_same_moment(app, monkeypatch):
+    # Die Uhr von Windows springt in Schritten von bis zu 16 ms: Zwei Unterhaltungen können dieselbe Zeit tragen
+    monkeypatch.setattr("kern.sessions.time.time", lambda: 1_800_000_000.0)
+    for n in range(3):
+        chat(app, f"20260101-10101{n}-aaaaaa", f"Nummer {n}")
+    assert [m["title"] for m in app.sessions.list() if m["title"].startswith("Nummer")] == ["Nummer 2", "Nummer 1", "Nummer 0"]
+
+
 def test_project_name_finds_its_chats(app, smartvis):
     chat(app, "20260101-101010-aaaaaa", "Kamera anbinden", smartvis)
     chat(app, "20260101-101010-bbbbbb", "Startseite", smartvis)
