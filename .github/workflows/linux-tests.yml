@@ -64,6 +64,13 @@ jobs:
         env:
           KERN_LINUX_ECHT: "1"
 
+      # Lädt ioBroker und WordPress aus dem Internet, darum nur bei einem Start von Hand
+      - name: Prüfläufe in echtem ioBroker und WordPress
+        if: github.event_name == 'workflow_dispatch'
+        run: python -m pytest -q -rs -s -k real tests/test_iobroker_lauf.py tests/test_wordpress.py
+        env:
+          KERN_LINUX_ECHT: "1"
+
   start:
     runs-on: ubuntu-latest
     timeout-minutes: 10
