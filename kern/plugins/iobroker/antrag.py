@@ -13,7 +13,7 @@ import urllib.parse
 from ... import sprache
 from ...github import GitHubError
 from ..schnittstelle import Abbruch, Ablauf
-from . import aufnahme, dateien, vorpruefung
+from . import aufnahme, dateien, vorpruefung, werkzeuge
 
 TROTZDEM = {"trotzdem", "anyway"}
 _FORUM = re.compile(r"https://forum\.iobroker\.net/\S+", re.I)
@@ -71,10 +71,9 @@ def submit(ab: Ablauf, args: str) -> str:
             probleme.append(sprache.t("Für stable wird ein Test-Thread im ioBroker-Forum mit Rückmeldungen von Nutzern verlangt. Gib seine Adresse mit an: `/submit https://forum.iobroker.net/…`"))
         info = g.repo_info(repo) or {}
         voll, haupt = info.get("full_name") or repo, info.get("default_branch") or "main"
-        sauber, limit = ab.schritt(sprache.t("ioBroker-Repository-Checker"), lambda: _checker(app, voll, haupt))
+        sauber, grund = ab.schritt(sprache.t("ioBroker-Repository-Checker"), lambda: _checker(app, voll, haupt))
         if sauber is None:
-            probleme.append(sprache.t("Der Repository-Checker lief nicht durch, das Ergebnis fehlt.")
-                            + (" " + sprache.t("GitHub hat ihn abgewiesen. Ohne Anmeldung sind dort nur 60 Abfragen je Stunde erlaubt, nach einer Stunde geht es wieder.") if limit else ""))
+            probleme.append(grund)
         elif sauber:
             probleme.append(sprache.t("Der Repository-Checker meldet auf {0} {1} Fehler:", haupt, len(sauber)) + "\n" + "\n".join(f"  - {z}" for z in sauber[:10]))
         if probleme and not trotzdem:
@@ -124,17 +123,22 @@ def _offener(g, name: str):
     return treffer, f"#{treffer['number']}" if treffer else sprache.t("keine"), ""
 
 
-def _checker(app, repo: str, zweig: str) -> tuple[tuple[list[str] | None, bool], str, str]:
-    """(Fehler auf dem Hauptzweig, None = kein Ergebnis; von GitHub abgewiesen?)"""
+def _checker(app, repo: str, zweig: str) -> tuple[tuple[list[str] | None, str], str, str]:
+    """(Fehler auf dem Hauptzweig, None = kein Ergebnis; warum es fehlt)"""
+    fehlt = sprache.t("Der Repository-Checker lief nicht durch, das Ergebnis fehlt.")
     befehl = dateien.checker_befehl(repo, zweig)
     if not befehl or not shutil.which("npx"):
-        return (None, False), sprache.t("Node.js fehlt"), ""
+        return (None, fehlt), sprache.t("Node.js fehlt"), ""
+    if werkzeuge.github_prueft_noch(app, repo, zweig):
+        return (None, sprache.t("Auf GitHub laufen noch Prüfungen, und der Repository-Checker würde auf sie warten. Starte `/submit` wieder, wenn sie fertig sind.")), \
+            sprache.t("GitHub prüft noch"), ""
     _, aus, nein = app.befehl(befehl, 300)
     funde = None if nein else dateien.checker_lesen(aus)
     if funde is None:
-        limit = bool(re.search(r"status code (403|429)", aus))
-        return (None, limit), sprache.t("abgelehnt") if nein else sprache.t("Checker lief nicht durch"), app.verdecken(aus[-3000:])
-    return (funde["E"], False), sprache.t("{0} Fehler, {1} Warnungen, {2} Vorschläge", len(funde["E"]), len(funde["W"]), len(funde["S"])), "\n".join(sum(funde.values(), []))
+        if re.search(r"status code (403|429)", aus):
+            fehlt += " " + sprache.t("GitHub hat ihn abgewiesen. Ohne Anmeldung sind dort nur 60 Abfragen je Stunde erlaubt, nach einer Stunde geht es wieder.")
+        return (None, fehlt), sprache.t("abgelehnt") if nein else sprache.t("Checker lief nicht durch"), app.verdecken(aus[-3000:])
+    return (funde["E"], ""), sprache.t("{0} Fehler, {1} Warnungen, {2} Vorschläge", len(funde["E"]), len(funde["W"]), len(funde["S"])), "\n".join(sum(funde.values(), []))
 
 
 def _aenderung(name, repo, haupt, common, latest, stable, npm, s) -> tuple[str, str, str]:

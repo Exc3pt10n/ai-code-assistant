@@ -7,7 +7,7 @@ from . import antrag, dateien, lauf, vorpruefung, werkzeuge
 
 REGEL = ("\nThis project is an ioBroker adapter. When a version has to be raised or a changelog entry added, call adapter_version once: "
          "it changes package.json, package-lock.json, io-package.json (news in 11 languages) and the README changelog together. "
-         "Do not edit these places by hand. After an upload the app runs the ioBroker repository checker itself. "
+         "Do not edit these places by hand. Do not start the ioBroker repository checker (adapter_check) on your own, it is slow. "
          "To get the adapter into the official ioBroker repository the user types /precheck (review by the official guide) and /submit "
          "(request for latest or stable). You cannot run these commands; name them instead of doing that by hand.")
 
@@ -37,7 +37,7 @@ class IoBroker(Plugin):
     def kann(self) -> list[str]:
         return [sprache.t("Neue Version samt Neuerungen in elf Sprachen und Changelog in einem Schritt eintragen"),
                 sprache.t("Nach jeder Änderung Versionen, Übersetzungen und JSON der Adapter-Dateien prüfen"),
-                sprache.t("Nach dem Hochladen den ioBroker-Repository-Checker starten"),
+                sprache.t("Auf Wunsch den ioBroker-Repository-Checker starten"),
                 sprache.t("Mit /precheck die Vorprüfung für das offizielle ioBroker-Repository machen, mit /submit die Aufnahme beantragen"),
                 sprache.t("Den Adapter in einem echten ioBroker starten (braucht das Linux zum Testen)")]
 
@@ -59,7 +59,7 @@ class IoBroker(Plugin):
                      ["version", "news"]),
             funktion("adapter_check",
                      "ioBroker adapter: run the official ioBroker repository checker for the current branch. It checks what is on GitHub, "
-                     "so upload first. The app already does this after every upload; call it only when the user asks for it.",
+                     "so upload first. It takes minutes: call it only when the user asks for it, never as a routine step after a change or an upload.",
                      {}, [])] + ([lauf.spec()] if linux.an(settings) else [])
 
     def anweisung(self, lage: Lage) -> str:
@@ -79,11 +79,6 @@ class IoBroker(Plugin):
 
     def befunde(self, root, lies) -> list[tuple[str, int, str]]:
         return dateien.befunde(root, lies)
-
-    def nach_hochladen(self, app, pull_request: bool) -> tuple[str, str] | None:
-        if not werkzeuge.pruefung_faellig(app, pull_request):
-            return None
-        return "adapter_check", "[After the upload AI Code Assistant started the ioBroker repository checker.]"
 
 
 PLUGIN = IoBroker()

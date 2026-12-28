@@ -223,6 +223,12 @@ def test_submit_says_what_is_missing(lage, aendern, sagt):
     assert sagt in text and not _karte(ev) and not lage.gh.geschrieben
 
 
+def test_submit_does_not_wait_for_running_checks(lage, monkeypatch):
+    monkeypatch.setattr(antrag.werkzeuge, "github_prueft_noch", lambda app, repo, zweig: (repo, zweig) == ("anna/ioBroker.demo", "main"))
+    ev, text, _ = lage("/submit")
+    assert "laufen noch Prüfungen" in text and "lief nicht durch" not in text and not _karte(ev)
+
+
 def test_submit_stable_with_forum_and_update(lage):
     lage.netz["latest"] = _liste("alpha", "demo")
     forum = "https://forum.iobroker.net/topic/1/test"

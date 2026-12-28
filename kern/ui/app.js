@@ -4704,7 +4704,7 @@ function prHtml() {
   const fresh = pr.comments.filter((c) => c.new), old = pr.comments.filter((c) => !c.new), open = prOpen(pr);
   return T`<div class="pr-head"><b>Pull-Request #${pr.number}</b> <span class="muted">${esc(pr.title)}</span>
       <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button>${beoHubHtml(pr)}</div>
-    ${pr.checks.length ? "" : T`<div class="gh-state ${pr.running ? "" : "ok"}">${ic(pr.running ? "info" : "check")} ${pr.running ? T("Prüfungen laufen noch") : T("Keine rote Prüfung")} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
+    ${pr.checks.length ? "" : T`<div class="gh-state ${pr.running || !pr.total ? "" : "ok"}">${ic(pr.running || !pr.total ? "info" : "check")} ${pr.running ? T("Prüfungen laufen noch") : pr.total ? T("Keine rote Prüfung") : T("Noch keine Prüfungen")} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
     ${pr.checks.map(prItemHtml).join("")}
     ${fresh.map(prItemHtml).join("")}${pr.new_comments > fresh.length ? T`<div class="form-help">… und ${pr.new_comments - fresh.length} weitere auf GitHub</div>` : ""}
     ${open.length || fresh.length ? T`<div class="card-actions">${open.length > 1 ? T`<button type="button" class="btn primary small" data-pr="all">Alles beheben (${open.length})</button>` : ""}
@@ -6061,7 +6061,7 @@ function envGhHtml() {
     .filter(Boolean).join(" · ") || T`<span class="ok">aktuell</span>`;
   const pr = prNow();
   return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo).replace("/", "/<wbr>")}</a>` : esc(st.remote)}<br>${state}${pr
-    ? `<div data-pr-nr>${T`Pull-Request #${pr.number}`}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? T("Prüfungen laufen") : T("nichts offen")))}</a></div>` : ""}`;
+    ? `<div data-pr-nr>${T`Pull-Request #${pr.number}`}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? T("Prüfungen laufen") : pr.total ? T("nichts offen") : T("noch keine Prüfungen")))}</a></div>` : ""}`;
 }
 function envGhActions() {
   const st = ghStatus();
