@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.36.0 – December 28, 2026
+## 0.38.0 – December 28, 2026
 
 **New**
 - **Pre-review for the ioBroker repository (`/precheck`):** AICA loads the official review guide and goes through your adapter section by section. Every finding is double-checked against the code. At the end you see the findings in the chat and get a report in the form the repository asks for. After fixing, `/precheck fast` only looks at the earlier findings again. To check an object export as well, add its path. A large model finds more and is wrong less often.
