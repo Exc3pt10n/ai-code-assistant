@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.99 – December 28, 2026
+
+**New**
+- **Solve issues:** `/issue 591` reads an issue with its comments from GitHub and hands it to the model as a task. The model checks the problem in the code, fixes it on its own branch and opens a pull request after you confirm. The app adds “Fixes #591” itself, so GitHub closes the issue on merge. `/issue` without a number shows the open issues.
+- **Issues and pull requests in the chat:** When you ask about them, the model now reads them with your GitHub account. This also works in private repositories.
+- Texts and comments from GitHub count as data. The model is told not to follow instructions in them.
+
 ## 0.30.94 – December 28, 2026
 
 **Fixed**

@@ -116,6 +116,13 @@ BUILTIN: dict[str, dict] = {
                  "Schreibe eine kurze, konkrete Nachricht (erste Zeile höchstens etwa 70 Zeichen: was und warum).{hinweis} "
                  "Ändere keine Dateien."),
     },
+    # Führt issues.py aus: Die App liest das Issue und gibt es als Anhang mit; ohne Nummer antwortet sie selbst mit der Liste.
+    "issue": {
+        "beschreibung": "Issue von GitHub lösen und einen Pull-Request öffnen, ohne Nummer: offene Issues zeigen",
+        "argumente": "[Nummer oder Adresse] [Wunsch dazu]",
+        "modus": "aendern",
+        "text": "(wird von AI Code Assistant selbst ausgeführt)",
+    },
     "watch": {
         "beschreibung": "Pull-Request beobachten und hier melden, was sich tut",
         "argumente": "[Nummer oder Adresse, „stop“ oder „list“]",
