@@ -2024,5 +2024,21 @@
  "Zu Pull-Request #{0} gibt es keine bestätigten Funde, also nichts zu veröffentlichen.": "There are no confirmed findings for pull request #{0}, so there is nothing to publish.",
  "Nicht veröffentlicht. Auf GitHub hat sich nichts geändert.": "Not published. Nothing changed on GitHub.",
  "Veröffentlicht: [Review zu Pull-Request #{0}]({1}) mit {2} Fund{3}, davon {4} direkt an der Zeile.": "Published: [review of pull request #{0}]({1}), findings: {2}, of which {4} directly at the line.",
- "Darin gibt es keinen Code zu prüfen.": "It contains no code to review."
+ "Darin gibt es keinen Code zu prüfen.": "It contains no code to review.",
+ "Adapter-Version eintragen: {0}": "Set adapter version: {0}",
+ "ioBroker-Repository-Checker": "ioBroker repository checker",
+ "kein ioBroker-Adapter": "not an ioBroker adapter",
+ "Version fehlt": "version missing",
+ "Text für die Neuerungen fehlt": "text for the news is missing",
+ "README ohne Changelog": "README without a changelog",
+ "Changelog ergänzt, die Version setzt das Release-Skript": "changelog extended, the release script sets the version",
+ "Übersetzungen fehlen": "translations missing",
+ "Version {0} ist schon vergeben": "version {0} is already taken",
+ "Version {0} ist zu niedrig": "version {0} is too low",
+ "kaputte JSON-Datei": "broken JSON file",
+ "Version {0}": "Version {0}",
+ "kein Zweig auf GitHub": "no branch on GitHub",
+ "Node.js fehlt": "Node.js is missing",
+ "Checker lief nicht durch": "checker did not finish",
+ "{0} Fehler, {1} Warnungen, {2} Vorschläge": "{0} {0|error|errors}, {1} {1|warning|warnings}, {2} {2|suggestion|suggestions}"
 }

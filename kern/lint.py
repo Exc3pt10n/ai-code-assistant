@@ -378,6 +378,20 @@ def lint_zeilenenden(changes: dict) -> tuple[str, list[Issue]] | None:
     return ("Zeilenenden", neu) if neu else None
 
 
+def lint_iobroker(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+    """ioBroker-Adapter: Versionen, News, Sprachen und Changelog passen noch zusammen?"""
+    from . import iobroker
+    if not any(iobroker.betrifft(rel) for rel in changes) or not iobroker.ist_adapter(root):
+        return None
+
+    def stand(i: int) -> list[Issue]:
+        def lies(rel: str) -> str | None:
+            text = changes[rel][i] if rel in changes else iobroker._lies(root, rel)
+            return text.replace("\r\n", "\n").removeprefix("\ufeff") if text is not None else None
+        return [Issue("ioBroker", rel, zeile, "", text) for rel, zeile, text in iobroker.befunde(root, lies)]
+    return "ioBroker", _new_only(stand(1), stand(0))
+
+
 def lint_php(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     """Syntaxprüfung jeder geänderten PHP-Datei mit `php -l` (Sprint 9, C3)."""
     files = [r for r in changes if r.lower().endswith(".php") and changes[r][1] is not None]
@@ -1169,7 +1183,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     lines = {rel: changed_lines(old, new) for rel, (old, new) in changes.items() if new is not None}
     used, issues = [], []
     t = trust_project
-    for res in (lint_zeilenenden(changes), lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
+    for res in (lint_zeilenenden(changes), lint_iobroker(root, changes), lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
                 lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t), lint_ui5(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),

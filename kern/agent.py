@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, iobroker, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -1594,7 +1594,7 @@ class Agent:
                     getattr(self, "_turn_text", "") or "", self._post_ort()):
                 specs = specs + self._post_specs()
         if specs is not None:
-            specs = specs + self._excel_specs()
+            specs = specs + self._excel_specs() + self._adapter_specs()
         if specs:
             specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
@@ -1605,6 +1605,9 @@ class Agent:
 
     def _post_specs(self) -> list[dict]:
         return self.postfach.specs(self.settings) if self.postfach else []
+
+    def _adapter_specs(self) -> list[dict]:
+        return [] if self.free_chat() or self.settings.get("messlauf") else iobroker.specs(self.project.root, self.settings)
 
     # ---------- Excel ----------
     def _mappen(self) -> dict[str, Path]:
@@ -1937,12 +1940,14 @@ class Agent:
             s = s.replace("\n\nEnvironment:", LINUX_RULE + "\n\nEnvironment:", 1)
         if self._quellen:
             s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
+        if self._adapter_specs():
+            s += iobroker.REGEL
         s += projektregeln.prompt_block(self.project.root, self._skill_root(), num_ctx)
         self._rules_sig = projektregeln.signature(self.project.root, self._skill_root())
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
-                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + nachschlagen.specs(self._quellen)))
+                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._adapter_specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -2062,7 +2067,7 @@ class Agent:
         """Textprotokoll: Schreibt das Modell seine Aufrufe in der eigenen Schreibweise, liest sie die App selbst."""
         if self.native_tools or res.tool_calls or "<atem:invoke" not in (res.content or ""):
             return
-        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs()
+        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._adapter_specs()
         calls, rest = parse_atem_calls(res.content, {
             t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {} for t in specs})
         # Steht der Block wörtlich in einer Datei oder einem Ergebnis, hat ihn das Modell nur wiedergegeben
@@ -4788,7 +4793,7 @@ class Agent:
                         visible = strip_search_replace(visible)
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
-                    namen = TOOL_NAMES | {t["function"]["name"] for t in self._excel_specs()} | ({skills.TOOL} if self._skills else set()) \
+                    namen = TOOL_NAMES | {t["function"]["name"] for t in self._excel_specs() + self._adapter_specs()} | ({skills.TOOL} if self._skills else set()) \
                         | ({notizen.TOOL} if self._notizen.werkzeug else set()) \
                         | ({nachrichten.TOOL} if self._post_specs() else set()) \
                         | ({nachschlagen.TOOL} if self._quellen else set())
@@ -5328,7 +5333,7 @@ class Agent:
                     if self._stop:
                         raise Cancelled()
                     self.toolbox.neu_gelesen = None
-                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file") else f"#{edits_done}"
+                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file", "adapter_version") else f"#{edits_done}"
                     if c["name"] in PROGRAM_TOOLS or c["name"] == "view_page":     # Programm-Ausgabe ändert sich: kein „Wiederholung“
                         state += "@" + ",".join(f"{p.id}:{p.seq}:{p.code}" for p in self.toolbox.programs.programs.values())
                     sig = c["name"] + json.dumps(c["arguments"], sort_keys=True) + state
@@ -5428,7 +5433,7 @@ class Agent:
                                 and not is_selftest_name(str(c["arguments"].get("path", ""))):
                             already_there = True
                         if r.ok and not sprache.beginnt(r.summary, "Datei ist schon so") and \
-                                c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file"):
+                                c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file", "adapter_version"):
                             edits_done += 1
                             report_mode = report_mode and chat_mode    # der Nutzer hat zugestimmt: doch ein Auftrag, also auch prüfen
                             geaendert_at = _step
@@ -5535,6 +5540,8 @@ class Agent:
                         self.emit({"turn": tid, **r.event})
                         if r.event.get("type") == "page_view" and self._sees_images():
                             page_shots.append(r.event)
+                    if r.ok and not self._stop and signatures[sig] <= 2 and (pruefung := self._adapter_nach_hochladen(tid, c, tool_stats)):
+                        r = ToolResult(r.text + pruefung, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                     if self.native_tools:
                         self.history.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"],
                                              "content": self._fremd(r.text)})
@@ -6419,6 +6426,16 @@ class Agent:
             return not any(gitchat.commit_plan(self.project.root, self._pending_commit.get("files"), GEHEIM_MUSTER))
         except (gitchat.GitError, OSError):
             return False
+
+    def _adapter_nach_hochladen(self, tid, c: dict, tool_stats) -> str:
+        """ioBroker-Adapter: Nach dem Hochladen startet die App den Repository-Checker selbst → Zusatz für das Modell."""
+        pr = c["name"] == "create_pull_request"
+        if not pr and not (c["name"] == "run_command" and _HOCHLADEN.search(str(c["arguments"].get("command", "")))):
+            return ""
+        if not self._adapter_specs() or not self.toolbox.adapter_check_faellig(pr):
+            return ""
+        r = self._run_step(tid, "adapter_check", {}, tool_stats)
+        return "" if self.toolbox.adapter_nein else "\n\n[After the upload AI Code Assistant started the ioBroker repository checker.]\n" + r.text
 
     def _braucht_commit(self, c: dict) -> str:
         """Setzt dieser Aufruf den zurückgestellten Commit voraus? "hoch" (hochladen), "zweig" (Zweig wechseln) oder ""."""

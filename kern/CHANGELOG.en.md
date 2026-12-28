@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.32.0 – December 28, 2026
+
+**New**
+- **Tools for ioBroker adapters:** AICA recognizes an adapter project by its `io-package.json` and brings three things for it. Nothing changes in other projects.
+  - **Version in one step:** `package.json`, `package-lock.json`, `io-package.json` with the news in eleven languages and the changelog in the README are changed together. A version that another open pull request already uses is skipped. If your branch has already raised the version, its entry is replaced instead of raising it again. If a release script sets the version, AICA only extends the changelog.
+  - **Check of the adapter files:** after a change, differing versions, missing languages, missing translations of the settings page and broken JSON are noticed right away.
+  - **Repository checker after the upload:** after `git push` or a new pull request AICA starts the official ioBroker checker for your branch. The model only fixes what its change caused and tells you about the rest. This needs Node.js.
+
 ## 0.31.6 – December 28, 2026
 
 **Fixed**

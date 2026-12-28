@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.32.0 – 28.12.2026
+
+**Neu**
+- **Werkzeuge für ioBroker-Adapter:** AICA erkennt ein Adapter-Projekt an der `io-package.json` und bringt dort drei Dinge mit. In anderen Projekten ändert sich nichts.
+  - **Version in einem Schritt:** `package.json`, `package-lock.json`, `io-package.json` mit Neuerungen in elf Sprachen und der Changelog in der README werden zusammen geändert. Eine Version, die schon ein anderer offener Pull-Request benutzt, wird übersprungen. Hat dein Zweig die Version schon erhöht, wird sein Eintrag ersetzt statt noch einmal erhöht. Setzt ein Release-Skript die Version, ergänzt AICA nur den Changelog.
+  - **Prüfung der Adapter-Dateien:** Nach einer Änderung fallen unterschiedliche Versionen, fehlende Sprachen, fehlende Übersetzungen der Einstellungsseite und kaputtes JSON sofort auf.
+  - **Repository-Checker nach dem Hochladen:** Nach `git push` oder einem neuen Pull-Request startet AICA den offiziellen ioBroker-Checker für deinen Zweig. Das Modell behebt nur, was seine Änderung verursacht hat, und nennt dir den Rest. Dafür braucht es Node.js.
+
 ## 0.31.6 – 28.12.2026
 
 **Behoben**
