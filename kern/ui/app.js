@@ -246,6 +246,7 @@ async function doRefresh(nr) {
   }
   queueItems = S.queue || []; queuePaused = !!S.queue_paused;
   renderQueue();
+  prLinks.auffrischen();
   kommentare.render();
   renderTaskRow();
   renderPost();
@@ -2995,6 +2996,11 @@ function turnCtx(id) {
   return t;
 }
 
+function zeigeAntwort(t, offen = false) {
+  t.text.innerHTML = md(t.textRaw, offen);
+  prLinks.antwort(t, t.text, t.textRaw);
+}
+
 // ---------- Arbeitsblock: alle Schritte eines Abschnitts zusammengeklappt, oben eine Live-Statuszeile ----------
 const READ_TOOLS = /^(read_file|github_read)$/;
 const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter|move_symbol|extract_function|restore_file)$/;
@@ -3105,6 +3111,7 @@ function handle(ev) {
       break;
     case "github_pr": {
       if (!ev.url) break;
+      prLinks.bestaetigteAdresse(turnCtx(ev.turn), ev.url);
       const c = el("div", "card");
       c.innerHTML = T`<div class="card-title">${ic("upload")} Pull-Request geöffnet</div>
         <div class="explain">Zweig <code>${esc(ev.branch)}</code> ist auf GitHub. Prüfe die Änderungen dort, bevor du zusammenführst.</div>
@@ -3270,8 +3277,9 @@ function handle(ev) {
       rw.title = T("Unterhaltung oder Code auf den Stand vor dieser Nachricht zurücksetzen, oder hier abzweigen");
       rw.onclick = () => rewindDialog(ev.turn);
       $("messages").appendChild(u);
-      const t = turnCtx(ev.turn);
+      const davor = [...turns.values()].at(-1), t = turnCtx(ev.turn);
       t.userText = ev.text;
+      prLinks.beginn(t, davor === t ? null : davor);
       setThinking(t, true);
       setBusy(true);
       scrollDown(true);
@@ -3281,19 +3289,19 @@ function handle(ev) {
       const t = turnCtx(ev.turn);
       if (!t.text) { workClose(t); t.text = el("div", "md"); t.textRaw = ""; t.el.appendChild(t.text); }
       t.textRaw += ev.delta;
-      if (!t.raf) t.raf = requestAnimationFrame(() => { t.raf = 0; if (t.text) t.text.innerHTML = md(t.textRaw, true); scrollDown(); });
+      if (!t.raf) t.raf = requestAnimationFrame(() => { t.raf = 0; if (t.text) zeigeAntwort(t, true); scrollDown(); });
       setThinking(t, false);
       break;
     }
     case "text_replace": {
       const t = turnCtx(ev.turn);
-      if (t.text) { t.textRaw = ev.text; t.text.innerHTML = md(t.textRaw); }
+      if (t.text) { t.textRaw = ev.text; zeigeAntwort(t); }
       break;
     }
     case "text_end": {
       const t = turnCtx(ev.turn);
       if (t.text) {
-        if (t.textRaw.trim()) { t.text.innerHTML = md(t.textRaw); workClose(t); t.lastText = t.textRaw; }
+        if (t.textRaw.trim()) { zeigeAntwort(t); workClose(t); t.lastText = t.textRaw; }
         else t.text.remove();
       }
       t.text = null;
@@ -3302,6 +3310,7 @@ function handle(ev) {
     case "step_start": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
+      prLinks.schritt(t, ev.label);
       const w = workOpen(t);
       w.steps += 1;
       w.tools = w.tools || {};
@@ -3530,6 +3539,8 @@ function handle(ev) {
           ${ev.text ? klarBox(ev.text) : ""}
           <div class="card-actions"><button class="btn ${heikel ? "" : "primary"}" data-a="ja">${m ? (heikel ? T("Trotzdem mergen") : T("Mergen")) : ev.action === "close" ? T("Schließen") : T("Kommentar senden")}</button>
           <button class="btn ${heikel ? "primary" : "danger"}" data-a="nein">Ablehnen</button></div>`;
+        prLinks.bestaetigt(turnCtx(ev.turn), ev.repo, ev.number);
+        prLinks.meldung(c.querySelector(".card-title"), ev.repo);
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
         c.innerHTML = T`<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${klar(ev.name)}</b></div>
@@ -3938,7 +3949,7 @@ function handle(ev) {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
       workClose(t);
-      if (t.text) { t.text.innerHTML = md(t.textRaw); t.text = null; }
+      if (t.text) { zeigeAntwort(t); t.text = null; }
       if (t.text && t.textRaw.trim()) t.lastText = t.textRaw;
       if (!ev.error && ev.result) { const rc = resultCard(ev.result); if (rc) { t.el.appendChild(rc); t.rc = rc; } }
       if (t.beweis) t.el.appendChild(t.beweis);      // Warteschlange: der Befund kam schon vor dem Ende
@@ -4517,6 +4528,7 @@ function renderTaskRow() {
     : T`${ic("branch")}<div>Du bist noch auf dem Zweig <b>${esc(g.branch)}</b>.<small>${g.changed ? T("Beim Neubeginn werden offene Änderungen dort als Commit gesichert, nur auf diesem PC.") : T("Beim Neubeginn bleibt sein Stand erhalten.")}</small></div>
        <button type="button" class="btn small" data-task="keep">Hier weitermachen</button>
        <button type="button" class="btn small" data-task="new">Neu von ${esc(base)}</button>`;
+  prLinks.meldung(row, g.github);
   row.hidden = false;
   row.querySelectorAll("[data-task]").forEach((b) => (b.onclick = () => taskAction(b)));
 }
@@ -4601,6 +4613,7 @@ function renderPrRow() {
     <button type="button" class="q-x" data-pr="seen" title="Gesehen: nicht mehr anzeigen" aria-label="Als gesehen ablegen">×</button>`;
   if (row._html === html) return;
   row._html = html; row.innerHTML = html;
+  prLinks.meldung(row.querySelector("div"), S.project.git.github);
   const on = (k, fn) => { const b = row.querySelector(`[data-pr="${k}"]`); if (b) b.onclick = () => fn(b); };
   on("show", () => openGithub());
   on("fix", (b) => prFix(prOpen(prNow()).map((i) => i.id), b));
@@ -4638,6 +4651,7 @@ function bindPr() {
   const box = $("hubPr");
   if (!box) return;
   box._html = prHtml();
+  prLinks.meldung(box.querySelector(".pr-head b"), S.project && S.project.git && S.project.git.github);
   box.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   box.querySelectorAll("[data-prfix]").forEach((b) => (b.onclick = () => prFix([b.dataset.prfix], b)));
   const on = (k, fn) => { const b = box.querySelector(`[data-pr="${k}"]`); if (b) b.onclick = () => fn(b); };
@@ -5095,7 +5109,7 @@ let sessionsTimer = 0;
 function onSessionsEvent() {
   clearTimeout(sessionsTimer);
   sessionsTimer = setTimeout(async () => {
-    try { const st = await api("/api/state" + (sicht ? `?sicht=${encodeURIComponent(sicht)}` : "")); S = lesenStand(st); renderSidebar(); renderLesen(); renderPost(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
+    try { const st = await api("/api/state" + (sicht ? `?sicht=${encodeURIComponent(sicht)}` : "")); S = lesenStand(st); prLinks.auffrischen(); renderSidebar(); renderLesen(); renderPost(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
   }, 150);
 }
 
@@ -5730,6 +5744,7 @@ function renderEnv(force) {
     const r = await api("/api/git/pull", {});
     toast(r.result.updated ? T`Aktualisiert: ${r.result.count} Datei(en) geändert.` : T("Schon auf dem neuesten Stand."));
   })));
+  prLinks.meldung($("envPanel").querySelector("[data-pr-nr]"), ghStatus().repo);
   $("envPanel").querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
 }
 
@@ -5929,7 +5944,7 @@ function envGhHtml() {
     .filter(Boolean).join(" · ") || T`<span class="ok">aktuell</span>`;
   const pr = prNow();
   return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo).replace("/", "/<wbr>")}</a>` : esc(st.remote)}<br>${state}${pr
-    ? T`<div>Pull-Request #${pr.number}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? T("Prüfungen laufen") : T("nichts offen")))}</a></div>` : ""}`;
+    ? `<div data-pr-nr>${T`Pull-Request #${pr.number}`}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? T("Prüfungen laufen") : T("nichts offen")))}</a></div>` : ""}`;
 }
 function envGhActions() {
   const st = ghStatus();
