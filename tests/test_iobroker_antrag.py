@@ -21,7 +21,7 @@ from test_iobroker_aufnahme import ANLEITUNG, _liste  # noqa: E402
 
 ROLLEN = "### Common\n* `state` - x\n### Values (numbers, read-only)\n" + "".join(f"* `value.r{i}` - x\n" for i in range(60)) + "* ~~`indicator.reachable`~~ - alt\n"
 MAIN = "const x = 1;\nsetTimeout(tick, 1000);\nadapter.setObject('a', {common: {role: 'value.erfunden'}});\nconst y = {role: 'state'};\n"
-GUT = "Icon ok:\nPASS | Icon unique\n- FAIL | Global timers used | main.js:2, fehlt.js:9 | Use this.setTimeout()\nFAIL | Ohne Ort | nirgends | egal\nNOTE | README short | README.md | Add more"
+GUT = "Icon ok:\nPASS | 1 | wonderful onStateChange\nSKIP | 3\n- FAIL | [2] | Global timers used | main.js:2, fehlt.js:9 | Use this.setTimeout()\nFAIL | Ohne Ort | nirgends | egal\nNOTE | README short | README.md | Add more"
 
 
 class Modell:
@@ -135,7 +135,7 @@ def test_precheck_confirms_findings_and_writes_the_report(lage):
     ev, text, ag = lage("/precheck", m, num_ctx=8192)
     assert ev[-1]["error"] is None and "**1 Fund zu beheben**" in text and "`main.js:2`" in text and "fehlt.js" not in text
     bericht = next(lage.daten.glob("AdapterReview_demo_*.md")).read_text(encoding="utf-8")
-    assert "- [x] Icon unique" in bericht and "- [ ] Global timers used" in bericht and "#### Not confirmed: Ohne Ort" in bericht
+    assert "- [x] Icon\n" in bericht and "[x] Timers" not in bericht and "onStateChange" not in bericht and "according to the model\n\nDynamic Object Validation" in bericht and "about these parts of the guide: File names" in bericht and "- [ ] Global timers used" in bericht and "#### Not confirmed: Ohne Ort" in bericht
     assert "AI Code Assistant with test-model" in bericht and "#### README short" in bericht
     assert "TaskCreate" not in "".join(m.gefragt) and any("Nie melden." in f for f in m.gefragt)
     assert any("2 | setTimeout(tick, 1000);" in f and "Claim: Global timers used" in f for f in m.gefragt)
@@ -152,6 +152,7 @@ def test_same_finding_from_two_parts_counts_once(lage, monkeypatch):
 def test_precheck_drops_what_the_second_look_rejects(lage):
     _, text, _ = lage("/precheck", Modell(urteil="URTEIL: FALSCH\nGRUND: no"))
     assert "**Keine offenen Funde**" in text and "Global timers" not in text
+    assert "- [x] Timers" in vorpruefung.letzter("demo")["bericht"]
 
 
 def test_fast_precheck_only_looks_at_old_findings(lage):
