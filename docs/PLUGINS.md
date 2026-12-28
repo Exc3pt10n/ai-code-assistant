@@ -1,0 +1,123 @@
+# Ein Plugin für AICA schreiben
+
+*[English version](PLUGINS.en.md)*
+
+Ein Plugin macht AICA in einem Fachgebiet besser, zum Beispiel bei ioBroker-Adaptern, SAP oder WordPress. Es arbeitet nur in passenden Projekten mit und lässt sich unter Einstellungen › Plugins abschalten. Diese Anleitung zeigt, wie du eines baust und einreichst.
+
+## Was in ein Plugin gehört
+
+Gut passt ein Gebiet mit eigenen Regeln, die ein Modell oft falsch macht oder die kein Compiler meldet. Programmiersprachen selbst bleiben im Kern, weil viele Projekte sie mischen.
+
+AICA lädt nur Plugins, die mit der App ausgeliefert werden. Ein Plugin hat alle Rechte der App, darum wird jedes vor der Aufnahme geprüft.
+
+## Schnell anfangen
+
+1. Kopiere [`docs/plugin-beispiel/sprachdateien`](plugin-beispiel/sprachdateien/__init__.py) nach `kern/plugins/` und benenne den Ordner um.
+2. Setze in der `__init__.py` `id` auf den Ordnernamen und `name` auf den angezeigten Namen.
+3. Trage den Ordner in `kern/plugins/__init__.py` bei `ORDNER` ein.
+4. Starte AICA aus dem Quelltext und öffne ein passendes Projekt. Unter Einstellungen › Plugins steht jetzt dein Plugin.
+
+Das Beispiel meldet, wenn ein Text nur in einer von mehreren JSON-Sprachdateien steht. Es zeigt eine Prüfung, eine Regel für das Modell und ein Werkzeug.
+
+## Aufbau
+
+Jedes Plugin ist ein Ordner mit einer `__init__.py`. Darin steht `PLUGIN`, ein Objekt deiner Unterklasse von `Plugin`. Pflicht sind `id`, `name`, `beschreibung`, `kann` und `passt`, alles andere ist freiwillig. Die genauen Angaben stehen als Kommentar in [`schnittstelle.py`](../kern/plugins/schnittstelle.py).
+
+```python
+class MeinPlugin(Plugin):
+    id = "meinplugin"
+    name = "Mein Gebiet"
+
+    def beschreibung(self): return sprache.t("Für Projekte mit …")
+    def kann(self): return [sprache.t("…")]
+    def passt(self, root): return (root / "erkennungsdatei.json").is_file()
+
+PLUGIN = MeinPlugin()
+```
+
+`passt` läuft oft. Sieh nur nach wenigen Dateien und gib ohne passendes Projekt `False` zurück.
+
+### Dem Modell etwas sagen
+
+| Anschluss | Wofür |
+|---|---|
+| `anweisung` | Regeln, die im ganzen Projekt gelten. Kurz halten, sie kosten bei jedem Auftrag Platz. |
+| `hinweis` | Zusatz, wenn der Auftrag etwas Bestimmtes verlangt |
+| `sprachregeln` | Regeln zu Dateien einer Sprache, auch wenn `passt` nicht zutrifft |
+| `auftragsregeln` | Regeln nach Dateiliste und Text des Auftrags |
+
+Alle bekommen, was sie brauchen, als Angaben, `anweisung` und `hinweis` eine `Lage`. Texte für das Modell sind immer englisch.
+
+### Prüfen
+
+| Anschluss | Wofür |
+|---|---|
+| `dateipruefung`, `dateifehler` | Eine Datei für sich prüfen |
+| `betrifft`, `befunde` | Zusammenhänge zwischen Dateien. Dateien nur über den übergebenen `Stand` lesen, nie direkt. |
+| `pruefprogramm` | Ein fremdes Prüfprogramm starten, über `Pruefung` |
+| `vergleiche` | Wie `pruefprogramm`, wenn das Programm auch den alten Stand braucht |
+| `pruefbefehl` | Befehl, der das Projekt nur übersetzt |
+| `alte_fehler` | Auf `False` setzen, wenn ältere Projekte viele solche Fehler haben |
+
+AICA prüft den Stand vor und nach der Änderung und meldet nur, was neu ist. Zwei Regeln folgen daraus:
+
+- Nenne im Text einer Meldung keine anderen Zeilennummern. Sonst gilt eine alte Meldung als neu, sobald sich Zeilen verschieben.
+- Melde lieber zu wenig. Das Modell versucht jede Meldung zu beheben, auch eine falsche.
+
+`Pruefung` bietet `projektprogramm` und `programm` (Programm finden), `dateien` (was geändert wurde), `vertraut`, `starte` (ausführen), `uebrige` (weitere Projektdateien) und `rel` (Pfad im Projekt). Programme aus dem Projektordner laufen nur, wenn der Nutzer dem Projekt vertraut.
+
+### Werkzeuge und Befehle
+
+Ein `Werkzeug` ruft das Modell auf. Trag es bei `werkzeuge` ein und beschreib es in `angebot` mit `funktion(…)`. Seine Funktion `lauf` bekommt als ersten Wert die `App` und gibt `ergebnis(…)` zurück, `anzeige` liefert den Text für die Oberfläche. Drei Schalter gibt es:
+
+- `aendert`: ändert Dateien im Projekt
+- `testlauf`: startet etwas im Wegwerf-Linux
+- `fremd`: liefert fremden Text, zum Beispiel den Inhalt einer Seite
+
+Ein `Befehl` ist ein „/name“ mit festem Ablauf, den der Nutzer eintippt. Er steht bei `befehle` und bekommt einen `Ablauf` mit `modell`, `schritt` (sichtbarer Schritt), `fragen` (ein Modellaufruf) und `helfer` (das Modell liest selbst nach). Mit `Abbruch` beendest du ihn mit einer Meldung.
+
+### Was die `App` kann
+
+| Bereich | Methoden |
+|---|---|
+| Projekt | `root`, `settings`, `lesen`, `schreiben`, `package_json` |
+| Git und GitHub | `git_fehlt`, `github`, `repository`, `zweig`, `pull_request_vorschlagen` |
+| Befehle | `befehl`, `gestoppt`, `verdecken` (Schlüssel unkenntlich machen), `kuerzen` |
+| Internet | `internet` |
+| Wegwerf-Linux | `linux`, `netz_erlaubt`, `im_linux`, `tunnel` |
+| Browser | `seite`, `seite_erlaubt`, `sieht_bilder` |
+
+Alles, was eine Zustimmung braucht, geht über die `App`. Sie fragt den Nutzer. Schreib nie selbst Dateien ins Projekt, starte keine Programme an ihr vorbei und öffne keine eigenen Verbindungen.
+
+### Weitere Anschlüsse
+
+| Anschluss | Wofür |
+|---|---|
+| `werke` | Ein `Nachschlagewerk` mit Namen einer Bibliothek, das AICA auf Wunsch lädt |
+| `testwerke` | Ein `Testwerk` für Tests, die ein Programm des Plugins ausführt |
+| `bausteine` | Ein `Baustein` ist ein Programm unter „Werkzeuge einrichten“ |
+| `sprachzeilen` | Einträge unter Einstellungen › Programmiersprachen |
+| `messumgebung` | Umgebungsvariablen für die Messaufgaben |
+| `nach_hochladen` | Ein eigenes Werkzeug nach `git push` oder einem neuen Pull-Request starten |
+
+## Texte
+
+Was der Nutzer sieht, steht deutsch in `sprache.t("…")` und englisch in `kern/texte_en.json`. Ein Test meldet fehlende Übersetzungen. Was das Modell liest, ist englisch und wird nicht übersetzt.
+
+## Testen
+
+Lege `tests/test_meinplugin.py` an und teste beides: dass echte Fehler gemeldet werden und dass richtige Dateien ohne Meldung bleiben. Probiere Prüfungen außerdem an einigen echten Projekten aus.
+
+```
+python -m pytest tests/test_meinplugin.py tests/test_plugins.py tests/test_sprache.py
+```
+
+`tests/test_plugins.py` prüft unter anderem, dass der Kern kein Plugin beim Namen kennt. Fehlt dir ein Anschluss, schlag ihn im Issue vor, statt den Kern für dein Plugin zu ändern.
+
+## Einreichen
+
+1. **Öffne zuerst ein [Issue](https://github.com/Exc3pt10n/ai-code-assistant/issues)** und beschreib das Gebiet. So klärt sich früh, ob es passt.
+2. **Warte die Vereinbarung ab.** AICA gibt es unter der AGPL und als kostenpflichtige Firmenlizenz. Fremder Code kann deshalb nur mit einer Vereinbarung übernommen werden, die beides erlaubt. Näheres steht in [`AICA.md`](../kern/lizenzen/AICA.md).
+3. **Öffne den Pull-Request** mit Plugin, Tests und Übersetzungen. Nenne darin, was du an echten Projekten geprüft hast und was nicht.
+
+Bringt dein Plugin fremde Bestandteile mit, müssen sie zu beiden Lizenzen passen, zum Beispiel MIT, BSD oder Apache 2.0. GPL und LGPL gehen nicht. Trag sie in `THIRD-PARTY-NOTICES.md` ein.

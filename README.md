@@ -129,7 +129,7 @@ Some features are [Windows only](docs/MANUAL.md#installation-on-linux-beta). mac
 
 ## Read more
 
-[Manual](docs/MANUAL.md) · [What has changed](kern/CHANGELOG.en.md) · [Privacy](docs/MANUAL.md#privacy-and-security) · [Report a vulnerability](SECURITY.md) · [For developers](docs/MANUAL.md#for-developers)<br>
+[Manual](docs/MANUAL.md) · [What has changed](kern/CHANGELOG.en.md) · [Privacy](docs/MANUAL.md#privacy-and-security) · [Report a vulnerability](SECURITY.md) · [Write a plugin](docs/PLUGINS.en.md) · [For developers](docs/MANUAL.md#for-developers)<br>
 In German: [Roadmap](ROADMAP.md) · [Comparison with Claude Code and Codex](docs/VERGLEICH.md)
 
 Found a bug or have an idea? Open an [issue](https://github.com/Exc3pt10n/ai-code-assistant/issues).
