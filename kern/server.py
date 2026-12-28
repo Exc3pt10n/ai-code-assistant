@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -57,7 +57,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
           "/nachrichten.js": "application/javascript", "/lesen.js": "application/javascript",
           "/markdown.js": "application/javascript", "/prlinks.js": "application/javascript",
-          "/galerie.js": "application/javascript",
+          "/galerie.js": "application/javascript", "/angebot.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
@@ -1318,6 +1318,14 @@ class App:
         self.open_project(str(dest))
         return str(dest)
 
+    def angebotene_datei(self, kennung: str, nr, sicht: str = "") -> Path:
+        """Datei aus einer Karte im Chat, auch in einer Unterhaltung, die nur gelesen wird."""
+        if sicht and sicht != self.session_id:
+            return angebot.finden(self.sessions.load(sicht).get("events") or [], kennung, nr)
+        with self.bus.lock:
+            events = [e for e in self.bus.log if e.get("type") == "angebot"]
+        return angebot.finden(events, kennung, nr)
+
     def reveal_project(self):
         """Aktuellen Projektordner im Explorer öffnen (nur diesen, nie beliebige Pfade)."""
         if not self.project or is_free_dir(self.project.root):
@@ -2293,11 +2301,36 @@ def make_handler(app: App):
                 if not m or m["kind"] != "image" or not m["mime"].startswith("image/") or "svg" in m["mime"]:
                     return self._send(404, b"not found", "text/plain")
                 return self._send(200, attachments.path(m["id"]).read_bytes(), m["mime"])
+            if u.path == "/api/angebot":
+                return self._datei(*((q.get(k) or [""])[0] for k in ("id", "nr", "sicht")))
             if u.path == "/api/browse":
                 return self._json(browse((q.get("path") or [""])[0]))
             if u.path == "/api/events":
                 return self._events((q.get("replay") or ["0"])[0] == "1", (q.get("sicht") or [""])[0])
             return self._send(404, b"not found", "text/plain")
+
+        def _datei(self, kennung: str, nr: str, sicht: str):
+            """Angebotene Datei zum Herunterladen, in Stücken und nie als Seite."""
+            try:
+                p = app.angebotene_datei(kennung, nr, sicht)
+                f = p.open("rb")
+            except (ValueError, OSError):
+                return self._send(404, b"not found", "text/plain")
+            with f:
+                rest = os.fstat(f.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(rest))
+                self.send_header("Content-Disposition", angebot.kopfzeile(p.name))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    while rest > 0 and (teil := f.read(min(rest, 1 << 20))):
+                        self.wfile.write(teil)
+                        rest -= len(teil)
+                except OSError:                 # abgebrochen
+                    pass
+                self.close_connection = self.close_connection or rest > 0
 
         def _events(self, replay: bool, sicht: str = ""):
             lesen = None
@@ -2361,6 +2394,11 @@ def make_handler(app: App):
                     return self._json({"ok": True, "path": app.new_project(str(b.get("name", "")))})
                 elif p == "/api/project/reveal":
                     app.reveal_project()
+                elif p in ("/api/angebot/pruefen", "/api/angebot/zeigen"):
+                    f = app.angebotene_datei(str(b.get("id", "")), b.get("nr"), str(b.get("sicht") or ""))
+                    if p.endswith("zeigen"):
+                        from . import diagnose
+                        diagnose.reveal(f)
                 elif p == "/api/tools/install":
                     # E1: fehlende Werkzeuge in den Datenordner laden (nur auf Knopfdruck des Nutzers)
                     ids = [str(x) for x in (b.get("ids") or [])][:10]

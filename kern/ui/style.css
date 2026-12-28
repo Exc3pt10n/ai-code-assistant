@@ -1511,3 +1511,12 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 .w560 .lese-bar > .ic { display: none; }
 .q-chat { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .access-btn:disabled { opacity: .55; cursor: default; }
+/* Dateien, die das Modell im Chat anbietet (angebot.js) */
+.of-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.of-row + .of-row, .offer .card-title + .of-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.of-row > .ic { flex: none; color: var(--muted); }
+.of-meta { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.of-name { font-weight: 600; }
+.of-info, .of-stand { font-size: 12.5px; color: var(--muted); }
+.of-stand { color: var(--ok, var(--text)); }
+.of-acts { display: flex; flex-wrap: wrap; gap: 8px; }

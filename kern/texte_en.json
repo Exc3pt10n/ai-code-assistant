@@ -2070,5 +2070,14 @@
  "Mit dem MSBuild aus Visual Studio übersetzen, ohne das Add-in in Office einzutragen (braucht die Office-Entwicklung in Visual Studio)": "Compile with MSBuild from Visual Studio without registering the add-in in Office (needs the Office development workload in Visual Studio)",
  "Neue Dateien erkennen, die in der Projektdatei fehlen und darum nie übersetzt würden": "Spot new files that are missing from the project file and would therefore never be compiled",
  "Menüband aus XML prüfen: fehlende oder falsch gebaute Methoden, bei denen ein Knopf sonst still nichts tut": "Check ribbon XML: missing or wrongly built methods that would otherwise leave a button silently doing nothing",
- "Dem Modell die Regeln für VSTO nennen, zum Beispiel zu C#-Fassung und Office-Objekten": "Tell the model the rules for VSTO, for example on the C# version and Office objects"
+ "Dem Modell die Regeln für VSTO nennen, zum Beispiel zu C#-Fassung und Office-Objekten": "Tell the model the rules for VSTO, for example on the C# version and Office objects",
+ "Es fehlt der Pfad der Datei.": "The path of the file is missing.",
+ "Dateien aus dem Ordner .git lassen sich nicht anbieten.": "Files from the .git folder cannot be offered.",
+ "{0} ist ein Ordner. Anbieten lassen sich nur Dateien, einen Ordner bitte vorher als ZIP packen.": "{0} is a folder. Only files can be offered, please pack a folder as a ZIP first.",
+ "Höchstens {0} Dateien auf einmal. Mehr bitte als ZIP packen.": "At most {0} files at once. Please pack more as a ZIP.",
+ "Dieses Angebot gibt es in der Unterhaltung nicht mehr.": "This file is no longer offered in the chat.",
+ "Die Datei gibt es nicht mehr: {0}": "The file no longer exists: {0}",
+ "Speichern ging nicht: {0}": "Saving failed: {0}",
+ "Biete Datei an: {0}": "Offer file: {0}",
+ "{0} Datei{1} angeboten": "{0} {0|file|files} offered"
 }

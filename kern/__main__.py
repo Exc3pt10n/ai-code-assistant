@@ -239,6 +239,11 @@ def main(argv=None):
                         return None
                     return res[0] if isinstance(res, (list, tuple)) else res
 
+                def save_file(self, kennung, nr, sicht=""):
+                    """Angebotene Datei speichern. Den Pfad wählt der Nutzer im Dialog, die Seite nennt nur das Angebot."""
+                    from . import angebot
+                    return angebot.dialog(app, webview, kennung, nr, sicht)
+
             app.native_window = True
             geo = window_geometry(app.settings.get("window") or {}, _screens(webview))
             win = webview.create_window("AI Code Assistant", url, js_api=Api(), width=geo["w"], height=geo["h"],
