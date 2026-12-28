@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.99 – 28.12.2026
+## 0.30.96 – 28.12.2026
 
 **Behoben**
 - **Screenshots vergrößern:** Ein Klick auf einen Screenshot öffnet ihn jetzt groß, im Chat und schon vor dem Absenden am Eingabefeld. Passt das Bild nicht ganz ins Fenster, zeigt ein zweiter Klick die Originalgröße, sehr hohe Bilder lassen sich scrollen. Das gilt auch für Fotos angesehener Webseiten.
