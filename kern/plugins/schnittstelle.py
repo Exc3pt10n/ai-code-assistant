@@ -21,6 +21,7 @@ class Werkzeug:
     anzeige: Callable[[dict], str]          # Angaben des Modells → kurzer Text für die Oberfläche
     aendert: bool = False                   # ändert Dateien im Projekt: gilt als Änderung, nicht bei reinen Prüfaufträgen
     testlauf: bool = False                  # startet etwas im Wegwerf-Linux und lässt das Projekt, wie es ist: auch bei Prüfaufträgen
+    fremd: bool = False                     # das Ergebnis enthält fremden Text, etwa den Inhalt einer Seite: AICA merkt sich daraus nichts
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,20 @@ class Pruefung:
         return lint._rel(self.root, pfad)
 
 
+class Stand:
+    """Projektdateien, wie sie vor oder nach der Änderung waren: stand(rel) → Text, None = gibt es da nicht."""
+
+    def __init__(self, root: Path, geaendert: dict[str, str | None]):
+        self._root, self._texte = root, geaendert
+        self.geaendert = tuple(geaendert)   # auch neue und gelöschte Dateien
+
+    def __call__(self, rel: str) -> str | None:
+        if rel not in self._texte:
+            return lies_datei(self._root, rel)
+        text = self._texte[rel]
+        return text.replace("\r\n", "\n").removeprefix("\ufeff") if text is not None else None
+
+
 class Plugin:
     id = ""                                 # Ordnername, auch in den Einstellungen gespeichert
     name = ""                               # Eigenname, wird nicht übersetzt
@@ -129,6 +144,8 @@ class Plugin:
     # Programme, die auch den alten Stand brauchen: je (Pruefung, Texte der geänderten Dateien) → (Name, Probleme als (Datei, Zeile,
     # Regel, Text)) oder None. Die App ruft sie für den Stand nach und, wenn es Probleme gibt, vor der Änderung auf und meldet, was neu ist.
     vergleiche: tuple[Callable, ...] = ()
+    # Nennt die App dem Modell auch Funde von `dateifehler`, die schon vor dem Auftrag da waren? Nur, wenn davon kaum eine Datei welche hat
+    alte_fehler = True
 
     def beschreibung(self) -> str:
         """Ein Satz für die Einstellungen: Wofür ist es, und wann ist es dabei?"""
@@ -194,8 +211,8 @@ class Plugin:
         return False
 
     def befunde(self, root: Path, lies: Callable[[str], str | None]) -> list[tuple[str, int, str]]:
-        """Probleme als (Datei, Zeile, englischer Text). Dateien nur über lies(rel) lesen: Die App ruft das für den Stand vor und nach
-        der Änderung auf und meldet, was neu ist."""
+        """Probleme als (Datei, Zeile, englischer Text). Dateien nur über lies(rel) lesen (`Stand`): Die App ruft das für den Stand vor
+        und nach der Änderung auf und meldet, was neu ist. Der Text darf keine anderen Zeilennummern nennen, sie verschieben sich."""
         return []
 
     def nach_hochladen(self, app: App, pull_request: bool) -> tuple[str, str] | None:
@@ -203,8 +220,8 @@ class Plugin:
         return None
 
 
-def ergebnis(text: str, kurz: str, ok: bool = True, detail: str = "", diff: str = "", event: dict | None = None):
-    """text: englisch, für das Modell. kurz: übersetzt, für die Oberfläche."""
+def ergebnis(text: str, kurz: str, ok: bool = True, detail: str = "", diff: str = "", event: dict | list[dict] | None = None):
+    """text: englisch, für das Modell. kurz: übersetzt, für die Oberfläche. event: was der Chat zusätzlich zeigt, etwa Fotos von Seiten."""
     from ..tools import ToolResult          # erst hier: tools.py lädt die Plugins
     return ToolResult(text, kurz, ok, detail, diff, event)
 
@@ -317,6 +334,11 @@ class App:
         return (124 if abgelaufen else code), self.verdecken(aus)
 
     # Browser
+    def seite(self, angabe: str) -> tuple[str, str]:
+        """Datei im Projekt oder Adresse auf diesem PC → (Adresse, Bereich für `seite_erlaubt`). webansicht.ViewError, wenn nicht erlaubt."""
+        from .. import webansicht
+        return webansicht.target(angabe, self._k.project)
+
     def seite_erlaubt(self, was: str, bereich: str) -> bool:
         """Darf die App diese Seite öffnen? „Immer“ gilt für den Bereich bis zum Neustart."""
         from ..backends import is_cloud_model

@@ -2070,5 +2070,20 @@
  "Mit dem MSBuild aus Visual Studio übersetzen, ohne das Add-in in Office einzutragen (braucht die Office-Entwicklung in Visual Studio)": "Compile with MSBuild from Visual Studio without registering the add-in in Office (needs the Office development workload in Visual Studio)",
  "Neue Dateien erkennen, die in der Projektdatei fehlen und darum nie übersetzt würden": "Spot new files that are missing from the project file and would therefore never be compiled",
  "Menüband aus XML prüfen: fehlende oder falsch gebaute Methoden, bei denen ein Knopf sonst still nichts tut": "Check ribbon XML: missing or wrongly built methods that would otherwise leave a button silently doing nothing",
- "Dem Modell die Regeln für VSTO nennen, zum Beispiel zu C#-Fassung und Office-Objekten": "Tell the model the rules for VSTO, for example on the C# version and Office objects"
+ "Dem Modell die Regeln für VSTO nennen, zum Beispiel zu C#-Fassung und Office-Objekten": "Tell the model the rules for VSTO, for example on the C# version and Office objects",
+ "Für Webseiten: Projekte mit eigenen HTML- oder CSS-Dateien.": "For web pages: projects with their own HTML or CSS files.",
+ "Fehler in HTML und CSS finden, die Browser stillschweigend übergehen: falsch geschachtelte Elemente, Tippfehler, fehlende Einheiten": "Find mistakes in HTML and CSS that browsers silently skip: wrongly nested elements, typos, missing units",
+ "Tote Links, fehlende Bilder und Sprungmarken im Projekt melden": "Report dead links, missing images and missing anchors in the project",
+ "CSS-Klassen finden, die nirgends definiert sind oder die keine Seite mehr benutzt": "Find CSS classes that are defined nowhere or that no page uses any more",
+ "Barrierefreiheit prüfen: Bildtexte, Beschriftungen von Feldern und Knöpfen, lesbare Farben": "Check accessibility: image texts, labels of fields and buttons, readable colors",
+ "Eine Seite in den Breiten von Handy, Tablet und PC ansehen und seitliches Scrollen erkennen": "View a page at phone, tablet and PC width and spot sideways scrolling",
+ "Auf Handy, Tablet und PC ansehen: {0}": "View on phone, tablet and PC: {0}",
+ "Handy": "Phone",
+ "Tablet": "Tablet",
+ "PC": "PC",
+ "scrollt seitlich": "scrolls sideways",
+ "scrollt seitlich: {0}": "scrolls sideways: {0}",
+ "passt in {0} Breiten": "fits at {0} widths",
+ "{0} Fehler in HTML und CSS": "{0} mistakes in HTML and CSS",
+ "1 Fehler in HTML und CSS": "1 mistake in HTML and CSS"
 }

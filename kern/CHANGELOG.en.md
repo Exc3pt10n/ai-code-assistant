@@ -2,6 +2,19 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.40.0 – December 28, 2026
+
+**New**
+- **Web as a plugin:** AICA now checks HTML and CSS after every change. It finds what browsers silently skip: wrongly nested or unclosed elements, misspelled properties, missing units and semicolons.
+- **Links, images and classes:** it also reports links and images without a target, wrong upper and lower case in file names, classes without a CSS rule and CSS classes that no page uses any more.
+- **Accessibility:** AICA looks for missing image texts, fields and buttons without a label, and colors that are hard to read.
+- **Phone, tablet and PC in one step:** AICA can view a page at three widths, shows you the pictures in the chat and names the element that makes it scroll sideways.
+
+Only problems that are new because of the change are reported. You can turn the plugin off under Settings › Plugins.
+
+**Fixed**
+- **Pages too wide on the phone:** when viewing a page at phone width, AICA did not notice that it scrolls sideways.
+
 ## 0.37.0 – December 28, 2026
 
 **New**
