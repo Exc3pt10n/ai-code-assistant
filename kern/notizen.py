@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import protokoll, sprache
+from . import plugins, protokoll, sprache
 from .config import data_dir, ersetzen
 from .github import scan_text
 
@@ -332,7 +332,7 @@ class ChatNotizen:
     def gelesen(self, name: str, args) -> None:
         """Nach jedem Werkzeug: Kam fremder Text in den Chat?"""
         cmd = str(args.get("command") or "") if isinstance(args, dict) else ""
-        if name in FREMDE_WERKZEUGE or name.startswith("mcp__"):
+        if name in FREMDE_WERKZEUGE | plugins.namen("fremd") or name.startswith("mcp__"):
             self._fremd = self._fremd or {"web_search": "Internet", "web_fetch": "Internet", "db_query": sprache.t("Datenbank"),
                                           "read_excel": "Excel", "check_excel": "Excel"}.get(
                 name, sprache.t("externes Werkzeug") if name.startswith("mcp__") else sprache.t("fremdes Projekt"))

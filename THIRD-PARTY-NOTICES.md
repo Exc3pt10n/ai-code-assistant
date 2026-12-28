@@ -14,6 +14,7 @@ Sie stehen unter ihren eigenen Lizenzen; die Lizenz von AI Code Assistant (LICEN
 | pycparser (Abhängigkeit von cffi) | BSD-3-Clause | https://github.com/eliben/pycparser |
 | Microsoft WebView2 SDK (Bibliotheken in pywebview) | BSD-3-Clause (Microsoft) | https://www.nuget.org/packages/Microsoft.Web.WebView2 |
 | sqlglot (SQL-Syntax vieler Dialekte prüfen und annähern) | MIT | https://github.com/tobymao/sqlglot |
+| mdn-data (Namen der CSS-Eigenschaften im Web-Plugin) | CC0-1.0 | https://github.com/mdn/data |
 | pyodbc (Datenbanken über ODBC) | MIT-0 | https://github.com/mkleehammer/pyodbc |
 | Microsoft Visual C++ Runtime (in Python und pyodbc) | Lizenzbedingungen von Microsoft, Weitergabe als Laufzeitbibliothek | https://visualstudio.microsoft.com/license-terms/ |
 | Inno Setup (Installationsprogramm) | Inno Setup License | https://jrsoftware.org/isinfo.php |

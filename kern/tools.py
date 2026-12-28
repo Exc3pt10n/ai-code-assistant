@@ -465,7 +465,10 @@ class ToolResult:
     ok: bool = True
     detail: str = ""           # aufklappbar in der Oberfläche
     diff: str = ""
-    event: dict | None = None  # optionales Zusatz-Ereignis für die Oberfläche
+    event: dict | list[dict] | None = None  # optionale Zusatz-Ereignisse für die Oberfläche
+
+    def ereignisse(self) -> list[dict]:
+        return self.event if isinstance(self.event, list) else [self.event] if self.event else []
 
 
 def _opcodes(a: list[str], b: list[str]) -> list[tuple]:
