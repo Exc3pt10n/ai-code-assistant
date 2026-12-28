@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.31.3 – 28.12.2026
+
+**Verbessert**
+- **Mehrere Screenshots als Galerie:** Sieht sich AICA in einem Auftrag mehrere Seiten an, stehen die Screenshots jetzt zusammen in einer Karte statt einzeln untereinander. Unter jedem Bild stehen Adresse, Breite und Ergebnis.
+- **Blättern im großen Bild:** Mit den Knöpfen oder den Pfeiltasten links und rechts gehst du durch alle Screenshots des Auftrags. Das geht auch bei mehreren Bildern, die du selbst angehängt hast.
+
 ## 0.31.2 – 28.12.2026
 
 **Behoben**
