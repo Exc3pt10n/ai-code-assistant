@@ -188,6 +188,13 @@ TOOL_SPECS = [
          "full_page": {"type": "boolean", "description": "Screenshot of the whole page instead of the first screen"},
          "steps": {"type": "array", "items": {"type": "object"}}},
         ["page"]),
+    _fn("offer_file",
+        "Offer finished files of this project to the user as a card in the chat, with buttons to save them anywhere and to show "
+        "them in the folder. Use it when the user asks for a file (offer, send, give, download) and when the result of "
+        "the task is a file they need outside the project, e.g. a built package, installer, export or report. Never start "
+        "a web server for this and do not copy files to Downloads. Not for source code you changed.",
+        {"paths": {"type": "array", "items": {"type": "string"}, "description": "Files in the project; pack a folder as ZIP first"}},
+        ["paths"]),
     _fn("git_status",
         "Git: current branch, distance to GitHub and all changed/new/deleted files with +/- lines. Use this "
         "instead of run_command for git status.", {}, []),
@@ -316,7 +323,7 @@ def tool_specs(settings) -> list[dict]:
     if not linux.an(settings):
         skip.add("run_in_linux")
     if settings.get("unattended"):
-        skip.add("view_page")      # H4: Messläufe öffnen keinen Browser
+        skip |= {"view_page", "offer_file"}      # H4: Messläufe öffnen keinen Browser, und niemand sieht die Karte
         skip |= GIT_CHANGE_TOOLS   # Vergleichsläufe committen nie
         skip.add("github_issue")   # fremder Text und der GitHub-Schlüssel nur, wenn jemand zusieht
         skip.add("ask_user")       # niemand da, der antworten könnte (z. B. Modellvergleich)
@@ -418,6 +425,9 @@ def tool_label(name: str, a: dict) -> str:
         return sprache.t("Lese Webseite {0}", a.get('url', ''))
     if name == "view_page":
         return f"{sprache.t('Bediene Webseite') if a.get('steps') else sprache.t('Sieh Webseite an')}: {a.get('page', '')}"
+    if name == "offer_file":
+        ps = a.get("paths")
+        return sprache.t("Biete Datei an: {0}", ", ".join(map(str, ps)) if isinstance(ps, list) else ps or "")
     if name == "git_status":
         return "Git: Status"
     if name == "git_diff":
@@ -455,7 +465,10 @@ class ToolResult:
     ok: bool = True
     detail: str = ""           # aufklappbar in der Oberfläche
     diff: str = ""
-    event: dict | None = None  # optionales Zusatz-Ereignis für die Oberfläche
+    event: dict | list[dict] | None = None  # optionale Zusatz-Ereignisse für die Oberfläche
+
+    def ereignisse(self) -> list[dict]:
+        return self.event if isinstance(self.event, list) else [self.event] if self.event else []
 
 
 def _opcodes(a: list[str], b: list[str]) -> list[tuple]:
@@ -2278,6 +2291,13 @@ class Toolbox:
                           event={"type": "page_view", "attachment": att["id"], "url": self._hide_token(res["url"]),
                                  "title": self._hide_token(res["title"]), "width": res["width"],
                                  "summary": webansicht.summary(res)})
+
+    def t_offer_file(self, paths) -> ToolResult:
+        from . import angebot
+        ereignis, namen = angebot.anbieten(self.project, paths)
+        return ToolResult(f"The user now sees a card in the chat to save {', '.join(namen)}. Do not repeat the path or explain "
+                          "how to copy the file; just say briefly what it is.",
+                          sprache.t("{0} Datei{1} angeboten", len(namen), "" if len(namen) == 1 else "en"), event=ereignis)
 
     @staticmethod
     def _verdeckter_wert(rel: str, neu: str, vorher: str) -> ToolResult | None:

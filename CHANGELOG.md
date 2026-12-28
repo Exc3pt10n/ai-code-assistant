@@ -2,6 +2,32 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.42.0 – 29.12.2026
+
+**Neu**
+- **Dateien im Chat zum Speichern:** Frag AICA nach einer Datei, etwa nach einem gebauten Paket. Sie erscheint dann als Karte im Chat, mit „Speichern unter …“ und „Im Ordner zeigen“. Bisher schlug AICA dafür einen lokalen Webserver oder eine Kopie nach „Downloads“ vor. Das geht mit allen Dateien aus dem Projektordner, auch später noch. Gespeichert wird immer der aktuelle Stand der Datei.
+
+**Behoben**
+- **Kein eigener Zweig nur für ein Paket:** Baute AICA ein Paket (`name-1.2.3.tgz`, `.whl` oder `.vsix`), legte es dafür einen neuen Git-Zweig an und nahm das Paket in den nächsten Commit mit. Solche Pakete zählen jetzt als erzeugte Dateien. In einen Commit von AICA kommen sie nur noch, wenn sie ausdrücklich genannt sind.
+
+## 0.41.0 – 29.12.2026
+
+**Neu**
+- **Anleitung für eigene Plugins:** [docs/PLUGINS.md](docs/PLUGINS.md) erklärt, wie man ein Plugin für AICA schreibt, testet und einreicht, mit einem lauffähigen Beispiel. Ausgeliefert werden weiter nur geprüfte Plugins, die mit AICA kommen.
+
+## 0.40.0 – 28.12.2026
+
+**Neu**
+- **Web als Plugin:** AICA prüft jetzt HTML und CSS nach jeder Änderung. Es findet, was Browser stillschweigend übergehen: falsch geschachtelte oder nicht geschlossene Elemente, Tippfehler bei Eigenschaften, fehlende Einheiten und Strichpunkte.
+- **Links, Bilder und Klassen:** Gemeldet werden auch Links und Bilder ohne Ziel, falsche Groß- und Kleinschreibung bei Dateinamen, Klassen ohne CSS-Regel und CSS-Klassen, die keine Seite mehr benutzt.
+- **Barrierefreiheit:** AICA achtet auf fehlende Bildtexte, Felder und Knöpfe ohne Beschriftung und schlecht lesbare Farben.
+- **Handy, Tablet und PC in einem Schritt:** AICA kann eine Seite in drei Breiten ansehen, zeigt dir die Bilder im Chat und nennt das Element, wegen dem sie seitlich scrollt.
+
+Gemeldet wird nur, was durch die Änderung neu dazukam. Abschalten lässt sich das Plugin unter Einstellungen › Plugins.
+
+**Behoben**
+- **Zu breite Seiten auf dem Handy:** Beim Ansehen in Handybreite merkte AICA nicht, wenn die Seite seitlich scrollt.
+
 ## 0.39.0 – 28.12.2026
 
 **Neu**

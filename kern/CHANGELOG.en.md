@@ -2,6 +2,32 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.42.0 – December 29, 2026
+
+**New**
+- **Files in the chat, ready to save:** ask AICA for a file, for example a package it has built. It then appears as a card in the chat with “Save as …” and “Show in folder”. Until now AICA suggested a local web server or a copy in “Downloads”. This works for every file in the project folder, also later on. What gets saved is always the current state of the file.
+
+**Fixed**
+- **No branch of its own just for a package:** when AICA built a package (`name-1.2.3.tgz`, `.whl` or `.vsix`), it created a new Git branch for it and put the package into the next commit. Such packages now count as generated files. They only go into a commit made by AICA when they are named explicitly.
+
+## 0.41.0 – December 29, 2026
+
+**New**
+- **Guide for your own plugins:** [docs/PLUGINS.en.md](https://github.com/Exc3pt10n/ai-code-assistant/blob/main/docs/PLUGINS.en.md) explains how to write, test and submit a plugin for AICA, with a working example. AICA still only ships reviewed plugins.
+
+## 0.40.0 – December 28, 2026
+
+**New**
+- **Web as a plugin:** AICA now checks HTML and CSS after every change. It finds what browsers silently skip: wrongly nested or unclosed elements, misspelled properties, missing units and semicolons.
+- **Links, images and classes:** it also reports links and images without a target, wrong upper and lower case in file names, classes without a CSS rule and CSS classes that no page uses any more.
+- **Accessibility:** AICA looks for missing image texts, fields and buttons without a label, and colors that are hard to read.
+- **Phone, tablet and PC in one step:** AICA can view a page at three widths, shows you the pictures in the chat and names the element that makes it scroll sideways.
+
+Only problems that are new because of the change are reported. You can turn the plugin off under Settings › Plugins.
+
+**Fixed**
+- **Pages too wide on the phone:** when viewing a page at phone width, AICA did not notice that it scrolls sideways.
+
 ## 0.39.0 – December 28, 2026
 
 **New**

@@ -11,9 +11,9 @@ import inspect
 from functools import lru_cache
 from pathlib import Path
 
-from .schnittstelle import Abbruch, Ablauf, App, Baustein, Lage, Nachschlagewerk, Plugin, Pruefung, Testwerk, Werkzeug, lies_datei
+from .schnittstelle import Abbruch, Ablauf, App, Baustein, Lage, Nachschlagewerk, Plugin, Pruefung, Stand, Testwerk, Werkzeug, lies_datei  # noqa: F401
 
-ORDNER = ("iobroker", "sap", "vsto", "wordpress")
+ORDNER = ("iobroker", "sap", "vsto", "wordpress", "web")
 
 
 @lru_cache(maxsize=1)
@@ -41,7 +41,7 @@ def _finde(name: str) -> tuple[Plugin, Werkzeug] | None:
 
 
 def namen(art: str = "") -> set[str]:
-    """Namen aller Werkzeuge, auch ausgeschalteter Plugins; art: nur „aendert“ oder „testlauf“."""
+    """Namen aller Werkzeuge, auch ausgeschalteter Plugins; art: nur „aendert“, „testlauf“ oder „fremd“."""
     return {w.name for p in alle() for w in p.werkzeuge if not art or getattr(w, art)}
 
 
@@ -168,11 +168,7 @@ def pruefen(root: Path, changes: dict, weg=frozenset()) -> list[tuple[str, list]
             continue
 
         def stand(i: int) -> list:
-            def lies(rel: str) -> str | None:
-                if rel not in changes:
-                    return lies_datei(root, rel)
-                text = changes[rel][i]
-                return text.replace("\r\n", "\n").removeprefix("\ufeff") if text is not None else None
+            lies = Stand(root, {rel: v[i] for rel, v in changes.items()})
             return [lint.Issue(p.name, rel, zeile, "", text) for rel, zeile, text in p.befunde(root, lies)]
         out.append((p.name, lint._new_only(stand(1), stand(0))))
     return out

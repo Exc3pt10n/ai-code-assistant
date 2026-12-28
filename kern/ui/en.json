@@ -1963,5 +1963,10 @@
  "Mit deinem GitHub-Konto. AICA legt dafür eine Kopie (Fork) des Repositorys in deinem Konto an, falls es noch keine gibt. Der Pull-Request ist öffentlich, wenn das Repository es ist.": "With your GitHub account. AICA creates a copy (fork) of the repository in your account if there is none yet. The pull request is public if the repository is.",
  "Änderung in <code>{0}</code>:": "Change in <code>{0}</code>:",
  "Danach als Kommentar:": "Then as a comment:",
- "Pull-Request öffnen": "Open pull request"
+ "Pull-Request öffnen": "Open pull request",
+ "Gespeichert: {0}": "Saved: {0}",
+ "Der Browser lädt die Datei herunter.": "The browser is downloading the file.",
+ "{0} Speichern unter …": "{0} Save as …",
+ "{0} Im Ordner zeigen": "{0} Show in folder",
+ "{0} Dateien für dich": "{0} files for you"
 }

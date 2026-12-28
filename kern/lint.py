@@ -479,7 +479,7 @@ def vorher_schon(changes: dict, plugins_aus=frozenset()) -> list[Issue]:
         if old is None or new is None or _is_selftest(rel):
             continue
         for p in plugins.angeschaltet(plugins_aus):
-            if name := p.dateipruefung(None, rel, new):
+            if p.alte_fehler and (name := p.dateipruefung(None, rel, new)):
                 out += [Issue(name, rel, ln, "", msg) for ln, msg in p.dateifehler(rel, new)]
     return out[:MAX_ISSUES]
 

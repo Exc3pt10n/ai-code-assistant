@@ -3448,6 +3448,14 @@ function handle(ev) {
       scrollDown();
       break;
     }
+    case "angebot": {                                 // angebot.js
+      const t = turnCtx(ev.turn), unten = restBelow() < 180;      // vorher messen: Die Karte ist oft höher
+      workClose(t);
+      t.el.appendChild(angebot.karte(ev));
+      setThinking(t, true);
+      scrollDown(unten);
+      break;
+    }
     case "permission": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
