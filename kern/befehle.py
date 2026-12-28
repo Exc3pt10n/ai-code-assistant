@@ -74,6 +74,14 @@ BUILTIN: dict[str, dict] = {
         "text": ("Erkläre{ziel} verständlich: wozu es da ist, wie es abläuft, welche Eingaben und Ergebnisse es gibt, "
                  "wer es aufruft und worauf man beim Ändern achten muss. Lies dafür den Code. Ändere keine Dateien."),
     },
+    "snapshot": {
+        "beschreibung": "Heutiges Verhalten einer Python-Funktion als Test festhalten, zum Beispiel vor einem Umbau",
+        "argumente": "<Funktion>",
+        "modus": "aendern",
+        "text": ("Halte das heutige Verhalten{ziel} in bleibenden Tests fest, im Testframework dieses Projekts, mit normalen Fällen und "
+                 "Grenzwerten. Die erwarteten Werte sind die, die der Code heute liefert: Führe ihn dafür aus. Ändere den "
+                 "Programmcode nicht. Fällt dir ein Ergebnis auf, das falsch wirkt, nenne es am Ende."),
+    },
     "impact": {
         "beschreibung": "Zeigen, was an einer Stelle hängt, sonst Importe im Kreis und unbenutzter Code (ohne Modell)",
         "argumente": "[Datei, Funktion, Klasse oder Tabelle]",
