@@ -23,7 +23,7 @@ def englisch(monkeypatch):
 
 def _aufrufe():
     """(Datei, Zeile, Text) aller Texte, die im Code übersetzt werden."""
-    for f in [*KERN.glob("*.py"), KERN / "aufgaben" / "__init__.py"]:
+    for f in [*KERN.glob("*.py"), *KERN.glob("plugins/**/*.py"), KERN / "aufgaben" / "__init__.py"]:
         for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if isinstance(n, ast.Call) and ast.unparse(n.func) == "sprache.t" and n.args:
                 yield from ((f.name, c.lineno, c.value, len(n.args) - 1) for c in [n.args[0]]

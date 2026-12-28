@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.34.0 – December 28, 2026
+
+**New**
+- **Plugins for special fields:** Settings › Plugins shows which fields AICA covers, what each plugin can do and whether it takes part in the open project. Each one can be turned off. ioBroker is the first, SAP will follow. The ioBroker tools themselves have not changed. All plugins come with AICA; the app does not load plugins from others.
+
 ## 0.33.0 – December 28, 2026
 
 **New**

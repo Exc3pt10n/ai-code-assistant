@@ -77,6 +77,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Ab hier neu:** An jeder eigenen Nachricht kannst du die Unterhaltung, den Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Was du selbst geändert hast, zeigt die App vorher.
 - **Zeilen kommentieren:** In der Änderungsansicht eine Zeile anklicken, Kommentar schreiben, mehrere sammeln und zusammen als einen Auftrag abschicken.
 - **Meldung, wenn fertig:** Windows meldet sich, wenn ein Auftrag fertig ist oder eine Rückfrage wartet. Nur, wenn das Fenster im Hintergrund ist, und abschaltbar.
+- **Plugins:** AICA bringt Fachgebiete mit, die nur in passenden Projekten mitarbeiten, bisher ioBroker-Adapter. Unter Einstellungen › Plugins siehst du, was sie können, und schaltest sie ab.
 - **Skills:** Ordner mit einer Anleitung (`SKILL.md`) aus `.claude/skills`, `.agents/skills`, `.aica/skills` oder für alle Projekte. Das Modell lädt sie bei Bedarf, du rufst sie mit `/name` auf; Skills aus einem Projekt gelten erst nach deiner Freigabe.
 - **Nachrichten zwischen Unterhaltungen:** Auf deine Bitte gibt das Modell ein Ergebnis an eine andere Unterhaltung weiter. Die Nachricht wartet dort, bis du sie bearbeiten lässt; von allein startet nichts, und sie ersetzt keine Freigabe. Nenne das Ziel beim Namen oder wähle mit `@` ein Projekt oder eine Unterhaltung aus. In ein anderes Projekt geht sie nur nach einer Rückfrage. Gibst du den Wortlaut vor („Schick der Unterhaltung Login diese Nachricht: …“), verschickt die App ihn sofort und ohne Modell.
 - **Notizen zum Projekt:** Das Modell merkt sich kurze Erkenntnisse, zum Beispiel welcher Testbefehl funktioniert, und kennt sie im nächsten Chat. Du siehst jede neue Notiz und kannst sie ändern, löschen oder die Funktion abschalten. In geplante Läufe gehen nur Notizen, die du geschrieben oder übernommen hast. Notizen liegen auf deinem Rechner, nicht im Projekt; was nach Zugangsdaten aussieht, wird nicht gespeichert.
@@ -233,7 +234,7 @@ Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wir
 
 ## Einstellungen (⚙)
 
-Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Skills, Helfer-Rollen, Datenbank, MCP-Server) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
+Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Plugins, Skills, Helfer-Rollen, Datenbank, MCP-Server) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
 - **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
@@ -345,8 +346,8 @@ kern/
   kleinfehler.py fehlende und überflüssige Importe, Format: Eindeutiges selbst beheben
   verschieben.py, auslagern.py, pyfluss.py   Funktionen verschieben, Zeilen in eine Funktion auslagern
   altneu.py     alte und neue Fassung einer Funktion mit gleichen Eingaben vergleichen, /snapshot
-  iobroker.py   ioBroker-Adapter: Version eintragen, Adapter-Dateien prüfen, Repository-Checker
-  iobroker_lauf.py  Adapter im Wegwerf-Linux in einem echten ioBroker starten
+  plugins/      Fachgebiete, die nur in passenden Projekten mitarbeiten; schnittstelle.py beschreibt, was ein Plugin liefern kann
+    iobroker/   ioBroker-Adapter: Version eintragen, Adapter-Dateien prüfen, Repository-Checker, Prüflauf im Wegwerf-Linux
   wirkung.py    /impact: Ketten von Abhängigkeiten, betroffene Tests, Importkreise, unbenutzter Code
   web.py, browsersuche.py   Internet-Recherche (Ollama-Websuche, SearXNG, lokales Browserfenster)
   diagnose.py   Fehlerbericht als ZIP (ohne Schlüssel)

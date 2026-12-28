@@ -1,4 +1,4 @@
-"""Prüflauf für Adapter in einem echten ioBroker (kern/iobroker_lauf.py). Der Test mit echtem Container lädt ioBroker von npm und
+"""Prüflauf für Adapter in einem echten ioBroker (kern/plugins/iobroker/lauf.py). Der Test mit echtem Container lädt ioBroker von npm und
 läuft nur mit KERN_LINUX_ECHT=1."""
 import json
 import os
@@ -11,10 +11,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import iobroker, iobroker_lauf as lauf, linux, webansicht  # noqa: E402
+from kern import linux, plugins, webansicht  # noqa: E402
+from kern.plugins.iobroker import lauf  # noqa: E402
 from kern.project import Project  # noqa: E402
 from kern.tools import Toolbox  # noqa: E402
 from test_core import FakeBackend, run_agent, settings  # noqa: E402
+from test_iobroker import ersetze  # noqa: E402
 
 AN = {"linux": True, "linux_abbild": linux.ABBILD}
 MAIN = """const utils = require("@iobroker/adapter-core");
@@ -103,7 +105,7 @@ def test_only_offered_for_adapters_with_linux(tmp_path):
     def da(r, **st):
         s = settings(tmp_path)
         s.update(**{**AN, **st})
-        return lauf.TOOL in {t["function"]["name"] for t in iobroker.specs(r, s)}
+        return lauf.TOOL in {t["function"]["name"] for t in plugins.specs(r, s)}
     assert da(root)
     assert not da(root, linux=False) and not da(root, work_mode="chat") and not da(tmp_path)
 
@@ -118,11 +120,11 @@ def test_model_is_told_what_to_do(tmp_path, monkeypatch, an, satz):
     be = FakeBackend([("iobroker_run", {}), "Er läuft."] if an else ["Das Linux ist aus."])
     gerufen = []
 
-    def gelaufen(self, **k):
+    def gelaufen(app, **k):
         from kern.tools import ToolResult
         gerufen.append(k)
         return ToolResult("The instance started and is still running.", "läuft")
-    monkeypatch.setattr(Toolbox, "t_iobroker_run", gelaufen)
+    ersetze(monkeypatch, lauf.TOOL, gelaufen)
     agent, _ = run_agent(p, tmp_path, be, "Prüfe bitte den aktuellen Stand des Adapters in einer ioBroker Instanz")
     assert satz in next(m["content"] for m in agent.history if m["role"] == "user")
     assert gerufen == ([{}] if an else [])

@@ -2052,5 +2052,10 @@
  "ioBroker startet nicht": "ioBroker does not start",
  "Einstellungsseite von {0}": "Settings page of {0}",
  "Einstellungsseite im Test-ioBroker": "Settings page in the test ioBroker",
- "Einstellungen › Arbeitsweise › Linux zum Testen": "Settings › Workflow › Linux for testing"
+ "Einstellungen › Arbeitsweise › Linux zum Testen": "Settings › Workflow › Linux for testing",
+ "Für Adapter: Projekte mit einer io-package.json.": "For adapters: projects with an io-package.json.",
+ "Neue Version samt Neuerungen in elf Sprachen und Changelog in einem Schritt eintragen": "Enter a new version with news in eleven languages and changelog in one step",
+ "Nach jeder Änderung Versionen, Übersetzungen und JSON der Adapter-Dateien prüfen": "Check versions, translations and JSON of the adapter files after every change",
+ "Nach dem Hochladen den ioBroker-Repository-Checker starten": "Start the ioBroker repository checker after an upload",
+ "Den Adapter in einem echten ioBroker starten (braucht das Linux zum Testen)": "Start the adapter in a real ioBroker (needs the Linux for testing)"
 }
