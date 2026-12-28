@@ -10,6 +10,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - **Kein eigener Zweig nur für ein Paket:** Baute AICA ein Paket (`name-1.2.3.tgz`, `.whl` oder `.vsix`), legte es dafür einen neuen Git-Zweig an und nahm das Paket in den nächsten Commit mit. Solche Pakete zählen jetzt als erzeugte Dateien. In einen Commit von AICA kommen sie nur noch, wenn sie ausdrücklich genannt sind.
 
+## 0.38.0 – 28.12.2026
+
+**Neu**
+- **Vorprüfung für das ioBroker-Repository (`/precheck`):** AICA lädt die offizielle Prüfanleitung und geht deinen Adapter Abschnitt für Abschnitt durch. Jeder Fund wird am Code nachgeprüft. Am Ende stehen die Funde im Chat und ein Bericht in der Form, die das Repository verlangt. Nach dem Beheben sieht `/precheck fast` nur die früheren Funde noch einmal an. Einen Objekt-Export prüfst du mit, indem du seinen Pfad anhängst. Ein großes Modell findet mehr und irrt sich seltener.
+- **Aufnahme beantragen (`/submit`):** AICA sieht nach, ob dein Adapter als Nächstes nach „latest“ oder nach „stable“ kann, prüft die Voraussetzungen und nennt, was noch fehlt. Passt alles, siehst du den fertigen Antrag im vollen Text. Erst nach deinem Ja öffnet AICA den Pull-Request.
+
 ## 0.37.2 – 28.12.2026
 
 **Geändert**

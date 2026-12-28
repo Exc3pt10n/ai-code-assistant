@@ -3567,6 +3567,16 @@ function handle(ev) {
           <button class="btn ${heikel ? "primary" : "danger"}" data-a="nein">Ablehnen</button></div>`;
         prLinks.bestaetigt(turnCtx(ev.turn), ev.repo, ev.number);
         prLinks.meldung(c.querySelector(".card-title"), ev.repo);
+      } else if (ev.kind === "vorschlag") {
+        c.dataset.what = ev.title;
+        c.innerHTML = T`<div class="card-title">${ic("upload")} Pull-Request an <b>${klar(ev.repo)}</b> öffnen?</div>
+          <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
+          <div class="explain">Mit deinem GitHub-Konto. AICA legt dafür eine Kopie (Fork) des Repositorys in deinem Konto an, falls es noch keine gibt. Der Pull-Request ist öffentlich, wenn das Repository es ist.</div>
+          <div class="explain">Änderung in <code>${klar(ev.file)}</code>:</div>${klarBox(ev.aenderung)}
+          <div class="explain">Beschreibung:</div>${klarBox(ev.body)}
+          ${ev.comment ? T`<div class="explain">Danach als Kommentar:</div>${klarBox(ev.comment)}` : ""}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Pull-Request öffnen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
         c.innerHTML = T`<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${klar(ev.name)}</b></div>

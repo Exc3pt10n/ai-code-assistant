@@ -4124,6 +4124,8 @@ class Agent:
             return review.auftrag(self, tid, shown, cmd)      # H5: feste Schritte ohne Werkzeuge
         if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "impact":
             return review.auftrag(self, tid, shown, cmd, lambda: self._wirkung(cmd["args"]))
+        if cmd is None and not atts and not self.free_chat() and (eigen := plugins.befehl(self.project.root, self.settings, text)):
+            return review.auftrag(self, tid, shown, {"name": eigen[0], "quelle": "eingebaut"}, ablauf=eigen[1])
         issue_text = ""
         if cmd is None and not atts and not self.settings.get("unattended") and not self.free_chat() and (satz := ghissues.verstehen(text)):
             cmd = befehle.expand(f"/issue {satz[0]}", self._skill_root())       # „Behebe Issue 591“: Pull-Request nur auf Wunsch
@@ -6236,9 +6238,10 @@ class Agent:
                           sprache.t("{0} Dateien, nur lesen", len(proj.files)),
                           event={"type": "open_suggestion", "path": str(path), "name": full})
 
-    def _run_helper(self, tid: str, sid: str, args: dict, calls_stats: list) -> ToolResult:
+    def _run_helper(self, tid: str, sid: str, args: dict, calls_stats: list, zeichen_max: int = 0) -> ToolResult:
         """C4: Unteraufgabe mit eigenem, frischem Gedächtnis. Der Helfer liest nur und gibt eine kurze
-        Zusammenfassung zurück – die gelesenen Dateien belegen so nicht das Gedächtnis des Hauptmodells."""
+        Zusammenfassung zurück – die gelesenen Dateien belegen so nicht das Gedächtnis des Hauptmodells.
+        zeichen_max: Der Bericht geht an die App statt ans Modell; `detail` ist dann er allein."""
         task = str(args.get("task") or "").strip()
         if not task:
             return ToolResult("Error: 'task' is empty. Describe the question for the helper.", sprache.t("Leerer Auftrag"),
@@ -6325,6 +6328,8 @@ class Agent:
         if not report:
             return ToolResult("The helper found no answer. Do the research yourself.", sprache.t("Helfer ohne Ergebnis"),
                               ok=False, detail="\n".join(log))
+        if zeichen_max:
+            return ToolResult("", sprache.t("Bericht nach {0} Schritten", steps), detail=report[:zeichen_max])
         room = min(3 * HELPER_REPORT if frei else HELPER_REPORT, max(3000, int(num_ctx * CHARS_PER_TOKEN * 0.07)))
         if len(report) > room:
             report = report[:room] + "\n[… report cut]"
