@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.38.0 – 28.12.2026
+## 0.36.0 – 28.12.2026
 
 **Neu**
 - **VSTO als Plugin:** AICA kennt sich jetzt mit Add-ins für Excel, Word, Outlook und PowerPoint aus, die mit den Visual Studio Tools for Office gebaut sind. Nach einer Änderung übersetzt es sie mit dem MSBuild aus Visual Studio, ohne das Add-in zu signieren oder in Office einzutragen. Dafür muss in Visual Studio die Office-Entwicklung installiert sein.

@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.38.0 – December 28, 2026
+## 0.36.0 – December 28, 2026
 
 **New**
 - **VSTO as a plugin:** AICA now knows add-ins for Excel, Word, Outlook and PowerPoint built with the Visual Studio Tools for Office. After a change it compiles them with MSBuild from Visual Studio, without signing the add-in or registering it in Office. This needs the Office development workload in Visual Studio.
