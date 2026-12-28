@@ -4219,6 +4219,8 @@ class Agent:
                     ohneauftrag.NOCHMAL_HINWEIS if letzte and ohneauftrag.nicht_verstanden(text) else "")
             if nachtrag:
                 report_note += ohneauftrag.RUECKMELDUNG_HINWEIS
+            if not cmd and self._post_specs() and nachrichten.gewuenscht(text):
+                report_note += nachrichten.HINWEIS
             err_block, err_items = ("", []) if free else fehlerstellen.context_block(self.project, text + att_text)
             hist_block, hist_info = ("", None) if free else verlauf.context_block(self.project.root, text)
             if hist_info:
@@ -4273,10 +4275,13 @@ class Agent:
             rn = None if (pr or kommentare) else codemod.parse_rename_request(text)
             mv = None if (pr or rn or kommentare) else codemod.parse_move_request(text)
             um = None if (pr or rn or mv or kommentare) else codemod.parse_umbau_request(text)
+            brief = nachrichten.wortlaut(text) if self._post_specs() and not (cmd or kommentare or atts) else None
             if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "snapshot" and not chat_mode:
                 fast_done, fast_test = self._festhalten(tid, cmd["args"], test_cmd, by_tests, tool_stats)
                 if fast_test is not None:
                     last_test = fast_test
+            elif brief:
+                fast_done = self._fast_nachricht(tid, *brief, tool_stats)
             elif pr or rn or mv or um:
                 fast_done, fast_test = (
                     self._fast_umbau(tid, *um, test_cmd, by_tests, tool_stats) if um else
@@ -5996,6 +6001,16 @@ class Agent:
         self._say(tid, msg)
         return True, result
 
+    def _fast_nachricht(self, tid, ziel: str, nachricht: str, tool_stats) -> bool:
+        """Der Nutzer gibt Ziel und Wortlaut vor: verschicken, ohne das Modell zu fragen."""
+        r = self._run_step(tid, nachrichten.TOOL, {"chat": ziel, "text": nachricht}, tool_stats)
+        if not r.ok and not sprache.beginnt(r.summary, "abgelehnt"):
+            self.history[-1]["content"] += f"\n\n[AI Code Assistant tried message_chat first: {r.text}]"
+            return False
+        self._say(tid, sprache.t("Die Nachricht wartet jetzt in der anderen Unterhaltung. Öffne sie und lass sie dort bearbeiten.") if r.ok else
+                  sprache.t("Gut, ich schicke nichts."))
+        return True
+
     def _fast_move(self, tid, mv: tuple[str, str], test_cmd, by_tests, tool_stats):
         """Reiner Verschieben-Auftrag: festes Werkzeug statt Modell (wie _fast_rename)."""
         src, dst = mv
@@ -6415,7 +6430,8 @@ class Agent:
         sid = uuid.uuid4().hex[:8]
         self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": name, "label": tool_label(name, args)})
         t0, gewartet = time.perf_counter(), self._wait_ms
-        r = self.toolbox.run(name, args)
+        r = self.postfach.ausfuehren(args, self.settings, self._post_ort(), self.toolbox.ask, self.toolbox.auftrag.text,
+                                     self._hat_geheimnis) if name == nachrichten.TOOL and self.postfach else self.toolbox.run(name, args)
         if name == "run_command":
             self._note_progress(r.text)
             self._stillstand_lauf(args, r)

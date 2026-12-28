@@ -371,3 +371,30 @@ def test_damaged_mailbox_is_set_aside(app):
                            "Schreib das Ergebnis aus der anderen Unterhaltung in eine Datei", "Let the thread sleep")]])
 def test_did_the_user_ask_for_it(text, ja):
     assert nachrichten.gewuenscht(text) is ja
+
+
+@pytest.mark.parametrize("text, soll", [
+    ("Schick der Unterhaltung Login-Fehler diese Nachricht: a.txt soll „b“ enthalten.", ("Login-Fehler", "a.txt soll „b“ enthalten.")),
+    ("Bitte sende folgende Nachricht an die Unterhaltung „Login: neu“: x", None),            # Doppelpunkt im Namen: das Modell
+    ("Schreib dem Chat „Login Fehler“ folgendes: Zeile 1\nZeile 2", ("Login Fehler", "Zeile 1\nZeile 2")),
+    ("Send this message to the chat Login: rename x", ("Login", "rename x")),
+    ("Send the chat Login the following message: rename x", ("Login", "rename x")),
+    ("Schick der Unterhaltung Login: eine Zusammenfassung", None),                           # kein Wortlaut, das schreibt das Modell
+    ("Behebe den Fehler und schick der Unterhaltung Login diese Nachricht: fertig", None),
+    ("Schick der Unterhaltung Login diese Nachricht", None)])
+def test_recognizes_a_message_given_word_for_word(text, soll):
+    assert nachrichten.wortlaut(text) == soll
+
+
+def test_given_text_is_sent_without_the_model(app):
+    chat(app, "ziel", "Login-Fehler")
+    assert not turn(app, "Schick der Unterhaltung Login-Fehler diese Nachricht: a.txt soll „b“ enthalten.")
+    n, = nachrichten.wartend("ziel")
+    assert n["text"] == "a.txt soll „b“ enthalten." and (app.root / "a.txt").read_text(encoding="utf-8") == "a\n"
+    assert not app.backend.seen and "wartet jetzt" in app.agent.history[-1]["content"]
+
+
+def test_unknown_chat_still_asks_the_user(app):
+    chat(app, "ziel", "Login-Fehler")
+    frage, = turn(app, "Schick der Unterhaltung Kasse diese Nachricht: hallo", antwort="ziel:0")
+    assert not frage["gefunden"] and nachrichten.wartend("ziel")[0]["text"] == "hallo"
