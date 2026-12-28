@@ -1813,6 +1813,8 @@
  "Unterhaltung nicht gefunden": "Chat not found",
  "Nicht gesendet: Der Text sieht nach Zugangsdaten aus": "Not sent: the text looks like credentials",
  "Nachricht hinterlegt": "Message delivered",
+ "Die Nachricht wartet jetzt in der anderen Unterhaltung. Öffne sie und lass sie dort bearbeiten.": "The message is now waiting in the other chat. Open it and let the model work on it there.",
+ "Gut, ich schicke nichts.": "All right, I won't send anything.",
  "Sieht nach, welche Unterhaltungen es gibt": "Looks up the other chats",
  "Nachricht an „{0}“": "Message to “{0}”",
  "Nachricht aus {0}": "Message from {0}",

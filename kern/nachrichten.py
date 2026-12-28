@@ -71,6 +71,35 @@ def gewuenscht(text: str) -> bool:
     return any(_an_empfaenger(s) or _an_unterhaltung(s) for s in _bitten(text))
 
 
+# „Schick der Unterhaltung Login diese Nachricht: …“: Ziel und Wortlaut stehen fest, das braucht kein Modell. Gesehen
+# 28.12.2026 (qwen3.5:4b): Das Modell verschickte nichts, sondern erledigte selbst, worum die Nachricht bat.
+_WORTLAUT = re.compile(
+    r"\s*(?:bitte\s+|please\s+)?(?:"
+    r"(?:schick|sende?|schreib)e?\s+(?:bitte\s+)?(?:an\s+)?(?:der|dem|die|den)\s+(?:unterhaltung|chat|sitzung)\s+(?P<de>[^:\n]{1,120}?)\s+"
+    r"(?:(?:diese|folgende)\s+nachricht|folgendes|diesen\s+text)|"
+    r"(?:schick|sende?|schreib)e?\s+(?:bitte\s+)?(?:(?:diese|folgende)\s+nachricht|folgendes|diesen\s+text)\s+an\s+(?:die|den)\s+"
+    r"(?:unterhaltung|chat|sitzung)\s+(?P<de2>[^:\n]{1,120}?)|"
+    r"send\s+(?:the\s+)?(?:chat|conversation|session)\s+(?P<en>[^:\n]{1,120}?)\s+(?:this|the\s+following)\s+(?:message|text)|"
+    r"send\s+(?:this|the\s+following)\s+(?:message|text)\s+to\s+(?:the\s+)?(?:chat|conversation|session)\s+(?P<en2>[^:\n]{1,120}?)"
+    r")\s*:\s*(?P<text>\S.*)", re.I | re.S)
+
+
+def wortlaut(text: str) -> tuple[str, str] | None:
+    """(Ziel, Nachricht), wenn der ganze Auftrag nur daraus besteht, einen vorgegebenen Text zu verschicken."""
+    m = _WORTLAUT.fullmatch(text or "")
+    if not m:
+        return None
+    roh = next(m[k] for k in ("de", "de2", "en", "en2") if m[k]).strip()
+    ziel = roh.strip(" \"'„“”»«")
+    if roh[0] in "\"„“»«" and roh[-1] not in "\"“”»«":        # der Doppelpunkt gehört noch zum Namen
+        return None
+    return (ziel, m["text"].strip()) if ziel else None
+
+
+HINWEIS = ("\n[The user wants something passed on to another chat: call message_chat with the name of that chat and the text. What the "
+           "message asks for is the job of that chat, do not do it here.]")
+
+
 def _an_empfaenger(satz: str) -> bool:
     if not _VERB.search(satz):
         return False

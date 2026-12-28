@@ -158,6 +158,7 @@ class Project:
         """Gleicht den Index mit der Platte ab. Billig, wenn sich nichts geändert hat."""
         t0 = time.perf_counter()
         changed = added = removed = 0
+        anders: list[str] = []
         alle = self._list_paths()
         self.mappen = sorted((p for p in alle if p.lower().endswith((".xlsx", ".xlsm"))
                               and not p.rsplit("/", 1)[-1].startswith("~$")), key=lambda p: (p.count("/"), p))[:200]
@@ -188,6 +189,7 @@ class Project:
                 digest = _hash_bytes(data)
                 if e and e.digest == digest and e.outline is not None:
                     e.size, e.mtime = st.st_size, st.st_mtime
+                    anders.append(rel)       # zwischendurch vielleicht anders: ein Sprachserver kennt dann den falschen Stand
                     continue
                 text = data.decode("utf-8", "replace")
                 ol = self._outline_cache.get(digest)
@@ -198,6 +200,7 @@ class Project:
                         ol = []
                     self._outline_cache[digest] = ol
                 self.files[rel] = FileEntry(rel, st.st_size, st.st_mtime, digest, text.count("\n") + 1, ol)
+                anders.append(rel)
                 if e:
                     changed += 1
                 else:
@@ -205,11 +208,15 @@ class Project:
             for rel in list(self.files):
                 if rel not in seen:
                     del self.files[rel]
+                    anders.append(rel)
                     removed += 1
             if changed or added or removed:
                 self.version += 1
         self.indexed = True
         self.last_index_ms = (time.perf_counter() - t0) * 1000
+        if anders:
+            from . import sprachserver       # lädt selbst dieses Modul
+            sprachserver.nachziehen(self.root, anders)
         if changed or added or removed:
             try:
                 self.save_cache()

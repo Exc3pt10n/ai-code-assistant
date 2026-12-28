@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kern import lint, sprachserver  # noqa: E402
+from kern.project import Project  # noqa: E402
 
 ECHT = bool(os.environ.get("KERN_LSP_ECHT"))
 need_pyright = pytest.mark.skipif(not ECHT and not shutil.which("pyright-langserver"), reason="pyright nicht installiert")
@@ -101,6 +102,32 @@ def test_echtes_pyright_verwendungen_und_typfehler(tmp_path, echt):
     assert [(i.line, i.code) for i in issues if i.tool == "Sprachserver"] == [(5, "reportArgumentType")]
 
 
+@need_pyright
+def test_aenderungen_von_aussen_ergeben_keine_falschen_fehler(tmp_path, echt):
+    """Gesehen 28.12.2026: Nach `git checkout` oder einer Änderung im Editor kannte pyright den neuen Stand nicht."""
+    preise, lager = "def rabatt():\n    return 1\n", "import preise\n\nprint(preise)\n"
+    neu = lager.replace("import preise\n", "import preise\nfrom preise import eilig\n", 1)
+    _write(tmp_path, {"preise.py": preise, "lager.py": lager})
+    p = Project(str(tmp_path))
+    p.refresh()
+
+    def fehler(**mehr):
+        _used, issues = sprachserver.type_errors(tmp_path, {"lager.py": (lager, neu), **mehr}, {"lager.py": None})
+        return [msg for rel, _ln, _code, msg in issues if rel == "lager.py"]
+    assert fehler() and "eilig" in fehler()[0]
+    mit = preise + "\n\ndef eilig():\n    return 2\n"
+    # beide Dateien in einem Auftrag, die benutzende zuerst
+    (tmp_path / "preise.py").write_text(mit, encoding="utf-8")
+    assert fehler(**{"preise.py": (preise, mit)}) == []
+    # der Server hat preise.py jetzt offen; von außen zurückgesetzt und wieder ergänzt
+    (tmp_path / "preise.py").write_text(preise, encoding="utf-8")
+    p.refresh()
+    assert fehler()
+    (tmp_path / "preise.py").write_text(mit, encoding="utf-8")
+    p.refresh()
+    assert fehler() == []
+
+
 @need_ts
 def test_echter_typescript_server_verwendungen_und_typfehler(tmp_path, echt):
     cmd = sprachserver.find_server("ts", tmp_path)
@@ -114,6 +141,20 @@ def test_echter_typescript_server_verwendungen_und_typfehler(tmp_path, echt):
     new = old.replace("doppelt(2)", "doppelt('zwei')")
     used, issues = lint.check(tmp_path, {"src/app.ts": (old, new)}, lsp=True)
     assert [(i.line, i.code) for i in issues if i.tool == "Sprachserver"] == [(3, "2345")], issues
+
+
+@need_ts
+def test_typescript_ohne_fehler_wartet_nicht_auf_das_zeitlimit(tmp_path, echt):
+    """Gesehen 28.12.2026: Ohne neue Meldungen lief das Zeitlimit ab; nach zwei Prüfungen galt der Server als kaputt."""
+    alt = "export const y: number = 1;\n"
+    _write(tmp_path, {"tsconfig.json": '{"compilerOptions": {"strict": true}}\n', "a.ts": alt})
+    for i in range(4):
+        t0 = time.monotonic()
+        used, issues = sprachserver.type_errors(tmp_path, {"a.ts": (alt, alt + f"export const z{i} = {i};\n")}, {"a.ts": None})
+        assert used and not issues
+        assert not i or time.monotonic() - t0 < 5
+    _used, issues = sprachserver.type_errors(tmp_path, {"a.ts": (alt, alt + "export const s: string = 1;\n")}, {"a.ts": None})
+    assert [(ln, code) for _rel, ln, code, _msg in issues] == [(2, "2322")]
 
 
 @need_pyright

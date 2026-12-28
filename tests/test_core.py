@@ -837,6 +837,24 @@ def _fake_github(tmp_path, version, extra_files=None, token=None):
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
+def test_update_works_with_an_expired_key(tmp_path, monkeypatch):
+    from kern import umleitung, updater
+    srv, api = _fake_github(tmp_path, "9.9.9")
+    echt, gefragt = umleitung.oeffnen, []
+
+    def oeffnen(req, timeout):
+        gefragt.append(req.get_header("Authorization"))
+        if gefragt[-1]:
+            raise urllib.error.HTTPError(req.full_url, 401, "Bad credentials", {}, None)
+        return echt(req, timeout)
+    monkeypatch.setattr(umleitung, "oeffnen", oeffnen)
+    try:
+        assert updater.check("o/kern", "abgelaufen", api)["available"]
+        assert gefragt == ["Bearer abgelaufen", None]
+    finally:
+        srv.shutdown()
+
+
 def test_update_check_and_install(tmp_path, monkeypatch):
     from kern import unterschrift, updater
     monkeypatch.setattr(unterschrift, "OEFFENTLICH", ())        # Unterschrift: siehe test_unterschrift.py
@@ -6213,3 +6231,41 @@ def test_js_frame_early_close_and_async_wirft(tmp_path):
     r = subprocess.run(["node", "_selbsttest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30,
                        encoding="utf-8")
     assert r.returncode == 0 and "5 von 5 Pr" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("nutzer, kaputt", [
+    ('from laden import preise\n\n\ndef text(m):\n    return "mit rabatt" if preise.nachlass(m) else "ohne rabatt"   # rabatt\n', False),
+    ("from laden.lager import rabatt\n\nprint(rabatt(1))\n", False),                # zieht um: aus einem anderen Modul
+    ("rabatt = 3\nprint(rabatt)\n", False),
+    ("from laden.preise import rabatt\n", True),
+    ("from .preise import rabatt as r\n", True),
+    ("from .preise import *\n\nprint(rabatt(1))\n", True),
+    ("from laden import preise as p\n\nprint(p.rabatt(1))\n", True),
+    ("import laden.preise\n\nprint(laden.preise.rabatt(1))\n", True),
+    ("import laden.preise as q\n\nprint(q.rabatt(1))\n", True),
+    ('from unittest import mock\n\nmock.patch("laden.preise.rabatt")\n', True)])
+def test_lint_exports_python_only_real_uses_count(tmp_path, nutzer, kaputt):
+    from kern import lint
+    (tmp_path / "laden").mkdir()
+    alt, neu = "def rabatt(m):\n    return m\n", "def nachlass(m):\n    return m\n"
+    (tmp_path / "laden/preise.py").write_text(neu, encoding="utf-8")
+    (tmp_path / "laden/lager2.py").write_text(nutzer, encoding="utf-8")
+    assert bool(lint.lint_exports(tmp_path, {"laden/preise.py": (alt, neu)})[1]) is kaputt
+
+
+def test_lint_exports_js_ignores_sentences_and_finished_moves(tmp_path):
+    from kern import lint
+    alt = "export function rabatt(m) { return m; }\nexport const x = 1;\n"
+    ohne, dort = "export const x = 1;\n", "export function rabatt(m) { return m; }\n"
+    (tmp_path / "preise.ts").write_text(ohne, encoding="utf-8")
+    nutzer = tmp_path / "app2.ts"
+
+    def funde(text, ch=None):
+        nutzer.write_text(text, encoding="utf-8")
+        return len(lint.lint_exports(tmp_path, {"preise.ts": (alt, ohne), **(ch or {})})[1])
+    assert funde("import { x } from './preise';\nconsole.log('mit rabatt', x);\n") == 0
+    assert funde("import { rabatt } from './preise';\nrabatt(1);\n") == 1
+    (tmp_path / "lager.ts").write_text(dort, encoding="utf-8")
+    um = {"lager.ts": (None, dort)}
+    assert funde("import { x } from './preise';\nimport { rabatt } from './lager';\nrabatt(x);\n", um) == 0
+    assert funde("import { x,\n  rabatt } from './preise';\nrabatt(x);\n", um) == 1

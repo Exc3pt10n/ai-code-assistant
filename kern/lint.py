@@ -985,6 +985,61 @@ def _js_importers(root: Path, rel: str, changes: dict) -> list[str]:
     return sorted(r for r, t in others.items() if pat.search(t))
 
 
+def _ohne_saetze(text: str) -> str:
+    """Texte wie "mit rabatt" weglassen. Ein Name, der allein in Anführungszeichen steht, bleibt: Er kann ein Aufruf sein."""
+    return re.sub(r"""'[^'\n]*'|"[^"\n]*\"""", lambda m: '""' if re.search(r"\s", m[0]) else m[0], text)
+
+
+def _py_benutzt(text: str, rel: str, name: str) -> bool:
+    """Holt diese Datei `name` noch aus der Datei `rel`? Gleichlautende Texte, Kommentare und Namen aus anderen Modulen zählen
+    nicht. Gesehen 28.12.2026: Nach einer richtigen Umbenennung hielt der Text "mit rabatt" das Modell vier Runden auf."""
+    import ast
+    try:
+        baum = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return bool(re.search(rf"\b{re.escape(name)}\b", text))
+    teile = rel[:-3].split("/")
+    paket = teile[-1] == "__init__"
+    modul = teile[-2] if paket and len(teile) > 1 else teile[-1]
+    module, stern, knoten = {modul}, False, list(ast.walk(baum))
+    for n in knoten:
+        if isinstance(n, ast.ImportFrom):
+            davon = (n.module or "").split(".")[-1] == modul or paket and not n.module
+            for a in n.names:
+                if davon and a.name == name:
+                    return True
+                stern = stern or davon and a.name == "*"
+                if a.name == modul:
+                    module.add(a.asname or a.name)
+        elif isinstance(n, ast.Import):
+            module |= {a.asname for a in n.names if a.asname and a.name.split(".")[-1] == modul}
+    for n in knoten:
+        if isinstance(n, ast.Attribute) and n.attr == name and (
+                getattr(n.value, "id", None) in module or getattr(n.value, "attr", None) == modul):
+            return True
+        if stern and isinstance(n, ast.Name) and n.id == name:
+            return True
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.search(rf"\b{re.escape(modul)}[.:]{re.escape(name)}\b", n.value):
+            return True                      # mock.patch("shop.preise.rabatt")
+    return False
+
+
+def _js_umgezogen(changes: dict, rel: str, name: str) -> bool:
+    """Bietet eine andere geänderte Datei den Namen neu an?"""
+    return any(r != rel and n is not None and r.lower().endswith(_JS_EXT + (".ts", ".tsx", ".jsx")) and not _is_selftest(r)
+               and name in js_exports(n)[0] and name not in js_exports(o or "")[0] for r, (o, n) in changes.items())
+
+
+def _js_holt(text: str, rel: str, name: str) -> bool:
+    """`import { name } from "…/rel"` oder das Gleiche mit require oder export."""
+    stamm = os.path.basename(rel).rsplit(".", 1)[0]
+    if stamm == "index" and os.path.dirname(rel):
+        stamm = os.path.basename(os.path.dirname(rel))
+    pfad = rf"""['"](?:[^'"\n]*/)?{re.escape(stamm)}(?:\.\w+)?['"]"""
+    return any(re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", m[1] or m[2]) for m in re.finditer(
+        rf"(?:import|export)\b([^;'\"]*?)\bfrom\s*{pfad}|(?:const|let|var)\s*(\{{[^}}]*\}})\s*=\s*require\s*\(\s*{pfad}", text))
+
+
 def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     """Fallen Namen weg, die eine Datei vorher angeboten hat, oder ändert sich die Form des Exports, bricht jeder
     Aufrufer – auch wenn der Code in der Datei selbst stimmt (gesehen: `module.exports = { Verteiler }` wurde zu
@@ -1033,8 +1088,9 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                     if r != rel and n2 is not None and r.lower().endswith(_JS_EXT + (".ts", ".tsx", ".jsx")) \
                             and not _is_selftest(r):
                         others[r] = n2
-                others = {r: _strip_comments("cs", t) for r, t in others.items()}    # //- und /* */-Kommentare
-                gone = [x for x in gone if any(re.search(r"\b" + re.escape(x) + r"\b", t) for t in others.values())]
+                others = {r: _ohne_saetze(_strip_comments("cs", t)) for r, t in others.items()}    # //- und /* */-Kommentare
+                gone = [x for x in gone if any(_js_holt(t, rel, x) if _js_umgezogen(changes, rel, x) else
+                                               re.search(r"\b" + re.escape(x) + r"\b", t) for t in others.values())]
             for name in gone if report_names else ():
                 issues.append(Issue(sprache.t("Schnittstelle"), rel, n_line or 1, "",
                                     f"`{name}` was exported before and is no longer exported – callers break." + keep))
@@ -1054,8 +1110,7 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                 if r != rel and n2 is not None and r.endswith(".py") and not _is_selftest(r):
                     others[r] = n2
             for name in gone:
-                pat = re.compile(r"\b" + re.escape(name) + r"\b")
-                if not any(pat.search(t) for t in others.values()):
+                if not any(_py_benutzt(t, rel, name) for t in others.values()):
                     continue
                 issues.append(Issue(sprache.t("Schnittstelle"), rel, 1, "",
                                     f"`{name}` (function/class) existed before and is gone now – imports and calls "
@@ -1072,7 +1127,7 @@ def lint_exports(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
                 if r != rel and n2 is not None and r.lower().endswith(ext) and not _is_selftest(r):
                     others[r] = n2
             # Ein Kommentar wie „// brutto() wurde entfernt“ ist keine Verwendung
-            others = {r: _strip_comments(lang, t) for r, t in others.items()}
+            others = {r: _ohne_saetze(_strip_comments(lang, t)) for r, t in others.items()}
             for name in gone:
                 pat = re.compile(r"\b" + re.escape(name) + r"\b")
                 users = sorted(r for r, t in others.items() if pat.search(t))

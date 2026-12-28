@@ -2,6 +2,16 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.94 – December 28, 2026
+
+**Fixed**
+- **False errors after outside changes:** If a file had changed outside the app, for example by switching branches or in an editor, the type check sometimes reported errors that did not exist. The app then even took back correct fixes. Now the check always knows the current state.
+- **Long wait with TypeScript:** If the code had no errors, the type check waited several seconds each time and then switched itself off for the session. Now the result comes at once.
+- **False alarm after renaming and moving:** If the old name still appeared in a text such as “with discount”, or the function had been moved correctly, the app asked to restore it. That held the model up for several rounds. Now only real uses count.
+- **Messages to other chats:** A small model did not send the message but did what the message asked for itself. If you name the chat and give the exact text (“Send the chat Login this message: …”), the app now sends it at once, without the model.
+- **First start on slow computers:** While the first model was downloading, the progress bar was missing and the app became slower and slower. Now the bar appears at once.
+- **Update despite an expired GitHub key:** If the stored key was invalid, the app no longer found new versions. It now asks without the key in that case.
+
 ## 0.30.93 – December 28, 2026
 
 **New**
