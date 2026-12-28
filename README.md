@@ -79,12 +79,12 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Meldung, wenn fertig:** Windows meldet sich, wenn ein Auftrag fertig ist oder eine Rückfrage wartet. Nur, wenn das Fenster im Hintergrund ist, und abschaltbar.
 - **Skills:** Ordner mit einer Anleitung (`SKILL.md`) aus `.claude/skills`, `.agents/skills`, `.aica/skills` oder für alle Projekte. Das Modell lädt sie bei Bedarf, du rufst sie mit `/name` auf; Skills aus einem Projekt gelten erst nach deiner Freigabe.
 - **Nachrichten zwischen Unterhaltungen:** Auf deine Bitte gibt das Modell ein Ergebnis an eine andere Unterhaltung weiter. Die Nachricht wartet dort, bis du sie bearbeiten lässt; von allein startet nichts, und sie ersetzt keine Freigabe. Nenne das Ziel beim Namen oder wähle mit `@` ein Projekt oder eine Unterhaltung aus. In ein anderes Projekt geht sie nur nach einer Rückfrage.
-- **Notizen zum Projekt:** Das Modell merkt sich kurze Erkenntnisse, zum Beispiel welcher Testbefehl funktioniert, und kennt sie im nächsten Chat. Du siehst jede neue Notiz und kannst sie ändern, löschen oder die Funktion abschalten. Notizen liegen auf deinem Rechner, nicht im Projekt; was nach Zugangsdaten aussieht, wird nicht gespeichert.
+- **Notizen zum Projekt:** Das Modell merkt sich kurze Erkenntnisse, zum Beispiel welcher Testbefehl funktioniert, und kennt sie im nächsten Chat. Du siehst jede neue Notiz und kannst sie ändern, löschen oder die Funktion abschalten. In geplante Läufe gehen nur Notizen, die du geschrieben oder übernommen hast. Notizen liegen auf deinem Rechner, nicht im Projekt; was nach Zugangsdaten aussieht, wird nicht gespeichert.
 - **Eigene Helfer-Rollen:** Markdown-Datei mit `name`, `description` und einem Auftrag in `.aica/agents`, `.claude/agents` oder im Ordner für alle Projekte. Helfer lesen nur; Rollen aus einem Projekt gelten erst nach deiner Freigabe.
 - **MCP-Server im Netz:** mit festem Schlüssel oder Anmeldung im Browser (OAuth). Die Zugangsdaten bleiben auf diesem PC, unter Windows verschlüsselt.
 - **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
 - **Pull-Request im Blick:** Rote Prüfungen und neue Kommentare zum geöffneten Zweig erscheinen in der App. „Beheben“ macht daraus einen Auftrag im Chat; hochgeladen wird nur, wenn du es bestätigst.
-- **Pull-Requests beobachten:** `/watch 12` oder `/watch` mit der Adresse, auch für fremde Repositorys. Die App meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird. Rote Prüfungen an eigenen Pull-Requests behebt sie auf Wunsch von selbst (abschaltbar), ohne etwas hochzuladen. Kommentare lösen nie etwas aus.
+- **Pull-Requests beobachten:** `/watch 12` oder `/watch` mit der Adresse, auch für fremde Repositorys. Die App meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird. Rote Prüfungen an eigenen Pull-Requests in eigenen Repositorys behebt sie von selbst (abschaltbar), fragt dabei vor jedem Befehl und lädt nichts hoch. Kommentare lösen nie etwas aus.
 - **Webseite ansehen und bedienen:** Das Modell öffnet lokale Seiten deines Projekts in einem unsichtbaren Browser und sieht Bildschirmfoto, Konsolenfehler und fehlgeschlagene Anfragen. Braucht Edge, Chrome, Chromium oder Brave; Internet-Adressen sind dabei gesperrt. Auf Wunsch klickt es, füllt Felder aus und drückt Tasten; das bestätigst du vorher, außer bei „Alles ohne Nachfrage“. Bei „Nur lesen“ ist es gesperrt.
 - **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/security` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts.
 - **Geschäftsregeln aus Excel:** `/excel preise.xlsx` erklärt Formeln und Makros einer Arbeitsmappe als Regeln mit ihrer Fundstelle, `/excel preise.xlsx als Python` schreibt sie als Code und vergleicht dessen Ergebnisse mit den Werten in der Datei. Liest .xlsx und .xlsm. Makros (VBA) werden nur gelesen, nie ausgeführt.
@@ -258,7 +258,7 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 | Wann | Was geht hinaus | Wohin |
 |---|---|---|
 | Lokales Modell (Standard) | nichts – Code und Chat bleiben auf dem PC | – |
-| Cloud-Modell (Name endet auf `-cloud`) | dein Auftrag, die gelesenen Dateiausschnitte und Befehlsausgaben. In kleinen Projekten alle Textdateien. Werte aus `.env`, `credentials.json` und Ähnlichem werden vorher durch `********` ersetzt | Ollama-Cloud |
+| Cloud-Modell (Name endet auf `-cloud`) | dein Auftrag, die gelesenen Dateiausschnitte und Befehlsausgaben. In kleinen Projekten alle Textdateien. Was in `.env`, `credentials.json` und ähnlichen Dateien nach Zugangsdaten aussieht, wird vorher durch `********` ersetzt. Passwörter im Quelltext erkennt die App nicht | Ollama-Cloud |
 | Update-Prüfung | nur die Abfrage der neuesten Version | GitHub |
 | GitHub verbunden | was du ausdrücklich hoch- oder herunterlädst | GitHub |
 | Internet-Recherche (falls eingeschaltet) | Suchbegriffe und Webadressen. Die formuliert das Modell; sie können Teile aus dem Projekt enthalten. Bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, werden sie nicht gesendet | gewählter Suchdienst |
@@ -337,7 +337,7 @@ kern/
   diagnose.py   Fehlerbericht als ZIP (ohne Schlüssel)
   changelog.py  liest CHANGELOG.md (englisch: kern/CHANGELOG.en.md) für „Was ist neu“ und die Release-Notizen
   aufgaben/     Aufgabensammlung: je Aufgabe aufgabe.json, start/ (Startprojekt), pruefung/ (versteckte Prüfung)
-  lizenzen/     Lizenzvorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
+  lizenzen/     Lizenz der App (AICA.md, AGPL-3.0) und Vorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
   sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)
   updater.py    Auto-Update von GitHub
   unterschrift.py  Unterschrift für Updates prüfen, freigeben.py: Versionen unterschreiben (nur Herausgeber)
@@ -359,7 +359,15 @@ AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` 
 
 ## Lizenz
 
-Copyright 2026 Sebastian Jansen. AI Code Assistant ist Open Source unter der **Apache-Lizenz 2.0**: Du darfst die
-Software frei nutzen, verändern und weitergeben, auch kommerziell. Beim Weitergeben gehören der Lizenztext und die
-Urheberhinweise dazu, geänderte Dateien müssen als geändert gekennzeichnet sein. Maßgeblich ist [LICENSE](LICENSE),
-Fremdkomponenten stehen in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright (C) 2026 Sebastian Jansen. Ab Version 0.30.85 steht AI Code Assistant unter der
+**GNU Affero General Public License, Version 3 (AGPL-3.0)** und bleibt damit Open Source.
+
+- **Nutzen:** frei, privat und in der Firma.
+- **Weitergeben oder verändert über ein Netzwerk anbieten:** nur unter der AGPL, mit Quelltext.
+- **In ein nicht offenes Produkt einbauen:** dafür brauchst du eine kostenpflichtige **Firmenlizenz**.
+  Anfragen bitte über ein [Issue](https://github.com/Exc3pt10n/ai-code-assistant/issues) (öffentlich).
+- **Code, den die App in deinen Projekten schreibt,** fällt nicht unter diese Lizenz.
+
+Einzelheiten und Zusatzerlaubnisse stehen in [kern/lizenzen/AICA.md](kern/lizenzen/AICA.md), der volle Lizenztext in
+[LICENSE](LICENSE), Fremdkomponenten in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Was bis 0.30.84 unter der
+Apache-Lizenz 2.0 veröffentlicht wurde, bleibt unter dieser Lizenz. Wer Code beitragen möchte, öffnet bitte zuerst ein Issue.

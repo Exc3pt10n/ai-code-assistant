@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import zipfile
 
 import pytest
@@ -131,3 +132,8 @@ def test_install_hints_fit_the_system():
     from kern import datenbank, sprachen
     hinweise = json.dumps([sprachen.TOOLS, datenbank.TYPES])
     assert ("winget" in hinweise) == (os.name == "nt")
+
+
+def test_only_fixed_versions_without_install_scripts():
+    assert all(re.fullmatch(r"@?[^@]+@\d+\.\d+\.\d+", p) for p in w.NPM_PACKAGES)
+    assert w.NPM_SCHUTZ == ["--ignore-scripts"]

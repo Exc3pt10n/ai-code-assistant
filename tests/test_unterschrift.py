@@ -86,10 +86,11 @@ class Ablage:
     """Ein Repository mit Releases, so weit Updater und Freigabe es brauchen."""
 
     def __init__(self):
-        self.push, self.lage, self.gelesen = True, "behind", []
+        self.push, self.lage, self.seit, self.gelesen = True, "behind", "ahead", []
         self.dateien = {"kern/__init__.py": '__version__ = "0.40.0"\n', "kern/server.py": "neu\n", "README.md": "x"}
         self.anhaenge, self.releases = {}, []
         self.anlegen("v0.39.0", False)
+        self.unterschreiben(0, "cd" * 20)
         self.anlegen("v0.40.0", True)
         ablage = self
 
@@ -121,6 +122,11 @@ class Ablage:
         self.releases.append({"id": nr, "tag_name": tag, "draft": entwurf, "prerelease": False, "target_commitish": COMMIT, "assets": [
             {"id": nr, "name": "SHA256SUMS.txt"}, {"id": nr + 1, "name": exe, "digest": "sha256:" + "c" * 64}]})
 
+    def unterschreiben(self, i, commit, privat=PRIVAT):
+        r = self.releases[i]
+        self.anhaenge[r["id"] + 50] = json.dumps(unterschrift.freigabe(privat, r["tag_name"][1:], commit, self.anhaenge[r["id"]])).encode()
+        r["assets"].append({"id": r["id"] + 50, "name": unterschrift.DATEI})
+
     def antwort(self, methode, pfad, daten):
         self.gelesen.append((methode, pfad))
         pfad, _, frage = pfad.partition("?")
@@ -131,7 +137,7 @@ class Ablage:
         if rest.startswith("/compare/main..."):
             return {"status": self.lage},
         if rest.startswith("/compare/"):
-            return {"total_commits": 2, "html_url": "https://github.com/o/r/compare/x", "commits": [
+            return {"status": self.seit, "total_commits": 2, "html_url": "https://github.com/o/r/compare/x", "commits": [
                 {"commit": {"message": "Erste\n\nmehr"}}, {"commit": {"message": "Zweite"}}]},
         if rest.startswith("/zipball/"):
             puffer = io.BytesIO()
@@ -203,6 +209,22 @@ def test_freigeben_und_installieren(ablage, aktiv, tmp_path):
     assert updater.install("o/r", api=ablage.api, root=root)["version"] == "0.40.0"
     assert (root / "kern/server.py").read_text() == "neu\n"
     assert freigeben.wartet(_gh(ablage), "o/r") is None
+
+
+def test_uebersicht_vergleicht_mit_dem_unterschriebenen_stand(ablage, aktiv):
+    def lesen():
+        return freigeben.uebersicht(_gh(ablage), "o/r")["entwurf"]
+    ablage.anlegen("v0.39.5", False)                                      # veröffentlicht, aber ohne oder mit fremder Unterschrift
+    for _ in range(2):
+        e = lesen()
+        assert e["seit"] == "v0.39.0" and "fehler" not in e
+        assert ("GET", f"/repos/o/r/compare/{'cd' * 20}...{COMMIT}") in ablage.gelesen
+        ablage.unterschreiben(2, "ef" * 20, b"\1" * 32)
+    ablage.seit = "diverged"
+    assert "baut nicht" in lesen()["fehler"]
+    ablage.releases[0]["assets"] = ablage.releases[0]["assets"][:2]
+    e = lesen()
+    assert "trägt deine Unterschrift" in e["fehler"] and "aenderungen" not in e
 
 
 @pytest.mark.parametrize("fall", ["fehlt", "fremd", "version", "summen", "unsinn"])

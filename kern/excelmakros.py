@@ -27,8 +27,9 @@ _ZIEL = re.compile(
 _MIT = re.compile(rf"\s*With\s+(?:(?:\w+\.)?{_BLATT}|(?P<obj>[^\W\d]\w*))?", re.I)
 _SETZE = re.compile(rf"\bSet\s+(?P<var>[^\W\d]\w*)\s*=\s*{_BLATT}\s*$", re.I)
 # Kennwörter in Verbindungstexten und beim Blattschutz: Das Modell braucht sie für keine Regel
-_KENNWORT = re.compile(r'((?:\b(?:pwd|password|passwort|kennwort)\s*:?=\s*"?)|\b(?:Unprotect|Protect)\s*\(?\s*")([^";\s)]+)', re.I)
-_KENNWORT_WERT = re.compile(r'(\b\w*(?:pwd|passwor[dt]|kennwort)\w*(?:\s+As\s+String)?\s*=\s*")([^"]+)', re.I)
+_KENNWORT = re.compile(r'((?:\b(?:pwd|password|passwort|kennwort)\s*:?=\s*"?)|\b(?:Unprotect|Protect)\s{0,20}\(?\s{0,20}")([^";\s)]+)', re.I)
+# Begrenzte Längen: Namen in VBA haben höchstens 255 Zeichen, und ohne Grenze wächst die Laufzeit quadratisch
+_KENNWORT_WERT = re.compile(r'((?:pwd|passwor[dt]|kennwort)\w{0,255}(?:\s{1,20}As\s{1,20}String)?\s{0,20}=\s{0,20}")([^"]+)', re.I)
 
 
 _EREIGNISSE = {"click", "dblclick", "change", "initialize", "activate", "deactivate", "enter", "exit", "beforeupdate", "afterupdate",

@@ -78,12 +78,12 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Notification when done:** Windows tells you when a task is finished or a question is waiting. Only when the window is in the background, and you can turn it off.
 - **Skills:** folders with instructions (`SKILL.md`) from `.claude/skills`, `.agents/skills`, `.aica/skills` or for all projects. The model loads them when needed, you call them with `/name`. Skills from a project only apply after you approve them.
 - **Messages between chats:** when you ask for it, the model passes a result on to another chat. The message waits there until you let the model work on it; nothing starts on its own, and it never replaces your approval. Name the recipient, or type `@` to pick a project or a chat. It only goes to another project after you confirm.
-- **Project notes:** the model remembers short findings, for example which test command works, and knows them in the next chat. You see every new note and can change it, delete it or turn the feature off. Notes stay on your computer, not in the project. Anything that looks like credentials is not saved.
+- **Project notes:** the model remembers short findings, for example which test command works, and knows them in the next chat. You see every new note and can change it, delete it or turn the feature off. Scheduled runs only get notes you wrote or accepted. Notes stay on your computer, not in the project. Anything that looks like credentials is not saved.
 - **Your own helper roles:** a Markdown file with `name`, `description` and a task in `.aica/agents`, `.claude/agents` or the folder for all projects. Helpers only read. Roles from a project only apply after you approve them.
 - **MCP servers on the network:** with a fixed key or sign-in through the browser (OAuth). The credentials stay on this PC, encrypted on Windows.
 - **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
 - **Pull request at a glance:** failed checks and new comments on the open branch appear in the app. “Fix” turns them into a task in the chat. Nothing is uploaded until you confirm.
-- **Watch pull requests:** `/watch 12` or `/watch` with the address, also for other people's repositories. The app posts in the conversation when checks finish, comments arrive or the pull request is merged. It can fix failed checks on your own pull requests by itself (can be turned off), without uploading anything. Comments never trigger anything.
+- **Watch pull requests:** `/watch 12` or `/watch` with the address, also for other people's repositories. The app posts in the conversation when checks finish, comments arrive or the pull request is merged. It fixes failed checks on your own pull requests in your own repositories by itself (can be turned off), asks before every command and uploads nothing. Comments never trigger anything.
 - **View and operate web pages:** the model opens local pages of your project in an invisible browser and sees a screenshot, console errors and failed requests. Needs Edge, Chrome, Chromium or Brave. Internet addresses are blocked there. On request it clicks, fills in fields and presses keys; you confirm this first, except with “Everything without asking”. It is blocked with “Read only”.
 - **Thorough review:** `/review` checks open changes, files or a branch, `/security` looks for security vulnerabilities. Every finding has a severity, file and line and is verified against the code. Neither changes anything.
 - **Business rules from Excel:** `/excel prices.xlsx` explains the formulas and macros of a workbook as rules with where they are, `/excel prices.xlsx as Python` writes them as code and compares its results with the values in the file. Reads .xlsx and .xlsm. Macros (VBA) are only read, never run.
@@ -255,7 +255,7 @@ AI Code Assistant remembers size, position and whether the window was maximized,
 | When | What goes out | Where to |
 |---|---|---|
 | Local model (default) | nothing – code and chat stay on the PC | – |
-| Cloud model (name ends in `-cloud`) | your task, the file sections read and command output. In small projects, all text files. Values from `.env`, `credentials.json` and the like are replaced with `********` first | Ollama cloud |
+| Cloud model (name ends in `-cloud`) | your task, the file sections read and command output. In small projects, all text files. Whatever looks like credentials in `.env`, `credentials.json` and similar files is replaced with `********` first. The app does not recognize passwords in source code | Ollama cloud |
 | Update check | only the request for the latest version | GitHub |
 | GitHub connected | what you explicitly upload or download | GitHub |
 | Web search (if turned on) | search terms and web addresses. The model writes them; they can contain parts of the project. With “Ask” you see them first. If they contain a key stored in the app, they are not sent | chosen search service |
@@ -319,7 +319,15 @@ AI Code Assistant itself only needs the Python standard library. `pywebview` is 
 
 ## License
 
-Copyright 2026 Sebastian Jansen. AI Code Assistant is open source under the **Apache License 2.0**: you may use, modify
-and distribute it freely, including commercially. When you distribute it, include the license text and the copyright
-notices, and mark modified files as changed. [LICENSE](LICENSE) is authoritative; third-party components are listed in
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright (C) 2026 Sebastian Jansen. From version 0.30.85, AI Code Assistant is licensed under the
+**GNU Affero General Public License, version 3 (AGPL-3.0)**, so it stays open source.
+
+- **Using it:** free, privately and inside a company.
+- **Distributing it, or offering a modified version over a network:** only under the AGPL, with source code.
+- **Building it into a product that is not open:** you need a paid **commercial license**. Please ask through an
+  [issue](https://github.com/Exc3pt10n/ai-code-assistant/issues) (public).
+- **Code the app writes in your projects** is not covered by this license.
+
+Details and additional permissions are in [kern/lizenzen/AICA.md](kern/lizenzen/AICA.md), the full license text in
+[LICENSE](LICENSE), third-party components in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Everything released under
+the Apache License 2.0 up to 0.30.84 stays under that license. If you want to contribute code, please open an issue first.

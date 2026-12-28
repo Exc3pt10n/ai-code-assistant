@@ -98,7 +98,7 @@ ASK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bgit\s+branch\s+[^;&|]*-D\b"), "löscht einen Zweig ohne Rückfrage"),
     (re.compile(r"\bgit\s+(rebase|filter-branch|filter-repo)\b", _I), "schreibt die Versionsgeschichte um"),
     (re.compile(r"\bgh\s+(repo\s+delete|release\s+(create|delete)|pr\s+merge|secret)\b", _I), "verändert etwas auf GitHub"),
-    (re.compile(r"\b(npm|pnpm|yarn)\s+publish\b|\btwine\s+upload\b|\bcargo\s+publish\b|\bdotnet\s+nuget\s+push\b"
+    (re.compile(r"\b(npm|pnpm|yarn)\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*publish\b|\btwine\s+upload\b|\bcargo\s+publish\b|\bdotnet\s+nuget\s+push\b"
                 r"|\bgem\s+push\b|\bmvn\s+deploy\b", _I), "veröffentlicht ein Paket"),
     (re.compile(r"\b(npm|pnpm|yarn)\s+(i|install|add)\b[^;&|]*\s(-g|--global)\b|\byarn\s+global\b", _I),
      "installiert global auf dem Rechner"),
@@ -320,8 +320,30 @@ _GH_LIEST = {"pr": _LISTE | {"diff", "checks", "checkout"}, "issue": _LISTE, "re
              "alias": {"list"}, "search": None, "status": None, "help": None, "version": None, "browse": None, "completion": None}
 
 
+def _git_verwirft(rest: list[str]) -> str:
+    """rest: Wörter ab dem Unterbefehl, Schalter davor sind schon weg. Geht dabei ungesicherte Arbeit verloren?"""
+    sub, args = rest[0].lower(), [t.rstrip(")") for t in rest[1:]]
+    vor = args[:args.index("--")] if "--" in args else args
+
+    def hat(lang: str, kurz: str = "") -> bool:          # git nimmt auch abgekürzte lange und zusammengefasste kurze Schalter
+        return any(len(t) > 2 and lang.startswith(t) or kurz and re.fullmatch(rf"-[a-zA-Z]*{kurz}[a-zA-Z]*", t) for t in vor)
+    alles = any(t in (".", "./", ":/", "*", ":(top)") for t in args)
+    if sub == "reset" and hat("--hard"):
+        return sprache.t("verwirft alle nicht gespeicherten Änderungen (git reset --hard)")
+    if sub == "clean" and not hat("--dry-run") and not any(re.fullmatch(r"-[dfqxX]*n[dfnqxX]*", t) for t in vor) and "-h" not in vor and "--help" not in vor:
+        return sprache.t("löscht alle nicht versionierten Dateien (git clean)")
+    if sub in ("checkout", "switch") and (hat("--force", "f") or hat("--discard-changes")) or alles and (
+            sub == "checkout" or sub == "restore" and (not hat("--staged", "S") or hat("--worktree", "W"))):
+        return sprache.t("verwirft Änderungen an allen Dateien")
+    if sub == "branch" and (hat("", "D") or hat("--delete", "d") and hat("--force", "f")):
+        return sprache.t("löscht einen Zweig ohne Rückfrage")
+    if sub in ("rebase", "filter-branch", "filter-repo"):
+        return sprache.t("schreibt die Versionsgeschichte um")
+    return ""
+
+
 def _nach_github(toks: list[str]) -> str:
-    """Lädt „git …“ oder „gh …“ etwas hoch oder ändert es etwas auf GitHub? Dann die Begründung, sonst ""."""
+    """Lädt „git …“ oder „gh …“ etwas hoch, ändert es etwas auf GitHub oder verwirft es Arbeit? Dann die Begründung, sonst ""."""
     toks = [re.sub(r"[\"']", "", t) for t in _programm_ab(toks)]
     name, rest = _name(toks[0]) if toks else "", toks[1:]
     if name == "git":
@@ -331,6 +353,7 @@ def _nach_github(toks: list[str]) -> str:
             rest = rest[2:] if rest[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else rest[1:]
         if rest and (rest[0] in ("push", "send-pack") or rest[0] in ("lfs", "subtree") and rest[1:2] == ["push"]):
             return sprache.t("lädt Änderungen auf GitHub hoch")
+        return _git_verwirft(rest) if rest else ""
     elif name == "gh":
         rest = [t.rstrip(")") for t in rest]
         while rest and rest[0].startswith("-"):

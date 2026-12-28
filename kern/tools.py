@@ -852,6 +852,8 @@ def alias_note(word: str, lines: list[str]) -> str:
 
 
 class Toolbox:
+    selbst = False      # Auftrag, den die App von selbst gestartet hat: Niemand sieht zu, und fremder Text ist dabei
+
     def __init__(self, project: Project, settings, ask: AskFn, should_stop: Callable[[], bool],
                  require_read: bool = False):
         self.project = project
@@ -1006,15 +1008,20 @@ class Toolbox:
         from . import sprachserver
         return bool(self.settings.get("language_server", True)) and sprachserver.enabled()
 
+    def _modus(self) -> str:
+        """Gewählte Rechte. In Aufträgen, die die App von selbst startet, gilt „Alles ohne Nachfrage“ nicht."""
+        m = self.settings.get("permission_mode") or ""
+        return "dateien" if self.selbst and m == "alles" else m
+
     def _trust_project(self) -> bool:
         """Programme aus dem Projektordner (node_modules/.bin, .venv) nur im Modus „Alles automatisch“ – sonst
         würde ein fremdes Projekt Programme ohne die Rückfrage starten, die run_command stellt. Nie bei „Nur lesen“."""
-        return self.settings.get("permission_mode") == "alles" and self.settings.get("work_mode") != "chat"
+        return self._modus() == "alles" and self.settings.get("work_mode") != "chat"
 
     def _erlaubte_pruefer(self) -> set[str]:
         """Prüfer, die Code des Projekts ausführen und die der Nutzer hier dauerhaft freigegeben hat („Immer erlauben“
         für denselben Befehl). Sichtbar und löschbar in der Projektumgebung unter „Freigaben“."""
-        if self.settings.get("work_mode") == "chat" or self.settings.get("unattended"):
+        if self.settings.get("work_mode") == "chat" or self.settings.get("unattended") or self.selbst:
             return set()
         try:
             da = freigaben.load(self.project.root)
@@ -1912,7 +1919,7 @@ class Toolbox:
             return "Internet access is turned off by the user. Answer from your own knowledge and say so."
         host = "" if action == "search" else (_host(what) or what)
         # sehr lange Angaben können Text aus dem Projekt mitnehmen: die zeigt die App jedes Mal
-        if mode == "erlaubt" or host in self.web_always and len(what) <= 400:
+        if not self.selbst and (mode == "erlaubt" or host in self.web_always and len(what) <= 400):
             return None
         if self.settings.get("unattended"):
             return "No user is available to allow internet access in this run. Continue without it."
@@ -2018,7 +2025,7 @@ class Toolbox:
             exe = webansicht.find_browser()
             if not exe:
                 raise webansicht.ViewError(sprache.t(webansicht.NO_BROWSER))
-            free = self.settings.get("permission_mode") == "alles" and self.settings.get("work_mode") != "chat"
+            free = self._modus() == "alles" and self.settings.get("work_mode") != "chat"
             if not free and not {scope, "bedienen " + scope} & (
                     self.allowed_pages if not acts else self.allowed_pages - {scope}):
                 ans = self.ask("page", {**ask_text("what", str(page).strip()), "scope": scope,
@@ -2254,7 +2261,7 @@ class Toolbox:
         args = {k: v for k, v in args.items() if not str(k).startswith("_")}
         shown = json.dumps(args, ensure_ascii=False, indent=1)
         allow = f"{name} {mcp.kennzeichen(client)}"     # anderes Programm oder andere Adresse unter gleichem Namen: neu fragen
-        if allow not in self.allowed_mcp:
+        if self.selbst or allow not in self.allowed_mcp:
             teil = ask_text("args", shown)
             ans = self.ask("mcp", {"server": client.name, "tool": tool, "url": client.conf.get("url", ""), **teil})
             if ans == "immer" and "fehlt" not in teil:
@@ -2286,7 +2293,7 @@ class Toolbox:
             return ""
         if _verkettet(command):
             return command.strip()              # „Immer“ für den Anfang gälte sonst auch für alles Angehängte
-        if freigaben.weit(command) or freigaben.nur_woertlich(command):
+        if freigaben.weit(command) or freigaben.nur_woertlich(command) or not freigaben.sitzung(command):
             return command.strip()              # „python -c …“, „bash x.sh“, „curl …“: nur genau dieser Befehl
         parts = parts[:1] + parts[freigaben.ueberspringen(parts):]     # „git --no-pager diff“ wie „git diff“
         key = parts[0]
@@ -2366,7 +2373,7 @@ class Toolbox:
         warum = {"anlass": anlass} if anlass else {}
         if anlass:
             hint += ohneauftrag.NACH_ABLEHNUNG
-        erlaubt = key in self.allowed_commands or self._remembered(command) or self._remembered(original)
+        erlaubt = not self.selbst and (key in self.allowed_commands or self._remembered(command) or self._remembered(original))
         if level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why, **warum}) not in ("ja", "immer"):
@@ -2374,10 +2381,11 @@ class Toolbox:
                 return command, original, ToolResult("The user did not allow this command." + hint, sprache.t("abgelehnt"), ok=False)
             self._gefragt.add(command)
         elif command not in self.turn_allowed and (
-                anlass and (not erlaubt or self.auftrag.bindend()) or self.settings["permission_mode"] != "alles" and not erlaubt):
+                anlass and (not erlaubt or self.auftrag.bindend()) or self._modus() != "alles" and not erlaubt):
             remember = None if self.settings.get("unattended") else freigaben.entry(command)
             ans = self.ask("command", {"command": command, "key": remember or key, "remember": bool(remember), **warum})
             if ans == "immer":
+                self.turn_allowed.add(command)
                 if remember:
                     freigaben.add(self.project.root, command)   # F1: bleibt für dieses Projekt
                 else:
@@ -2439,7 +2447,8 @@ class Toolbox:
                 gitsicher.vertrauen(funde)
                 git_info_reset(root)
             for ort in gitsicher.befehl_orte(command, root):
-                if not self._haken_frei(ort, gitsicher.befehl_hooks(command)):
+                # Git-Speicher ohne eigenes .git: Seine Hooks laufen nie mit
+                if gitsicher.ist_speicher(ort) or not self._haken_frei(ort, gitsicher.befehl_hooks(command)):
                     self._ohne_haken.add(command)
         except (OSError, subprocess.SubprocessError) as e:
             return ToolResult(f"Not run: the git settings of this folder could not be checked ({e}).",
@@ -2512,7 +2521,8 @@ class Toolbox:
                     self._schluessel = "ja"
                     env = self._github().git_env(env, gh=self._netz["programm"] == "gh")
                     env["GIT_ALLOW_PROTOCOL"] = self._github().web.split(":")[0]
-        return gitsicher.befehl_umgebung(env, self.project.root, hooks_aus=bool(self._netz) or command in self._ohne_haken)
+        return gitsicher.befehl_umgebung(env, self.project.root, hooks_aus=bool(self._netz) or command in self._ohne_haken,
+                                         getippt=gitsicher.ist_git_befehl(command))
 
     def _program_hint(self) -> str:
         if self.settings.get("unattended") or self.settings.get("work_mode") == "chat":
@@ -2833,7 +2843,7 @@ class Toolbox:
         refused = self.before_command(text) if self.before_command else None
         if refused:                                 # I5: auch Eingaben in eine offene Konsole sind Befehle
             return refused
-        if why or self.settings["permission_mode"] != "alles" and (konsole or not prog.eingaben_ok):
+        if why or self._modus() != "alles" and (konsole or not prog.eingaben_ok):
             detail = {"command": text, "key": prog.command, "program": prog.command, "console": konsole}
             if self.ask("command", {**detail, "reason": why} if why else detail) not in ("ja", "immer"):
                 return ToolResult("The user did not allow this input.", sprache.t("abgelehnt"), ok=False)
@@ -2977,7 +2987,7 @@ class Toolbox:
         if self.settings.get("unattended"):
             return False
         anlass = self._anlass(git="aendert")
-        if not always and self.settings.get("permission_mode") == "alles" and not anlass:
+        if not always and self._modus() == "alles" and not anlass:
             return True
         return self.ask(kind, {**data, **({"anlass": anlass} if anlass else {})}) in ("ja", "immer")
 
@@ -3132,7 +3142,7 @@ class Toolbox:
                           event={"type": "github_created", "url": repo["html_url"], "skipped": repo.get("skipped")})
 
 
-_GIT_VERWIRFT = re.compile(r"^\s*git(?:\.exe)?\s+(checkout|restore)\s+(.+)$", re.I | re.S)
+_GIT_VERWIRFT = re.compile(r"^\s*git(?:\.exe)?\s+(?:-[Cc]\s+\S+\s+|-\S+\s+)*(checkout|restore)\s+(.+)$", re.I | re.S)
 
 
 def verworfene_pfade(command: str) -> list[str]:

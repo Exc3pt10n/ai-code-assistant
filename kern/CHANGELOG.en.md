@@ -31,6 +31,26 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Fixed**
 - Regular expressions with quotes in JavaScript confused renaming, and places after them were left unchanged.
 
+## 0.30.85 – December 28, 2026
+
+**License**
+- **New license:** From this version, AI Code Assistant is released under the **GNU AGPL, version 3** instead of the Apache License 2.0. The app stays open source, and you may still use it freely, privately and inside a company. Anyone who distributes it, or offers a modified version over a network, must provide the source code under the same license.
+- **Commercial license:** Building the app into a product that is not open requires a paid license.
+- **Your code stays yours:** What the app writes in your projects is not covered by its license.
+- **Earlier versions:** Everything released under the Apache License 2.0 up to 0.30.84 stays under that license.
+- **Third-party components:** The list now also names Microsoft's runtime libraries and the correct license of proxy_tools.
+
+## 0.30.84 – December 28, 2026
+
+**Improved**
+- **Security:** An independent review found weaknesses, and this version fixes the important ones. They concern Git folders from other people, prepared Excel files and the approval of new versions.
+- **Credentials with cloud models:** The app now finds files like `.env` in all subfolders and hides more kinds of credentials in them.
+- **“Always allow”:** With changing arguments it now only applies to test runners, compilers, project scripts, simple git commands and, until the restart, to installing with npm, .NET and Composer. For everything else the app remembers exactly that one command. Some earlier approvals will therefore ask once more.
+- **Git commands that discard work** are recognized in more spellings, and the app asks first.
+- **Fixing failed checks by itself:** This now only starts on its own in your own repositories, and AICA asks before every command.
+- **Notes in scheduled runs:** Only notes you wrote or accepted apply there. You can accept them in the “Project notes” window.
+- **Checking tools** are installed in fixed, tested versions.
+
 ## 0.30.83 – December 28, 2026
 
 **New**
