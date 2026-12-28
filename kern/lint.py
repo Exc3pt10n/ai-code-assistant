@@ -484,31 +484,6 @@ def vorher_schon(changes: dict, plugins_aus=frozenset()) -> list[Issue]:
     return out[:MAX_ISSUES]
 
 
-_ABAP_CONFIG = {
-    "global": {"files": "/src/**/*.*", "skipGeneratedGatewayClasses": True, "skipGeneratedPersistentClasses": True},
-    # Unbekannte Z-Objekte stehen meist nur im SAP-System, nicht im Ordner – nur lokale Namen gelten als Fehler
-    "syntax": {"version": "v757", "errorNamespace": "^(LCL_|LIF_|LTCL_|LTH_)"},
-    "rules": {"parser_error": True, "check_syntax": True},
-}
-_ABAP_KIND = [(re.compile(r"^\s*class\s+(\w+)\s+definition\b(?![^.]*\b(?:local\s+friends|deferred|load)\b)", re.I | re.M),
-               "clas"),
-              (re.compile(r"^\s*interface\s+(\w+)\s*(?:public)?\s*\.", re.I | re.M), "intf"),
-              (re.compile(r"^\s*(?:report|program)\s+(\w+)", re.I | re.M), "prog"),
-              (re.compile(r"^\s*function-pool\s+(\w+)", re.I | re.M), "fugr")]
-
-
-def _abap_name(rel: str, text: str) -> str:
-    """Dateiname im abapGit-Format, wie abaplint ihn erwartet (zcl_x.clas.abap, zreport.prog.abap …)."""
-    base = os.path.basename(rel).lower()
-    if re.search(r"\.(clas|prog|intf|fugr|ddls|tabl|dtel|doma|ttyp|enho|xslt|ssst)(\.[\w.]+)?\.abap$", base):
-        return base
-    for rx, kind in _ABAP_KIND:
-        m = rx.search(text or "")
-        if m:
-            return f"{m.group(1).lower().replace('/', '#')}.{kind}.abap"
-    return re.sub(r"\W", "_", base.rsplit(".", 1)[0]) + ".prog.abap"
-
-
 _STR = r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
 _COMMENT_RE = {
     "php": re.compile(_STR + r"|(/\*.*?\*/|//[^\n]*|#(?!\[)[^\n]*)", re.S),
@@ -523,79 +498,6 @@ def _strip_comments(lang: str, text: str) -> str:
     if not rx:
         return text
     return rx.sub(lambda m: "\n" * m.group(1).count("\n") if m.group(1) is not None else m.group(0), text)
-
-
-def lint_abap_files(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
-    """abapGit-Dateinamen prüfen (ohne Werkzeug): zcl_x.clas.abap muss die globale Klasse zcl_x enthalten.
-    Häufiger Fehler: lokale Testklassen in einer neuen Datei zcl_x_test.clas.abap statt zcl_x.clas.testclasses.abap."""
-    issues = []
-    ran = False
-    for rel, (old, new) in changes.items():
-        base = os.path.basename(rel).lower()
-        m = re.fullmatch(r"([\w#]+)\.(clas|intf)\.abap", base)
-        if not m or new is None:
-            continue
-        ran = True
-        name = m.group(1).replace("#", "/")
-        kind = "CLASS" if m.group(2) == "clas" else "INTERFACE"
-        if re.search(rf"^\s*{kind}\s+{re.escape(name)}\s+(DEFINITION\b|PUBLIC\b)", new, re.I | re.M):
-            continue
-        hint = ""
-        if kind == "CLASS" and re.search(r"\bFOR\s+TESTING\b", new, re.I):
-            main = re.sub(r"_?tests?$", "", m.group(1))
-            hint = (f" Local test classes (FOR TESTING) belong in {main}.clas.testclasses.abap, next to "
-                    f"{main}.clas.abap – move them there and delete {base}.")
-        issues.append(Issue(sprache.t("ABAP-Dateien"), rel, 1, "",
-                            f"The file name {base} means the global {kind.lower()} {name.upper()}, but the file "
-                            f"has no `{kind} {name} DEFINITION PUBLIC`." + hint))
-    return (sprache.t("ABAP-Dateien"), issues) if ran else None
-
-
-def lint_abap(root: Path, changes: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
-    """ABAP mit abaplint prüfen (offline, Sprint 10, D3): Syntaxfehler und unbekannte lokale Namen."""
-    files = [r for r in changes if r.lower().endswith(".abap") and changes[r][1] is not None]
-    exe = _exe(root, "abaplint", trust_project) if files else None
-    if not exe:
-        return None
-
-    def run(texts: dict[str, str]) -> list[Issue] | None:
-        with tempfile.TemporaryDirectory(prefix="aica-abap-") as td:
-            src = Path(td) / "src"
-            src.mkdir()
-            back = {}
-            for rel, text in texts.items():
-                name = _abap_name(rel, text)
-                if name in back:
-                    continue
-                (src / name).write_text(text, encoding="utf-8")
-                back[name] = rel
-            (Path(td) / "abaplint.json").write_text(json.dumps(_ABAP_CONFIG), encoding="utf-8")
-            out = _run([exe, "abaplint.json", "-f", "json"], Path(td), timeout=120)
-        if out is None or "[" not in out:
-            return None
-        try:
-            data = json.loads(out[out.index("["):out.rindex("]") + 1])
-        except ValueError:
-            return None
-        found = []
-        for d in data:
-            rel = back.get(os.path.basename(str(d.get("file") or "")))
-            if rel in files:
-                found.append(Issue("abaplint", rel, int((d.get("start") or {}).get("row") or 1), str(d.get("key") or ""),
-                                   " ".join(str(d.get("description") or "").split())))
-        return found
-
-    # Andere ABAP-Dateien des Projekts mitgeben, damit Verweise zwischen ihnen bekannt sind
-    others = {r: t for r, t in _sources(root, (".abap",), 300).items() if r not in changes}
-    after = run({**others, **{r: changes[r][1] for r in files}})
-    if after is None:
-        return None
-    before: list[Issue] = []
-    if after:
-        olds = {r: changes[r][0] for r in files if changes[r][0] is not None}
-        if olds:
-            before = run({**others, **olds}) or []
-    return "abaplint", _new_only(after, before)
 
 
 _TSC_RE = re.compile(r"^(.+?)\((\d+),\d+\): error (TS\d+): (.*)$")
@@ -1151,7 +1053,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),
                 lint_php(root, changes),
-                lint_dotnet(root, changes, t), *plugins.pruefer(root, changes, lines, t, plugins_aus), lint_sql(root, changes), lint_abap(root, changes, t), lint_abap_files(root, changes),
+                lint_dotnet(root, changes, t), *plugins.pruefer(root, changes, lines, t, plugins_aus), lint_sql(root, changes),
                 lint_lsp(root, changes, lines, t, ("cs",) if "dotnet" in erlaubt else ()) if lsp else None):
         if res is None:
             continue

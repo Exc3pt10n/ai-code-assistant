@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.37.0 – 28.12.2026
+
+**Neu**
+- **ABAP gehört jetzt zum SAP-Plugin:** Syntaxprüfung, ABAP-Unit, das Nachschlagen von SAP-Namen und die Regeln für ABAP richten sich nach demselben Schalter wie SQLScript und UI5 (Einstellungen › Plugins). Eingeschaltet arbeiten sie wie bisher. Eine Datei, deren Name nicht zur Klasse darin passt, meldet AICA nur noch, wenn das Problem neu ist.
+
+**Behoben**
+- **ABAP-Unit ohne SAP-System lief nicht:** Der Testlauf brach beim Start ab, und das sah aus wie ein fehlgeschlagener Test. Außerdem fand er die geladene Bibliothek open-abap-core nicht. Beides geht jetzt. Neu einrichten musst du nichts.
+
 ## 0.36.0 – 28.12.2026
 
 **Neu**

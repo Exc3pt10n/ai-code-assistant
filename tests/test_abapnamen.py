@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from aufgaben_loesungen import LOESUNGEN  # noqa: E402
-from kern import abapnamen as a, abapunit, aufgaben, compare, nachschlagen as n, werkzeuge  # noqa: E402
+from kern import abapleser, aufgaben, compare, nachschlagen as n, werkzeuge  # noqa: E402
+from kern.plugins.sap import abapnamen as a, abapunit  # noqa: E402
 from kern.agent import Agent  # noqa: E402
 from kern.project import Project  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
@@ -235,5 +236,5 @@ def test_falsche_loesungen(tmp_path, tid, ersetzen, grund):
 
 def test_leser_steht_ohne_die_app():
     """Die Prüfungen laufen ohne die App: abapleser.py darf nichts aus ihr einbinden."""
-    text = (Path(a.__file__).parent / "abapleser.py").read_text(encoding="utf-8")
+    text = Path(abapleser.__file__).read_text(encoding="utf-8")
     assert "from ." not in text and "import kern" not in text

@@ -19,9 +19,9 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
-from . import sprache
-from .abapleser import ARTEN, RICHTUNG, Index, Pruefung, klassen_lesen, zeig_methode
-from .abapleser import werte as _werte
+from ... import sprache
+from ...abapleser import ARTEN, RICHTUNG, Index, Pruefung, klassen_lesen, zeig_methode
+from ...abapleser import werte as _werte
 
 SLUG = "sap-abap"
 VERSION = "2026-12"
@@ -59,7 +59,7 @@ def gebraucht(root) -> bool:
 # ------------------------------------------------------------------------------------------ Laden und Index
 def laden(ziel: Path, log, progress) -> str:
     from .abapunit import _inhalt_sha256
-    from .werkzeuge import ToolError, download
+    from ...werkzeuge import ToolError, download
     log(sprache.t("Lade {0} zum Nachschlagen …", "SAP-Standard (ABAP)"))
     tmp = ziel.with_name(ziel.name + ".neu")
     archive = []
@@ -171,7 +171,7 @@ def _beschreibung(idx: Index, titel: str, name: str) -> str:
 
 
 def nachsehen(ordner: Path, titel: str, name: str) -> tuple[list[str], list[tuple[str, str]]]:
-    from .nachschlagen import aehnlich
+    from ...nachschlagen import aehnlich
     idx = index(ordner)
     teile = [t for t in re.split(r"=>|->|::|\.|\s+", name.upper().strip("() ")) if t]
     if not teile:
@@ -206,7 +206,7 @@ _EIGENE = re.compile(r"^\s*(?:CLASS|INTERFACE):?\s+(\w+)", re.I | re.M)
 
 def _text(idx: Index, b: list) -> str:
     """Befunde zu einer Klasse und Art als ein Hinweis."""
-    from .nachschlagen import aehnlich
+    from ...nachschlagen import aehnlich
     k, erster = b[0].klasse, b[0]
     if erster.art == "klasse":
         nah = aehnlich(k, idx.oo, 4, streng=True)
@@ -235,7 +235,7 @@ def _text(idx: Index, b: list) -> str:
 def pruefe(aenderungen: dict[str, tuple[str | None, str]], ordner: Path, root: Path | None = None) -> list:
     """Neue Zeilen in ABAP-Dateien gegen die bekannten SAP-Namen. Was das Projekt selbst definiert oder schon vorher benutzt
     hat, gilt als bekannt. Je Klasse und Art gibt es einen Hinweis."""
-    from .nachschlagen import Fund, _neue_zeilen
+    from ...nachschlagen import Fund, _neue_zeilen
     abap = {p: v for p, v in aenderungen.items() if p.lower().endswith(".abap")}
     if not abap:
         return []
