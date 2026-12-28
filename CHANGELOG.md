@@ -10,6 +10,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - **Kein eigener Zweig nur für ein Paket:** Baute AICA ein Paket (`name-1.2.3.tgz`, `.whl` oder `.vsix`), legte es dafür einen neuen Git-Zweig an und nahm das Paket in den nächsten Commit mit. Solche Pakete zählen jetzt als erzeugte Dateien. In einen Commit von AICA kommen sie nur noch, wenn sie ausdrücklich genannt sind.
 
+## 0.41.0 – 29.12.2026
+
+**Neu**
+- **Anleitung für eigene Plugins:** [docs/PLUGINS.md](docs/PLUGINS.md) erklärt, wie man ein Plugin für AICA schreibt, testet und einreicht, mit einem lauffähigen Beispiel. Ausgeliefert werden weiter nur geprüfte Plugins, die mit AICA kommen.
+
 ## 0.40.0 – 28.12.2026
 
 **Neu**
