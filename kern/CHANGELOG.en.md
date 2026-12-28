@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.89 – December 28, 2026
+
+**New**
+- **Move code without a model:** “Move the function `price` from `a.py` to `b.py`” puts a function, class or constant into another file and adjusts all imports (Python and TypeScript).
+- **Extract code without a model:** “Extract lines 10-20 of `a.py` into a function `discount`” turns them into a function of their own. The app works out parameters and return values itself.
+- **Half-finished moves:** If the model moves a Python function by hand, the app tells it which files still look in the old place and can do the rest in one step.
+- **When in doubt, nothing happens:** If the behavior could change, for example through circular imports, everything stays as it is and the app gives the reason. TypeScript needs the language server (“Set up tools”).
+
 ## 0.30.88 – December 28, 2026
 
 **New**

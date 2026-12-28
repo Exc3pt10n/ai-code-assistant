@@ -19,6 +19,7 @@ Grundsätze:
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import re
@@ -735,6 +736,67 @@ def nachziehen(root, dateien: list[str]) -> None:
                     c.sync(rel)
                 except (LspError, OSError):
                     break
+
+
+@contextlib.contextmanager
+def ts_umbau(root, rel: str, text: str, trust_project: bool = False):
+    """Fragt den TypeScript-Server nach Umbauten an `rel`. Liefert eine Funktion (Befehl, Angaben) → Antwort oder None,
+    wenn kein Server da ist. Er rechnet nur, geschrieben wird nichts."""
+    c = get(root, "ts", trust_project) if enabled() and lang_of(rel) == "ts" else None
+    befehle = ((c.capabilities or {}).get("executeCommandProvider") or {}).get("commands") or [] if c else []
+    if "typescript.tsserverRequest" not in befehle:
+        yield None
+        return
+    datei = str((c.root / rel).resolve())
+
+    def frage(befehl: str, angaben: dict):
+        try:
+            antwort = c.request("workspace/executeCommand", {"command": "typescript.tsserverRequest", "arguments": [
+                befehl, {"file": datei, **angaben}]}, QUERY_TIMEOUT)
+        except (LspError, OSError):
+            _failed(c)
+            return None
+        return antwort.get("body") if isinstance(antwort, dict) and antwort.get("success") else None
+    try:
+        c.sync(rel, text)
+    except (LspError, OSError):
+        yield None
+        return
+    try:
+        einzuege = [len(m) for m in re.findall(r"^( +)[^\s*]", text, re.M)]
+        breite = max(2, min(einzuege)) if einzuege else 4
+        frage("configure", {"formatOptions": {"convertTabsToSpaces": not re.search(r"^\t", text, re.M), "newLineCharacter": "\n",
+                                              "indentSize": breite, "tabSize": breite,
+                                              "semicolons": "insert" if re.search(r";[ \t]*$", text, re.M) else "remove"}})
+        yield frage
+    finally:
+        try:
+            c.sync(rel)
+        except (LspError, OSError):
+            pass
+
+
+def ts_aendern(texte: dict[str, str], root, aenderungen: list[dict]) -> dict[str, str]:
+    """Antwort des TypeScript-Servers (Zeile/Stelle ab 1, UTF-16) auf Texte anwenden. Fehlende Texte gelten als leer."""
+    wurzel, neu = Path(root).resolve(), {}
+    for datei in aenderungen:
+        rel = Path(datei["fileName"]).resolve().relative_to(wurzel).as_posix()
+        text = texte.get(rel, "")
+        zeilen = text.split("\n")
+        anfang = [0]
+        for z in zeilen:
+            anfang.append(anfang[-1] + len(z) + 1)
+
+        def pos(p: dict) -> int:
+            if p["line"] > len(zeilen):
+                return len(text)
+            z = zeilen[p["line"] - 1].encode("utf-16-le")[:2 * (p["offset"] - 1)].decode("utf-16-le", "ignore")
+            return anfang[p["line"] - 1] + len(z)
+        stellen = [(pos(e["start"]), pos(e["end"]), k, e["newText"].replace("\r\n", "\n")) for k, e in enumerate(datei["textChanges"])]
+        for a, b, _k, t in sorted(stellen, reverse=True):       # gleiche Stelle: in der Reihenfolge des Servers
+            text = text[:a] + t + text[b:]
+        neu[rel] = text
+    return neu
 
 
 _WOHER = re.compile(r"""\bfrom\s+["']([^"']+)["']|\brequire\(\s*["']([^"']+)["']|\bfrom\s+"([^"]+)"$|import ["']([^"']+)["']$""")

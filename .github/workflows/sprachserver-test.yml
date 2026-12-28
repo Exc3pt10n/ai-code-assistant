@@ -42,7 +42,7 @@ jobs:
         shell: bash
         env:
           KERN_LSP_ECHT: "1"
-        run: python -m pytest -q -rs tests/test_sprachserver_echt.py tests/test_umbenennen.py tests/test_kleinfehler.py
+        run: python -m pytest -q -rs tests/test_sprachserver_echt.py tests/test_umbenennen.py tests/test_kleinfehler.py tests/test_umbau.py
 
       - name: Sprachserver-Tests (nachgebauter Server)
         shell: bash

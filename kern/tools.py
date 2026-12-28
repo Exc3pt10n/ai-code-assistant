@@ -98,6 +98,18 @@ TOOL_SPECS = [
         {"source": {"type": "string"}, "target": {"type": "string",
                                                   "description": "New path (file name or folder ending in /)"}},
         ["source", "target"]),
+    _fn("move_symbol",
+        "Move a top-level function, class or constant to another file (Python, JavaScript/TypeScript). Imports in both files "
+        "and in all files that use it are updated in one step. Also finishes a move you started by hand.",
+        {"name": {"type": "string"}, "target": {"type": "string", "description": "File that gets it (created if missing)"},
+         "path": {"type": "string", "description": "Optional: file that has it now"}},
+        ["name", "target"]),
+    _fn("extract_function",
+        "Turn complete lines inside a function into a new function and call it there (Python, JavaScript/TypeScript). "
+        "Parameters and return values are worked out for you. Use this to split long functions.",
+        {"path": {"type": "string"}, "start_line": {"type": "integer"}, "end_line": {"type": "integer"},
+         "new_name": {"type": "string"}},
+        ["path", "start_line", "end_line", "new_name"]),
     _fn("restore_file",
         "Undo ALL your changes to one file: put it back exactly as it was before this task started (a file you "
         "created is removed again). Use this when your edits made things worse instead of rebuilding the old code "
@@ -261,7 +273,7 @@ GIT_CHANGE_TOOLS = {"git_commit", "git_branch", "create_pull_request"}
 
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
-CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "restore_file", "run_command",
+CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file", "run_command",
                 "run_in_linux", "github_create_repo", "github_clone", "check_excel"} | PROGRAM_TOOLS
 
 
@@ -360,6 +372,10 @@ def tool_label(name: str, a: dict) -> str:
         return sprache.t("Benenne Parameter „{0}“ von {1} in „{2}“ um", a.get('old_name', ''), a.get('function', ''), a.get('new_name', ''))
     if name == "move_file":
         return sprache.t("Verschiebe {0} nach {1}", a.get('source', ''), a.get('target', ''))
+    if name == "move_symbol":
+        return sprache.t("Verschiebe {0} nach {1}", a.get('name', ''), a.get('target', ''))
+    if name == "extract_function":
+        return sprache.t("Lagere {0} aus (Z. {1}–{2} in {3})", a.get('new_name', ''), a.get('start_line', ''), a.get('end_line', ''), a.get('path', ''))
     if name == "restore_file":
         return sprache.t("Stelle {0} wieder her", a.get('path', ''))
     if name == "run_command":
@@ -899,6 +915,7 @@ class Toolbox:
         self._linux: linux.Linux | None = None       # Wegwerf-Linux dieses Projekts, startet beim ersten Befehl
         self._linux_gewarnt = False
         self.wirkung_gesagt: set[tuple[str, str]] = set()      # (Datei, Name): Wirkung in diesem Auftrag schon genannt
+        self.halb_verschoben: dict[tuple[str, str], str] = {}   # (Name, neue Datei) → alte Datei, vom Modell von Hand verschoben
         self.klein_abgelehnt: set[str] = set()                 # Kleinigkeiten, die der Nutzer nicht behoben haben will (Diff)
         self.halb_umbenannt: dict[tuple[str, str], str] = {}    # (alt, neu) → Datei, in der das Modell den Namen von Hand änderte
         self.rename_wahl: list[tuple[str, str, int, str]] = []  # letztes Umbenennen war mehrdeutig: (Art, Datei, Zeile, Text)
@@ -1606,7 +1623,7 @@ class Toolbox:
         p.write_bytes(encode_text(raw, updated, enc))
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
-        hinweis = self._von_hand_umbenannt(rel, text, updated)
+        hinweis = self._von_hand_umbenannt(rel, text, updated) or self._von_hand_verschoben(rel, text, updated)
         if not hinweis:
             hinweis = self._callers_note(rel, diff)
             hinweis += self._wirkung_note(rel, text, updated, bool(hinweis))
@@ -1910,6 +1927,126 @@ class Toolbox:
         return ToolResult(f"OK, moved {plan.src} to {plan.dst}. Updated imports: {plan.total} in {len(plan.files)} "
                           f"files.\n{listing}{notes}\n{diff[-3000:]}", summary, diff=diff,
                           detail=(listing + notes).strip())
+
+    # ---------- Code umbauen ----------
+    def _lesen(self, rel: str) -> str:
+        return decode_text(self.project.resolve(rel).read_bytes())[0].replace("\r\n", "\n")
+
+    def _umbau_schreiben(self, texte: dict[str, str], wo: str) -> str | None:
+        """Umbau über mehrere Dateien nach Zustimmung schreiben. Liefert die Änderungen; None = abgelehnt."""
+        roh = {}
+        for rel in texte:
+            p = self.project.resolve_schreiben(rel)
+            roh[rel] = decode_text(p.read_bytes()) if p.is_file() else ("", "utf-8")
+        diff = "\n".join(_diff(raw.replace("\r\n", "\n"), texte[rel], rel) for rel, (raw, _enc) in roh.items())
+        if not self._permit_edit(wo, diff):
+            return None
+        for rel, (raw, enc) in roh.items():
+            self._remember(rel)
+            p = self.project.resolve_schreiben(rel)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if not raw and any("\r\n" in r for r, _e in roh.values()):
+                raw = "\r\n"                                 # neue Datei: Zeilenenden wie in der alten
+            p.write_bytes(encode_text(raw, texte[rel], enc))
+        self.project.refresh()
+        self._server_stand(list(texte))
+        return diff
+
+    def t_extract_function(self, path: str, start_line: int, end_line: int, new_name: str) -> ToolResult:
+        from . import auslagern
+        from .abhaengigkeiten import lang_of
+        rel = self.project.rel(self.project.resolve_schreiben(path))
+        text, name = self._lesen(rel), str(new_name).strip()
+        try:
+            von, bis = int(start_line), int(end_line)
+            if lang_of(rel) == "py":
+                neu = auslagern.python(text, von, bis, name)
+            elif lang_of(rel) == "js":
+                neu = auslagern.typescript(self.project.root, rel, text, von, bis, name, self._trust_lang("ts"))
+            else:
+                raise auslagern.Geht_nicht("only Python and JavaScript/TypeScript are supported",
+                                           sprache.t("geht nur in Python und JavaScript/TypeScript"))
+        except auslagern.Geht_nicht as e:
+            return ToolResult(f"Nothing changed: {e}.", e.kurz, ok=False)
+        diff = self._umbau_schreiben({rel: neu}, rel)
+        if diff is None:
+            return ToolResult("The user rejected this change. Ask what they want instead.", sprache.t("abgelehnt"), ok=False)
+        return ToolResult(f"OK, lines {von}-{bis} of {rel} are now the function {name}; the behaviour is the same.\n{diff[-3000:]}",
+                          sprache.t("Funktion {0} angelegt", name), diff=diff)
+
+    def t_move_symbol(self, name: str, target: str, path: str = "") -> ToolResult:
+        from . import auslagern, lint, verschieben, wirkung
+        from .abhaengigkeiten import lang_of
+        name = str(name).strip().removesuffix("()")
+        nach = self.project.rel(self.project.resolve_schreiben(target))
+        lang = lang_of(nach)
+        try:
+            if lang not in ("py", "js"):
+                raise auslagern.Geht_nicht("only Python and JavaScript/TypeScript files are supported",
+                                           sprache.t("geht nur in Python und JavaScript/TypeScript"))
+            with self.project.lock:
+                dateien = [r for r in self.project.files if lang_of(r) == lang]
+            if path:
+                von = self.project.rel(self.project.resolve_schreiben(path))
+            elif (name, nach) in self.halb_verschoben:
+                von = self.halb_verschoben[(name, nach)]
+            else:
+                wo = [r for r in dateien if r != nach and any(n == name for _a, _b, n in wirkung.deklarationen(r, self._lesen(r)))]
+                if len(wo) != 1:
+                    return ToolResult(f"Nothing moved: '{name}' is defined " + (f"in several files: {', '.join(wo[:8])}. Give path."
+                                      if wo else "nowhere at the top level of a file."),
+                                      sprache.t("„{0}“ gibt es {1}-mal", name, len(wo)), ok=False)
+                von = wo[0]
+            if lang_of(von) != lang:
+                raise auslagern.Geht_nicht("source and target are in different languages", sprache.t("Quelle und Ziel haben verschiedene Sprachen"))
+            if lang == "py":
+                quellen = {r: t.replace("\r\n", "\n") for r, t in lint._py_sources(self.project.root).items()}
+                zug = verschieben.python(quellen, von, name, nach)
+            else:
+                zug = verschieben.typescript(self.project.root, {r: self._lesen(r) for r in dateien}, von, name, nach, self._trust_lang("ts"))
+        except auslagern.Geht_nicht as e:
+            return ToolResult(f"Nothing moved: {e}.", e.kurz, ok=False)
+        if not zug.texte:
+            return ToolResult(f"'{name}' is already in {nach} and every import fits.", sprache.t("schon erledigt"))
+        diff = self._umbau_schreiben(zug.texte, f"{name} → {nach}")
+        if diff is None:
+            return ToolResult("The user rejected this change. Ask what they want instead.", sprache.t("abgelehnt"), ok=False)
+        self.halb_verschoben.pop((name, nach), None)
+        notiz = ""
+        if zug.bleibt:
+            notiz += f"\n[{von} still offers {name} for: {', '.join(zug.bleibt[:6])}. They use it through the module.]"
+        if zug.offen:
+            notiz += (f"\n[NOT changed, look at them: tests or texts that name {von} for this code, e.g. to replace something in it: "
+                      f"{', '.join(zug.offen[:8])}]")
+        self.rename_rest = sprache.t("Bitte ansehen, dort steht der alte Ort noch: {0}.", ", ".join(zug.offen[:6])) if zug.offen else ""
+        return ToolResult(f"OK, moved {name} from {von} to {nach}, {len(zug.texte)} files changed.{notiz}\n{diff[-3000:]}",
+                          sprache.t("→ {0}, {1} Dateien geändert", nach, len(zug.texte)), diff=diff, detail=self.rename_rest)
+
+    def _von_hand_verschoben(self, rel: str, vorher: str, nachher: str) -> str:
+        """Hat das Modell eine Funktion von Hand in eine andere Datei gebracht? Dann nennt ihm die App, wer noch am alten Ort
+        sucht, und erledigt den Rest auf Wunsch in einem Schritt."""
+        from .abhaengigkeiten import lang_of
+        from .wirkung import deklarationen
+        if lang_of(rel) != "py":
+            return ""
+        weg = {n for *_z, n in deklarationen(rel, vorher)} - (da := {n for *_z, n in deklarationen(rel, nachher)})
+        dazu = da - {n for *_z, n in deklarationen(rel, vorher)}
+        for andere in self.changes.originals:
+            if andere == rel or lang_of(andere) != "py" or not (weg or dazu):
+                continue
+            try:
+                alt = decode_text(self.changes.originals[andere] or b"")[0]
+                dort_alt, dort = ({n for *_z, n in deklarationen(andere, t)} for t in (alt, self._lesen(andere)))
+            except (OSError, ValueError):
+                continue
+            funde = [(n, rel, andere) for n in weg & (dort - dort_alt)] + [(n, andere, rel) for n in dazu & (dort_alt - dort)]
+            for name, von, nach in sorted(funde):
+                nutzer = [f for f, _ln, _t in self.project.used_by(von, only={name}) if f != nach]
+                if nutzer:
+                    self.halb_verschoben[(name, nach)] = von
+                    return (f"\n[{name} moved from {von} to {nach}, but these files still import it from {von}: {', '.join(nutzer[:6])}. "
+                            f"Fix them all in one step: move_symbol with name={name}, target={nach}.]")
+        return ""
 
     # ---------- Internet ----------
     def _permit_web(self, action: str, what: str) -> str | None:

@@ -525,6 +525,34 @@ def parse_move_request(text: str) -> tuple[str, str] | None:
     return None
 
 
+_DATEI = r"[`\"„]?([\w./\\-]+\.\w+)[`\"“]?"
+_NAME = r"[`\"„]?([A-Za-z_$][\w$]*)(?:\(\))?[`\"“]?"
+_ART_DE, _ART_EN = r"(?:die\s+(?:funktion|klasse|konstante)|(?:funktion|klasse|konstante))", r"(?:the\s+)?(?:function|class|constant)"
+_SYM_DE = re.compile(rf"^\s*(?:bitte\s+)?(?:verschiebe|verschieb|bewege)\s+(?:{_ART_DE}\s+)?{_NAME}(?:\s+(?:aus|von)\s+{_DATEI})?\s+(?:nach|in)\s+"
+                     rf"(?:die\s+datei\s+)?{_DATEI}\s*(?:bitte)?[.!]?\s*$", re.I)
+_SYM_EN = re.compile(rf"^\s*(?:please\s+)?move\s+(?:{_ART_EN}\s+)?{_NAME}(?:\s+(?:from|out\s+of)\s+{_DATEI})?\s+(?:to|into)\s+"
+                     rf"(?:the\s+file\s+)?{_DATEI}\s*(?:please)?[.!]?\s*$", re.I)
+_AUS_DE = re.compile(rf"^\s*(?:bitte\s+)?lager[e]?\s+(?:die\s+)?zeilen?\s+(\d+)\s*(?:-|–|bis)\s*(\d+)\s+(?:in|aus|von)\s+{_DATEI}\s+in\s+"
+                     rf"(?:(?:eine|die)\s+)?(?:(?:neue|eigene)\s+)?funktion\s+{_NAME}\s+aus\s*(?:bitte)?[.!]?\s*$", re.I)
+_AUS_EN = re.compile(rf"^\s*(?:please\s+)?extract\s+lines?\s+(\d+)\s*(?:-|–|to)\s*(\d+)\s+(?:of|in|from)\s+{_DATEI}\s+(?:to|into)\s+"
+                     rf"(?:(?:a|the)\s+)?(?:new\s+)?function\s+{_NAME}\s*(?:please)?[.!]?\s*$", re.I)
+
+
+def parse_umbau_request(text: str) -> tuple[str, dict] | None:
+    """„Verschiebe die Funktion preis aus a.py nach b.py“ oder „Lagere die Zeilen 10-20 in a.py in die Funktion f aus“ →
+    (Werkzeug, Angaben)."""
+    t = text.strip()
+    if len(t) > 200 or "\n" in t:
+        return None
+    if m := _SYM_DE.match(t) or _SYM_EN.match(t):
+        name, von, nach = m.groups()
+        return "move_symbol", {"name": name, "target": nach.replace("\\", "/"), **({"path": von.replace("\\", "/")} if von else {})}
+    if m := _AUS_DE.match(t) or _AUS_EN.match(t):
+        return "extract_function", {"path": m.group(3).replace("\\", "/"), "start_line": int(m.group(1)), "end_line": int(m.group(2)),
+                                    "new_name": m.group(4)}
+    return None
+
+
 # ---------------------------------------------------------------- Parameter umbenennen (Python)
 _PY_DEF = re.compile(r"^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)[ \t]*\(", re.M)
 
