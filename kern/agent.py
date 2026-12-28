@@ -5631,6 +5631,9 @@ class Agent:
                                sprache.t("Das Modell wiederholt sich – AI Code Assistant bittet es, mit dem bisher Gefundenen zu "
                                          "antworten.")})
                 elif idle >= IDLE_STOP or repeats >= REPEAT_STOP:
+                    # Gesehen 28.12.2026: „alle 3 Prüfungen bestanden“, ein falscher Aufruf im neuen Code blieb unerwähnt
+                    if self.toolbox.changes.originals and (lint_at != edits_done or lint_offen) and self.settings.get("lint", True):
+                        self._run_lint(tid, "schluss")
                     self.emit({"type": "notice", "turn": tid, "text":
                                (sprache.t("AI Code Assistant hat angehalten: In den letzten {0} Schritten kam nichts Neues heraus.", idle)
                                 if idle >= IDLE_STOP else
@@ -5689,7 +5692,7 @@ class Agent:
                            "text": (sprache.t("AI Code Assistant hat nach {0} Schritten angehalten, weil es zuletzt nicht mehr voranging.", _step) + self._progress_text()) if festgefahren else
                                    sprache.t("Schrittlimit erreicht.") + self._progress_text() +
                                    sprache.t(" Schreib „weiter“, damit AI Code Assistant fortfährt.")})
-                if self.toolbox.changes.originals and lint_at != edits_done and self.settings.get("lint", True):
+                if self.toolbox.changes.originals and (lint_at != edits_done or lint_offen) and self.settings.get("lint", True):
                     self._run_lint(tid, "schluss")          # sonst bleibt unbemerkt, dass der Umbau halb fertig ist
         except Cancelled:
             error = "abgebrochen"

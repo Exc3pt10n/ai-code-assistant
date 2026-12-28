@@ -9,6 +9,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **„Was ist neu“ nach mehreren Versionen:** Das Fenster zeigte nur die letzten drei Abschnitte. Hast du mehrere Versionen übersprungen, stehen jetzt bis zu zwölf darin.
 - **Test-Linux beim Schließen:** Der Container des Test-Linux wird jetzt mit der App beendet. Bisher lief er danach noch bis zu 15 Minuten weiter.
 - **Browser startet unter Linux nicht:** Sperrt das System den Schutzbereich (Sandbox) des Browsers, nennt AICA das jetzt als Grund. Bisher hieß es, der Browser sei vielleicht veraltet.
+- **Offene Fehler beim Anhalten:** Dreht sich das Modell im Kreis und AICA hält an, nennt AICA jetzt auch Fehler, die Linter oder Typprüfung im neuen Code noch finden. Bisher stand dort unter Umständen nur „alle Prüfungen bestanden“.
 - **Kleinigkeiten in der Anzeige:** Hinweise der Prüfung brechen nicht mehr mitten im Wort ab. Bei langen Prüfergebnissen steht der Haken rechts unter „Umgebung“ wieder in derselben Zeile wie der Text. Die Plugins heißen kurz „Web“ und „VSTO (Office)“, auch auf Englisch.
 
 ## 0.42.0 – 29.12.2026

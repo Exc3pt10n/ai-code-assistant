@@ -88,6 +88,14 @@ def test_stop_at_the_limit_names_what_is_still_broken(tmp_path, monkeypatch):
     assert any("fehlt noch" in n and "Das ist noch offen." in n for n in notes), notes
 
 
+@pytest.mark.parametrize("vorher", [[], ["Fertig."]])                    # „Fertig.“: gemeldet, aber nicht behoben
+def test_stop_in_a_circle_names_what_is_still_broken(tmp_path, monkeypatch, vorher):
+    _pruefer(monkeypatch, [["fehlt noch"]] * 9)
+    _a, notes, _t = _lauf(tmp_path, [LIES, _aendern(0), *vorher, *[LIES] * 30], unattended=True)
+    halt = next(i for i, n in enumerate(notes) if "hat angehalten" in n)
+    assert "fehlt noch" in notes[halt - 1] and "Das ist noch offen." in notes[halt - 1], notes
+
+
 @pytest.mark.skipif(not shutil.which("tsc"), reason="tsc fehlt")
 def test_shadowed_variable_from_the_report_with_real_tsc(tmp_path):
     alt = ("function getType(nr) {\n    const type = nr.slice(0, 2);\n    if (type === 'P2') {\n        return type;\n    }\n"

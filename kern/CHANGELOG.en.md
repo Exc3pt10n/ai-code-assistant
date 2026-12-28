@@ -9,6 +9,7 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **“What's new” after several versions:** the window only showed the last three sections. If you skipped several versions, it now shows up to twelve.
 - **Test Linux when closing the app:** the test Linux container now ends together with the app. Until now it kept running for up to 15 minutes.
 - **Browser does not start on Linux:** if the system blocks the browser's sandbox, AICA now gives that as the reason. It used to say that the browser might be outdated.
+- **Open errors when stopping:** when the model goes round in circles and AICA stops, AICA now also names errors that the linter or type check still finds in the new code. Until now it could simply say “all checks passed”.
 - **Small display fixes:** notices from the checks no longer break off in the middle of a word. With long check results, the check mark on the right under “Environment” is back on the same line as the text. The plugins are now simply called “Web” and “VSTO (Office)”.
 
 ## 0.42.0 – December 29, 2026
