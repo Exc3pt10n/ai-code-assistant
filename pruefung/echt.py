@@ -17,7 +17,7 @@ def _durchreichen():
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_GET(self):
-            if self.path == "/user": code, kopf, b = 200, {}, b'{"login": "probe"}'
+            if self.path == "/user": code, kopf, b = 200, {"Content-Type": "application/json"}, b'{"login": "probe"}'
             else:
                 r = urllib.request.Request("https://api.github.com" + self.path, headers={k: v for k, v in self.headers.items() if k.lower() in ("authorization", "accept", "user-agent", "if-none-match", "x-github-api-version")})
                 try: x = urllib.request.urlopen(r, timeout=30)

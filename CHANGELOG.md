@@ -11,6 +11,12 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Erster Start auf langsamen Rechnern:** Beim Laden des ersten Modells fehlte der Fortschrittsbalken, und die App wurde immer träger. Jetzt erscheint er sofort.
 - **Update trotz abgelaufenem GitHub-Schlüssel:** War der hinterlegte Schlüssel ungültig, fand die App keine neuen Versionen mehr. Jetzt fragt sie dann ohne Schlüssel nach.
 
+## 0.30.93 – 28.12.2026
+
+**Neu**
+- **Kommentieren, schließen, mergen:** Das Modell kann auf deinen Wunsch Issues und Pull-Requests auf GitHub kommentieren und schließen und Pull-Requests mergen. Jeder einzelne Schritt fragt vorher, auch bei „Alles ohne Nachfrage“.
+- **Vor dem Mergen** zeigt die Rückfrage, ob Prüfungen rot oder noch nicht fertig sind. Gemergt wird genau der Stand, den du bestätigt hast.
+
 ## 0.30.92 – 28.12.2026
 
 **Verbessert**

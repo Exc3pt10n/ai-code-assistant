@@ -11,6 +11,12 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **First start on slow computers:** While the first model was downloading, the progress bar was missing and the app became slower and slower. Now the bar appears at once.
 - **Update despite an expired GitHub key:** If the stored key was invalid, the app no longer found new versions. It now asks without the key in that case.
 
+## 0.30.93 – December 28, 2026
+
+**New**
+- **Comment, close, merge:** At your request, the model can comment on and close issues and pull requests on GitHub, and merge pull requests. Every single step asks first, even with “Everything without asking”.
+- **Before merging,** the question shows whether checks failed or are still running. Exactly the version you confirmed is merged.
+
 ## 0.30.92 – December 28, 2026
 
 **Improved**
