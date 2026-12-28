@@ -1853,7 +1853,7 @@
  "AI Code Assistant bessert jetzt von selbst nach. Hochgeladen wird nichts: Sieh dir das Ergebnis an und lade es dann hoch.": "AI Code Assistant is now fixing this on its own. Nothing is uploaded: check the result, then upload it.",
  "Rote Prüfungen selbst beheben": "Fix failed checks automatically",
  "Wird eine Prüfung an deinem beobachteten Pull-Request rot, startet ein Auftrag. Hochgeladen wird nichts.": "When a check on your watched pull request fails, a task starts. Nothing is uploaded.",
- "Nur an eigenen Pull-Requests und je hochgeladenem Stand einmal. Die Unterhaltung muss auf dem Zweig des Pull-Requests offen sein. Es gelten die Rechte, die du am Eingabefeld gewählt hast; bei „Nur lesen“ startet nichts. Kommentare lösen nie einen Auftrag aus.": "Only on your own pull requests, and once per uploaded commit. The conversation must be open on the branch of the pull request. The permissions you chose at the input field apply; with “Read only” nothing starts. Comments never start a task.",
+ "Nur an eigenen Pull-Requests und je hochgeladenem Stand einmal. Die Unterhaltung muss auf dem Zweig des Pull-Requests offen sein. Das gilt in deinen eigenen Repositorys; in anderen zeigt die App nur „Beheben“. Vor jedem Befehl fragt AICA dabei nach, auch bei „Alles ohne Nachfrage“. Bei „Nur lesen“ startet nichts. Kommentare lösen nie einen Auftrag aus.": "Only on your own pull requests, and once per uploaded commit. The conversation must be open on the branch of the pull request. This applies in your own repositories; in others the app only shows “Fix”. AICA asks before every command, even with “Everything without asking”. With “Read only” nothing starts. Comments never start a task.",
  "Rückfrage: {0}": "Question: {0}",
  "Wartet auf dich": "Waiting for you",
  "wartet auf dich": "waiting for you",
@@ -1899,5 +1899,6 @@
  "/watch geht hier, sobald der laufende Auftrag fertig ist.": "/watch works here as soon as the current task is finished.",
  "Anhänge kannst du hier erst mitschicken, wenn der laufende Auftrag fertig ist.": "You can send attachments here once the current task is finished.",
  "Ein neuer Chat geht, sobald der laufende Auftrag fertig ist. Andere Unterhaltungen kannst du schon öffnen.": "You can start a new chat as soon as the current task is finished. You can already open other chats.",
- "in dieser Unterhaltung": "in this chat"
+ "in dieser Unterhaltung": "in this chat",
+ "vom Modell, gilt nicht in geplanten Läufen": "from the model, not used in scheduled runs"
 }

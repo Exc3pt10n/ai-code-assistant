@@ -4167,6 +4167,7 @@ class Agent:
             self._vorher_bekannt = False       # liefen die Tests schon auf dem Stand vor dem Auftrag?
             self.toolbox.allow_test_removal = testschutz.entfernen_verlangt(text)
             self.toolbox.tests_vorher = {}
+            self.toolbox.selbst = self.selbst   # von der App gestartet: Befehle und Internet fragen immer
             self.toolbox.turn_allowed = set()   # „Erlauben“ gilt für diesen Auftrag – ab dem ersten Testlauf
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
                                             tool_stats)
@@ -5668,8 +5669,8 @@ class Agent:
         if not v or self.settings.get("unattended"):
             return False
         tb = self.toolbox
-        if (self.settings["permission_mode"] == "alles" or tb._command_key(v.befehl) in tb.allowed_commands
-                or tb._remembered(v.befehl)):
+        if not tb.selbst and (self.settings["permission_mode"] == "alles" or tb._command_key(v.befehl) in tb.allowed_commands
+                              or tb._remembered(v.befehl)):
             return True
         result.update(beweis_angebot=True, turn=tid)
         return False

@@ -1738,7 +1738,7 @@ function settingsPage(tab) {
           more: T("Die Meldungen erscheinen in der Unterhaltung. Das Beobachten braucht kein KI-Modell. Andere Pull-Requests beobachtest du mit /watch und der Nummer oder Adresse.") })
         + setSwitch("sPrFix", st.pr_beheben !== false, { title: T("Rote Prüfungen selbst beheben"),
           short: T("Wird eine Prüfung an deinem beobachteten Pull-Request rot, startet ein Auftrag. Hochgeladen wird nichts."),
-          more: T("Nur an eigenen Pull-Requests und je hochgeladenem Stand einmal. Die Unterhaltung muss auf dem Zweig des Pull-Requests offen sein. Es gelten die Rechte, die du am Eingabefeld gewählt hast; bei „Nur lesen“ startet nichts. Kommentare lösen nie einen Auftrag aus.") }));
+          more: T("Nur an eigenen Pull-Requests und je hochgeladenem Stand einmal. Die Unterhaltung muss auf dem Zweig des Pull-Requests offen sein. Das gilt in deinen eigenen Repositorys; in anderen zeigt die App nur „Beheben“. Vor jedem Befehl fragt AICA dabei nach, auch bei „Alles ohne Nachfrage“. Bei „Nur lesen“ startet nichts. Kommentare lösen nie einen Auftrag aus.") }));
   }
   if (tab === "sprachen") {
     return T`<div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
