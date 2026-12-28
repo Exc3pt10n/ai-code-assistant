@@ -2,6 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.40.0 – 28.12.2026
+
+**Neu**
+- **Web als Plugin:** AICA prüft jetzt HTML und CSS nach jeder Änderung. Es findet, was Browser stillschweigend übergehen: falsch geschachtelte oder nicht geschlossene Elemente, Tippfehler bei Eigenschaften, fehlende Einheiten und Strichpunkte.
+- **Links, Bilder und Klassen:** Gemeldet werden auch Links und Bilder ohne Ziel, falsche Groß- und Kleinschreibung bei Dateinamen, Klassen ohne CSS-Regel und CSS-Klassen, die keine Seite mehr benutzt.
+- **Barrierefreiheit:** AICA achtet auf fehlende Bildtexte, Felder und Knöpfe ohne Beschriftung und schlecht lesbare Farben.
+- **Handy, Tablet und PC in einem Schritt:** AICA kann eine Seite in drei Breiten ansehen, zeigt dir die Bilder im Chat und nennt das Element, wegen dem sie seitlich scrollt.
+
+Gemeldet wird nur, was durch die Änderung neu dazukam. Abschalten lässt sich das Plugin unter Einstellungen › Plugins.
+
+**Behoben**
+- **Zu breite Seiten auf dem Handy:** Beim Ansehen in Handybreite merkte AICA nicht, wenn die Seite seitlich scrollt.
+
 ## 0.39.0 – 28.12.2026
 
 **Neu**

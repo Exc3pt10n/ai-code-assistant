@@ -2158,5 +2158,20 @@
  "Prüfen, ob Plugin-Kopf, readme.txt, Textdomain und Blöcke zusammenpassen": "Check that plugin header, readme.txt, text domain and blocks fit together",
  "Plugin oder Theme in einem echten WordPress starten, samt offiziellem Plugin Check (braucht das Linux zum Testen)": "Start a plugin or theme in a real WordPress, including the official Plugin Check (needs the Linux for testing)",
  "Dem Modell die Regeln für Plugins, Themes, Blöcke und ganze Websites nennen": "Tell the model the rules for plugins, themes, blocks and whole websites",
- "WordPress-Prüfung": "WordPress check"
+ "WordPress-Prüfung": "WordPress check",
+ "Für Webseiten: Projekte mit eigenen HTML- oder CSS-Dateien.": "For web pages: projects with their own HTML or CSS files.",
+ "Fehler in HTML und CSS finden, die Browser stillschweigend übergehen: falsch geschachtelte Elemente, Tippfehler, fehlende Einheiten": "Find mistakes in HTML and CSS that browsers silently skip: wrongly nested elements, typos, missing units",
+ "Tote Links, fehlende Bilder und Sprungmarken im Projekt melden": "Report dead links, missing images and missing anchors in the project",
+ "CSS-Klassen finden, die nirgends definiert sind oder die keine Seite mehr benutzt": "Find CSS classes that are defined nowhere or that no page uses any more",
+ "Barrierefreiheit prüfen: Bildtexte, Beschriftungen von Feldern und Knöpfen, lesbare Farben": "Check accessibility: image texts, labels of fields and buttons, readable colors",
+ "Eine Seite in den Breiten von Handy, Tablet und PC ansehen und seitliches Scrollen erkennen": "View a page at phone, tablet and PC width and spot sideways scrolling",
+ "Auf Handy, Tablet und PC ansehen: {0}": "View on phone, tablet and PC: {0}",
+ "Handy": "Phone",
+ "Tablet": "Tablet",
+ "PC": "PC",
+ "scrollt seitlich": "scrolls sideways",
+ "scrollt seitlich: {0}": "scrolls sideways: {0}",
+ "passt in {0} Breiten": "fits at {0} widths",
+ "{0} Fehler in HTML und CSS": "{0} mistakes in HTML and CSS",
+ "1 Fehler in HTML und CSS": "1 mistake in HTML and CSS"
 }
