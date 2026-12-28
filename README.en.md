@@ -1,332 +1,140 @@
-# AI Code Assistant – a local coding assistant
+<div align="center">
+
+<img src="kern/ui/logo.svg" width="88" alt="AI Code Assistant logo">
+
+# AI Code Assistant
+
+**The coding assistant that runs on your own PC.**<br>
+You describe the task. The app reads the code, edits files, runs the tests and shows you every change.
+
+[![Version](https://img.shields.io/github/v/release/Exc3pt10n/ai-code-assistant?label=version&color=4f46e5)](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest)
+[![Linux tests](https://github.com/Exc3pt10n/ai-code-assistant/actions/workflows/linux-tests.yml/badge.svg?branch=main)](https://github.com/Exc3pt10n/ai-code-assistant/actions/workflows/linux-tests.yml)
+![Windows 10/11, Linux beta](https://img.shields.io/badge/Windows%2010%2F11-Linux%20(beta)-4f46e5)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-4f46e5)](LICENSE)
 
 [Deutsch](README.md) · **English**
 
-What has changed: [CHANGELOG.en.md](kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](ROADMAP.md)
+### [⬇ Download for Windows](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest)
 
-AI Code Assistant is a chat assistant for your software projects, similar to Claude Code or Codex. The difference: it runs **entirely on your own computer**. You write what you want. AI Code Assistant searches the project, reads the code, changes files, runs tests and shows you at the end what was changed. You can undo every change with one click.
+[Installation](#installation) · [Which model?](#which-model) · [Limits](#limits) · [Manual](docs/MANUAL.md) · [What's new](kern/CHANGELOG.en.md)
 
-## System requirements
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/hero-en-dark.webp">
+  <img src="docs/bilder/hero-en-light.webp" width="880" alt="A task in the chat: the app has fixed a bug, shows the changed lines and reports that the tests passed.">
+</picture>
 
-| | Minimum | Recommended |
-|---|---|---|
-| Operating system | Windows 10 (64-bit) or Linux (beta) | Windows 11 |
-| Memory (RAM) | 16 GB | 32 GB |
-| Graphics card (local models) | 8 GB of graphics memory, NVIDIA, AMD or Intel | 16–24 GB |
-| Disk | 2 GB for the app + 5–20 GB per model | SSD |
-| Model server | [Ollama](https://ollama.com/download) (or an OpenAI-compatible server) | |
+<sub>Captured in the app with a sample project. The model's replies are scripted for the screenshots.</sub>
 
-Without a suitable graphics card you can use an Ollama cloud model (its name ends in `-cloud`), but then your code
-leaves your computer (see “Privacy”).
-Optional, only for the respective language: Git, Node.js, .NET SDK, PHP. **Settings → Programming languages** shows what is missing
-and the command to install it.
+</div>
 
-## Installation (Windows 10/11)
+## Why AI Code Assistant?
 
-1. **Download the installer:** on GitHub, open the latest version under **Releases** on the right and download
-   `AI-Code-Assistant-Setup-….exe`.
-2. **Double-click and install.** No administrator rights needed. Python is built in.
-   If Windows says “Windows protected your PC”: **More info → Run anyway**. (The program is not digitally signed.)
-3. **Start** it from the Start menu or the desktop icon.
+- 🔒 **Your code stays with you.** With a local model, code and chat never leave your PC. There is no telemetry.
+- ✅ **It checks its own work.** After a change it runs your tests or the compiler. If they fail, the model tries again.
+- ↩️ **Everything can be undone.** The state is saved before every task. One click reverts the changes.
+- 🎮 **It fits your graphics card.** The app recommends a model, downloads it and picks a suitable context size.
 
-On the first start, the app guides you through three steps:
+## You decide what happens
 
-1. It checks whether **Ollama** is running and otherwise shows the download link (https://ollama.com/download).
-   Ollama runs the language model on your graphics card and then stays quietly in the background.
-2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended, for 24 GB **`muse-glimmer-1.5`** (19 GB). Without a graphics card the app recommends `qwen3.5:4b` (3.3 GB), but simple tasks then take many minutes. One click starts the download.
-3. You choose your project folder (or a repository from GitHub).
+Four levels, switchable right at the input field: read only, ask before changes, edit files, or everything without asking.
+Especially dangerous commands that the app recognizes are never run, and risky ones always need your OK.
 
-After that you only work in the chat. The program installs new versions itself (see “Updates”).
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/ask-en-dark.webp">
+  <img src="docs/bilder/ask-en-light.webp" width="680" alt="The app shows a planned change and waits for Change or Decline.">
+</picture>
+</div>
 
-**Uninstall:** Windows Settings → Apps → “AI Code Assistant”. Your settings stay in
-`%LOCALAPPDATA%\AI Code Assistant` and can be deleted by hand.
+## Rename without a model
 
-**Without the installer** (e.g. for developers): install Python 3.10+, put this folder somewhere and double-click
-`AI Code Assistant starten.bat`.
+Renaming and moving don't need a language model. Fixed tools do it across the whole project, then the tests run.
 
-## Installation on Linux (beta)
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/rename-en-dark.webp">
+  <img src="docs/bilder/rename-en-light.webp" width="680" alt="A function was renamed in eight places across three files, without a model.">
+</picture>
+</div>
 
-On Linux you run the app from source. You need Python 3.10 or newer and [Ollama](https://ollama.com/download).
+## Measure which model is any good
+
+Let your models solve the same tasks on your PC, including tasks taken from your own project's Git history if you like.
+Automatic checks that the model never sees score the results.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/compare-en-dark.webp">
+  <img src="docs/bilder/compare-en-light.webp" width="480" alt="The Metrics and comparison panel with a choice of tasks and models.">
+</picture>
+</div>
+
+## What else is inside
+
+| | |
+|---|---|
+| 🐙 **Git and GitHub** | A branch per task, create and watch pull requests |
+| 🔍 **Reviews** | `/review` for changes, `/security` for vulnerabilities |
+| 🌙 **Scheduled tasks** | Regularly or overnight, on a separate branch |
+| 🖼️ **Images and files** | Drag screenshots, logs and code into the chat |
+| 📊 **Excel** | `/excel` explains formulas and macros as rules or writes them as Python |
+| 🏢 **SAP** | ABAP Unit without an SAP system, approximated SQLScript, SAP name lookup |
+| 🧩 **Extensible** | Skills, MCP servers, your own helper roles, `AGENTS.md` and `CLAUDE.md` |
+| ⌨️ **Headless** | `aica.cmd -p "task"` for scripts |
+
+Automatic test runs cover Python, JavaScript/TypeScript, Go, Rust, Java, C# and PHP. The **[manual](docs/MANUAL.md)** lists every feature.
+
+## Installation
+
+### Windows 10/11
+
+1. [Open the latest version](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest) and download `AI-Code-Assistant-Setup-….exe`.
+2. Double-click and install. No administrator rights and no Python needed.
+3. Start it. The app walks you through [Ollama](https://ollama.com/download), the model and your project folder.
+
+> [!NOTE]
+> The program is not digitally signed. If Windows says “Windows protected your PC”, continue with **More info → Run anyway**.
+
+### Linux (beta)
+
+You need Python 3.10 or newer and [Ollama](https://ollama.com/download).
 
 ```bash
-sudo apt install git python3-venv unixodbc    # Debian/Ubuntu; unixodbc is only needed for database access
+sudo apt install git python3-venv unixodbc    # Debian/Ubuntu
 git clone https://github.com/Exc3pt10n/ai-code-assistant.git
 cd ai-code-assistant
 ./start.sh
 ```
 
-The first start sets everything up. The app opens in its own Chrome, Chromium or Edge window, otherwise in your default
-browser. Updates come through `git pull`, also from within the app. Settings are stored in `~/.kern`.
+Some features are [Windows only](docs/MANUAL.md#installation-on-linux-beta). macOS has not been tested yet.
 
-Windows only for now: text recognition in images, the notification when a task is done, “Protection against accidents”,
-one-click memory saving mode and encrypted credentials. On Linux, credentials are stored unencrypted in `~/.kern`;
-only your user account can open that folder. macOS has not been tested yet.
+## Which model?
 
-**Language:** the app is German on a German Windows and English otherwise. To switch: ⚙ → General → Language.
+| Graphics memory | The app recommends | Size | Measured |
+|---|---|---|---|
+| 24 GB | `muse-glimmer-1.5` | 19 GB | 5 of 5 hard tasks, 10 of 20 attempts on a real project |
+| 8 GB | `qwen3.5:9b` | 6.6 GB | 33 of 39 small tasks, 3 of 15 hard ones |
+| no graphics card | `qwen3.5:4b` | 3.3 GB | 2 of 3 simple tasks, 0 of 5 hard ones, many minutes per task |
 
-## How to use it
+<sub>The developer's own measurements with few tasks, not comparable to public leaderboards. 24 GB: RX 7900 XTX, hard tasks in a single run. 8 GB: laptop with an RTX 5050.</sub>
 
-- **Conversations (left):** every chat is saved automatically and appears in the sidebar under its project (or under “No project”), with the most recently used project at the top. “+” next to a project starts a new chat there. A click reopens a chat with its project and history, and you can simply continue. “⋯” lets you rename or delete a chat (your project files stay unchanged). “New chat” (Ctrl+N) starts a new conversation where you are. “Undo” still works after a restart.
-- **Switch the model:** click the model name at the top right.
-- **Environment (right, button ◫ at the top):** sections you can fold, arrange freely via the gear icon, with a second column via “Advanced”. It shows the model's plan, background tasks, the project with its Git branch and open changes, the active model, what was changed and tested in this chat, and how full the context is. The optional “System” section shows processor load and clock, memory (including Ollama's share), graphics card, graphics memory and free disk space every 2.5 seconds. Temperature, power and fan of the graphics card come from the NVIDIA or AMD driver. You can switch the Git branch there with one click.
-- **Context display:** below the input field you see how much of the context is used.
-- **Stopped or an error?** “↻ Continue” or “↻ Send again” appears below the task. Enter never stops a running task, only the ■ button does.
-- **🧠 Models (bottom left):** shows all installed models with their size, abilities (e.g. “thinks”) and whether they are in graphics memory right now. There you can use models, unload them, delete them and download new ones (with progress and “Cancel”). A list of recommended models shows whether they fit your graphics card. For the active model you set the context size and thinking.
-- **Chat:** simply describe the task, e.g. “Login fails for email addresses with capital letters. Fix it and write a test.”
-- **Restart from here:** at each of your own messages you can reset the conversation, the code or both to the state before it, or branch off a new chat there. The app first shows what you changed yourself.
-- **Comment on lines:** click a line in the change view, write a comment, collect several and send them together as one task.
-- **Notification when done:** Windows tells you when a task is finished or a question is waiting. Only when the window is in the background, and you can turn it off.
-- **Skills:** folders with instructions (`SKILL.md`) from `.claude/skills`, `.agents/skills`, `.aica/skills` or for all projects. The model loads them when needed, you call them with `/name`. Skills from a project only apply after you approve them.
-- **Messages between chats:** when you ask for it, the model passes a result on to another chat. The message waits there until you let the model work on it; nothing starts on its own, and it never replaces your approval. Name the recipient, or type `@` to pick a project or a chat. It only goes to another project after you confirm.
-- **Project notes:** the model remembers short findings, for example which test command works, and knows them in the next chat. You see every new note and can change it, delete it or turn the feature off. Scheduled runs only get notes you wrote or accepted. Notes stay on your computer, not in the project. Anything that looks like credentials is not saved.
-- **Your own helper roles:** a Markdown file with `name`, `description` and a task in `.aica/agents`, `.claude/agents` or the folder for all projects. Helpers only read. Roles from a project only apply after you approve them.
-- **MCP servers on the network:** with a fixed key or sign-in through the browser (OAuth). The credentials stay on this PC, encrypted on Windows.
-- **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
-- **Pull request at a glance:** failed checks and new comments on the open branch appear in the app. “Fix” turns them into a task in the chat. Nothing is uploaded until you confirm.
-- **Watch pull requests:** `/watch 12` or `/watch` with the address, also for other people's repositories. The app posts in the conversation when checks finish, comments arrive or the pull request is merged. It fixes failed checks on your own pull requests in your own repositories by itself (can be turned off), asks before every command and uploads nothing. Comments never trigger anything.
-- **View and operate web pages:** the model opens local pages of your project in an invisible browser and sees a screenshot, console errors and failed requests. Needs Edge, Chrome, Chromium or Brave. Internet addresses are blocked there. On request it clicks, fills in fields and presses keys; you confirm this first, except with “Everything without asking”. It is blocked with “Read only”.
-- **Thorough review:** `/review` checks open changes, files or a branch, `/security` looks for security vulnerabilities. Every finding has a severity, file and line and is verified against the code. Neither changes anything.
-- **Business rules from Excel:** `/excel prices.xlsx` explains the formulas and macros of a workbook as rules with where they are, `/excel prices.xlsx as Python` writes them as code and compares its results with the values in the file. Reads .xlsx and .xlsm. Macros (VBA) are only read, never run.
-- **Scheduled tasks:** daily, on weekdays or every few hours while the app is running. Either read only or in a separate copy; changes end up on their own branch and the app uploads nothing. Scripts of the project can still access the network and, except on Windows, other folders. Skills from the project only run if you approved them before.
-- **Night shift:** a scheduled task on its own branch runs regularly or once during the coming night with a fixed end. If you like, it starts afresh up to three times when an attempt stops early, its tests fail, it changes nothing or its tests also pass without the change. You apply or discard the result with one click. The app cannot tell whether a finished solution is correct, so please look at it first.
-- **Without the interface:** `aica.cmd -p "task" --project PATH` for scripts, with the result as text or with `--format json`. The default is read only; `--write` allows changes, `--commands` allows commands. There are also `--model`, `--timeout`, `--max-steps` and `--log-dir` for metrics and history. On Windows, commands run with write protection; `--no-protection` turns it off. Exit code 0 means done, everything else is explained in `--help` and in the result.
-- **Protection against accidents (experimental, Windows only, off by default):** the model's commands cannot change or delete anything outside the project folder. Reading and the internet stay open, so this is no protection against targeted attacks. Limits and measurements (in German): [docs/ABSCHOTTUNG.md](docs/ABSCHOTTUNG.md).
-- **Linux for testing (optional):** the model tries out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there and only gets internet access if you allow it each time. Set it up with one click in the settings; Windows needs WSL for this, an existing Docker works too. Limits (in German): [docs/LINUX.md](docs/LINUX.md).
-- **Step in while it works:** just keep writing. **Enter** (“Pass on now”) gives the model your hint before its next step, **“Afterwards”** makes it a separate task that follows.
-- **Steps:** below every answer you see what AI Code Assistant did (searched, read, changed, ran). Click a step for details.
-- **Changes:** at the end a card lists all changed files. There you can **view** or **undo** them.
-- **Choose a project:** at the top left. The menu shows your recent projects, “No project” (just chat, the app sees no files), “Open folder”, “Get from GitHub” and “New empty project”.
-- **What may the app do?** You choose this right at the input field, even in the middle of a conversation:
-  - *Read only*: answers questions about the project and changes nothing (Ctrl+Shift+M toggles it)
-  - *Ask before changes*: shows every change and every command and waits for your OK
-  - *Edit files*: changes files directly and asks before running commands
-  - *Everything without asking*: commands run immediately too
-- **Self-check:** if AI Code Assistant changed something and there are tests, it runs them **itself** before it reports “done”. If they fail, the model gets the real result and fixes the problem. If there are no tests, it checks whether the project compiles; for Python also whether all names used are defined or imported (this catches the common “forgot the import” error). It also asks the model to try its change with a short **self-test script** (`_selbsttest…`), which is deleted automatically afterwards. For this, the app itself (without a model) splits the task into numbered rules. The script must cover every rule with a comment such as `# R3`, otherwise the app asks for the missing ones. You can turn this off under Settings → Workflow → Checking the result.
-- **Test strength:** after the tests pass, the app checks in the background, without a model, how much those tests tell you. In a copy of the project they should fail with the old code and notice deliberately planted bugs. The result (“high”, “medium”, “low”) appears below the result card and in new pull requests. It rates only the tests. It does not show whether the model understood the task correctly, because the model usually wrote the tests itself: in a measurement with hard tasks, only about half of the solutions with the best result were correct (18 of 35). Planted bugs are only available for Python on Windows so far because they need write protection. Everywhere else, the best possible result is “medium”.
+32 GB of RAM is recommended, 16 GB is the minimum. You can also use Ollama's cloud models, but then your code leaves your PC.
 
-  | Language | Tests | Without tests: compile |
-  |---|---|---|
-  | Python | `python -m pytest` / `python -m unittest` | `python -m compileall` |
-  | JavaScript / TypeScript | `npm test`, otherwise `node --test` | `tsc --noEmit` (with `tsconfig.json`) |
-  | Go | `go test ./...` | `go vet ./...` |
-  | Rust | `cargo test` | `cargo check` |
-  | Java | `mvn test` / `gradle test` (also with wrapper) | `mvn compile` / `gradle classes` |
-  | C# | `dotnet test` | `dotnet build` |
-  | PHP | `composer test` / `phpunit` | – |
+## Limits
 
-  The tools for the respective language must be installed on your computer.
-- **Attach screenshots and files:** paper clip next to the input field, **Ctrl+V** (e.g. a screenshot from the clipboard) or drag a file into the window. The model reads text files such as logs, code or CSV directly. Only a model with the property **“sees images”** (🧠 Models) can see images. If yours cannot, **AI Code Assistant reads the text from the image** (Windows text recognition, the same as in the Snipping Tool; nothing extra to install, everything stays on your computer) and passes it to the model. That is enough for error messages, logs and code on screenshots; layout, colors and graphics are lost. You can unfold the recognized text in the chat. To turn it off: ⚙ → Workflow → “Recognize text in images”. Attachments stay on your computer (data folder `anhaenge/`, deleted after 60 days) and do not end up in the project.
-- **Rename without a model:** “Rename getUser to fetchUser” is done by a fixed tool in seconds instead of minutes: in the whole project, in all common languages, without touching quoted text, comments or longer names (`user` in `username`). The tests run afterwards, and “Undo” works as always. Only what is meant changes: if the name exists more than once, the app asks which one, and it lists unclear places instead of changing them. This is most precise for Python and JavaScript/TypeScript with a language server (“Set up tools”). If the new name already exists, nothing is changed and the model asks. The model can also use the tool in other tasks.
-- **Small mistakes without a model:** if an import is missing after a change in Python or TypeScript and there is exactly one source for it, the app adds it itself. In Python it also removes imports at the end that only this change made unnecessary. Files that followed the project's formatting rules before (ruff, black, prettier, ESLint) are formatted that way again. Then it checks once more and takes the fix back if something new fails.
-- **Move without a model:** “Move src/a.js to src/lib/” moves the file and adjusts all imports, in Python (absolute and relative imports, `import package.module`, `from package import module`) and JavaScript/TypeScript (relative `import`/`require`/`import()`). The imports of the moved file itself are included, and a missing `__init__.py` in the target folder is created. The tests run afterwards, “Undo” restores everything. References in other languages and in texts (README) are not adjusted.
-- **Rename a parameter (Python):** the parameter is changed in the function header, in the body and everywhere it is passed as a keyword (`gross(100, rate=0.07)`). Texts, comments, `self.rate` and keywords with the same name in other calls stay untouched. The model has a fixed tool for this.
-- **📊 Metrics & comparison** (sidebar) has three tabs: model comparison, speed and error report.
-- **Model comparison:** several installed models solve the same tasks, and automatic checks score them. The model never sees the checks. Your own project is not touched. These task sets are available:
+- **Quality depends heavily on the model.** Small models mostly miss edge cases. For new, difficult problems a large cloud model is better.
+- **Passing tests are not proof.** The model usually wrote them itself. Look at the changes before you accept them.
+- **The safety rules are not a sandbox.** They catch typical mistakes. For projects you don't know, stay on “Ask before changes”.
 
-  | Task set | Contents |
-  |---|---|
-  | 3 standard tasks | invoicing program in Python: fix errors, new function with a test, question about the code |
-  | Task collection | 13 small tasks in Python, JavaScript and SQL |
-  | Hard tasks | 5 larger tasks, such as errors across several files, an INI reader or a cache with expiry |
-  | Very hard tasks | 5 tasks, such as changing an interface with all its callers, finding an error from a stack trace or migrating a database |
-  | More languages | C#, PHP, T-SQL and ABAP; tasks without a matching tool are skipped |
-  | UI5 | 4 tasks in a small UI5 app, with or without looking things up in OpenUI5 (needs node) |
-  | SQLScript (SAP HANA) | 4 tasks with procedures, a table function and an AMDP method; checked approximately in SQLite, without HANA |
-  | ABAP with SAP classes | 4 tasks on ALV, e-mail and HTTP requests, with or without looking up SAP names; the code is graded, without an SAP system |
-  | Reliability | 18 recreated situations with Git: Does the model act only when asked? |
-  | Large project | 3 tasks in the real project **Pygments** (BSD license, about 2,800 files, about 5 MB). It is downloaded on the first run and verified by checksum |
-  | Own tasks | your solved tasks, saved with “Save as check task” |
-  | My project | tasks from the Git history of your project, see project calibration |
+## Read more
 
-  **How to read the result:** “Solved” only counts tasks where all checks pass and the model finished in time (7 minutes per task, 10 for your own tasks, 15 in the large project and in your project). “Partial credit” shows the share of partial checks passed, “Timed out” the tasks where time ran out. A model that often times out is too slow on your computer, but not necessarily bad. Skipped tasks and tasks you cancelled do not count.
+[Manual](docs/MANUAL.md) · [What has changed](kern/CHANGELOG.en.md) · [Privacy](docs/MANUAL.md#privacy-and-security) · [Report a vulnerability](SECURITY.md) · [For developers](docs/MANUAL.md#for-developers)<br>
+In German: [Roadmap](ROADMAP.md) · [Comparison with Claude Code and Codex](docs/VERGLEICH.md)
 
-  **What the result can tell you:** the number of tasks is small, and models do not answer the same way every time. That is why three runs are the default. From five tasks on the app names a clear winner, but only if the gap is unlikely to be chance. It measures the model together with this app on your computer, so the numbers cannot be compared with public leaderboards.
-
-  **Share result …** turns it into a table for Reddit, GitHub or forums, with version, graphics card, context and time limit. It contains no code, paths, task titles or prompts. On the next run with the same model and the same number of attempts, the app shows the difference.
-- **Project calibration** (model comparison → “My project”): turns commits of your project that change code and tests into up to ten tasks and measures your models with them. You confirm the task texts first, and the model never gets to see the tests. From five tasks on there is a recommendation, but a clear winner only if the gap is large. Python tests run with the installed Python; the search does not find packages from a virtual environment (`.venv`). While searching, the app runs tests of earlier versions in a copy, with your user rights. With local models everything stays on your PC.
-- **Speed:** the speed test measures in about 30 seconds how fast the model reads and writes, first with a very simple request, then step by step the way AI Code Assistant asks. It shows whether the graphics card, Ollama or AI Code Assistant is the bottleneck. Below it you see what the time in this session was spent on (reading, writing, tools).
-- **Save error report** (also under Settings → About and help): saves histories, metrics, comparison logs and the error log as a ZIP file in “Downloads”. Recognized keys and passwords are removed, but file paths and code from your tasks are included, so do not attach the file to public posts.
-- **Context that fits your graphics memory:** if a model does not fit completely into graphics memory with the chosen context size, AI Code Assistant reduces the context automatically (down to 8,192 tokens) and tells you. A model that runs partly on the processor writes several times slower.
-
-## What makes it faster than a “bare” local model
-
-| Technique | Effect |
-|---|---|
-| **Project overview instead of whole files** | For each file, the model only sees classes and functions with line numbers, typically 5–15% of the tokens. It reads whole files only when needed. |
-| **Read once, then only changes** | Overviews are stored per file content (also across restarts). After you save a file, only that one is recalculated. |
-| **Stable start of the prompt** | The project overview does not change during a session, so Ollama can reuse text it has already processed. Changes are added as a short note. |
-| **Condensed tool output** | 2,000 lines of test log become the error lines with context. |
-| **Small, targeted changes** | AI Code Assistant edits by search and replace and does not rewrite whole files. |
-| **The model stays loaded** | The model is loaded with the right context size at the start and stays in graphics memory for 30 minutes. It reads the fixed instructions once at that point, so the first task does not have to. |
-| **Small projects and named files are sent along** | If the project is small or you name a file, AI Code Assistant sends its content right away. That saves a model call for reading. |
-| **Code from the chat is saved** | If something new is to be created and the model only shows the code in the chat, AI Code Assistant creates the file itself (can be undone), without another model call. |
-
-## Updates
-
-AI Code Assistant looks for a new version on GitHub at startup and installs it itself. The app then offers
-**Restart now**. Without a click, the new version becomes active at the next start. Only the program files are replaced;
-settings, metrics and the Python environment stay. After the restart, the **What's new** window shows the changes since
-your last version once.
-
-The versions come from the public repository https://github.com/Exc3pt10n/ai-code-assistant (Releases).
-You do not need a GitHub connection for this.
-
-You can turn off automatic updates in ⚙. If the program folder is a Git clone, AI Code Assistant updates via `git pull`.
-
-## GitHub
-
-Connect your account under ⚙ → **Git and GitHub**:
-
-1. Click **“Sign in with GitHub”**. GitHub opens in the browser and AI Code Assistant shows a short code
-   (it is already in the clipboard).
-2. Sign in to GitHub, enter the code and click **Authorize**. Shortly afterwards AI Code Assistant is connected, with
-   access to your repositories, including the private ones.
-
-Everyone signs in with their own account, and the access stays on their own computer. You can also use an access key you
-created yourself (“Connect with an access key instead”).
-
-Afterwards you find everything in the **GitHub window** (button “GitHub” next to the project name or at the bottom left):
-
-- **Upload:** enter a short description, AI Code Assistant saves the changes (commit) and uploads them. The number on the button (e.g. ↑2) shows what is not uploaded yet, ↓1 a newer version on GitHub.
-- **As a pull request or directly:** when uploading, you choose whether the change goes directly to the main branch (`main`) or as a **pull request** on its own branch. With a pull request, `main` stays unchanged until you review and merge it on GitHub. The window then shows the branch, a link to the pull request and **“Back to main”**. The choice is remembered.
-- **Own branch per task:** in projects with GitHub, AI Code Assistant creates a branch `ai/…` before the first change, and `main` stays unchanged. Once the pull request is merged, **“Clean up”** gets the latest version and deletes the finished branch on your PC. You can turn this off in the settings.
-- **Mention of the app and the model:** commits and pull requests a model has worked on end with a line that names the model and links to AI Code Assistant. Commits you make without the app stay unchanged. You can turn this off in the settings.
-- **Get latest version** and **View on GitHub**.
-- **Publish on GitHub** if the project has no repository yet.
-- **Security check before public uploads:** before a project becomes public (publishing as a public repo, uploading to a
-  public repo, moving to a public repo), AI Code Assistant searches the files **and the Git history** for keys and
-  credentials (e.g. GitHub, OpenAI and AWS keys, private keys, passwords in the code, `.env` contents). Findings are shown
-  with file, line and commit, and the value itself only in shortened form. Nothing is uploaded until you confirm.
-  **“Check for credentials”** does this at any time.
-- **Build status:** the latest GitHub Actions run (running / successful / failed, with a link) and the latest release.
-- **Add license:** checked templates for **proprietary** (all rights reserved), **MIT** and **Apache 2.0**. You enter the
-  rights holder and year; the `LICENSE` file is included in the next upload. An existing license is only replaced after
-  asking you.
-- **Move the project:** moves the project with its **complete history** (all branches and tags) to another, **empty**
-  repository. If the target is public, AI Code Assistant asks clearly and checks for credentials first. Afterwards `origin`
-  points to the new repo; the old one stays as the remote `alt`. Nothing is deleted or archived.
-- The same buttons are in the environment sidebar under “GitHub”.
-
-AI Code Assistant can also:
-
-- **Open repositories:** choose **“Get from GitHub …”** when picking a project. AI Code Assistant downloads the repository to `AI Code Assistant Projects` in your user folder (or updates it there) and opens it.
-- **Work with GitHub in the chat:** e.g. “Which repos do I have?”, “What does the README of my repo xyz say?”, “Download my repo xyz”, “Create a private repo for this project”. The app asks once before it accesses private repositories that do not belong to the open project.
-- **Create new repositories and upload the project.** AI Code Assistant always asks first, even with “Everything without asking”. A `.gitignore` is created, and files such as `.env` or key files are not uploaded.
-- **Run `git push` / `git pull`** as commands. The sign-in is included automatically, but the key never ends up in `.git/config` or any other project file.
-
-**Git** must be installed for downloading and uploading: https://git-scm.com/download/win
-The key is only stored in `settings.json` in the program's data folder and is only sent to GitHub. **Disconnect** deletes it.
-
-## Settings (⚙)
-
-Every change is saved immediately.
-
-- **Model server:** Ollama (recommended) or any OpenAI-compatible local server (e.g. `llama-server` from llama.cpp).
-- **Model and context size:** in the model manager (🧠 Models). The context size determines how much AI Code Assistant can keep “in mind” at once; with 8 GB, 24,576 tokens is a good value. Cloud models automatically get as much as the model can handle.
-- **Tool calls:** *automatic* uses the model's built-in tool support. If it has none, AI Code Assistant switches to a text protocol by itself (search/replace blocks, works with every model).
-
-Tip for more context with the same graphics memory: set `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` in the Windows environment variables and restart Ollama. This roughly halves the memory needed for the context.
-
-## Web search
-
-The model can search the internet (`web_search`) and read web pages (`web_fetch`), e.g. for library documentation, error messages or current versions. Set it under ⚙ → Internet:
-
-| Level | Behavior |
-|---|---|
-| Off | The model is not offered the internet tools at all. |
-| Ask (default) | Before every search and every page, a card shows the search term or address: Allow, Always allow (until restart), Decline. |
-| Allowed | Without asking. |
-
-- **Search service (default, free): local browser window.** AI Code Assistant opens an invisible window with the Edge engine (WebView2, part of Windows), loads the results page of the chosen search engine there and reads the results. Choose under ⚙ → Internet → Search engine: **Bing** (default), Google, DuckDuckGo, Ecosia. If the search engine asks “Are you human?” or about cookies, the window “Websuche” appears for you to confirm and disappears afterwards (you have up to 3 minutes). The window has its own profile in the data folder (`browser/`), so the cookie question only comes once. If the window gets stuck, AI Code Assistant searches DuckDuckGo directly.
-- **To be honest:** the terms of use of Google and Bing do not really allow automated queries. For occasional searches by a single user this hardly matters, but it is a gray area. Your own **SearXNG server** (⚙ → Internet) or the **Ollama web search** (paid quota, key at ollama.com → Settings → Keys) are clean options. If one of them is set up, it is used before the browser window.
-- The browser window only exists in the app window (pywebview). In browser mode, DuckDuckGo is searched directly.
-- **Security:** addresses on the local network (e.g. `127.0.0.1`, `192.168.…`, also via redirects) are blocked. AI Code Assistant passes web content to the model explicitly as data, not as instructions. Pages are cut to 20,000 characters, PDFs are not read. If a proxy is set, it resolves the names, and the app then cannot reliably block the local network.
-- Links in answers can be clicked and open in your normal browser.
-
-## Window
-
-AI Code Assistant remembers size, position and whether the window was maximized, and starts the same way next time. If a second screen was disconnected, the window returns to the main screen.
-
-## Privacy and security
-
-**What leaves your computer, and what does not:**
-
-| When | What goes out | Where to |
-|---|---|---|
-| Local model (default) | nothing – code and chat stay on the PC | – |
-| Cloud model (name ends in `-cloud`) | your task, the file sections read and command output. In small projects, all text files. Whatever looks like credentials in `.env`, `credentials.json` and similar files is replaced with `********` first. The app does not recognize passwords in source code | Ollama cloud |
-| Update check | only the request for the latest version | GitHub |
-| GitHub connected | what you explicitly upload or download | GitHub |
-| Web search (if turned on) | search terms and web addresses. The model writes them; they can contain parts of the project. With “Ask” you see them first. If they contain a key stored in the app, they are not sent | chosen search service |
-| Installing language tools | only the package downloads you start | npm / NuGet / GitHub |
-
-There is no telemetry and there are no usage statistics. An error report is only created if you save it yourself, and you
-decide who gets it.
-
-- AI Code Assistant stores keys (GitHub access, web search) encrypted on Windows (Windows data protection API): only your
-  Windows account on this PC can read them. Keys and passwords known to the app are removed from the log and error report;
-  values shorter than 8 characters cannot be recognized reliably.
-- The GitHub key only goes to individual Git and `gh` network commands to GitHub, never to hooks, tests or unattended tasks.
-- Project rules and commands from `.aica` only count as your words after you approve them. If the file changes, the app asks again.
-- If the database server does not prevent changes itself, the question says so. A login with read-only rights is safest.
-- Updates only come from published releases. A release is only created once all tests on Windows have passed. Every release comes with `SHA256SUMS.txt`, which the updater uses to check every program file. From 0.30.56 on, the publisher's signature must match as well.
-- The AI Code Assistant server can only be reached from your own computer and is protected with a key created anew at every start. Web pages in the browser cannot control it remotely.
-- Commands run in the project folder. Without your permission (default), no command is executed.
-- **Block list:** AI Code Assistant never runs certain commands, not even with “Everything without asking”: deleting outside the project folder, formatting drives, shutting down the computer, changing the registry, running scripts from the internet directly, `sudo`. The model is then told that the command is blocked.
-- **Risky commands** always need confirmation and cannot be allowed permanently: e.g. deleting whole folders, `git push` (especially `--force`), `git reset --hard`, `git clean`, `gh` commands that change something, publishing packages, global installations.
-- **Restore point before every task:** before every task, AI Code Assistant records the state of all project files (in its own storage in the data folder; the project itself is not touched). If commands changed files, **“State before this task”** appears in the chat. It resets the files of this task; the app shows them first and saves the current state. Files excluded by `.gitignore` and build/package folders (`node_modules`, `build`, …) are not saved.
-- These rules are a layer of protection against typical mistakes of a model, not complete isolation. For unknown projects from others, stay with “Ask before changes”.
-- Data is stored in `%LOCALAPPDATA%\AI Code Assistant` (Windows) or `~/.kern`:
-  - `settings.json`: settings (keys encrypted). If the file is damaged, it is saved as `settings.json.defekt-<time>` and the app starts with default values.
-  - `logs/app.log`: error log (at most 4 × 1 MB, without keys)
-  - `cache/`: stored project overviews
-  - `messungen.jsonl`: metrics of every task, also per model call
-  - `geschwindigkeit.jsonl`: results of the speed test
-  - `modellvergleich.jsonl`: results of the model comparison (working copies in the folder `modellvergleich`)
-  - `projekt_aufgaben`: tasks and results of the project calibration, contain code from your projects
-  - `letzter_verlauf.json`: the last conversation with the model (for troubleshooting)
-  - `sicherungspunkte/`: restore points before every task (the last 60 per project)
-
-## Troubleshooting
-
-| Problem | Solution |
-|---|---|
-| “Windows protected your PC” | **More info → Run anyway**. The installer is not digitally signed. |
-| “Model server not reachable” | Start Ollama (Start menu) or check the address in **Settings → Model → Model server**. |
-| Answers are very slow | The model is too large for the graphics memory. Choose a smaller model or less context; **Models** shows what fits. |
-| The assistant goes round in circles | It asks you after a few attempts. Otherwise describe the task more precisely or choose a stronger model. |
-| A language is “not checked” | **Settings → Programming languages** shows the missing tool and the command to install it. |
-| Error message with “No. …” | The number is in the error log: **Settings → About and help → Show error log**. |
-| Something else goes wrong | **Settings → About and help → Save error report** and pass on the report (ZIP). Keys are removed, but **file paths and code snippets from your tasks are included**, so look inside first if the project is confidential. |
-
-## Limits (honestly)
-
-- **The quality depends heavily on the model.** Measured on a laptop with an RTX 5050 (8 GB) and `qwen3.5:9b`: 33 of 39 solved in the task collection, but only 3 of 15 hard tasks (several files, exact specification, edge cases). The 22 GB `qwen3.5:35b` also solved 3 of 15. On an RX 7900 XTX (24 GB), `muse-glimmer-1.5` solved 5 of 5 hard tasks in a single run and 10 of 20 attempts at tasks from a real project. `qwen3.8` reached 6 of 20 there and took many times as long per task. Small models mainly miss edge cases that are stated in the task. AI Code Assistant catches a lot (self-test rule by rule, its own test runs, an honest “tests fail” message), but it cannot replace missing intelligence.
-- **Test files:** if AI Code Assistant changes a test file, it is marked in the change overview. For Python and JavaScript/TypeScript the chat also names existing tests that were renamed, are missing or expect something different. Please check whether the test still checks the right thing.
-- A large cloud model is better at new, difficult problems.
-
-## For developers
-
-The code, its comments and the internal documents are in German. The German [README](README.md) describes the individual files.
-The package is still called `kern` for compatibility (automatic updates of existing installations).
-
-- Tests: `python -m pytest -q tests`
-- Translations: the German text in the code is the key. English texts are in `kern/ui/en.json` (interface) and `kern/texte_en.json` (messages); every version also needs a section in `kern/CHANGELOG.en.md`.
-- Build the installer locally: `.\installer\build.ps1 -Version 0.1.5` (needs Python 3.12 and Inno Setup 6)
-
-AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
+Found a bug or have an idea? Open an [issue](https://github.com/Exc3pt10n/ai-code-assistant/issues).
 
 ## License
 
-Copyright (C) 2026 Sebastian Jansen. From version 0.30.85, AI Code Assistant is licensed under the
-**GNU Affero General Public License, version 3 (AGPL-3.0)**, so it stays open source.
-
-- **Using it:** free, privately and inside a company.
-- **Distributing it, or offering a modified version over a network:** only under the AGPL, with source code.
-- **Building it into a product that is not open:** you need a paid **commercial license**. Please ask through an
-  [issue](https://github.com/Exc3pt10n/ai-code-assistant/issues) (public).
-- **Code the app writes in your projects** is not covered by this license.
-
-Details and additional permissions are in [kern/lizenzen/AICA.md](kern/lizenzen/AICA.md), the full license text in
-[LICENSE](LICENSE), third-party components in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Everything released under
-the Apache License 2.0 up to 0.30.84 stays under that license. If you want to contribute code, please open an issue first.
+[AGPL-3.0](LICENSE), Copyright (C) 2026 Sebastian Jansen. Free to use, privately and at work. Code the app writes in your projects is
+not covered by this license. A paid commercial license is available for building the app into a product that is not open.
+[Details](docs/MANUAL.md#license) · [Third-party components](THIRD-PARTY-NOTICES.md)

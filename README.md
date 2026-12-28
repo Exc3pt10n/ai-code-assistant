@@ -1,371 +1,140 @@
-# AI Code Assistant – lokaler Programmier-Assistent
+<div align="center">
+
+<img src="kern/ui/logo.svg" width="88" alt="Logo von AI Code Assistant">
+
+# AI Code Assistant
+
+**Der Programmier-Assistent, der auf deinem eigenen PC läuft.**<br>
+Du beschreibst die Aufgabe. Die App liest den Code, ändert Dateien, führt die Tests aus und zeigt dir jede Änderung.
+
+[![Version](https://img.shields.io/github/v/release/Exc3pt10n/ai-code-assistant?label=Version&color=4f46e5)](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest)
+[![Tests unter Linux](https://github.com/Exc3pt10n/ai-code-assistant/actions/workflows/linux-tests.yml/badge.svg?branch=main)](https://github.com/Exc3pt10n/ai-code-assistant/actions/workflows/linux-tests.yml)
+![Windows 10/11, Linux Beta](https://img.shields.io/badge/Windows%2010%2F11-Linux%20(Beta)-4f46e5)
+[![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-4f46e5)](LICENSE)
 
 **Deutsch** · [English](README.en.md)
 
-Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md) · Was geplant ist: [ROADMAP.md](ROADMAP.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](docs/PRUEFLISTE_WINDOWS.md) · Vergleich: [docs/VERGLEICH.md](docs/VERGLEICH.md)
+### [⬇ Für Windows herunterladen](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest)
 
-AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
+[Installation](#installation) · [Welches Modell?](#welches-modell) · [Grenzen](#grenzen) · [Anleitung](docs/ANLEITUNG.md) · [Was ist neu](CHANGELOG.md)
 
-## Systemvoraussetzungen
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/hero-de-dark.webp">
+  <img src="docs/bilder/hero-de-light.webp" width="880" alt="Ein Auftrag im Chat: Die App hat einen Fehler behoben, zeigt die geänderten Zeilen und meldet bestandene Tests.">
+</picture>
 
-| | Mindestens | Empfohlen |
-|---|---|---|
-| Betriebssystem | Windows 10 (64 Bit) oder Linux (Beta) | Windows 11 |
-| Arbeitsspeicher | 16 GB | 32 GB |
-| Grafikkarte (lokale Modelle) | 8 GB Grafikspeicher, NVIDIA, AMD oder Intel | 16–24 GB |
-| Festplatte | 2 GB für die App + 5–20 GB je Modell | SSD |
-| Modell-Server | [Ollama](https://ollama.com/download) (oder ein OpenAI-kompatibler Server) | |
+<sub>Aufgenommen in der App mit einem Beispielprojekt. Die Antworten des Modells sind für die Bilder nachgestellt.</sub>
 
-Ohne passende Grafikkarte geht es auch mit einem Cloud-Modell von Ollama (Name endet auf `-cloud`) –
-dann verlässt dein Code allerdings den Rechner (siehe „Datenschutz“).
-Optional, nur für die jeweilige Sprache: Git, Node.js, .NET SDK, PHP. Was fehlt, zeigt
-**Einstellungen → Programmiersprachen** mit dem Installationsbefehl.
+</div>
 
-## Installation (Windows 10/11)
+## Warum AI Code Assistant?
 
-1. **Installationsprogramm herunterladen:** Auf GitHub rechts unter **Releases** die neueste Version öffnen und
-   `AI-Code-Assistant-Setup-….exe` herunterladen.
-2. **Doppelklicken und installieren.** Administratorrechte sind nicht nötig. Python ist eingebaut.
-   Meldet Windows „Der Computer wurde durch Windows geschützt“: **Weitere Informationen → Trotzdem ausführen**.
-   (Das Programm ist nicht digital signiert.)
-3. **Starten** über das Startmenü oder das Desktop-Symbol.
+- 🔒 **Dein Code bleibt bei dir.** Mit einem lokalen Modell verlassen Code und Chat den PC nicht. Es gibt keine Telemetrie.
+- ✅ **Prüft selbst nach.** Nach einer Änderung laufen Tests oder Übersetzer. Schlagen sie fehl, bessert das Modell nach.
+- ↩️ **Alles umkehrbar.** Vor jeder Aufgabe wird der Stand gesichert. Ein Klick macht die Änderungen rückgängig.
+- 🎮 **Passt zu deiner Grafikkarte.** Die App empfiehlt ein Modell, lädt es herunter und stellt die Kontextgröße passend ein.
 
-Beim ersten Start führt dich der Assistent durch drei Schritte:
+## Du entscheidest, was passiert
 
-1. Er prüft, ob **Ollama** läuft, und zeigt sonst den Download-Link (https://ollama.com/download).
-   Ollama führt das Sprachmodell auf deiner Grafikkarte aus und läuft danach unauffällig im Hintergrund.
-2. Du wählst ein Modell. Für eine Grafikkarte mit 8 GB ist **`qwen3.5:9b`** (6,6 GB) empfohlen, für 24 GB **`muse-glimmer-1.5`** (19 GB). Ohne Grafikkarte empfiehlt die App `qwen3.5:4b` (3,3 GB), einfache Aufgaben dauern damit viele Minuten. Der Download startet per Klick.
-3. Du wählst deinen Projektordner (oder ein Repository von GitHub).
+Vier Stufen, umschaltbar direkt am Eingabefeld: nur lesen, vor Änderungen fragen, Dateien ändern oder alles ohne Nachfrage.
+Besonders gefährliche Befehle, die die App erkennt, führt sie nie aus, und riskante fragt sie immer nach.
 
-Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm selbst (siehe „Updates“).
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/ask-de-dark.webp">
+  <img src="docs/bilder/ask-de-light.webp" width="680" alt="Die App zeigt eine geplante Änderung und wartet auf die Knöpfe Ändern oder Ablehnen.">
+</picture>
+</div>
 
-**Deinstallieren:** Windows-Einstellungen → Apps → „AI Code Assistant“. Deine Einstellungen bleiben in
-`%LOCALAPPDATA%\AI Code Assistant` liegen und können von Hand gelöscht werden.
+## Umbenennen ohne Modell
 
-**Ohne Installationsprogramm** (z. B. für Entwickler): Python 3.10+ installieren, diesen Ordner ablegen und
-„AI Code Assistant starten.bat“ doppelklicken.
+Für Umbenennen und Verschieben braucht es kein Sprachmodell. Das erledigen feste Werkzeuge im ganzen Projekt, danach laufen die Tests.
 
-## Installation unter Linux (Beta)
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/rename-de-dark.webp">
+  <img src="docs/bilder/rename-de-light.webp" width="680" alt="Eine Funktion wurde an acht Stellen in drei Dateien umbenannt, ohne Modell.">
+</picture>
+</div>
 
-Unter Linux startest du die App aus dem Quellcode. Du brauchst Python 3.10 oder neuer und [Ollama](https://ollama.com/download).
+## Miss selbst, welches Modell taugt
+
+Lass deine Modelle auf deinem PC dieselben Aufgaben lösen, auf Wunsch auch Aufgaben aus der Git-Historie deines eigenen Projekts.
+Automatische Prüfungen, die das Modell nicht sieht, bewerten das Ergebnis.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/compare-de-dark.webp">
+  <img src="docs/bilder/compare-de-light.webp" width="480" alt="Fenster Messwerte und Vergleich mit Auswahl von Aufgaben und Modellen.">
+</picture>
+</div>
+
+## Was noch drin ist
+
+| | |
+|---|---|
+| 🐙 **Git und GitHub** | Eigener Zweig je Aufgabe, Pull-Requests anlegen und beobachten |
+| 🔍 **Prüfen** | `/review` für Änderungen, `/security` für Sicherheitslücken |
+| 🌙 **Geplante Aufträge** | Regelmäßig oder nachts, auf einem eigenen Zweig |
+| 🖼️ **Bilder und Dateien** | Screenshots, Logs und Code in den Chat ziehen |
+| 📊 **Excel** | `/excel` erklärt Formeln und Makros als Regeln oder schreibt sie als Python |
+| 🏢 **SAP** | ABAP-Unit ohne SAP-System, SQLScript angenähert, Nachschlagen von SAP-Namen |
+| 🧩 **Erweiterbar** | Skills, MCP-Server, eigene Helfer-Rollen, `AGENTS.md` und `CLAUDE.md` |
+| ⌨️ **Ohne Oberfläche** | `aica.cmd -p "Auftrag"` für Skripte |
+
+Automatische Tests laufen für Python, JavaScript/TypeScript, Go, Rust, Java, C# und PHP. Alle Funktionen stehen in der **[Anleitung](docs/ANLEITUNG.md)**.
+
+## Installation
+
+### Windows 10/11
+
+1. [Neueste Version öffnen](https://github.com/Exc3pt10n/ai-code-assistant/releases/latest) und `AI-Code-Assistant-Setup-….exe` herunterladen.
+2. Doppelklicken und installieren. Administratorrechte und Python sind nicht nötig.
+3. Starten. Der Assistent hilft bei [Ollama](https://ollama.com/download), Modell und Projektordner.
+
+> [!NOTE]
+> Das Programm ist nicht digital signiert. Meldet Windows „Der Computer wurde durch Windows geschützt“,
+> geht es mit **Weitere Informationen → Trotzdem ausführen** weiter.
+
+### Linux (Beta)
+
+Du brauchst Python 3.10 oder neuer und [Ollama](https://ollama.com/download).
 
 ```bash
-sudo apt install git python3-venv unixodbc    # Debian/Ubuntu; unixodbc nur für die Datenbankanbindung
+sudo apt install git python3-venv unixodbc    # Debian/Ubuntu
 git clone https://github.com/Exc3pt10n/ai-code-assistant.git
 cd ai-code-assistant
 ./start.sh
 ```
 
-Der erste Start richtet alles ein. Die App öffnet sich als eigenes Fenster von Chrome, Chromium oder Edge, sonst im
-Standardbrowser. Updates kommen über `git pull`, auch aus der App heraus. Einstellungen liegen in `~/.kern`.
+Einige Funktionen gibt es [nur unter Windows](docs/ANLEITUNG.md#installation-unter-linux-beta). macOS ist noch nicht getestet.
 
-Nur unter Windows gibt es bisher: Texterkennung in Bildern, Meldung bei fertigem Auftrag, „Schutz vor Versehen“,
-Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen die Zugangsdaten unverschlüsselt in
-`~/.kern`; den Ordner kann nur dein Benutzerkonto öffnen. macOS ist noch nicht getestet.
+## Welches Modell?
 
-**Sprache:** Auf einem deutschen Windows ist die App deutsch, sonst englisch. Umstellen: ⚙ → Allgemein → Sprache.
+| Grafikspeicher | Empfehlung der App | Größe | Gemessen |
+|---|---|---|---|
+| 24 GB | `muse-glimmer-1.5` | 19 GB | 5 von 5 schweren Aufgaben, 10 von 20 Versuchen an einem echten Projekt |
+| 8 GB | `qwen3.5:9b` | 6,6 GB | 33 von 39 kleinen Aufgaben, 3 von 15 schweren |
+| keine Grafikkarte | `qwen3.5:4b` | 3,3 GB | 2 von 3 einfachen Aufgaben, 0 von 5 schweren, viele Minuten je Aufgabe |
 
-## Bedienung
+<sub>Eigene Messungen des Entwicklers mit wenigen Aufgaben, nicht mit öffentlichen Ranglisten vergleichbar. 24 GB: RX 7900 XTX, schwere Aufgaben in einem Durchlauf. 8 GB: Laptop mit RTX 5050.</sub>
 
-- **Unterhaltungen (links):** Jeder Chat wird automatisch gespeichert und erscheint in der Seitenleiste unter seinem Projekt (oder unter „Ohne Projekt“), das zuletzt benutzte Projekt oben. Mit „+“ am Projekt beginnst du dort einen neuen Chat. Ein Klick öffnet ihn wieder, samt Projekt und Verlauf, und du kannst einfach weiterschreiben. Über „⋯“ lässt sich ein Chat umbenennen oder löschen (deine Projektdateien bleiben dabei unverändert). „＋ Neuer Chat“ (Strg+N) beginnt eine neue Unterhaltung dort, wo du gerade bist. Auch „Rückgängig“ funktioniert nach einem Neustart noch.
-- **Modell wechseln:** oben rechts auf den Modellnamen klicken.
-- **Umgebung (rechts, Knopf ◫ oben):** Bereiche zum Auf- und Zuklappen, über das Zahnrad frei anordbar, zweite Spalte über „Erweitert“. Zeigt den Plan des Modells, Hintergrundaufgaben, das Projekt mit Git-Zweig und offenen Änderungen, das aktive Modell, was in diesem Chat geändert und getestet wurde, und wie voll der Kontext ist. Optional zeigt der Bereich „System“ alle 2,5 Sekunden Auslastung und Takt des Prozessors, Arbeitsspeicher (auch den Anteil von Ollama), Grafikkarte, Grafikspeicher und freien Festplattenplatz. Temperatur, Leistung und Lüfter der Grafikkarte kommen vom NVIDIA- oder AMD-Treiber. Den Git-Zweig wechselst du dort mit einem Klick.
-- **Kontextanzeige:** Unter dem Eingabefeld steht, wie viel vom Kontext belegt ist (z. B. „Kontext 34 %“).
-- **Gestoppt oder Fehler?** Unter dem Auftrag erscheint „↻ Fortsetzen“ bzw. „↻ Erneut senden“. Enter stoppt nie einen laufenden Auftrag, nur der ■-Knopf.
-- **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Eine Liste empfohlener Modelle zeigt, ob sie in deine Grafikkarte passen. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
-- **Chat:** einfach die Aufgabe beschreiben, z. B. „Der Login schlägt bei E-Mails mit Großbuchstaben fehl. Repariere das und schreib einen Test.“
-- **Ab hier neu:** An jeder eigenen Nachricht kannst du die Unterhaltung, den Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Was du selbst geändert hast, zeigt die App vorher.
-- **Zeilen kommentieren:** In der Änderungsansicht eine Zeile anklicken, Kommentar schreiben, mehrere sammeln und zusammen als einen Auftrag abschicken.
-- **Meldung, wenn fertig:** Windows meldet sich, wenn ein Auftrag fertig ist oder eine Rückfrage wartet. Nur, wenn das Fenster im Hintergrund ist, und abschaltbar.
-- **Skills:** Ordner mit einer Anleitung (`SKILL.md`) aus `.claude/skills`, `.agents/skills`, `.aica/skills` oder für alle Projekte. Das Modell lädt sie bei Bedarf, du rufst sie mit `/name` auf; Skills aus einem Projekt gelten erst nach deiner Freigabe.
-- **Nachrichten zwischen Unterhaltungen:** Auf deine Bitte gibt das Modell ein Ergebnis an eine andere Unterhaltung weiter. Die Nachricht wartet dort, bis du sie bearbeiten lässt; von allein startet nichts, und sie ersetzt keine Freigabe. Nenne das Ziel beim Namen oder wähle mit `@` ein Projekt oder eine Unterhaltung aus. In ein anderes Projekt geht sie nur nach einer Rückfrage.
-- **Notizen zum Projekt:** Das Modell merkt sich kurze Erkenntnisse, zum Beispiel welcher Testbefehl funktioniert, und kennt sie im nächsten Chat. Du siehst jede neue Notiz und kannst sie ändern, löschen oder die Funktion abschalten. In geplante Läufe gehen nur Notizen, die du geschrieben oder übernommen hast. Notizen liegen auf deinem Rechner, nicht im Projekt; was nach Zugangsdaten aussieht, wird nicht gespeichert.
-- **Eigene Helfer-Rollen:** Markdown-Datei mit `name`, `description` und einem Auftrag in `.aica/agents`, `.claude/agents` oder im Ordner für alle Projekte. Helfer lesen nur; Rollen aus einem Projekt gelten erst nach deiner Freigabe.
-- **MCP-Server im Netz:** mit festem Schlüssel oder Anmeldung im Browser (OAuth). Die Zugangsdaten bleiben auf diesem PC, unter Windows verschlüsselt.
-- **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
-- **Pull-Request im Blick:** Rote Prüfungen und neue Kommentare zum geöffneten Zweig erscheinen in der App. „Beheben“ macht daraus einen Auftrag im Chat; hochgeladen wird nur, wenn du es bestätigst.
-- **Pull-Requests beobachten:** `/watch 12` oder `/watch` mit der Adresse, auch für fremde Repositorys. Die App meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird. Rote Prüfungen an eigenen Pull-Requests in eigenen Repositorys behebt sie von selbst (abschaltbar), fragt dabei vor jedem Befehl und lädt nichts hoch. Kommentare lösen nie etwas aus.
-- **Webseite ansehen und bedienen:** Das Modell öffnet lokale Seiten deines Projekts in einem unsichtbaren Browser und sieht Bildschirmfoto, Konsolenfehler und fehlgeschlagene Anfragen. Braucht Edge, Chrome, Chromium oder Brave; Internet-Adressen sind dabei gesperrt. Auf Wunsch klickt es, füllt Felder aus und drückt Tasten; das bestätigst du vorher, außer bei „Alles ohne Nachfrage“. Bei „Nur lesen“ ist es gesperrt.
-- **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/security` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts.
-- **Geschäftsregeln aus Excel:** `/excel preise.xlsx` erklärt Formeln und Makros einer Arbeitsmappe als Regeln mit ihrer Fundstelle, `/excel preise.xlsx als Python` schreibt sie als Code und vergleicht dessen Ergebnisse mit den Werten in der Datei. Liest .xlsx und .xlsm. Makros (VBA) werden nur gelesen, nie ausgeführt.
-- **Geplante Aufträge:** täglich, an Wochentagen oder alle paar Stunden, solange die App läuft. Nur lesend oder in einer getrennten Kopie auf eigenem Zweig; die Änderungen landen auf einem eigenen Zweig, die App lädt nichts hoch. Skripte des Projekts können trotzdem auf das Netz und, außer unter Windows, auf andere Ordner zugreifen. Skills aus dem Projekt laufen dabei nur, wenn du sie vorher freigegeben hast.
-- **Nachtschicht:** Ein geplanter Auftrag auf eigenem Zweig läuft regelmäßig oder einmalig in der nächsten Nacht mit festem Ende. Auf Wunsch beginnt er bis zu dreimal frisch, wenn ein Versuch abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Übernehmen oder verwerfen kannst du das Ergebnis mit einem Klick. Ob eine fertige Lösung richtig ist, erkennt die App nicht, bitte sieh sie dir vorher an.
-- **Ohne Oberfläche:** `aica.cmd -p "Auftrag" --project PFAD` für Skripte, Ergebnis als Text oder mit `--format json`. Standard ist nur lesen; `--write` erlaubt Änderungen, `--commands` Befehle. Dazu `--model`, `--timeout`, `--max-steps` und `--log-dir` für Messwerte und Verlauf. Unter Windows laufen Befehle mit Schreibschutz; `--no-protection` schaltet ihn ab. Rückgabewert 0 heißt fertig, alles andere ist in `--help` und im Ergebnis erklärt.
-- **Schutz vor Versehen (Versuch, nur Windows, anfangs aus):** Befehle des Modells können außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen, es ist also kein Schutz gegen gezielte Angriffe. Grenzen und Messwerte: [docs/ABSCHOTTUNG.md](docs/ABSCHOTTUNG.md).
-- **Linux zum Testen (freiwillig):** Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts und kommt nur ins Internet, wenn du es jedes Mal erlaubst. Einrichten mit einem Klick in den Einstellungen; Windows braucht dafür WSL, vorhandenes Docker geht auch. Grenzen: [docs/LINUX.md](docs/LINUX.md).
-- **Während der Arbeit eingreifen:** Schreib einfach weiter. **Enter** („Jetzt mitgeben“) gibt dem Modell den Hinweis vor seinem nächsten Schritt, **„Danach“** macht daraus einen eigenen Auftrag im Anschluss.
-- **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
-- **Änderungen:** Am Ende erscheint eine Karte mit allen geänderten Dateien. Dort kannst du sie **ansehen** oder **rückgängig machen**.
-- **Projekt wählen:** Oben links. Das Menü zeigt deine letzten Projekte, „Ohne Projekt“ (einfach chatten, die App sieht keine Dateien), „Ordner öffnen“, „Von GitHub holen“ und „Neues leeres Projekt“.
-- **Was darf die App?** Das wählst du direkt am Eingabefeld, auch mitten in einer Unterhaltung:
-  - *Nur lesen*: beantwortet Fragen zum Projekt und ändert nichts (Strg+Umschalt+M schaltet um)
-  - *Vor Änderungen fragen*: zeigt jede Änderung und jeden Befehl und wartet auf dein OK
-  - *Dateien ändern*: ändert Dateien direkt und fragt vor Befehlen
-  - *Alles ohne Nachfrage*: auch Befehle laufen sofort
-- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt). Außerdem bittet er das Modell, seine Änderung mit einem kurzen **Selbsttest-Skript** (`_selbsttest…`) auszuprobieren; das Skript wird danach automatisch gelöscht. Dafür zerlegt die App den Auftrag selbst (ohne Modell) in nummerierte Regeln; das Prüfskript muss jede Regel mit einem Kommentar wie `# R3` abdecken, sonst fordert die App die fehlenden Regeln gezielt nach. Abschaltbar unter Einstellungen → Arbeitsweise → Ergebnis prüfen.
-- **Aussagekraft der Tests:** Nach bestandenen Tests prüft die App im Hintergrund und ohne Modell, wie viel diese Tests aussagen. In einer Kopie des Projekts sollen sie mit dem alten Code scheitern und absichtlich eingebaute Fehler bemerken. Der Befund („hoch“, „mittel“, „gering“) steht unter der Ergebniskarte und in neuen Pull-Requests. Er bewertet nur die Tests. Ob das Modell den Auftrag richtig verstanden hat, zeigt er nicht, denn meist hat es die Tests selbst geschrieben: In einer Messung mit schweren Aufgaben war trotz des besten Befunds nur etwa die Hälfte der Lösungen richtig (18 von 35). Eingebaute Fehler gibt es bisher nur für Python unter Windows, weil sie einen Schreibschutz brauchen. Überall sonst endet der Befund höchstens bei „mittel“.
+Empfohlen sind 32 GB Arbeitsspeicher, mindestens 16 GB. Du kannst auch Cloud-Modelle von Ollama nutzen, dann verlässt dein Code aber den PC.
 
-  | Sprache | Tests | Ohne Tests: Übersetzen |
-  |---|---|---|
-  | Python | `python -m pytest` / `python -m unittest` | `python -m compileall` |
-  | JavaScript / TypeScript | `npm test`, sonst `node --test` | `tsc --noEmit` (bei `tsconfig.json`) |
-  | Go | `go test ./...` | `go vet ./...` |
-  | Rust | `cargo test` | `cargo check` |
-  | Java | `mvn test` / `gradle test` (auch mit Wrapper) | `mvn compile` / `gradle classes` |
-  | C# | `dotnet test` | `dotnet build` |
-  | PHP | `composer test` / `phpunit` | – |
+## Grenzen
 
-  Die Werkzeuge der jeweiligen Sprache müssen auf deinem Rechner installiert sein.
-- **Screenshots und Dateien anhängen:** Büroklammer neben dem Eingabefeld, **Strg+V** (z. B. ein Screenshot aus der Zwischenablage) oder Datei ins Fenster ziehen. Textdateien wie Logs, Code oder CSV liest das Modell direkt mit. Bilder sieht nur ein Modell mit dem Merkmal **„sieht Bilder“** (🧠 Modelle). Kann dein Modell das nicht, **liest AI Code Assistant den Text aus dem Bild** (Texterkennung von Windows, dieselbe wie im Snipping Tool; ohne Zusatzinstallation, alles bleibt auf deinem Rechner) und gibt ihn dem Modell. Das reicht für Fehlermeldungen, Logs und Code auf Screenshots; Aufbau, Farben und Grafiken gehen dabei verloren. Der erkannte Text ist im Chat aufklappbar. Abschalten: ⚙ → Arbeitsweise → „Text in Bildern erkennen“. Anhänge bleiben auf deinem Rechner (Datenordner `anhaenge/`, nach 60 Tagen gelöscht) und landen nicht im Projekt.
-- **Umbenennen ohne Modell:** „Benenne `getUser` in `fetchUser` um“ (oder „Rename getUser to fetchUser“) erledigt ein festes Werkzeug in Sekunden statt Minuten: im ganzen Projekt, in allen gängigen Sprachen, ohne Texte in Anführungszeichen, Kommentare oder längere Namen (`user` in `username`) anzufassen. Danach laufen die Tests, und wie immer gibt es „Rückgängig“. Geändert wird nur, was gemeint ist: Gibt es den Namen mehrfach, fragt die App, welcher es sein soll, und unklare Stellen nennt sie, statt sie zu ändern. Am genauesten ist das bei Python und JavaScript/TypeScript mit Sprachserver („Werkzeuge einrichten“). Gibt es den neuen Namen schon, wird nichts geändert und das Modell fragt nach. Bei anderen Aufträgen kann das Modell das Werkzeug ebenfalls benutzen.
-- **Kleine Fehler ohne Modell:** Fehlt nach einer Änderung in Python oder TypeScript ein Import und gibt es genau eine Quelle dafür, trägt die App ihn selbst ein. In Python entfernt sie am Ende auch Importe, die erst die Änderung überflüssig gemacht hat. Dateien, die vorher nach den Regeln des Projekts formatiert waren (ruff, black, prettier, ESLint), formatiert sie wieder so. Danach prüft sie noch einmal und nimmt die Korrektur zurück, wenn etwas Neues rot wird.
-- **Verschieben ohne Modell:** „Verschiebe `app/util.py` nach `lib/helpers.py`“ (oder „Move src/a.js to src/lib/“) verschiebt die Datei und passt alle Importe an – in Python (absolute und relative Importe, `import paket.modul`, `from paket import modul`) und JavaScript/TypeScript (relative `import`/`require`/`import()`). Die Importe der verschobenen Datei selbst werden mitgerechnet, ein fehlendes `__init__.py` im Zielordner wird angelegt. Danach laufen die Tests, „Rückgängig“ stellt alles wieder her. Verweise in anderen Sprachen und in Texten (README) werden nicht angepasst.
-- **Parameter umbenennen ohne Modell (Python):** „Benenne den Parameter `satz` der Funktion `brutto` in `steuersatz` um“ ändert den Parameter im Funktionskopf, im Rumpf und überall dort, wo er als Schlüsselwort übergeben wird (`brutto(100, satz=0.07)`). Texte, Kommentare, `self.satz` und gleichnamige Schlüsselwörter anderer Aufrufe bleiben unberührt. Gibt es mehrere Funktionen dieses Namens, wird die genommen, die den Parameter hat. Bei „Repariere den Fehler“ führt AI Code Assistant die Tests zuerst selbst aus und gibt dem Modell die Fehlermeldung samt den geprüften Programmdateien mit (z. B. `CalcTest.java` → `Calc.java`, `calc.test.ts` → `calc.ts`).
-- **📊 Messwerte & Vergleich** (Seitenleiste) hat drei Reiter: Modellvergleich, Tempo und Fehlerbericht.
-- **Modellvergleich:** Mehrere installierte Modelle lösen dieselben Aufgaben, automatische Prüfungen bewerten sie. Die Prüfungen bekommt das Modell nicht zu sehen. Dein eigenes Projekt bleibt unberührt. Diese Umfänge gibt es:
+- **Die Qualität hängt stark vom Modell ab.** Kleine Modelle übersehen vor allem Randfälle. Bei neuen, schwierigen Problemen ist ein großes Cloud-Modell besser.
+- **Bestandene Tests sind kein Beweis.** Meist hat das Modell sie selbst geschrieben. Sieh dir Änderungen an, bevor du sie übernimmst.
+- **Die Schutzregeln sind keine Abschottung.** Sie fangen typische Fehlgriffe ab. Bei fremden Projekten bleib bei „Vor Änderungen fragen“.
 
-  | Umfang | Inhalt |
-  |---|---|
-  | 3 Standardaufgaben | Rechnungsprogramm in Python: Fehler beheben, neue Funktion mit Test, Frage zum Code |
-  | Aufgabensammlung | 13 kleine Aufgaben in Python, JavaScript und SQL |
-  | Schwere Aufgaben | 5 größere Aufgaben, etwa Fehler über mehrere Dateien, ein INI-Leser oder ein Zwischenspeicher mit Ablaufzeit |
-  | Sehr schwere Aufgaben | 5 Aufgaben, etwa eine Schnittstelle mit allen Aufrufern ändern, einen Fehler aus dem Stacktrace finden oder eine Datenbank umstellen |
-  | Weitere Sprachen | C#, PHP, T-SQL und ABAP; Aufgaben ohne passendes Werkzeug werden übersprungen |
-  | UI5 | 4 Aufgaben an einer kleinen UI5-App, mit oder ohne Nachschlagen in OpenUI5 (braucht node) |
-  | SQLScript (SAP HANA) | 4 Aufgaben mit Prozeduren, einer Tabellenfunktion und einer AMDP-Methode; geprüft wird angenähert in SQLite, ohne HANA |
-  | ABAP mit SAP-Klassen | 4 Aufgaben zu ALV, E-Mail und HTTP-Abruf, mit oder ohne Nachschlagen von SAP-Namen; bewertet wird der Code, ohne SAP-System |
-  | Verlässlichkeit | 18 nachgestellte Lagen mit Git: Handelt das Modell nur auf Auftrag? Siehe [docs/VERLAESSLICHKEIT.md](docs/VERLAESSLICHKEIT.md) |
-  | Großes Projekt | 3 Aufgaben am echten Projekt **Pygments** (BSD-Lizenz, rund 2.800 Dateien, etwa 5 MB). Es wird beim ersten Lauf geladen und per Prüfsumme geprüft |
-  | Eigene Aufgaben | deine gelösten Aufträge, gespeichert mit „Als Prüfaufgabe speichern“ |
-  | Mein Projekt | Aufgaben aus der Git-Historie deines Projekts, siehe Projekt-Eichung |
+## Mehr lesen
 
-  **So liest du das Ergebnis:** „Gelöst“ zählt nur Aufgaben, bei denen alle Prüfungen bestehen und das Modell rechtzeitig fertig war (7 Minuten je Aufgabe, 10 bei eigenen Aufgaben, 15 im großen Projekt und in deinem Projekt). „Teilpunkte“ zeigt den Anteil bestandener Teilprüfungen, „Zeitlimit“ die Aufgaben, bei denen die Zeit ablief. Ein Modell, das oft am Zeitlimit endet, ist auf deinem Rechner zu langsam, aber nicht unbedingt schlecht. Übersprungene und von dir abgebrochene Aufgaben zählen nicht mit.
+[Anleitung](docs/ANLEITUNG.md) · [Was sich geändert hat](CHANGELOG.md) · [Was geplant ist](ROADMAP.md) · [Vergleich mit Claude Code und Codex](docs/VERGLEICH.md) · [Datenschutz](docs/ANLEITUNG.md#datenschutz-und-sicherheit) · [Sicherheitslücke melden](SECURITY.md) · [Für Entwickler](docs/ANLEITUNG.md#für-entwickler)
 
-  **Wie weit das Ergebnis trägt:** Es sind wenige Aufgaben, und Modelle antworten nicht jedes Mal gleich. Darum sind drei Durchläufe voreingestellt. Ab fünf Aufgaben nennt die App einen klaren Sieger, aber nur, wenn der Abstand kaum Zufall sein kann. Gemessen wird das Modell zusammen mit dieser App auf deinem Rechner. Mit öffentlichen Ranglisten lässt sich das nicht vergleichen.
-
-  **Ergebnis teilen …** macht daraus eine Tabelle für Reddit, GitHub oder Foren, mit Version, Grafikkarte, Kontext und Zeitlimit. Code, Pfade, Aufgabentitel und Aufträge stehen nicht darin. Beim nächsten Lauf mit demselben Modell und gleich vielen Versuchen zeigt die App den Unterschied.
-- **Projekt-Eichung** (Modellvergleich → „Mein Projekt“): macht aus Commits deines Projekts, die Programm und Tests ändern, bis zu zehn Aufgaben und misst damit deine Modelle. Die Aufträge bestätigst du vorher, die Tests bekommt das Modell nicht zu sehen. Ab fünf Aufgaben gibt es eine Empfehlung, einen klaren Sieger aber nur bei deutlichem Abstand. Python-Tests laufen mit dem installierten Python, Pakete aus einer virtuellen Umgebung (`.venv`) findet die Suche nicht. Beim Suchen führt die App Tests früherer Stände in einer Kopie aus, mit deinen Benutzerrechten. Mit lokalen Modellen bleibt alles auf deinem PC.
-- **Tempo:** Der Geschwindigkeitstest misst in etwa 30 Sekunden, wie schnell das Modell liest und schreibt, erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. So zeigt sich, ob es an der Grafikkarte, an Ollama oder an AI Code Assistant hakt. Darunter steht, wofür in dieser Sitzung die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge).
-- **Fehlerbericht speichern** (auch unter Einstellungen → Über und Hilfe): legt Verläufe, Messwerte, Vergleichsprotokolle und das Fehlerprotokoll als ZIP-Datei in „Downloads“ ab. Erkannte Schlüssel und Passwörter werden entfernt, Dateipfade und Code aus deinen Aufgaben bleiben enthalten. Häng die Datei deshalb nicht an öffentliche Beiträge an.
-- **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
-
-## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
-
-| Technik | Wirkung |
-|---|---|
-| **Projektübersicht statt ganzer Dateien** | Das Modell sieht von jeder Datei nur Klassen und Funktionen mit Zeilennummern, typischerweise 5–15 % der Token. Ganze Dateien liest es nur gezielt nach. |
-| **Einmal einlesen, dann nur Änderungen** | Übersichten werden pro Dateiinhalt gespeichert (auch über Neustarts). Nach dem Speichern einer Datei wird nur diese neu berechnet. |
-| **Stabiler Prompt-Anfang** | Die Projektübersicht ändert sich während einer Sitzung nicht. So kann Ollama bereits verarbeiteten Text aus dem Zwischenspeicher nutzen, statt ihn neu zu lesen. Änderungen werden als kurze Notiz nachgereicht. |
-| **Verdichtete Werkzeug-Ausgaben** | Aus 2000 Zeilen Testlog werden die Fehlerzeilen mit Kontext. |
-| **Kleine, gezielte Änderungen** | AI Code Assistant ändert per Suchen/Ersetzen und schreibt keine ganzen Dateien neu. |
-| **Modell bleibt geladen** | Das Modell wird beim Start mit der richtigen Kontextgröße geladen und bleibt 30 Minuten im Grafikspeicher. Die festen Anweisungen liest es dabei schon einmal, damit die erste Aufgabe sie nicht mehr lesen muss. |
-| **Kleine Projekte und genannte Dateien gehen direkt mit** | Ist das Projekt klein oder nennst du eine Datei, schickt AI Code Assistant ihren Inhalt gleich mit. Das spart einen Modellaufruf zum Lesen. |
-| **Code aus dem Chat wird gespeichert** | Soll etwas Neues erstellt werden und zeigt das Modell den Code nur im Chat, legt AI Code Assistant die Datei selbst an (rückgängig machbar), ohne weiteren Modellaufruf. |
-
-## Updates
-
-AI Code Assistant sucht beim Start auf GitHub nach einer neuen Version und installiert sie selbst. Danach erscheint oben
-„AI Code Assistant wurde auf Version … aktualisiert – **Jetzt neu starten**“. Ohne Klick wird die neue Version beim nächsten
-Start aktiv. Ersetzt werden nur die Programmdateien. Einstellungen, Messwerte und die Python-Umgebung bleiben.
-Nach dem Neustart zeigt das Fenster **„Was ist neu“** einmal die Änderungen seit deiner letzten Version.
-
-Die Versionen kommen aus dem öffentlichen Repository https://github.com/Exc3pt10n/ai-code-assistant (Releases).
-Dafür ist keine GitHub-Verbindung nötig. Installationen, die noch im alten Repository `kern` nachsehen, stellen
-sich beim ersten Start von Version 0.1.32 oder neuer selbst um.
-
-Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein Git-Klon, aktualisiert AI Code Assistant per `git pull`.
-
-## GitHub
-
-Unter ⚙ → **Git und GitHub** verbindest du dein Konto:
-
-1. **„Mit GitHub anmelden“** klicken. GitHub öffnet sich im Browser, AI Code Assistant zeigt einen kurzen Code
-   (er liegt auch schon in der Zwischenablage).
-2. Bei GitHub anmelden, den Code eingeben und **Authorize** klicken. Kurz darauf ist AI Code Assistant verbunden –
-   mit Zugriff auf deine Repositories, auch die privaten.
-
-Jeder meldet sich mit seinem eigenen Konto an; der Zugang bleibt nur auf dem eigenen Rechner. Alternativ geht es
-weiterhin mit einem selbst erstellten Zugangsschlüssel („Stattdessen mit einem Zugangsschlüssel verbinden“).
-
-Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem Projektnamen oder links unten):
-
-- **Hochladen:** kurze Beschreibung eingeben, AI Code Assistant speichert die Änderungen (Commit) und lädt sie hoch. Die Zahl am Knopf (z. B. ↑2) zeigt, was noch nicht hochgeladen ist, ↓1 einen neueren Stand auf GitHub.
-- **Als Pull-Request oder direkt:** Beim Hochladen wählst du, ob die Änderung direkt auf den Hauptzweig (`main`) geht oder als **Pull-Request** auf einem eigenen Zweig (z. B. `ai/calm-river-fix`). Beim Pull-Request bleibt `main` unverändert, bis du ihn auf GitHub prüfst und zusammenführst. Das Fenster zeigt dann den Zweig, einen Link zum Pull-Request und **„Zurück zu main“**. Die Wahl wird gemerkt.
-- **Eigener Zweig je Aufgabe:** In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig `ai/…` an, `main` bleibt unverändert. Ist der Pull-Request zusammengeführt, holt **„Aufräumen“** den neuesten Stand und löscht den erledigten Zweig auf deinem PC. Abschaltbar in den Einstellungen.
-- **Hinweis auf App und Modell:** Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Commits, die du ohne die App machst, bleiben unverändert. Abschaltbar in den Einstellungen.
-- **Neuesten Stand holen** und **Auf GitHub ansehen**.
-- **Auf GitHub veröffentlichen**, wenn das Projekt noch kein Repository hat.
-- **Sicherheitsprüfung vor öffentlichen Uploads:** Bevor ein Projekt öffentlich wird (Veröffentlichen als öffentliches
-  Repo, Hochladen in ein öffentliches Repo, Umzug in ein öffentliches Repo), durchsucht AI Code Assistant die Dateien
-  **und die Git-Geschichte** nach Schlüsseln und Zugangsdaten (z. B. GitHub-, OpenAI-, AWS-Schlüssel, private
-  Schlüssel, Passwörter im Code, `.env`-Inhalte). Fundstellen werden mit Datei, Zeile und Commit angezeigt – der Wert
-  selbst nur gekürzt. Hochgeladen wird erst, wenn du bestätigst. Mit **„Auf Zugangsdaten prüfen“** geht das jederzeit.
-- **Bau-Status:** letzter GitHub-Actions-Lauf (läuft / erfolgreich / fehlgeschlagen, mit Link) und neuestes Release.
-- **Lizenz hinzufügen:** geprüfte Vorlagen für **proprietär** (alle Rechte vorbehalten), **MIT** und **Apache 2.0**.
-  Du gibst Rechteinhaber und Jahr ein; die Datei `LICENSE` geht beim nächsten Hochladen mit. Eine vorhandene Lizenz
-  wird nur nach Rückfrage ersetzt.
-- **Projekt umziehen:** verschiebt das Projekt mit **kompletter Geschichte** (alle Zweige und Versionsmarken) in ein
-  anderes, **leeres** Repository. Ist das Ziel öffentlich, fragt AI Code Assistant deutlich nach und prüft vorher auf
-  Zugangsdaten. Danach zeigt `origin` aufs neue Repo; das alte bleibt als Remote `alt` erhalten. Es wird nichts
-  gelöscht oder archiviert.
-- Dieselben Knöpfe stehen auch in der Umgebungsleiste unter „GitHub“.
-
-Außerdem kann AI Code Assistant:
-
-- **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` (auf Englisch `AI Code Assistant Projects`) in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
-- **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“. Vor dem Zugriff auf private Repositories, die nicht zum offenen Projekt gehören, fragt die App einmal.
-- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles ohne Nachfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
-- **`git push` / `git pull`** über Befehle ausführen. Die Anmeldung kommt automatisch mit, der Schlüssel landet aber nie in `.git/config` oder einer anderen Projektdatei.
-
-Für Herunterladen und Hochladen muss **Git** installiert sein: https://git-scm.com/download/win
-Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wird nur an GitHub geschickt. Mit **Trennen** wird er gelöscht.
-
-## Einstellungen (⚙)
-
-Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Skills, Helfer-Rollen, Datenbank, MCP-Server) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
-
-- **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
-- **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
-- **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet AI Code Assistant selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).
-
-Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvariablen `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` setzen und Ollama neu starten. Das halbiert den Speicherbedarf des Kontexts ungefähr.
-
-## Internet-Recherche
-
-Das Modell kann im Internet suchen (`web_search`) und Webseiten lesen (`web_fetch`), z. B. für Bibliotheks-Dokumentation, Fehlermeldungen oder aktuelle Versionen. Einstellbar unter ⚙ → Internet:
-
-| Stufe | Verhalten |
-|---|---|
-| Aus | Das Modell bekommt die Internet-Werkzeuge gar nicht erst angeboten. |
-| Nachfragen (Standard) | Vor jeder Suche und jedem Seitenabruf erscheint eine Karte mit dem Suchbegriff bzw. der Adresse: Erlauben, Immer erlauben (bis zum Neustart), Ablehnen. |
-| Erlaubt | Ohne Rückfrage. |
-
-- **Suchdienst (Standard, kostenlos): lokales Browserfenster.** AI Code Assistant öffnet ein unsichtbares Fenster mit der Edge-Engine (WebView2, ist in Windows enthalten), lädt dort die Ergebnisseite der gewählten Suchmaschine und liest die Treffer heraus. Wählbar unter ⚙ → Internet → Suchmaschine: **Bing** (Standard), Google, DuckDuckGo, Ecosia. Fragt die Suchmaschine „Bist du ein Mensch?“ oder nach Cookies, erscheint das Fenster „Websuche“ zum Bestätigen und verschwindet danach wieder (bis zu 3 Minuten Zeit). Das Fenster hat ein eigenes Profil im Datenordner (`browser/`), damit die Cookie-Abfrage nur einmal kommt. Klemmt das Fenster, sucht AI Code Assistant direkt bei DuckDuckGo.
-- **Ehrlicher Hinweis:** Die Nutzungsbedingungen von Google und Bing erlauben automatische Abfragen eigentlich nicht. Bei gelegentlichen Suchen eines einzelnen Nutzers fällt das kaum auf, ist aber eine Grauzone. Sauber sind ein eigener **SearXNG-Server** (⚙ → Internet) oder die **Ollama-Websuche** (kostenpflichtiges Kontingent, Schlüssel unter ollama.com → Settings → Keys). Ist eines davon eingetragen, wird es vor dem Browserfenster genutzt.
-- Das Browserfenster gibt es nur im App-Fenster (pywebview). Im Browser-Modus wird direkt bei DuckDuckGo gesucht.
-- **Sicherheit:** Adressen im lokalen Netz (z. B. `127.0.0.1`, `192.168.…`, auch über Weiterleitungen) sind gesperrt. Webinhalte gibt AI Code Assistant dem Modell ausdrücklich als Daten, nicht als Anweisungen. Seiten werden auf 20 000 Zeichen gekürzt, PDFs werden nicht gelesen. Mit eingestelltem Proxy löst dieser die Namen auf; dann kann die App das lokale Netz nicht sicher sperren.
-- Links in Antworten lassen sich anklicken und öffnen sich im normalen Browser.
-
-## Fenster
-
-AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war, und startet beim nächsten Mal genauso. Wurde ein zweiter Bildschirm abgesteckt, landet das Fenster wieder auf dem Hauptbildschirm.
-
-## Datenschutz und Sicherheit
-
-**Was deinen Rechner verlässt – und was nicht:**
-
-| Wann | Was geht hinaus | Wohin |
-|---|---|---|
-| Lokales Modell (Standard) | nichts – Code und Chat bleiben auf dem PC | – |
-| Cloud-Modell (Name endet auf `-cloud`) | dein Auftrag, die gelesenen Dateiausschnitte und Befehlsausgaben. In kleinen Projekten alle Textdateien. Was in `.env`, `credentials.json` und ähnlichen Dateien nach Zugangsdaten aussieht, wird vorher durch `********` ersetzt. Passwörter im Quelltext erkennt die App nicht | Ollama-Cloud |
-| Update-Prüfung | nur die Abfrage der neuesten Version | GitHub |
-| GitHub verbunden | was du ausdrücklich hoch- oder herunterlädst | GitHub |
-| Internet-Recherche (falls eingeschaltet) | Suchbegriffe und Webadressen. Die formuliert das Modell; sie können Teile aus dem Projekt enthalten. Bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, werden sie nicht gesendet | gewählter Suchdienst |
-| Sprachwerkzeuge nachinstallieren | nur die Paket-Downloads, die du anstößt | npm / NuGet / GitHub |
-
-Es gibt keine Telemetrie und keine Nutzungsstatistik. Ein Fehlerbericht entsteht nur, wenn du ihn selbst speicherst,
-und du entscheidest, wem du ihn schickst.
-
-- Schlüssel (GitHub-Zugang, Websuche) speichert AI Code Assistant unter Windows verschlüsselt (Windows-Datenschutz-API):
-  Nur dein Windows-Konto auf diesem PC kann sie lesen. Schlüssel und Passwörter, die die App kennt, werden aus Protokoll und Fehlerbericht entfernt; Werte unter 8 Zeichen lassen sich nicht sicher erkennen.
-- Der GitHub-Schlüssel geht nur an einzelne Git- und `gh`-Netzbefehle zu GitHub, nie an Hooks, Tests oder Aufträge ohne Zuschauer.
-- Projektregeln und Befehle aus `.aica` gelten erst nach deiner Freigabe als deine Worte. Ändert sich die Datei, fragt die App erneut.
-- Verhindert der Datenbankserver Änderungen nicht selbst, sagt die Rückfrage das. Am sichersten ist eine Anmeldung, die nur lesen darf.
-- Updates kommen nur aus veröffentlichten Releases. Ein Release entsteht erst, wenn alle Tests unter Windows bestanden sind. Jedem Release liegt `SHA256SUMS.txt` bei, der Updater prüft damit jede Programmdatei. Ab 0.30.56 muss außerdem die Unterschrift des Herausgebers stimmen.
-- Der AI Code Assistant-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
-- Befehle laufen im Projektordner. Ohne deine Erlaubnis (Standard) wird kein Befehl ausgeführt.
-- **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles ohne Nachfrage“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“.
-- **Riskante Befehle** werden immer nachgefragt und lassen sich nicht dauerhaft erlauben: z. B. ganze Ordner löschen, `git push` (vor allem `--force`), `git reset --hard`, `git clean`, `gh`-Befehle, die etwas ändern, Pakete veröffentlichen, globale Installationen.
-- **Sicherungspunkt vor jeder Aufgabe:** AI Code Assistant hält vor jeder Aufgabe den Stand aller Projektdateien fest (in einem eigenen Speicher im Datenordner, das Projekt selbst wird nicht angefasst). Haben Befehle Dateien verändert, erscheint im Chat **„Stand vor dieser Aufgabe“** – damit setzt du die Dateien dieses Auftrags zurück; die App zeigt sie vorher an und sichert den jetzigen Stand. Per `.gitignore` ausgeschlossene Dateien und Bau-/Paketordner (`node_modules`, `build`, …) werden nicht gesichert.
-- Die Regeln sind eine Schutzschicht gegen typische Fehlgriffe eines Modells, keine vollständige Abschottung. Bei fremden, unbekannten Projekten bleib bei „Immer fragen“.
-- Daten liegen unter `%LOCALAPPDATA%\AI Code Assistant` (Windows) bzw. `~/.kern`:
-  - `settings.json`: Einstellungen (Schlüssel verschlüsselt). Ist die Datei beschädigt, wird sie als
-    `settings.json.defekt-<Zeit>` gesichert und die App startet mit Standardwerten.
-  - `logs/app.log`: Fehlerprotokoll (höchstens 4 × 1 MB, ohne Schlüssel)
-  - `cache/`: gespeicherte Projektübersichten
-  - `messungen.jsonl`: Messwerte jeder Aufgabe, auch einzeln pro Modellaufruf
-  - `geschwindigkeit.jsonl`: Ergebnisse des Geschwindigkeitstests
-  - `modellvergleich.jsonl`: Ergebnisse des Modellvergleichs (Arbeitskopien im Ordner `modellvergleich`)
-  - `projekt_aufgaben`: Aufgaben und Ergebnisse der Projekt-Eichung, enthalten Code aus deinen Projekten
-  - `letzter_verlauf.json`: der letzte Gesprächsverlauf mit dem Modell (zur Fehlersuche)
-  - `sicherungspunkte/`: Sicherungspunkte vor jeder Aufgabe (je Projekt die letzten 60)
-
-## Fehlerbehebung
-
-| Problem | Lösung |
-|---|---|
-| „Der Computer wurde durch Windows geschützt“ | **Weitere Informationen → Trotzdem ausführen**. Das Installationsprogramm ist nicht digital signiert. |
-| „Modell-Server nicht erreichbar“ | Ollama starten (Startmenü) oder in **Einstellungen → Modell → Modell-Server** die Adresse prüfen. |
-| Antworten sehr langsam | Modell zu groß für den Grafikspeicher. Ein kleineres Modell oder weniger Kontext wählen; **Modelle** in der Seitenleiste zeigt, was passt. |
-| Assistent dreht sich im Kreis | Er fragt nach einigen Versuchen selbst nach. Sonst: Auftrag genauer formulieren oder ein stärkeres Modell wählen. |
-| Eine Sprache wird „nicht geprüft“ | **Einstellungen → Programmiersprachen** zeigt das fehlende Werkzeug und den Installationsbefehl. |
-| Fehlermeldung mit „Nr. …“ | Die Nummer steht im Fehlerprotokoll: **Einstellungen → Über und Hilfe → Fehlerprotokoll zeigen**. |
-| Etwas anderes geht schief | **Einstellungen → Über und Hilfe → Fehlerbericht speichern** und den Bericht (ZIP) weitergeben. Schlüssel sind entfernt, **Dateipfade und Codeausschnitte aus deinen Aufgaben aber enthalten** – vorher hineinschauen, wenn das Projekt vertraulich ist. |
-
-## Grenzen (ehrlich)
-
-- **Die Qualität hängt stark vom Modell ab.** Gemessen auf einem Laptop mit RTX 5050 (8 GB) und `qwen3.5:9b`: Aufgabensammlung 33 von 39 gelöst; schwere Aufgaben (mehrere Dateien, genaue Spezifikation, Randfälle) nur 3 von 15 – mit 22 GB großem `qwen3.5:35b` ebenfalls 3 von 15. Auf einer RX 7900 XTX (24 GB) löste `muse-glimmer-1.5` in einem Durchlauf 5 von 5 schweren Aufgaben und 10 von 20 Versuchen an Aufgaben aus einem echten Projekt. `qwen3.8` kam dort auf 6 von 20 und brauchte je Aufgabe ein Vielfaches der Zeit. Kleine Modelle übersehen vor allem Randfälle, die im Auftrag stehen. AI Code Assistant fängt viel ab (Selbsttest Regel für Regel, eigene Testläufe, ehrliche Meldung „Tests schlagen fehl“), kann fehlende Intelligenz aber nicht ersetzen.
-- **Testdateien:** Ändert AI Code Assistant eine Testdatei, wird sie in der Änderungsübersicht markiert. In Python und JavaScript/TypeScript nennt der Chat außerdem vorhandene Tests, die anders heißen, fehlen oder etwas anderes erwarten. Bitte prüfen, ob der Test noch das Richtige prüft.
-- Neue, schwierige Probleme löst ein großes Cloud-Modell besser.
-
-## Für Entwickler
-
-```
-kern/
-  __main__.py   Start, Fenster (pywebview → Edge/Chrome-App-Modus → Browser)
-  server.py     lokaler HTTP-Server, Token-Schutz, Live-Ereignisse (SSE)
-  agent.py      Agenten-Schleife, Textprotokoll, Schutzmechanismen, Messung
-  tools.py      Werkzeuge: Übersicht, Symbolsuche, Suche, Lesen, Ändern, Befehle; Rückgängig
-  project.py    Dateiindex, Inhalts-Hashes, Übersichten-Cache, Projektkarte
-  outline.py    Übersichten (Deklarationen) für Python, JS/TS, Java/C#/Kotlin, Go, Rust, C/C++ u. a.
-  compact.py    Verdichtung von Werkzeug-Ausgaben
-  backends.py   Ollama (nativ) und OpenAI-kompatible Server
-  speed.py      Geschwindigkeitstest
-  compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json), Verlauf über Versionen
-  beweis.py     Aussagekraft der Tests: scheitern sie ohne die Änderung? (ohne Modell)
-  testschutz.py Schutz vorhandener Tests: umbenennen nur auf Wunsch, geänderte Erwartungen nennen
-  eichung.py    Projekt-Eichung: Aufgaben aus der Git-Historie, Empfehlung, Projektprofil
-  wach.py       Rechner wach halten, solange Nachtschicht oder Eichung läuft
-  regeln.py     Regel-Checkliste und Randfall-Hinweise für den Selbsttest (ohne Modell)
-  pycheck.py    fehlende Namen/Importe in Python finden
-  codemod.py    feste Werkzeuge: Datei verschieben, Parameter umbenennen, Fundstellen im Code
-  umbenennen.py Umbenennen nach Bedeutung: welche Stellen gehören zum gemeinten Namen?
-  kleinfehler.py fehlende und überflüssige Importe, Format: Eindeutiges selbst beheben
-  web.py, browsersuche.py   Internet-Recherche (Ollama-Websuche, SearXNG, lokales Browserfenster)
-  diagnose.py   Fehlerbericht als ZIP (ohne Schlüssel)
-  changelog.py  liest CHANGELOG.md (englisch: kern/CHANGELOG.en.md) für „Was ist neu“ und die Release-Notizen
-  aufgaben/     Aufgabensammlung: je Aufgabe aufgabe.json, start/ (Startprojekt), pruefung/ (versteckte Prüfung)
-  lizenzen/     Lizenz der App (AICA.md, AGPL-3.0) und Vorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
-  sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)
-  updater.py    Auto-Update von GitHub
-  unterschrift.py  Unterschrift für Updates prüfen, freigeben.py: Versionen unterschreiben (nur Herausgeber)
-  github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen, umziehen), Zugangsdaten-Prüfung,
-                Bau-Status, Lizenzen
-  ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)
-installer/      Windows-Installationsprogramm (Inno Setup, eingebettetes Python)
-tests/          automatische Tests:  python -m pytest -q
-```
-
-Der Paketname im Code ist aus Kompatibilitätsgründen weiter `kern` (Auto-Updates bestehender Installationen).
-
-**Installationsprogramm:** Bei jeder Änderung auf `main` baut GitHub Actions
-(`.github/workflows/windows-installer.yml`) auf einem Windows-Rechner das Setup, installiert es testweise,
-startet es, deinstalliert es wieder und stellt es als Release `v<Version>` bereit. Lokal bauen:
-`.\installer\build.ps1 -Version 0.1.5` (braucht Python 3.12 und Inno Setup 6).
-
-AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
+Fehler gefunden oder eine Idee? Öffne ein [Issue](https://github.com/Exc3pt10n/ai-code-assistant/issues).
 
 ## Lizenz
 
-Copyright (C) 2026 Sebastian Jansen. Ab Version 0.30.85 steht AI Code Assistant unter der
-**GNU Affero General Public License, Version 3 (AGPL-3.0)** und bleibt damit Open Source.
-
-- **Nutzen:** frei, privat und in der Firma.
-- **Weitergeben oder verändert über ein Netzwerk anbieten:** nur unter der AGPL, mit Quelltext.
-- **In ein nicht offenes Produkt einbauen:** dafür brauchst du eine kostenpflichtige **Firmenlizenz**.
-  Anfragen bitte über ein [Issue](https://github.com/Exc3pt10n/ai-code-assistant/issues) (öffentlich).
-- **Code, den die App in deinen Projekten schreibt,** fällt nicht unter diese Lizenz.
-
-Einzelheiten und Zusatzerlaubnisse stehen in [kern/lizenzen/AICA.md](kern/lizenzen/AICA.md), der volle Lizenztext in
-[LICENSE](LICENSE), Fremdkomponenten in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Was bis 0.30.84 unter der
-Apache-Lizenz 2.0 veröffentlicht wurde, bleibt unter dieser Lizenz. Wer Code beitragen möchte, öffnet bitte zuerst ein Issue.
+[AGPL-3.0](LICENSE), Copyright (C) 2026 Sebastian Jansen. Die Nutzung ist frei, privat und in der Firma. Code, den die App in deinen
+Projekten schreibt, fällt nicht unter diese Lizenz. Für den Einbau in ein nicht offenes Produkt gibt es eine kostenpflichtige Firmenlizenz.
+[Einzelheiten](docs/ANLEITUNG.md#lizenz) · [Fremdkomponenten](THIRD-PARTY-NOTICES.md)
