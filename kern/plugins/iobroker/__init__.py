@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from ... import linux, sprache
-from ..schnittstelle import Lage, Plugin, Werkzeug, funktion
-from . import dateien, lauf, werkzeuge
+from ..schnittstelle import Befehl, Lage, Plugin, Werkzeug, funktion
+from . import antrag, dateien, lauf, vorpruefung, werkzeuge
 
 REGEL = ("\nThis project is an ioBroker adapter. When a version has to be raised or a changelog entry added, call adapter_version once: "
          "it changes package.json, package-lock.json, io-package.json (news in 11 languages) and the README changelog together. "
-         "Do not edit these places by hand. After an upload the app runs the ioBroker repository checker itself.")
+         "Do not edit these places by hand. After an upload the app runs the ioBroker repository checker itself. "
+         "To get the adapter into the official ioBroker repository the user types /precheck (review by the official guide) and /submit "
+         "(request for latest or stable). You cannot run these commands; name them instead of doing that by hand.")
 
 
 class IoBroker(Plugin):
@@ -20,6 +22,15 @@ class IoBroker(Plugin):
         Werkzeug(lauf.TOOL, werkzeuge.in_iobroker_starten, lambda a: lauf.label(), testlauf=True),
     )
 
+    befehle = (
+        Befehl("precheck", vorpruefung.precheck,
+               lambda: sprache.t("Adapter nach der offiziellen ioBroker-Prüfanleitung durchsehen, mit Bericht für das ioBroker-Repository"),
+               lambda: sprache.t("[fast = nur frühere Funde] [Objekt-Export.json]")),
+        Befehl("submit", antrag.submit,
+               lambda: sprache.t("Aufnahme des Adapters in latest oder stable beantragen – veröffentlicht wird erst nach deinem Ja"),
+               lambda: sprache.t("[Adresse des Test-Threads im Forum] [trotzdem]")),
+    )
+
     def beschreibung(self) -> str:
         return sprache.t("Für Adapter: Projekte mit einer io-package.json.")
 
@@ -27,6 +38,7 @@ class IoBroker(Plugin):
         return [sprache.t("Neue Version samt Neuerungen in elf Sprachen und Changelog in einem Schritt eintragen"),
                 sprache.t("Nach jeder Änderung Versionen, Übersetzungen und JSON der Adapter-Dateien prüfen"),
                 sprache.t("Nach dem Hochladen den ioBroker-Repository-Checker starten"),
+                sprache.t("Mit /precheck die Vorprüfung für das offizielle ioBroker-Repository machen, mit /submit die Aufnahme beantragen"),
                 sprache.t("Den Adapter in einem echten ioBroker starten (braucht das Linux zum Testen)")]
 
     def passt(self, root) -> bool:

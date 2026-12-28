@@ -2692,13 +2692,15 @@ def make_handler(app: App):
                     diagnose.reveal(path)
                     return self._json({"ok": True, "path": str(path), "hinweis": diagnose.hinweis()})
                 elif p == "/api/commands":
-                    from . import befehle
+                    from . import befehle, plugins
                     root = app.project.root if app.project and not (app.agent and app.agent.free_chat()) else None
+                    alle = befehle.all_commands(root) + skills.commands(root)
+                    alle += [c for c in plugins.befehle(root, app.settings) if c["name"] not in {x["name"] for x in alle}]
                     return self._json({"ok": True, "commands": [
                         {**{k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")},
                          **({"beschreibung": (c["beschreibung"] + sprache.t(" · braucht deine Freigabe")).strip(" ·")}
                             if c.get("frei") is False else {})}
-                        for c in befehle.all_commands(root) + skills.commands(root)], "dir": befehle.PROJECT_DIR if root else ""})
+                        for c in alle], "dir": befehle.PROJECT_DIR if root else ""})
                 elif p == "/api/files/find":
                     # C3: Vorschläge für „@datei“ – Name zuerst, dann Pfad; Ordner mit Punkt am Anfang zuletzt
                     q = str(b.get("q", "")).lower().replace("\\", "/")

@@ -1,11 +1,11 @@
-"""Aufnahme in das offizielle ioBroker-Repository (kern/iobroker_aufnahme.py): Stand, Eintrag, Prüfanleitung, Bericht."""
+"""Aufnahme in das offizielle ioBroker-Repository (kern/plugins/iobroker/aufnahme.py): Stand, Eintrag, Prüfanleitung, Bericht."""
 import datetime
 import json
 
 import pytest
 
-from kern import iobroker_aufnahme as auf
-from kern.iobroker_aufnahme import AufnahmeFehler, Fund
+from kern.plugins.iobroker import aufnahme as auf
+from kern.plugins.iobroker.aufnahme import AufnahmeFehler, Fund
 
 RAW = "https://raw.githubusercontent.com/anna/ioBroker.demo/main/"
 COMMON = {"extIcon": RAW + "admin/demo.png", "type": "energy"}

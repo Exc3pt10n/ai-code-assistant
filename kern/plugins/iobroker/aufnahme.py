@@ -186,6 +186,7 @@ class Fund:
     titel: str
     text: str = ""
     stellen: list[str] = field(default_factory=list)        # „main.js:12“
+    bereich: str = ""                                       # Abschnitte der Anleitung, aus denen er stammt
 
 
 STATUS = {"behoben": "fixed", "offen": "still open", "entfallen": "no longer applicable"}
