@@ -63,6 +63,8 @@ def _request(url: str, token: str = "", accept: str = "application/vnd.github+js
             data = r.read(MAX_ZIP + 1)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404):
+            if token:                            # abgelaufener Schlüssel: Öffentliche Repositorys gehen auch ohne
+                return _request(url, "", accept, timeout)
             raise UpdateError("kein_zugriff") from None
         raise UpdateError(sprache.t("GitHub antwortet mit Fehler {0}.", e.code)) from None
     except (urllib.error.URLError, OSError) as e:
