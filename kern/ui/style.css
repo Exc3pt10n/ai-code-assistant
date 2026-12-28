@@ -677,6 +677,7 @@ main { position: relative; }
 .env-help.subtle .ic { width: 13px; height: 13px; }
 .env-help.warn { color: var(--warn); }
 .env-test { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.env-test > span { flex: 1 1 0; min-width: 0; }
 .env-test small { width: 100%; }
 .env-backdrop { z-index: 9; }
 :where(html:not(.w1100)) .env-backdrop { display: none !important; }

@@ -122,11 +122,26 @@ def test_commands_only_in_matching_projects(tmp_path, lage):
     s = settings(tmp_path)
     assert {c["name"] for c in plugins.befehle(lage.root, s)} == {"precheck", "submit"}
     assert plugins.befehl(lage.root, s, "/precheck fast")[0] == "precheck"
-    assert not plugins.befehle(None, s) and not plugins.befehle(tmp_path, s) and plugins.befehl(tmp_path, s, "/precheck") is None
+    assert not plugins.befehle(None, s) and not plugins.befehle(tmp_path, s)
     assert plugins.befehl(lage.root, s, "/unbekannt") is None
     s.update(plugins_aus=["iobroker"])
-    assert not plugins.befehle(lage.root, s) and plugins.befehl(lage.root, s, "/submit") is None
+    assert not plugins.befehle(lage.root, s)
     assert not {b.name for p in plugins.alle() for b in p.befehle} & {*befehle.BUILTIN, *befehle.FRUEHER}
+
+
+@pytest.mark.parametrize("root, einst, grund", [("fremd", {}, "passt nicht zu diesem Projekt"), ("adapter", {"plugins_aus": ["iobroker"]}, "ausgeschaltet"),
+                                                ("adapter", {"unattended": True}, "nur in der App")])
+def test_command_that_cannot_run_says_why_and_never_reaches_the_model(tmp_path, lage, root, einst, grund):
+    """28.12.2026: Das Modell bekam den nackten Text „/submit“ und dachte sich etwas aus."""
+    ordner = tmp_path / "fremd"
+    ordner.mkdir()
+    (ordner / "a.py").write_text("x = 1\n", encoding="utf-8")
+    p = Project(str(lage.root if root == "adapter" else ordner))
+    p.refresh()
+    ev, modell, s = [], Modell(), settings(tmp_path, permission_mode="alles")
+    s.values.update(einst)
+    Agent(p, modell, s, ev.append).run_turn("/submit")
+    assert grund in ev[-1]["error"] and not modell.gefragt
 
 
 # ---------------------------------------------------------------- /precheck

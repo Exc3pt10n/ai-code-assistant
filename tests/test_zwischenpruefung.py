@@ -160,3 +160,9 @@ def test_chain_runs_to_the_end_and_reports_red(tmp_path):
     assert not r.ok
     r = tb.run("run_command", {"command": "npm run check; echo danach"})                 # npm ist eine Batch-Datei
     assert not r.ok and "danach" in r.text.split("]", 1)[1]
+
+
+def test_example_in_the_notice_ends_cleanly():
+    from kern.agent import _beispiel
+    assert _beispiel("a.py:1: fehlt.") == "a.py:1: fehlt"
+    assert _beispiel("wort " * 40).endswith("wort …") and len(_beispiel("wort " * 40)) <= 122

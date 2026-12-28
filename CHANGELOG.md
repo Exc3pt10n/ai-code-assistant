@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.42.1 – 29.12.2026
+
+**Behoben**
+- **`/precheck` und `/submit` am falschen Ort:** In einem Projekt ohne ioBroker-Adapter, bei ausgeschaltetem Plugin und in geplanten Aufträgen bekam das Modell den Befehl als gewöhnlichen Text und antwortete irgendetwas. Jetzt sagt AICA, warum der Befehl dort nicht geht.
+- **„Was ist neu“ nach mehreren Versionen:** Das Fenster zeigte nur die letzten drei Abschnitte. Hast du mehrere Versionen übersprungen, stehen jetzt bis zu zwölf darin.
+- **Kleinigkeiten in der Anzeige:** Hinweise der Prüfung brechen nicht mehr mitten im Wort ab. Bei langen Prüfergebnissen steht der Haken rechts unter „Umgebung“ wieder in derselben Zeile wie der Text. Die Plugins heißen kurz „Web“ und „VSTO (Office)“, auch auf Englisch.
+
 ## 0.42.0 – 29.12.2026
 
 **Neu**
@@ -13,7 +20,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 ## 0.41.0 – 29.12.2026
 
 **Neu**
-- **Anleitung für eigene Plugins:** [docs/PLUGINS.md](docs/PLUGINS.md) erklärt, wie man ein Plugin für AICA schreibt, testet und einreicht, mit einem lauffähigen Beispiel. Ausgeliefert werden weiter nur geprüfte Plugins, die mit AICA kommen.
+- **Anleitung für eigene Plugins:** [docs/PLUGINS.md](https://github.com/Exc3pt10n/ai-code-assistant/blob/main/docs/PLUGINS.md) erklärt, wie man ein Plugin für AICA schreibt, testet und einreicht, mit einem lauffähigen Beispiel. Ausgeliefert werden weiter nur geprüfte Plugins, die mit AICA kommen.
 
 ## 0.40.0 – 28.12.2026
 

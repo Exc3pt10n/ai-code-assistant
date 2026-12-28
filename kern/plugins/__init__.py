@@ -11,6 +11,7 @@ import inspect
 from functools import lru_cache
 from pathlib import Path
 
+from .. import sprache
 from .schnittstelle import Abbruch, Ablauf, App, Baustein, Lage, Nachschlagewerk, Plugin, Pruefung, Stand, Testwerk, Werkzeug, lies_datei  # noqa: F401
 
 ORDNER = ("iobroker", "sap", "vsto", "wordpress", "web")
@@ -81,17 +82,27 @@ def befehle(root, settings) -> list[dict]:
             for p in aktive(root, settings, "befehle") for b in p.befehle] if root and not settings.get("messlauf") else []
 
 
+def _geht_nicht(p: Plugin, root, settings) -> str:
+    if settings.get("unattended"):
+        return sprache.t("Der Befehl braucht deine Zustimmung und läuft nur in der App.")
+    if p.id in aus(settings):
+        return sprache.t("Das Plugin {0} ist ausgeschaltet (Einstellungen › Plugins).", p.name)
+    return "" if p.passt(Path(root)) else sprache.t("Er gehört zum Plugin {0}, und das passt nicht zu diesem Projekt.", p.name)
+
+
 def befehl(root, settings, text: str):
     """„/name …“ → (Name, lauf(agent, tid, aufrufe, schritte) → Antwort), None = kein Befehl eines Plugins."""
     from ..befehle import NAME_RE
-    if not (m := NAME_RE.match((text or "").strip())) or settings.get("messlauf") or settings.get("unattended"):
+    if not (m := NAME_RE.match((text or "").strip())) or settings.get("messlauf"):
         return None
-    fund = next(((p, b) for p in aktive(root, settings, "befehle") for b in p.befehle if b.name == m[1].lower()), None)
+    fund = next(((p, b) for p in alle() for b in p.befehle if b.name == m[1].lower()), None)
     if not fund:
         return None
 
     def lauf(agent, tid, aufrufe, schritte) -> str:
         from ..backends import BackendError
+        if grund := _geht_nicht(fund[0], root, settings):        # sonst bekäme das Modell den nackten Befehl und riete
+            raise BackendError(sprache.t("/{0} geht hier nicht: {1}", fund[1].name, grund))
         try:
             return fund[1].lauf(Ablauf(agent, fund[0].id, tid, aufrufe, schritte), (m[2] or "").strip())
         except Abbruch as e:

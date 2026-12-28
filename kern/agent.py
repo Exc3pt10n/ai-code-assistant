@@ -450,6 +450,11 @@ def _py_span(lines: list[str], i: int) -> int:
 SELFTEST_PREFIX = "_selbsttest"
 
 
+def _beispiel(text: str, zeichen: int = 120) -> str:
+    """Eine Meldung für einen Satz, der danach mit einem Punkt weitergeht."""
+    return text.rstrip(". ") if len(text) <= zeichen else text[:zeichen].rsplit(" ", 1)[0].rstrip(".,;: ") + " …"
+
+
 def _tail(text: str, lines: int, chars: int) -> str:
     """Letzte Zeilen einer Ausgabe – dort steht bei Prüfläufen der Fehler."""
     out = "\n".join((text or "").rstrip().splitlines()[-lines:])
@@ -3555,7 +3560,7 @@ class Agent:
         self.emit({"type": "notice", "turn": tid, "text":
                    f"Linter ({', '.join(used)}): " + (
                        sprache.t("keine neuen Probleme") if not issues else
-                       sprache.t("{0} neue{1} Problem{2} – z. B. {3}. {4}", len(issues), 's' if len(issues) == 1 else '', '' if len(issues) == 1 else 'e', issues[0].text()[:120], folge))
+                       sprache.t("{0} neue{1} Problem{2} – z. B. {3}. {4}", len(issues), 's' if len(issues) == 1 else '', '' if len(issues) == 1 else 'e', _beispiel(issues[0].text()), folge))
                    + (f" ({secs:.0f} s)" if secs >= 2 else "")})
         return used, issues
 

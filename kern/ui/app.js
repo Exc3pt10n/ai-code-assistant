@@ -5613,7 +5613,7 @@ function envReset() { envTurns.clear(); envTexte.clear(); envTurn = null; envLiv
 function envTestHtml(e) {
   const what = CHECK_TEXT[e.kind || "tests"] || CHECK_TEXT.tests;
   const small = [e.summary && esc(e.summary), e.alt && (e.alt === "zurueck" ? T("galt vor dem Zurücknehmen") : e.geaendert ? T("aus einem früheren Auftrag, danach wurden Dateien geändert") : T("aus einem früheren Auftrag"))].filter(Boolean).join(" · ");
-  return `<div class="env-test ${e.alt ? "alt" : e.ok ? "ok" : "bad"}">${ic(e.ok ? "check" : "x")} ${e.ok ? what.ok : what.bad}${small ? `<small>${small}</small>` : ""}</div>`;
+  return `<div class="env-test ${e.alt ? "alt" : e.ok ? "ok" : "bad"}">${ic(e.ok ? "check" : "x")} <span>${e.ok ? what.ok : what.bad}</span>${small ? `<small>${small}</small>` : ""}</div>`;
 }
 
 // Dateien mehrerer Aufträge zusammengezählt. Zurückgenommenes zählt nur, wenn von der Datei sonst nichts übrig ist

@@ -64,7 +64,7 @@ def whats_new(seen: str, current: str) -> list[dict]:
     return [en.get(s["version"], s) for s in out]
 
 
-def newer_than(seen: str, current: str, text: str | None = None, limit: int = 3) -> list[dict]:
+def newer_than(seen: str, current: str, text: str | None = None, limit: int = 12) -> list[dict]:
     """Abschnitte nach Version `seen` bis einschließlich `current`."""
     out = [s for s in sections(text) if _key(seen) < _key(s["version"]) <= _key(current)]
     return out[:limit]
