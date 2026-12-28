@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -900,7 +900,7 @@ IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # im Linux, dann „You have read 46 times without changing a file“.
 NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
              "read_excel", "check_excel", "db_schema", "db_query"} | plugins.namen("testlauf")
-KEIN_LESEN = {"run_command", "run_in_linux", "ask_user"} | PROGRAM_TOOLS | plugins.namen("testlauf")
+KEIN_LESEN = {"run_command", "run_in_linux", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
 # Schreiben Dateien im Projekt
 DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
                "restore_file"} | plugins.namen("aendert")
@@ -1582,6 +1582,8 @@ class Agent:
                 skip |= PROGRAM_TOOLS
             if not webansicht.HINT.search(txt):
                 skip.add("view_page")
+            if not angebot.HINT.search(txt):
+                skip.add(angebot.TOOL)
             specs = [t for t in specs if t["function"]["name"] not in skip]
         if specs and not (self.settings.get("unattended") or self.settings.get("messlauf")):
             from . import datenbank, mcp
@@ -5406,7 +5408,7 @@ class Agent:
                             if r.ok and guard.GIT_ERLEDIGT.search(str(c["arguments"].get("command", ""))):
                                 acted = True             # gepusht, gemergt …: Der Auftrag ist umgesetzt, auch ohne Edit
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
-                                                  "create_pull_request", "github_action"):
+                                                  "create_pull_request", "github_action", angebot.TOOL):
                             acted = True
                         if r.ok and c["name"] in ("edit_file", "write_file") \
                                 and (is_selftest_name(str(c["arguments"].get("path", "")))

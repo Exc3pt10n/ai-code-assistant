@@ -16,7 +16,7 @@ _SELFTEST = re.compile(r"(^|/)(\.selbsttest(_sql)?(/|$)|[^/]*(selbsttest|selftes
 # Erzeugtes, das ohne .gitignore sonst mit in den Commit rutscht (gesehen 18.12.2026: __pycache__/*.pyc)
 _ARTIFACT = re.compile(r"(^|/)(__pycache__|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.aicode|"
                        r"bin|obj|dist|build|\.vs|\.idea|coverage|htmlcov)(/|$)|\.(pyc|pyo|class|o|obj|exe|dll|pdb|"
-                       r"log|tmp|cache)$|(^|/)(\.DS_Store|Thumbs\.db|\.coverage)$", re.I)
+                       r"log|tmp|cache|whl|vsix)$|-\d+\.\d+\.\d+[\w.+-]*\.tgz$|(^|/)(\.DS_Store|Thumbs\.db|\.coverage)$", re.I)
 BRANCH_RE = re.compile(r"[A-Za-z0-9][\w./-]{0,99}")
 
 

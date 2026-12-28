@@ -2173,5 +2173,14 @@
  "scrollt seitlich: {0}": "scrolls sideways: {0}",
  "passt in {0} Breiten": "fits at {0} widths",
  "{0} Fehler in HTML und CSS": "{0} mistakes in HTML and CSS",
- "1 Fehler in HTML und CSS": "1 mistake in HTML and CSS"
+ "1 Fehler in HTML und CSS": "1 mistake in HTML and CSS",
+ "Es fehlt der Pfad der Datei.": "The path of the file is missing.",
+ "Dateien aus dem Ordner .git lassen sich nicht anbieten.": "Files from the .git folder cannot be offered.",
+ "{0} ist ein Ordner. Anbieten lassen sich nur Dateien, einen Ordner bitte vorher als ZIP packen.": "{0} is a folder. Only files can be offered, please pack a folder as a ZIP first.",
+ "Höchstens {0} Dateien auf einmal. Mehr bitte als ZIP packen.": "At most {0} files at once. Please pack more as a ZIP.",
+ "Dieses Angebot gibt es in der Unterhaltung nicht mehr.": "This file is no longer offered in the chat.",
+ "Die Datei gibt es nicht mehr: {0}": "The file no longer exists: {0}",
+ "Speichern ging nicht: {0}": "Saving failed: {0}",
+ "Biete Datei an: {0}": "Offer file: {0}",
+ "{0} Datei{1} angeboten": "{0} {0|file|files} offered"
 }

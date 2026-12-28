@@ -10,6 +10,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -167,5 +168,7 @@ def reveal(path: Path) -> None:
             subprocess.Popen([programmpfad.programm("explorer"), "/select,", str(path)])
         elif sys.platform == "darwin":
             subprocess.Popen(["open", "-R", str(path)])
+        elif shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", str(path.parent)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         pass

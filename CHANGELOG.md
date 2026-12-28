@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.42.0 – 29.12.2026
+
+**Neu**
+- **Dateien im Chat zum Speichern:** Frag AICA nach einer Datei, etwa nach einem gebauten Paket. Sie erscheint dann als Karte im Chat, mit „Speichern unter …“ und „Im Ordner zeigen“. Bisher schlug AICA dafür einen lokalen Webserver oder eine Kopie nach „Downloads“ vor. Das geht mit allen Dateien aus dem Projektordner, auch später noch. Gespeichert wird immer der aktuelle Stand der Datei.
+
+**Behoben**
+- **Kein eigener Zweig nur für ein Paket:** Baute AICA ein Paket (`name-1.2.3.tgz`, `.whl` oder `.vsix`), legte es dafür einen neuen Git-Zweig an und nahm das Paket in den nächsten Commit mit. Solche Pakete zählen jetzt als erzeugte Dateien. In einen Commit von AICA kommen sie nur noch, wenn sie ausdrücklich genannt sind.
+
 ## 0.41.0 – 29.12.2026
 
 **Neu**

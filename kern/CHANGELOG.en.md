@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.42.0 – December 29, 2026
+
+**New**
+- **Files in the chat, ready to save:** ask AICA for a file, for example a package it has built. It then appears as a card in the chat with “Save as …” and “Show in folder”. Until now AICA suggested a local web server or a copy in “Downloads”. This works for every file in the project folder, also later on. What gets saved is always the current state of the file.
+
+**Fixed**
+- **No branch of its own just for a package:** when AICA built a package (`name-1.2.3.tgz`, `.whl` or `.vsix`), it created a new Git branch for it and put the package into the next commit. Such packages now count as generated files. They only go into a commit made by AICA when they are named explicitly.
+
 ## 0.41.0 – December 29, 2026
 
 **New**
