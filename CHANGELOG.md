@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.88 – 28.12.2026
+
+**Neu**
+- **Was hängt daran?** `/impact name` oder `/impact datei` zeigt, welche Stellen eine Änderung direkt und über andere Funktionen trifft und welche Tests sie erreichen. Die Antwort kommt sofort und ohne Modell.
+- **Aufräumhilfe:** `/impact` allein nennt Dateien, die sich im Kreis importieren, und Funktionen und Klassen, die wahrscheinlich niemand mehr benutzt. Gelöscht wird nichts.
+- **Das Modell weiß es von selbst:** Ändert es eine Funktion, nennt ihm die App einmal, was daran hängt und welche Tests sie erreichen.
+
+**Verbessert**
+- Die Auswertung kennt jetzt auch PHP (mit WordPress-Hooks), SQL und ABAP. Tabellen findet sie auch in den SQL-Texten anderer Sprachen.
+- **Grenzen:** Aufrufe über Objekte wie `kunde.speichern()` und Aufrufe durch ein Rahmenwerk sieht sie nicht.
+
 ## 0.30.87 – 28.12.2026
 
 **Neu**

@@ -1862,5 +1862,22 @@
  "Import ergänzt: {0}": "added import: {0}",
  "Format korrigiert ({0})": "corrected format ({0})",
  "unbenutzten Import entfernt: {0}": "removed unused import: {0}",
- "Selbst behoben, ohne das Modell: {0}.": "Fixed by the app itself, without the model: {0}."
+ "Selbst behoben, ohne das Modell: {0}.": "Fixed by the app itself, without the model: {0}.",
+ "Dafür braucht es ein geöffnetes Projekt.": "This needs an open project.",
+ "Im Projekt finde ich weder eine Datei noch eine Funktion, Klasse oder Tabelle „{0}“. Ausgewertet werden Python, JavaScript/TypeScript, PHP, C#, Java/Kotlin, Go, SQL und ABAP.": "I can't find a file, function, class or table “{0}” in the project. Python, JavaScript/TypeScript, PHP, C#, Java/Kotlin, Go, SQL and ABAP are analyzed.",
+ "Nicht erfasst: Aufrufe über Objekte (`x.speichern()`), zusammengesetzte Namen und Aufrufe durch ein Rahmenwerk.": "Not covered: calls through objects (`x.save()`), names put together at runtime, and calls made by a framework.",
+ "Den Namen gibt es noch {0}-mal. Genauer geht es mit „datei:name“.": "The name exists {0} more times. Use “file:name” to be more precise.",
+ "Keine Importe im Kreis.": "No circular imports.",
+ "Keine Funktion oder Klasse ohne Verwendung gefunden.": "No function or class without a use found.",
+ "Geändert habe ich nichts. Bitte vor dem Löschen prüfen: Andere Projekte oder ein Rahmenwerk können diese Namen trotzdem benutzen. Methoden sind nicht dabei.": "I changed nothing. Please check before deleting: other projects or a framework may still use these names. Methods are not included.",
+ "… und {0} weitere": "… and {0} more",
+ "Keine andere Datei benutzt das direkt.": "No other file uses this directly.",
+ "Kein Test erreicht das.": "No test reaches this.",
+ "Wahrscheinlich unbenutzt, der Name kommt sonst nirgends vor ({0}):": "Probably unused, the name appears nowhere else ({0}):",
+ "Nur noch von Tests benutzt ({0}):": "Only used by tests ({0}):",
+ ", über `{0}`": ", through `{0}`",
+ "Dateien, die sich im Kreis importieren ({0}):": "Files that import each other in a circle ({0}):",
+ "Direkt betroffen ({0}):": "Directly affected ({0}):",
+ "Über andere Funktionen betroffen ({0}):": "Affected through other functions ({0}):",
+ "Tests, die das erreichen ({0}):": "Tests that reach this ({0}):"
 }

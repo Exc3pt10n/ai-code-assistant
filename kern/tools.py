@@ -896,6 +896,7 @@ class Toolbox:
         self.programs.verbergen = self._hide_token
         self._linux: linux.Linux | None = None       # Wegwerf-Linux dieses Projekts, startet beim ersten Befehl
         self._linux_gewarnt = False
+        self.wirkung_gesagt: set[tuple[str, str]] = set()      # (Datei, Name): Wirkung in diesem Auftrag schon genannt
         self.klein_abgelehnt: set[str] = set()                 # Kleinigkeiten, die der Nutzer nicht behoben haben will (Diff)
         self.halb_umbenannt: dict[tuple[str, str], str] = {}    # (alt, neu) → Datei, in der das Modell den Namen von Hand änderte
         self.rename_wahl: list[tuple[str, str, int, str]] = []  # letztes Umbenennen war mehrdeutig: (Art, Datei, Zeile, Text)
@@ -1374,6 +1375,19 @@ class Toolbox:
                                                          "Check these callers")
         return "\n" + note if note else ""
 
+    def _wirkung_note(self, rel: str, vorher: str, nachher: str, aufrufer_genannt: bool) -> str:
+        """Was indirekt an der geänderten Stelle hängt und welche Tests sie erreichen – je Funktion einmal im Auftrag."""
+        if not self.settings.get("deps_hint", True) or is_test_path(rel):
+            return ""
+        from . import wirkung
+        try:
+            namen = [n for n in wirkung.geaenderte(rel, vorher, nachher) if (rel, n) not in self.wirkung_gesagt]
+            self.wirkung_gesagt |= {(rel, n) for n in namen}
+            note = wirkung.notiz(self.project, rel, namen, aufrufer_genannt) if namen else ""
+        except Exception:  # noqa: BLE001 – Zusatzinformation, darf das Schreiben nie stören
+            return ""
+        return "\n" + note if note else ""
+
     # ---------- Schreiben ----------
     def _permit_edit(self, rel: str, diff: str, frage: str = "") -> bool:
         """frage: ein Grund, der nur diese eine Änderung betrifft."""
@@ -1585,7 +1599,10 @@ class Toolbox:
         p.write_bytes(encode_text(raw, updated, enc))
         added = sum(1 for d in diff.splitlines() if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff.splitlines() if d.startswith("-") and not d.startswith("---"))
-        hinweis = self._von_hand_umbenannt(rel, text, updated) or self._callers_note(rel, diff)
+        hinweis = self._von_hand_umbenannt(rel, text, updated)
+        if not hinweis:
+            hinweis = self._callers_note(rel, diff)
+            hinweis += self._wirkung_note(rel, text, updated, bool(hinweis))
         return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + erwartung + hinweis + self._blind_note(rel),
                           f"+{added} −{removed}", diff=diff)
 

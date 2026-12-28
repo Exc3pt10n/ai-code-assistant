@@ -74,6 +74,12 @@ BUILTIN: dict[str, dict] = {
         "text": ("Erkläre{ziel} verständlich: wozu es da ist, wie es abläuft, welche Eingaben und Ergebnisse es gibt, "
                  "wer es aufruft und worauf man beim Ändern achten muss. Lies dafür den Code. Ändere keine Dateien."),
     },
+    "impact": {
+        "beschreibung": "Zeigen, was an einer Stelle hängt, sonst Importe im Kreis und unbenutzter Code (ohne Modell)",
+        "argumente": "[Datei, Funktion, Klasse oder Tabelle]",
+        "modus": "antwort",
+        "text": "Zeige, was im Projekt an der Stelle hängt{ziel}.",
+    },
     "excel": {
         "beschreibung": "Geschäftsregeln aus Formeln und Makros einer Excel-Datei auslesen – jede mit Fundstelle",
         "argumente": "<Datei> [als Python, C#, ABAP …]",

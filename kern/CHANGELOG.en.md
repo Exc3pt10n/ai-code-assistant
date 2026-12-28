@@ -2,6 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.88 – December 28, 2026
+
+**New**
+- **What depends on this?** `/impact name` or `/impact file` shows which places a change affects directly and through other functions, and which tests reach it. The answer comes at once and without the model.
+- **Help with tidying up:** `/impact` alone lists files that import each other in a circle, and functions and classes that probably nobody uses anymore. Nothing is deleted.
+- **The model learns it by itself:** When it changes a function, the app tells it once what depends on it and which tests reach it.
+
+**Improved**
+- The analysis now also covers PHP (including WordPress hooks), SQL and ABAP. It also finds tables in the SQL text of other languages.
+- **Limits:** It does not see calls through objects such as `customer.save()` or calls made by a framework.
+
 ## 0.30.87 – December 28, 2026
 
 **New**
