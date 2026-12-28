@@ -176,3 +176,10 @@ def test_ui_gets_every_setting_it_can_change(tmp_path, monkeypatch):
         sprache.setzen("auto")
     fehlt = server.EINSTELLBAR - set(app.state()["settings"]) - {"web_ollama_key", "ui_prefs"}   # Schlüssel geht nie zurück
     assert not fehlt, fehlt
+
+
+def test_builtin_commands_are_translated():
+    from kern import befehle
+    for name, c in befehle.BUILTIN.items():
+        for feld in ("beschreibung", "argumente", "text", "code"):
+            assert not c.get(feld) or c[feld] in TEXTE, f"/{name}: {feld}"

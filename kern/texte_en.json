@@ -1881,5 +1881,8 @@
  "Dateien, die sich im Kreis importieren ({0}):": "Files that import each other in a circle ({0}):",
  "Direkt betroffen ({0}):": "Directly affected ({0}):",
  "Über andere Funktionen betroffen ({0}):": "Affected through other functions ({0}):",
- "Tests, die das erreichen ({0}):": "Tests that reach this ({0}):"
+ "Tests, die das erreichen ({0}):": "Tests that reach this ({0}):",
+ "Zeigen, was an einer Stelle hängt, sonst Importe im Kreis und unbenutzter Code (ohne Modell)": "Show what depends on something, or circular imports and unused code (without the model)",
+ "[Datei, Funktion, Klasse oder Tabelle]": "[file, function, class or table]",
+ "Zeige, was im Projekt an der Stelle hängt{ziel}.": "Show what depends on this in the project{ziel}."
 }
