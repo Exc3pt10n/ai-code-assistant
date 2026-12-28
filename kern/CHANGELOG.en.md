@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.99 – December 28, 2026
+
+**Fixed**
+- **Enlarge screenshots:** Clicking a screenshot now opens it large, in the chat and already at the input field before you send it. If the image is too large for the window, a second click shows the original size, and very tall images can be scrolled. This also works for pictures of viewed web pages.
+
 ## 0.30.94 – December 28, 2026
 
 **Fixed**
