@@ -59,7 +59,12 @@ def test_slow_local_model_gets_more_time_and_a_clear_message(stumm, monkeypatch,
     monkeypatch.setattr(backends, "GEDULD", 0.3)
     monkeypatch.setattr(backends, "GEDULD_LOKAL", 1.5)
     fristen, senden = [], backends._post_stream        # die Frist selbst prüfen: gestoppte Zeit schwankt auf ausgelasteten Rechnern
-    monkeypatch.setattr(backends, "_post_stream", lambda url, daten, frist: fristen.append(frist) or senden(url, daten, frist))
+
+    def gemerkt(url, daten, timeout=600):
+        if url.endswith("/api/chat"):
+            fristen.append(timeout)
+        return senden(url, daten, timeout)
+    monkeypatch.setattr(backends, "_post_stream", gemerkt)
     with pytest.raises(BackendError, match=text):
         OllamaBackend(stumm[0]).chat(modell, [{"role": "user", "content": "x"}], None, 4096, lambda _: None, lambda: False)
     assert fristen == [1.5 if modell == "qwen3.5:4b" else 0.3]
