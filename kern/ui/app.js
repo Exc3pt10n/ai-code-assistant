@@ -3268,7 +3268,8 @@ function handle(ev) {
       const u = el("div", "msg-user");
       if (ev.attachments && ev.attachments.length) {
         const r = el("div", "att-row sent"); r.innerHTML = ev.attachments.map((a) => attChip(a, false)).join("");
-        r.querySelectorAll("img").forEach((im) => im.onerror = () => { im.replaceWith(Object.assign(el("span", "att-ic"), { innerHTML: ic("file") })); });
+        r.querySelectorAll("img").forEach((im) => im.onerror = () => { im.closest("button").replaceWith(Object.assign(el("span", "att-ic"), { innerHTML: ic("file") })); });
+        attKlick(r);
         u.appendChild(r);
       }
       u.appendChild(el("div", "bubble")).textContent = ev.text;
@@ -3418,13 +3419,7 @@ function handle(ev) {
       const b = c.querySelector(".pv-shot"), img = b.querySelector("img");
       img.onload = () => scrollDown();
       img.onerror = () => { b.replaceWith(el("div", "explain", T("Das Foto ist nicht mehr gespeichert."))); };
-      b.onclick = () => {
-        openModal(T`<h2>${esc(ev.title || ev.url)}</h2><img src="${esc(img.src)}" alt="${esc(img.alt)}">
-          <div class="modal-actions"><button class="btn primary" id="pvClose">Schließen</button></div>`);
-        $("modalCard").classList.add("shot");
-        $("pvClose").onclick = closeModal;
-        $("pvClose").focus({ preventScroll: true });
-      };
+      b.onclick = () => bildGross(ev.title || ev.url, img.src, img.alt);
       t.el.appendChild(c);
       setThinking(t, true);
       scrollDown();
@@ -4911,15 +4906,49 @@ const attUrl = (id) => `/api/attachment?id=${encodeURIComponent(id)}&token=${enc
 function attChip(a, removable) {
   const img = a.kind === "image" && (a.preview || a.id);
   return `<div class="att-chip${a.uploading ? " busy" : ""}" data-key="${esc(a.key || a.id)}" title="${esc(a.name)}">
-    ${img ? `<img src="${esc(a.preview || attUrl(a.id))}" alt="">` : `<span class="att-ic">${ic("file")}</span>`}
+    ${img ? T`<button type="button" class="att-shot" title="Groß anzeigen" aria-label="${esc(a.name)} groß anzeigen"><img src="${esc(a.preview || attUrl(a.id))}" alt=""></button>` : `<span class="att-ic">${ic("file")}</span>`}
     <span class="att-meta"><span class="att-name">${esc(a.name)}</span><span class="att-size">${a.uploading ? T("lädt …") : fmtSize(a.size || 0)}</span></span>
     ${removable ? T`<button class="att-x" aria-label="Anhang entfernen" title="Entfernen">×</button>` : ""}</div>`;
+}
+
+// Bild groß im Dialog: ganz sichtbar, sehr hohe auf Fensterbreite zum Scrollen; größere per Klick oder Knopf in Originalgröße
+function bildGross(titel, src, alt) {
+  openModal(T`<h2>${esc(titel)}</h2><div class="shot-box"><img src="${esc(src)}" alt="${esc(alt)}"></div>
+    <div class="modal-actions"><button class="btn" id="pvZoom" hidden>Originalgröße</button><button class="btn primary" id="pvClose">Schließen</button></div>`);
+  const card = $("modalCard"), box = card.querySelector(".shot-box"), img = box.querySelector("img"), zoom = $("pvZoom");
+  card.classList.add("shot");
+  const pruefen = () => {
+    box.classList.toggle("ganz", img.clientHeight < 1.5 * box.clientHeight);
+    zoom.hidden = !img.naturalWidth || img.naturalWidth <= img.clientWidth + 1; box.classList.toggle("zoombar", !zoom.hidden);
+  };
+  img.onload = pruefen;
+  if (img.complete) pruefen();
+  const umschalten = (x, y) => {
+    const voll = box.classList.toggle("voll");
+    zoom.textContent = voll ? T("An Fenster anpassen") : T("Originalgröße");
+    if (voll) {      // die angeklickte Stelle in die Mitte holen
+      box.scrollLeft = x * img.clientWidth - box.clientWidth / 2;
+      box.scrollTop = y * img.clientHeight - box.clientHeight / 2;
+    }
+  };
+  zoom.onclick = () => umschalten(0, 0);
+  img.onclick = (e) => { if (!zoom.hidden) umschalten(e.offsetX / img.clientWidth, e.offsetY / img.clientHeight); };
+  $("pvClose").onclick = closeModal;
+  $("pvClose").focus({ preventScroll: true });
+}
+
+function attKlick(row) {
+  row.querySelectorAll(".att-shot").forEach((b) => b.onclick = () => {
+    const name = b.closest(".att-chip").title;
+    bildGross(name, b.querySelector("img").src, name);
+  });
 }
 
 function renderAtt() {
   const row = $("attRow");
   row.hidden = !pendingAtt.length;
   row.innerHTML = pendingAtt.map((a) => attChip(a, true)).join("");
+  attKlick(row);
   row.querySelectorAll(".att-x").forEach((b) => b.onclick = () => {
     const key = b.closest(".att-chip").dataset.key;
     pendingAtt = pendingAtt.filter((a) => (a.key || a.id) !== key);
