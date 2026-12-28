@@ -212,11 +212,14 @@ def pruefungen(gh, full: str, sha: str) -> list[dict]:
     return out
 
 
-def checks(gh, full: str, sha: str) -> tuple[list[dict], int]:
-    """(rote Prüfungen, Zahl der noch laufenden) für den Stand des Pull-Requests."""
+def _rote(alle: list[dict]) -> list[dict]:
+    return [{k: v for k, v in p.items() if k != "stand"} for p in alle if p["stand"] == "rot"]
+
+
+def checks(gh, full: str, sha: str) -> tuple[list[dict], int, int]:
+    """(rote Prüfungen, Zahl der noch laufenden, Zahl aller) für den Stand des Pull-Requests."""
     alle = pruefungen(gh, full, sha)
-    return [{k: v for k, v in p.items() if k != "stand"} for p in alle if p["stand"] == "rot"], \
-        sum(p["stand"] == "laeuft" for p in alle)
+    return _rote(alle), sum(p["stand"] == "laeuft" for p in alle), len(alle)
 
 
 def _jobs(gh, full: str, sha: str) -> list[dict]:
@@ -424,15 +427,26 @@ class PrWache:
         low = left.isdigit() and int(left) < 300
         if not pr:
             return None, EVERY_LOW if low else EVERY_NO_PR
-        red, running = checks(gh, full, pr["sha"])
+        red, running, total = checks(gh, full, pr["sha"])
         old, self.count = self.data, self.count + 1
         if old and old["repo"] == full and old["number"] == pr["number"] and old["updated"] == pr["updated"] \
                 and self.count % FULL_EVERY:
             notes = old["comments"]                      # am Pull-Request hat sich nichts getan
         else:
             notes = comments(gh, full, pr["number"], own)
-        return {**pr, "repo": full, "checks": red, "running": running, "comments": notes}, \
+        return {**pr, "repo": full, "checks": red, "running": running, "total": total, "comments": notes}, \
             EVERY_LOW if low else EVERY_RUNNING if running else EVERY
+
+    def uebernehmen(self, full: str, number: int, sha: str, alle: list[dict], running: int) -> None:
+        """Das Beobachten (beobachtung.py) hat gerade denselben Pull-Request abgefragt: Seitenleiste und Meldung sagen dann dasselbe."""
+        if not self.lock.acquire(blocking=False):       # hier wird gerade selbst gefragt, das ist genauso neu
+            return
+        try:
+            d = self.data
+            if d and d["number"] == number and d["repo"].lower() == full.lower():
+                self.data = {**d, "sha": sha, "checks": _rote(alle), "running": running, "total": len(alle)}
+        finally:
+            self.lock.release()
 
     # ---------- für die Oberfläche ----------
     def view(self) -> dict | None:
@@ -446,7 +460,7 @@ class PrWache:
         fresh, known = [], []
         for c in rows(d["comments"]):
             (fresh if c["new"] else known).append(c)
-        return {"number": d["number"], "title": d["title"], "url": d["url"], "sha": d["sha"][:7], "running": d["running"],
+        return {"number": d["number"], "title": d["title"], "url": d["url"], "sha": d["sha"][:7], "running": d["running"], "total": d["total"],
                 "checks": rows(d["checks"]), "comments": fresh[:MAX_SHOWN] + known[:MAX_SHOWN], "new_comments": len(fresh)}
 
     def _current(self, number) -> dict:
