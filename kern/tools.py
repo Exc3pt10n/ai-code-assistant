@@ -887,6 +887,7 @@ class Toolbox:
         self.mappen = lambda: {}                # Excel-Dateien aus Anhängen: Name -> Pfad (setzt der Agent)
         self.excel_gelesen: dict[str, object] = {}     # in diesem Auftrag gelesene Arbeitsmappen
         self.excel_vergleich: tuple[bool, str] | None = None    # letzter Vergleich: (bestanden, Stand der Dateien)
+        self.excel_vergleiche: dict[tuple, dict] = {}           # je Datei und Ergebnisbereich der letzte Vergleich dieses Auftrags
         self.schutz_nein: set[str] = set()      # I1: Befehle, die nicht ohne Schreibschutz laufen sollen (je Auftrag)
         self.melden: Callable[[str], None] = lambda text: None      # Hinweis im Chat (setzt der Agent)
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
@@ -2025,9 +2026,10 @@ class Toolbox:
             except ValueError:
                 arguments = None
         plan = ev.planen(self._mappe(path), result, arguments)
+        aufruf = {"path": path, "result": result, "arguments": arguments, "function": function, "command": command}
         self.excel_vergleich = None
         if not plan.faelle:
-            return self._excel_befund(ev.ohne_faelle(plan))
+            return self._excel_befund(plan, ev.ohne_faelle(plan), aufruf)
         datei, _, name = str(function or "").strip().replace("::", ":").rpartition(":")
         python = bool(datei)
         if python:
@@ -2068,10 +2070,14 @@ class Toolbox:
             aus = self._verdichten(self._hide_token(raw))
             return ToolResult(f"NOT COMPARED: the program did not deliver results (exit code {code}{', ' + status if status else ''}).\n{aus}",
                               sprache.t("kein Vergleich, das Programm lief nicht durch"), ok=False, detail=aus)
-        return self._excel_befund(ev.auswerten(plan, werte))
+        if isinstance(werte, dict):
+            return ToolResult(ev.falscher_aufruf(plan, werte), sprache.t("kein Vergleich, der Aufruf passt nicht zum Code"), ok=False)
+        return self._excel_befund(plan, ev.auswerten(plan, werte), aufruf)
 
-    def _excel_befund(self, b) -> ToolResult:
+    def _excel_befund(self, plan, b, aufruf: dict) -> ToolResult:
         self.excel_vergleich = (b.ok, self.excel_stand())
+        self.excel_vergleiche[(plan.mappe.name, plan.ziel.text())] = {
+            "lage": "ok" if b.ok else "falsch" if b.falsch else "ohne", "stand": self.excel_vergleich[1], "ziel": plan.ziel, "aufruf": aufruf}
         return ToolResult(b.text, b.kurz, ok=b.ok, event={"type": "notice", "text": b.hinweis})
 
     def excel_stand(self) -> str:
