@@ -18,6 +18,7 @@ SPRACHEN = ("en", "de", "ru", "pt", "nl", "fr", "it", "es", "pl", "uk", "zh-cn")
 MAX_NEWS = 7                    # mehr kürzt der ioBroker-Repository-Builder (Meldung W1032 des Checkers)
 MAX_PRS = 20                    # so viele offene Pull-Requests werden nach ihrer Version gefragt
 CHECKER = "@iobroker/repochecker@latest"
+WORKFLOW = "test-and-release.yml"           # auf Läufe dieses Workflows wartet der Checker
 
 
 # ---------------------------------------------------------------- Erkennen
@@ -223,6 +224,8 @@ def readme_eintragen(text: str, version: str | None, zeilen: list[str], autor: s
     strich, wer = (p[1], (p[2] or "").strip()) if p else ("-", "")
     if wer and autor:
         wer = f"({autor})"
+    if wer:                                          # das Modell schreibt den Namen manchmal schon davor
+        zeilen = [re.sub(rf"^{re.escape(wer)}\s*", "", z, flags=re.I) or z for z in zeilen]
     punkte = "\n".join(f"{strich} {wer + ' ' if wer else ''}{z}" for z in zeilen)
     if version is None:
         offen = next((t for t in liste if t[0] is None), None)

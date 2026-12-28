@@ -52,12 +52,12 @@ function beoStand(w) {
 // ---------- Meldung in der Unterhaltung
 function beoPunkt(p) {
   const zeile = (icon, cls, text, mehr = "") => `<div class="gh-state ${cls}">${ic(icon)} <div>${text}${mehr}</div></div>`;
-  const items = () => p.items.map((i) => beoItem(i)).join("") + (p.mehr ? T`<div class="form-help">… und ${p.mehr} weitere auf GitHub</div>` : "");
+  const items = () => beoGruppen(p.items).map((g) => (g.length > 1 ? beoGruppe(g) : beoItem(g[0]))).join("") + (p.mehr ? T`<div class="form-help">… und ${p.mehr} weitere auf GitHub</div>` : "");
   const von = p.von ? T` von @${esc(p.von)}` : "";
   switch (p.art) {
     case "gruen": return p.abgebrochen ? zeile("info", "", T`Prüfungen beendet: ${p.n} grün, ${p.abgebrochen} abgebrochen.`)
       : zeile("check", "ok", p.n === 1 ? T("Die Prüfung ist grün.") : T`Alle ${p.n} Prüfungen sind grün.`);
-    case "rot": return zeile("alert", "warn", p.n === 1 ? T("Eine Prüfung ist rot.") : T`${p.n} Prüfungen sind rot.`, p.laeuft ? T(" Andere laufen noch.") : "") + items()
+    case "rot": return !p.n ? zeile("info", "", T("Keine Prüfung ist mehr rot."), p.laeuft ? T(" Andere laufen noch.") : "") : zeile("alert", "warn", p.n === 1 ? T("Eine Prüfung ist rot.") : T`${p.n} Prüfungen sind rot.`, p.laeuft ? T(" Andere laufen noch.") : "") + items()
       + (p.selbst ? T`<div class="form-help">Das behebt AI Code Assistant von selbst, sobald alle Prüfungen fertig sind. Dafür muss diese Unterhaltung auf dem Zweig des Pull-Requests offen sein, ohne offene Änderungen und auf demselben Stand wie GitHub. Hochgeladen wird nichts.</div>` : "");
     case "selbst": return zeile("info", "", T("AI Code Assistant bessert jetzt von selbst nach. Hochgeladen wird nichts: Sieh dir das Ergebnis an und lade es dann hoch."));
     case "freigabe": return zeile("info", "", T("Prüfungen warten auf die Freigabe durch einen Betreuer des Repositorys. Erst danach laufen sie."));
@@ -70,6 +70,22 @@ function beoPunkt(p) {
   return "";
 }
 
+// „Tests (22, ubuntu)“ und „Tests (24, macos)“ sind dieselbe Prüfung in mehreren Varianten: eine Zeile, je Variante ein Link
+const beoVariante = (i) => (i.kind === "check" && /^(.+?) \((.+)\)$/.exec(i.title)) || null;
+function beoGruppen(items) {
+  const g = new Map();
+  for (const i of items) {
+    const v = beoVariante(i), k = v ? JSON.stringify([v[1], i.text || ""]) : i.id;
+    g.set(k, [...(g.get(k) || []), i]);
+  }
+  return [...g.values()];
+}
+function beoGruppe(g) {
+  const link = (i) => { const v = esc(beoVariante(i)[2]); return i.url ? `<a href="#" data-url="${esc(i.url)}">${v}</a>` : v; };
+  return `<div class="pr-item bad">${ic("x")}<div><b>${esc(beoVariante(g[0])[1])}</b> <small>${T`${g.length} Varianten`}</small>
+      ${g[0].text ? `<div class="pr-text">${esc(g[0].text)}</div>` : ""}<div class="pr-varianten">${g.map(link).join(" · ")}</div></div></div>`;
+}
+
 function beoItem(i) {
   const check = i.kind === "check";
   const note = check ? "" : [i.kind === "review" ? "Review" : "", { CHANGES_REQUESTED: T("verlangt Änderungen"), APPROVED: T("stimmt zu") }[i.state],
@@ -80,11 +96,15 @@ function beoItem(i) {
 }
 
 function onWatchEvent(ev) {
-  if (ev.type === "beobachtung") return beoLaden();
+  if (ev.type === "beobachtung") { prAt = 0; prTick(); return beoLaden(); }        // die Seitenleiste soll dasselbe sagen
   const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
+  // Je Stand eine Karte zu den Prüfungen: Neues ersetzt die vorige und steht unten, sonst ändert sie sich an ihrem Platz
+  const karten = [...$("messages").querySelectorAll(".pr-meldung")].filter((k) => k._watch === ev.watch);
+  const vorige = ev.karte && karten.find((k) => k._karte === ev.karte), still = ev.punkte.every((p) => p.still);
   const ids = ev.punkte.flatMap((p) => (p.items || []).filter((i) => i.kind === "check" || i.text).filter((i) => i.state !== "APPROVED").map((i) => i.id));
   const ende = ev.punkte.some((p) => ["merged", "closed", "weg"].includes(p.art));
   const c = el("div", "card pr-meldung");
+  c._watch = ev.watch; c._karte = ev.karte; c._ids = ids;
   c.innerHTML = T`<div class="card-title">${ic("eye")}<span>${ev.art === "start" ? T`Pull-Request #${ev.number} wird beobachtet` : T`Pull-Request #${ev.number}`}</span>
       <time class="muted">${gpZeit(ev.zeit)}</time></div>
     <div class="explain">${esc(ev.title)} <span class="muted">· ${esc(ev.repo)}</span></div>
@@ -96,10 +116,20 @@ function onWatchEvent(ev) {
   prLinks.meldung(c.querySelector(".card-title span"), ev.repo);
   c.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const on = (k, fn) => { const b = c.querySelector(`[data-beo="${k}"]`); if (b) b.onclick = () => fn(b); };
-  on("fix", (b) => beoFix(ev.watch, ids, b));
+  on("fix", (b) => beoFix(ev.watch, c._ids, b));
   on("stop", (b) => api("/api/beobachten/stop", { id: ev.watch }).then(() => { b.remove(); toast(T`Pull-Request #${ev.number} wird nicht mehr beobachtet.`); }).catch((e) => toast(e.message)));
+  if (ev.karte || ende) karten.forEach(beoAbloesen);
+  if (vorige && still) return vorige.replaceWith(c);
+  if (vorige) vorige.remove();
   $("messages").appendChild(c);
   scrollDown();
+}
+
+// Ältere Karten nennen überholte Prüfungen: „Beheben“ steht dort nur noch, wenn es auch um Kommentare geht
+function beoAbloesen(c) {
+  c._ids = c._ids.filter((id) => !/^[ks]\d+$/.test(id));
+  const b = c.querySelector('[data-beo="fix"]');
+  if (b && !c._ids.length) b.remove();
 }
 
 // Wie „Beheben“ in der Leiste: Der Server stellt den Auftrag zusammen, alles Fremde steht im Anhang.

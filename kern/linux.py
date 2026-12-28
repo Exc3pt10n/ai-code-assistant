@@ -37,7 +37,7 @@ UMZUG_MAX = 4 * GB                     # Projektkopie samt installierten Paketen
 BEFEHL_MAX = 20000                     # Zeichen; Windows erlaubt insgesamt 32767 je Aufruf
 
 NICHT_KOPIEREN = {".git", "node_modules", ".venv", "venv", "__pycache__", ".aica", ".mypy_cache", ".pytest_cache"}
-GEHEIM = re.compile(r"(?i)^(\.env(\..*)?|.*\.(pem|key|pfx|p12|kdbx)|id_(rsa|ed25519|ecdsa).*|\.npmrc|\.netrc|\.pypirc|auth\.json)$")
+GEHEIM = re.compile(r"(?i)^(\.env(\..*)?|.*\.(pem|key|pfx|p12|kdbx)|id_(rsa|ed25519|ecdsa).*|\.npmrc|\.netrc|\.pypirc|auth\.json|wp-config\.php)$")
 UNGEHEIM = re.compile(r"(?i)^\.env\.(example|sample|template|dist)$")
 
 # Offizielle Abbilder von Docker Hub: Python (mit C-Compiler, make, git und curl) und Node

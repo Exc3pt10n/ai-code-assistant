@@ -3559,6 +3559,16 @@ function handle(ev) {
           <button class="btn ${heikel ? "primary" : "danger"}" data-a="nein">Ablehnen</button></div>`;
         prLinks.bestaetigt(turnCtx(ev.turn), ev.repo, ev.number);
         prLinks.meldung(c.querySelector(".card-title"), ev.repo);
+      } else if (ev.kind === "vorschlag") {
+        c.dataset.what = ev.title;
+        c.innerHTML = T`<div class="card-title">${ic("upload")} Pull-Request an <b>${klar(ev.repo)}</b> öffnen?</div>
+          <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
+          <div class="explain">Mit deinem GitHub-Konto. AICA legt dafür eine Kopie (Fork) des Repositorys in deinem Konto an, falls es noch keine gibt. Der Pull-Request ist öffentlich, wenn das Repository es ist.</div>
+          <div class="explain">Änderung in <code>${klar(ev.file)}</code>:</div>${klarBox(ev.aenderung)}
+          <div class="explain">Beschreibung:</div>${klarBox(ev.body)}
+          ${ev.comment ? T`<div class="explain">Danach als Kommentar:</div>${klarBox(ev.comment)}` : ""}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Pull-Request öffnen</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
         c.innerHTML = T`<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${klar(ev.name)}</b></div>
@@ -4694,7 +4704,7 @@ function prHtml() {
   const fresh = pr.comments.filter((c) => c.new), old = pr.comments.filter((c) => !c.new), open = prOpen(pr);
   return T`<div class="pr-head"><b>Pull-Request #${pr.number}</b> <span class="muted">${esc(pr.title)}</span>
       <button type="button" class="btn ghost small" data-pr="again">Neu prüfen</button>${beoHubHtml(pr)}</div>
-    ${pr.checks.length ? "" : T`<div class="gh-state ${pr.running ? "" : "ok"}">${ic(pr.running ? "info" : "check")} ${pr.running ? T("Prüfungen laufen noch") : T("Keine rote Prüfung")} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
+    ${pr.checks.length ? "" : T`<div class="gh-state ${pr.running || !pr.total ? "" : "ok"}">${ic(pr.running || !pr.total ? "info" : "check")} ${pr.running ? T("Prüfungen laufen noch") : pr.total ? T("Keine rote Prüfung") : T("Noch keine Prüfungen")} <span class="muted">(Stand ${esc(pr.sha)})</span></div>`}
     ${pr.checks.map(prItemHtml).join("")}
     ${fresh.map(prItemHtml).join("")}${pr.new_comments > fresh.length ? T`<div class="form-help">… und ${pr.new_comments - fresh.length} weitere auf GitHub</div>` : ""}
     ${open.length || fresh.length ? T`<div class="card-actions">${open.length > 1 ? T`<button type="button" class="btn primary small" data-pr="all">Alles beheben (${open.length})</button>` : ""}
@@ -6051,7 +6061,7 @@ function envGhHtml() {
     .filter(Boolean).join(" · ") || T`<span class="ok">aktuell</span>`;
   const pr = prNow();
   return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo).replace("/", "/<wbr>")}</a>` : esc(st.remote)}<br>${state}${pr
-    ? `<div data-pr-nr>${T`Pull-Request #${pr.number}`}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? T("Prüfungen laufen") : T("nichts offen")))}</a></div>` : ""}`;
+    ? `<div data-pr-nr>${T`Pull-Request #${pr.number}`}: <a href="#" data-gh>${esc(prSum(pr) || (pr.running ? T("Prüfungen laufen") : pr.total ? T("nichts offen") : T("noch keine Prüfungen")))}</a></div>` : ""}`;
 }
 function envGhActions() {
   const st = ghStatus();

@@ -30,7 +30,7 @@ LESEZEIT = 10                  # so lange darf das Umwandeln einer Seite in Text
 
 
 class WebError(Exception):
-    pass
+    status: int | None = None       # Antwort des Servers, wenn es eine gab
 
 
 # ---------------------------------------------------------------- Sicherheit
@@ -324,7 +324,8 @@ def _json_lesbar(text: str) -> str:
     return "".join(teile)
 
 
-def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dict:
+def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False, roh: bool = False) -> dict:
+    """roh: Text lassen, wie er kam (sonst wird HTML zu Text und JSON lesbar umbrochen)."""
     url = check_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain,application/json,*/*;q=0.5",
                                                "Accept-Language": "de,en;q=0.8" if sprache.aktuell() == "de" else "en,*;q=0.5"})
@@ -342,7 +343,9 @@ def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dic
     except WebError:
         raise
     except urllib.error.HTTPError as e:
-        raise WebError(sprache.t("Die Seite antwortet mit Fehler {0}", e.code)) from None
+        fehler = WebError(sprache.t("Die Seite antwortet mit Fehler {0}", e.code))
+        fehler.status = e.code
+        raise fehler from None
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         raise WebError(sprache.t("Seite nicht erreichbar: {0}", getattr(e, 'reason', e))) from None
     charset = re.search(r"charset=[\"']?([\w-]+)", ctype)
@@ -354,7 +357,9 @@ def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False) -> dic
     if "pdf" in ctype:
         raise WebError(sprache.t("PDF-Dateien kann AI Code Assistant nicht lesen"))
     title = ""
-    if "html" in ctype or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
+    if roh:
+        pass
+    elif "html" in ctype or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
         title, text = html_to_text(text)
     elif "json" in ctype:
         text = (_github_json if urllib.parse.urlparse(final).hostname == "api.github.com" else _json_lesbar)(text)

@@ -60,6 +60,9 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | abap-atc-cr-cv-s4hc (fester Stand f5ca7597) | Objektliste von SAP zum Nachschlagen (ABAP); Klassennamen daraus auch in den Prüfungen der ABAP-Aufgaben (kern/aufgaben/_gemeinsam/abap) | Apache-2.0 | https://github.com/SAP/abap-atc-cr-cv-s4hc |
 | open-abap-core (84cd297e), open-abap-gui (afe95913), abaplint/deps (a3620e7a) | Methoden und Parameter von SAP-Klassen zum Nachschlagen (ABAP); ein Auszug auch in den Prüfungen der ABAP-Aufgaben | MIT | https://github.com/open-abap, https://github.com/abaplint/deps |
 | csharp-ls | Sprachserver C# | MIT | https://github.com/razzmatazz/csharp-language-server |
+| WordPress Playground (@wp-playground/cli 3.1.73) | PHP und SQLite für den Prüflauf in WordPress, nur im Linux zum Testen | GPL-2.0-or-later | https://github.com/WordPress/wordpress-playground |
+| WordPress, Plugin Check | Prüflauf in WordPress, nur im Linux zum Testen | GPL-2.0-or-later | https://wordpress.org, https://github.com/WordPress/plugin-check |
+| WP-CLI | Prüflauf in WordPress, nur im Linux zum Testen | MIT | https://github.com/wp-cli/wp-cli |
 | intelephense | Sprachserver PHP | eigene Lizenz (Grundfunktionen frei) | https://intelephense.com/ |
 
 ## Nicht enthalten, sondern separat von dir installiert

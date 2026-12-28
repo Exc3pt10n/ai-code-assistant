@@ -15,6 +15,34 @@ Gemeldet wird nur, was durch die Änderung neu dazukam. Abschalten lässt sich d
 **Behoben**
 - **Zu breite Seiten auf dem Handy:** Beim Ansehen in Handybreite merkte AICA nicht, wenn die Seite seitlich scrollt.
 
+## 0.39.0 – 28.12.2026
+
+**Neu**
+- **WordPress als Plugin:** AICA erkennt Plugins, Themes und ganze Websites mit WordPress und bringt dort drei Dinge mit. In anderen Projekten ändert sich nichts. Abschalten lässt es sich unter Einstellungen › Plugins. Das Nachschlagen von Funktionen und Hooks arbeitet wie bisher und hängt nicht daran.
+  - **In echtem WordPress ausprobieren:** Sag zum Beispiel „Teste das Plugin in WordPress“. AICA aktiviert den aktuellen Stand deiner Dateien im Linux zum Testen, auch ohne Commit, startet das offizielle Plugin Check von WordPress.org, öffnet Seiten und zeigt PHP-Fehler und ein Bild. Auch die Aufräumroutine beim Deinstallieren wird geprüft. Am Projekt ändert sich nichts. Vor dem Laden fragt die App. Nötig ist das Linux zum Testen (Einstellungen › Arbeitsweise). Statt MySQL läuft SQLite.
+  - **Prüfung nach jeder Änderung:** Ungeschützte Ausgaben und SQL-Abfragen, Formulare und Ajax-Aufrufe ohne Nonce und REST-Routen ohne Rechteprüfung fallen sofort auf. Dazu unterschiedliche Versionen in Plugin-Kopf und `readme.txt`, falsche Textdomains und fehlende Block-Dateien.
+  - **Regeln für das Modell:** je nach Projekt für Plugins, Themes, Child-Themes, Blöcke oder ganze Websites.
+
+## 0.38.0 – 28.12.2026
+
+**Neu**
+- **Vorprüfung für das ioBroker-Repository (`/precheck`):** AICA lädt die offizielle Prüfanleitung und geht deinen Adapter Abschnitt für Abschnitt durch. Jeder Fund wird am Code nachgeprüft. Am Ende stehen die Funde im Chat und ein Bericht in der Form, die das Repository verlangt. Nach dem Beheben sieht `/precheck fast` nur die früheren Funde noch einmal an. Einen Objekt-Export prüfst du mit, indem du seinen Pfad anhängst. Ein großes Modell findet mehr und irrt sich seltener.
+- **Aufnahme beantragen (`/submit`):** AICA sieht nach, ob dein Adapter als Nächstes nach „latest“ oder nach „stable“ kann, prüft die Voraussetzungen und nennt, was noch fehlt. Passt alles, siehst du den fertigen Antrag im vollen Text. Erst nach deinem Ja öffnet AICA den Pull-Request.
+
+## 0.37.2 – 28.12.2026
+
+**Geändert**
+- **ioBroker-Repository-Checker nur noch auf Wunsch:** Bisher startete er nach jedem Hochladen und hielt den Auftrag minutenlang auf, weil er auf die gerade gestarteten Prüfungen bei GitHub wartet. Jetzt startest du ihn, wenn du ihn brauchst („Starte den Repository-Checker“), zum Beispiel vor einer Veröffentlichung. Laufen auf GitHub noch Prüfungen, sagt AICA das sofort, statt zu warten. Versionen, Übersetzungen und JSON der Adapter-Dateien prüft AICA weiter nach jeder Änderung.
+
+**Behoben**
+- **Name doppelt im Changelog:** Beim Eintragen einer Adapter-Version stand der Autor manchmal zweimal vor einer Zeile.
+
+## 0.37.1 – 28.12.2026
+
+**Behoben**
+- **Mehrere Karten zu denselben Prüfungen:** Beim Beobachten eines Pull-Requests kam für jede weitere rote Prüfung eine neue Karte, jede mit eigenem „Beheben“ und ohne Gesamtzahl. Jetzt gibt es je Stand des Pull-Requests eine Karte. Sie nennt alle roten Prüfungen und ändert sich mit. Dieselbe Prüfung in mehreren Varianten, zum Beispiel für verschiedene Node-Versionen, steht in einer Zeile.
+- **„nichts offen“ trotz roter Prüfungen:** Rechts unter „Umgebung“ konnte der Stand des Pull-Requests bis zu zwei Minuten hinter der Karte liegen. Beide zeigen jetzt dasselbe. Gibt es noch gar keine Prüfungen, steht dort „noch keine Prüfungen“.
+
 ## 0.37.0 – 28.12.2026
 
 **Neu**

@@ -11,9 +11,9 @@ import inspect
 from functools import lru_cache
 from pathlib import Path
 
-from .schnittstelle import App, Baustein, Lage, Nachschlagewerk, Plugin, Pruefung, Stand, Testwerk, Werkzeug, lies_datei  # noqa: F401
+from .schnittstelle import Abbruch, Ablauf, App, Baustein, Lage, Nachschlagewerk, Plugin, Pruefung, Stand, Testwerk, Werkzeug, lies_datei  # noqa: F401
 
-ORDNER = ("iobroker", "sap", "vsto", "web")
+ORDNER = ("iobroker", "sap", "vsto", "wordpress", "web")
 
 
 @lru_cache(maxsize=1)
@@ -72,6 +72,31 @@ def _angebot(p: Plugin, root, settings) -> list[dict]:
 
 def specs(root, settings) -> list[dict]:
     return [s for p in aktive(root, settings, "angebot") for s in _angebot(p, root, settings)]
+
+
+# ---------------------------------------------------------------- Befehle mit „/“
+def befehle(root, settings) -> list[dict]:
+    """Für die Vorschlagsliste, wie befehle.all_commands."""
+    return [{"name": b.name, "quelle": "eingebaut", "modus": "antwort", "beschreibung": b.beschreibung(), "argumente": b.argumente()}
+            for p in aktive(root, settings, "befehle") for b in p.befehle] if root and not settings.get("messlauf") else []
+
+
+def befehl(root, settings, text: str):
+    """„/name …“ → (Name, lauf(agent, tid, aufrufe, schritte) → Antwort), None = kein Befehl eines Plugins."""
+    from ..befehle import NAME_RE
+    if not (m := NAME_RE.match((text or "").strip())) or settings.get("messlauf") or settings.get("unattended"):
+        return None
+    fund = next(((p, b) for p in aktive(root, settings, "befehle") for b in p.befehle if b.name == m[1].lower()), None)
+    if not fund:
+        return None
+
+    def lauf(agent, tid, aufrufe, schritte) -> str:
+        from ..backends import BackendError
+        try:
+            return fund[1].lauf(Ablauf(agent, fund[0].id, tid, aufrufe, schritte), (m[2] or "").strip())
+        except Abbruch as e:
+            raise BackendError(str(e)) from None
+    return fund[1].name, lauf
 
 
 # ---------------------------------------------------------------- Texte für das Modell
