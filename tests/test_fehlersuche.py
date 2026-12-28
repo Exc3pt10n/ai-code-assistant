@@ -466,7 +466,7 @@ def test_undo_waits_for_the_running_task(app):
 def test_interim_difference_only_for_files_of_the_running_task(app):
     """Klick auf eine Datei in der Umgebung, während der Auftrag läuft."""
     root = app.project.root
-    (root / "neu.py").write_text("x = 2\n", encoding="utf-8")
+    (root / "neu.py").write_bytes(b"x = 2\n")
     (root / "geheim.txt").write_text("nicht angefasst\n", encoding="utf-8")
     app.agent.turn_id, app.agent.toolbox.changes = "t1", tools.ChangeSet(originals={"neu.py": b"x = 1\n"})
     f = app.zwischen_diff("t1", "neu.py")
@@ -474,7 +474,7 @@ def test_interim_difference_only_for_files_of_the_running_task(app):
     for turn, path in (("t0", "neu.py"), ("t1", "geheim.txt"), ("t1", "../a")):
         with pytest.raises(ValueError):
             app.zwischen_diff(turn, path)
-    (root / "neu.py").write_text("x = 1\n", encoding="utf-8")
+    (root / "neu.py").write_bytes(b"x = 1\n")
     assert app.zwischen_diff("t1", "neu.py")["diff"] == ""
 
 
