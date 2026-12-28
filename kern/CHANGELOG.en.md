@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.97 – December 28, 2026
+
+**New**
+- **Cost per chat:** When you work with an Ollama cloud model, the cost of this chat so far is shown next to your credit. Click it or open “Environment” on the right for details: requests, tokens read and written. The cost of a single task is in the tooltip of the time shown below the answer.
+- **Limits:** Ollama does not report a cost per request, so the amount is estimated from the tokens and Ollama's price list. Existing chats are only counted from this version on. Plans with session and weekly limits show tokens only, because they are not billed in dollars.
+
 ## 0.30.96 – December 28, 2026
 
 **Fixed**

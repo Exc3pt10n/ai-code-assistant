@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.97 – 28.12.2026
+
+**Neu**
+- **Kosten je Chat:** Arbeitest du mit einem Cloud-Modell von Ollama, steht neben dem Guthaben, was dieser Chat bisher gekostet hat. Einzelheiten zeigt ein Klick darauf oder rechts der Bereich „Umgebung“: Anfragen, gelesene und geschriebene Token. Was ein einzelner Auftrag gekostet hat, steht im Hinweis zur Zeitangabe unter der Antwort.
+- **Grenzen:** Ollama nennt keine Kosten je Anfrage. Der Betrag ist deshalb aus den Token und Ollamas Preisliste geschätzt. Bestehende Chats zählen erst ab dieser Version mit. Bei Tarifen mit Sitzungs- und Wochengrenze erscheinen nur Token, weil dort nicht in Dollar abgerechnet wird.
+
 ## 0.30.96 – 28.12.2026
 
 **Behoben**

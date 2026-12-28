@@ -12,6 +12,43 @@ const cloudNutzung = (() => {
   const prozent = (w) => `${Math.round(w.verbraucht)} %`;
   const usd = (x) => Number(x).toLocaleString(LOCALE, { style: "currency", currency: "USD" });
 
+  // ---- Was diese Unterhaltung gekostet hat (kern/kosten.py rechnet, hier wird nur angezeigt)
+  // Tarife mit Sitzungs- und Wochengrenzen rechnen nicht in Dollar ab, dort wäre ein Betrag irreführend
+  const inDollar = () => !(stand && stand.ok && stand.werte.some((w) => w.art !== "guthaben"));
+  const betrag = (x) => (x > 0 && x < 0.01 ? T`weniger als ${usd(0.01)}` : T`etwa ${usd(x)}`);
+
+  // null: Es gibt keinen Betrag zu nennen, das heißt nicht, dass nichts angefallen ist
+  function chatBetrag(k) {
+    if (!k || !k.cloud_rufe || k.ohne_preis >= k.cloud_rufe || !inDollar()) return null;
+    return betrag(k.kosten_usd);
+  }
+
+  function chatHinweise(k) {
+    const h = [];
+    if (inDollar()) {
+      if (k.ohne_preis >= k.cloud_rufe) h.push(T("Für dieses Modell ist kein Preis bekannt."));
+      else {
+        h.push(T`Geschätzt aus den Token und Ollamas Preisliste vom ${new Date(S.preise_stand).toLocaleDateString(LOCALE, { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" })}.`);
+        if (k.ohne_preis) h.push(T`Ohne bekannten Preis und deshalb nicht in der Summe: ${anfragen(k.ohne_preis)}.`);
+        if (k.ohne_cache) h.push(T("Dein Ollama meldet nicht, was es sich gemerkt hat. Der echte Betrag ist deshalb meist niedriger."));
+      }
+    }
+    if (k.kosten_teil) h.push(T("Was vor Version 0.30.97 angefallen ist, wurde nicht mitgezählt."));
+    return h;
+  }
+
+  const anfragen = (n) => (n === 1 ? T("1 Anfrage") : T`${fmtNum(n)} Anfragen`);
+  const chatToken = (k) => T`${anfragen(k.cloud_rufe)} · ${fmtNum(k.cloud_ein)} Token gelesen, davon ${fmtNum(k.cloud_cache)} aus dem Zwischenspeicher · ${fmtNum(k.cloud_aus)} geschrieben`;
+
+  // Zeile „Dieser Chat“ im Fenster „Modelle verwalten“
+  function chatZeile() {
+    const k = S.session_stats;
+    if (!k) return "";
+    if (!k.cloud_rufe) return k.kosten_teil ? T('<div class="cn-row"><span>Dieser Chat</span><b class="cn-wert">noch nicht erfasst</b></div>') : "";
+    return T`<div class="cn-row"><span>Dieser Chat</span><b class="cn-wert">${chatBetrag(k) || T("ohne Betrag")}</b>
+      <small>${chatToken(k)}</small><small>${chatHinweise(k).join(" ")}</small></div>`;
+  }
+
   function wann(w) {
     const d = new Date(w.bis);
     if (!w.bis || isNaN(d)) return "";
@@ -47,14 +84,16 @@ const cloudNutzung = (() => {
   }
 
   function zeigen() {
-    const k = aktiv() ? kurz() : null, h = $("cloudHint");
-    h.hidden = !k;
-    if (k) {
-      h.textContent = `☁ ${k.text}`;
-      h.title = T("Nutzung der Ollama-Cloud") + `\n${k.tip}\n` + T("Klicken für Einzelheiten");
-      h.className = "cloud-hint" + (k.warn ? " warn" : "");
+    const k = aktiv() ? kurz() : null, h = $("cloudHint"), ss = S.session_stats;
+    const chat = aktiv() ? chatBetrag(ss) : null;
+    h.hidden = !k && !chat;
+    if (!h.hidden) {
+      h.textContent = "☁ " + [k && k.text, chat && T`Chat ${chat}`].filter(Boolean).join(" · ");
+      h.title = [T("Nutzung der Ollama-Cloud"), k && k.tip, chat && T`Dieser Chat hat bisher ${chat} gekostet.`, ...(chat ? chatHinweise(ss) : []),
+        T("Klicken für Einzelheiten")].filter(Boolean).join("\n");
+      h.className = "cloud-hint" + (k && k.warn ? " warn" : "");
     }
-    if ($("cnBox")) $("cnBox").innerHTML = inhalt();
+    if ($("cnBox")) $("cnBox").innerHTML = inhalt() + chatZeile();
     if ($("cnKurz")) $("cnKurz").textContent = k ? k.text : "";
   }
 
@@ -66,6 +105,22 @@ const cloudNutzung = (() => {
   }
 
   return {
+    // Neuer Stand vom Server, nach jeder Anfrage an ein Cloud-Modell
+    kosten(ev) {
+      if (!S || !S.session_stats) return;
+      const { type, ...werte } = ev;
+      Object.assign(S.session_stats, werte);
+      zeigen();
+      renderEnv();
+    },
+    // Bereich „Umgebung“: gilt auch dann noch, wenn inzwischen ein lokales Modell gewählt ist
+    umgebung(k) {
+      if (!k || !k.cloud_rufe) return "";
+      const b = chatBetrag(k), tip = [chatToken(k), ...chatHinweise(k)].join("\n");
+      return T`<div class="env-grid" style="margin-top:8px" title="${esc(tip)}"><div class="env-k">Kosten</div><div class="env-v">${b || T("ohne Betrag")}
+        <div class="env-help">${anfragen(k.cloud_rufe)} an die Ollama-Cloud</div></div></div>`;
+    },
+    auftrag: (usdWert) => (usdWert > 0 && inDollar() ? T`Kosten ${betrag(usdWert)}` : ""),
     // Bei jeder Auffrischung der Seite und nach jedem Schritt des Modells: anzeigen, höchstens einmal je Minute neu holen
     takt() {
       if (aktiv() && Date.now() - zuletzt > TAKT) laden();

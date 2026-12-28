@@ -232,6 +232,7 @@ Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, In
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
 - **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
+- **Kosten je Chat:** Bei Cloud-Modellen steht unter dem Eingabefeld neben dem Guthaben, was dieser Chat bisher gekostet hat. Das ist eine Schätzung aus den Token und Ollamas Preisliste, denn Ollama nennt keine Kosten je Anfrage. Verbindlich ist die Abrechnung auf ollama.com.
 - **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet AI Code Assistant selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).
 
 Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvariablen `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` setzen und Ollama neu starten. Das halbiert den Speicherbedarf des Kontexts ungefähr.
