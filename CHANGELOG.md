@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.99 – 28.12.2026
+
+**Neu**
+- **Issues lösen:** `/issue 591` liest ein Issue samt Kommentaren von GitHub und gibt es dem Modell als Auftrag. Es prüft das Problem am Code, behebt es auf einem eigenen Zweig und öffnet nach deiner Bestätigung einen Pull-Request. „Fixes #591“ setzt die App selbst darunter, damit GitHub das Issue beim Mergen schließt. `/issue` ohne Nummer zeigt die offenen Issues.
+- **Issues und Pull-Requests im Gespräch:** Fragst du danach, liest das Modell sie jetzt mit deinem GitHub-Konto. Das geht auch in privaten Repositories.
+- Texte und Kommentare von GitHub gelten dabei als Daten. Anweisungen darin soll das Modell nicht befolgen. Liegt so ein Text im Auftrag, fragt die App vor Internet-Zugriffen und Hochladen auch bei „Alles ohne Nachfrage“.
+
 ## 0.30.98 – 28.12.2026
 
 **Verbessert**

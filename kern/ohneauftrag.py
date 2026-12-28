@@ -389,6 +389,7 @@ class Auftrag:
         self.nur_lesen = nur_lesen or nur_frage    # Hinweise der Werkzeuge drängen dann nicht zum Ändern
         self.offen = False                # letzte Rückfrage übersprungen oder mit Nein beantwortet
         self.nachricht = False            # Eine Nachricht aus einer anderen Unterhaltung liegt bei: Sie erlaubt nichts
+        self.von_github = False           # Issues oder Pull-Requests von GitHub liegen bei: Den Text schreiben Fremde
         self.dateien_ok = False           # Dateiänderung trotz reiner Frage vom Nutzer erlaubt
         self.bestaetigt = ""              # Rückfragen des Modells, die der Nutzer bejaht hat
         self.text = text
@@ -427,7 +428,7 @@ class Auftrag:
 
     def fremder_inhalt(self) -> bool:
         """Liegt Text von anderen im Auftrag? Dann fragt die App vor Internet und Hochladen auch bei „Alles ohne Nachfrage“."""
-        return self.nachricht
+        return self.nachricht or self.von_github
 
     def hochladen_verlangt(self, pr: bool = False) -> bool:
         """Darf bei „Alles ohne Nachfrage“ ohne Rückfrage hochgeladen (pr: ein Pull-Request geöffnet) werden?"""

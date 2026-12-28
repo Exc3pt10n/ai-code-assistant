@@ -1,6 +1,7 @@
 """Die Agenten-Schleife: planen → Werkzeuge nutzen → prüfen → antworten."""
 from __future__ import annotations
 
+import base64
 import difflib
 import hashlib
 import json
@@ -17,8 +18,9 @@ from typing import Callable
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
 from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import issues as ghissues
 from .config import data_dir, is_free_dir
-from .github import SECRET_PATTERNS as GEHEIM_MUSTER
+from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
 from .compact import ZEILENENDEN_NOTIZ
@@ -621,7 +623,7 @@ MAX_CALLS_CLOUD = 24      # große Cloud-Modelle lesen gern viele Dateien auf ei
 OWN_PROJECT_REF = re.compile(
     r"\b(mein\w*|unser\w*|dies\w*|das|dem|im|my|our|this|the)\s+(\w+\s+)?(projekt|project|quellcode|repo\w*|ordner|adapter"
     r"|programm|codebase)\b", re.I)
-GITHUB_HINT = re.compile(r"github|\brepo|repositor|\bclone|klon|\bpush|\bpull\b|pull request|veröffentlich", re.I)
+GITHUB_HINT = re.compile(r"github|\bissues?\b|\bprs?\b|\brepo|repositor|\bclone|klon|\bpush|\bpull\b|pull request|veröffentlich", re.I)
 WEB_HINT = re.compile(r"internet|\bweb\b|recherch|online|https?://|www\.|google|such\w* im netz|dokumentation|\bdocs?\b|"
                       r"aktuell\w* version|neueste", re.I)
 PROGRAM_HINT = re.compile(r"fenster|\bgui\b|tkinter|\bqt\b|pyqt|pyside|pygame|server|flask|django|fastapi|express|"
@@ -1460,6 +1462,7 @@ class Agent:
             self.emit({"type": "notice", "turn": self.turn_id, "text": sprache.t("Ohne eigenen Zweig – {0}", e)})
             return
         git_info_reset(root)
+        self.toolbox.issue_zweig(z["branch"])
         self._zweig_note = (f"\n[AI Code Assistant put this task on the new git branch {z['branch']}; {z['base']} stays "
                             "unchanged. Do not create another branch unless the user asks for one.]")
         self.emit({"type": "task_branch", "turn": self.turn_id, "branch": z["branch"], "base": z["base"]})
@@ -2076,9 +2079,9 @@ class Agent:
         calls = parse_text_tool_calls(block) or parse_bare_tool_calls(block, namen)
         return bool(calls) and calls[0]["name"] in namen and len(self._eigene_rufe(calls)) == len(calls)
 
-    def _context_hint(self, text: str) -> str:
+    def _context_hint(self, text: str, fremd: str = "") -> str:
         """Kleine, anfragebezogene Ergänzung – hängt an der Nutzernachricht, damit der
-        System-Prompt stabil bleibt und der Prompt-Cache des Modells greift."""
+        System-Prompt stabil bleibt und der Prompt-Cache des Modells greift. fremd: Text eines Issues, der auch Namen nennt."""
         parts = []
         changed = []
         for p, e in self.project.files.items():
@@ -2089,7 +2092,7 @@ class Agent:
         if changed or removed:
             lst = changed[:15] + [f"{p} (deleted)" for p in removed[:5]]
             parts.append("Files changed since the last message: " + ", ".join(lst))
-        terms = {t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", text)}
+        terms = {t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", text + fremd)}
         hits = []
         for t in sorted(terms):
             for path, ln, decl in self.project.find_symbol(t, limit=6, ignore_case=True):
@@ -2097,7 +2100,7 @@ class Agent:
         hits = list(dict.fromkeys(hits))[:20]
         if hits:
             parts.append("Possibly relevant declarations:\n" + "\n".join(hits))
-        parts += self._inline_files(text)
+        parts += self._inline_files(text, fremd)
         abap = [p.lower() for p in self.project.files if p.lower().endswith(".abap")]
         if ABAP_RE.search(text) or abap:
             # Klassen-Projekt (abapGit: *.clas.abap) bekommt Klassen-Regeln, sonst die Report-Regeln
@@ -2107,7 +2110,7 @@ class Agent:
                          ABAP_HINTS + "\n\n" + ABAP_CLASS_HINTS if classes else ABAP_HINTS)
         return ("\n\n[auto context]\n" + "\n\n".join(parts)) if parts else ""
 
-    def _inline_files(self, text: str) -> list[str]:
+    def _inline_files(self, text: str, fremd: str = "") -> list[str]:
         """Dateiinhalte direkt mitschicken, statt das Modell erst lesen zu lassen.
 
         * Dateien, die der Nutzer nennt (Name oder Pfad), bis 8.000 Zeichen.
@@ -2119,6 +2122,9 @@ class Agent:
         files = self.project.files
         low = text.lower()
         wanted = [p for p in files if p.lower() in low or p.rsplit("/", 1)[-1].lower() in low]
+        if fremd:                    # Ein Fremder darf keine Datei mit Zugangsdaten ins Gespräch holen
+            low = fremd.lower()
+            wanted += [p for p in files if p.rsplit("/", 1)[-1].lower() in low and not geheimdateien.ist_geheimdatei(p)]
         small = [p for p, e in files.items() if e.size <= 8000]
         if len(small) == len(files) and 0 < sum(files[p].size for p in small) <= budget and len(files) <= 12:
             wanted += sorted(p for p in small if not skills.in_skill_dir(p) and not ordnerregeln.is_rule_file(p)
@@ -4113,6 +4119,8 @@ class Agent:
         elif text and text.strip():
             self._task_text = text[:4000]
             self.toolbox.eigene_tests = {}
+            if self.toolbox.issue and not self.toolbox.issue["zweig"]:
+                self.toolbox.issue = None        # das Issue blieb ohne Änderung: Der Zweig der nächsten Aufgabe gehört nicht dazu
             if getattr(self, "_todos", None) and not self._todos_open():
                 self._todos = []                 # erledigte Liste gehört zum letzten Auftrag
         try:   # C2: „/review“, „/commit“ … und eigene Abläufe aus .aica/befehle
@@ -4125,6 +4133,20 @@ class Agent:
             return review.auftrag(self, tid, shown, cmd)      # H5: feste Schritte ohne Werkzeuge
         if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "impact":
             return review.auftrag(self, tid, shown, cmd, lambda: self._wirkung(cmd["args"]))
+        issue_text = ""
+        if cmd is None and not atts and not self.settings.get("unattended") and not self.free_chat() and (satz := ghissues.verstehen(text)):
+            cmd = befehle.expand(f"/issue {satz[0]}", self._skill_root())       # „Behebe Issue 591“: Pull-Request nur auf Wunsch
+            cmd = {**cmd, "pr": satz[1]} if cmd and cmd["quelle"] == "eingebaut" else None
+        if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "issue":
+            try:
+                fertig = self._issue_auftrag(cmd, ist_weiter)
+            except (ValueError, OSError, gitchat.GitError, GitHubError) as e:
+                def fertig(e=e):
+                    raise BackendError(str(e))
+            if callable(fertig):
+                return review.auftrag(self, tid, shown, cmd, fertig)
+            cmd["prompt"], anhang, issue_text = fertig
+            atts = atts + ([anhang] if anhang else [])
         if cmd:
             text = cmd["prompt"]
             if cmd["quelle"] == "skill" and is_report_request(text):
@@ -4232,9 +4254,12 @@ class Agent:
             nur_frage = nur_frage or nachtrag or tests_nur
             erklaeren = (report_mode or nur_frage) and not nur_suche and (
                 ohneauftrag.will_verstehen(text) or nachtrag and ohneauftrag.ERKLAER_HINWEIS[1:40] in vorher)
-            war_nachricht = ist_weiter and self.toolbox.auftrag is not None and self.toolbox.auftrag.nachricht
+            alt = self.toolbox.auftrag if ist_weiter else None
+            war_nachricht, war_github = (alt.nachricht, alt.von_github) if alt is not None else (False, False)
             self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage or report_mode and not (chat_mode or cmd), letzte, nur_suche, report_mode)
             self.toolbox.auftrag.nachricht = bool(post) or war_nachricht
+            ist_issue = bool(cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "issue")
+            self.toolbox.auftrag.von_github = ist_issue or war_github
             self.toolbox.auftrag.fremd = bool(cmd or kommentare)
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
@@ -4279,7 +4304,7 @@ class Agent:
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
             self._inlined_now = []
             self.history.append({"role": "user", "content": voll + kommentare + skill_block + self._fremd(
-                                     nachrichten.block(post) + att_text + at_block + err_block + hist_block + ("" if free else self._context_hint(text)))
+                                     nachrichten.block(post) + att_text + at_block + err_block + hist_block + ("" if free else self._context_hint(text, *([issue_text] if issue_text else []))))
                                  + files_note + report_note,
                                  "_turn": tid,
                                  **({"_mappen": m} if (m := {a["name"]: a["id"] for a in atts if a["kind"] == "excel"}) else {}),
@@ -4301,6 +4326,8 @@ class Agent:
             if self._no_runner and check_kind == "tests":
                 test_cmd, check_kind = None, None       # Testwerkzeug fehlt → eigenes Prüfskript statt Tests
             by_tests = check_kind == "tests"
+            if ist_issue:
+                tests_fail = False                  # Schon vorher rote Tests haben mit dem Issue meist nichts zu tun
             self._protect_tests = tests_fail and not TESTS_ANPASSEN.search(text)
             pending_note = ""
             last_test: tuple[bool, str] | None = (False, "") if tests_fail else None   # (grün?, Zusammenfassung)
@@ -4341,7 +4368,7 @@ class Agent:
             read_nudged = reads_again = 0
             nudged = block_nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
-            wants_new = bool(CREATE_WORDS.search(text))
+            wants_new = bool(CREATE_WORDS.search(text)) and not ist_issue
             if report_mode:
                 action_nudges, wants_new = 99, False     # Antwort im Chat genügt – nicht zum Code drängen
             elif is_git_cleanup(text) or only_asks(text) or nur_frage:
@@ -4874,6 +4901,8 @@ class Agent:
                     if already_there and not tests_fail:
                         action_nudges = 99     # Datei war schon so – kein Grund, eine andere Datei anzulegen
                     nichts_da = not tests_fail and not wants_new and nichts_zu_tun(visible)
+                    # Bei einem Issue ist „unklar“ oder „trifft nicht zu“ ein Ergebnis, wenn das Modell nachgesehen hat
+                    nichts_da = nichts_da or ist_issue and not ANNOUNCE_WORDS.search(visible)
                     if nichts_da and nachgesehen:
                         action_nudges = 99     # nachgesehen, und es gibt nichts zu ändern: Das ist das Ergebnis
                     if action_nudges < limit and not self.toolbox.changes.originals and not acted:
@@ -6079,6 +6108,40 @@ class Agent:
         self.emit({"type": "text", "turn": tid, "delta": text})
         self.emit({"type": "text_end", "turn": tid})
         self.history.append({"role": "assistant", "content": text})
+
+    def _issue_auftrag(self, cmd: dict, weiter: bool):
+        """`/issue 591`: (Auftragstext, Anhang, Worte für die Suche nach passendem Code). Ohne Nummer eine Funktion, die die
+        offenen Issues auflistet."""
+        if self.free_chat():
+            raise ValueError(sprache.t("Dafür braucht es ein geöffnetes Projekt."))
+        if self.settings.get("unattended"):
+            raise ValueError(sprache.t("Issues bearbeitet die App nur, wenn du dabei bist. Der Text darin kommt von Fremden."))
+        root, g = self.project.root, self.toolbox._github()
+        if not g.token:
+            raise ValueError(sprache.t("GitHub ist nicht verbunden (⚙ → GitHub)."))
+        projekt = g.repo_name(root) if gitchat.is_repo(root) else None
+        if not projekt:
+            raise ValueError(sprache.t("Dieses Projekt liegt nicht auf GitHub."))
+        if not cmd["args"]:
+            return lambda: ghissues.bericht(g, projekt)
+        full, nr, wunsch = ghissues.zerlegen(cmd["args"], g.web)
+        name, mit_pr = f"issue-{nr}.md", cmd.get("pr", True) and not self.queued       # die Warteschlange regelt Commit und Zweig selbst
+        if weiter:                                      # „wunsch“ ist hier der Hinweis zum Weitermachen
+            text = ghissues.auftragstext(nr, name, "", mit_pr) + "\n\n" + wunsch
+        else:
+            text = ghissues.auftragstext(nr, name, wunsch, mit_pr)
+        if weiter and (self.toolbox.issue or {}).get("number") == nr:
+            return text, None, ""                       # „weiter“: Das Issue steht schon im Gespräch
+        d = ghissues.finden(g, projekt, full, nr)
+        if d["pr"]:
+            raise ValueError(sprache.t("#{0} ist ein Pull-Request, kein Issue.", nr))
+        zweig_jetzt = gitchat.branch(root)
+        self.toolbox.issue = {"repo": d["repo"], "number": nr, "zweig": "" if zweig_jetzt == g.default_branch(root) else zweig_jetzt}
+        if d["state"] == "closed":
+            self.emit({"type": "notice", "turn": self.turn_id, "text": sprache.t("Issue #{0} ist auf GitHub schon geschlossen.", nr)})
+        inhalt = ghissues.daten(d, ghissues.platz(self.settings))
+        anhang = attachments.save(name, base64.b64encode(inhalt.encode("utf-8")).decode("ascii"))
+        return text, anhang, "\n" + d["title"] + "\n" + d["text"][:4000]
 
     def _wirkung(self, was: str) -> str:
         """`/impact`: fester Bericht aus dem Projektindex, ohne Modell."""

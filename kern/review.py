@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 from . import checkpoint, gitchat, hook_ereignisse, lint, sprache
 from .backends import BackendError, Cancelled, ToolsUnsupported, geduldig_chat, viel_platz
-from .github import SECRET_PATTERNS, default_branch
+from .github import SECRET_PATTERNS, GitHubError, default_branch
 
 NAMEN = ("review", "security")
 FUNKTION_MAX = 60        # bis zu so viele Zeilen werden ergänzt, damit eine angeschnittene Funktion ganz zu sehen ist
@@ -1035,7 +1035,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict, fest=None) -> None:
             raise BackendError(sprache.t("Kein Modell ausgewählt."))
         bericht = fest() if fest else Pruefung(agent, tid, cmd, calls, tools).laufen()
         agent.history.append({"role": "user", "_turn": tid, "content": shown + (
-                              "\n[AI Code Assistant answered this itself from its project index. Its report follows. Nothing was changed.]"
+                              "\n[AI Code Assistant answered this itself, without you. Its report follows. Nothing was changed.]"
                               if fest else
                               "\n[AI Code Assistant did this review itself, step by step. Its report follows. "
                               "Findings under „Nicht nachgeprüft“ are unconfirmed. Nothing was changed.]")})
@@ -1043,7 +1043,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict, fest=None) -> None:
         agent._task_text = ""                                 # fertig: „weiter“ startet nicht dieselbe Prüfung neu
     except Cancelled:
         error = "abgebrochen"
-    except (BackendError, ToolsUnsupported, gitchat.GitError) as e:
+    except (BackendError, ToolsUnsupported, gitchat.GitError, GitHubError) as e:
         error = str(e)
     except Exception as e:  # noqa: BLE001 – Fehler sichtbar machen statt abstürzen
         from . import protokoll
