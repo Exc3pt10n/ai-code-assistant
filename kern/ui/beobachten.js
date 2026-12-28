@@ -93,6 +93,7 @@ function onWatchEvent(ev) {
     <div class="card-actions">${ids.length && !ende ? T`<button type="button" class="btn small primary" data-beo="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>` : ""}
       ${ev.url ? T`<button type="button" class="btn small" data-url="${esc(ev.url)}">${ic("external")} Auf GitHub ansehen</button>` : ""}
       ${ev.art === "start" ? T`<button type="button" class="btn ghost small" data-beo="stop">Beobachtung beenden</button>` : ""}</div>`;
+  prLinks.meldung(c.querySelector(".card-title span"), ev.repo);
   c.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const on = (k, fn) => { const b = c.querySelector(`[data-beo="${k}"]`); if (b) b.onclick = () => fn(b); };
   on("fix", (b) => beoFix(ev.watch, ids, b));

@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, mcp, meldung, nachrichten, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -56,7 +56,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
           "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
           "/nachrichten.js": "application/javascript", "/lesen.js": "application/javascript",
-          "/markdown.js": "application/javascript",
+          "/markdown.js": "application/javascript", "/prlinks.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
@@ -75,7 +75,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant", "eichung", "beobachtung"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant", "eichung", "beobachtung", "kosten"):
                 self.log.append(ev)
                 if len(self.log) > self.max_log:
                     # Zusammenfassen statt vorn abschneiden: Aus diesem Protokoll wird die Unterhaltung gespeichert
@@ -442,6 +442,7 @@ class App:
             "native_window": self.native_window,
             "notify_available": meldung.verfuegbar(),
             "session_stats": self.agent.session_stats if self.agent else None,
+            "preise_stand": kosten.STAND,
             "github": {"connected": bool(s.get("github_token")) and self.gh_user is not None,
                        "token_set": bool(s.get("github_token")), "user": self.gh_user, "error": self.gh_error,
                        "git": github.git_available(), "token_url": github.TOKEN_URL,
@@ -764,6 +765,7 @@ class App:
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
         agent.nach_antwort = self.tempo_pruefen
+        agent.nach_kosten = lambda: self.bus.publish({"type": "kosten", **kosten.auszug(agent.session_stats)})
         agent.postfach = nachrichten.Postfach(self.sessions, lambda: self.session_id,
                                               lambda: self.settings.get("recent_projects") or [])
         if restore:
@@ -771,6 +773,7 @@ class App:
             for k, v in (restore.get("stats") or {}).items():
                 if k in agent.session_stats and isinstance(v, (int, float)):
                     agent.session_stats[k] = v
+            kosten.fortsetzen(agent.session_stats, restore.get("stats") or {})
             verworfen = sessions.decode_undo(restore.get("undo_verworfen") or {})
             for turn, files in sessions.decode_undo(restore.get("undo") or {}).items():
                 mehr = (restore.get("undo_mehr") or {}).get(turn) or {}
@@ -1557,7 +1560,8 @@ class App:
             meta = next((m for m in self.sessions.list() if m["id"] == self.session_id), None) or {}
             title = sessions.title_from(meta.get("title") or sprache.t("Neuer Chat")).removesuffix(" (Abzweig)").removesuffix(" (branch)") + sprache.t(" (Abzweig)")
         agent = self._make_agent(self.project, {"history": zurueck.keep_history(old.history, events, turn),
-                                                "stats": old.session_stats})
+                                                # Ein Abzweig hat selbst noch nichts gekostet
+                                                "stats": {**old.session_stats, **(kosten.leer() if fork else {})}})
         agent.turn_changes = {t: cs for t, cs in old.turn_changes.items() if t in kept}
         agent._task_text = next((e.get("text", "") for e in reversed(keep) if e.get("type") == "turn_start"), "")
         with self.lock:

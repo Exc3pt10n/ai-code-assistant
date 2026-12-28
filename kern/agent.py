@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -1321,7 +1321,9 @@ class Agent:
         self.session_stats = {"turns": 0, "prompt_tokens": 0, "completion_tokens": 0,
                               "prompt_ms": 0.0, "gen_ms": 0.0, "tool_ms": 0.0, "total_ms": 0.0,
                               "reread_chars": 0, "read_chars": 0, "prompt_chars": 0,
-                              "ctx_used": 0, "ctx_max": 0, "last_tps": 0}
+                              "ctx_used": 0, "ctx_max": 0, "last_tps": 0, **kosten.leer()}
+        self.nach_kosten = None         # nach jeder Anfrage an ein Cloud-Modell; der Server zeigt dann den neuen Stand
+        self._kosten_vorher = 0.0       # Stand beim Beginn des Auftrags
         self.nach_antwort = None        # (Token, ms) nach jeder Antwort; der Server prüft damit das Tempo
 
     # ---------- Steuerung ----------
@@ -1972,7 +1974,40 @@ class Agent:
                 self.emit({"type": "notice", "turn": self.turn_id, "text":
                            sprache.t("Zugangsdaten aus {0} bekommt das Modell nicht zu sehen: AI Code Assistant hat die Werte "
                                      "durch ******** ersetzt, weil die Anfrage deinen PC verlässt.", ", ".join(sorted(neu)[:4]))})
-        return self.backend.chat(model, messages, *rest)
+        if self.backend.name != "ollama" or not is_cloud_model(model):
+            return self.backend.chat(model, messages, *rest)
+        tools, num_ctx, on_token, should_stop = rest
+        geschrieben, res = [0], None
+
+        def zaehlen(d):
+            geschrieben[0] += len(d)
+            on_token(d)
+        self.backend.laufend = None
+        try:
+            res = self.backend.chat(model, messages, tools, num_ctx, zaehlen, should_stop)
+            return res
+        finally:                                 # auch eine abgebrochene Antwort kostet
+            self._kosten_buchen(model, messages, tools, res, geschrieben[0])
+
+    def _kosten_buchen(self, model: str, messages: list[dict], tools: list | None, res, geschrieben: int) -> None:
+        ss, stand = self.session_stats, res or getattr(self.backend, "laufend", None)
+        ein, aus = getattr(stand, "prompt_tokens", None), getattr(stand, "completion_tokens", None)
+        cache = getattr(stand, "cached_tokens", None)
+        if ein is None or aus is None:           # abgebrochen: Ollama nennt die Token erst am Ende, also aus der Länge schätzen
+            text = geschrieben + getattr(stand, "thinking_chars", 0) + sum(
+                len(json.dumps(c.get("arguments"), default=str)) for c in getattr(stand, "tool_calls", None) or [])
+            if not text:
+                return                           # gescheitert oder gestoppt, bevor das Modell etwas schrieb
+            cpt = getattr(self, "_cpt", CHARS_PER_TOKEN)
+            aus = int(text / cpt)
+            if ein is None:
+                ein = int((sum(zeichen(m) + len(json.dumps(m.get("tool_calls", ""), default=str)) for m in messages)
+                           + len(json.dumps(tools or []))) / cpt)
+                # Wie viel davon im Zwischenspeicher lag, ist unbekannt: so viel wie bisher in dieser Unterhaltung
+                cache = int(ein * ss["cloud_cache"] / ss["cloud_ein"]) if ss["cloud_ein"] else 0
+        kosten.buchen(ss, model, ein, cache, aus)
+        if self.nach_kosten:
+            self.nach_kosten()
 
     def warmup(self):
         """Modell mit richtiger Kontextgröße laden und den festen Anfang schon einmal lesen lassen."""
@@ -4033,6 +4068,7 @@ class Agent:
         self._st_frame = None                           # Selbsttest-Gerüst dieses Auftrags
         self.toolbox.frames = {}
         t_start = time.perf_counter()
+        self._kosten_vorher = self.session_stats["kosten_usd"]
         self._wait_ms = 0.0
         calls_stats, tool_stats = [], []
         self._laufend = (tid, time.strftime("%Y-%m-%d %H:%M:%S"), calls_stats, tool_stats)      # für Berichte während der Arbeit
@@ -6530,6 +6566,9 @@ class Agent:
             "read_chars": sum(r[2] for r in reads),
             "reread_chars": sum(r[3] for r in reads),
         }
+        kostet = self.session_stats["kosten_usd"] - self._kosten_vorher
+        if kostet > 0:
+            s["kosten_usd"] = round(kostet, 6)
         s["num_ctx"] = int(self.settings["num_ctx"])
         s["tool_mode"] = "nativ" if self.native_tools else "text"
         s["calls"] = [{"in": c["prompt_tokens"], "out": c["completion_tokens"],

@@ -54,6 +54,7 @@ class ChatResult:
     content: str = ""
     tool_calls: list = field(default_factory=list)
     prompt_tokens: int | None = None      # Eingabe-Token (Ollama zählt Zwischenspeicher-Treffer mit)
+    cached_tokens: int | None = None      # davon aus dem Zwischenspeicher; None: nicht gemeldet
     completion_tokens: int | None = None
     prompt_ms: float | None = None
     gen_ms: float | None = None
@@ -658,6 +659,7 @@ class OllamaBackend:
                     fertig = True
                     res.am_limit = msg.get("done_reason") == "length"
                     res.prompt_tokens = msg.get("prompt_eval_count")
+                    res.cached_tokens = msg.get("prompt_eval_cached_count")
                     res.completion_tokens = msg.get("eval_count")
                     if msg.get("prompt_eval_duration") is not None:
                         res.prompt_ms = msg["prompt_eval_duration"] / 1e6
