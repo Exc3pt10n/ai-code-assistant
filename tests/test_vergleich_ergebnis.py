@@ -130,7 +130,14 @@ def test_recommended_models_for_every_card_size(monkeypatch):
         profil = next(p for p in config.PROFILES if p["id"] == hardware.detect()["recommended_profile"])
         assert profil["model"] == erwartet[0], gb                  # Ersteinrichtung empfiehlt dasselbe
     groesse = {c["name"]: c["gb"] for c in config.CATALOG}
-    for mem in ({"kind": "vram", "gb": 6.0}, {"kind": "ram", "gb": 6.0}, {"kind": "ram", "gb": 2.4}):
-        assert empfohlen(mem) and all(groesse[n] <= mem["gb"] for n in empfohlen(mem))
-    assert empfohlen({"kind": "ram", "gb": 1.2}) == ["qwen2.5-coder:3b"]      # nichts passt: das kleinste
+    assert empfohlen({"kind": "vram", "gb": 6.0}) and all(groesse[n] <= 6.0 for n in empfohlen({"kind": "vram", "gb": 6.0}))
+    # Ohne Grafikkarte empfahl die Einrichtung qwen2.5-coder:1.5b, das Fenster „Modelle“ qwen3:8b
+    monkeypatch.setattr(hardware, "gpu_info", lambda: None)
+    for ram, erwartet in ((64.0, "qwen3.5:4b"), (16.0, "qwen3.5:4b"), (15.6, "qwen3.5:4b"), (12.0, "qwen3.5:4b"), (8.0, "qwen2.5-coder:1.5b"),
+                          (3.0, "qwen2.5-coder:1.5b"), (None, "qwen2.5-coder:1.5b")):
+        monkeypatch.setattr(hardware, "ram_gb", lambda ram=ram: ram)
+        d = hardware.detect()
+        profil = next(p for p in config.PROFILES if p["id"] == d["recommended_profile"])
+        assert d["model_mem"]["kind"] == "ram" and [profil["model"]] == empfohlen(d["model_mem"]) == [erwartet], ram
+        assert groesse[erwartet] == profil["size_gb"] <= d["model_mem"]["gb"] or ram == 3.0
     assert empfohlen(None) == klein                                           # Grafikspeicher unbekannt

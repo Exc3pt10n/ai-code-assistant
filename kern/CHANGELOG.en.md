@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.82 – December 28, 2026
+
+**Fixed**
+- **Same recommendation without a graphics card:** The setup and the “Models” window named different models. Now both recommend qwen3.5:4b from about 11 GB of RAM, and qwen2.5-coder:1.5b below that. qwen3.5:4b has been measured without a graphics card: it solved two of three simple tasks, but took 7 to 20 minutes per task. The app now says so.
+
 ## 0.30.81 – December 28, 2026
 
 **Improved**

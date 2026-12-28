@@ -5252,7 +5252,7 @@ function modelsHtml() {
     <div class="explain" style="margin-bottom:8px">${!mem ? T("Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern.")
       : mem.kind === "vram" ? T`Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", KOMMA)} GB Grafikspeicher). ${why}`
       : mem.kind === "unified" ? T`Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", KOMMA)} GB für Modelle nutzbar). ${why}`
-      : T("Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor noch gut laufen.")}</div>
+      : T("Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor laufen, aber langsam.")}</div>
     <div class="mg-recs">${recHtml}</div>
     <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
@@ -5294,14 +5294,15 @@ function measureHtml(c) {
 }
 
 function recommendedModels() {
-  // Welche Modelle zu welcher Speichergröße passen, steht im Katalog („fuer_gb“). Ob sie schon installiert sind, spielt
+  // Welche Modelle zu welcher Speichergröße passen, steht im Katalog („fuer_gb“, ohne Grafikkarte „fuer_ram“). Ob sie schon installiert sind, spielt
   // keine Rolle: Sonst rückt ein schwächeres Modell nach und sieht wie die beste Wahl aus.
   const m = modelMem() || { kind: "vram", gb: 8 };        // unbekannt: Modelle, die auf den meisten Rechnern laufen
   const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
   const best = (a, b) => (b.tier || 0) - (a.tier || 0) || b.gb - a.gb;
-  const passend = m.kind === "ram" ? [] : cat.filter((c) => c.fuer_gb && m.gb >= c.fuer_gb[0] && (c.fuer_gb[1] == null || m.gb < c.fuer_gb[1]));
+  const feld = m.kind === "ram" ? "fuer_ram" : "fuer_gb";
+  const passend = cat.filter((c) => c[feld] && m.gb >= c[feld][0] && (c[feld][1] == null || m.gb < c[feld][1]));
   if (passend.length) return passend.sort(best).slice(0, 3);
-  // Kleine Grafikkarte oder nur Prozessor: was hineinpasst, sonst das kleinste Modell
+  // Kleine Grafikkarte: was hineinpasst, sonst das kleinste Modell
   const fits = cat.filter((c) => c.gb <= m.gb).sort(best).slice(0, 3);
   return fits.length ? fits : cat.sort((a, b) => a.gb - b.gb).slice(0, 1);
 }

@@ -138,18 +138,29 @@ PROFILES = [
         "text": "Etwa doppelt so schnell, etwas weniger gründlich.",
     },
     {
+        "id": "prozessor",
+        "label": "Ohne Grafikkarte",
+        "model": "qwen3.5:4b",
+        "size_gb": 3.3,
+        "min_vram_gb": None,            # nur nach dem Arbeitsspeicher empfohlen („fuer_ram“ im CATALOG)
+        "num_ctx": 16384,
+        "text": "Ab etwa 11 GB Arbeitsspeicher. Löste ohne Grafikkarte zwei von drei einfachen Aufgaben, brauchte dafür aber "
+                "7 bis 20 Minuten je Aufgabe.",
+    },
+    {
         "id": "klein",
-        "label": "Ohne starke Grafikkarte",
+        "label": "Wenig Speicher",
         "model": "qwen2.5-coder:1.5b",
         "size_gb": 1.0,
         "min_vram_gb": 0.0,
         "num_ctx": 16384,
-        "text": "Läuft auch nur auf dem Prozessor, deutlich einfacher.",
+        "text": "Für wenig Speicher: läuft auch nur auf dem Prozessor, deutlich einfacher. Noch nicht gemessen.",
     },
 ]
 
 # Modelle zum Herunterladen (Modellverwaltung und Modellvergleich). Größen in GB laut Ollama, soweit bekannt.
 # „fuer_gb“ = [ab, bis unter] GB Speicher, für die „Empfohlen für deinen PC“ das Modell nennt (None: nach oben offen).
+# „fuer_ram“ = dasselbe ohne Grafikkarte, in GB Arbeitsspeicher für das Modell (hardware.model_memory).
 # Die Grenzen passen zu min_vram_gb in PROFILES, damit Ersteinrichtung und Fenster „Modelle“ dasselbe empfehlen.
 CATALOG = [
     {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "fuer_gb": [7, 22],
@@ -163,6 +174,14 @@ CATALOG = [
      "hint": "Gründlicher bei neuem Code, denkt aber lange nach. Braucht viel Speicher für langen Kontext."},
     {"name": "qwen2.5-coder:3b", "tier": 1, "gb": 1.9, "kind": "Code",
      "hint": "Klein und etwa doppelt so schnell, aber deutlich weniger gründlich."},
+    {"name": "qwen3.5:4b", "tier": 1, "gb": 3.3, "kind": "Allgemein · denkt nach", "fuer_ram": [3.3, None],
+     "messung": {"quelle": "gemessen", "text": "Standard 2/3 · schwer 0/5",
+                 "detail": "4 Prozessorkerne ohne Grafikkarte, 16 GB Arbeitsspeicher, Gedächtnis 16.384 Token, je ein Durchlauf, "
+                           "Version 0.30.50. Einfache Aufgaben 7 bis 20 Minuten, schwere endeten nach 90 Minuten am Zeitlimit."},
+     "hint": "Empfohlen ohne Grafikkarte ab etwa 11 GB Arbeitsspeicher: schafft einfache Aufgaben und Fragen, braucht dafür aber "
+             "viele Minuten. Für schwere Aufgaben zu schwach."},
+    {"name": "qwen2.5-coder:1.5b", "tier": 0, "gb": 1.0, "kind": "Code", "fuer_ram": [0, 3.3],
+     "hint": "Kleinstes Modell für Rechner mit wenig Speicher. Nur für kurze Fragen und kleine Änderungen, noch nicht gemessen."},
     {"name": "codegemma:7b", "tier": 1, "gb": 5.0, "kind": "Code", "hint": "Alternative von Google."},
     {"name": "qwen2.5-coder:14b", "tier": 3, "gb": 9.0, "kind": "Code",
      "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},

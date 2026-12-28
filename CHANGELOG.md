@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.82 – 28.12.2026
+
+**Behoben**
+- **Gleiche Empfehlung ohne Grafikkarte:** Die Einrichtung und das Fenster „Modelle“ nannten verschiedene Modelle. Jetzt empfehlen beide qwen3.5:4b ab etwa 11 GB Arbeitsspeicher, darunter qwen2.5-coder:1.5b. Mit qwen3.5:4b gibt es Messungen ohne Grafikkarte: Es löste zwei von drei einfachen Aufgaben, brauchte aber 7 bis 20 Minuten je Aufgabe. Das steht jetzt dabei.
+
 ## 0.30.81 – 28.12.2026
 
 **Verbessert**

@@ -33,7 +33,7 @@ On the first start, the app guides you through three steps:
 
 1. It checks whether **Ollama** is running and otherwise shows the download link (https://ollama.com/download).
    Ollama runs the language model on your graphics card and then stays quietly in the background.
-2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended, for 24 GB **`muse-glimmer-1.5`** (19 GB). One click starts the download.
+2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended, for 24 GB **`muse-glimmer-1.5`** (19 GB). Without a graphics card the app recommends `qwen3.5:4b` (3.3 GB), but simple tasks then take many minutes. One click starts the download.
 3. You choose your project folder (or a repository from GitHub).
 
 After that you only work in the chat. The program installs new versions itself (see “Updates”).
