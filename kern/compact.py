@@ -39,7 +39,7 @@ def collapse_repeats(lines: list[str]) -> list[str]:
     prev, count = None, 0
     for ln in lines:
         if ln == prev:
-            count += 1
+            count += bool(ln.strip())          # weitere Leerzeilen fallen ohne Hinweis weg
             continue
         if count:
             out.append(sprache.t("    (vorherige Zeile {0}× wiederholt)", count))

@@ -837,6 +837,24 @@ def _fake_github(tmp_path, version, extra_files=None, token=None):
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
+def test_update_works_with_an_expired_key(tmp_path, monkeypatch):
+    from kern import umleitung, updater
+    srv, api = _fake_github(tmp_path, "9.9.9")
+    echt, gefragt = umleitung.oeffnen, []
+
+    def oeffnen(req, timeout):
+        gefragt.append(req.get_header("Authorization"))
+        if gefragt[-1]:
+            raise urllib.error.HTTPError(req.full_url, 401, "Bad credentials", {}, None)
+        return echt(req, timeout)
+    monkeypatch.setattr(umleitung, "oeffnen", oeffnen)
+    try:
+        assert updater.check("o/kern", "abgelaufen", api)["available"]
+        assert gefragt == ["Bearer abgelaufen", None]
+    finally:
+        srv.shutdown()
+
+
 def test_update_check_and_install(tmp_path, monkeypatch):
     from kern import unterschrift, updater
     monkeypatch.setattr(unterschrift, "OEFFENTLICH", ())        # Unterschrift: siehe test_unterschrift.py

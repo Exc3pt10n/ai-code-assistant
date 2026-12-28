@@ -2,11 +2,24 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.91 – 28.12.2026
+## 0.30.94 – 28.12.2026
 
 **Behoben**
 - **Falsche Fehler nach Änderungen von außen:** Hatte sich eine Datei außerhalb der App geändert, etwa durch einen Zweigwechsel oder im Editor, meldete die Typprüfung manchmal Fehler, die es nicht gab. Die App nahm dann sogar richtige Korrekturen zurück. Jetzt kennt die Prüfung immer den aktuellen Stand.
 - **Lange Wartezeit bei TypeScript:** War der Code fehlerfrei, wartete die Typprüfung jedes Mal mehrere Sekunden und schaltete sich danach für die Sitzung ab. Jetzt kommt das Ergebnis sofort.
+- **Update trotz abgelaufenem GitHub-Schlüssel:** War der hinterlegte Schlüssel ungültig, fand die App keine neuen Versionen mehr. Jetzt fragt sie dann ohne Schlüssel nach.
+
+## 0.30.92 – 28.12.2026
+
+**Verbessert**
+- **Ändern, committen und hochladen in einem Auftrag:** Bisher kam der Commit erst nach der letzten Antwort des Modells. Hochladen oder einen Pull-Request öffnen ging darum erst im nächsten Auftrag. Jetzt prüft die App die Änderung vor dem Hochladen, committet sie und macht weiter. Sind die Tests rot, wird nichts hochgeladen.
+- **Weniger Ballast von GitHub:** Liest das Modell Issues, Pull-Requests oder Prüfungen über die GitHub-Schnittstelle, lässt die App Links, Kennungen und Rechtelisten weg. Das spart Gedächtnis und Cloud-Guthaben.
+
+**Behoben**
+- Wechselte das Modell vor dem Commit den Zweig, landete der Commit im falschen Zweig. Er kommt jetzt vorher.
+- Zwei Commits in einem Auftrag: Der erste ging verloren, wenn der zweite andere Dateien betraf.
+- Unter Windows liefen zwei verkettete Befehle wie `node -e "…" & node -e "…"` als einer und scheiterten.
+- In Ausgaben stand bei doppelten Leerzeilen „vorherige Zeile 1× wiederholt“.
 
 ## 0.30.90 – 28.12.2026
 
