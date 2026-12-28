@@ -4235,6 +4235,7 @@ class Agent:
             war_nachricht = ist_weiter and self.toolbox.auftrag is not None and self.toolbox.auftrag.nachricht
             self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage or report_mode and not (chat_mode or cmd), letzte, nur_suche, report_mode)
             self.toolbox.auftrag.nachricht = bool(post) or war_nachricht
+            self.toolbox.auftrag.fremd = bool(cmd or kommentare)
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)
             report_note = "" if free else ("\n[Read-only: the user allowed only reading the project (setting '" + sprache.t("Nur lesen") + "'). "

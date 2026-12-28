@@ -957,7 +957,7 @@ class Toolbox:
         """Fragen, obwohl die Rechte es erlauben würden? Dann der Grund, sonst "". Ohne Zuschauer kann niemand antworten."""
         if self.auftrag is None or self.settings.get("unattended"):
             return ""
-        return self.auftrag.anlass(command, git)
+        return self.auftrag.anlass(command, git, self.project.root)
 
     # ---------- Dispatcher ----------
     entschaerft = False       # Das Modell hat Text mit entschärften Steuerzeichen gesehen (siehe fremdtext)
@@ -2084,6 +2084,9 @@ class Toolbox:
             return None
         if self.settings.get("unattended"):
             return "No user is available to allow internet access in this run. Continue without it."
+        # „Alles ohne Nachfrage“ gilt auch hier (Entscheidung Sebastian 28.12.2026). Lange Angaben zeigt die App weiterhin
+        if self._trust_project() and len(what) <= 400 and not (self.auftrag is not None and self.auftrag.fremder_inhalt()):
+            return None
         ans = self.ask("web", {"action": action, "what": what, "host": host})
         if ans == "immer":
             self.web_always.add(host)
@@ -2535,7 +2538,9 @@ class Toolbox:
         if anlass:
             hint += ohneauftrag.NACH_ABLEHNUNG
         erlaubt = not self.selbst and (key in self.allowed_commands or self._remembered(command) or self._remembered(original))
-        if level == "ask":
+        if level == "ask" and not anlass and self._hochladen_frei(command):
+            self._gefragt.add(command)           # der Auftrag nennt das Hochladen selbst
+        elif level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
             if self.ask("command", {"command": command, "key": key, "reason": why, **warum}) not in ("ja", "immer"):
                 self._git_abgelehnt(command)
@@ -2557,6 +2562,34 @@ class Toolbox:
                 self._git_abgelehnt(command)
                 return command, original, ToolResult("The user did not allow this command." + hint, sprache.t("abgelehnt"), ok=False)
         return command, original, self._git_pruefen(command)
+
+    def _hochladen_frei(self, command: str) -> bool:
+        """„Alles ohne Nachfrage“ und der Nutzer hat das Hochladen verlangt: ein einfaches git push nach origin fragt nicht.
+        Weicht das Ziel ab oder sehen neue Commits nach Zugangsdaten aus, fragt die App wie sonst."""
+        if self._modus() != "alles" or self.settings.get("unattended") or self.auftrag is None or not self.auftrag.hochladen_verlangt():
+            return False
+        zweige = guard.nur_hochladen(command, self.project.root)
+        taten = {sub for sub, _ in ohneauftrag._git_teile(command) if ohneauftrag.git_tat("git " + sub + " x")} - {"push"}
+        if not zweige or taten - {"commit"}:
+            return False
+        root = self.project.root
+        try:
+            br = gitchat.branch(root)
+            if gitsicher.fern(root, br, hochladen=True) != "origin" or gitsicher.push_anzeige(root, br, "origin")["anders"]:
+                return False
+            # Diese Einstellungen lassen „git push“ mehr hochladen als den einen Zweig
+            if any(gitsicher._config(root, k) for k in ("remote.origin.push", "remote.origin.mirror")) \
+                    or gitsicher._config(root, "push.default") == "matching":
+                return False
+            for z in zweige:
+                gitchat.git(root, "rev-parse", "--verify", "-q", z + "^{commit}")
+            neu = [p for _, p in gitchat.changed_files(root)] if taten else []       # was der Commit davor mitnimmt
+            if any(gh.SECRET_PATTERNS.search(p) for p in neu):
+                return False
+            res = gh.scan_secrets(root, files=neu, revs=[*zweige, "--not", "--remotes=origin"])
+            return not res["findings"] and not res.get("truncated")
+        except Exception:  # noqa: BLE001 – nicht prüfbar: lieber fragen
+            return False
 
     def _verwirft(self, command: str) -> ToolResult | None:
         """„git checkout -- datei“ / „git restore datei“ auf eine Datei mit ungesicherten Änderungen: einmal ablehnen und
@@ -3239,7 +3272,7 @@ class Toolbox:
                                                    "title": title, "body": body, "branch": br, "base": base,
                                                    "repo": full, "commits": commits[:30], "count": len(commits),
                                                    "uncommitted": open_files},
-                                     always=True):
+                                     always=ziel["anders"] or self.auftrag is None or not self.auftrag.hochladen_verlangt(pr=True)):
                 return ToolResult("The user did not allow the upload. Nothing was uploaded.", sprache.t("abgelehnt"), ok=False)
             if g.is_public(root):
                 res = gh.scan_secrets(root, files=[], revs=["HEAD", "--not", "--remotes=origin"], token=g.token)

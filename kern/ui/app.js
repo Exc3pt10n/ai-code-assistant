@@ -382,7 +382,7 @@ const ACCESS = {
   lesen: { ic: "search", t: T("Nur lesen"), d: T("Beantwortet Fragen zum Projekt und ändert nichts.") },
   fragen: { ic: "shield", t: T("Vor Änderungen fragen"), d: T("Zeigt jede Änderung und jeden Befehl und wartet auf dein OK.") },
   dateien: { ic: "code", t: T("Dateien ändern"), d: T("Ändert Dateien direkt (lässt sich rückgängig machen). Fragt vor Befehlen.") },
-  alles: { ic: "alert", t: T("Alles ohne Nachfrage"), d: T("Auch Befehle laufen sofort. Nur für Projekte, denen du vertraust.") },
+  alles: { ic: "alert", t: T("Alles ohne Nachfrage"), d: T("Auch Befehle, Internet und verlangtes Hochladen laufen sofort. Vor Riskantem wie Löschen ganzer Ordner, Force-Push oder Mergen fragt AICA weiter. Nur für Projekte, denen du vertraust.") },
 };
 const inProject = () => !!(S && S.project && !S.project.free);
 const readOnly = () => !inProject() || S.settings.work_mode === "chat";
@@ -1712,7 +1712,7 @@ function settingsPage(tab) {
     const key = S.web && S.web.key_set;
     return setBlock(T("Internet-Recherche"), `<div class="set-pad">${setChoice("sWeb", st.web_access || "fragen",
         [["aus", T("Aus"), T("Das Modell arbeitet nur mit deinem Projekt.")],
-          ["fragen", T("Nachfragen (empfohlen)"), T("Vor jeder Suche und jedem Seitenabruf siehst du, was abgerufen wird.")],
+          ["fragen", T("Nachfragen (empfohlen)"), T("Vor jeder Suche und jedem Seitenabruf siehst du, was abgerufen wird. Bei „Alles ohne Nachfrage“ nur bei sehr langen Angaben.")],
           ["erlaubt", T("Erlaubt"), T("Suchen und Seiten lesen ohne Rückfrage.")]])}
         <div class="set-help">${T("Ins Internet gehen nur Suchbegriffe und Adressen. Die formuliert das Modell; bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, sendet die App sie nicht. Adressen im lokalen Netz sind gesperrt.")}</div></div>`)
       + setBlock(T("Suchdienst"),

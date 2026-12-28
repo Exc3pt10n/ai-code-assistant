@@ -488,7 +488,7 @@ def test_web_permission_counts_per_host(tmp_path):
     from kern.tools import Toolbox
     from test_core import settings
     fragen = []
-    st = settings(tmp_path, permission_mode="alles", web_access="fragen")
+    st = settings(tmp_path, permission_mode="dateien", web_access="fragen")
     tb = Toolbox(Project(str(tmp_path)), st, lambda k, d: fragen.append(d) or "immer", lambda: False)
     for u in ("https://docs.example/a", "https://docs.example/b", "https://docs.example/?x=" + "a" * 500, "https://anders.example/"):
         assert tb._permit_web("fetch", u) is None

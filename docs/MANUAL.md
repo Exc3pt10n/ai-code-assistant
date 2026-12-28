@@ -101,7 +101,7 @@ only your user account can open that folder. macOS has not been tested yet.
   - *Read only*: answers questions about the project and changes nothing (Ctrl+Shift+M toggles it)
   - *Ask before changes*: shows every change and every command and waits for your OK
   - *Edit files*: changes files directly and asks before running commands
-  - *Everything without asking*: commands run immediately too
+  - *Everything without asking*: commands, web search and uploads you asked for run immediately too. The app still asks before risky steps
 - **Self-check:** if AI Code Assistant changed something and there are tests, it runs them **itself** before it reports “done”. If they fail, the model gets the real result and fixes the problem. If there are no tests, it checks whether the project compiles; for Python also whether all names used are defined or imported (this catches the common “forgot the import” error). It also asks the model to try its change with a short **self-test script** (`_selbsttest…`), which is deleted automatically afterwards. For this, the app itself (without a model) splits the task into numbered rules. The script must cover every rule with a comment such as `# R3`, otherwise the app asks for the missing ones. You can turn this off under Settings → Workflow → Checking the result.
 - **Test strength:** after the tests pass, the app checks in the background, without a model, how much those tests tell you. In a copy of the project they should fail with the old code and notice deliberately planted bugs. The result (“high”, “medium”, “low”) appears below the result card and in new pull requests. It rates only the tests. It does not show whether the model understood the task correctly, because the model usually wrote the tests itself: in a measurement with hard tasks, only about half of the solutions with the best result were correct (18 of 35). Planted bugs are only available for Python on Windows so far because they need write protection. Everywhere else, the best possible result is “medium”.
 
@@ -241,7 +241,7 @@ The model can search the internet (`web_search`) and read web pages (`web_fetch`
 | Level | Behavior |
 |---|---|
 | Off | The model is not offered the internet tools at all. |
-| Ask (default) | Before every search and every page, a card shows the search term or address: Allow, Always allow (until restart), Decline. |
+| Ask (default) | Before every search and every page, a card shows the search term or address: Allow, Always allow (until restart), Decline. With “Everything without asking” there is no card, except for very long requests. |
 | Allowed | Without asking. |
 
 - **Search service (default, free): local browser window.** AI Code Assistant opens an invisible window with the Edge engine (WebView2, part of Windows), loads the results page of the chosen search engine there and reads the results. Choose under ⚙ → Internet → Search engine: **Bing** (default), Google, DuckDuckGo, Ecosia. If the search engine asks “Are you human?” or about cookies, the window “Websuche” appears for you to confirm and disappears afterwards (you have up to 3 minutes). The window has its own profile in the data folder (`browser/`), so the cookie question only comes once. If the window gets stuck, AI Code Assistant searches DuckDuckGo directly.
@@ -280,7 +280,7 @@ decide who gets it.
 - The AI Code Assistant server can only be reached from your own computer and is protected with a key created anew at every start. Web pages in the browser cannot control it remotely.
 - Commands run in the project folder. Without your permission (default), no command is executed.
 - **Block list:** AI Code Assistant never runs certain commands, not even with “Everything without asking”: deleting outside the project folder, formatting drives, shutting down the computer, changing the registry, running scripts from the internet directly, `sudo`. The model is then told that the command is blocked.
-- **Risky commands** always need confirmation and cannot be allowed permanently: e.g. deleting whole folders, `git push` (especially `--force`), `git reset --hard`, `git clean`, `gh` commands that change something, publishing packages, global installations.
+- **Risky commands** always need confirmation and cannot be allowed permanently: e.g. deleting whole folders, `git push` (especially `--force`; with “Everything without asking” a normal upload does not ask if your task mentions it and nothing looks like credentials), `git reset --hard`, `git clean`, `gh` commands that change something, publishing packages, global installations.
 - **Restore point before every task:** before every task, AI Code Assistant records the state of all project files (in its own storage in the data folder; the project itself is not touched). If commands changed files, **“State before this task”** appears in the chat. It resets the files of this task; the app shows them first and saves the current state. Files excluded by `.gitignore` and build/package folders (`node_modules`, `build`, …) are not saved.
 - These rules are a layer of protection against typical mistakes of a model, not complete isolation. For unknown projects from others, stay with “Ask before changes”.
 - Data is stored in `%LOCALAPPDATA%\AI Code Assistant` (Windows) or `~/.kern`:

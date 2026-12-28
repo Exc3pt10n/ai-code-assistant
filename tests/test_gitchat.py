@@ -161,6 +161,13 @@ def test_pull_request_needs_branch_and_commit_then_always_asks(repo, tmp_path, m
     assert made == {"full": "nutzer/rechnung", "head": "fix/rundung", "base": "main", "title": "Rundung"}
     assert "fix/rundung" in subprocess.run(["git", "branch"], cwd=origin, capture_output=True, text=True).stdout
     assert r.event and r.event["url"].endswith("/pull/7")
+    # Hat der Nutzer den Pull-Request verlangt, fragt „Alles ohne Nachfrage“ nicht noch einmal
+    from kern.ohneauftrag import Auftrag
+    for auftrag, erwartet in (("Bitte erstelle einen PR", 0), ("Behebe den Rundungsfehler", 1)):
+        asks.clear()
+        tb.auftrag = Auftrag(auftrag)
+        assert tb.run("create_pull_request", {"title": "Rundung"}).ok
+        assert len(asks) == erwartet
 
 
 def test_agent_commit_request_runs_without_nudges(repo, tmp_path):
