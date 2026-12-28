@@ -1,10 +1,10 @@
-"""Excel-Arbeitsmappen lesen (.xlsx, .xlsm): Werte, Formeln, benannte Bereiche, Tabellen und Verweise zwischen Blättern.
+"""Excel-Arbeitsmappen lesen (.xlsx, .xlsm): Werte, Formeln, benannte Bereiche, Tabellen, Makros und Verweise zwischen Blättern.
 
 Nur Standardbibliothek. Eine Arbeitsmappe ist ein Zip mit XML und kann von Fremden stammen. Deshalb:
 * Gelesen wird nur aus dem Zip im Speicher, nichts wird entpackt. Verweise auf andere Dateien werden genannt, nie geöffnet.
 * Entpackte Größe und Zahl der Zellen sind begrenzt, gezählt wird beim Entpacken statt nach der Angabe im Zip.
 * XML mit DOCTYPE (Entitäten) wird abgelehnt, Excel schreibt so etwas nie.
-Formeln werden zerlegt, aber nicht ausgerechnet: Als Ergebnis gilt, was Excel in der Datei gespeichert hat.
+Makros werden als Text gelesen (vba.py), nie ausgeführt. Formeln werden zerlegt, aber nicht ausgerechnet: Als Ergebnis gilt, was Excel in der Datei gespeichert hat.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.parsers import expat
 
-from . import sprache
+from . import sprache, vba
 
 ENDUNGEN = (".xlsx", ".xlsm")
 ANDERE = (".xls", ".xlsb", ".xlt", ".ods")     # gehören zu Excel, aber mit anderem Aufbau
@@ -178,6 +178,7 @@ class Tabelle:
 class Blatt:
     name: str
     versteckt: bool = False
+    code: str = ""                                   # Name in den Makros (Tabelle1), bleibt beim Umbenennen des Reiters gleich
     werte: dict = field(default_factory=dict)        # (Zeile, Spalte) -> str, float, bool, date, datetime oder Fehlerwert
     formeln: dict = field(default_factory=dict)      # (Zeile, Spalte) -> Formel oder (Formel, dz, ds)
     matrix: dict = field(default_factory=dict)       # Zelle in einer Matrixformel -> Zelle mit der Formel
@@ -235,11 +236,16 @@ class Mappe:
     tabellen: dict[str, Tabelle] = field(default_factory=dict)
     extern: list[str] = field(default_factory=list)
     makros: bool = False
+    module: list = field(default_factory=list)       # Quelltext der Makros (vba.Modul), nie ausgeführt
+    makro_fehler: str = ""                           # warum er sich nicht lesen ließ
+    makroblaetter: list[str] = field(default_factory=list)       # Excel-4-Makros aus der Zeit vor VBA, nicht gelesen
+    knoepfe: list = field(default_factory=list)      # (Blatt, Name des Makros): Schaltflächen
     datum1904: bool = False
     manuell: bool = False                            # Berechnung steht auf „manuell“
     neu_rechnen: bool = False                        # ein Programm hat die Datei geschrieben, Excel rechnet erst beim Öffnen
     _zustand: dict = field(default_factory=dict)
     _gruppen: list | None = None
+    _prozeduren: list | None = None
 
     def blatt(self, name: str) -> Blatt | None:
         return self.blaetter.get(name) or next((b for n, b in self.blaetter.items() if n.lower() == name.lower()), None)
@@ -514,7 +520,7 @@ def _lesen(z: _Zip, name: str) -> Mappe:
     for n, wo, formel in namen:
         lokal = blaetter[int(wo)][0].lower() if wo and int(wo) < len(blaetter) else ""
         m.namen[(n.lower(), lokal)] = (n, formel)
-    m.makros = any(x.endswith("vbaproject.bin") for x in z.namen)
+    _makros(z, m)
     texte: list[str] = []
     datum: set[int] = set()
     for art, ziel, aussen in rel.values():
@@ -529,6 +535,8 @@ def _lesen(z: _Zip, name: str) -> Mappe:
     frei = MAX_ZELLEN
     for n, versteckt, rid in blaetter:
         art, ziel, aussen = rel.get(rid, ("", "", True))
+        if "macrosheet" in art.lower() and not aussen:
+            m.makroblaetter.append(n)
         if aussen or art != "worksheet":             # Diagrammblätter haben keine Zellen
             continue
         b = m.blaetter[n] = Blatt(n, versteckt)
@@ -540,7 +548,46 @@ def _lesen(z: _Zip, name: str) -> Mappe:
                 _tabelle(z, t, m, n)
             elif a == "comments":
                 _kommentare(z, t, b)
+            elif a in ("drawing", "vmlDrawing") and m.module:
+                _knoepfe(z, t, m, n)
+        if m.module:
+            _knoepfe(z, ziel, m, n)
     return m
+
+
+def _makros(z: _Zip, m: Mappe) -> None:
+    """Quelltext der Makros. Lässt er sich nicht lesen, bleibt der Rest der Mappe trotzdem brauchbar."""
+    teil = next((x for x in z.namen if x.endswith("vbaproject.bin")), "")
+    if not teil:
+        return
+    m.makros = True
+    roh = bytearray()
+    for stueck in z.stuecke(teil):
+        roh += stueck
+        if len(roh) > vba.MAX_PROJEKT:
+            m.makro_fehler = "too large"
+            return
+    try:
+        m.module = vba.lesen(bytes(roh))
+    except vba.VbaFehler as e:
+        m.makro_fehler = str(e)[:80] or "unknown format"
+
+
+_KNOPF = re.compile(rb"""\bmacro="([^"<>]{1,200})"|<x:FmlaMacro>([^<]{1,200})<""")
+
+
+def _knoepfe(z: _Zip, teil: str, m: Mappe, blatt: str) -> None:
+    """Schaltflächen und Formen, die ein Makro starten. Der Name steht als Attribut in der Zeichnung oder im Blatt."""
+    if not z.hat(teil):
+        return
+    rest = b""
+    for stueck in z.stuecke(teil):
+        text = rest + stueck
+        for t in _KNOPF.finditer(text):
+            name = (t[1] or t[2]).decode("utf-8", "replace").strip()
+            if name and (blatt, name) not in m.knoepfe and len(m.knoepfe) < 500:
+                m.knoepfe.append((blatt, name))
+        rest = text[-300:]                           # ein Name kann zwischen zwei Stücken liegen
 
 
 def _texte(z: _Zip, teil: str) -> list[str]:
@@ -633,6 +680,8 @@ def _blatt(z: _Zip, teil: str, b: Blatt, texte: list[str], datum: set[int], basi
             c.clear()
             c.update(t=a.get("t", "n"), s=int(a.get("s", 0)), v=None, text=[])
             f.clear()
+        elif e == "sheetPr":
+            b.code = a.get("codeName", "")
         elif e == "row":
             pos[:] = [int(a["r"]) if "r" in a else pos[0] + 1, 0]
         elif e == "f":

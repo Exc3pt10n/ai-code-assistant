@@ -1623,6 +1623,14 @@ class Agent:
         stand = self.toolbox.excel_vergleich
         return bool(self.toolbox.changes.originals) and (stand is None or stand[1] != self.toolbox.excel_stand())
 
+    def _excel_vergleichbar(self) -> bool:
+        """Mappen nur mit Makros speichern keine Ergebnisse, an denen sich Code messen ließe."""
+        mappen = self.toolbox.excel_gelesen.values()
+        return not mappen or any(map(excel.gruppen, mappen))
+
+    def _excel_makros_offen(self) -> list[str]:
+        return [p.ort for m in self.toolbox.excel_gelesen.values() for p in excel.makros_unverglichen(m)]
+
     def _excel_fahrplan(self, c: dict) -> str:
         """Nach der ersten Codedatei aus „/excel … als Python“: womit sich welche Funktion vergleichen lässt.
 
@@ -1642,6 +1650,8 @@ class Agent:
         """Vor dem Abschluss von „/excel“: Was fehlt noch? Zählen kann die App besser als das Modell."""
         if self._command["modus"] == "antwort":
             return "\n\n".join(filter(None, (excel.nachtrag(m, self._excel_antwort(tid, visible)) for m in self.toolbox.excel_gelesen.values())))
+        if not self._excel_vergleichbar():
+            return ""
         if self._excel_ungeprueft():
             return ("[The code in its current state has not been compared with the Excel file. Do it now with check_excel for each "
                     "function. If this language cannot run here, say clearly that the code is unchecked.]")
@@ -1681,13 +1691,18 @@ class Agent:
         if self._command["modus"] == "antwort":
             texte = [excel.bilanz(m, self._excel_antwort(tid, "")) for m in self.toolbox.excel_gelesen.values()] or [
                 sprache.t("Das Modell hat keine Excel-Datei gelesen. Die Regeln oben sind nicht belegt.")]
-        elif self._excel_ungeprueft():
+        elif self._excel_vergleichbar() and self._excel_ungeprueft():
             texte = [sprache.t("Der Code ist in seinem jetzigen Stand nicht mit den Werten aus Excel verglichen.")]
         else:
             falsch, offen = self._excel_lage()
             orte = [g.ort(2) for _, gr in offen for g in gr]
             texte = ([sprache.t("Diese Ergebnisse weichen noch von Excel ab: {0}.", ", ".join(falsch[:8]))] if falsch else []) + (
                 [sprache.t("Nicht mit Excel verglichen: {0}.", "; ".join(orte[:8]) + (" …" if len(orte) > 8 else ""))] if orte else [])
+        if self._command["modus"] != "antwort" and (makros := self._excel_makros_offen()):
+            texte.append(sprache.t("Regeln aus diesen Makros lassen sich nicht mit Excel vergleichen, die Datei speichert dafür keine Ergebnisse: {0}.",
+                                   ", ".join(makros[:8]) + (" …" if len(makros) > 8 else "")))
+        if self._command["modus"] != "antwort":
+            texte += dict.fromkeys(filter(None, map(excel.makros_unlesbar, self.toolbox.excel_gelesen.values())))
         for t in texte:
             self.emit({"type": "notice", "turn": tid, "text": t})
 
@@ -4845,7 +4860,9 @@ class Agent:
                                      "Selbsttest entfällt.", eigener)})
                         self._verified(tid, "selftest", True, eigener)
                     if self._excel_auftrag() and self._command["modus"] != "antwort" and not (selftest_asked or by_tests) \
-                            and self.toolbox.excel_vergleiche and not self._excel_ungeprueft():
+                            and self.toolbox.excel_vergleiche and not self._excel_ungeprueft() \
+                            and (self._excel_lage()[0] or not self._excel_makros_offen()):
+                        # Für Regeln aus Makros gibt es keine Werte in der Datei, dort bleibt der Selbsttest.
                         # Die Werte aus Excel sind die bessere Prüfung. Gesehen 28.12.2026: Der Vergleich war nach 19 Minuten
                         # fertig, der Selbsttest danach kostete 90 und wurde nie grün.
                         st_lang, selftest_asked, st_manual, reviewed = None, True, True, True

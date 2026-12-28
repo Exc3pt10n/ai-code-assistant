@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.83 – December 28, 2026
+
+**New**
+- **Rules from Excel macros:** `/excel` now also reads the macros (VBA) of an .xlsm file and explains the rules in them. It shows what starts a macro (formula, button, event) and which cells it reads and writes. At the end the app counts whether a macro with calculations or decisions is missing.
+- **Macros are never run,** only read as text. The model does not get to see passwords in connections and sheet protection, as far as the app recognizes them.
+- **As code:** `/excel … as Python` also carries over the rules from macros. Only own functions used in cells can be compared with Excel. For all others the file stores no results, and the app names them at the end.
+- **Limits:** .xls, .xlsb and Excel 4 macros are not read.
+
 ## 0.30.82 – December 28, 2026
 
 **Fixed**
