@@ -40,7 +40,6 @@ class Prozedur:
     modul: str
     name: str                          # "" für den Kopf des Moduls (Konstanten, Variablen)
     art: str
-    zeile: int                         # erste Zeile, gezählt wie im VBA-Editor
     text: str
     regel: bool = False
     blatt: str = ""                    # Blatt, zu dem das Modul gehört
@@ -79,6 +78,11 @@ def _anweisungen(text: str) -> list[str]:
     return out + ([offen] if offen else [])
 
 
+def _innen(p: Prozedur) -> list[str]:
+    zeilen = _anweisungen(p.text)
+    return zeilen[next((i for i, z in enumerate(zeilen) if _KOPF.match(z)), 0) + 1:]
+
+
 def prozeduren(module, blaetter: dict[str, str], einziges: str = "") -> list[Prozedur]:
     """module: vba.Modul-Liste, blaetter: interner Name eines Blatts (klein) -> Name auf dem Reiter."""
     out: list[Prozedur] = []
@@ -88,13 +92,16 @@ def prozeduren(module, blaetter: dict[str, str], einziges: str = "") -> list[Pro
             if p is None:
                 t = _KOPF.match(z)
                 if t:
-                    p, zeilen = Prozedur(m.name, t[2], " ".join(t[1].split()).title(), nr, "", blatt=blatt), [z]
+                    zeilen = [z]                     # der Kommentar direkt darüber erklärt meist die Regel
+                    while kopf and kopf[-1][0] == nr - len(zeilen) and not _ohne_kommentar(kopf[-1][1]).strip():
+                        zeilen.insert(0, kopf.pop()[1])
+                    p = Prozedur(m.name, t[2], " ".join(t[1].split()).title(), "", blatt=blatt)
                     if re.search(r":\s*End\s+(?:Sub|Function|Property)\b", z, re.I):
-                        p.text = verdeckt(z)
+                        p.text = verdeckt("\n".join(zeilen))
                         out.append(p)
                         p = None
                 elif z.strip() and not re.match(r"\s*Option\b", z, re.I):
-                    kopf.append(z)
+                    kopf.append((nr, z))
                 continue
             zeilen.append(z)
             if _ENDE.match(z):
@@ -104,9 +111,9 @@ def prozeduren(module, blaetter: dict[str, str], einziges: str = "") -> list[Pro
         if p is not None:                            # abgeschnittenes Modul: zeigen, was da ist
             p.text = verdeckt("\n".join(zeilen))
             out.append(p)
-        if any(_ohne_kommentar(z).strip() for z in kopf):
+        if any(_ohne_kommentar(z).strip() for _, z in kopf):
             out.insert(next((i for i, q in enumerate(out) if q.modul == m.name), len(out)),
-                       Prozedur(m.name, "", "Declarations", 1, verdeckt("\n".join(kopf)), blatt=blatt))
+                       Prozedur(m.name, "", "Declarations", verdeckt("\n".join(z for _, z in kopf)), blatt=blatt))
     fest: dict[str, str] = {}
     for p in out:
         for z in _anweisungen(p.text):
@@ -124,7 +131,7 @@ def prozeduren(module, blaetter: dict[str, str], einziges: str = "") -> list[Pro
 
 
 def _aufrufe(p: Prozedur, namen: dict) -> None:
-    kahl = _TEXT.sub('""', "\n".join(_anweisungen(p.text)[1:]))
+    kahl = _TEXT.sub('""', "\n".join(_innen(p)))
     for modul, wort in dict.fromkeys((a.lower(), w.lower()) for a, w in re.findall(r"(?:(?<![\w.])(\w+)\.|(?<![\w.]))([^\W\d]\w*)", kahl)):
         wo = namen.get(wort, {})
         ziel = wo.get(modul) if modul else wo.get(p.modul.lower()) or next(iter(wo.values()), None)
@@ -134,8 +141,7 @@ def _aufrufe(p: Prozedur, namen: dict) -> None:
 
 
 def _untersuchen(p: Prozedur, fest: dict, blaetter: dict, einziges: str) -> None:
-    zeilen = _anweisungen(p.text)
-    innen = zeilen[1:]
+    innen = _innen(p)
     kahl = _TEXT.sub('""', "\n".join(innen))
     variablen: dict[str, str] = {}
     mit: list[str | None] = []

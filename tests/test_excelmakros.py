@@ -187,9 +187,9 @@ def test_hostile_source_is_fast():
 
 
 def test_names_count_only_as_names():
-    p = mk.Prozedur("Modul1", "Preis", "Function", 1, "")
+    p = mk.Prozedur("Modul1", "Preis", "Function", "")
     assert not mk.genannt(p, "Der Preis steigt.") and mk.genannt(p, "`Preis` rechnet") and mk.genannt(p, "in Modul1.Preis") and mk.genannt(p, "Preis() liefert")
-    assert mk.genannt(mk.Prozedur("M", "Worksheet_Change", "Sub", 1, ""), "Bei Worksheet_Change passiert")
+    assert mk.genannt(mk.Prozedur("M", "Worksheet_Change", "Sub", ""), "Bei Worksheet_Change passiert")
     assert mk.erfunden([vba.Modul("Modul1", "Sub A()\nEnd Sub")], "Modul1.A, Modul1.bas und Modul1.Fracht") == ["Modul1.Fracht"]
 
 
@@ -237,9 +237,15 @@ def test_card_is_not_green_while_macros_are_open(datei, tmp_path):
     assert _karte(e)["check"] != "excel", _karte(e)
 
 
+def test_comment_above_belongs_to_the_macro():
+    p = mk.prozeduren([vba.Modul("M", "Dim a\n' weit weg\n\n' Mahngebühr ab 15 Tagen\n' laut AGB\nFunction F(x)\nF = x\nEnd Function\nSub S(): F 1: End Sub")], {})
+    assert [x.ort for x in p] == ["M", "M.F", "M.S"] and p[0].text == "Dim a\n' weit weg"
+    assert p[1].text.startswith("' Mahngebühr ab 15 Tagen\n' laut AGB\nFunction F")
+
+
 def test_same_name_in_two_modules():
     p = {x.ort: x for x in mk.prozeduren([vba.Modul("A", "Sub X()\nHilfe\nEnd Sub\nSub Hilfe()\nEnd Sub"),
                                           vba.Modul("B", "Sub Y()\nHilfe\nA.Hilfe\nEnd Sub\nSub Hilfe()\nEnd Sub")], {})}
     assert p["A.X"].ruft == ["A.Hilfe"] and p["B.Y"].ruft == ["B.Hilfe", "A.Hilfe"]
-    assert mk.ausloeser(mk.Prozedur("Form", "cmdOk_Click", "Sub", 1, ""), True) == "event Click of cmdOk"
-    assert mk.ausloeser(mk.Prozedur("Klasse", "web_GetX", "Sub", 1, ""), True) == ""
+    assert mk.ausloeser(mk.Prozedur("Form", "cmdOk_Click", "Sub", ""), True) == "event Click of cmdOk"
+    assert mk.ausloeser(mk.Prozedur("Klasse", "web_GetX", "Sub", ""), True) == ""
