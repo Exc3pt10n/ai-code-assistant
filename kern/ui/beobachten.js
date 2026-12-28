@@ -133,8 +133,11 @@ function beoKarte(w) {
 }
 
 function beoListe() {
-  const box = $("beoList");
-  box.innerHTML = beo.liste.length ? beo.liste.map(beoKarte).join("") : T`<div class="gp-empty">Noch kein Pull-Request in der Liste.</div>`;
+  const box = $("beoList"), aktiv = beoAktiv(), erledigt = beo.liste.filter((w) => w.ende);
+  const offen = !!box.querySelector("details[open]");          // beim Neuzeichnen offen lassen, was der Nutzer aufgeklappt hat
+  box.innerHTML = (aktiv.length ? aktiv.map(beoKarte).join("")
+    : `<div class="gp-empty">${erledigt.length ? T("Zurzeit wird kein Pull-Request beobachtet.") : T("Noch kein Pull-Request in der Liste.")}</div>`)
+    + (erledigt.length ? T`<details class="mg-more"${offen ? " open" : ""}><summary>Erledigte (${erledigt.length})</summary>${erledigt.map(beoKarte).join("")}</details>` : "");
   box.querySelectorAll("[data-beo-id]").forEach((c) => {
     const w = beo.liste.find((x) => x.id === c.dataset.beoId);
     c.querySelectorAll("[data-act]").forEach((b) => (b.onclick = async () => {

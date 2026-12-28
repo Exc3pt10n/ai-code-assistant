@@ -1854,6 +1854,8 @@
  "Aus der Liste nehmen": "Remove from list",
  "Jetzt prüfen": "Check now",
  "Noch kein Pull-Request in der Liste.": "No pull requests in the list yet.",
+ "Zurzeit wird kein Pull-Request beobachtet.": "No pull request is being watched right now.",
+ "Erledigte ({0})": "Finished ({0})",
  "Beobachtete Pull-Requests": "Watched pull requests",
  "AI Code Assistant meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird. Das Beobachten braucht kein KI-Modell, und auf GitHub wird nichts geschrieben. Es geht auch mit Pull-Requests in fremden Repositorys.": "AI Code Assistant posts in the conversation when checks finish, comments arrive or the pull request is merged. Watching needs no AI model, and nothing is written to GitHub. It also works with pull requests in other people’s repositories.",
  "GitHub ist nicht verbunden: Einstellungen → Git und GitHub.": "GitHub is not connected: Settings → Git and GitHub.",
