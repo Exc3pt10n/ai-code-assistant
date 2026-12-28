@@ -3251,7 +3251,8 @@ function handle(ev) {
         if (ev.done) refresh();
         else if (bar) { bar.style.width = ev.total ? `${(100 * ev.completed / ev.total).toFixed(1)}%` : "0%";
           $("pullText").textContent = ev.total ? T`${ev.status} · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ev.status; }
-        else refresh();
+        // Nur zeichnen: Eine Abfrage je Meldung überholte sich auf langsamen Rechnern selbst, der Balken kam dann nie
+        else if ($("setup").querySelector("[data-model]")) showSetup();
       }
       break;
     case "turn_start": {

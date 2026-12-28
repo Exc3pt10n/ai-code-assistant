@@ -8,6 +8,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Falsche Fehler nach Änderungen von außen:** Hatte sich eine Datei außerhalb der App geändert, etwa durch einen Zweigwechsel oder im Editor, meldete die Typprüfung manchmal Fehler, die es nicht gab. Die App nahm dann sogar richtige Korrekturen zurück. Jetzt kennt die Prüfung immer den aktuellen Stand.
 - **Lange Wartezeit bei TypeScript:** War der Code fehlerfrei, wartete die Typprüfung jedes Mal mehrere Sekunden und schaltete sich danach für die Sitzung ab. Jetzt kommt das Ergebnis sofort.
 - **Nachrichten an andere Unterhaltungen:** Ein kleines Modell verschickte die Nachricht nicht, sondern erledigte selbst, worum sie bat. Gibst du Ziel und Wortlaut vor („Schick der Unterhaltung Login diese Nachricht: …“), verschickt die App sie jetzt sofort und ohne Modell.
+- **Erster Start auf langsamen Rechnern:** Beim Laden des ersten Modells fehlte der Fortschrittsbalken, und die App wurde immer träger. Jetzt erscheint er sofort.
 - **Update trotz abgelaufenem GitHub-Schlüssel:** War der hinterlegte Schlüssel ungültig, fand die App keine neuen Versionen mehr. Jetzt fragt sie dann ohne Schlüssel nach.
 
 ## 0.30.92 – 28.12.2026
