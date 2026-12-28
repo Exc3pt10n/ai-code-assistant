@@ -2,6 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.34.0 – 28.12.2026
+
+**Neu**
+- **Plugins für Fachgebiete:** Unter Einstellungen › Plugins siehst du, welche Fachgebiete AICA mitbringt, was sie können und ob sie im geöffneten Projekt mitarbeiten. Jedes lässt sich abschalten. Den Anfang macht ioBroker, SAP folgt. An den ioBroker-Werkzeugen selbst ändert sich nichts. Alle Plugins kommen mit AICA; fremde Plugins lädt die App nicht.
+
+## 0.33.0 – 28.12.2026
+
+**Neu**
+- **Adapter in einem echten ioBroker prüfen:** Sag zum Beispiel „Prüfe den Adapter in einer ioBroker-Instanz“. AICA installiert den aktuellen Stand deiner Dateien, auch ohne Commit, zusammen mit ioBroker und Admin im Linux zum Testen und startet eine Instanz. Du siehst, ob sie läuft, was im Protokoll steht, welche Datenpunkte Werte haben und wie die Einstellungsseite aussieht. Am Projekt ändert sich nichts. Vor dem Laden der Pakete fragt die App. Der erste Lauf dauert zwei bis drei Minuten, weitere etwa eine. Nötig ist das Linux zum Testen (Einstellungen › Arbeitsweise). Geräte und Cloud-Dienste erreicht der Adapter dort nicht, weil er ohne Netz läuft.
+
+**Behoben**
+- **„Prüfe in ioBroker“:** Bisher las das Modell bei dieser Bitte nur Dateien, statt den Adapter zu starten.
+
 ## 0.32.0 – 28.12.2026
 
 **Neu**

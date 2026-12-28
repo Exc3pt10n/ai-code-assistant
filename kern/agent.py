@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, iobroker, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -904,8 +904,11 @@ IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
 NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
-             "read_excel", "check_excel", "db_schema", "db_query"}
-KEIN_LESEN = {"run_command", "run_in_linux", "ask_user"} | PROGRAM_TOOLS
+             "read_excel", "check_excel", "db_schema", "db_query"} | plugins.namen("testlauf")
+KEIN_LESEN = {"run_command", "run_in_linux", "ask_user"} | PROGRAM_TOOLS | plugins.namen("testlauf")
+# Schreiben Dateien im Projekt
+DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
+               "restore_file"} | plugins.namen("aendert")
 STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
 NEUE_FEHLER_MAX = 6     # so oft darf ein anderer roter Test an die Stelle des vorigen treten, ohne als Stillstand zu zählen
 NACHPRUEFEN = 3         # Schritte, um eine noch ungeprüfte Änderung zu testen, bevor wegen Stillstand Schluss ist
@@ -1594,7 +1597,7 @@ class Agent:
                     getattr(self, "_turn_text", "") or "", self._post_ort()):
                 specs = specs + self._post_specs()
         if specs is not None:
-            specs = specs + self._excel_specs() + self._adapter_specs()
+            specs = specs + self._excel_specs() + self._plugin_specs()
         if specs:
             specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
@@ -1606,8 +1609,8 @@ class Agent:
     def _post_specs(self) -> list[dict]:
         return self.postfach.specs(self.settings) if self.postfach else []
 
-    def _adapter_specs(self) -> list[dict]:
-        return [] if self.free_chat() or self.settings.get("messlauf") else iobroker.specs(self.project.root, self.settings)
+    def _plugin_specs(self) -> list[dict]:
+        return [] if self.free_chat() else plugins.specs(self.project.root, self.settings)
 
     # ---------- Excel ----------
     def _mappen(self) -> dict[str, Path]:
@@ -1940,14 +1943,13 @@ class Agent:
             s = s.replace("\n\nEnvironment:", LINUX_RULE + "\n\nEnvironment:", 1)
         if self._quellen:
             s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
-        if self._adapter_specs():
-            s += iobroker.REGEL
+        s += plugins.anweisungen(self.project.root, self.settings)
         s += projektregeln.prompt_block(self.project.root, self._skill_root(), num_ctx)
         self._rules_sig = projektregeln.signature(self.project.root, self._skill_root())
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
-                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._adapter_specs() + nachschlagen.specs(self._quellen)))
+                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -2067,7 +2069,7 @@ class Agent:
         """Textprotokoll: Schreibt das Modell seine Aufrufe in der eigenen Schreibweise, liest sie die App selbst."""
         if self.native_tools or res.tool_calls or "<atem:invoke" not in (res.content or ""):
             return
-        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._adapter_specs()
+        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs()
         calls, rest = parse_atem_calls(res.content, {
             t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {} for t in specs})
         # Steht der Block wörtlich in einer Datei oder einem Ergebnis, hat ihn das Modell nur wiedergegeben
@@ -3560,7 +3562,8 @@ class Agent:
         def pruefen(stand: dict):
             return lint.check(self.project.root, stand, lsp=bool(self.settings.get("language_server", True)),
                               trust_project=self.toolbox._trust_project(),
-                              erlaubt=self.toolbox._erlaubte_pruefer(), hinweise=hinweise, hoechstens=lint.MAX_BEHEBEN)
+                              erlaubt=self.toolbox._erlaubte_pruefer(), hinweise=hinweise, hoechstens=lint.MAX_BEHEBEN,
+                              plugins_aus=plugins.aus(self.settings))
         used, issues = self._kleinfehler(tid, changes, pruefen, aufraeumen=wann != "zwischen")
         issues = issues[:lint.MAX_ISSUES]
         self._pruefer_hinweise(tid, hinweise)
@@ -4313,6 +4316,8 @@ class Agent:
                 # Fehlermeldung eingefügt: Stelle im Projekt ohne Modell gefunden – Code gleich mitgeben
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
             self._inlined_now = []
+            if not (cmd or kommentare or chat_mode or free):
+                report_note += plugins.hinweise(self.project.root, self.settings, text)
             self.history.append({"role": "user", "content": voll + kommentare + skill_block + self._fremd(
                                      nachrichten.block(post) + att_text + at_block + err_block + hist_block + ("" if free else self._context_hint(text, *([issue_text] if issue_text else []))))
                                  + files_note + report_note,
@@ -4793,7 +4798,7 @@ class Agent:
                         visible = strip_search_replace(visible)
                         self.emit({"type": "text_replace", "turn": tid, "text": visible})
                 if not calls:
-                    namen = TOOL_NAMES | {t["function"]["name"] for t in self._excel_specs() + self._adapter_specs()} | ({skills.TOOL} if self._skills else set()) \
+                    namen = TOOL_NAMES | {t["function"]["name"] for t in self._excel_specs() + self._plugin_specs()} | ({skills.TOOL} if self._skills else set()) \
                         | ({notizen.TOOL} if self._notizen.werkzeug else set()) \
                         | ({nachrichten.TOOL} if self._post_specs() else set()) \
                         | ({nachschlagen.TOOL} if self._quellen else set())
@@ -5333,7 +5338,7 @@ class Agent:
                     if self._stop:
                         raise Cancelled()
                     self.toolbox.neu_gelesen = None
-                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file", "adapter_version") else f"#{edits_done}"
+                    state = "" if c["name"] in DATEI_TOOLS else f"#{edits_done}"
                     if c["name"] in PROGRAM_TOOLS or c["name"] == "view_page":     # Programm-Ausgabe ändert sich: kein „Wiederholung“
                         state += "@" + ",".join(f"{p.id}:{p.seq}:{p.code}" for p in self.toolbox.programs.programs.values())
                     sig = c["name"] + json.dumps(c["arguments"], sort_keys=True) + state
@@ -5347,7 +5352,7 @@ class Agent:
                             last_test, unverified, gruen_danach = pruefung, not pruefung[0], pruefung[0]
                     sid = uuid.uuid4().hex[:8]
                     self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": c["name"],
-                               "label": tool_label(c["name"], c["arguments"])})
+                               "label": tool_label(c["name"], c["arguments"]), **({"aendert": True} if c["name"] in plugins.namen("aendert") else {})})
                     t0, gewartet = time.perf_counter(), self._wait_ms
                     if vorab is not None:
                         r = vorab
@@ -5396,7 +5401,7 @@ class Agent:
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
                         r = self._run_helper(tid, sid, c["arguments"], calls_stats)
-                    elif report_mode and c["name"] != "run_in_linux" and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS) \
+                    elif report_mode and c["name"] not in {"run_in_linux"} | plugins.namen("testlauf") and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS) \
                             and not (c["name"] in ("edit_file", "write_file") and self.toolbox.auftrag.nur_frage
                                      and not self.settings.get("unattended")):     # dort fragt die App den Nutzer
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "
@@ -5433,7 +5438,7 @@ class Agent:
                                 and not is_selftest_name(str(c["arguments"].get("path", ""))):
                             already_there = True
                         if r.ok and not sprache.beginnt(r.summary, "Datei ist schon so") and \
-                                c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file", "adapter_version"):
+                                c["name"] in DATEI_TOOLS:
                             edits_done += 1
                             report_mode = report_mode and chat_mode    # der Nutzer hat zugestimmt: doch ein Auftrag, also auch prüfen
                             geaendert_at = _step
@@ -5540,7 +5545,7 @@ class Agent:
                         self.emit({"turn": tid, **r.event})
                         if r.event.get("type") == "page_view" and self._sees_images():
                             page_shots.append(r.event)
-                    if r.ok and not self._stop and signatures[sig] <= 2 and (pruefung := self._adapter_nach_hochladen(tid, c, tool_stats)):
+                    if r.ok and not self._stop and signatures[sig] <= 2 and (pruefung := self._plugins_nach_hochladen(tid, c, tool_stats)):
                         r = ToolResult(r.text + pruefung, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                     if self.native_tools:
                         self.history.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"],
@@ -6427,15 +6432,16 @@ class Agent:
         except (gitchat.GitError, OSError):
             return False
 
-    def _adapter_nach_hochladen(self, tid, c: dict, tool_stats) -> str:
-        """ioBroker-Adapter: Nach dem Hochladen startet die App den Repository-Checker selbst → Zusatz für das Modell."""
+    def _plugins_nach_hochladen(self, tid, c: dict, tool_stats) -> str:
+        """Nach dem Hochladen startet die App Prüfungen der Plugins selbst → Zusatz für das Modell."""
         pr = c["name"] == "create_pull_request"
         if not pr and not (c["name"] == "run_command" and _HOCHLADEN.search(str(c["arguments"].get("command", "")))):
             return ""
-        if not self._adapter_specs() or not self.toolbox.adapter_check_faellig(pr):
-            return ""
-        r = self._run_step(tid, "adapter_check", {}, tool_stats)
-        return "" if self.toolbox.adapter_nein else "\n\n[After the upload AI Code Assistant started the ioBroker repository checker.]\n" + r.text
+        out = ""
+        for name, satz in [] if self.free_chat() else plugins.nach_hochladen(self.toolbox, pr):
+            r = self._run_step(tid, name, {}, tool_stats)
+            out += "" if sprache.beginnt(r.summary, "abgelehnt") else f"\n\n{satz}\n{r.text}"
+        return out
 
     def _braucht_commit(self, c: dict) -> str:
         """Setzt dieser Aufruf den zurückgestellten Commit voraus? "hoch" (hochladen), "zweig" (Zweig wechseln) oder ""."""
@@ -6550,7 +6556,8 @@ class Agent:
 
     def _run_step_raw(self, tid, name, args, tool_stats):
         sid = uuid.uuid4().hex[:8]
-        self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": name, "label": tool_label(name, args)})
+        self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": name, "label": tool_label(name, args),
+                   **({"aendert": True} if name in plugins.namen("aendert") else {})})
         t0, gewartet = time.perf_counter(), self._wait_ms
         r = self.postfach.ausfuehren(args, self.settings, self._post_ort(), self.toolbox.ask, self.toolbox.auftrag.text,
                                      self._hat_geheimnis) if name == nachrichten.TOOL and self.postfach else self.toolbox.run(name, args)

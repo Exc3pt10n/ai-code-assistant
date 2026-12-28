@@ -2593,6 +2593,14 @@ def make_handler(app: App):
                     elif what:
                         raise ValueError(sprache.t("Unbekannte Aktion."))
                     return self._json({"ok": True, **skills.overview(root)})
+                elif p in ("/api/plugins", "/api/plugins/switch"):
+                    from . import plugins
+                    if p.endswith("switch"):
+                        plugins.schalten(app.settings, str(b.get("id", "")), b.get("on") is True)
+                        if app.agent:
+                            app.agent.system = None      # Anweisungen und Werkzeuge ab dem nächsten Auftrag neu
+                    root = app.project.root if app.project and not is_free_dir(app.project.root) else None
+                    return self._json({"ok": True, **plugins.uebersicht(root, app.settings)})
                 elif p.startswith(("/api/notizen", "/api/rollen", "/api/projekttexte")):
                     from . import projekttexte
                     root = app.project.root if app.project and not is_free_dir(app.project.root) else None

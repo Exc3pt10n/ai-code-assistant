@@ -88,4 +88,4 @@ jobs:
         shell: bash
         env:
           KERN_LINUX_ECHT: "1"
-        run: python -m pytest -q -rs tests/test_linux.py
+        run: python -m pytest -q -rs tests/test_linux.py tests/test_iobroker_lauf.py

@@ -1,0 +1,77 @@
+"""ioBroker: hilft beim Entwickeln von Adaptern. Dabei nur in Projekten, die ein Adapter sind."""
+from __future__ import annotations
+
+from ... import linux, sprache
+from ..schnittstelle import Lage, Plugin, Werkzeug, funktion
+from . import dateien, lauf, werkzeuge
+
+REGEL = ("\nThis project is an ioBroker adapter. When a version has to be raised or a changelog entry added, call adapter_version once: "
+         "it changes package.json, package-lock.json, io-package.json (news in 11 languages) and the README changelog together. "
+         "Do not edit these places by hand. After an upload the app runs the ioBroker repository checker itself.")
+
+
+class IoBroker(Plugin):
+    id = "iobroker"
+    name = "ioBroker"
+    werkzeuge = (
+        Werkzeug("adapter_version", werkzeuge.version_eintragen,
+                 lambda a: sprache.t("Adapter-Version eintragen: {0}", a.get("version", "")), aendert=True),
+        Werkzeug("adapter_check", werkzeuge.repository_pruefen, lambda a: sprache.t("ioBroker-Repository-Checker")),
+        Werkzeug(lauf.TOOL, werkzeuge.in_iobroker_starten, lambda a: lauf.label(), testlauf=True),
+    )
+
+    def beschreibung(self) -> str:
+        return sprache.t("Für Adapter: Projekte mit einer io-package.json.")
+
+    def kann(self) -> list[str]:
+        return [sprache.t("Neue Version samt Neuerungen in elf Sprachen und Changelog in einem Schritt eintragen"),
+                sprache.t("Nach jeder Änderung Versionen, Übersetzungen und JSON der Adapter-Dateien prüfen"),
+                sprache.t("Nach dem Hochladen den ioBroker-Repository-Checker starten"),
+                sprache.t("Den Adapter in einem echten ioBroker starten (braucht das Linux zum Testen)")]
+
+    def passt(self, root) -> bool:
+        return dateien.ist_adapter(root)
+
+    def angebot(self, root, settings) -> list[dict]:
+        sprachen = dateien.SPRACHEN
+        return [
+            funktion("adapter_version",
+                     "ioBroker adapter: set the new version in package.json, package-lock.json and io-package.json, add the news in all "
+                     "languages and the changelog entry in README.md, in one step. Versions used by other open pull requests are avoided. "
+                     "If this branch already raised the version, its entry is replaced instead of raising it again.",
+                     {"version": {"type": "string", "description": "patch, minor, major or an exact version such as 1.4.0"},
+                      "news": {"type": "object", "description": "One short text for users per language, translated by you. Keys: " + ", ".join(sprachen),
+                               "properties": {s: {"type": "string"} for s in sprachen}, "required": list(sprachen)},
+                      "changelog": {"type": "array", "items": {"type": "string"},
+                                    "description": "Optional: lines for the README changelog in English (default: the English news)"}},
+                     ["version", "news"]),
+            funktion("adapter_check",
+                     "ioBroker adapter: run the official ioBroker repository checker for the current branch. It checks what is on GitHub, "
+                     "so upload first. The app already does this after every upload; call it only when the user asks for it.",
+                     {}, [])] + ([lauf.spec()] if linux.an(settings) else [])
+
+    def anweisung(self, lage: Lage) -> str:
+        if not lage.werkzeuge:
+            return ""
+        return REGEL + (lauf.REGEL if lauf.TOOL in lage.werkzeuge else "")
+
+    def hinweis(self, lage: Lage, text: str) -> str:
+        """„Prüfe den Adapter in ioBroker“ (28.12.2026): Das Modell hat nur Dateien gelesen, weil Prüfen nichts installieren darf."""
+        if not lage.werkzeuge or not lauf.gemeint(text):
+            return ""
+        return lauf.HINWEIS if lauf.TOOL in lage.werkzeuge else \
+            lauf.OHNE_LINUX.format(sprache.t("Einstellungen › Arbeitsweise › Linux zum Testen"))
+
+    def betrifft(self, rel: str) -> bool:
+        return dateien.betrifft(rel)
+
+    def befunde(self, root, lies) -> list[tuple[str, int, str]]:
+        return dateien.befunde(root, lies)
+
+    def nach_hochladen(self, app, pull_request: bool) -> tuple[str, str] | None:
+        if not werkzeuge.pruefung_faellig(app, pull_request):
+            return None
+        return "adapter_check", "[After the upload AI Code Assistant started the ioBroker repository checker.]"
+
+
+PLUGIN = IoBroker()

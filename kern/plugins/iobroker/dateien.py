@@ -1,7 +1,7 @@
-"""ioBroker-Adapter: Version eintragen, Adapter-Dateien prüfen, Repository-Checker starten.
+"""ioBroker-Adapter: Version eintragen, Adapter-Dateien prüfen, Ausgabe des Repository-Checkers lesen.
 
 Gesehen 28.12.2026 in den App-Berichten: kaputtes JSON in io-package.json, News in elf Sprachen von Hand, eine Version, die
-schon ein anderer Pull-Request hatte. Die Werkzeuge gibt es nur in Projekten, die ein Adapter sind.
+schon ein anderer Pull-Request hatte.
 
 Geschrieben wird im Text der JSON-Dateien, nicht über json.dumps: Was sich nicht ändert, behält seine Form."""
 from __future__ import annotations
@@ -11,19 +11,16 @@ import json
 import re
 from pathlib import Path
 
-from . import gitchat, sprache
+from ... import gitchat
+from ..schnittstelle import lies_datei as _lies
 
 SPRACHEN = ("en", "de", "ru", "pt", "nl", "fr", "it", "es", "pl", "uk", "zh-cn")
 MAX_NEWS = 7                    # mehr kürzt der ioBroker-Repository-Builder (Meldung W1032 des Checkers)
 MAX_PRS = 20                    # so viele offene Pull-Requests werden nach ihrer Version gefragt
 CHECKER = "@iobroker/repochecker@latest"
-TOOLS = ("adapter_version", "adapter_check")
-REGEL = ("\nThis project is an ioBroker adapter. When a version has to be raised or a changelog entry added, call adapter_version once: "
-         "it changes package.json, package-lock.json, io-package.json (news in 11 languages) and the README changelog together. "
-         "Do not edit these places by hand. After an upload the app runs the ioBroker repository checker itself.")
 
 
-# ---------------------------------------------------------------- Erkennen und anbieten
+# ---------------------------------------------------------------- Erkennen
 def _json(text: str | None) -> dict:
     try:
         d = json.loads(text or "")
@@ -32,46 +29,12 @@ def _json(text: str | None) -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def _lies(root: Path, rel: str) -> str | None:
-    try:
-        return (Path(root) / rel).read_text(encoding="utf-8-sig").replace("\r\n", "\n")
-    except (OSError, ValueError):
-        return None
-
-
 def ist_adapter(root) -> bool:
     """io-package.json und package.json mit dem Namen „iobroker.…“. Ein gerade kaputtes io-package.json zählt auch."""
     root = Path(root)
     if not (root / "io-package.json").is_file():
         return False
     return str(_json(_lies(root, "package.json")).get("name") or "").lower().startswith("iobroker.")
-
-
-def specs(root, settings) -> list[dict]:
-    if settings.get("work_mode") == "chat" or settings.get("unattended") or not ist_adapter(root):
-        return []
-    from .tools import _fn
-    return [
-        _fn("adapter_version",
-            "ioBroker adapter: set the new version in package.json, package-lock.json and io-package.json, add the news in all "
-            "languages and the changelog entry in README.md, in one step. Versions used by other open pull requests are avoided. "
-            "If this branch already raised the version, its entry is replaced instead of raising it again.",
-            {"version": {"type": "string", "description": "patch, minor, major or an exact version such as 1.4.0"},
-             "news": {"type": "object", "description": "One short text for users per language, translated by you. Keys: " + ", ".join(SPRACHEN),
-                      "properties": {s: {"type": "string"} for s in SPRACHEN}, "required": list(SPRACHEN)},
-             "changelog": {"type": "array", "items": {"type": "string"},
-                           "description": "Optional: lines for the README changelog in English (default: the English news)"}},
-            ["version", "news"]),
-        _fn("adapter_check",
-            "ioBroker adapter: run the official ioBroker repository checker for the current branch. It checks what is on GitHub, "
-            "so upload first. The app already does this after every upload; call it only when the user asks for it.",
-            {}, [])]
-
-
-def label(name: str, a: dict) -> str:
-    if name == "adapter_version":
-        return sprache.t("Adapter-Version eintragen: {0}", a.get("version", ""))
-    return sprache.t("ioBroker-Repository-Checker")
 
 
 # ---------------------------------------------------------------- JSON im Text ändern
@@ -184,7 +147,7 @@ def _git_datei(root: Path, ref: str, rel: str) -> str | None:
 
 def basis_version(root: Path) -> str | None:
     """Version im Hauptzweig (Stand des letzten Abrufs); None ohne Git."""
-    from . import github as gh
+    from ... import github as gh
     if not gitchat.is_repo(root):
         return None
     zweig = gh.default_branch(root) or "main"

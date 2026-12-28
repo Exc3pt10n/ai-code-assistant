@@ -25,7 +25,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import sprache
+from . import plugins, sprache
 from .project import netzpfad
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -376,20 +376,6 @@ def lint_zeilenenden(changes: dict) -> tuple[str, list[Issue]] | None:
                  "Repair the file in binary mode: replace b'\\r\\r\\n' with b'\\r\\n'.")
            for rel, (old, new) in changes.items() if new and "\r\r\n" in new and "\r\r\n" not in (old or "")]
     return ("Zeilenenden", neu) if neu else None
-
-
-def lint_iobroker(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
-    """ioBroker-Adapter: Versionen, News, Sprachen und Changelog passen noch zusammen?"""
-    from . import iobroker
-    if not any(iobroker.betrifft(rel) for rel in changes) or not iobroker.ist_adapter(root):
-        return None
-
-    def stand(i: int) -> list[Issue]:
-        def lies(rel: str) -> str | None:
-            text = changes[rel][i] if rel in changes else iobroker._lies(root, rel)
-            return text.replace("\r\n", "\n").removeprefix("\ufeff") if text is not None else None
-        return [Issue("ioBroker", rel, zeile, "", text) for rel, zeile, text in iobroker.befunde(root, lies)]
-    return "ioBroker", _new_only(stand(1), stand(0))
 
 
 def lint_php(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
@@ -1169,13 +1155,15 @@ def lint_lsp(root: Path, changes: dict, lines: dict, trust_project: bool = False
 
 def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
           lsp: bool = False, trust_project: bool = False, erlaubt: frozenset[str] | set[str] = frozenset(),
-          hinweise: list[str] | None = None, hoechstens: int = MAX_ISSUES) -> tuple[list[str], list[Issue]]:
+          hinweise: list[str] | None = None, hoechstens: int = MAX_ISSUES,
+          plugins_aus: frozenset = frozenset()) -> tuple[list[str], list[Issue]]:
     """Geänderte Dateien prüfen. changes: Pfad → (alter Inhalt oder None, neuer Inhalt oder None = gelöscht).
     lsp: zusätzlich einen installierten Sprachserver nach Typfehlern fragen.
     trust_project: Werkzeuge aus dem Projektordner (.venv, node_modules/.bin) dürfen laufen – nur im Modus
     „Alles automatisch“; sonst nur Werkzeuge aus dem Suchpfad.
     erlaubt: „cargo“, „mypy“, „dotnet“, wenn der Nutzer diesen Befehl für das Projekt dauerhaft freigegeben hat.
     hinweise: nimmt auf, was für den Nutzer wichtig ist (Prüfer ohne Freigabe ausgelassen).
+    plugins_aus: Kennungen ausgeschalteter Plugins, deren Prüfungen entfallen.
 
     Liefert (benutzte Werkzeuge, neue Probleme). Keine Werkzeuge → ([], [])."""
     root = Path(root)
@@ -1183,7 +1171,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     lines = {rel: changed_lines(old, new) for rel, (old, new) in changes.items() if new is not None}
     used, issues = [], []
     t = trust_project
-    for res in (lint_zeilenenden(changes), lint_iobroker(root, changes), lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
+    for res in (lint_zeilenenden(changes), *plugins.pruefen(root, changes, plugins_aus), lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
                 lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t), lint_ui5(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),

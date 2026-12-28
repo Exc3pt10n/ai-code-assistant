@@ -1951,5 +1951,9 @@
  "Dieser Chat hat bisher {0} gekostet.": "This chat has cost {0} so far.",
  "Kosten": "Cost",
  "an die Ollama-Cloud": "to the Ollama cloud",
- "Kosten {0}": "Cost {0}"
+ "Kosten {0}": "Cost {0}",
+ "Plugins": "Plugins",
+ "Ein Plugin bringt Wissen, Werkzeuge und Prüfungen für ein Fachgebiet mit. Es arbeitet nur in passenden Projekten mit und bleibt überall sonst im Hintergrund. Alle Plugins gehören zu AI Code Assistant und werden mit der App aktualisiert.": "A plugin brings knowledge, tools and checks for one field. It only takes part in matching projects and stays in the background everywhere else. All plugins belong to AI Code Assistant and are updated with the app.",
+ "in diesem Projekt aktiv": "active in this project",
+ "passt nicht zu diesem Projekt": "does not match this project"
 }

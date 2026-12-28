@@ -1,15 +1,18 @@
-"""ioBroker-Adapter (kern/iobroker.py): Version eintragen, Adapter-Dateien prüfen, Repository-Checker."""
+"""ioBroker-Adapter (kern/plugins/iobroker): Version eintragen, Adapter-Dateien prüfen, Repository-Checker."""
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import iobroker, lint  # noqa: E402
+from kern import plugins  # noqa: E402
 from kern.github import GitHubError  # noqa: E402
+from kern.plugins.iobroker import PLUGIN, dateien as iobroker, werkzeuge  # noqa: E402
+from kern.plugins.schnittstelle import App  # noqa: E402
 from kern.project import Project  # noqa: E402
 from kern.tools import Toolbox  # noqa: E402
 from test_core import FakeBackend, run_agent, settings  # noqa: E402
@@ -40,6 +43,19 @@ def _adapter(tmp_path, version="0.2.1", readme=README, **mehr):
     for s in ("en", "de"):
         (root / f"admin/i18n/{s}/translations.json").write_text('{"Host": "Host", "Port": "Port"}', encoding="utf-8")
     return root
+
+
+def _geprueft(root, changes):
+    return next(iter(plugins.pruefen(root, changes)), None)
+
+
+def _faellig(tb, hochgeladen=False):
+    return werkzeuge.pruefung_faellig(App(tb, "iobroker"), hochgeladen)
+
+
+def ersetze(monkeypatch, name, lauf):
+    """Werkzeug des Plugins durch eine Nachstellung ersetzen: lauf(app, **Angaben)."""
+    monkeypatch.setattr(PLUGIN, "werkzeuge", tuple(replace(w, lauf=lauf) if w.name == name else w for w in PLUGIN.werkzeuge))
 
 
 def _git(root, *a):
@@ -102,7 +118,7 @@ def test_version_goes_into_all_files_and_nothing_else_changes(tmp_path):
     kopf = readme.index("### 0.2.2 (")
     assert readme.index("-->") < kopf < readme.index("### 0.2.1 (2026-01-02)")
     assert "- (alt) Fixed A\n- (alt) Fixed B\n\n### 0.2.1" in readme and readme.count("WORK IN PROGRESS") == 1
-    assert lint.lint_iobroker(root, {"package.json": ("{}", (root / "package.json").read_text())}) == ("ioBroker", [])
+    assert _geprueft(root, {"package.json": ("{}", (root / "package.json").read_text())}) == ("ioBroker", [])
 
 
 def test_line_endings_and_undo(tmp_path):
@@ -225,7 +241,7 @@ def _pruefe(root, **neu):
         alt = (root / rel).read_text(encoding="utf-8")
         (root / rel).write_text(fn(alt), encoding="utf-8")
         changes[rel] = (alt, fn(alt))
-    return [f"{i.path}: {i.msg}" for i in lint.lint_iobroker(root, changes)[1]]
+    return [f"{i.path}: {i.msg}" for i in _geprueft(root, changes)[1]]
 
 
 def test_version_raised_in_one_file_only(tmp_path):
@@ -248,17 +264,17 @@ def test_old_findings_and_other_projects_stay_quiet(tmp_path):
     root = _adapter(tmp_path)
     (root / "README.md").write_text("# x\n\n## Changelog\n### 0.1.0 (2020-01-01)\n- a\n", encoding="utf-8")
     assert _pruefe(root, pkg=lambda t: t.replace("{", '{"description": "x",', 1)) == []
-    assert lint.lint_iobroker(root, {"main.js": ("a", "b")}) is None
+    assert _geprueft(root, {"main.js": ("a", "b")}) is None
     (root / "io-package.json").unlink()
-    assert lint.lint_iobroker(root, {"package.json": ("{}", "{}")}) is None
+    assert _geprueft(root, {"package.json": ("{}", "{}")}) is None
 
 
 def test_tools_only_for_adapters(tmp_path):
     root = _adapter(tmp_path)
     s = settings(tmp_path)
-    assert [t["function"]["name"] for t in iobroker.specs(root, s)] == list(iobroker.TOOLS)
-    assert iobroker.specs(tmp_path, s) == []
-    assert iobroker.specs(root, settings(tmp_path, work_mode="chat")) == []
+    assert [t["function"]["name"] for t in plugins.specs(root, s)] == ["adapter_version", "adapter_check"]
+    assert plugins.specs(tmp_path, s) == []
+    assert plugins.specs(root, settings(tmp_path, work_mode="chat")) == []
 
 
 # ---------------------------------------------------------------- Repository-Checker
@@ -313,12 +329,12 @@ def test_checker_runs_once_per_uploaded_state(tmp_path, monkeypatch):
     _repo(root)
     tb = _box(root, FakeGitHub())
     gelaufen = _mit_checker(tb, monkeypatch)
-    assert not tb.adapter_check_faellig()                       # Zweig noch nicht auf GitHub
+    assert not _faellig(tb)                       # Zweig noch nicht auf GitHub
     _git(root, "update-ref", "refs/remotes/origin/fix/a", "HEAD")
-    assert tb.adapter_check_faellig()
+    assert _faellig(tb)
     r = tb.run("adapter_check", {})
     assert not r.ok and "E0036" in r.text and "older than your change" in r.text and len(gelaufen) == 1
-    assert not tb.adapter_check_faellig() and not tb.adapter_check_faellig(True)
+    assert not _faellig(tb) and not _faellig(tb, True)
 
 
 def test_checker_that_fails_is_no_success_and_no_is_no(tmp_path, monkeypatch):
@@ -332,7 +348,7 @@ def test_checker_that_fails_is_no_success_and_no_is_no(tmp_path, monkeypatch):
     tb = _box(root, FakeGitHub())
     _mit_checker(tb, monkeypatch, antwort=ToolResult("no", "abgelehnt", ok=False))
     tb.run("adapter_check", {})
-    assert not tb.adapter_check_faellig(True)
+    assert not _faellig(tb, True)
 
 
 def test_app_starts_the_checker_after_a_push(tmp_path, monkeypatch):
@@ -344,11 +360,11 @@ def test_app_starts_the_checker_after_a_push(tmp_path, monkeypatch):
     monkeypatch.setattr("kern.github.GitHub.repo_name", lambda self, r: "anna/ioBroker.demo")
     gerufen = []
 
-    def check(self):
+    def check(app):
         from kern.tools import ToolResult
         gerufen.append(1)
         return ToolResult("ioBroker repository checker: 1 errors [E0036]", "1 Fehler", ok=False)
-    monkeypatch.setattr(Toolbox, "t_adapter_check", check)
+    ersetze(monkeypatch, "adapter_check", check)
     p = Project(str(root))
     p.refresh()
     be = FakeBackend([("run_command", {"command": "git push -u origin fix/a"}), "Hochgeladen."])
