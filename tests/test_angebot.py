@@ -24,7 +24,7 @@ def app(tmp_path):
     root = tmp_path / "p"
     (root / "büro").mkdir(parents=True)
     (root / PAKET).write_bytes(INHALT)
-    (root / "büro" / "Übersicht 1.csv").write_text("a;b\n", encoding="utf-8")
+    (root / "büro" / "Übersicht 1.csv").write_bytes(b"a;b\n")
     a = App(settings(tmp_path, permission_mode="alles", selftest=False, rule_review=False, num_ctx=32768))
     a.project = Project(str(root))
     a.project.refresh()
