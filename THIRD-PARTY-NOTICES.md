@@ -1,20 +1,44 @@
 # Bestandteile Dritter
 
 Das Windows-Installationsprogramm von AI Code Assistant enthält folgende Fremdkomponenten.
-Sie stehen unter ihren eigenen Lizenzen; die Lizenz von AI Code Assistant (LICENSE) gilt für sie nicht.
+Sie stehen unter ihren eigenen Lizenzen; die Lizenz von AI Code Assistant (LICENSE und kern/lizenzen/AICA.md) gilt für sie nicht.
 
 | Komponente | Lizenz | Quelle |
 |---|---|---|
 | Python (eingebettete Distribution) | Python Software Foundation License | https://www.python.org/ |
 | pywebview | BSD-3-Clause | https://github.com/r0x0r/pywebview |
 | pythonnet (von pywebview unter Windows genutzt) | MIT | https://github.com/pythonnet/pythonnet |
-| clr_loader, proxy_tools, bottle, typing_extensions (Abhängigkeiten von pywebview) | MIT / PSF | jeweilige Projektseiten auf PyPI |
+| clr_loader, bottle, typing_extensions (Abhängigkeiten von pywebview) | MIT / PSF | jeweilige Projektseiten auf PyPI |
+| proxy_tools (Abhängigkeit von pywebview, Code aus Werkzeug, Copyright (c) 2013 Armin Ronacher) | BSD-3-Clause, Text unten (auf PyPI als MIT angegeben) | https://github.com/jtushman/proxy_tools |
 | cffi (Abhängigkeit von clr_loader) | MIT-0 | https://github.com/python-cffi/cffi |
 | pycparser (Abhängigkeit von cffi) | BSD-3-Clause | https://github.com/eliben/pycparser |
 | Microsoft WebView2 SDK (Bibliotheken in pywebview) | BSD-3-Clause (Microsoft) | https://www.nuget.org/packages/Microsoft.Web.WebView2 |
 | sqlglot (SQL-Syntax vieler Dialekte prüfen und annähern) | MIT | https://github.com/tobymao/sqlglot |
 | pyodbc (Datenbanken über ODBC) | MIT-0 | https://github.com/mkleehammer/pyodbc |
+| Microsoft Visual C++ Runtime (in Python und pyodbc) | Lizenzbedingungen von Microsoft, Weitergabe als Laufzeitbibliothek | https://visualstudio.microsoft.com/license-terms/ |
 | Inno Setup (Installationsprogramm) | Inno Setup License | https://jrsoftware.org/isinfo.php |
+
+### Lizenztext zu proxy_tools (BSD-3-Clause)
+
+Copyright (c) 2013 by Armin Ronacher (adapted by Jonathan Tushman 2014). All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+  disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+  disclaimer in the documentation and/or other materials provided with the distribution.
+* The names of the contributors may not be used to endorse or promote products derived from this software without
+  specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Nur auf deinen Wunsch geladen
 

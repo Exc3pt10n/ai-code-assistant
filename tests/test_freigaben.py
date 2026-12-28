@@ -96,3 +96,34 @@ def test_measurement_runs_ignore_remembered_approvals(tmp_path):
     r = _tb(tmp_path, lambda k, d: "nein", unattended=True).run(
         "run_command", {"command": f"{Path(sys.executable).name} a.py"})
     assert not r.ok
+
+
+def test_wide_approval_only_for_known_tools(tmp_path):
+    for c, e in {"npm run build -- --fast": "npm run build", "cargo check --all": "cargo check", "make test": "make test", "go test ./...": "go test",
+                 "git status -s": "git status", "node --check a.js": "node --check"}.items():
+        assert freigaben.entry(c) == e, c
+    for c in ("make -f x.mk test", "make test CC=./x", "go test -toolexec ./x", "go vet -vettool=./x", "rg --pre ./x y", "sort -o a b",
+              "python x.py ../y", "python x.py /etc/passwd", "gradlew test --init-script x", "npm run build --script-shell=./x", "go run x.y/z@latest",
+              "npm config set a b", "pytest --rootdir=/srv/x", "mvn test -Dexec=x", "tar xf a.tar"):
+        assert freigaben.entry(c) in (c, None), c                      # höchstens wörtlich
+        assert _tb(tmp_path, None)._command_key(c) == c, c
+    for c in ("PATH=. pytest", "NODE_OPTIONS=--require=./x npm test", "cmd/c python x.py", "cmd.exe/c dir"):
+        assert freigaben.entry(c) is None, c
+        assert _tb(tmp_path, None)._command_key(c) == c, c
+    freigaben._save({freigaben._key(tmp_path): ["npm config", "go run", "find ."]})      # ältere, zu weite Einträge
+    assert not any(freigaben.allowed(tmp_path, c) for c in ("npm config set a b", "go run x.y/z@latest", "find . -name x"))
+
+
+def test_tasks_started_by_the_app_always_ask(tmp_path):
+    (tmp_path / "a.py").write_text("print(1)\n", encoding="utf-8")
+    c, asked = f"{Path(sys.executable).name} a.py", []
+    freigaben.add(tmp_path, c)
+    tb = _tb(tmp_path, lambda k, d: asked.append(k) or "immer")
+    tb.settings.values["permission_mode"] = "alles"
+    assert tb.run("run_command", {"command": c}).ok and not asked
+    tb.selbst = True
+    assert tb.run("run_command", {"command": c}).ok and asked == ["command"]
+    assert not tb._trust_project() and not tb._erlaubte_pruefer()
+    tb.settings.values["web_mode"] = "erlaubt"
+    tb._permit_web("fetch", "https://example.org/")
+    assert len(asked) == 2

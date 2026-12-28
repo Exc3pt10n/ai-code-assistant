@@ -116,7 +116,7 @@ def install(tools: Path, log=print) -> tuple[bool, str]:
     if not (tools / "package.json").exists():
         (tools / "package.json").write_text('{"name": "aica-abap-unit", "private": true}\n', encoding="utf-8")
     log(sprache.t("Lade den ABAP-Transpiler (npm) …"))
-    r = subprocess.run([_npm(), "install", "--no-audit", "--no-fund", "--loglevel=error",
+    r = subprocess.run([_npm(), "install", "--no-audit", "--no-fund", "--loglevel=error", "--ignore-scripts",
                         f"@abaplint/transpiler-cli@{VERSION}", f"@abaplint/runtime@{VERSION}"],
                        cwd=tools, capture_output=True, text=True, timeout=TIMEOUT,
                        shell=os.name == "nt")

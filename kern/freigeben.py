@@ -149,6 +149,26 @@ def _pruefen(gh: github.GitHub, repo: str, r: dict) -> dict:
     return {"version": version, "commit": commit, "summen": summen, "pruefwert": hashlib.sha256(summen).hexdigest()}
 
 
+def _letzte_freigabe(gh: github.GitHub, repo: str) -> tuple[str, str]:
+    """(Version, Stand), ab dem die Übersicht vergleicht: die neueste veröffentlichte Version mit gültiger Unterschrift. Der
+    Stand kommt aus der Unterschrift und nicht vom Tag, denn der lässt sich auf GitHub verschieben."""
+    if not unterschrift.OEFFENTLICH:
+        letzte, _ = updater.latest_release(repo, gh.token, gh.api)
+        return letzte, letzte
+    alle, _ = gh._req("GET", f"/repos/{repo}/releases?per_page=50")
+    fertig = [r for r in alle if isinstance(r, dict) and not r.get("draft") and re.fullmatch(r"v\d+\.\d+\.\d+", str(r.get("tag_name")))]
+    for r in sorted(fertig, key=lambda r: updater.parse_version(r["tag_name"]), reverse=True):
+        summen, beleg = _anhang(r, updater.PRUEFSUMMEN), _anhang(r, unterschrift.DATEI)
+        if not summen or not beleg:
+            continue
+        roh = [gh._req("GET", f"/repos/{repo}/releases/assets/{int(a['id'])}", accept="application/octet-stream")[0] for a in (beleg, summen)]
+        roh = [x if isinstance(x, bytes) else json.dumps(x).encode() for x in roh]
+        if commit := unterschrift.freigegeben(roh[0], r["tag_name"].lstrip("v"), roh[1]):
+            return r["tag_name"], commit
+    raise FreigabeError(sprache.t("Keine veröffentlichte Version trägt deine Unterschrift. AICA kann deshalb nicht zeigen, was sich "
+                                  "seither geändert hat."))
+
+
 def uebersicht(gh: github.GitHub, repo: str) -> dict:
     """Alles für die Karte in den Einstellungen."""
     if not darf(gh, repo):
@@ -168,8 +188,10 @@ def uebersicht(gh: github.GitHub, repo: str) -> dict:
     try:
         p = _pruefen(gh, repo, r)
         entwurf |= {"commit": p["commit"], "pruefwert": p["pruefwert"]}
-        letzte, _ = updater.latest_release(repo, gh.token, gh.api)
-        v, _ = gh._req("GET", f"/repos/{repo}/compare/{letzte}...{p['commit']}")
+        letzte, ab = _letzte_freigabe(gh, repo)
+        v, _ = gh._req("GET", f"/repos/{repo}/compare/{ab}...{p['commit']}")
+        if v.get("status") not in ("ahead", "identical"):
+            raise FreigabeError(sprache.t("Der Entwurf baut nicht auf der letzten freigegebenen Version auf. Gib ihn nicht frei."))
         commits = v.get("commits") or []
         entwurf |= {"seit": letzte, "anzahl": v.get("total_commits") or len(commits), "url": v.get("html_url") or "",
                     "aenderungen": [str((c.get("commit") or {}).get("message") or "").split("\n")[0][:160]
