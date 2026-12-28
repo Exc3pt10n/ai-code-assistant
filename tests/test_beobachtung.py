@@ -1,9 +1,11 @@
 """Pull-Requests beobachten (kern/beobachtung.py). Alles gegen ein nachgestelltes GitHub, nichts geht ins Netz."""
 import json
+import shutil
 import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -131,11 +133,11 @@ def meldungen(app, sid=None):
 
 
 def runde(app, uhr, sekunden=1000):
-    """Zeit vergehen lassen, nachsehen → Arten der neuen Punkte."""
+    """Zeit vergehen lassen, nachsehen → Arten der neuen Punkte (ohne stille Änderungen an der Karte)."""
     vorher = len(meldungen(app))
     uhr[0] += sekunden
     app.beobachtung.tick()
-    return [p["art"] for e in meldungen(app)[vorher:] for p in e["punkte"]]
+    return [p["art"] for e in meldungen(app)[vorher:] for p in e["punkte"] if not p.get("still")]
 
 
 # ---------------------------------------------------------------- Eingaben
@@ -219,6 +221,58 @@ def test_green_only_when_everything_is_done(app, fake, uhr):
     assert runde(app, uhr) == ["gruen"] and meldungen(app)[-1]["punkte"][0]["abgebrochen"] == 1
 
 
+def test_one_card_for_all_failed_checks_of_a_commit(app, fake, uhr):
+    app.beobachtung.start("7")
+    fake.check(11, "failure", "ci"), fake.check(12, name="Tests (22, ubuntu)"), fake.check(13, name="Stil")
+    fake.kommentar(2, "Schau mal")
+    assert runde(app, uhr) == ["kommentar", "rot"]
+    text, eins = meldungen(app)[-2:]
+    assert "karte" not in text and eins["karte"]               # der Kommentar bleibt stehen, wenn die Karte ersetzt wird
+    fake.check(12, "failure", "Tests (22, ubuntu)")
+    assert runde(app, uhr) == ["rot"]
+    zwei = meldungen(app)[-1]
+    p = zwei["punkte"][0]
+    assert zwei["karte"] == eins["karte"] and p["n"] == 2 and [i["title"] for i in p["items"]] == ["ci", "Tests (22, ubuntu)"]
+    n = len(meldungen(app))
+    fake.check(13, "success", "Stil")                          # nur „Andere laufen noch“ ändert sich
+    assert runde(app, uhr) == [] and len(meldungen(app)) == n + 1
+    p = meldungen(app)[-1]["punkte"][0]
+    assert p["still"] and p["n"] == 2 and not p["laeuft"] and meldungen(app)[-1]["karte"] == eins["karte"]
+    assert runde(app, uhr) == [] and len(meldungen(app)) == n + 1
+    fake.check(21, name="ci"), fake.check(22, name="Tests (22, ubuntu)")       # beide neu gestartet
+    assert runde(app, uhr) == [] and meldungen(app)[-1]["punkte"][0]["n"] == 0
+    fake.check(21, "success", "ci"), fake.check(22, "success", "Tests (22, ubuntu)")
+    assert runde(app, uhr) == ["gruen"] and meldungen(app)[-1]["karte"] == eins["karte"]
+    fake.pr["head"]["sha"] = B
+    fake.check(31, "failure", "ci")
+    assert runde(app, uhr) == ["rot"] and meldungen(app)[-1]["karte"] != eins["karte"]
+
+
+def test_side_bar_says_the_same_as_the_card(app, fake, uhr):
+    app.beobachtung.start("7")
+    wache = app.pr_wache
+    wache.data = {"repo": "original/werkzeug", "number": 7, "title": "", "url": "", "sha": A, "checks": [], "running": 0, "total": 0, "comments": []}
+    fake.check(11, "failure"), fake.check(12, name="Stil")
+    runde(app, uhr)
+    v = wache.view()
+    assert [c["title"] for c in v["checks"]] == ["Tests"] and (v["running"], v["total"]) == (1, 2) and "stand" not in v["checks"][0]
+    wache.data["number"] = 8                                   # ein anderer Pull-Request bleibt unberührt
+    fake.check(12, "failure", "Stil")
+    runde(app, uhr)
+    assert len(wache.view()["checks"]) == 1
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
+def test_variants_of_a_check_share_one_line():
+    js = (Path(beobachtung.__file__).parent / "ui" / "beobachten.js").read_text(encoding="utf-8")
+    teil = js[js.index("const beoVariante"):js.index("function beoGruppe(")]
+    items = [{"id": str(i), "kind": "check", "title": t, "text": x} for i, (t, x) in enumerate([
+        ("ci", ""), ("Tests (22, ubuntu)", ""), ("Tests (24, macos)", ""), ("Bau (22)", ""), ("Tests (26, ubuntu)", "anderer Text"), ("ci", "")])]
+    aus = subprocess.run(["node", "-"], input=f"{teil}\nconsole.log(JSON.stringify(beoGruppen({json.dumps(items)}).map((g) => g.map((i) => i.id))))",
+                         capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    assert json.loads(aus) == [["0"], ["1", "2"], ["3"], ["4"], ["5"]]
+
+
 def test_checks_of_a_fork_wait_for_approval(app, fake, uhr):
     fake.runs = [{"id": 1, "status": "completed", "conclusion": "action_required"}]
     app.beobachtung.start("7")                                 # Nummer: im Fork unbekannt, also im Original
@@ -279,7 +333,7 @@ def test_survives_a_restart_and_reports_what_was_missed(app, fake, uhr, tmp_path
     fake.kommentar(2, "Während die App zu war"), fake.check(11, "failure")
     neu = _app(fake, tmp_path / "werkzeug")
     neu.beobachtung.tick()
-    assert [p["art"] for p in meldungen(neu, sid)[-1]["punkte"]] == ["kommentar", "rot"]
+    assert [p["art"] for e in meldungen(neu, sid)[-2:] for p in e["punkte"]] == ["kommentar", "rot"]
 
 
 def test_damaged_file_does_not_stop_the_app(app, fake):
