@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.31.3 – 28.12.2026
+## 0.31.4 – 28.12.2026
 
 **Verbessert**
 - **Zusammenfassung nach dem Auftrag:** Statt vier Karten untereinander gibt es einen Kasten mit einer Zeile je Punkt. Oben steht das Ergebnis, darunter die geänderten Dateien, die von Befehlen veränderten Dateien und die Aussagekraft der Tests. Ein Klick auf die Zeile zeigt die Einzelheiten. Was du dir ansehen solltest, steht auch zugeklappt da, etwa eine geänderte Testdatei oder Fehler, die kein Test bemerkt.
