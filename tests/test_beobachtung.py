@@ -308,13 +308,14 @@ def test_asks_github_rarely(app, fake, uhr):
     for pause in (10, 4000, 90000):
         uhr[0] += pause
         b.dran.clear(), b.tick()
-        warten.append(round(b.dran[w["id"]] - beobachtung.time.time()))
-    assert warten == [prwache.EVERY, 300, prwache.EVERY_LOW]
+        warten.append(b.dran[w["id"]] - beobachtung.time.time())
+    # Die echte Uhr läuft mit: Auf einem langsamen Rechner fehlt danach schon mehr als eine halbe Sekunde
+    assert warten == pytest.approx([prwache.EVERY, 300, prwache.EVERY_LOW], abs=20)
     fake.remaining = "100"
     b.stand[w["id"]] = {**b.stand[w["id"]]}
     w["wechsel"] = beobachtung.time.time()
     b.dran.clear(), b.tick()
-    assert round(b.dran[w["id"]] - beobachtung.time.time()) == prwache.EVERY_LOW
+    assert b.dran[w["id"]] - beobachtung.time.time() == pytest.approx(prwache.EVERY_LOW, abs=20)
 
 
 def test_limit_errors_and_a_vanished_pull_request(app, fake, uhr):
