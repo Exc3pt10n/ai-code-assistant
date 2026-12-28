@@ -2040,5 +2040,17 @@
  "kein Zweig auf GitHub": "no branch on GitHub",
  "Node.js fehlt": "Node.js is missing",
  "Checker lief nicht durch": "checker did not finish",
- "{0} Fehler, {1} Warnungen, {2} Vorschläge": "{0} {0|error|errors}, {1} {1|warning|warnings}, {2} {2|suggestion|suggestions}"
+ "{0} Fehler, {1} Warnungen, {2} Vorschläge": "{0} {0|error|errors}, {1} {1|warning|warnings}, {2} {2|suggestion|suggestions}",
+ "Starte den Adapter in einem Test-ioBroker": "Start the adapter in a test ioBroker",
+ "geht für diesen Adapter nicht": "not possible for this adapter",
+ "durchgelaufen": "finished",
+ "eingerichtet": "set up",
+ "läuft nicht": "not running",
+ ", {0} Fehler im Protokoll": ", {0} {0|error|errors} in the log",
+ "Danach startet der Adapter ohne Netz, und die App fotografiert seine Einstellungsseite in einem unsichtbaren Browser.": "After that the adapter starts without a network, and the app takes a picture of its settings page in an invisible browser.",
+ "Installieren gescheitert": "installation failed",
+ "ioBroker startet nicht": "ioBroker does not start",
+ "Einstellungsseite von {0}": "Settings page of {0}",
+ "Einstellungsseite im Test-ioBroker": "Settings page in the test ioBroker",
+ "Einstellungen › Arbeitsweise › Linux zum Testen": "Settings › Workflow › Linux for testing"
 }

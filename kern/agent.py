@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, iobroker, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, iobroker, iobroker_lauf, kleinfehler, kosten, linux, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -903,9 +903,9 @@ JETZT_ANTWORTEN = ("[Step limit reached. Do not call any more tools. Answer the 
 IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
-NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
+NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "iobroker_run", "view_page", "git_diff", "git_log", "git_status",
              "read_excel", "check_excel", "db_schema", "db_query"}
-KEIN_LESEN = {"run_command", "run_in_linux", "ask_user"} | PROGRAM_TOOLS
+KEIN_LESEN = {"run_command", "run_in_linux", "iobroker_run", "ask_user"} | PROGRAM_TOOLS
 STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
 NEUE_FEHLER_MAX = 6     # so oft darf ein anderer roter Test an die Stelle des vorigen treten, ohne als Stillstand zu zählen
 NACHPRUEFEN = 3         # Schritte, um eine noch ungeprüfte Änderung zu testen, bevor wegen Stillstand Schluss ist
@@ -1609,6 +1609,12 @@ class Agent:
     def _adapter_specs(self) -> list[dict]:
         return [] if self.free_chat() or self.settings.get("messlauf") else iobroker.specs(self.project.root, self.settings)
 
+    def _iobroker_hinweis(self) -> str:
+        """„Prüfe den Adapter in ioBroker“ (28.12.2026): Das Modell hat nur Dateien gelesen, weil Prüfen nichts installieren darf."""
+        namen = {t["function"]["name"] for t in self._adapter_specs()}
+        return iobroker_lauf.HINWEIS if iobroker_lauf.TOOL in namen else \
+            iobroker_lauf.OHNE_LINUX.format(sprache.t("Einstellungen › Arbeitsweise › Linux zum Testen")) if namen else ""
+
     # ---------- Excel ----------
     def _mappen(self) -> dict[str, Path]:
         """Angehängte Arbeitsmappen dieser Unterhaltung, auch nach dem Wiederöffnen."""
@@ -1942,6 +1948,8 @@ class Agent:
             s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
         if self._adapter_specs():
             s += iobroker.REGEL
+            if linux.an(self.settings):
+                s += iobroker_lauf.REGEL
         s += projektregeln.prompt_block(self.project.root, self._skill_root(), num_ctx)
         self._rules_sig = projektregeln.signature(self.project.root, self._skill_root())
         s += skill_block + notiz_block
@@ -4313,6 +4321,8 @@ class Agent:
                 # Fehlermeldung eingefügt: Stelle im Projekt ohne Modell gefunden – Code gleich mitgeben
                 self.emit({"type": "error_locations", "turn": tid, "items": err_items})
             self._inlined_now = []
+            if not (cmd or kommentare or chat_mode) and iobroker_lauf.gemeint(text):
+                report_note += self._iobroker_hinweis()
             self.history.append({"role": "user", "content": voll + kommentare + skill_block + self._fremd(
                                      nachrichten.block(post) + att_text + at_block + err_block + hist_block + ("" if free else self._context_hint(text, *([issue_text] if issue_text else []))))
                                  + files_note + report_note,
@@ -5396,7 +5406,7 @@ class Agent:
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
                         r = self._run_helper(tid, sid, c["arguments"], calls_stats)
-                    elif report_mode and c["name"] != "run_in_linux" and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS) \
+                    elif report_mode and c["name"] not in ("run_in_linux", "iobroker_run") and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS) \
                             and not (c["name"] in ("edit_file", "write_file") and self.toolbox.auftrag.nur_frage
                                      and not self.settings.get("unattended")):     # dort fragt die App den Nutzer
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "

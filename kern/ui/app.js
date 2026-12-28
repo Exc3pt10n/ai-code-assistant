@@ -3596,7 +3596,7 @@ function handle(ev) {
       } else if (ev.kind === "linux_netz") {
         c.innerHTML = T`<div class="card-title">${ic("search")} Darf dieser Befehl im Linux ins Internet?</div>
           ${klarBox(ev.command)}
-          <div class="explain">Meist geht es darum, Pakete zu laden. Der Befehl kennt die Kopie deines Projekts und erreicht in dieser Zeit auch dein Heimnetz. Danach ist das Netz wieder zu.</div>
+          <div class="explain">Meist geht es darum, Pakete zu laden. Der Befehl kennt die Kopie deines Projekts und erreicht in dieser Zeit auch dein Heimnetz. Danach ist das Netz wieder zu.${ev.zusatz ? " " + klar(ev.zusatz) : ""}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Einmal erlauben</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "sandbox") {
