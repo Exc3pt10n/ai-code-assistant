@@ -2104,6 +2104,7 @@
  "Offene Anträge suchen": "Search for open requests",
  "Version {0} ist noch keine {1} Tage auf npm, so lange bleibt der Antrag liegen. Besser ab {2}.": "Version {0} has been on npm for less than {1} days, the request is left waiting that long. Better from {2}.",
  "Für stable wird ein Test-Thread im ioBroker-Forum mit Rückmeldungen von Nutzern verlangt. Gib seine Adresse mit an: `/submit https://forum.iobroker.net/…`": "Stable requires a test thread in the ioBroker forum with feedback from users. Add its address: `/submit https://forum.iobroker.net/…`",
+ "GitHub hat ihn abgewiesen. Ohne Anmeldung sind dort nur 60 Abfragen je Stunde erlaubt, nach einer Stunde geht es wieder.": "GitHub turned it away. Without a sign-in only 60 requests per hour are allowed there, it works again after an hour.",
  "Der Repository-Checker lief nicht durch, das Ergebnis fehlt.": "The repository checker did not finish, the result is missing.",
  "Es wurde nichts veröffentlicht. Willst du den Antrag so stellen, hänge „trotzdem“ an `/submit` an.": "Nothing was published. If you want to send the request like this, add “anyway” to `/submit`.",
  "Der Antrag passt so nicht: {0}": "The request does not fit like this: {0}",

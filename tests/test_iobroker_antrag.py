@@ -215,7 +215,8 @@ def test_nothing_is_published_without_a_yes(lage):
     ({"latest": _liste("alpha", "demo"), "stable": _liste("alpha", "demo", version="0.2.1")}, "nichts zu beantragen"),
     ({"latest": _liste("alpha", "demo")}, "Test-Thread"),
     ({"checker": "SUMMARY of ISSUES\n [E2001] Bluefox was not found\n"}, "E2001"),
-    ({"checker": "abgestürzt"}, "lief nicht durch")])
+    ({"checker": "abgestürzt"}, "lief nicht durch"),
+    ({"checker": "AxiosError: Request failed with status code 403"}, "60 Abfragen je Stunde")])
 def test_submit_says_what_is_missing(lage, aendern, sagt):
     lage.netz.update(aendern)
     ev, text, _ = lage("/submit")

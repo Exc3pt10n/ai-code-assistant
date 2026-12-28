@@ -71,9 +71,10 @@ def submit(ab: Ablauf, args: str) -> str:
             probleme.append(sprache.t("Für stable wird ein Test-Thread im ioBroker-Forum mit Rückmeldungen von Nutzern verlangt. Gib seine Adresse mit an: `/submit https://forum.iobroker.net/…`"))
         info = g.repo_info(repo) or {}
         voll, haupt = info.get("full_name") or repo, info.get("default_branch") or "main"
-        sauber = ab.schritt(sprache.t("ioBroker-Repository-Checker"), lambda: _checker(app, voll, haupt))
+        sauber, limit = ab.schritt(sprache.t("ioBroker-Repository-Checker"), lambda: _checker(app, voll, haupt))
         if sauber is None:
-            probleme.append(sprache.t("Der Repository-Checker lief nicht durch, das Ergebnis fehlt."))
+            probleme.append(sprache.t("Der Repository-Checker lief nicht durch, das Ergebnis fehlt.")
+                            + (" " + sprache.t("GitHub hat ihn abgewiesen. Ohne Anmeldung sind dort nur 60 Abfragen je Stunde erlaubt, nach einer Stunde geht es wieder.") if limit else ""))
         elif sauber:
             probleme.append(sprache.t("Der Repository-Checker meldet auf {0} {1} Fehler:", haupt, len(sauber)) + "\n" + "\n".join(f"  - {z}" for z in sauber[:10]))
         if probleme and not trotzdem:
@@ -123,16 +124,17 @@ def _offener(g, name: str):
     return treffer, f"#{treffer['number']}" if treffer else sprache.t("keine"), ""
 
 
-def _checker(app, repo: str, zweig: str) -> tuple[list[str] | None, str, str]:
-    """Fehler auf dem Hauptzweig, None = kein Ergebnis."""
+def _checker(app, repo: str, zweig: str) -> tuple[tuple[list[str] | None, bool], str, str]:
+    """(Fehler auf dem Hauptzweig, None = kein Ergebnis; von GitHub abgewiesen?)"""
     befehl = dateien.checker_befehl(repo, zweig)
     if not befehl or not shutil.which("npx"):
-        return None, sprache.t("Node.js fehlt"), ""
+        return (None, False), sprache.t("Node.js fehlt"), ""
     _, aus, nein = app.befehl(befehl, 300)
     funde = None if nein else dateien.checker_lesen(aus)
     if funde is None:
-        return None, sprache.t("abgelehnt") if nein else sprache.t("Checker lief nicht durch"), app.verdecken(aus[-3000:])
-    return funde["E"], sprache.t("{0} Fehler, {1} Warnungen, {2} Vorschläge", len(funde["E"]), len(funde["W"]), len(funde["S"])), "\n".join(sum(funde.values(), []))
+        limit = bool(re.search(r"status code (403|429)", aus))
+        return (None, limit), sprache.t("abgelehnt") if nein else sprache.t("Checker lief nicht durch"), app.verdecken(aus[-3000:])
+    return (funde["E"], False), sprache.t("{0} Fehler, {1} Warnungen, {2} Vorschläge", len(funde["E"]), len(funde["W"]), len(funde["S"])), "\n".join(sum(funde.values(), []))
 
 
 def _aenderung(name, repo, haupt, common, latest, stable, npm, s) -> tuple[str, str, str]:
