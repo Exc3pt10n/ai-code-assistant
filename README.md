@@ -332,7 +332,7 @@ kern/
   diagnose.py   Fehlerbericht als ZIP (ohne Schlüssel)
   changelog.py  liest CHANGELOG.md (englisch: kern/CHANGELOG.en.md) für „Was ist neu“ und die Release-Notizen
   aufgaben/     Aufgabensammlung: je Aufgabe aufgabe.json, start/ (Startprojekt), pruefung/ (versteckte Prüfung)
-  lizenzen/     Lizenzvorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
+  lizenzen/     Lizenz der App (AICA.md, AGPL-3.0) und Vorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
   sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)
   updater.py    Auto-Update von GitHub
   unterschrift.py  Unterschrift für Updates prüfen, freigeben.py: Versionen unterschreiben (nur Herausgeber)
@@ -354,7 +354,15 @@ AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` 
 
 ## Lizenz
 
-Copyright 2026 Sebastian Jansen. AI Code Assistant ist Open Source unter der **Apache-Lizenz 2.0**: Du darfst die
-Software frei nutzen, verändern und weitergeben, auch kommerziell. Beim Weitergeben gehören der Lizenztext und die
-Urheberhinweise dazu, geänderte Dateien müssen als geändert gekennzeichnet sein. Maßgeblich ist [LICENSE](LICENSE),
-Fremdkomponenten stehen in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright (C) 2026 Sebastian Jansen. Ab Version 0.30.85 steht AI Code Assistant unter der
+**GNU Affero General Public License, Version 3 (AGPL-3.0)** und bleibt damit Open Source.
+
+- **Nutzen:** frei, privat und in der Firma.
+- **Weitergeben oder verändert über ein Netzwerk anbieten:** nur unter der AGPL, mit Quelltext.
+- **In ein nicht offenes Produkt einbauen:** dafür brauchst du eine kostenpflichtige **Firmenlizenz**.
+  Anfragen bitte über ein [Issue](https://github.com/Exc3pt10n/ai-code-assistant/issues) (öffentlich).
+- **Code, den die App in deinen Projekten schreibt,** fällt nicht unter diese Lizenz.
+
+Einzelheiten und Zusatzerlaubnisse stehen in [kern/lizenzen/AICA.md](kern/lizenzen/AICA.md), der volle Lizenztext in
+[LICENSE](LICENSE), Fremdkomponenten in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Was bis 0.30.84 unter der
+Apache-Lizenz 2.0 veröffentlicht wurde, bleibt unter dieser Lizenz. Wer Code beitragen möchte, öffnet bitte zuerst ein Issue.
