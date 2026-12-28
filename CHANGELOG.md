@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.31.5 – 28.12.2026
+
+**Verbessert**
+- **Beobachtete Pull-Requests:** Die Liste zeigt nur noch, was gerade beobachtet wird. Zusammengeführte, geschlossene und beendete Pull-Requests stehen eingeklappt darunter, unter „Erledigte“.
+
 ## 0.31.4 – 28.12.2026
 
 **Verbessert**

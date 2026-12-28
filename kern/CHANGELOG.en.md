@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.31.5 – December 28, 2026
+
+**Improved**
+- **Watched pull requests:** the list only shows what is being watched right now. Merged, closed and stopped pull requests are collapsed below, under “Finished”.
+
 ## 0.31.4 – December 28, 2026
 
 **Improved**
