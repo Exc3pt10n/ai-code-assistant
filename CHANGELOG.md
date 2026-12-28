@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.34.0 – 28.12.2026
+
+**Neu**
+- **Plugins für Fachgebiete:** Unter Einstellungen › Plugins siehst du, welche Fachgebiete AICA mitbringt, was sie können und ob sie im geöffneten Projekt mitarbeiten. Jedes lässt sich abschalten. Den Anfang macht ioBroker, SAP folgt. An den ioBroker-Werkzeugen selbst ändert sich nichts. Alle Plugins kommen mit AICA; fremde Plugins lädt die App nicht.
+
 ## 0.33.0 – 28.12.2026
 
 **Neu**

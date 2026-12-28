@@ -15,7 +15,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import checkpoint, gitchat, hook_ereignisse, lint, prpruefung, sprache
+from . import checkpoint, gitchat, hook_ereignisse, lint, plugins, prpruefung, sprache
 from .backends import BackendError, Cancelled, ToolsUnsupported, geduldig_chat, viel_platz
 from .github import SECRET_PATTERNS, GitHubError, default_branch
 
@@ -692,7 +692,7 @@ class Pruefung:
             aend[rel] = (alt, neu)
         namen, funde = lint.check(a.project.root, aend, lsp=bool(a.settings.get("language_server", True)),
                                   trust_project=a.toolbox._trust_project(), erlaubt=a.toolbox._erlaubte_pruefer(),
-                                  hoechstens=5000)
+                                  hoechstens=5000, plugins_aus=plugins.aus(a.settings))
         self.format = len([f for f in funde if f.code in _NUR_FORM])
         funde = [f for f in funde if f.code not in _NUR_FORM]
         n = len(funde)

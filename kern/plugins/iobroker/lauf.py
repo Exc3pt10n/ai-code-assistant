@@ -17,9 +17,10 @@ import subprocess
 import threading
 from pathlib import Path
 
-from . import linux, sprache
-from .iobroker import _json, _lies
-from .project import NO_WINDOW
+from ... import linux, sprache
+from ...project import NO_WINDOW
+from ..schnittstelle import funktion
+from .dateien import _json, _lies
 
 TOOL = "iobroker_run"
 PORT = 8081                     # Admin im Container
@@ -55,17 +56,16 @@ def gemeint(text: str) -> bool:
 
 
 def spec() -> dict:
-    from .tools import _fn
-    return _fn(TOOL,
-               "ioBroker adapter: package the current files like for npm, install them with js-controller and admin in the throwaway Linux, "
-               "start one instance and report whether it runs, its log, its data points and a screenshot of its settings page. Takes one to "
-               "five minutes. The user is asked before packages are downloaded. There is no network while the adapter runs: real devices "
-               "and cloud services cannot be reached, so connection errors to them are expected. To test against a simulated device, start "
-               "it first with run_in_linux in the background (not on ports 8081, 9000 or 9001) and pass its address in settings.",
-               {"settings": {"type": "object", "description": "Optional: values for the instance settings (native in io-package.json) that "
-                                                              "differ from the defaults"},
-                "seconds": {"type": "integer", "description": f"How long the adapter runs before it is evaluated, default {DAUER}, max {DAUER_MAX}"}},
-               [])
+    return funktion(TOOL,
+                    "ioBroker adapter: package the current files like for npm, install them with js-controller and admin in the throwaway Linux, "
+                    "start one instance and report whether it runs, its log, its data points and a screenshot of its settings page. Takes one to "
+                    "five minutes. The user is asked before packages are downloaded. There is no network while the adapter runs: real devices "
+                    "and cloud services cannot be reached, so connection errors to them are expected. To test against a simulated device, start "
+                    "it first with run_in_linux in the background (not on ports 8081, 9000 or 9001) and pass its address in settings.",
+                    {"settings": {"type": "object", "description": "Optional: values for the instance settings (native in io-package.json) that "
+                                                                   "differ from the defaults"},
+                     "seconds": {"type": "integer", "description": f"How long the adapter runs before it is evaluated, default {DAUER}, max {DAUER_MAX}"}},
+                    [])
 
 
 def label() -> str:

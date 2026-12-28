@@ -111,6 +111,7 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
+  puzzle: '<path d="M10 4a2 2 0 1 1 4 0v2h4v4h1a2 2 0 1 1 0 4h-1v6H5v-6h1a2 2 0 1 0 0-4H5V6h5z"/>',
   plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0V8ZM12 18v4"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
@@ -1617,7 +1618,7 @@ async function githubPicker() {
 const SETTINGS_NAV = [
   ["", [["allgemein", T("Allgemein"), "settings"], ["modell", T("Modell"), "cpu"], ["arbeitsweise", T("Arbeitsweise"), "list"],
     ["internet", T("Internet"), "globe"], ["github", T("Git und GitHub"), "branch"], ["sprachen", T("Programmiersprachen"), "code"]]],
-  [T("Erweiterungen"), [["skills", T("Skills"), "file"], ["rollen", T("Helfer-Rollen"), "search"], ["datenbank", T("Datenbank"), "database"], ["mcp", T("MCP-Server"), "plug"]]],
+  [T("Erweiterungen"), [["plugins", T("Plugins"), "puzzle"], ["skills", T("Skills"), "file"], ["rollen", T("Helfer-Rollen"), "search"], ["datenbank", T("Datenbank"), "database"], ["mcp", T("MCP-Server"), "plug"]]],
   ["", [["info", T("Über und Hilfe"), "info"]]],
 ];
 const SETTINGS_PAGES = SETTINGS_NAV.flatMap(([, pages]) => pages);
@@ -1745,6 +1746,11 @@ function settingsPage(tab) {
     return T`<div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
         Rechner installiert sind – fehlende kannst du nachinstallieren.</div>
       <div id="langBox" class="lang-box"><div class="set-help">Wird geprüft …</div></div>`;
+  }
+  if (tab === "plugins") {
+    return T`<div class="set-help">Ein Plugin bringt Wissen, Werkzeuge und Prüfungen für ein Fachgebiet mit. Es arbeitet nur in passenden
+        Projekten mit und bleibt überall sonst im Hintergrund. Alle Plugins gehören zu AI Code Assistant und werden mit der App aktualisiert.</div>
+      <div id="pluginBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "skills") {
     return T`<div class="set-help">Ein Skill ist ein Ordner mit einer Anleitung (<code>SKILL.md</code>). Das Modell sieht Name und
@@ -1976,6 +1982,26 @@ async function fillDb() {
       sync(); $("dbName").focus();
     };
   });
+}
+
+// Plugins (kern/plugins): was sie können, ob sie im offenen Projekt mitarbeiten, An/Aus. Namen und Texte kommen übersetzt vom Kern.
+async function fillPlugins(data) {
+  const box = $("pluginBox");
+  let d = data;
+  try { d = d || await api("/api/plugins", {}); } catch (e) { d = null; }
+  if (!box || !box.isConnected) return;
+  if (!d) { box.innerHTML = T`<div class="set-help">Konnte nicht geladen werden.</div>`; return; }
+  const stand = (p) => !p.an ? T("ausgeschaltet") : !d.projekt ? "" : p.passt ? T`<span class="ok">in diesem Projekt aktiv</span>` : T("passt nicht zu diesem Projekt");
+  box.innerHTML = d.plugins.map((p) => `<div class="mcp-card" data-id="${esc(p.id)}">
+      <div class="mcp-head"><label class="mcp-on"><input type="checkbox" ${p.an ? "checked" : ""}> <b>${esc(p.name)}</b></label>
+        <span class="mcp-state">${stand(p)}</span></div>
+      <div class="set-help">${esc(p.beschreibung)}<ul>${p.kann.map((k) => `<li>${esc(k)}</li>`).join("")}</ul></div></div>`).join("");
+  box.querySelectorAll(".mcp-card input").forEach((i) => (i.onchange = async () => {
+    const id = i.closest(".mcp-card").dataset.id;
+    try { await fillPlugins(await api("/api/plugins/switch", { id, on: i.checked })); } catch (e) { toast(e.message); await fillPlugins(); }
+    const neu = [...$("pluginBox").querySelectorAll(".mcp-card")].find((c) => c.dataset.id === id);
+    if (neu) neu.querySelector("input").focus();
+  }));
 }
 
 // H1: Skills – Übersicht mit An/Aus und Freigabe
@@ -2226,6 +2252,7 @@ function renderSettingsTab() {
   if ($("sModels")) $("sModels").onclick = () => { closeModal(); openModels(); };
   if ($("langBox")) fillLanguages();
   if ($("linuxBox")) fillLinux();
+  if ($("pluginBox")) fillPlugins();
   if ($("skillBox")) fillSkills();
   if ($("rollenBox")) fillRollen();
   if ($("dbBox")) fillDb();
@@ -3003,7 +3030,7 @@ function zeigeAntwort(t, offen = false) {
 
 // ---------- Arbeitsblock: alle Schritte eines Abschnitts zusammengeklappt, oben eine Live-Statuszeile ----------
 const READ_TOOLS = /^(read_file|github_read)$/;
-const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter|move_symbol|extract_function|restore_file|adapter_version)$/;
+const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter|move_symbol|extract_function|restore_file)$/;
 
 function workOpen(t) {
   if (t.work && !t.work.done) return t.work;
@@ -3319,6 +3346,7 @@ function handle(ev) {
       w.steps += 1;
       w.tools = w.tools || {};
       w.tools[ev.step] = ev.tool || "";
+      if (ev.aendert) (w.aendert = w.aendert || new Set()).add(ev.step);      // Werkzeug eines Plugins, das Dateien ändert
       if (ev.tool === "view_page") w.page = true;
       workStatus(w, ev.label + " …");
       const s = el("div", "step");
@@ -3355,7 +3383,7 @@ function handle(ev) {
       if (tw && tw.tools && ev.step in tw.tools) {
         const tool = tw.tools[ev.step], label = s.querySelector(".step-label").textContent;
         if (!ev.ok && !base) tw.failed += 1;
-        if (CHANGE_TOOLS_UI.test(tool)) { if (ev.ok) tw.changed.add(label); }      // abgelehnt: nichts geändert
+        if (CHANGE_TOOLS_UI.test(tool) || (tw.aendert && tw.aendert.has(ev.step))) { if (ev.ok) tw.changed.add(label); }      // abgelehnt: nichts geändert
         else if (tool === "run_command") tw.cmds += 1;
         else if (READ_TOOLS.test(tool)) tw.read.add(label);
       }

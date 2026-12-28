@@ -167,7 +167,7 @@ def verbunden(tmp_path, netz):
 def test_every_git_call_goes_through_one_module():
     """Wer git anders startet, umgeht den Schutz. Neue Aufrufe bitte mit gitsicher.run."""
     funde = []
-    for f in sorted((ROOT / "kern").glob("*.py")):
+    for f in sorted([*(ROOT / "kern").glob("*.py"), *(ROOT / "kern/plugins").rglob("*.py")]):
         if f.name in ("gitsicher.py", "werkzeuge.py"):       # werkzeuge.py sucht nur Installationsprogramme
             continue
         baum = ast.parse(f.read_text(encoding="utf-8"))
@@ -413,7 +413,7 @@ def test_scheduled_worktree_leaves_the_nested_project_out(tmp_path):
 
 def test_no_exception_for_foreign_folders():
     """safe.directory hebt den Schutz von git gegen Ordner anderer Benutzer auf."""
-    for f in (ROOT / "kern").glob("*.py"):
+    for f in [*(ROOT / "kern").glob("*.py"), *(ROOT / "kern/plugins").rglob("*.py")]:
         assert "safe.directory=" not in f.read_text(encoding="utf-8"), f.name
 
 
