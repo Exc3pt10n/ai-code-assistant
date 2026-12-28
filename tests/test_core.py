@@ -1738,10 +1738,16 @@ def test_push_to_public_repo_checks_only_new_content(tmp_path, monkeypatch):
     assert gh.push_changes(a, "c")["committed"] == 1
 
 
-def test_eigene_lizenz_ist_apache():
+def test_eigene_lizenz_ist_agpl():
+    import hashlib
     from kern import github, updater
     wurzel = Path(__file__).resolve().parent.parent
-    assert (wurzel / "LICENSE").read_text(encoding="utf-8") == github.license_text("apache", "Sebastian Jansen", 2026)
+    # unveränderter Originaltext von gnu.org/licenses/agpl-3.0.txt; die Fassung in kern/ kommt auch bei Updates alter Versionen mit
+    for f in (wurzel / "LICENSE", github.LICENSE_DIR / "AGPL-3.0.txt"):
+        assert hashlib.sha256(f.read_bytes()).hexdigest() == "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0", f
+    assert github.license_info(wurzel)["kind"] == "andere"          # nicht als Apache, MIT oder proprietär erkannt
+    zusatz = (github.LICENSE_DIR / "AICA.md").read_text(encoding="utf-8")
+    assert "Additional permissions under section 7" in zusatz and "Commercial license" in zusatz
     assert updater._wird_aktualisiert("LICENSE") and updater._wird_aktualisiert("THIRD-PARTY-NOTICES.md")
 
 

@@ -301,3 +301,13 @@ def test_accepted_correction_replaces_the_right_note(root):
     neu = notizen.speichern(root, "Tests mit npm run test:js", alt["id"], "modell", "fremder Text")["notiz"]
     notizen.annehmen(root, neu["id"])
     assert [(n["id"], n["text"]) for n in notizen.alle(root)] == [(1, "Port 3000"), (alt["id"], "Tests mit npm run test:js")]
+
+
+def test_unattended_runs_only_get_notes_the_user_accepted(root):
+    n = notizen.speichern(root, "Tests laufen mit make pruefen", von="modell")["notiz"]
+    notizen.speichern(root, "Von mir", von="nutzer")
+    assert [x["text"] for x in notizen.gueltige(root, True)] == ["Von mir"] and len(notizen.gueltige(root)) == 2
+    notizen.annehmen(root, n["id"])
+    assert len(notizen.gueltige(root, True)) == 2
+    notizen.speichern(root, "Tests laufen mit make anders", n["id"], von="modell")       # geändert: Zustimmung gilt nicht weiter
+    assert len(notizen.gueltige(root, True)) == 1

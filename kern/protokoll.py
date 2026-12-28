@@ -19,7 +19,7 @@ from pathlib import Path
 LOG = logging.getLogger("kern")
 _TOKEN = re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 # Zugangsdaten in einer Adresse: http://name:passwort@rechner
-_URL_LOGIN = re.compile(r"""(?<=://)(?:[^/\s:@"'<>]{1,200}:[^/\s@"'<>]{1,200}|[^/\s:@"'<>]{16,200})@""")
+_URL_LOGIN = re.compile(r"""(?<=://)(?:[^/\s:@"'<>]{0,200}:[^/\s@"'<>]{1,200}|[^/\s:@"'<>]{16,200})@""")
 MIN_LEN = 8                 # Kürzeres nicht ersetzen: sonst würden auch gewöhnliche Wörter unleserlich
 _secrets: set[str] = set()
 _kurz: set[str] = set()

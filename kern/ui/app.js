@@ -1738,7 +1738,7 @@ function settingsPage(tab) {
           more: T("Die Meldungen erscheinen in der Unterhaltung. Das Beobachten braucht kein KI-Modell. Andere Pull-Requests beobachtest du mit /watch und der Nummer oder Adresse.") })
         + setSwitch("sPrFix", st.pr_beheben !== false, { title: T("Rote Prüfungen selbst beheben"),
           short: T("Wird eine Prüfung an deinem beobachteten Pull-Request rot, startet ein Auftrag. Hochgeladen wird nichts."),
-          more: T("Nur an eigenen Pull-Requests und je hochgeladenem Stand einmal. Die Unterhaltung muss auf dem Zweig des Pull-Requests offen sein. Es gelten die Rechte, die du am Eingabefeld gewählt hast; bei „Nur lesen“ startet nichts. Kommentare lösen nie einen Auftrag aus.") }));
+          more: T("Nur an eigenen Pull-Requests und je hochgeladenem Stand einmal. Die Unterhaltung muss auf dem Zweig des Pull-Requests offen sein. Das gilt in deinen eigenen Repositorys; in anderen zeigt die App nur „Beheben“. Vor jedem Befehl fragt AICA dabei nach, auch bei „Alles ohne Nachfrage“. Bei „Nur lesen“ startet nichts. Kommentare lösen nie einen Auftrag aus.") }));
   }
   if (tab === "sprachen") {
     return T`<div class="set-help">Was AI Code Assistant pro Sprache prüft. Geprüft wird nur mit Werkzeugen, die auf diesem
@@ -1781,7 +1781,9 @@ function settingsPage(tab) {
     + setBlock(T("Tastenkürzel"), `<div class="set-pad set-grid set-keys">${[["Enter", T("Senden")], [T("Shift+Enter"), T("Neue Zeile")], [T("Strg+N"), T("Neuer Chat")],
       ["Esc", T("Dialog schließen")], [T("Strg+Mausrad"), T("Oberfläche größer/kleiner")], [T("Strg+0"), T("Normale Größe")], [T("Strg+Umschalt+M"), T("Code/Chat umschalten")]]
       .map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`)
-    + setBlock(T("Lizenz"), T`<div class="set-pad"><div class="set-help">© 2026 Sebastian Jansen. Open Source unter der Apache-Lizenz 2.0 – Einzelheiten in der Lizenzdatei.
+    + setBlock(T("Lizenz"), T`<div class="set-pad"><div class="set-help">© 2026 Sebastian Jansen. Open Source unter der GNU AGPL, Version 3. Du darfst die App unter dieser Lizenz weitergeben, ohne Gewährleistung.
+      Für den Einbau in nicht offene Produkte gibt es eine kostenpflichtige Firmenlizenz.
+      <a href="https://github.com/Exc3pt10n/ai-code-assistant" target="_blank" rel="noopener">Quelltext und Einzelheiten auf GitHub</a>.
       Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.</div>
       <div class="diag-row"><button class="btn small" data-notice="license">Lizenz zeigen</button>
         <button class="btn small" data-notice="third">Bestandteile Dritter</button></div></div>`);

@@ -29,7 +29,9 @@ from . import sprache
 WIN = os.name == "nt"
 NO_WINDOW = 0x08000000 if WIN else 0
 UA = {"User-Agent": "AI-Code-Assistant (Werkzeuge einrichten)"}
-NPM_PACKAGES = ["pyright", "typescript-language-server", "typescript@5", "intelephense", "@abaplint/cli"]
+# Feste Fassungen, dieselben wie in den Tests: Eine frisch untergeschobene erreicht so niemanden
+NPM_PACKAGES = ["pyright@1.1.414", "typescript-language-server@6.1.0", "typescript@5.9.3", "intelephense@1.18.5", "@abaplint/cli@2.120.138"]
+NPM_SCHUTZ = ["--ignore-scripts"]          # keins der Pakete braucht ein Installationsskript
 NPM_BINS = ["pyright-langserver", "typescript-language-server", "intelephense", "abaplint"]
 NODE_INDEX = "https://nodejs.org/dist/index.json"
 PHP_INDEX = "https://windows.php.net/downloads/releases/releases.json"
@@ -38,6 +40,7 @@ GIT_RELEASE = "https://api.github.com/repos/git-for-windows/git/releases/latest"
 DOTNET_INDEX = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 PYTHON_INDEX = "https://api.nuget.org/v3-flatcontainer/python/index.json"
 PYTHON_REG = "https://api.nuget.org/v3/registration5-semver1/python/{v}.json"
+CSHARP_LS = "0.30.0"
 CSHARP_LS_INDEX = "https://api.nuget.org/v3-flatcontainer/csharp-ls/index.json"
 VCREDIST = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 TIMEOUT = 60
@@ -334,7 +337,7 @@ def install_npm(log, progress) -> str:
     prefix = base() / "npm"
     prefix.mkdir(parents=True, exist_ok=True)
     r = _run([npm, "install", "-g", "--prefix", str(prefix), "--no-audit", "--no-fund", "--loglevel=error",
-              *NPM_PACKAGES], shell=WIN)
+              *NPM_SCHUTZ, *NPM_PACKAGES], shell=WIN)
     if r.returncode != 0:
         raise ToolError(sprache.t("npm install ist fehlgeschlagen: ") + (r.stderr or r.stdout).strip()[-500:])
     return sprache.t("Sprachserver und abaplint")
@@ -504,14 +507,16 @@ def install_csharp_ls(log, progress) -> str:
         versions = json.loads(_get(CSHARP_LS_INDEX)).get("versions") or []
     except (OSError, ValueError):
         versions = []
-    tries = [None] + [v for v in reversed(versions) if "-" not in v][:12]
+    def nr(v):
+        return tuple(int(x) for x in re.findall(r"\d+", v))
+    tries = [CSHARP_LS] + [v for v in reversed(versions) if "-" not in v and nr(v) < nr(CSHARP_LS)][:12]
     last = ""
     for v in tries:
         cmd = [dotnet, "tool", "install", "csharp-ls", "--tool-path", str(base() / "dotnet-tools")]
-        r = _run(cmd + (["--version", v] if v else []), timeout=900)
+        r = _run([*cmd, "--version", v], timeout=900)
         out = r.stdout + r.stderr
         if r.returncode == 0 or "already installed" in out:
-            return sprache.t("C#-Sprachserver") + (f" {v}" if v else "")
+            return sprache.t("C#-Sprachserver") + f" {v}"
         last = out.strip()[-500:]
         if not re.search(r"DotnetToolSettings|not compatible|requires|framework|NETSDK", out, re.I):
             break                                   # anderer Fehler (z. B. kein Netz) – nicht weiter raten

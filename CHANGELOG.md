@@ -20,6 +20,26 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - Reguläre Ausdrücke mit Anführungszeichen in JavaScript brachten das Umbenennen durcheinander, Stellen dahinter blieben stehen.
 
+## 0.30.85 – 28.12.2026
+
+**Lizenz**
+- **Neue Lizenz:** AI Code Assistant steht ab dieser Version unter der **GNU AGPL, Version 3** statt unter der Apache-Lizenz 2.0. Die App bleibt Open Source, und du darfst sie weiter frei nutzen, privat und in der Firma. Wer sie weitergibt oder verändert über ein Netzwerk anbietet, muss den Quelltext unter derselben Lizenz mitgeben.
+- **Firmenlizenz:** Wer die App in ein nicht offenes Produkt einbauen will, braucht dafür eine kostenpflichtige Lizenz.
+- **Dein Code bleibt deiner:** Was die App in deinen Projekten schreibt, fällt nicht unter ihre Lizenz.
+- **Ältere Versionen:** Was bis 0.30.84 unter der Apache-Lizenz 2.0 veröffentlicht wurde, bleibt unter dieser Lizenz.
+- **Bestandteile Dritter:** Die Liste nennt jetzt auch die Laufzeitbibliotheken von Microsoft und die richtige Lizenz von proxy_tools.
+
+## 0.30.84 – 28.12.2026
+
+**Verbessert**
+- **Sicherheit:** Eine unabhängige Prüfung hat Schwachstellen gefunden, diese Version behebt die wichtigen. Betroffen sind Git-Ordner aus fremder Hand, präparierte Excel-Dateien und die Freigabe neuer Versionen.
+- **Zugangsdaten bei Cloud-Modellen:** Die App findet Dateien wie `.env` jetzt in allen Unterordnern und verdeckt mehr Arten von Zugangsdaten darin.
+- **„Immer erlauben“:** Mit wechselnden Angaben dahinter gilt es nur noch für Testläufer, Übersetzer, Projektskripte, einfache git-Befehle und bis zum Neustart für das Installieren mit npm, .NET und Composer. Bei allem anderen merkt sich die App genau den einen Befehl. Manche früheren Freigaben fragen deshalb noch einmal.
+- **Git-Befehle, die Arbeit verwerfen,** erkennt die App in mehr Schreibweisen und fragt vorher nach.
+- **Rote Prüfungen selbst beheben:** Von allein startet das nur noch in deinen eigenen Repositorys, und dabei fragt AICA vor jedem Befehl.
+- **Notizen in geplanten Läufen:** Dort gelten nur Notizen, die du geschrieben oder übernommen hast. Übernehmen kannst du sie im Fenster „Notizen zum Projekt“.
+- **Prüfwerkzeuge** installiert die App in festen, getesteten Fassungen.
+
 ## 0.30.83 – 28.12.2026
 
 **Neu**

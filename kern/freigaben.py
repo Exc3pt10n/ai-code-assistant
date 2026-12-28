@@ -2,7 +2,9 @@
 
 Gespeichert im Datenordner der App, NICHT im Projekt: ein heruntergeladenes Projekt soll sich
 keine Freigaben selbst mitbringen können. Gemerkt werden nur harmlose, eindeutige Befehle –
-nie Löschen, Hochladen, Netz, Shells oder Code direkt auf der Befehlszeile.
+nie Löschen, Hochladen, Netz, Shells oder Code direkt auf der Befehlszeile. Mit wechselnden Angaben dahinter gelten nur
+Testläufer, Übersetzer, lesende git-Befehle und Skripte des Projekts (`breit`), alles andere nur wörtlich: Viele harmlose
+Programme starten mit dem passenden Schalter andere oder schreiben irgendwohin.
 """
 from __future__ import annotations
 
@@ -71,7 +73,8 @@ def _words(command: str) -> list[str]:
 
 
 def programmname(wort: str) -> str:
-    """„"C:\\Program Files\\Git\\git.exe"“ → „git“"""
+    """„"C:\\Program Files\\Git\\git.exe"“ → „git“, „cmd/c“ → „cmd“"""
+    wort = re.sub(r"(?i)^((?:.*[\\/])?(?:cmd|start|call)(?:\.exe)?)/[a-z?]\b.*", r"\1", wort)
     return re.sub(r"\.(exe|cmd|bat|com)$", "", wort.replace('"', "").replace("'", "").replace("\\", "/").rsplit("/", 1)[-1].lower())
 
 
@@ -120,9 +123,53 @@ def nur_woertlich(command: str) -> bool:
     return p in _NEVER and p not in ("npx", "pnpx", "bunx") or p in ("pip", "pip3", "uv", "poetry", "pipx", "gem")
 
 
+# „Immer“ gilt hier auch mit anderen Angaben dahinter
+_BREIT = re.compile(
+    r"(?:python|python3|py) (?:-m (?:pytest|unittest|mypy|ruff|flake8|pylint|black|isort|compileall|coverage)|[^-\s]\S*)"
+    r"|(?:php|node) (?:-l|--syntax-check|--check|--test|[^-\s]\S*(?: \S+)?)|(?:ruby|perl) [^-\s]\S*"
+    r"|(?:npm|pnpm|yarn|bun|composer) (?:test|start|run \S+|run-script \S+)|deno (?:test|check|lint|fmt)"
+    r"|dotnet (?:test|build|run|format|clean)|cargo (?:test|build|check|clippy|fmt|run|bench|doc)|go (?:test|build|vet|fmt)"
+    r"|(?:mvn|mvnw|gradle|gradlew) (?:test|verify|compile|package|build|check|clean)|make [\w.-]+"
+    r"|git (?:status|diff|log|show|add|commit|blame|ls-files|shortlog|describe|rev-parse)"
+    r"|(?:pytest|phpunit|phpstan|pyright|jest|vitest|mocha|tsc|eslint|stylelint|prettier|mypy|ruff|flake8|pylint|black|isort|ctest|rspec|abaplint)(?: .*)?", re.I)
+# Angaben, die aus dem Projekt hinausführen oder ein anderes Programm, Makefile oder eine andere Einstellung einsetzen
+_ENG = re.compile(r"://|(?:^|[=,:/\\])\.\.(?:$|[/\\])|(?:^|=)(?:~|[a-z]:[\\/]|\\\\|/[^/:=]+/)|^--?(?:exec|toolexec|vettool|script-shell|init-script|"
+                  r"config|eval|file|makefile|directory)(?:=|$)", re.I)
+
+
+_PRUEFER = {"tsc", "eslint", "prettier", "stylelint", "jest", "vitest", "mocha", "pyright", "abaplint"}      # auch über npx, bis zum Neustart
+
+
+def breit(command: str) -> bool:
+    """Darf „Immer“ auch für denselben Befehl mit anderen Angaben gelten?"""
+    w = _words(str(command).strip())
+    if not w or "=" in w[0]:
+        return False                                # „PATH=. pytest“: Die Umgebung bestimmt, was wirklich startet
+    p, w = programmname(w[0]), w[:1] + w[_schalter(w)[0]:]
+    skript = len(w) and re.match(r"\.[\\/]", w[0]) or p in ("gradlew", "mvnw")
+    if not skript and not _BREIT.fullmatch(" ".join([p, *w[1:3 if len(w) > 2 and (w[1] == "-m" or w[1].lower() in _DISPATCH) else 2]])):
+        return False
+    if any(_ENG.search(x) for x in w[1:]):
+        return False
+    if p == "make":
+        return not any(x.startswith("-") and not re.fullmatch(r"-[jksn]\d*", x) or "=" in x for x in w[1:])
+    return p not in ("mvn", "mvnw", "gradle", "gradlew") or not any(re.search(r"^-(?:I|D|P)|^[^-].*:.*:|^exec:", x) for x in w[1:])
+
+
+def sitzung(command: str) -> bool:
+    """Darf „Immer“ bis zum Neustart für die ersten Wörter gelten? Zusätzlich zu `breit` beim Installieren mit npm und Co.: Dort
+    fragt sonst jedes Paket einzeln."""
+    w = _words(str(command).strip())
+    if len(w) > 1 and w[0].lower() == "npx" and not w[1].startswith("-") and w[1].lower() in _PRUEFER:
+        return breit(" ".join(w[1:]))
+    return breit(command) or bool(w) and "=" not in w[0] and not any(_ENG.search(x) or x.startswith("-") for x in w[1:]) and bool(
+        re.fullmatch(r"(?:npm|pnpm|yarn) (?:i|install|add|ci)|dotnet (?:add|restore)|composer (?:install|require)",
+                     " ".join([programmname(w[0]), *w[1:2]]), re.I))
+
+
 def entry(command: str) -> str | None:
-    """Was sich dauerhaft merken ließe: die ersten zwei Wörter (z. B. „dotnet test“,
-    „php vendor/bin/phpunit“, „python -m pytest“), oder None, wenn der Befehl nie dauerhaft gelten darf."""
+    """Was sich dauerhaft merken ließe: bei Testläufern und Ähnlichem die ersten zwei Wörter (z. B. „dotnet test“,
+    „php vendor/bin/phpunit“, „python -m pytest“), sonst der ganze Befehl. None, wenn er nie dauerhaft gelten darf."""
     command = str(command).strip()
     if not command or VERKETTET.search(command):
         return None                                 # verkettete Befehle, Umleitungen: nur einzeln erlauben
@@ -130,7 +177,7 @@ def entry(command: str) -> str | None:
     if not w:
         return None
     prog = programmname(w[0])
-    if prog in _NEVER or weit(command):
+    if prog in _NEVER or "=" in w[0] or weit(command):
         return None
     w = w[:1] + w[_schalter(w)[0]:]
     if any(x.lower() in _INLINE for x in w[1:]):
@@ -141,11 +188,11 @@ def entry(command: str) -> str | None:
         e = " ".join(w[:2])
     if _NEVER_SUB.match(" ".join([prog, *e.split(" ")[1:]])) or ".." in e or re.match(r"^[a-z]:|^/|^~", e.split(" ", 1)[-1], re.I) and len(w) > 1:
         return None                                 # Netz/Installieren; Pfade außerhalb des Projekts
-    return e
+    return e if breit(command) else command
 
 
 def matches(e: str, command: str) -> bool:
-    """Passt der Befehl zu einer gemerkten Freigabe? Gleicher Anfang, keine Verkettung."""
+    """Passt der Befehl zu einer gemerkten Freigabe? Alte, zu weite Einträge passen nie."""
     got = entry(command)
     return bool(got) and got == e
 

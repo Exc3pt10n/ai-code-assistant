@@ -181,7 +181,8 @@ def test_passwords_are_hidden():
 
 def test_hostile_source_is_fast():
     start = time.time()
-    for boese in ('Range("' * 20000, "ws." * 30000, "Cells(" * 20000, "[" * 50000, "x = " + "1 _\n" * 20000, "Const " + "a=1," * 20000, "Password " * 20000, "((" * 40000):
+    for boese in ('Range("' * 20000, "ws." * 30000, "Cells(" * 20000, "[" * 50000, "x = " + "1 _\n" * 20000, "Const " + "a=1," * 20000, "Password " * 20000, "((" * 40000,
+                 "pwd" * 40000, "Protect" + " " * 80000):
         mk.prozeduren([vba.Modul("M", f"Sub A()\n{boese}\nEnd Sub")], {})
     assert time.time() - start < 10
 
