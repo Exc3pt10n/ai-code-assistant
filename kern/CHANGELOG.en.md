@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.87 – December 28, 2026
+
+**New**
+- **The app fixes small mistakes itself:** If the model forgets an import in Python and there is exactly one possible source, the app adds it, even before tests run. For TypeScript this happens at the end of the task through the language server, for JavaScript only with ESLint and a tsconfig or jsconfig in the project. So far the model needed an extra round for this.
+- **Tidying up at the end:** If the change made an import in Python unnecessary, the app removes it. If a file followed the project's formatting rules before (ruff, black, prettier, ESLint), it does so again afterwards. Prettier and ESLint from the project folder only run with “Everything without asking”.
+- **When in doubt, nothing:** If there are several possible sources, the model decides as before. After each fix the app checks again and takes the fix back if it causes a new problem. The chat says what was fixed, and “Undo” covers it.
+
 ## 0.30.86 – December 28, 2026
 
 **Improved**

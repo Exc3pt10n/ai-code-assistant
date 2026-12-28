@@ -1860,5 +1860,9 @@
  "schon erledigt": "already done",
  "überschreibt eine Methode von {0}": "overrides a method of {0}",
  "„{0}“ hat in Python eine feste Bedeutung": "“{0}” has a fixed meaning in Python",
- "Die Klasse erbt von {0} aus einer Bibliothek. Falls diese die Methode unter dem alten Namen aufruft, nimm das Umbenennen zurück.": "The class inherits from {0}, which comes from a library. If that library calls the method by its old name, undo the rename."
+ "Die Klasse erbt von {0} aus einer Bibliothek. Falls diese die Methode unter dem alten Namen aufruft, nimm das Umbenennen zurück.": "The class inherits from {0}, which comes from a library. If that library calls the method by its old name, undo the rename.",
+ "Import ergänzt: {0}": "added import: {0}",
+ "Format korrigiert ({0})": "corrected format ({0})",
+ "unbenutzten Import entfernt: {0}": "removed unused import: {0}",
+ "Selbst behoben, ohne das Modell: {0}.": "Fixed by the app itself, without the model: {0}."
 }

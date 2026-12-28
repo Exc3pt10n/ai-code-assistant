@@ -898,6 +898,7 @@ class Toolbox:
         self.programs.verbergen = self._hide_token
         self._linux: linux.Linux | None = None       # Wegwerf-Linux dieses Projekts, startet beim ersten Befehl
         self._linux_gewarnt = False
+        self.klein_abgelehnt: set[str] = set()                 # Kleinigkeiten, die der Nutzer nicht behoben haben will (Diff)
         self.halb_umbenannt: dict[tuple[str, str], str] = {}    # (alt, neu) → Datei, in der das Modell den Namen von Hand änderte
         self.rename_wahl: list[tuple[str, str, int, str]] = []  # letztes Umbenennen war mehrdeutig: (Art, Datei, Zeile, Text)
         self.rename_rest = ""                                   # was das letzte Umbenennen offen ließ, für den Nutzer
@@ -1708,6 +1709,26 @@ class Toolbox:
                           f"{listing}{notiz}\n{diff[-3000:]}",
                           sprache.t("{0} Stellen in {1} Dateien", plan.total, len(plan.files)), diff=diff,
                           detail=listing + ("\n" + self.rename_rest if self.rename_rest else ""))
+
+    def kleinfehler_schreiben(self, texte: dict[str, str], zurueck: bool = False) -> bool:
+        """Von der App behobene Kleinigkeiten schreiben. Nur Dateien, die dieser Auftrag schon geändert hat; „Rückgängig“ und
+        die Änderungsliste umfassen sie damit. zurueck: eine eigene Korrektur ohne Rückfrage wieder entfernen."""
+        if not texte or any(rel not in self.changes.originals for rel in texte):
+            return False
+        roh = {rel: decode_text(self.project.resolve_schreiben(rel).read_bytes()) for rel in texte}
+        neu = {rel: t.replace("\r\n", "\n") for rel, t in texte.items()}
+        diff = "\n".join(_diff(raw.replace("\r\n", "\n"), neu[rel], rel) for rel, (raw, _enc) in roh.items())
+        if not zurueck:
+            if diff in self.klein_abgelehnt:
+                return False
+            if not self._permit_edit(next(iter(texte)) if len(texte) == 1 else sprache.t("{0} Dateien", len(texte)), diff):
+                self.klein_abgelehnt.add(diff)
+                return False
+        for rel, (raw, enc) in roh.items():
+            self._remember(rel)
+            self.project.resolve_schreiben(rel).write_bytes(encode_text(raw, neu[rel], enc))
+        self._server_stand(list(texte))
+        return True
 
     def _server_stand(self, dateien: list[str]) -> None:
         """Laufenden Sprachservern den neuen Inhalt geschriebener Dateien nennen; sie sehen sonst weiter den alten."""
