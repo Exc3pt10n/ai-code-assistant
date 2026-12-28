@@ -433,26 +433,22 @@ def lint_dotnet(root: Path, changes: dict, trust_project: bool = False) -> tuple
     return "dotnet build", issues
 
 
+def sql_dialekt(root: Path, rel: str, text: str) -> str | None:
+    """Dialekt einer SQL-Datei; verrät sie ihn nicht selbst, zählt der des Projekts."""
+    from . import sqldialekt
+    return sqldialekt.detect(text, rel) or sqldialekt.project_dialect(
+        root, list(_sources(root, (".sql",) + sqldialekt.HANA_EXT, 80)) + [r for r in os.listdir(root) if r.endswith((".db", ".sqlite"))])
+
+
 def lint_sql(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
-    """SQL-Syntax im erkannten Dialekt (sqlglot) bzw. SQLScript-Prüfung für HANA, auch in AMDP-Methoden
-    von ABAP-Klassen (Sprint 10, D2).
+    """SQL-Syntax im erkannten Dialekt (sqlglot, Sprint 10, D2). SQLScript für HANA prüft ein Plugin.
     Nur neue Fehler – der Parser kennt nicht jede Besonderheit, alter Code soll keinen Alarm auslösen."""
-    from . import sqldialekt, sqlscript
-    files = [r for r in changes if changes[r][1] is not None and not _is_selftest(r)
-             and (sqldialekt.is_sql_file(r) or r.lower().endswith(".abap") and sqlscript.ist_amdp(changes[r][1]))]
-    if not files:
-        return None
-    proj = None
+    from . import sqldialekt
+    files = [r for r in changes if changes[r][1] is not None and not _is_selftest(r) and sqldialekt.is_sql_file(r)]
     names, new = [], []
     for rel in files:
         old, text = changes[rel]
-        d = "hana" if rel.lower().endswith(".abap") else sqldialekt.detect(text, rel)
-        if d is None:
-            if proj is None:
-                proj = sqldialekt.project_dialect(root, list(_sources(root, (".sql",) + sqldialekt.HANA_EXT, 80))
-                                                  + [r for r in os.listdir(root) if r.endswith((".db", ".sqlite"))]) \
-                    or ""
-            d = proj or None
+        d = sql_dialekt(root, rel, text)
         res = sqldialekt.check(text, d)
         if res is None:
             continue
@@ -468,23 +464,18 @@ def lint_sql(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     return (", ".join(names), new) if names else None
 
 
-def vorher_schon(root: Path, changes: dict) -> list[Issue]:
-    """Fehler in geänderten SQLScript-Dateien, die schon vor dem Auftrag da waren und noch da sind.
+def vorher_schon(changes: dict, plugins_aus=frozenset()) -> list[Issue]:
+    """Fehler in geänderten Dateien, die schon vor dem Auftrag da waren und noch da sind.
 
     `check` nennt nur neue Fehler. Sollte das Modell eine kaputte Prozedur reparieren, hieß es darum „keine neuen Probleme“,
-    obwohl ISNULL() noch darin stand (27.12.2026). Nur für die eigene SQLScript-Prüfung, sie meldet selten zu Unrecht."""
-    from . import sqldialekt, sqlscript
+    obwohl ISNULL() noch darin stand (27.12.2026). Nur für die Dateiprüfungen der Plugins, sie melden selten zu Unrecht."""
     out = []
     for rel, (old, new) in changes.items():
         if old is None or new is None or _is_selftest(rel):
             continue
-        if rel.lower().endswith(".abap"):
-            if not sqlscript.ist_amdp(new):
-                continue
-        elif not sqldialekt.is_sql_file(rel) or sqldialekt.detect(new, rel) != "hana":
-            continue
-        res = sqldialekt.check(new, "hana")
-        out += [Issue(res[0], rel, ln, "", msg) for ln, msg in res[1]] if res else []
+        for p in plugins.angeschaltet(plugins_aus):
+            if name := p.dateipruefung(None, rel, new):
+                out += [Issue(name, rel, ln, "", msg) for ln, msg in p.dateifehler(rel, new)]
     return out[:MAX_ISSUES]
 
 
@@ -696,27 +687,6 @@ def lint_eslint(root: Path, changes: dict, lines: dict, trust_project: bool = Fa
                     " ".join(str(m.get("message") or "").split()), _eslint_fix(m, (changes.get(rel) or ("", ""))[1] or ""))
               for f in data for m in f.get("messages") or [] if m.get("severity") == 2]
     return "eslint", [i for i in issues if _in_changes(i, lines) and not _altes_zeilenende(i, changes)]
-
-
-def lint_ui5(root: Path, changes: dict, lines: dict, trust_project: bool = False) -> tuple[str, list[Issue]] | None:
-    """UI5-Linter von SAP: veraltete Aufrufe und globale Zugriffe. Nur wenn das Projekt ihn selbst mitbringt: Er installiert
-    @sapui5/types mit, und dessen Lizenz (SAP Developer License) soll die App niemandem ungefragt auf den PC holen."""
-    from . import ui5
-    files = [r for r in changes if r.lower().endswith(ui5.ENDUNGEN) and changes[r][1] is not None]
-    exe = root / "node_modules" / ".bin" / ("ui5lint.cmd" if os.name == "nt" else "ui5lint")
-    if not trust_project or not files or not exe.is_file():
-        return None
-    out = _run([str(exe), "--format", "json", *files], root, timeout=TIMEOUT * 2)
-    if out is None:
-        return None
-    try:
-        data = json.loads(out[out.index("["):out.rindex("]") + 1])
-    except ValueError:
-        return None
-    issues = [Issue("ui5lint", _rel(root, f.get("filePath") or ""), int(m.get("line") or 0), m.get("ruleId") or "",
-                    " ".join(str(m.get("message") or "").split()))
-              for f in data for m in f.get("messages") or [] if m.get("severity") == 2]
-    return "ui5lint", [i for i in issues if _in_changes(i, lines)]
 
 
 # ---------------------------------------------------------------- Go / Rust
@@ -1173,10 +1143,10 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     t = trust_project
     for res in (lint_zeilenenden(changes), *plugins.pruefen(root, changes, plugins_aus), lint_exports(root, changes), lint_calls(root, changes), lint_ruff(root, changes, t),
                 lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
-                lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t), lint_ui5(root, changes, lines, t),
+                lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),
                 lint_php(root, changes),
-                lint_dotnet(root, changes, t), lint_sql(root, changes), lint_abap(root, changes, t), lint_abap_files(root, changes),
+                lint_dotnet(root, changes, t), *plugins.pruefer(root, changes, lines, t, plugins_aus), lint_sql(root, changes), lint_abap(root, changes, t), lint_abap_files(root, changes),
                 lint_lsp(root, changes, lines, t, ("cs",) if "dotnet" in erlaubt else ()) if lsp else None):
         if res is None:
             continue

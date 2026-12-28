@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -1768,10 +1768,13 @@ class Agent:
     def _find_quellen(self) -> list:
         """Was zum Nachschlagen vorliegt. Der Modellvergleich bleibt ohne, damit alte Messwerte vergleichbar sind, außer bei
         den UI5-Aufgaben (nachschlagen_messen): Sie zeigen, was das Nachschlagen bringt."""
-        self._quellen_stand = nachschlagen.stand()
+        self._quellen_stand = self._nachschlagen_stand()
         if self._ohne_quellen():
             return []
-        return nachschlagen.quellen(self.project.root)
+        return nachschlagen.quellen(self.project.root, plugins.aus(self.settings))
+
+    def _nachschlagen_stand(self) -> tuple:
+        return nachschlagen.stand(), plugins.aus(self.settings)
 
     def _ohne_quellen(self) -> bool:
         return bool(self.free_chat() or (self.settings.get("unattended") and not self.settings.get("lauf")
@@ -1782,7 +1785,7 @@ class Agent:
         if self.free_chat() or self.settings.get("unattended") or self.__dict__.get("_quellen_gesagt"):
             return
         self._quellen_gesagt = True
-        fehlt = nachschlagen.fehlend(self.project.root)
+        fehlt = nachschlagen.fehlend(self.project.root, plugins.aus(self.settings))
         if fehlt:
             self.emit({"type": "notice", "turn": tid, "text": sprache.t(
                 "Zum Nachschlagen fehlt: {0}. Ohne das kann das Modell Namen daraus nicht prüfen. "
@@ -1792,15 +1795,15 @@ class Agent:
     def _unbekannte_namen(self, nur_neue: bool = True) -> list:
         """Neu geschriebene Hooks, Funktionen, Schlüssel, schema.org-Typen, UI5-Controls und SAP-Namen, die dort nicht stehen."""
         quellen = list(self._quellen)
-        if not any(q.art == "ui5" for q in quellen) and not self._ohne_quellen() \
-                and any(r.lower().endswith(ui5.XML) for r in list(self.toolbox.changes.originals)):
-            quellen += nachschlagen.ui5_quellen(self.project.root)      # neue App: Am Anfang war der Ordner noch leer
+        for w in [] if self._ohne_quellen() else plugins.werke(plugins.aus(self.settings)):
+            if not any(q.werk is w for q in quellen) and any(r.lower().endswith(w.anlass) for r in list(self.toolbox.changes.originals)):
+                quellen += nachschlagen.werk_quelle(w, self.project.root)      # neues Projekt: Am Anfang war der Ordner noch leer
         if not any(q.art == "abap" for q in quellen) and not self._ohne_quellen() \
                 and any(r.lower().endswith(".abap") for r in list(self.toolbox.changes.originals)):
             quellen += nachschlagen.abap_quellen(self.project.root)
         arten = {q.art for q in quellen}
         endungen = ((".php",) if "wp" in arten else ()) + (schemaorg.ENDUNGEN if "schema" in arten else ()) \
-            + (ui5.ENDUNGEN if "ui5" in arten else ()) + ((".abap",) if "abap" in arten else ())
+            + tuple(x for q in quellen if q.werk for x in q.werk.endungen) + ((".abap",) if "abap" in arten else ())
         if not endungen:
             return []
         aend = {}
@@ -2556,38 +2559,28 @@ class Agent:
                 runnable = True
         return [] if runnable else list(dict.fromkeys(langs))
 
-    def _hat_amdp(self, files) -> bool:
-        """Enthält eine der ABAP-Dateien SQLScript? Höchstens 60 Dateien lesen, große Projekte sollen nicht warten."""
-        for rel in [f for f in files if f.lower().endswith(".abap")][:60]:
-            try:
-                if sqlscript.ist_amdp(self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")[:200000]):
-                    return True
-            except (OSError, ValueError):
-                continue
-        return False
-
     def _language_note(self) -> str:
-        """SQL-Dialekt und ABAP-Hinweis für die Systemanweisung (Sprint 10, D1)."""
+        """SQL-Dialekt, ABAP-Hinweis und Sprachregeln der Plugins für die Systemanweisung (Sprint 10, D1)."""
         files = list(self.project.files)
-        out = ""
+        out, d = "", None
         if any(sqldialekt.is_sql_file(f) for f in files):
             d = sqldialekt.project_dialect(self.project.root, files)
             if d:
                 out += (f" SQL dialect of this project: {sqldialekt.NAMES[d]} – write SQL for exactly this dialect "
                         "(its data types, functions and procedure syntax).")
-                if d == "hana":
-                    out += sqlscript.HINWEIS
         if any(f.lower().endswith(".abap") for f in files):
             out += (" ABAP-Unit tests run locally (abaplint transpiler with open-abap, no SAP system): test classes "
                     "go into <class>.clas.testclasses.abap; SAP tables and standard function modules are not "
                     "available there." if abapunit.ready() else
                     " ABAP cannot run here (no SAP system); AI Code Assistant checks syntax offline, so write code "
                     "that activates without errors.")
-            if self._hat_amdp(files):
-                out += sqlscript.HINWEIS_AMDP + ("" if sqlscript.HINWEIS in out else sqlscript.HINWEIS)
-        if any(f.lower().endswith(ui5.XML) for f in files):
-            out += ui5.HINWEIS
-        return out
+
+        def lies(rel: str) -> str | None:
+            try:
+                return self.project.resolve(rel).read_text(encoding="utf-8", errors="replace")[:200000]
+            except (OSError, ValueError):
+                return None
+        return out + plugins.sprachregeln(self.settings, files, lies, d)
 
     _TEST_CASE_RE = re.compile(r"^\s*(?:async\s+)?def\s+test_|\[(?:Fact|Theory|Test|TestMethod)\b|"
                                r"\b(?:it|test)\s*\(\s*['\"`]|function\s+test\w*\s*\(|@Test\b", re.M)
@@ -4221,7 +4214,7 @@ class Agent:
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
                     or skills.signature(self._skills) != skills.signature(skills_now) \
-                    or self._quellen_stand != nachschlagen.stand() \
+                    or self._quellen_stand != self._nachschlagen_stand() \
                     or self._notizen.veraltet(self._skill_root(), self.settings, self.history) \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
                         != projektregeln.signature(self.project.root, self._skill_root())):
@@ -4976,7 +4969,7 @@ class Agent:
                                 tools=", ".join(used), issues=self._fremd("\n".join(i.text() for i in issues)))})
                             self.emit({"type": "text_end", "turn": tid})
                             continue
-                        alte = [] if issues or lint_vorher or report_mode else lint.vorher_schon(self.project.root, self._lint_stand)
+                        alte = [] if issues or lint_vorher or report_mode else lint.vorher_schon(self._lint_stand, plugins.aus(self.settings))
                         if alte:
                             lint_vorher = True
                             self.history.append({"role": "assistant", "content": visible})

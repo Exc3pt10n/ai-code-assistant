@@ -8,7 +8,7 @@ etwas zum Nachsehen, ohne Internet:
 * für WordPress-Plugins und -Themes den Quelltext von WordPress und den verwendeten Plugins. Er liegt nie im Projekt;
   die App lädt ihn auf Wunsch unter „Werkzeuge einrichten“ nach `<Datenordner>/werkzeuge/nachschlagen/`.
 * für Projekte mit strukturierten Daten die Typen und Angaben von schema.org (schemaorg.py), auf demselben Weg geladen
-* für UI5-Projekte die Controls von OpenUI5 mit Eigenschaften und Ereignissen (ui5.py), ebenso
+* was Plugins für ihr Gebiet beisteuern (schnittstelle.Nachschlagewerk), etwa OpenUI5, ebenso
 
 `run_tool` beantwortet Fragen des Modells, `pruefe` sieht neu geschriebene PHP-Zeilen auf Namen durch, die es im Quelltext
 von WordPress oder dem Plugin nicht gibt. Gemeldet wird nur, wozu es einen sehr ähnlichen echten Namen gibt.
@@ -29,7 +29,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import abapnamen, schemaorg, sprache, ui5
+from . import abapnamen, plugins, schemaorg, sprache
 
 TOOL = "lookup_api"
 FORMAT = 1                      # Aufbau von index.json
@@ -59,8 +59,9 @@ class Quelle:
     name: str
     version: str
     ordner: Path
-    art: str                                        # js, py, php, cs, „wp“ (Quelltext mit Index), „schema“, „ui5“ oder „abap“
+    art: str                                        # js, py, php, cs, „wp“ (Quelltext mit Index), „schema“, „abap“ oder „werk“ (Plugin)
     dateien: list[Path] | None = field(default=None, repr=False)
+    werk: plugins.Nachschlagewerk | None = field(default=None, repr=False)
 
     @property
     def titel(self) -> str:
@@ -76,16 +77,17 @@ def basis() -> Path:
     return werkzeuge.base() / "nachschlagen"
 
 
-def bedarf(root) -> list[str]:
+def bedarf(root, plugins_aus=frozenset()) -> list[str]:
     """Was braucht dieses Projekt zum Nachschlagen? WordPress samt verwendeten Plugins, schema.org, OpenUI5, SAP-Standard oder nichts."""
     if root is None:
         return []
-    return _wp_bedarf(Path(root)) + [m.SLUG for m in (schemaorg, ui5, abapnamen) if m.gebraucht(root)]
+    return _wp_bedarf(Path(root)) + [m.SLUG for m in (schemaorg,) if m.gebraucht(root)] \
+        + [w.slug for w in plugins.werke(plugins_aus) if w.gebraucht(root)] + [m.SLUG for m in (abapnamen,) if m.gebraucht(root)]
 
 
 def anzeige(slug: str) -> str:
-    return {"wordpress": "WordPress", schemaorg.SLUG: "schema.org", ui5.SLUG: "OpenUI5",
-            abapnamen.SLUG: sprache.t("SAP-Standard (ABAP)")}.get(slug, slug)
+    return {"wordpress": "WordPress", schemaorg.SLUG: "schema.org", abapnamen.SLUG: sprache.t("SAP-Standard (ABAP)"),
+            **{w.slug: w.name for w in plugins.werke()}}.get(slug, slug)
 
 
 def _wp_bedarf(root: Path) -> list[str]:
@@ -104,7 +106,7 @@ def _wp_bedarf(root: Path) -> list[str]:
         if kopf:
             da.update(s for s in (x.strip().lower() for x in kopf.group(1).split(",")) if _SLUG.match(s))
         da.update(slug for slug, m in muster.items() if slug not in da and m.search(text))
-    return ["wordpress", *sorted(da - {"wordpress", schemaorg.SLUG, ui5.SLUG, abapnamen.SLUG})]
+    return ["wordpress", *sorted(da - {"wordpress", schemaorg.SLUG, abapnamen.SLUG} - {w.slug for w in plugins.werke()})]
 
 
 def stand() -> tuple:
@@ -119,8 +121,8 @@ def vorhanden(slug: str) -> bool:
     return bool(_SLUG.match(slug)) and (basis() / slug / "quelle.json").is_file()
 
 
-def fehlend(root) -> list[str]:
-    return [s for s in bedarf(root) if not vorhanden(s)]
+def fehlend(root, plugins_aus=frozenset()) -> list[str]:
+    return [s for s in bedarf(root, plugins_aus) if not vorhanden(s)]
 
 
 def _php_dateien(root: Path):
@@ -156,8 +158,8 @@ def laden(slugs: list[str], log=print, progress=None) -> str:
         if not _SLUG.match(slug):
             continue
         fort = lambda x, i=i: progress((i + x) / len(slugs)) if progress else None  # noqa: E731
-        if eigen := next((m for m in (schemaorg, ui5, abapnamen) if m.SLUG == slug), None):
-            fertig.append(eigen.laden(basis() / slug, log, fort))
+        if holen := {**{m.SLUG: m.laden for m in (schemaorg, abapnamen)}, **{w.slug: w.laden for w in plugins.werke()}}.get(slug):
+            fertig.append(holen(basis() / slug, log, fort))
         else:
             fertig.append(_core_laden(log, fort) if slug == "wordpress" else _plugin_laden(slug, log, fort))
     return ", ".join(fertig)
@@ -351,11 +353,12 @@ def index(q: Quelle) -> dict:
 
 
 # ------------------------------------------------------------------------------------------ Quellen eines Projekts
-def quellen(root) -> list[Quelle]:
+def quellen(root, plugins_aus=frozenset()) -> list[Quelle]:
     """Was liegt für dieses Projekt zum Nachschlagen auf dem PC? Nur unmittelbar eingetragene Pakete."""
     root = Path(root)
     out: list[Quelle] = []
-    for f in (_wp_quellen, _schema_quellen, ui5_quellen, abap_quellen, _js_quellen, _php_quellen, _py_quellen, _cs_quellen):
+    werke = [lambda r, w=w: werk_quelle(w, r) for w in plugins.werke(plugins_aus)]
+    for f in (_wp_quellen, _schema_quellen, *werke, abap_quellen, _js_quellen, _php_quellen, _py_quellen, _cs_quellen):
         try:
             out += f(root)
         except (OSError, ValueError, AttributeError, TypeError):
@@ -398,11 +401,11 @@ def _schema_quellen(root: Path) -> list[Quelle]:
     return [Quelle("schema.org", str(_json(d / "quelle.json").get("version") or ""), d, "schema")]
 
 
-def ui5_quellen(root: Path) -> list[Quelle]:
-    if not vorhanden(ui5.SLUG) or not ui5.gebraucht(root):
+def werk_quelle(werk: plugins.Nachschlagewerk, root: Path) -> list[Quelle]:
+    if not vorhanden(werk.slug) or not werk.gebraucht(root):
         return []
-    d = basis() / ui5.SLUG
-    return [Quelle("OpenUI5", str(_json(d / "quelle.json").get("version") or ""), d, "ui5")]
+    d = basis() / werk.slug
+    return [Quelle(werk.name, str(_json(d / "quelle.json").get("version") or ""), d, "werk", werk=werk)]
 
 
 def abap_quellen(root: Path) -> list[Quelle]:
@@ -571,8 +574,8 @@ def run_tool(da: list[Quelle], args: dict, stop=lambda: False):
             f, a = _wp_nachsehen(q, name if name in index(q)["hooks"] else kern)
         elif q.art == "schema":
             f, a = schemaorg.nachsehen(q.ordner, q.titel, re.split(r"[/:.#]", kern)[-1] or kern)
-        elif q.art == "ui5":
-            f, a = ui5.nachsehen(q.ordner, q.titel, name)
+        elif q.werk:
+            f, a = q.werk.nachsehen(q.ordner, q.titel, name)
         elif q.art == "abap":
             f, a = abapnamen.nachsehen(q.ordner, q.titel, name)
         else:
@@ -760,10 +763,10 @@ def _kuerzel(indexe: list[dict]) -> dict[str, int]:
 
 
 def pruefe(aenderungen: dict[str, tuple[str | None, str]], da: list[Quelle], projekt: dict[str, str], root=None) -> list[Fund]:
-    """Neue Zeilen gegen das, was zum Nachschlagen vorliegt: schema.org, OpenUI5, SAP-Standard und, bei PHP, WordPress samt Plugins."""
+    """Neue Zeilen gegen das, was zum Nachschlagen vorliegt: schema.org, Werke der Plugins, SAP-Standard und, bei PHP, WordPress samt Plugins."""
     return _wp_pruefe(aenderungen, da, projekt) + [
         f for q in da if q.art == "schema" for f in schemaorg.pruefe(aenderungen, q.ordner)] + [
-        f for q in da if q.art == "ui5" for f in ui5.pruefe(aenderungen, q.ordner, root)] + [
+        f for q in da if q.werk for f in q.werk.pruefe(aenderungen, q.ordner, root)] + [
         f for q in da if q.art == "abap" for f in abapnamen.pruefe(aenderungen, q.ordner, root)]
 
 

@@ -5,6 +5,7 @@ Wert eine `App`. Alles, was eine Zustimmung braucht (Dateien ändern, Befehle, I
 im Kern, nie im Plugin."""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -36,6 +37,20 @@ class Abbruch(Exception):
 
 
 @dataclass(frozen=True)
+class Nachschlagewerk:
+    """Namen einer Bibliothek, die AICA auf Wunsch lädt. Das Modell schlägt darin nach, und die App prüft neuen Code dagegen."""
+    slug: str                               # Kennung und Ordnername, klein: a-z, 0-9 und Bindestrich
+    name: str                               # Eigenname, wird nicht übersetzt
+    mb: int                                 # ungefähre Größe des Downloads
+    endungen: tuple[str, ...]               # diese Dateien prüft `pruefe`
+    anlass: tuple[str, ...]                 # entsteht so eine Datei in einem neuen Projekt, ist das Werk dabei
+    gebraucht: Callable                     # gebraucht(root) → bool
+    laden: Callable                         # laden(ordner, log, fortschritt) → „Name Version“; legt dort quelle.json mit name und version an
+    nachsehen: Callable                     # nachsehen(ordner, titel, name) → (Funde als Text, ähnliche Namen als (Name, Ort))
+    pruefe: Callable                        # pruefe({Datei: (vorher, jetzt)}, ordner, root) → [nachschlagen.Fund], nur zu neuen Zeilen
+
+
+@dataclass(frozen=True)
 class Lage:
     """Woran ein Plugin seine Texte für das Modell ausrichtet."""
     root: Path
@@ -43,11 +58,35 @@ class Lage:
     werkzeuge: frozenset = field(default_factory=frozenset)     # Namen der Werkzeuge dieses Plugins, die das Modell gerade hat
 
 
+@dataclass(frozen=True)
+class Pruefung:
+    """Zugang zu Prüfprogrammen, je Prüflauf."""
+    root: Path
+    dateien: tuple[str, ...]                # geänderte Dateien, ohne gelöschte
+    vertraut: bool                          # dürfen Programme aus dem Projektordner laufen?
+
+    def projektprogramm(self, name: str) -> str | None:
+        """Pfad eines Programms aus node_modules/.bin des Projekts; None = fehlt oder nicht erlaubt."""
+        exe = self.root / "node_modules" / ".bin" / (name + (".cmd" if os.name == "nt" else ""))
+        return str(exe) if self.vertraut and exe.is_file() else None
+
+    def starte(self, befehl: list[str], sekunden: int) -> str | None:
+        """Ausgabe des Programms, None = lief nicht."""
+        from .. import lint
+        return lint._run(befehl, self.root, timeout=sekunden)
+
+    def rel(self, pfad: str) -> str:
+        """Pfad aus der Ausgabe eines Programms, bezogen auf das Projekt."""
+        from .. import lint
+        return lint._rel(self.root, pfad)
+
+
 class Plugin:
     id = ""                                 # Ordnername, auch in den Einstellungen gespeichert
     name = ""                               # Eigenname, wird nicht übersetzt
     werkzeuge: tuple[Werkzeug, ...] = ()
     befehle: tuple[Befehl, ...] = ()
+    werke: tuple[Nachschlagewerk, ...] = ()
 
     def beschreibung(self) -> str:
         """Ein Satz für die Einstellungen: Wofür ist es, und wann ist es dabei?"""
@@ -72,6 +111,25 @@ class Plugin:
     def hinweis(self, lage: Lage, text: str) -> str:
         """Englischer Zusatz zu einem Auftrag, wenn dessen Text etwas Bestimmtes verlangt."""
         return ""
+
+    def sprachregeln(self, dateien: list[str], lies: Callable[[str], str | None], sql_dialekt: str | None) -> str:
+        """Englische Regeln zu Sprachen des Projekts, beginnt mit einem Leerzeichen. Die Dateiliste entscheidet, `passt` wird nicht
+        gefragt. sql_dialekt: von der App erkannt, z. B. „hana“."""
+        return ""
+
+    # Prüfen: `befunde` für Zusammenhänge zwischen Dateien, `dateipruefung` für eine Datei allein, `pruefprogramm` für fremde Programme.
+    # Die beiden letzten laufen auch, wenn `passt` (noch) nicht zutrifft.
+    def dateipruefung(self, root: Path | None, rel: str, text: str) -> str | None:
+        """Übersetzter Name der Prüfung, wenn `dateifehler` diese Datei prüfen kann. root None: nur nach der Datei selbst urteilen."""
+        return None
+
+    def dateifehler(self, rel: str, text: str) -> list[tuple[int, str]]:
+        """Fehler als (Zeile, Text). Die App ruft das für den Stand vor und nach der Änderung auf und meldet, was neu ist."""
+        return []
+
+    def pruefprogramm(self, pruefung: Pruefung) -> tuple[str, list[tuple[str, int, str, str]]] | None:
+        """(Programmname, Probleme als (Datei, Zeile, Regel, Text)); die App meldet nur geänderte Zeilen. None = lief nicht."""
+        return None
 
     def betrifft(self, rel: str) -> bool:
         """Kann eine Änderung an dieser Datei `befunde` verändern?"""
@@ -105,6 +163,14 @@ def lies_datei(root: Path, rel: str) -> str | None:
         return (Path(root) / rel).read_text(encoding="utf-8-sig").replace("\r\n", "\n")
     except (OSError, ValueError):
         return None
+
+
+def sql_dialekt(root: Path | None, rel: str, text: str) -> str | None:
+    """Dialekt einer SQL-Datei, None = keine SQL-Datei oder nicht erkennbar. root None: ohne Blick auf das übrige Projekt."""
+    from .. import lint, sqldialekt
+    if not sqldialekt.is_sql_file(rel):
+        return None
+    return sqldialekt.detect(text, rel) if root is None else lint.sql_dialekt(root, rel, text)
 
 
 # ---------------------------------------------------------------- Was die App bereitstellt

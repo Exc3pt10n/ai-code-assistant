@@ -18,7 +18,7 @@ import tarfile
 from pathlib import Path
 from xml.parsers import expat
 
-from . import sprache
+from ... import sprache
 
 SLUG = "openui5"
 VERSION = "1.154.1"
@@ -72,7 +72,7 @@ def gebraucht(root) -> bool:
 
 # ------------------------------------------------------------------------------------------ Laden und Index
 def laden(ziel: Path, log, progress) -> str:
-    from .werkzeuge import ToolError, download
+    from ...werkzeuge import ToolError, download
     log(sprache.t("Lade {0} zum Nachschlagen …", f"OpenUI5 {VERSION}"))
     f = download(URL, None, progress, sha512_b64=SHA512)
     tmp = ziel.with_name(ziel.name + ".neu")
@@ -332,7 +332,7 @@ def _beschreibung(idx: dict, titel: str, modul: str) -> str:
 
 
 def nachsehen(ordner: Path, titel: str, name: str) -> tuple[list[str], list[tuple[str, str]]]:
-    from .nachschlagen import aehnlich
+    from ...nachschlagen import aehnlich
     idx = index(ordner)
     pfad = re.sub(r"[.#]|->|::", "/", name).strip("/")
     treffer = _module(idx, pfad)
@@ -387,7 +387,7 @@ def _module(idx: dict, pfad: str) -> list[str]:
 def _aehnliche_module(idx: dict, pfad: str, anzahl: int) -> list[str]:
     """Ähnliche Controls: gleicher Name in anderer Bibliothek, sonst mit gemeinsamem Wortteil (SearchInput → SearchField)."""
     import difflib
-    from .nachschlagen import _teile
+    from ...nachschlagen import _teile
     ordner, _, kurz = pfad.rpartition("/")
     teile = {t for t in _teile(kurz) if len(t) > 2}
     out = []
@@ -426,7 +426,7 @@ class _Pruefung:
         self.rel, self.zeilen, self.vorher = "", set(), ""
 
     def melden(self, zeile: int, name: str, text: str) -> None:
-        from .nachschlagen import Fund
+        from ...nachschlagen import Fund
         if zeile in self.zeilen:
             self.funde.setdefault((self.rel, name), Fund(self.rel, zeile, name, text))
 
@@ -480,7 +480,7 @@ def _naechste(name: str, alle) -> str:
 
 def pruefe(aenderungen: dict[str, tuple[str | None, str]], ordner: Path, root: Path | None = None) -> list:
     """Neue Zeilen in XML-Views, Fragmenten und Controllern gegen die Beschreibungen von OpenUI5."""
-    from .nachschlagen import _neue_zeilen
+    from ...nachschlagen import _neue_zeilen
     idx = index(ordner)
     if not idx["module"]:
         return []

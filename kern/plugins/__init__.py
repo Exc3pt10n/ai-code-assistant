@@ -1,4 +1,4 @@
-"""Plugins: Spezialgebiete wie ioBroker, die nur in passenden Projekten mitarbeiten.
+"""Plugins: Spezialgebiete wie ioBroker oder SAP, die nur in passenden Projekten mitarbeiten.
 
 Je Plugin ein Unterordner mit `PLUGIN` in der `__init__.py`; was es liefern kann, steht in schnittstelle.py. Geladen wird nur, was in
 ORDNER steht und mit AICA ausgeliefert wird (Entscheidung vom 28.12.2026): Ein Plugin läuft mit allen Rechten der App.
@@ -11,9 +11,9 @@ import inspect
 from functools import lru_cache
 from pathlib import Path
 
-from .schnittstelle import Abbruch, Ablauf, App, Lage, Plugin, Werkzeug, lies_datei
+from .schnittstelle import Abbruch, Ablauf, App, Lage, Nachschlagewerk, Plugin, Pruefung, Werkzeug, lies_datei
 
-ORDNER = ("iobroker",)
+ORDNER = ("iobroker", "sap")
 
 
 @lru_cache(maxsize=1)
@@ -26,9 +26,13 @@ def aus(settings) -> frozenset[str]:
     return frozenset() if settings.get("messlauf") else frozenset(settings.get("plugins_aus") or ())
 
 
-def aktive(root, settings) -> list[Plugin]:
-    weg = aus(settings)
-    return [p for p in alle() if p.id not in weg and p.passt(Path(root))]
+def angeschaltet(weg=frozenset()) -> list[Plugin]:
+    return [p for p in alle() if p.id not in weg]
+
+
+def aktive(root, settings, anschluss: str) -> list[Plugin]:
+    """Plugins, die diesen Anschluss haben und zum Projekt passen. `passt` kann viele Dateien ansehen, darum erst der Anschluss."""
+    return [p for p in angeschaltet(aus(settings)) if getattr(type(p), anschluss) != getattr(Plugin, anschluss) and p.passt(Path(root))]
 
 
 # ---------------------------------------------------------------- Werkzeuge
@@ -67,14 +71,14 @@ def _angebot(p: Plugin, root, settings) -> list[dict]:
 
 
 def specs(root, settings) -> list[dict]:
-    return [s for p in aktive(root, settings) for s in _angebot(p, root, settings)]
+    return [s for p in aktive(root, settings, "angebot") for s in _angebot(p, root, settings)]
 
 
 # ---------------------------------------------------------------- Befehle mit „/“
 def befehle(root, settings) -> list[dict]:
     """Für die Vorschlagsliste, wie befehle.all_commands."""
     return [{"name": b.name, "quelle": "eingebaut", "modus": "antwort", "beschreibung": b.beschreibung(), "argumente": b.argumente()}
-            for p in aktive(root, settings) for b in p.befehle] if root and not settings.get("messlauf") else []
+            for p in aktive(root, settings, "befehle") for b in p.befehle] if root and not settings.get("messlauf") else []
 
 
 def befehl(root, settings, text: str):
@@ -82,7 +86,7 @@ def befehl(root, settings, text: str):
     from ..befehle import NAME_RE
     if not (m := NAME_RE.match((text or "").strip())) or settings.get("messlauf") or settings.get("unattended"):
         return None
-    fund = next(((p, b) for p in aktive(root, settings) for b in p.befehle if b.name == m[1].lower()), None)
+    fund = next(((p, b) for p in aktive(root, settings, "befehle") for b in p.befehle if b.name == m[1].lower()), None)
     if not fund:
         return None
 
@@ -101,20 +105,29 @@ def _lage(p: Plugin, root, settings) -> Lage:
 
 
 def anweisungen(root, settings) -> str:
-    return "".join(p.anweisung(_lage(p, root, settings)) for p in aktive(root, settings))
+    return "".join(p.anweisung(_lage(p, root, settings)) for p in aktive(root, settings, "anweisung"))
 
 
 def hinweise(root, settings, text: str) -> str:
-    return "".join(p.hinweis(_lage(p, root, settings), text) for p in aktive(root, settings))
+    return "".join(p.hinweis(_lage(p, root, settings), text) for p in aktive(root, settings, "hinweis"))
+
+
+def sprachregeln(settings, dateien: list[str], lies, sql_dialekt: str | None) -> str:
+    return "".join(p.sprachregeln(dateien, lies, sql_dialekt) for p in angeschaltet(aus(settings)))
+
+
+# ---------------------------------------------------------------- Nachschlagen
+def werke(weg=frozenset()) -> list[Nachschlagewerk]:
+    return [w for p in angeschaltet(weg) for w in p.werke]
 
 
 # ---------------------------------------------------------------- Prüfen und Hochladen
 def pruefen(root: Path, changes: dict, weg=frozenset()) -> list[tuple[str, list]]:
-    """Für lint.check: je betroffenem Plugin (Name, neue Probleme)."""
+    """Für lint.check, Zusammenhänge zwischen Dateien: je betroffenem Plugin (Name, neue Probleme)."""
     from .. import lint
     out = []
-    for p in alle():
-        if p.id in weg or not any(p.betrifft(rel) for rel in changes) or not p.passt(root):
+    for p in angeschaltet(weg):
+        if not any(p.betrifft(rel) for rel in changes) or not p.passt(root):
             continue
 
         def stand(i: int) -> list:
@@ -128,9 +141,28 @@ def pruefen(root: Path, changes: dict, weg=frozenset()) -> list[tuple[str, list]
     return out
 
 
+def pruefer(root: Path, changes: dict, zeilen: dict, vertraut: bool, weg=frozenset()) -> list[tuple[str, list]]:
+    """Für lint.check, einzelne Dateien und Programme: (Name, neue Probleme)."""
+    from .. import lint
+    out: dict[str, list] = {}
+    da = {rel: v for rel, v in changes.items() if v[1] is not None}
+    for p in angeschaltet(weg):
+        if (r := p.pruefprogramm(Pruefung(root, tuple(da), vertraut))) is not None:
+            out[r[0]] = [i for f in r[1] if lint._in_changes(i := lint.Issue(r[0], *f), zeilen)]
+        for rel, (alt, neu) in da.items():
+            if lint._is_selftest(rel) or not (name := p.dateipruefung(root, rel, neu)):
+                continue
+
+            def stand(text: str | None) -> list:
+                return [lint.Issue(name, rel, zeile, "", t) for zeile, t in p.dateifehler(rel, text)] if text is not None else []
+            nachher = stand(neu)
+            out.setdefault(name, []).extend(lint._new_only(nachher, stand(alt)) if nachher else [])
+    return list(out.items())
+
+
 def nach_hochladen(kasten, pull_request: bool) -> list[tuple[str, str]]:
     root, s = kasten.project.root, kasten.settings
-    return [r for p in aktive(root, s) if _angebot(p, root, s) and (r := p.nach_hochladen(App(kasten, p.id), pull_request))]
+    return [r for p in aktive(root, s, "nach_hochladen") if _angebot(p, root, s) and (r := p.nach_hochladen(App(kasten, p.id), pull_request))]
 
 
 # ---------------------------------------------------------------- Einstellungen
