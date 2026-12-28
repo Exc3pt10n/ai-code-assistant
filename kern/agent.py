@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, kleinfehler, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, kleinfehler, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -4027,6 +4027,7 @@ class Agent:
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.halb_umbenannt = {}
         self.toolbox.klein_abgelehnt = set()
+        self.toolbox.wirkung_gesagt = set()
         self.toolbox.read_log = []
         self.toolbox.excel_gelesen, self.toolbox.excel_vergleich, self.toolbox.excel_vergleiche = {}, None, {}
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
@@ -4075,6 +4076,8 @@ class Agent:
             cmd = None
         if review.passt(cmd) and not atts and not self.free_chat():
             return review.auftrag(self, tid, shown, cmd)      # H5: feste Schritte ohne Werkzeuge
+        if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "impact":
+            return review.auftrag(self, tid, shown, cmd, lambda: self._wirkung(cmd["args"]))
         if cmd:
             text = cmd["prompt"]
             if cmd["quelle"] == "skill" and is_report_request(text):
@@ -5880,6 +5883,12 @@ class Agent:
         self.emit({"type": "text", "turn": tid, "delta": text})
         self.emit({"type": "text_end", "turn": tid})
         self.history.append({"role": "assistant", "content": text})
+
+    def _wirkung(self, was: str) -> str:
+        """`/impact`: fester Bericht aus dem Projektindex, ohne Modell."""
+        if self.free_chat():
+            return sprache.t("Dafür braucht es ein geöffnetes Projekt.")
+        return wirkung.bericht(self.project, was)
 
     def _todo_text(self) -> str:
         mark = {"done": "[x]", "in_progress": "[>]", "pending": "[ ]"}
