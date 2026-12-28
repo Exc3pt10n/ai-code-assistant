@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.41.0 – December 29, 2026
+
+**New**
+- **Guide for your own plugins:** [docs/PLUGINS.en.md](https://github.com/Exc3pt10n/ai-code-assistant/blob/main/docs/PLUGINS.en.md) explains how to write, test and submit a plugin for AICA, with a working example. AICA still only ships reviewed plugins.
+
 ## 0.40.0 – December 28, 2026
 
 **New**
