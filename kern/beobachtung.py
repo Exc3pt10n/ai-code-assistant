@@ -540,9 +540,11 @@ class Beobachtung:
     # ---------- Rote Prüfungen selbst beheben ----------
     def _vormerken(self, w: dict, d: dict, ich: str, punkte: list[dict]) -> None:
         """Neue rote Prüfungen zum Nachbessern vormerken. Nur an eigenen Pull-Requests: Bei fremden liefe sonst der Code
-        anderer ungefragt auf diesem Rechner."""
+        anderer ungefragt auf diesem Rechner. Und nur in eigenen Repositorys: Den Text der Prüfungen, den das Modell liest,
+        bestimmt sonst deren Betreiber. Dort bleibt der Knopf „Beheben“."""
         rot = next((p for p in punkte if p["art"] == "rot"), None)
         if rot and self.app.settings.get("pr_beheben", True) is not False and ich and d["autor"].lower() == ich.lower() \
+                and str(w["repo"]).split("/")[0].lower() == ich.lower() \
                 and w.get("selbst") != d["sha"] and w.get("versuche", 0) < MAX_SELBST:
             w["vor"] = d["sha"]
             rot["selbst"] = True

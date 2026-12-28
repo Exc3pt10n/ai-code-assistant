@@ -71,7 +71,7 @@ def _lesen(root) -> dict:
         d = json.loads(f.read_text(encoding="utf-8"))
         liste = [{"id": n["id"], "text": n["text"][:MAX_TEXT], "datum": str(n.get("datum") or "")[:10],
                   "von": "nutzer" if n.get("von") == "nutzer" else "modell",
-                  **({"wartet": str(n["wartet"])[:200]} if n.get("wartet") else {}),
+                  **({"wartet": str(n["wartet"])[:200]} if n.get("wartet") else {}), **({"ok": True} if n.get("ok") is True else {}),
                   **({"ersetzt": n["ersetzt"]} if isinstance(n.get("ersetzt"), int) else {})}
                  for n in d["notizen"] if _gueltig(n)]
     except FileNotFoundError:
@@ -107,9 +107,10 @@ def alle(root) -> list[dict]:
             return []
 
 
-def gueltige(root) -> list[dict]:
-    """Was das Modell sehen darf – ohne Notizen, die auf den Nutzer warten."""
-    return [n for n in alle(root) if not n.get("wartet")]
+def gueltige(root, bestaetigt: bool = False) -> list[dict]:
+    """Was das Modell sehen darf – ohne Notizen, die auf den Nutzer warten. bestaetigt: nur solche, die der Nutzer geschrieben,
+    geändert oder übernommen hat (für Aufträge ohne Zuschauer)."""
+    return [n for n in alle(root) if not n.get("wartet") and (not bestaetigt or n["von"] == "nutzer" or n.get("ok"))]
 
 
 # ---------------------------------------------------------------- Prüfen und ändern
@@ -164,6 +165,7 @@ def speichern(root, text, nid: int | None = None, von: str = "nutzer", wartet: s
         vorher = dict(alt) if alt else None
         if alt is not None and not wartet:
             alt.update(text=t, datum=heute, von=von)
+            alt.pop("ok", None)
             if von == "nutzer":                           # selbst geschrieben = zugestimmt
                 alt.pop("wartet", None)
             n = alt
@@ -193,10 +195,11 @@ def annehmen(root, nid: int) -> None:
         d = _lesen(root)
         n = _finden(d, nid)
         n.pop("wartet", None)
+        n["ok"] = True
         ersetzt = n.pop("ersetzt", None)
         ziel = next((x for x in d["notizen"] if x["id"] == ersetzt), None)
         if ziel:                                          # Berichtigung: die alte Nummer bleibt
-            ziel.update(text=n["text"], datum=n["datum"], von=n["von"])
+            ziel.update(text=n["text"], datum=n["datum"], von=n["von"], ok=True)
             ziel.pop("wartet", None)
             d["notizen"].remove(n)
         _schreiben(root, d)
@@ -286,7 +289,7 @@ class ChatNotizen:
     def _jetzt(self, root, settings) -> tuple:
         an = bool(root) and self._an(settings)
         return (str(root), an, int(settings["num_ctx"]),
-                tuple((n["id"], n["datum"], n["text"]) for n in gueltige(root)) if an else ())
+                tuple((n["id"], n["datum"], n["text"]) for n in gueltige(root, bool(settings.get("unattended")))) if an else ())
 
     def veraltet(self, root, settings, history: list) -> bool:
         """Vor der ersten Nachricht eines Chats dürfen neue Notizen noch in den Systemtext – danach nicht mehr."""
@@ -298,7 +301,7 @@ class ChatNotizen:
             self._stand = self._jetzt(root, settings)
             an, ctx = self._stand[1], self._stand[2]
             self.werkzeug = an and ctx > KLEIN and not settings.get("unattended")
-            self.block = prompt_block(gueltige(root), ctx, self.werkzeug) if an else ""
+            self.block = prompt_block(gueltige(root, bool(settings.get("unattended"))), ctx, self.werkzeug) if an else ""
         return self.block
 
     def specs(self) -> list[dict]:

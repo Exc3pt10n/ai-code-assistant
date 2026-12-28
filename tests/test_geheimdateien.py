@@ -1,6 +1,7 @@
 """Zugangsdaten aus .env und Ähnlichem gehen nicht an Modelle außerhalb des eigenen Netzes (gesehen 27.12.2026)."""
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -81,3 +82,48 @@ def test_private_key_block(tmp_path):
     (tmp_path / "server.pem").write_text("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEF\n-----END PRIVATE KEY-----\n")
     out = g.Verdecker(tmp_path).nachrichten([{"role": "tool", "content": (tmp_path / "server.pem").read_text()}])
     assert "MIIEv" not in out[0]["content"]
+
+
+def _sicht(root, text, *aufrufe):
+    v = g.Verdecker(root)
+    return v.nachrichten([{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "read_file", "arguments": {"path": a}}} for a in aufrufe]},
+                          {"role": "tool", "content": text}])[1]["content"]
+
+
+def test_files_at_any_depth(tmp_path):
+    for rel, wert in (("a/b/c/d/.env", "tief-Unten-4711"), ("node_modules/x/.env", "im-Paket-4712")):
+        (tmp_path / rel).parent.mkdir(parents=True)
+        (tmp_path / rel).write_text(f"API_KEY={wert}\n", encoding="utf-8")
+    assert "4711" not in _sicht(tmp_path, "tief-Unten-4711")
+    assert "4712" not in _sicht(tmp_path, "im-Paket-4712", "node_modules/x/.env")        # erst wenn das Modell sie nennt
+
+
+@pytest.mark.parametrize("name,inhalt,geheim,bleibt", [
+    (".env", "DB_PW=Som!mer24\nHOST=db.intern\nMODE=produktion\n", "Som!mer24", "db.intern produktion"),
+    (".env", "HOOK=https://hooks.example.com/services/T0AB12CD/x9f8e7d6c5b4a3f2e1d0\nSEITE=https://example.com/hilfe\n",
+     "https://hooks.example.com/services/T0AB12CD/x9f8e7d6c5b4a3f2e1d0", "https://example.com/hilfe"),
+    (".env", "CACHE=redis://:ge-Heim77@cache:6379/0\n", "ge-Heim77", "cache"),
+    (".envrc", "export API_KEY=abc-Def-4711\n", "abc-Def-4711", "export"),
+    (".aws/credentials", "[default]\naws_secret_access_key = wJalr/XUtn+FEMI4711\n", "wJalr/XUtn+FEMI4711", "default"),
+    ("infra/prod.tfvars", 'db_password = "Tf-geheim-99"\n', "Tf-geheim-99", "db_password"),
+    ("secrets.xml", "<a><password>Xml-geheim-1&amp;2</password><host>db.intern</host></a>", "Xml-geheim-1&2", "db.intern"),
+    ("wp-config.php", "define( 'DB_PASSWORD', 'Wp-geheim-55' );\ndefine('DB_HOST', 'db.intern');\n", "Wp-geheim-55", "db.intern"),
+    ("secrets.php", "<?php\n$password = 'Php-geheim-66';\n", "Php-geheim-66", "password")])
+def test_more_forms(tmp_path, name, inhalt, geheim, bleibt):
+    p = tmp_path / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    for enc in ("utf-8", "utf-8-sig", "utf-16"):
+        p.write_text(inhalt, encoding=enc)
+        assert geheim not in _sicht(tmp_path, inhalt + geheim), enc
+        assert _sicht(tmp_path, bleibt) == bleibt
+
+
+def test_large_and_hostile_files_are_fast(tmp_path):
+    (tmp_path / ".env").write_text("# x\n" * 60000 + "API_KEY=am-Ende-4711\n", encoding="utf-8")
+    assert "4711" not in _sicht(tmp_path, "am-Ende-4711")
+    start = time.monotonic()
+    for i, t in enumerate(("<password>" + " " * 300000, "<password>x" * 30000, "a" * 300000 + " " * 300000, "A=" + " x" * 150000, 'key="' * 60000,
+                           "define(" * 40000, '"a' * 100000, "://" * 100000, ("define('a'" + " " * 5) * 20000)):
+        (tmp_path / f"secrets{i}.xml").write_text(t, encoding="utf-8")
+    _sicht(tmp_path, "x")
+    assert time.monotonic() - start < 10

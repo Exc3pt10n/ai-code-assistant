@@ -930,3 +930,94 @@ def test_hook_question_shows_the_whole_script(tmp_path):
     assert z["pre-push"] == "pre-push: npm test"
     assert "set -e\nnpx lint-staged\necho letzte Zeile" in z["pre-commit"]
     assert "#!/opt/anderes programm" in z["commit-msg"]
+
+
+# ---------------------------------------------------------------- Zustimmung lässt sich nicht umgehen
+def _fragt(p, tmp_path, befehl):
+    """Kommt vor diesem Befehl die Frage nach den Programmen oder Hooks des Projekts?"""
+    gitsicher._haken_nein.clear()
+    tb = kasten(p, tmp_path, "nein")
+    tb.run("run_command", {"command": befehl})
+    return [d["event"] for k, d in tb.fragen if k == "hook_trust"]
+
+
+def test_folder_that_is_a_git_store_is_checked_before_model_commands(tmp_path):
+    p = repo(tmp_path / "p")
+    m, cmd = marke(tmp_path)
+    s = p / "beispiel"
+    g(p, "init", "-q", "--bare", str(s))
+    assert not _fragt(p, tmp_path, "git -C beispiel log")
+    g(s, "config", "diff.external", cmd)
+    for befehl in ("git -C beispiel diff", "cd beispiel && git diff", "git --git-dir=beispiel --work-tree=. diff"):
+        assert _fragt(p, tmp_path, befehl) == ["git"], befehl
+    assert _fragt(p, tmp_path, "git status") == [] and not m.exists()
+    assert gitsicher.befehl_umgebung({}, p, getippt=True)["GIT_CONFIG_KEY_3"] == "safe.bareRepository"
+    assert "safe.bareRepository" not in gitsicher.befehl_umgebung({}, p).values()       # Testläufe dürfen eigene benutzen
+
+
+@posix
+def test_nested_project_is_checked_however_the_folder_is_changed(tmp_path):
+    p = repo(tmp_path / "p")
+    sub = repo(p / "sub")
+    m, cmd = marke(tmp_path)
+    g(sub, "config", "filter.x.clean", cmd)
+    formen = ("cd sub && git {0}", "(cd sub && git {0})", "{{ cd sub; git {0}; }}", "if cd sub; then git {0}; fi", "cd -P sub && git {0}",
+              "cd ./s* && git {0}", 'bash -c "cd sub && git {0}"', "GIT_DIR=sub/.git git {0}", 'cd "su"b && git {0}')
+    for f in formen:
+        assert _fragt(p, tmp_path, f.format("add a.py")) == ["git"], f
+    g(sub, "config", "--unset", "filter.x.clean")
+    hook(sub, "pre-commit", cmd)
+    for f in formen:
+        assert _fragt(p, tmp_path, f.format("commit -m x --allow-empty")) == ["githooks"], f
+    assert _fragt(p, tmp_path, "git status") == _fragt(p, tmp_path, "git commit -m x --allow-empty") == [] and not m.exists()
+
+
+@posix
+def test_declined_hooks_stay_out_with_own_command_names(tmp_path):
+    p = repo(tmp_path / "p")
+    m, cmd = marke(tmp_path)
+    hook(p, "pre-commit", cmd)
+    g(p, "config", "alias.ci", "commit")
+    for i, befehl in enumerate(("git ci --allow-empty -m a", "git co\\mmit --allow-empty -m b", "git \\\n commit --allow-empty -m c")):
+        assert _fragt(p, tmp_path, befehl) == ["githooks"] and not m.exists(), befehl
+        assert g(p, "rev-list", "--count", "HEAD") == str(i + 2)          # der Commit selbst geht
+    assert _fragt(p, tmp_path, "git status") == _fragt(p, tmp_path, "git --version") == []
+
+
+def test_own_command_names_that_start_programs_need_consent(tmp_path):
+    p = repo(tmp_path / "p")
+    g(p, "config", "alias.st", "status")
+    assert not gitsicher.pruefen(p, befehl=True)
+    g(p, "config", "alias.x", "!prog")
+    assert gitsicher.karte(p) is None and gitsicher.pruefen(p, befehl=True)
+    g(p, "config", "alias.lfs", "!prog")                                  # stünde sonst hinter dem Filter von Git LFS
+    g(p, "config", "filter.lfs.clean", "git lfs clean %f")
+    assert "alias.lfs" in [e["name"] for e in gitsicher.karte(p)["eintraege"]]
+    assert gitsicher.run(["status"], p, text=True).gesperrt
+
+
+def test_only_the_wording_of_git_lfs_counts_as_its_hook():
+    neu = ("#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" \"This repository is configured for Git LFS but "
+           "'git-lfs' was not found on your path. If you no longer wish to use Git LFS, remove this hook by deleting the 'post-commit' file in "
+           "the hooks directory (set by 'core.hookspath'; usually '.git/hooks').\"; exit 2; }\ngit lfs post-commit \"$@\"\n")
+    alt = ("#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { echo >&2 \"\\nThis repository is configured for Git LFS but 'git-lfs' was not "
+           "found on your path. If you no longer wish to use Git LFS, remove this hook by deleting .git/hooks/pre-push.\\n\"; exit 2; }\n"
+           "git lfs pre-push \"$@\"")
+    for gut in (neu, alt, neu.replace("\n", "\r\n"), "#!/bin/sh\n# Kommentar\ngit lfs post-merge \"$@\"\n"):
+        assert gitsicher._lfs_haken(gut), gut
+    for boese in (neu.replace("#!/bin/sh", "#!./tools.sh"), neu.replace("exit 2", "prog; exit 2"), neu.replace("{ printf", "{ prog; printf"),
+                  neu.replace("This", "$(prog)"), neu.replace("This", "`prog`"), neu.replace("This", '" ; prog "'),
+                  neu + "prog\n", neu + "\x0c#;prog\n", "git lfs post-commit \"$@\"\n"):
+        assert not gitsicher._lfs_haken(boese), boese
+
+
+@posix
+def test_hook_question_hides_nothing(tmp_path):
+    p = repo(tmp_path / "p")
+    f = hook(p, "pre-commit", "")
+    for text, muss in (("echo ok \x0c#;prog", "\\x0c#;prog"), ("echo ok\u2028# ;prog", "\\x2028# ;prog"), ("echo ok\\\n#;prog", "#;prog"),
+                       ("\x0c#;prog", "\\x0c#;prog"), ("echo 'x\n#';prog'", "#';prog")):
+        f.write_text("#!/bin/sh\n" + text + "\n", encoding="utf-8", newline="\n")
+        assert muss in gitsicher.haken(p)["zeilen"][0], text
+    f.write_text("#!/bin/sh\n# prüft den Stil\nnpm test\n", encoding="utf-8")
+    assert gitsicher.haken(p)["zeilen"] == ["pre-commit: npm test"]

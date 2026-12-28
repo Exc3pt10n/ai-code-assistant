@@ -11,6 +11,17 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Earlier versions:** Everything released under the Apache License 2.0 up to 0.30.84 stays under that license.
 - **Third-party components:** The list now also names Microsoft's runtime libraries and the correct license of proxy_tools.
 
+## 0.30.84 – December 28, 2026
+
+**Improved**
+- **Security:** An independent review found weaknesses, and this version fixes the important ones. They concern Git folders from other people, prepared Excel files and the approval of new versions.
+- **Credentials with cloud models:** The app now finds files like `.env` in all subfolders and hides more kinds of credentials in them.
+- **“Always allow”:** With changing arguments it now only applies to test runners, compilers, project scripts, simple git commands and, until the restart, to installing with npm, .NET and Composer. For everything else the app remembers exactly that one command. Some earlier approvals will therefore ask once more.
+- **Git commands that discard work** are recognized in more spellings, and the app asks first.
+- **Fixing failed checks by itself:** This now only starts on its own in your own repositories, and AICA asks before every command.
+- **Notes in scheduled runs:** Only notes you wrote or accepted apply there. You can accept them in the “Project notes” window.
+- **Checking tools** are installed in fixed, tested versions.
+
 ## 0.30.83 – December 28, 2026
 
 **New**

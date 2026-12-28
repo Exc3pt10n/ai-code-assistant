@@ -11,6 +11,17 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Ältere Versionen:** Was bis 0.30.84 unter der Apache-Lizenz 2.0 veröffentlicht wurde, bleibt unter dieser Lizenz.
 - **Bestandteile Dritter:** Die Liste nennt jetzt auch die Laufzeitbibliotheken von Microsoft und die richtige Lizenz von proxy_tools.
 
+## 0.30.84 – 28.12.2026
+
+**Verbessert**
+- **Sicherheit:** Eine unabhängige Prüfung hat Schwachstellen gefunden, diese Version behebt die wichtigen. Betroffen sind Git-Ordner aus fremder Hand, präparierte Excel-Dateien und die Freigabe neuer Versionen.
+- **Zugangsdaten bei Cloud-Modellen:** Die App findet Dateien wie `.env` jetzt in allen Unterordnern und verdeckt mehr Arten von Zugangsdaten darin.
+- **„Immer erlauben“:** Mit wechselnden Angaben dahinter gilt es nur noch für Testläufer, Übersetzer, Projektskripte, einfache git-Befehle und bis zum Neustart für das Installieren mit npm, .NET und Composer. Bei allem anderen merkt sich die App genau den einen Befehl. Manche früheren Freigaben fragen deshalb noch einmal.
+- **Git-Befehle, die Arbeit verwerfen,** erkennt die App in mehr Schreibweisen und fragt vorher nach.
+- **Rote Prüfungen selbst beheben:** Von allein startet das nur noch in deinen eigenen Repositorys, und dabei fragt AICA vor jedem Befehl.
+- **Notizen in geplanten Läufen:** Dort gelten nur Notizen, die du geschrieben oder übernommen hast. Übernehmen kannst du sie im Fenster „Notizen zum Projekt“.
+- **Prüfwerkzeuge** installiert die App in festen, getesteten Fassungen.
+
 ## 0.30.83 – 28.12.2026
 
 **Neu**

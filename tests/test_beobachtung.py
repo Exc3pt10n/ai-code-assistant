@@ -19,7 +19,7 @@ class Fake:
 
     def __init__(self):
         self.calls, self.voll, self.fail = [], 0, None
-        self.remaining = "4999"
+        self.remaining, self.ich = "4999", "ich"
         self.pr = {"number": 7, "title": "Rundung", "html_url": "https://github.com/original/werkzeug/pull/7", "state": "open", "user": {"login": "fremd"},
                    "updated_at": "t1", "mergeable": True, "mergeable_state": "clean",
                    "head": {"sha": A, "ref": "fix", "repo": {"full_name": "ich/werkzeug"}},
@@ -50,7 +50,7 @@ class Fake:
                 if fake.fail:
                     return self.out(fake.fail[0], {"message": "x"}, **fake.fail[1])
                 r, sha = "/repos/original/werkzeug", fake.pr["head"]["sha"]
-                data = {"/user": {"login": "ich"}, "/repos/ich/werkzeug": {"private": False, "parent": {"full_name": "original/werkzeug"}},
+                data = {"/user": {"login": fake.ich}, "/repos/ich/werkzeug": {"private": False, "parent": {"full_name": "original/werkzeug"}},
                         "/repos/ich/werkzeug/pulls": [], PR: fake.pr,
                         r + "/pulls": [fake.pr] if "head=ich%3Afix" in q else [],
                         r + f"/commits/{sha}/check-runs": {"total_count": len(fake.checks), "check_runs": fake.checks},
@@ -389,8 +389,9 @@ def _kopf(root):
 
 @pytest.fixture
 def eigen(app, fake, monkeypatch):
-    """Eigener Pull-Request auf genau dem Stand im Projektordner; Aufträge werden nur gezählt."""
-    fake.pr["user"] = {"login": "ich"}
+    """Eigener Pull-Request im eigenen Repository, genau auf dem Stand im Projektordner; Aufträge werden nur gezählt."""
+    fake.ich = "original"
+    fake.pr["user"] = {"login": "original"}
     fake.pr["head"]["sha"] = _kopf(app.project.root)
     app.settings.update(model="demo", work_mode="code")
     app.auftraege = []
@@ -412,11 +413,14 @@ def test_fixes_red_checks_once_when_all_are_done(eigen, fake, uhr):
     assert runde(eigen, uhr) == ["rot"] and len(eigen.auftraege) == 1              # je Stand einmal
 
 
-@pytest.mark.parametrize("was", ["fremd", "aus", "chat", "zweig", "offen", "stand", "nurlesen", "beschaeftigt"])
+@pytest.mark.parametrize("was", ["fremd", "fremdesrepo", "aus", "chat", "zweig", "offen", "stand", "nurlesen", "beschaeftigt"])
 def test_does_not_start_when_something_does_not_fit(eigen, fake, uhr, was, monkeypatch):
     root = eigen.project.root
     if was == "fremd":
         fake.pr["user"] = {"login": "anna"}
+    elif was == "fremdesrepo":                                 # eigener Pull-Request bei jemand anderem: nur melden
+        fake.ich = "ich"
+        fake.pr["user"] = {"login": "ich"}
     elif was == "aus":
         eigen.settings.update(pr_beheben=False)
     elif was == "nurlesen":
