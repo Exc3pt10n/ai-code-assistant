@@ -789,7 +789,7 @@ def test_dotnet_nur_mit_pruefsumme_des_herstellers():
 
 
 def test_open_abap_core_nur_mit_pruefsumme(tmp_path, monkeypatch):
-    from kern import abapunit
+    from kern.plugins.sap import abapunit
     puffer = io.BytesIO()
     with zipfile.ZipFile(puffer, "w") as z:
         z.writestr("open-abap-core-1/src/a.abap", "x")

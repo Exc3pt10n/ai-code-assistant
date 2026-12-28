@@ -29,7 +29,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import abapnamen, plugins, schemaorg, sprache
+from . import plugins, schemaorg, sprache
 
 TOOL = "lookup_api"
 FORMAT = 1                      # Aufbau von index.json
@@ -59,7 +59,7 @@ class Quelle:
     name: str
     version: str
     ordner: Path
-    art: str                                        # js, py, php, cs, „wp“ (Quelltext mit Index), „schema“, „abap“ oder „werk“ (Plugin)
+    art: str                                        # js, py, php, cs, „wp“ (Quelltext mit Index), „schema“ oder „werk“ (Plugin)
     dateien: list[Path] | None = field(default=None, repr=False)
     werk: plugins.Nachschlagewerk | None = field(default=None, repr=False)
 
@@ -82,12 +82,12 @@ def bedarf(root, plugins_aus=frozenset()) -> list[str]:
     if root is None:
         return []
     return _wp_bedarf(Path(root)) + [m.SLUG for m in (schemaorg,) if m.gebraucht(root)] \
-        + [w.slug for w in plugins.werke(plugins_aus) if w.gebraucht(root)] + [m.SLUG for m in (abapnamen,) if m.gebraucht(root)]
+        + [w.slug for w in plugins.werke(plugins_aus) if w.gebraucht(root)]
 
 
 def anzeige(slug: str) -> str:
-    return {"wordpress": "WordPress", schemaorg.SLUG: "schema.org", abapnamen.SLUG: sprache.t("SAP-Standard (ABAP)"),
-            **{w.slug: w.name for w in plugins.werke()}}.get(slug, slug)
+    return {"wordpress": "WordPress", schemaorg.SLUG: "schema.org",
+            **{w.slug: w.anzeige() if w.anzeige else w.name for w in plugins.werke()}}.get(slug, slug)
 
 
 def _wp_bedarf(root: Path) -> list[str]:
@@ -106,7 +106,7 @@ def _wp_bedarf(root: Path) -> list[str]:
         if kopf:
             da.update(s for s in (x.strip().lower() for x in kopf.group(1).split(",")) if _SLUG.match(s))
         da.update(slug for slug, m in muster.items() if slug not in da and m.search(text))
-    return ["wordpress", *sorted(da - {"wordpress", schemaorg.SLUG, abapnamen.SLUG} - {w.slug for w in plugins.werke()})]
+    return ["wordpress", *sorted(da - {"wordpress", schemaorg.SLUG} - {w.slug for w in plugins.werke()})]
 
 
 def stand() -> tuple:
@@ -158,7 +158,7 @@ def laden(slugs: list[str], log=print, progress=None) -> str:
         if not _SLUG.match(slug):
             continue
         fort = lambda x, i=i: progress((i + x) / len(slugs)) if progress else None  # noqa: E731
-        if holen := {**{m.SLUG: m.laden for m in (schemaorg, abapnamen)}, **{w.slug: w.laden for w in plugins.werke()}}.get(slug):
+        if holen := {schemaorg.SLUG: schemaorg.laden, **{w.slug: w.laden for w in plugins.werke()}}.get(slug):
             fertig.append(holen(basis() / slug, log, fort))
         else:
             fertig.append(_core_laden(log, fort) if slug == "wordpress" else _plugin_laden(slug, log, fort))
@@ -358,7 +358,7 @@ def quellen(root, plugins_aus=frozenset()) -> list[Quelle]:
     root = Path(root)
     out: list[Quelle] = []
     werke = [lambda r, w=w: werk_quelle(w, r) for w in plugins.werke(plugins_aus)]
-    for f in (_wp_quellen, _schema_quellen, *werke, abap_quellen, _js_quellen, _php_quellen, _py_quellen, _cs_quellen):
+    for f in (_wp_quellen, _schema_quellen, *werke, _js_quellen, _php_quellen, _py_quellen, _cs_quellen):
         try:
             out += f(root)
         except (OSError, ValueError, AttributeError, TypeError):
@@ -405,14 +405,7 @@ def werk_quelle(werk: plugins.Nachschlagewerk, root: Path) -> list[Quelle]:
     if not vorhanden(werk.slug) or not werk.gebraucht(root):
         return []
     d = basis() / werk.slug
-    return [Quelle(werk.name, str(_json(d / "quelle.json").get("version") or ""), d, "werk", werk=werk)]
-
-
-def abap_quellen(root: Path) -> list[Quelle]:
-    if not vorhanden(abapnamen.SLUG) or not abapnamen.gebraucht(root):
-        return []
-    d = basis() / abapnamen.SLUG
-    return [Quelle("SAP standard (ABAP)", str(_json(d / "quelle.json").get("version") or ""), d, "abap")]
+    return [Quelle(werk.titel or werk.name, str(_json(d / "quelle.json").get("version") or ""), d, "werk", werk=werk)]
 
 
 def _js_quellen(root: Path) -> list[Quelle]:
@@ -576,8 +569,6 @@ def run_tool(da: list[Quelle], args: dict, stop=lambda: False):
             f, a = schemaorg.nachsehen(q.ordner, q.titel, re.split(r"[/:.#]", kern)[-1] or kern)
         elif q.werk:
             f, a = q.werk.nachsehen(q.ordner, q.titel, name)
-        elif q.art == "abap":
-            f, a = abapnamen.nachsehen(q.ordner, q.titel, name)
         else:
             f, a, ganz = _paket_nachsehen(q, kern, zeit, stop)
             unvollstaendig |= not ganz
@@ -592,9 +583,9 @@ def run_tool(da: list[Quelle], args: dict, stop=lambda: False):
         mehr = f"\n\nSimilar names: {'; '.join(ahn[:6])}" if ahn else ""
         return ToolResult(text + mehr + grenze, sprache.t("gefunden in {0}", ", ".join(dict.fromkeys(
             x.split("]", 1)[0].lstrip("[") for x in funde))[:120]))
-    if any(q.art == "abap" for q in aktiv):
+    if luecke := next((q.werk.unvollstaendig for q in aktiv if q.werk and q.werk.unvollstaendig), ""):
         nah = "\nSimilar names that do exist: " + "; ".join(ahn[:12]) if ahn else ""
-        return ToolResult(f"'{name}' is not in: {wo}. {abapnamen.UNVOLLSTAENDIG}{nah}\nPrefer a listed name if it does the same. If you "
+        return ToolResult(f"'{name}' is not in: {wo}. {luecke}{nah}\nPrefer a listed name if it does the same. If you "
                           "keep this one, say in your final answer that it is unconfirmed.", sprache.t("nicht nachprüfbar"))
     text = f"'{name}' does NOT exist in: {wo}." if not unvollstaendig else f"'{name}' was not found in the part searched of: {wo}."
     if ahn:
@@ -763,11 +754,10 @@ def _kuerzel(indexe: list[dict]) -> dict[str, int]:
 
 
 def pruefe(aenderungen: dict[str, tuple[str | None, str]], da: list[Quelle], projekt: dict[str, str], root=None) -> list[Fund]:
-    """Neue Zeilen gegen das, was zum Nachschlagen vorliegt: schema.org, Werke der Plugins, SAP-Standard und, bei PHP, WordPress samt Plugins."""
+    """Neue Zeilen gegen das, was zum Nachschlagen vorliegt: schema.org, Werke der Plugins und, bei PHP, WordPress samt Plugins."""
     return _wp_pruefe(aenderungen, da, projekt) + [
         f for q in da if q.art == "schema" for f in schemaorg.pruefe(aenderungen, q.ordner)] + [
-        f for q in da if q.werk for f in q.werk.pruefe(aenderungen, q.ordner, root)] + [
-        f for q in da if q.art == "abap" for f in abapnamen.pruefe(aenderungen, q.ordner, root)]
+        f for q in da if q.werk for f in q.werk.pruefe(aenderungen, q.ordner, root)]
 
 
 def _wp_pruefe(aenderungen: dict[str, tuple[str | None, str]], da: list[Quelle], projekt: dict[str, str]) -> list[Fund]:

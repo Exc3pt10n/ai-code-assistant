@@ -137,8 +137,54 @@ def test_sap_switch_covers_checks_rules_and_lookup(tmp_path, monkeypatch):
         assert ("SQLScript-Prüfung" in namen and bool(funde)) is an and bool(lint.vorher_schon({"p.hdbprocedure": (neu, neu + "\n")}, weg)) is an
 
 
+def test_sap_switch_covers_abap(tmp_path, monkeypatch):
+    from kern import pruefungen, sprachen, werkzeuge
+    from kern.agent import Agent
+    from kern.plugins.sap import abapunit
+    monkeypatch.setattr(abapunit, "ready", lambda: True)
+    root = tmp_path / "p"
+    root.mkdir()
+    klasse = "CLASS zcl_a DEFINITION PUBLIC.\nENDCLASS.\n"
+    (root / "zcl_a.clas.abap").write_text(klasse, encoding="utf-8")
+    s = settings(tmp_path)
+    p = Project(str(root))
+    p.refresh()
+    for an in (True, False):
+        s.update(plugins_aus=[] if an else ["sap"])
+        weg = plugins.aus(s)
+        a = Agent(p, FakeBackend([]), s, lambda e: None)
+        assert ("ABAP rules" in a._context_hint("Schreibe einen ABAP-Report")) is an and ("ABAP-Unit tests run" in a._language_note()) is an
+        assert (a._selftest_lang(["zcl_a.clas.abap"]) == "abap") is an and (pruefungen.language(list(p.files), weg) == "abap") is an
+        assert ("ABAP-Dateien" in lint.check(root, {"zcl_a.clas.abap": (None, klasse)}, lsp=False, plugins_aus=weg)[0]) is an
+        assert ("ABAP" in [x["name"] for x in sprachen.overview(weg)["languages"]]) is an
+        assert ("abapunit" in [x["id"] for x in werkzeuge.plan(["a.abap"], root, weg)]) is an
+        (root / "zcl_a.clas.testclasses.abap").write_text("CLASS l DEFINITION FOR TESTING.\nENDCLASS.\n", encoding="utf-8")
+        p.refresh()
+        assert ("abapunit.py" in (p.detect_test_command() or "")) is an
+        (root / "zcl_a.clas.testclasses.abap").unlink()
+        p.refresh()
+
+
+def test_component_of_a_plugin_is_installed_after_what_it_needs(tmp_path, monkeypatch):
+    from kern import werkzeuge as w
+    from kern.plugins.sap import abapunit
+    monkeypatch.setattr(w, "base", lambda: tmp_path)
+    monkeypatch.setattr(w, "activate", lambda: None)
+    antwort = [(False, "kein Netz")]
+    monkeypatch.setattr(abapunit, "install", lambda ordner, log=print: antwort[0])
+    monkeypatch.setitem(w.INSTALLERS, "node", lambda log, progress: "Node")
+    assert [(r["id"], r["ok"], r["text"]) for r in w.install(["abapunit", "node"], log=lambda m: None)] == [("node", True, "Node"), ("abapunit", False, "kein Netz")]
+    antwort[0] = (True, "fertig")
+    assert w.install(["abapunit"], log=lambda m: None)[0]["ok"]
+
+    def kaputt(log, progress):
+        raise w.ToolError("boom")
+    monkeypatch.setitem(w.INSTALLERS, "node", kaputt)
+    assert [r["ok"] for r in w.install(["node", "abapunit"], log=lambda m: None)] == [False, False]
+
+
 @pytest.mark.parametrize("datei, text, passt", [
-    ("a.hdbview", "", True), ("a.sql", "CREATE COLUMN TABLE t (id INT);", True), ("a.sql", "SELECT 1;", False), ("z.prog.abap", "REPORT z.", False),
+    ("a.hdbview", "", True), ("a.sql", "CREATE COLUMN TABLE t (id INT);", True), ("a.sql", "SELECT 1;", False), ("z.prog.abap", "REPORT z.", True),
     ("manifest.json", '{"sap.ui5": {}}', True)])
 def test_sap_projects_are_recognized(tmp_path, datei, text, passt):
     (tmp_path / datei).write_text(text, encoding="utf-8")

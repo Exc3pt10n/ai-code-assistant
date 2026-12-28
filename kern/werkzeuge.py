@@ -134,7 +134,6 @@ COMPONENTS = [
     # id, Anzeige, ungefähre Größe in MB, nur Windows?
     ("node", "Node.js", 35, False),
     ("sprachserver", "Sprachserver (TypeScript, PHP, Python) und abaplint", 70, False),
-    ("abapunit", "ABAP-Unit (Transpiler und open-abap-core)", 20, False),
     ("python", "Python", 60, True),
     ("php", "PHP", 32, True),
     ("git", "Git (MinGit)", 40, True),
@@ -148,9 +147,6 @@ def _have(cid: str) -> bool:
         return bool(_which("node") and _which("npm"))
     if cid == "sprachserver":
         return all(_which(b) for b in NPM_BINS)
-    if cid == "abapunit":
-        from . import abapunit
-        return abapunit.ready()
     if cid == "python":
         return bool(real_python())
     if cid == "php":
@@ -165,11 +161,11 @@ def _have(cid: str) -> bool:
 
 
 # Bausteine für einzelne Sprachen: nur vorausgewählt, wenn das geöffnete Projekt solche Dateien hat
-NUR_FUER = {"php": (".php",), "dotnet": (".cs", ".csproj", ".sln"), "csharp-ls": (".cs", ".csproj", ".sln"), "abapunit": (".abap",)}
+NUR_FUER = {"php": (".php",), "dotnet": (".cs", ".csproj", ".sln"), "csharp-ls": (".cs", ".csproj", ".sln")}
 
 
 # Nachschlagewerke, die auch ohne passendes Projekt angeboten werden, mit ungefährer Größe in MB (Plugins: 30)
-WERKE = {"sap-abap": 15, "schema-org": 1, "wordpress": 30}
+WERKE = {"schema-org": 1, "wordpress": 30}
 NACHSCHLAGEN = "nachschlagen:"        # Kennung mit den gewünschten Quelltexten, z. B. „nachschlagen:wordpress,woocommerce“
 
 
@@ -178,6 +174,7 @@ def plan(files=(), root=None, plugins_aus=frozenset()) -> list[dict]:
     optional: Nachschlagewerk, das dieses Projekt nicht braucht. Es wird gezeigt, aber nie vorausgewählt."""
     out = []
     endungen = {Path(f).suffix.lower() for f in files}
+    from . import nachschlagen, plugins
     for cid, label, mb, win_only in COMPONENTS:
         label = sprache.t(label)
         if win_only and not WIN:
@@ -186,10 +183,12 @@ def plan(files=(), root=None, plugins_aus=frozenset()) -> list[dict]:
         path = {"python": "python", "node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
                 "dotnet": "dotnet", "csharp-ls": "csharp-ls"}.get(cid)
         out.append({"id": cid, "label": label, "mb": mb, "have": have,
-                    # ABAP-Unit liegt immer im Datenordner der App
-                    "ours": bool(have and (cid == "abapunit" or (path and _ours(_which(path))))),
+                    "ours": bool(have and path and _ours(_which(path))),
                     "checked": not have and (cid not in NUR_FUER or bool(endungen & set(NUR_FUER[cid])))})
-    from . import nachschlagen, plugins
+    for b in plugins.bausteine(plugins_aus):        # liegen immer im Datenordner der App
+        have = b.da()
+        out.append({"id": b.id, "label": sprache.t(b.name), "mb": b.mb, "have": have, "ours": have,
+                    "checked": not have and bool(endungen & set(b.endungen))})
     werke = {w.slug: w.mb for w in plugins.werke()} | WERKE
     soll = nachschlagen.bedarf(root, plugins_aus) if root is not None and files else []
 
@@ -342,14 +341,6 @@ def install_npm(log, progress) -> str:
     if r.returncode != 0:
         raise ToolError(sprache.t("npm install ist fehlgeschlagen: ") + (r.stderr or r.stdout).strip()[-500:])
     return sprache.t("Sprachserver und abaplint")
-
-
-def install_abapunit(log, progress) -> str:
-    from . import abapunit
-    ok, msg = abapunit.install(abapunit.tools_dir(), log=log)
-    if not ok:
-        raise ToolError(msg)
-    return "ABAP-Unit"
 
 
 def php_source(index: dict) -> tuple[str, str, str]:
@@ -524,23 +515,25 @@ def install_csharp_ls(log, progress) -> str:
     raise ToolError(sprache.t("csharp-ls ließ sich nicht installieren: ") + last)
 
 
-INSTALLERS = {"node": install_node, "sprachserver": install_npm, "abapunit": install_abapunit, "php": install_php, "python": install_python,
+INSTALLERS = {"node": install_node, "sprachserver": install_npm, "php": install_php, "python": install_python,
               "git": install_git, "dotnet": install_dotnet, "csharp-ls": install_csharp_ls}
 ORDER = [c[0] for c in COMPONENTS]
-NEEDS = {"sprachserver": "node", "abapunit": "node", "csharp-ls": "dotnet"}
+NEEDS = {"sprachserver": "node", "csharp-ls": "dotnet"}
 
 
 def install(ids: list[str], log=print, progress=None) -> list[dict]:
     """Bausteine der Reihe nach einrichten. Ein Fehler hält die anderen nicht auf (außer abhängige)."""
     base().mkdir(parents=True, exist_ok=True)
-    todo = [c for c in ORDER if c in set(ids)] + [c for c in ids if str(c).startswith(NACHSCHLAGEN)]
+    from . import plugins
+    vom_plugin = {b.id: b for b in plugins.bausteine()}
+    todo = [c for c in (*ORDER, *vom_plugin) if c in set(ids)] + [c for c in ids if str(c).startswith(NACHSCHLAGEN)]
     results, failed = [], set()
     for i, cid in enumerate(todo):
         def prog(x, i=i):
             if progress:
                 progress(cid, (i + max(0.0, min(1.0, x))) / len(todo))
         prog(0)
-        if NEEDS.get(cid) in failed:
+        if (vom_plugin[cid].braucht if cid in vom_plugin else NEEDS.get(cid)) in failed:
             results.append({"id": cid, "ok": False, "text": sprache.t("übersprungen – Voraussetzung fehlt")})
             failed.add(cid)
             continue
@@ -549,6 +542,10 @@ def install(ids: list[str], log=print, progress=None) -> list[dict]:
             if cid.startswith(NACHSCHLAGEN):
                 from . import nachschlagen
                 text = nachschlagen.laden(cid.removeprefix(NACHSCHLAGEN).split(","), log, prog)
+            elif cid in vom_plugin:
+                ok, text = vom_plugin[cid].laden(log)
+                if not ok:
+                    raise ToolError(text)
             else:
                 text = INSTALLERS[cid](log, prog)
             activate()

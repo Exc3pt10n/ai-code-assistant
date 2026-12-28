@@ -2,11 +2,19 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.36.1 – 28.12.2026
+## 0.37.1 – 28.12.2026
 
 **Behoben**
 - **Mehrere Karten zu denselben Prüfungen:** Beim Beobachten eines Pull-Requests kam für jede weitere rote Prüfung eine neue Karte, jede mit eigenem „Beheben“ und ohne Gesamtzahl. Jetzt gibt es je Stand des Pull-Requests eine Karte. Sie nennt alle roten Prüfungen und ändert sich mit. Dieselbe Prüfung in mehreren Varianten, zum Beispiel für verschiedene Node-Versionen, steht in einer Zeile.
 - **„nichts offen“ trotz roter Prüfungen:** Rechts unter „Umgebung“ konnte der Stand des Pull-Requests bis zu zwei Minuten hinter der Karte liegen. Beide zeigen jetzt dasselbe. Gibt es noch gar keine Prüfungen, steht dort „noch keine Prüfungen“.
+
+## 0.37.0 – 28.12.2026
+
+**Neu**
+- **ABAP gehört jetzt zum SAP-Plugin:** Syntaxprüfung, ABAP-Unit, das Nachschlagen von SAP-Namen und die Regeln für ABAP richten sich nach demselben Schalter wie SQLScript und UI5 (Einstellungen › Plugins). Eingeschaltet arbeiten sie wie bisher. Eine Datei, deren Name nicht zur Klasse darin passt, meldet AICA nur noch, wenn das Problem neu ist.
+
+**Behoben**
+- **ABAP-Unit ohne SAP-System lief nicht:** Der Testlauf brach beim Start ab, und das sah aus wie ein fehlgeschlagener Test. Außerdem fand er die geladene Bibliothek open-abap-core nicht. Beides geht jetzt. Neu einrichten musst du nichts.
 
 ## 0.36.0 – 28.12.2026
 

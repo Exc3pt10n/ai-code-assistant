@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import programme, regeln, selbsttest, sprache
+from . import plugins, programme, regeln, selbsttest, sprache
 from .config import data_dir
 from .project import NO_WINDOW, failing_tests, is_test_path
 
@@ -119,7 +119,7 @@ def vorlage(agent, text: str, ergebnis: dict) -> Vorlage | None:
             return None
         extra = {**{r: t for r, t in quellen.items() if r != haupt}, **(getattr(agent, "_selftest_extra", None) or {})}
         befehl = selbsttest.command(skript[0], "python" if os.name == "nt" or not shutil.which("python3") else "python3")
-    if not befehl or "abapunit" in befehl:
+    if not befehl or plugins.testwerk_von(befehl):
         return None
     return Vorlage(root=proj.root, alt=alt, neu=neu, dateien=proj._list_paths(), art=art, befehl=befehl, text=text,
                    regeln=regeln.split_rules(text), skript=skript, extra=extra, env=agent.toolbox._command_env(befehl),

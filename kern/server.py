@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -923,6 +923,7 @@ class App:
         if self.beschaeftigt():
             raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         proj = Project(path)                 # gibt es den Ordner nicht, bleibt alles, wie es ist
+        proj.plugins_aus = lambda: plugins.aus(self.settings)
         self._queue_drop()
         with self.lock:
             self.project = proj
@@ -2264,8 +2265,8 @@ def make_handler(app: App):
                     return self._json({"ok": False, "error": sprache.t("Die Cloud-Nutzung gibt es nur mit Ollama.")})
                 return self._json(cloudnutzung.holen(app.backend.url))
             if u.path == "/api/languages":
-                from . import plugins, sprachen, werkzeuge
-                return self._json({**sprachen.overview(), "tools": werkzeuge.plan(list(app.project.files) if app.project else (), app.project.root if app.project else None, plugins.aus(app.settings)), "tools_job": app.tools_job})
+                from . import sprachen, werkzeuge
+                return self._json({**sprachen.overview(plugins.aus(app.settings)), "tools": werkzeuge.plan(list(app.project.files) if app.project else (), app.project.root if app.project else None, plugins.aus(app.settings)), "tools_job": app.tools_job})
             if u.path == "/api/db":
                 from . import datenbank
                 have = datenbank.drivers()
@@ -2370,10 +2371,8 @@ def make_handler(app: App):
                     if not app.start_linux(entfernen=p.endswith("remove")):
                         return self._json({"ok": False, "error": sprache.t("Die Einrichtung läuft schon.")}, 409)
                     return self._json({"ok": True})
-                elif p == "/api/abapunit/install":
-                    # ABAP-Unit lokal: npm-Pakete + open-abap-core laden (nur auf Knopfdruck des Nutzers)
-                    from . import abapunit
-                    ok, msg = abapunit.install(abapunit.tools_dir(), log=lambda m: None)
+                elif baustein := next((x for x in plugins.bausteine() if p == f"/api/{x.id}/install"), None):
+                    ok, msg = baustein.laden(lambda m: None)           # nur auf Knopfdruck des Nutzers
                     if ok and app.project:
                         app.project.refresh()
                     return self._json({"ok": ok, "message": msg})
@@ -2594,7 +2593,6 @@ def make_handler(app: App):
                         raise ValueError(sprache.t("Unbekannte Aktion."))
                     return self._json({"ok": True, **skills.overview(root)})
                 elif p in ("/api/plugins", "/api/plugins/switch"):
-                    from . import plugins
                     if p.endswith("switch"):
                         plugins.schalten(app.settings, str(b.get("id", "")), b.get("on") is True)
                         if app.agent:

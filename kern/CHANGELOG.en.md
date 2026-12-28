@@ -2,11 +2,19 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.36.1 – December 28, 2026
+## 0.37.1 – December 28, 2026
 
 **Fixed**
 - **Several cards for the same checks:** while watching a pull request, every further failed check brought a new card, each with its own "Fix" and without a total. Now there is one card per state of the pull request. It lists all failed checks and updates itself. The same check in several variants, for example for different Node versions, takes one line.
 - **"nothing open" despite failed checks:** on the right under "Environment" the state of the pull request could lag up to two minutes behind the card. Both now show the same. If there are no checks at all yet, it says "no checks yet".
+
+## 0.37.0 – December 28, 2026
+
+**New**
+- **ABAP is now part of the SAP plugin:** the syntax check, ABAP Unit, the lookup of SAP names and the rules for ABAP follow the same switch as SQLScript and UI5 (Settings › Plugins). Turned on, they work as before. A file whose name does not match the class inside is only reported when the problem is new.
+
+**Fixed**
+- **ABAP Unit without an SAP system did not run:** the test run stopped right at the start, which looked like a failed test. It also could not find the downloaded library open-abap-core. Both work now. You do not have to set anything up again.
 
 ## 0.36.0 – December 28, 2026
 
